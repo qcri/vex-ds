@@ -17,7 +17,9 @@ and re-checked by a construction-disjoint re-labeler.
 > flows (RQ1–RQ4), the **Pysa** tool-disjoint re-labeler, the code map, and the
 > run cheat-sheet. *This README is a short intro; `PIPELINE.md` is authoritative.*
 
-> **Clean repository.** No dataset or results are committed here: `datasets/` and
+> **Clean repository.** No dataset, seeds, fixture apps or hand-crafted examples are
+> committed here, so part of the test suite and `make example` fail until test fixtures
+> are added (see `wiki/index.md`, Open issues). Likewise, `datasets/` and
 > `results/` start empty and are filled by the pipeline. Agents: read [`AGENTS.md`](AGENTS.md)
 > and the shared wiki at [`wiki/index.md`](wiki/index.md). The paper lives in [`paper/`](paper/).
 
@@ -43,7 +45,7 @@ VEX-justification granularity. VEX-DS targets that gap.
 ```bash
 make venv          # create .venv-host and install pipeline + pytest
 make test          # offline tests (no API key, ~seconds)
-make example       # end-to-end V -> Mut -> Obf on a hand-crafted program
+make example       # BROKEN in this clean repo: its hand-crafted program was removed
                    # (skips Synth, NO API key required)
 ```
 
@@ -84,7 +86,7 @@ the app's call so the PoC no longer triggers:
 ```
 pipeline/vexds/   # the pipeline: synth_transitive, verify (V), mutate, obfuscate, writer, db, sandbox
 experiments/      # RQ harness: run_rq1 (--synthesize), run_rq2, rq1_table, rq2/rq3_metrics, rq3_flips, pysa_relabel, stats
-seeds/            # *_transitive.yaml (10 canonical) + direct-import seeds
+seeds/            # no seeds shipped; only the CWE taxonomy files the verifier reads
 datasets/         # constructed benchmarks (empty here, git-ignored)
 results/          # per-RQ results (empty here, git-ignored)
 wiki/             # shared LLM-maintained knowledge base (start at wiki/index.md)

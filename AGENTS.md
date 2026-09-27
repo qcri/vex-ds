@@ -12,7 +12,7 @@ Read this before doing anything in the repo. It applies to every agent
 | `paper/` | The methodology paper (LaTeX, figures, generated tables). |
 | `wiki/raw/v3-docs/` | The old `docs/` folder (PIPELINE, HANDOFF, NOTE ...), kept as immutable wiki sources. Code comments still cite `docs/<file>`: look here. |
 | `pipeline/vexds/` | The pipeline package. `experiments/` holds the RQ scripts. |
-| `seeds/`, `apps/`, `examples/` | Inputs: CVE seeds, transitive fixtures, hand-crafted programs. |
+| `seeds/` | No seeds. Only `xi_cwe.yaml` and `cwe_categories.yaml`, which are framework data. |
 | `datasets/`, `results/` | Outputs. Empty and git-ignored in this repo. |
 
 ## Session start checklist
