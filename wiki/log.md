@@ -12,3 +12,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-09-27] setup | removed seeds (except CWE taxonomy), apps/, examples/ | claude
 - Repo now has no dataset-specific input. 22 tests fail and 3 error out for missing fixtures; see index Open issues.
+
+## [2026-09-27] query | tool kinds, docker usage, configs/ contents | claude
+- Added three sections to repo-restructure.

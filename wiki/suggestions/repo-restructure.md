@@ -85,6 +85,39 @@ own repository or released archive. The framework repo only ships `tests/fixture
 
 The Makefile keeps only `venv`, `test` and a few aliases that call the CLI.
 
+## Three kinds of "tools" (do not mix them)
+
+| Kind | Role | Examples | Target home |
+|---|---|---|---|
+| Analyzers | Instruments the framework uses to **label and verify** samples. Not being measured. | CodeQL (V_stat), libcst (V_spec), Bandit, Pysa and Semgrep (re-labelers) | Binaries installed by Docker images. Our rule files go to `src/vexds/resources/rules/`. |
+| Generators | VEX tools **being measured** against the dataset. We write a thin adapter per tool. | NAT, one-shot LLM, OSV-Scanner | Adapters in `src/vexds/evaluate/generators/`. |
+| Third-party code | Source we did not write, pinned as a submodule. | NVIDIA vulnerability-analysis blueprint (the real NAT) | `third_party/`. Its adapter stays in `evaluate/generators/nat/`. |
+
+## Docker images and who uses them
+
+| File | Image | Used by |
+|---|---|---|
+| `docker/harness.Dockerfile` | `vexds-harness:base` | Built automatically by `dockersandbox.py` (V_dyn during a build) and `replay.py` (`vexds replay`). Every per-program image starts `FROM` it. Core, keep. |
+| `docker/relabel.Dockerfile` | re-labeler image (Pyre/Pysa + Semgrep) | Built by hand, then the re-labeler scripts run inside it. No code builds it. Keep, and wire it to `vexds relabel`. |
+| `docker/Dockerfile` | `vexds-lab` (Jupyter) | Runs `notebooks/`, which were never committed. Nothing uses it. Delete. |
+| `generators/nat/docker-compose.vexds.yml` | NAT stack | `make nat-up` and the NAT runner. Move to `configs/generators/nat/`. |
+
+## What goes in `configs/`
+
+Framework run settings only, nothing about a specific CVE:
+
+```
+configs/
+├── env.example              # LLM backend (Azure or OpenAI-compatible); was .env.example
+├── generators.yml           # which VEX generators to score; was generators/registry.yml
+└── generators/nat/          # NAT docker-compose + its env.example
+```
+
+The per-stage seed files from the config-split design (`cve.yaml`, `subject.yaml`,
+`synth.yaml`, `poc.yaml`, `verify.yaml`, `mutate.yaml`) describe **one seed**, so they go in
+the dataset spec at `datasets/<name>/spec/seeds/<seed>/`, not in `configs/`.
+Note: that design also says `cwe_categories.yaml` is loaded by no code, so it can be dropped.
+
 ## Migration order (each step keeps tests green)
 
 1. **Fixtures first.** Copy the seeds, apps and handcrafted program that tests read into
