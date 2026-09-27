@@ -13,12 +13,12 @@ from pathlib import Path
 import pytest
 
 from vexds import cli as climod
-from vexds import db as dbmod
-from vexds import progstore
-from vexds.dockersandbox import docker_available
-from vexds.models import VexJustification, VexStatus, load_seed
+from vexds.store import db as dbmod
+from vexds.store import progstore as progstore
+from vexds.sandbox.docker import docker_available
+from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.sandbox import open_sandbox
-from vexds.synth import SynthOutput
+from vexds.build.synth import SynthOutput
 from vexds.verify import (
     VDynResult,
     VSpecResult,

@@ -24,9 +24,9 @@ from pathlib import Path
 
 import pytest
 
-from vexds.dockersandbox import docker_available
-from vexds.models import VexJustification, load_seed
-from vexds.mutate import apply_mutation
+from vexds.sandbox.docker import docker_available
+from vexds.spec.models import VexJustification, load_seed
+from vexds.build.mutate import apply_mutation
 from vexds.sandbox import open_sandbox
 from vexds.verify import verify
 
@@ -113,7 +113,7 @@ def test_seeds_load_with_cli_transport():
 def test_http_transport_is_the_default():
     """A seed that declares no transport must resolve to http, so every
     pre-existing seed is unchanged."""
-    from vexds.models import PocSpec
+    from vexds.spec.models import PocSpec
 
     assert PocSpec().transport == "http"
 

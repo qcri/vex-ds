@@ -10,8 +10,15 @@ examples/output_smolagents
 samples
 *.egg-info
 
-# Replay build context is pyproject.toml + pipeline/ only; keep heavy
+# The harness build context only needs pyproject.toml + src/; keep heavy
 # research artifacts and per-run program stores out of the daemon upload.
 Paper
 *.db
 programs
+datasets
+results
+wiki
+paper
+handoff
+third_party
+tests

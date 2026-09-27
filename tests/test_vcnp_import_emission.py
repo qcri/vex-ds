@@ -18,8 +18,8 @@ import builtins
 
 import pytest
 
-from vexds.models import VulnLocation
-from vexds.mutate import _apply_remove
+from vexds.spec.models import VulnLocation
+from vexds.build.mutate import _apply_remove
 
 
 def _unbound(src: str) -> list[str]:

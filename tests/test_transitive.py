@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from vexds.models import VSpecSpec, VulnLocation, VexJustification, load_seed
+from vexds.spec.models import VSpecSpec, VulnLocation, VexJustification, load_seed
 from vexds.verify import (
     VerdictBreakdown,
     VSpecResult,
@@ -30,7 +30,7 @@ from vexds.verify import (
     resolve_wrapper_file,
     v_spec,
 )
-from vexds.mutate import (
+from vexds.build.mutate import (
     _apply_constant_arg,
     _apply_dead_guard,
     _matches_location,

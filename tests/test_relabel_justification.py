@@ -21,13 +21,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-sys.path.insert(0, str(REPO / "experiments"))
 
-from vexds import db as dbmod
-from vexds.models import load_seed
+from vexds.store import db as dbmod
+from vexds.spec.models import load_seed
 
-import pysa_relabel as pr  # noqa: E402
-import run_relabel as rr  # noqa: E402
+from vexds.relabel import pysa as pr  # noqa: E402
+from vexds.relabel import direct as rr  # noqa: E402
 
 SEEDS_DIR = REPO / "tests" / "fixtures" / "seeds"
 PYYAML_TRANSITIVE = SEEDS_DIR / "pyyaml_cve_2020_14343_transitive.yaml"
@@ -213,7 +212,7 @@ def test_run_tool_refuses_app_scoped_rater_on_transitive(tmp_path):
     assert rater.calls == []
     assert run["unresolved"] == [samples[0]["sample_id"]]
     status, raw = _stored_status(conn, rater)
-    assert status == rr.S_UNRESOLVED and "pysa_relabel" in raw
+    assert status == rr.S_UNRESOLVED and "relabel pysa" in raw
 
 
 def test_run_tool_allows_closure_rater_on_transitive(tmp_path):

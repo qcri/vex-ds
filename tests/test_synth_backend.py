@@ -18,8 +18,8 @@ from unittest.mock import patch
 import pytest
 from openai import AzureOpenAI, OpenAI
 
-from vexds.synth import DEFAULT_MODEL, _client, run_synth
-from vexds.models import load_seed
+from vexds.build.synth import DEFAULT_MODEL, _client, run_synth
+from vexds.spec.models import load_seed
 
 from pathlib import Path
 HERE = Path(__file__).resolve().parent

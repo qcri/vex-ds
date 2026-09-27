@@ -17,13 +17,13 @@ from pathlib import Path
 
 import pytest
 
-from vexds.dockersandbox import docker_available
-from vexds.models import VexJustification, VexStatus, load_seed
-from vexds.mutate import apply_mutation
-from vexds.obfuscate import apply_obfuscator, supported_obfuscators
+from vexds.sandbox.docker import docker_available
+from vexds.spec.models import VexJustification, VexStatus, load_seed
+from vexds.build.mutate import apply_mutation
+from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
 from vexds.verify import verify
-from vexds.writer import fresh_sample_id, make_sample
+from vexds.build.writer import fresh_sample_id, make_sample
 
 
 HERE = Path(__file__).resolve().parent
@@ -152,8 +152,8 @@ def test_mutator_fails_fast_without_safe_alternative():
     in place when safe_alternatives was empty, while still reporting a
     rewrite. Now it must raise so the caller can route the sample to
     disagreement."""
-    from vexds.mutate import _apply_remove
-    from vexds.models import VulnLocation
+    from vexds.build.mutate import _apply_remove
+    from vexds.spec.models import VulnLocation
 
     loc_empty = VulnLocation(module="yaml", symbol="load", fq_call="yaml.load", safe_alternatives=[])
     with pytest.raises(ValueError, match="safe_alternatives"):

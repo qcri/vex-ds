@@ -1,0 +1,277 @@
+"""Per-CVE Python sandbox.
+
+A sandbox is a Docker image pinned to the vulnerable library version, plus a
+working directory into which the synthesized `app.py` (and, for a transitive
+seed, the wrapper package M) is staged and bind-mounted at /app; the whole
+V = V_spec /\\ V_stat /\\ V_dyn oracle runs inside a throwaway container (see
+dockersandbox.py). Docker is the only backend -- there is no host-venv path.
+
+The in-container driver (`progstore.RUN_HARNESS`) constructs a `Sandbox`
+directly (backend defaults to "host") and re-enters `verify()`'s in-process
+branch, so the `backend`/`venv_dir` fields below still exist for that path.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+if False:  # typing only; avoids a runtime import cycle with models
+    from vexds.spec.models import AppSpec
+
+
+# Repo root: pipeline/vexds/sandbox.py -> ../../.
+from vexds.paths import REPO_ROOT  # noqa: E402
+
+
+# ----- app-closure helpers (transitive/real-app mode) --------------------------
+# All shared by both backends (dockersandbox imports them) so the closure's
+# identity -- the exact thing that keys the cache and gets asserted at build
+# time -- is defined once.
+
+
+def resolve_repo_path(rel: str) -> Path:
+    """Resolve an AppSpec repo-relative path against the repo root."""
+    p = Path(rel)
+    return p if p.is_absolute() else (REPO_ROOT / p)
+
+
+def parse_library_pin(pin: str) -> tuple[str, str]:
+    """Split "name==version" (an AppSpec.library_pin) into (name, version).
+
+    Only the fully-pinned `==` form is accepted: the pin's whole purpose is to
+    force L to one exact version, and resolved.json asserts that exact version
+    actually won, so an unpinned/ranged spec would have nothing to assert.
+    """
+    m = re.fullmatch(r"\s*([A-Za-z0-9._-]+)\s*==\s*([^\s;]+)\s*", pin)
+    if not m:
+        raise ValueError(
+            f"library_pin must be 'name==version' (got {pin!r}); the pin forces "
+            f"L to one exact version and is asserted in resolved.json"
+        )
+    return m.group(1), m.group(2)
+
+
+def lockfile_hash(lockfile: Path) -> str:
+    """8-hex digest of the lockfile bytes: editing the lockfile busts the cache
+    (acceptance criterion 3b) and the digest is short enough to sit in a tag."""
+    return hashlib.sha256(lockfile.read_bytes()).hexdigest()[:8]
+
+
+def app_closure_key(app_spec: "AppSpec", pyver: str) -> str:
+    """The closure's cache identity: (app source name, lockfile hash,
+    library_pin, pyver). Distinct from any single-purl key so a closure image/
+    venv is never confused with a one-library one, and the vulnerable-pin and
+    patched-pin builds land in SEPARATE cache entries (the version-bump mutation
+    needs both to coexist)."""
+    src_name = re.sub(r"[^A-Za-z0-9]+", "_", Path(app_spec.source.rstrip("/")).name)
+    lh = lockfile_hash(resolve_repo_path(app_spec.lockfile))
+    pin = app_spec.library_pin or "nopin"
+    pin_safe = re.sub(r"[^A-Za-z0-9]+", "_", pin)
+    return f"app_{src_name}_{lh}_{pin_safe}+py{pyver}"
+
+
+@dataclass
+class Sandbox:
+    """A sandbox bound to a specific library@version.
+
+    The per-run `workdir` is ephemeral and removed by `close()` / `__exit__`;
+    it holds `app.py` (and, for a transitive seed, the wrapper package M) and is
+    bind-mounted into the verification container at /app. Prefer using Sandbox
+    as a context manager:
+
+        with open_sandbox(purl, version) as sandbox:
+            ...
+        # sandbox.workdir is gone here.
+    """
+
+    library_purl: str       # e.g. "pkg:pypi/pyyaml"
+    library_version: str    # e.g. "5.3.1"
+    venv_dir: Path          # interpreter root (/usr/local in-container); see below
+    workdir: Path           # ephemeral; removed by close() / __exit__
+    # Verification backend. `open_sandbox` always returns "docker": the whole
+    # oracle runs inside a per-CVE container image (dockersandbox.py) and
+    # `docker_image` is that image's tag, with `venv_dir` set to the workdir as a
+    # harmless placeholder. The in-container driver (progstore.RUN_HARNESS)
+    # constructs a Sandbox directly with the DEFAULT "host" -> `verify()` runs its
+    # in-process branch against /usr/local + /app inside the container.
+    backend: str = "host"
+    docker_image: str | None = None
+    # Set on the transitive/real-app path (docs/HANDOFF-full-closure-sandbox.md):
+    # the app whose pinned closure this sandbox stood up. None => single-purl seed.
+    app_spec: "AppSpec | None" = None
+
+    @property
+    def python(self) -> Path:
+        return self.venv_dir / "bin" / "python"
+
+    def close(self) -> None:
+        """Remove the ephemeral workdir if it still exists.
+
+        Idempotent and tolerant of missing/already-cleaned dirs so
+        callers can call it from `try/finally` without extra guards.
+        """
+        try:
+            if self.workdir.exists():
+                shutil.rmtree(self.workdir, ignore_errors=True)
+        except Exception:
+            # Workdir cleanup is best-effort; failing should never
+            # propagate over the pipeline's actual output.
+            pass
+
+    def __enter__(self) -> "Sandbox":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def popen_python(
+        self,
+        script: str | Path,
+        *,
+        args: list[str] | None = None,
+        env: dict[str, str] | None = None,
+        cwd: Path | None = None,
+        stdin: int | None = None,
+    ) -> subprocess.Popen:
+        """Long-running variant: caller manages lifecycle (e.g. for the HTTP server).
+
+        `stdin` defaults to None (inherit the parent's stdin, unchanged) so the
+        HTTP transport is byte-identical to before. Pass subprocess.PIPE to make
+        the child's stdin writable -- the CLI `stdin` transport uses this to
+        deliver the payload as the program's standard input."""
+        merged_env = os.environ.copy()
+        if env:
+            merged_env.update(env)
+        merged_env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+        merged_env.setdefault("PYTHONUNBUFFERED", "1")
+        cmd = [str(self.python), str(script), *(args or [])]
+        return subprocess.Popen(
+            cmd,
+            cwd=str(cwd or self.workdir),
+            env=merged_env,
+            stdin=stdin,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            # Put the app in its own process group so V_dyn teardown can kill the
+            # WHOLE tree (the server plus any child it spawned, e.g. the `sh`/
+            # `touch` from an os.system/subprocess payload). Killing only the
+            # parent leaves those children orphaned; they can then write the
+            # shared side-effect canary into the next sample's window (false
+            # "still exploitable") or keep the fixed port held (EADDRINUSE).
+            start_new_session=True,
+        )
+
+
+def _stage_app_source(app_spec: "AppSpec", workdir: Path) -> None:
+    """Copy the app's checked-in files into the ephemeral workdir, so
+    V_dyn/replay run the REAL app (workdir/app.py + any first-party package)
+    exactly as a single-purl seed's synthesized app.py is run from workdir."""
+    src = resolve_repo_path(app_spec.source)
+    if not src.exists():
+        raise RuntimeError(f"app source missing: {src}")
+    if src.is_dir():
+        for child in src.iterdir():
+            if child.name in {"requirements.in", "requirements.lock"}:
+                continue  # build inputs, not runtime files
+            dst = workdir / child.name
+            if child.is_dir():
+                shutil.copytree(child, dst)
+            else:
+                shutil.copy(child, dst)
+    else:
+        shutil.copy(src, workdir / "app.py")
+
+
+def open_sandbox(
+    purl: str,
+    version: str,
+    *,
+    extra_reqs: list[str] | None = None,
+    python_version: str | None = None,
+    app_spec: "AppSpec | None" = None,
+) -> Sandbox:
+    """Materialize a Docker sandbox for `library@version` in a fresh workdir.
+
+    Docker is the only backend: a per-CVE (or per-app-closure) image is built/
+    reused and the whole oracle runs inside a throwaway container over the
+    bind-mounted workdir (dockersandbox.py). Raises if Docker is unavailable --
+    there is no host-venv fallback.
+    """
+    from vexds.sandbox import docker as dockersandbox
+    if not dockersandbox.docker_available():
+        raise RuntimeError(
+            "docker not found on PATH; the sandbox is Docker-only (no host-venv "
+            "fallback). Install/start Docker to run verification."
+        )
+    workdir = Path(tempfile.mkdtemp(prefix="vexds-sample-"))
+    if app_spec is not None:
+        # Stage the real app's files (app.py + wrapper package M) so the
+        # container runs workdir/app.py against workdir/<M> via the /app mount.
+        _stage_app_source(app_spec, workdir)
+        image = dockersandbox.ensure_app_image(app_spec, python_version=python_version)
+    else:
+        image = dockersandbox.ensure_cve_image(
+            purl, version, extra_reqs=extra_reqs, python_version=python_version
+        )
+    # venv_dir is unused on the docker path; point it at workdir so the dataclass
+    # invariant (a real Path) still holds.
+    return Sandbox(
+        library_purl=purl,
+        library_version=version,
+        venv_dir=workdir,
+        workdir=workdir,
+        backend="docker",
+        docker_image=image,
+        app_spec=app_spec,
+    )
+
+
+def wait_for_port(host: str, port: int, *, timeout_s: float = 5.0) -> bool:
+    """Block until a TCP port accepts connections, or timeout."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.2)
+            try:
+                sock.connect((host, port))
+                return True
+            except OSError:
+                time.sleep(0.1)
+    return False
+
+
+def wait_for_port_free(host: str, port: int, *, timeout_s: float = 10.0) -> bool:
+    """Block until a TCP port can actually be bound, or timeout. Inverse of
+    wait_for_port: guards against a prior run's server whose socket has not yet
+    been released, which otherwise makes the next launch fail with EADDRINUSE.
+    Returns True if the port is bindable.
+
+    We probe by *binding*, not by connecting. A connect probe cannot see a
+    socket lingering in TIME_WAIT (a prior child that used a plain
+    ``socketserver.TCPServer``, i.e. ``allow_reuse_address=False``): the socket
+    is no longer listening, so connect() is refused and the port looks "free",
+    yet bind() still raises EADDRINUSE. We deliberately do NOT set SO_REUSEADDR
+    on the probe socket, so its bindability matches exactly what the child's
+    default TCPServer will experience."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            # No SO_REUSEADDR: mirror a default TCPServer's bind semantics so a
+            # TIME_WAIT remnant is correctly seen as "not yet free".
+            try:
+                sock.bind((host, port))
+                return True  # bind succeeded -> genuinely free
+            except OSError:
+                pass
+        time.sleep(0.1)
+    return False

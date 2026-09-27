@@ -22,7 +22,7 @@
 # CodeQL is intentionally NOT a re-labeler here: it is the CONSTRUCTION-side
 # V_stat engine for the transitive cohort, and an engine must never rate its
 # own labels (kappa against itself is tautological -- PR #7 review A4). Its
-# query lives under tools/vstat-rules/codeql/, not tools/relabel-rules/.
+# query lives under src/vexds/resources/rules/codeql/, next to the Semgrep rules.
 #
 # Both engines are PINNED and hashed into every `relabels` row (semgrep: the
 # ruleset dir is sha256'd; pysa: MODEL_STRATEGY_VERSION + pyre --version), so a
@@ -35,21 +35,21 @@
 # Run the SEMGREP re-labeler over the direct cohort (results cache into the
 # dataset's own vexds.db, so kappa lives WITH the dataset):
 #   docker run --rm -v "$PWD/datasets/rq1_llm_synth_final:/data" \
-#       vexds-relabel:all run_relabel.py --dataset /data --tool semgrep
+#       vexds-relabel:all vexds.relabel.direct --dataset /data --tool semgrep
 #
 # Run the PYSA re-labeler over the transitive cohort. Pysa must resolve the
 # real library L to model the sink + give Pyre a search_path, so the per-CVE
 # sandbox venvs built at construction time are mounted read-only at /work/.venvs
-# (rebuild them with `make rq1-transitive` if absent):
+# (rebuild them with `vexds build` if absent):
 #   docker run --rm \
 #       -v "$PWD/datasets/rq1_llm_synth_final:/data" \
 #       -v "$PWD/.venvs:/work/.venvs:ro" \
-#       vexds-relabel:all pysa_relabel.py --dataset /data
+#       vexds-relabel:all vexds.relabel.pysa --dataset /data
 #
 # Recompute kappa from cached relabels only (no engine needed -- refreshes the
 # metrics artifact after compute_metrics changes):
 #   docker run --rm -v "$PWD/datasets/rq1_llm_synth_final:/data" \
-#       vexds-relabel:all pysa_relabel.py --dataset /data --report-only
+#       vexds-relabel:all vexds.relabel.pysa --dataset /data --report-only
 # ---------------------------------------------------------------------------
 FROM python:3.11-slim
 
@@ -83,28 +83,19 @@ RUN curl -sSL -o /usr/local/bin/opengrep \
       "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_manylinux_x86" \
     && chmod +x /usr/local/bin/opengrep
 
-# pysa_relabel._resolve_pyre_bin() checks $VEXDS_PYRE_BIN first; opengrep_bin()
+# vexds.relabel.pysa._resolve_pyre_bin() checks $VEXDS_PYRE_BIN first; opengrep_bin()
 # checks $VEXDS_OPENGREP_BIN. Point both at the in-image installs so the drivers
 # never fall back to the author's host paths.
 ENV VEXDS_PYRE_BIN=/usr/local/bin/pyre
 ENV VEXDS_OPENGREP_BIN=/usr/local/bin/opengrep
 
 WORKDIR /work
-COPY pipeline /work/pipeline
-# The two drivers + their shared deps: stats.py (cohens_kappa / wilson_ci /
-# landis_koch, imported via run_relabel) is REQUIRED; the independence map +
-# table generator are copied so `label_validity_table.py` can render in-image.
-COPY experiments/run_relabel.py /work/experiments/run_relabel.py
-COPY experiments/pysa_relabel.py /work/experiments/pysa_relabel.py
-COPY experiments/stats.py /work/experiments/stats.py
-COPY experiments/structural_scan.py /work/experiments/structural_scan.py
-COPY experiments/relabel_independence.py /work/experiments/relabel_independence.py
-COPY experiments/label_validity_table.py /work/experiments/label_validity_table.py
-COPY tools/relabel-rules /work/tools/relabel-rules
+# The re-labelers live in the vexds package (src/vexds/relabel/), with their
+# statistics (evaluate/stats.py) and rule files (resources/rules/semgrep).
+COPY src /work/src
+ENV PYTHONPATH=/work/src
 
-# The drivers add pipeline/ to sys.path themselves; PYTHONPATH is belt-and-braces.
-ENV PYTHONPATH=/work/pipeline
-
-# Pick the driver at `docker run` time (run_relabel.py or pysa_relabel.py).
-ENTRYPOINT ["python"]
-CMD ["experiments/pysa_relabel.py", "--dataset", "/data", "--report-only"]
+# Pick the re-labeler module at `docker run` time
+# (vexds.relabel.direct, vexds.relabel.pysa or vexds.relabel.validity_table).
+ENTRYPOINT ["python", "-m"]
+CMD ["vexds.relabel.pysa", "--dataset", "/data", "--report-only"]

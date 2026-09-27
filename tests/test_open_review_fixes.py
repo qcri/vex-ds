@@ -29,10 +29,11 @@ from pathlib import Path
 
 import pytest
 
-from vexds import progstore, verify
-from vexds.models import VulnLocation, load_seed
-from vexds.progstore import build_harness_spec, materialize
-from vexds.vstat_boundary import boundary_query, translate_sink
+from vexds.store import progstore as progstore
+from vexds import verify
+from vexds.spec.models import VulnLocation, load_seed
+from vexds.store.progstore import build_harness_spec, materialize
+from vexds.verify.boundary import boundary_query, translate_sink
 
 
 HERE = Path(__file__).resolve().parent
@@ -52,13 +53,13 @@ def test_vcnp_noop_swap_raises():
     )
     src = "import mymod\nmymod.parse(user_input)\n"
     with pytest.raises(ValueError, match="no-op"):
-        from vexds.mutate import _apply_remove
+        from vexds.build.mutate import _apply_remove
         _apply_remove(src, loc)
 
 
 def test_vcnp_genuine_swap_still_applies():
     """Control: a DIFFERENT safe alternative rewrites the call and does not raise."""
-    from vexds.mutate import _apply_remove
+    from vexds.build.mutate import _apply_remove
     loc = VulnLocation(
         module="mymod", symbol="mymod.parse", fq_call="mymod.parse",
         safe_alternatives=["mymod.safe_parse"],

@@ -10,10 +10,9 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "pipeline"))
 
-from vexds.mutate import _apply_constant_arg, _tainted_names  # noqa: E402
-from vexds.models import VulnLocation  # noqa: E402
+from vexds.build.mutate import _apply_constant_arg, _tainted_names  # noqa: E402
+from vexds.spec.models import VulnLocation  # noqa: E402
 import libcst as cst  # noqa: E402
 
 

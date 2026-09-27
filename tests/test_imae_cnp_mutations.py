@@ -17,13 +17,13 @@ from __future__ import annotations
 
 import pytest
 
-from vexds.models import (
+from vexds.spec.models import (
     MutationSpec,
     VSpecSpec,
     VexJustification,
     VulnLocation,
 )
-from vexds.mutate import (
+from vexds.build.mutate import (
     MutationContext,
     _apply_component_absent,
     _apply_sanitize,
@@ -366,7 +366,7 @@ def test_vspec_rejects_a_dropped_pin_whose_import_is_unguarded():
 
 def _seed(tmp_path, category, cwe, fq_call, module, purl, transitive=False):
     import yaml as _y
-    from vexds.models import load_seed
+    from vexds.spec.models import load_seed
 
     doc = {
         "seed_id": "unit-seed",
@@ -481,7 +481,7 @@ def test_v_stat_treats_cnp_and_imae_as_presence_only():
 def test_v_stat_polarity_end_to_end_for_cnp(tmp_path):
     """Real bandit: a CNP mutant still trips the rule, and V_stat must accept it."""
     pytest.importorskip("bandit")
-    from vexds.models import VStatSpec
+    from vexds.spec.models import VStatSpec
     from vexds.verify import v_stat
 
     src = "import yaml\n\ndef parse(b):\n    return yaml.load(b)\n"

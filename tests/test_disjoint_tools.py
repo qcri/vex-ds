@@ -16,12 +16,10 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "pipeline"))
-sys.path.insert(0, str(HERE.parent / "experiments"))
 
-import structural_scan as ss  # noqa: E402
-import run_relabel as rr  # noqa: E402
-from vexds import db as dbmod  # noqa: E402
+from vexds.relabel import structural_scan as ss  # noqa: E402
+from vexds.relabel import direct as rr  # noqa: E402
+from vexds.store import db as dbmod  # noqa: E402
 
 
 # -- tree-sitter vs ast: the two structural parsers must agree ---------------

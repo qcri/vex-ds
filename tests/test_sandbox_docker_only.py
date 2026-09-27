@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import pytest
 
-from vexds import dockersandbox, sandbox
+from vexds.sandbox import docker as dockersandbox
+from vexds import sandbox
 
 
 def test_open_sandbox_requires_docker(monkeypatch):

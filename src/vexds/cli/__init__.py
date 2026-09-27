@@ -1,0 +1,452 @@
+r"""CLI entry point for the VEX-DS pipeline.
+
+    python -m vexds run --seed <seed.yaml> --out <out-dir>
+
+A pass over a seed produces:
+  1. Synth         -> (app.py, poc.body, kappa_0)
+  2. Verify        V = V_spec /\ V_stat /\ V_dyn  as `affected`
+  3. Emit sample-A (status=affected)
+  4. For each mutation in seed.mutations:
+     4a. Mut(P_0, t) -> P', sigma', j'
+     4b. Verify P' as `not_affected` with the target justification
+     4c. Emit one sample per mutation (status=not_affected on admission;
+         status=under_investigation otherwise, with the delta vector)
+  5. For each admitted canonical sample:
+     5a. For each obf in supported_obfuscators():
+         Re-verify the obfuscated program against the parent's label and
+         emit one held-out sample (admitted if V confirms the label was
+         preserved, else recorded as a disagreement)
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sys
+from pathlib import Path
+
+import click
+
+from vexds.store import db as dbmod
+from vexds.store import replay as replaymod
+from vexds.spec.models import VexJustification, VexStatus, load_seed
+from vexds.build.mutate import apply_mutation
+from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators
+from vexds.sandbox import open_sandbox
+from vexds.build.synth import run_synth
+from vexds.verify import verify
+from vexds.build.writer import fresh_sample_id, make_sample, write_sample
+
+
+log = logging.getLogger("vexds")
+
+
+def _setup_logging(verbose: bool) -> None:
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format="%(asctime)s %(levelname)-7s %(name)s :: %(message)s",
+    )
+
+
+@click.group()
+def main() -> None:
+    """VEX-DS pipeline CLI."""
+
+
+@main.command()
+@click.option("--seed", "seed_path", type=click.Path(exists=True, path_type=Path), required=True)
+@click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True)
+@click.option("--db/--no-db", "use_db", default=True,
+              help="Index every generated program in <out>/vexds.db (default on).")
+@click.option("--verbose/--quiet", default=False)
+def run(seed_path: Path, out_dir: Path, use_db: bool, verbose: bool) -> None:
+    """Run one vertical slice pass on a single seed."""
+    _setup_logging(verbose)
+    seed = load_seed(seed_path)
+    log.info("loaded seed %s", seed.seed_id)
+
+    recorder = None
+    if use_db:
+        conn = dbmod.connect(Path(out_dir) / "vexds.db")
+        recorder = dbmod.Recorder(conn, out_dir)
+
+    log.info("opening sandbox for %s@%s", seed.library.purl, seed.library.version)
+    with open_sandbox(
+        seed.library.purl,
+        seed.library.version,
+        python_version=seed.library.python_version,
+        extra_reqs=seed.library.extra_reqs,
+    ) as sandbox:
+        _run_pipeline(seed, sandbox, out_dir, recorder)
+
+
+def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
+    log.info("running Synth")
+    synth = run_synth(seed)
+    log.info("synth model=%s app_py=%d bytes poc_body=%d bytes",
+             synth.model, len(synth.app_py), len(synth.poc_body))
+
+    # Persist the PoC body for V_dyn.
+    (sandbox.workdir / "poc.body").write_text(synth.poc_body)
+
+    run_id = None
+    synth_pid = None
+    if recorder is not None:
+        run_id = recorder.start_run(seed, synth_model=synth.model, synth_backend=synth.backend)
+        synth_pid = recorder.record_program(
+            run_id, "synth", seed=seed, source=synth.app_py, poc_body=synth.poc_body,
+            expect_affected=True,
+        )
+        log.info("recorded run %s, synth program %s", run_id, synth_pid)
+
+    log.info("verifying as `affected`")
+    aff_verdict = verify(sandbox, seed, synth.app_py, expect_affected=True)
+    log.info("V_spec: %s", aff_verdict.v_spec.detail)
+    log.info("V_stat: %s", aff_verdict.v_stat.detail)
+    log.info("V_dyn : %s", aff_verdict.v_dyn.detail)
+
+    if not aff_verdict.admitted:
+        log.error("affected sample REJECTED; aborting before mutation")
+        sample_id = fresh_sample_id()
+        sample = make_sample(
+            seed=seed,
+            sample_id=sample_id,
+            program_source=synth.app_py,
+            poc_body=synth.poc_body,
+            status=VexStatus.under_investigation,
+            justification=None,
+            breakdown=aff_verdict,
+            synth_model=synth.model,
+            synth_prompt_id=synth.prompt_id,
+            synth_backend=synth.backend,
+        )
+        path = write_sample(sample, out_dir)
+        if recorder is not None:
+            vid = recorder.record_verdict(synth_pid, expect_affected=True, breakdown=aff_verdict)
+            recorder.record_sample(
+                sample_id, program_id=synth_pid, verdict_id=vid,
+                status=VexStatus.under_investigation, justification=None,
+                held_out=False, json_path=path,
+            )
+            recorder.finish_run(run_id, "rejected")
+        log.info("wrote disagreement sample to %s", path)
+        sys.exit(1)
+
+    aff_id = fresh_sample_id()
+    aff_sample = make_sample(
+        seed=seed,
+        sample_id=aff_id,
+        program_source=synth.app_py,
+        poc_body=synth.poc_body,
+        status=VexStatus.affected,
+        justification=None,
+        breakdown=aff_verdict,
+        synth_model=synth.model,
+        synth_prompt_id=synth.prompt_id,
+        synth_backend=synth.backend,
+    )
+    aff_path = write_sample(aff_sample, out_dir)
+    if recorder is not None:
+        vid = recorder.record_verdict(synth_pid, expect_affected=True, breakdown=aff_verdict)
+        recorder.record_sample(
+            aff_id, program_id=synth_pid, verdict_id=vid,
+            status=VexStatus.affected, justification=None,
+            held_out=False, json_path=aff_path,
+        )
+    log.info("admitted affected sample -> %s", aff_path)
+
+    _emit_obfuscations(
+        seed=seed,
+        sandbox=sandbox,
+        parent_sample_id=aff_id,
+        program_source=synth.app_py,
+        poc_body=synth.poc_body,
+        status=VexStatus.affected,
+        justification=None,
+        synth=synth,
+        out_dir=out_dir,
+        recorder=recorder,
+        run_id=run_id,
+        parent_program_id=synth_pid,
+    )
+
+    # Iterate over every mutation declared in the seed.
+    any_disagreement = False
+    for spec in seed.mutations:
+        log.info("applying mutation %s (target=%s)", spec.id, spec.target_justification.value)
+        try:
+            mut = apply_mutation(synth.app_py, spec, seed)
+        except ValueError as exc:
+            log.warning("mutation %s skipped: %s", spec.id, exc)
+            continue
+
+        log.info("verifying mutant as `not_affected` (j=%s)", spec.target_justification.value)
+        na_verdict = verify(
+            sandbox,
+            seed,
+            mut.new_source,
+            expect_affected=False,
+            justification=spec.target_justification,
+        )
+        log.info("V_spec: %s", na_verdict.v_spec.detail)
+        log.info("V_stat: %s", na_verdict.v_stat.detail)
+        log.info("V_dyn : %s", na_verdict.v_dyn.detail)
+
+        mut_pid = None
+        if recorder is not None:
+            mut_pid = recorder.record_program(
+                run_id, "mutate", seed=seed, source=mut.new_source,
+                poc_body=synth.poc_body, expect_affected=False,
+                justification=spec.target_justification,
+                parent_program_id=synth_pid,
+                transform=spec.id,
+            )
+
+        na_id = fresh_sample_id()
+        na_sample = make_sample(
+            seed=seed,
+            sample_id=na_id,
+            program_source=mut.new_source,
+            poc_body=synth.poc_body,
+            status=(VexStatus.not_affected if na_verdict.admitted else VexStatus.under_investigation),
+            justification=(spec.target_justification if na_verdict.admitted else None),
+            breakdown=na_verdict,
+            synth_model=synth.model,
+            synth_prompt_id=synth.prompt_id,
+            synth_backend=synth.backend,
+            mutation={
+                "from_sample_id": aff_id,
+                "transformation": spec.id,
+                "transformation_class": mut.transformation_class,
+                "target_justification": spec.target_justification.value,
+            },
+        )
+        na_path = write_sample(na_sample, out_dir)
+        na_status = VexStatus.not_affected if na_verdict.admitted else VexStatus.under_investigation
+        if recorder is not None:
+            vid = recorder.record_verdict(mut_pid, expect_affected=False, breakdown=na_verdict)
+            recorder.record_sample(
+                na_id, program_id=mut_pid, verdict_id=vid, status=na_status,
+                justification=(spec.target_justification if na_verdict.admitted else None),
+                held_out=False, json_path=na_path,
+            )
+        if na_verdict.admitted:
+            log.info("admitted not_affected/%s -> %s", spec.target_justification.value, na_path)
+            _emit_obfuscations(
+                seed=seed,
+                sandbox=sandbox,
+                parent_sample_id=na_id,
+                program_source=mut.new_source,
+                poc_body=synth.poc_body,
+                status=VexStatus.not_affected,
+                justification=spec.target_justification,
+                synth=synth,
+                out_dir=out_dir,
+                parent_mutation_id=spec.id,
+                recorder=recorder,
+                run_id=run_id,
+                parent_program_id=mut_pid,
+            )
+        else:
+            log.warning(
+                "mutant did not pass oracle, written as under_investigation -> %s",
+                na_path,
+            )
+            any_disagreement = True
+
+    if recorder is not None:
+        recorder.finish_run(run_id, "disagreement" if any_disagreement else "ok")
+
+    if any_disagreement:
+        sys.exit(2)
+
+
+def _emit_obfuscations(
+    *,
+    seed,
+    sandbox,
+    parent_sample_id: str,
+    program_source: str,
+    poc_body: str | None,
+    status: VexStatus,
+    justification: VexJustification | None,
+    synth,
+    out_dir: Path,
+    parent_mutation_id: str | None = None,
+    recorder=None,
+    run_id: str | None = None,
+    parent_program_id: str | None = None,
+) -> None:
+    """Produce a held-out obfuscated variant per registered obfuscator.
+
+    The obfuscated sample carries the parent's label/justification, but V
+    is re-run on the obfuscated source to *confirm* the semantics-preserving
+    rewrite kept that label: each admitted variant gets its own
+    fresh witness, and a rewrite that accidentally changed behavior is
+    recorded as a disagreement (under_investigation) instead of being
+    admitted on faith.
+    """
+    expect_affected = status == VexStatus.affected
+    for obf_id in supported_obfuscators():
+        try:
+            obf = apply_obfuscator(program_source, obf_id, salt=parent_sample_id)
+        except Exception as exc:
+            log.warning("obfuscator %s skipped for %s: %s", obf_id, parent_sample_id, exc)
+            continue
+        if obf.new_source == program_source:
+            log.debug("obfuscator %s was a no-op for %s; skipping", obf_id, parent_sample_id)
+            continue
+        # Re-verify the obfuscated program against the *parent's* label.
+        obf_verdict = verify(
+            sandbox,
+            seed,
+            obf.new_source,
+            expect_affected=expect_affected,
+            justification=None if expect_affected else justification,
+        )
+        admitted = obf_verdict.admitted
+        obf_pid = None
+        if recorder is not None:
+            obf_pid = recorder.record_program(
+                run_id, "obfuscate", seed=seed, source=obf.new_source,
+                poc_body=poc_body, expect_affected=expect_affected,
+                justification=None if expect_affected else justification,
+                parent_program_id=parent_program_id,
+                transform=obf.obfuscator_id,
+            )
+        obf_sample_id = fresh_sample_id()
+        obf_sample = make_sample(
+            seed=seed,
+            sample_id=obf_sample_id,
+            program_source=obf.new_source,
+            poc_body=poc_body,
+            status=(status if admitted else VexStatus.under_investigation),
+            justification=(justification if admitted else None),
+            breakdown=obf_verdict,
+            synth_model=synth.model,
+            synth_prompt_id=synth.prompt_id,
+            synth_backend=synth.backend,
+            obfuscation={
+                "parent_sample_id": parent_sample_id,
+                "obfuscator_id": obf.obfuscator_id,
+                "description": obf.description,
+                "parent_mutation_id": parent_mutation_id,
+                # True iff re-verification confirmed the rewrite kept the
+                # parent's label; False means the rewrite changed behavior and
+                # this variant is recorded as a disagreement.
+                "label_preserved": admitted,
+            },
+            held_out=True,
+        )
+        path = write_sample(obf_sample, out_dir)
+        if recorder is not None:
+            vid = recorder.record_verdict(obf_pid, expect_affected=expect_affected, breakdown=obf_verdict)
+            recorder.record_sample(
+                obf_sample_id, program_id=obf_pid, verdict_id=vid,
+                status=(status if admitted else VexStatus.under_investigation),
+                justification=(justification if admitted else None),
+                held_out=True, json_path=path,
+            )
+        if admitted:
+            log.info(
+                "admitted held-out obfuscation %s (parent=%s) -> %s",
+                obf.obfuscator_id, parent_sample_id, path,
+            )
+        else:
+            log.warning(
+                "obfuscation %s changed the label (parent=%s); recorded as disagreement -> %s",
+                obf.obfuscator_id, parent_sample_id, path,
+            )
+
+
+@main.group()
+def db() -> None:
+    """Inspect the program index DB."""
+
+
+def _db_conn(out_dir: Path):
+    db_path = Path(out_dir) / "vexds.db"
+    if not db_path.exists():
+        raise click.ClickException(f"no DB at {db_path}; run the pipeline with --db first")
+    return dbmod.connect(db_path)
+
+
+@db.command("stats")
+@click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True)
+def db_stats(out_dir: Path) -> None:
+    """Counts of seeds / runs / programs / verdicts / samples / replays."""
+    click.echo(json.dumps(dbmod.stats(_db_conn(out_dir)), indent=2))
+
+
+@db.command("programs")
+@click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True)
+@click.option("--run", "run_id", default=None, help="Filter to one run_id.")
+def db_programs(out_dir: Path, run_id: str | None) -> None:
+    """List stored programs (id, step, transform, admitted, path)."""
+    rows = dbmod.list_programs(_db_conn(out_dir), run_id)
+    for r in rows:
+        adm = {1: "admitted", 0: "disagree"}.get(r["admitted"], "-")
+        click.echo(f"{r['program_id']}  {r['step']:<9} {adm:<9} "
+                   f"{r['transform'] or '':<22} {r['repo_path']}")
+    click.echo(f"\n{len(rows)} program(s)")
+
+
+@db.command("show")
+@click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True)
+@click.argument("program_id")
+def db_show(out_dir: Path, program_id: str) -> None:
+    """Dump one program's row as JSON."""
+    row = dbmod.get_program(_db_conn(out_dir), program_id)
+    if row is None:
+        raise click.ClickException(f"unknown program_id: {program_id}")
+    click.echo(json.dumps(dict(row), indent=2))
+
+
+@main.command()
+@click.option("--dataset", type=click.Path(exists=True, path_type=Path), required=True,
+              help="Frozen, DB-backed dataset dir (e.g. datasets/rq1_run2).")
+@click.option("--tool", type=click.Choice(["semgrep", "codeql", "both"]), default="semgrep")
+@click.option("--db", "db_path", type=click.Path(path_type=Path), default=None,
+              help="DB path (default: <dataset>/vexds.db).")
+@click.option("--out", "out_path", type=click.Path(path_type=Path), default=None,
+              help="metrics json (default: experiments/relabel_metrics.json).")
+def relabel(dataset: Path, tool: str, db_path: Path | None, out_path: Path | None) -> None:
+    """Tool-disjoint independent re-labeler.
+
+    Re-verifies every admitted sample with Semgrep/CodeQL (disjoint from the
+    Bandit construction V_stat) and reports kappa. Thin wrapper over
+    experiments/run_relabel.py so the DB path resolution + caching are reused.
+    """
+    import sys as _sys
+
+    exp = Path(__file__).resolve().parents[2] / "experiments" / "run_relabel.py"
+    argv = ["--dataset", str(dataset), "--tool", tool]
+    if db_path is not None:
+        argv += ["--db", str(db_path)]
+    if out_path is not None:
+        argv += ["--out", str(out_path)]
+    old = _sys.argv
+    _sys.argv = [str(exp)] + argv
+    try:
+        import runpy
+        runpy.run_path(str(exp), run_name="__main__")
+    finally:
+        _sys.argv = old
+
+
+@main.command()
+@click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True)
+@click.argument("program_id")
+def replay(out_dir: Path, program_id: str) -> None:
+    """Rebuild and re-run a stored program in an isolated Docker harness."""
+    _setup_logging(False)
+    conn = _db_conn(out_dir)
+    try:
+        result = replaymod.replay_program(conn, program_id, base_dir=Path(out_dir))
+    except replaymod.ReplayError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

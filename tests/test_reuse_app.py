@@ -17,7 +17,6 @@ the default `make test`. They cover:
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
 from contextlib import contextmanager
@@ -29,11 +28,8 @@ import pytest
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent
 
-_spec = importlib.util.spec_from_file_location(
-    "run_rq1", REPO_ROOT / "experiments" / "run_rq1.py")
-run_rq1 = importlib.util.module_from_spec(_spec)
-sys.modules["run_rq1"] = run_rq1
-_spec.loader.exec_module(run_rq1)
+from vexds.build import run as run_rq1  # noqa: E402
+
 run_rq1.SEEDS_DIR = HERE / "fixtures" / "seeds"
 
 SEED_ID = "pyyaml-cve-2020-14343-transitive"
