@@ -32,7 +32,7 @@ from vexds.verify import verify
 
 
 HERE = Path(__file__).resolve().parent
-REPO_ROOT = HERE.parent
+REPO_ROOT = HERE.parents[1]
 SEED_STDIN = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cli_stdin_cve_2020_14343.yaml"
 SEED_FILE = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cli_file_cve_2020_14343.yaml"
 

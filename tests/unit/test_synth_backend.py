@@ -23,7 +23,7 @@ from vexds.spec.models import load_seed
 
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
-REPO_ROOT = HERE.parent
+REPO_ROOT = HERE.parents[1]
 SEED_PATH = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
 
 

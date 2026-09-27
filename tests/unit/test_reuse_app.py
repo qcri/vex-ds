@@ -26,11 +26,11 @@ from types import SimpleNamespace
 import pytest
 
 HERE = Path(__file__).resolve().parent
-REPO_ROOT = HERE.parent
+REPO_ROOT = HERE.parents[1]
 
 from vexds.build import run as run_rq1  # noqa: E402
 
-run_rq1.SEEDS_DIR = HERE / "fixtures" / "seeds"
+run_rq1.SEEDS_DIR = HERE.parent / "fixtures" / "seeds"
 
 SEED_ID = "pyyaml-cve-2020-14343-transitive"
 

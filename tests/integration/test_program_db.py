@@ -28,7 +28,7 @@ from vexds.verify import (
 
 
 HERE = Path(__file__).resolve().parent
-SEED_PATH = HERE / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
+SEED_PATH = HERE.parent / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
 
 APP = "import yaml\nyaml.load(open('x').read(), Loader=yaml.Loader)\n"
 POC = "!!python/object/apply:os.system [\"touch /tmp/m\"]\n"
@@ -139,7 +139,7 @@ def test_no_poc_omits_poc_file(tmp_path):
 # is caught. Earlier tests hand-pass `transform=...`, which masked a bug where
 # the mutate branch stored the generic tier string ("T_Delta") for every mutant
 # instead of the specific mutation id (spec.id, e.g. vcnp_remove_yaml_load).
-EXAMPLE = HERE / "fixtures" / "programs" / "handcrafted"
+EXAMPLE = HERE.parent / "fixtures" / "programs" / "handcrafted"
 
 
 @pytest.mark.slow

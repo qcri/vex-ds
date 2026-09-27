@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 from vexds.build.mutate import _apply_constant_arg, _tainted_names  # noqa: E402
 from vexds.spec.models import VulnLocation  # noqa: E402

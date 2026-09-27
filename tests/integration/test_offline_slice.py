@@ -27,7 +27,7 @@ from vexds.build.writer import fresh_sample_id, make_sample
 
 
 HERE = Path(__file__).resolve().parent
-REPO_ROOT = HERE.parent
+REPO_ROOT = HERE.parents[1]
 SEED_PATH = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
 
 HAND_CRAFTED_VULN_APP = '''\

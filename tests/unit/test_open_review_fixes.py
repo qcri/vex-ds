@@ -38,7 +38,7 @@ from vexds.verify.boundary import boundary_query, translate_sink
 
 
 HERE = Path(__file__).resolve().parent
-REPO_ROOT = HERE.parent
+REPO_ROOT = HERE.parents[1]
 
 
 # --------------------------------------------------------------------------
