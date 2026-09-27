@@ -16,6 +16,10 @@ dependencies = [
     "tree-sitter-python>=0.25.0",
 ]
 
+[project.optional-dependencies]
+# Claude via Azure AI Foundry for the Synth stage (ANTHROPIC_FOUNDRY_API_KEY/_RESOURCE).
+foundry = ["anthropic>=0.60"]
+
 [project.scripts]
 vexds = "vexds.cli:main"
 
