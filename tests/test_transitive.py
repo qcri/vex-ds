@@ -40,7 +40,7 @@ import libcst as cst
 
 
 HERE = Path(__file__).resolve().parent
-SEEDS_DIR = HERE.parent / "seeds"
+SEEDS_DIR = HERE / "fixtures" / "seeds"
 
 # App 2 shape from FINDINGS: calls the M-wrapper, never names banks/Prompt/jinja2.
 TRANSITIVE_APP = '''\

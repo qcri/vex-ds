@@ -33,8 +33,8 @@ from vexds.verify import verify
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent
-SEED_STDIN = REPO_ROOT / "seeds" / "pyyaml_cli_stdin_cve_2020_14343.yaml"
-SEED_FILE = REPO_ROOT / "seeds" / "pyyaml_cli_file_cve_2020_14343.yaml"
+SEED_STDIN = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cli_stdin_cve_2020_14343.yaml"
+SEED_FILE = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cli_file_cve_2020_14343.yaml"
 
 # ---- hand-crafted CLI driver apps (what Synth is meant to emit) ------------
 
@@ -227,7 +227,7 @@ HTTP_POC = '!!python/object/apply:os.system ["touch /tmp/vexds_pwned"]\n'
 def test_http_transport_golden_parity():
     """The default (http) transport still admits the affected pyyaml app,
     unchanged by the CLI-transport work."""
-    seed = load_seed(REPO_ROOT / "seeds" / "pyyaml_cve_2020_14343.yaml")
+    seed = load_seed(REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml")
     assert seed.synth.poc.transport == "http"
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.body").write_text(HTTP_POC)

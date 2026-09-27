@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import shutil
 import sqlite3
 import statistics
@@ -110,10 +111,19 @@ DEFAULT_COST_IN = 15.0
 DEFAULT_COST_OUT = 75.0
 
 
+# Where seed YAMLs are looked up by id. A seed set belongs to a dataset spec,
+# not to the framework, so this is set per run (--seeds-dir / VEXDS_SEEDS_DIR).
+SEEDS_DIR = Path(os.environ.get("VEXDS_SEEDS_DIR", "seeds"))
+
+
 def _seed_path(seed_id: str) -> Path:
-    p = REPO_ROOT / "seeds" / f"{seed_id.replace('-', '_')}.yaml"
+    """Resolve a seed id (or a direct path to a seed .yaml) to its file."""
+    direct = Path(seed_id)
+    if direct.suffix in (".yaml", ".yml") and direct.exists():
+        return direct
+    p = SEEDS_DIR / f"{seed_id.replace('-', '_')}.yaml"
     if not p.exists():
-        alt = REPO_ROOT / "seeds" / f"{seed_id}.yaml"
+        alt = SEEDS_DIR / f"{seed_id}.yaml"
         p = alt if alt.exists() else p
     return p
 

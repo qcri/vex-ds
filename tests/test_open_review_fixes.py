@@ -270,8 +270,8 @@ def test_b3_local_lookalike_is_not_credited(tmp_path):
 # CR-1 / CR-2: materialize() archives poc.py + full-closure replay context
 # --------------------------------------------------------------------------
 
-TRANSITIVE_SEED = REPO_ROOT / "seeds" / "banks_cve_2026_44209_transitive.yaml"
-DIRECT_SEED = REPO_ROOT / "seeds" / "pyyaml_cve_2020_14343.yaml"
+TRANSITIVE_SEED = REPO_ROOT / "tests" / "fixtures" / "seeds" / "banks_cve_2026_44209_transitive.yaml"
+DIRECT_SEED = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
 
 
 def _materialize(seed_path: Path, tmp_path: Path) -> Path:

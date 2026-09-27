@@ -24,7 +24,7 @@ from vexds.models import load_seed
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent
-SEED_PATH = REPO_ROOT / "seeds" / "pyyaml_cve_2020_14343.yaml"
+SEED_PATH = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
 
 
 # All synth-env vars the tests should be able to control. Listed here so

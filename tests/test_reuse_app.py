@@ -34,6 +34,7 @@ _spec = importlib.util.spec_from_file_location(
 run_rq1 = importlib.util.module_from_spec(_spec)
 sys.modules["run_rq1"] = run_rq1
 _spec.loader.exec_module(run_rq1)
+run_rq1.SEEDS_DIR = HERE / "fixtures" / "seeds"
 
 SEED_ID = "pyyaml-cve-2020-14343-transitive"
 

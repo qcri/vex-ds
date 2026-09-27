@@ -29,7 +29,7 @@ from vexds.models import load_seed
 import pysa_relabel as pr  # noqa: E402
 import run_relabel as rr  # noqa: E402
 
-SEEDS_DIR = REPO / "seeds"
+SEEDS_DIR = REPO / "tests" / "fixtures" / "seeds"
 PYYAML_TRANSITIVE = SEEDS_DIR / "pyyaml_cve_2020_14343_transitive.yaml"
 PYYAML_DIRECT = SEEDS_DIR / "pyyaml_cve_2020_14343.yaml"
 
