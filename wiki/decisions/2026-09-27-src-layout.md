@@ -56,7 +56,12 @@ parent directories. See [[repo-restructure]] for the full problem list.
 - All 142 tests pass, the Docker ones on freshly built v0.2.0 images.
 - `vexds build` on the pyyaml transitive fixture seed admits 8 of 8 samples
   (1 affected, 3 not_affected, 4 held-out) and `vexds replay` reproduces a mutant's verdict.
-- Compared against the pre-refactor code on the same seed: see "Baseline comparison" below.
+- **Baseline comparison.** The pre-refactor code (commit ff7bdb1, fresh images) and the
+  refactored code were each run on the pyyaml transitive fixture seed. Both give the same
+  8 samples (status, justification, held-out), the same 8 verdict tuples, and byte-identical
+  source for the synthesized program and all 3 mutants. Obfuscated programs differ only in
+  the rename suffix, which is salted with the random sample id in both versions. Harness
+  files differ only in import paths and the versioned image tag.
 
 ## Not done (still open)
 
