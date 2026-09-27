@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS relabels (
 -- RAWR/confusion matrix) are a pure DB read and re-runs are cheap. The
 -- construction (ground-truth) label is denormalized here so scoring needs only
 -- this table. `mapped_*` are the PRE-REGISTERED CISA mapping applied to NAT's
--- raw output vocab (see experiments/cisa_mapping.json); out-of-vocab -> 'Off'.
+-- raw output vocab (see resources/cisa_mapping.json); out-of-vocab -> 'Off'.
 -- Cache key: (sample_id, generator, generator_model, nat_version).
 -- Additive + IF NOT EXISTS => existing DBs upgrade transparently on connect().
 CREATE TABLE IF NOT EXISTS generator_verdicts (
@@ -181,7 +181,7 @@ CREATE TABLE IF NOT EXISTS generator_verdicts (
     created_at    TEXT
 );
 
--- Transitive-synth CodeQL V_stat SHADOW mode (docs/DECISION-vstat-shadow-mode.md).
+-- Transitive-synth CodeQL V_stat SHADOW mode (wiki/raw/v3-docs/DECISION-vstat-shadow-mode.md).
 -- One row per seed per shadow batch. V_dyn `require_library_reach` is the admission
 -- gate (`admitted`); CodeQL app->L is recorded ADVISORY (`codeql_app_to_L`, never
 -- gates). `would_admit_hard_gate` = admitted AND codeql path, i.e. what a future hard
@@ -656,7 +656,7 @@ class Recorder:
         verifier_model: str | None,
         evidence: dict,
     ) -> int:
-        """Persist one shadow-mode verdict (docs/DECISION-vstat-shadow-mode.md).
+        """Persist one shadow-mode verdict (wiki/raw/v3-docs/DECISION-vstat-shadow-mode.md).
 
         `admitted` is V_dyn faithful AND (v_spec_ok when known) -- CodeQL is
         recorded but does NOT gate. `would_admit_hard_gate` = admitted AND CodeQL

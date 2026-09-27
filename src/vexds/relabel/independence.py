@@ -10,7 +10,7 @@ re-verdict is not just the construction tool agreeing with itself.
 This module states, per verifier stage, the construction tool vs. the disjoint
 re-labeler tool; and per justification, which stage is decisive and how strong
 the resulting independence is. `label_validity_table.py` renders it (Markdown +
-LaTeX) against a dataset's real kappa numbers; `docs/RELABELER-TOOLS.md` is the
+LaTeX) against a dataset's real kappa numbers; `wiki/raw/v3-docs/RELABELER-TOOLS.md` is the
 prose. Keep the three in sync by editing HERE only.
 
 Independence classes (the memo's vocabulary):

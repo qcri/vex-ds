@@ -4,13 +4,13 @@
  *              _v_stat_codeql). Reports a tainted data flow from a
  *              remote/CLI/env source to a call of the seed's
  *              `cve.location.fq_call` symbol. Formerly shipped as
- *              tools/relabel-rules/codeql/RelabelTaint.ql and dual-used by the
+ *              resources/rules/codeql/RelabelTaint.ql (retired) and dual-used by the
  *              CodeQL re-labeler; relocated + renamed per PR #7 review A4 --
  *              CodeQL is the engine that CONSTRUCTS the transitive cohort's
  *              labels, so it must never double as the "independent" re-labeler
  *              (kappa against itself is tautological). The independent
  *              re-labeler for the transitive cohort is Pysa
- *              (experiments/pysa_relabel.py).
+ *              (vexds/relabel/pysa.py).
  * @kind path-problem
  * @id vexds/vstat-taint
  * @problem.severity error

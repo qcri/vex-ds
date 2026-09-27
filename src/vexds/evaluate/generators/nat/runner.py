@@ -14,15 +14,15 @@ the input builder emits resolve inside the container. `.tmp/output.json` is
 readable back on the host through the blueprint's own `./:/workspace` mount.
 
 The LLM/embedder are chosen entirely by the generator's registry `env` block
-(e.g. GLM base + model), merged over the secrets in generators/nat/.env
+(e.g. GLM base + model), merged over the secrets in configs/nat/.env
 (NVIDIA_API_KEY = your GLM key, NVD_API_KEY, SERPAPI_API_KEY). Nothing about the
 model is hard-coded here.
 
 CLI (standalone, for debugging):
-    python generators/nat/runner.py --generator nat-glm up
-    python generators/nat/runner.py --generator nat-glm --dataset datasets/rq1_llm_synth_final \
+    vexds nat up --generator nat-glm
+    vexds nat run --generator nat-glm --dataset datasets/rq1_llm_synth_final \
         run --input data/vexds/_inputs/<sid>.json
-    python generators/nat/runner.py --generator nat-glm plan   # print commands, run nothing
+    vexds nat plan --generator nat-glm   # print commands, run nothing
 """
 
 from __future__ import annotations
@@ -139,7 +139,7 @@ class NatDockerRunner:
     # ── environment ───────────────────────────────────────────────────────────
 
     def build_env(self) -> dict[str, str]:
-        """os.environ  <  generators/nat/.env (secrets)  <  registry env (wiring).
+        """os.environ  <  configs/nat/.env (secrets)  <  registry env (wiring).
 
         Also exports VEXDS_NAT_WORKSPACE so the compose override can interpolate
         the bind-mount source. The registry env wins over the .env so a stale
@@ -184,7 +184,7 @@ class NatDockerRunner:
                 f"blueprint dir missing: {self.blueprint}\n"
                 f"    -> add the submodule (Phase 0): git submodule add "
                 f"https://github.com/NVIDIA-AI-Blueprints/vulnerability-analysis "
-                f"generators/nat/vuln-analysis")
+                f"third_party/nat-vuln-analysis")
         elif not self.base_compose.exists():
             problems.append(f"no docker-compose.yml under {self.blueprint} "
                             f"(submodule not initialized? run `git submodule update --init`)")
@@ -193,7 +193,7 @@ class NatDockerRunner:
         if not self.workspace.is_dir():
             problems.append(
                 f"no staged workspace at {self.workspace}\n"
-                f"    -> build inputs first: python experiments/build_inputs_vexds.py "
+                f"    -> build inputs first: vexds nat inputs "
                 f"--dataset {self.dataset}")
         env = load_env_file(ENV_FILE)
         # NVIDIA_API_KEY drives the embedder; NVD/SERPAPI drive intel tools; and a
@@ -211,7 +211,7 @@ class NatDockerRunner:
         }
         for key in required:
             if not env.get(key) and not os.environ.get(key):
-                problems.append(f"{key} not set (generators/nat/.env or environment) "
+                problems.append(f"{key} not set (configs/nat/.env or environment) "
                                 f"— NAT needs it for {roles.get(key, 'the workflow')}")
         if problems:
             raise SystemExit("NAT runner preflight failed:\n  - " + "\n  - ".join(problems))
@@ -419,16 +419,16 @@ class NatDockerRunner:
         ]
 
 
-def _cli() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--generator", default=None, help="registry key (default: registry 'default')")
-    ap.add_argument("--dataset", type=Path, default=REPO_ROOT / "datasets" / "rq1_llm_synth_final")
+    ap.add_argument("--dataset", type=Path, required=True)
     ap.add_argument("--blueprint", type=Path, default=None)
     ap.add_argument("cmd", choices=["plan", "preflight", "up", "down", "run"])
     ap.add_argument("--input", help="container input relpath for `run` "
                                     "(e.g. data/vexds/_inputs/<sid>.json)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)-5s %(name)s :: %(message)s")
 
     spec = load_generator(args.generator)
@@ -461,4 +461,4 @@ def _cli() -> None:
 
 
 if __name__ == "__main__":
-    _cli()
+    main()

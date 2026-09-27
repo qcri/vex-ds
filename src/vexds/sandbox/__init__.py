@@ -28,7 +28,7 @@ if False:  # typing only; avoids a runtime import cycle with models
     from vexds.spec.models import AppSpec
 
 
-# Repo root: pipeline/vexds/sandbox.py -> ../../.
+# Repo root: vexds/sandbox/__init__.py -> ../../.
 from vexds.paths import REPO_ROOT  # noqa: E402
 
 
@@ -105,7 +105,7 @@ class Sandbox:
     # in-process branch against /usr/local + /app inside the container.
     backend: str = "host"
     docker_image: str | None = None
-    # Set on the transitive/real-app path (docs/HANDOFF-full-closure-sandbox.md):
+    # Set on the transitive/real-app path (wiki/raw/v3-docs/HANDOFF-full-closure-sandbox.md):
     # the app whose pinned closure this sandbox stood up. None => single-purl seed.
     app_spec: "AppSpec | None" = None
 

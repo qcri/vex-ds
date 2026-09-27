@@ -1,4 +1,4 @@
-"""V_dyn CLI-transport tests (docs/HANDOFF-vdyn-cli-entrypoints.md).
+"""V_dyn CLI-transport tests (wiki/raw/v3-docs/HANDOFF-vdyn-cli-entrypoints.md).
 
 Proves the new non-HTTP payload channels end-to-end against the real oracle,
 using PyYAML 5.3.1 (CVE-2020-14343) so the per-CVE venv is the one the HTTP

@@ -5,7 +5,7 @@
 # the canonical map consulted when CWE clustering needs to be made
 # explicit (e.g. for the coverage matrix M : Category x J x Lambda).
 #
-# Categories currently defined in pipeline/vexds/models.py::VulnCategory:
+# Categories currently defined in vexds/spec/models.py::VulnCategory:
 #   taint_style       -- external source flows to an unsanitized location
 #   deserialization   -- the only mitigation is a safer parser
 

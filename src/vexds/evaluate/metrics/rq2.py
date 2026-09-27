@@ -20,11 +20,11 @@ Writes <dataset>/rq2_metrics.json (canonical RQ2) or <dataset>/rq3_metrics.json
 (--both / --held-out RQ3 marginal scopes), so the RQ2 and RQ3 results live with
 the dataset and never overwrite each other. Override with --out. For the FULL
 RQ3 result (marginal scopes + the paired flip rate + McNemar) run
-experiments/rq3_metrics.py, which orchestrates this module and rq3_flips.py.
+vexds/evaluate/metrics/rq3.py, which orchestrates this module and rq3_flips.py.
 
 Usage:
-    python experiments/rq2_metrics.py --dataset datasets/rq1_llm_synth_final
-    python experiments/rq2_metrics.py --dataset datasets/rq1_llm_synth_final --both  # RQ3 scopes
+    vexds report rq2 --dataset datasets/rq1_llm_synth_final
+    vexds report rq2 --dataset datasets/rq1_llm_synth_final --both  # RQ3 scopes
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ from vexds.evaluate.generators.registry import load_generator  # noqa: E402
 
 from vexds.evaluate.stats import rate, wilson_ci  # noqa: E402,F401  (shared implementation)
 
-# Generator identity comes from generators/registry.yml (--generator), never
+# Generator identity comes from configs/generators.yml (--generator), never
 # hard-coded, so RQ2/RQ3 metrics for GLM read the GLM rows and land in a distinct
 # file, ALONGSIDE the frozen qwen numbers. rq3_flips imports resolve_spec below.
 
@@ -269,11 +269,11 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
     return out_path
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", type=Path,
-                    default=REPO_ROOT / "datasets" / "rq1_llm_synth_final")
+                    required=True)
     ap.add_argument("--held-out", action="store_true",
                     help="score the held-out (obfuscated) partition instead of canonical (RQ3)")
     ap.add_argument("--both", action="store_true",
@@ -284,7 +284,7 @@ def main() -> None:
                     help="metrics json (default: <dataset>/rq2_metrics[.<suffix>].json for "
                          "canonical, rq3_metrics[.<suffix>].json for --both/--held-out; the "
                          "per-generator suffix keeps runs alongside each other)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     mode = "both" if args.both else ("held_out" if args.held_out else "canonical")
     write_metrics(args.dataset, mode=mode, out=args.out, spec=resolve_spec(args.generator))
 

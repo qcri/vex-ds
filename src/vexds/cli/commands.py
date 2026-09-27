@@ -1,0 +1,93 @@
+"""Module-backed `vexds` subcommands.
+
+Each command hands its arguments, untouched, to the argparse `main(argv)` of
+the module that implements it, so `vexds <cmd> --help` shows that module's own
+options. The table below is the whole command surface besides `run`, `db` and
+`replay` (defined in vexds.cli).
+"""
+
+from __future__ import annotations
+
+import importlib
+import sys
+
+import click
+
+# group -> [(command, "module:function [fixed trailing args]", one-line help)]
+COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
+    None: [
+        ("build", "vexds.build.run:main",
+         "Build a dataset: synthesize, verify, mutate and obfuscate every seed."),
+        ("reaggregate", "vexds.build.reaggregate:main",
+         "Recompute a dataset's build metrics from its per-seed metrics.json."),
+        ("score", "vexds.evaluate.score:main",
+         "Score a VEX generator (from configs/generators.yml) over a dataset."),
+    ],
+    "relabel": [
+        ("direct", "vexds.relabel.direct:main",
+         "Semgrep/OpenGrep re-labeler for direct-import samples, plus kappa."),
+        ("pysa", "vexds.relabel.pysa:main",
+         "Pysa re-labeler for transitive samples, plus kappa."),
+        ("pysa-report", "vexds.relabel.pysa_report:main",
+         "Per-seed breakdown of a Pysa re-label run (reads the DB)."),
+        ("validity-table", "vexds.relabel.validity_table:main",
+         "Label-validity table per justification (Markdown or LaTeX)."),
+    ],
+    "report": [
+        ("rq1", "vexds.evaluate.metrics.rq1:main", "RQ1 table + FROZEN.json from a built dataset."),
+        ("rq2", "vexds.evaluate.metrics.rq2:main", "RQ2 generator metrics from stored verdicts."),
+        ("rq3", "vexds.evaluate.metrics.rq3:main", "RQ3 obfuscation robustness (scopes + paired flips)."),
+        ("rq3-flips", "vexds.evaluate.metrics.rq3_flips:main", "RQ3 paired flips and McNemar only."),
+        ("realism", "vexds.evaluate.metrics.realism:main", "Structural realism metrics, synthetic vs real programs."),
+    ],
+    "nat": [
+        ("plan", "vexds.evaluate.generators.nat.runner:main plan",
+         "Print the docker/nat commands a run would issue (no Docker needed)."),
+        ("preflight", "vexds.evaluate.generators.nat.runner:main preflight", "Check NAT prerequisites."),
+        ("up", "vexds.evaluate.generators.nat.runner:main up", "Bring the NAT Docker stack up."),
+        ("down", "vexds.evaluate.generators.nat.runner:main down", "Take the NAT Docker stack down."),
+        ("run", "vexds.evaluate.generators.nat.runner:main run", "Run NAT on one staged input (--input)."),
+        ("inputs", "vexds.evaluate.inputs:main", "Build NAT input JSONs for a dataset's samples."),
+    ],
+}
+
+GROUP_HELP = {
+    "relabel": "Independent, tool-disjoint re-labelers (label validity).",
+    "report": "Metrics and tables computed from a dataset (no LLM or analyzer calls).",
+    "nat": "NVIDIA NAT generator: Docker stack and input building.",
+}
+
+
+def _passthrough(name: str, target: str, help_text: str, prog: str) -> click.Command:
+    @click.command(
+        name,
+        help=help_text + f"\n\nAll options belong to {target.split(':')[0]}; run `{prog} --help`.",
+        short_help=help_text,
+        add_help_option=False,
+        context_settings={"ignore_unknown_options": True, "allow_extra_args": True},
+    )
+    @click.argument("args", nargs=-1, type=click.UNPROCESSED)
+    def cmd(args: tuple[str, ...]) -> None:
+        ref, *fixed = target.split()
+        mod_name, func = ref.split(":")
+        fn = getattr(importlib.import_module(mod_name), func)
+        old = sys.argv[0]
+        sys.argv[0] = prog  # argparse uses it as the usage prefix
+        try:
+            fn(list(args) + fixed)
+        finally:
+            sys.argv[0] = old
+
+    return cmd
+
+
+def register(main: click.Group) -> None:
+    for group, entries in COMMANDS.items():
+        if group is None:
+            parent, prefix = main, "vexds"
+        else:
+            parent = click.Group(group, help=GROUP_HELP[group])
+            main.add_command(parent)
+            prefix = f"vexds {group}"
+        for name, target, help_text in entries:
+            parent.add_command(_passthrough(name, target, help_text, f"{prefix} {name}"))

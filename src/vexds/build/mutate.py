@@ -647,7 +647,7 @@ def _ensure_module_import(tree: cst.Module, dotted_module: str) -> cst.Module:
 # `run(quote(cmd), shell=True)`. The interpolated case,
 # `run(f"ls {quote(user)}", shell=True)`, needs intra-expression dataflow and is
 # closer to V_stat's job; it is deliberately out of scope here (see
-# docs/NOTE-mutation-reference.md).
+# wiki/raw/v3-docs/NOTE-mutation-reference.md).
 #
 # Which arguments count as tainted comes from the SHARED `_tainted_names`, so
 # Mut and V_spec cannot disagree about what had to be sanitized.

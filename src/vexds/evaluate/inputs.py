@@ -30,9 +30,9 @@ By default builds CANONICAL samples only (held_out=0) for RQ2. Pass
 (same code path — structured so RQ3 reuses this unchanged).
 
 Usage:
-    python experiments/build_inputs_vexds.py --dataset datasets/rq1_run2
-    python experiments/build_inputs_vexds.py --dataset datasets/rq1_run2 --sample-id vexds-...
-    python experiments/build_inputs_vexds.py --dataset datasets/rq1_run2 --include-held-out
+    vexds nat inputs --dataset datasets/rq1_run2
+    vexds nat inputs --dataset datasets/rq1_run2 --sample-id vexds-...
+    vexds nat inputs --dataset datasets/rq1_run2 --include-held-out
 """
 
 from __future__ import annotations
@@ -282,15 +282,15 @@ def build_all(dataset: Path, *, include_held_out: bool = False,
     return [prepare_sample(s, dataset) for s in samples]
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", type=Path,
-                    default=REPO_ROOT / "datasets" / "rq1_llm_synth_final")
+                    required=True)
     ap.add_argument("--include-held-out", action="store_true",
                     help="also build the obfuscated held-out samples (RQ3)")
     ap.add_argument("--sample-id", help="build only this one sample (smoke test)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     prepared = build_all(args.dataset, include_held_out=args.include_held_out,
                          sample_id=args.sample_id)

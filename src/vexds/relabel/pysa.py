@@ -32,8 +32,8 @@ Per sample (a materialized closure `app.py` + wrapper package M):
 Then kappa (binary + per-justification) + teeth-rate from stored rows.
 
 Which tool re-checks which label, and how independent it is, is documented in
-`docs/RELABELER-TOOLS.md` and encoded in `experiments/relabel_independence.py`
-(rendered by `experiments/label_validity_table.py`). Pysa is the disjoint
+`wiki/raw/v3-docs/RELABELER-TOOLS.md` and encoded in `vexds/relabel/independence.py`
+(rendered by `vexds/relabel/validity_table.py`). Pysa is the disjoint
 V_stat engine for the transitive cohort (engine-disjoint vs the CodeQL
 construction); the not_present / not_in_path cells are a structural `ast`
 re-scan (structural-disjoint only) -- see `infer_label`.
@@ -47,10 +47,10 @@ Usage:
     # in the container (recommended; mounts the per-CVE venvs for sink modeling)
     docker run --rm -v "$PWD/datasets/rq1_llm_synth_final:/data" \
         -v "$PWD/.venvs:/work/.venvs:ro" \
-        vexds-relabel:all experiments/pysa_relabel.py --dataset /data
+        vexds-relabel:all vexds/relabel/pysa.py --dataset /data
     # on the author's host
-    .venv-host/bin/python experiments/pysa_relabel.py --dataset datasets/rq1_llm_synth_final
-    .venv-host/bin/python experiments/pysa_relabel.py --dataset datasets/rq1_llm_synth_final --seeds pyyaml
+    vexds relabel pysa --dataset datasets/rq1_llm_synth_final
+    vexds relabel pysa --dataset datasets/rq1_llm_synth_final --seeds pyyaml
 """
 
 from __future__ import annotations
@@ -496,7 +496,7 @@ def _stage_closure(prog: Path, proj: Path) -> None:
 # --------------------------------------------------------------------------
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dataset", required=True, type=Path)
     ap.add_argument("--seeds", default=None,
@@ -509,7 +509,7 @@ def main() -> None:
                          "+ ruleset_hash recorded in the existing metrics JSON. Use "
                          "after compute_metrics gains fields, to refresh the artifact "
                          "without re-analysis.")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     db_path = args.dataset / "vexds.db"

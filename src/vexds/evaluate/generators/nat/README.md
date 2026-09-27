@@ -6,7 +6,7 @@ registry points it at (currently **GLM**). It replaces the old dependency on the
 author's external `Benchmark-POC` checkout.
 
 ```
-generators/
+vexds/evaluate/generators/
   registry.yml               which generators we score, and how (the "clean choosing")
   registry.py                loader -> GeneratorSpec
   nat/
@@ -21,11 +21,11 @@ generators/
 
 1. **Get the blueprint** (pinned submodule):
    ```bash
-   git submodule update --init generators/nat/vuln-analysis
+   git submodule update --init third_party/nat-vuln-analysis
    ```
 2. **Secrets** — copy the template and fill in keys:
    ```bash
-   cp generators/nat/.env.example generators/nat/.env
+   cp configs/nat/.env.example configs/nat/.env
    ```
    nat-glm uses **two separate LLM/embedder keys** (different endpoints):
    - `OPENAI_API_KEY` = your **GLM / Z.ai** key (`{API Key ID}.{secret}`, whole string) — the LLM.
@@ -51,14 +51,14 @@ make rq3 GEN=nat-glm              # held-out sweep + paired flips + McNemar
 ```
 
 Under the hood each sample is:
-`experiments/build_inputs_vexds.py` stages a clean copy of the program →
+`vexds/evaluate/inputs.py` stages a clean copy of the program →
 `NatDockerRunner` runs `docker compose exec vuln-analysis nat run
 --config_file=configs/config.yml --input_file=data/vexds/_inputs/<sid>.json` →
 parses `.tmp/output.json` → applies the frozen CISA mapping → records the verdict.
 
 To see the exact commands without running anything:
 ```bash
-python generators/nat/runner.py --generator nat-glm plan
+vexds nat plan --generator nat-glm
 ```
 
 ## What the generator sees (and does not)
@@ -75,7 +75,7 @@ must never reach the generator. The truth label lives in a host-only sidecar
 
 ## Choosing the model (registry)
 
-`generators/registry.yml` is the single place model choice lives. The GLM entry:
+`configs/generators.yml` is the single place model choice lives. The GLM entry:
 
 ```yaml
 nat-glm:

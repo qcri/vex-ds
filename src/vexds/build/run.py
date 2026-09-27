@@ -21,9 +21,9 @@ handcrafted programs). It reuses the same verify/mutate/obfuscate/writer
 primitives so the on-disk sample schema is identical.
 
 Usage:
-    python experiments/run_rq1.py --out datasets/rq1_run1
-    python experiments/run_rq1.py --out /tmp/rq1_smoke --limit 1
-    python experiments/run_rq1.py --out d --seeds smolagents-cve-2025-14931,llm-cve-2026-31236
+    vexds build --out datasets/rq1_run1
+    vexds build --out /tmp/rq1_smoke --limit 1
+    vexds build --out d --seeds smolagents-cve-2025-14931,llm-cve-2026-31236
 """
 
 from __future__ import annotations
@@ -35,7 +35,6 @@ import os
 import shutil
 import sqlite3
 import statistics
-import sys
 import time
 from pathlib import Path
 
@@ -73,35 +72,12 @@ log = logging.getLogger("rq1")
 # not exploitable on PyYAML 6.x). llm was RETAINED: its run-3 failure was the
 # TCPServer TIME_WAIT port race (now fixed in verify.py/sandbox.py), not the
 # exec mutation.
-# Legacy direct-import cohort (7 seeds; sink called directly in app.py). Kept for
-# re-running the frozen direct-import dataset (rq1_run5). Pass via --seeds.
-DIRECT_SEEDS = [
-    "smolagents-cve-2025-14931",
-    "mlflow-cve-2025-15379",
-    "kubectl-mcp-tool-cve-2025-65719",
-    "docling-core-cve-2026-24009",
-    "redshift-connector-cve-2026-8838",
-    "llm-cve-2026-31236",
-    "python-statemachine-cve-2026-47103",
-]
+def discover_seeds(seeds_dir: Path) -> list[str]:
+    """Every seed in a seed directory, by file stem (the dataset's seed set).
 
-# Canonical transitive cohort (10 seeds; P -> M -> L). Use with --synthesize for
-# the LLM-synth build, or without for the hand-curated fixtures. See docs/PIPELINE.md.
-TRANSITIVE_SEEDS = [
-    "ai-prompter-cve-2026-10478-transitive",
-    "banks-cve-2026-44209-transitive",
-    "giskard-agents-cve-2026-34172-transitive",
-    "monai-cve-2025-58757-transitive",
-    "ply-cve-2025-56005-transitive",
-    "pyjwt-cve-2026-48522-transitive",
-    "pyyaml-cve-2020-14343-transitive",
-    "snorkel-cve-2026-31223-transitive",
-    "terminal-controller-cve-2025-61492-transitive",
-    "utcp-cli-cve-2026-45369-transitive",
-]
-
-# Default = the canonical transitive cohort (matches --seeds help "all 10").
-DEFAULT_SEEDS = TRANSITIVE_SEEDS
+    The framework ships no seeds; a seed set belongs to a dataset spec.
+    """
+    return sorted(p.stem for p in seeds_dir.glob("*.yaml"))
 
 # $ per million tokens. Recorded in the output so the rate is transparent and
 # the $ figures can be recomputed under a different price. Override via env or
@@ -762,12 +738,16 @@ def aggregate(per_seed: list[dict], cost_in, cost_out) -> dict:
     }
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--seeds", default=None,
-                    help="comma-separated seed ids (default: the 10 transitive seeds)")
+                    help="comma-separated seed ids or seed .yaml paths "
+                         "(default: every *.yaml in --seeds-dir)")
+    ap.add_argument("--seeds-dir", type=Path, default=None,
+                    help="directory holding the seed .yaml files "
+                         "(default: $VEXDS_SEEDS_DIR, else ./seeds)")
     ap.add_argument("--limit", type=int, default=None, help="run only the first N seeds")
     ap.add_argument("--retry-budget", type=int, default=5, help="Synth attempts per seed")
     ap.add_argument("--synthesize", action="store_true",
@@ -785,7 +765,7 @@ def main() -> None:
     ap.add_argument("--cost-out", type=float, default=DEFAULT_COST_OUT)
     ap.add_argument("--db", dest="use_db", default=True, action=argparse.BooleanOptionalAction,
                     help="Materialize program bytes + index every sample in <out>/vexds.db (default on; --no-db to skip).")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if args.reuse_app is not None:
         if args.synthesize:
             ap.error("--reuse-app and --synthesize are mutually exclusive")
@@ -798,7 +778,12 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-5s %(name)s :: %(message)s")
     logging.getLogger("vexds").setLevel(logging.WARNING)
 
-    seeds = [s.strip() for s in args.seeds.split(",")] if args.seeds else list(DEFAULT_SEEDS)
+    global SEEDS_DIR
+    if args.seeds_dir is not None:
+        SEEDS_DIR = args.seeds_dir
+    seeds = [s.strip() for s in args.seeds.split(",")] if args.seeds else discover_seeds(SEEDS_DIR)
+    if not seeds:
+        ap.error(f"no seeds: pass --seeds, or put seed .yaml files in {SEEDS_DIR}")
     if args.limit:
         seeds = seeds[:args.limit]
     args.out.mkdir(parents=True, exist_ok=True)

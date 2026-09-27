@@ -4,7 +4,7 @@ re-running any seed. Used when a dataset is assembled incrementally (e.g. reuse
 already-verified seeds + run only the changed ones), so the top-level
 rq1_metrics.json reflects ALL seeds, not just the last invocation's subset.
 
-    python experiments/reaggregate_rq1.py --dataset datasets/rq1_llm_synth_final
+    vexds reaggregate --dataset datasets/rq1_llm_synth_final
 """
 from __future__ import annotations
 import argparse
@@ -16,12 +16,12 @@ from vexds.paths import REPO_ROOT  # noqa: E402
 from vexds.build.run import aggregate, DEFAULT_COST_IN, DEFAULT_COST_OUT  # noqa: E402
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", type=Path, required=True)
     ap.add_argument("--cost-in", type=float, default=DEFAULT_COST_IN)
     ap.add_argument("--cost-out", type=float, default=DEFAULT_COST_OUT)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     per_seed = []
     for mj in sorted(args.dataset.glob("*/metrics.json")):

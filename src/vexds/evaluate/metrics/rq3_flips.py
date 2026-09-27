@@ -20,7 +20,7 @@ results/PAPER/investigations/nat_forensics.py (hardcoded path, not rerunnable)
 and a by-hand McNemar.
 
 Usage:
-    python experiments/rq3_flips.py --dataset datasets/rq1_llm_synth_final
+    vexds report rq3-flips --dataset datasets/rq1_llm_synth_final
 """
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ def merge_into(dataset: Path, metrics_path: Path | None = None, spec=None) -> Pa
     metrics_path = metrics_path or spec.metrics_path(dataset, "rq3")
     if not metrics_path.exists():
         raise SystemExit(
-            f"no {metrics_path}; run experiments/rq3_metrics.py (or "
+            f"no {metrics_path}; vexds report rq3 (or "
             f"rq2_metrics.py --both) first so the marginal scopes exist")
     db_path = dataset / "vexds.db"
     if not db_path.exists():
@@ -129,7 +129,7 @@ def merge_into(dataset: Path, metrics_path: Path | None = None, spec=None) -> Pa
     return metrics_path
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", type=Path, required=True)
@@ -138,7 +138,7 @@ def main() -> None:
     ap.add_argument("--metrics", type=Path, default=None,
                     help="rq3 metrics JSON to merge into "
                          "(default: <dataset>/rq3_metrics[.<suffix>].json)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     merge_into(args.dataset, args.metrics, spec=load_generator(args.generator))
 
 

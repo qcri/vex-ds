@@ -23,8 +23,8 @@ Metrics per program (a dir with app.py + optional wrapper packages + a lockfile)
   dep_closure    # pinned packages in requirements.lock (else requirements.txt)
 
 Usage:
-    .venv/bin/python experiments/realism_analysis.py
-    .venv/bin/python experiments/realism_analysis.py --latex --out results/realism
+    vexds report realism
+    vexds report realism --latex --out results/realism
 """
 
 from __future__ import annotations
@@ -452,11 +452,11 @@ def to_latex(synth: list[dict], real: list[dict]) -> str:
     ]) + "\n"
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", type=Path,
-                    default=REPO_ROOT / "datasets" / "rq1_llm_synth_final",
+                    required=True,
                     help="synthetic materialized dataset")
     ap.add_argument("--latex", action="store_true")
     ap.add_argument("--out", type=Path, default=None, help="dir for CSV + tex artifacts")
@@ -464,7 +464,7 @@ def main() -> None:
                     help="measure each immediate sub-dir as a real program (e.g. "
                          "realism_repos/ of cloned real repos), instead of the "
                          "seed-driven RQ4 apps")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     synth = [measure(p) for p in synthetic_programs(args.dataset)]
     if args.real_dir:

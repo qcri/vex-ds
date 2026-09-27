@@ -8,7 +8,7 @@ justification in one shot — no agent loop, no RAG, no tools. This isolates
 "single-shot vs agentic" as the variable against NAT.
 
 Model + endpoint come from the registry (env: OPENAI_BASE_URL, DEFAULT_MODEL_NAME);
-the key is OPENAI_API_KEY, read from generators/nat/.env (shared GLM key). Uses a
+the key is OPENAI_API_KEY, read from configs/nat/.env (shared GLM key). Uses a
 DIFFERENT model from NAT by default (glm-4.5-air vs NAT's glm-4.6) — change it in
 one registry line.
 
@@ -131,7 +131,7 @@ class OneShotLLMRunner:
     def preflight(self) -> None:
         if not self._api_key():
             raise SystemExit(
-                "OPENAI_API_KEY not set (generators/nat/.env or environment) — "
+                "OPENAI_API_KEY not set (configs/nat/.env or environment) — "
                 "the single-shot LLM baseline needs the GLM key.")
 
     def setup(self) -> None:

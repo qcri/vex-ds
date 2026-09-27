@@ -13,13 +13,13 @@ and reports the label-agreement statistic kappa (Cohen's kappa).
                semgrep-constructed samples (a fork is not disjoint from its
                parent) but stays disjoint from the Bandit-built cohort.
   * pysa     -- the transitive cohort's rater of record, driven by
-               experiments/pysa_relabel.py, which reuses this module's
+               vexds/relabel/pysa.py, which reuses this module's
                frozen_samples / run_tool / compute_metrics plumbing.
   * codeql   -- REMOVED as a rater (PR #7 review A4): CodeQL is the
                construction-side V_stat engine for the transitive cohort, and
                an engine must never rate its own labels (kappa would be
                tautological). Its taint query now lives with the construction
-               at tools/vstat-rules/codeql/VstatTaint.ql. run_tool additionally
+               at resources/rules/codeql/VstatTaint.ql. run_tool additionally
                refuses ANY rater whose tool equals the sample's construction
                V_stat engine.
 
@@ -41,8 +41,8 @@ Then compute kappa (binary + per-justification) with Landis-Koch bands, raw n/d,
 and Wilson 95% CIs from stored rows, and write relabel_metrics.json.
 
 Usage:
-    python experiments/run_relabel.py --dataset datasets/rq1_run2 --tool semgrep
-    python experiments/run_relabel.py --dataset datasets/rq1_run2 --check-disjoint
+    vexds relabel direct --dataset datasets/rq1_run2 --tool semgrep
+    vexds relabel direct --dataset datasets/rq1_run2 --check-disjoint
 """
 
 from __future__ import annotations
@@ -571,9 +571,9 @@ CODEQL_REMOVED_MSG = (
     "codeql was removed as a re-labeler (PR #7 review A4): CodeQL is the "
     "construction-side V_stat engine for the transitive cohort, and an engine "
     "must never rate its own labels -- kappa against itself is tautological. "
-    "Its taint query is construction-owned at tools/vstat-rules/codeql/. Use "
+    "Its taint query is construction-owned at resources/rules/codeql/. Use "
     "--tool semgrep for the legacy direct cohort, or "
-    "experiments/pysa_relabel.py for the transitive cohort of record."
+    "vexds/relabel/pysa.py for the transitive cohort of record."
 )
 
 
@@ -596,7 +596,7 @@ def build_raters(tool: str) -> list:
     return raters
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", type=Path, default=REPO_ROOT / "datasets" / "rq1_run2")
@@ -614,7 +614,7 @@ def main() -> None:
                          "the next run overwrites)")
     ap.add_argument("--check-disjoint", action="store_true",
                     help="grep the ruleset for Bandit references and exit")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)-5s %(name)s :: %(message)s")

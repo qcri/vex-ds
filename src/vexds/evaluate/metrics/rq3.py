@@ -11,7 +11,7 @@ The paper reads the PAIRED flip rate as the RQ3 result and the marginal
 Delta-acc only as a foil, so a single command must produce both.
 
 Usage:
-    python experiments/rq3_metrics.py --dataset datasets/rq1_llm_synth_final
+    vexds report rq3 --dataset datasets/rq1_llm_synth_final
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from vexds.evaluate.metrics import rq2 as rq2_metrics  # noqa: E402
 from vexds.evaluate.metrics import rq3_flips as rq3_flips  # noqa: E402
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", type=Path, required=True)
@@ -33,7 +33,7 @@ def main() -> None:
                     help="registry key (default: registry 'default', currently nat-glm)")
     ap.add_argument("--out", type=Path, default=None,
                     help="metrics json (default: <dataset>/rq3_metrics[.<suffix>].json)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     spec = rq2_metrics.resolve_spec(args.generator)
     out = rq2_metrics.write_metrics(args.dataset, mode="both", out=args.out, spec=spec)
     rq3_flips.merge_into(args.dataset, metrics_path=out, spec=spec)

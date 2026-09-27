@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Shared host/container layout contract for NAT scoring.
 
-Both the input builder (experiments/build_inputs_vexds.py) and the Docker runner
-(generators/nat/runner.py) must agree on WHERE staged programs, input messages,
+Both the input builder (vexds/evaluate/inputs.py) and the Docker runner
+(vexds/evaluate/generators/nat/runner.py) must agree on WHERE staged programs, input messages,
 and truth sidecars live on the host, and WHERE the workspace is mounted inside
 the container. Keeping that contract in one place means the `file://` git repos
 the builder emits always match the mount the runner sets up.
@@ -51,7 +51,7 @@ def meta_file(dataset: Path, sample_id: str) -> Path:
     return meta_dir(dataset) / f"{sample_id}.json"
 
 
-# ── Container paths (must match generators/nat/docker-compose.vexds.yml) ──────
+# ── Container paths (must match configs/nat/docker-compose.vexds.yml) ──────
 
 # nat_workspace is bind-mounted here; /workspace is the blueprint dir (base compose).
 CONTAINER_MOUNT = "/workspace/data/vexds"

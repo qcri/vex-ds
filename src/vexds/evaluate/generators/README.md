@@ -6,7 +6,7 @@ through the same cache-first loop; metrics land in a per-generator file so runs
 sit **alongside** each other and never overwrite.
 
 ```
-generators/
+vexds/evaluate/generators/
   registry.yml          which generators exist, and how (edit here to add/enable)
   registry.py           loader -> GeneratorSpec
   base.py               GeneratorRunner protocol + make_runner() factory (dispatch by `tool`)
@@ -50,7 +50,7 @@ so every generator's rows coexist; metrics filter to one generator and write to
 1. Add an entry to `registry.yml` with a `tool:` and the cache-key fields.
 2. If it's a new tool kind, write a runner implementing the four-method
    `GeneratorRunner` protocol (`preflight`, `setup`, `score`, `teardown`) in
-   `generators/<tool>/runner.py`, and register it in `base.make_runner`.
+   `vexds/evaluate/generators/<tool>/runner.py`, and register it in `base.make_runner`.
 3. `score(sample, prepared) -> ScoreResult` turns one staged sample into a
    verdict already mapped to the scored vocab (affected/not_affected + the CISA
    five or 'Off'). The driver handles cache, staging, and recording.

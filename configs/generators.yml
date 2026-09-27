@@ -12,7 +12,7 @@
 #
 # Secrets are NOT here. The registry holds only non-secret model *wiring*; the
 # API key (NVIDIA_API_KEY = your GLM key), NVD_API_KEY and SERPAPI_API_KEY live
-# in generators/nat/.env (git-ignored). The runner loads .env first, then applies
+# in configs/nat/.env (git-ignored). The runner loads .env first, then applies
 # the `env:` block below on top, so these values win over the .env defaults.
 
 version: 1
@@ -31,7 +31,7 @@ generators:
     metrics_suffix: glm-4.6              # -> <dataset>/rq2_metrics.glm-4.6.json
     # Provenance only (NOT part of the cache key). Bump generator_version above if
     # you want a blueprint change to force a re-score.
-    blueprint_commit: "874aa51cb667fbf083c0dc9f81e91dee75c9d313"   # generators/nat/vuln-analysis pin
+    blueprint_commit: "874aa51cb667fbf083c0dc9f81e91dee75c9d313"   # third_party/nat-vuln-analysis pin
     nothink_proxy: false                 # GLM has no <think> leakage to strip (verify at smoke test)
     # LLM runs through the OpenAI provider (not nim) so it uses OPENAI_API_KEY (GLM)
     # — a DIFFERENT key from the embedder's NVIDIA_API_KEY. The runner patches the
@@ -73,7 +73,7 @@ generators:
     metrics_suffix: oneshot-glm45air     # -> rq2_metrics.oneshot-glm45air.json
     temperature: 0.0
     env:
-      # LLM only. Key = OPENAI_API_KEY (shared GLM key in generators/nat/.env).
+      # LLM only. Key = OPENAI_API_KEY (shared GLM key in configs/nat/.env).
       OPENAI_BASE_URL: https://api.z.ai/api/paas/v4
       DEFAULT_MODEL_NAME: glm-4.5-air
     provenance:

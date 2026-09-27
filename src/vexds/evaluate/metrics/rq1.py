@@ -10,7 +10,7 @@ the tool-disjoint re-labeler (separate step). Also writes FROZEN.json marking
 the dataset as the frozen D for downstream scoring.
 
 Usage:
-    python experiments/rq1_table.py --dataset datasets/rq1_llm_synth_final
+    vexds report rq1 --dataset datasets/rq1_llm_synth_final
 """
 
 from __future__ import annotations
@@ -52,10 +52,10 @@ def load_samples(dataset: Path) -> list[dict]:
     return out
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", required=True, type=Path)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     samples = load_samples(args.dataset)
     # cell[(category, rowkey)] = count, where rowkey is 'affected',

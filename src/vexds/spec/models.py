@@ -44,7 +44,7 @@ class VulnLocation(BaseModel):
     symbol: str
     fq_call: str
     safe_alternatives: list[str] = Field(default_factory=list)
-    # Transitive-dependency support (docs/HANDOFF-vstat-vspec-transitive.md).
+    # Transitive-dependency support (wiki/raw/v3-docs/HANDOFF-vstat-vspec-transitive.md).
     # Both DEFAULTED so every existing direct-dep (1=2) seed is byte-identical:
     # empty `reach_via` + transitive=False reproduce the pre-transitive code path
     # exactly (the shared sink matcher, mutation, V_spec, V_stat and the admission
@@ -101,7 +101,7 @@ class AppSpec(BaseModel):
     (`P -> M -> L`), and stages the app's own files rather than a synthesized
     single-file mirror. Absent (the default) => every existing single-purl seed
     hits the UNCHANGED build path and is byte-identical (see
-    docs/HANDOFF-full-closure-sandbox.md).
+    wiki/raw/v3-docs/HANDOFF-full-closure-sandbox.md).
 
     All fields are additive; a seed without an `app:` block never constructs one.
     Paths are repo-relative (resolved against the repo root).
@@ -182,7 +182,7 @@ class SynthSpec(BaseModel):
     # API knowledge -- equivalent to what a developer reads from the library's
     # source/docs -- extracted from L, NOT tuned against our verifier. Absent
     # (None) => the synthesizer runs metadata-only (the 3/10 baseline). See the
-    # RQ1 limitation note (docs/LIMITATION-transitive-synth-recipe.md): deriving
+    # RQ1 limitation note (wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md): deriving
     # this automatically (a grounded recon agent reading L) is future work.
     sink_recipe: str | None = None
 
@@ -257,7 +257,7 @@ class VStatSpec(BaseModel):
     #     write), so V_stat legitimately reports 0. The dynamic witness (V_dyn:
     #     side-effect + library_function_reached) is authoritative there. This is
     #     the same honest treatment RQ4/docling uses. See
-    #     docs/LIMITATION-transitive-synth-recipe.md and the file-mediated note.
+    #     wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md and the file-mediated note.
     mode: Literal["hard", "advisory"] = "hard"
 
 
@@ -286,7 +286,7 @@ class Seed(BaseModel):
     synth: SynthSpec
     verification: VerificationSpec
     mutations: list[MutationSpec]
-    # Transitive/real-app mode (docs/HANDOFF-full-closure-sandbox.md). None (the
+    # Transitive/real-app mode (wiki/raw/v3-docs/HANDOFF-full-closure-sandbox.md). None (the
     # default) => single-purl seed on the unchanged sandbox path. Set => the
     # sandbox stands up the app's pinned dependency closure and stages its files.
     app: AppSpec | None = None

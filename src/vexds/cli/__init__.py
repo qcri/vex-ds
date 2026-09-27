@@ -1,6 +1,11 @@
-r"""CLI entry point for the VEX-DS pipeline.
+r"""The `vexds` command line.
 
-    python -m vexds run --seed <seed.yaml> --out <out-dir>
+    vexds build --seeds-dir <dir> --out datasets/<name>   # build a dataset
+    vexds run --seed <seed.yaml> --out <out-dir>          # one seed, direct path
+    vexds relabel | score | report | nat | db | replay    # see `vexds --help`
+
+The module-backed commands are registered from vexds.cli.commands.
+`vexds run` does one pass over a seed:
 
 A pass over a seed produces:
   1. Synth         -> (app.py, poc.body, kappa_0)
@@ -49,8 +54,9 @@ def _setup_logging(verbose: bool) -> None:
 
 
 @click.group()
+@click.version_option(package_name="vexds")
 def main() -> None:
-    """VEX-DS pipeline CLI."""
+    """VEX-DS: build VEX-labelled vulnerability datasets and evaluate VEX tools on them."""
 
 
 @main.command()
@@ -403,38 +409,6 @@ def db_show(out_dir: Path, program_id: str) -> None:
 
 
 @main.command()
-@click.option("--dataset", type=click.Path(exists=True, path_type=Path), required=True,
-              help="Frozen, DB-backed dataset dir (e.g. datasets/rq1_run2).")
-@click.option("--tool", type=click.Choice(["semgrep", "codeql", "both"]), default="semgrep")
-@click.option("--db", "db_path", type=click.Path(path_type=Path), default=None,
-              help="DB path (default: <dataset>/vexds.db).")
-@click.option("--out", "out_path", type=click.Path(path_type=Path), default=None,
-              help="metrics json (default: experiments/relabel_metrics.json).")
-def relabel(dataset: Path, tool: str, db_path: Path | None, out_path: Path | None) -> None:
-    """Tool-disjoint independent re-labeler.
-
-    Re-verifies every admitted sample with Semgrep/CodeQL (disjoint from the
-    Bandit construction V_stat) and reports kappa. Thin wrapper over
-    experiments/run_relabel.py so the DB path resolution + caching are reused.
-    """
-    import sys as _sys
-
-    exp = Path(__file__).resolve().parents[2] / "experiments" / "run_relabel.py"
-    argv = ["--dataset", str(dataset), "--tool", tool]
-    if db_path is not None:
-        argv += ["--db", str(db_path)]
-    if out_path is not None:
-        argv += ["--out", str(out_path)]
-    old = _sys.argv
-    _sys.argv = [str(exp)] + argv
-    try:
-        import runpy
-        runpy.run_path(str(exp), run_name="__main__")
-    finally:
-        _sys.argv = old
-
-
-@main.command()
 @click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True)
 @click.argument("program_id")
 def replay(out_dir: Path, program_id: str) -> None:
@@ -450,3 +424,8 @@ def replay(out_dir: Path, program_id: str) -> None:
 
 if __name__ == "__main__":
     main()
+
+
+from vexds.cli.commands import register  # noqa: E402
+
+register(main)

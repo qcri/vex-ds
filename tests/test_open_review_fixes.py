@@ -1,5 +1,5 @@
 """Regression tests for the PR #7 open-review code fixes
-(docs/HANDOFF-open-review-fixes.md).
+(wiki/raw/v3-docs/HANDOFF-open-review-fixes.md).
 
 All tests here are PURE PYTHON -- no Docker, no per-CVE venv, no LLM -- so they
 run under the default `make test`. They cover:

@@ -123,7 +123,7 @@ def _build_task(seed: Seed) -> str:
     # The one library fact the structured metadata can't convey: the exact real
     # call form that drives the sink (constructor/keyword shape, sync/async,
     # file-mediated deser). Public API knowledge, read from L -- see the seed's
-    # `synth.sink_recipe` and docs/LIMITATION-transitive-synth-recipe.md.
+    # `synth.sink_recipe` and wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md.
     recipe = (seed.synth.sink_recipe or "").strip()
     recipe_block = (
         f"\n\nHOW TO CALL THE SINK (the exact real API form for this library --\n"

@@ -1,4 +1,4 @@
-"""Transitive-dependency support (docs/HANDOFF-vstat-vspec-transitive.md).
+"""Transitive-dependency support (wiki/raw/v3-docs/HANDOFF-vstat-vspec-transitive.md).
 
 Covers the two opt-in mechanisms and the golden-parity contract that they leave
 every direct-dep (1=2) seed byte-identical:

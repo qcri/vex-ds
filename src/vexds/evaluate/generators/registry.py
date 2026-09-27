@@ -2,7 +2,7 @@
 """Generator registry loader.
 
 The single source of truth for *which* VEX generators we score and *how* is
-`generators/registry.yml`. This module parses it into `GeneratorSpec` objects so
+`configs/generators.yml`. This module parses it into `GeneratorSpec` objects so
 the experiment drivers (run_rq2, rq2_metrics, rq3_flips) never hard-code a
 generator's identity. See registry.yml for the field docs and the coexistence
 rationale.
@@ -41,7 +41,7 @@ class GeneratorSpec:
     generator_model: str         # DB cache-key field
     generator_version: str       # DB cache-key field (stored in the nat_version column)
     metrics_suffix: str          # "" -> rq2_metrics.json; "glm-4.6" -> rq2_metrics.glm-4.6.json
-    env: dict                    # non-secret model wiring, applied over generators/nat/.env
+    env: dict                    # non-secret model wiring, applied over configs/nat/.env
     nothink_proxy: bool
     blueprint_commit: str | None
     provenance: dict = field(default_factory=dict)
@@ -109,7 +109,7 @@ def load_generator(name: str | None = None, path: Path | None = None) -> Generat
 
 
 if __name__ == "__main__":
-    # `python generators/registry.py` -> print the resolved table (a quick check).
+    # `python -m vexds.evaluate.generators.registry` -> print the resolved table (a quick check).
     specs = load_registry()
     default = default_generator_name()
     print(f"registry: {REGISTRY_PATH}   default={default}")

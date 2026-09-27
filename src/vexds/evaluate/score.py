@@ -3,10 +3,10 @@ r"""RQ2 driver — score NVIDIA's NAT VEX generator on the frozen VEX-DS dataset
 
 Scores the frozen dataset D with NVIDIA's vulnerability-analysis blueprint (NAT),
 run with a DE-CONFOUNDED LLM (Qwen; Synth used claude-opus-4-6), applies the
-PRE-REGISTERED CISA mapping (experiments/cisa_mapping.json), and stores each
+PRE-REGISTERED CISA mapping (resources/cisa_mapping.json), and stores each
 verdict in the `generator_verdicts` table. Metrics (Table 6 confusion matrix,
 FNR/FPR separately, RAWR, per-justification accuracy) are then a pure DB read
-(see experiments/rq2_metrics.py; RQ3 adds rq3_metrics.py). This module is the SCORER: it never mutates
+(see vexds/evaluate/metrics/rq2.py; RQ3 adds rq3_metrics.py). This module is the SCORER: it never mutates
 samples/verdicts/relabels.
 
 Per sample (mirrors run_relabel.py's cache-first loop):
@@ -21,10 +21,10 @@ De-confound: Synth=claude-opus-4-6, Generator LLM=qwen3.6-nothink, embedder=
 nomic-embed-text. ONE generator = a demonstration (per the paper's framing).
 
 Usage (SMOKE TEST first):
-    python experiments/run_rq2.py --dataset datasets/rq1_run2 --limit 1
-    python experiments/run_rq2.py --dataset datasets/rq1_run2 --sample-id vexds-...
-    python experiments/run_rq2.py --dataset datasets/rq1_run2            # full canonical sweep
-    python experiments/run_rq2.py --dataset datasets/rq1_run2 --include-held-out   # RQ3
+    vexds score --dataset datasets/rq1_run2 --limit 1
+    vexds score --dataset datasets/rq1_run2 --sample-id vexds-...
+    vexds score --dataset datasets/rq1_run2            # full canonical sweep
+    vexds score --dataset datasets/rq1_run2 --include-held-out   # RQ3
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ from vexds.evaluate.generators.base import make_runner  # noqa: E402
 log = logging.getLogger("rq2")
 
 # Generator identity (generator, generator_model, generator_version) and the
-# runner are both chosen by generators/registry.yml via --generator. This driver
+# runner are both chosen by configs/generators.yml via --generator. This driver
 # is generator-agnostic: make_runner() resolves the tool (NAT-in-Docker, the
 # single-shot LLM baseline, …); each runner owns its own output->vocab mapping.
 
@@ -132,7 +132,7 @@ def score_samples(conn, dataset: Path, samples: list[dict], spec,
             "n_failed": n_failed, "n_total": len(samples)}
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", type=Path, default=REPO_ROOT / "datasets" / "rq1_run2")
@@ -143,9 +143,9 @@ def main() -> None:
     ap.add_argument("--force", action="store_true",
                     help="ignore the cache and re-score (writes a new row)")
     ap.add_argument("--generator", default=None,
-                    help="registry key from generators/registry.yml "
+                    help="registry key from configs/generators.yml "
                          "(default: the registry 'default', currently nat-glm)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)-5s %(name)s :: %(message)s")
@@ -176,7 +176,7 @@ def main() -> None:
     print(f"  scored new={info['n_new']}  cached={info['n_cached']}  "
           f"off(out-of-vocab)={info['n_off']}  failed(uncached)={info['n_failed']}  "
           f"total={info['n_total']}")
-    print(f"  -> metrics: python experiments/rq2_metrics.py --dataset {args.dataset} "
+    print(f"  -> metrics: vexds report rq2 --dataset {args.dataset} "
           f"--generator {spec.name}   (writes {spec.metrics_path(args.dataset, 'rq2').name})")
 
 

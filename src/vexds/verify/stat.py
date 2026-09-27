@@ -149,14 +149,14 @@ def _sandbox_site_packages(sandbox: Sandbox) -> Path | None:
 
 
 def _vstat_codeql_rules_dir() -> Path:
-    """Locate tools/vstat-rules/codeql (the CONSTRUCTION-owned query dir).
+    """Locate resources/rules/codeql (the CONSTRUCTION-owned query dir).
 
-    verify.py lives at <repo>/pipeline/vexds/verify.py, so the repo root is
+    verify.py lives at <repo>/vexds/verify/, so the repo root is
     parents[2]. VstatTaint.ql used to be shared with the CodeQL re-labeler as
-    tools/relabel-rules/codeql/RelabelTaint.ql; PR #7 review A4 flagged the
+    resources/rules/codeql/RelabelTaint.ql (retired); PR #7 review A4 flagged the
     dual use (the construction engine must never double as the "independent"
     rater), so the query is now construction-owned and the CodeQL rater is
-    retired -- Pysa (experiments/pysa_relabel.py) is the transitive
+    retired -- Pysa (vexds/relabel/pysa.py) is the transitive
     re-labeler.
     """
     from vexds.paths import RESOURCES
@@ -214,7 +214,7 @@ def _v_stat_codeql(
 
     Creates a CodeQL database from a source-root, then runs VstatTaint.ql (a
     RemoteFlowSource -> seed-sink taint query, construction-owned under
-    tools/vstat-rules/codeql -- see review A4 note there) with the sink SYMBOL
+    resources/rules/codeql -- see review A4 note there) with the sink SYMBOL
     bound through the external `seedSink` predicate (a one-line CSV). The
     finding count is the number of source->sink taint paths. This is a genuine
     call-graph/taint REACHABILITY check (paper §2.4 / Table 2 ζ), not the
