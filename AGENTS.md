@@ -10,7 +10,7 @@ Read this before doing anything in the repo. It applies to every agent
 | `wiki/` | Shared knowledge base. Start at `wiki/index.md`; rules in `wiki/SCHEMA.md`. |
 | `handoff/` | Work passed between agents or sessions. One file per open piece of work. |
 | `paper/` | The methodology paper (LaTeX, figures, generated tables). |
-| `docs/PIPELINE.md` | Human-facing flow-of-record for the pipeline. |
+| `wiki/raw/v3-docs/` | The old `docs/` folder (PIPELINE, HANDOFF, NOTE ...), kept as immutable wiki sources. Code comments still cite `docs/<file>`: look here. |
 | `pipeline/vexds/` | The pipeline package. `experiments/` holds the RQ scripts. |
 | `seeds/`, `apps/`, `examples/` | Inputs: CVE seeds, transitive fixtures, hand-crafted programs. |
 | `datasets/`, `results/` | Outputs. Empty and git-ignored in this repo. |

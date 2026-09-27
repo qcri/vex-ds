@@ -1,113 +1,108 @@
 ---
-title: Proposed repository restructure
+title: Target layout - VEX-DS as a dataset-generation framework
 type: suggestion
 status: draft
-sources: [../../README.md, ../../Makefile, ../../pyproject.toml, ../../docs/PIPELINE.md, ../../docs/HANDOFF-split-config-pipeline.md]
+sources: [../raw/v3-docs/PIPELINE.md, ../raw/v3-docs/HANDOFF-split-config-pipeline.md, ../../Makefile, ../../pyproject.toml]
 updated: 2026-09-27
 updated_by: claude
 ---
 
-Proposals only. **No code has been moved or changed.** Each item says what is there now,
-what to change, and why. Items are ordered from cheapest and safest to most invasive.
-Pick them up through a handoff in `../../handoff/` and record the outcome in `../decisions/`.
+**Idea.** The repo is a *framework that generates VEX-labelled datasets*. Everything that
+describes one particular dataset (seeds, fixture apps, hand-crafted programs, outputs) is
+**input or output**, not framework, and moves out. The framework is one Python package with
+**one CLI**. No code has been moved yet; this page is the plan.
 
-## 1. Documentation: fold `docs/` into the wiki (no code impact)
+## Problems in the current layout
 
-**Now.** `docs/` holds 31 flat files distinguished only by prefix: 12 `HANDOFF-*`, 9 `NOTE-*`,
-2 `FINDINGS-*`, 1 `LIMITATION-*`, 1 `DECISION-*`, 3 `FAITHFUL*`, plus `PIPELINE.md`,
-`RELABELER-TOOLS.md` and `vdyn-transport-matrix.md`. Status and history are mixed with
-reference material.
+| Folder | Problem |
+|---|---|
+| `pipeline/` | Vague name. It is the whole framework, not a pipeline stage. |
+| `generators/` | Top-level loose package beside the real one. It is the "VEX tools under test" part of evaluation. |
+| `experiments/` | 17 scripts (about 4 700 lines) that duplicate what a CLI should do. `stats.py` is a library hidden among scripts. |
+| `examples/` | Mixes two things: `handcrafted/` (a demo + test fixture) and `handcrafted_*` (hand-written programs for direct seeds, i.e. dataset input). |
+| `seeds/`, `apps/` | Describe one dataset (29 seed-to-app links). Tests also read four seeds and one app, which is why they cannot simply be deleted yet. |
+| `tools/` | Holds CodeQL and Pysa rule files, which are package resources. |
+| `docs/` | Superseded by the wiki. **Done:** moved to `wiki/raw/v3-docs/` as immutable sources. |
 
-**Proposal.**
-- Keep `docs/PIPELINE.md` as the human-facing doc of record, and ingest it as `sources/docs-pipeline`.
-- `NOTE-*`, `LIMITATION-*`, `FINDINGS-*` become `concepts/` or `sources/` pages.
-- `DECISION-*` becomes `decisions/<date>-<topic>.md`.
-- Finished `HANDOFF-*` files are ingested (outcome into decisions/concepts) then moved to
-  `handoff/archive/`. Open ones move to `handoff/`.
+## Target tree
 
-## 2. Seeds: group by kind
-
-**Now.** `seeds/` mixes direct-import seeds, `*_transitive.yaml` seeds, taxonomy files
-(`cwe_categories.yaml`, `xi_cwe.yaml`) and `_retired/`.
-
-**Proposal.** `seeds/transitive/`, `seeds/direct/`, `seeds/taxonomy/`, `seeds/_retired/`.
-This fits naturally with the per-stage config split designed in
-`docs/HANDOFF-split-config-pipeline.md` (GH #12), so do it in the same change.
-
-**Check first.** `kubectl_mcp_cve_2025_65719.yaml` and `kubectl_mcp_tool_cve_2025_65719.yaml`
-cover the same CVE. The second carries a 2026-07-02 sink correction (subprocess, not eval).
-Confirm which one is live and retire the other.
-
-## 3. Package layout: `src/` layout and one package
-
-**Now.** The installable package is `pipeline/vexds/`. `generators/` and `experiments/`
-sit beside it as loose scripts, and `tools/` holds CodeQL and Pysa rule files.
-
-**Proposal.**
 ```
-src/vexds/            # was pipeline/vexds
-src/vexds/generators/ # was generators/ (NAT submodule stays at third_party/)
-experiments/          # thin scripts that only import vexds
-rules/codeql/         # was tools/vstat-rules
-rules/pysa/           # was tools/relabel-rules
-third_party/nat-vuln-analysis/   # the git submodule
+vex-ds/
+├── src/vexds/                  # the framework (was pipeline/vexds)
+│   ├── cli/                    # the ONE entry point: `vexds ...`
+│   ├── spec/                   # seed schema, loading, validation (from models.py)
+│   ├── build/                  # construction: synth, synth_transitive, mutate/, obfuscate, writer
+│   ├── verify/                 # the gate V: spec.py, stat.py (+ codeql boundary), dyn.py, gate.py
+│   ├── sandbox/                # local.py, docker.py
+│   ├── store/                  # db, progstore, replay
+│   ├── relabel/                # tool-disjoint re-labelers: pysa, codeql, structural scan
+│   ├── evaluate/               # scoring + metrics
+│   │   ├── generators/         # VEX tools under test: base, registry, nat/, llm_oneshot/, osv_scanner/
+│   │   ├── metrics.py          # rq1/rq2/rq3 tables, flips, kappa, label validity, realism
+│   │   └── stats.py            # Wilson CI, Cohen kappa, McNemar
+│   └── resources/              # packaged data: cwe_categories.yaml, xi_cwe.yaml,
+│                               #   cisa_mapping.json, rules/codeql, rules/pysa
+├── configs/                    # run configs: LLM backend, generators.yml, per-stage configs (GH #12)
+├── docker/                     # sandbox, harness, relabel images
+├── third_party/nat-vuln-analysis/   # git submodule (was generators/nat/vuln-analysis)
+├── tests/
+│   ├── unit/                   # per package: build/, verify/, store/ ...
+│   ├── integration/            # Docker, CodeQL, network (the `slow` marker)
+│   └── fixtures/               # the few seeds + apps + handcrafted program tests need
+├── datasets/                   # git-ignored; one folder per dataset (see below)
+├── wiki/   handoff/   paper/
+├── AGENTS.md  README.md  pyproject.toml  Makefile (thin wrappers only)
 ```
-Why: `src/` layout avoids tests importing the working tree by accident, and making
-generators a subpackage removes path hacks between top-level folders.
 
-## 4. Split the large modules along the paper's own concepts
+## A dataset is a folder with a spec and outputs
 
-| Module | Lines | Suggested split |
-|---|---|---|
-| `verify.py` | 2076 | `verify/spec.py` (V_spec, libcst), `verify/stat.py` (V_stat + `vstat_boundary.py`), `verify/dyn.py` (V_dyn), `verify/gate.py` |
-| `mutate.py` | 1172 | one module per CISA justification under `mutate/` plus shared helpers |
-| `db.py` | 863 | schema/migrations versus query helpers |
-| `sandbox.py` + `dockersandbox.py` | 277 + 365 | a `sandbox/` package with one backend per file |
+```
+datasets/<name>/
+├── spec/
+│   ├── dataset.yaml            # name, version, which seeds, which stages, model/backends
+│   ├── seeds/                  # was seeds/
+│   └── apps/                   # was apps/ + examples/handcrafted_*
+├── samples/                    # generated programs + VEX labels
+├── vexds.db                    # frozen store
+├── reports/                    # metrics JSON, tables (was results/)
+└── MANIFEST.json               # hashes, framework version, run ids
+```
 
-Why: each role of the gate `V = V_spec ∧ V_stat ∧ V_dyn` becomes one file an agent can
-own and test in isolation, which also suits the multi-agent workflow.
+The current seed set becomes one dataset spec, for example `vexds-transitive-v1`, kept in its
+own repository or released archive. The framework repo only ships `tests/fixtures/`.
 
-## 5. Fixtures versus examples
+## One CLI replaces `experiments/` and `examples/`
 
-**Now.** Real consumer fixtures live in `apps/transitive/` and `apps/llamaindex/`.
-Hand-crafted demo programs live in `examples/handcrafted_*/`, next to the example runners.
+| Command | Replaces |
+|---|---|
+| `vexds build <spec>` | `run_rq1.py --synthesize`, `reaggregate_rq1.py`, current `vexds run` |
+| `vexds verify <seed>` | seed/app verification (retired `verify_seeds.py`) |
+| `vexds relabel --tool pysa\|codeql` | `run_relabel.py`, `pysa_relabel.py`, `relabel_independence.py`, `structural_scan.py` |
+| `vexds score --generator nat` | `run_rq2.py`, `build_inputs_vexds.py` |
+| `vexds report rq1\|rq2\|rq3\|kappa\|validity\|realism` | `rq1_table.py`, `rq2_metrics.py`, `rq3_metrics.py`, `rq3_flips.py`, `pysa_relabel_report.py`, `label_validity_table.py`, `realism_analysis.py` |
+| `vexds db stats\|show`, `vexds replay` | already exist in `cli.py` |
+| `vexds demo` | `examples/run_end_to_end.py`, `examples/run_seed.py`, `make example` |
 
-**Proposal.** `fixtures/transitive/<cve>/`, `fixtures/handcrafted/<name>/`, and keep
-`examples/` for runnable scripts only.
+The Makefile keeps only `venv`, `test` and a few aliases that call the CLI.
 
-## 6. Tests: organise by module, not by review round
+## Migration order (each step keeps tests green)
 
-**Now.** 13 flat test files, some named after work items (`test_open_review_fixes.py`).
-
-**Proposal.** `tests/unit/<module>/`, `tests/integration/` (Docker, CodeQL, network, the `slow` marker),
-plus a shared `conftest.py`. Rename review-round files after what they test.
-
-## 7. Data outside git
-
-**Now (in v3).** About 50 MB of datasets and run outputs were committed, and experiment
-scripts write results *into* the dataset directory.
-
-**Proposal.**
-- Keep `datasets/` and `results/` git-ignored (already the case in this clean repo).
-- Publish the frozen dataset as a versioned release (Zenodo or Hugging Face), with a
-  small committed `datasets/MANIFEST.json` holding name, version, URL and SHA-256.
-- Write experiment outputs to `results/<dataset>/<run-id>/` instead of into the dataset,
-  so the dataset stays immutable.
-
-## 8. Makefile and tooling
-
-**Now.** 28 targets, several defaulting to hard-coded dataset paths
-(`datasets/rq1_llm_synth_final`, `datasets/rq1_run5`). There is a `uv.lock`, but the
-Makefile builds `.venv-host` with its own venv step.
-
-**Proposal.** One `DATASET ?=` variable shared by every RQ target. Group targets under
-`make help` sections (build, rq1..rq4, replay, services). Pick one environment manager
-(`uv sync` since the lock exists) and drop the other path.
+1. **Fixtures first.** Copy the seeds, apps and handcrafted program that tests read into
+   `tests/fixtures/`. Point tests there. Then `seeds/`, `apps/`, `examples/` can leave the repo.
+2. **Rename** `pipeline/vexds` to `src/vexds`; move `generators/` under `vexds/evaluate/`,
+   `tools/` under `vexds/resources/`, the submodule to `third_party/`.
+3. **CLI.** Turn each experiment script into a `vexds` subcommand, one group per commit.
+   Delete `experiments/` when empty.
+4. **Split big modules** (`verify.py` 2076 lines, `mutate.py` 1172, `db.py` 863) into the
+   packages above.
+5. **Dataset spec.** Add `dataset.yaml` and move the seed set into its own dataset repo.
+   Do this together with the per-stage config split (GH #12).
 
 ## Open questions
-- Should the paper LaTeX be tracked here in `paper/latex/` or stay an Overleaf-linked nested repo?
-- Where does the canonical dataset get published, and who owns the release?
+- Name of the first dataset spec, and where it is published (separate git repo, Zenodo, Hugging Face).
+- Whether `vexds demo` keeps a handcrafted program or reuses a test fixture.
+- Check the two kubectl seeds that cover the same CVE before moving seeds.
 
 ## See also
-- [[split-seed-configs]] - the in-flight design this should be merged with
+- [[split-seed-configs]]
 - [[verifier-gate]]

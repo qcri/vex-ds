@@ -11,7 +11,7 @@ of the real, pinned, CVE-affected library `L`; `P` never imports `L` directly.
 Each admitted sample is verified by a three-role gate `V = V_spec ∧ V_stat ∧ V_dyn`
 and re-checked by a construction-disjoint re-labeler.
 
-> ### → The flow-of-record is [`docs/PIPELINE.md`](docs/PIPELINE.md)
+> ### → The flow-of-record is [`wiki/raw/v3-docs/PIPELINE.md`](wiki/raw/v3-docs/PIPELINE.md)
 > Read it for the full picture: the `P→M→L` fixture, the LLM-synth construction
 > flow, the verifier (libcst V_spec / **CodeQL** V_stat / Docker V_dyn), the RQ
 > flows (RQ1–RQ4), the **Pysa** tool-disjoint re-labeler, the code map, and the
@@ -59,7 +59,7 @@ make rq3            RQ3_DATASET=datasets/rq1_llm_synth_final   # obfuscation rob
 ```
 
 External services per stage and replay-only (from the shipped DB) commands are in
-[`docs/PIPELINE.md` §5](docs/PIPELINE.md). `make rq1` (no `-transitive`) rebuilds
+[`wiki/raw/v3-docs/PIPELINE.md` §5](wiki/raw/v3-docs/PIPELINE.md). `make rq1` (no `-transitive`) rebuilds
 the legacy **direct-import** cohort.
 
 ## Transformations implemented
@@ -90,17 +90,17 @@ results/          # per-RQ results (empty here, git-ignored)
 wiki/             # shared LLM-maintained knowledge base (start at wiki/index.md)
 handoff/          # open handoffs between agents / sessions
 paper/            # the methodology paper
-docs/PIPELINE.md  # the flow-of-record (start here)
+wiki/raw/v3-docs/  # old docs, kept as wiki sources
 docker/           # sandbox image for V_dyn
 ```
 
-Full code map (module-by-module, new/changed flags): [`docs/PIPELINE.md` §6](docs/PIPELINE.md).
+Full code map (module-by-module, new/changed flags): [`wiki/raw/v3-docs/PIPELINE.md` §6](wiki/raw/v3-docs/PIPELINE.md).
 
 ## Known limitations
 
 - **`sink_recipe` is human-authored** — the one fact CVE metadata can't convey (the
   exact real-library call form) is supplied per seed; the rest of the closure is
-  LLM-generated. See `docs/LIMITATION-transitive-synth-recipe.md`.
+  LLM-generated. See `wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md`.
 - **2 of 10 seeds are V_stat-advisory** (monai, snorkel): their exploit is
   file-mediated deserialization, which no in-process static taint (CodeQL *or*
   Pysa) can follow — admission = `V_spec ∧ V_dyn`, V_stat recorded but non-gating.

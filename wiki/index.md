@@ -6,7 +6,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
-_none yet: the repo's `docs/` folder is the first ingest backlog (see suggestions)._
+_none yet: `raw/v3-docs/` is the first ingest backlog._
 
 ## Concepts
 _none yet_
@@ -18,7 +18,7 @@ _none yet_
 _none yet_
 
 ## Suggestions
-- [repo-restructure](suggestions/repo-restructure.md) - proposed reorganisation of the repo (no code changed yet)
+- [repo-restructure](suggestions/repo-restructure.md) - target layout: one package, one CLI, datasets as specs (no code moved yet)
 
 ## Open issues
-- Ingest backlog: the 31 files in `docs/` (PIPELINE, HANDOFF-*, NOTE-*, FINDINGS-*, LIMITATION-*, DECISION-*).
+- Ingest backlog: the 31 old docs in `raw/v3-docs/` (PIPELINE, HANDOFF-*, NOTE-*, FINDINGS-*, LIMITATION-*, DECISION-*).
