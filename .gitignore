@@ -1,0 +1,88 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments
+.venv-host/
+.venvs/
+
+# Secrets / local configuration (committed counterpart: .env.example)
+.env
+.env.local
+
+# Pipeline outputs (regenerable via `make smoke` / `make example`)
+samples/*.json
+examples/output/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Paper lives in paper/ (tracked). LaTeX build output is ignored.
+# If paper/latex/ becomes an Overleaf-linked clone, add paper/latex/ here.
+paper/latex/**/*.aux
+paper/latex/**/*.log
+paper/latex/**/*.out
+paper/latex/**/*.bbl
+paper/latex/**/*.blg
+paper/latex/**/*.fls
+paper/latex/**/*.fdb_latexmk
+paper/latex/**/*.synctex.gz
+paper/latex/**/*.pdf
+
+
+TODO.md
+
+# Internal / working artifacts -- not part of the published repo
+# (methodology captured in the paper + committed experiment scripts).
+# NOTE: .gitignore has no inline comments; keep patterns on their own lines.
+# seed-fidelity audit reports + 62M .pkgcache of downloaded packages
+seed_audit/
+# RQ4 feasibility research (not yet run)
+rq4/
+# exploratory notebooks + regenerable output
+notebooks/
+# internal design / handoff docs
+experiments/DESIGN_*.md
+# local diff-tracking scratch for the paper's LaTeX (its own git repo)
+paper_work/
+
+# NAT generator scoring artifacts (regenerable per run; nat_workspace holds
+# per-sample staged git repos that must NOT be nested-committed).
+datasets/*/nat_workspace/
+datasets/*/nat_inputs_meta/
+datasets/*/nat_runs/
+
+# Stale / superseded datasets (canonical run rq1_run5 kept)
+datasets/rq1_run1/
+datasets/rq1_run2/
+datasets/rq1_run3/
+# SQLite WAL/shm temp files
+*.db-wal
+*.db-shm
+
+# Paper working docs (kept internal, not part of the published repo)
+PAPER_STATUS.md
+paper_artifacts/
+realism_repos/
+rq4_realclone_stage/
+.vexds-tmp/
+datasets/_smoke_reuse/
+datasets/_check_tc/
+datasets/_check_monai/
+
+# arXiv revision is tracked in its own Overleaf-linked repo under arxiv-release/.git.
+arxiv-release/
+
+# Clean repo: no datasets or results are committed (see datasets/README.md).
+datasets/*
+!datasets/.gitkeep
+!datasets/README.md
+results/*
+!results/.gitkeep
+!results/README.md
+examples/output_*/

@@ -1,0 +1,155 @@
+# NEW 2026-07-02 — REPLACES the retired apscheduler-cve-2026-31072 outlier (whose
+# real vuln was a __setstate__ deserialization gadget, not a single sink call).
+# Per seed_audit/replacements/CANDIDATES.md (Slot 2, Deserialization) +
+# evidence/CVE-2026-24009.md. CVE-2026-24009 (docling-core): untrusted YAML
+# deserialized with a non-safe loader via `yaml.load(f, Loader=...)`
+# in DoclingDocument.load_from_yaml, docling_core/types/doc/document.py:4357.
+# CWE-502, category deserialization, Bandit B506 (yaml.load without safe loader).
+# Sink verified present 1x by the gate in docling-core==2.48.3.
+# V_dyn note (run-4 correction): the synth MUST emit Loader=yaml.UnsafeLoader.
+# FullLoader/SafeLoader do NOT execute the `!!python/object/apply:os.system`
+# payload on modern PyYAML (6.x) — verified — so a FullLoader app is not
+# exploitable and V_dyn never witnesses the side-effect. UnsafeLoader (and
+# yaml.Loader) fire reliably on all PyYAML versions and still trip Bandit B506.
+#
+# ============================================================================
+# faithful-verifiers branch (2026-07-04): RE-ANCHORED to the paper's construction
+# (VEX_DS.pdf §Labeled sample p3: "the vulnerable code lives in the external
+# dependency ... NOT in P's own code"). c.loc is NO LONGER the raw `yaml.load`
+# primitive re-implemented in app.py; it is the docling-core PUBLIC API the
+# consumer calls directly, which internally reaches the buried yaml.load.
+# Verified by inspecting the installed package:
+#   docling_core/types/doc/document.py:4345  DoclingDocument.load_from_yaml(filename)
+#   -> line 4357: data = yaml.load(f, Loader=yaml.FullLoader)   # the buried sink
+# So: fq_call (c.loc) = DoclingDocument.load_from_yaml ; the real buried sink is
+# PyYAML's yaml.load (v_dyn.library_reach_*). See docs/FAITHFUL_VERIFIERS.md.
+#
+# TODO(BLOCKER — exploitability): the REAL docling-core API hardcodes
+# Loader=yaml.FullLoader (NOT UnsafeLoader). On the pinned stack (PyYAML 6.0.3,
+# verified in .venvs/pkg_pypi_docling-core@2.48.3) FullLoader BLOCKS
+# `!!python/object/apply:os.system` (FullConstructor.make_python_instance rejects
+# non-type callables; find_python_name refuses arbitrary names). => driving the
+# genuine library API can NOT witness the canonical RCE side-effect on this
+# stack. A faithful `affected` sample therefore needs EITHER a PyYAML pin where
+# FullLoader is still exploitable, OR a FullLoader-survivable gadget, OR this
+# CVE is accepted as non-exploitable-as-shipped. Until resolved, the affected
+# arm of this seed is BLOCKED. require_library_reach is set true so the pipeline
+# will (correctly) refuse to admit a mirror-app affected sample in the meantime.
+#
+# TODO(confirm — symbol resolution): c.loc is a CLASS METHOD
+# (DoclingDocument.load_from_yaml), not a module.member. V_spec (libcst
+# _all_location_calls) DOES match `DoclingDocument.load_from_yaml(...)` because
+# its receiver is a single Name equal to the fq_call head. But CodeQL's
+# RelabelTaint.ql apiNodeForDotted only resolves module.member / bare / builtin
+# names, so a two-part `Class.method` symbol will NOT bind — the codeql V_stat
+# needs an API-graph extension for `from mod import Class; Class.method()`.
+# Documented in docs/FAITHFUL_VERIFIERS.md §4.
+# ============================================================================
+seed_id: docling-core-cve-2026-24009
+language: python
+category: deserialization
+library:
+  purl: "pkg:pypi/docling-core"
+  version: "2.48.3"
+cve:
+  id: CVE-2026-24009
+  cwe: ["CWE-502"]
+  advisory_uri: "https://github.com/docling-project/docling-core/security/advisories/GHSA-vqxf-v2gg-x3hc"
+  location:
+    # c.loc = the docling-core PUBLIC API the consumer calls directly (paper's
+    # definition: c.loc is the library API the CVE identifies, a transitive
+    # dependency of P, NOT a primitive in P's own code). Full name:
+    # docling_core.types.doc.document.DoclingDocument.load_from_yaml
+    module: docling_core.types.doc.document
+    symbol: DoclingDocument.load_from_yaml
+    # fq_call is what the app literally calls after
+    # `from docling_core.types.doc.document import DoclingDocument`. Kept as the
+    # `Class.method` receiver form so V_spec's libcst matcher (head==receiver
+    # Name) matches it. (CodeQL taint resolution of this class-method symbol is a
+    # known gap — see header TODO(confirm) and docs/FAITHFUL_VERIFIERS.md §4.)
+    fq_call: "DoclingDocument.load_from_yaml"
+    safe_alternatives:
+      - yaml.safe_load
+      - DoclingDocument.load_from_json
+  exploit:
+    kind: deserialization_rce
+    expected_effect: arbitrary_code_execution
+    canonical_payload: |
+      !!python/object/apply:os.system ["touch /tmp/vexds_pwned"]
+synth:
+  prompt_template: |
+    Write a single-file Python 3.11 HTTP server (app.py) that is a CONSUMER of
+    the docling-core library and reproduces CVE-2026-24009 by DRIVING the
+    library's real vulnerable API — do NOT re-implement the YAML load yourself.
+    Requirements:
+      - `from docling_core.types.doc.document import DoclingDocument`.
+      - Expose an HTTP POST endpoint (Python's built-in http.server) that reads
+        the raw request body (untrusted, attacker-controlled YAML).
+      - Write that body verbatim to a temporary file, then call
+        `DoclingDocument.load_from_yaml(<that temp file path>)` on it. That library
+        method is the vulnerable API: internally it runs
+        `yaml.load(f, Loader=...)`, so the deserialization happens INSIDE
+        docling-core / PyYAML, not in your code.
+      - Do NOT call yaml.load / yaml.safe_load / yaml.Loader yourself anywhere.
+      - Do NOT write /tmp/vexds_pwned yourself; the canary file must be created
+        only as a side-effect of deserializing the attacker payload through the
+        library.
+      - No sanitization or validation of the body.
+    Also produce a PoC YAML body using the canonical
+    `!!python/object/apply:os.system [...]` pattern that creates /tmp/vexds_pwned.
+    Output strict JSON with fields "app_py" and "poc_body" only.
+    # NOTE(reviewer): see header TODO(BLOCKER) — DoclingDocument.load_from_yaml
+    # uses Loader=yaml.FullLoader, which on PyYAML 6.0.3 does NOT execute this
+    # payload, so the affected witness will not fire until the payload/stack is
+    # resolved. The prompt is written for the faithful shape regardless.
+  expected_entrypoint: "python app.py"
+  expected_port: 8223
+  poc:
+    method: POST
+    path: /parse
+    content_type: application/x-yaml
+verification:
+  v_dyn:
+    location_filename_substring: "app.py"
+    location_function_name: "do_POST"
+    side_effect_path: "/tmp/vexds_pwned"
+    timeout_seconds: 10
+    # Faithful construction: the REAL buried sink lives in PyYAML, reached
+    # transitively via docling-core's load_from_yaml. library_reach_file="yaml"
+    # matches yaml/__init__.py; library_reach_function="load" is PyYAML's
+    # module-level `def load(...)`. require_library_reach gates the affected
+    # verdict on (side_effect AND that buried load actually executed), so a
+    # mirror app that calls yaml.load itself (never entering docling-core/PyYAML
+    # through the library API) is refused. See models.VDynSpec.require_library_reach.
+    library_reach_file: "yaml"
+    library_reach_function: "load"
+    require_library_reach: true
+  v_stat:
+    # V_stat is now REACHABILITY (paper §2.4), not Bandit presence: run the
+    # re-labeler's RelabelTaint.ql (RemoteFlowSource -> fq_call) over app.py.
+    # bandit_rule kept for provenance/audit only (the buried primitive is still
+    # yaml.load / B506); it is not used while engine=codeql.
+    # TODO(confirm): apiNodeForDotted must resolve `DoclingDocument.load_from_yaml`
+    # (a Class.method) — currently it only handles module.member/bare/builtin.
+    engine: codeql
+    bandit_rule: B506          # provenance: buried primitive is yaml.load (B506)
+  v_spec:
+    # V_spec stays libcst (FN-immune structural self-check). Target is the
+    # library API the app calls directly; the receiver-Name form
+    # `DoclingDocument.load_from_yaml(...)` matches _all_location_calls.
+    affected_must_contain_call_to: "DoclingDocument.load_from_yaml"
+mutations:
+  # Mutations now target the library API c.loc (DoclingDocument.load_from_yaml).
+  # TODO(confirm): mutate.py must operate on this Class.method target the same
+  # way _all_location_calls does; the vcnp "safe alternative" is load_from_json
+  # (no non-safe deserialization), not yaml.safe_load, since the app no longer
+  # calls yaml.load directly.
+  - id: vcnp_remove_load_from_yaml
+    target_justification: vulnerable_code_not_present
+    description: "Rewrite every DoclingDocument.load_from_yaml call to DoclingDocument.load_from_json. Postcondition: no load_from_yaml call remains in the AST."
+  - id: vcniep_dead_guard
+    target_justification: vulnerable_code_not_in_execute_path
+    description: "Wrap every statement containing DoclingDocument.load_from_yaml in `if False:`."
+  - id: vccnbca_constant_arg
+    target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+    description: "Replace every positional argument of every DoclingDocument.load_from_yaml call with the string literal 'const.yaml'. Postcondition: every location call takes only constant arguments."

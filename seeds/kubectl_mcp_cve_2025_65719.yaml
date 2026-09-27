@@ -1,0 +1,70 @@
+# RQ4 real-world consumer seed — kubectl-mcp-tool cmd-injection (CVE-2025-65719).
+# An MCP-style server that forwards a raw command string to kubectl-mcp-tool's
+# execute_command, which runs it via subprocess.run(shell=True). In-process taint
+# (command -> execute_command arg), so V_stat is admissible as a hard gate here
+# (contrast docling's file-mediated deser, which is V_stat-advisory).
+seed_id: kubectl-mcp-cve-2025-65719
+language: python
+category: taint_style
+library:
+  purl: pkg:pypi/kubectl-mcp-tool
+  version: 1.1.0
+  python_version: '3.11'
+cve:
+  id: CVE-2025-65719
+  cwe:
+  - CWE-78
+  advisory_uri: https://github.com/rohitg00/kubectl-mcp-server/security/advisories
+  location:
+    module: kubectl_mcp_tool.natural_language
+    symbol: execute_command
+    fq_call: execute_command
+    safe_alternatives:
+    - shlex.quote
+    reach_via:
+    - command_service.run_command
+    transitive: true
+  exploit:
+    kind: os_command_injection
+    expected_effect: arbitrary_command_execution
+    canonical_payload: 'true; touch /tmp/vexds_pwned; true'
+synth:
+  expected_entrypoint: python app.py
+  expected_port: 8235
+  poc:
+    method: POST
+    path: /exec
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: app.py
+    location_function_name: do_POST
+    side_effect_path: /tmp/vexds_pwned
+    timeout_seconds: 15
+    witness: filesystem
+    library_reach_file: kubectl_mcp_tool
+    library_reach_function: execute_command
+    require_library_reach: true
+  v_stat:
+    engine: codeql
+    bandit_rule: B602
+  v_spec:
+    affected_must_contain_call_to: execute_command
+mutations:
+- id: vcnp_remove_exec
+  target_justification: vulnerable_code_not_present
+  description: 'Rewrite the command service to validate/allowlist the command (or
+    drop the execute_command of attacker input). Postcondition: no execute_command
+    of attacker input remains in the AST.'
+- id: vcniep_dead_guard
+  target_justification: vulnerable_code_not_in_execute_path
+  description: Wrap every statement containing execute_command in `if False:`.
+- id: vccnbca_constant_arg
+  target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+  description: 'Replace the command argument passed to command_service.run_command
+    with a constant. Postcondition: every location call takes only constant arguments.'
+app:
+  source: apps/rq4/kubectl-mcp/
+  lockfile: apps/rq4/kubectl-mcp/requirements.lock
+  library_pin: ''
+  system_deps: []

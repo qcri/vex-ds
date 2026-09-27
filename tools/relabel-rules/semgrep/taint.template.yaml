@@ -1,0 +1,30 @@
+# Seed-parameterized TAINT rule (external source -> sink).
+# The driver substitutes __SINK__ with a pattern-either block built from the
+# seed's cve.location.fq_call. A finding => a tainted flow from external input
+# to the sink survives => the sample is re-labeled `affected`.
+#
+# Sources are the generic external-input carriers the synthesized single-file
+# consumers use (HTTP request body, CLI args, environment). They are authored
+# here from first principles; they are NOT derived from any Bandit rule.
+rules:
+  - id: vexds-relabel-taint
+    mode: taint
+    languages: [python]
+    message: external input reaches the seed sink
+    severity: ERROR
+    pattern-sources:
+      - pattern: self.rfile.read(...)          # http.server request body
+      - pattern: self.rfile.read(...).decode(...)
+      - pattern: sys.argv
+      - pattern: sys.argv[...]
+      - pattern: os.environ[...]
+      - pattern: os.environ.get(...)
+      - pattern: os.getenv(...)
+      - pattern: input(...)
+      - pattern: $REQ.get_data(...)
+      - pattern: $REQ.body
+      - pattern: $REQ.data
+      - pattern: $REQ.json(...)
+    pattern-sinks:
+      - patterns:
+          - __SINK__

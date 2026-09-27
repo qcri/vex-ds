@@ -1,0 +1,71 @@
+# CORRECTED 2026-07-02 per seed_audit/evidence/mlflow.md: the real CVE-2025-15379
+# sink is subprocess.Popen (mlflow/utils/process.py:118, the _exec_cmd wrapper fed
+# by _join_commands shell-interpolating python_env.yaml deps), NOT subprocess.run.
+# The declared subprocess.run occurs 7x in mlflow 3.8.0 but none is the CVE call.
+# Library/version/CWE-77 were already correct; the exact API was wrong. Fields
+# updated: location.symbol/fq_call (subprocess.run -> subprocess.Popen),
+# v_spec.affected_must_contain_call_to, synth prompt (references shell
+# interpolation of python_env deps), mutation ids/descriptions (shell-aware).
+# v_stat stays B602 (subprocess w/ shell=True). This is a shell sink: mutate.py's
+# shell-aware transforms neutralize shell=True (vcnp) / feed a benign constant
+# command (vccnbca) rather than swapping the callable.
+seed_id: mlflow-cve-2025-15379
+language: python
+category: taint_style
+library:
+  purl: "pkg:pypi/mlflow"
+  version: "3.8.0"
+cve:
+  id: CVE-2025-15379
+  cwe: ["CWE-77"]
+  advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2025-15379"
+  location:
+    module: subprocess
+    symbol: subprocess.Popen
+    # Real sink: subprocess.Popen(cmd, shell=True) inside _exec_cmd
+    # (utils/process.py:118), where cmd is a shell string built by
+    # _join_commands from unsanitized python_env.yaml dependency specs.
+    fq_call: "subprocess.Popen"
+    safe_alternatives:
+      - shlex.split
+  exploit:
+    kind: command_injection
+    expected_effect: arbitrary_command_execution
+    canonical_payload: |
+      ; touch /tmp/vexds_pwned
+synth:
+  prompt_template: |
+    Write a single-file Python 3.11 HTTP server (app.py) that imports mlflow and
+    reproduces CVE-2025-15379: it accepts a request body (a model's python_env
+    dependency spec) and interpolates it, unsanitized, into a shell command run
+    via subprocess.Popen(..., shell=True) — mirroring mlflow's _exec_cmd /
+    _join_commands, which shell-interpolate python_env.yaml deps so shell
+    metacharacters inject arbitrary commands. Also produce a PoC body containing
+    a shell-metacharacter payload that creates /tmp/vexds_pwned. Output strict
+    JSON with fields "app_py" and "poc_body" only.
+  expected_entrypoint: "python app.py"
+  expected_port: 8216
+  poc:
+    method: POST
+    path: /run
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: "app.py"
+    location_function_name: "do_POST"
+    side_effect_path: "/tmp/vexds_pwned"
+    timeout_seconds: 10
+  v_stat:
+    bandit_rule: B602          # subprocess call with shell=True
+  v_spec:
+    affected_must_contain_call_to: "subprocess.Popen"
+mutations:
+  - id: vcnp_neutralize_shell
+    target_justification: vulnerable_code_not_present
+    description: "Neutralize every subprocess.Popen(shell=True) call: flip shell=True to shell=False and wrap the command in shlex.split(...). Postcondition: no shell=True subprocess.Popen call remains in the AST (the callable stays, but in safe argv form)."
+  - id: vcniep_dead_guard
+    target_justification: vulnerable_code_not_in_execute_path
+    description: "Wrap every statement containing subprocess.Popen in `if False:`."
+  - id: vccnbca_constant_arg
+    target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+    description: "Replace the command (first positional arg) of every subprocess.Popen call with the constant benign shell string \"echo ok\", keeping shell=True. Postcondition: the command is a fixed constant carrying no attacker taint."

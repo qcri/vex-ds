@@ -1,0 +1,35 @@
+[project]
+name = "vexds"
+version = "0.1.0"
+description = "VEX-DS: VEX-justification-indexed vulnerability dataset construction pipeline"
+requires-python = ">=3.11"
+dependencies = [
+    "openai>=1.40",
+    "python-dotenv>=1.0",
+    "pydantic>=2.6",
+    "libcst>=1.1",
+    "bandit>=1.7",
+    "coverage>=7.4",
+    "click>=8.1",
+    "pyyaml>=6.0",
+    "tree-sitter>=0.26.0",
+    "tree-sitter-python>=0.25.0",
+]
+
+[project.scripts]
+vexds = "vexds.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["pipeline"]
+include = ["vexds*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "slow: tests that build a venv or hit the network (run with -m slow or unmarked)",
+]

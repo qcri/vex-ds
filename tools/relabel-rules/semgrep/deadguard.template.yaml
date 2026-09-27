@@ -1,0 +1,15 @@
+# Seed-parameterized DEAD-GUARD rule.
+# Matches a sink call that sits inside the body of a statically-false `if False:`
+# guard. If every presence match is also a dead-guard match, the sink is present
+# but unreachable => vulnerable_code_not_in_execute_path.
+# The driver substitutes __SINK__ from the seed's cve.location.fq_call.
+rules:
+  - id: vexds-relabel-deadguard
+    languages: [python]
+    message: seed sink dominated by a statically-false guard
+    severity: INFO
+    patterns:
+      - __SINK__
+      - pattern-inside: |
+          if False:
+              ...

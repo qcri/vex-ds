@@ -1,0 +1,17 @@
+.git
+.venv-host
+.venvs
+**/__pycache__
+**/*.pyc
+notebooks/output
+notebooks/.ipynb_checkpoints
+examples/output
+examples/output_smolagents
+samples
+*.egg-info
+
+# Replay build context is pyproject.toml + pipeline/ only; keep heavy
+# research artifacts and per-run program stores out of the daemon upload.
+Paper
+*.db
+programs

@@ -1,0 +1,3 @@
+[submodule "generators/nat/vuln-analysis"]
+	path = generators/nat/vuln-analysis
+	url = https://github.com/NVIDIA-AI-Blueprints/vulnerability-analysis

@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""RQ1 coverage table: aggregate a frozen dataset D into the paper's per-cell
+counts + abstract N/j/d. (Formerly table5.py, named for the draft's table
+number; renamed so the RQ -> script mapping is discoverable.)
+
+Reads every admitted sample under <dataset>/<seed>/*.json and produces the
+per-(status/justification x category) counts, the held-out (Obf) row, and the
+disagreement stream size. The kappa column is left null here — it is filled by
+the tool-disjoint re-labeler (separate step). Also writes FROZEN.json marking
+the dataset as the frozen D for downstream scoring.
+
+Usage:
+    python experiments/rq1_table.py --dataset datasets/rq1_llm_synth_final
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import hashlib
+import json
+import os
+from collections import defaultdict
+from pathlib import Path
+
+# CISA five, in paper order.
+JUSTIFS = [
+    "component_not_present",
+    "vulnerable_code_not_present",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_cannot_be_controlled_by_adversary",
+    "inline_mitigations_already_exist",
+]
+CATEGORIES = ["deserialization", "taint_style"]
+
+
+def load_samples(dataset: Path) -> list[dict]:
+    out = []
+    for f in glob.glob(str(dataset / "*" / "*.json")):
+        if os.path.basename(f) in ("metrics.json", "FROZEN.json"):
+            continue
+        try:
+            d = json.load(open(f))
+        except (json.JSONDecodeError, OSError):
+            continue
+        # Only real sample records count. Sibling dirs written by other stages
+        # (e.g. RQ2's nat_inputs/*.json, which carry scan/image keys) also match
+        # the glob but are not samples; skip anything without a sample_id rather
+        # than crash when a downstream experiment has populated the dataset.
+        if isinstance(d, dict) and "sample_id" in d:
+            out.append(d)
+    return out
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dataset", required=True, type=Path)
+    args = ap.parse_args()
+
+    samples = load_samples(args.dataset)
+    # cell[(category, rowkey)] = count, where rowkey is 'affected',
+    # a justification, or 'held_out'.
+    cell = defaultdict(lambda: defaultdict(int))
+    disagreements = 0
+    justifs_seen = set()
+    models = set()
+    prompt_ids = set()
+    id_digest = hashlib.sha256()
+
+    for s in sorted(samples, key=lambda d: d["sample_id"]):
+        id_digest.update(s["sample_id"].encode())
+        prov = s.get("provenance", {})
+        st = s["vex"]["statements"][0]
+        cat = s["seed"]["category"] if "category" in s.get("seed", {}) else None
+        # category isn't stored on the sample seed block; derive from seed.cve? fall back:
+        cat = cat or _category_from_sample(s)
+        status = st["status"]
+        just = st.get("justification")
+        held = prov.get("held_out", False)
+        models.add(prov.get("synth_model"))
+        prompt_ids.add(prov.get("synth_prompt_id"))
+        # A disagreement sample carries no admitted label: status is
+        # under_investigation and provenance.disagreement lists the dissenting
+        # oracle(s). These are the same condition, so count once (an earlier
+        # version incremented on both and double-counted).
+        if status == "under_investigation":
+            disagreements += 1
+            continue
+        if held:
+            cell[cat]["held_out"] += 1
+        elif status == "affected":
+            cell[cat]["affected"] += 1
+        elif status == "not_affected" and just:
+            cell[cat][just] += 1
+            justifs_seen.add(just)
+
+    n_total = len(samples)
+    # ---- kappa from the tool-disjoint re-labeler(s) (if run) -----------------
+    # Kept as a SEPARATE, optional read step so table5's core output never
+    # depends on the re-labeler having run. Records EVERY tool present in
+    # relabel_metrics.json (semgrep, codeql, ...) plus the inter-tool kappa, so
+    # FROZEN.json tells the full label-validity story rather than one engine's.
+    kappa_str = "<pending re-labeler>"
+    kappa_obj = None
+    # Prefer the dataset-local re-labeler output (re-verifiable, per-dataset);
+    # fall back to the legacy global experiments/relabel_metrics.json only if a
+    # dataset predates the move. This prevents stamping another dataset's κ.
+    metrics_path = args.dataset / "relabel_metrics.json"
+    if not metrics_path.exists():
+        metrics_path = Path(__file__).resolve().parent / "relabel_metrics.json"
+    if metrics_path.exists():
+        try:
+            rm = json.loads(metrics_path.read_text())
+            tools = rm.get("tools", {})
+            if tools:
+                per_tool = {}
+                for tname, td in tools.items():
+                    can = td["canonical"]
+                    per_tool[tname] = {
+                        "tool_version": can.get("tool_version"),
+                        "ruleset_hash": can.get("ruleset_hash"),
+                        "binary": can["kappa_binary_status"],
+                        "justification": can["kappa_justification_3cat"],
+                        "teeth_control": can["teeth_control"],
+                    }
+                kappa_obj = {"per_tool": per_tool,
+                             "inter_tool_agreement": rm.get("inter_tool_agreement")}
+                parts = [f"{t} bin={per_tool[t]['binary']['kappa']}/just="
+                         f"{per_tool[t]['justification']['kappa']}" for t in per_tool]
+                if rm.get("inter_tool_agreement"):
+                    parts.append(f"inter-tool={rm['inter_tool_agreement']['kappa']}")
+                kappa_str = "; ".join(parts)
+        except Exception:  # noqa: BLE001
+            pass
+
+    # ---- render Table 5 ----
+    rows = ["affected"] + JUSTIFS + ["held_out"]
+    colw = 52
+    print(f"\nTable 5 — dataset {args.dataset}  (N={n_total} samples)\n")
+    header = f"{'status / justification':{colw}} {'deser.':>7} {'taint':>7} {'total':>7}"
+    print(header); print("-" * len(header))
+    for r in rows:
+        d = cell["deserialization"].get(r, 0)
+        t = cell["taint_style"].get(r, 0)
+        label = r if r in ("affected", "held_out") else "  " + r
+        print(f"{label:{colw}} {d:>7} {t:>7} {d+t:>7}")
+    print("-" * len(header))
+    print(f"{'D_disagree (under_investigation)':{colw}} {'':>7} {'':>7} {disagreements:>7}")
+    print(f"\nabstract:  N={n_total}  j={len(justifs_seen)}  "
+          f"d={round(disagreements/n_total*100,2)}%  kappa={kappa_str}")
+
+    # ---- freeze marker ----
+    frozen = {
+        "dataset": str(args.dataset),
+        "n_samples": n_total,
+        "j_distinct_justifications": len(justifs_seen),
+        "justifications_present": sorted(justifs_seen),
+        "disagreements": disagreements,
+        "disagreement_rate_pct": round(disagreements / n_total * 100, 4) if n_total else 0,
+        "synth_models": sorted(m for m in models if m),
+        "synth_prompt_ids": sorted(p for p in prompt_ids if p),
+        "table5_cells": {c: dict(cell[c]) for c in CATEGORIES},
+        "sample_id_sha256": id_digest.hexdigest(),
+        "kappa": kappa_obj,
+        "frozen": True,
+        "note": "Frozen D for RQ2/RQ3/RQ4 scoring. Synth is stochastic; do not "
+                "regenerate. " + (
+                    "kappa filled from experiments/relabel_metrics.json."
+                    if kappa_obj else
+                    "kappa column pending tool-disjoint re-labeler."),
+    }
+    (args.dataset / "FROZEN.json").write_text(json.dumps(frozen, indent=2))
+    print(f"\nwrote {args.dataset/'FROZEN.json'}  (sample_id sha256 "
+          f"{frozen['sample_id_sha256'][:16]}…)")
+
+
+def _category_from_sample(s: dict) -> str:
+    """Derive category from the CWE when not stored on the sample."""
+    cwes = s.get("seed", {}).get("cve", {}).get("cwe", [])
+    return "deserialization" if any(c in ("CWE-502", "CWE-915") for c in cwes) else "taint_style"
+
+
+if __name__ == "__main__":
+    main()

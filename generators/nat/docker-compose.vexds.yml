@@ -1,0 +1,21 @@
+# vex-ds compose override for the NVIDIA vulnerability-analysis blueprint.
+#
+# Layered on top of the blueprint's own docker-compose.yml:
+#   docker compose -f vuln-analysis/docker-compose.yml -f docker-compose.vexds.yml ...
+# The NatDockerRunner sets these compose files and the VEXDS_NAT_WORKSPACE env var.
+#
+# What it adds: a bind mount of the dataset's staged workspace into the container
+# at /workspace/data/vexds, so the `file:///workspace/data/vexds/<sid>` git repos
+# the input builder emits resolve inside the container. (The base compose already
+# mounts the blueprint dir at /workspace, so .tmp/output.json remains readable on
+# the host.) `volumes` lists across compose files are concatenated, so this is
+# added on top of the base mounts, not a replacement.
+
+services:
+  vuln-analysis:
+    volumes:
+      - ${VEXDS_NAT_WORKSPACE:?set VEXDS_NAT_WORKSPACE to <dataset>/nat_workspace}:/workspace/data/vexds
+    # Lets the container reach an Ollama embedder on the host (the embedder
+    # fallback documented in README.md). Harmless when the all-GLM embedder is used.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

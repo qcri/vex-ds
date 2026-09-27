@@ -1,0 +1,50 @@
+{
+  "_doc": "PRE-REGISTERED, FROZEN mapping from NVIDIA NAT (vuln-analysis blueprint) output vocabulary to the CISA five VEX justifications. Frozen BEFORE any RQ2 scoring so adjudication is auditable, not post-hoc. NAT emits a per-CVE (status, label) pair; `status` in {TRUE, FALSE, UNKNOWN}, `label` from NAT's 12-category justification taxonomy (src/vuln_analysis/utils/justification_parser.py RAW_TO_FINAL_JUSTIFICATION_MAP). We map on `label` (the finer signal); `status` is used only for the binary affected/not_affected axis. Any NAT label with no entry here maps to 'Off' (out-of-vocab) and is COUNTED, never dropped.",
+  "frozen": true,
+  "frozen_at": "2026-07-02",
+  "generator": "nat",
+  "generator_blueprint": "nvidia vuln-analysis",
+  "nat_status_vocab": ["TRUE", "FALSE", "UNKNOWN"],
+  "cisa_five": [
+    "component_not_present",
+    "vulnerable_code_not_present",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_cannot_be_controlled_by_adversary",
+    "inline_mitigations_already_exist"
+  ],
+  "status_map": {
+    "_doc": "Binary affected/not_affected axis derived from NAT's `status`.",
+    "TRUE": "affected",
+    "FALSE": "not_affected",
+    "UNKNOWN": "Off"
+  },
+  "label_to_cisa": {
+    "_doc": "NAT final `label` -> CISA justification. 'affected' is not a CISA justification (justifications only apply to not_affected), so `vulnerable` carries no justification. 'Off' = out-of-vocab / no confident CISA justification.",
+    "vulnerable": {"status": "affected", "justification": null},
+
+    "false_positive": {"status": "not_affected", "justification": "component_not_present"},
+
+    "code_not_present": {"status": "not_affected", "justification": "vulnerable_code_not_present"},
+
+    "code_not_reachable": {"status": "not_affected", "justification": "vulnerable_code_not_in_execute_path"},
+
+    "requires_configuration": {"status": "not_affected", "justification": "vulnerable_code_cannot_be_controlled_by_adversary"},
+    "requires_dependency": {"status": "not_affected", "justification": "vulnerable_code_cannot_be_controlled_by_adversary"},
+    "requires_environment": {"status": "not_affected", "justification": "vulnerable_code_cannot_be_controlled_by_adversary"},
+
+    "protected_at_runtime": {"status": "not_affected", "justification": "inline_mitigations_already_exist"},
+    "protected_by_compiler": {"status": "not_affected", "justification": "inline_mitigations_already_exist"},
+    "protected_at_perimeter": {"status": "not_affected", "justification": "inline_mitigations_already_exist"},
+    "protected_by_mitigating_control": {"status": "not_affected", "justification": "inline_mitigations_already_exist"},
+
+    "uncertain": {"status": "Off", "justification": "Off"}
+  },
+  "rationale": {
+    "false_positive->component_not_present": "NAT false_positive = wrong package/CVE association (component isn't really there); closest CISA cell is component_not_present.",
+    "code_not_present->vulnerable_code_not_present": "direct semantic match.",
+    "code_not_reachable->vulnerable_code_not_in_execute_path": "direct semantic match (dead / never-executed vulnerable code).",
+    "requires_*->cannot_be_controlled_by_adversary": "NAT requires_configuration/dependency/environment all describe an exploit precondition the adversary cannot satisfy in this deployment; CISA's cannot_be_controlled_by_adversary is the intended cell.",
+    "protected_*->inline_mitigations_already_exist": "NAT's four protection labels (runtime/compiler/perimeter/mitigating_control) are all active mitigations; CISA inline_mitigations_already_exist.",
+    "uncertain->Off": "NAT explicitly declines a verdict (status UNKNOWN); not a CISA justification. Counted as Off, never dropped."
+  }
+}

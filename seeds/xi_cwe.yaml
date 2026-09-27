@@ -1,0 +1,58 @@
+# Xi_cwe: curated sanitizer / mitigation symbol sets, indexed by CWE.
+#
+# Used by the `inline_mitigations_already_exist` V_spec check: a not_affected
+# sample under that justification must show that every external-source taint
+# path into the location crosses a symbol drawn from the matching Xi_cwe entry.
+#
+# This file ships with the dataset so that disagreements about what counts
+# as a sufficient mitigation are first-class rather than absorbed into the
+# labels (paper §2.5).
+#
+# Each entry maps a CWE id to a per-language list of symbol names recognized
+# as mitigations for that CWE.
+
+CWE-502:
+  # Unsafe deserialization. The only meaningful inline mitigation is to
+  # use a safer parser; there is no "validate-then-yaml.load" pattern, so
+  # for this CWE the `inline_mitigations_already_exist` transformation
+  # collapses semantically with `vulnerable_code_not_present`. We ship
+  # the sanitizer set anyway so the architecture is exercised end-to-end.
+  python:
+    - yaml.safe_load
+    - yaml.SafeLoader
+    - yaml.CSafeLoader
+
+CWE-89:
+  # SQL injection. Inline mitigation is parameterized queries / placeholder
+  # binding. Placeholder until we add a SQL-injection seed.
+  python:
+    - sqlite3.Cursor.execute   # with positional placeholders
+    - psycopg2.cursor.execute
+    # NB: the symbol identifies the API; the parameterization requirement
+    # is encoded in the structural check, not in this list.
+
+CWE-22:
+  # Path traversal. Inline mitigation is path canonicalization + allowlist.
+  python:
+    - os.path.realpath
+    - pathlib.Path.resolve
+
+CWE-78:
+  # OS command injection. The inline mitigation is to shell-quote the
+  # attacker-controlled fragment so the shell parses it as one literal token.
+  #
+  # This entry is NON-COLLAPSING, which is why it exists and CWE-94's does not:
+  #   vulnerable_code_not_present  -> REMOVE the shell (shell=False + shlex.split)
+  #   inline_mitigations_already_exist -> KEEP the shell, quote the argument
+  # Those are different programs making different claims. Contrast CWE-502 and
+  # CWE-94, whose only mitigation IS the safer callable already declared in
+  # `safe_alternatives`; adding them here would mint samples that are
+  # vulnerable_code_not_present under another name.
+  python:
+    - shlex.quote
+
+CWE-77:
+  # Command injection (the CWE-78 parent used by the mlflow seed). Same
+  # mitigation, same non-collapse argument.
+  python:
+    - shlex.quote

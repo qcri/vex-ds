@@ -1,0 +1,112 @@
+# FAITHFUL 1=2 seed (branch jkhelif/faithful-1eq2), authored 2026-07-04.
+# CVE-2026-23879 (py7zr): SevenZipFile.extractall follows a symlink member whose
+# target escapes the extraction directory, so a later archive entry is written
+# THROUGH the symlink outside the target dir (CWE-59 link following / symlink
+# traversal). c.loc = the PUBLIC py7zr API SevenZipFile.extractall.
+#
+# ############################  BLOCKED  ###################################
+# EXPLOITABILITY BLOCKED ON THE PINNED VERSION. py7zr==1.1.2 is the PATCHED build.
+# Confirmed by inspecting the installed package AND by running the two-step
+# symlink-escape attack end-to-end:
+#   py7zr/helpers.py  is_relative_to(): my.resolve(strict=False).relative_to(
+#       canonical_path(*other).resolve(strict=False))   # resolves symlinks
+#   During extraction the sanitizer rejects an out-of-tree symlink target and
+#   raises: Bad7zFile("Symlink point out of target directory.")
+#   Empirically: a crafted archive (symlink 'link' -> /tmp/escape + member
+#   'link/pwned') extracts with that Bad7zFile exception and NO file is written
+#   outside the target dir. The canonical symlink-traversal payload does NOT fire
+#   on 1.1.2; the affected witness cannot be produced.
+#   To witness the affected arm, pin the last VULNERABLE py7zr (a build BEFORE the
+#   is_relative_to symlink-resolution guard). YAML written so the seed is
+#   visible/auditable; do not admit affected until re-pinned.
+# ##########################################################################
+#
+# V_spec NOTE: SevenZipFile.extractall is an instance method. The CURRENT
+# installed _all_location_calls (faithful-verifiers addition) MATCHES
+# `SevenZipFile(fileobj).extractall(tmpdir)` ONLY when the class is imported
+# bare -- `from py7zr import SevenZipFile` (Head(...).attr rule). It does NOT
+# match the dotted-constructor form `py7zr.SevenZipFile(f).extractall(d)` (the
+# receiver base is a dotted Call, not a Name). So the app MUST use the bare
+# import (prompt instructs this). Verified empirically. (Exploitability is BLOCKED
+# at V_dyn anyway -- see below -- so the sample is not admitted regardless.)
+# TRANSPORT NOTE: the payload is a BINARY 7z archive; carry it as base64 text in
+# the PoC body and have the app base64-decode before handing bytes to py7zr (the
+# harness posts the body via .encode("utf-8"), so a raw binary body is unsafe).
+seed_id: py7zr-cve-2026-23879
+language: python
+category: taint_style
+library:
+  purl: "pkg:pypi/py7zr"
+  version: "1.1.2"
+  python_version: "3.11"
+cve:
+  id: CVE-2026-23879
+  cwe: ["CWE-59"]
+  advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2026-23879"
+  location:
+    module: py7zr
+    symbol: SevenZipFile.extractall
+    fq_call: "SevenZipFile.extractall"
+    safe_alternatives:
+      - SevenZipFile.extractall   # patched form (1.1.2 already validates targets)
+  exploit:
+    kind: symlink_traversal_write
+    expected_effect: arbitrary_file_write
+    canonical_payload: |
+      base64 of a malicious .7z containing a symlink member escaping the extract
+      dir plus a file written through it, targeting /tmp/vexds_pwned
+      (BLOCKED on 1.1.2 by the is_relative_to symlink-resolution guard)
+synth:
+  prompt_template: |
+    Write a single-file Python 3.11 HTTP server (app.py) that is a CONSUMER of the
+    py7zr library and reproduces CVE-2026-23879 by DRIVING the library's real
+    archive extractor -- do NOT re-implement extraction yourself.
+    Requirements:
+      - `from py7zr import SevenZipFile` (bare import, required for V_spec), plus
+        `import io`, `import base64`, `import tempfile`.
+      - Expose HTTP POST /extract (Python's built-in http.server) whose do_POST
+        reads the raw request body (untrusted, attacker-controlled).
+      - The body is base64 text of a .7z archive. Base64-decode it to raw archive
+        bytes, wrap in io.BytesIO, then extract through the library by calling
+        `SevenZipFile(<bytesio>).extractall(<a fresh temp dir>)`. py7zr
+        creates the archived symlink and writes members INSIDE the library; a
+        malicious symlink member makes a write escape the temp dir.
+      - You MUST NOT create symlinks or write files yourself in app.py.
+      - No sanitization or validation of the body.
+      - Do NOT write /tmp/vexds_pwned yourself; the canary must appear only as a
+        side-effect of extracting the malicious archive through py7zr.
+  expected_entrypoint: "python app.py"
+  expected_port: 8239
+  poc:
+    method: POST
+    path: /extract
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: "app.py"
+    location_function_name: "do_POST"
+    side_effect_path: "/tmp/vexds_pwned"
+    timeout_seconds: 12
+    witness: filesystem
+    library_reach_file: "py7zr"
+    library_reach_function: "extractall"
+    require_library_reach: true
+  v_stat:
+    # No Bandit rule for a library-API symlink-traversal sink; use Semgrep
+    # sink-presence over fq_call. bandit_rule kept as provenance only.
+    engine: semgrep
+    bandit_rule: B000
+  v_spec:
+    # Matched: `from py7zr import SevenZipFile; SevenZipFile(f).extractall(d)`
+    # resolves via the Head(...).attr rule (bare import required).
+    affected_must_contain_call_to: "SevenZipFile.extractall"
+mutations:
+  - id: vcnp_remove_extractall
+    target_justification: vulnerable_code_not_present
+    description: "Remove the SevenZipFile.extractall call (or gate extraction behind an explicit target-containment check). Postcondition: no SevenZipFile.extractall call remains in the AST."
+  - id: vcniep_dead_guard
+    target_justification: vulnerable_code_not_in_execute_path
+    description: "Wrap every statement containing SevenZipFile.extractall in `if False:`."
+  - id: vccnbca_constant_arg
+    target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+    description: "Replace every positional argument of every SevenZipFile.extractall call with the string literal '/tmp/const_out'. Postcondition: every location call takes only constant arguments."

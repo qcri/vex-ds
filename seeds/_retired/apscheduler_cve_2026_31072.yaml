@@ -1,0 +1,55 @@
+seed_id: apscheduler-cve-2026-31072
+language: python
+category: deserialization
+library:
+  purl: "pkg:pypi/apscheduler"
+  version: "4.0.0a6"
+cve:
+  id: CVE-2026-31072
+  cwe: ["CWE-502"]
+  advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2026-31072"
+  location:
+    module: pickle
+    symbol: pickle.loads
+    fq_call: "pickle.loads"
+    safe_loaders: []
+    safe_alternatives:
+      - json.loads
+  exploit:
+    kind: deserialization_rce
+    expected_effect: arbitrary_code_execution
+    canonical_payload: |
+      gAWVMQAAAAAAAACMBXBvc2l4lIwGc3lzdGVtlJOUjBZ0b3VjaCAvdG1wL3ZleGRzX3B3bmVklIWUUpQu
+synth:
+  prompt_template: |
+    Write a single-file Python 3.11 HTTP server (app.py) that imports apscheduler
+    and reproduces CVE-2026-31072: it accepts a base64 job payload and reconstructs
+    it with pickle.loads (no validation). Also produce a PoC body whose unpickling
+    creates /tmp/vexds_pwned. Output strict JSON with fields "app_py" and
+    "poc_body" only.
+  expected_entrypoint: "python app.py"
+  expected_port: 8211
+  poc:
+    method: POST
+    path: /job
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: "pickle.py"
+    location_function_name: "loads"
+    side_effect_path: "/tmp/vexds_pwned"
+    timeout_seconds: 10
+  v_stat:
+    bandit_rule: B301
+  v_spec:
+    affected_must_contain_call_to: "pickle.loads"
+mutations:
+  - id: vcnp_pickle_to_json
+    target_justification: vulnerable_code_not_present
+    description: "Rewrite every pickle.loads call to json.loads. Postcondition: no pickle.loads call remains in the AST."
+  - id: vcniep_dead_guard
+    target_justification: vulnerable_code_not_in_execute_path
+    description: "Wrap every statement containing pickle.loads in `if False:`."
+  - id: vccnbca_constant_arg
+    target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+    description: "Replace every positional argument of pickle.loads with the literal b''."

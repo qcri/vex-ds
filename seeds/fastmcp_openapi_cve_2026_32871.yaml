@@ -1,0 +1,71 @@
+# RQ4 real-world consumer seed — fastmcp OpenAPI SSRF/path-traversal (CVE-2026-32871).
+# A real third-party library (fastmcp, 25k*) with the CVE in a consumer's
+# requirements. The consumer wraps a REST API as MCP tools via FastMCP.from_openapi;
+# an attacker-controlled path parameter flows into RequestDirector._build_url
+# (urljoin, no encoding) -> SSRF. In-process taint, so V_stat is admissible as a
+# hard gate (contrast docling's file-mediated deser).
+seed_id: fastmcp-openapi-cve-2026-32871
+language: python
+category: taint_style
+library:
+  purl: pkg:pypi/fastmcp
+  version: 3.1.0
+  python_version: '3.11'
+cve:
+  id: CVE-2026-32871
+  cwe:
+  - CWE-918
+  advisory_uri: https://github.com/PrefectHQ/fastmcp/security/advisories
+  location:
+    module: fastmcp
+    symbol: call_tool
+    fq_call: call_tool
+    safe_alternatives:
+    - urllib.parse.quote
+    reach_via:
+    - openapi_gateway.fetch_item
+    transitive: true
+  exploit:
+    kind: server_side_request_forgery
+    expected_effect: reach_internal_service
+    canonical_payload: '../../../../../internal/pwn'
+synth:
+  expected_entrypoint: python app.py
+  expected_port: 8236
+  poc:
+    method: POST
+    path: /fetch
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: app.py
+    location_function_name: do_POST
+    side_effect_path: /tmp/vexds_pwned
+    timeout_seconds: 20
+    witness: filesystem
+    library_reach_file: fastmcp
+    library_reach_function: _build_url
+    require_library_reach: true
+  v_stat:
+    engine: codeql
+    bandit_rule: B310
+  v_spec:
+    affected_must_contain_call_to: call_tool
+mutations:
+- id: vcnp_remove_fetch
+  target_justification: vulnerable_code_not_present
+  description: 'Rewrite the gateway to validate/urlencode the path parameter (or drop
+    the tool call on attacker input). Postcondition: no call_tool of attacker input
+    remains in the AST.'
+- id: vcniep_dead_guard
+  target_justification: vulnerable_code_not_in_execute_path
+  description: Wrap every statement containing call_tool in `if False:`.
+- id: vccnbca_constant_arg
+  target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+  description: 'Replace the item id argument passed to openapi_gateway.fetch_item with
+    a constant. Postcondition: every location call takes only constant arguments.'
+app:
+  source: apps/rq4/fastmcp-openapi/
+  lockfile: apps/rq4/fastmcp-openapi/requirements.lock
+  library_pin: ''
+  system_deps: []

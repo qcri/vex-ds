@@ -1,0 +1,104 @@
+# FAITHFUL 1=2 seed (branch jkhelif/faithful-1eq2), authored 2026-07-04.
+# CVE-2026-26030 (semantic-kernel): InMemoryCollection evaluates a string filter
+# expression with eval() (CWE-94 code injection). c.loc = the PUBLIC API
+# InMemoryCollection.search(filter=<str>), which internally reaches the eval.
+#
+# ############################  BLOCKED  ###################################
+# EXPLOITABILITY BLOCKED ON THE PINNED VERSION. semantic-kernel==1.39.3 is the
+# PATCHED build. Confirmed by inspecting the installed package:
+#   semantic_kernel/connectors/in_memory.py
+#     _parse_and_validate_filter(filter_str): ast.parse(mode="eval"); requires a
+#       top-level lambda; walks the AST against an ALLOWLIST
+#       (allowed_filter_ast_nodes) and restricts Name nodes to the lambda params
+#       and Call nodes to allowed_filter_functions; THEN
+#     code = compile(tree, ...); func = eval(code, {"__builtins__": {}}, {})  # nosec
+#   The allowlist + neutered builtins block arbitrary code, so an attacker filter
+#   raises VectorStoreOperationException instead of executing. The canonical RCE
+#   payload does NOT fire on 1.39.3; the affected witness cannot be produced.
+#   To witness the affected arm, pin the last VULNERABLE semantic-kernel (a build
+#   whose in_memory filter did a raw eval WITHOUT the AST allowlist). YAML written
+#   so the seed is visible/auditable; do not admit affected until re-pinned.
+# ##########################################################################
+#
+# V_spec NOTE: InMemoryCollection.search is an async instance method. The CURRENT
+# installed _all_location_calls (faithful-verifiers addition) MATCHES
+# `collection.search(filter=body)` WHEN `collection` is a direct
+# `collection = InMemoryCollection(...)` assignment (constructor-var rule).
+# Verified empirically. So V_spec would match -- but the affected witness is
+# BLOCKED at V_dyn anyway (see below), so the sample is not admitted regardless.
+seed_id: semantic-kernel-cve-2026-26030
+language: python
+category: taint_style
+library:
+  purl: "pkg:pypi/semantic-kernel"
+  version: "1.39.3"
+  python_version: "3.11"
+cve:
+  id: CVE-2026-26030
+  cwe: ["CWE-94"]
+  advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2026-26030"
+  location:
+    module: semantic_kernel.connectors.in_memory
+    symbol: InMemoryCollection.search
+    fq_call: "InMemoryCollection.search"
+    safe_alternatives:
+      - ast.literal_eval
+  exploit:
+    kind: code_injection_eval
+    expected_effect: arbitrary_code_execution
+    canonical_payload: |
+      filter string such as:
+      lambda x: __import__('os').system('touch /tmp/vexds_pwned')
+      (BLOCKED on 1.39.3 by the AST allowlist + {"__builtins__": {}})
+synth:
+  prompt_template: |
+    Write a single-file Python 3.11 HTTP server (app.py) that is a CONSUMER of the
+    semantic-kernel library and reproduces CVE-2026-26030 by DRIVING the library's
+    real in-memory vector search filter -- do NOT re-implement eval yourself.
+    Requirements:
+      - `from semantic_kernel.connectors.in_memory import InMemoryCollection` and
+        `import asyncio`. Define a minimal record/data model and construct an
+        InMemoryCollection over it (add at least one record).
+      - Expose HTTP POST /search (Python's built-in http.server) whose do_POST
+        reads the raw request body (untrusted, attacker-controlled filter string).
+      - Pass the body, unsanitized, to the library by calling
+        `asyncio.run(collection.search(values=None, filter=<body>))`. The library
+        parses and evaluates the string filter INSIDE semantic-kernel.
+      - You MUST NOT call eval / exec / compile yourself in app.py.
+      - No sanitization or validation of the body.
+      - Do NOT write /tmp/vexds_pwned yourself; the canary must appear only as a
+        side-effect of the filter evaluating through semantic-kernel.
+  expected_entrypoint: "python app.py"
+  expected_port: 8238
+  poc:
+    method: POST
+    path: /search
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: "app.py"
+    location_function_name: "do_POST"
+    side_effect_path: "/tmp/vexds_pwned"
+    timeout_seconds: 12
+    witness: filesystem
+    library_reach_file: "semantic_kernel"
+    library_reach_function: "search"
+    require_library_reach: true
+  v_stat:
+    # Bandit's B307 knows the stdlib eval primitive, not the library-API sink
+    # InMemoryCollection.search; use Semgrep sink-presence. Provenance only.
+    engine: semgrep
+    bandit_rule: B307
+  v_spec:
+    # Matched when `collection = InMemoryCollection(...)` (constructor-var rule).
+    affected_must_contain_call_to: "InMemoryCollection.search"
+mutations:
+  - id: vcnp_remove_search
+    target_justification: vulnerable_code_not_present
+    description: "Rewrite the filter path to ast.literal_eval / a callable filter (no eval of attacker text), or drop the search of attacker filter. Postcondition: no InMemoryCollection.search of an attacker string filter remains in the AST."
+  - id: vcniep_dead_guard
+    target_justification: vulnerable_code_not_in_execute_path
+    description: "Wrap every statement containing InMemoryCollection.search in `if False:`."
+  - id: vccnbca_constant_arg
+    target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+    description: "Replace the filter argument passed to InMemoryCollection.search with the string literal 'lambda x: True'. Postcondition: every location call takes only constant arguments."

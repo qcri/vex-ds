@@ -1,0 +1,10 @@
+# Seed-parameterized SINK-PRESENCE rule (plain search, no taint).
+# The driver substitutes __SINK__ from the seed's cve.location.fq_call.
+# 0 matches => the sink symbol does not occur => vulnerable_code_not_present.
+rules:
+  - id: vexds-relabel-presence
+    languages: [python]
+    message: seed sink call site present
+    severity: INFO
+    patterns:
+      - __SINK__

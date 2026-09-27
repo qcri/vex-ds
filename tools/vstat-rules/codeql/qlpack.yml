@@ -1,0 +1,7 @@
+name: vexds/vstat
+version: 0.2.0
+# Pinned against a CodeQL CLI bundle carrying the Python std library pack.
+# Construction-owned (verify.py :: _v_stat_codeql); no longer a re-labeler
+# ruleset -- see PR #7 review A4 and the VstatTaint.ql header.
+dependencies:
+  codeql/python-all: "*"
