@@ -237,6 +237,18 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_body, status, justification
     return preserved
 
 
+def _repo_rel(path: Path) -> Path:
+    """`path` relative to the repo root when it lies inside it, else absolute.
+
+    Seed app paths resolve against the repo root but may also be absolute
+    (sandbox.resolve_repo_path), so an --out outside the checkout still works.
+    """
+    try:
+        return path.relative_to(REPO_ROOT)
+    except ValueError:
+        return path
+
+
 def _materialize_gen(seed, gen_dir: Path, files: dict, poc_body: str) -> None:
     """Write an LLM-generated P->M->L closure (app.py + wrapper package) into
     `gen_dir`, reusing the seed's committed pinned lockfile (the dependency
@@ -267,7 +279,7 @@ def _generate_transitive_closure(seed, out_dir: Path, budget: int) -> dict:
     gen_dir = (out_dir / "_app").resolve()
     # AppSpec paths are resolved against the repo root, so the generated closure
     # must live under it (it does: --out is a datasets/ subdir).
-    gen_rel = gen_dir.relative_to(REPO_ROOT)
+    gen_rel = _repo_rel(gen_dir)
     attempts = []
     for i in range(budget):
         rec = {"attempt": i, "ok_synth": False, "admitted": False, "synth_s": None,
@@ -375,7 +387,7 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     if gen_dir.exists():
         shutil.rmtree(gen_dir)
     shutil.copytree(src, gen_dir)
-    gen_rel = gen_dir.relative_to(REPO_ROOT)
+    gen_rel = _repo_rel(gen_dir)
 
     app_py = (gen_dir / "app.py").read_text()
     poc_body = (gen_dir / "poc.body").read_text()
