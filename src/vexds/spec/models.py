@@ -31,7 +31,7 @@ class VulnCategory(str, Enum):
     Categories cluster CWEs by the structural shape of the
     vulnerability and dictate which transformations in T_Delta are
     non-degenerate for that class. The CWE-to-Category mapping is
-    shipped as data (seeds/cwe_categories.yaml).
+    shipped as data (resources/cwe_categories.yaml).
     """
 
     taint_style = "taint_style"                 # CWE-89, -79, -78, -22, -94, -918, ...

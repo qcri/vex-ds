@@ -30,7 +30,8 @@ from pathlib import Path
 import pytest
 
 from vexds.store import progstore as progstore
-from vexds import verify
+from vexds.verify import dyn as verify_dyn
+from vexds.verify import stat as verify_stat
 from vexds.spec.models import VulnLocation, load_seed
 from vexds.store.progstore import build_harness_spec, materialize
 from vexds.verify.boundary import boundary_query, translate_sink
@@ -151,9 +152,9 @@ def _raise_timeout(*a, **k):
 def test_semgrep_vstat_timeout_fails_closed(monkeypatch, tmp_path):
     src = tmp_path / "app.py"
     src.write_text("import yaml\nyaml.load('x')\n")
-    monkeypatch.setattr(verify, "_semgrep_bin", lambda: "/usr/bin/semgrep")
-    monkeypatch.setattr(verify.subprocess, "run", _raise_timeout)
-    res = verify._v_stat_semgrep(src, "yaml.load", expect_alert=True)
+    monkeypatch.setattr(verify_stat, "_semgrep_bin", lambda: "/usr/bin/semgrep")
+    monkeypatch.setattr(verify_stat.subprocess, "run", _raise_timeout)
+    res = verify_stat._v_stat_semgrep(src, "yaml.load", expect_alert=True)
     assert res.ok is False
     assert "timed out" in res.detail
 
@@ -161,9 +162,9 @@ def test_semgrep_vstat_timeout_fails_closed(monkeypatch, tmp_path):
 def test_codeql_vstat_timeout_fails_closed(monkeypatch, tmp_path):
     src = tmp_path / "app.py"
     src.write_text("import yaml\nyaml.load('x')\n")
-    monkeypatch.setattr(verify, "_codeql_bin", lambda: "/usr/bin/codeql")
-    monkeypatch.setattr(verify.subprocess, "run", _raise_timeout)
-    res = verify._v_stat_codeql(src, "yaml.load", expect_alert=True)
+    monkeypatch.setattr(verify_stat, "_codeql_bin", lambda: "/usr/bin/codeql")
+    monkeypatch.setattr(verify_stat.subprocess, "run", _raise_timeout)
+    res = verify_stat._v_stat_codeql(src, "yaml.load", expect_alert=True)
     assert res.ok is False
     assert "timed out" in res.detail
 
@@ -188,7 +189,7 @@ def _run_coverage_runner(
     work.mkdir(exist_ok=True)
     (work / "app.py").write_text(app_src)
     runner = work / "_runner.py"
-    runner.write_text(verify._COVERAGE_RUNNER)
+    runner.write_text(verify_dyn._COVERAGE_RUNNER)
     trace = work / "trace.json"
     env = dict(os.environ)
     env.update({

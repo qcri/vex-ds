@@ -125,7 +125,7 @@ def test_false_guard_does_not_consider_else_branch_dead():
     """Regression: _ancestors_contain_false_guard previously incremented the
     depth across the entire If node, so a call in the else branch of
     `if False: ...` was incorrectly treated as dead-guarded."""
-    from vexds.verify import _ancestors_contain_false_guard, _all_location_calls
+    from vexds.verify.spec import _ancestors_contain_false_guard, _all_location_calls
     import libcst as cst
 
     source = """\

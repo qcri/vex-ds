@@ -25,11 +25,11 @@ from vexds.verify import (
     VSpecResult,
     VStatResult,
     VDynResult,
-    _all_location_calls,
-    _stage_transitive_source_root,
     resolve_wrapper_file,
     v_spec,
 )
+from vexds.verify.spec import _all_location_calls
+from vexds.verify.stat import _stage_transitive_source_root
 from vexds.build.mutate import (
     _apply_constant_arg,
     _apply_dead_guard,
@@ -120,7 +120,7 @@ def test_mutator_shares_matcher_and_sees_wrapper():
     inapplicable on transitive seeds."""
     loc = VulnLocation(module="banks", symbol=SINK, fq_call=SINK, reach_via=REACH_VIA)
     tree = cst.parse_module(TRANSITIVE_APP)
-    from vexds.verify import _receiver_maps
+    from vexds.verify.spec import _receiver_maps
 
     alias, var = _receiver_maps(tree)
     hits = [

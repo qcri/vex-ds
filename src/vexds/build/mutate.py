@@ -23,7 +23,7 @@ the registry yet:
     traversal's canonicalization). For CWEs whose only mitigation is a
     safer parser, this transformation collapses semantically with
     `vulnerable_code_not_present`. The curated sanitizer set
-    `Xi_cwe` (seeds/xi_cwe.yaml) drives the transformation when a
+    `Xi_cwe` (resources/xi_cwe.yaml) drives the transformation when a
     non-artificial instance becomes available.
 """
 
@@ -41,17 +41,15 @@ from vexds.spec.models import MutationSpec, Seed, VulnLocation, VexJustification
 # can never drift (this is what let snorkel's `LabelModel().load()` admit as
 # affected yet skip all 3 mutations). No import cycle: verify imports models +
 # sandbox, not mutate.
-from vexds.verify import (
+from vexds.verify.spec import (
     _call_matches,
     _fluent_constructor,
     _receiver_maps,
     _names_in,
     _tainted_names,
-    dotted_expr,
-    manifest_mentions,
-    sanitizers_for,
     _purl_project,
 )
+from vexds.verify import dotted_expr, manifest_mentions, sanitizers_for
 
 
 @dataclass
@@ -642,7 +640,7 @@ def _ensure_module_import(tree: cst.Module, dotted_module: str) -> cst.Module:
 #
 # The first transformer that ADDS a call rather than removing or neutralizing
 # one. It wraps each TAINTED argument of the sink in a curated sanitizer drawn
-# from Xi_cwe (seeds/xi_cwe.yaml), leaving the sink call itself intact -- which
+# from Xi_cwe (resources/xi_cwe.yaml), leaving the sink call itself intact -- which
 # is exactly what separates this justification from vulnerable_code_not_present.
 #
 # Scope, stated plainly: this handles the DIRECTLY-WRAPPED case,
@@ -716,7 +714,7 @@ def _apply_sanitize(source: str, location: VulnLocation,
         # honest response to a CWE with no curated entry is not to build the sample.
         raise NotImplementedError(
             f"inline_mitigations_already_exist has no Xi_cwe sanitizer for "
-            f"{cwes or '<no cwe declared>'}; add one to seeds/xi_cwe.yaml only if "
+            f"{cwes or '<no cwe declared>'}; add one to resources/xi_cwe.yaml only if "
             f"it is genuinely distinct from the seed's safe_alternatives, else this "
             f"justification collapses into vulnerable_code_not_present"
         )
@@ -915,7 +913,7 @@ def drop_from_manifest(manifest: str, library: str) -> str:
     comment in its place so the archived manifest SHOWS the removal rather than
     silently omitting it (the claim is auditable, not implicit).
     """
-    from vexds.verify import _normalize_project
+    from vexds.verify.spec import _normalize_project
 
     want = _normalize_project(library)
     out: list[str] = []
