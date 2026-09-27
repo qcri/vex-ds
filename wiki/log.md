@@ -15,3 +15,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-09-27] query | tool kinds, docker usage, configs/ contents | claude
 - Added three sections to repo-restructure.
+
+## [2026-09-27] decision | src/vexds layout + single vexds CLI implemented | claude
+- Added decisions/2026-09-27-src-layout (path map, behaviour changes, open items); marked suggestions/repo-restructure superseded.
+- Test fixtures restored under tests/fixtures; all tests pass.

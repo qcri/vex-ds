@@ -10,9 +10,10 @@ Read this before doing anything in the repo. It applies to every agent
 | `wiki/` | Shared knowledge base. Start at `wiki/index.md`; rules in `wiki/SCHEMA.md`. |
 | `handoff/` | Work passed between agents or sessions. One file per open piece of work. |
 | `paper/` | The methodology paper (LaTeX, figures, generated tables). |
-| `wiki/raw/v3-docs/` | The old `docs/` folder (PIPELINE, HANDOFF, NOTE ...), kept as immutable wiki sources. Code comments still cite `docs/<file>`: look here. |
-| `pipeline/vexds/` | The pipeline package. `experiments/` holds the RQ scripts. |
-| `seeds/` | No seeds. Only `xi_cwe.yaml` and `cwe_categories.yaml`, which are framework data. |
+| `wiki/raw/v3-docs/` | The old `docs/` folder (PIPELINE, HANDOFF, NOTE ...), kept as immutable wiki sources. Its paths predate the `src/` layout: see `wiki/decisions/2026-09-27-src-layout.md`. |
+| `src/vexds/` | The framework package. One `vexds` CLI (`src/vexds/cli/`) is the only entry point. |
+| `configs/` | Run settings: which VEX generators to score, NAT compose and env. |
+| `tests/` | `unit/`, `integration/` (Docker, marked `slow`), `fixtures/` (the only seeds and apps shipped). |
 | `datasets/`, `results/` | Outputs. Empty and git-ignored in this repo. |
 
 ## Session start checklist
@@ -55,6 +56,8 @@ branch: <git branch, if any>
 ## Ground rules for this repo
 
 - Do not commit datasets or run outputs. `datasets/` and `results/` are ignored on purpose.
-- Numbers used in `paper/` must be produced by a script in `experiments/`.
+- Numbers used in `paper/` must be produced by a `vexds report` (or other `vexds`) command.
+- New entry points are `vexds` subcommands (`src/vexds/cli/commands.py`), not loose scripts.
+- After changing framework code, run `make test-slow` with fresh images (`docker rmi` the `*-v<version>` tags), or the Docker tests run stale in-container code.
 - `wiki/raw/` is immutable: add files, never edit them.
 - Restructuring proposals live in `wiki/suggestions/`. Do not move code without a decision page in `wiki/decisions/`.

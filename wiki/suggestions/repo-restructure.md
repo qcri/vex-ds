@@ -1,11 +1,14 @@
 ---
 title: Target layout - VEX-DS as a dataset-generation framework
 type: suggestion
-status: draft
+status: superseded
 sources: [../raw/v3-docs/PIPELINE.md, ../raw/v3-docs/HANDOFF-split-config-pipeline.md, ../../Makefile, ../../pyproject.toml]
 updated: 2026-09-27
 updated_by: claude
 ---
+
+> **Implemented** on 2026-09-27 (branch `refactor/target-layout`): see
+> [[2026-09-27-src-layout]] for what was done, the path map, and what is still open.
 
 **Idea.** The repo is a *framework that generates VEX-labelled datasets*. Everything that
 describes one particular dataset (seeds, fixture apps, hand-crafted programs, outputs) is
