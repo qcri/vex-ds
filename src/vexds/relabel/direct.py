@@ -27,7 +27,7 @@ The re-labeler is an AUDITOR: its verdict lands in the `relabels` table and
 NEVER gates admission. D and the construction verdicts are never mutated.
 
 Per sample:
-  1. Resolve the program source via the DB (samples -> programs -> repo_path/app.py).
+  1. Resolve the program source via the DB (samples -> programs -> repo_path/code/app.py).
   2. Cache check on (program_id, tool, tool_version, ruleset_hash); hit => skip.
   3. Run the tool's per-sink templates and apply the decision tree:
         presence == 0                       -> not_affected / vulnerable_code_not_present
@@ -343,7 +343,7 @@ def frozen_samples(conn, dataset: Path) -> list[dict]:
             "construction_status": r["vex_status"],
             "construction_justification": r["justification"],
             "held_out": bool(r["held_out"]),
-            "app_py": dataset / r["repo_path"] / "app.py",
+            "app_py": dataset / r["repo_path"] / "code" / "app.py",
             "fq_call": r["location_fq_call"],
             "transitive": transitive,
             "v_stat_engine": engine,

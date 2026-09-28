@@ -33,6 +33,7 @@ from pathlib import Path
 import click
 
 from vexds.store import db as dbmod
+from vexds.store import progstore
 from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
@@ -86,7 +87,18 @@ def run(seed_path: Path, out_dir: Path, use_db: bool, verbose: bool) -> None:
         _run_pipeline(seed, sandbox, out_dir, recorder)
 
 
+def _archive(recorder, run_id, step, program_dir: Path, **kw):
+    """Write a program into its lineage folder; index it when a DB is open."""
+    if recorder is not None:
+        return recorder.record_program(run_id, step, program_dir=program_dir, **kw)
+    progstore.materialize(program_dir, source=kw["source"], seed=kw["seed"])
+    return None
+
+
 def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
+    # Same dataset layout as `vexds build` (store/progstore.py): one folder per
+    # seed, one lineage-named folder per program.
+    seed_dir = out_dir / seed.seed_id
     log.info("running Synth")
     synth = run_synth(seed)
     log.info("synth model=%s app_py=%d bytes poc_body=%d bytes",
@@ -96,13 +108,15 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
     (sandbox.workdir / "poc.body").write_text(synth.poc_body)
 
     run_id = None
-    synth_pid = None
+    progstore.write_shared(seed_dir, seed, synth.poc_body)
     if recorder is not None:
         run_id = recorder.start_run(seed, synth_model=synth.model, synth_backend=synth.backend)
-        synth_pid = recorder.record_program(
-            run_id, "synth", seed=seed, source=synth.app_py, poc_body=synth.poc_body,
-            expect_affected=True,
-        )
+    synth_dir = seed_dir / progstore.lineage_name("synth")
+    synth_pid = _archive(
+        recorder, run_id, "synth", synth_dir, seed=seed, source=synth.app_py,
+        poc_body=synth.poc_body, expect_affected=True,
+    )
+    if recorder is not None:
         log.info("recorded run %s, synth program %s", run_id, synth_pid)
 
     log.info("verifying as `affected`")
@@ -126,7 +140,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
             synth_prompt_id=synth.prompt_id,
             synth_backend=synth.backend,
         )
-        path = write_sample(sample, out_dir)
+        path = write_sample(sample, synth_dir)
         if recorder is not None:
             vid = recorder.record_verdict(synth_pid, expect_affected=True, breakdown=aff_verdict)
             recorder.record_sample(
@@ -151,7 +165,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         synth_prompt_id=synth.prompt_id,
         synth_backend=synth.backend,
     )
-    aff_path = write_sample(aff_sample, out_dir)
+    aff_path = write_sample(aff_sample, synth_dir)
     if recorder is not None:
         vid = recorder.record_verdict(synth_pid, expect_affected=True, breakdown=aff_verdict)
         recorder.record_sample(
@@ -170,10 +184,11 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         status=VexStatus.affected,
         justification=None,
         synth=synth,
-        out_dir=out_dir,
+        out_dir=seed_dir,
         recorder=recorder,
         run_id=run_id,
         parent_program_id=synth_pid,
+        parent_name=synth_dir.name,
     )
 
     # Iterate over every mutation declared in the seed.
@@ -198,15 +213,14 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         log.info("V_stat: %s", na_verdict.v_stat.detail)
         log.info("V_dyn : %s", na_verdict.v_dyn.detail)
 
-        mut_pid = None
-        if recorder is not None:
-            mut_pid = recorder.record_program(
-                run_id, "mutate", seed=seed, source=mut.new_source,
-                poc_body=synth.poc_body, expect_affected=False,
-                justification=spec.target_justification,
-                parent_program_id=synth_pid,
-                transform=spec.id,
-            )
+        mut_dir = seed_dir / progstore.lineage_name("mutate", spec.id)
+        mut_pid = _archive(
+            recorder, run_id, "mutate", mut_dir, seed=seed, source=mut.new_source,
+            poc_body=synth.poc_body, expect_affected=False,
+            justification=spec.target_justification,
+            parent_program_id=synth_pid,
+            transform=spec.id,
+        )
 
         na_id = fresh_sample_id()
         na_sample = make_sample(
@@ -227,7 +241,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
                 "target_justification": spec.target_justification.value,
             },
         )
-        na_path = write_sample(na_sample, out_dir)
+        na_path = write_sample(na_sample, mut_dir)
         na_status = VexStatus.not_affected if na_verdict.admitted else VexStatus.under_investigation
         if recorder is not None:
             vid = recorder.record_verdict(mut_pid, expect_affected=False, breakdown=na_verdict)
@@ -247,11 +261,12 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
                 status=VexStatus.not_affected,
                 justification=spec.target_justification,
                 synth=synth,
-                out_dir=out_dir,
+                out_dir=seed_dir,
                 parent_mutation_id=spec.id,
                 recorder=recorder,
                 run_id=run_id,
                 parent_program_id=mut_pid,
+                parent_name=mut_dir.name,
             )
         else:
             log.warning(
@@ -282,8 +297,10 @@ def _emit_obfuscations(
     recorder=None,
     run_id: str | None = None,
     parent_program_id: str | None = None,
+    parent_name: str = "synth",
 ) -> None:
-    """Produce a held-out obfuscated variant per registered obfuscator.
+    """Produce a held-out obfuscated variant per registered obfuscator,
+    written to <out_dir>/<parent_name>.obf-<obfuscator id>/.
 
     The obfuscated sample carries the parent's label/justification, but V
     is re-run on the obfuscated source to *confirm* the semantics-preserving
@@ -311,15 +328,15 @@ def _emit_obfuscations(
             justification=None if expect_affected else justification,
         )
         admitted = obf_verdict.admitted
-        obf_pid = None
-        if recorder is not None:
-            obf_pid = recorder.record_program(
-                run_id, "obfuscate", seed=seed, source=obf.new_source,
-                poc_body=poc_body, expect_affected=expect_affected,
-                justification=None if expect_affected else justification,
-                parent_program_id=parent_program_id,
-                transform=obf.obfuscator_id,
-            )
+        obf_dir = out_dir / progstore.lineage_name(
+            "obfuscate", obf.obfuscator_id, parent=parent_name)
+        obf_pid = _archive(
+            recorder, run_id, "obfuscate", obf_dir, seed=seed, source=obf.new_source,
+            poc_body=poc_body, expect_affected=expect_affected,
+            justification=None if expect_affected else justification,
+            parent_program_id=parent_program_id,
+            transform=obf.obfuscator_id,
+        )
         obf_sample_id = fresh_sample_id()
         obf_sample = make_sample(
             seed=seed,
@@ -344,7 +361,7 @@ def _emit_obfuscations(
             },
             held_out=True,
         )
-        path = write_sample(obf_sample, out_dir)
+        path = write_sample(obf_sample, obf_dir)
         if recorder is not None:
             vid = recorder.record_verdict(obf_pid, expect_affected=expect_affected, breakdown=obf_verdict)
             recorder.record_sample(
@@ -420,6 +437,34 @@ def replay(out_dir: Path, program_id: str) -> None:
     except replaymod.ReplayError as exc:
         raise click.ClickException(str(exc))
     click.echo(json.dumps(result, indent=2))
+
+
+@main.command()
+@click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True,
+              help="The dataset (holds vexds.db).")
+@click.option("--dest", type=click.Path(path_type=Path), required=True,
+              help="Directory to write the build context to (must not exist).")
+@click.argument("program_or_sample_id")
+def export(out_dir: Path, dest: Path, program_or_sample_id: str) -> None:
+    """Write one program's self-contained Docker build context.
+
+    The context is what `vexds replay` builds: the program's code, the seed's
+    shared files, the harness driver and a Dockerfile, so the program can be
+    rebuilt and re-verified outside this repo (`docker build <dest>`)."""
+    conn = _db_conn(out_dir)
+    pid = program_or_sample_id
+    hit = conn.execute("SELECT program_id FROM samples WHERE sample_id = ?", (pid,)).fetchone()
+    if hit is not None:
+        pid = hit["program_id"]
+    row = dbmod.get_program(conn, pid)
+    if row is None:
+        raise click.ClickException(f"unknown program or sample id: {program_or_sample_id}")
+    if dest.exists():
+        raise click.ClickException(f"{dest} already exists")
+    progstore.assemble_context(
+        Path(out_dir) / row["repo_path"], dest,
+        expect_affected=bool(row["expect_affected"]), justification=row["justification"])
+    click.echo(f"wrote the build context of {pid} ({row['repo_path']}) to {dest}")
 
 
 from vexds.cli.commands import register  # noqa: E402

@@ -2,7 +2,8 @@
 
 These exercise the recording side without the LLM (Synth) or Docker: we feed a
 hand-crafted program through the Recorder the same way the pipeline does, then
-assert the rows, lineage, and the on-disk Docker build context.
+assert the rows, lineage, the lineage-named folders, and the Docker build
+context assembled from them.
 """
 
 from __future__ import annotations
@@ -52,8 +53,10 @@ def test_schema_and_recording(tmp_path):
     rec = dbmod.Recorder(conn, tmp_path)
 
     run_id = rec.start_run(seed, synth_model="hand-crafted", synth_backend=None)
+    seed_dir = tmp_path / seed.seed_id
     synth_pid = rec.record_program(
         run_id, "synth", seed=seed, source=APP, poc_body=POC, expect_affected=True,
+        program_dir=seed_dir / progstore.lineage_name("synth"),
     )
     vid = rec.record_verdict(synth_pid, expect_affected=True, breakdown=_breakdown(True))
     rec.record_sample(
@@ -67,6 +70,7 @@ def test_schema_and_recording(tmp_path):
         poc_body=POC, expect_affected=False,
         justification=VexJustification.vulnerable_code_not_present,
         parent_program_id=synth_pid, transform="remove_call",
+        program_dir=seed_dir / progstore.lineage_name("mutate", "remove_call"),
     )
     rec.record_verdict(mut_pid, expect_affected=False, breakdown=_breakdown(True))
     rec.finish_run(run_id, "ok")
@@ -83,55 +87,83 @@ def test_schema_and_recording(tmp_path):
     assert child["parent_program_id"] == synth_pid
     assert child["transform"] == "remove_call"
     assert child["step"] == "mutate"
+    # The folders are named by lineage, relative to the dataset.
+    assert dbmod.get_program(conn, synth_pid)["repo_path"] == f"{seed.seed_id}/synth"
+    assert child["repo_path"] == f"{seed.seed_id}/mut-remove_call"
 
 
-def test_program_is_a_buildable_docker_context(tmp_path):
-    seed = load_seed(SEED_PATH)
+def test_lineage_names():
+    assert progstore.lineage_name("synth") == "synth"
+    assert progstore.lineage_name("mutate", "vcnp_x") == "mut-vcnp_x"
+    assert progstore.lineage_name("obfuscate", "rename_locals", parent="mut-vcnp_x") \
+        == "mut-vcnp_x.obf-rename_locals"
+
+
+def _record_synth(tmp_path, seed, poc_body):
     conn = dbmod.connect(tmp_path / "vexds.db")
     rec = dbmod.Recorder(conn, tmp_path)
     run_id = rec.start_run(seed, synth_model="hand-crafted", synth_backend=None)
+    seed_dir = tmp_path / seed.seed_id
+    progstore.write_shared(seed_dir, seed, poc_body)
     pid = rec.record_program(
-        run_id, "synth", seed=seed, source=APP, poc_body=POC, expect_affected=True,
+        run_id, "synth", seed=seed, source=APP, poc_body=poc_body, expect_affected=True,
+        program_dir=seed_dir / "synth",
     )
+    return dbmod.get_program(conn, pid)
 
-    row = dbmod.get_program(conn, pid)
+
+def test_program_folder_holds_only_the_program(tmp_path):
+    seed = load_seed(SEED_PATH)
+    row = _record_synth(tmp_path, seed, POC)
     pdir = tmp_path / row["repo_path"]
-    # The stored program is a self-contained build context.
+    # code/ is the program alone: no harness, PoC or Docker scaffolding.
+    assert sorted(p.name for p in (pdir / "code").iterdir()) == ["app.py"]
+    assert (pdir / "code" / "app.py").read_text() == APP
+    # What the seed's programs share is stored once, beside them.
+    assert (pdir.parent / "shared" / "poc.txt").read_text() == POC
+    assert json.loads((pdir.parent / "seed.json").read_text())["cve"]["id"] == seed.cve.id
+    assert row["poc_path"] == f"{seed.seed_id}/shared/poc.txt"
+    assert row["source_sha"] == progstore.content_sha(APP)
+
+
+def test_assembled_context_is_a_buildable_docker_context(tmp_path):
+    seed = load_seed(SEED_PATH)
+    row = _record_synth(tmp_path, seed, POC)
+    ctx = progstore.assemble_context(
+        tmp_path / row["repo_path"], tmp_path / "ctx",
+        expect_affected=True, justification=None)
     for name in ("app.py", "poc.txt", "seed.json", "requirements.txt",
                  "harness.json", "run_harness.py", "Dockerfile"):
-        assert (pdir / name).exists(), f"missing {name}"
+        assert (ctx / name).exists(), f"missing {name}"
 
-    assert (pdir / "app.py").read_text() == APP
-    reqs = (pdir / "requirements.txt").read_text()
+    assert (ctx / "app.py").read_text() == APP
+    reqs = (ctx / "requirements.txt").read_text()
     assert f"pyyaml=={seed.library.version}" in reqs
+    # The Dockerfile builds on the same per-interpreter base the DB recorded.
+    assert (ctx / "Dockerfile").read_text().startswith(f"FROM {row['runtime']}\n")
 
     # seed.json round-trips back into a Seed (the container reconstructs it).
-    assert json.loads((pdir / "seed.json").read_text())["cve"]["id"] == seed.cve.id
+    assert json.loads((ctx / "seed.json").read_text())["cve"]["id"] == seed.cve.id
 
-    harness = json.loads((pdir / "harness.json").read_text())
+    harness = json.loads((ctx / "harness.json").read_text())
     assert harness["exposed_port"] == seed.synth.expected_port
     assert harness["poc"]["body_file"] == "poc.txt"
     assert harness["side_effect_path"] == seed.verification.v_dyn.side_effect_path
     assert harness["expect_affected"] is True
     assert harness["justification"] is None
 
-    # content sha is reproducible from the source
-    assert row["source_sha"] == progstore.content_sha(APP)
 
 
 def test_no_poc_omits_poc_file(tmp_path):
     seed = load_seed(SEED_PATH)
-    conn = dbmod.connect(tmp_path / "vexds.db")
-    rec = dbmod.Recorder(conn, tmp_path)
-    run_id = rec.start_run(seed, synth_model="x", synth_backend=None)
-    pid = rec.record_program(
-        run_id, "synth", seed=seed, source=APP, poc_body=None, expect_affected=True,
-    )
-    row = dbmod.get_program(conn, pid)
+    row = _record_synth(tmp_path, seed, None)
     pdir = tmp_path / row["repo_path"]
-    assert not (pdir / "poc.txt").exists()
+    assert not (pdir.parent / "shared" / "poc.txt").exists()
     assert row["poc_path"] is None
-    harness = json.loads((pdir / "harness.json").read_text())
+    ctx = progstore.assemble_context(pdir, tmp_path / "ctx",
+                                     expect_affected=True, justification=None)
+    assert not (ctx / "poc.txt").exists()
+    harness = json.loads((ctx / "harness.json").read_text())
     assert harness["poc"] is None
 
 
@@ -184,3 +216,10 @@ def test_cli_mutate_records_specific_transform_id(tmp_path, monkeypatch):
     expected = {spec.id for spec in seed.mutations}
     assert mutate_transforms == expected, mutate_transforms
     assert "T_Delta" not in mutate_transforms
+    # Every program sits in its lineage folder, with its sample.json beside the code.
+    for r in rows:
+        pdir = tmp_path / r["repo_path"]
+        assert pdir.parent.name == seed.seed_id
+        assert (pdir / "code" / "app.py").is_file()
+        assert (pdir / "sample.json").is_file()
+    assert {f"mut-{t}" for t in expected} <= {Path(r["repo_path"]).name for r in rows}

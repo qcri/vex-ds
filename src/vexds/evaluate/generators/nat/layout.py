@@ -69,13 +69,15 @@ def container_input_relpath(sample_id: str) -> str:
 
 # ── The contamination guard ───────────────────────────────────────────────────
 
-# Benchmark scaffolding present in every frozen program dir that must NEVER reach
-# the generator: run_harness.py prints the ground-truth `expect_affected` and
-# reads seed.json; seed.json/poc.txt carry the canonical exploit payload;
-# harness.json carries the truth label; the Dockerfile's CMD runs the harness,
-# not the app. Staging copies the program MINUS these names.
+# Benchmark scaffolding that must NEVER reach the generator: run_harness.py
+# prints the ground-truth `expect_affected` and reads seed.json; seed.json,
+# poc.txt, poc.body and the exploit scripts carry the exploit; harness.json
+# carries the truth label; the Dockerfile's CMD runs the harness, not the app.
+# Staging copies only the program's code/ dir, which holds none of these by
+# construction (store/progstore.py); the denylist is the second line of defence.
 SCAFFOLDING_DENYLIST = frozenset(
-    {"run_harness.py", "seed.json", "harness.json", "poc.txt", "Dockerfile"}
+    {"run_harness.py", "seed.json", "harness.json", "poc.txt", "poc.body",
+     "poc.py", "gen_payload.py", "Dockerfile", "sample.json"}
 )
 
 # Directories never worth staging (build/test cruft, VCS).

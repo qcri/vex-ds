@@ -1,35 +1,31 @@
-"""Program store: every program generated at any pipeline step is written to
-disk as a *self-contained Docker build context*.
+"""Program store: the on-disk layout of a built dataset.
 
-Rationale (see design discussion): the generated program is source code, and
-git is purpose-built to version source code. So instead of stuffing the bytes
-into a BLOB column, each program lives under
+Every program generated at any pipeline step lives in one folder named by its
+lineage, beside its dataset record, and a seed's programs share one copy of
+what they have in common:
 
-    <out_dir>/programs/<run_id>/<program_id>/
-        app.py            -- the generated program P
-        poc.txt           -- the PoC body pi (omitted if the program has no PoC)
-        seed.json         -- the full seed (verification spec) so the container
-                             can reconstruct it and run the *exact* oracle
-        requirements.txt  -- pinned deps: the vulnerable library@version
-        harness.json      -- the "replay contract": expect_affected +
-                             justification, so the in-container verifier knows
-                             which label to check
-        run_harness.py    -- in-container driver: reconstructs the seed/sandbox
-                             and runs the real verify.py V = V_spec /\\ V_stat
-                             /\\ V_dyn, printing the verdict as JSON
-        Dockerfile        -- `FROM vexds-harness:base-py<ver>-<IMAGE_VERSION>`;
-                             `docker build`-able
+    <dataset>/<seed_id>/
+        seed.json               the effective seed the build used (interpreter pinned)
+        metrics.json            build stats (written by build/run.py)
+        shared/
+            poc.txt             the admitted PoC body (absent when there is none)
+            requirements.lock   transitive seeds: the full pinned closure
+            poc.py, ...         transitive fixtures: the exploit script(s) V_dyn runs
+        synth/                  one folder per program, named by lineage:
+        synth.obf-<obf_id>/       synth, mut-<mutation_id>, <parent>.obf-<obf_id>
+        mut-<mutation_id>/
+            code/               the program: app.py + wrapper package(s) + other
+                                app modules + any file this program overrides
+                                (e.g. a mutated requirements.lock). Never PoC material.
+            sample.json         the dataset record (label, evidence, provenance)
+        rejected/attempt-<n>/   synth attempts that were not admitted
 
-    For a TRANSITIVE `app:` seed the context is instead self-contained over the
-    whole closure: the wrapper package(s) M and the fixture's `poc.py` are staged
-    alongside app.py, `requirements.lock` carries the full pinned closure, and the
-    Dockerfile installs it (+ any library_pin / system_deps) so replay reproduces
-    the exact environment admission ran in -- not just the single CVE'd purl.
-
-The directory is git-trackable, so synth -> mutant -> obfuscation lineage shows
-up as real diffs, and `replay.py` can rebuild and re-run *any* stored program
-in isolation, re-deriving the full admit/reject verdict. The DB (`db.py`)
-stores only a pointer (relative path + content sha) plus queryable metadata.
+Nothing Docker-specific is stored. `assemble_context` rebuilds a program's
+self-contained build context (Dockerfile, harness.json, run_harness.py,
+seed.json, requirements) from the folders above, the same way build-time
+verification stages one in a temporary directory (verify/gate.py); replay and
+`vexds export` use it. The DB (`db.py`) stores only a pointer (the program
+folder relative to the dataset, and a content sha) plus queryable metadata.
 """
 
 from __future__ import annotations
@@ -247,169 +243,208 @@ def build_harness_spec(
     }
 
 
-def program_dir(base_dir: Path, run_id: str, program_id: str) -> Path:
-    return Path(base_dir) / "programs" / run_id / program_id
+# ---------------------------------------------------------------------------
+# Dataset layout
+# ---------------------------------------------------------------------------
+
+SEED_FILE = "seed.json"
+SHARED_DIR = "shared"
+CODE_DIR = "code"
+SAMPLE_FILE = "sample.json"
+POC_FILE = "poc.txt"
+LOCK_FILE = "requirements.lock"
+REJECTED_DIR = "rejected"
+
+# Top-level entries of an app source that are not program code: build inputs
+# (the closure is recorded once as shared/requirements.lock), the PoC body
+# (shared/poc.txt) and the exploit scripts V_dyn runs (kept in shared/, so the
+# code a VEX generator is shown never contains the exploit).
+_BUILD_INPUTS = frozenset({
+    "requirements.txt", "requirements.in", LOCK_FILE,
+    "pyproject.toml", "poetry.lock", "Pipfile", "Pipfile.lock", "setup.py", "setup.cfg",
+})
+POC_SCRIPTS = frozenset({"poc.py", "gen_payload.py"})
+_NOT_CODE = _BUILD_INPUTS | POC_SCRIPTS | {"poc.body", POC_FILE, "__pycache__", ".git"}
+
+
+def lineage_name(step: str, transform: str | None = None, parent: str | None = None) -> str:
+    """Folder name of a program: `synth`, `mut-<mutation id>`, `<parent>.obf-<obf id>`."""
+    if step == "synth":
+        return "synth"
+    if step == "mutate":
+        return f"mut-{transform}"
+    if step == "obfuscate":
+        return f"{parent}.obf-{transform}"
+    raise ValueError(f"unknown program step {step!r}")
+
+
+def code_dir(program_dir: Path) -> Path:
+    return Path(program_dir) / CODE_DIR
+
+
+def seed_file_for(program_dir: Path) -> Path:
+    """The effective seed of the program in `program_dir`."""
+    return Path(program_dir).parent / SEED_FILE
+
+
+def _app_source_dir(seed: Seed) -> Path | None:
+    if seed.app is None:
+        return None
+    from vexds.sandbox import resolve_repo_path
+    src = resolve_repo_path(seed.app.source)
+    return src if src.is_dir() else None
+
+
+def write_shared(seed_dir: Path, seed: Seed, poc_body: str | None) -> Seed:
+    """Write what every program of a seed shares: `seed.json` (the effective
+    seed, with the interpreter the sandbox used pinned so replay picks the same
+    base image), `shared/poc.txt`, and for a transitive seed the closure lock
+    file and the app's exploit scripts (e.g. a fixture's poc.py).
+    Returns the seed as written."""
+    seed_dir = Path(seed_dir)
+    shared = seed_dir / SHARED_DIR
+    shared.mkdir(parents=True, exist_ok=True)
+    stored = seed.model_copy(deep=True)
+    stored.library.python_version = effective_pyver(seed.library.python_version)
+    (seed_dir / SEED_FILE).write_text(stored.model_dump_json(indent=2))
+    if poc_body is not None:
+        (shared / POC_FILE).write_text(poc_body)
+    if seed.app is not None:
+        from vexds.sandbox import resolve_repo_path
+        lock = resolve_repo_path(seed.app.lockfile)
+        if lock.is_file() and lock.resolve() != (shared / LOCK_FILE).resolve():
+            shutil.copy2(lock, shared / LOCK_FILE)
+        src = _app_source_dir(seed)
+        if src is not None:
+            for name in POC_SCRIPTS:
+                if (src / name).is_file():
+                    shutil.copy2(src / name, shared / name)
+    return stored
 
 
 def materialize(
-    base_dir: Path,
-    run_id: str,
-    program_id: str,
+    program_dir: Path,
     *,
     source: str,
-    poc_body: str | None,
-    seed_json: str,
-    harness: dict,
+    seed: Seed,
     extra_file_overrides: dict[str, str] | None = None,
 ) -> Path:
-    """Write a program out as a self-contained, buildable Docker context.
+    """Write a program's own files to `<program_dir>/code/`: app.py, then for a
+    transitive seed the rest of the app source (wrapper package(s) and other
+    modules, minus build inputs and PoC material), then `extra_file_overrides`
+    (code-dir-relative path -> content), which win over the pristine copy. That
+    is how a transitive mutant archives its MUTATED wrapper M (and, for
+    component_not_present, its rewritten requirements.lock).
 
-    Returns the program directory. Idempotent: re-materializing the same
-    program_id overwrites in place.
-
-    `extra_file_overrides` maps program-dir-relative paths to file content
-    written AFTER `_copy_wrapper_packages`, so they win over the pristine
-    fixture copy. This is how a transitive not_affected mutant archives its
-    MUTATED wrapper file M (e.g. `config_ingest/__init__.py`) instead of the
-    unmutated fixture copy -- otherwise the archived program would still show
-    the vulnerable sink and be mislabeled.
-    """
-    pdir = program_dir(base_dir, run_id, program_id)
-    pdir.mkdir(parents=True, exist_ok=True)
-
-    (pdir / "app.py").write_text(source)
-    poc_file = pdir / "poc.txt"
-    if poc_body is not None:
-        poc_file.write_text(poc_body)
-    else:
-        # Drop any stale PoC from a prior materialization of this program_id.
-        poc_file.unlink(missing_ok=True)
-    (pdir / "seed.json").write_text(seed_json)
-    (pdir / "harness.json").write_text(json.dumps(harness, indent=2))
-    (pdir / "run_harness.py").write_text(RUN_HARNESS)
-
-    # Requirements + Dockerfile. A direct single-library seed installs one pinned
-    # purl (requirements.txt). A transitive `app:` seed replays its FULL pinned
-    # closure (requirements.lock) + optional library_pin override, so the replay
-    # container matches the environment admission ran in -- not just the CVE'd
-    # leaf, which would import-fail or run under a different closure.
-    if not _materialize_app_closure(pdir, harness):
-        (pdir / "requirements.txt").write_text("\n".join(harness["requirements"]) + "\n")
-        (pdir / "Dockerfile").write_text(_direct_dockerfile(harness["runtime"]))
-
-    # Transitive fixtures (P -> M -> L): the vulnerable call lives in the wrapper
-    # package M; app.py (P) only *imports* M. Persist M's first-party package(s)
-    # alongside app.py so the archived program is a self-contained P->M closure.
-    # Without this, anything that reads the program dir (replay, and especially a
-    # VEX generator / static analyzer scoring it) sees only `app.py` and cannot
-    # observe the sink, wrongly concluding "vulnerable code not present".
-    _copy_wrapper_packages(pdir, seed_json)
-
-    # Also persist the fixture's first-party NON-package runtime files -- above
-    # all `poc.py`, the proven exploit script V_dyn fires for a transitive app
-    # (verify.load_poc/`use_fixture_poc`). Many transitive exploits build their
-    # payload at runtime, so without poc.py `vexds replay` loses the exact script
-    # that screened the fixture faithful and can no longer reproduce admission.
-    _copy_app_runtime_files(pdir, seed_json)
-
-    # Per-program overrides (e.g. a transitive mutant's MUTATED wrapper file)
-    # applied last so they replace the pristine fixture copy staged above.
+    Returns the program directory. Idempotent: re-materializing overwrites."""
+    program_dir = Path(program_dir)
+    code = code_dir(program_dir)
+    src = _app_source_dir(seed)
+    # The synth program of an LLM-written closure IS the closure: the seed's
+    # app.source already points at its code dir, so there is nothing to copy.
+    in_place = src is not None and src.resolve() == code.resolve()
+    if not in_place:
+        if code.exists():
+            shutil.rmtree(code)
+        code.mkdir(parents=True)
+        if src is not None:
+            for entry in src.iterdir():
+                if entry.name in _NOT_CODE or entry.name == "app.py":
+                    continue
+                if entry.is_dir():
+                    shutil.copytree(
+                        entry, code / entry.name, ignore=shutil.ignore_patterns("__pycache__"))
+                else:
+                    shutil.copy2(entry, code / entry.name)
+    (code / "app.py").write_text(source)
     for rel, content in (extra_file_overrides or {}).items():
-        dst = pdir / rel
+        dst = code / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(content)
-    return pdir
+    return program_dir
 
 
-# Files materialize() writes itself: a fixture file of the same name must never
-# clobber them (the mutated app.py, the harness contract, etc.).
-_MATERIALIZE_OWNED = frozenset({
-    "app.py", "poc.txt", "seed.json", "requirements.txt",
-    "harness.json", "run_harness.py", "Dockerfile",
-})
-# Build/lock inputs are reconstructed from the harness spec, not runtime files;
-# do not archive them as program source.
-_BUILD_INPUTS = frozenset({
-    "requirements.lock", "requirements.in", "pyproject.toml",
-    "poetry.lock", "Pipfile", "Pipfile.lock", "setup.py", "setup.cfg",
-})
+def write_rejected(
+    seed_dir: Path,
+    attempt: int,
+    *,
+    files: dict[str, str],
+    poc_body: str | None,
+    verdict: dict | None,
+    error: str | None = None,
+) -> Path:
+    """Archive a synth attempt that was not admitted under
+    `rejected/attempt-<n>/`: its code, its PoC, and why it was rejected (the
+    per-oracle verdict, or the error)."""
+    d = Path(seed_dir) / REJECTED_DIR / f"attempt-{attempt}"
+    if d.exists():
+        shutil.rmtree(d)
+    code = d / CODE_DIR
+    code.mkdir(parents=True)
+    for rel, content in files.items():
+        dst = code / rel.lstrip("/")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(content)
+    if poc_body is not None:
+        (d / POC_FILE).write_text(poc_body)
+    (d / "verdict.json").write_text(json.dumps({"verdict": verdict, "error": error}, indent=2))
+    return d
 
 
-def _materialize_app_closure(pdir: Path, harness: dict) -> bool:
-    """For a transitive `app:` program, persist the full pinned closure
-    (app.lockfile -> requirements.lock) and a Dockerfile that installs it plus
-    any library_pin override / system_deps, mirroring
-    dockersandbox.ensure_app_image. Returns True if it handled the program
-    (transitive), False for a direct seed (caller writes the single-purl path).
+def program_requirements(program_dir: Path, seed: Seed) -> tuple[str, str]:
+    """(file name, content) of the program's dependency manifest: the closure
+    lock file for a transitive seed (the program's own override first), else
+    the single pinned vulnerable library."""
+    program_dir = Path(program_dir)
+    if seed.app is not None:
+        for lock in (code_dir(program_dir) / LOCK_FILE,
+                     program_dir.parent / SHARED_DIR / LOCK_FILE):
+            if lock.is_file():
+                return LOCK_FILE, lock.read_text()
+    pkg = _purl_pkg_name(seed.library.purl)
+    return "requirements.txt", f"{pkg}=={seed.library.version}\n"
 
-    If the lockfile can't be resolved on disk we fall back to the single-purl
-    path rather than emit a Dockerfile pointing at a file we couldn't copy."""
-    closure = harness.get("app_closure")
-    if not closure:
-        return False
-    lock_rel = closure.get("app_lockfile")
-    if not lock_rel:
-        return False
-    from vexds.sandbox import resolve_repo_path
-    lock_src = resolve_repo_path(lock_rel)
-    if not lock_src.is_file():
-        return False
-    shutil.copy2(lock_src, pdir / "requirements.lock")
-    (pdir / "Dockerfile").write_text(
-        _transitive_dockerfile(
+
+def assemble_context(
+    program_dir: Path,
+    dest: Path,
+    *,
+    expect_affected: bool,
+    justification: str | None,
+) -> Path:
+    """Write the program's self-contained Docker build context into `dest`:
+    shared runtime files, code/, poc.txt, seed.json, harness.json,
+    run_harness.py, the dependency manifest and a Dockerfile FROM the same
+    per-interpreter harness base the build verified it in. Returns `dest`."""
+    program_dir = Path(program_dir)
+    seed = Seed.model_validate_json(seed_file_for(program_dir).read_text())
+    shared = program_dir.parent / SHARED_DIR
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    if shared.is_dir():
+        for entry in shared.iterdir():
+            if entry.is_file() and entry.name not in {POC_FILE, LOCK_FILE}:
+                shutil.copy2(entry, dest / entry.name)
+    shutil.copytree(code_dir(program_dir), dest, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    has_poc = (shared / POC_FILE).is_file()
+    if has_poc:
+        shutil.copy2(shared / POC_FILE, dest / POC_FILE)
+    just = VexJustification(justification) if justification else None
+    harness = build_harness_spec(
+        seed, has_poc=has_poc, expect_affected=expect_affected, justification=just)
+    (dest / SEED_FILE).write_text(seed.model_dump_json())
+    (dest / "harness.json").write_text(json.dumps(harness, indent=2))
+    (dest / "run_harness.py").write_text(RUN_HARNESS)
+    name, content = program_requirements(program_dir, seed)
+    (dest / name).write_text(content)
+    if seed.app is not None:
+        dockerfile = _transitive_dockerfile(
             base_image=harness["runtime"],
-            system_deps=list(closure.get("system_deps") or []),
-            library_pin=closure.get("library_pin"),
+            system_deps=list(seed.app.system_deps),
+            library_pin=seed.app.library_pin,
         )
-    )
-    return True
-
-
-def _copy_app_runtime_files(pdir: Path, seed_json: str) -> None:
-    """Copy the transitive app's first-party non-package runtime files (top-level
-    regular files -- e.g. `poc.py`, a `gen_payload.py` helper) from the fixture's
-    source dir into the program dir. Skips materialize()-owned outputs and
-    build/lock inputs. No-op for direct-import seeds (no `app.source`)."""
-    try:
-        app_block = (json.loads(seed_json) or {}).get("app") or {}
-        src = app_block.get("source")
-        if not src:
-            return
-        from vexds.sandbox import resolve_repo_path
-        src_dir = resolve_repo_path(src)
-        if not src_dir.is_dir():
-            return
-        for entry in src_dir.iterdir():
-            if not entry.is_file():
-                continue
-            if entry.name in _MATERIALIZE_OWNED or entry.name in _BUILD_INPUTS:
-                continue
-            shutil.copy2(entry, pdir / entry.name)
-    except Exception:
-        # Archiving runtime files is best-effort; never break materialization.
-        pass
-
-
-def _copy_wrapper_packages(pdir: Path, seed_json: str) -> None:
-    """Copy the app's first-party wrapper package(s) (dirs with __init__.py) from
-    the transitive fixture's source dir into the program dir. No-op for
-    direct-import seeds (no `app.source`)."""
-    try:
-        app_block = (json.loads(seed_json) or {}).get("app") or {}
-        src = app_block.get("source")
-        if not src:
-            return
-        from vexds.sandbox import resolve_repo_path
-        src_dir = resolve_repo_path(src)
-        if not src_dir.is_dir():
-            return
-        for entry in src_dir.iterdir():
-            if entry.is_dir() and (entry / "__init__.py").exists():
-                dst = pdir / entry.name
-                if dst.exists():
-                    shutil.rmtree(dst)
-                shutil.copytree(
-                    entry, dst, ignore=shutil.ignore_patterns("__pycache__"))
-    except Exception:
-        # Archiving the wrapper is best-effort; never break materialization.
-        pass
+    else:
+        dockerfile = _direct_dockerfile(harness["runtime"])
+    (dest / "Dockerfile").write_text(dockerfile)
+    return dest

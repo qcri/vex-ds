@@ -34,6 +34,7 @@ import ast
 import json
 import statistics
 import sys
+import tempfile
 from pathlib import Path
 
 from vexds.paths import REPO_ROOT  # noqa: E402
@@ -322,20 +323,21 @@ def measure(prog: Path) -> dict:
 # --------------------------------------------------------------------------
 
 
-def synthetic_programs(dataset: Path) -> list[Path]:
-    """One representative program per seed from a materialized dataset."""
-    progs = sorted(dataset.glob("programs/*/prog-*"))
-    by_seed: dict[str, Path] = {}
-    for p in progs:
-        sj = p / "seed.json"
-        if not sj.exists():
+def synthetic_programs(dataset: Path, workdir: Path) -> list[tuple[Path, str]]:
+    """One representative program per seed -- its synth program -- as
+    (assembled program dir, dataset-relative label). Each is assembled into
+    `workdir` (progstore.assemble_context) so it carries what a real app dir
+    does: the code, the dependency manifest and seed.json."""
+    from vexds.store import progstore
+    out = []
+    for seed_dir in sorted(p for p in dataset.iterdir() if (p / progstore.SEED_FILE).is_file()):
+        synth = seed_dir / progstore.lineage_name("synth")
+        if not progstore.code_dir(synth).is_dir():
             continue
-        try:
-            sid = json.loads(sj.read_text()).get("seed_id", p.name)
-        except Exception:  # noqa: BLE001
-            sid = p.name
-        by_seed.setdefault(sid, p)   # first program seen per seed
-    return list(by_seed.values())
+        ctx = progstore.assemble_context(synth, workdir / seed_dir.name,
+                                         expect_affected=True, justification=None)
+        out.append((ctx, f"{dataset.name}/{seed_dir.name}/{synth.name}"))
+    return out
 
 
 # The REAL-world consumer cohort = the RQ4 apps, whose source dirs are named by
@@ -482,7 +484,12 @@ def main(argv: list[str] | None = None) -> None:
     if args.seeds_dir is not None:
         SEEDS_DIR = args.seeds_dir
 
-    synth = [measure(p) for p in synthetic_programs(args.dataset)]
+    with tempfile.TemporaryDirectory(prefix="vexds-realism-") as td:
+        synth = []
+        for ctx, label in synthetic_programs(args.dataset, Path(td)):
+            row = measure(ctx)
+            row["program"] = label
+            synth.append(row)
     if args.real_dir:
         real_dirs = [d for d in sorted(args.real_dir.iterdir())
                      if d.is_dir() and any(d.rglob("*.py"))]

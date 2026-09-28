@@ -12,7 +12,7 @@ reports kappa vs the construction labels, reusing all of `run_relabel.py`'s
 statistics, caching, and DB write-path.
 
 Per sample (a materialized closure `app.py` + wrapper package M):
-  1. Resolve the program dir via the DB (samples -> programs -> repo_path).
+  1. Resolve the program's code dir via the DB (samples -> programs -> repo_path/code).
   2. Cache check on (program_id, 'pysa', version, ruleset_hash); hit => skip.
   3. Stage the closure as a Pyre project; point `search_path` at the cached
      per-CVE venv (the REAL library L); model the `reach_via` wrapper entry as a
@@ -69,6 +69,7 @@ from pathlib import Path
 from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
+from vexds.store import progstore  # noqa: E402
 from vexds.spec.models import Seed  # noqa: E402
 from vexds.verify import resolve_wrapper_file  # noqa: E402  (mutation-invariant M locator)
 from vexds.relabel import direct as rr  # noqa: E402  (reuse stats, frozen_samples, run_tool, compute_metrics)
@@ -389,8 +390,8 @@ class PysaRater:
             return "pyre unknown"
 
     def relabel(self, app_py: Path, fq_call: str) -> dict:
-        prog = app_py.parent
-        seed_json = prog / "seed.json"
+        prog = app_py.parent                      # the program's code/ dir
+        seed_json = progstore.seed_file_for(prog.parent)
         if not app_py.exists() or not seed_json.exists():
             return _u(f"closure missing: {prog}")
         seed = json.loads(seed_json.read_text())

@@ -10,11 +10,15 @@ with the instrumentation the paper's RQ1 needs:
   * per-call token usage -> $ cost (rate configurable / recorded).
   * admission yields Y_Synth / Y_Mut / Y_Obf and the disagreement stream.
 
-Outputs, under --out:
-  <out>/<seed_id>/vexds-*.json     the admitted samples (the dataset D)
+Outputs, under --out (the layout is documented in store/progstore.py):
+  <out>/<seed_id>/<lineage>/       one folder per program: synth, mut-<id>,
+                                   <parent>.obf-<id>, each with code/ + sample.json
+  <out>/<seed_id>/shared/          what the seed's programs share (PoC, lock file)
+  <out>/<seed_id>/rejected/        synth attempts that were not admitted
   <out>/<seed_id>/metrics.json     per-seed instrumentation
   <out>/rq1_metrics.json           aggregate (the numbers that fill Table 5 /
                                    the yield-cost box / abstract N,j,d)
+  <out>/vexds.db                   the index over all of the above
 
 This is the LLM-Synth analogue of notebooks/vexds_lab.py (which uses
 handcrafted programs). It reuses the same verify/mutate/obfuscate/writer
@@ -35,12 +39,14 @@ import os
 import shutil
 import sqlite3
 import statistics
+import tempfile
 import time
 from pathlib import Path
 
 from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
+from vexds.store import progstore  # noqa: E402
 from vexds.spec.models import VexStatus, load_seed  # noqa: E402
 from vexds.build.mutate import apply_mutation, apply_mutation_transitive  # noqa: E402
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators  # noqa: E402
@@ -117,7 +123,24 @@ def _cost(prompt_tokens, completion_tokens, cost_in, cost_out) -> float | None:
     return pt / 1e6 * cost_in + ct / 1e6 * cost_out
 
 
-def stage_affected(seed, sandbox) -> dict:
+def _archive_program(recorder, run_id, step, program_dir: Path, *, seed, source,
+                     poc_body, expect_affected, justification=None,
+                     parent_program_id=None, transform=None,
+                     extra_file_overrides=None) -> str | None:
+    """Write a program's code into its lineage folder and, with a DB, index it.
+    Returns the program_id (None without a DB)."""
+    if recorder is not None:
+        return recorder.record_program(
+            run_id, step, seed=seed, source=source, program_dir=program_dir,
+            poc_body=poc_body, expect_affected=expect_affected,
+            justification=justification, parent_program_id=parent_program_id,
+            transform=transform, extra_file_overrides=extra_file_overrides)
+    progstore.materialize(program_dir, source=source, seed=seed,
+                          extra_file_overrides=extra_file_overrides)
+    return None
+
+
+def stage_affected(seed, sandbox, seed_dir: Path | None = None) -> dict:
     """app: (transitive) mode — the affected sample is the STAGED app.py (a faithful
     P->M->L fixture); no Synth. Read it, fire the seed's PoC, verify affected.
     Returns the same shape as synth_with_retry with a staged 'synth' stand-in."""
@@ -131,6 +154,9 @@ def stage_affected(seed, sandbox) -> dict:
         prompt_tokens=0, completion_tokens=0)
     t = time.monotonic()
     v = verify(sandbox, seed, app_py, expect_affected=True)
+    if not v.admitted and seed_dir is not None:
+        progstore.write_rejected(seed_dir, 0, files={"app.py": app_py}, poc_body=poc_body,
+                                 verdict=dbmod.verdict_summary(v))
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
            "completion_tokens": 0, "error": None, "poc_kind": "http"}
@@ -139,12 +165,14 @@ def stage_affected(seed, sandbox) -> dict:
             "aff_verdict": v if v.admitted else None}
 
 
-def synth_with_retry(seed, sandbox, budget: int, cost_in, cost_out) -> dict:
+def synth_with_retry(seed, sandbox, budget: int, cost_in, cost_out,
+                     seed_dir: Path | None = None) -> dict:
     """Loop Synth + affected-V until admitted or the budget is spent.
 
     Returns a dict with the winning SynthOutput (or None), the affected
     verdict, and per-attempt instrumentation. Each attempt is a fresh LLM
-    call (a candidate whose PoC does not fire is dropped, per Algorithm 1).
+    call (a candidate whose PoC does not fire is dropped, per Algorithm 1);
+    a dropped candidate is archived under <seed_dir>/rejected/ when given.
     """
     attempts = []
     winner = None
@@ -175,6 +203,10 @@ def synth_with_retry(seed, sandbox, budget: int, cost_in, cost_out) -> dict:
         attempts.append(rec)
         log.info("  synth attempt %d: admitted=%s (synth %.1fs, V %.1fs)",
                  i, v.admitted, rec["synth_s"], rec["verify_s"])
+        if not v.admitted and seed_dir is not None:
+            progstore.write_rejected(seed_dir, i, files={"app.py": synth.app_py},
+                                     poc_body=synth.poc_body,
+                                     verdict=dbmod.verdict_summary(v))
         if v.admitted:
             winner, aff_verdict = synth, v
             break
@@ -183,7 +215,10 @@ def synth_with_retry(seed, sandbox, budget: int, cost_in, cost_out) -> dict:
 
 def _emit_obfs(seed, sandbox, parent_id, source, poc_body, status, justification,
                out_dir, synth, metrics_obfs, recorder=None, run_id=None,
-               parent_program_id=None, wrapper_override=None) -> list[bool]:
+               parent_program_id=None, wrapper_override=None,
+               parent_name: str = "synth") -> list[bool]:
+    # `parent_name` is the parent program's lineage folder; each obfuscation is
+    # written to <out_dir>/<parent_name>.obf-<obfuscator id>/.
     # `wrapper_override` = (rel_path, content) of a transitive mutant's MUTATED
     # wrapper M. Obfuscation only rewrites app.py, so M is unchanged across the
     # loop; we archive the same mutated M with each obfuscation program. The
@@ -214,14 +249,14 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_body, status, justification
         sid = fresh_sample_id()
         obf_status = status if v.admitted else VexStatus.under_investigation
         obf_just = justification if v.admitted else None
-        obf_pid = None
-        if recorder is not None:
-            obf_pid = recorder.record_program(
-                run_id, "obfuscate", seed=seed, source=obf.new_source,
-                poc_body=poc_body, expect_affected=expect_affected,
-                justification=None if expect_affected else justification,
-                parent_program_id=parent_program_id, transform=obf.obfuscator_id,
-                extra_file_overrides=obf_overrides)
+        obf_dir = out_dir / progstore.lineage_name(
+            "obfuscate", obf.obfuscator_id, parent=parent_name)
+        obf_pid = _archive_program(
+            recorder, run_id, "obfuscate", obf_dir, seed=seed, source=obf.new_source,
+            poc_body=poc_body, expect_affected=expect_affected,
+            justification=None if expect_affected else justification,
+            parent_program_id=parent_program_id, transform=obf.obfuscator_id,
+            extra_file_overrides=obf_overrides)
         path = write_sample(make_sample(
             seed=seed, sample_id=sid, program_source=obf.new_source, poc_body=poc_body,
             status=obf_status,
@@ -231,7 +266,7 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_body, status, justification
             obfuscation={"parent_sample_id": parent_id, "obfuscator_id": obf.obfuscator_id,
                          "description": obf.description, "label_preserved": v.admitted},
             held_out=True,
-        ), out_dir)
+        ), obf_dir)
         if recorder is not None:
             vid = recorder.record_verdict(obf_pid, expect_affected=expect_affected, breakdown=v)
             recorder.record_sample(sid, program_id=obf_pid, verdict_id=vid,
@@ -255,19 +290,49 @@ def _repo_rel(path: Path) -> Path:
         return path
 
 
-def _materialize_gen(seed, gen_dir: Path, files: dict, poc_body: str) -> None:
-    """Write an LLM-generated P->M->L closure (app.py + wrapper package) into
-    `gen_dir`, reusing the seed's committed pinned lockfile (the dependency
-    closure is a build artifact, not part of the model-authored *app*)."""
-    if gen_dir.exists():
-        shutil.rmtree(gen_dir)
-    gen_dir.mkdir(parents=True)
+def _stage_closure(seed, stage: Path, files: dict, lock_src: Path) -> tuple[Path, Path]:
+    """Write a P->M->L closure (app.py + wrapper package) to `<stage>/code/` and
+    its pinned lock file to `<stage>/requirements.lock`; returns both paths.
+
+    The code dir is always named `code`: the app-image cache key is the source
+    dir's name plus the lock file hash (sandbox.app_closure_key), so every
+    attempt and the admitted closure at `<seed>/synth/code/` share one image."""
+    if stage.exists():
+        shutil.rmtree(stage)
+    code = stage / progstore.CODE_DIR
+    code.mkdir(parents=True)
     for rel, content in files.items():
-        dst = gen_dir / rel.lstrip("/")
+        dst = code / rel.lstrip("/")
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(content)
-    shutil.copy(REPO_ROOT / seed.app.lockfile, gen_dir / "requirements.lock")
-    (gen_dir / "poc.body").write_text(poc_body)
+    lock = stage / progstore.LOCK_FILE
+    shutil.copy(lock_src, lock)
+    return code, lock
+
+
+def _retarget(seed, code: Path, lock: Path, poc_body: str):
+    """A copy of `seed` whose app closure is `code` + `lock` and whose canonical
+    payload is `poc_body`."""
+    tseed = seed.model_copy(deep=True)
+    tseed.app.source = str(_repo_rel(code)) + "/"
+    tseed.app.lockfile = str(_repo_rel(lock))
+    tseed.cve.exploit.canonical_payload = poc_body
+    return tseed
+
+
+def _promote_closure(seed, out_dir: Path, code: Path, lock: Path, poc_body: str):
+    """Move an admitted closure into the dataset: code -> <seed>/synth/code/,
+    lock file -> <seed>/shared/requirements.lock. Returns the seed retargeted at
+    the promoted copy (what the sandbox, mutations and archive then use)."""
+    final_code = (out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR).resolve()
+    final_lock = (out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).resolve()
+    if final_code.exists():
+        shutil.rmtree(final_code)
+    final_code.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(code, final_code)
+    final_lock.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(lock, final_lock)
+    return _retarget(seed, final_code, final_lock, poc_body)
 
 
 def _generate_transitive_closure(seed, out_dir: Path, budget: int) -> dict:
@@ -276,75 +341,79 @@ def _generate_transitive_closure(seed, out_dir: Path, budget: int) -> dict:
     in a throwaway sandbox built over the generated closure.
 
     Returns the synth_with_retry-shaped dict. On success `seed` is a temp seed
-    retargeted at the generated closure (`app.source`/`app.lockfile` -> gen dir,
-    `canonical_payload` -> the model's PoC), so the real sandbox, the mutations,
-    the obfuscations AND the program archive (progstore copies `app.source`'s
-    wrapper packages) all operate on the model's output rather than a staged
-    fixture. On total failure `synth` is None and `seed` is unchanged."""
+    retargeted at the generated closure, promoted to <seed>/synth/code/ (see
+    _promote_closure), so the real sandbox, the mutations, the obfuscations AND
+    the program archive all operate on the model's output rather than a staged
+    fixture. Rejected attempts are archived under <seed>/rejected/. On total
+    failure `synth` is None and `seed` is unchanged."""
     from types import SimpleNamespace
-    gen_dir = (out_dir / "_app").resolve()
-    # AppSpec paths are resolved against the repo root, so the generated closure
-    # must live under it (it does: --out is a datasets/ subdir).
-    gen_rel = _repo_rel(gen_dir)
+    stage_root = Path(tempfile.mkdtemp(prefix="vexds-closure-"))
     attempts = []
-    for i in range(budget):
-        rec = {"attempt": i, "ok_synth": False, "admitted": False, "synth_s": None,
-               "verify_s": None, "prompt_tokens": 0, "completion_tokens": 0,
-               "poc_kind": None, "error": None}
-        t0 = time.monotonic()
-        try:
-            out = run_synth_transitive(seed)
-        except Exception as exc:  # noqa: BLE001
+    try:
+        for i in range(budget):
+            rec = {"attempt": i, "ok_synth": False, "admitted": False, "synth_s": None,
+                   "verify_s": None, "prompt_tokens": 0, "completion_tokens": 0,
+                   "poc_kind": None, "error": None}
+            t0 = time.monotonic()
+            try:
+                out = run_synth_transitive(seed)
+            except Exception as exc:  # noqa: BLE001
+                rec["synth_s"] = round(time.monotonic() - t0, 3)
+                rec["error"] = f"synth: {type(exc).__name__}: {exc}"[:200]
+                attempts.append(rec)
+                log.warning("  transitive-synth attempt %d failed: %s", i, rec["error"])
+                continue
             rec["synth_s"] = round(time.monotonic() - t0, 3)
-            rec["error"] = f"synth: {type(exc).__name__}: {exc}"[:200]
-            attempts.append(rec)
-            log.warning("  transitive-synth attempt %d failed: %s", i, rec["error"])
-            continue
-        rec["synth_s"] = round(time.monotonic() - t0, 3)
-        rec["ok_synth"] = True
-        rec["prompt_tokens"] = out.prompt_tokens or 0
-        rec["completion_tokens"] = out.completion_tokens or 0
-        rec["poc_kind"] = out.poc_kind
+            rec["ok_synth"] = True
+            rec["prompt_tokens"] = out.prompt_tokens or 0
+            rec["completion_tokens"] = out.completion_tokens or 0
+            rec["poc_kind"] = out.poc_kind
 
-        _materialize_gen(seed, gen_dir, out.files, out.poc_body)
-        tseed = seed.model_copy(deep=True)
-        tseed.app.source = str(gen_rel) + "/"
-        tseed.app.lockfile = str(gen_rel / "requirements.lock")
-        tseed.cve.exploit.canonical_payload = out.poc_body
+            code, lock = _stage_closure(seed, stage_root / "attempt", out.files,
+                                        REPO_ROOT / seed.app.lockfile)
+            tseed = _retarget(seed, code, lock, out.poc_body)
 
-        tv = time.monotonic()
-        try:
-            with open_sandbox(seed.library.purl, seed.library.version,
-                              python_version=seed.library.python_version,
-                              app_spec=tseed.app) as sb:
-                (sb.workdir / "poc.body").write_text(out.poc_body)
-                v = verify(sb, tseed, out.files["app.py"], expect_affected=True)
-        except Exception as exc:  # noqa: BLE001
+            tv = time.monotonic()
+            try:
+                with open_sandbox(seed.library.purl, seed.library.version,
+                                  python_version=seed.library.python_version,
+                                  app_spec=tseed.app) as sb:
+                    (sb.workdir / "poc.body").write_text(out.poc_body)
+                    v = verify(sb, tseed, out.files["app.py"], expect_affected=True)
+            except Exception as exc:  # noqa: BLE001
+                rec["verify_s"] = round(time.monotonic() - tv, 3)
+                rec["error"] = f"verify: {type(exc).__name__}: {exc}"[:200]
+                attempts.append(rec)
+                progstore.write_rejected(out_dir, i, files=out.files, poc_body=out.poc_body,
+                                         verdict=None, error=rec["error"])
+                log.warning("  transitive-synth verify attempt %d errored: %s", i, rec["error"])
+                continue
             rec["verify_s"] = round(time.monotonic() - tv, 3)
-            rec["error"] = f"verify: {type(exc).__name__}: {exc}"[:200]
+            rec["admitted"] = v.admitted
             attempts.append(rec)
-            log.warning("  transitive-synth verify attempt %d errored: %s", i, rec["error"])
-            continue
-        rec["verify_s"] = round(time.monotonic() - tv, 3)
-        rec["admitted"] = v.admitted
-        attempts.append(rec)
-        log.info("  transitive-synth attempt %d: admitted=%s (gen %.1fs, V %.1fs, "
-                 "wrapper=%s)", i, v.admitted, rec["synth_s"], rec["verify_s"],
-                 [k for k in out.files if k != "app.py"])
-        if v.admitted:
+            log.info("  transitive-synth attempt %d: admitted=%s (gen %.1fs, V %.1fs, "
+                     "wrapper=%s)", i, v.admitted, rec["synth_s"], rec["verify_s"],
+                     [k for k in out.files if k != "app.py"])
+            if not v.admitted:
+                progstore.write_rejected(out_dir, i, files=out.files, poc_body=out.poc_body,
+                                         verdict=dbmod.verdict_summary(v))
+                continue
             synth = SimpleNamespace(
                 app_py=out.files["app.py"], poc_body=out.poc_body, model=out.model,
                 prompt_id=out.prompt_id, backend=out.backend, poc_kind=out.poc_kind,
                 prompt_tokens=out.prompt_tokens, completion_tokens=out.completion_tokens)
+            tseed = _promote_closure(seed, out_dir, code, lock, out.poc_body)
             return {"attempts": attempts, "synth": synth, "aff_verdict": v, "seed": tseed}
+    finally:
+        shutil.rmtree(stage_root, ignore_errors=True)
     return {"attempts": attempts, "synth": None, "aff_verdict": None, "seed": seed}
 
 
 def _frozen_provenance(reuse_root: Path, seed_id: str) -> dict:
     """Synth provenance of the frozen closure -- the model/backend/prompt id
     that generated it -- read from the frozen dataset (vexds.db runs row,
-    falling back to any archived sample JSON), so re-staged samples keep the
-    original generation lineage instead of pretending to be hand-staged."""
+    falling back to the archived synth sample.json), so re-staged samples keep
+    the original generation lineage instead of pretending to be hand-staged."""
     prov = {"model": "frozen-reuse", "backend": "frozen-reuse",
             "prompt_id": "frozen-reuse", "poc_kind": None}
     db = reuse_root / "vexds.db"
@@ -360,53 +429,52 @@ def _frozen_provenance(reuse_root: Path, seed_id: str) -> dict:
                 prov["backend"] = row[1] or prov["backend"]
         except sqlite3.Error:
             pass
-    for j in sorted((reuse_root / seed_id).glob("vexds-*.json")):
-        try:
-            d = json.loads(j.read_text())
-        except (OSError, json.JSONDecodeError):
-            continue
-        p = d.get("provenance", {})
-        prov["model"] = p.get("synth_model") or prov["model"]
-        prov["prompt_id"] = p.get("synth_prompt_id") or prov["prompt_id"]
-        prov["poc_kind"] = d.get("poc", {}).get("kind") or prov["poc_kind"]
-        break
+    j = reuse_root / seed_id / progstore.lineage_name("synth") / progstore.SAMPLE_FILE
+    try:
+        d = json.loads(j.read_text())
+    except (OSError, json.JSONDecodeError):
+        return prov
+    p = d.get("provenance", {})
+    prov["model"] = p.get("synth_model") or prov["model"]
+    prov["prompt_id"] = p.get("synth_prompt_id") or prov["prompt_id"]
+    prov["poc_kind"] = d.get("poc", {}).get("kind") or prov["poc_kind"]
     return prov
 
 
 def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     """--reuse-app: re-stage the frozen LLM-synthesized closure archived at
-    <reuse_root>/<seed_id>/_app/ instead of calling the model again. The
-    closure is COPIED into this run's out_dir and the seed retargeted at the
-    copy, exactly like _generate_transitive_closure; synth provenance carries
-    over from the frozen dataset and token counts are zero (no new LLM call).
+    <reuse_root>/<seed_id>/synth/code/ (+ shared/requirements.lock and
+    shared/poc.txt) instead of calling the model again. The closure is COPIED
+    into this run's out_dir and the seed retargeted at the copy, exactly like
+    _generate_transitive_closure; synth provenance carries over from the frozen
+    dataset and token counts are zero (no new LLM call).
 
     Admission is NOT inherited: the copy is re-verified expect_affected under
-    the CURRENT gate. On failure `synth` is None and `seed` is unchanged --
-    that seed then needs a real re-synth (--synthesize)."""
+    the CURRENT gate. On failure `synth` is None, the copy is removed and `seed`
+    is unchanged -- that seed then needs a real re-synth (--synthesize)."""
     from types import SimpleNamespace
-    src = reuse_root / seed.seed_id / "_app"
-    if not src.is_dir():
+    frozen = reuse_root / seed.seed_id
+    src_code = frozen / progstore.lineage_name("synth") / progstore.CODE_DIR
+    src_lock = frozen / progstore.SHARED_DIR / progstore.LOCK_FILE
+    src_poc = frozen / progstore.SHARED_DIR / progstore.POC_FILE
+    if not (src_code.is_dir() and src_lock.is_file() and src_poc.is_file()):
         raise FileNotFoundError(
-            f"--reuse-app: no frozen closure at {src} (expected app.py + "
-            f"wrapper package + poc.body + requirements.lock)")
-    gen_dir = (out_dir / "_app").resolve()
-    if gen_dir.exists():
-        shutil.rmtree(gen_dir)
-    shutil.copytree(src, gen_dir)
-    gen_rel = _repo_rel(gen_dir)
-
-    app_py = (gen_dir / "app.py").read_text()
-    poc_body = (gen_dir / "poc.body").read_text()
+            f"--reuse-app: no frozen closure under {frozen} (expected synth/code/ "
+            f"+ shared/requirements.lock + shared/poc.txt)")
+    poc_body = src_poc.read_text()
+    tseed = _promote_closure(seed, out_dir, src_code, src_lock, poc_body)
+    gen_code = out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR
+    app_py = (gen_code / "app.py").read_text()
     prov = _frozen_provenance(reuse_root, seed.seed_id)
-
-    tseed = seed.model_copy(deep=True)
-    tseed.app.source = str(gen_rel) + "/"
-    tseed.app.lockfile = str(gen_rel / "requirements.lock")
-    tseed.cve.exploit.canonical_payload = poc_body
 
     rec = {"attempt": 0, "ok_synth": True, "admitted": False, "synth_s": 0.0,
            "verify_s": None, "prompt_tokens": 0, "completion_tokens": 0,
-           "poc_kind": prov["poc_kind"], "error": None, "reused_from": str(src)}
+           "poc_kind": prov["poc_kind"], "error": None, "reused_from": str(src_code)}
+
+    def _unstage():
+        shutil.rmtree(gen_code.parent, ignore_errors=True)
+        (out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).unlink(missing_ok=True)
+
     tv = time.monotonic()
     try:
         with open_sandbox(seed.library.purl, seed.library.version,
@@ -418,12 +486,14 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
         rec["verify_s"] = round(time.monotonic() - tv, 3)
         rec["error"] = f"verify: {type(exc).__name__}: {exc}"[:200]
         log.warning("  frozen-closure verify errored: %s", rec["error"])
+        _unstage()
         return {"attempts": [rec], "synth": None, "aff_verdict": None, "seed": seed}
     rec["verify_s"] = round(time.monotonic() - tv, 3)
     rec["admitted"] = v.admitted
     log.info("  frozen closure %s: admitted=%s (V %.1fs)",
-             src, v.admitted, rec["verify_s"])
+             src_code, v.admitted, rec["verify_s"])
     if not v.admitted:
+        _unstage()
         return {"attempts": [rec], "synth": None, "aff_verdict": None, "seed": seed}
     synth = SimpleNamespace(
         app_py=app_py, poc_body=poc_body, model=prov["model"],
@@ -443,7 +513,11 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
             "--reuse-app source and --out are the same dataset; rerunning in "
             "place would delete the frozen closures -- use a fresh --out")
     if out_dir.exists():
-        shutil.rmtree(out_dir)
+        # Its programs are indexed in vexds.db; wiping the folder would leave
+        # rows pointing at nothing. Rebuild a seed into a fresh --out.
+        raise FileExistsError(
+            f"{out_dir} already exists; build into a fresh --out (or remove it "
+            f"and its runs from vexds.db)")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     run_id = None      # per-seed DB run; opened once Synth admits a program
@@ -505,9 +579,10 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
         if pre_sr is not None:
             sr = pre_sr
         elif transitive:
-            sr = stage_affected(seed, sandbox)
+            sr = stage_affected(seed, sandbox, seed_dir=out_dir)
         else:
-            sr = synth_with_retry(seed, sandbox, budget, cost_in, cost_out)
+            sr = synth_with_retry(seed, sandbox, budget, cost_in, cost_out,
+                                  seed_dir=out_dir)
         synth = sr["synth"]
         aff = sr["aff_verdict"]
         attempts = sr["attempts"]
@@ -535,12 +610,14 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
             return m
 
         # ---- open the DB run now that Synth admitted a program ----
+        progstore.write_shared(out_dir, seed, synth.poc_body)
         if recorder is not None:
             run_id = recorder.start_run(seed, synth_model=synth.model,
                                         synth_backend=synth.backend)
-            synth_pid = recorder.record_program(
-                run_id, "synth", seed=seed, source=synth.app_py,
-                poc_body=synth.poc_body, expect_affected=True)
+        synth_dir = out_dir / progstore.lineage_name("synth")
+        synth_pid = _archive_program(
+            recorder, run_id, "synth", synth_dir, seed=seed, source=synth.app_py,
+            poc_body=synth.poc_body, expect_affected=True)
 
         # ---- affected canonical sample + its obfuscations ----
         aff_id = fresh_sample_id()
@@ -549,7 +626,7 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
             status=VexStatus.affected, justification=None, breakdown=aff,
             synth_model=synth.model, synth_prompt_id=synth.prompt_id,
             synth_backend=synth.backend,
-        ), out_dir)
+        ), synth_dir)
         if recorder is not None:
             vid = recorder.record_verdict(synth_pid, expect_affected=True, breakdown=aff)
             recorder.record_sample(aff_id, program_id=synth_pid, verdict_id=vid,
@@ -619,14 +696,13 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
                 entry["verify_s"] = round(time.monotonic() - tv, 3)
                 entry["admitted"] = na.admitted
                 m["mutants"].append(entry)
-                mut_pid = None
-                if recorder is not None:
-                    mut_pid = recorder.record_program(
-                        run_id, "mutate", seed=seed, source=mut.new_source,
-                        poc_body=synth.poc_body, expect_affected=False,
-                        justification=spec.target_justification,
-                        parent_program_id=synth_pid, transform=spec.id,
-                        extra_file_overrides=mut_overrides)
+                mut_dir = out_dir / progstore.lineage_name("mutate", spec.id)
+                mut_pid = _archive_program(
+                    recorder, run_id, "mutate", mut_dir, seed=seed, source=mut.new_source,
+                    poc_body=synth.poc_body, expect_affected=False,
+                    justification=spec.target_justification,
+                    parent_program_id=synth_pid, transform=spec.id,
+                    extra_file_overrides=mut_overrides)
                 na_id = fresh_sample_id()
                 status = VexStatus.not_affected if na.admitted else VexStatus.under_investigation
                 na_just = spec.target_justification if na.admitted else None
@@ -638,7 +714,7 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
                     mutation={"from_sample_id": aff_id, "transformation": spec.id,
                               "transformation_class": mut.transformation_class,
                               "target_justification": spec.target_justification.value},
-                ), out_dir)
+                ), mut_dir)
                 if recorder is not None:
                     vid = recorder.record_verdict(mut_pid, expect_affected=False, breakdown=na)
                     recorder.record_sample(na_id, program_id=mut_pid, verdict_id=vid,
@@ -650,7 +726,7 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
                                VexStatus.not_affected, spec.target_justification,
                                out_dir, synth, m["obfuscations"],
                                recorder=recorder, run_id=run_id, parent_program_id=mut_pid,
-                               wrapper_override=wrapper_override)
+                               wrapper_override=wrapper_override, parent_name=mut_dir.name)
             finally:
                 # Restore pristine M (and the manifest, which a
                 # component_not_present mutant rewrites) for the next mutation.
@@ -775,7 +851,7 @@ def main(argv: list[str] | None = None) -> None:
                          "fixture. Non-transitive seeds are unaffected.")
     ap.add_argument("--reuse-app", type=Path, default=None, metavar="DATASET",
                     help="Transitive seeds: re-stage the frozen LLM-synthesized "
-                         "closure from DATASET/<seed>/_app/ instead of calling the "
+                         "closure from DATASET/<seed>/synth/code/ (+ shared/) instead of calling the "
                          "model (no LLM key needed; synth provenance carries over). "
                          "Mutation/obfuscation/verification/archiving still run "
                          "fresh under the current gate. Mutually exclusive with "
@@ -809,10 +885,16 @@ def main(argv: list[str] | None = None) -> None:
         seeds = seeds[:args.limit]
     args.out.mkdir(parents=True, exist_ok=True)
 
+    # Refuse up front rather than crash mid-run: a seed already built into this
+    # --out keeps its folder and its DB rows.
+    taken = [load_seed(_seed_path(s)).seed_id for s in seeds]
+    taken = [s for s in taken if (args.out / s).exists()]
+    if taken:
+        ap.error(f"already built into {args.out}: {', '.join(taken)}; use a fresh --out")
+
     # One shared SQLite index for the whole run: seeds/runs/programs/verdicts/
-    # samples land in <out>/vexds.db, and each program's bytes are materialized
-    # under <out>/programs/<run_id>/<program_id>/ (source-complete, so the
-    # re-labeler + replay can read real app.py, not just its sha).
+    # samples land in <out>/vexds.db; each program's code and sample.json live
+    # in its lineage folder under <out>/<seed_id>/ (see store/progstore.py).
     recorder = None
     conn = None
     if args.use_db:

@@ -65,6 +65,33 @@ vexds score --dataset datasets/<name> --generator nat-glm   # score a VEX tool (
 `--seeds a,b` picks seeds by id or by path; without it every seed in `--seeds-dir`
 is built. `make build SEEDS_DIR=... DATASET=...` does the same through the Makefile.
 
+## What a built dataset looks like
+
+Every program is one folder named by how it was made, with its code beside its
+dataset record (`sample.json`: the OpenVEX label, the V_spec/V_stat/V_dyn evidence
+and the provenance, including `origin`: `llm`, `fixture`, `mutation` or `obfuscation`):
+
+```
+datasets/<name>/
+  vexds.db                          index of seeds, runs, programs, verdicts, samples
+  rq1_metrics.json, build.log
+  <seed_id>/
+    seed.json                       the seed the build used
+    metrics.json                    synth attempts, mutants applied/skipped, timings
+    shared/                         poc.txt, requirements.lock (transitive), poc.py
+    synth/                          code/  sample.json
+    synth.obf-rename_locals/        code/  sample.json
+    mut-<mutation id>/              code/  sample.json
+    mut-<mutation id>.obf-<obf id>/ code/  sample.json
+    rejected/attempt-<n>/           a synth attempt that was not admitted, and why
+```
+
+`code/` holds only the program (app.py, wrapper packages), never the PoC or
+harness files. `vexds replay` and `vexds export` assemble a program's full Docker
+build context from these folders when it is needed. A dataset built by vexds 0.2
+(`programs/<run>/<prog>/`, `<seed>/vexds-*.json`) converts in place with
+`vexds migrate-layout --dataset datasets/<name>`.
+
 ## Commands
 
 | Command | What it does |
@@ -75,7 +102,8 @@ is built. `make build SEEDS_DIR=... DATASET=...` does the same through the Makef
 | `vexds score` | Score a VEX generator over a dataset |
 | `vexds report rq1\|rq2\|rq3\|rq3-flips\|realism` | Metrics and tables from a dataset |
 | `vexds nat plan\|preflight\|up\|down\|run\|inputs` | The NAT generator's Docker stack |
-| `vexds db stats\|programs\|show`, `vexds replay` | Inspect the store; re-run a stored program in Docker |
+| `vexds db stats\|programs\|show`, `vexds replay`, `vexds export` | Inspect the store; re-run a stored program in Docker; write its build context |
+| `vexds migrate-layout` | Convert a dataset built by vexds 0.2 to the layout above |
 
 Each command forwards its options to the module that implements it, so
 `vexds <command> --help` lists them.

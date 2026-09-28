@@ -48,6 +48,8 @@ from pathlib import Path
 from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
+from vexds.store import progstore  # noqa: E402
+from vexds.spec.models import Seed  # noqa: E402
 from vexds.evaluate.generators.nat import layout  # noqa: E402
 
 # Our consumer apps are Python; feed the .py + pinned deps (mirrors poc-toy's
@@ -93,14 +95,16 @@ def stage_program(sample: dict, dataset: Path) -> tuple[Path, str]:
     return (stage_dir, commit_hash).
 
     We never git-init the FROZEN program dir (it must stay byte-stable). Instead
-    we copy exactly what NAT needs to reason -- app.py + the whole wrapper package
-    + requirements.txt -- into <dataset>/nat_workspace/<sid>/, dropping the five
-    benchmark scaffolding files (layout.SCAFFOLDING_DENYLIST) and build cruft, then
+    we copy exactly what NAT needs to reason -- the program's code/ dir (app.py +
+    the whole wrapper package) plus its dependency manifest (requirements.txt,
+    or the closure's requirements.lock) -- into <dataset>/nat_workspace/<sid>/,
+    dropping anything on layout.SCAFFOLDING_DENYLIST and build cruft, then
     git-init the COPY so NAT's document-embedding `git clone file://...` sees the
     complete transitive chain and nothing that leaks the label.
     """
     sid = sample["sample_id"]
-    src = (dataset / sample["repo_path"]).resolve()
+    pdir = (dataset / sample["repo_path"]).resolve()
+    src = progstore.code_dir(pdir)
     stage = layout.program_stage_dir(dataset, sid)
 
     # Fresh copy every time (idempotent, no stale files from a prior build).
@@ -123,6 +127,9 @@ def stage_program(sample: dict, dataset: Path) -> tuple[Path, str]:
             staged_any = True
     if not staged_any or not (stage / "app.py").exists():
         raise SystemExit(f"{sid}: staged nothing usable from {src} (no app.py?)")
+    seed = Seed.model_validate_json(progstore.seed_file_for(pdir).read_text())
+    req_name, req_text = progstore.program_requirements(pdir, seed)
+    (stage / req_name).write_text(req_text)
 
     def git(*args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
