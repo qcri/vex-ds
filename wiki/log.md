@@ -22,3 +22,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-09-27] ingest | paper-10 transitive rerun with Opus 4.6 synthesis | claude
 - Added sources/2026-09-27-paper10-synth-rerun (per-seed results, failure causes, mutation coverage); updated index open issues.
+
+## [2026-09-28] ingest | paper-10 direct-import rerun with Opus 4.6 synthesis | claude
+- Added sources/2026-09-28-paper10-direct-rerun; updated index open issues.

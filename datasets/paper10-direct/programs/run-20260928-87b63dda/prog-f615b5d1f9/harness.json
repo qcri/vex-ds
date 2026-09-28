@@ -1,0 +1,19 @@
+{
+  "entry_point": "app.py",
+  "runtime": "vexds-harness:base-v0-2-0",
+  "exposed_port": 8223,
+  "requirements": [
+    "pyjwt==2.12.1"
+  ],
+  "app_closure": null,
+  "expect_affected": true,
+  "justification": null,
+  "poc": {
+    "method": "POST",
+    "path": "/verify",
+    "content_type": "text/plain",
+    "body_file": "poc.txt"
+  },
+  "side_effect_path": "/tmp/vexds_pwned",
+  "expected_effect": "reach_internal_service"
+}

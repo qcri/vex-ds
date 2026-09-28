@@ -3,5 +3,6 @@
 Constructed benchmarks are written here by the pipeline (for example `make rq1-transitive`).
 
 Everything under `datasets/` is git-ignored except this README, `.gitkeep`, and
-`paper10/` (the first v4 build of the 10 paper seeds, committed on request). Decide how released datasets are
+`paper10/` and `paper10-direct/` (the first v4 builds of the 10 paper seeds, transitive
+and direct-import, committed on request). Decide how released datasets are
 distributed before committing any (see `wiki/suggestions/repo-restructure.md`).
