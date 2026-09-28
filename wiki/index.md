@@ -21,6 +21,7 @@ _none yet_
 
 ## Suggestions
 - [repo-restructure](suggestions/repo-restructure.md) - the target layout proposal (superseded: implemented)
+- [dataset-layout](suggestions/dataset-layout.md) - built datasets named by lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`), code beside its sample.json, no duplicated build files (draft)
 
 ## Open issues
 - **Paper-10 rerun gaps** (see the rerun source page): banks' `litellm==1.51.1` is gone from PyPI; ply rejected 5/5 (role not diagnosed); utcp-cli wrapper shape unmatched by mutators; terminal-controller *transitive* seed lacks `safe_alternatives` for VCNP (the direct seed has it). pyjwt direct: 4 `alias_imports` variants fail V_dyn.
