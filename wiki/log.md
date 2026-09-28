@@ -19,3 +19,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-09-27] decision | src/vexds layout + single vexds CLI implemented | claude
 - Added decisions/2026-09-27-src-layout (path map, behaviour changes, open items); marked suggestions/repo-restructure superseded.
 - Test fixtures restored under tests/fixtures; all tests pass.
+
+## [2026-09-27] ingest | paper-10 transitive rerun with Opus 4.6 synthesis | claude
+- Added sources/2026-09-27-paper10-synth-rerun (per-seed results, failure causes, mutation coverage); updated index open issues.
