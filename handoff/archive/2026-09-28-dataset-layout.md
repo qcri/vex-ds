@@ -1,6 +1,6 @@
 ---
 topic: dataset layout named by lineage (option B)
-status: in-progress
+status: done
 owner: claude
 created: 2026-09-28
 branch: claude/dataset-layout
@@ -14,20 +14,20 @@ per seed, no stored build-context files (replay/export assemble them), `_app/` r
 Migrate `datasets/paper10` and `datasets/paper10-direct` with `vexds migrate-layout`.
 
 ## Current state (what is done, what is verified)
-- Suggestion page written and committed (e51a908 on claude/consistency-fixes, which this
-  branch starts from).
-- Defaults taken for the page's open questions (user can overrule):
-  1. Rejected synth attempts are not archived yet (follow-up).
-  2. `vexds build` refuses to write into an existing seed folder instead of overwriting.
-  3. V_dyn logic unchanged; only where its harness files come from changes.
+Done on `claude/dataset-layout` (not pushed): code d93c32d, datasets bb7b5af, wiki after that.
+- Layout implemented as in wiki/decisions/2026-09-28-dataset-layout.md (differences from the
+  suggestion are listed there). New: `vexds export`, `vexds migrate-layout`.
+- paper10 / paper10-direct migrated: samples and code identical to before (except the new
+  `provenance.origin` and the corrected V_stat engine); 6 migrated programs replayed with
+  their original verdicts; a fresh fixture build admits 8/8 and replays.
+- `make test-slow`: 147 passed on fresh images.
 
 ## Next steps
-1. Decision page `wiki/decisions/2026-09-28-dataset-layout.md`.
-2. Writer side: progstore/db/run/writer produce the new tree; `origin` field; fix the
-   hard-coded `bandit` V_stat engine in sample JSON.
-3. Reader side: replay (assembled context), `vexds export`, realism, reaggregate, rq1.
-4. `vexds migrate-layout` + migrate paper10*; verify counts, labels, code hashes, replay.
-5. `make test-slow` on fresh images; update README/datasets README/wiki.
+- Merge `claude/dataset-layout` (it contains `claude/consistency-fixes`).
+- The kubectl real-app work (handoff 2026-09-28-kubectl-real-app, branch
+  `claude/kubectl-real-app`) started before this layout; a dataset it builds after merging
+  gets the new layout, one built before converts with `vexds migrate-layout`.
+- Open issue: check whether v3's RQ2 program dirs exposed `poc.body` / `poc.py` to NAT.
 
 ## Gotchas / do not repeat
 - Most readers go through the DB (`samples -> programs.repo_path`); keep that the only path contract.
