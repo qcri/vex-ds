@@ -1,1 +1,0 @@
-!!python/object/apply:os.system ["printf VEXDS_HIT > /tmp/vexds_hit_f7_8"]

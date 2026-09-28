@@ -1,1 +1,0 @@
-{"payload": "$(printf VEXDS_HIT > /tmp/vexds_hit_f7_9)"}
