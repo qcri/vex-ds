@@ -70,9 +70,11 @@ per-mutant image, because the shared per-seed image still contains the library.
 
 ## Where it is
 
-Committed to the repo (a `.gitignore` exception; the Foundry hostname in `build.log` is redacted): `datasets/paper10/` with `vexds.db`, one folder per seed
-(`_app/` = the generated closure, `vexds-*.json` = samples), `programs/`, `rq1_metrics.json`,
-`build.log`.
+Committed to the repo (a `.gitignore` exception; the Foundry hostname in `build.log` is redacted): `datasets/paper10/` with `vexds.db`, `rq1_metrics.json`,
+`build.log`, and one folder per seed in the lineage layout of [[2026-09-28-dataset-layout]]
+(`synth/code/` = the generated closure, one `<lineage>/sample.json` per sample). Built in
+the 0.2 layout (`_app/`, `vexds-*.json`, `programs/`) and converted with `vexds migrate-layout`
+on 2026-09-28; banks' and ply's last rejected attempt is now `rejected/attempt-4/`.
 
 ## See also
 - [[2026-09-27-src-layout]]

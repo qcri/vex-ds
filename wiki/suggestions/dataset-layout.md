@@ -1,11 +1,14 @@
 ---
 title: Dataset layout named by lineage (option B)
 type: suggestion
-status: draft
+status: superseded
 sources: [../../datasets/paper10/, ../../src/vexds/store/progstore.py, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py]
 updated: 2026-09-28
 updated_by: claude
 ---
+
+**Decided and implemented: see [[2026-09-28-dataset-layout]]** (which also lists where the
+implementation differs from this page).
 
 Proposal to reorganise a built dataset so each seed folder shows every program by how it
 was made (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`), with that program's code and its

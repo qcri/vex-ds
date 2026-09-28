@@ -39,3 +39,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-09-28] query | how a dataset is stored per pipeline step; cleaner layout | claude
 - Added suggestions/dataset-layout (option B, flat lineage-named folders), with the paper10 duplication counts, code touch points and migration plan.
 
+## [2026-09-28] decision | dataset layout by program lineage implemented | claude
+- Added decisions/2026-09-28-dataset-layout; marked suggestions/dataset-layout superseded; updated the paper10 source page and index.
+- Migrated datasets/paper10 and paper10-direct with `vexds migrate-layout`: 1832 -> 584 files; all 84 + 112 samples identical to the committed originals except the new `provenance.origin` and the corrected V_stat engine; every code file byte-identical.
+- `vexds replay` reproduced the verdict of 6 migrated programs (synth, mutant, obfuscation in each dataset) and of 2 programs from a fresh build; a fresh build of the pyyaml transitive fixture admits 8 of 8 (same as the src-layout baseline).
+- `make test-slow`: 147 passed on freshly built images.
+
