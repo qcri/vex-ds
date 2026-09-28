@@ -1,0 +1,91 @@
+# FAITHFUL 1=2 seed (branch jkhelif/faithful-1eq2), authored 2026-07-04.
+# CVE-2025-56005 (ply): ply.yacc.yacc(picklefile=...) reads a parser table via
+# LRTable.read_pickle, which pickle.loads an attacker-controlled file (CWE-502).
+# Confirmed by inspecting the installed package (ply==3.11):
+#   ply/yacc.py  def yacc(..., picklefile=None):
+#     ...
+#     if picklefile: read_signature = lr.read_pickle(picklefile)   # line ~3291
+#   ply/yacc.py  LRTable.read_pickle(filename):
+#     in_f = open(filename,'rb'); tabversion = pickle.load(in_f)   # FIRST object fires
+# The FIRST pickle.load in read_pickle runs the attacker object BEFORE the
+# version check, so RCE fires. Exploit VERIFIED as-shipped: with a valid grammar
+# (module-level tokens + p_ rules) so pinfo has no error, yacc.yacc(picklefile=<f>)
+# executes the payload (only a benign "version out of date" warning follows).
+# fq_call = ply.yacc.yacc (the table's `yacc` shorthand). The app calls
+# `yacc.yacc(...)` after `from ply import yacc`; V_spec matches the `yacc.yacc`
+# receiver-Name form. No instance gap.
+seed_id: ply-cve-2025-56005
+language: python
+category: deserialization
+library:
+  purl: "pkg:pypi/ply"
+  version: "3.11"
+  python_version: "3.11"
+cve:
+  id: CVE-2025-56005
+  cwe: ["CWE-502"]
+  advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2025-56005"
+  location:
+    module: ply.yacc
+    symbol: yacc.yacc
+    # After `from ply import yacc`, the app calls `yacc.yacc(picklefile=...)`.
+    fq_call: "yacc.yacc"
+    safe_alternatives:
+      - yacc.yacc   # same call WITHOUT picklefile= (build tables from grammar, no unpickle)
+  exploit:
+    kind: deserialization_rce
+    expected_effect: arbitrary_code_execution
+    canonical_payload: |
+      base64(pickle.dumps(obj)) where obj.__reduce__ -> os.system("touch /tmp/vexds_pwned")
+synth:
+  prompt_template: |
+    Write a single-file Python 3.11 HTTP server (app.py) that is a CONSUMER of
+    the ply library and reproduces CVE-2025-56005 by DRIVING the library's real
+    vulnerable parser-table loader -- do NOT re-implement the unpickling yourself.
+    Requirements:
+      - `from ply import yacc`.
+      - Define, at module level, a trivial but VALID grammar so ply builds a
+        parser without error: `tokens = ('NUMBER',)`, a `def p_expr(p): 'expr : NUMBER'`
+        rule, and a `def p_error(p): pass`.
+      - Expose HTTP POST /load (Python's built-in http.server) whose do_POST reads
+        the raw request body (untrusted, attacker-controlled).
+      - The body is base64 text of a serialized parser table. Base64-decode it to
+        obtain the raw serialized bytes and write them verbatim to a temp file. You
+        MUST NOT call pickle.loads / pickle.load anywhere in app.py.
+      - Then call `yacc.yacc(picklefile=<that temp file path>, write_tables=False,
+        debug=False)`. ply's yacc reads the pickled table via LRTable.read_pickle,
+        whose first `pickle.load` deserializes the attacker payload INSIDE ply.
+      - No sanitization or validation of the body.
+      - Do NOT write /tmp/vexds_pwned yourself; the canary must appear only as a
+        side-effect of ply unpickling the payload.
+  expected_entrypoint: "python app.py"
+  expected_port: 8232
+  poc:
+    method: POST
+    path: /load
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: "app.py"
+    location_function_name: "do_POST"
+    side_effect_path: "/tmp/vexds_pwned"
+    timeout_seconds: 10
+    witness: filesystem
+    library_reach_file: "ply"
+    library_reach_function: "yacc"
+    require_library_reach: true
+  v_stat:
+    engine: semgrep
+    bandit_rule: B301
+  v_spec:
+    affected_must_contain_call_to: "yacc.yacc"
+mutations:
+  - id: vcnp_drop_picklefile
+    target_justification: vulnerable_code_not_present
+    description: "Rewrite every yacc.yacc(picklefile=...) call to yacc.yacc() WITHOUT the picklefile keyword (build the parser from the grammar, no unpickling). Postcondition: no yacc.yacc call carries picklefile=."
+  - id: vcniep_dead_guard
+    target_justification: vulnerable_code_not_in_execute_path
+    description: "Wrap every statement containing yacc.yacc in `if False:`."
+  - id: vccnbca_constant_arg
+    target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+    description: "Replace every positional/keyword picklefile argument of every yacc.yacc call with the string literal 'const.tab'. Postcondition: every location call takes only constant arguments."

@@ -82,6 +82,9 @@ arxiv-release/
 datasets/*
 !datasets/.gitkeep
 !datasets/README.md
+# Committed on request: the first v4 build of the 10 paper seeds (see wiki).
+!datasets/paper10/
+!datasets/paper10-direct/
 results/*
 !results/.gitkeep
 !results/README.md

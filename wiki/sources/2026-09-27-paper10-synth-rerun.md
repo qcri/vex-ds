@@ -13,7 +13,7 @@ the apps generated fresh by the pipeline. Build and DB only (no relabel, no NAT)
 
 ## How it was run
 
-- Spec (local, git-ignored): `datasets/paper10/spec/seeds/` holds the 10 `*_transitive.yaml` seeds
+- Spec (committed with the dataset): `datasets/paper10/spec/seeds/` holds the 10 `*_transitive.yaml` seeds
   from v3 `seeds/`; `spec/locks/<cve>/requirements.lock` holds their pinned dependency closures
   (from v3 `apps/transitive/<cve>/`, identical to the lockfiles the paper's run used). No app code.
 - `vexds build --seeds-dir datasets/paper10/spec/seeds --synthesize --out datasets/paper10`
@@ -67,7 +67,7 @@ per-mutant image, because the shared per-seed image still contains the library.
 
 ## Where it is
 
-Local only (`datasets/` is git-ignored): `datasets/paper10/` with `vexds.db`, one folder per seed
+Committed to the repo (a `.gitignore` exception; the Foundry hostname in `build.log` is redacted): `datasets/paper10/` with `vexds.db`, one folder per seed
 (`_app/` = the generated closure, `vexds-*.json` = samples), `programs/`, `rq1_metrics.json`,
 `build.log`.
 

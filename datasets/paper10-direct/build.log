@@ -1,0 +1,136 @@
+Mon Sep 28 10:23:34 AM +03 2026
+2026-09-28 10:23:35,028 INFO  rq1 :: DB index enabled -> datasets/paper10-direct/vexds.db
+2026-09-28 10:23:35,032 INFO  rq1 :: === ai-prompter-cve-2026-10478 | CVE-2026-10478 | CWE-94 | taint_style ===
+2026-09-28 10:23:45,903 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-28 10:24:08,572 INFO  rq1 ::   synth attempt 0: admitted=True (synth 7.7s, V 22.6s)
+2026-09-28 10:24:08,582 INFO  rq1 ::   admitted affected [vexds-20260928-2c83ad]
+2026-09-28 10:24:53,180 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260928-3a2057]
+2026-09-28 10:25:17,947 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260928-a2a5b6]
+2026-09-28 10:25:42,505 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260928-2ae727]
+2026-09-28 10:25:54,676 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=4/4 preserved, wall 140s
+2026-09-28 10:25:54,681 INFO  rq1 :: === banks-cve-2026-44209 | CVE-2026-44209 | CWE-94 | taint_style ===
+2026-09-28 10:26:15,826 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-28 10:26:38,710 INFO  rq1 ::   synth attempt 0: admitted=True (synth 11.1s, V 22.9s)
+2026-09-28 10:26:38,721 INFO  rq1 ::   admitted affected [vexds-20260928-ba6a4e]
+2026-09-28 10:27:14,354 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260928-05627c]
+2026-09-28 10:27:38,861 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260928-778897]
+2026-09-28 10:28:14,592 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260928-27fd77]
+2026-09-28 10:28:27,391 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=4/4 preserved, wall 153s
+2026-09-28 10:28:27,395 INFO  rq1 :: === giskard-agents-cve-2026-34172 | CVE-2026-34172 | CWE-94 | taint_style ===
+2026-09-28 10:29:10,934 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-28 10:29:27,565 INFO  rq1 ::   synth attempt 0: admitted=True (synth 8.1s, V 16.6s)
+2026-09-28 10:29:27,574 INFO  rq1 ::   admitted affected [vexds-20260928-f2faba]
+2026-09-28 10:30:13,294 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260928-dab9f7]
+2026-09-28 10:30:58,983 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260928-147d62]
+2026-09-28 10:31:44,720 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260928-3a2932]
+2026-09-28 10:32:15,198 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 228s
+2026-09-28 10:32:15,203 INFO  rq1 :: === monai-cve-2025-58757 | CVE-2025-58757 | CWE-502 | deserialization ===
+2026-09-28 10:37:49,362 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-28 10:38:05,600 INFO  rq1 ::   synth attempt 0: admitted=True (synth 10.7s, V 16.2s)
+2026-09-28 10:38:05,607 INFO  rq1 ::   admitted affected [vexds-20260928-9e5e9b]
+2026-09-28 10:38:49,552 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260928-83f8be]
+2026-09-28 10:39:43,909 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260928-3d8de2]
+2026-09-28 10:40:28,179 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260928-0d7014]
+2026-09-28 10:40:57,974 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 523s
+2026-09-28 10:40:57,978 INFO  rq1 :: === ply-cve-2025-56005 | CVE-2025-56005 | CWE-502 | deserialization ===
+2026-09-28 10:41:16,986 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-28 10:41:39,750 INFO  rq1 ::   synth attempt 0: admitted=True (synth 16.9s, V 22.7s)
+2026-09-28 10:41:39,764 INFO  rq1 ::   admitted affected [vexds-20260928-99349e]
+2026-09-28 10:42:27,216 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260928-886522]
+2026-09-28 10:43:14,347 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260928-3f2793]
+2026-09-28 10:44:01,776 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260928-9a4301]
+2026-09-28 10:44:26,140 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 208s
+2026-09-28 10:44:26,143 INFO  rq1 :: === pyjwt-cve-2026-48522 | CVE-2026-48522 | CWE-918 | taint_style ===
+2026-09-28 10:45:04,798 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-28 10:45:27,860 INFO  rq1 ::   synth attempt 0: admitted=True (synth 37.4s, V 23.1s)
+2026-09-28 10:45:27,870 INFO  rq1 ::   admitted affected [vexds-20260928-688b1a]
+2026-09-28 10:46:14,548 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260928-28bba8]
+2026-09-28 10:46:50,130 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260928-90f7e5]
+2026-09-28 10:47:25,223 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260928-a2794f]
+2026-09-28 10:47:48,060 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=4/8 preserved, wall 202s
+2026-09-28 10:47:48,064 INFO  rq1 :: === pyyaml-cve-2020-14343 | CVE-2020-14343 | CWE-20,CWE-502 | deserialization ===
+2026-09-28 10:47:57,720 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-28 10:48:18,848 INFO  rq1 ::   synth attempt 0: admitted=True (synth 9.6s, V 21.1s)
+2026-09-28 10:48:18,857 INFO  rq1 ::   admitted affected [vexds-20260928-bef73f]
+2026-09-28 10:49:01,794 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260928-af10d5]
+2026-09-28 10:49:54,757 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260928-87b06b]
+2026-09-28 10:50:27,623 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260928-0d783f]
+2026-09-28 10:50:49,508 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 181s
+2026-09-28 10:50:49,512 INFO  rq1 :: === snorkel-cve-2026-31223 | CVE-2026-31223 | CWE-502 | deserialization ===
+2026-09-28 10:56:29,645 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-28 10:56:48,764 INFO  rq1 ::   synth attempt 0: admitted=True (synth 9.9s, V 19.1s)
+2026-09-28 10:56:48,775 INFO  rq1 ::   admitted affected [vexds-20260928-0dfa23]
+2026-09-28 10:57:53,999 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260928-3debd1]
+2026-09-28 10:59:01,003 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260928-c9533b]
+2026-09-28 11:00:16,560 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260928-749167]
+2026-09-28 11:01:06,430 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 617s
+2026-09-28 11:01:06,434 INFO  rq1 :: === terminal-controller-cve-2025-61492 | CVE-2025-61492 | CWE-78 | taint_style ===
+2026-09-28 11:01:17,609 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-28 11:01:40,964 INFO  rq1 ::   synth attempt 0: admitted=True (synth 7.3s, V 23.4s)
+2026-09-28 11:01:40,997 INFO  rq1 ::   admitted affected [vexds-20260928-92867d]
+2026-09-28 11:02:39,905 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260928-ceeaf0]
+2026-09-28 11:03:28,467 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260928-ce973d]
+2026-09-28 11:04:06,383 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260928-cb8d3b]
+2026-09-28 11:04:31,592 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 205s
+2026-09-28 11:04:31,596 INFO  rq1 :: === utcp-cli-cve-2026-45369 | CVE-2026-45369 | CWE-78 | taint_style ===
+2026-09-28 11:04:47,183 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-28 11:04:59,611 INFO  rq1 ::   synth attempt 0: admitted=True (synth 13.0s, V 12.4s)
+2026-09-28 11:04:59,623 INFO  rq1 ::   admitted affected [vexds-20260928-06684a]
+2026-09-28 11:05:36,653 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260928-0ca8d4]
+2026-09-28 11:06:34,646 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260928-e37301]
+2026-09-28 11:07:22,311 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260928-288872]
+2026-09-28 11:07:46,780 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 195s
+2026-09-28 11:07:46,784 INFO  rq1 :: === RQ1 aggregate ===
+{
+  "cost_rate": {
+    "usd_per_mtok_in": 15.0,
+    "usd_per_mtok_out": 75.0
+  },
+  "n_seeds": 10,
+  "n_seeds_crashed": 0,
+  "crashed_seeds": [],
+  "n_seeds_synth_admitted": 10,
+  "N_total_samples": 112,
+  "j_distinct_justifications": 3,
+  "justifications": [
+    "vulnerable_code_cannot_be_controlled_by_adversary",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_not_present"
+  ],
+  "disagreements_total": 4,
+  "disagreement_rate_d": 0.0357,
+  "yields": {
+    "Y_synth": 1.0,
+    "Y_mut": 1.0,
+    "Y_obf": 0.9444,
+    "synth_attempts": 10,
+    "mut_applied": 30,
+    "obf_attempted": 72
+  },
+  "synth_retries_to_first_affected": {
+    "per_seed": {
+      "ai-prompter-cve-2026-10478": 0,
+      "banks-cve-2026-44209": 0,
+      "giskard-agents-cve-2026-34172": 0,
+      "monai-cve-2025-58757": 0,
+      "ply-cve-2025-56005": 0,
+      "pyjwt-cve-2026-48522": 0,
+      "pyyaml-cve-2020-14343": 0,
+      "snorkel-cve-2026-31223": 0,
+      "terminal-controller-cve-2025-61492": 0,
+      "utcp-cli-cve-2026-45369": 0
+    },
+    "max": 0
+  },
+  "cost": {
+    "total_synth_usd": 0.6184,
+    "median_synth_usd_per_admitted": 0.05624,
+    "total_prompt_tokens": 9138,
+    "total_completion_tokens": 6418
+  },
+  "wall_clock": {
+    "median_s_per_admitted_seed": 203.5,
+    "total_s": 2651.7
+  }
+}
+exit=0 Mon Sep 28 11:07:47 AM +03 2026

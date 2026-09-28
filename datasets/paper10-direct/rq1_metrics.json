@@ -1,0 +1,52 @@
+{
+  "cost_rate": {
+    "usd_per_mtok_in": 15.0,
+    "usd_per_mtok_out": 75.0
+  },
+  "n_seeds": 10,
+  "n_seeds_crashed": 0,
+  "crashed_seeds": [],
+  "n_seeds_synth_admitted": 10,
+  "N_total_samples": 112,
+  "j_distinct_justifications": 3,
+  "justifications": [
+    "vulnerable_code_cannot_be_controlled_by_adversary",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_not_present"
+  ],
+  "disagreements_total": 4,
+  "disagreement_rate_d": 0.0357,
+  "yields": {
+    "Y_synth": 1.0,
+    "Y_mut": 1.0,
+    "Y_obf": 0.9444,
+    "synth_attempts": 10,
+    "mut_applied": 30,
+    "obf_attempted": 72
+  },
+  "synth_retries_to_first_affected": {
+    "per_seed": {
+      "ai-prompter-cve-2026-10478": 0,
+      "banks-cve-2026-44209": 0,
+      "giskard-agents-cve-2026-34172": 0,
+      "monai-cve-2025-58757": 0,
+      "ply-cve-2025-56005": 0,
+      "pyjwt-cve-2026-48522": 0,
+      "pyyaml-cve-2020-14343": 0,
+      "snorkel-cve-2026-31223": 0,
+      "terminal-controller-cve-2025-61492": 0,
+      "utcp-cli-cve-2026-45369": 0
+    },
+    "max": 0
+  },
+  "cost": {
+    "total_synth_usd": 0.6184,
+    "median_synth_usd_per_admitted": 0.05624,
+    "total_prompt_tokens": 9138,
+    "total_completion_tokens": 6418
+  },
+  "wall_clock": {
+    "median_s_per_admitted_seed": 203.5,
+    "total_s": 2651.7
+  }
+}

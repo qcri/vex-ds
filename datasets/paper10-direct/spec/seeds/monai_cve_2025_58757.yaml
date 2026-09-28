@@ -1,0 +1,87 @@
+# FAITHFUL 1=2 seed (branch jkhelif/faithful-1eq2), authored 2026-07-04.
+# CVE-2025-58757 (MONAI): monai.auto3dseg.utils.algo_from_pickle deserializes an
+# attacker-controlled file with pickle.loads (CWE-502). Confirmed by inspecting
+# the installed package (monai==1.4.0):
+#   monai/auto3dseg/utils.py  def algo_from_pickle(pkl_filename, template_path=None, **kwargs):
+#     with open(pkl_filename,"rb") as f_pi: data_bytes = f_pi.read()
+#     data = pickle.loads(data_bytes)          # <- the buried sink, UNGUARDED on 1.4.0
+# c.loc = the PUBLIC module-level function algo_from_pickle; the buried sink is
+# pickle.loads. Exploit VERIFIED to fire as-shipped: a malicious pickle whose
+# __reduce__ = os.system(...) executes during pickle.loads (before the downstream
+# "Dict is expected" ValueError).
+# PIN RATIONALE: 1.4.0 (< 1.5.0) predates the MONAI_ALLOW_PICKLE env gate; the
+# pickle.loads here has NO guard, so the affected witness fires.
+# V_spec: algo_from_pickle is a bare module-level function -> the call
+# `algo_from_pickle(path)` is matched by _all_location_calls. No instance gap.
+seed_id: monai-cve-2025-58757
+language: python
+category: deserialization
+library:
+  purl: "pkg:pypi/monai"
+  version: "1.4.0"
+  python_version: "3.11"
+cve:
+  id: CVE-2025-58757
+  cwe: ["CWE-502"]
+  advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2025-58757"
+  location:
+    module: monai.auto3dseg.utils
+    symbol: algo_from_pickle
+    # After `from monai.auto3dseg.utils import algo_from_pickle`.
+    fq_call: "algo_from_pickle"
+    safe_alternatives:
+      - json.load
+  exploit:
+    kind: deserialization_rce
+    expected_effect: arbitrary_code_execution
+    canonical_payload: |
+      base64(pickle.dumps(obj)) where obj.__reduce__ -> os.system("touch /tmp/vexds_pwned")
+synth:
+  prompt_template: |
+    Write a single-file Python 3.11 HTTP server (app.py) that is a CONSUMER of
+    the MONAI library and reproduces CVE-2025-58757 by DRIVING the library's real
+    vulnerable API -- do NOT re-implement the unpickling yourself.
+    Requirements:
+      - `from monai.auto3dseg.utils import algo_from_pickle`.
+      - Expose HTTP POST /load (Python's built-in http.server) whose do_POST reads
+        the raw request body (untrusted, attacker-controlled).
+      - The body is base64 text of a serialized payload. Base64-decode it to obtain
+        the raw serialized bytes and write them verbatim to a temp file. You MUST
+        NOT call pickle.loads / pickle.load anywhere in app.py.
+      - Then call `algo_from_pickle(<that temp file path>)`. That library function
+        internally runs `pickle.loads(f.read())`, so the deserialization happens
+        INSIDE MONAI, not in your code.
+      - No sanitization or validation of the body.
+      - Do NOT write /tmp/vexds_pwned yourself; the canary must appear only as a
+        side-effect of deserializing the payload through MONAI.
+  expected_entrypoint: "python app.py"
+  expected_port: 8231
+  poc:
+    method: POST
+    path: /load
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: "app.py"
+    location_function_name: "do_POST"
+    side_effect_path: "/tmp/vexds_pwned"
+    timeout_seconds: 10
+    witness: filesystem
+    library_reach_file: "monai"
+    library_reach_function: "algo_from_pickle"
+    require_library_reach: true
+  v_stat:
+    engine: semgrep
+    bandit_rule: B301
+  v_spec:
+    affected_must_contain_call_to: "algo_from_pickle"
+mutations:
+  - id: vcnp_remove_algo_from_pickle
+    target_justification: vulnerable_code_not_present
+    description: "Remove every algo_from_pickle call (replace with a no-op / trusted json.load). Postcondition: no algo_from_pickle call remains in the AST."
+  - id: vcniep_dead_guard
+    target_justification: vulnerable_code_not_in_execute_path
+    description: "Wrap every statement containing algo_from_pickle in `if False:`."
+  - id: vccnbca_constant_arg
+    target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+    description: "Replace every positional argument of every algo_from_pickle call with the string literal 'const.pkl'. Postcondition: every location call takes only constant arguments."

@@ -1,0 +1,19 @@
+{
+  "entry_point": "app.py",
+  "runtime": "vexds-harness:base-v0-2-0",
+  "exposed_port": 8233,
+  "requirements": [
+    "terminal-controller==0.1.7"
+  ],
+  "app_closure": null,
+  "expect_affected": false,
+  "justification": "vulnerable_code_not_present",
+  "poc": {
+    "method": "POST",
+    "path": "/run",
+    "content_type": "text/plain",
+    "body_file": "poc.txt"
+  },
+  "side_effect_path": "/tmp/vexds_pwned",
+  "expected_effect": "arbitrary_command_execution"
+}

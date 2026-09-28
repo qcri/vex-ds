@@ -1,0 +1,154 @@
+Sun Sep 27 04:46:34 PM +03 2026
+2026-09-27 16:46:34,508 INFO  rq1 :: DB index enabled -> datasets/paper10/vexds.db
+2026-09-27 16:46:34,511 INFO  rq1 :: === ai-prompter-cve-2026-10478-transitive | CVE-2026-10478 | CWE-94 | taint_style ===
+2026-09-27 16:46:50,997 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 16:47:48,006 INFO  rq1 ::   transitive-synth attempt 0: admitted=True (gen 16.5s, V 57.0s, wrapper=['builder_service/__init__.py'])
+2026-09-27 16:47:48,100 INFO  rq1 ::   admitted affected [vexds-20260927-99060f]
+2026-09-27 16:50:27,548 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260927-685c5b]
+2026-09-27 16:52:46,745 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260927-e333a3]
+2026-09-27 16:55:15,406 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260927-5fd794]
+2026-09-27 16:56:48,902 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 614s
+2026-09-27 16:56:48,905 INFO  rq1 :: === banks-cve-2026-44209-transitive | CVE-2026-44209 | CWE-94 | taint_style ===
+2026-09-27 16:57:07,018 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 16:57:16,476 WARNING rq1 ::   transitive-synth verify attempt 0 errored: verify: RuntimeError: app closure image build for datasets/paper10/banks-cve-2026-44209-transitive/_app/ (py3.11) failed:
+
+.2, 1.85.3, 1.85.4, 1.85.5, 1.85.6, 1.85.7, 1.86.0rc1, 1.86.0, 1.86.1, 1.86.2
+2026-09-27 16:57:32,957 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 16:57:42,263 WARNING rq1 ::   transitive-synth verify attempt 1 errored: verify: RuntimeError: app closure image build for datasets/paper10/banks-cve-2026-44209-transitive/_app/ (py3.11) failed:
+
+.2, 1.85.3, 1.85.4, 1.85.5, 1.85.6, 1.85.7, 1.86.0rc1, 1.86.0, 1.86.1, 1.86.2
+2026-09-27 16:58:01,822 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 16:58:11,538 WARNING rq1 ::   transitive-synth verify attempt 2 errored: verify: RuntimeError: app closure image build for datasets/paper10/banks-cve-2026-44209-transitive/_app/ (py3.11) failed:
+
+.2, 1.85.3, 1.85.4, 1.85.5, 1.85.6, 1.85.7, 1.86.0rc1, 1.86.0, 1.86.1, 1.86.2
+2026-09-27 16:58:29,375 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 16:58:39,231 WARNING rq1 ::   transitive-synth verify attempt 3 errored: verify: RuntimeError: app closure image build for datasets/paper10/banks-cve-2026-44209-transitive/_app/ (py3.11) failed:
+
+.2, 1.85.3, 1.85.4, 1.85.5, 1.85.6, 1.85.7, 1.86.0rc1, 1.86.0, 1.86.1, 1.86.2
+2026-09-27 16:58:58,819 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 16:59:08,473 WARNING rq1 ::   transitive-synth verify attempt 4 errored: verify: RuntimeError: app closure image build for datasets/paper10/banks-cve-2026-44209-transitive/_app/ (py3.11) failed:
+
+.2, 1.85.3, 1.85.4, 1.85.5, 1.85.6, 1.85.7, 1.86.0rc1, 1.86.0, 1.86.1, 1.86.2
+2026-09-27 16:59:08,473 ERROR rq1 ::   TRANSITIVE-SYNTH FAILED after 5 attempts; no samples
+2026-09-27 16:59:08,489 INFO  rq1 :: === giskard-agents-cve-2026-34172-transitive | CVE-2026-34172 | CWE-94 | taint_style ===
+2026-09-27 16:59:26,704 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 17:01:07,163 INFO  rq1 ::   transitive-synth attempt 0: admitted=True (gen 18.2s, V 100.5s, wrapper=['chat_service/__init__.py'])
+2026-09-27 17:01:07,245 INFO  rq1 ::   admitted affected [vexds-20260927-b26338]
+2026-09-27 17:03:58,857 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260927-e91815]
+2026-09-27 17:06:29,024 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260927-a858ac]
+2026-09-27 17:09:08,256 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260927-3deef1]
+2026-09-27 17:11:05,172 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 717s
+2026-09-27 17:11:05,175 INFO  rq1 :: === monai-cve-2025-58757-transitive | CVE-2025-58757 | CWE-502 | deserialization ===
+2026-09-27 17:11:28,711 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 17:20:14,953 INFO  rq1 ::   transitive-synth attempt 0: admitted=True (gen 23.6s, V 526.2s, wrapper=['algo_loader/__init__.py'])
+2026-09-27 17:20:15,034 INFO  rq1 ::   admitted affected [vexds-20260927-2dd3af]
+2026-09-27 17:22:59,796 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260927-71999f]
+2026-09-27 17:25:57,884 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260927-86f6a9]
+2026-09-27 17:28:54,319 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260927-5c3c78]
+2026-09-27 17:30:52,847 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 1188s
+2026-09-27 17:30:52,850 INFO  rq1 :: === ply-cve-2025-56005-transitive | CVE-2025-56005 | CWE-502 | deserialization ===
+2026-09-27 17:31:23,459 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 17:32:18,708 INFO  rq1 ::   transitive-synth attempt 0: admitted=False (gen 30.6s, V 55.2s, wrapper=['grammar_service/__init__.py'])
+2026-09-27 17:32:46,044 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 17:33:32,201 INFO  rq1 ::   transitive-synth attempt 1: admitted=False (gen 27.4s, V 46.1s, wrapper=['grammar_service/__init__.py'])
+2026-09-27 17:34:04,227 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 17:34:49,699 INFO  rq1 ::   transitive-synth attempt 2: admitted=False (gen 32.0s, V 45.4s, wrapper=['grammar_service/__init__.py'])
+2026-09-27 17:35:21,205 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 17:36:06,930 INFO  rq1 ::   transitive-synth attempt 3: admitted=False (gen 31.5s, V 45.7s, wrapper=['grammar_service/__init__.py'])
+2026-09-27 17:36:36,597 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 17:37:21,813 INFO  rq1 ::   transitive-synth attempt 4: admitted=False (gen 29.7s, V 45.2s, wrapper=['grammar_service/__init__.py'])
+2026-09-27 17:37:21,814 ERROR rq1 ::   TRANSITIVE-SYNTH FAILED after 5 attempts; no samples
+2026-09-27 17:37:21,820 INFO  rq1 :: === pyjwt-cve-2026-48522-transitive | CVE-2026-48522 | CWE-918 | taint_style ===
+2026-09-27 17:37:56,571 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 17:38:51,334 INFO  rq1 ::   transitive-synth attempt 0: admitted=True (gen 34.8s, V 54.8s, wrapper=['token_verifier/__init__.py'])
+2026-09-27 17:38:51,428 INFO  rq1 ::   admitted affected [vexds-20260927-1c04da]
+2026-09-27 17:41:18,387 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260927-258055]
+2026-09-27 17:43:34,816 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260927-5bb1a5]
+2026-09-27 17:45:51,845 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260927-ef928f]
+2026-09-27 17:47:22,947 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 601s
+2026-09-27 17:47:22,951 INFO  rq1 :: === pyyaml-cve-2020-14343-transitive | CVE-2020-14343 | CWE-20,CWE-502 | deserialization ===
+2026-09-27 17:47:38,729 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 17:48:34,844 INFO  rq1 ::   transitive-synth attempt 0: admitted=True (gen 15.8s, V 56.1s, wrapper=['config_ingest/__init__.py'])
+2026-09-27 17:48:34,946 INFO  rq1 ::   admitted affected [vexds-20260927-c5b1cb]
+2026-09-27 17:50:50,648 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260927-29f290]
+2026-09-27 17:53:06,811 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260927-8af88b]
+2026-09-27 17:55:23,834 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260927-5ecc85]
+2026-09-27 17:56:54,283 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 571s
+2026-09-27 17:56:54,287 INFO  rq1 :: === snorkel-cve-2026-31223-transitive | CVE-2026-31223 | CWE-502 | deserialization ===
+2026-09-27 17:57:14,157 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 18:05:35,368 INFO  rq1 ::   transitive-synth attempt 0: admitted=True (gen 19.9s, V 501.2s, wrapper=['model_registry/__init__.py'])
+2026-09-27 18:05:35,502 INFO  rq1 ::   admitted affected [vexds-20260927-5b3c14]
+2026-09-27 18:08:21,297 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20260927-89d0a9]
+2026-09-27 18:11:13,786 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260927-066b7e]
+2026-09-27 18:14:07,376 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260927-d76350]
+2026-09-27 18:16:03,498 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 1149s
+2026-09-27 18:16:03,501 INFO  rq1 :: === terminal-controller-cve-2025-61492-transitive | CVE-2025-61492 | CWE-78 | taint_style ===
+2026-09-27 18:16:17,021 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 18:17:27,806 INFO  rq1 ::   transitive-synth attempt 0: admitted=True (gen 13.5s, V 70.8s, wrapper=['ops_console/__init__.py'])
+2026-09-27 18:17:27,924 INFO  rq1 ::   admitted affected [vexds-20260927-1055d4]
+2026-09-27 18:19:00,318 WARNING rq1 ::   mutation vcnp_remove_execute_command skipped: vulnerable_code_not_present requires `location.safe_alternatives` to be non-empty in the seed YAML (the transformer rewrites every vulnerability-location call into the first declared safe alternative).
+2026-09-27 18:19:46,490 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20260927-22dfdf]
+2026-09-27 18:22:04,411 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20260927-b2f4ff]
+2026-09-27 18:23:36,343 INFO  rq1 ::   seed done: affected=True not_affected=2/3 obf=6/6 preserved, wall 453s
+2026-09-27 18:23:36,346 INFO  rq1 :: === utcp-cli-cve-2026-45369-transitive | CVE-2026-45369 | CWE-78 | taint_style ===
+2026-09-27 18:24:04,316 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-09-27 18:25:07,255 INFO  rq1 ::   transitive-synth attempt 0: admitted=True (gen 28.0s, V 62.9s, wrapper=['tool_gateway/__init__.py'])
+2026-09-27 18:25:07,339 INFO  rq1 ::   admitted affected [vexds-20260927-e79739]
+2026-09-27 18:26:48,686 WARNING rq1 ::   mutation vcnp_remove_shell_exec skipped: mutation vcnp_remove_shell_exec inapplicable: no call_tool call sites found in wrapper tool_gateway/__init__.py
+2026-09-27 18:26:48,691 WARNING rq1 ::   mutation vcniep_dead_guard skipped: mutation vcniep_dead_guard inapplicable: no call_tool call sites found in wrapper tool_gateway/__init__.py
+2026-09-27 18:26:48,697 WARNING rq1 ::   mutation vccnbca_constant_arg skipped: mutation vccnbca_constant_arg inapplicable: no call_tool call sites found in wrapper tool_gateway/__init__.py
+2026-09-27 18:26:48,699 INFO  rq1 ::   seed done: affected=True not_affected=0/3 obf=2/2 preserved, wall 192s
+2026-09-27 18:26:48,701 INFO  rq1 :: === RQ1 aggregate ===
+{
+  "cost_rate": {
+    "usd_per_mtok_in": 15.0,
+    "usd_per_mtok_out": 75.0
+  },
+  "n_seeds": 10,
+  "n_seeds_crashed": 0,
+  "crashed_seeds": [],
+  "n_seeds_synth_admitted": 8,
+  "N_total_samples": 84,
+  "j_distinct_justifications": 3,
+  "justifications": [
+    "vulnerable_code_cannot_be_controlled_by_adversary",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_not_present"
+  ],
+  "disagreements_total": 0,
+  "disagreement_rate_d": 0.0,
+  "yields": {
+    "Y_synth": 0.4444,
+    "Y_mut": 1.0,
+    "Y_obf": 1.0,
+    "synth_attempts": 18,
+    "mut_applied": 20,
+    "obf_attempted": 56
+  },
+  "synth_retries_to_first_affected": {
+    "per_seed": {
+      "ai-prompter-cve-2026-10478-transitive": 0,
+      "banks-cve-2026-44209-transitive": null,
+      "giskard-agents-cve-2026-34172-transitive": 0,
+      "monai-cve-2025-58757-transitive": 0,
+      "ply-cve-2025-56005-transitive": null,
+      "pyjwt-cve-2026-48522-transitive": 0,
+      "pyyaml-cve-2020-14343-transitive": 0,
+      "snorkel-cve-2026-31223-transitive": 0,
+      "terminal-controller-cve-2025-61492-transitive": 0,
+      "utcp-cli-cve-2026-45369-transitive": 0
+    },
+    "max": 0
+  },
+  "cost": {
+    "total_synth_usd": 2.1593,
+    "median_synth_usd_per_admitted": 0.1186,
+    "total_prompt_tokens": 25534,
+    "total_completion_tokens": 23684
+  },
+  "wall_clock": {
+    "median_s_per_admitted_seed": 607.8,
+    "total_s": 6014.1
+  }
+}
+exit=0 Sun Sep 27 06:26:48 PM +03 2026
