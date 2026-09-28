@@ -17,7 +17,9 @@ DB only. **Ran cleanly: 112 samples, 108 admitted, 4 disagreements, no crash.**
   block, no lockfile: the sandbox installs the pinned library and pip resolves its dependencies).
 - `vexds build --seeds-dir datasets/paper10-direct/spec/seeds --out datasets/paper10-direct`
   (direct seeds always synthesize a single-file `app.py`).
-- Claude `claude-opus-4-6` via Azure AI Foundry. 44 min wall time, synth cost $0.62.
+- Claude `claude-opus-4-6` via Azure AI Foundry. 44 min wall time, synth cost **$0.21**
+  (9.1k prompt / 6.4k completion tokens at $5/$25 per million). `rq1_metrics.json` records
+  $0.62, priced at the old $15/$75 placeholder.
 
 ## Result per seed
 

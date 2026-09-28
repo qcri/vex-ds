@@ -27,3 +27,7 @@ _none yet_
 - Not split yet: `build/mutate.py` and `store/db.py`. No dataset `MANIFEST.json` yet. See the src-layout decision.
 - `raw/v3-docs/` cites v3 paths; map them with the src-layout decision table.
 - Ingest backlog: the 31 old docs in `raw/v3-docs/` (PIPELINE, HANDOFF-*, NOTE-*, FINDINGS-*, LIMITATION-*, DECISION-*).
+- **Committed `rq1_metrics.json` costs are 3x too high** (priced at the old $15/$75 placeholder). The source pages give the corrected figures; the files themselves are left as built.
+- The version is written twice (`pyproject.toml` and `src/vexds/__init__.py`, which sets the image tags). Bump both together.
+- Unverified: `docker/relabel.Dockerfile` gets `libcst` only through pyre-check's dependencies; pin it explicitly if a pyre update drops it.
+- `vexds report realism` has no real-consumer apps in v4 (v3's `apps/rq4`, `apps/llamaindex`); pass `--real-dir` until a dataset ships them.

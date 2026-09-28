@@ -25,3 +25,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-09-28] ingest | paper-10 direct-import rerun with Opus 4.6 synthesis | claude
 - Added sources/2026-09-28-paper10-direct-rerun; updated index open issues.
+
+## [2026-09-28] lint | wiki + code/docs consistency pass | claude
+- Checked the wiki's numbers against datasets/paper10* (samples, metrics): they match.
+- Fixed: synth costs on both rerun pages (the build used a $15/$75 placeholder; Opus 4.6 is $5/$25), stale SCHEMA examples.
+- Recorded the code follow-ups (replay base tag, required --dataset/--seeds-dir, cost default) in decisions/2026-09-27-src-layout; added the remaining items to index open issues.
+

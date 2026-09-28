@@ -3,7 +3,7 @@ title: Paper-10 transitive rerun with LLM synthesis (v4, Opus 4.6)
 type: source
 status: stable
 sources: [../../datasets/paper10/build.log, ../../datasets/paper10/rq1_metrics.json, ../../datasets/paper10/vexds.db]
-updated: 2026-09-27
+updated: 2026-09-28
 updated_by: claude
 ---
 
@@ -19,7 +19,10 @@ the apps generated fresh by the pipeline. Build and DB only (no relabel, no NAT)
 - `vexds build --seeds-dir datasets/paper10/spec/seeds --synthesize --out datasets/paper10`
 - Synth backend: Claude `claude-opus-4-6` via Azure AI Foundry (`ANTHROPIC_FOUNDRY_*`,
   `VEXDS_ANTHROPIC_MODEL`). Retry budget 5. Images `*-v0-2-0`.
-- Wall time 100 min; synth cost $2.16 (25.5k prompt / 23.7k completion tokens).
+- Wall time 100 min; synth cost **$0.72** (25.5k prompt / 23.7k completion tokens at the
+  Opus 4.6 list price, $5/$25 per million tokens). `rq1_metrics.json` records $2.16 because
+  the build priced tokens at the old $15/$75 placeholder (`cost_rate` in that file);
+  the default is now $5/$25 (see [[2026-09-27-src-layout]], follow-up fixes).
 
 ## Result per seed
 
