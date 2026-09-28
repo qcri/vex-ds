@@ -12,4 +12,9 @@ make test-slow   # everything, including Docker builds (minutes on first run)
 ```
 
 Docker images are tagged with the framework version. After changing framework
-code, remove the `*-v<version>` images so the in-container code is rebuilt.
+code, remove the images whose tag ends in `-v<version>` or `_v<version>` (the
+harness bases use `-`, the per-CVE images `_`) so the in-container code is rebuilt:
+
+```bash
+docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '[-_]v0-2-0$' | xargs -r docker rmi
+```

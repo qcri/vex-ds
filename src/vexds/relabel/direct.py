@@ -27,7 +27,7 @@ The re-labeler is an AUDITOR: its verdict lands in the `relabels` table and
 NEVER gates admission. D and the construction verdicts are never mutated.
 
 Per sample:
-  1. Resolve the program source via the DB (samples -> programs -> repo_path/app.py).
+  1. Resolve the program source via the DB (samples -> programs -> repo_path/code/app.py).
   2. Cache check on (program_id, tool, tool_version, ruleset_hash); hit => skip.
   3. Run the tool's per-sink templates and apply the decision tree:
         presence == 0                       -> not_affected / vulnerable_code_not_present
@@ -41,8 +41,8 @@ Then compute kappa (binary + per-justification) with Landis-Koch bands, raw n/d,
 and Wilson 95% CIs from stored rows, and write relabel_metrics.json.
 
 Usage:
-    vexds relabel direct --dataset datasets/rq1_run2 --tool semgrep
-    vexds relabel direct --dataset datasets/rq1_run2 --check-disjoint
+    vexds relabel direct --dataset datasets/<name> --tool semgrep
+    vexds relabel direct --dataset datasets/<name> --check-disjoint
 """
 
 from __future__ import annotations
@@ -59,7 +59,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
 
@@ -344,7 +343,7 @@ def frozen_samples(conn, dataset: Path) -> list[dict]:
             "construction_status": r["vex_status"],
             "construction_justification": r["justification"],
             "held_out": bool(r["held_out"]),
-            "app_py": dataset / r["repo_path"] / "app.py",
+            "app_py": dataset / r["repo_path"] / "code" / "app.py",
             "fq_call": r["location_fq_call"],
             "transitive": transitive,
             "v_stat_engine": engine,
@@ -599,7 +598,7 @@ def build_raters(tool: str) -> list:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dataset", type=Path, default=REPO_ROOT / "datasets" / "rq1_run2")
+    ap.add_argument("--dataset", type=Path, required=True)
     ap.add_argument("--tool", choices=["semgrep", "opengrep", "codeql", "both"],
                     default="semgrep",
                     help="semgrep (default) or opengrep (maintained fork, restored "

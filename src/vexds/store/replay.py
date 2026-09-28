@@ -1,9 +1,10 @@
 """Relaunch a stored program in an isolated Docker harness.
 
-A program recorded by `db.Recorder` is already a self-contained Docker build
-context on disk (see `progstore.py`). Replaying it is therefore just:
+A program recorded by `db.Recorder` is its code plus the seed's shared files
+(see `progstore.py`). Replaying it assembles its self-contained Docker build
+context in a temporary directory (`progstore.assemble_context`) and runs it:
 
-    docker build -t vexds-replay:<program_id> <program_dir>
+    docker build -t vexds-replay:<program_id> <assembled context>
     docker run --rm vexds-replay:<program_id>
 
 The container's `run_harness.py` reconstructs the seed/sandbox and runs the
@@ -24,10 +25,11 @@ verdict is stable in a clean container); it is NOT an *independent* re-labeler.
 It does not re-derive the label from scratch, so it should not be cited as
 independent confirmation of a sample's VEX status.
 
-The per-program image is `FROM vexds-harness:base`, an image carrying the
-pipeline package + analyzers (libcst/bandit/coverage). `ensure_base_image`
-builds it from the repo on first use. After changing pipeline code, refresh it
-with `docker rmi vexds-harness:base`.
+The per-program image is `FROM vexds-harness:base-py<ver>-<IMAGE_VERSION>`, the
+same per-interpreter image the construction sandbox verified the program in,
+carrying the pipeline package + analyzers (libcst/bandit/coverage).
+`ensure_base_image` builds it from the repo on first use. After changing
+pipeline code, refresh it with `docker rmi vexds-harness:base-py<ver>-<IMAGE_VERSION>`.
 """
 
 from __future__ import annotations
@@ -36,13 +38,14 @@ import json
 import shutil
 import sqlite3
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
 from vexds.store import db as db
+from vexds.store import progstore
 
-
-from vexds.store.progstore import REPLAY_BASE_IMAGE as BASE_IMAGE  # noqa: E402
+from vexds.sandbox.docker import ensure_harness_base
 
 
 class ReplayError(RuntimeError):
@@ -58,27 +61,13 @@ def _repo_root() -> Path:
     return REPO_ROOT
 
 
-def ensure_base_image(*, build_timeout_s: int = 1200) -> None:
-    """Build vexds-harness:base from the repo if it is not present locally."""
-    inspect = subprocess.run(
-        ["docker", "image", "inspect", BASE_IMAGE],
-        capture_output=True,
-        text=True,
-    )
-    if inspect.returncode == 0:
-        return
-    repo = _repo_root()
-    dockerfile = repo / "docker" / "harness.Dockerfile"
-    if not dockerfile.exists():
-        raise ReplayError(f"base Dockerfile missing at {dockerfile}")
-    build = subprocess.run(
-        ["docker", "build", "-f", str(dockerfile), "-t", BASE_IMAGE, str(repo)],
-        capture_output=True,
-        text=True,
-        timeout=build_timeout_s,
-    )
-    if build.returncode != 0:
-        raise ReplayError(f"base image build failed:\n{build.stderr[-2000:]}")
+def ensure_base_image(python_version: str, *, build_timeout_s: int = 1800) -> None:
+    """Build the per-interpreter harness base from the repo if it is not
+    present locally (the same image the construction sandbox uses)."""
+    try:
+        ensure_harness_base(python_version, build_timeout_s=build_timeout_s)
+    except RuntimeError as exc:
+        raise ReplayError(str(exc)) from exc
 
 
 def replay_program(
@@ -104,20 +93,24 @@ def replay_program(
         raise ReplayError(f"unknown program_id: {program_id}")
 
     pdir = Path(base_dir) / row["repo_path"]
-    if not (pdir / "Dockerfile").exists():
-        raise ReplayError(f"build context missing at {pdir} (Dockerfile not found)")
-
-    ensure_base_image()
+    if not progstore.code_dir(pdir).is_dir() or not progstore.seed_file_for(pdir).is_file():
+        raise ReplayError(f"program files missing at {pdir} (expected code/ and ../seed.json)")
 
     image = f"vexds-replay:{program_id}"
     recorder = db.Recorder(conn, base_dir)
 
-    build = subprocess.run(
-        ["docker", "build", "-t", image, str(pdir)],
-        capture_output=True,
-        text=True,
-        timeout=build_timeout_s,
-    )
+    with tempfile.TemporaryDirectory(prefix="vexds-replay-") as ctx:
+        progstore.assemble_context(
+            pdir, Path(ctx), expect_affected=bool(row["expect_affected"]),
+            justification=row["justification"])
+        seed = json.loads((Path(ctx) / progstore.SEED_FILE).read_text())
+        ensure_base_image(seed["library"]["python_version"])
+        build = subprocess.run(
+            ["docker", "build", "-t", image, ctx],
+            capture_output=True,
+            text=True,
+            timeout=build_timeout_s,
+        )
     if build.returncode != 0:
         raise ReplayError(f"docker build failed:\n{build.stderr[-2000:]}")
 
@@ -141,7 +134,7 @@ def replay_program(
     finally:
         # Per-program images are disposable: drop this one so a benchmark sweep
         # over many programs doesn't grow disk unboundedly. Best-effort; the
-        # base image (vexds-harness:base) is kept.
+        # harness base image is kept.
         subprocess.run(["docker", "rmi", "-f", image], capture_output=True)
     duration = time.monotonic() - t0
 

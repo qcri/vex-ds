@@ -104,8 +104,8 @@ def merge_into(dataset: Path, metrics_path: Path | None = None, spec=None) -> Pa
     metrics_path = metrics_path or spec.metrics_path(dataset, "rq3")
     if not metrics_path.exists():
         raise SystemExit(
-            f"no {metrics_path}; vexds report rq3 (or "
-            f"rq2_metrics.py --both) first so the marginal scopes exist")
+            f"no {metrics_path}; run vexds report rq3 (or "
+            f"vexds report rq2 --both) first so the marginal scopes exist")
     db_path = dataset / "vexds.db"
     if not db_path.exists():
         raise SystemExit(f"no DB at {db_path}")

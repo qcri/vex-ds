@@ -1,13 +1,13 @@
 # VEX generators — cleanly choosing what to score
 
-One registry, one driver, N generators. `registry.yml` declares which VEX
-generators exist and how; `run_rq2.py --generator <key>` scores any of them
+One registry, one driver, N generators. `configs/generators.yml` declares which VEX
+generators exist and how; `vexds score --generator <key>` scores any of them
 through the same cache-first loop; metrics land in a per-generator file so runs
 sit **alongside** each other and never overwrite.
 
 ```
-vexds/evaluate/generators/
-  registry.yml          which generators exist, and how (edit here to add/enable)
+configs/generators.yml  which generators exist, and how (edit here to add/enable)
+src/vexds/evaluate/generators/
   registry.py           loader -> GeneratorSpec
   base.py               GeneratorRunner protocol + make_runner() factory (dispatch by `tool`)
   nat/                  tool: nat          — NVIDIA vulnerability-analysis blueprint (agentic, Docker)
@@ -31,14 +31,14 @@ what turns the eval from a one-generator case study into a utility comparison.
 ## Run any of them
 
 ```bash
-make rq2 GEN=llm-oneshot          # canonical sweep + metrics for the one-shot LLM
-make rq2 GEN=osv-scanner          # OSV-Scanner
-make rq2 GEN=nat-glm              # NAT (needs `make nat-up` first)
-make rq3 GEN=<key>                # + held-out obfuscation partition
+make score DATASET=datasets/<name> GEN=llm-oneshot   # canonical sweep + metrics for the one-shot LLM
+make score DATASET=datasets/<name> GEN=osv-scanner   # OSV-Scanner
+make score DATASET=datasets/<name> GEN=nat-glm       # NAT (needs `make nat-up` first)
+make rq3 DATASET=datasets/<name> GEN=<key>           # + held-out obfuscation partition
 
 # compare (each writes its own metrics file):
-jq .scopes.canonical.status_accuracy datasets/rq1_llm_synth_final/rq2_metrics.oneshot-glm45air.json
-jq .scopes.canonical.status_accuracy datasets/rq1_llm_synth_final/rq2_metrics.osv.json
+jq .scopes.canonical.status_accuracy datasets/<name>/rq2_metrics.oneshot-glm45air.json
+jq .scopes.canonical.status_accuracy datasets/<name>/rq2_metrics.osv.json
 ```
 
 Verdicts are keyed in the DB on `(generator, generator_model, generator_version)`,
@@ -47,15 +47,15 @@ so every generator's rows coexist; metrics filter to one generator and write to
 
 ## Add a new generator
 
-1. Add an entry to `registry.yml` with a `tool:` and the cache-key fields.
+1. Add an entry to `configs/generators.yml` with a `tool:` and the cache-key fields.
 2. If it's a new tool kind, write a runner implementing the four-method
    `GeneratorRunner` protocol (`preflight`, `setup`, `score`, `teardown`) in
-   `vexds/evaluate/generators/<tool>/runner.py`, and register it in `base.make_runner`.
+   `src/vexds/evaluate/generators/<tool>/runner.py`, and register it in `base.make_runner`.
 3. `score(sample, prepared) -> ScoreResult` turns one staged sample into a
    verdict already mapped to the scored vocab (affected/not_affected + the CISA
    five or 'Off'). The driver handles cache, staging, and recording.
 
-The shared **staging** (`build_inputs_vexds.prepare_sample`) gives every
+The shared **staging** (`vexds.evaluate.inputs.prepare_sample`) gives every
 generator the same clean code surface — `app.py` + the wrapper package +
 `requirements.txt`, with the benchmark scaffolding stripped — so comparisons are
 apples-to-apples.

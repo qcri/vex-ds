@@ -3,7 +3,7 @@ title: Adopt the src/vexds layout with a single vexds CLI
 type: decision
 status: stable
 sources: [../suggestions/repo-restructure.md, ../../README.md, ../../src/vexds/cli/commands.py]
-updated: 2026-09-27
+updated: 2026-09-28
 updated_by: claude
 ---
 
@@ -62,6 +62,27 @@ parent directories. See [[repo-restructure]] for the full problem list.
   source for the synthesized program and all 3 mutants. Obfuscated programs differ only in
   the rename suffix, which is salted with the random sample id in both versions. Harness
   files differ only in import paths and the versioned image tag.
+
+## Follow-up fixes (2026-09-28)
+
+Found by a consistency lint (see `log.md`), on branch `claude/consistency-fixes`:
+
+- **Replay base image = sandbox base image.** Stored programs now build `FROM
+  vexds-harness:base-py<ver>-v<version>` (the tag the construction sandbox verified them
+  in; `harness.json` records it as `runtime` plus `python_version`). Before, replay used
+  `vexds-harness:base-v0-2-0`, always on Python 3.11, so a seed verified under another
+  interpreter replayed under 3.11, and a version bump would have broken replay of every
+  stored program. `vexds replay` now builds whatever base the program's Dockerfile names,
+  so the 196 committed paper10 programs (`FROM vexds-harness:base-v0-2-0`) still replay:
+  that legacy name is rebuilt from the current checkout on Python 3.11.
+- `--dataset` is now actually required in `vexds score` and `vexds relabel direct` (both
+  still defaulted to v3 `datasets/rq1_run2`). `vexds build` and `make build` need a seeds
+  directory (the `./seeds` fallback is gone). `vexds report realism` gained `--seeds-dir`
+  and reports the v3 `apps/llamaindex` app as missing instead of silently dropping it.
+- Synth cost default is now the Opus 4.6 list price, $5/$25 per million tokens (was a
+  $15/$75 placeholder, which tripled every recorded `$` figure).
+- Image cleanup: CVE and app images use `_v0-2-0`, harness bases `-v0-2-0`; the docs now
+  give one command that removes both.
 
 ## Not done (still open)
 

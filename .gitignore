@@ -12,10 +12,6 @@ __pycache__/
 .env
 .env.local
 
-# Pipeline outputs (regenerable via `make smoke` / `make example`)
-samples/*.json
-examples/output/
-
 # Editor / OS
 .vscode/
 .idea/
@@ -57,10 +53,6 @@ datasets/*/nat_workspace/
 datasets/*/nat_inputs_meta/
 datasets/*/nat_runs/
 
-# Stale / superseded datasets (canonical run rq1_run5 kept)
-datasets/rq1_run1/
-datasets/rq1_run2/
-datasets/rq1_run3/
 # SQLite WAL/shm temp files
 *.db-wal
 *.db-shm
@@ -71,9 +63,6 @@ paper_artifacts/
 realism_repos/
 rq4_realclone_stage/
 .vexds-tmp/
-datasets/_smoke_reuse/
-datasets/_check_tc/
-datasets/_check_monai/
 
 # arXiv revision is tracked in its own Overleaf-linked repo under arxiv-release/.git.
 arxiv-release/
@@ -88,4 +77,3 @@ datasets/*
 results/*
 !results/.gitkeep
 !results/README.md
-examples/output_*/

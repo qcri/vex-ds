@@ -4,7 +4,7 @@ re-running any seed. Used when a dataset is assembled incrementally (e.g. reuse
 already-verified seeds + run only the changed ones), so the top-level
 rq1_metrics.json reflects ALL seeds, not just the last invocation's subset.
 
-    vexds reaggregate --dataset datasets/rq1_llm_synth_final
+    vexds reaggregate --dataset datasets/<name>
 """
 from __future__ import annotations
 import argparse

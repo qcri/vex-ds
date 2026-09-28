@@ -16,11 +16,11 @@ VEXDS    := $(VENV)/bin/vexds
 PYTHON   ?= python3.11
 
 DATASET   ?=
-SEEDS_DIR ?= seeds
+SEEDS_DIR ?=
 GEN       ?= nat-glm
 SYNTH     ?=
 
-.PHONY: venv test test-slow build report relabel score rq3 nat-up nat-down nat-plan clean distclean need-dataset
+.PHONY: venv test test-slow build report relabel score rq3 nat-up nat-down nat-plan clean distclean need-dataset need-seeds
 
 venv: $(VENV)/.ready
 
@@ -35,13 +35,16 @@ test: venv
 test-slow: venv
 	$(PY) -m pytest
 
+need-seeds:
+	@test -n "$(SEEDS_DIR)" || { echo "set SEEDS_DIR=<dataset spec>/seeds"; exit 2; }
+
 need-dataset:
 	@test -n "$(DATASET)" || { echo "set DATASET=datasets/<name>"; exit 2; }
 
 # Build a dataset from a seed directory. SYNTH=1 lets the LLM write the whole
 # P->M->L closure for transitive seeds (needs .env); otherwise the seed's
 # committed app is staged. Needs Docker (and the CodeQL CLI in the harness image).
-build: venv need-dataset
+build: venv need-dataset need-seeds
 	$(VEXDS) build --seeds-dir $(SEEDS_DIR) --out $(DATASET) $(if $(SYNTH),--synthesize,)
 	$(VEXDS) report rq1 --dataset $(DATASET)
 

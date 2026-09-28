@@ -2,8 +2,8 @@
 
 Each command hands its arguments, untouched, to the argparse `main(argv)` of
 the module that implements it, so `vexds <cmd> --help` shows that module's own
-options. The table below is the whole command surface besides `run`, `db` and
-`replay` (defined in vexds.cli).
+options. The table below is the whole command surface besides `run`, `db`,
+`replay` and `export` (defined in vexds.cli).
 """
 
 from __future__ import annotations
@@ -22,6 +22,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Recompute a dataset's build metrics from its per-seed metrics.json."),
         ("score", "vexds.evaluate.score:main",
          "Score a VEX generator (from configs/generators.yml) over a dataset."),
+        ("migrate-layout", "vexds.store.migrate:main",
+         "Convert a dataset built by vexds 0.2 to the lineage-named layout."),
     ],
     "relabel": [
         ("direct", "vexds.relabel.direct:main",

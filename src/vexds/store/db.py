@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS programs (
     step              TEXT,         -- synth | mutate | obfuscate
     parent_program_id TEXT REFERENCES programs(program_id),
     transform         TEXT,         -- mutation class / obfuscator id (null=synth)
-    repo_path         TEXT,         -- relative to the out dir: programs/<run>/<id>
+    repo_path         TEXT,         -- relative to the out dir: <seed_id>/<lineage>
     source_sha        TEXT,         -- sha256 of app.py
     entry_point       TEXT,
     runtime           TEXT,
@@ -276,6 +276,39 @@ def _new_program_id() -> str:
     return f"prog-{uuid.uuid4().hex[:10]}"
 
 
+def verdict_evidence(breakdown: VerdictBreakdown) -> dict:
+    """Per-oracle observations of a verdict, as stored in `verdicts.evidence`."""
+    return {
+        "v_dyn": {
+            "location_reached": breakdown.v_dyn.location_reached,
+            "side_effect_observed": breakdown.v_dyn.side_effect_observed,
+            "runnable": breakdown.v_dyn.runnable,
+            "duration_s": round(breakdown.v_dyn.duration_s, 3),
+            "detail": breakdown.v_dyn.detail,
+        },
+        "v_stat": {
+            "rule": breakdown.v_stat.rule,
+            "issues_for_rule": breakdown.v_stat.issues_for_rule,
+            "detail": breakdown.v_stat.detail,
+        },
+        "v_spec": {
+            "location_calls_found": breakdown.v_spec.location_calls_found,
+            "detail": breakdown.v_spec.detail,
+        },
+    }
+
+
+def verdict_summary(breakdown: VerdictBreakdown) -> dict:
+    """Pass/fail per oracle plus their evidence (e.g. for a rejected attempt)."""
+    return {
+        "v_spec_ok": breakdown.v_spec.ok,
+        "v_stat_ok": breakdown.v_stat.ok,
+        "v_dyn_ok": breakdown.v_dyn.ok,
+        "admitted": breakdown.admitted,
+        "evidence": verdict_evidence(breakdown),
+    }
+
+
 class Recorder:
     """Stateful writer the pipeline calls as it generates artifacts.
 
@@ -345,6 +378,7 @@ class Recorder:
         *,
         seed: Seed,
         source: str,
+        program_dir: Path,
         poc_body: str | None,
         expect_affected: bool,
         justification: VexJustification | None = None,
@@ -352,13 +386,12 @@ class Recorder:
         transform: str | None = None,
         extra_file_overrides: dict[str, str] | None = None,
     ) -> str:
-        """Persist a program: materialize its Docker context on disk and insert
-        the pointer row. `expect_affected`/`justification` are the label the
-        replay harness will re-check (so a stored program carries enough to
-        re-derive its own verdict). `extra_file_overrides` (rel-path -> content)
-        replaces pristine fixture files in the materialized dir -- used to
-        archive a transitive mutant's MUTATED wrapper file. Returns the new
-        program_id."""
+        """Persist a program: write its code to `<program_dir>/code/`
+        (progstore.materialize) and insert the pointer row. `program_dir` is the
+        program's lineage folder inside the dataset. `expect_affected`/
+        `justification` are the label replay will re-check. `extra_file_overrides`
+        (code-relative path -> content) replaces pristine wrapper files -- used to
+        archive a transitive mutant's MUTATED wrapper M. Returns the new program_id."""
         program_id = _new_program_id()
         harness = progstore.build_harness_spec(
             seed,
@@ -367,16 +400,10 @@ class Recorder:
             justification=justification,
         )
         pdir = progstore.materialize(
-            self.base_dir,
-            run_id,
-            program_id,
-            source=source,
-            poc_body=poc_body,
-            seed_json=seed.model_dump_json(),
-            harness=harness,
+            program_dir, source=source, seed=seed,
             extra_file_overrides=extra_file_overrides,
         )
-        rel_path = pdir.relative_to(self.base_dir).as_posix()
+        rel_path = pdir.resolve().relative_to(self.base_dir.resolve()).as_posix()
         self.conn.execute(
             "INSERT INTO programs (program_id, run_id, step, parent_program_id, "
             "transform, repo_path, source_sha, entry_point, runtime, manifest, "
@@ -394,7 +421,8 @@ class Recorder:
                 harness["entry_point"],
                 harness["runtime"],
                 json.dumps({"pinned_deps": harness["requirements"]}),
-                "poc.txt" if poc_body is not None else None,
+                (f"{Path(rel_path).parent.as_posix()}/{progstore.SHARED_DIR}/"
+                 f"{progstore.POC_FILE}") if poc_body is not None else None,
                 harness["expected_effect"],
                 harness["exposed_port"],
                 int(expect_affected),
@@ -412,24 +440,7 @@ class Recorder:
         expect_affected: bool,
         breakdown: VerdictBreakdown,
     ) -> int:
-        evidence = {
-            "v_dyn": {
-                "location_reached": breakdown.v_dyn.location_reached,
-                "side_effect_observed": breakdown.v_dyn.side_effect_observed,
-                "runnable": breakdown.v_dyn.runnable,
-                "duration_s": round(breakdown.v_dyn.duration_s, 3),
-                "detail": breakdown.v_dyn.detail,
-            },
-            "v_stat": {
-                "rule": breakdown.v_stat.rule,
-                "issues_for_rule": breakdown.v_stat.issues_for_rule,
-                "detail": breakdown.v_stat.detail,
-            },
-            "v_spec": {
-                "location_calls_found": breakdown.v_spec.location_calls_found,
-                "detail": breakdown.v_spec.detail,
-            },
-        }
+        evidence = verdict_evidence(breakdown)
         cur = self.conn.execute(
             "INSERT INTO verdicts (program_id, expect_affected, v_spec_ok, "
             "v_stat_ok, v_dyn_ok, admitted, evidence, created_at) "

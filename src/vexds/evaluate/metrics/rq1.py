@@ -102,12 +102,9 @@ def main(argv: list[str] | None = None) -> None:
     # FROZEN.json tells the full label-validity story rather than one engine's.
     kappa_str = "<pending re-labeler>"
     kappa_obj = None
-    # Prefer the dataset-local re-labeler output (re-verifiable, per-dataset);
-    # fall back to the legacy global experiments/relabel_metrics.json only if a
-    # dataset predates the move. This prevents stamping another dataset's κ.
+    # Only the dataset-local re-labeler output is read (there is no global
+    # fallback), so another dataset's κ is never stamped here.
     metrics_path = args.dataset / "relabel_metrics.json"
-    if not metrics_path.exists():
-        metrics_path = args.dataset / "relabel_metrics.json"  # no global fallback in the package layout
     if metrics_path.exists():
         try:
             rm = json.loads(metrics_path.read_text())

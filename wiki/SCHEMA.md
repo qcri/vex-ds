@@ -10,7 +10,7 @@ and bookkeeping.
 
 | Layer | Path | Who writes | Mutable? |
 |---|---|---|---|
-| Raw sources | `raw/` plus the repo itself (`docs/`, `seeds/`, code, `paper/`) | humans / upstream | **never edited by the wiki** |
+| Raw sources | `raw/` plus the repo itself (code, `datasets/*/spec/`, run outputs, `paper/`) | humans / upstream | **never edited by the wiki** |
 | Wiki pages | `sources/`, `concepts/`, `entities/`, `decisions/`, `suggestions/` | agents | yes |
 | Schema | this file | humans + agents by agreement | rarely |
 
@@ -20,10 +20,10 @@ and bookkeeping.
 
 | Folder | One page per... | Example |
 |---|---|---|
-| `sources/` | ingested raw source (a doc, paper, run report, CVE advisory) | `sources/docs-pipeline.md` |
+| `sources/` | ingested raw source (a doc, paper, run report, CVE advisory) | `sources/2026-09-27-paper10-synth-rerun.md` |
 | `concepts/` | idea, method or mechanism | `concepts/transitive-fixture-p-m-l.md`, `concepts/verifier-gate.md` |
 | `entities/` | concrete thing: seed/CVE, library, tool, dataset run | `entities/cve-2020-14343-pyyaml.md`, `entities/codeql.md` |
-| `decisions/` | a decision taken, with the reason and date (ADR style) | `decisions/2026-09-24-split-seed-configs.md` |
+| `decisions/` | a decision taken, with the reason and date (ADR style) | `decisions/2026-09-27-src-layout.md` |
 | `suggestions/` | proposals not yet decided | `suggestions/repo-restructure.md` |
 
 File names: lowercase kebab-case, `.md`. Decisions are prefixed with the ISO date.
@@ -35,7 +35,7 @@ File names: lowercase kebab-case, `.md`. Decisions are prefixed with the ISO dat
 title: Human readable title
 type: source | concept | entity | decision | suggestion
 status: draft | stable | superseded
-sources: [../docs/PIPELINE.md, raw/some-paper.pdf]   # what this page is compiled from
+sources: [../raw/v3-docs/PIPELINE.md, ../../datasets/paper10/build.log]   # what this page is compiled from
 updated: 2026-09-27
 updated_by: <agent or person name>
 ---

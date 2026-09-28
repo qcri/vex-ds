@@ -34,13 +34,16 @@ import ast
 import json
 import statistics
 import sys
+import tempfile
 from pathlib import Path
 
 from vexds.paths import REPO_ROOT  # noqa: E402
 import os  # noqa: E402
 
-# Seed files live with the dataset spec (--seeds-dir / VEXDS_SEEDS_DIR).
-SEEDS_DIR = Path(os.environ.get("VEXDS_SEEDS_DIR", "seeds"))
+# Seed files live with the dataset spec (--seeds-dir / VEXDS_SEEDS_DIR). No
+# default: the framework ships no seeds.
+SEEDS_DIR: Path | None = (Path(os.environ["VEXDS_SEEDS_DIR"])
+                          if os.environ.get("VEXDS_SEEDS_DIR") else None)
 
 # Files that are pipeline scaffolding / exploit input, never the consumer's code.
 _SKIP_FILES = {"run_harness.py", "poc.py", "gen_payload.py", "conftest.py"}
@@ -163,6 +166,8 @@ def _target_module(prog: Path) -> str | None:
         except Exception:  # noqa: BLE001
             pass
     base = prog.name.replace("-", "_")
+    if SEEDS_DIR is None:
+        return None
     for cand in (f"{base}_transitive.yaml", f"{base}.yaml"):
         sp = SEEDS_DIR / cand
         if sp.exists():
@@ -318,20 +323,21 @@ def measure(prog: Path) -> dict:
 # --------------------------------------------------------------------------
 
 
-def synthetic_programs(dataset: Path) -> list[Path]:
-    """One representative program per seed from a materialized dataset."""
-    progs = sorted(dataset.glob("programs/*/prog-*"))
-    by_seed: dict[str, Path] = {}
-    for p in progs:
-        sj = p / "seed.json"
-        if not sj.exists():
+def synthetic_programs(dataset: Path, workdir: Path) -> list[tuple[Path, str]]:
+    """One representative program per seed -- its synth program -- as
+    (assembled program dir, dataset-relative label). Each is assembled into
+    `workdir` (progstore.assemble_context) so it carries what a real app dir
+    does: the code, the dependency manifest and seed.json."""
+    from vexds.store import progstore
+    out = []
+    for seed_dir in sorted(p for p in dataset.iterdir() if (p / progstore.SEED_FILE).is_file()):
+        synth = seed_dir / progstore.lineage_name("synth")
+        if not progstore.code_dir(synth).is_dir():
             continue
-        try:
-            sid = json.loads(sj.read_text()).get("seed_id", p.name)
-        except Exception:  # noqa: BLE001
-            sid = p.name
-        by_seed.setdefault(sid, p)   # first program seen per seed
-    return list(by_seed.values())
+        ctx = progstore.assemble_context(synth, workdir / seed_dir.name,
+                                         expect_affected=True, justification=None)
+        out.append((ctx, f"{dataset.name}/{seed_dir.name}/{synth.name}"))
+    return out
 
 
 # The REAL-world consumer cohort = the RQ4 apps, whose source dirs are named by
@@ -349,6 +355,8 @@ _RQ4A_SEEDS = [
 
 
 def _seed_app_source(seed_stem: str) -> Path | None:
+    if SEEDS_DIR is None:
+        return None
     sp = SEEDS_DIR / f"{seed_stem}.yaml"
     if not sp.exists():
         return None
@@ -375,10 +383,13 @@ def real_programs() -> tuple[list[Path], list[str]]:
             present.append(d)
         else:
             missing.append(f"{stem} -> {d if d else '(no app.source)'}")
-    # RQ4b: llama-index -> banks (dependency-transitive), present in-repo.
+    # RQ4b: llama-index -> banks (dependency-transitive). The v3 checkout kept it
+    # in-repo; v4 ships no apps, so it is reported missing unless restored there.
     li = REPO_ROOT / "apps" / "llamaindex"
     if (li / "app.py").exists():
         present.append(li)
+    else:
+        missing.append(f"llamaindex -> {li}")
     return present, missing
 
 
@@ -464,9 +475,21 @@ def main(argv: list[str] | None = None) -> None:
                     help="measure each immediate sub-dir as a real program (e.g. "
                          "realism_repos/ of cloned real repos), instead of the "
                          "seed-driven RQ4 apps")
+    ap.add_argument("--seeds-dir", type=Path, default=None,
+                    help="seed .yaml directory the seed-driven RQ4 apps and "
+                         "real-dir target modules are resolved from "
+                         "(default: $VEXDS_SEEDS_DIR)")
     args = ap.parse_args(argv)
+    global SEEDS_DIR
+    if args.seeds_dir is not None:
+        SEEDS_DIR = args.seeds_dir
 
-    synth = [measure(p) for p in synthetic_programs(args.dataset)]
+    with tempfile.TemporaryDirectory(prefix="vexds-realism-") as td:
+        synth = []
+        for ctx, label in synthetic_programs(args.dataset, Path(td)):
+            row = measure(ctx)
+            row["program"] = label
+            synth.append(row)
     if args.real_dir:
         real_dirs = [d for d in sorted(args.real_dir.iterdir())
                      if d.is_dir() and any(d.rglob("*.py"))]
@@ -476,8 +499,9 @@ def main(argv: list[str] | None = None) -> None:
     real = [measure(p) for p in real_dirs]
 
     if missing:
-        print("NOTE: RQ4a real repos not on disk (apps/rq4 is gitignored — "
-              "'RQ4 feasibility research'); measured only the real apps present:")
+        print("NOTE: real-consumer apps not on disk (the framework ships none; "
+              "pass --real-dir, or --seeds-dir for the seed-driven RQ4 apps); "
+              "measured only the real apps present:")
         for m in missing:
             print(f"  missing: {m}")
         print()

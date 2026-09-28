@@ -13,8 +13,8 @@ Read this before doing anything in the repo. It applies to every agent
 | `wiki/raw/v3-docs/` | The old `docs/` folder (PIPELINE, HANDOFF, NOTE ...), kept as immutable wiki sources. Its paths predate the `src/` layout: see `wiki/decisions/2026-09-27-src-layout.md`. |
 | `src/vexds/` | The framework package. One `vexds` CLI (`src/vexds/cli/`) is the only entry point. |
 | `configs/` | Run settings: which VEX generators to score, NAT compose and env. |
-| `tests/` | `unit/`, `integration/` (Docker, marked `slow`), `fixtures/` (the only seeds and apps shipped). |
-| `datasets/`, `results/` | Outputs. Empty and git-ignored in this repo. |
+| `tests/` | `unit/`, `integration/` (Docker, marked `slow`), `fixtures/` (the framework's own test seeds and apps). |
+| `datasets/`, `results/` | Outputs, git-ignored. Exceptions committed on request: `datasets/paper10/` and `datasets/paper10-direct/` (each with its seed spec under `spec/`). |
 
 ## Session start checklist
 
@@ -55,9 +55,9 @@ branch: <git branch, if any>
 
 ## Ground rules for this repo
 
-- Do not commit datasets or run outputs. `datasets/` and `results/` are ignored on purpose.
+- Do not commit datasets or run outputs. `datasets/` and `results/` are ignored on purpose; a dataset is committed only on request, through a `.gitignore` exception.
 - Numbers used in `paper/` must be produced by a `vexds report` (or other `vexds`) command.
 - New entry points are `vexds` subcommands (`src/vexds/cli/commands.py`), not loose scripts.
-- After changing framework code, run `make test-slow` with fresh images (`docker rmi` the `*-v<version>` tags), or the Docker tests run stale in-container code.
+- After changing framework code, run `make test-slow` with fresh images (`docker rmi` every image whose tag ends in `-v<version>` or `_v<version>`, e.g. `docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '[-_]v0-2-0$' | xargs -r docker rmi`), or the Docker tests run stale in-container code.
 - `wiki/raw/` is immutable: add files, never edit them.
 - Restructuring proposals live in `wiki/suggestions/`. Do not move code without a decision page in `wiki/decisions/`.

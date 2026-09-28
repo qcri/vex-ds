@@ -14,8 +14,8 @@ run under the default `make test`. They cover:
         (the _is_library_file helper inside verify._COVERAGE_RUNNER)
   * B4: only a CLEAN SystemExit counts as "the app ran to completion"; a nonzero
         exit before any app logic is non-runnable. (verify._COVERAGE_RUNNER)
-  * CR-1/CR-2: materialize() archives the fixture's poc.py and makes a transitive
-        program a full-closure replay context. (progstore.materialize)
+  * CR-1/CR-2: the fixture's poc.py reaches the replay context and a transitive
+        program replays its full closure. (progstore.materialize/assemble_context)
 """
 
 from __future__ import annotations
@@ -277,35 +277,40 @@ DIRECT_SEED = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cve_2020_1434
 
 
 def _materialize(seed_path: Path, tmp_path: Path) -> Path:
+    """Store one program of `seed_path` the way the build does and return its
+    assembled build context."""
     seed = load_seed(seed_path)
-    harness = build_harness_spec(
-        seed, has_poc=False, expect_affected=True, justification=None)
-    return materialize(
-        tmp_path, run_id="r0", program_id="p0",
-        source="import app_placeholder\n",
-        poc_body=None, seed_json=seed.model_dump_json(), harness=harness,
-    )
+    seed_dir = tmp_path / "ds" / seed.seed_id
+    progstore.write_shared(seed_dir, seed, None)
+    pdir = materialize(seed_dir / "synth", source="import app_placeholder\n", seed=seed)
+    return progstore.assemble_context(pdir, tmp_path / "ctx",
+                                      expect_affected=True, justification=None)
 
 
 @pytest.mark.skipif(
     not TRANSITIVE_SEED.exists(), reason="transitive seed fixture missing")
 def test_cr1_transitive_program_archives_poc_py(tmp_path):
-    pdir = _materialize(TRANSITIVE_SEED, tmp_path)
-    # CR-1: the fixture's proven exploit script poc.py is archived alongside app.py.
-    assert (pdir / "poc.py").exists(), "poc.py not archived in program dir"
+    ctx = _materialize(TRANSITIVE_SEED, tmp_path)
+    # CR-1: the fixture's proven exploit script poc.py reaches the replay context...
+    assert (ctx / "poc.py").exists(), "poc.py not in the replay context"
     # the wrapper package M is staged too (existing behaviour, kept).
-    assert (pdir / "prompt_service").is_dir()
+    assert (ctx / "prompt_service").is_dir()
+    # ...but it is kept once per seed in shared/, never in a program's code/.
+    seed_dir = tmp_path / "ds" / load_seed(TRANSITIVE_SEED).seed_id
+    assert (seed_dir / "shared" / "poc.py").exists()
+    assert not (seed_dir / "synth" / "code" / "poc.py").exists()
+    assert (seed_dir / "synth" / "code" / "prompt_service").is_dir()
 
 
 @pytest.mark.skipif(
     not TRANSITIVE_SEED.exists(), reason="transitive seed fixture missing")
 def test_cr2_transitive_program_installs_full_closure(tmp_path):
-    pdir = _materialize(TRANSITIVE_SEED, tmp_path)
-    # CR-2: the full pinned closure is persisted and the Dockerfile installs it
-    # (plus the library_pin override), not just the single CVE'd purl.
-    lock = pdir / "requirements.lock"
-    assert lock.exists(), "requirements.lock not persisted for transitive program"
-    dockerfile = (pdir / "Dockerfile").read_text()
+    ctx = _materialize(TRANSITIVE_SEED, tmp_path)
+    # CR-2: the full pinned closure is in the context and the Dockerfile installs
+    # it (plus the library_pin override), not just the single CVE'd purl.
+    lock = ctx / "requirements.lock"
+    assert lock.exists(), "requirements.lock not in the transitive replay context"
+    dockerfile = (ctx / "Dockerfile").read_text()
     assert "requirements.lock" in dockerfile
     assert "banks==2.4.1" in dockerfile           # the library_pin override layer
     assert "COPY requirements.txt" not in dockerfile  # not the single-purl path
@@ -314,8 +319,8 @@ def test_cr2_transitive_program_installs_full_closure(tmp_path):
 def test_direct_seed_keeps_single_purl_replay(tmp_path):
     # A direct-import seed (no app: block) is UNCHANGED: single requirements.txt
     # + the standard Dockerfile.
-    pdir = _materialize(DIRECT_SEED, tmp_path)
-    assert (pdir / "requirements.txt").exists()
-    assert not (pdir / "requirements.lock").exists()
-    dockerfile = (pdir / "Dockerfile").read_text()
+    ctx = _materialize(DIRECT_SEED, tmp_path)
+    assert (ctx / "requirements.txt").exists()
+    assert not (ctx / "requirements.lock").exists()
+    dockerfile = (ctx / "Dockerfile").read_text()
     assert "COPY requirements.txt" in dockerfile

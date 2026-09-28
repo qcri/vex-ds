@@ -52,12 +52,23 @@ def _struct_rule_for_justification(
     return f"unknown justification {justification.value}"
 
 
+# V_stat engine versions, as pinned in docker/harness.Dockerfile (bandit comes
+# from the vexds dependency floor in pyproject.toml).
+VSTAT_TOOL_VERSIONS = {"bandit": "1.7.x", "semgrep": "1.161.0", "codeql": "2.25.6"}
+
+
+def vstat_tool(engine: str) -> dict:
+    """The witness `tool` entry for the V_stat engine a seed ran."""
+    return {"name": engine, "version": VSTAT_TOOL_VERSIONS.get(engine, "unknown")}
+
+
 def _build_witness(
     status: VexStatus,
     breakdown: VerdictBreakdown,
     *,
     location_symbol: str,
     justification: VexJustification | None,
+    vstat_engine: str = "bandit",
 ) -> Witness:
     """Construct the kappa witness per paper §2.2.
 
@@ -85,7 +96,7 @@ def _build_witness(
     # not_affected (and fixed / under_investigation placeholders).
     return Witness(
         kind="static_analysis_evidence",
-        tool={"name": "bandit", "version": "1.7.x"},
+        tool=vstat_tool(vstat_engine),
         query={"rule": breakdown.v_stat.rule},
         result="no_alert" if breakdown.v_stat.issues_for_rule == 0 else "alert",
         struct={
@@ -156,7 +167,19 @@ def make_sample(
     mutation: dict | None = None,
     obfuscation: dict | None = None,
     held_out: bool = False,
+    origin: str | None = None,
 ) -> Sample:
+    """`origin` is how this program's code was produced (see Provenance.origin);
+    left None it is derived: "mutation"/"obfuscation" from those arguments,
+    else "fixture" for a staged app and "llm" otherwise."""
+    if origin is None:
+        if obfuscation:
+            origin = "obfuscation"
+        elif mutation:
+            origin = "mutation"
+        else:
+            origin = "fixture" if synth_backend == "staged" else "llm"
+    vstat_engine = seed.verification.v_stat.engine
     program = {
         "entry_point": "app.py",
         "source_archive_uri": _sha(program_source),
@@ -193,6 +216,7 @@ def make_sample(
         breakdown,
         location_symbol=seed.cve.location.fq_call,
         justification=justification,
+        vstat_engine=vstat_engine,
     )
     # Every admitted sample -- canonical OR obfuscated -- carries its own
     # fresh V observations. Obf is re-verified on the obfuscated source to
@@ -215,13 +239,15 @@ def make_sample(
         ],
     }
 
+    vstat = vstat_tool(vstat_engine)
     provenance = {
+        "origin": origin,
         "synth_prompt_id": synth_prompt_id,
         "synth_model": synth_model,
         "synth_backend": synth_backend,   # "azure" | "openai" | None for non-LLM
         "verifier_versions": {
             "V_dyn": "vexds-dyn@0.1.0",
-            "V_stat": "bandit@1.7.x",
+            "V_stat": f"{vstat['name']}@{vstat['version']}",
             "V_spec": "libcst@1.1.x",
         },
         "admission": admission,
@@ -255,9 +281,10 @@ def make_sample(
     )
 
 
-def write_sample(sample: Sample, out_dir: Path) -> Path:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{sample.sample_id}.json"
+def write_sample(sample: Sample, program_dir: Path) -> Path:
+    """Write the dataset record into its program folder as sample.json."""
+    program_dir.mkdir(parents=True, exist_ok=True)
+    path = program_dir / "sample.json"
     path.write_text(json.dumps(sample.model_dump(mode="json"), indent=2, default=str))
     return path
 

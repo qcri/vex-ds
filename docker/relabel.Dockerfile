@@ -8,9 +8,9 @@
 #
 #   stage / engine        | driver                        | independence
 #   ----------------------+-------------------------------+------------------
-#   V_stat direct         | run_relabel.py --tool semgrep | engine-disjoint vs
-#     semgrep / opengrep  |   (or --tool opengrep)        |   Bandit construction
-#   V_stat transitive     | pysa_relabel.py               | engine-disjoint vs
+#   V_stat direct         | vexds.relabel.direct          | engine-disjoint vs
+#     semgrep / opengrep  |   --tool semgrep | opengrep   |   Bandit construction
+#   V_stat transitive     | vexds.relabel.pysa            | engine-disjoint vs
 #     pysa                |                               |   CodeQL construction
 #   V_spec structural     | (both drivers, in-process)    | structural-disjoint
 #     tree-sitter / ast   |   structural_scan.py          |   vs libcst construction
@@ -34,7 +34,7 @@
 #
 # Run the SEMGREP re-labeler over the direct cohort (results cache into the
 # dataset's own vexds.db, so kappa lives WITH the dataset):
-#   docker run --rm -v "$PWD/datasets/rq1_llm_synth_final:/data" \
+#   docker run --rm -v "$PWD/datasets/<name>:/data" \
 #       vexds-relabel:all vexds.relabel.direct --dataset /data --tool semgrep
 #
 # Run the PYSA re-labeler over the transitive cohort. Pysa must resolve the
@@ -42,13 +42,13 @@
 # sandbox venvs built at construction time are mounted read-only at /work/.venvs
 # (rebuild them with `vexds build` if absent):
 #   docker run --rm \
-#       -v "$PWD/datasets/rq1_llm_synth_final:/data" \
+#       -v "$PWD/datasets/<name>:/data" \
 #       -v "$PWD/.venvs:/work/.venvs:ro" \
 #       vexds-relabel:all vexds.relabel.pysa --dataset /data
 #
 # Recompute kappa from cached relabels only (no engine needed -- refreshes the
 # metrics artifact after compute_metrics changes):
-#   docker run --rm -v "$PWD/datasets/rq1_llm_synth_final:/data" \
+#   docker run --rm -v "$PWD/datasets/<name>:/data" \
 #       vexds-relabel:all vexds.relabel.pysa --dataset /data --report-only
 # ---------------------------------------------------------------------------
 FROM python:3.11-slim

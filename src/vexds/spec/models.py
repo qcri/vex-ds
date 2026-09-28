@@ -340,6 +340,10 @@ class Evidence(BaseModel):
 
 
 class Provenance(BaseModel):
+    # How THIS program's code was produced: "llm" (written by the synth model),
+    # "fixture" (a committed hand-written app staged as-is), "mutation" or
+    # "obfuscation" (a transform of its parent, named in `mutation`/`obfuscation`).
+    origin: str | None = None
     synth_prompt_id: str
     synth_model: str
     synth_seed: int | None = None
