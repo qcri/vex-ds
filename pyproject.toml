@@ -1,6 +1,6 @@
 [project]
 name = "vexds"
-version = "0.1.0"
+version = "0.2.0"
 description = "VEX-DS: VEX-justification-indexed vulnerability dataset construction pipeline"
 requires-python = ">=3.11"
 dependencies = [
@@ -16,6 +16,10 @@ dependencies = [
     "tree-sitter-python>=0.25.0",
 ]
 
+[project.optional-dependencies]
+# Claude via Azure AI Foundry for the Synth stage (ANTHROPIC_FOUNDRY_API_KEY/_RESOURCE).
+foundry = ["anthropic>=0.60"]
+
 [project.scripts]
 vexds = "vexds.cli:main"
 
@@ -24,8 +28,11 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-where = ["pipeline"]
+where = ["src"]
 include = ["vexds*"]
+
+[tool.setuptools.package-data]
+vexds = ["resources/*.yaml", "resources/*.json", "resources/rules/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

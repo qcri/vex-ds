@@ -1,0 +1,227 @@
+"""The gate V = V_spec /\\ V_stat /\\ V_dyn: runs all three roles and combines the verdicts.
+
+Split out of the former single verify.py; see vexds.verify for the full contract.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from vexds.spec.models import Seed, VexJustification
+from vexds.sandbox import Sandbox
+
+from vexds.verify.dyn import VDynResult, v_dyn
+from vexds.verify.spec import VSpecResult, _purl_project, resolve_wrapper_file, v_spec
+from vexds.verify.stat import VStatResult, _sandbox_site_packages, v_stat
+
+
+# --------------------------------------------------------------------------
+# Composite verdict
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class VerdictBreakdown:
+    v_spec: VSpecResult
+    v_stat: VStatResult
+    v_dyn: VDynResult
+    # Whether V_stat is REQUIRED for admission (default True -> the hard gate).
+    # Set False by `verify()` when the seed's `v_stat.mode == "advisory"` -- i.e.
+    # a file-mediated sink where static in-process taint is provably blind, so
+    # admission rests on V_spec ∧ V_dyn and V_stat is recorded but not gating.
+    v_stat_required: bool = True
+
+    @property
+    def admitted(self) -> bool:
+        # Independent conjunction V_spec ∧ V_stat ∧ V_dyn -- for BOTH direct and
+        # transitive seeds. The transitive V_stat uses the c.loc-BOUNDARY CodeQL
+        # query over the full closure (app + local wrapper M + L), which proves
+        # reachability to the library's vulnerable ENTRY API for every class
+        # (SSRF / cmd-inj / SSTI / deserialization). With that query V_stat passes
+        # on its own for a faithful transitive fixture, so both gates are hard,
+        # matching the boundary result (hard-gate overlap = every admitted seed
+        # passed BOTH V_dyn and V_stat).
+        #
+        # EXCEPTION (v_stat_required=False, seed sets v_stat.mode="advisory"): a
+        # FILE-MEDIATED sink where the exploit crosses `bytes -> file -> read`, a
+        # boundary no static in-process dataflow can follow, so V_stat is provably
+        # blind (0 paths) and admission rests on V_spec ∧ V_dyn. V_stat is still
+        # run and recorded, just not gating. Same honest treatment as RQ4/docling.
+        v_stat_ok = self.v_stat.ok or not self.v_stat_required
+        return self.v_spec.ok and v_stat_ok and self.v_dyn.ok
+
+
+def _verify_docker(
+    sandbox: Sandbox,
+    seed: Seed,
+    source: str,
+    *,
+    expect_affected: bool,
+    justification: VexJustification | None,
+) -> VerdictBreakdown:
+    """Docker backend: stage the candidate and run the *whole* oracle inside a
+    throwaway per-CVE container via run_harness.py (the exact driver replay.py
+    uses), then reconstruct the VerdictBreakdown from its JSON verdict.
+
+    The verdict is the same code path as the host backend (run_harness.py imports
+    and calls this module's `verify` inside the container), so admit/reject is
+    identical; only the *isolation* differs -- canary on a per-container tmpfs,
+    port in the container's own netns, teardown by container exit.
+    """
+    from vexds.sandbox import docker as dockersandbox
+    from vexds.store.progstore import RUN_HARNESS, build_harness_spec
+
+    wd = sandbox.workdir
+    poc_file = wd / "poc.body"
+    poc_body = poc_file.read_text() if poc_file.exists() else ""
+    has_poc = bool(poc_body)
+
+    (wd / "app.py").write_text(source)
+    (wd / "poc.txt").write_text(poc_body)
+    (wd / "seed.json").write_text(seed.model_dump_json())
+    (wd / "run_harness.py").write_text(RUN_HARNESS)
+    harness = build_harness_spec(
+        seed,
+        has_poc=has_poc,
+        expect_affected=expect_affected,
+        justification=None if expect_affected else justification,
+    )
+    (wd / "harness.json").write_text(json.dumps(harness, indent=2))
+
+    rule = seed.verification.v_stat.bandit_rule
+    # The CodeQL V_stat engine builds a taint DB over the whole install closure
+    # (transitive seeds), which needs far more scratch space, memory and wall-clock
+    # than the fast presence engines (bandit/semgrep). Widen the container envelope
+    # for codeql seeds only; every other seed keeps the original 2g / 128m / +60s.
+    is_codeql = seed.verification.v_stat.engine == "codeql"
+    v = dockersandbox.run_verify_container(
+        sandbox.docker_image or "",
+        wd,
+        run_timeout_s=seed.verification.v_dyn.timeout_seconds + (600 if is_codeql else 60),
+        memory="6g" if is_codeql else "2g",
+        tmpfs_size="4g" if is_codeql else "128m",
+    )
+
+    if "docker_error" in v or v.get("parse_error"):
+        detail = (
+            f"docker verify failed: {v.get('docker_error', 'parse error')}"
+            f" (exit={v.get('exit_code')}); stderr: {v.get('stderr', '')!r}"
+        )
+        fail = VerdictBreakdown(
+            v_spec=VSpecResult(ok=False, location_calls_found=0, detail=detail),
+            v_stat=VStatResult(ok=False, rule=rule, issues_for_rule=0, raw={}, detail=detail),
+            v_dyn=VDynResult(
+                ok=False, location_reached=False, side_effect_observed=False,
+                runnable=False, server_exit_code=v.get("exit_code"),
+                duration_s=0.0, detail=detail,
+            ),
+            v_stat_required=(seed.verification.v_stat.mode == "hard"),
+        )
+        return fail
+
+    return VerdictBreakdown(
+        v_spec=VSpecResult(
+            ok=bool(v.get("v_spec_ok")),
+            location_calls_found=int(v.get("v_spec_calls_found", 0)),
+            detail=v.get("v_spec_detail", ""),
+        ),
+        v_stat=VStatResult(
+            ok=bool(v.get("v_stat_ok")),
+            rule=rule,
+            issues_for_rule=int(v.get("v_stat_issues", 0)),
+            raw={},
+            detail=v.get("v_stat_detail", ""),
+        ),
+        v_dyn=VDynResult(
+            ok=bool(v.get("v_dyn_ok")),
+            location_reached=bool(v.get("location_reached")),
+            side_effect_observed=bool(v.get("side_effect_observed")),
+            runnable=bool(v.get("runnable")),
+            server_exit_code=v.get("exit_code"),
+            duration_s=float(v.get("duration_s", 0.0) or 0.0),
+            detail=v.get("v_dyn_detail", ""),
+            # Needed by the transitive admission profile; container emits it.
+            library_function_reached=bool(v.get("library_function_reached")),
+        ),
+        v_stat_required=(seed.verification.v_stat.mode == "hard"),
+    )
+
+
+def verify(
+    sandbox: Sandbox,
+    seed: Seed,
+    source: str,
+    *,
+    expect_affected: bool,
+    justification: VexJustification | None = None,
+) -> VerdictBreakdown:
+    """Run V_spec, V_stat, V_dyn and return the conjunction.
+
+    `justification` parameterizes V_spec (and V_stat's expected polarity)
+    when the proposed label is not_affected; it is ignored when
+    `expect_affected=True`.
+
+    On the docker backend the three oracles run *inside* a per-CVE container
+    (see `_verify_docker`); on the default host backend they run in-process /
+    as host subprocesses, exactly as before.
+    """
+    if getattr(sandbox, "backend", "host") == "docker":
+        return _verify_docker(
+            sandbox, seed, source,
+            expect_affected=expect_affected, justification=justification,
+        )
+    src_path = sandbox.workdir / "app.py"
+    src_path.write_text(source)
+    location = seed.cve.location
+    # Transitive seed knobs (both empty/False for every direct-dep seed, so the
+    # calls below reduce to their previous form exactly): reach_via is the V_spec
+    # wrapper alias; a transitive+codeql seed additionally builds the CodeQL DB
+    # over the sandbox's full installed closure so a cross-package taint path is
+    # findable.
+    reach_via = tuple(location.reach_via)
+    stat_source_root = (
+        _sandbox_site_packages(sandbox)
+        if location.transitive and seed.verification.v_stat.engine == "codeql"
+        else None
+    )
+    # V_spec source selection. For a transitive not_affected mutant the status
+    # change lives in the WRAPPER package M (app.py's reach_via call is kept
+    # byte-identical), so the structural postcondition must be checked against
+    # M's mutated file in the workdir -- matched by the DIRECT fq_call (reach_via
+    # cleared), not app.py's preserved wrapper call. Affected samples and
+    # direct-dep seeds keep the app.py + reach_via path unchanged.
+    spec_source, spec_reach_via = source, reach_via
+    if location.transitive and not expect_affected:
+        wrapper = resolve_wrapper_file(seed, sandbox.workdir)
+        if wrapper is not None:
+            spec_source, spec_reach_via = wrapper[1], ()
+    # The manifest a component_not_present mutant must have dropped L from. It is
+    # staged into the workdir by the caller alongside the mutated wrapper; absent
+    # for every other justification, where v_spec ignores it.
+    manifest_path = sandbox.workdir / "requirements.lock"
+    spec_res = v_spec(
+        spec_source,
+        seed.verification.v_spec,
+        expect_present=expect_affected,
+        justification=justification if not expect_affected else None,
+        reach_via=spec_reach_via,
+        cwes=tuple(seed.cve.cwe),
+        manifest=manifest_path.read_text() if manifest_path.is_file() else None,
+        library=_purl_project(seed.library.purl),
+        location_module=location.module,
+    )
+    stat_res = v_stat(
+        src_path,
+        seed.verification.v_stat,
+        expect_alert=expect_affected,
+        justification=justification if not expect_affected else None,
+        fq_call=seed.cve.location.fq_call,
+        source_root=stat_source_root,
+        module=seed.cve.location.module,
+        cwe=seed.cve.cwe,
+    )
+    dyn_res = v_dyn(sandbox, seed, expect_reached=expect_affected)
+    return VerdictBreakdown(
+        v_spec=spec_res, v_stat=stat_res, v_dyn=dyn_res,
+        v_stat_required=(seed.verification.v_stat.mode == "hard"),
+    )

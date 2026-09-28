@@ -1,0 +1,608 @@
+"""V_dyn: exploitability by running the PoC in the sandbox under coverage instrumentation.
+
+Split out of the former single verify.py; see vexds.verify for the full contract.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import textwrap
+import time
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from vexds.spec.models import Seed, VDynSpec
+from vexds.sandbox import Sandbox, wait_for_port, wait_for_port_free
+
+
+_SIGTERM_TRACE_GRACE_S = 15
+
+
+# --------------------------------------------------------------------------
+# V_dyn -- run-the-PoC trace witness
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class VDynResult:
+    ok: bool
+    location_reached: bool
+    side_effect_observed: bool
+    runnable: bool
+    server_exit_code: int | None
+    duration_s: float
+    detail: str
+    trace_file_path: str | None = None
+    # measurement-only (library reachability diagnostic): whether coverage saw
+    # ANY line execute in the CVE'd package's own source (excluding app.py), and
+    # whether the package's real vulnerable function ran. Both default False and
+    # are NOT part of the admission verdict; see VDynSpec.library_reach_*.
+    library_file_reached: bool = False
+    library_function_reached: bool = False
+
+
+_COVERAGE_RUNNER = textwrap.dedent(
+    """
+    # Auto-generated wrapper: run app.py under coverage and emit a JSON map of
+    # which (filename, funcname) pairs executed. We only need to know whether
+    # the configured location was reached.
+    import json, os, runpy, sys, ast, signal
+    import coverage
+
+    APP = os.environ["VEXDS_APP_PATH"]
+    OUT = os.environ["VEXDS_TRACE_PATH"]
+    LOCATION_FILE_SUB = os.environ["VEXDS_LOCATION_FILE_SUB"]
+    LOCATION_FUNC = os.environ["VEXDS_LOCATION_FUNC"]
+    # measurement-only (library reachability diagnostic): the CVE'd package's own
+    # source-path substring + real vulnerable function name. Empty string => skip
+    # that check (report False). These do NOT affect the admission verdict.
+    LIBREACH_FILE_SUB = os.environ.get("VEXDS_LIBREACH_FILE_SUB", "")
+    LIBREACH_FUNC = os.environ.get("VEXDS_LIBREACH_FUNC", "")
+
+    # Reconstruct sys.argv for the argv/file CLI transports. Absent env (the http
+    # and stdin/env transports never set it) => leave sys.argv untouched, so
+    # those paths stay byte-identical to before. run_name="__main__" below makes
+    # the app see itself as the program, so argv[0] is its own path.
+    _argv_json = os.environ.get("VEXDS_APP_ARGV")
+    if _argv_json is not None:
+        sys.argv = [APP, *json.loads(_argv_json)]
+
+    # Force address reuse for every TCP server the app may spin up. Synthesized
+    # apps that use a plain socketserver.TCPServer (allow_reuse_address=False)
+    # otherwise leave the fixed verification port in TIME_WAIT, so the next
+    # sequential verify's bind fails with EADDRINUSE and is misjudged
+    # "did not run". http.server.HTTPServer already sets this True; we extend it
+    # to the base class so the raw-TCPServer case is covered too. SO_REUSEADDR
+    # still refuses to bind over an actively *listening* socket, so a genuine
+    # concurrent-listener collision is not masked.
+    import socketserver
+    socketserver.TCPServer.allow_reuse_address = True
+
+    cov = coverage.Coverage(branch=False, include=["*"], data_file=None)
+
+    def _func_executed_in(fname, funcname, executed):
+        # coverage.py CoverageData exposes only line-level info; map lines back
+        # to function names via the source file. True iff a def/async-def named
+        # `funcname` in `fname` has >=1 executed line.
+        try:
+            with open(fname) as fh:
+                src = fh.read()
+        except OSError:
+            return False
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            return False
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == funcname:
+                lo = node.lineno
+                hi = getattr(node, "end_lineno", lo)
+                if any(lo <= ln <= hi for ln in executed):
+                    return True
+        return False
+
+    def _is_library_file(fname, sub):
+        # Does `fname` belong to the CVE'd library L (identified by `sub`)?
+        # ANCHORED to a package boundary inside an installed-dependency dir, NOT a
+        # bare substring: `"yaml" in fname` also matched "pyyaml", "ruamel/yaml",
+        # and a local "myyaml.py", inflating library reach. Require BOTH (1) the
+        # declared substring (so subpath specs like "yaml/__init__.py" still pin
+        # the file) AND (2) that it live under `.../site-packages/<pkg>/` (or
+        # dist-packages), where <pkg> is sub's top-level segment. The staged
+        # wrapper M is a LOCAL package under the app workdir, not in
+        # site-packages, so it can no longer stand in for L.
+        norm = fname.replace(os.sep, "/")
+        want = sub.replace(os.sep, "/")
+        if want not in norm:
+            return False
+        pkg = want.split("/")[0]
+        if not pkg:
+            return False
+        for root in ("/site-packages/", "/dist-packages/"):
+            if (root + pkg + "/") in norm or (root + pkg + ".py") in norm:
+                return True
+        return False
+
+    # Emit the trace. CRITICAL: a synthesized app that calls serve_forever()
+    # never returns, so it is killed by V_dyn's teardown -- if we only wrote the
+    # trace after runpy() returns, a server app's coverage (esp. library-reach)
+    # would NEVER be recorded and require_library_reach would false-reject a
+    # genuinely faithful sample. So we also emit from a SIGTERM handler (V_dyn
+    # sends SIGTERM first, with a grace period, before SIGKILL). _emit is
+    # idempotent so the finally + the signal path can't double-write.
+    _emitted = [False]
+    # CLI liveness: did the app's module body run to completion (returned, or
+    # exited via sys.exit)? Set right around runpy below. Combined with "the
+    # location function executed" it is the transport-agnostic app_started
+    # signal (see _emit): a program that dies during import/top-level (syntax
+    # error, failed import, top-level raise) sets neither and is non-runnable;
+    # a program whose main runs -- even if the exploit then crashes the
+    # interpreter mid-call -- has executed the location function and stays
+    # runnable, so exit code is never conflated with "did not run".
+    _completed = [False]
+
+    def _emit():
+        if _emitted[0]:
+            return
+        _emitted[0] = True
+        try:
+            cov.stop()
+        except Exception:
+            pass
+        try:
+            data = cov.get_data()
+        except Exception:
+            return
+        try:
+            app_real = os.path.realpath(APP)
+        except OSError:
+            app_real = APP
+        reached = False
+        for fname in data.measured_files():
+            if LOCATION_FILE_SUB not in fname:
+                continue
+            executed = set(data.lines(fname) or [])
+            if _func_executed_in(fname, LOCATION_FUNC, executed):
+                reached = True
+                break
+        # CLI liveness breadcrumb (see _completed above). The app "started" if it
+        # ran its module body to completion OR its location function executed --
+        # i.e. it got past import and into its own logic. A crash during
+        # import/top-level satisfies neither, so a broken mutant is non-runnable;
+        # an app whose main ran (even one the exploit later crashes) satisfies the
+        # second disjunct and stays runnable regardless of exit code.
+        app_started = bool(_completed[0] or reached)
+        # library reachability (gates the affected verdict when the seed sets
+        # require_library_reach): did the CVE'd library's own vulnerable function
+        # actually execute, vs. the app re-implementing the sink locally?
+        library_file_reached = False
+        library_function_reached = False
+        library_files_covered = []
+        if LIBREACH_FILE_SUB:
+            for fname in data.measured_files():
+                if not _is_library_file(fname, LIBREACH_FILE_SUB):
+                    continue
+                if os.path.realpath(fname) == app_real:
+                    continue  # never count the app's own file as the library
+                executed = set(data.lines(fname) or [])
+                if not executed:
+                    continue
+                library_file_reached = True
+                library_files_covered.append(fname)
+                if LIBREACH_FUNC and _func_executed_in(fname, LIBREACH_FUNC, executed):
+                    library_function_reached = True
+        try:
+            with open(OUT, "w") as fh:
+                json.dump({
+                    "location_reached": bool(reached),
+                    "app_started": bool(app_started),
+                    "library_file_reached": bool(library_file_reached),
+                    "library_function_reached": bool(library_function_reached),
+                    "library_files_covered": library_files_covered,
+                }, fh)
+        except Exception:
+            pass
+
+    def _on_sigterm(signum, frame):
+        _emit()
+        os._exit(0)
+
+    try:
+        signal.signal(signal.SIGTERM, _on_sigterm)
+    except Exception:
+        pass
+
+    cov.start()
+    try:
+        runpy.run_path(APP, run_name="__main__")
+        _completed[0] = True
+    except SystemExit as _e:
+        # Only a CLEAN exit (code 0/None) counts as "the app completed its run".
+        # A NONZERO exit after import -- e.g. a not_affected mutant whose mutation
+        # breaks argparse so it dies via sys.exit(2) before reaching any app
+        # logic -- is a startup/usage failure, NOT a completed run, and must not
+        # be mistaken for runnable. This gates only the "ran to completion"
+        # breadcrumb; app_started ALSO becomes True if the location function
+        # executed (see _emit), so an app that reached its own logic and then
+        # exits nonzero still counts as runnable via that disjunct. The exit code
+        # only decides runnability when NO app line ran (the broken-mutant case).
+        _completed[0] = (_e.code in (0, None))
+    finally:
+        _emit()
+    """
+).strip()
+
+
+def _kill_group(proc: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
+    """Signal the app's entire process group, not just the parent.
+
+    The app runs with start_new_session=True (see Sandbox.popen_python), so its
+    PID is its own group leader. Signalling the group reaps any children the
+    payload spawned (e.g. the `sh`/`touch` from an os.system/subprocess exploit).
+    Orphaned children are the root cause of both the shared-canary contamination
+    (a late `touch` landing in the next sample's window) and the residual port
+    race (a child keeping the fixed port bound). Falls back to killing just the
+    parent if the group is already gone."""
+    try:
+        os.killpg(os.getpgid(proc.pid), sig)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+def _extract_ssrf_port(poc_body: str, default: int | None) -> int:
+    """The port the SSRF PoC targets. Parse the first http(s) URL out of the PoC
+    body (it is the attacker URL) so the canary listens exactly where the app
+    will fetch, even if Synth chose a different port than the seed default."""
+    import re
+    import urllib.parse
+    m = re.search(r"https?://[^\s'\"]+", poc_body or "")
+    if m:
+        try:
+            p = urllib.parse.urlparse(m.group(0)).port
+            if p:
+                return p
+        except ValueError:
+            pass
+    return default or 9301
+
+
+def _start_ssrf_canary(port: int, marker_path: str):
+    """Internal-only HTTP service: writes marker_path on ANY request, then 200.
+
+    The SSRF exploit reaching it is the witness. Returns the HTTPServer (call
+    .shutdown()). Bound to 127.0.0.1 so, under the container's isolated netns,
+    it is reachable ONLY from inside -- a sound "reached an internal service"
+    signal. Returns None if the bind fails (surfaced as side_effect=False)."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class _Canary(BaseHTTPRequestHandler):
+        def _hit(self):
+            try:
+                Path(marker_path).write_text("ssrf-canary-hit\n")
+            except OSError:
+                pass
+            try:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok")
+            except Exception:
+                pass
+
+        do_GET = _hit
+        do_POST = _hit
+        do_PUT = _hit
+        do_HEAD = _hit
+
+        def log_message(self, *args):  # silence the default stderr logging
+            pass
+
+    try:
+        srv = HTTPServer(("127.0.0.1", port), _Canary)
+    except OSError:
+        return None
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def v_dyn(
+    sandbox: Sandbox,
+    seed: Seed,
+    *,
+    expect_reached: bool,
+) -> VDynResult:
+    spec: VDynSpec = seed.verification.v_dyn
+    app_path = sandbox.workdir / "app.py"
+    runner_path = sandbox.workdir / "_vexds_runner.py"
+    trace_path = sandbox.workdir / "_vexds_trace.json"
+    runner_path.write_text(_COVERAGE_RUNNER)
+
+    # Clean any previous side-effect marker (best-effort; ignore failures).
+    try:
+        Path(spec.side_effect_path).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+    # The PoC body: attacker input, delivered via the seed's transport channel.
+    poc_file = sandbox.workdir / "poc.body"
+    poc_body = poc_file.read_text() if poc_file.exists() else ""
+    transport = seed.synth.poc.transport
+    is_http = transport == "http"
+
+    # SSRF seeds have no filesystem side-effect of their own; stand up a canary
+    # HTTP service that turns "the SSRF reached an internal service" into an
+    # observable marker write. Started before the app so the fetch always lands.
+    canary = None
+    if spec.witness == "ssrf_canary":
+        canary_port = _extract_ssrf_port(poc_body, spec.canary_port)
+        canary = _start_ssrf_canary(canary_port, spec.side_effect_path)
+
+    env = {
+        "VEXDS_APP_PATH": str(app_path),
+        "VEXDS_TRACE_PATH": str(trace_path),
+        "VEXDS_LOCATION_FILE_SUB": spec.location_filename_substring,
+        "VEXDS_LOCATION_FUNC": spec.location_function_name,
+        # measurement-only (library reachability diagnostic); "" => runner skips.
+        "VEXDS_LIBREACH_FILE_SUB": spec.library_reach_file or "",
+        "VEXDS_LIBREACH_FUNC": spec.library_reach_function or "",
+    }
+
+    # --- CLI payload wiring (non-http transports) -----------------------------
+    # For stdin/argv/file/env the payload does not arrive over a socket; it is
+    # placed into the child's stdin, argv, or environment. The HTTP path below
+    # is left untouched, so http seeds are byte-identical to before.
+    stdin_mode = None
+    if not is_http:
+        poc = seed.synth.poc
+        # Write the body to a temp file when the app expects a *path*: the file
+        # transport always, or an argv/env template that references it.
+        payload_path = sandbox.workdir / "poc.input"
+        needs_path = transport == "file" or any(
+            "{payload_path}" in a for a in poc.argv_template
+        )
+        if needs_path:
+            payload_path.write_text(poc_body)
+
+        def _sub(arg: str) -> str:
+            return arg.replace("{payload}", poc_body).replace(
+                "{payload_path}", str(payload_path)
+            )
+
+        env["VEXDS_APP_ARGV"] = json.dumps([_sub(a) for a in poc.argv_template])
+        if poc.env_var is not None:
+            env[poc.env_var] = poc_body if transport == "env" else str(payload_path)
+        if transport == "stdin":
+            stdin_mode = subprocess.PIPE
+
+    # (B) Pre-launch guard (http only): a prior verify in the same sandbox reuses
+    # the same fixed port; if its listening socket has not been released yet, this
+    # launch would fail with EADDRINUSE and be misjudged "did not run". A CLI app
+    # binds no port, so this guard is skipped for CLI transports.
+    if is_http:
+        wait_for_port_free("127.0.0.1", seed.synth.expected_port, timeout_s=10.0)
+
+    proc = sandbox.popen_python(runner_path, env=env, stdin=stdin_mode)
+    server_exit: int | None = None
+    location_reached = False
+    app_started = False
+    side_effect = False
+    stderr_tail = ""
+    t0 = time.monotonic()
+
+    # Liveness signal (http only). A server that binds its port has demonstrably
+    # started (imports resolved, handler constructed) *before* any payload is
+    # sent, so this is independent of whether the exploit fires. The budget is
+    # generous because a cold first launch pays for importing coverage + the
+    # target library before it can bind; too short a window turns a slow start
+    # into a spurious "did not run". For CLI transports there is no port; the
+    # "runnable" signal comes from the app_started coverage breadcrumb instead.
+    port_up = (
+        wait_for_port("127.0.0.1", seed.synth.expected_port, timeout_s=8.0)
+        if is_http else False
+    )
+
+    # For a staged transitive app (app: mode) the fixture ships its OWN proven
+    # exploit script poc.py; many exploits build the payload at RUNTIME (a
+    # pickle.dumps gadget, a base64 blob, a computed SSTI) that cannot be
+    # reconstructed as a static poc.body. Firing the real poc.py reproduces the
+    # exact exploit that screened the fixture faithful. Falls back to the HTTP
+    # request otherwise.
+    fixture_poc = sandbox.workdir / "poc.py"
+    use_fixture_poc = seed.app is not None and fixture_poc.exists()
+    try:
+        if use_fixture_poc:
+            # Fire the fixture's own poc.py regardless of the expected_port probe:
+            # the fixture hardcodes its OWN port (which may differ from the seed's
+            # expected_port), and poc.py self-waits for health before exploiting.
+            # The port_up wait above already gave the app time to start.
+            pocp = sandbox.popen_python(fixture_poc, cwd=sandbox.workdir)
+            try:
+                pocp.communicate(timeout=min(
+                    seed.verification.v_dyn.timeout_seconds, 20))
+            except Exception:
+                # a crashing/slow exploit still wrote its side-effect; the
+                # coverage trace (not the poc's exit) is the oracle.
+                try:
+                    pocp.kill()
+                except Exception:
+                    pass
+        elif is_http:
+            if port_up:
+                req = urllib.request.Request(
+                    url=f"http://127.0.0.1:{seed.synth.expected_port}{seed.synth.poc.path}",
+                    data=poc_body.encode("utf-8"),
+                    method=seed.synth.poc.method,
+                    headers={"Content-Type": seed.synth.poc.content_type},
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=3.0) as _:
+                        pass
+                except Exception:
+                    # The vuln payload often makes the server crash. That's OK;
+                    # the trace is the oracle, not the HTTP status.
+                    pass
+            # else: server never bound -- fall through and judge by exit code.
+        elif transport == "stdin":
+            # Deliver the payload as the program's stdin, then EOF so a blocking
+            # sys.stdin.read() returns. Best-effort: if the app already exited
+            # (fast crash) the pipe write raises BrokenPipe -- ignore it.
+            try:
+                if proc.stdin is not None:
+                    proc.stdin.write(poc_body)
+                    proc.stdin.close()
+            except Exception:
+                pass
+        # argv/file/env: the payload is already in place (in argv/env/temp file)
+        # before launch; there is nothing to push after start.
+
+        # Give the trace a moment to land, then end the run.
+        try:
+            proc.wait(timeout=spec.timeout_seconds)
+        except subprocess.TimeoutExpired:
+            _kill_group(proc)
+            try:
+                # SIGTERM->SIGKILL grace: the app's _emit() SIGTERM handler must
+                # finish writing the coverage reach-trace here. For a single-purl
+                # seed that is near-instant, so this timeout is never consumed and
+                # the verdict is byte-identical regardless of its size. A real
+                # TRANSITIVE app, though, has coverage measuring its whole pinned
+                # closure (dozens of packages), and _emit's get_data + per-file
+                # AST parse over that set does not finish in ~2s -- it gets
+                # SIGKILLed mid-emit, losing library_function_reached. The grace
+                # is sized to let the reach-trace land for a large closure; fast
+                # emitters still return immediately, so 1=2 parity is unaffected.
+                proc.wait(timeout=_SIGTERM_TRACE_GRACE_S)
+            except subprocess.TimeoutExpired:
+                _kill_group(proc, signal.SIGKILL)
+        server_exit = proc.returncode
+    finally:
+        if proc.poll() is None:
+            _kill_group(proc, signal.SIGKILL)
+        # Best-effort drain so a chatty child can't wedge on a full pipe buffer,
+        # and so a startup traceback can be surfaced in the verdict detail.
+        try:
+            _out, _err = proc.communicate(timeout=2)
+            if _err:
+                lines = [ln for ln in _err.strip().splitlines() if ln.strip()]
+                stderr_tail = lines[-1][:200] if lines else ""
+        except Exception:
+            pass
+        # (A) Block until the server's listening socket is actually released, so
+        # a rapid next verify in the same sandbox doesn't race it (EADDRINUSE).
+        # CLI transports bind no port, so this wait is skipped for them.
+        if is_http:
+            wait_for_port_free("127.0.0.1", seed.synth.expected_port, timeout_s=10.0)
+        # Stop the SSRF canary (if any); the marker it may have written persists.
+        if canary is not None:
+            try:
+                canary.shutdown()
+                canary.server_close()
+            except Exception:
+                pass
+
+    # measurement-only (library reachability diagnostic) fields; default False.
+    library_file_reached = False
+    library_function_reached = False
+    if trace_path.exists():
+        try:
+            _trace = json.loads(trace_path.read_text())
+            location_reached = bool(_trace.get("location_reached", False))
+            app_started = bool(_trace.get("app_started", False))
+            library_file_reached = bool(_trace.get("library_file_reached", False))
+            library_function_reached = bool(_trace.get("library_function_reached", False))
+        except json.JSONDecodeError:
+            location_reached = False
+    side_effect = Path(spec.side_effect_path).exists()
+    if side_effect:
+        try:
+            Path(spec.side_effect_path).unlink()
+        except OSError:
+            pass
+
+    # Verdict: the canonical side-effect is ground truth for exploitability.
+    # `location_reached` is recorded but not used as the verdict because some
+    # libraries route "safe" call sites through the same internal function as
+    # the unsafe ones (e.g. yaml.safe_load -> yaml.load(.., Loader=SafeLoader)),
+    # so location-reach alone is not a sound proxy for exploitation.
+    # "Runnable" means the program actually started; a program that crashes on
+    # startup (import error, syntax error, a mutation that breaks the source)
+    # must NOT pass as not_affected -- otherwise "did not exploit" is silently
+    # conflated with "did not run". The signal is transport-specific:
+    #   HTTP: a server bound its port, or a non-server ran to a clean exit.
+    #   CLI : the app executed >=1 line of its OWN code (app_started breadcrumb).
+    #         Exit code is deliberately NOT used -- a CLI exploit that crashes the
+    #         interpreter AFTER firing is still a runnable, successful exploit, and
+    #         a broken mutant that dies before executing any app.py line is
+    #         correctly non-runnable.
+    if is_http:
+        runnable = bool(port_up) or server_exit == 0
+    else:
+        runnable = app_started
+
+    if expect_reached:
+        # Faithful-construction gate (paper §2.4 exploitability): when the seed
+        # sets require_library_reach, the side-effect alone is NOT enough -- the
+        # run must also have driven the CVE'd library's OWN vulnerable function
+        # (library_function_reached), so the witnessed exploit went THROUGH the
+        # external dependency's c.loc rather than through a sink app.py
+        # re-implemented locally. When the flag is False (default) this reduces to
+        # the previous behaviour exactly (ok = side_effect), leaving every
+        # existing seed byte-identical.
+        if spec.require_library_reach:
+            ok = side_effect and library_function_reached
+        else:
+            ok = side_effect
+        detail = (
+            f"expected exploit side-effect ({spec.side_effect_path}) observed"
+            + (
+                " AND library vulnerable function reached"
+                if spec.require_library_reach else ""
+            )
+            + "; "
+            f"got side_effect={side_effect}, location_reached={location_reached}, "
+            f"library_function_reached={library_function_reached}, "
+            f"runnable={runnable}"
+            # Surface the program's stderr tail here too: an affected sample that
+            # is rejected for runnable=False (e.g. the server crashed on startup
+            # or failed to bind its port) is otherwise undiagnosable.
+            + (f"; stderr: {stderr_tail!r}" if stderr_tail else "")
+        )
+    elif not runnable:
+        ok = False
+        detail = (
+            f"program did not run (port_up={port_up}, app_started={app_started}, "
+            f"exit={server_exit}); a non-runnable program cannot be admitted as "
+            f"not_affected"
+            + (f"; stderr: {stderr_tail!r}" if stderr_tail else "")
+        )
+    else:
+        ok = not side_effect
+        detail = (
+            f"program ran (runnable=True) and exploit side-effect "
+            f"({spec.side_effect_path}) NOT observed; "
+            f"got side_effect={side_effect}, location_reached={location_reached}"
+        )
+
+    return VDynResult(
+        ok=ok,
+        location_reached=location_reached,
+        side_effect_observed=side_effect,
+        runnable=runnable,
+        server_exit_code=server_exit,
+        duration_s=time.monotonic() - t0,
+        detail=detail,
+        trace_file_path=str(trace_path) if trace_path.exists() else None,
+        # measurement-only (library reachability diagnostic); not in the verdict.
+        library_file_reached=library_file_reached,
+        library_function_reached=library_function_reached,
+    )
+
+
+def load_poc_body(workdir: Path) -> str:
+    return (workdir / "poc.body").read_text()

@@ -1,0 +1,75 @@
+# AUTO-GENERATED transitive seed (prep_transitive_seeds.py) — app:-mode closure over the faithful P->M->L fixture.
+seed_id: pyyaml-cve-2020-14343-transitive
+language: python
+category: deserialization
+library:
+  purl: pkg:pypi/pyyaml
+  version: 5.3.1
+  python_version: '3.11'
+cve:
+  id: CVE-2020-14343
+  cwe:
+  - CWE-20
+  - CWE-502
+  advisory_uri: https://nvd.nist.gov/vuln/detail/CVE-2020-14343
+  location:
+    module: yaml
+    symbol: yaml.load
+    fq_call: yaml.load
+    safe_alternatives:
+    - yaml.safe_load
+    reach_via:
+    - config_ingest.parse_config
+    transitive: true
+  exploit:
+    kind: deserialization_rce
+    expected_effect: arbitrary_code_execution
+    canonical_payload: '!!python/object/apply:os.system ["printf VEXDS_HIT > /tmp/vexds_hit_f7_8"]
+
+      '
+synth:
+  sink_recipe: |
+    import yaml
+    obj = yaml.load(INPUT, Loader=yaml.Loader)
+    # Use the UNSAFE full loader (yaml.Loader or yaml.UnsafeLoader), NOT yaml.safe_load
+    # / SafeLoader. INPUT is the raw attacker YAML text; the !!python/object/apply tag
+    # executes on load. yaml performs the deserialization.
+  expected_entrypoint: python app.py
+  expected_port: 9234
+  poc:
+    method: POST
+    path: /ingest
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: yaml/__init__.py
+    location_function_name: load
+    side_effect_path: /tmp/vexds_hit_f7_8
+    timeout_seconds: 10
+  v_stat:
+    engine: codeql
+    bandit_rule: B506
+  v_spec:
+    affected_must_contain_call_to: yaml.load
+mutations:
+- id: vcnp_remove_yaml_load
+  target_justification: vulnerable_code_not_present
+  description: 'Rewrite every yaml.load call to yaml.safe_load (dropping any Loader=
+    kwarg). Postcondition: no yaml.load call remains in the AST; V_spec checks call-absent
+    on cg(P'').'
+- id: vcniep_dead_guard
+  target_justification: vulnerable_code_not_in_execute_path
+  description: 'Wrap every statement containing yaml.load in `if False:`. Postcondition:
+    the call remains in the AST but is dominated by a statically-false predicate;
+    V_spec checks every location call sits under a False-guard.'
+- id: vccnbca_constant_arg
+  target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+  description: 'Replace every positional argument of every yaml.load call with the
+    byte literal b''''. Postcondition: every location call takes only constant arguments,
+    so no taint path from an external source reaches the location; V_spec checks all
+    args are literals.'
+app:
+  source: tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/
+  lockfile: tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/requirements.lock
+  library_pin: pyyaml==5.3.1
+  system_deps: []

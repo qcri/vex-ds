@@ -12,8 +12,9 @@
 # from the repo root:
 #   docker build -f docker/harness.Dockerfile -t vexds-harness:base .
 #
-# Refresh after changing pipeline code:
-#   docker rmi vexds-harness:base
+# The framework builds and tags it itself (vexds-harness:base-py<ver>-v<version>,
+# see sandbox/docker.py). Refresh after changing framework code:
+#   docker rmi vexds-harness:base-py3.11-v0-2-0
 #
 # The interpreter is parameterized: `--build-arg PYVER=3.14` selects the base
 # python. The Docker-backed construction sandbox (dockersandbox.py) builds one
@@ -32,8 +33,7 @@ WORKDIR /opt/vex-ds
 # CodeQL bundle (CLI + the codeql/python-all std pack): backs the V_stat
 # "codeql" engine -- the taint-REACHABILITY analyzer used for transitive seeds
 # (a tainted path app.py -> M -> L.c.loc across package boundaries), and the
-# tool-disjoint re-labeler (tools/relabel-rules/codeql/RelabelTaint.ql, which
-# `import python` and depends on codeql/python-all). The *bundle* (not the bare
+# tool-disjoint re-labeler (which `import python` and depends on codeql/python-all). The *bundle* (not the bare
 # CLI) ships the precompiled Python pack, so `codeql query run` resolves the
 # query's dependency without a network fetch at analysis time. Pinned for
 # re-verifiability (the re-labeler records the CLI version in its ruleset_hash).
@@ -56,17 +56,9 @@ ENV PATH="/opt/codeql:${PATH}"
 # re-labeler image so in-container V_stat and the re-labeler agree.
 ARG SEMGREP_VERSION=1.161.0
 COPY pyproject.toml ./
-COPY pipeline ./pipeline
+COPY src ./src
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -e . "semgrep==${SEMGREP_VERSION}"
 
-# The CodeQL taint query the V_stat "codeql" engine runs. verify._v_stat_codeql
-# resolves it at <repo_root>/tools/vstat-rules/codeql (parents[2] of verify.py
-# == /opt/vex-ds in-container), so it MUST be present in the image for the
-# in-container V_stat to find it. (PR #7 review A4 split the CONSTRUCTION query
-# out of tools/relabel-rules into tools/vstat-rules so it can't be mistaken for
-# an independent re-labeler -- both dirs are copied: vstat-rules for in-container
-# V_stat, relabel-rules for any in-image re-labeler tooling.) Last layer so it
-# never invalidates the codeql bundle download above.
-COPY tools/vstat-rules ./tools/vstat-rules
-COPY tools/relabel-rules ./tools/relabel-rules
+# The CodeQL and Semgrep rule files ship inside the package
+# (src/vexds/resources/rules/), so the COPY src above already includes them.

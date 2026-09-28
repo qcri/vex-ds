@@ -1,0 +1,815 @@
+"""V_spec: libcst structural checks, the shared taint set, Xi_cwe sanitizers and call matching.
+
+Split out of the former single verify.py; see vexds.verify for the full contract.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+import libcst as cst
+import yaml
+from vexds.spec.models import VSpecSpec, VexJustification
+
+
+if TYPE_CHECKING:
+    from vexds.spec.models import Seed
+
+
+# --------------------------------------------------------------------------
+# V_spec -- AST-level structural check
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class VSpecResult:
+    ok: bool
+    location_calls_found: int
+    detail: str
+
+
+def _receiver_maps(tree: cst.Module) -> tuple[dict[str, str], dict[str, str]]:
+    """Pre-scan a module for the two receiver-resolution maps the sink matcher
+    (`_call_matches`) uses:
+
+      * alias_to_module : ``import X as Y``  -> {Y: X}   (so ``Y.load`` resolves to ``X.load``)
+      * var_to_class    : ``v = Head(...)``  -> {v: Head} (so ``v.attr`` resolves to
+                          ``Head.attr`` -- an instance-method call via a local var)
+
+    Aliases are scoped to top-level imports (order-independent; ignores
+    function-local rebindings). Constructor vars are collected tree-wide but only
+    for single-name ``v = Name(...)`` assignments -- a cheap local heuristic, no
+    general data-flow.
+    """
+    alias_to_module: dict[str, str] = {}
+    for stmt in tree.body:
+        if not isinstance(stmt, cst.SimpleStatementLine):
+            continue
+        for line in stmt.body:
+            if isinstance(line, cst.Import):
+                for alias in line.names:
+                    if (
+                        alias.asname is not None
+                        and isinstance(alias.name, cst.Name)
+                        and isinstance(alias.asname.name, cst.Name)
+                    ):
+                        alias_to_module[alias.asname.name.value] = alias.name.value
+
+    var_to_class: dict[str, str] = {}
+
+    class _Assigns(cst.CSTVisitor):
+        def visit_Assign(self, node: cst.Assign) -> None:
+            if (
+                len(node.targets) == 1
+                and isinstance(node.targets[0].target, cst.Name)
+                and isinstance(node.value, cst.Call)
+                and isinstance(node.value.func, cst.Name)
+            ):
+                var_to_class[node.targets[0].target.value] = node.value.func.value
+
+    tree.visit(_Assigns())
+    return alias_to_module, var_to_class
+
+
+def _call_matches_symbol(
+    func: cst.BaseExpression,
+    target: str,
+    alias_to_module: dict[str, str],
+    var_to_class: dict[str, str],
+) -> bool:
+    """Whether `func` resolves to the single dotted symbol `target`.
+
+    Matched forms for a two-part ``Head.attr`` target:
+      Head.attr(...)        module fn / classmethod on the class name
+      alias.attr(...)       ``import Head as alias``
+      v.attr(...)           ``v = Head(...)`` then ``v.attr(...)``  (instance via var)
+      Head(...).attr(...)   instance method on a fresh object       (instance chain)
+    plus bare ``attr(...)`` (after ``from mod import attr``). Instance forms are
+    gated on the receiver resolving to ``Head`` -- an unrelated ``foo.attr(...)``
+    is NOT matched, so module/classmethod checks are not loosened.
+
+    A many-part dotted symbol (``pkg.mod.Cls.method`` -- the fully-qualified shape
+    a ``reach_via`` wrapper is declared as) is resolved by its LAST two components
+    (``Cls.method``): an app references an imported wrapper by that local shape,
+    never by its full package path. For the two-part targets every existing seed
+    uses, ``parts[-2]`` is ``parts[0]`` so behaviour is byte-identical.
+    """
+    parts = target.split(".")
+    last = parts[-1]
+    head = parts[-2] if len(parts) >= 2 else None
+    if isinstance(func, cst.Attribute) and func.attr.value == last and head is not None:
+        base = func.value
+        if isinstance(base, cst.Name):
+            resolved = alias_to_module.get(base.value) or var_to_class.get(base.value) or base.value
+            return resolved == head
+        if isinstance(base, cst.Call) and isinstance(base.func, cst.Name):
+            return base.func.value == head
+        return False
+    if isinstance(func, cst.Name):
+        return func.value == last
+    return False
+
+
+def _call_matches(
+    func: cst.BaseExpression,
+    target: str,
+    alias_to_module: dict[str, str],
+    var_to_class: dict[str, str],
+    reach_via: tuple[str, ...] | list[str] = (),
+) -> bool:
+    """THE single source of truth for "is this Call.func a call to the sink
+    `target` (dotted ``c.loc``)". Shared by V_spec (`_all_location_calls`) and Mut
+    (`mutate._matches_location`) so the two can NEVER drift.
+
+    `reach_via` (default empty -> unchanged behaviour) carries the seed's
+    transitive wrapper symbol(s): when the CVE'd sink lives 1+ hops down the dep
+    graph, app.py calls ``M.wrapper`` rather than ``L.c.loc``, so a call to any
+    reach_via symbol is ALSO counted as a call to the sink. This is Option A of
+    the transitive handoff -- an alias that lets the cheap-AST V_spec (and the
+    mutator, which shares this matcher) treat the wrapper call site as the sink
+    site. See `_call_matches_symbol` for the per-symbol matched call forms.
+    """
+    if _call_matches_symbol(func, target, alias_to_module, var_to_class):
+        return True
+    for wrapper in reach_via:
+        if _call_matches_symbol(func, wrapper, alias_to_module, var_to_class):
+            return True
+    return False
+
+
+def _all_location_calls(
+    tree: cst.Module, target: str, reach_via: tuple[str, ...] | list[str] = ()
+) -> list[cst.Call]:
+    """Return every Call node whose dotted-name resolves to `target` (or, in
+    transitive mode, to any `reach_via` wrapper symbol), using the shared matcher
+    (`_call_matches`) + pre-scan (`_receiver_maps`) that mutate.py also uses. See
+    `_call_matches` for the matched call forms.
+    """
+    alias_to_module, var_to_class = _receiver_maps(tree)
+    found: list[cst.Call] = []
+
+    class _V(cst.CSTVisitor):
+        def visit_Call(self, call: cst.Call) -> None:
+            if _call_matches(call.func, target, alias_to_module, var_to_class, reach_via):
+                found.append(call)
+
+    tree.visit(_V())
+    return found
+
+
+def _defines_function(tree: cst.Module, name: str) -> bool:
+    """True iff the module defines a `def name(...)` (at any nesting, incl. a
+    method inside a class)."""
+    class _V(cst.CSTVisitor):
+        def __init__(self) -> None:
+            self.found = False
+
+        def visit_FunctionDef(self, node: cst.FunctionDef) -> None:
+            if node.name.value == name:
+                self.found = True
+
+    v = _V()
+    tree.visit(v)
+    return v.found
+
+
+def resolve_wrapper_file(seed: "Seed", root: Path) -> tuple[str, str] | None:
+    """Locate the transitive wrapper file (M) that makes the real sink call.
+
+    For a transitive (P->M->L) seed, app.py (P) only calls the wrapper package
+    M via `location.reach_via`; the actual `location.fq_call` (e.g. yaml.load)
+    lives inside M. This finds M's source file under `root` (the sandbox workdir
+    or the fixture dir -- same logic, different root), returning
+    `(path-relative-to-root, file-content)`, or None for a non-transitive seed /
+    when the wrapper package cannot be found.
+
+    Primary anchor: the file that DEFINES the reach_via leaf function (e.g.
+    `def parse_config`). This is MUTATION-INVARIANT -- a `vulnerable_code_not_present`
+    mutant rewrites the sink call away (yaml.load -> yaml.safe_load), so anchoring
+    on the sink would fail to locate M once mutated (and V_spec would wrongly fall
+    back to app.py and reject a correctly-mutated sample). The wrapper function's
+    NAME is untouched by any mutation, so it is a stable anchor. Falls back to a
+    direct-sink search for wrappers whose entry symbol isn't a plain `def`.
+    """
+    loc = seed.cve.location
+    if seed.app is None or not loc.transitive or not loc.reach_via:
+        return None
+    parts = loc.reach_via[0].split(".")
+    pkg, leaf = parts[0], parts[-1]
+    pkg_dir = Path(root) / pkg
+    if not pkg_dir.is_dir():
+        return None
+    sink_fallback: tuple[str, str] | None = None
+    for py in sorted(pkg_dir.rglob("*.py")):
+        try:
+            content = py.read_text()
+            tree = cst.parse_module(content)
+        except (OSError, UnicodeDecodeError, cst.ParserSyntaxError):
+            continue
+        if _defines_function(tree, leaf):
+            return py.relative_to(root).as_posix(), content
+        if sink_fallback is None and _all_location_calls(tree, loc.fq_call):
+            sink_fallback = (py.relative_to(root).as_posix(), content)
+    return sink_fallback
+
+
+def _ancestors_contain_false_guard(tree: cst.Module, call: cst.Call) -> bool:
+    """True iff the given Call node sits inside the *body* of an `if False:`.
+
+    Counts only the body branch, NOT the orelse/else branch -- calls in the
+    else branch of `if False:` are live, not dead. We hook into libcst's
+    per-attribute visitors `visit_If_body` / `leave_If_body` so the depth
+    counter only ticks while traversing the body subtree of an `If(False)`.
+    """
+    target_id = id(call)
+
+    class _V(cst.CSTVisitor):
+        def __init__(self) -> None:
+            super().__init__()
+            self.depth_under_false = 0
+            self.found_under_false = False
+
+        @staticmethod
+        def _is_false_test(node: cst.If) -> bool:
+            return isinstance(node.test, cst.Name) and node.test.value == "False"
+
+        def visit_If_body(self, node: cst.If) -> None:
+            if self._is_false_test(node):
+                self.depth_under_false += 1
+
+        def leave_If_body(self, node: cst.If) -> None:
+            if self._is_false_test(node):
+                self.depth_under_false -= 1
+
+        def visit_Call(self, node: cst.Call) -> None:
+            if id(node) == target_id and self.depth_under_false > 0:
+                self.found_under_false = True
+
+    v = _V()
+    tree.visit(v)
+    return v.found_under_false
+
+
+# Shell sinks whose danger is the `shell=True` keyword, not the callable.
+# For these, `vulnerable_code_not_present` neutralizes the shell (shell=False +
+# shlex.split) rather than removing the callable, so the structural
+# postcondition is "no call to the sink still carries shell=True" -- NOT
+# "the callable is gone". (Mirrors mutate._SHELL_SINKS.)
+_SHELL_SINKS = {"subprocess.run", "subprocess.Popen"}
+
+# Keyword-gated sinks: danger is the PRESENCE of a keyword arg (e.g. picklefile=),
+# not the callable. vcnp drops the keyword, vcca makes its value constant. So the
+# vcnp structural postcondition is "no call still carries the gate keyword", and
+# vcca requires the gate keyword's value to be constant. (Mirrors mutate._GATED_SINKS.)
+_GATED_SINKS = {"yacc.yacc": "picklefile"}
+
+
+def _call_has_kwarg(call: cst.Call, name: str) -> bool:
+    return any(
+        isinstance(a.keyword, cst.Name) and a.keyword.value == name
+        for a in call.args
+    )
+
+
+def _call_has_shell_true(call: cst.Call) -> bool:
+    for arg in call.args:
+        if (
+            arg.keyword is not None
+            and isinstance(arg.keyword, cst.Name)
+            and arg.keyword.value == "shell"
+            and isinstance(arg.value, cst.Name)
+            and arg.value.value == "True"
+        ):
+            return True
+    return False
+
+
+def _fluent_constructor(call: cst.Call) -> cst.Call | None:
+    """For a fluent instance sink `Head(...).method(...)`, return the `Head(...)`
+    constructor Call (whose args carry the adversary input), else None.
+
+    For a fluent instance sink the adversary-controlled data enters at the
+    CONSTRUCTOR, not the sink method -- e.g. `Prompt(body).text()` (positional)
+    or `Prompter(template_text=body).render()` (keyword). The sink method
+    (`.text()`, `.render()`) is often arg-less, so the vcca / V_spec constant
+    check must also look at the constructor's args, or it trivially "passes"
+    while the taint survives.
+    """
+    f = call.func
+    if isinstance(f, cst.Attribute) and isinstance(f.value, cst.Call):
+        return f.value
+    return None
+
+
+def _arg_value_is_constant(v: cst.BaseExpression) -> bool:
+    """True iff `v` is a literal constant.
+
+    Literals accepted: SimpleString (bytes come through as SimpleString with a
+    leading 'b'), Integer, Float, Imaginary, Name 'True'/'False'/'None'.
+    F-strings are conservatively rejected (they may interpolate taint).
+    """
+    if isinstance(v, (cst.SimpleString, cst.Integer, cst.Float, cst.Imaginary)):
+        return True
+    if isinstance(v, cst.Name) and v.value in ("True", "False", "None"):
+        return True
+    return False
+
+
+def _call_args_all_constant(call: cst.Call, gate_kwarg: str | None = None) -> bool:
+    """True iff the location call takes only constant-literal adversary inputs.
+
+    Checks the sink call's own POSITIONAL args (keyword args on the sink call are
+    treated as config, not taint, matching the original behaviour), AND -- when
+    the sink is a fluent instance call `Head(...).method()` -- the CONSTRUCTOR's
+    positional AND keyword arg values, because that is where the adversary input
+    actually enters for such sinks. For a keyword-gated sink, the declared
+    `gate_kwarg` value (e.g. `picklefile=`) also carries taint and must be
+    constant.
+    """
+    for arg in call.args:
+        if arg.keyword is not None:
+            if gate_kwarg and isinstance(arg.keyword, cst.Name) and arg.keyword.value == gate_kwarg:
+                if not _arg_value_is_constant(arg.value):
+                    return False
+            continue  # other keyword args on the sink call are config, not taint
+        if not _arg_value_is_constant(arg.value):
+            return False
+    ctor = _fluent_constructor(call)
+    if ctor is not None:
+        for arg in ctor.args:
+            if not _arg_value_is_constant(arg.value):
+                return False
+    return True
+
+
+# --------------------------------------------------------------------------
+# Taint set -- shared by Mut and V_spec
+# --------------------------------------------------------------------------
+#
+# Lives here, not in mutate.py, for the same anti-drift reason as `_call_matches`:
+# the constant-arg / sanitize mutations and their V_spec postconditions must agree
+# about which names carry adversary data, or Mut can neutralize an argument the
+# oracle never looks at (and vice versa). mutate.py re-exports both names.
+
+
+def _names_in(node: cst.CSTNode) -> set[str]:
+    """Every bare Name referenced anywhere under `node`."""
+    found: set[str] = set()
+
+    class _V(cst.CSTVisitor):
+        def visit_Name(self, n: cst.Name) -> None:
+            found.add(n.value)
+
+    node.visit(_V())
+    return found
+
+
+def _tainted_names(tree: cst.Module) -> set[str]:
+    """Names carrying data derived from a function parameter -- the wrapper's
+    untrusted input is its parameter(s). Seed the set with every function
+    parameter, then propagate through `x = <expr>` whenever the RHS references
+    an already-tainted name, to a fixpoint."""
+    tainted: set[str] = set()
+
+    class _Params(cst.CSTVisitor):
+        def visit_Param(self, node: cst.Param) -> None:
+            tainted.add(node.name.value)
+
+    tree.visit(_Params())
+
+    assigns: list[tuple[set[str], set[str]]] = []
+
+    class _Assigns(cst.CSTVisitor):
+        def visit_Assign(self, node: cst.Assign) -> None:
+            targets: set[str] = set()
+            for t in node.targets:
+                targets |= _names_in(t.target)
+            assigns.append((targets, _names_in(node.value)))
+
+    tree.visit(_Assigns())
+
+    changed = True
+    while changed:
+        changed = False
+        for targets, rhs in assigns:
+            if rhs & tainted and not targets <= tainted:
+                tainted |= targets
+                changed = True
+    return tainted
+
+
+# --------------------------------------------------------------------------
+# Xi_cwe -- curated sanitizer sets (resources/xi_cwe.yaml)
+# --------------------------------------------------------------------------
+
+
+def dotted_expr(node: cst.BaseExpression) -> str | None:
+    """`a.b.c` for a Name/Attribute chain; None for anything else."""
+    parts: list[str] = []
+    cur: cst.BaseExpression = node
+    while isinstance(cur, cst.Attribute):
+        parts.append(cur.attr.value)
+        cur = cur.value
+    if not isinstance(cur, cst.Name):
+        return None
+    parts.append(cur.value)
+    return ".".join(reversed(parts))
+
+
+@lru_cache(maxsize=1)
+def load_xi_cwe() -> dict:
+    """Parse resources/xi_cwe.yaml. Cached; returns {} when the file is absent."""
+    try:
+        from vexds.paths import RESOURCES
+        path = RESOURCES / "xi_cwe.yaml"
+    except Exception:
+        return {}
+    if not path.is_file():
+        return {}
+    return yaml.safe_load(path.read_text()) or {}
+
+
+def sanitizers_for(cwes: list[str] | tuple[str, ...], language: str = "python") -> list[str]:
+    """Every Xi_cwe sanitizer symbol declared for any of `cwes`, in order.
+
+    A CWE with no entry contributes nothing. An empty result is the signal that
+    `inline_mitigations_already_exist` has no curated mitigation for this seed --
+    which is a REFUSAL to mutate, not a licence to invent one (see mutate.py).
+    """
+    xi = load_xi_cwe()
+    out: list[str] = []
+    for cwe in cwes:
+        for sym in (xi.get(cwe) or {}).get(language, []) or []:
+            if sym not in out:
+                out.append(sym)
+    return out
+
+
+def _is_sanitizer_call(value: cst.BaseExpression, sanitizers: list[str]) -> bool:
+    """Whether `value` is a call to one of `sanitizers`.
+
+    Matches the dotted form (`shlex.quote(x)`) and the bare last segment
+    (`quote(x)` after `from shlex import quote`).
+    """
+    if not isinstance(value, cst.Call):
+        return False
+    name = dotted_expr(value.func)
+    if name is None:
+        return False
+    for s in sanitizers:
+        if name == s or name.split(".")[-1] == s.split(".")[-1]:
+            return True
+    return False
+
+
+def _tainted_arg_positions(call: cst.Call, tainted: set[str],
+                           gate_kwarg: str | None = None) -> list[cst.Arg]:
+    """The args of `call` (and of its fluent constructor) that carry taint in the
+    UNMUTATED shape: a bare Name in the taint set, or the declared gate kwarg."""
+    out: list[cst.Arg] = []
+    for arg in call.args:
+        if gate_kwarg and isinstance(arg.keyword, cst.Name) and arg.keyword.value == gate_kwarg:
+            out.append(arg)
+        elif isinstance(arg.value, cst.Name) and arg.value.value in tainted:
+            out.append(arg)
+    ctor = _fluent_constructor(call)
+    if ctor is not None:
+        for arg in ctor.args:
+            if isinstance(arg.value, cst.Name) and arg.value.value in tainted:
+                out.append(arg)
+    return out
+
+
+def _all_taint_positions_sanitized(call: cst.Call, tree: cst.Module,
+                                   sanitizers: list[str],
+                                   gate_kwarg: str | None = None) -> tuple[bool, int]:
+    """IMAE postcondition for one call site.
+
+    True iff (a) at least one argument position is a call to an Xi_cwe sanitizer,
+    and (b) NO argument position still passes raw taint (a bare Name in the taint
+    set, or an unsanitized gate kwarg). Returns (ok, n_sanitized).
+
+    Condition (b) is what makes this a path property rather than mere presence:
+    a sanitizer applied to an unrelated variable leaves the tainted position bare
+    and fails.
+    """
+    tainted = _tainted_names(tree)
+    positions: list[cst.Arg] = list(call.args)
+    ctor = _fluent_constructor(call)
+    if ctor is not None:
+        positions += list(ctor.args)
+
+    n_sanitized = 0
+    for arg in positions:
+        is_gate = bool(gate_kwarg) and isinstance(arg.keyword, cst.Name) \
+            and arg.keyword.value == gate_kwarg
+        if _is_sanitizer_call(arg.value, sanitizers):
+            n_sanitized += 1
+            continue
+        if isinstance(arg.value, cst.Name) and arg.value.value in tainted:
+            return False, n_sanitized      # raw taint still reaches the sink
+        if is_gate and not _arg_value_is_constant(arg.value):
+            return False, n_sanitized
+    return n_sanitized > 0, n_sanitized
+
+
+# --------------------------------------------------------------------------
+# component_not_present -- structural helpers
+# --------------------------------------------------------------------------
+
+
+def _guarded_import_names(tree: cst.Module, module: str) -> set[str]:
+    """Names bound by an import of `module` that sits inside a
+    `try: ... except ImportError: ...` block -- i.e. the optional-dependency
+    pattern `component_not_present` requires."""
+    bound: set[str] = set()
+
+    class _V(cst.CSTVisitor):
+        def visit_Try(self, node: cst.Try) -> None:
+            handles_import_error = any(
+                h.type is not None and (dotted_expr(h.type) or "").endswith("ImportError")
+                for h in node.handlers
+            )
+            if not handles_import_error:
+                return
+            for stmt in node.body.body:
+                if not isinstance(stmt, cst.SimpleStatementLine):
+                    continue
+                for small in stmt.body:
+                    if isinstance(small, cst.ImportFrom):
+                        mod = dotted_expr(small.module) if small.module is not None else None
+                        if mod is None or not (mod == module or mod.startswith(module + ".")
+                                               or module.startswith(mod + ".")):
+                            continue
+                        if isinstance(small.names, cst.ImportStar):
+                            continue
+                        for alias in small.names:
+                            bound.add((alias.asname.name.value
+                                       if alias.asname is not None
+                                       and isinstance(alias.asname.name, cst.Name)
+                                       else alias.name.value))
+                    elif isinstance(small, cst.Import):
+                        for alias in small.names:
+                            name = dotted_expr(alias.name) or ""
+                            if not (name == module or name.startswith(module + ".")):
+                                continue
+                            bound.add(alias.asname.name.value
+                                      if alias.asname is not None
+                                      and isinstance(alias.asname.name, cst.Name)
+                                      else name.split(".")[0])
+
+    tree.visit(_V())
+    return bound
+
+
+def _absence_guarded(tree: cst.Module, call: cst.Call, names: set[str]) -> bool:
+    """Whether `call` sits under an `if <name> is not None:` for one of `names`."""
+    if not names:
+        return False
+    hit = [False]
+
+    class _V(cst.CSTVisitor):
+        def __init__(self) -> None:
+            super().__init__()
+            self.depth = 0
+
+        def visit_If(self, node: cst.If) -> None:
+            if _tests_not_none(node.test, names):
+                self.depth += 1
+
+        def leave_If(self, node: cst.If) -> None:
+            if _tests_not_none(node.test, names):
+                self.depth -= 1
+
+        def visit_Call(self, node: cst.Call) -> None:
+            if node is call and self.depth > 0:
+                hit[0] = True
+
+    tree.visit(_V())
+    return hit[0]
+
+
+def _tests_not_none(test: cst.BaseExpression, names: set[str]) -> bool:
+    """`<name> is not None` for one of `names`."""
+    if not isinstance(test, cst.Comparison):
+        return False
+    if not (isinstance(test.left, cst.Name) and test.left.value in names):
+        return False
+    return any(
+        isinstance(op.operator, cst.IsNot) and isinstance(op.comparator, cst.Name)
+        and op.comparator.value == "None"
+        for op in test.comparisons
+    )
+
+
+def _purl_project(purl: str) -> str | None:
+    """`pkg:pypi/ai-prompter` -> `ai-prompter`; None if unparseable."""
+    if not purl:
+        return None
+    tail = purl.split("/")[-1]
+    tail = tail.split("@")[0].split("?")[0]
+    return tail or None
+
+
+def manifest_mentions(manifest: str, library: str) -> bool:
+    """Whether a pinned-requirements manifest still declares `library`.
+
+    Compares on the PEP-503 normalized project name so `ai-prompter`,
+    `ai_prompter` and `AI.Prompter` are one library. Comments and options
+    (`--index-url`, hashes) are ignored.
+    """
+    want = _normalize_project(library)
+    for raw in manifest.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith("-"):
+            continue
+        name = line.split(";")[0]
+        for sep in ("==", ">=", "<=", "~=", "!=", ">", "<", "==="):
+            if sep in name:
+                name = name.split(sep)[0]
+                break
+        name = name.split("[")[0].strip()
+        if name and _normalize_project(name) == want:
+            return True
+    return False
+
+
+def _normalize_project(name: str) -> str:
+    import re
+    return re.sub(r"[-_.]+", "-", name).lower().strip()
+
+
+def v_spec(
+    source: str,
+    spec: VSpecSpec,
+    *,
+    expect_present: bool,
+    justification: VexJustification | None = None,
+    reach_via: tuple[str, ...] | list[str] = (),
+    cwes: tuple[str, ...] | list[str] = (),
+    manifest: str | None = None,
+    library: str | None = None,
+    location_module: str | None = None,
+) -> VSpecResult:
+    """Structural check on the AST.
+
+    Dispatches on the target justification when checking a not_affected
+    mutant; for affected samples it just verifies the location is reachable in
+    the AST (a call to `spec.affected_must_contain_call_to` exists).
+
+    `reach_via` (default empty -> unchanged) is the seed's transitive wrapper
+    alias: a call to any reach_via symbol in app.py is counted as a call to the
+    sink, so the structural postconditions (presence / dead-guard / constant-arg)
+    are checked at the wrapper call site. All downstream postcondition branches
+    below operate on the matched `location_calls`, so they are wrapper-aware for
+    free once the alias is threaded here.
+    """
+    try:
+        tree = cst.parse_module(source)
+    except cst.ParserSyntaxError as exc:
+        return VSpecResult(ok=False, location_calls_found=0, detail=f"parse error: {exc}")
+
+    target = spec.affected_must_contain_call_to
+    location_calls = _all_location_calls(tree, target, reach_via)
+    found = len(location_calls)
+
+    # affected: location must be present in the AST.
+    if expect_present:
+        ok = found > 0
+        detail = f"expected presence of `{target}`; found {found} call(s)"
+        return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+
+    # not_affected: dispatch on the justification's postcondition.
+    if justification == VexJustification.vulnerable_code_not_present or justification is None:
+        # Shell-aware: for a subprocess shell sink, vcnp neutralizes the
+        # `shell=True` keyword (shell=False + shlex.split) but KEEPS the
+        # callable, so the postcondition is "no location call still carries
+        # shell=True", not "callable absent".
+        if target in _SHELL_SINKS:
+            still_shell = [c for c in location_calls if _call_has_shell_true(c)]
+            ok = len(still_shell) == 0
+            detail = (
+                f"expected no `{target}` call to still carry shell=True; "
+                f"{len(still_shell)}/{found} call(s) still shell=True"
+            )
+            return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+        # Keyword-gated: vcnp drops the gate keyword (e.g. picklefile=) but KEEPS
+        # the callable, so the postcondition is "no call still carries the gate
+        # keyword", not "callable absent" (mirrors the shell branch).
+        if target in _GATED_SINKS:
+            gate = _GATED_SINKS[target]
+            still_gated = [c for c in location_calls if _call_has_kwarg(c, gate)]
+            ok = len(still_gated) == 0
+            detail = (
+                f"expected no `{target}` call to still carry `{gate}=`; "
+                f"{len(still_gated)}/{found} call(s) still gated"
+            )
+            return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+        ok = found == 0
+        detail = f"expected absence of `{target}`; found {found} call(s)"
+        return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+
+    if justification == VexJustification.vulnerable_code_not_in_execute_path:
+        if found == 0:
+            return VSpecResult(
+                ok=False,
+                location_calls_found=0,
+                detail=f"expected `{target}` present but dead-guarded; found 0 calls",
+            )
+        under_false = [c for c in location_calls if _ancestors_contain_false_guard(tree, c)]
+        ok = len(under_false) == found
+        detail = (
+            f"expected every `{target}` call to sit under `if False:`; "
+            f"{len(under_false)}/{found} satisfy"
+        )
+        return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+
+    if justification == VexJustification.vulnerable_code_cannot_be_controlled_by_adversary:
+        if found == 0:
+            return VSpecResult(
+                ok=False,
+                location_calls_found=0,
+                detail=f"expected `{target}` present with constant arg; found 0 calls",
+            )
+        gate = _GATED_SINKS.get(target)
+        constant_only = [c for c in location_calls if _call_args_all_constant(c, gate)]
+        ok = len(constant_only) == found
+        detail = (
+            f"expected every `{target}` call to take only constant args"
+            + (f" (incl. `{gate}=`)" if gate else "")
+            + f"; {len(constant_only)}/{found} satisfy"
+        )
+        return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+
+    if justification == VexJustification.inline_mitigations_already_exist:
+        # Xi_cwe sanitizer on every tainted argument position of the sink call.
+        # Presence of a sanitizer is NOT enough: any position still passing a raw
+        # tainted name fails, which is what makes this a path property (source ->
+        # sanitizer -> sink) rather than a symbol-presence check.
+        if found == 0:
+            return VSpecResult(
+                ok=False, location_calls_found=0,
+                detail=f"expected `{target}` present but sanitized; found 0 calls",
+            )
+        sanitizers = sanitizers_for(list(cwes))
+        if not sanitizers:
+            return VSpecResult(
+                ok=False, location_calls_found=found,
+                detail=(f"no Xi_cwe sanitizer declared for {list(cwes)}; "
+                        f"inline_mitigations_already_exist is not constructible "
+                        f"for this seed"),
+            )
+        gate = _GATED_SINKS.get(target)
+        sanitized = [c for c in location_calls
+                     if _all_taint_positions_sanitized(c, tree, sanitizers, gate)[0]]
+        ok = len(sanitized) == found
+        detail = (
+            f"expected every `{target}` call to receive its tainted arguments "
+            f"through a Xi_cwe sanitizer ({', '.join(sanitizers)}); "
+            f"{len(sanitized)}/{found} satisfy"
+        )
+        return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+
+    if justification == VexJustification.component_not_present:
+        # Three conjuncts. The manifest one is the actual CISA claim; the two
+        # structural ones are what keeps the program runnable and honest about it,
+        # so a CNP mutant is never admitted merely because it crashed on import.
+        problems: list[str] = []
+        if manifest is not None and library:
+            if manifest_mentions(manifest, library):
+                problems.append(f"manifest still declares `{library}`")
+        elif manifest is None:
+            problems.append("no manifest supplied to check")
+        guarded_names = _guarded_import_names(tree, location_module or "") \
+            if location_module else set()
+        if location_module and not guarded_names:
+            problems.append(
+                f"import of `{location_module}` is not wrapped in "
+                f"try/except ImportError"
+            )
+        if found:
+            unguarded = [c for c in location_calls
+                         if not _absence_guarded(tree, c, guarded_names)]
+            if unguarded:
+                problems.append(
+                    f"{len(unguarded)}/{found} `{target}` call(s) not dominated by "
+                    f"an `is not None` absence guard"
+                )
+        ok = not problems
+        detail = (
+            f"expected `{library or target}` absent from the manifest with a guarded "
+            f"import and no unguarded call; "
+            + ("all conjuncts satisfied" if ok else "; ".join(problems))
+        )
+        return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+
+    # Unknown justification -- conservative fallback: absent.
+    ok = found == 0
+    return VSpecResult(
+        ok=ok,
+        location_calls_found=found,
+        detail=f"justification {justification.value if justification else '?'} has no specialized V_spec; defaulting to call-absent check",
+    )

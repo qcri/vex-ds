@@ -1,32 +1,19 @@
 # VEX-DS
 
-A methodology and reference implementation for constructing vulnerability
-benchmarks labeled by **VEX specification** — each sample carries an
-OpenVEX-conformant *status* and *justification* rather than a binary
-vulnerable/patched label.
+A framework that **generates vulnerability datasets labelled by VEX
+specification**: each sample carries an OpenVEX-conformant *status* and
+*justification* rather than a binary vulnerable/patched label. It also
+**evaluates VEX tools** (for example NVIDIA's NAT) against the datasets it builds.
 
-The current benchmark is built from **transitive** fixtures `P → M → L`: a
-consumer app `P` imports only a first-party wrapper `M`; `M` is the sole importer
-of the real, pinned, CVE-affected library `L`; `P` never imports `L` directly.
-Each admitted sample is verified by a three-role gate `V = V_spec ∧ V_stat ∧ V_dyn`
-and re-checked by a construction-disjoint re-labeler.
+Samples are built from **transitive** fixtures `P → M → L`: a consumer app `P`
+imports only a first-party wrapper `M`; `M` is the sole importer of the real,
+pinned, CVE-affected library `L`. Every admitted sample passes a three-role gate
+`V = V_spec ∧ V_stat ∧ V_dyn` and can be re-checked by a construction-disjoint
+re-labeler.
 
-> ### → The flow-of-record is [`wiki/raw/v3-docs/PIPELINE.md`](wiki/raw/v3-docs/PIPELINE.md)
-> Read it for the full picture: the `P→M→L` fixture, the LLM-synth construction
-> flow, the verifier (libcst V_spec / **CodeQL** V_stat / Docker V_dyn), the RQ
-> flows (RQ1–RQ4), the **Pysa** tool-disjoint re-labeler, the code map, and the
-> run cheat-sheet. *This README is a short intro; `PIPELINE.md` is authoritative.*
-
-> **Clean repository.** No dataset, seeds, fixture apps or hand-crafted examples are
-> committed here, so part of the test suite and `make example` fail until test fixtures
-> are added (see `wiki/index.md`, Open issues). Likewise, `datasets/` and
-> `results/` start empty and are filled by the pipeline. Agents: read [`AGENTS.md`](AGENTS.md)
-> and the shared wiki at [`wiki/index.md`](wiki/index.md). The paper lives in [`paper/`](paper/).
-
-> **Status:** alpha, methodology paper in preparation. Canonical dataset:
-> `datasets/rq1_llm_synth_final/` (10 transitive seeds, N=117). V_dyn/V_stat/V_spec
-> are technique-neutral evidential roles; this repo provides one instantiation
-> (PoC execution, CodeQL boundary query, libcst) plus a Pysa re-labeler for κ.
+This repository ships **no dataset and no seeds**. A dataset is built from a seed
+set you provide. Agents: read [`AGENTS.md`](AGENTS.md) and the shared wiki at
+[`wiki/index.md`](wiki/index.md). The paper lives in [`paper/`](paper/).
 
 ## Why
 
@@ -43,26 +30,82 @@ VEX-justification granularity. VEX-DS targets that gap.
 ## Quick start
 
 ```bash
-make venv          # create .venv-host and install pipeline + pytest
-make test          # offline tests (no API key, ~seconds)
-make example       # BROKEN in this clean repo: its hand-crafted program was removed
-                   # (skips Synth, NO API key required)
+make venv          # .venv-host with an editable install of vexds
+make test          # offline tests (seconds)
+make test-slow     # all tests, including Docker sandbox builds
+.venv-host/bin/vexds --help
 ```
 
-The LLM-driven Synth stage needs an LLM backend configured in a `.env` at the
-repo root (template: `.env.example`; Azure OpenAI or any OpenAI-compatible
-endpoint via `OPENAI_BASE_URL`). Then, for the full transitive build + evaluation:
+The LLM-driven synthesis needs a `.env` at the repo root (template:
+`.env.example`; Azure OpenAI or any OpenAI-compatible endpoint). Verification
+runs in Docker; the harness image carries the CodeQL CLI and is built on first use.
+
+## Build a dataset from your own seeds
+
+Put the dataset's inputs together, for example:
+
+```
+datasets/<name>/spec/seeds/<seed>.yaml      # one file per CVE seed
+datasets/<name>/spec/apps/<app>/            # a transitive seed's committed app, if any
+```
+
+A seed's `app.source` and `app.lockfile` resolve against the repo root (for
+example `datasets/<name>/spec/apps/<app>/`), or may be absolute.
+`tests/fixtures/seeds/` has working examples of both a direct and a transitive seed.
 
 ```bash
-make rq1-transitive RQ1_OUT=datasets/rq1_llm_synth_final   # construct D (LLM synth + gate)
-make pysa-relabel   PYSA_DATASET=datasets/rq1_llm_synth_final   # tool-disjoint re-labeler -> κ
-make rq2            RQ2_DATASET=datasets/rq1_llm_synth_final   # score a VEX generator (NAT)
-make rq3            RQ3_DATASET=datasets/rq1_llm_synth_final   # obfuscation robustness
+vexds build --seeds-dir datasets/<name>/spec/seeds --out datasets/<name>               # stage committed apps
+vexds build --seeds-dir datasets/<name>/spec/seeds --out datasets/<name> --synthesize  # LLM writes P->M->L
+vexds report rq1 --dataset datasets/<name>        # table + FROZEN.json
+vexds relabel pysa --dataset datasets/<name>      # independent re-labeler + kappa
+vexds score --dataset datasets/<name> --generator nat-glm   # score a VEX tool (configs/generators.yml)
 ```
 
-External services per stage and replay-only (from the shipped DB) commands are in
-[`wiki/raw/v3-docs/PIPELINE.md` §5](wiki/raw/v3-docs/PIPELINE.md). `make rq1` (no `-transitive`) rebuilds
-the legacy **direct-import** cohort.
+`--seeds a,b` picks seeds by id or by path; without it every seed in `--seeds-dir`
+is built. `make build SEEDS_DIR=... DATASET=...` does the same through the Makefile.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `vexds build`, `vexds reaggregate` | Build a dataset; recompute its build metrics |
+| `vexds run` | One pass over one seed (direct-import path) |
+| `vexds relabel direct\|pysa\|pysa-report\|validity-table` | Independent re-labelers and label validity |
+| `vexds score` | Score a VEX generator over a dataset |
+| `vexds report rq1\|rq2\|rq3\|rq3-flips\|realism` | Metrics and tables from a dataset |
+| `vexds nat plan\|preflight\|up\|down\|run\|inputs` | The NAT generator's Docker stack |
+| `vexds db stats\|programs\|show`, `vexds replay` | Inspect the store; re-run a stored program in Docker |
+
+Each command forwards its options to the module that implements it, so
+`vexds <command> --help` lists them.
+
+## Repository layout
+
+```
+src/vexds/
+  cli/         the `vexds` command
+  spec/        seed schema and loader
+  build/       synth, synth_transitive, mutate, obfuscate, writer, build driver
+  verify/      the gate: spec.py (V_spec), stat.py (V_stat), dyn.py (V_dyn), gate.py
+  sandbox/     venv and Docker sandboxes
+  store/       SQLite index, program store, Docker replay
+  relabel/     tool-disjoint re-labelers (Semgrep/OpenGrep, Pysa)
+  evaluate/    generators/ (NAT, one-shot LLM, OSV-Scanner), score, metrics/, stats
+  resources/   CWE tables, CISA mapping, CodeQL and Semgrep rules (packaged data)
+  paths.py     repo-root and resources anchors
+configs/       generators.yml (which VEX tools to score), nat/ (compose + env)
+docker/        harness image (V_dyn/V_stat sandbox), re-labeler image
+third_party/   NVIDIA vulnerability-analysis blueprint (git submodule)
+tests/         unit/, integration/, fixtures/
+datasets/      built datasets (git-ignored)
+results/       curated results (git-ignored)
+wiki/          shared LLM-maintained knowledge base; raw/v3-docs holds the old docs
+handoff/       open handoffs between agents and sessions
+paper/         the methodology paper
+```
+
+The flow of record from v3 is `wiki/raw/v3-docs/PIPELINE.md`. Its paths predate
+this layout; the wiki page `decisions/2026-09-27-src-layout` maps old paths to new.
 
 ## Transformations implemented
 
@@ -81,34 +124,19 @@ the app's call so the PoC no longer triggers:
 | `rename_locals` | rename params / local assigns to deterministic aliases (module names + attribute heads untouched) |
 | `alias_imports` | rewrite `import X` → `import X as <alias>` and `X.foo()` → `<alias>.foo()` |
 
-## Repository layout (short)
-
-```
-pipeline/vexds/   # the pipeline: synth_transitive, verify (V), mutate, obfuscate, writer, db, sandbox
-experiments/      # RQ harness: run_rq1 (--synthesize), run_rq2, rq1_table, rq2/rq3_metrics, rq3_flips, pysa_relabel, stats
-seeds/            # no seeds shipped; only the CWE taxonomy files the verifier reads
-datasets/         # constructed benchmarks (empty here, git-ignored)
-results/          # per-RQ results (empty here, git-ignored)
-wiki/             # shared LLM-maintained knowledge base (start at wiki/index.md)
-handoff/          # open handoffs between agents / sessions
-paper/            # the methodology paper
-wiki/raw/v3-docs/  # old docs, kept as wiki sources
-docker/           # sandbox image for V_dyn
-```
-
-Full code map (module-by-module, new/changed flags): [`wiki/raw/v3-docs/PIPELINE.md` §6](wiki/raw/v3-docs/PIPELINE.md).
-
 ## Known limitations
 
-- **`sink_recipe` is human-authored** — the one fact CVE metadata can't convey (the
+- **`sink_recipe` is human-authored**: the one fact CVE metadata cannot convey (the
   exact real-library call form) is supplied per seed; the rest of the closure is
   LLM-generated. See `wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md`.
-- **2 of 10 seeds are V_stat-advisory** (monai, snorkel): their exploit is
-  file-mediated deserialization, which no in-process static taint (CodeQL *or*
-  Pysa) can follow — admission = `V_spec ∧ V_dyn`, V_stat recorded but non-gating.
-- **Synth (LLM) and generator scoring (NAT) are stochastic** — from-scratch runs
-  yield *a* valid dataset, not a byte-identical one; the shipped `vexds.db` is the
-  frozen artifact and all tables/κ replay from it deterministically.
+- **File-mediated sinks are V_stat-advisory**: no in-process static taint (CodeQL
+  or Pysa) follows an exploit through a file, so such seeds declare
+  `v_stat.mode: advisory` and admission is `V_spec ∧ V_dyn`.
+- **Synth (LLM) and generator scoring (NAT) are stochastic**: a from-scratch build
+  yields *a* valid dataset, not a byte-identical one. A dataset's `vexds.db` is the
+  frozen artifact, and every table and kappa replays from it deterministically.
+- **Docker images are cached by tag**: tags carry the framework version, so after
+  changing framework code remove the `*-v0-2-0` images to rebuild the in-container code.
 
 ## License
 
