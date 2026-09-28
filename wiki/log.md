@@ -31,3 +31,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - Fixed: synth costs on both rerun pages (the build used a $15/$75 placeholder; Opus 4.6 is $5/$25), stale SCHEMA examples.
 - Recorded the code follow-ups (replay base tag, required --dataset/--seeds-dir, cost default) in decisions/2026-09-27-src-layout; added the remaining items to index open issues.
 
+
+## [2026-09-28] ingest | real-app triage for issue 12 (py-reach results) | claude
+- Added raw/py-reach/2026-09-27-vex-bench-NOTES.md and sources/2026-09-28-real-app-triage.
+- VEX-Bench's 6 Python cases set aside (CWEs have no category or V_dyn witness); kubectl mcp_server route likely not controllable, minimal_wrapper route affected.
