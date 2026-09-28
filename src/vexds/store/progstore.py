@@ -17,7 +17,8 @@ into a BLOB column, each program lives under
         run_harness.py    -- in-container driver: reconstructs the seed/sandbox
                              and runs the real verify.py V = V_spec /\\ V_stat
                              /\\ V_dyn, printing the verdict as JSON
-        Dockerfile        -- `FROM vexds-harness:base`; `docker build`-able
+        Dockerfile        -- `FROM vexds-harness:base-py<ver>-<IMAGE_VERSION>`;
+                             `docker build`-able
 
     For a TRANSITIVE `app:` seed the context is instead self-contained over the
     whole closure: the wrapper package(s) M and the fixture's `poc.py` are staged
@@ -39,7 +40,7 @@ import shlex
 import shutil
 from pathlib import Path
 
-from vexds import IMAGE_VERSION
+from vexds.sandbox.docker import effective_pyver, harness_base_tag
 from vexds.spec.models import Seed, VexJustification
 
 
@@ -115,25 +116,26 @@ if __name__ == "__main__":
 '''
 
 
-# Per-program build context Dockerfile. The base (vexds-harness:base, built by
-# replay.ensure_base_image) carries the pipeline + analyzers; here we only add
-# the pinned vulnerable library, so the image reproduces the program's exact
-# runtime environment.
-# Replay base image; versioned so another framework version's image is never reused.
-REPLAY_BASE_IMAGE = f"vexds-harness:base-{IMAGE_VERSION}"
-
-DOCKERFILE = f"""\
-FROM {REPLAY_BASE_IMAGE}
-WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
-CMD ["python", "run_harness.py"]
-"""
+# Per-program build context Dockerfile. The base is the same per-interpreter
+# harness image the construction sandbox verified the program in
+# (sandbox.docker.harness_base_tag, built on demand by replay.ensure_base_image);
+# it carries the pipeline + analyzers, and here we only add the pinned
+# vulnerable library, so the image reproduces the program's exact runtime
+# environment.
+def _direct_dockerfile(base_image: str) -> str:
+    return (
+        f"FROM {base_image}\n"
+        "WORKDIR /app\n"
+        "COPY requirements.txt .\n"
+        "RUN pip install --no-cache-dir -r requirements.txt\n"
+        "COPY . .\n"
+        'CMD ["python", "run_harness.py"]\n'
+    )
 
 
 def _transitive_dockerfile(
     *,
+    base_image: str,
     system_deps: list[str],
     library_pin: str | None,
 ) -> str:
@@ -145,7 +147,7 @@ def _transitive_dockerfile(
     --no-deps: the lockfile is a full pip-freeze closure (every transitive dep
     already pinned), so install it verbatim without re-resolving (a frozen set
     can be un-resolvable by pip's resolver). Matches ensure_app_image."""
-    lines = [f"FROM {REPLAY_BASE_IMAGE}", "WORKDIR /app"]
+    lines = [f"FROM {base_image}", "WORKDIR /app"]
     if system_deps:
         deps = " ".join(shlex.quote(d) for d in system_deps)
         lines.append(
@@ -218,9 +220,13 @@ def build_harness_spec(
         if app is not None
         else None
     )
+    # The interpreter the Docker sandbox verified this program under; replay
+    # uses the same one.
+    pyver = effective_pyver(seed.library.python_version)
     return {
         "entry_point": _entry_point_filename(seed.synth.expected_entrypoint),
-        "runtime": REPLAY_BASE_IMAGE,
+        "runtime": harness_base_tag(pyver),
+        "python_version": pyver,
         "exposed_port": seed.synth.expected_port,
         "requirements": [f"{pkg}=={seed.library.version}"],
         "app_closure": closure,
@@ -289,7 +295,7 @@ def materialize(
     # leaf, which would import-fail or run under a different closure.
     if not _materialize_app_closure(pdir, harness):
         (pdir / "requirements.txt").write_text("\n".join(harness["requirements"]) + "\n")
-        (pdir / "Dockerfile").write_text(DOCKERFILE)
+        (pdir / "Dockerfile").write_text(_direct_dockerfile(harness["runtime"]))
 
     # Transitive fixtures (P -> M -> L): the vulnerable call lives in the wrapper
     # package M; app.py (P) only *imports* M. Persist M's first-party package(s)
@@ -351,6 +357,7 @@ def _materialize_app_closure(pdir: Path, harness: dict) -> bool:
     shutil.copy2(lock_src, pdir / "requirements.lock")
     (pdir / "Dockerfile").write_text(
         _transitive_dockerfile(
+            base_image=harness["runtime"],
             system_deps=list(closure.get("system_deps") or []),
             library_pin=closure.get("library_pin"),
         )

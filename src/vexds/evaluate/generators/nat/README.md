@@ -6,15 +6,18 @@ registry points it at (currently **GLM**). It replaces the old dependency on the
 author's external `Benchmark-POC` checkout.
 
 ```
-vexds/evaluate/generators/
-  registry.yml               which generators we score, and how (the "clean choosing")
+configs/
+  generators.yml             which generators we score, and how (the "clean choosing")
+  nat/
+    docker-compose.vexds.yml override: mounts <dataset>/nat_workspace into the container
+    .env.example             secrets template (copy to .env)
+third_party/
+  nat-vuln-analysis/         the NVIDIA blueprint (git submodule, pinned)
+src/vexds/evaluate/generators/
   registry.py                loader -> GeneratorSpec
   nat/
-    vuln-analysis/           the NVIDIA blueprint (git submodule, pinned)   [Phase 0]
     runner.py                NatDockerRunner: compose up + `nat run` per sample
-    docker-compose.vexds.yml override: mounts <dataset>/nat_workspace into the container
     layout.py                shared host/container path contract + scaffolding denylist
-    .env.example             secrets template (copy to .env)
 ```
 
 ## One-time setup
@@ -44,21 +47,21 @@ vexds/evaluate/generators/
 ## Run
 
 ```bash
-make nat-up                       # docker compose up -d --build (the GLM generator)
-make nat-smoke                    # score ONE canonical sample end-to-end
-make rq2 GEN=nat-glm              # full canonical sweep + metrics
-make rq3 GEN=nat-glm              # held-out sweep + paired flips + McNemar
+make nat-up DATASET=datasets/<name>              # docker compose up -d --build (the GLM generator)
+vexds score --dataset datasets/<name> --generator nat-glm --limit 1   # ONE canonical sample end-to-end
+make score DATASET=datasets/<name> GEN=nat-glm   # full canonical sweep + metrics
+make rq3 DATASET=datasets/<name> GEN=nat-glm     # held-out sweep
 ```
 
 Under the hood each sample is:
-`vexds/evaluate/inputs.py` stages a clean copy of the program →
+`src/vexds/evaluate/inputs.py` stages a clean copy of the program →
 `NatDockerRunner` runs `docker compose exec vuln-analysis nat run
 --config_file=configs/config.yml --input_file=data/vexds/_inputs/<sid>.json` →
 parses `.tmp/output.json` → applies the frozen CISA mapping → records the verdict.
 
 To see the exact commands without running anything:
 ```bash
-vexds nat plan --generator nat-glm
+vexds nat plan --generator nat-glm --dataset datasets/<name>
 ```
 
 ## What the generator sees (and does not)

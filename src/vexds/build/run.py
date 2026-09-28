@@ -80,15 +80,18 @@ def discover_seeds(seeds_dir: Path) -> list[str]:
     return sorted(p.stem for p in seeds_dir.glob("*.yaml"))
 
 # $ per million tokens. Recorded in the output so the rate is transparent and
-# the $ figures can be recomputed under a different price. Override via env or
-# --cost-in/--cost-out. Defaults are order-of-magnitude Opus-class placeholders.
-DEFAULT_COST_IN = 15.0
-DEFAULT_COST_OUT = 75.0
+# the $ figures can be recomputed under a different price. Override with
+# --cost-in/--cost-out. Defaults are the list price of claude-opus-4-6, the
+# default synth model (Microsoft Foundry bills at the same rate).
+DEFAULT_COST_IN = 5.0
+DEFAULT_COST_OUT = 25.0
 
 
 # Where seed YAMLs are looked up by id. A seed set belongs to a dataset spec,
 # not to the framework, so this is set per run (--seeds-dir / VEXDS_SEEDS_DIR).
-SEEDS_DIR = Path(os.environ.get("VEXDS_SEEDS_DIR", "seeds"))
+# No default: the framework ships no seeds, so there is no directory to fall back to.
+SEEDS_DIR: Path | None = (Path(os.environ["VEXDS_SEEDS_DIR"])
+                          if os.environ.get("VEXDS_SEEDS_DIR") else None)
 
 
 def _seed_path(seed_id: str) -> Path:
@@ -96,6 +99,9 @@ def _seed_path(seed_id: str) -> Path:
     direct = Path(seed_id)
     if direct.suffix in (".yaml", ".yml") and direct.exists():
         return direct
+    if SEEDS_DIR is None:
+        raise FileNotFoundError(
+            f"seed {seed_id!r}: no seeds directory (pass --seeds-dir or set VEXDS_SEEDS_DIR)")
     p = SEEDS_DIR / f"{seed_id.replace('-', '_')}.yaml"
     if not p.exists():
         alt = SEEDS_DIR / f"{seed_id}.yaml"
@@ -759,7 +765,8 @@ def main(argv: list[str] | None = None) -> None:
                          "(default: every *.yaml in --seeds-dir)")
     ap.add_argument("--seeds-dir", type=Path, default=None,
                     help="directory holding the seed .yaml files "
-                         "(default: $VEXDS_SEEDS_DIR, else ./seeds)")
+                         "(default: $VEXDS_SEEDS_DIR; one of the two is required "
+                         "unless --seeds gives .yaml paths)")
     ap.add_argument("--limit", type=int, default=None, help="run only the first N seeds")
     ap.add_argument("--retry-budget", type=int, default=5, help="Synth attempts per seed")
     ap.add_argument("--synthesize", action="store_true",
@@ -793,6 +800,8 @@ def main(argv: list[str] | None = None) -> None:
     global SEEDS_DIR
     if args.seeds_dir is not None:
         SEEDS_DIR = args.seeds_dir
+    if not args.seeds and SEEDS_DIR is None:
+        ap.error("pass --seeds-dir (or set VEXDS_SEEDS_DIR), or --seeds with .yaml paths")
     seeds = [s.strip() for s in args.seeds.split(",")] if args.seeds else discover_seeds(SEEDS_DIR)
     if not seeds:
         ap.error(f"no seeds: pass --seeds, or put seed .yaml files in {SEEDS_DIR}")

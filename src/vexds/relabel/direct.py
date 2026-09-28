@@ -41,8 +41,8 @@ Then compute kappa (binary + per-justification) with Landis-Koch bands, raw n/d,
 and Wilson 95% CIs from stored rows, and write relabel_metrics.json.
 
 Usage:
-    vexds relabel direct --dataset datasets/rq1_run2 --tool semgrep
-    vexds relabel direct --dataset datasets/rq1_run2 --check-disjoint
+    vexds relabel direct --dataset datasets/<name> --tool semgrep
+    vexds relabel direct --dataset datasets/<name> --check-disjoint
 """
 
 from __future__ import annotations
@@ -59,7 +59,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
 
@@ -599,7 +598,7 @@ def build_raters(tool: str) -> list:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dataset", type=Path, default=REPO_ROOT / "datasets" / "rq1_run2")
+    ap.add_argument("--dataset", type=Path, required=True)
     ap.add_argument("--tool", choices=["semgrep", "opengrep", "codeql", "both"],
                     default="semgrep",
                     help="semgrep (default) or opengrep (maintained fork, restored "

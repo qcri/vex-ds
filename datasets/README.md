@@ -1,6 +1,7 @@
 # datasets/
 
-Constructed benchmarks are written here by the pipeline (for example `make rq1-transitive`).
+Constructed benchmarks are written here by the pipeline (for example
+`make build SEEDS_DIR=datasets/<name>/spec/seeds DATASET=datasets/<name>`).
 
 Everything under `datasets/` is git-ignored except this README, `.gitkeep`, and
 `paper10/` and `paper10-direct/` (the first v4 builds of the 10 paper seeds, transitive

@@ -21,10 +21,10 @@ De-confound: Synth=claude-opus-4-6, Generator LLM=qwen3.6-nothink, embedder=
 nomic-embed-text. ONE generator = a demonstration (per the paper's framing).
 
 Usage (SMOKE TEST first):
-    vexds score --dataset datasets/rq1_run2 --limit 1
-    vexds score --dataset datasets/rq1_run2 --sample-id vexds-...
-    vexds score --dataset datasets/rq1_run2            # full canonical sweep
-    vexds score --dataset datasets/rq1_run2 --include-held-out   # RQ3
+    vexds score --dataset datasets/<name> --limit 1
+    vexds score --dataset datasets/<name> --sample-id vexds-...
+    vexds score --dataset datasets/<name>            # full canonical sweep
+    vexds score --dataset datasets/<name> --include-held-out   # RQ3
 """
 
 from __future__ import annotations
@@ -34,7 +34,6 @@ import logging
 import sys
 from pathlib import Path
 
-from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
 from vexds.evaluate import inputs as biv  # noqa: E402  (same experiments/ dir)
@@ -135,7 +134,7 @@ def score_samples(conn, dataset: Path, samples: list[dict], spec,
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dataset", type=Path, default=REPO_ROOT / "datasets" / "rq1_run2")
+    ap.add_argument("--dataset", type=Path, required=True)
     ap.add_argument("--include-held-out", action="store_true",
                     help="also score the obfuscated held-out samples (RQ3)")
     ap.add_argument("--sample-id", help="score only this one sample (smoke test)")

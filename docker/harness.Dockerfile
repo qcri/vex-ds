@@ -8,19 +8,18 @@
 # per-program image (FROM this base) pip-installs its own pinned library, so
 # the base stays small and version-neutral.
 #
-# Built automatically by replay.ensure_base_image() on first replay; or by hand
-# from the repo root:
-#   docker build -f docker/harness.Dockerfile -t vexds-harness:base .
-#
-# The framework builds and tags it itself (vexds-harness:base-py<ver>-v<version>,
-# see sandbox/docker.py). Refresh after changing framework code:
+# The framework builds and tags it itself as vexds-harness:base-py<ver>-v<version>
+# (sandbox/docker.py harness_base_tag); the construction sandbox and
+# store/replay.py share that tag. By hand, from the repo root:
+#   docker build --build-arg PYVER=3.11 -f docker/harness.Dockerfile \
+#       -t vexds-harness:base-py3.11-v0-2-0 .
+# Refresh after changing framework code:
 #   docker rmi vexds-harness:base-py3.11-v0-2-0
 #
 # The interpreter is parameterized: `--build-arg PYVER=3.14` selects the base
-# python. The Docker-backed construction sandbox (dockersandbox.py) builds one
+# python. The Docker-backed construction sandbox (sandbox/docker.py) builds one
 # base per distinct seed python_version (default = the host's MAJOR.MINOR) so a
-# seed that does not run on 3.11 (see run_rq1 DEFAULT_SEEDS) keeps its own
-# interpreter -- exactly mirroring the host venv path's per-seed python_version.
+# seed that does not run on 3.11 keeps its own interpreter.
 ARG PYVER=3.11
 FROM python:${PYVER}-slim
 

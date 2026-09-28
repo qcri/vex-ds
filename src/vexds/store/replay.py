@@ -24,15 +24,18 @@ verdict is stable in a clean container); it is NOT an *independent* re-labeler.
 It does not re-derive the label from scratch, so it should not be cited as
 independent confirmation of a sample's VEX status.
 
-The per-program image is `FROM vexds-harness:base`, an image carrying the
-pipeline package + analyzers (libcst/bandit/coverage). `ensure_base_image`
-builds it from the repo on first use. After changing pipeline code, refresh it
-with `docker rmi vexds-harness:base`.
+The per-program image is `FROM vexds-harness:base-py<ver>-<IMAGE_VERSION>`, the
+same per-interpreter image the construction sandbox verified the program in,
+carrying the pipeline package + analyzers (libcst/bandit/coverage).
+`ensure_base_image` builds whichever base the program's Dockerfile names from
+the repo on first use. After changing pipeline code, refresh it with
+`docker rmi vexds-harness:base-py<ver>-<IMAGE_VERSION>`.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -41,8 +44,14 @@ from pathlib import Path
 
 from vexds.store import db as db
 
+from vexds.sandbox.docker import ensure_harness_base, harness_base_tag
 
-from vexds.store.progstore import REPLAY_BASE_IMAGE as BASE_IMAGE  # noqa: E402
+# Programs stored before the base tag carried the interpreter
+# (`vexds-harness:base-v0-2-0`) were built on the harness Dockerfile's default
+# interpreter, so replay rebuilds that name on it.
+LEGACY_PYVER = "3.11"
+_FROM_RE = re.compile(r"^FROM\s+(\S+)", re.MULTILINE)
+_PYVER_RE = re.compile(r":base-py(\d+\.\d+)-")
 
 
 class ReplayError(RuntimeError):
@@ -58,10 +67,30 @@ def _repo_root() -> Path:
     return REPO_ROOT
 
 
-def ensure_base_image(*, build_timeout_s: int = 1200) -> None:
-    """Build vexds-harness:base from the repo if it is not present locally."""
+def base_image_of(dockerfile: Path) -> str:
+    """The image a stored program's Dockerfile builds FROM."""
+    m = _FROM_RE.search(dockerfile.read_text())
+    if m is None:
+        raise ReplayError(f"no FROM line in {dockerfile}")
+    return m.group(1)
+
+
+def ensure_base_image(base_image: str, *, build_timeout_s: int = 1200) -> None:
+    """Build the harness base `base_image` from the repo if it is not present
+    locally. A current tag (base-py<ver>-<IMAGE_VERSION>) is built exactly as the
+    construction sandbox builds it; any other tag (a legacy or older-version
+    name recorded in a stored program) is built from this checkout on the
+    interpreter its name carries, else LEGACY_PYVER."""
+    m = _PYVER_RE.search(base_image)
+    pyver = m.group(1) if m else LEGACY_PYVER
+    if base_image == harness_base_tag(pyver):
+        try:
+            ensure_harness_base(pyver, build_timeout_s=build_timeout_s)
+        except RuntimeError as exc:
+            raise ReplayError(str(exc)) from exc
+        return
     inspect = subprocess.run(
-        ["docker", "image", "inspect", BASE_IMAGE],
+        ["docker", "image", "inspect", base_image],
         capture_output=True,
         text=True,
     )
@@ -72,7 +101,8 @@ def ensure_base_image(*, build_timeout_s: int = 1200) -> None:
     if not dockerfile.exists():
         raise ReplayError(f"base Dockerfile missing at {dockerfile}")
     build = subprocess.run(
-        ["docker", "build", "-f", str(dockerfile), "-t", BASE_IMAGE, str(repo)],
+        ["docker", "build", "--build-arg", f"PYVER={pyver}",
+         "-f", str(dockerfile), "-t", base_image, str(repo)],
         capture_output=True,
         text=True,
         timeout=build_timeout_s,
@@ -107,7 +137,7 @@ def replay_program(
     if not (pdir / "Dockerfile").exists():
         raise ReplayError(f"build context missing at {pdir} (Dockerfile not found)")
 
-    ensure_base_image()
+    ensure_base_image(base_image_of(pdir / "Dockerfile"))
 
     image = f"vexds-replay:{program_id}"
     recorder = db.Recorder(conn, base_dir)
@@ -141,7 +171,7 @@ def replay_program(
     finally:
         # Per-program images are disposable: drop this one so a benchmark sweep
         # over many programs doesn't grow disk unboundedly. Best-effort; the
-        # base image (vexds-harness:base) is kept.
+        # harness base image is kept.
         subprocess.run(["docker", "rmi", "-f", image], capture_output=True)
     duration = time.monotonic() - t0
 

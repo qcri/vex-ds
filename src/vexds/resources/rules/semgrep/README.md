@@ -3,7 +3,7 @@
 These rules implement **check (1)** of paper §6.2 — an independent re-labeler
 that re-verifies every admitted sample's structural/reachability claim with an
 analyzer **disjoint** from the reference `V_stat`. The construction `V_stat` is
-**Bandit** (`pipeline/vexds/verify.py`); these rules are **Semgrep** — a
+**Bandit** (`src/vexds/verify/stat.py`); these rules are **Semgrep** — a
 different engine (OCaml + tree-sitter pattern/dataflow) authored from scratch.
 
 ## Disjointness invariant (load-bearing — see §6.6)
@@ -13,11 +13,11 @@ different engine (OCaml + tree-sitter pattern/dataflow) authored from scratch.
   seed's `cve.location.fq_call` symbol (e.g. `pickle.loads`). They **never**
   read the seed's `verification.v_stat.bandit_rule` id (B301/B307/B602/…), and
   no Bandit rule id or `bandit.plugins` reference appears anywhere here. A CI
-  grep (`experiments/run_relabel.py --check-disjoint`) enforces this.
+  grep (`vexds relabel direct --check-disjoint`) enforces this.
 
 ## The three templates
 
-The driver (`experiments/run_relabel.py`) substitutes `__SINK__` (a
+The driver (`vexds relabel direct`, `src/vexds/relabel/direct.py`) substitutes `__SINK__` (a
 `pattern-either` block covering the sink symbol in dotted and bare-name form)
 into these templates at run time and pins the exact Semgrep version + hashes
 the *substituted* ruleset per sample.
@@ -49,4 +49,4 @@ mechanisms is what κ certifies.
 Import-alias robustness: Semgrep resolves `import pickle as X; X.loads(...)`
 back to `pickle.loads(...)` in both taint and search modes, so the
 `alias_imports` obfuscator variants are handled by the same single sink pattern
-(verified against the frozen `datasets/rq1_run2/` dataset).
+(verified against the frozen v3 `datasets/rq1_run2/` dataset).

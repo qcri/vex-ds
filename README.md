@@ -37,7 +37,8 @@ make test-slow     # all tests, including Docker sandbox builds
 ```
 
 The LLM-driven synthesis needs a `.env` at the repo root (template:
-`.env.example`; Azure OpenAI or any OpenAI-compatible endpoint). Verification
+`.env.example`; Claude through Microsoft Foundry, Azure OpenAI, or any
+OpenAI-compatible endpoint; the Foundry backend needs `pip install -e '.[foundry]'`). Verification
 runs in Docker; the harness image carries the CodeQL CLI and is built on first use.
 
 ## Build a dataset from your own seeds
@@ -97,7 +98,7 @@ configs/       generators.yml (which VEX tools to score), nat/ (compose + env)
 docker/        harness image (V_dyn/V_stat sandbox), re-labeler image
 third_party/   NVIDIA vulnerability-analysis blueprint (git submodule)
 tests/         unit/, integration/, fixtures/
-datasets/      built datasets (git-ignored)
+datasets/      built datasets (git-ignored; paper10 and paper10-direct committed)
 results/       curated results (git-ignored)
 wiki/          shared LLM-maintained knowledge base; raw/v3-docs holds the old docs
 handoff/       open handoffs between agents and sessions
@@ -136,7 +137,9 @@ the app's call so the PoC no longer triggers:
   yields *a* valid dataset, not a byte-identical one. A dataset's `vexds.db` is the
   frozen artifact, and every table and kappa replays from it deterministically.
 - **Docker images are cached by tag**: tags carry the framework version, so after
-  changing framework code remove the `*-v0-2-0` images to rebuild the in-container code.
+  changing framework code remove the images whose tag ends in `-v0-2-0` or `_v0-2-0`
+  to rebuild the in-container code:
+  `docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '[-_]v0-2-0$' | xargs -r docker rmi`.
 
 ## License
 

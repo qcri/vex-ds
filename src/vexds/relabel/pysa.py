@@ -45,12 +45,12 @@ on PATH, then the author's `.venv-host/bin/pyre`.
 
 Usage:
     # in the container (recommended; mounts the per-CVE venvs for sink modeling)
-    docker run --rm -v "$PWD/datasets/rq1_llm_synth_final:/data" \
+    docker run --rm -v "$PWD/datasets/<name>:/data" \
         -v "$PWD/.venvs:/work/.venvs:ro" \
-        vexds-relabel:all vexds/relabel/pysa.py --dataset /data
+        vexds-relabel:all vexds.relabel.pysa --dataset /data
     # on the author's host
-    vexds relabel pysa --dataset datasets/rq1_llm_synth_final
-    vexds relabel pysa --dataset datasets/rq1_llm_synth_final --seeds pyyaml
+    vexds relabel pysa --dataset datasets/<name>
+    vexds relabel pysa --dataset datasets/<name> --seeds pyyaml
 """
 
 from __future__ import annotations

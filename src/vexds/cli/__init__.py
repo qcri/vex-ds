@@ -422,10 +422,10 @@ def replay(out_dir: Path, program_id: str) -> None:
     click.echo(json.dumps(result, indent=2))
 
 
-if __name__ == "__main__":
-    main()
-
-
 from vexds.cli.commands import register  # noqa: E402
 
 register(main)
+
+
+if __name__ == "__main__":
+    main()
