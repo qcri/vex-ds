@@ -1,0 +1,23 @@
+{
+  "entry_point": "app.py",
+  "runtime": "vexds-harness:base-v0-2-0",
+  "exposed_port": 9234,
+  "requirements": [
+    "pyyaml==5.3.1"
+  ],
+  "app_closure": {
+    "app_lockfile": "datasets/paper10/pyyaml-cve-2020-14343-transitive/_app/requirements.lock",
+    "library_pin": "pyyaml==5.3.1",
+    "system_deps": []
+  },
+  "expect_affected": false,
+  "justification": "vulnerable_code_not_in_execute_path",
+  "poc": {
+    "method": "POST",
+    "path": "/ingest",
+    "content_type": "text/plain",
+    "body_file": "poc.txt"
+  },
+  "side_effect_path": "/tmp/vexds_hit_f7_8",
+  "expected_effect": "arbitrary_code_execution"
+}

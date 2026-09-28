@@ -1,0 +1,75 @@
+# AUTO-GENERATED transitive seed (prep_transitive_seeds.py) — app:-mode closure over the faithful P->M->L fixture.
+seed_id: pyjwt-cve-2026-48522-transitive
+language: python
+category: taint_style
+library:
+  purl: pkg:pypi/pyjwt
+  version: 2.12.1
+  python_version: '3.11'
+cve:
+  id: CVE-2026-48522
+  cwe:
+  - CWE-918
+  advisory_uri: https://pyjwt.readthedocs.io/en/stable/usage.html#retrieve-rsa-signing-keys-from-a-jwks-endpoint
+  location:
+    module: jwt
+    symbol: PyJWKClient
+    fq_call: PyJWKClient
+    safe_alternatives:
+    - urllib.parse.urlparse
+    reach_via:
+    - token_verifier.verify_token
+    transitive: true
+  exploit:
+    kind: server_side_request_forgery
+    expected_effect: reach_internal_service
+    canonical_payload: 'http://127.0.0.1:9302/pwn
+
+      '
+synth:
+  sink_recipe: |
+    from jwt import PyJWKClient
+    client = PyJWKClient(JWKS_URI)
+    signing_key = client.get_signing_key_from_jwt(TOKEN)
+    # PyJWKClient(JWKS_URI) fetches the JWK Set from JWKS_URI via urllib.request.urlopen
+    # INSIDE PyJWT (no SSRF allowlist). JWKS_URI is attacker-controlled; point it at the
+    # SSRF canary so the outbound request is witnessed. Do NOT call urlopen yourself.
+  expected_entrypoint: python app.py
+  expected_port: 5000
+  poc:
+    method: POST
+    path: /verify
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: app.py
+    location_function_name: verify
+    side_effect_path: /tmp/vexds_pwned
+    timeout_seconds: 10
+    witness: ssrf_canary
+    canary_port: 9302
+    library_reach_file: jwt
+    library_reach_function: fetch_data
+    require_library_reach: true
+  v_stat:
+    engine: codeql
+    bandit_rule: B310
+  v_spec:
+    affected_must_contain_call_to: PyJWKClient
+mutations:
+- id: vcnp_parse_not_fetch
+  target_justification: vulnerable_code_not_present
+  description: 'Rewrite every PyJWKClient call to the safe alternative urllib.parse.urlparse
+    (validate the URI instead of fetching). Postcondition: no PyJWKClient call remains
+    in the AST.'
+- id: vcniep_dead_guard
+  target_justification: vulnerable_code_not_in_execute_path
+  description: Wrap every statement containing PyJWKClient in `if False:`.
+- id: vccnbca_constant_arg
+  target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+  description: Replace every positional argument of PyJWKClient with the literal ''.
+app:
+  source: datasets/paper10/spec/locks/pyjwt-cve-2026-48522/
+  lockfile: datasets/paper10/spec/locks/pyjwt-cve-2026-48522/requirements.lock
+  library_pin: pyjwt==2.12.1
+  system_deps: []

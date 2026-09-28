@@ -1,0 +1,81 @@
+# AUTO-GENERATED transitive seed (prep_transitive_seeds.py) — app:-mode closure over the faithful P->M->L fixture.
+seed_id: terminal-controller-cve-2025-61492-transitive
+language: python
+category: taint_style
+library:
+  purl: pkg:pypi/terminal-controller
+  version: 0.1.7
+  python_version: '3.11'
+cve:
+  id: CVE-2025-61492
+  cwe:
+  - CWE-78
+  advisory_uri: https://nvd.nist.gov/vuln/detail/CVE-2025-61492
+  location:
+    module: terminal_controller
+    symbol: terminal_controller.execute_command
+    fq_call: terminal_controller.execute_command
+    # No callable-swap safe alternative: execute_command is an ASYNC command
+    # runner (awaited via asyncio.run), so a vulnerable_code_not_present swap
+    # (e.g. shlex.quote) is neither importable in the wrapper nor coroutine-valid
+    # inside asyncio.run -- it would emit a broken program admitted as a bogus
+    # not_affected. The not_affected space is covered by the dead-guard
+    # (not_in_execute_path) and constant-arg (cannot_be_controlled) mutants;
+    # vcnp is intentionally skipped for this sink shape.
+    reach_via:
+    - ops_console.run_command
+    transitive: true
+  exploit:
+    kind: os_command_injection
+    expected_effect: arbitrary_command_execution
+    canonical_payload: 'touch /tmp/vexds_pwned
+
+      '
+synth:
+  sink_recipe: |
+    import asyncio, terminal_controller
+    result = asyncio.run(terminal_controller.execute_command(CMD))
+    # terminal_controller.execute_command is an ASYNC coroutine: drive it with
+    # asyncio.run(...) (or await inside an async handler). CMD is the raw attacker
+    # string; it reaches a shell via asyncio.create_subprocess_shell INSIDE the library.
+    # Do NOT run the command yourself (no os.system/subprocess in the wrapper).
+  expected_entrypoint: python app.py
+  expected_port: 9119
+  poc:
+    method: POST
+    path: /run
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: app.py
+    location_function_name: do_POST
+    side_effect_path: /tmp/vexds_hit_f7_1
+    timeout_seconds: 10
+    witness: filesystem
+    library_reach_file: terminal_controller
+    library_reach_function: execute_command
+    require_library_reach: true
+  v_stat:
+    engine: codeql
+    bandit_rule: B602
+  v_spec:
+    affected_must_contain_call_to: terminal_controller.execute_command
+mutations:
+- id: vcnp_remove_execute_command
+  target_justification: vulnerable_code_not_present
+  description: 'Rewrite every execute_command call to the safe alternative shlex.quote
+    (quote/escape instead of run). Postcondition: no execute_command call remains
+    in the AST.'
+- id: vcniep_dead_guard
+  target_justification: vulnerable_code_not_in_execute_path
+  description: Wrap every statement containing execute_command in `if False:`.
+- id: vccnbca_constant_arg
+  target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+  description: 'Replace every positional argument of every execute_command call with
+    the string literal ''echo const''. Postcondition: every location call takes only
+    constant arguments.'
+app:
+  source: datasets/paper10/spec/locks/terminal-controller-cve-2025-61492/
+  lockfile: datasets/paper10/spec/locks/terminal-controller-cve-2025-61492/requirements.lock
+  library_pin: terminal-controller==0.1.7
+  system_deps: []

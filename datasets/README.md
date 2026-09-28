@@ -2,6 +2,6 @@
 
 Constructed benchmarks are written here by the pipeline (for example `make rq1-transitive`).
 
-This repository starts **empty**: no dataset is committed. Everything under `datasets/`
-except this README and `.gitkeep` is git-ignored. Decide how released datasets are
+Everything under `datasets/` is git-ignored except this README, `.gitkeep`, and
+`paper10/` (the first v4 build of the 10 paper seeds, committed on request). Decide how released datasets are
 distributed before committing any (see `wiki/suggestions/repo-restructure.md`).

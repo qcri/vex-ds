@@ -1,0 +1,23 @@
+{
+  "entry_point": "app.py",
+  "runtime": "vexds-harness:base-v0-2-0",
+  "exposed_port": 7199,
+  "requirements": [
+    "giskard-agents==0.3.3"
+  ],
+  "app_closure": {
+    "app_lockfile": "datasets/paper10/giskard-agents-cve-2026-34172-transitive/_app/requirements.lock",
+    "library_pin": "giskard-agents==0.3.3",
+    "system_deps": []
+  },
+  "expect_affected": false,
+  "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+  "poc": {
+    "method": "POST",
+    "path": "/",
+    "content_type": "application/json",
+    "body_file": "poc.txt"
+  },
+  "side_effect_path": "/tmp/vexds_hit_f7_5",
+  "expected_effect": "arbitrary_code_execution"
+}
