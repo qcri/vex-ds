@@ -39,6 +39,18 @@ but it can hold that repo's issues. Cathrine has WRITE on the repo, and issues a
 (state reason "not planned", matching wontfix), Status Done, Sprint 1.
 Workflow: show the old issue and its redraft side by side, one at a time, then create after approval.
 
+### Created so far (old → new)
+
+| Old | New | Status / Sprint | Created |
+|---|---|---|---|
+| qcri/vex-ds#9 | JK-code505/VEXDS#4 | Todo / none | 2026-09-29 |
+
+Project IDs for scripting: project `PVT_…` via `gh project view 1 --owner CathrineShalby --format json --jq .id`;
+Status field `PVTSSF_lAHOCiHtvs4BlCoSzhjw-kw` (Todo `f75ad846`, In Progress `47fc9ee4`, Done `98236657`).
+
+Every redraft ends with a **Gaps** list: what could not be verified or decided. Anything that would
+make the issue wrong is resolved before creation. The rest is added to the team questions.
+
 ### Common format for every redrafted issue
 
 - Title: a sentence-case imperative ("Align …", "Recheck …"). No "(Optional)", no typos.
@@ -169,7 +181,7 @@ Notes carried to other issues: the stale IMAE note in `relabel/independence.py:1
 
 1. Do the paper's numbers come from the v4 paper10 builds or from the old v3 runs? This decides whether #11's DB recheck targets old data.
 2. Are old PRs #8, #20 and #21 merged into the new repo's code, or still to be ported?
-3. #9: rename to `San_cwe` (changes the witness string in emitted samples) or keep `Xi_cwe` with a note? Does the paper still use `San_cwe`? (`paper/latex/` is empty here.)
+3. #9 (now VEXDS#4): rename to `San_cwe` (changes the witness string in emitted samples) or keep `Xi_cwe` with a note? Does the current paper still call it `San_cwe`, in the sections the issue names? (`paper/latex/` is empty here, so this rests on the old issue's 2026-09-03 text.)
 4. #12: does the memory-forensics reachability tooling belong in this repo?
 5. #15: agree to split it into the six issues above?
 6. Assignees: keep the old assignees per issue?
