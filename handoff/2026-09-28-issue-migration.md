@@ -39,6 +39,17 @@ but it can hold that repo's issues. Cathrine has WRITE on the repo, and issues a
 (state reason "not planned", matching wontfix), Status Done, Sprint 1.
 Workflow: show the old issue and its redraft side by side, one at a time, then create after approval.
 
+### State on 2026-09-29 (end of first pass)
+
+10 of 12 issues created (VEXDS#4-#13), all in project 1 with their old Status and Sprint.
+Deferred: old #10 and #11. Left to do:
+- old #10 and #11, once it is known which build the paper reports;
+- replace the prose cross-references with numbers: #5 "the seed-schema issue" → #12; #8 "the CNP/IMAE issue" → #11; #9 "the CVE-id issue" → #10;
+- Cathrine posts schema v2 as a comment on #12;
+- the team questions below; whether to comment on and close the old issues;
+- after the qcri move: copy the project to qcri and re-add the items;
+- wiki: a decision page for this migration and a log line; decide on the "GH #12" references; archive this file.
+
 ### Created so far (old → new)
 
 | Old | New | Status / Sprint | Created |
@@ -52,6 +63,7 @@ Workflow: show the old issue and its redraft side by side, one at a time, then c
 | qcri/vex-ds#15 | JK-code505/VEXDS#8 | In Progress / none | 2026-09-29. Label documentation; the IMAE/CNP task is left unticked (CNP cannot ship yet). |
 | qcri/vex-ds#16 | JK-code505/VEXDS#9 | In Progress / Sprint 2 | 2026-09-29. Old PR #20's findings in Notes; added a task: produce the count with a `vexds` command (AGENTS.md rule). |
 | qcri/vex-ds#18 | JK-code505/VEXDS#11 | In Progress / Sprint 2 | 2026-09-29. Retitled to the remaining work (CNP scoring, IMAE fixtures, stale text). |
+| qcri/vex-ds#22 | JK-code505/VEXDS#13 | In Progress / Sprint 2 | 2026-09-29. The three old tasks are ticked (done as the new repo); added the src-layout leftovers, the structure edits and the qcri move. |
 | qcri/vex-ds#19 | JK-code505/VEXDS#12 | In Progress / none | 2026-09-29. Cathrine posts schema v2 as a comment on it; the Notes point to "the comments below". Open: fix the wiki's "GH #12" references to point here? |
 | qcri/vex-ds#17 | JK-code505/VEXDS#10 | Todo / none | 2026-09-29. Keeps the old CWE fix (record the advisory's CWE, map it explicitly), though JK's comment disagreed; see team question 8. |
 
