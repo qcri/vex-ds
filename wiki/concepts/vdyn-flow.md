@@ -181,6 +181,14 @@ switched on, which its seed does not do).
   `litellm==1.51.1`, which is **no longer on PyPI**, so `ensure_app_image` cannot build that
   closure from scratch any more. Nothing in `tests/integration/` covers the transitive
   fixtures, so `make test-slow` does not hit this; only a direct build of that seed does.
+  To verify that fixture on 2026-09-29 the image was reconstructed by hand: take the
+  pre-existing `vexds-cve:app_banks_cve_2026_44209_5124b4f9_banks_2_4_1_py3_11` (built
+  before the pin vanished, so it still carries litellm 1.51.1) and `pip install --no-deps`
+  the current `vexds` over its stale 0.1.0 copy, leaving the pinned closure untouched. That
+  image is kept as `vexds-scratch:banks_cve_2026_44209_manual_relock_2026_09_29`. It is
+  deliberately **not** tagged with the name `ensure_app_image` looks up, so the framework
+  never picks a hand-built image up silently; retag it onto
+  `...py3_11_<IMAGE_VERSION>` only for a deliberate one-off run.
 - The pyyaml transitive seed sets no `library_reach_file` / `library_reach_function`, so its
   `library_function_reached` is **not measured** and reports False. False there means "not
   measured", not "not reached".
