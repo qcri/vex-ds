@@ -28,6 +28,17 @@ and this repo (`JK-code505/VEXDS`) → `qcri/vex-ds`.
    owner (Cathrine's account now, or the qcri org after the move) must be settled first.
 4. Create the issues in the project, keeping each one's Status and Sprint.
 
+**New project (created 2026-09-29):** https://github.com/users/CathrineShalby/projects/1,
+"VEX-DS ArXiv", private. Made with `gh project copy 34 --source-owner qcri`: same Status options,
+Sprint iteration (Sprints 1-4, same dates) and board view, and no items. Owned by Cathrine; to
+be moved to qcri later. Projects cannot be transferred, so the move means copying the project
+to qcri and re-adding the issues. It cannot be linked to `JK-code505/VEXDS` (a different owner),
+but it can hold that repo's issues. Cathrine has WRITE on the repo, and issues are enabled.
+
+**Decided 2026-09-29:** all 12 are recreated, including #13, which is created and then closed
+(state reason "not planned", matching wontfix), Status Done, Sprint 1.
+Workflow: show the old issue and its redraft side by side, one at a time, then create after approval.
+
 ### Common format for every redrafted issue
 
 - Title: a sentence-case imperative ("Align …", "Recheck …"). No "(Optional)", no typos.
