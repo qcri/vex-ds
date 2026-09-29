@@ -1,0 +1,177 @@
+---
+topic: migrate qcri/vex-ds issues and project 34 to the new repo
+status: in-progress
+owner: claude (for CathrineShalby)
+created: 2026-09-28
+branch: claude/issue-migration
+---
+
+## Goal
+
+Create a new GitHub Project for the new repo and redraft **the same issues** of the old repo
+`qcri/vex-ds` (project `qcri/projects/34`) in consistent wording, one at a time, each reviewed
+by Cathrine. **Scope set by Cathrine on 2026-09-29: one old issue gives one new issue.** No
+splitting, merging, dropping or new issues. Paths and facts are updated to the v4 code only
+where the old text would otherwise be wrong. The team's instruction: no refactor that ends up
+with wrong issues. When there is a gap, ask rather than guess.
+
+Planned repo moves (done by Jawed or Anurag, not by us): `qcri/vex-ds` → `qcri/vex-ds-old`,
+and this repo (`JK-code505/VEXDS`) → `qcri/vex-ds`.
+
+## Plan
+
+0. Access. `gh` 2.101.0 is installed at `~/.local/bin/gh`, logged in as CathrineShalby.
+   The `project` scope was added on 2026-09-28, so projects can be read and written.
+1. Inventory (read-only). Done: the issues and project 34's fields, sprints and views.
+2. Redraft each issue in the common format below, one at a time, with Cathrine's approval.
+3. Create the new project. A user-owned project cannot be transferred to an org later, so the
+   owner (Cathrine's account now, or the qcri org after the move) must be settled first.
+4. Create the issues in the project, keeping each one's Status and Sprint.
+
+### Common format for every redrafted issue
+
+- Title: a sentence-case imperative ("Align …", "Recheck …"). No "(Optional)", no typos.
+- Body: `**Problem.**` paragraph, then `**Fix.**` with `- [ ]` tasks. This is the format most
+  old issues already use. Add a `**Notes.**` section only for facts from the old comments
+  that are still true.
+- One line saying where it came from: `Migrated from qcri/vex-ds#N.` (update the name if the old repo is renamed).
+- Paths use the v4 layout.
+
+The draft mapping below predates this scope. Keep it only as a record of v4 facts to check
+while redrafting. Its split, drop and new-issue proposals are **withdrawn**.
+5. Write a wiki decision page for the issue scheme and add the log line. Archive this file.
+
+## Inventory (2026-09-28)
+
+12 issues: #9–#19 and #22. 11 are open; #13 is closed as wontfix. #1–#8, #20 and #21 are PRs.
+There are no milestones, and only GitHub's default labels.
+Open PRs: #8 (qwen generator fixes), #20 (issue 16 contamination provenance), #21 (IMAE/CNP).
+The CNP/IMAE code from #21 **is** in v4 (`_REGISTRY` in `src/vexds/build/mutate.py`, lines 1018–1041).
+Whether #8 and #20 are in v4 is unknown.
+
+### Project 34 ("VEX-DS ArXiv", private, org qcri)
+
+- Custom fields: **Status** (Todo / In Progress / Done) and **Sprint** (iteration, 7 days,
+  starting Sundays: Sprint 1 from 2026-09-20 is completed; Sprints 2, 3 and 4 from 2026-09-27,
+  10-04 and 10-11). Everything else is a built-in field.
+- One view: "View 1", board layout, no filter. No milestones and no custom labels are used.
+- Items: Todo #9, #10, #11, #17. In Progress #15, #19, plus #12, #14, #16, #18, #22 (the last five in Sprint 2).
+  Done: #13 (Sprint 1).
+- The new project should copy this: the same Status options, the same Sprint cadence, one board view.
+
+## Draft mapping (not yet reviewed)
+
+Action: **keep** (same scope, paths rewritten for v4), **rescope**, **split**, **drop**.
+
+| Old | Title (short) | Proposed action | v4 facts |
+|---|---|---|---|
+| #9 | Xi_cwe vs San_cwe naming, stale §2.5 | keep, update paths | still `Xi_cwe` in `resources/xi_cwe.yaml`, `verify/spec.py`, `build/writer.py:49` (emitted into samples), `build/mutate.py:26`; `§2.5` still at `xi_cwe.yaml:9`. Rename-or-note decision is open. |
+| #10 | ply VCNP mutation did not apply | rescope | direct run: ply clean (12 samples). Transitive paper10: ply **rejected 5/5**, cause not diagnosed. The last attempt's wrapper (`datasets/paper10/ply-cve-2025-56005-transitive/rejected/attempt-4/code/grammar_service/__init__.py`) does use `yacc.yacc(picklefile=...)`, so the old form-mismatch did not recur. Since 1468cdc, fresh builds save each rejection's per-role verdict (`run.py:397-399`); paper10's was migrated and says "verdict not recorded". Proposed new scope: rerun ply with current code, read `rejected/*/verdict.json`, fix. |
+| #11 | 118 vs 117 recheck against DB | rescope | `datasets/rq1_llm_synth_final/` is not in v4. What remains: make rq1 metrics count a skipped mutation as an attempt, not a sample, plus a DB cross-check command for the paper's dataset. |
+| #12 | real-world consumers on cloned apps | rescope, maybe split | **Being worked in this repo** by another session: `handoff/2026-09-28-kubectl-real-app.md` (kubectl first, docling later; VEX-Bench's 6 Python cases set aside). Results: `wiki/sources/2026-09-28-real-app-triage.md`. The migrated issue must match that handoff; do not edit its files. Latest selection criteria are in the 2026-09-28 comments. Needs the "provided app, SYNTH writes the PoC only" path from #19. Is the reachability tooling (Volatility plugin) going into this repo? |
+| #13 | tornado CVE-2025-47287 (closed, wontfix) | drop | out of scope: DoS / CWE-770 is not supported by the verifier. Worth one line in the wiki. |
+| #14 | systematic seed harvesting | keep, rescope | `to_seed.py` and `eval_capi.py` are not in this repo. They should arrive as `vexds` subcommands (AGENTS.md rule). The output format depends on #19. Open: the sink-vs-public-wrapper convention for `c.api`; PoC generation hitting guardrails. |
+| #15 | discussion on mutation limitations | split into concrete issues (see below), close the discussion | write-up in `wiki/raw/v3-docs/NOTE-mutation-limitations.md` |
+| #16 | CVE publication dates vs model cutoff | keep | PR #20 is open in the old repo. The comment asks for the new contamination paragraph and mentions "38 seeds" vs 10 now. |
+| #17 | verify CVE ids, CWEs, versions, models | keep, rescope | v4 seeds still carry `CVE-2026-10478` and an NVD `advisory_uri`. The real source is `AIKIDO-2026-10478`. Policy question: store the advisory CWE and the mapped class separately (ties to #19). |
+| #18 | implement CNP and IMAE | rescope to what is left | implemented in v4. Left: CNP's V_dyn cannot observe the component's absence (needs a per-mutant image); IMAE yields 1 sample (needs shell-sink fixtures); stale docstring at mutate.py:15-27. |
+| #19 | schema for seed and config files | keep (core) | v4 `spec/models.py` still has `SynthSpec.prompt_template` and verifier settings in the seed. The wiki cites "GH #12" for the per-stage config split (`decisions/2026-09-27-src-layout.md:97`, `suggestions/repo-restructure.md:48,135`). In qcri/vex-ds, #12 is the real-world-apps issue, so the reference is either wrong (and means #19) or points to a different repo. Ask before changing it. |
+| #22 | clean up and refactor the repo | drop (done by v4) | leftovers from the src-layout decision: split `mutate.py` and `store/db.py`; dataset `MANIFEST.json`; Jawed's pending structure edits. |
+
+### Proposed split of #15
+
+1. VCNP does not match CISA's `vulnerable_code_not_present` (the library stays installed). This is a group decision among (a) document, (b) rename, (c) artifact-level VCNP.
+2. "Admitted because it crashed": V_dyn records only `runnable`/`side_effect`, so the blanket `except` admits crashing mutants.
+3. utcp-cli: Mut and V_spec target different symbols. This also matches the v4 "wrapper shape unmatched".
+4. VCCNBCA: V_spec skips non-gate keyword args, and the taint set follows only bare names.
+5. `resources/cwe_categories.yaml` is read by no code, and the per-seed `category` is never validated.
+6. Nothing emits `VexStatus.fixed` (the version-bump mutation is unimplemented).
+
+### Candidate new issues (from v4 runs, not in the old repo)
+
+- banks transitive: `litellm==1.51.1` is no longer on PyPI.
+- pyjwt direct: 4 `alias_imports` variants fail V_dyn.
+- terminal-controller transitive seed lacks `safe_alternatives` (the direct seed has it).
+- ~~Makefile `SEEDS_DIR` and stale v3 make targets~~: fixed upstream in b14399c.
+- From the wiki's open issues (added upstream 2026-09-28), candidates only:
+  - check v3's RQ2 for exploit leakage (`poc.body` copied into NAT's workspace)
+  - the committed `rq1_metrics.json` costs are 3x too high
+
+## Upstream changes pulled 2026-09-29 (60d9ddf → 1468cdc)
+
+- The dataset layout is now by program lineage (`wiki/decisions/2026-09-28-dataset-layout.md`). Rejected attempts go to `<seed>/rejected/attempt-<n>/`, which holds the verdict for fresh builds.
+- The v3 leftovers are fixed (b14399c).
+- The #12 real-app work was claimed in `handoff/2026-09-28-kubectl-real-app.md`.
+- qcri/vex-ds is unchanged: same 12 issues, same board.
+
+## Approved issue texts (ready to create once the repo has moved)
+
+Approved one at a time by Cathrine. Create them in this order. Replace `vex-ds-old` if the rename differs.
+
+### 1. From old #9 — approved 2026-09-28
+
+- **Title:** Align sanitizer-set naming with the paper (Xi_cwe vs San_cwe) and fix the stale section reference
+- **Project:** Status Todo, no sprint. **Assignee:** CathrineShalby. **Labels:** none.
+- **Body:**
+
+````markdown
+The sanitizer/mitigation set is named inconsistently between the paper and the code, and its data file carries a stale paper cross-reference. Neither affects behaviour, but both cost a reviewer time when mapping paper symbols onto code.
+
+*Migrated from qcri/vex-ds-old#9; paths updated for the `src/vexds` layout.*
+
+## 1. Naming: `Xi_cwe` (code) vs `San_cwe` (paper)
+
+The paper calls the set `San_cwe` (Table 2, the `inline_mitigations_already_exist` row; the framework and reference-implementation sections). The code calls it `Xi_cwe`:
+
+- `src/vexds/resources/xi_cwe.yaml`: file name and header comment
+- `src/vexds/build/writer.py:49`: the witness rule string. **This is written into every emitted sample's JSON**, so the mismatch is visible in released data, not only in comments.
+- `src/vexds/verify/spec.py`: module docstring, `load_xi_cwe()` (exported from `vexds.verify`), and the V_spec failure messages
+- `src/vexds/build/mutate.py:26`: module docstring
+- `src/vexds/relabel/independence.py:129`: already says "Xi_cwe / San_cwe"
+- `tests/unit/test_transitive.py:78`: references the file name
+
+Options, in decreasing order of churn:
+- **(a)** Rename to `San_cwe` / `san_cwe.yaml` throughout. This changes the witness string in newly emitted samples, so already-built datasets (`paper10`, `paper10-direct`) would differ from new builds until they are rebuilt.
+- **(b)** Keep `Xi_cwe` in code, and state in `xi_cwe.yaml` and the README that `Xi_cwe` is the paper's `San_cwe`.
+
+## 2. Stale text in the `xi_cwe.yaml` header
+
+- Line 9 cites "paper §2.5", which is from an older draft. The set is now introduced in the framework section (Constructive labeling, under Mutation) and curated in the Reference Implementation section. Cite the section **title** rather than a number, so it does not go stale again.
+- Line 7 says "this file ships with the dataset". In v4 it ships with the framework (`src/vexds/resources/`), not with a dataset.
+
+## Tasks
+- [ ] Decide (a) or (b)
+- [ ] Apply it to the files above
+- [ ] Fix the header text in `xi_cwe.yaml` (lines 7–9)
+````
+
+**Correction pending re-approval (2026-09-29).** The file list above is incomplete: my first
+search was truncated. `Xi_cwe` also appears in `src/vexds/build/mutate.py` lines 643, 716-717, 974,
+1029 and 1036 (IMAE code and its error messages), in `src/vexds/verify/__init__.py` (the `load_xi_cwe`
+export), and in `tests/unit/test_imae_cnp_mutations.py` (test names and asserted messages). Under
+option (a), those tests' asserted strings change too.
+
+Notes carried to other issues: the stale IMAE note in `relabel/independence.py:132`
+("0 samples… no MUT transformer consumes it yet") goes to the rescoped #18.
+
+## Questions for the team (to be answered before step 4)
+
+1. Do the paper's numbers come from the v4 paper10 builds or from the old v3 runs? This decides whether #11's DB recheck targets old data.
+2. Are old PRs #8, #20 and #21 merged into the new repo's code, or still to be ported?
+3. #9: rename to `San_cwe` (changes the witness string in emitted samples) or keep `Xi_cwe` with a note? Does the paper still use `San_cwe`? (`paper/latex/` is empty here.)
+4. #12: does the memory-forensics reachability tooling belong in this repo?
+5. #15: agree to split it into the six issues above?
+6. Assignees: keep the old assignees per issue?
+7. Old issues: comment "moved to …" and close them, or leave them untouched?
+
+## Gotchas
+
+- `third_party/nat-vuln-analysis` has an emptied index (237 staged deletions) and a checked-out
+  commit (`a524fef`) that differs from the recorded one (`874aa51`). Do not commit it.
+- `~/.local/bin` may not be on the user's PATH.
+
+## Relevant files
+
+- `wiki/decisions/2026-09-27-src-layout.md` (v3-to-v4 path map)
+- `wiki/sources/2026-09-27-paper10-synth-rerun.md`, `wiki/sources/2026-09-28-paper10-direct-rerun.md`
+- `wiki/raw/v3-docs/NOTE-mutation-*.md`
