@@ -10,9 +10,9 @@ Measured at 52.6% top-1 on 38 seeds (issue #7), against 31.6% for the heuristic.
 Ported from qcri/vex-ds `tools/enrich/capi_llm2.py`.
 
 Model: $VEXDS_RECON_MODEL (default claude-sonnet-4-6) on Azure AI Foundry
-($ANTHROPIC_FOUNDRY_API_KEY, $ANTHROPIC_FOUNDRY_RESOURCE; the model is the
-deployment name) or the Anthropic API ($ANTHROPIC_API_KEY), read from the repo's
-.env. Schema v2 requires this model to differ from SYNTH's
+($ANTHROPIC_FOUNDRY_RESOURCE with $ANTHROPIC_FOUNDRY_API_KEY, or an Entra ID
+access token in $ANTHROPIC_FOUNDRY_AD_TOKEN; the model is the deployment name)
+or the Anthropic API ($ANTHROPIC_API_KEY), read from the repo's .env. Schema v2 requires this model to differ from SYNTH's
 ($VEXDS_ANTHROPIC_MODEL) and from any generator under evaluation; when it does
 not, the verdict says so and the seed's provenance records it.
 Responses are cached per candidate-record set under the harvest cache.
@@ -75,6 +75,12 @@ def _load_env() -> None:
 def _client():
     _load_env()
     model = os.environ.get("VEXDS_RECON_MODEL") or DEFAULT_MODEL
+    token = os.environ.get("ANTHROPIC_FOUNDRY_AD_TOKEN")
+    if token and os.environ.get("ANTHROPIC_FOUNDRY_RESOURCE"):
+        # A Microsoft Entra ID access token (short-lived, ~1 h) instead of a key.
+        from anthropic import AnthropicFoundry
+        return AnthropicFoundry(resource=os.environ["ANTHROPIC_FOUNDRY_RESOURCE"],
+                                azure_ad_token_provider=lambda: token), model
     if os.environ.get("ANTHROPIC_FOUNDRY_API_KEY") and os.environ.get("ANTHROPIC_FOUNDRY_RESOURCE"):
         from anthropic import AnthropicFoundry
         return AnthropicFoundry(api_key=os.environ["ANTHROPIC_FOUNDRY_API_KEY"],
