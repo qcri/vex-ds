@@ -48,6 +48,15 @@ All 12 issues created (VEXDS#4-#15), all in project 1 with their old Status and 
 - after the qcri move: copy the project to qcri and re-add the items;
 - wiki: a decision page for this migration and a log line; decide on the "GH #12" references; archive this file.
 
+### Repo moved (2026-09-29)
+
+`JK-code505/VEXDS` is now **`qcri/vex-ds-new`** (the old URL redirects). The old repo is still `qcri/vex-ds`
+(not yet renamed `vex-ds-old`). Issue numbers are unchanged. The move dropped the link between JK's
+board and the repo (different owners). The issues are still on the board. To link it again, make a
+qcri org project (copy JK's board, then re-add the items) and link it to `qcri/vex-ds-new`.
+The local `origin` still uses the old URL: repointing it was blocked for Claude, so Cathrine can run
+`git remote set-url origin https://github.com/qcri/vex-ds-new.git`.
+
 ### Live board (2026-09-29)
 
 JK made the board himself: https://github.com/users/JK-code505/projects/1 ("VEX-DS ArXiv"),
