@@ -51,8 +51,10 @@ seedmin's resolver), crawl/scale/slurm scripts, `vexds build` reading v2 seeds (
   from Jawed (line 52, `ANTHROPIC_FOUNDRY_AD_TOKEN`) is rejected as x-api-key, api-key and Bearer.
   Asked Jawed for Key 1 from Keys and Endpoint, and to confirm the deployment name.
 - A `--resolve` run of the 10 paper CVEs was started into `results/harvest-paper10-resolve/`
-  (not committed). It was installing monai 1.5.0 (PyTorch) at the end of the day. Check whether it
-  finished, then compare with `compare.py` logic: exact c.api top-1 was 3/10 without resolve.
+  (not committed). **Finished:** exact c.api top-1 still 3/10, but the junk picks became real
+  public APIs of each package: banks Environment -> Prompt (seed: Prompt.text), PyJWT CMHT.tech ->
+  PyJWS.decode (seed: PyJWKClient), utcp-cli match.group -> CliCallTemplate.json. Grounding cleans
+  the candidate set; picking the entry point needs the judge.
 
 ## Next steps
 
