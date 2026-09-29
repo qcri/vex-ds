@@ -48,6 +48,8 @@ Workflow: show the old issue and its redraft side by side, one at a time, then c
 | qcri/vex-ds#11 | **deferred** by Cathrine 2026-09-29 | | same dependency as #10 |
 | qcri/vex-ds#12 | JK-code505/VEXDS#5 | In Progress / Sprint 2 | 2026-09-29. Tasks are schema-neutral; schema v2 mapping in Notes (Cathrine's call). |
 | qcri/vex-ds#13 | JK-code505/VEXDS#6 | Done / Sprint 1 | 2026-09-29. Created, then closed as not planned; labels enhancement, wontfix. |
+| qcri/vex-ds#14 | JK-code505/VEXDS#7 | In Progress / Sprint 2 | 2026-09-29. Cathrine's scripts (`to_seed.py`, `eval_capi.py`) to be added later. |
+| qcri/vex-ds#15 | JK-code505/VEXDS#8 | In Progress / none | 2026-09-29. Label documentation; the IMAE/CNP task is left unticked (CNP cannot ship yet). |
 
 Sprint field `PVTIF_lAHOCiHtvs4BlCoSzhjw-lg` (Sprint 2 `175f679d`, Sprint 3 `1a911dde`, Sprint 4 `ebb4b6f5`;
 Sprint 1 is completed, so it is not in `iterations`: look it up under `completedIterations`).
