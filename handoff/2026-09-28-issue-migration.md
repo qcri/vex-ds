@@ -52,6 +52,7 @@ Workflow: show the old issue and its redraft side by side, one at a time, then c
 | qcri/vex-ds#15 | JK-code505/VEXDS#8 | In Progress / none | 2026-09-29. Label documentation; the IMAE/CNP task is left unticked (CNP cannot ship yet). |
 | qcri/vex-ds#16 | JK-code505/VEXDS#9 | In Progress / Sprint 2 | 2026-09-29. Old PR #20's findings in Notes; added a task: produce the count with a `vexds` command (AGENTS.md rule). |
 | qcri/vex-ds#18 | JK-code505/VEXDS#11 | In Progress / Sprint 2 | 2026-09-29. Retitled to the remaining work (CNP scoring, IMAE fixtures, stale text). |
+| qcri/vex-ds#19 | JK-code505/VEXDS#12 | In Progress / none | 2026-09-29. Cathrine posts schema v2 as a comment on it; the Notes point to "the comments below". Open: fix the wiki's "GH #12" references to point here? |
 | qcri/vex-ds#17 | JK-code505/VEXDS#10 | Todo / none | 2026-09-29. Keeps the old CWE fix (record the advisory's CWE, map it explicitly), though JK's comment disagreed; see team question 8. |
 
 Sprint field `PVTIF_lAHOCiHtvs4BlCoSzhjw-lg` (Sprint 2 `175f679d`, Sprint 3 `1a911dde`, Sprint 4 `ebb4b6f5`;
