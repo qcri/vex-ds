@@ -44,7 +44,7 @@ Workflow: show the old issue and its redraft side by side, one at a time, then c
 10 of 12 issues created (VEXDS#4-#13), all in project 1 with their old Status and Sprint.
 Deferred: old #10 and #11. Left to do:
 - old #10 and #11, once it is known which build the paper reports;
-- replace the prose cross-references with numbers: #5 "the seed-schema issue" → #12; #8 "the CNP/IMAE issue" → #11; #9 "the CVE-id issue" → #10;
+- ~~replace the prose cross-references with numbers~~: Cathrine chose to leave the issues as drafted (2026-09-29). For reference: #5 "the seed-schema issue" = #12; #8 "the CNP/IMAE issue" = #11; #9 "the CVE-id issue" = #10;
 - Cathrine posts schema v2 as a comment on #12;
 - the team questions below; whether to comment on and close the old issues;
 - after the qcri move: copy the project to qcri and re-add the items;
@@ -329,7 +329,7 @@ Notes carried to other issues: the stale IMAE note in `relabel/independence.py:1
 4. #12: does the memory-forensics reachability tooling belong in this repo?
 5. #15: agree to split it into the six issues above?
 6. Assignees: keep the old assignees per issue?
-7. Old issues: comment "moved to …" and close them, or leave them untouched?
+7. Old issues: **left untouched** (Cathrine, 2026-09-29); revisit after the qcri move.
 8. VEXDS#10 (old #17), for JK: your 17 Sep comment says the substituted CWEs are deliberate and
    accurate. The new issue keeps the old fix (record the advisory's CWE, map it to a class
    explicitly), which is also schema v2's rule. Agree? And how should PyYAML's CWE-20 map?
