@@ -1,9 +1,9 @@
 ---
 topic: fixture poc.py start their own app.py beside V_dyn's traced runner
-status: open
-owner:
+status: in-progress
+owner: claude
 created: 2026-09-29
-branch:
+branch: claude/poc-double-launch
 ---
 
 > **Design point 0 of 5** (the bugfix the other four assume is done).
