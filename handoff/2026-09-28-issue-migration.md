@@ -48,6 +48,15 @@ All 12 issues created (VEXDS#4-#15), all in project 1 with their old Status and 
 - after the qcri move: copy the project to qcri and re-add the items;
 - wiki: a decision page for this migration and a log line; decide on the "GH #12" references; archive this file.
 
+### Live board (2026-09-29)
+
+JK made the board himself: https://github.com/users/JK-code505/projects/1 ("VEX-DS ArXiv"),
+linked to JK-code505/VEXDS. Cathrine can edit it (viewerCanUpdate). Claude added the Sprint iteration
+field (same cadence as qcri/34: Sprint 1 from 2026-09-20, 7 days; field `PVTIF_lAHOD7JK4M4BlEZSzhjyutw`),
+put #5, #7, #9, #11 and #13 in Sprint 2, and added #6 as Done, Sprint 1. Statuses were set by Cathrine;
+#11 is Todo (In Progress on the old board). The script above is no longer needed.
+Cathrine's own copy (users/CathrineShalby/projects/1) is now a duplicate: close it once confirmed.
+
 ### Created so far (old → new)
 
 | Old | New | Status / Sprint | Created |
