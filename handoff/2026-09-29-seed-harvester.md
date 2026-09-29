@@ -37,11 +37,29 @@ seedmin's resolver), crawl/scale/slurm scripts, `vexds build` reading v2 seeds (
 - Paper-10 run: facts mostly right; c.api 3/10 exact (see the source page).
 - Not run: `make test-slow`. The new code never runs in the Docker harness, but AGENTS.md asks for it.
 
+## Update, end of 2026-09-29
+
+- Added and committed (0097de5, 69ffcab): `harvest/resolve.py` (installs the pinned library in a
+  cached venv, reusing ~/.cache/vexds-seedmin, 149 GB; public API, resolution, signatures),
+  `capi.ground`, and `harvest/judge.py` (LLM re-rank of a fixed candidate set). New flags:
+  `vexds seed harvest --resolve`, `--judge`. The offline tests still pass. `--resolve` and `--judge`
+  have no offline tests yet.
+- **The judge has not run: there is no working credential.** `.env` has
+  `ANTHROPIC_FOUNDRY_RESOURCE=proj-ai-cyberxpert-resource` and `VEXDS_RECON_MODEL=claude-opus-4-6`
+  (the only deployment; it equals SYNTH's model, which provenance records). The key on line 44
+  (84 chars) gets 401 "invalid subscription key or wrong API endpoint". The 540-char base64 value
+  from Jawed (line 52, `ANTHROPIC_FOUNDRY_AD_TOKEN`) is rejected as x-api-key, api-key and Bearer.
+  Asked Jawed for Key 1 from Keys and Endpoint, and to confirm the deployment name.
+- A `--resolve` run of the 10 paper CVEs was started into `results/harvest-paper10-resolve/`
+  (not committed). It was installing monai 1.5.0 (PyTorch) at the end of the day. Check whether it
+  finished, then compare with `compare.py` logic: exact c.api top-1 was 3/10 without resolve.
+
 ## Next steps
 
-1. Port the LLM c.api judge (`tools/enrich/capi_llm2.py`, 52.6% top-1 in #7) and what it needs
-   from `tools/seedmin/` (resolver), reusing the repo's LLM backend configuration.
-2. Push the branch; PR when Cathrine is happy.
+1. Get a working Foundry key; test with a one-line call; run `--judge` on the 10 paper CVEs and
+   compare with the 3/10 baseline.
+2. Offline tests for `ground` and the judge (mock the client).
+3. Update the wiki source page with the resolve and judge numbers; open a PR when Cathrine is happy.
 
 ## Gotchas
 
