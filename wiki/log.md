@@ -45,3 +45,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - `vexds replay` reproduced the verdict of 6 migrated programs (synth, mutant, obfuscation in each dataset) and of 2 programs from a fresh build; a fresh build of the pyyaml transitive fixture admits 8 of 8 (same as the src-layout baseline).
 - `make test-slow`: 147 passed on freshly built images.
 
+
+## [2026-09-29] decision | seed harvester ported into vexds.harvest | claude
+- Added decisions/2026-09-29-seed-harvester (old->new map, behaviour, fixes) and sources/2026-09-29-paper10-harvest (field-by-field comparison with the hand-written seeds); updated index.

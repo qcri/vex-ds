@@ -28,3 +28,23 @@ all advisories for the CVE. Tracks issue #7 (seed harvesting) and #12 (schema).
 
 `tools/seedmin/` (PoC extraction, recon, verification), the LLM c.api judge (`capi_llm*`, needs
 seedmin's resolver), crawl/scale/slurm scripts, `vexds build` reading v2 seeds (#12, task 2).
+
+## Current state (2026-09-29)
+
+- Done and committed: steps 1-5. `vexds seed harvest|validate`, `src/vexds/spec/v2.py`, 12 offline
+  tests (full offline suite passes, 152). Wiki: decisions/2026-09-29-seed-harvester,
+  sources/2026-09-29-paper10-harvest.
+- Paper-10 run: facts mostly right; c.api 3/10 exact (see the source page).
+- Not run: `make test-slow`. The new code never runs in the Docker harness, but AGENTS.md asks for it.
+
+## Next steps
+
+1. Port the LLM c.api judge (`tools/enrich/capi_llm2.py`, 52.6% top-1 in #7) and what it needs
+   from `tools/seedmin/` (resolver), reusing the repo's LLM backend configuration.
+2. Push the branch; PR when Cathrine is happy.
+
+## Gotchas
+
+- Advisory cache: `$VEXDS_HARVEST_CACHE` or `$TMPDIR/vexds-harvest-cache`. It stores the parsed
+  record, so use `--no-cache` after changing `sources.py`.
+- Stage files by name: `third_party/nat-vuln-analysis` is modified locally and must not be committed.

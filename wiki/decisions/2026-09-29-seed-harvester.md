@@ -1,0 +1,74 @@
+---
+title: The seed harvester lives in vexds.harvest and writes both seed formats
+type: decision
+status: stable
+sources: [../../src/vexds/harvest/, ../../src/vexds/spec/v2.py, ../../tests/unit/test_harvest.py, ../../handoff/2026-09-29-seed-harvester.md]
+updated: 2026-09-29
+updated_by: claude
+---
+
+**Decision.** The CVE-to-seed harvester (issue #7) is part of the framework, as
+`src/vexds/harvest/` with two commands, `vexds seed harvest` and `vexds seed validate`.
+Seed schema v2 (the proposal on issue #12) is ported as `src/vexds/spec/v2.py`, beside the
+current `vexds.spec.models.Seed`, not in place of it. The harvester writes both formats from
+one set of facts. Decided by Cathrine on 2026-09-29.
+
+**Why.** The harvester was a set of loose scripts on qcri/vex-ds branch `cshalby/seed-schema-v2`
+(`tools/enrich/`, `tools/cve2seed/`, `tools/seedschema/v2/`) that patched `sys.path` and read v3
+paths, which [[2026-09-27-src-layout]] rules out. Schema v2 is not decided yet, and
+`vexds build` still reads the current format, so a harvester that only wrote v2 would produce
+seeds nothing can build.
+
+## What goes where
+
+| Old (qcri/vex-ds `cshalby/seed-schema-v2`) | New |
+|---|---|
+| `tools/enrich/sources.py`, `tools/cve2seed/advisory.py` | `harvest/sources.py` |
+| `tools/enrich/fixcommit.py` | `harvest/fixcommit.py` |
+| `tools/enrich/capi.py`, `capi_v2.py`, `reanchor.py` | `harvest/capi.py` |
+| `tools/enrich/cwe_infer.py`, `tools/cve2seed/derive.py` (profiles) | `harvest/classify.py` |
+| `tools/enrich/eligible.py` | `harvest/facts.py` (`_disposition`) |
+| `tools/cve2seed/build.py`, `emit.py`, `model.py`, `tools/enrich/to_seed.py` | `harvest/emit_legacy.py` |
+| `tools/seedschema/v2/models.py`, `validate.py`, `from_draft.py` | `spec/v2.py`, `harvest/emit_v2.py`, `harvest/cli.py` |
+
+Not ported yet: `tools/seedmin/` (PoC extraction, recon, verification), the LLM c.api judge
+(`capi_llm*.py`, which needs seedmin's resolver), `capi_resolve.py`, and the crawl, funnel,
+slurm and shortlist scripts.
+
+## Behaviour
+
+- **One record, two writers.** `harvest.facts.harvest()` returns a `Harvest`; `emit_legacy`
+  and `emit_v2` only format it, so the two outputs cannot disagree on a fact.
+- **Nothing harvested is final.** Legacy: every harvested value carries an inline
+  `# NEEDS_HUMAN: AUTO-FILLED(harvest): … VERIFY` comment, and the fields no harvester fills
+  (synth prompt, PoC, sink_recipe) carry type-legal placeholders, so the draft still loads.
+  v2: harvested values go in `provenance`, the [llm] fields in `unverified`, so no harvested
+  v2 seed is buildable as written.
+- **v2 invents nothing.** When a required fact is missing (no version, no CWE, CWEs that map
+  to no class), the v2 files are still written and validation reports the gap.
+- **Disclosure date (new).** Every publication date found is kept, keyed
+  `<source>:<advisory id>` (CVE.org, NVD, OSV including alias records, GitHub advisories).
+  `disclosed` is the earliest; ties go to the vulnerability's own id, then alphabetically.
+  v2: `advisory.disclosed`, `disclosed_by`, `dates`, checked by the model, and a seed with no
+  date is not buildable (it cannot be placed against a model's cutoff; issue #9). Legacy:
+  `cve.disclosed`, `cve.disclosed_by`, `cve.dates`, which the Seed model ignores.
+- **v2 against the live code.** The CWE map comes from `resources/cwe_categories.yaml` and the
+  allowed justifications from `build.mutate._REGISTRY` (the old copy predated IMAE and CNP).
+  The harvester skips CNP by default (V_dyn cannot observe absence yet, issue #11), and IMAE
+  when the CWE has no `xi_cwe.yaml` sanitizer.
+
+## Fixed while porting
+
+- `yaml.load` was re-anchored away for PyYAML: the raw-sink test compared the call's root with
+  the dist name (`pyyaml`). The import name now comes from the fix commit's paths, else the
+  dist name with `py`/`python-` stripped as extra candidates.
+- NVD's CPE product was used as the PyPI name (monai became `medical_open_network_for_ai`);
+  it is now a last resort after OSV and GitHub.
+- gemnasium-db tags nearly every entry CWE-937 and CWE-1035; those are no longer read as the
+  advisory's CWEs.
+- File names (`powershell.exe`), namespaces (`Microsoft.IdentityModel.Tokens`) and one-letter
+  roots (`p.text`) are no longer c.api candidates.
+
+## See also
+- [[2026-09-29-paper10-harvest]] - the first run, on the 10 paper CVEs
+- [[2026-09-27-src-layout]]
