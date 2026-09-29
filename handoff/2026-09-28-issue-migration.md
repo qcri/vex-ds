@@ -44,6 +44,8 @@ Workflow: show the old issue and its redraft side by side, one at a time, then c
 | Old | New | Status / Sprint | Created |
 |---|---|---|---|
 | qcri/vex-ds#9 | JK-code505/VEXDS#4 | Todo / none | 2026-09-29 |
+| qcri/vex-ds#10 | **deferred** by Cathrine 2026-09-29 | | depends on whether the paper reports the v3 build or paper10 (draft kept in the mapping table) |
+| qcri/vex-ds#11 | **deferred** by Cathrine 2026-09-29 | | same dependency as #10 |
 
 Project IDs for scripting: project `PVT_…` via `gh project view 1 --owner CathrineShalby --format json --jq .id`;
 Status field `PVTSSF_lAHOCiHtvs4BlCoSzhjw-kw` (Todo `f75ad846`, In Progress `47fc9ee4`, Done `98236657`).
