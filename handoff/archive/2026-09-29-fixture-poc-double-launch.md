@@ -1,6 +1,6 @@
 ---
 topic: fixture poc.py start their own app.py beside V_dyn's traced runner
-status: in-progress
+status: done
 owner: claude
 created: 2026-09-29
 branch: claude/poc-double-launch
@@ -19,8 +19,30 @@ Standalone bugfix. **No design dependency** — it does not wait on [[poc-form]]
 [[synth-targets]] or [[vdyn-probes]], and all three assume it is done.
 
 ## Current state (what is done, what is verified)
-- Nothing changed. Diagnosis only.
-- Both fixtures call `subprocess.Popen([sys.executable, 'app.py'])`:
+
+**DONE 2026-09-29 (claude, branch `claude/poc-double-launch`).** Both `poc.py` are now
+clients: the `subprocess.Popen` launch and the matching teardown are gone, the health-wait
+loop stays, `requests` is replaced with `urllib.request`, and the exploit and payload are
+unchanged. Each file now carries a header saying why no Popen belongs there. Only the two
+fixture files changed; no `models.py`, `synth*.py` or `dyn.py` edits, and the fixed marker
+content was left alone for [[vdyn-probes]].
+
+Verified through the real Docker gate (`verify(expect_affected=True)` via `stage_affected`,
+the same path `build/run.py` takes for `app:` seeds), on freshly rebuilt images:
+
+| fixture | admitted | side_effect | library_function_reached | location_reached |
+|---|---|---|---|---|
+| pyyaml-cve-2020-14343-transitive | True | True | not measured (see below) | **True** (`yaml/__init__.py::load`) |
+| banks-cve-2026-44209-transitive  | True | True | **True** (gating, `require_library_reach: true`) | False |
+
+Both prove the exploit ran inside V_dyn's coverage-traced process. `make test-slow`:
+**147 passed, 0 failed**; the 7 Docker-marked tests ran (not skipped).
+
+Next-step 4 ("assert the absence of a second bind") was NOT implemented: asserting it would
+mean binding the port to test it, which would itself race V_dyn's server. The header comment
+in each file is the regression guard instead.
+
+- Both fixtures called `subprocess.Popen([sys.executable, 'app.py'])`:
   - `tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py`
   - `tests/fixtures/apps/transitive/banks-cve-2026-44209/poc.py:11`
 - V_dyn *also* launches `app.py` under `_COVERAGE_RUNNER` and then runs `poc.py`
@@ -57,6 +79,31 @@ Standalone bugfix. **No design dependency** — it does not wait on [[poc-form]]
   silently reuse an image built from the other branch's code. Either serialise `make test-slow`
   across agents, or bump `IMAGE_VERSION` to a unique suffix for the life of the branch and
   revert it before merge.
+
+## Found along the way (for the other three work items)
+
+1. **`library_file_reached` is always False on the Docker path.** The runner computes it and
+   writes it to the trace (`dyn.py:193,202`) and `dyn.py:517` reads it back, but
+   `store/progstore.py:100` serialises only `library_function_reached` and
+   `verify/gate.py:144` rebuilds `VDynResult` without the file field. Docker is the only
+   backend, so the recorded value is meaningless. Measurement-only, so no verdict is wrong
+   today — but [[vdyn-probes]] should fix the plumbing before relying on it, and anything
+   reading it from `vexds.db` is reading a constant.
+2. **The pyyaml transitive seed never measures library reach**: no `library_reach_file` /
+   `library_reach_function`, `require_library_reach` unset. The runner skips the measurement
+   when the substring is empty (`dyn.py:184`), so False means "not measured". Setting
+   `library_reach_file: yaml` + `library_reach_function: load` makes it True and v_dyn still
+   passes with `require_library_reach: true` — a cheap way to make this fixture cover the
+   faithful-construction gate, if [[synth-targets]] wants a second seed exercising it.
+3. **banks' lockfile has rotted**: `requirements.lock` pins `litellm==1.51.1`, which is no
+   longer on PyPI, so `ensure_app_image` can no longer build that closure from scratch.
+   Nothing in `tests/integration/` covers the transitive fixtures, so `make test-slow` does
+   not hit it; only a direct build of that seed does. Verifying banks here needed a locally
+   reconstructed image (the pre-existing closure image with the current `vexds` reinstalled
+   over it). Left unfixed: re-pinning is a lockfile change outside this handoff's scope.
+4. **No integration test covers the transitive fixtures at all** (`grep -rl transitive
+   tests/integration/` is empty), which is why this bug survived. [[poc-form]] is the
+   natural place to add one, since it is reshaping the PoC contract anyway.
 
 ## Relevant wiki pages and files
 - wiki/concepts/vdyn-flow.md (Observations), wiki/suggestions/poc-form.md

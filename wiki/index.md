@@ -34,6 +34,8 @@ _none yet_
 - Not split yet: `build/mutate.py` and `store/db.py`. No dataset `MANIFEST.json` yet. See the src-layout decision.
 - `raw/v3-docs/` cites v3 paths; map them with the src-layout decision table.
 - **Check v3's RQ2 for exploit leakage.** v0.2 NAT staging copied `poc.body` (the exploit payload) and a fixture's `poc.py` into the generator's workspace (see the dataset-layout decision). Whether the v3 datasets the paper scored had those files in their program dirs has not been checked.
+- **`library_file_reached` is always False on the Docker path**, so every value recorded for it is a constant. The runner computes it (`verify/dyn.py:193,202`) but `store/progstore.py:100` does not serialise it across the container hop and `verify/gate.py:144` does not read it back. Measurement-only, so no verdict is wrong; `library_function_reached` (the one that gates) is plumbed correctly. See [vdyn-flow](concepts/vdyn-flow.md) Observations.
+- **No integration test covers the transitive fixtures** (`tests/integration/` never mentions `transitive`), which is how the fixture double-launch bug survived. See the archived `handoff/archive/2026-09-29-fixture-poc-double-launch.md`.
 - Ingest backlog: the 31 old docs in `raw/v3-docs/` (PIPELINE, HANDOFF-*, NOTE-*, FINDINGS-*, LIMITATION-*, DECISION-*).
 - **Committed `rq1_metrics.json` costs are 3x too high** (priced at the old $15/$75 placeholder). The source pages give the corrected figures; the files themselves are left as built.
 - The version is written twice (`pyproject.toml` and `src/vexds/__init__.py`, which sets the image tags). Bump both together.

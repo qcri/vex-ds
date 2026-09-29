@@ -2,7 +2,7 @@
 title: V_dyn and the PoC - how the dynamic oracle works today
 type: concept
 status: draft
-sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/synth_transitive.py, ../../src/vexds/spec/models.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/store/progstore.py]
+sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/synth_transitive.py, ../../src/vexds/spec/models.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/store/progstore.py, ../../tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py, ../../tests/fixtures/apps/transitive/banks-cve-2026-44209/poc.py]
 updated: 2026-09-29
 updated_by: claude
 ---
@@ -125,14 +125,65 @@ container-private.
 
 ## Observations (2026-09-29)
 
-- Both transitive fixtures' `poc.py` start their **own** `app.py` via `subprocess.Popen`
-  (`tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py`, `banks-.../poc.py:11`),
-  while V_dyn's runner already serves the same port (9234 for pyyaml). The exploit should
-  land in the runner's process because the second bind fails, but this is not verified.
+- **A fixture `poc.py` is a CLIENT, not a driver — V_dyn owns the launch.** (Resolved
+  2026-09-29; see "The poc.py client contract" below.) Both transitive fixtures used to
+  start their **own** `app.py` via `subprocess.Popen` while V_dyn's runner already served
+  the same port, so two instances existed and the fixture's copy lost the bind. Fixed in
+  both fixtures; the launch and the matching teardown are gone and the health-wait loop
+  stays.
 - Those fixtures write a known content (`printf VEXDS_HIT > /tmp/vexds_hit_f7_*`) and
   `poc.py` asserts it; V_dyn only checks existence.
 - Every observable is a file. The SSRF canary converts a network hit into a file. There is
   no process-event, response, or baseline-diff observation.
+- **`library_file_reached` is always False on the Docker path.** The runner computes it
+  and writes it to `_vexds_trace.json` (`dyn.py:193,202`) and `dyn.py:517` reads it back
+  in-process, but the container→host hop drops it: `store/progstore.py:100` serialises only
+  `library_function_reached`, and `verify/gate.py:144` reconstructs `VDynResult` without the
+  file field. Since Docker is the only backend, the recorded value is meaningless. It is
+  measurement-only and never gates, so no verdict is affected — but do not read it as
+  evidence. Confirmed empirically: a run with `library_function_reached=True` still reported
+  `library_file_reached=False`, which the runner's own logic makes impossible
+  (`dyn.py:193` sets the file flag *before* the function flag).
+
+## The poc.py client contract
+
+For an `app:`-mode (transitive) seed, `dyn.py:416-424` fires the fixture's own `poc.py`
+**after** it has already launched `app.py` under `_COVERAGE_RUNNER`. So `poc.py` must:
+
+- **Not start `app.py`.** The coverage-traced process is what produces
+  `library_function_reached`, which is half the affected verdict when
+  `require_library_reach` is set (`dyn.py:553-558`). A second instance races the port bind;
+  if the fixture's copy ever won, the exploit would fire untraced,
+  `library_function_reached` would come back False, and a correct sample would be rejected
+  with a misleading reason. Do not "fix" that by making V_dyn skip its launch — the tracer
+  is the point.
+- **Keep a health-wait loop.** V_dyn's instance still needs time to import coverage plus the
+  target library and bind. The `wait_for_port(..., 8 s)` in step (6) is a budget, not a
+  guarantee, and `poc.py` runs on a fixture-hardcoded port that may differ from
+  `synth.expected_port`.
+- **Use the stdlib only** (plus the pinned library under test). `urllib.request`, not
+  `requests` — the same "pinned library + stdlib" rule the synth prompt enforces.
+- **Not depend on its own exit code.** V_dyn caps it at
+  `min(timeout_seconds, 20)` s and kills it on overrun; the coverage trace and the marker
+  file, not the script's exit status, are the oracle. Let a lost response fall through to
+  the side-effect check.
+
+Verified 2026-09-29 on both fixtures (a full `verify(expect_affected=True)` through the real
+Docker gate): both admitted, `side_effect_observed=True`, and the exploit provably executed
+inside V_dyn's traced process — banks reports `library_function_reached=True` under its
+`require_library_reach: true`, and pyyaml reports `location_reached=True` at
+`yaml/__init__.py::load` (and `library_function_reached=True` when the measurement is
+switched on, which its seed does not do).
+
+## Gotchas when re-running the transitive fixtures
+
+- `tests/fixtures/apps/transitive/banks-cve-2026-44209/requirements.lock` pins
+  `litellm==1.51.1`, which is **no longer on PyPI**, so `ensure_app_image` cannot build that
+  closure from scratch any more. Nothing in `tests/integration/` covers the transitive
+  fixtures, so `make test-slow` does not hit this; only a direct build of that seed does.
+- The pyyaml transitive seed sets no `library_reach_file` / `library_reach_function`, so its
+  `library_function_reached` is **not measured** and reports False. False there means "not
+  measured", not "not reached".
 
 ## See also
 - [[vdyn-probes]] - proposal to replace the single marker with a per-CWE probe catalogue
