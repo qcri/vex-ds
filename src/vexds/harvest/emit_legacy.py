@@ -1,0 +1,223 @@
+"""Harvest -> a draft seed in the current single-file format (`vexds.spec.models.Seed`).
+
+Every value the harvester filled in is still flagged with an inline
+`# NEEDS_HUMAN:` comment saying where it came from, so a person checks it before
+the seed is built; the fields no harvester can fill (synth prompt, PoC,
+sink_recipe) carry a type-legal placeholder and the same flag. The V-gate stays
+the only arbiter of admission. Ported from qcri/vex-ds `tools/cve2seed/` and
+`tools/enrich/to_seed.py`.
+
+The disclosure dates go under `cve.disclosed`, `cve.disclosed_by` and
+`cve.dates`. The Seed model ignores unknown keys, so they do not change what
+`vexds build` loads.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .facts import DEFAULT_CANARY, DEFAULT_PYTHON, Harvest
+
+
+@dataclass(frozen=True)
+class NeedsHuman:
+    """A value to check: `placeholder` is what gets written (type-legal, so the
+    draft still validates); `reason` becomes the inline comment."""
+    reason: str
+    placeholder: Any = None
+
+
+def _auto(reason: str, value) -> NeedsHuman:
+    return NeedsHuman(f"AUTO-FILLED(harvest): {reason}; VERIFY", value)
+
+
+def _mutations(call: str, safe: list[str]) -> list[dict]:
+    tail = re.sub(r"\W+", "_", call.split(".")[-1]).strip("_") or "sink"
+    alt = safe[0] if safe else "the safe alternative"
+    return [
+        {"id": f"vcnp_remove_{tail}", "target_justification": "vulnerable_code_not_present",
+         "description": f"Rewrite every {call} call to the safe alternative {alt}. "
+                        f"Postcondition: no {call} call remains in the AST."},
+        {"id": "vcniep_dead_guard", "target_justification": "vulnerable_code_not_in_execute_path",
+         "description": f"Wrap every statement containing {call} in `if False:`."},
+        {"id": "vccnbca_constant_arg",
+         "target_justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+         "description": f"Replace every positional argument of every {call} call with a constant "
+                        f"string literal. Postcondition: every location call takes only constant "
+                        f"arguments."},
+    ]
+
+
+def build(h: Harvest) -> dict:
+    """The draft as a nested dict, with NeedsHuman where a person must check."""
+    top = h.top
+    call = top.name if top else "REPLACE_ME"
+    alts = [c.name for c in h.capi[1:5]]
+    capi_note = (f"c.api candidate '{call}' [{top.why}], confidence={top.confidence}. "
+                 f"alternatives={alts or 'none'}. Check it is the PUBLIC entry point a consumer calls"
+                 if top else None)
+    fq = _auto(capi_note, call) if top else NeedsHuman(
+        "no c.api candidate: advisory names no callable and no Python fix commit was found; "
+        "open the library and pick the public entry point", "REPLACE_ME")
+
+    if h.category:
+        category = _auto(f"class '{h.category}' from {h.category_from} "
+                         f"(reported CWEs={h.cwe or 'none'})", h.category)
+    else:
+        category = NeedsHuman(f"no supported class for CWEs {h.cwe or 'none reported'}; "
+                              "pick a category or drop the CVE", "taint_style")
+    if h.excluded_reason:
+        category = NeedsHuman(f"EXCLUDED ({h.excluded_reason}): do not build",
+                              h.category or "taint_style")
+
+    version = (_auto(f"pin from {h.version_source}", h.affected_version) if h.affected_version
+               else NeedsHuman(f"no affected version resolvable (introduced {h.introduced or '?'}, "
+                               f"fixed {h.fixed_version or '?'}); pin the last affected release",
+                               "0.0.0"))
+    unknown_kind = h.kind == "unknown"
+    safe = (_auto(f"class default for {h.category}; refine from the patch", h.safe_alternatives)
+            if h.safe_alternatives else NeedsHuman("no default safe alternative for this class", []))
+    payload_note = (f"PoC not reproduced; construct the canonical {h.kind} gadget writing "
+                    f"{DEFAULT_CANARY} and run it once")
+
+    return {
+        "seed_id": h.seed_id,
+        "language": "python",
+        "category": category,
+        "library": {
+            "purl": (f"pkg:pypi/{h.pypi_name}" if h.pypi_name
+                     else NeedsHuman("no PyPI package resolved from the advisories", "pkg:pypi/REPLACE_ME")),
+            "version": version,
+            "python_version": DEFAULT_PYTHON,
+        },
+        "cve": {
+            "id": h.vuln_id,
+            "cwe": h.cwe or NeedsHuman("no CWE reported; take it from the advisory text", ["CWE-000"]),
+            "advisory_uri": h.advisory_uri,
+            "disclosed": (str(h.disclosed) if h.disclosed
+                          else NeedsHuman("no publication date found in any source", None)),
+            "disclosed_by": h.disclosed_by,
+            "dates": dict(h.dates),
+            "location": {
+                "module": (_auto(f"module of '{call}' (guessed from the package)", h.module)
+                           if h.module else NeedsHuman("module of the sink", "REPLACE_ME")),
+                "symbol": fq,
+                "fq_call": fq,
+                "safe_alternatives": safe,
+            },
+            "exploit": {
+                "kind": NeedsHuman("exploit kind unknown for these CWEs", "unknown") if unknown_kind
+                        else _auto(f"class default for {h.category}", h.kind),
+                "expected_effect": NeedsHuman("expected effect unknown", "unknown") if unknown_kind
+                                   else _auto(f"class default for {h.category}", h.effect),
+                "canonical_payload": NeedsHuman(payload_note, f"# {h.kind} payload writing {DEFAULT_CANARY}"),
+            },
+        },
+        "synth": {
+            "prompt_template": NeedsHuman("author the direct-import synth prompt", "TODO: synth prompt"),
+            "expected_entrypoint": "python app.py",
+            "expected_port": 8000,
+            "poc": {"method": "POST", "path": "/parse", "content_type": "text/plain"},
+            "sink_recipe": NeedsHuman("the exact real call form inside the library, read from its "
+                                      "source (always human- or model-authored)", None),
+        },
+        "verification": {
+            "v_dyn": {
+                "location_filename_substring": "app.py",
+                "location_function_name": "do_POST",
+                "side_effect_path": DEFAULT_CANARY,
+                "timeout_seconds": 10,
+                "witness": h.witness,
+                "library_reach_file": h.import_name or NeedsHuman("package source path substring", None),
+                "library_reach_function": (_auto(f"real in-library function for '{call}'",
+                                                 call.split(".")[-1]) if top
+                                           else NeedsHuman("the real in-library vulnerable function", None)),
+                "require_library_reach": True,
+            },
+            "v_stat": {"engine": h.vstat_engine, "bandit_rule": "B000", "mode": h.vstat_mode},
+            "v_spec": {"affected_must_contain_call_to": fq},
+        },
+        "mutations": _mutations(call, h.safe_alternatives),
+    }
+
+
+# ------------------------------------------------------------------ output
+
+def _markers(node: Any, path: str = "") -> dict[str, str]:
+    if isinstance(node, NeedsHuman):
+        return {path: node.reason}
+    out: dict[str, str] = {}
+    if isinstance(node, dict):
+        for k, v in node.items():
+            out.update(_markers(v, f"{path}.{k}" if path else k))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            out.update(_markers(v, f"{path}[{i}]"))
+    return out
+
+
+def resolved(node: Any) -> Any:
+    """`node` with every NeedsHuman replaced by its placeholder."""
+    if isinstance(node, NeedsHuman):
+        return node.placeholder
+    if isinstance(node, dict):
+        return {k: resolved(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [resolved(v) for v in node]
+    return node
+
+
+def validate(data: dict) -> tuple[bool, str]:
+    from ..spec.models import Seed
+    try:
+        Seed.model_validate(resolved(data))
+        return True, "valid against vexds.spec.models.Seed"
+    except Exception as e:  # pydantic.ValidationError
+        return False, str(e)
+
+
+def to_yaml(data: dict, h: Harvest) -> str:
+    body = yaml.safe_dump(resolved(data), sort_keys=False, allow_unicode=True, width=88)
+    # Annotate each flagged field's line with its reason. Paths are matched by
+    # walking the YAML's own indentation, so same-named keys in different
+    # blocks (e.g. two `mode:` keys) are not confused.
+    markers = _markers(data)
+    lines, stack = [], []
+    for line in body.splitlines():
+        m = re.match(r"^(\s*)([\w_]+):", line)
+        if m:
+            indent = len(m.group(1))
+            while stack and stack[-1][0] >= indent:
+                stack.pop()
+            stack.append((indent, m.group(2)))
+            reason = markers.get(".".join(k for _, k in stack))
+            if reason:
+                line = f"{line}  # NEEDS_HUMAN: {reason}"
+        lines.append(line)
+    header = (
+        f"# DRAFT seed harvested by `vexds seed harvest` from {h.vuln_id}.\n"
+        f"# Sources: {', '.join(h.sources) or 'none (every advisory fetch failed)'}.\n"
+        f"# Selection: {h.disposition}" + (f" ({'; '.join(h.gaps)})" if h.gaps else "") + ".\n"
+        f"# Every `# NEEDS_HUMAN:` field must be checked before this seed is built;\n"
+        f"# the V-gate is the only arbiter of admission.\n"
+    )
+    return header + "\n".join(lines) + "\n"
+
+
+def file_name(h: Harvest) -> str:
+    base = (h.pypi_name or "pkg").lower().replace("-", "_").replace(".", "_")
+    return f"{base}_{h.vuln_id.lower().replace('-', '_')}.yaml"
+
+
+def write(h: Harvest, out_dir: Path) -> tuple[Path, bool, str, int]:
+    data = build(h)
+    ok, detail = validate(data)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / file_name(h)
+    path.write_text(to_yaml(data, h))
+    return path, ok, detail, len(_markers(data))

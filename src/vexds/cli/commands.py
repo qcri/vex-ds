@@ -25,6 +25,12 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("migrate-layout", "vexds.store.migrate:main",
          "Convert a dataset built by vexds 0.2 to the lineage-named layout."),
     ],
+    "seed": [
+        ("harvest", "vexds.harvest.cli:harvest_main",
+         "Harvest draft seeds from CVE ids (current format and schema v2)."),
+        ("validate", "vexds.harvest.cli:validate_main",
+         "Validate seed files (current format) and v2 seed directories."),
+    ],
     "relabel": [
         ("direct", "vexds.relabel.direct:main",
          "Semgrep/OpenGrep re-labeler for direct-import samples, plus kappa."),
@@ -54,6 +60,7 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
 }
 
 GROUP_HELP = {
+    "seed": "Seed harvesting (CVE -> draft seed) and seed validation.",
     "relabel": "Independent, tool-disjoint re-labelers (label validity).",
     "report": "Metrics and tables computed from a dataset (no LLM or analyzer calls).",
     "nat": "NVIDIA NAT generator: Docker stack and input building.",
