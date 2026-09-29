@@ -47,6 +47,29 @@ def _skips(h: Harvest) -> dict[str, str]:
     return out
 
 
+def _resolved_note(h: Harvest, call: str | None) -> str:
+    r = h.resolved or {}
+    if r.get("found"):
+        return f"resolved in {h.pypi_name}=={h.affected_version}: consumers import it from {r.get('module')}"
+    if h.resolved is not None:
+        return f"NOT resolved in {h.pypi_name}=={h.affected_version}: {r.get('error', 'symbol not found')}"
+    return f"module of '{call}', guessed from the package (not resolved)"
+
+
+def _capi_provenance(h: Harvest) -> dict:
+    top = h.top
+    if top is None:
+        return {"by": "auto", "source": "no candidate found"}
+    p = {"confidence": top.confidence, "candidates": [c.name for c in h.capi]}
+    j = h.judge
+    if j:
+        note = f"LLM judge re-rank of the harvest candidates: {j.get('why') or 'no reason given'}"
+        if j.get("same_model_as_synth"):
+            note += "; SAME model as SYNTH: schema v2 model separation not met"
+        return {"by": "llm", "model": j["model"], "prompt_sha": j["prompt_sha"], "source": note, **p}
+    return {"by": "auto", "source": f"harvest c.api ranker [{top.why}]", **p}
+
+
 def _clean(prov: dict) -> dict:
     return {f: {k: v for k, v in p.items() if v not in (None, [], "")} for f, p in prov.items()}
 
@@ -86,10 +109,8 @@ def build(h: Harvest) -> dict[str, dict]:
                                                          "else the dist name without a py/python- prefix"},
         "library.affected_version": {"by": "auto", "source": h.version_source
                                      or "UNRESOLVED: pin the last affected release by hand"},
-        "sink.module": {"by": "auto", "source": f"module of '{call}', guessed from the package"},
-        "sink.fq_call": {"by": "auto", "source": f"harvest c.api ranker [{top.why}]" if top
-                         else "no candidate found", "confidence": top.confidence if top else None,
-                         "candidates": [c.name for c in h.capi]},
+        "sink.module": {"by": "auto", "source": _resolved_note(h, call)},
+        "sink.fq_call": _capi_provenance(h),
         "sink.safe_alternatives": {"by": "auto", "source": f"class default for {h.category}"},
         "exploit.kind": {"by": "auto", "source": f"class default for {h.category}"},
         "exploit.effect": {"by": "auto", "source": f"class default for {h.category}"},
@@ -120,10 +141,11 @@ def build(h: Harvest) -> dict[str, dict]:
     verification = {
         **hdr,
         "v_dyn": {"canary": DEFAULT_CANARY, "witness": h.witness,
-                  "library_reach_function": call.split(".")[-1] if call else None},
+                  "library_reach_function": h.library_reach_function},
         "v_stat": v_stat,
-        "provenance": {"v_dyn.library_reach_function":
-                       {"by": "auto", "source": f"last segment of the c.api pick '{call}'"}},
+        "provenance": {"v_dyn.library_reach_function": {"by": "auto", "source": (
+            f"qualname of '{call}' in the installed library" if (h.resolved or {}).get("found")
+            else f"last segment of the c.api pick '{call}'")}},
         "unverified": ["v_dyn.library_reach_function"],
     }
     mutation = {**hdr}

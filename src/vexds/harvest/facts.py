@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .capi import import_names, propose, reanchor
+from .capi import Cand, ground, import_names, propose, reanchor
 from .classify import infer, profile_for
 from .fixcommit import extract, gather_patches
 from .sources import aggregate
@@ -64,6 +64,11 @@ class Harvest:
     gaps: list[str]
     sources: list[str]
     fix_commits: list[str] = field(default_factory=list)
+    # --resolve: the pick checked against the installed library
+    resolved: dict | None = None       # {found, module, qualname, file} for capi[0]
+    library_reach_function: str | None = None
+    # --judge: the LLM re-rank
+    judge: dict | None = None          # {model, prompt_sha, same_model_as_synth, why, ...}
 
     @property
     def top(self) -> Candidate | None:
@@ -87,13 +92,14 @@ def _module_of(fq: str, import_name: str | None) -> str | None:
     return import_name
 
 
-def _disposition(m, category, top, excluded) -> tuple[str, list[str]]:
+def _disposition(m, category, top, excluded, judged: bool = False) -> tuple[str, list[str]]:
     if excluded:
         return "excluded_status", [excluded]
     if not m.pypi_name:
         return "not_buildable", ["not a Python/PyPI target"]
     c1 = category is not None
-    c2 = bool(top and top.confidence() in ("high", "medium"))
+    # A judged pick that is a real public API counts as confident.
+    c2 = bool(top and (top.confidence() in ("high", "medium") or (judged and top.public_api)))
     if c1 and c2:
         return "eligible", []
     gaps = []
@@ -106,19 +112,75 @@ def _disposition(m, category, top, excluded) -> tuple[str, list[str]]:
     return "not_buildable", ["PyPI package but no CWE and no c.api candidate"]
 
 
-def harvest(vuln_id: str, use_cache: bool = True) -> Harvest:
+def _visibility(c: Cand) -> str:
+    if c.public_api:
+        return "public"
+    if c.unresolved:
+        return "not-in-package"
+    if c.name.split(".")[-1].startswith("_"):
+        return "private"
+    return "unknown"
+
+
+def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | None):
+    """Rich candidate records -> the LLM judge -> the re-ranked list and its verdict."""
+    from . import judge, resolve
+    tokens = set(m.merged_text.replace("(", " ").replace(")", " ").split())
+    records = []
+    for c in ranked[:judge.TOPK]:
+        rec = {"name": c.name, "visibility": _visibility(c), "changed_by_fix": c.in_fix,
+               "named_in_advisory": c.name in tokens or c.name.split(".")[-1] in tokens}
+        if purl and version and rec["visibility"] != "not-in-package":
+            sig = resolve.signature(purl, version, c.name)
+            if sig:
+                rec["signature"] = sig
+        records.append(rec)
+    if len(records) <= 1:
+        return ranked, None
+    v = judge.rank(m.vuln_id, category, judge.dedup_advisory(m.descriptions), records)
+    by_name = {c.name: c for c in ranked}
+    order = [by_name[n] for n in v.ranking if n in by_name]
+    order += [c for c in ranked if c.name not in set(v.ranking)]
+    return order, v
+
+
+def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
+            judge: bool = False) -> Harvest:
+    """`resolve` installs the pinned library (cached venvs) to ground the c.api
+    candidates in its real public API; `judge` (implies resolve) asks the LLM
+    judge to re-rank them. Both are off by default: they are slow and, for the
+    judge, need credentials."""
+    resolve = resolve or judge
     m = aggregate(vuln_id, use_cache=use_cache)
     patches = gather_patches(m)
     fix = extract(patches)
     cls = infer(m.merged_text, m.cwe_ids)
     category = cls["category"]
     own = import_names(m.pypi_name, fix)
-    ranked = reanchor(propose(m.merged_text, "\n".join(patches), fix, category), fix, own)
-    prof = profile_for(category, cls["inferred_cwe"], m.cwe_ids)
+    ranked = propose(m.merged_text, "\n".join(patches), fix, category)
+    purl = f"pkg:pypi/{m.pypi_name}" if m.pypi_name else None
+    version = m.last_affected
+    verdict = resolved = None
+    if resolve and purl and version:
+        from . import resolve as R
+        ranked = ground(ranked, R.public_api(purl, version), m.merged_text + "\n" + "\n".join(patches))
+    ranked = reanchor(ranked, fix, own)
+    if judge:
+        ranked, verdict = _judge(m, category, ranked, purl, version)
     top = ranked[0] if ranked else None
-    excluded = m.excluded_reason
-    disposition, gaps = _disposition(m, category, top, excluded)
     import_name = own[0] if own else None
+    module = _module_of(top.name, import_name) if top else import_name
+    reach_fn = top.name.split(".")[-1] if top else None
+    if resolve and purl and version and top:
+        from . import resolve as R
+        resolved = R.resolve(purl, version, top.name)
+        if resolved.get("found"):
+            module = resolved.get("module") or module
+            import_name = (module or "").split(".")[0] or import_name
+            reach_fn = (resolved.get("qualname") or top.name).split(".")[-1]
+    prof = profile_for(category, cls["inferred_cwe"], m.cwe_ids)
+    excluded = m.excluded_reason
+    disposition, gaps = _disposition(m, category, top, excluded, judged=verdict is not None)
     disclosed, disclosed_by = m.disclosed()
 
     return Harvest(
@@ -138,7 +200,7 @@ def harvest(vuln_id: str, use_cache: bool = True) -> Harvest:
         inferred_cwe=cls["inferred_cwe"],
         class_evidence=cls["evidence"],
         capi=[Candidate(c.name, c.confidence(), c.why()) for c in ranked[:6]],
-        module=_module_of(top.name, import_name) if top else import_name,
+        module=module,
         safe_alternatives=prof["safe"],
         kind=prof["kind"],
         effect=prof["effect"],
@@ -151,4 +213,11 @@ def harvest(vuln_id: str, use_cache: bool = True) -> Harvest:
         gaps=gaps,
         sources=list(m.sources),
         fix_commits=list(m.fix_commits),
+        resolved=resolved,
+        library_reach_function=reach_fn,
+        judge=None if verdict is None else {
+            "model": verdict.model, "prompt_sha": verdict.prompt_sha,
+            "same_model_as_synth": verdict.same_model_as_synth, "why": verdict.why,
+            "ranking": verdict.ranking, "tokens_in": verdict.tokens_in,
+            "tokens_out": verdict.tokens_out, "cached": verdict.cached},
     )

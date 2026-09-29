@@ -29,6 +29,11 @@ def harvest_main(argv: list[str] | None = None) -> int:
                     help="refetch advisories (cache: $VEXDS_HARVEST_CACHE or $TMPDIR/vexds-harvest-cache)")
     ap.add_argument("--eligible-only", action="store_true",
                     help="write seeds only for ids the selection gate finds eligible")
+    ap.add_argument("--resolve", action="store_true",
+                    help="install each pinned library (cached venvs, $VEXDS_RESOLVE_CACHE) and ground the "
+                         "c.api candidates in its real public API; slow on first use")
+    ap.add_argument("--judge", action="store_true",
+                    help="re-rank c.api candidates with the LLM judge ($VEXDS_RECON_MODEL; implies --resolve)")
     a = ap.parse_args(argv)
 
     ids = list(a.ids)
@@ -41,7 +46,7 @@ def harvest_main(argv: list[str] | None = None) -> int:
     rows = []
     for vid in ids:
         try:
-            h = harvest(vid, use_cache=not a.no_cache)
+            h = harvest(vid, use_cache=not a.no_cache, resolve=a.resolve, judge=a.judge)
         except Exception as e:  # noqa: BLE001 -- one bad id must not stop a batch
             rows.append({"id": vid, "error": f"{type(e).__name__}: {e}"})
             print(f"[harvest] {vid}: ERROR {type(e).__name__}: {e}", file=sys.stderr)

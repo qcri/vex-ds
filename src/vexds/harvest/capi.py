@@ -106,6 +106,10 @@ class Cand:
     class_sink: bool = False
     files: set[str] = field(default_factory=set)
     reanchored_from: str | None = None
+    # set by `ground` once the package's public API is known
+    public_api: bool = False          # a public callable of the pinned package
+    named_in_text: bool = False       # its name appears in the advisory or patch
+    unresolved: bool = False          # named in text, but the package has no such symbol
 
     def base(self) -> int:
         return (4 * self.in_prose_dotted + 3 * self.in_prose_near + 3 * self.in_fix
@@ -115,6 +119,10 @@ class Cand:
         tail, head = self.name.split(".")[-1], self.name.split(".")[0]
         s = 4 if ("." in self.name and head[:1].isupper()) else 0
         s += 4 * self.class_sink + 3 * self.in_prose_dotted + 1 * self.in_fix
+        if self.public_api:
+            s += 6 if self.named_in_text else 2
+        if self.unresolved:
+            s -= 5
         if _DUNDER.match(tail):
             s -= 8
         elif tail.startswith("_"):
@@ -130,6 +138,8 @@ class Cand:
     def why(self) -> str:
         bits = []
         if self.reanchored_from: bits.append(f"re-anchored from raw sink {self.reanchored_from}")
+        if self.public_api: bits.append("public-api" + ("+in-advisory" if self.named_in_text else ""))
+        if self.unresolved: bits.append("NOT-in-pinned-package")
         if self.class_sink: bits.append("class-canonical-sink")
         if self.in_prose_dotted: bits.append("dotted-in-prose")
         if self.in_prose_near: bits.append("named-in-prose")
@@ -191,6 +201,36 @@ def import_names(pypi_name: str | None, fix: dict[str, Changed]) -> list[str]:
             if alt and alt not in out:
                 out.append(alt)
     return out
+
+
+def ground(ranked: list[Cand], api: list[str], haystack: str) -> list[Cand]:
+    """Re-rank against the pinned package's real public API (from `resolve`).
+
+    A candidate that is a public callable goes up (most when the advisory or
+    patch names it); one the package does not have goes down (prose leaks such
+    as another ecosystem's names), except the class's canonical stdlib sinks,
+    which are not the package's own. Public symbols named in the text but missed
+    by the regexes are added (recall: configure_upload, call_tool, PyJWKClient).
+    """
+    if not api:
+        return ranked
+    api_set = set(api)
+    by_tail: dict[str, str] = {}
+    for n in sorted(api, key=len):                    # shortest qualified name per tail
+        by_tail.setdefault(n.split(".")[-1], n)
+    tokens = set(re.findall(r"[A-Za-z_]\w+", haystack))
+    cands = {c.name: c for c in ranked}
+    for c in ranked:
+        tail = c.name.split(".")[-1]
+        if c.name in api_set or tail in by_tail:
+            c.public_api = True
+            c.named_in_text = tail in tokens
+        elif not c.class_sink and not c.in_fix:
+            c.unresolved = True
+    for tail, qualified in by_tail.items():
+        if tail in tokens and len(tail) >= 4 and qualified not in cands and tail not in cands:
+            cands[qualified] = Cand(qualified, public_api=True, named_in_text=True)
+    return sorted(cands.values(), key=lambda c: c.score(), reverse=True)
 
 
 def is_raw_sink(fq_call: str, own_modules: list[str] | None = None) -> bool:

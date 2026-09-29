@@ -58,7 +58,15 @@ def build(h: Harvest) -> dict:
     top = h.top
     call = top.name if top else "REPLACE_ME"
     alts = [c.name for c in h.capi[1:5]]
-    capi_note = (f"c.api candidate '{call}' [{top.why}], confidence={top.confidence}. "
+    judged = ""
+    if h.judge:
+        judged = (f" LLM judge ({h.judge['model']}) ranked it first: {h.judge.get('why') or '-'}"
+                  + (" [same model as SYNTH]" if h.judge.get("same_model_as_synth") else "") + ".")
+    resolved = ""
+    if h.resolved is not None:
+        resolved = (f" Resolves in {h.pypi_name}=={h.affected_version}."
+                    if h.resolved.get("found") else f" Does NOT resolve in {h.pypi_name}=={h.affected_version}.")
+    capi_note = (f"c.api candidate '{call}' [{top.why}], confidence={top.confidence}.{judged}{resolved} "
                  f"alternatives={alts or 'none'}. Check it is the PUBLIC entry point a consumer calls"
                  if top else None)
     fq = _auto(capi_note, call) if top else NeedsHuman(
@@ -135,7 +143,7 @@ def build(h: Harvest) -> dict:
                 "witness": h.witness,
                 "library_reach_file": h.import_name or NeedsHuman("package source path substring", None),
                 "library_reach_function": (_auto(f"real in-library function for '{call}'",
-                                                 call.split(".")[-1]) if top
+                                                 h.library_reach_function) if top
                                            else NeedsHuman("the real in-library vulnerable function", None)),
                 "require_library_reach": True,
             },
