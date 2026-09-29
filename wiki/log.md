@@ -45,3 +45,16 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - `vexds replay` reproduced the verdict of 6 migrated programs (synth, mutant, obfuscation in each dataset) and of 2 programs from a fresh build; a fresh build of the pyyaml transitive fixture admits 8 of 8 (same as the src-layout baseline).
 - `make test-slow`: 147 passed on freshly built images.
 
+
+## [2026-09-29] ingest | V_dyn flow and the MobileCybench probe paper | claude
+- Added sources/2026-09-29-mobilecybench-probes (arXiv 2609.23980, read from the arXiv HTML), concepts/vdyn-flow (current V_dyn + PoC flow traced from the code), suggestions/vdyn-probes (draft design with review questions).
+- Noted: transitive fixtures' poc.py start their own app.py beside V_dyn's runner; V_dyn ignores the VEXDS_HIT content they write.
+- Handoff handoff/2026-09-29-vdyn-probes.md opened for a review pass before implementation.
+
+## [2026-09-29] query | splitting the V_dyn rework into PoC, synth and probe pieces | claude
+- Added suggestions/poc-form (PoC becomes an executable `poc.py` client; `PocSpec.transport` splits into `app.launch` + the script) and suggestions/synth-targets (one seed-driven synthesizer; `app` and `poc` as independently requestable targets).
+- Added a partial Review section to suggestions/vdyn-probes from the synth/PoC side: two of its Known risks (response plumbing, nonce reaching the PoC) are removed by poc-form; suggested inverting §A to explicit per-seed probe lists with CWE profiles as a later defaulting layer; answered Q3/Q6/Q7. Q1, Q2, Q4, Q5 left open.
+- Design correction recorded in synth-targets §C: the synth prompt states the CVE's *expected effect* and never the observable the verifier checks, so the generator is not handed its own rubric. The affected/not_affected differential is the strongest existing anti-gaming guard and was previously uncredited in both proposals.
+- Verified while drafting: `synth.prompt_template` has exactly one consumer (`synth.py:244`); `run.py:402` already adapts the transitive output to `SynthOutput`; the `poc.py` mechanism already exists in `dyn.py:416-424` and in `progstore.POC_SCRIPTS`, gated to `app:` seeds.
+- Four handoffs open and unclaimed: fixture-poc-double-launch (standalone bugfix), poc-form, synth-targets, and the existing vdyn-probes. Dependency: poc-form blocks synth-targets; poc-form and vdyn-probes can run in parallel.
+- Field names in both new pages are provisional, pending a colleague's split of the seed YAML into app / poc / verifier files. The field-to-file table is in synth-targets.
