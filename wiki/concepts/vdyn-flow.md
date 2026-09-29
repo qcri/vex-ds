@@ -1,0 +1,140 @@
+---
+title: V_dyn and the PoC - how the dynamic oracle works today
+type: concept
+status: draft
+sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/synth_transitive.py, ../../src/vexds/spec/models.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/store/progstore.py]
+updated: 2026-09-29
+updated_by: claude
+---
+
+V_dyn is the exploitability leg of the gate V = V_spec ∧ V_stat ∧ V_dyn. It runs the program
+under coverage.py inside a per-CVE Docker container, fires the seed's PoC once, and decides on
+**one observable**: does `verification.v_dyn.side_effect_path` exist afterwards. The PoC is
+produced once per seed (for the affected program) and re-fired unchanged at every mutant and
+obfuscation. Tags like `[B2]` and `(7)` are stable handles for questions.
+
+## 0. Big picture
+
+```
+ SEED YAML  datasets/<ds>/spec/seeds/*.yaml  (or tests/fixtures/seeds/*.yaml)
+   library · cve(.location, .exploit) · synth(.poc) · verification(.v_dyn ..) · mutations · app?
+        │
+        ▼
+ [A] vexds build / vexds run          (build/run.py · cli/__init__.py)
+        ├─► [S] open_sandbox()  → per-CVE image (pinned lib + coverage + vexds, tag *-v<IMAGE_VERSION>)
+        ├─► [B] get (app.py, PoC body)                       -- 4 routes, §1
+        ├─► [V] verify(app.py, expect_affected=True)         -- §2, §3
+        │        not admitted → rejected/ (B1 retries)   admitted ↓
+        ├─► progstore.write_shared → <out>/<seed>/shared/poc.txt   ◄── ONE PoC per seed
+        ├─► [M] each mutation → verify(mutant, expect_affected=False)   SAME poc.body
+        ├─► [O] each obfuscation of affected + mutants → verify(parent's expectation)  SAME poc.body
+        └─► [W] writer.py → sample.json    [D] store/db.py → vexds.db
+```
+
+## 1. [B] Where the PoC comes from
+
+```
+                           seed.app is None ?
+          ┌──────── yes ─────────┬───────────────── no (transitive P→M→L) ──────────────────┐
+          ▼                      ▼                          ▼                               ▼
+ [B1] DIRECT SYNTH        [B2] STAGED FIXTURE        [B3] TRANSITIVE SYNTH           [B4] REUSE-APP
+ synth.py::run_synth      run.py::stage_affected     synth_transitive.py             run.py::_stage_frozen_closure
+ retry ≤ budget B_s       (app: default)             (--synthesize)                  (--reuse-app <dataset>)
+ prompt = system rules    files ← app.source         prompt = CVE metadata           code + lock + shared/poc.txt
+  + prompt_template       PoC ← cve.exploit.           + synth.sink_recipe            from the old dataset
+  + CONTRACT: port,         canonical_payload          + v_dyn.library_reach_*
+    method/path/ctype,    + fixture poc.py           LLM → app.py + wrapper M
+    side_effect_path        (fired instead of HTTP,        + poc_body | poc_builder
+ category==deserial.?       §3 step 7a)
+  no → {"app_py","poc_body"}
+  yes→ {"app_py","poc_builder"}; builder runs on the HOST and prints
+       base64(pickle.dumps(gadget)), gadget = os.system("touch <side_effect_path>")
+          └──────────────────────┴────────────┬─────────────┴───────────────────────────────┘
+                                              ▼
+                               sandbox.workdir/poc.body (+ app.py) → [V]
+```
+
+The marker path is repeated in four places: `v_dyn.side_effect_path`, the synth contract
+(`build/synth.py` `_build_messages`), the free text of `synth.prompt_template`, and
+`cve.exploit.canonical_payload`.
+
+## 2. [V] verify() and the Docker hop
+
+```
+ HOST  verify/gate.py::verify() → _verify_docker()          CONTAINER  docker run --rm --network none
+   stages in workdir: app.py, poc.txt, seed.json,             --memory 2g --pids-limit 512
+   harness.json (expect_affected, justification, port,        --tmpfs /tmp:exec,size=128m -v wd:/app
+   request shape), run_harness.py (progstore.RUN_HARNESS)   ┌───────────────────────────────────┐
+   [+ wrapper M, requirements.lock for transitive]  ──────► │ run_harness.py: poc.txt→poc.body  │
+   timeout = v_dyn.timeout_seconds + 60 s (+600 codeql)     │ Sandbox(/usr/local, /app)         │
+                                                            │ verify() in-process:              │
+ _parse_verdict(stdout) → VerdictBreakdown  ◄────────────── │  v_spec · v_stat · v_dyn (§3)     │
+                                                            │ print one JSON line               │
+ admitted = V_spec ∧ (V_stat ∨ v_stat.mode=="advisory") ∧ V_dyn   └───────────────────────────┘
+```
+
+`--network none` and the private `/tmp` are what make the canary and the marker
+container-private.
+
+## 3. Inside v_dyn(), in time order
+
+```
+ (1) write _vexds_runner.py (_COVERAGE_RUNNER, a string in dyn.py)
+ (2) delete stale side_effect_path
+ (3) read poc.body; transport = synth.poc.transport
+ (4) witness == ssrf_canary → canary HTTP on 127.0.0.1:<port parsed from the PoC URL>; any hit writes the marker
+ (5) env: VEXDS_APP_PATH, VEXDS_TRACE_PATH, VEXDS_LOCATION_FILE_SUB/FUNC, VEXDS_LIBREACH_FILE_SUB/FUNC
+     CLI: VEXDS_APP_ARGV ({payload}/{payload_path}), env_var, poc.input, stdin pipe
+ (6) http: wait port free → launch runner in its own process group
+       runner: coverage.start → runpy(app.py,"__main__"); on exit or SIGTERM _emit() writes
+       _vexds_trace.json {location_reached, app_started, library_file_reached,
+       library_function_reached (site-packages/<pkg>/ only)}
+     http: wait_for_port(expected_port, 8 s) → port_up
+ (7) deliver, first match: a. app: seed with fixture poc.py → run it (cap 20 s)
+                           b. http → one urllib request, 3 s, response discarded
+                           c. stdin → write, close   d. argv/file/env → already in place
+ (8) wait timeout_seconds (10) → SIGTERM group → 15 s grace → SIGKILL
+ (9) drain stderr tail; wait port free; stop canary
+(10) read trace; side_effect = exists(side_effect_path); delete it
+(11) verdict (§4)
+```
+
+## 4. Verdict
+
+```
+ runnable = http: port_up or exit==0      CLI: app_started (exit code ignored on purpose)
+ affected:      ok = side_effect ∧ (library_function_reached if require_library_reach)   (runnable not checked)
+ not_affected:  ok = runnable ∧ ¬side_effect      (a program that did not run is rejected)
+ location_reached, library_file_reached: recorded, never decide
+```
+
+## 5. Config that shapes this flow
+
+| # | Where | Controls |
+|---|---|---|
+| C1 | seed YAML | `verification.v_dyn.*` (location, side_effect_path, witness, canary_port, timeout_seconds, library_reach_*, require_library_reach); `synth.poc.*` (transport, method, path, content_type, argv_template, env_var); `synth.expected_port`, `prompt_template`, `sink_recipe`; `cve.exploit.canonical_payload`; `category` (body vs builder); `app.*` |
+| C2 | fixture dir `tests/fixtures/apps/transitive/<id>/` | app.py, wrapper M, poc.py, requirements.lock |
+| C3 | repo-root `.env` | synth LLM backend and model |
+| C4 | `VEXDS_SEEDS_DIR` / `--seeds-dir` | which seeds `vexds build` reads |
+| C5 | `resources/cwe_categories.yaml` | CWE → category for the coverage matrix only; V_dyn and synth read `seed.category` |
+| C6 | `resources/xi_cwe.yaml`, `resources/rules/` | V_spec / V_stat, not V_dyn (same per-CWE data-file pattern) |
+| C7 | `src/vexds/__init__.py::IMAGE_VERSION` | image tags; stale image = stale in-container V_dyn |
+| C8 | code constants | 8 s port wait, 3 s HTTP, 20 s poc.py cap, 15 s grace, +60 s budget, container limits, the runner, the synth contract |
+| C9 | per-run files | harness.json, seed.json, poc.txt, run_harness.py (the replay contract) |
+| C10 | `configs/generators.yml`, `configs/nat/` | evaluation only, not V_dyn |
+
+## Observations (2026-09-29)
+
+- Both transitive fixtures' `poc.py` start their **own** `app.py` via `subprocess.Popen`
+  (`tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py`, `banks-.../poc.py:11`),
+  while V_dyn's runner already serves the same port (9234 for pyyaml). The exploit should
+  land in the runner's process because the second bind fails, but this is not verified.
+- Those fixtures write a known content (`printf VEXDS_HIT > /tmp/vexds_hit_f7_*`) and
+  `poc.py` asserts it; V_dyn only checks existence.
+- Every observable is a file. The SSRF canary converts a network hit into a file. There is
+  no process-event, response, or baseline-diff observation.
+
+## See also
+- [[vdyn-probes]] - proposal to replace the single marker with a per-CWE probe catalogue
+- [[2026-09-29-mobilecybench-probes]] - the paper behind the proposal
+- [[verifier-gate]] - the full V conjunction (page not written yet)
