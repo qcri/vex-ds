@@ -46,6 +46,16 @@ Workflow: show the old issue and its redraft side by side, one at a time, then c
 | qcri/vex-ds#9 | JK-code505/VEXDS#4 | Todo / none | 2026-09-29 |
 | qcri/vex-ds#10 | **deferred** by Cathrine 2026-09-29 | | depends on whether the paper reports the v3 build or paper10 (draft kept in the mapping table) |
 | qcri/vex-ds#11 | **deferred** by Cathrine 2026-09-29 | | same dependency as #10 |
+| qcri/vex-ds#12 | JK-code505/VEXDS#5 | In Progress / Sprint 2 | 2026-09-29. Tasks are schema-neutral; schema v2 mapping in Notes (Cathrine's call). |
+
+Sprint field `PVTIF_lAHOCiHtvs4BlCoSzhjw-lg` (Sprint 2 `175f679d`, Sprint 3 `1a911dde`, Sprint 4 `ebb4b6f5`;
+Sprint 1 is completed, so it is not in `iterations`: look it up under `completedIterations`).
+
+**Seed schema v2** (proposal pasted by Cathrine 2026-09-29, author not recorded): five files per seed
+(`seed.yaml`, `synth.yaml`, `poc.yaml`, `verification.yaml`, `mutation.yaml`); `[llm]` fields are
+verified by running them; `category` is derived from `advisory.cwe`. Redrafts keep their tasks
+schema-neutral and mention the schema in Notes. Not yet saved in the repo; proposed home
+`wiki/suggestions/seed-schema-v2.md` (waiting for Cathrine).
 
 Project IDs for scripting: project `PVT_…` via `gh project view 1 --owner CathrineShalby --format json --jq .id`;
 Status field `PVTSSF_lAHOCiHtvs4BlCoSzhjw-kw` (Todo `f75ad846`, In Progress `47fc9ee4`, Done `98236657`).
