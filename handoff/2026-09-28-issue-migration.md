@@ -41,9 +41,7 @@ Workflow: show the old issue and its redraft side by side, one at a time, then c
 
 ### State on 2026-09-29 (end of first pass)
 
-10 of 12 issues created (VEXDS#4-#13), all in project 1 with their old Status and Sprint.
-Deferred: old #10 and #11. Left to do:
-- old #10 and #11, once it is known which build the paper reports;
+All 12 issues created (VEXDS#4-#15), all in project 1 with their old Status and Sprint. Left to do:
 - ~~replace the prose cross-references with numbers~~: Cathrine chose to leave the issues as drafted (2026-09-29). For reference: #5 "the seed-schema issue" = #12; #8 "the CNP/IMAE issue" = #11; #9 "the CVE-id issue" = #10;
 - Cathrine posts schema v2 as a comment on #12;
 - the team questions below; whether to comment on and close the old issues;
@@ -55,8 +53,8 @@ Deferred: old #10 and #11. Left to do:
 | Old | New | Status / Sprint | Created |
 |---|---|---|---|
 | qcri/vex-ds#9 | JK-code505/VEXDS#4 | Todo / none | 2026-09-29 |
-| qcri/vex-ds#10 | **deferred** by Cathrine 2026-09-29 | | depends on whether the paper reports the v3 build or paper10 (draft kept in the mapping table) |
-| qcri/vex-ds#11 | **deferred** by Cathrine 2026-09-29 | | same dependency as #10 |
+| qcri/vex-ds#10 | JK-code505/VEXDS#14 | Todo / none | 2026-09-29. Undeferred: JK is rebuilding paper10 to about 120 samples, so the paper reports paper10. |
+| qcri/vex-ds#11 | JK-code505/VEXDS#15 | Todo / none | 2026-09-29. Retargeted to paper10; skipped-mutation miscount verified fixed; added the V_stat advisory-mode disclosure (monai, snorkel). |
 | qcri/vex-ds#12 | JK-code505/VEXDS#5 | In Progress / Sprint 2 | 2026-09-29. Tasks are schema-neutral; schema v2 mapping in Notes (Cathrine's call). |
 | qcri/vex-ds#13 | JK-code505/VEXDS#6 | Done / Sprint 1 | 2026-09-29. Created, then closed as not planned; labels enhancement, wontfix. |
 | qcri/vex-ds#14 | JK-code505/VEXDS#7 | In Progress / Sprint 2 | 2026-09-29. Cathrine's scripts (`to_seed.py`, `eval_capi.py`) to be added later. |
@@ -87,7 +85,7 @@ make the issue wrong is resolved before creation. The rest is added to the team 
 GitHub refuses to link a project to a repo with a different owner (`gh project link` says
 "'JK-code505/VEXDS' has different owner from 'CathrineShalby'"). So JK runs the script below as
 JK-code505. It copies qcri project 34's fields into his account, links the copy to the repo, and
-adds #4-#13 with their Status and Sprint. Dry-run tested on 2026-09-29 against Cathrine's project
+adds #4-#15 with their Status and Sprint. Dry-run tested on 2026-09-29 against Cathrine's project
 (the lookups resolve to the same IDs used above). The copy, link and add steps have not been run.
 After it runs, two boards exist. Decide which one is live (the repo-linked one, by default) and
 close the other, or they will drift. Redo the setup after the qcri move.
@@ -101,7 +99,7 @@ close the other, or they will drift. Redo the setup after the qcri move.
 #   1. copies the fields, sprints and view of qcri project 34 into JK-code505's
 #      account (no items), unless a project with this title already exists there;
 #   2. links it to JK-code505/VEXDS;
-#   3. adds issues #4-#13 with the Status and Sprint they had on 2026-09-29.
+#   3. adds issues #4-#15 with the Status and Sprint they had on 2026-09-29.
 # Safe to re-run: it reuses the project and GitHub does not add an issue twice.
 #
 # Needs: gh logged in as JK-code505 with the project scope
@@ -130,6 +128,8 @@ ITEMS=(
   "11|In Progress|Sprint 2"
   "12|In Progress|"
   "13|In Progress|Sprint 2"
+  "14|Todo|"
+  "15|Todo|"
 )
 
 run() { if [ "$DRY_RUN" = 1 ]; then echo "  [dry run] $*"; else "$@"; fi; }
@@ -323,7 +323,7 @@ Notes carried to other issues: the stale IMAE note in `relabel/independence.py:1
 
 ## Questions for the team (to be answered before step 4)
 
-1. Do the paper's numbers come from the v4 paper10 builds or from the old v3 runs? This decides whether #11's DB recheck targets old data.
+1. ~~Which build the paper reports~~: answered 2026-09-29. JK will rebuild paper10 to about 120 samples.
 2. Are old PRs #8, #20 and #21 merged into the new repo's code, or still to be ported?
 3. #9 (now VEXDS#4): rename to `San_cwe` (changes the witness string in emitted samples) or keep `Xi_cwe` with a note? Does the current paper still call it `San_cwe`, in the sections the issue names? (`paper/latex/` is empty here, so this rests on the old issue's 2026-09-03 text.)
 4. #12: does the memory-forensics reachability tooling belong in this repo?
