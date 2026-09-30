@@ -80,6 +80,15 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
   checkout. Run `PYTHONPATH=src .venv-host/bin/python -m pytest -m "not slow"`. With that:
   229 passed, 10 deselected, 0 failed (2026-09-30).
 
+- **2026-09-30, coding started. Two units committed, offline-green (394 passed):**
+  1. `2902580` — the watched-directory probe (`fs_region`), `fs_marker` kept as supporting,
+     `effect_for(seed)` accessor, `probes.yaml` effect lines. `tests/unit/test_region_probe.py`.
+  2. `924e817` — `build/prompt.py`: one builder, `app`/`poc` targets, structured fields only
+     (no `prompt_template` / `sink_recipe` / `canonical_payload`). Golden snapshots
+     regenerated (app+poc per seed) as the review diff. `tests/unit/test_prompt_builder.py`.
+  Test gotcha: run `PYTHONPATH=src .venv-host/bin/python -m pytest -m "not slow"`, else pytest
+  loads `vexds` from the MAIN checkout, not this worktree.
+
 ## Next steps
 0. **Decision page written**: `wiki/decisions/2026-09-30-synth-targets.md`. Three
    implementation details there are still open for the user (writer.py ownership, the `app`
