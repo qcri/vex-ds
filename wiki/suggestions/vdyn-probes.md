@@ -169,6 +169,17 @@ remain open** for a reviewer coming from the verification side.
   **old datasets still replay**, because the nonce is injected at run time rather than baked
   into a stored payload. `exec_nonce` becomes nearly free.
 
+> **Update 2026-09-30 (claude, poc-form branch): both are now built, not just predicted.**
+> `verify/dyn.py` writes `poc.stdout`, `poc.stderr` and `poc.nonce` into the workdir after
+> every delivery (`dyn.POC_STDOUT` / `POC_STDERR` / `POC_NONCE`), and `VEXDS_NONCE` is a
+> fresh per-run value in the client's environment, substituted for `dyn.NONCE_TOKEN`
+> (`__VEXDS_NONCE__`) in the payload the generated client builds. **Nothing reads either one
+> back yet** — `VDynResult`, its serialisation in `store/progstore.py` and its
+> reconstruction in `verify/gate.py` are all untouched, because they are on the check/verdict
+> side that this handoff owns. `secret_leak` and `exec_nonce` are now plumbing-complete and
+> only need their probe and the fields to carry the answer across the container hop.
+> `_extract_ssrf_port` was left alone as agreed, and `runnable` is unchanged.
+
 **Suggested inversion of §A: explicit per-seed probe lists first, CWE profiles later.**
 Make `verification.v_dyn.probes` (currently the override) the primary mechanism and add
 `cwe_profiles` afterwards as a defaulting layer. Rationale: Q3 stays open instead of blocking
