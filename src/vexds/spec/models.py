@@ -2,10 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+import yaml
+from pydantic import BaseModel, Field, model_validator
+
+from ..paths import RESOURCES
 
 
 class VexStatus(str, Enum):
@@ -69,10 +73,32 @@ class VulnLocation(BaseModel):
     transitive: bool = False
 
 
+@lru_cache(maxsize=1)
+def exploit_kinds() -> dict[str, str]:
+    """Exploit kind -> its effect, from resources/exploit_kinds.yaml."""
+    return dict(yaml.safe_load((RESOURCES / "exploit_kinds.yaml").read_text()))
+
+
+def check_exploit(kind: str, effect: str) -> None:
+    """Raise ValueError unless `kind` is known and `effect` is the one it maps to."""
+    kinds = exploit_kinds()
+    if kind not in kinds:
+        raise ValueError(f"unknown exploit kind {kind!r}; known kinds are in "
+                         f"resources/exploit_kinds.yaml: {sorted(kinds)}")
+    if effect != kinds[kind]:
+        raise ValueError(f"exploit kind {kind!r} has effect {kinds[kind]!r}, not {effect!r} "
+                         f"(resources/exploit_kinds.yaml)")
+
+
 class ExploitSpec(BaseModel):
     kind: str
     expected_effect: str
     canonical_payload: str
+
+    @model_validator(mode="after")
+    def _kind_and_effect_match(self):
+        check_exploit(self.kind, self.expected_effect)
+        return self
 
 
 class Library(BaseModel):

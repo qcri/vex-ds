@@ -170,8 +170,14 @@ class Sink(_Strict):
 
 
 class Exploit(_Strict):
-    kind: str
-    effect: str
+    kind: str                           # one of resources/exploit_kinds.yaml
+    effect: str                         # must be the effect that file maps `kind` to
+
+    @model_validator(mode="after")
+    def _kind_and_effect_match(self):
+        from .models import check_exploit
+        check_exploit(self.kind, self.effect)
+        return self
 
 
 class SeedFile(_File):

@@ -173,8 +173,10 @@ def test_unknown_advisory_is_not_buildable(monkeypatch, tmp_path):
     monkeypatch.setattr(sources, "_get", lambda url, headers=None: (404, None))
     h = harvest("CVE-2099-9999", use_cache=False)
     assert h.disposition == "not_buildable" and h.disclosed is None
-    path, ok, _, _ = emit_legacy.write(h, tmp_path / "legacy")
-    assert ok                                                   # placeholders keep it loadable
+    path, ok, detail, _ = emit_legacy.write(h, tmp_path / "legacy")
+    # Written, flagged, but not loadable: with no class there is no exploit kind,
+    # and the placeholder `unknown` is not in resources/exploit_kinds.yaml (#19).
+    assert not ok and "unknown exploit kind" in detail
     assert "no publication date found" in path.read_text()
     _, res = emit_v2.write(h, tmp_path / "v2")
     assert not res["valid"]                                     # v2 invents nothing

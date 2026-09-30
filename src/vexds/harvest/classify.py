@@ -15,15 +15,18 @@ import re
 
 from ..spec.v2 import cwe_map
 
-# Keyword evidence -> (category, representative CWE). Ordered by specificity.
-_RULES: list[tuple[str, str, str]] = [
+# Keyword evidence -> (category, representative CWE[, exploit kind]). Ordered by
+# specificity. The kind, when given, is more precise than the CWE's default
+# (template injection is CWE-94 but exploited as SSTI).
+_RULES: list[tuple] = [
     (r"pickle|unpickl|deseriali|marshal|yaml\.(?:un)?safe|full_?load|fullloader|__reduce__"
      r"|arbitrary code execution.*yaml", "deserialization", "CWE-502"),
     (r"command inject|shell=true|os\.system|subprocess|/bin/sh|create_subprocess|arbitrary command",
      "taint_style", "CWE-78"),
     (r"server[- ]side request forger|\bssrf\b|internal (?:url|address|metadata)", "taint_style", "CWE-918"),
     (r"path travers|directory travers|\.\./|zip slip|arbitrary file (?:read|write)", "taint_style", "CWE-22"),
-    (r"template inject|\bssti\b|jinja2?.*inject|render.*template.*inject", "taint_style", "CWE-94"),
+    (r"template inject|\bssti\b|jinja2?.*inject|render.*template.*inject", "taint_style", "CWE-94",
+     "server_side_template_injection"),
     (r"code inject|eval\(|exec\(|arbitrary code", "taint_style", "CWE-94"),
     (r"sql inject|\bsqli\b", "taint_style", "CWE-89"),
     (r"cross[- ]site script|\bxss\b", "taint_style", "CWE-79"),
@@ -37,23 +40,17 @@ GENERIC_CWES = {
 }
 
 # Class-keyed defaults, keyed by CWE. `safe` are drop-in safe alternatives (VCNP).
+# The effect is not listed here: it follows from the kind
+# (resources/exploit_kinds.yaml, issue #19).
 CWE_PROFILE: dict[str, dict] = {
-    "CWE-502": dict(kind="deserialization_rce", effect="arbitrary_code_execution",
-                    safe=["json.loads", "yaml.safe_load"], vstat="codeql"),
-    "CWE-915": dict(kind="deserialization_rce", effect="arbitrary_code_execution",
-                    safe=["json.loads"], vstat="codeql"),
-    "CWE-78":  dict(kind="os_command_injection", effect="arbitrary_command_execution",
-                    safe=["shlex.quote"], vstat="semgrep"),
-    "CWE-94":  dict(kind="code_injection", effect="arbitrary_code_execution",
-                    safe=["ast.literal_eval"], vstat="codeql"),
-    "CWE-89":  dict(kind="sql_injection", effect="unauthorized_data_access",
-                    safe=["sqlite3.Cursor.execute"], vstat="codeql"),
-    "CWE-79":  dict(kind="cross_site_scripting", effect="script_execution",
-                    safe=["markupsafe.escape"], vstat="codeql"),
-    "CWE-22":  dict(kind="path_traversal", effect="arbitrary_file_read",
-                    safe=["os.path.realpath", "pathlib.Path.resolve"], vstat="codeql"),
-    "CWE-918": dict(kind="server_side_request_forgery", effect="internal_service_access",
-                    safe=["urllib.parse.urlparse"], vstat="codeql"),
+    "CWE-502": dict(kind="deserialization_rce", safe=["json.loads", "yaml.safe_load"], vstat="codeql"),
+    "CWE-915": dict(kind="deserialization_rce", safe=["json.loads"], vstat="codeql"),
+    "CWE-78":  dict(kind="os_command_injection", safe=["shlex.quote"], vstat="semgrep"),
+    "CWE-94":  dict(kind="code_injection", safe=["ast.literal_eval"], vstat="codeql"),
+    "CWE-89":  dict(kind="sql_injection", safe=["sqlite3.Cursor.execute"], vstat="codeql"),
+    "CWE-79":  dict(kind="cross_site_scripting", safe=["markupsafe.escape"], vstat="codeql"),
+    "CWE-22":  dict(kind="path_traversal", safe=["os.path.realpath", "pathlib.Path.resolve"], vstat="codeql"),
+    "CWE-918": dict(kind="server_side_request_forgery", safe=["urllib.parse.urlparse"], vstat="codeql"),
 }
 _UNKNOWN = dict(kind="unknown", effect="unknown", safe=[], vstat="codeql")
 
@@ -63,9 +60,10 @@ def infer(text: str, reported_cwes: list[str]) -> dict:
     low = text.lower()
     reported_cats = {cat_map[c] for c in reported_cwes if c in cat_map}
 
-    evidence = [(cat, cwe, pat) for pat, cat, cwe in _RULES if re.search(pat, low)]
+    evidence = [(r[1], r[2], r[0], r[3] if len(r) > 3 else None) for r in _RULES if re.search(r[0], low)]
     inferred_cat = evidence[0][0] if evidence else None
     inferred_cwe = evidence[0][1] if evidence else None
+    inferred_kind = evidence[0][3] if evidence else None
 
     specific_unsupported = [c for c in reported_cwes if c not in GENERIC_CWES and c not in cat_map]
     if reported_cats:
@@ -80,7 +78,8 @@ def infer(text: str, reported_cwes: list[str]) -> dict:
         "reported_categories": sorted(reported_cats),
         "inferred_category": inferred_cat if prose_allowed else None,
         "inferred_cwe": inferred_cwe if prose_allowed else None,
-        "evidence": [f"{cat}/{cwe} <- /{pat}/" for cat, cwe, pat in evidence],
+        "inferred_kind": inferred_kind if prose_allowed else None,
+        "evidence": [f"{cat}/{cwe} <- /{pat}/" for cat, cwe, pat, _ in evidence],
         "category": category,
         "category_from": ("reported CWE" if reported_cats
                           else "advisory prose" if category else None),
@@ -89,18 +88,23 @@ def infer(text: str, reported_cwes: list[str]) -> dict:
     }
 
 
-def profile_for(category: str | None, inferred_cwe: str | None, reported_cwes: list[str]) -> dict:
+def profile_for(category: str | None, inferred_cwe: str | None, reported_cwes: list[str],
+                inferred_kind: str | None = None) -> dict:
     """Exploit profile from the most specific CWE in the class: the inferred CWE
-    (prose describes the exploited behaviour), then the reported ones."""
+    (prose describes the exploited behaviour), then the reported ones. A kind
+    the prose names (SSTI) replaces the CWE's default kind; the effect always
+    comes from resources/exploit_kinds.yaml."""
+    from ..spec.models import exploit_kinds
+
     def in_class(prof: dict) -> bool:
         return (category == "deserialization") == (prof["kind"] == "deserialization_rce")
 
     if category is None:
         return dict(_UNKNOWN)
-    for c in (inferred_cwe, *reported_cwes):
-        if c and c in CWE_PROFILE and in_class(CWE_PROFILE[c]):
-            return dict(CWE_PROFILE[c])
-    for prof in CWE_PROFILE.values():
-        if in_class(prof):
-            return dict(prof)
-    return dict(_UNKNOWN)
+    prof = next((CWE_PROFILE[c] for c in (inferred_cwe, *reported_cwes)
+                 if c and c in CWE_PROFILE and in_class(CWE_PROFILE[c])), None)
+    prof = dict(prof or next((p for p in CWE_PROFILE.values() if in_class(p)), _UNKNOWN))
+    if inferred_kind and inferred_kind in exploit_kinds() and in_class(dict(kind=inferred_kind)):
+        prof["kind"] = inferred_kind
+    prof["effect"] = exploit_kinds().get(prof["kind"], "unknown")
+    return prof

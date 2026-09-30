@@ -178,7 +178,7 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
             module = resolved.get("module") or module
             import_name = (module or "").split(".")[0] or import_name
             reach_fn = (resolved.get("qualname") or top.name).split(".")[-1]
-    prof = profile_for(category, cls["inferred_cwe"], m.cwe_ids)
+    prof = profile_for(category, cls["inferred_cwe"], m.cwe_ids, cls["inferred_kind"])
     excluded = m.excluded_reason
     disposition, gaps = _disposition(m, category, top, excluded, judged=verdict is not None)
     disclosed, disclosed_by = m.disclosed()

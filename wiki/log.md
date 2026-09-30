@@ -48,3 +48,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-09-29] decision | seed harvester ported into vexds.harvest | claude
 - Added decisions/2026-09-29-seed-harvester (old->new map, behaviour, fixes) and sources/2026-09-29-paper10-harvest (field-by-field comparison with the hand-written seeds); updated index.
+
+## [2026-09-30] change | exploit kind -> effect mapping (issue #19) | claude
+- Added resources/exploit_kinds.yaml; the Seed model and schema v2 now reject an unknown kind or an effect that does not match it. All 25 committed seeds already matched. The harvester takes effects from the file (SSRF: reach_internal_service) and uses server_side_template_injection when the prose says template injection.
