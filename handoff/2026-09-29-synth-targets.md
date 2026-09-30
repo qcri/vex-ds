@@ -1,9 +1,9 @@
 ---
 topic: one seed-driven synthesizer with app and PoC as separate targets
-status: open
-owner:
+status: in-progress
+owner: claude (synth-targets session, 2026-09-30)
 created: 2026-09-29
-branch:
+branch: claude/synth-targets
 ---
 
 > **Design points 1 and 2 of 5**: (1) a single prompt **builder**, assembled from the seed and
