@@ -1,0 +1,148 @@
+"""Load resources/probes.yaml and resolve a seed to the probes that apply.
+
+Two layers, kept apart on purpose:
+
+* **The catalogue** -- `resources/probes.yaml` -- names every probe that
+  exists, its CIAA family, what it observes, and which Python class implements
+  it. It ships versioned with the code because it defines the oracle, exactly
+  like `xi_cwe.yaml` and `cwe_categories.yaml` beside it.
+
+* **The selection** -- `probes_for(seed)` -- decides which of them apply to one
+  seed and in what role.
+
+## How selection works in this phase, and why
+
+The design page (wiki/suggestions/vdyn-probes.md §A) proposed CWE profiles as
+the primary mechanism with a per-seed list as an override. That is inverted
+here: explicit per-seed selection is primary and CWE profiles are a later
+defaulting layer. It keeps the "is the profile key CWE, category or exploit
+kind?" question open instead of letting it block, and it makes parity provable
+rather than argued -- every seed states exactly the probe it already had.
+
+But `spec/models.py` is frozen while the seed YAML is split into app/poc/
+verifier files, so there is nowhere to put an explicit list yet. Until then
+the selection is DERIVED from the field that already encodes it:
+
+    verification.v_dyn.witness: filesystem   -> fs_marker         (required)
+    verification.v_dyn.witness: ssrf_canary  -> ssrf_canary_hit   (required)
+    verification.v_dyn.require_library_reach -> library_reach     (attribution)
+    always                                   -> runnable          (liveness)
+                                             -> library_reach     (supporting)
+
+That mapping is a pure rename of the pre-probe behaviour, so admissions cannot
+move. `_select` below is the ONE function the seed-file split has to touch: when
+`verification.v_dyn.probes` lands, read it there and fall back to the witness
+map for seeds that have not been migrated.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Iterable
+
+import yaml
+
+from vexds.paths import RESOURCES
+from vexds.verify.probes.base import (
+    ROLE_ATTRIBUTION,
+    ROLE_LIVENESS,
+    ROLE_REQUIRED,
+    ROLE_SUPPORTING,
+    Probe,
+)
+from vexds.verify.probes.fs import FileExistsProbe
+from vexds.verify.probes.generic import AppStartedProbe, LibraryReachProbe
+from vexds.verify.probes.net import CanaryHttpHitProbe
+
+CATALOGUE_FILE = "probes.yaml"
+
+#: `check:` in the catalogue -> the class that implements it. A catalogue entry
+#: naming an unknown check is skipped rather than fatal, so a newer data file
+#: does not break an older interpreter.
+CHECKS: dict[str, type[Probe]] = {
+    cls.check_key: cls
+    for cls in (FileExistsProbe, CanaryHttpHitProbe, AppStartedProbe, LibraryReachProbe)
+}
+
+
+class ProbeCatalogueError(ValueError):
+    """The catalogue is missing or malformed. Raised only for a seed whose
+    probes cannot be resolved at all -- V_dyn has no oracle then, and failing
+    loudly beats silently verifying nothing."""
+
+
+@lru_cache(maxsize=1)
+def load_catalogue() -> dict:
+    """Parse resources/probes.yaml. Cached; raises if the file is absent,
+    because without it V_dyn has no observable at all."""
+    path = RESOURCES / CATALOGUE_FILE
+    if not path.is_file():
+        raise ProbeCatalogueError(f"probe catalogue not found at {path}")
+    data = yaml.safe_load(path.read_text()) or {}
+    if not isinstance(data, dict) or not data.get("probes"):
+        raise ProbeCatalogueError(f"{path} has no `probes:` section")
+    return data
+
+
+def _build(name: str, role: str) -> Probe | None:
+    entry = (load_catalogue().get("probes") or {}).get(name)
+    if not isinstance(entry, dict):
+        raise ProbeCatalogueError(f"unknown probe {name!r} in {CATALOGUE_FILE}")
+    cls = CHECKS.get(entry.get("check", ""))
+    if cls is None:
+        return None
+    return cls(
+        name=name,
+        family=str(entry.get("family", "")),
+        role=role,
+        params=dict(entry.get("params") or {}),
+        observes=str(entry.get("observes", "")),
+    )
+
+
+def _select(seed) -> list[tuple[str, str]]:
+    """(probe name, role) for one seed, most decisive first.
+
+    THE seam for the seed-file split; see the module docstring. Everything
+    above this line is generic machinery, everything below it is the
+    witness-derived mapping that keeps this phase a pure refactor.
+    """
+    spec = seed.verification.v_dyn
+    witness_map = load_catalogue().get("witness_probes") or {}
+    witness_probe = witness_map.get(spec.witness)
+    if witness_probe is None:
+        raise ProbeCatalogueError(
+            f"no probe mapped for witness {spec.witness!r} in {CATALOGUE_FILE}"
+        )
+
+    out: list[tuple[str, str]] = [(witness_probe, ROLE_REQUIRED)]
+    # library_reach is always recorded; it only becomes decisive (and only for
+    # the affected direction) when the seed opts in. A not_affected mutant is
+    # EXPECTED to break the library path, so it must never be required there.
+    out.append((
+        "library_reach",
+        ROLE_ATTRIBUTION if spec.require_library_reach else ROLE_SUPPORTING,
+    ))
+    out.append(("runnable", ROLE_LIVENESS))
+    return out
+
+
+def probes_for(seed) -> list[Probe]:
+    """Instantiate this seed's probes. One fresh instance per call: a probe may
+    hold live state between prepare and stop (the canary's server handle), so
+    instances must never be shared across runs."""
+    built = [_build(name, role) for name, role in _select(seed)]
+    probes = [p for p in built if p is not None]
+    if not any(p.role == ROLE_REQUIRED for p in probes):
+        raise ProbeCatalogueError(
+            f"seed {seed.seed_id!r} resolved to no required probe; V_dyn would "
+            f"admit anything"
+        )
+    return probes
+
+
+def describe(names: Iterable[str] | None = None) -> list[dict]:
+    """The catalogue as plain rows, for a future `vexds probes list`."""
+    cat = load_catalogue().get("probes") or {}
+    keys = list(names) if names is not None else list(cat)
+    return [{"name": k, **(cat.get(k) or {})} for k in keys]

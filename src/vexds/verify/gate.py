@@ -11,6 +11,7 @@ from vexds.spec.models import Seed, VexJustification
 from vexds.sandbox import Sandbox
 
 from vexds.verify.dyn import VDynResult, v_dyn
+from vexds.verify.probes import ProbeResult
 from vexds.verify.spec import VSpecResult, _purl_project, resolve_wrapper_file, v_spec
 from vexds.verify.stat import VStatResult, _sandbox_site_packages, v_stat
 
@@ -142,6 +143,12 @@ def _verify_docker(
             detail=v.get("v_dyn_detail", ""),
             # Needed by the transitive admission profile; container emits it.
             library_function_reached=bool(v.get("library_function_reached")),
+            # Was silently dropped here (and not serialised the other side), so
+            # every recorded value on the Docker path -- the only backend -- was
+            # a constant False. Measurement-only, but the library_reach probe
+            # reports it, so it has to survive the hop.
+            library_file_reached=bool(v.get("library_file_reached")),
+            probes=[ProbeResult.from_dict(p) for p in (v.get("probes") or [])],
         ),
         v_stat_required=(seed.verification.v_stat.mode == "hard"),
     )

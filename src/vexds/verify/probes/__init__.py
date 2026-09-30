@@ -1,0 +1,51 @@
+"""V_dyn probes: named checks of one security property each.
+
+Replaces V_dyn's single hard-coded observable with a catalogue
+(`resources/probes.yaml`) plus a registry that resolves a seed to the probes
+that apply and the role each plays in the verdict. Design and the decisions
+behind it: wiki/suggestions/vdyn-probes.md.
+"""
+
+from __future__ import annotations
+
+from vexds.verify.probes.base import (
+    ROLE_ATTRIBUTION,
+    ROLE_LIVENESS,
+    ROLE_REQUIRED,
+    ROLE_SUPPORTING,
+    ROLES,
+    Probe,
+    ProbeContext,
+    ProbeResult,
+)
+from vexds.verify.probes.fs import FileExistsProbe
+from vexds.verify.probes.generic import AppStartedProbe, LibraryReachProbe
+from vexds.verify.probes.net import CanaryHttpHitProbe, start_ssrf_canary
+from vexds.verify.probes.registry import (
+    CHECKS,
+    ProbeCatalogueError,
+    describe,
+    load_catalogue,
+    probes_for,
+)
+
+__all__ = [
+    "Probe",
+    "ProbeContext",
+    "ProbeResult",
+    "ROLES",
+    "ROLE_REQUIRED",
+    "ROLE_ATTRIBUTION",
+    "ROLE_LIVENESS",
+    "ROLE_SUPPORTING",
+    "FileExistsProbe",
+    "CanaryHttpHitProbe",
+    "start_ssrf_canary",
+    "AppStartedProbe",
+    "LibraryReachProbe",
+    "CHECKS",
+    "ProbeCatalogueError",
+    "describe",
+    "load_catalogue",
+    "probes_for",
+]

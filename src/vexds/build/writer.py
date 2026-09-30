@@ -117,6 +117,10 @@ def _build_evidence(breakdown: VerdictBreakdown, *, poc_body: str | None) -> Evi
                 "side_effect_observed": breakdown.v_dyn.side_effect_observed,
                 "runnable": breakdown.v_dyn.runnable,
                 "duration_s": round(breakdown.v_dyn.duration_s, 3),
+                # The resolved probe set and each probe's reading, so a sample
+                # stays re-auditable against the oracle that actually judged it
+                # (suggestion page Q4).
+                "probes": [p.to_dict() for p in breakdown.v_dyn.probes],
             }
         ],
         v_stat_alerts=[

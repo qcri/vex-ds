@@ -97,8 +97,18 @@ def main():
         "admitted": bd.admitted,
         "location_reached": bd.v_dyn.location_reached,
         "side_effect_observed": bd.v_dyn.side_effect_observed,
+        # BUG FIX (2026-09-30): library_file_reached was computed in the
+        # container and then dropped here, so every value the host ever
+        # recorded for it was a constant False -- impossible by the runner's own
+        # logic, which sets the file flag before the function flag. It gates
+        # nothing, but the library_reach probe reports it as evidence, so it has
+        # to be real before anyone reads it.
+        "library_file_reached": bd.v_dyn.library_file_reached,
         "library_function_reached": bd.v_dyn.library_function_reached,
         "runnable": bd.v_dyn.runnable,
+        # Per-probe results, so the host can say WHICH property broke rather
+        # than only pass/fail. See vexds/verify/probes/.
+        "probes": [p.to_dict() for p in bd.v_dyn.probes],
         "v_stat_issues": bd.v_stat.issues_for_rule,
         "v_spec_calls_found": bd.v_spec.location_calls_found,
         "v_spec_detail": bd.v_spec.detail,

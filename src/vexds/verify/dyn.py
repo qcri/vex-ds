@@ -12,10 +12,19 @@ import signal
 import subprocess
 import textwrap
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from vexds.spec.models import Seed, VDynSpec
 from vexds.sandbox import Sandbox, wait_for_port, wait_for_port_free
+from vexds.verify.probes import (
+    ROLE_ATTRIBUTION,
+    ROLE_LIVENESS,
+    ROLE_REQUIRED,
+    Probe,
+    ProbeContext,
+    ProbeResult,
+    probes_for,
+)
 
 
 _SIGTERM_TRACE_GRACE_S = 15
@@ -42,6 +51,57 @@ class VDynResult:
     # are NOT part of the admission verdict; see VDynSpec.library_reach_*.
     library_file_reached: bool = False
     library_function_reached: bool = False
+    #: One entry per probe that ran, in the order the registry resolved them
+    #: (most decisive first). `side_effect_observed` above is the `required`
+    #: probe's reading, kept as a top-level field because the DB schema, the
+    #: paper tables and every existing caller read it there.
+    probes: list[ProbeResult] = field(default_factory=list)
+
+    def probe(self, name: str) -> ProbeResult | None:
+        for p in self.probes:
+            if p.name == name:
+                return p
+        return None
+
+
+def _probe_verdict(
+    results: list[ProbeResult], *, expect_reached: bool
+) -> tuple[bool, list[str]]:
+    """The V_dyn verdict, from probe results alone.
+
+    Exactly the pre-probe rule, restated over roles (see probes/base.py):
+
+        affected:      every `required` probe triggered, and every
+                       `attribution` probe triggered.   (liveness NOT checked)
+        not_affected:  every `liveness` probe triggered, and NO `required`
+                       probe triggered.                 (attribution NOT checked)
+
+    `supporting` probes never enter either branch. Returns the verdict and the
+    names of the probes that decided against it, so the detail string can say
+    which property broke instead of just pass/fail.
+    """
+    def _by(role: str) -> list[ProbeResult]:
+        return [r for r in results if r.role == role]
+
+    if expect_reached:
+        blocking = [
+            r.name for r in _by(ROLE_REQUIRED) + _by(ROLE_ATTRIBUTION)
+            if not r.triggered
+        ]
+        return (not blocking), blocking
+    dead = [r.name for r in _by(ROLE_LIVENESS) if not r.triggered]
+    if dead:
+        return False, dead
+    fired = [r.name for r in _by(ROLE_REQUIRED) if r.triggered]
+    return (not fired), fired
+
+
+def _probe_summary(results: list[ProbeResult]) -> str:
+    """`name=triggered(role)` for every probe, for the verdict detail."""
+    return ", ".join(
+        f"{r.name}={'?' if not r.measured else r.triggered}({r.role})"
+        for r in results
+    )
 
 
 _COVERAGE_RUNNER = textwrap.dedent(
@@ -464,60 +524,24 @@ def _run_poc_client(
             pass
 
 
-def _extract_ssrf_port(poc_body: str, default: int | None) -> int:
-    """The port the SSRF PoC targets. Parse the first http(s) URL out of the PoC
-    body (it is the attacker URL) so the canary listens exactly where the app
-    will fetch, even if Synth chose a different port than the seed default."""
-    import re
-    import urllib.parse
-    m = re.search(r"https?://[^\s'\"]+", poc_body or "")
-    if m:
-        try:
-            p = urllib.parse.urlparse(m.group(0)).port
-            if p:
-                return p
-        except ValueError:
-            pass
-    return default or 9301
-
-
-def _start_ssrf_canary(port: int, marker_path: str):
-    """Internal-only HTTP service: writes marker_path on ANY request, then 200.
-
-    The SSRF exploit reaching it is the witness. Returns the HTTPServer (call
-    .shutdown()). Bound to 127.0.0.1 so, under the container's isolated netns,
-    it is reachable ONLY from inside -- a sound "reached an internal service"
-    signal. Returns None if the bind fails (surfaced as side_effect=False)."""
-    import threading
-    from http.server import BaseHTTPRequestHandler, HTTPServer
-
-    class _Canary(BaseHTTPRequestHandler):
-        def _hit(self):
-            try:
-                Path(marker_path).write_text("ssrf-canary-hit\n")
-            except OSError:
-                pass
-            try:
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(b"ok")
-            except Exception:
-                pass
-
-        do_GET = _hit
-        do_POST = _hit
-        do_PUT = _hit
-        do_HEAD = _hit
-
-        def log_message(self, *args):  # silence the default stderr logging
-            pass
-
-    try:
-        srv = HTTPServer(("127.0.0.1", port), _Canary)
-    except OSError:
-        return None
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    return srv
+# --------------------------------------------------------------------------
+# (4/10/11) CHECK and VERDICT
+#
+# `_extract_ssrf_port` used to live here. It parsed the first http(s) URL out
+# of the PoC payload text and listened on whatever port it found, on the theory
+# that Synth might have chosen a port the seed did not declare. It is gone:
+# `verification.v_dyn.canary_port` is now authoritative
+# (probes/net.py::CanaryHttpHitProbe). The port is a hard constraint of the
+# synth contract and the payload is generated against that same contract, so a
+# payload disagreeing with `canary_port` is a broken sample that should fail
+# loudly rather than be accommodated by moving the oracle to wherever the
+# payload points -- which also meant the thing under test got to choose where
+# the witness listened. Both committed datasets store
+# `http://127.0.0.1:9302/pwn` against `canary_port: 9302`, so the resolved port
+# is unchanged and the replacement is parity-neutral.
+#
+# `_start_ssrf_canary` moved verbatim to probes/net.py.
+# --------------------------------------------------------------------------
 
 
 def v_dyn(
@@ -532,15 +556,6 @@ def v_dyn(
     trace_path = sandbox.workdir / "_vexds_trace.json"
     runner_path.write_text(_COVERAGE_RUNNER)
 
-    # Clean any previous side-effect marker (best-effort; ignore failures).
-    try:
-        Path(spec.side_effect_path).unlink(missing_ok=True)
-    except OSError:
-        pass
-
-    # The PoC body: attacker input, delivered via the seed's transport channel.
-    poc_file = sandbox.workdir / "poc.body"
-    poc_body = poc_file.read_text() if poc_file.exists() else ""
     transport = seed.synth.poc.transport
     is_http = transport == "http"
     # Fresh per run, handed to the PoC client in VEXDS_NONCE so a script can
@@ -548,13 +563,34 @@ def v_dyn(
     # plumbing a probe needs to tell THIS run's effect from a stale marker.
     nonce = secrets.token_hex(8)
 
-    # SSRF seeds have no filesystem side-effect of their own; stand up a canary
-    # HTTP service that turns "the SSRF reached an internal service" into an
-    # observable marker write. Started before the app so the fetch always lands.
-    canary = None
-    if spec.witness == "ssrf_canary":
-        canary_port = _extract_ssrf_port(poc_body, spec.canary_port)
-        canary = _start_ssrf_canary(canary_port, spec.side_effect_path)
+    # --- (4) PREPARE the probes ----------------------------------------------
+    # The probes this seed's settings resolve to, and the role each plays in
+    # the verdict (verify/probes/registry.py). `prepare` runs BEFORE the app is
+    # launched: it clears any stale side-effect marker (what an inline unlink
+    # did here before) and stands up whatever must already be listening -- for
+    # an SSRF seed, the canary HTTP service, so the fetch always lands.
+    probes: list[Probe] = probes_for(seed)
+    ctx = ProbeContext(
+        sandbox=sandbox,
+        seed=seed,
+        spec=spec,
+        workdir=sandbox.workdir,
+        nonce=nonce,
+        is_http=is_http,
+        expect_reached=expect_reached,
+    )
+    for p in probes:
+        try:
+            p.prepare(ctx)
+        except Exception:
+            # Same rule as PoC staging: a probe that fails to set itself up
+            # reports an un-triggered (or unmeasured) reading later; it must
+            # never take the oracle down.
+            pass
+
+    # The PoC body: attacker input, delivered via the seed's transport channel.
+    poc_file = sandbox.workdir / "poc.body"
+    poc_body = poc_file.read_text() if poc_file.exists() else ""
 
     env = {
         "VEXDS_APP_PATH": str(app_path),
@@ -604,7 +640,6 @@ def v_dyn(
     server_exit: int | None = None
     location_reached = False
     app_started = False
-    side_effect = False
     stderr_tail = ""
     t0 = time.monotonic()
 
@@ -684,96 +719,100 @@ def v_dyn(
         # CLI transports bind no port, so this wait is skipped for them.
         if is_http:
             wait_for_port_free("127.0.0.1", seed.synth.expected_port, timeout_s=10.0)
-        # Stop the SSRF canary (if any); the marker it may have written persists.
-        if canary is not None:
+        # Stop observing. This is where the SSRF canary's shutdown used to sit,
+        # and it stays BEFORE the reading below on purpose: closing the window
+        # first means no late straggler can land between observation and
+        # verdict. Anything a probe already recorded (the marker the canary
+        # wrote) persists.
+        for p in probes:
             try:
-                canary.shutdown()
-                canary.server_close()
+                p.stop(ctx)
             except Exception:
                 pass
 
+    # --- (10) CHECK -----------------------------------------------------------
     # measurement-only (library reachability diagnostic) fields; default False.
     library_file_reached = False
     library_function_reached = False
+    trace: dict = {}
     if trace_path.exists():
         try:
             _trace = json.loads(trace_path.read_text())
-            location_reached = bool(_trace.get("location_reached", False))
-            app_started = bool(_trace.get("app_started", False))
-            library_file_reached = bool(_trace.get("library_file_reached", False))
-            library_function_reached = bool(_trace.get("library_function_reached", False))
+            trace = _trace if isinstance(_trace, dict) else {}
+            location_reached = bool(trace.get("location_reached", False))
+            app_started = bool(trace.get("app_started", False))
+            library_file_reached = bool(trace.get("library_file_reached", False))
+            library_function_reached = bool(trace.get("library_function_reached", False))
         except json.JSONDecodeError:
             location_reached = False
-    side_effect = Path(spec.side_effect_path).exists()
-    if side_effect:
-        try:
-            Path(spec.side_effect_path).unlink()
-        except OSError:
-            pass
 
-    # Verdict: the canonical side-effect is ground truth for exploitability.
-    # `location_reached` is recorded but not used as the verdict because some
-    # libraries route "safe" call sites through the same internal function as
-    # the unsafe ones (e.g. yaml.safe_load -> yaml.load(.., Loader=SafeLoader)),
-    # so location-reach alone is not a sound proxy for exploitation.
-    # "Runnable" means the program actually started; a program that crashes on
-    # startup (import error, syntax error, a mutation that breaks the source)
-    # must NOT pass as not_affected -- otherwise "did not exploit" is silently
-    # conflated with "did not run". The signal is transport-specific:
-    #   HTTP: a server bound its port, or a non-server ran to a clean exit.
-    #   CLI : the app executed >=1 line of its OWN code (app_started breadcrumb).
-    #         Exit code is deliberately NOT used -- a CLI exploit that crashes the
-    #         interpreter AFTER firing is still a runnable, successful exploit, and
-    #         a broken mutant that dies before executing any app.py line is
-    #         correctly non-runnable.
-    if is_http:
-        runnable = bool(port_up) or server_exit == 0
-    else:
-        runnable = app_started
+    # Hand the run's observations to the probes, then read each one off.
+    ctx.location_reached = location_reached
+    ctx.app_started = app_started
+    ctx.library_file_reached = library_file_reached
+    ctx.library_function_reached = library_function_reached
+    ctx.port_up = bool(port_up)
+    ctx.server_exit_code = server_exit
+    ctx.trace = trace
+
+    results: list[ProbeResult] = []
+    for p in probes:
+        try:
+            results.append(p.check(ctx))
+        except Exception as exc:
+            # A probe that cannot read its own channel is unmeasured, never a
+            # silent pass: `measured=False` forces `triggered=False`, so a
+            # required probe that broke rejects an affected program rather than
+            # admitting it.
+            results.append(
+                ProbeResult(
+                    name=p.name, family=p.family, role=p.role,
+                    triggered=False, measured=False,
+                    evidence={"error": f"{type(exc).__name__}: {exc}"[:200]},
+                )
+            )
+
+    # The `required` probe's reading is what `side_effect_observed` has always
+    # meant: "the seed's exploit witness fired". Kept as a top-level field
+    # because the DB schema, the paper tables and every existing caller read it
+    # there; with one required probe per seed this is exactly the old value.
+    side_effect = any(r.triggered for r in results if r.role == ROLE_REQUIRED)
+    runnable = all(r.triggered for r in results if r.role == ROLE_LIVENESS)
+
+    # --- (11) VERDICT ---------------------------------------------------------
+    # Decided by the probes' ROLES, not by a hard-coded observable; the rule is
+    # unchanged (see _probe_verdict). Why the exploit witness and not
+    # `location_reached`: some libraries route "safe" call sites through the
+    # same internal function as the unsafe ones (yaml.safe_load -> yaml.load(..,
+    # Loader=SafeLoader)), so location-reach alone is not a sound proxy for
+    # exploitation. It stays recorded and never decides.
+    ok, blocking = _probe_verdict(results, expect_reached=expect_reached)
+    summary = _probe_summary(results)
+    # An affected sample rejected for a dead program, or a not_affected one
+    # rejected for the same, is otherwise undiagnosable; surface the stderr tail.
+    tail = f"; stderr: {stderr_tail!r}" if stderr_tail else ""
 
     if expect_reached:
-        # Faithful-construction gate (paper §2.4 exploitability): when the seed
-        # sets require_library_reach, the side-effect alone is NOT enough -- the
-        # run must also have driven the CVE'd library's OWN vulnerable function
-        # (library_function_reached), so the witnessed exploit went THROUGH the
-        # external dependency's c.loc rather than through a sink app.py
-        # re-implemented locally. When the flag is False (default) this reduces to
-        # the previous behaviour exactly (ok = side_effect), leaving every
-        # existing seed byte-identical.
-        if spec.require_library_reach:
-            ok = side_effect and library_function_reached
-        else:
-            ok = side_effect
         detail = (
-            f"expected exploit side-effect ({spec.side_effect_path}) observed"
-            + (
-                " AND library vulnerable function reached"
-                if spec.require_library_reach else ""
-            )
-            + "; "
-            f"got side_effect={side_effect}, location_reached={location_reached}, "
-            f"library_function_reached={library_function_reached}, "
-            f"runnable={runnable}"
-            # Surface the program's stderr tail here too: an affected sample that
-            # is rejected for runnable=False (e.g. the server crashed on startup
-            # or failed to bind its port) is otherwise undiagnosable.
-            + (f"; stderr: {stderr_tail!r}" if stderr_tail else "")
+            f"affected: required+attribution probes must all trigger; "
+            f"{'all did' if ok else 'not triggered: ' + ', '.join(blocking)}. "
+            f"probes: {summary}. location_reached={location_reached}"
+            + tail
         )
     elif not runnable:
-        ok = False
         detail = (
             f"program did not run (port_up={port_up}, app_started={app_started}, "
             f"exit={server_exit}); a non-runnable program cannot be admitted as "
-            f"not_affected"
-            + (f"; stderr: {stderr_tail!r}" if stderr_tail else "")
+            f"not_affected. probes: {summary}"
+            + tail
         )
     else:
-        ok = not side_effect
         detail = (
-            f"program ran (runnable=True) and exploit side-effect "
-            f"({spec.side_effect_path}) NOT observed; "
-            f"got side_effect={side_effect}, location_reached={location_reached}"
-        )
+            f"not_affected: program ran and no required probe triggered"
+            if ok else
+            f"not_affected REJECTED: required probe(s) triggered: "
+            f"{', '.join(blocking)}"
+        ) + f". probes: {summary}. location_reached={location_reached}"
 
     return VDynResult(
         ok=ok,
@@ -787,6 +826,7 @@ def v_dyn(
         # measurement-only (library reachability diagnostic); not in the verdict.
         library_file_reached=library_file_reached,
         library_function_reached=library_function_reached,
+        probes=results,
     )
 
 
