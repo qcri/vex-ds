@@ -56,6 +56,12 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
   - Found: 4 transitive seeds' `canonical_payload` names `/tmp/vexds_pwned` while the seed
     checks `/tmp/vexds_hit_f7_N` (drift).
 
+- **2026-09-30: rebased onto `claude/vdyn-probes` (`88b1557`)**, which is verified and closed,
+  per the user. `build/writer.py` is therefore free for the provenance change. vdyn-probes
+  left one question to this work: whether the synth prompt keeps naming the marker path, or a
+  probe watches a region instead (`wiki/suggestions/vdyn-probes.md`, "named path vs watched
+  region"). Asked the user.
+
 ## Next steps
 0. **Decision page written**: `wiki/decisions/2026-09-30-synth-targets.md`. Three
    implementation details there are still open for the user (writer.py ownership, the `app`
