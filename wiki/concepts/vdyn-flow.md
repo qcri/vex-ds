@@ -223,6 +223,16 @@ Deliberately **not** done here, to stay inside the deliver region (steps 3, 5, 7
 still transport-specific, and `PocSpec`/`poc_builder`/`poc_kind` are untouched — the seed
 schema is frozen while the seed YAML is split into app/poc/verifier files.
 
+**Parity, measured 2026-09-30.** All 112 `paper10-direct` programs were replayed twice
+through `vexds replay` — once with the pre-change code in the container, once with the
+change — on branch-unique image tags so neither round could reuse the other's image. Both
+rounds: **108 of 112 admitted, 0 errors, and every one of `admitted`, `v_spec_ok`,
+`v_stat_ok`, `v_dyn_ok`, `side_effect_observed`, `location_reached`,
+`library_function_reached` and `runnable` identical on all 112**. The 4 non-admissions are
+the known pyjwt `obf-alias_imports` programs and they reproduced in both rounds, so the run
+does discriminate. pyjwt is also the `ssrf_canary` seed, so the canary path is inside the
+parity set even though it was not modified.
+
 ## Gotchas when re-running the transitive fixtures
 
 - `tests/fixtures/apps/transitive/banks-cve-2026-44209/requirements.lock` pins
@@ -239,6 +249,16 @@ schema is frozen while the seed YAML is split into app/poc/verifier files.
   deliberately **not** tagged with the name `ensure_app_image` looks up, so the framework
   never picks a hand-built image up silently; retag it onto
   `...py3_11_<IMAGE_VERSION>` only for a deliberate one-off run.
+  **A repeatable recipe for testing banks against arbitrary framework code** (used
+  2026-09-30 to verify the fixture both before and after the poc-form change): build a
+  throwaway image `FROM vexds-cve:app_banks_cve_2026_44209_5124b4f9_banks_2_4_1_py3_11`
+  that does `pip uninstall -y vexds`, copies `pyproject.toml` + `src/` and
+  `pip install --no-cache-dir --no-deps -e` them, and tag it exactly
+  `app_image_tag(seed.app, "3.11")` for the `IMAGE_VERSION` in force. `ensure_app_image`
+  finds it and never tries to resolve the lockfile. Assert `md.version("litellm") ==
+  "1.51.1"` in the build so a silently re-resolved closure fails loudly. Feeding it a
+  `git archive <commit> src pyproject.toml` tree gives the same image for any commit, which
+  is what makes a before/after comparison on that fixture possible at all.
 - The pyyaml transitive seed sets no `library_reach_file` / `library_reach_function`, so its
   `library_function_reached` is **not measured** and reports False. False there means "not
   measured", not "not reached".
