@@ -28,8 +28,8 @@ target, decision 7).
 The PoC is a `poc.py` script ([[poc-form]]), so `cve.exploit.canonical_payload` is no longer
 carried. The "payload shape" section leaves the prompt catalogue (§B of [[synth-targets]]). The
 PoC prompt is built from the declared interface (decision 3), the app's source (decision 1)
-and the effect line of the seed's required probe (decision 9). Whether
-`cve.exploit.expected_effect` also stays in the prompt is open (see "What remains open").
+and the effect line of the seed's required probe (decision 9), plus
+`cve.exploit.expected_effect` as the vulnerability class (decision 12).
 
 **Supporting evidence.** The payloads named the observable the verifier checks, which §C
 forbids. 13 of the 20 seeds carry their own `side_effect_path` and both pyjwt seeds the canary
@@ -180,12 +180,15 @@ them. They exist so a prompt change can be reviewed as a plain-text diff.
   review `git diff` like a prompt edit.
 - They first pin today's two builders; after the refactor there are two per seed (app, poc).
 
+## 12. `expected_effect` stays; the watched directory is `/tmp/vexds_watch/`
+
+- `cve.exploit.expected_effect` **stays in the prompt** as a description of the vulnerability
+  class (e.g. `arbitrary_code_execution`), next to the probe's effect line (decision 9).
+- The region probe's watched directory is **`/tmp/vexds_watch/`**. The container's `/tmp` is a
+  private tmpfs per run, so nothing outside the run can write there.
+
 ## What remains open
 
-- **`cve.exploit.expected_effect` in the prompt.** Keep it as a description of the
-  vulnerability class next to the probe's effect line, or drop it? Not decided.
-- **The watched directory's path.** Proposed default `/tmp/vexds_watch/` (the container's
-  `/tmp` is private per run). Not decided.
 - **Parity and `make test-slow`** need Docker, which is not free yet.
 
 ## See also
