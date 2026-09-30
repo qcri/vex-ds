@@ -1,6 +1,6 @@
 ---
 topic: rework V_dyn as a per-CWE probe catalogue in a config file
-status: in-progress
+status: done
 owner: claude
 created: 2026-09-28
 branch: claude/vdyn-probes
@@ -21,6 +21,15 @@ Original request (verbatim):
 - Paper read (arXiv HTML) and summarised: wiki/sources/2026-09-29-mobilecybench-probes.md.
 - Proposed design, risks and review questions: wiki/suggestions/vdyn-probes.md.
 - No code changed.
+
+### Verified 2026-09-30 (closeout)
+- Built: `verify/probes/` (fs_marker, ssrf_canary_hit, runnable, library_reach), `resources/probes.yaml`,
+  role-based verdict in `dyn.py`, `library_file_reached` carried across the container hop. See
+  wiki/concepts/vdyn-flow.md §6 and the Review (2026-09-30) on wiki/suggestions/vdyn-probes.md.
+- **Parity identical** on paper10-direct: 108/112 admitted pre and post, 0 errors, 8 fields x 112
+  programs equal. **library_file_reached** proven through the real Docker gate (True / False as
+  expected; pre-fix False). **make test-slow**: 212 passed, 1 skipped (banks), fresh images.
+- Not replayed: the transitive `paper10` dataset (84 programs, `app:` path).
 
 ## Next steps
 1. Reviewer agent: read the three wiki pages, verify their claims against the code, answer the
