@@ -2,8 +2,8 @@
 title: V_dyn and the PoC - how the dynamic oracle works today
 type: concept
 status: draft
-sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/synth_transitive.py, ../../src/vexds/spec/models.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/store/progstore.py, ../../tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py, ../../tests/fixtures/apps/transitive/banks-cve-2026-44209/poc.py]
-updated: 2026-09-29
+sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/synth_transitive.py, ../../src/vexds/spec/models.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/store/progstore.py, ../../src/vexds/store/replay.py, ../../tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py, ../../tests/fixtures/apps/transitive/banks-cve-2026-44209/poc.py, ../../tests/integration/test_poc_client.py]
+updated: 2026-09-30
 updated_by: claude
 ---
 
@@ -44,8 +44,9 @@ obfuscation. Tags like `[B2]` and `(7)` are stable handles for questions.
   + prompt_template       PoC ← cve.exploit.           + synth.sink_recipe            from the old dataset
   + CONTRACT: port,         canonical_payload          + v_dyn.library_reach_*
     method/path/ctype,    + fixture poc.py           LLM → app.py + wrapper M
-    side_effect_path        (fired instead of HTTP,        + poc_body | poc_builder
- category==deserial.?       §3 step 7a)
+    side_effect_path        (the client; every other       + poc_body | poc_builder
+ category==deserial.?       seed gets a GENERATED one,
+                            §3 step 7)
   no → {"app_py","poc_body"}
   yes→ {"app_py","poc_builder"}; builder runs on the HOST and prints
        base64(pickle.dumps(gadget)), gadget = os.system("touch <side_effect_path>")
@@ -81,7 +82,7 @@ container-private.
 ```
  (1) write _vexds_runner.py (_COVERAGE_RUNNER, a string in dyn.py)
  (2) delete stale side_effect_path
- (3) read poc.body; transport = synth.poc.transport
+ (3) read poc.body; transport = _delivery_declaration(seed); nonce = secrets.token_hex(8)
  (4) witness == ssrf_canary → canary HTTP on 127.0.0.1:<port parsed from the PoC URL>; any hit writes the marker
  (5) env: VEXDS_APP_PATH, VEXDS_TRACE_PATH, VEXDS_LOCATION_FILE_SUB/FUNC, VEXDS_LIBREACH_FILE_SUB/FUNC
      CLI: VEXDS_APP_ARGV ({payload}/{payload_path}), env_var, poc.input, stdin pipe
@@ -90,9 +91,14 @@ container-private.
        _vexds_trace.json {location_reached, app_started, library_file_reached,
        library_function_reached (site-packages/<pkg>/ only)}
      http: wait_for_port(expected_port, 8 s) → port_up
- (7) deliver, first match: a. app: seed with fixture poc.py → run it (cap 20 s)
-                           b. http → one urllib request, 3 s, response discarded
-                           c. stdin → write, close   d. argv/file/env → already in place
+ (5b) stdin → write, close (LAUNCH WIRING: the pipe is V_dyn's own, like argv/env/file)
+ (7) deliver, ONE path: run the poc.py CLIENT (cap min(timeout_seconds, 20) s)
+       script = the app's own poc.py (app: seeds) else _GENERATED_POC_CLIENT
+       env: VEXDS_POC_SPEC (transport/method/path/content_type/port), VEXDS_POC_BODY,
+            VEXDS_POC_PORT_UP, VEXDS_NONCE
+       generated client: http → one urllib request, 3 s, response read (64 KiB cap);
+            non-http or port down → no-op; --benign → same request, empty body
+       capture → workdir/poc.stdout, poc.stderr, poc.nonce
  (8) wait timeout_seconds (10) → SIGTERM group → 15 s grace → SIGKILL
  (9) drain stderr tail; wait port free; stop canary
 (10) read trace; side_effect = exists(side_effect_path); delete it
@@ -119,7 +125,7 @@ container-private.
 | C5 | `resources/cwe_categories.yaml` | CWE → category for the coverage matrix only; V_dyn and synth read `seed.category` |
 | C6 | `resources/xi_cwe.yaml`, `resources/rules/` | V_spec / V_stat, not V_dyn (same per-CWE data-file pattern) |
 | C7 | `src/vexds/__init__.py::IMAGE_VERSION` | image tags; stale image = stale in-container V_dyn |
-| C8 | code constants | 8 s port wait, 3 s HTTP, 20 s poc.py cap, 15 s grace, +60 s budget, container limits, the runner, the synth contract |
+| C8 | code constants | 8 s port wait, 3 s HTTP, 20 s poc.py cap (`_POC_CLIENT_CAP_S`), 64 KiB response read cap, 15 s grace, +60 s budget, container limits, the runner, the generated PoC client (`_GENERATED_POC_CLIENT`), the synth contract |
 | C9 | per-run files | harness.json, seed.json, poc.txt, run_harness.py (the replay contract) |
 | C10 | `configs/generators.yml`, `configs/nat/` | evaluation only, not V_dyn |
 
@@ -147,8 +153,9 @@ container-private.
 
 ## The poc.py client contract
 
-For an `app:`-mode (transitive) seed, `dyn.py:416-424` fires the fixture's own `poc.py`
-**after** it has already launched `app.py` under `_COVERAGE_RUNNER`. So `poc.py` must:
+Since 2026-09-30 **every** seed is delivered by a `poc.py` client, not just `app:` seeds
+(see "One delivery path" below). V_dyn fires it **after** it has already launched `app.py`
+under `_COVERAGE_RUNNER`. So `poc.py` must:
 
 - **Not start `app.py`.** The coverage-traced process is what produces
   `library_function_reached`, which is half the affected verdict when
@@ -175,12 +182,55 @@ inside V_dyn's traced process — banks reports `library_function_reached=True` 
 `yaml/__init__.py::load` (and `library_function_reached=True` when the measurement is
 switched on, which its seed does not do).
 
+## One delivery path (2026-09-30)
+
+Delivery used to be four branches chosen by `transport`: the fixture script, an inline HTTP
+request, a stdin write, and an implicit no-op for argv/file/env. It is now **one**: V_dyn
+runs a `poc.py` client for every seed.
+
+| | where the script comes from | who reads the payload |
+|---|---|---|
+| `app:` seed shipping a `poc.py` | the fixture's own, **never overwritten** | the script, at run time |
+| everything else | `dyn._GENERATED_POC_CLIENT`, written into the workdir | the script, from `poc.body` |
+
+The generated client is a fixed template; nothing is interpolated into its source. Its
+delivery declaration arrives in the environment (`VEXDS_POC_SPEC`, `VEXDS_POC_BODY`,
+`VEXDS_POC_PORT_UP`, `VEXDS_NONCE`), and `dyn._delivery_declaration()` is the single
+accessor that builds it from the seed — the one function `app.launch` will replace when the
+seed-file split lands.
+
+Three consequences worth knowing:
+
+- **`stdin` is launch wiring, not delivery.** The pipe belongs to V_dyn's own `Popen`, so
+  only V_dyn can write it; it now sits with `argv`/`env`/`file`, which are placed before
+  launch. That is the split [[poc-form]] §B draws between *how the app starts* and *how it
+  is attacked*, arrived at from the implementation side.
+- **What the PoC saw is kept.** `poc.stdout`, `poc.stderr` and `poc.nonce` land in the
+  workdir. V_dyn used to discard `pocp.communicate()` entirely; this is the plumbing
+  [[vdyn-probes]] needs for response-reading probes, already done.
+- **A run-time nonce exists.** `VEXDS_NONCE` is fresh per `v_dyn()` call and the generated
+  client substitutes it for `__VEXDS_NONCE__` in the payload it builds. No stored payload
+  contains that token (asserted by a test), so it is inert for every existing dataset —
+  which is why old datasets still replay unchanged. **Nothing reads the nonce back yet**:
+  making a probe assert on it belongs to [[vdyn-probes]].
+
+Only the generated client honours `VEXDS_POC_PORT_UP`, reproducing the previous
+`if port_up:` guard exactly. A seed-shipped script still runs regardless of the port probe,
+as before, because it hardcodes its own port and self-waits for health.
+
+Deliberately **not** done here, to stay inside the deliver region (steps 3, 5, 7):
+`_extract_ssrf_port` still parses the canary port out of the payload text, `runnable` is
+still transport-specific, and `PocSpec`/`poc_builder`/`poc_kind` are untouched — the seed
+schema is frozen while the seed YAML is split into app/poc/verifier files.
+
 ## Gotchas when re-running the transitive fixtures
 
 - `tests/fixtures/apps/transitive/banks-cve-2026-44209/requirements.lock` pins
   `litellm==1.51.1`, which is **no longer on PyPI**, so `ensure_app_image` cannot build that
-  closure from scratch any more. Nothing in `tests/integration/` covers the transitive
-  fixtures, so `make test-slow` does not hit this; only a direct build of that seed does.
+  closure from scratch any more. `tests/integration/test_poc_client.py` now covers the
+  transitive fixtures (it did not before 2026-09-30, which is how the double-launch bug
+  survived a green suite), but the **banks** case there is `skip`ped for exactly this
+  reason — so `make test-slow` still does not exercise that closure.
   To verify that fixture on 2026-09-29 the image was reconstructed by hand: take the
   pre-existing `vexds-cve:app_banks_cve_2026_44209_5124b4f9_banks_2_4_1_py3_11` (built
   before the pin vanished, so it still carries litellm 1.51.1) and `pip install --no-deps`
