@@ -62,6 +62,15 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
   probe watches a region instead (`wiki/suggestions/vdyn-probes.md`, "named path vs watched
   region"). Asked the user.
 
+- **2026-09-30: three remaining questions answered by the user**, folded into the decision
+  page (decisions 5 and 6):
+  - Marker path: **watched-region probe** — the synth prompt names no path; a new probe fires
+    on any new file under a watched dir. New verify-side code, honours §C. vdyn-probes had
+    agreed the effect-not-check rule and left only this sub-question to us.
+  - Provenance entry for a target not generated this run: **plain marker** (`staged`, or a
+    `reused` marker naming its origin), not the frozen dataset's model carried forward.
+  - Each target entry holds **`prompt_id` + `model`** only; tokens stay in `metrics.json`.
+
 ## Next steps
 0. **Decision page written**: `wiki/decisions/2026-09-30-synth-targets.md`. Three
    implementation details there are still open for the user (writer.py ownership, the `app`

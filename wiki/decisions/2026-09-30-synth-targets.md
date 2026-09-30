@@ -77,18 +77,45 @@ It **replaces** the flat `synth_prompt_id` / `synth_model` (§G of [[synth-targe
 - **`spec/models.py` may be edited for this work.** The owner of the seed-file split
   reconciles afterwards. The seed YAML files are still not edited here.
 
+## 5. The synth prompt names no marker path; a watched-region probe judges the effect
+
+The `fs_marker` probe checks one named `side_effect_path`, which the prompt would have to name
+for the PoC and the probe to agree on it — exactly the oracle leak §C forbids. Instead, a new
+probe watches a **region** (any new file appearing under a watched directory) and the prompt
+names no path.
+
+**Why.** It is the only way to honour §C for the filesystem witness: the effect ("a file
+appears") can be stated without naming the check (which file). [[vdyn-probes]] agreed the
+effect-not-check rule and left this single sub-question to this handoff (its "named path vs
+watched region" note); its `FileExistsProbe` already reads marker content into evidence, so a
+region-watching probe is a sibling class with the same `prepare`/`check`/`stop` life cycle, not
+a redesign.
+
+**Consequence.** New probe code in `verify/probes/` and a catalogue entry in
+`resources/probes.yaml`, beyond what [[vdyn-probes]] built. The named-path repetition
+[[vdyn-flow]] §1 flags (four places) collapses once the prompt stops naming it. This is the one
+decision here that adds verify-side code rather than synth-side; it is in scope because §C is
+the interface this handoff shares with [[vdyn-probes]].
+
+## 6. Provenance-map details
+
+- **A target entry holds `prompt_id` and `model` only.** Token counts stay in `metrics.json`,
+  where the ablation's app-cost / PoC-cost split is already computed; not duplicated per sample.
+- **When a target was not generated in this run, its entry is a plain marker**, not a fake
+  model call: a staged fixture is `{"prompt_id": "staged", "model": null}`, and a `--reuse-app`
+  closure is a reused marker naming its origin. This replaces today's `--reuse-app` behaviour of
+  carrying the frozen dataset's original model/prompt id forward as if it were this run's.
+- **`build/writer.py` is free to edit.** [[vdyn-probes]] is closed (2026-09-30), so decision 4's
+  change to `make_sample` and the provenance dict has no owner conflict.
+
 ## What remains open
 
-Implementation details the user has not decided:
+Nothing blocking. Implementation-order notes:
 
-- **`build/writer.py`** is owned by [[vdyn-probes]] until that work closes. Its edit there is
-  in `_build_evidence`; decision 4 needs `make_sample` and the provenance dict it builds.
-  Wait, or edit that region now?
-- **What the `app` entry says when the app was not generated here**: a staged fixture, or a
-  `--reuse-app` closure. §G's example is `{"prompt_id": "staged", "model": null}`; today
-  `--reuse-app` carries the frozen dataset's original model and prompt id forward.
-- **Which fields each target entry holds.** §G shows `prompt_id` and `model`; §D's
-  `TargetProvenance` also lists `backend` and token counts.
+- The region probe (decision 5) is verify-side and can land before or after the synth-side
+  target split; the two meet only at the point the prompt stops naming the path.
+- The `spec/models.py::Provenance` change (decision 4) is small and far from the seed classes
+  the seed-file split is rewriting; the split's owner reconciles if they collide.
 
 ## See also
 - [[synth-targets]] - the proposal and its 2026-09-30 review
