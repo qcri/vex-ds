@@ -808,7 +808,7 @@ def v_dyn(
         )
     else:
         detail = (
-            f"not_affected: program ran and no required probe triggered"
+            "not_affected: program ran and no required probe triggered"
             if ok else
             f"not_affected REJECTED: required probe(s) triggered: "
             f"{', '.join(blocking)}"

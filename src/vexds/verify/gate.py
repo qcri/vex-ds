@@ -120,6 +120,22 @@ def _verify_docker(
         )
         return fail
 
+    return breakdown_from_container(
+        v, rule=rule, v_stat_required=(seed.verification.v_stat.mode == "hard"))
+
+
+def breakdown_from_container(
+    v: dict, *, rule: str, v_stat_required: bool
+) -> VerdictBreakdown:
+    """Rebuild a VerdictBreakdown from run_harness.py's one JSON line.
+
+    THE receiving half of the container hop; `store/progstore.RUN_HARNESS` is
+    the sending half. Anything the two disagree about is silently lost, which
+    is exactly how `library_file_reached` came to be a constant False on the
+    only backend there is: the runner computed it, the sender never wrote it,
+    and this reader never asked. Extracted from `_verify_docker` so the hop can
+    be tested without Docker -- see tests/unit/test_vdyn_probes.py.
+    """
     return VerdictBreakdown(
         v_spec=VSpecResult(
             ok=bool(v.get("v_spec_ok")),
@@ -150,7 +166,7 @@ def _verify_docker(
             library_file_reached=bool(v.get("library_file_reached")),
             probes=[ProbeResult.from_dict(p) for p in (v.get("probes") or [])],
         ),
-        v_stat_required=(seed.verification.v_stat.mode == "hard"),
+        v_stat_required=v_stat_required,
     )
 
 
