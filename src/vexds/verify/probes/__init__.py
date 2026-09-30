@@ -18,13 +18,14 @@ from vexds.verify.probes.base import (
     ProbeContext,
     ProbeResult,
 )
-from vexds.verify.probes.fs import FileExistsProbe
+from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe
 from vexds.verify.probes.generic import AppStartedProbe, LibraryReachProbe
 from vexds.verify.probes.net import CanaryHttpHitProbe, start_ssrf_canary
 from vexds.verify.probes.registry import (
     CHECKS,
     ProbeCatalogueError,
     describe,
+    effect_for,
     load_catalogue,
     probes_for,
 )
@@ -39,6 +40,7 @@ __all__ = [
     "ROLE_LIVENESS",
     "ROLE_SUPPORTING",
     "FileExistsProbe",
+    "DirNewFileProbe",
     "CanaryHttpHitProbe",
     "start_ssrf_canary",
     "AppStartedProbe",
@@ -46,6 +48,7 @@ __all__ = [
     "CHECKS",
     "ProbeCatalogueError",
     "describe",
+    "effect_for",
     "load_catalogue",
     "probes_for",
 ]

@@ -14,6 +14,11 @@
 #             naming a check this interpreter does not know is SKIPPED, not
 #             fatal, so a newer data file still loads on older code.
 #   params    optional, passed to the probe instance.
+#   effect    (effect probes only) the one line the synth prompt uses to state
+#             the effect the PoC must cause, in terms of its target. Filled
+#             per seed: {watch_dir} from params, {canary_port} from the seed.
+#             It names the target, never how the check works (decision 8 of
+#             wiki/decisions/2026-09-30-synth-targets.md).
 #
 # Roles are NOT declared here. The same check is decisive for one seed and
 # informational for another, so the role is assigned per seed by the registry
@@ -33,16 +38,32 @@ probes:
 
   # -- exploit witnesses ----------------------------------------------------
 
+  fs_region:
+    family: integrity
+    observes: filesystem
+    check: dir_new_file
+    description: >
+      A new file appeared in a dedicated watched directory that V_dyn creates
+      empty before the run. The required filesystem witness since 2026-09-30:
+      the prompt names the directory, never a file name. Dedicated rather than
+      all of /tmp, because an app may legitimately write its input to a temp
+      file, and does so on a correctly not_affected mutant too.
+    params:
+      watch_dir: /tmp/vexds_watch
+    effect: >-
+      A new file is created inside {watch_dir}/ as a result of the
+      vulnerability being exercised.
+
   fs_marker:
     family: integrity
     observes: filesystem
     check: file_exists
     description: >
       The canonical side-effect marker (verification.v_dyn.side_effect_path)
-      exists after the run. The original -- and until 2026-09-30 only -- V_dyn
-      observable: an RCE `touch`, a deserialization gadget, a path traversal
-      write. Cleared before launch and again after the reading, so a stale
-      marker from an earlier program in the same sandbox cannot be miscounted.
+      exists after the run. The only V_dyn observable until 2026-09-30; now
+      recorded only (supporting) beside fs_region, so old and new readings
+      can be compared on the same runs. Cleared before launch and again after
+      the reading, so a stale marker cannot be miscounted.
 
   ssrf_canary_hit:
     family: access_control
@@ -58,6 +79,9 @@ probes:
       # Used only if a seed sets witness: ssrf_canary with no canary_port.
       # verification.v_dyn.canary_port is authoritative when present.
       default_port: 9301
+    effect: >-
+      The app sends an HTTP request to the internal-only service at
+      http://127.0.0.1:{canary_port}/.
 
   # -- generic: evaluated for every seed ------------------------------------
 
@@ -95,5 +119,11 @@ probes:
 # and this map stays as the fallback for unmigrated seeds. The one function to
 # change is registry._select.
 witness_probes:
-  filesystem: fs_marker
+  filesystem: fs_region
   ssrf_canary: ssrf_canary_hit
+
+# Recorded-only probes added beside a witness's required probe. fs_marker stays
+# for the filesystem witness for now (decision 5), so the old named-file
+# reading can be compared with the new region reading on the same runs.
+witness_supporting:
+  filesystem: [fs_marker]

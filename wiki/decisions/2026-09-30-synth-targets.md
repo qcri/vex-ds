@@ -187,6 +187,17 @@ them. They exist so a prompt change can be reviewed as a plain-text diff.
 - The region probe's watched directory is **`/tmp/vexds_watch/`**. The container's `/tmp` is a
   private tmpfs per run, so nothing outside the run can write there.
 
+## 13. Old datasets are not kept admissible
+
+The region probe is the required filesystem check for **every** program, old ones included.
+`vexds replay` rebuilds a stored program with the current framework code (`store/replay.py`),
+so existing `affected` samples, whose PoCs write the old marker path and not
+`/tmp/vexds_watch/`, are no longer admitted on replay. The user accepted this: old datasets
+that do not produce the current output are not a concern, and both datasets are rebuilt after
+all four branches merge. The earlier parity procedure (108/112 on `paper10-direct`) therefore
+cannot be reused as-is for this branch. The two transitive fixture `poc.py` files
+(`tests/fixtures/apps/transitive/`) must be updated to write into the watched directory.
+
 ## What remains open
 
 - **Parity and `make test-slow`** need Docker, which is not free yet.

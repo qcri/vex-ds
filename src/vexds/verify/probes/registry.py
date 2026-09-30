@@ -23,14 +23,18 @@ But `spec/models.py` is frozen while the seed YAML is split into app/poc/
 verifier files, so there is nowhere to put an explicit list yet. Until then
 the selection is DERIVED from the field that already encodes it:
 
-    verification.v_dyn.witness: filesystem   -> fs_marker         (required)
+    verification.v_dyn.witness: filesystem   -> fs_region         (required)
+                                             -> fs_marker         (supporting)
     verification.v_dyn.witness: ssrf_canary  -> ssrf_canary_hit   (required)
     verification.v_dyn.require_library_reach -> library_reach     (attribution)
     always                                   -> runnable          (liveness)
                                              -> library_reach     (supporting)
 
-That mapping is a pure rename of the pre-probe behaviour, so admissions cannot
-move. `_select` below is the ONE function the seed-file split has to touch: when
+The filesystem row changed on 2026-09-30 (wiki/decisions/2026-09-30-synth-
+targets.md, decision 5): the required check is now a dedicated watched
+directory, and the old named marker is recorded only. Programs whose PoC still
+writes the old marker are therefore no longer admitted; that was accepted
+(decision 13). `_select` below is the ONE function the seed-file split has to touch: when
 `verification.v_dyn.probes` lands, read it there and fall back to the witness
 map for seeds that have not been migrated.
 """
@@ -50,7 +54,7 @@ from vexds.verify.probes.base import (
     ROLE_SUPPORTING,
     Probe,
 )
-from vexds.verify.probes.fs import FileExistsProbe
+from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe
 from vexds.verify.probes.generic import AppStartedProbe, LibraryReachProbe
 from vexds.verify.probes.net import CanaryHttpHitProbe
 
@@ -61,7 +65,8 @@ CATALOGUE_FILE = "probes.yaml"
 #: does not break an older interpreter.
 CHECKS: dict[str, type[Probe]] = {
     cls.check_key: cls
-    for cls in (FileExistsProbe, CanaryHttpHitProbe, AppStartedProbe, LibraryReachProbe)
+    for cls in (FileExistsProbe, DirNewFileProbe, CanaryHttpHitProbe, AppStartedProbe,
+                LibraryReachProbe)
 }
 
 
@@ -116,6 +121,8 @@ def _select(seed) -> list[tuple[str, str]]:
         )
 
     out: list[tuple[str, str]] = [(witness_probe, ROLE_REQUIRED)]
+    for name in (load_catalogue().get("witness_supporting") or {}).get(spec.witness, []):
+        out.append((name, ROLE_SUPPORTING))
     # library_reach is always recorded; it only becomes decisive (and only for
     # the affected direction) when the seed opts in. A not_affected mutant is
     # EXPECTED to break the library path, so it must never be required there.
@@ -125,6 +132,25 @@ def _select(seed) -> list[tuple[str, str]]:
     ))
     out.append(("runnable", ROLE_LIVENESS))
     return out
+
+
+def effect_for(seed) -> str:
+    """The effect line for this seed's required probe, filled in, for the synth
+    prompt. It states the effect's target and never how the check works
+    (decision 8). Raises if the required probe declares no `effect:`, because a
+    prompt with no stated effect cannot be satisfied."""
+    name = next(n for n, role in _select(seed) if role == ROLE_REQUIRED)
+    entry = (load_catalogue().get("probes") or {}).get(name) or {}
+    text = entry.get("effect")
+    if not text:
+        raise ProbeCatalogueError(f"required probe {name!r} declares no `effect:`")
+    params = entry.get("params") or {}
+    spec = seed.verification.v_dyn
+    values = {
+        "watch_dir": str(params.get("watch_dir", "")).rstrip("/"),
+        "canary_port": spec.canary_port or params.get("default_port", ""),
+    }
+    return " ".join(str(text).split()).format(**values)
 
 
 def probes_for(seed) -> list[Probe]:

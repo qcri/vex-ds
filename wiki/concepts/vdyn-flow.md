@@ -183,6 +183,17 @@ seed from a catalogue. Design point 4 of 5; design page [[vdyn-probes]], decisio
 | `runnable` | liveness | process | `probes/generic.py::AppStartedProbe` |
 | `library_reach` | attribution | coverage | `probes/generic.py::LibraryReachProbe` |
 
+**Update 2026-09-30, branch `claude/synth-targets`: the filesystem witness is now a watched
+directory.** A fifth probe, `fs_region` (`probes/fs.py::DirNewFileProbe`, family integrity,
+observes filesystem), is the **required** probe for every `witness: filesystem` seed: V_dyn
+empties `/tmp/vexds_watch/` before the run, and any file that appears there is the effect.
+`fs_marker` stays beside it as **supporting** (recorded only, from `witness_supporting` in the
+catalogue) so old and new readings can be compared. `ssrf_canary_hit` is unchanged, and
+`fs_marker` is deliberately not added beside it, because the canary writes that same marker
+file. Each witness probe also carries an `effect:` line, which `registry.effect_for(seed)`
+fills in for the synth prompt. Programs whose PoC writes only the old marker are no longer
+admitted; that was accepted. Decisions 5, 9 and 13 of [[2026-09-30-synth-targets]].
+
 The larger catalogue the design page sketched (`secret_leak`, `record_modified`, the
 `audit_*` family, `CWE-22` / `CWE-89` profiles) is **not built**: it waits until a seed needs
 it. The plumbing `secret_leak` / `exec_nonce` would need already exists (`poc.stdout`,

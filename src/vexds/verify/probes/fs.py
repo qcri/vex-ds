@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from vexds.verify.probes.base import Probe, ProbeContext, ProbeResult
@@ -52,3 +53,65 @@ class FileExistsProbe(Probe):
             except OSError:
                 pass
         return self.result(exists, path=str(path), content=content)
+
+
+class DirNewFileProbe(Probe):
+    """`fs_region`: a new file appeared in the watched directory.
+
+    The synth prompt names this directory (the effect's target) but never a
+    file name, so the PoC is not handed the exact observable it is graded on
+    (wiki/decisions/2026-09-30-synth-targets.md, decisions 5 and 8). The
+    directory is dedicated rather than all of /tmp: an app that writes its
+    input to a temp file before calling the sink does so on a correctly
+    not_affected mutant too, and a /tmp-wide watch would reject that mutant.
+
+    `prepare` recreates the directory empty, so anything found by `check` was
+    written during this run; `check` records what it found and empties it again
+    so the next program in the same sandbox starts clean.
+    """
+
+    check_key = "dir_new_file"
+
+    #: Used when the catalogue entry gives no `watch_dir`.
+    default_dir = "/tmp/vexds_watch"
+    #: Evidence caps: names are listed, one file's head is kept as a breadcrumb.
+    max_names = 20
+    max_content = 256
+
+    def _dir(self) -> Path:
+        return Path(str(self.params.get("watch_dir") or self.default_dir))
+
+    def _reset(self) -> bool:
+        d = self._dir()
+        try:
+            shutil.rmtree(d, ignore_errors=True)
+            d.mkdir(parents=True, exist_ok=True)
+            return True
+        except OSError:
+            return False
+
+    def prepare(self, ctx: ProbeContext) -> None:
+        self._ready = self._reset()
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        d = self._dir()
+        if not getattr(self, "_ready", False):
+            # The directory could not be created, so an empty reading is not an
+            # observation. Report unmeasured, never a clean negative.
+            return self.result(False, measured=False, watch_dir=str(d))
+        try:
+            found = sorted(p for p in d.rglob("*") if p.is_file())
+        except OSError:
+            found = []
+        content = ""
+        if found:
+            try:
+                content = found[0].read_text(errors="replace")[: self.max_content]
+            except Exception:
+                content = ""
+        names = [str(p.relative_to(d)) for p in found[: self.max_names]]
+        self._reset()
+        return self.result(
+            bool(found), watch_dir=str(d), files=names, n_files=len(found),
+            content=content,
+        )
