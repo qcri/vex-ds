@@ -1,9 +1,9 @@
 ---
 title: PoC form - an executable poc.py client instead of a payload string
 type: suggestion
-status: draft
+status: draft  # phases 1,3,5 implemented; 2 and 4 wait on the seed schema
 sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/spec/models.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/run.py, ../../src/vexds/store/progstore.py, ../../tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py, ../concepts/vdyn-flow.md]
-updated: 2026-09-29
+updated: 2026-09-30
 updated_by: claude
 ---
 
@@ -126,6 +126,25 @@ both.
 5. Parity: `vexds replay` `paper10-direct`, admissions must be identical; then `make test-slow`
    on fresh images.
 
+### Implementation status (2026-09-30, branch `claude/poc-form`)
+
+| Phase | State |
+|---|---|
+| 1. fixture `poc.py` client-only | **done** (separate handoff, merged into this branch's base) |
+| 2. `app.launch` in the seed model | **not started** — `spec/models.py` is frozen while the seed YAML is split into app/poc/verifier files |
+| 3. `poc.py` universal in V_dyn | **done except the canary port**, which was reassigned to [[vdyn-probes]] |
+| 4. delete the string-PoC machinery | **not started** — it is phase 2's schema change plus `synth.py`, both out of scope while the schema is frozen |
+| 5. parity | **done** for phase 3 |
+
+Phase 3 landed as: one delivery path, stdout/stderr capture, `VEXDS_NONCE`, and
+`_delivery_declaration()` as the single accessor over the frozen schema — the seam phase 2
+replaces. `_extract_ssrf_port` and `runnable` were deliberately left alone. Details and the
+exact env contract are in [[vdyn-flow]] "One delivery path".
+
+Because phases 2 and 4 are still open, `PocSpec.transport` has **not** been deleted: it is
+still what `_delivery_declaration()` reports and what the CLI launch wiring reads. The
+"What this deletes" list above therefore remains a plan, not a description.
+
 ## Known risks and gaps
 
 - **`app.launch` must be derivable for all 20 seeds without hand-authoring**, or it becomes
@@ -142,13 +161,29 @@ both.
 
 ## Questions for the reviewer
 
+Answered by the user 2026-09-30, except Q2.
+
 1. **`app.launch` vs a manifest.** Should the seed declare how the app starts, or should the
    app emit a small manifest beside `app.py` so the seed carries nothing about launching?
+   — **Both.** The seed/config declares what the app MUST expose and is authoritative,
+   because synthesis has to tell the app which port to bind before any app exists; the app's
+   own source is additionally given to the PoC synthesiser for analysis. The schema field
+   itself waits for the seed-file split.
 2. **Does `poc.py` get the app source at verify time?** It is in the same workdir, so it can
-   read it. Should it, or is that a gaming vector?
-3. **`--benign` as a flag on one script**, or a second script? One file argues for the flag;
-   [[vdyn-probes]] Q6 asks the same question from the baseline side.
-4. **Who owns the canary-port fix** — this page or [[vdyn-probes]]?
+   read it. Should it, or is that a gaming vector? — **Still open.** Nothing built so far
+   depends on it either way.
+3. **`--benign` as a flag on one script**, or a second script? — **One script with the
+   flag.** Implemented on the generated client; nothing invokes it yet, since the no-exploit
+   baseline probe belongs to [[vdyn-probes]].
+4. **Who owns the canary-port fix** — this page or [[vdyn-probes]]? — **[[vdyn-probes]].**
+   `_extract_ssrf_port` is untouched here.
+
+Two further decisions taken at the same time, recorded here because they bound this page:
+synthesis will run as **two calls** (app, then PoC given that app), and the
+**patched-library differential is rejected** — attribution rests on the two differentials
+that already exist (the `not_affected` mutants, and the safe-alternative build the
+`vulnerable_code_not_present` mutation produces), so no `fixed_version` field and no
+patched-pin run.
 
 ## See also
 - [[synth-targets]] - who writes `poc.py`, and the app/poc target split
