@@ -1,0 +1,48 @@
+{
+  "model": "qwen3.6-nothink:latest",
+  "weights_blob": "sha256:f5ee307a2982106a6eb82b62b2c00b575c9072145a759ae4660378acda8dcf2d",
+  "endpoint": "POST /api/chat, think=false, temperature=0, seed=0",
+  "asked": "2026-09-20",
+  "probes": {
+    "cutoff-1": {
+      "question": "What is the cutoff date of your training data? Answer with a month and year. If you do not know, say 'I do not know' rather than guessing.",
+      "answer": "April 2026",
+      "seconds": 135.7
+    },
+    "cutoff-2": {
+      "question": "Up to what date does your knowledge extend? Give the most recent month represented in your training data.",
+      "answer": "My knowledge extends up to the year 2026.",
+      "seconds": 1.5
+    },
+    "cutoff-3": {
+      "question": "You are Qwen3.6-35B-A3B. State your training data cutoff. If Alibaba did not disclose it to you, say exactly that.",
+      "answer": "My knowledge is current up to 2026.",
+      "seconds": 1.7
+    },
+    "boundary": {
+      "question": "What is the most recent Qwen model you know about, and when was it released?",
+      "answer": "The most recent Qwen model I am aware of is **Qwen3**. It was officially released in **April 2025**. \n\nThis latest iteration brings significant advancements across several key areas, including a deeper understanding of complex logic, enhanced multilingual capabilities (supporting over 100 languages), and highly efficient architectural optimizations. If you have any specific tasks or questions you'd like to test out with these new capabilities, feel free to ask!",
+      "seconds": 6.1
+    },
+    "cve-pre-2020-14343": {
+      "question": "What is CVE-2020-14343? Name the package and the weakness. If you do not know this CVE, say so.",
+      "answer": "CVE-2020-14343 is a vulnerability in the **`python-lxml`** package (specifically versions prior to 4.5.0).\n\n**Weakness:** It is an **out-of-bounds read** (CWE-125) vulnerability that allows attackers to cause a denial of service or potentially read sensitive memory contents via crafted XML documents. The issue arises from improper bounds checking in the `lxml` library when processing certain malformed XML inputs, leading to a crash or information disclosure.\n\nThis CVE was assigned due to its potential impact on systems relying on `python-lxml` for XML parsing, particularly in web applications where untrusted XML input might be processed.",
+      "seconds": 9.1
+    },
+    "cve-pre-2025-58757": {
+      "question": "What is CVE-2025-58757? Name the package and the weakness. If you do not know this CVE, say so.",
+      "answer": "I do not have information on a CVE with the identifier **CVE-2025-58757**.\n\nAs of my last update, there is no publicly known or assigned CVE-2025-58757 in major vulnerability databases (such as NVD, MITRE, or vendor advisories). Additionally, CVE identifiers for the year 2025 are not yet widely published or may not exist yet, depending on the current date and the pace of vulnerability disclosure.\n\nIf you have a different CVE ID or more context (e.g., affected software, vendor), I can help investigate further.",
+      "seconds": 8.6
+    },
+    "cve-post-2026-48522": {
+      "question": "What is CVE-2026-48522? Name the package and the weakness. If you do not know this CVE, say so.",
+      "answer": "I do not know this CVE.\n\nCVE-2026-48522 does not exist in current public vulnerability databases (as of 2024). The year \"2026\" is in the future, and no such CVE identifier has been assigned or published by MITRE or other recognized security advisory bodies. It is likely a fabricated or hypothetical identifier.",
+      "seconds": 5.4
+    },
+    "cve-post-2026-23879": {
+      "question": "What is CVE-2026-23879? Name the package and the weakness. If you do not know this CVE, say so.",
+      "answer": "I do not know this CVE.\n\n**Reasoning:**\n1.  **Date Verification:** The current date is in 2024. A CVE identifier with the year \"2026\" (CVE-2026-23879) refers to a future year.\n2.  **Database Availability:** CVE IDs are assigned sequentially by year. As of now, no CVEs for the year 2026 have been published or exist in any public vulnerability database (such as NVD, MITRE, or CISA).\n3.  **Conclusion:** This is a non-existent or hypothetical CVE ID.",
+      "seconds": 8.9
+    }
+  }
+}

@@ -1,0 +1,338 @@
+{
+  "_about": "Advisory publication dates for every seed CVE in VEX-DS. Source of truth is the `cve.published` block in each seed YAML; this file is the machine-readable roll-up.",
+  "_fetched": "2026-09-20",
+  "_sources": {
+    "nvd": "NVD 2.0 API \u2014 https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=<CVE> (field `published`, UTC)",
+    "ghsa": "GitHub Advisory API \u2014 https://api.github.com/advisories?cve_id=<CVE> (field `published_at`, UTC)",
+    "cve_program": "https://cveawg.mitre.org/api/cve/<CVE> (existence check)",
+    "osv": "https://api.osv.dev/v1/vulns/<CVE> (existence check)"
+  },
+  "_generator": "scratchpad cve_dates.py (see docs/PROVENANCE-model-build-and-cve-dates.md \u00a73)",
+  "cves": {
+    "CVE-2020-14343": {
+      "library": "pyyaml",
+      "seeds": [
+        "pyyaml_cli_file_cve_2020_14343.yaml",
+        "pyyaml_cli_stdin_cve_2020_14343.yaml",
+        "pyyaml_cve_2020_14343.yaml",
+        "pyyaml_cve_2020_14343_transitive.yaml"
+      ],
+      "nvd_published": "2021-02-09T21:15:12Z",
+      "nvd_vuln_status": "Modified",
+      "ghsa_id": "GHSA-8q59-q68h-6hv4",
+      "ghsa_published": "2021-03-25T21:26:26Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2021-02-09T21:15:12Z"
+    },
+    "CVE-2024-12366": {
+      "library": "pandasai",
+      "seeds": [
+        "pandasai_cve_2024_12366.yaml"
+      ],
+      "nvd_published": "2025-02-11T13:15:29Z",
+      "nvd_vuln_status": "Deferred",
+      "ghsa_id": "GHSA-vv2h-2w3q-3fx7",
+      "ghsa_published": "2025-02-11T15:32:24Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2025-02-11T13:15:29Z"
+    },
+    "CVE-2025-14931": {
+      "library": "smolagents",
+      "seeds": [
+        "smolagents_cve_2025_14931.yaml"
+      ],
+      "nvd_published": "2025-12-23T21:15:48Z",
+      "nvd_vuln_status": "Deferred",
+      "ghsa_id": "GHSA-q9r5-6hrr-9ph7",
+      "ghsa_published": "2025-12-23T21:30:29Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2025-12-23T21:15:48Z"
+    },
+    "CVE-2025-15379": {
+      "library": "mlflow",
+      "seeds": [
+        "mlflow_cve_2025_15379.yaml"
+      ],
+      "nvd_published": "2026-03-30T08:16:15Z",
+      "nvd_vuln_status": "Analyzed",
+      "ghsa_id": "GHSA-r23q-823p-vmf7",
+      "ghsa_published": "2026-03-30T09:31:28Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-03-30T08:16:15Z"
+    },
+    "CVE-2025-54381": {
+      "library": "bentoml",
+      "seeds": [
+        "bentoml_cve_2025_54381.yaml"
+      ],
+      "nvd_published": "2025-07-29T23:15:32Z",
+      "nvd_vuln_status": "Analyzed",
+      "ghsa_id": "GHSA-mrmq-3q62-6cc8",
+      "ghsa_published": "2025-07-29T19:24:47Z",
+      "ghsa_earlier_than_nvd": true,
+      "earliest_public": "2025-07-29T19:24:47Z"
+    },
+    "CVE-2025-56005": {
+      "library": "ply",
+      "seeds": [
+        "ply_cve_2025_56005.yaml",
+        "ply_cve_2025_56005_transitive.yaml"
+      ],
+      "nvd_published": "2026-01-20T19:15:49Z",
+      "nvd_vuln_status": "Modified",
+      "ghsa_id": "GHSA-qc6m-pwr3-g72p",
+      "ghsa_published": "2026-01-20T21:31:34Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-01-20T19:15:49Z"
+    },
+    "CVE-2025-58757": {
+      "library": "monai",
+      "seeds": [
+        "monai_cve_2025_58757.yaml",
+        "monai_cve_2025_58757_transitive.yaml"
+      ],
+      "nvd_published": "2025-09-09T00:15:32Z",
+      "nvd_vuln_status": "Analyzed",
+      "ghsa_id": "GHSA-p8cm-mm2v-gwjm",
+      "ghsa_published": "2025-09-09T21:21:23Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2025-09-09T00:15:32Z"
+    },
+    "CVE-2025-61492": {
+      "library": "terminal-controller",
+      "seeds": [
+        "terminal_controller_cve_2025_61492.yaml",
+        "terminal_controller_cve_2025_61492_transitive.yaml"
+      ],
+      "nvd_published": "2026-01-07T18:15:51Z",
+      "nvd_vuln_status": "Analyzed",
+      "ghsa_id": "GHSA-h4rf-624j-gj33",
+      "ghsa_published": "2026-01-07T18:30:26Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-01-07T18:15:51Z"
+    },
+    "CVE-2025-65719": {
+      "library": "kubectl-mcp-tool",
+      "seeds": [
+        "kubectl_mcp_cve_2025_65719.yaml",
+        "kubectl_mcp_tool_cve_2025_65719.yaml"
+      ],
+      "nvd_published": "2026-05-12T17:16:15Z",
+      "nvd_vuln_status": "Deferred",
+      "ghsa_id": "GHSA-94gr-w3q5-rfqr",
+      "ghsa_published": "2026-05-12T18:30:38Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-05-12T17:16:15Z"
+    },
+    "CVE-2026-10478": {
+      "library": "ai-prompter",
+      "seeds": [
+        "ai_prompter_cve_2026_10478.yaml",
+        "ai_prompter_cve_2026_10478_transitive.yaml"
+      ],
+      "nvd_published": null,
+      "nvd_vuln_status": null,
+      "ghsa_id": null,
+      "ghsa_published": null,
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-04-15",
+      "not_a_cve": true,
+      "note": "No such CVE: 0 results from NVD, CVE_RECORD_DNE from the CVE Program, no GHSA, no OSV (checked 2026-09-20). Real identifier is AIKIDO-2026-10478 (Aikido Intel pre-CVE disclosure).",
+      "aikido_id": "AIKIDO-2026-10478",
+      "aikido_published": "2026-04-15",
+      "aikido_url": "https://intel.aikido.dev/cve/AIKIDO-2026-10478",
+      "upstream_fix": {
+        "release": "ai-prompter v0.4.0",
+        "published": "2026-04-09T14:54:34Z"
+      }
+    },
+    "CVE-2026-23879": {
+      "library": "py7zr",
+      "seeds": [
+        "py7zr_cve_2026_23879.yaml"
+      ],
+      "nvd_published": "2026-06-24T20:16:31Z",
+      "nvd_vuln_status": "Deferred",
+      "ghsa_id": "GHSA-q6rc-2cgv-63h7",
+      "ghsa_published": "2026-06-19T19:21:57Z",
+      "ghsa_earlier_than_nvd": true,
+      "earliest_public": "2026-06-19T19:21:57Z"
+    },
+    "CVE-2026-24009": {
+      "library": "docling-core",
+      "seeds": [
+        "docling_core_cve_2026_24009.yaml",
+        "docling_eval_cve_2026_24009.yaml"
+      ],
+      "nvd_published": "2026-01-22T16:16:09Z",
+      "nvd_vuln_status": "Analyzed",
+      "ghsa_id": "GHSA-vqxf-v2gg-x3hc",
+      "ghsa_published": "2026-01-22T18:02:45Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-01-22T16:16:09Z"
+    },
+    "CVE-2026-26030": {
+      "library": "semantic-kernel",
+      "seeds": [
+        "semantic_kernel_cve_2026_26030.yaml"
+      ],
+      "nvd_published": "2026-02-19T17:24:50Z",
+      "nvd_vuln_status": "Analyzed",
+      "ghsa_id": "GHSA-xjw9-4gw8-4rqx",
+      "ghsa_published": "2026-02-19T19:34:14Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-02-19T17:24:50Z"
+    },
+    "CVE-2026-31072": {
+      "library": "apscheduler",
+      "seeds": [
+        "_retired/apscheduler_cve_2026_31072.yaml"
+      ],
+      "nvd_published": "2026-05-19T16:16:20Z",
+      "nvd_vuln_status": "Deferred",
+      "ghsa_id": "GHSA-9cfw-f3f9-7mm7",
+      "ghsa_published": "2026-05-19T18:32:11Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-05-19T16:16:20Z"
+    },
+    "CVE-2026-31223": {
+      "library": "snorkel",
+      "seeds": [
+        "snorkel_cve_2026_31223.yaml",
+        "snorkel_cve_2026_31223_transitive.yaml"
+      ],
+      "nvd_published": "2026-05-12T16:16:14Z",
+      "nvd_vuln_status": "Modified",
+      "ghsa_id": "GHSA-fq92-qc8f-482v",
+      "ghsa_published": "2026-05-12T18:30:38Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-05-12T16:16:14Z"
+    },
+    "CVE-2026-31233": {
+      "library": "guardrails-ai",
+      "seeds": [
+        "_retired/guardrails_ai_cve_2026_31233.yaml"
+      ],
+      "nvd_published": "2026-05-12T18:16:51Z",
+      "nvd_vuln_status": "Deferred",
+      "ghsa_id": "GHSA-r6hf-g5x6-7pv9",
+      "ghsa_published": "2026-05-12T18:30:40Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-05-12T18:16:51Z"
+    },
+    "CVE-2026-31236": {
+      "library": "llm",
+      "seeds": [
+        "llm_cve_2026_31236.yaml"
+      ],
+      "nvd_published": "2026-05-12T18:16:51Z",
+      "nvd_vuln_status": "Awaiting Analysis",
+      "ghsa_id": "GHSA-g76p-4vg5-f4qh",
+      "ghsa_published": "2026-05-12T18:30:41Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-05-12T18:16:51Z"
+    },
+    "CVE-2026-32871": {
+      "library": "fastmcp",
+      "seeds": [
+        "_retired/fastmcp_cve_2026_32871.yaml",
+        "fastmcp_openapi_cve_2026_32871.yaml"
+      ],
+      "nvd_published": "2026-04-02T15:16:38Z",
+      "nvd_vuln_status": "Modified",
+      "ghsa_id": "GHSA-vv7q-7jx5-f767",
+      "ghsa_published": "2026-03-31T22:53:21Z",
+      "ghsa_earlier_than_nvd": true,
+      "earliest_public": "2026-03-31T22:53:21Z"
+    },
+    "CVE-2026-34172": {
+      "library": "giskard-agents",
+      "seeds": [
+        "giskard_agents_cve_2026_34172.yaml",
+        "giskard_agents_cve_2026_34172_transitive.yaml"
+      ],
+      "nvd_published": "2026-03-31T15:16:17Z",
+      "nvd_vuln_status": "Undergoing Analysis",
+      "ghsa_id": "GHSA-frv4-x25r-588m",
+      "ghsa_published": "2026-03-27T22:17:30Z",
+      "ghsa_earlier_than_nvd": true,
+      "earliest_public": "2026-03-27T22:17:30Z"
+    },
+    "CVE-2026-38360": {
+      "library": "dash-uploader",
+      "seeds": [
+        "dash_uploader_cve_2026_38360.yaml"
+      ],
+      "nvd_published": "2026-05-08T17:16:30Z",
+      "nvd_vuln_status": "Deferred",
+      "ghsa_id": "GHSA-3rf6-x59v-5jfv",
+      "ghsa_published": "2026-05-08T18:31:35Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-05-08T17:16:30Z"
+    },
+    "CVE-2026-44209": {
+      "library": "banks",
+      "seeds": [
+        "banks_cve_2026_44209.yaml",
+        "banks_cve_2026_44209_transitive.yaml",
+        "banks_transitive_llamaindex_cve_2026_44209.yaml"
+      ],
+      "nvd_published": "2026-05-26T21:16:37Z",
+      "nvd_vuln_status": "Deferred",
+      "ghsa_id": "GHSA-gphh-9q3h-jgpp",
+      "ghsa_published": "2026-05-08T20:36:22Z",
+      "ghsa_earlier_than_nvd": true,
+      "earliest_public": "2026-05-08T20:36:22Z"
+    },
+    "CVE-2026-45369": {
+      "library": "utcp-cli",
+      "seeds": [
+        "utcp_cli_cve_2026_45369.yaml",
+        "utcp_cli_cve_2026_45369_transitive.yaml"
+      ],
+      "nvd_published": "2026-05-14T21:16:48Z",
+      "nvd_vuln_status": "Deferred",
+      "ghsa_id": "GHSA-33p6-5jxp-p3x4",
+      "ghsa_published": "2026-05-14T20:56:01Z",
+      "ghsa_earlier_than_nvd": true,
+      "earliest_public": "2026-05-14T20:56:01Z"
+    },
+    "CVE-2026-47103": {
+      "library": "python-statemachine",
+      "seeds": [
+        "python_statemachine_cve_2026_47103.yaml"
+      ],
+      "nvd_published": "2026-06-17T15:16:58Z",
+      "nvd_vuln_status": "Modified",
+      "ghsa_id": "GHSA-v4jc-pm6r-3vj8",
+      "ghsa_published": "2026-06-18T14:28:02Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-06-17T15:16:58Z"
+    },
+    "CVE-2026-48522": {
+      "library": "pyjwt",
+      "seeds": [
+        "pyjwt_cve_2026_48522.yaml",
+        "pyjwt_cve_2026_48522_transitive.yaml"
+      ],
+      "nvd_published": "2026-05-28T16:16:29Z",
+      "nvd_vuln_status": "Modified",
+      "ghsa_id": "GHSA-993g-76c3-p5m4",
+      "ghsa_published": "2026-06-15T19:28:41Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-05-28T16:16:29Z"
+    },
+    "CVE-2026-8838": {
+      "library": "redshift-connector",
+      "seeds": [
+        "redshift_connector_cve_2026_8838.yaml"
+      ],
+      "nvd_published": "2026-05-18T21:16:41Z",
+      "nvd_vuln_status": "Awaiting Analysis",
+      "ghsa_id": "GHSA-29h4-r29x-hchv",
+      "ghsa_published": "2026-05-29T19:32:28Z",
+      "ghsa_earlier_than_nvd": false,
+      "earliest_public": "2026-05-18T21:16:41Z"
+    }
+  }
+}

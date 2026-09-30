@@ -6,6 +6,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
+- [2026-09-30-contamination-provenance](sources/2026-09-30-contamination-provenance.md) - vex-ds-old PR 20 ingested for issue 9: model build pinned by digest, no published cutoff (bound 2026-04-16), NVD/GHSA dates of every v3 seed CVE; 4 of the 10 paper CVEs after the bound (not yet from a `vexds` command)
 - [2026-09-28-real-app-triage](sources/2026-09-28-real-app-triage.md) - which py-reach real apps fit a no-synthesis build: VEX-Bench set aside (no DoS witness), kubectl's two entry points give two labels
 - [2026-09-28-paper10-direct-rerun](sources/2026-09-28-paper10-direct-rerun.md) - v4 build of the 10 paper CVEs from their direct seeds: 112 samples, clean; pyjwt alias_imports disagreements
 - [2026-09-27-paper10-synth-rerun](sources/2026-09-27-paper10-synth-rerun.md) - first v4 build of the 10 paper seeds with Opus 4.6 synthesis: 84 of 117 samples, causes of the gaps
@@ -14,7 +15,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 _none yet_
 
 ## Entities
-_none yet_
+- [qwen3.6-35b-a3b](entities/qwen3.6-35b-a3b.md) - the evaluated `nat-qwen` model: Qwen3.6-35B-A3B Q4_K_M, blob `sha256:f5ee307a…`, released 2026-04-16 (the cutoff bound); cite the digest, not the tag
 
 ## Decisions
 - [2026-09-27-src-layout](decisions/2026-09-27-src-layout.md) - the `src/vexds` layout and single `vexds` CLI, with the v3-to-v4 path map

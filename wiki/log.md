@@ -45,3 +45,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - `vexds replay` reproduced the verdict of 6 migrated programs (synth, mutant, obfuscation in each dataset) and of 2 programs from a fresh build; a fresh build of the pyyaml transitive fixture admits 8 of 8 (same as the src-layout baseline).
 - `make test-slow`: 147 passed on freshly built images.
 
+
+## [2026-09-30] ingest | model build and seed CVE dates for issue 9 (vex-ds-old PR 20) | claude
+- Added raw/issue9-contamination/ (3 files copied unchanged from PR head 0d8648e9), sources/2026-09-30-contamination-provenance, entities/qwen3.6-35b-a3b.
+- Re-verified today: the local tag loads blob f5ee307a, the Ollama registry still serves it (200), the QwenLM README gives release 2026-04-16, and the HF card states no cutoff.
