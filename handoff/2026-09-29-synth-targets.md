@@ -42,7 +42,9 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
     `canonical_payload` is no longer carried. Three code consumers remain (`run.py:149`,
     `run.py:319`, `synth_transitive.py:172`), listed in the Review.
   - Q2 **answered by the user**: the PoC prompt sees the whole app dir (app.py + wrapper).
-  - Q4 **open**: additive flat fields vs nested map. Either needs a field on
+  - Q4 **answered by the user**: nested `synth: {app, poc}` map replacing the flat keys;
+    `spec/models.py` may be edited (seed-split owner reconciles after). Previously open:
+    additive flat fields vs nested map. Either needs a field on
     `spec/models.py::Provenance`, because it has no `model_config` and pydantic drops unknown
     keys (`synth_backend` is already dropped from every committed sample). Whether the
     `spec/models.py` freeze covers the sample models is **unconfirmed**.
@@ -55,7 +57,10 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
     checks `/tmp/vexds_hit_f7_N` (drift).
 
 ## Next steps
-0. **User decides Q4 and the `spec/models.py` freeze scope**
+0. **Decision page written**: `wiki/decisions/2026-09-30-synth-targets.md`. Three
+   implementation details there are still open for the user (writer.py ownership, the `app`
+   entry for staged/reused apps, which fields each target entry holds).
+   Previously: user decides Q4 and the `spec/models.py` freeze scope
    (see the Review section). This blocks the decision page and all Phase 2+ code.
 1. Reviewer / user answers the four questions at the end of the suggestion page — especially
    **is the ablation worth two calls per seed**, which decides whether `--target` is a

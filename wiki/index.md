@@ -20,6 +20,7 @@ _none yet_
 ## Decisions
 - [2026-09-27-src-layout](decisions/2026-09-27-src-layout.md) - the `src/vexds` layout and single `vexds` CLI, with the v3-to-v4 path map
 - [2026-09-28-dataset-layout](decisions/2026-09-28-dataset-layout.md) - built datasets laid out by program lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`, `shared/`, `rejected/`); `vexds export`, `vexds migrate-layout`
+- [2026-09-30-synth-targets](decisions/2026-09-30-synth-targets.md) - synth targets: PoC prompt sees the whole app dir, no reference payload, declared interface = port/transport/method/path/content-type, nested per-target provenance map
 
 ## Suggestions
 - [repo-restructure](suggestions/repo-restructure.md) - the target layout proposal (superseded: implemented)

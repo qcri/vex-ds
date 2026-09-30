@@ -7,6 +7,8 @@ updated: 2026-09-30
 updated_by: claude
 ---
 
+> **Decided 2026-09-30**: all open questions answered, see [[2026-09-30-synth-targets]].
+
 **Idea.** Collapse the two synthesizers (`synth.py`, `synth_transitive.py`) into one whose
 prompt is **assembled from seed fields, never carried as prose inside the seed**, and make
 **app** and **PoC** two independently requestable synthesis targets. Nothing is implemented.
@@ -223,12 +225,13 @@ the §C effect-not-check rule.
    enough for the paper? — **Decided** (decision page §1): two calls, not a combined default.
 2. **What does the PoC prompt see** — `app.py` only, or the wrapper package too? The wrapper
    shows the real sink call, which helps shape the payload but also makes cheating easier.
-   — see Review below.
+   — **Answered by the user 2026-09-30: the whole app dir**, see Review.
 3. **Should `canonical_payload` survive at all**, once it is only a hint? Giving the PoC arm
    nothing but the app and the expected effect is a stricter, more honest test. — **Answered
    by the user 2026-09-30: no**, see Review.
 4. **Per-target `prompt_id`** changes `sample.json` shape and `rq1.py`. Acceptable break, or
-   does it need a versioned reader for the committed datasets? — see Review.
+   does it need a versioned reader for the committed datasets? — **Answered by the user
+   2026-09-30: nested map, readers handle both shapes**, see Review.
 
 ## Review (2026-09-30)
 
@@ -309,7 +312,11 @@ belongs to the seed-file split):
 The third one is an **app**-prompt input, not a PoC-prompt input, so dropping it changes the
 transitive app prompt as well.
 
-### Q4: per-target `prompt_id` in `sample.json` (open)
+### Q4: per-target `prompt_id` in `sample.json` (answered by the user, 2026-09-30)
+
+**The nested map** (§G), replacing the flat keys, with readers handling both shapes.
+`spec/models.py` may be edited for it. Recorded in [[2026-09-30-synth-targets]]. The facts and
+options as they were put:
 
 Facts:
 - 586 committed `sample.json` files (`paper10`, `paper10-direct`) carry flat
