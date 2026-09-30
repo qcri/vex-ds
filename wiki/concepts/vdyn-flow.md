@@ -2,7 +2,7 @@
 title: V_dyn and the PoC - how the dynamic oracle works today
 type: concept
 status: draft
-sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/synth_transitive.py, ../../src/vexds/spec/models.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/store/progstore.py, ../../src/vexds/store/replay.py, ../../tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py, ../../tests/fixtures/apps/transitive/banks-cve-2026-44209/poc.py, ../../tests/integration/test_poc_client.py]
+sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/, ../../src/vexds/resources/probes.yaml, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/synth_transitive.py, ../../src/vexds/spec/models.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/store/progstore.py, ../../src/vexds/store/replay.py, ../../tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py, ../../tests/fixtures/apps/transitive/banks-cve-2026-44209/poc.py, ../../tests/integration/test_poc_client.py]
 updated: 2026-09-30
 updated_by: claude
 ---
@@ -83,7 +83,10 @@ container-private.
  (1) write _vexds_runner.py (_COVERAGE_RUNNER, a string in dyn.py)
  (2) delete stale side_effect_path
  (3) read poc.body; transport = _delivery_declaration(seed); nonce = secrets.token_hex(8)
- (4) witness == ssrf_canary → canary HTTP on 127.0.0.1:<port parsed from the PoC URL>; any hit writes the marker
+ (4) resolve the seed's PROBES (registry, §6) and prepare() each, before the launch:
+       fs_marker / ssrf_canary_hit → delete a stale side_effect_path
+       ssrf_canary_hit            → canary HTTP on 127.0.0.1:<v_dyn.canary_port>; any hit
+                                    writes the marker
  (5) env: VEXDS_APP_PATH, VEXDS_TRACE_PATH, VEXDS_LOCATION_FILE_SUB/FUNC, VEXDS_LIBREACH_FILE_SUB/FUNC
      CLI: VEXDS_APP_ARGV ({payload}/{payload_path}), env_var, poc.input, stdin pipe
  (6) http: wait port free → launch runner in its own process group
@@ -100,19 +103,41 @@ container-private.
             non-http or port down → no-op; --benign → same request, empty body
        capture → workdir/poc.stdout, poc.stderr, poc.nonce
  (8) wait timeout_seconds (10) → SIGTERM group → 15 s grace → SIGKILL
- (9) drain stderr tail; wait port free; stop canary
-(10) read trace; side_effect = exists(side_effect_path); delete it
-(11) verdict (§4)
+ (9) drain stderr tail; wait port free; probe.stop() each (this is where the canary
+     shutdown lives) -- BEFORE the reading, so no late straggler lands between the two
+(10) read _vexds_trace.json into the ProbeContext, then probe.check() each
+     fs_marker / ssrf_canary_hit: exists(side_effect_path), then delete it
+(11) verdict from the probe ROLES (§4)
 ```
 
 ## 4. Verdict
 
 ```
- runnable = http: port_up or exit==0      CLI: app_started (exit code ignored on purpose)
- affected:      ok = side_effect ∧ (library_function_reached if require_library_reach)   (runnable not checked)
- not_affected:  ok = runnable ∧ ¬side_effect      (a program that did not run is rejected)
- location_reached, library_file_reached: recorded, never decide
+ affected:      ok = every `required` AND every `attribution` probe triggered   (liveness not checked)
+ not_affected:  ok = every `liveness` probe triggered AND no `required` probe did
+ `supporting` probes are recorded and never decide
+ location_reached: recorded, never decides
 ```
+
+With one required probe per seed (`fs_marker` or `ssrf_canary_hit`), `library_reach`
+attribution iff `require_library_reach`, and `runnable` as the only liveness probe, this is
+the rule it replaced, restated:
+
+| role | probe | old expression |
+|---|---|---|
+| required | `fs_marker` / `ssrf_canary_hit` | `side_effect` |
+| attribution | `library_reach` (iff `require_library_reach`) | `library_function_reached` |
+| liveness | `runnable` | http: `port_up or exit==0`; CLI: `app_started` |
+
+`tests/unit/test_vdyn_probes.py` checks the two forms against each other over the whole
+32-row truth table, so the equivalence is asserted rather than argued.
+
+Why the exploit witness and not `location_reached`: some libraries route "safe" call sites
+through the same internal function as the unsafe ones (`yaml.safe_load` → `yaml.load(..,
+Loader=SafeLoader)`), so location-reach alone is not a sound proxy for exploitation.
+Why `liveness` is not checked on the affected side: a CLI exploit that crashes the
+interpreter *after* firing is still a successful exploit. Why `attribution` is not checked on
+the not_affected side: a not_affected mutant is *expected* to break the library path.
 
 ## 5. Config that shapes this flow
 
@@ -124,10 +149,83 @@ container-private.
 | C4 | `VEXDS_SEEDS_DIR` / `--seeds-dir` | which seeds `vexds build` reads |
 | C5 | `resources/cwe_categories.yaml` | CWE → category for the coverage matrix only; V_dyn and synth read `seed.category` |
 | C6 | `resources/xi_cwe.yaml`, `resources/rules/` | V_spec / V_stat, not V_dyn (same per-CWE data-file pattern) |
+| C6b | `resources/probes.yaml` | the V_dyn probe catalogue: family, observed channel, implementing class, and the `witness_probes` map that selects a seed's probes (§6) |
 | C7 | `src/vexds/__init__.py::IMAGE_VERSION` | image tags; stale image = stale in-container V_dyn |
 | C8 | code constants | 8 s port wait, 3 s HTTP, 20 s poc.py cap (`_POC_CLIENT_CAP_S`), 64 KiB response read cap, 15 s grace, +60 s budget, container limits, the runner, the generated PoC client (`_GENERATED_POC_CLIENT`), the synth contract |
 | C9 | per-run files | harness.json, seed.json, poc.txt, run_harness.py (the replay contract) |
 | C10 | `configs/generators.yml`, `configs/nat/` | evaluation only, not V_dyn |
+
+## 6. The probe registry (2026-09-30)
+
+Steps 4, 10 and 11 used to be one hard-coded observable: *does `side_effect_path` exist*.
+They now run a list of **probes** — named checks of one security property each — resolved per
+seed from a catalogue. Design point 4 of 5; design page [[vdyn-probes]], decision
+[[2026-09-29-vdyn-rework]] §3.
+
+```
+ resources/probes.yaml      the CATALOGUE: name -> {family, observes, check, params}
+        │                   ships with the package (it defines the oracle, like xi_cwe.yaml)
+        ▼
+ verify/probes/registry.py  SELECTION: probes_for(seed) -> [Probe], each with a ROLE
+        │                   _select(seed) is the one function the seed-file split touches
+        ▼
+ verify/probes/base.py      Probe: prepare(ctx) -> [run] -> stop(ctx) -> check(ctx)
+                            ProbeResult(name, family, triggered, role, measured, evidence)
+                            ProbeContext: seed/spec/workdir/nonce + the run's observations
+```
+
+**Four probes, deliberately.**
+
+| probe | family | observes | implementation |
+|---|---|---|---|
+| `fs_marker` | integrity | filesystem | `probes/fs.py::FileExistsProbe` |
+| `ssrf_canary_hit` | access_control | network | `probes/net.py::CanaryHttpHitProbe` (a `fs_marker` that also stands up the canary) |
+| `runnable` | liveness | process | `probes/generic.py::AppStartedProbe` |
+| `library_reach` | attribution | coverage | `probes/generic.py::LibraryReachProbe` |
+
+The larger catalogue the design page sketched (`secret_leak`, `record_modified`, the
+`audit_*` family, `CWE-22` / `CWE-89` profiles) is **not built**: it waits until a seed needs
+it. The plumbing `secret_leak` / `exec_nonce` would need already exists (`poc.stdout`,
+`poc.stderr`, `poc.nonce`, `VEXDS_NONCE`); `ProbeContext.workdir_text()` is the seam that
+reads it.
+
+**Roles, not probes, carry the polarity.** `triggered` is a probe's own reading and means
+only "the property I watch for happened". Whether that is good or bad is the role's job
+(§4). The same check is `attribution` for one seed and `supporting` for another, which is
+why the catalogue declares no role — the registry assigns it per seed (asserted by a test).
+
+**`measured=False`** is a third state, distinct from a clean negative: the probe could not
+observe at all (`library_reach` on a seed that declares no `library_reach_file`; a canary
+that failed to bind; a `check` that raised). It forces `triggered=False`, so an unmeasured
+probe can only ever *reject*, never admit. This is the reading error the pyyaml transitive
+seed invites — its `library_function_reached=False` means "not measured", not "not reached".
+
+**Selection is derived, not declared — for now.** `spec/models.py` is frozen while the seed
+YAML is split into app/poc/verifier files, so there is nowhere to put an explicit per-seed
+probe list. The registry derives it from the existing `verification.v_dyn.witness`
+(`filesystem` → `fs_marker`, `ssrf_canary` → `ssrf_canary_hit`), which is a pure rename with
+no schema change, so admissions provably cannot move. This **inverts** what the design page
+proposed (CWE profiles primary, per-seed list an override): explicit per-seed selection is
+primary and CWE profiles are a later defaulting layer, so the "is the profile key CWE,
+category or exploit kind?" question stays open instead of blocking. `registry._select` is
+the one function that changes when the split lands.
+
+**The canary port comes from the seed, not the payload.** `_extract_ssrf_port` is gone. It
+parsed the first `http(s)://` URL out of the PoC payload text and listened wherever that
+pointed, so the program under test got to choose where the witness listened;
+`verification.v_dyn.canary_port` is authoritative now. Both committed datasets store
+`http://127.0.0.1:9302/pwn` against `canary_port: 9302`, so the resolved port does not move —
+a test asserts that agreement for every `ssrf_canary` seed, since the parity claim depends
+on it.
+
+**Per-probe results cross the hop** (`VDynResult.probes`) and land in the `verdicts.evidence`
+JSON blob and in `sample.json`. Per-probe *columns* are deliberately not added — that is a
+later phase, and `store/db.py` is edited by other work.
+
+**Not done here, and why:** `runnable` is still transport-specific inside its probe (http:
+bound its port or exited 0; CLI: the `app_started` breadcrumb). It can only become genuinely
+transport-agnostic once `app.launch` exists ([[poc-form]] §B), which is blocked on the same
+frozen schema. Moving the rule into a named probe without generalising it was the point.
 
 ## Observations (2026-09-29)
 
@@ -139,17 +237,23 @@ container-private.
   stays.
 - Those fixtures write a known content (`printf VEXDS_HIT > /tmp/vexds_hit_f7_*`) and
   `poc.py` asserts it; V_dyn only checks existence.
-- Every observable is a file. The SSRF canary converts a network hit into a file. There is
-  no process-event, response, or baseline-diff observation.
-- **`library_file_reached` is always False on the Docker path.** The runner computes it
-  and writes it to `_vexds_trace.json` (`dyn.py:193,202`) and `dyn.py:517` reads it back
-  in-process, but the container→host hop drops it: `store/progstore.py:100` serialises only
-  `library_function_reached`, and `verify/gate.py:144` reconstructs `VDynResult` without the
-  file field. Since Docker is the only backend, the recorded value is meaningless. It is
-  measurement-only and never gates, so no verdict is affected — but do not read it as
-  evidence. Confirmed empirically: a run with `library_function_reached=True` still reported
-  `library_file_reached=False`, which the runner's own logic makes impossible
-  (`dyn.py:193` sets the file flag *before* the function flag).
+- Every observable is still a file: the SSRF canary converts a network hit into one. There is
+  no process-event, response, or baseline-diff observation yet — but since 2026-09-30 the
+  observation is named and catalogued rather than hard-coded (§6).
+- **`library_file_reached` was always False on the Docker path. FIXED 2026-09-30.** The
+  runner computed it and wrote it to `_vexds_trace.json` (`dyn.py:193,202`), and the
+  in-process read was fine, but the container→host hop dropped it: `store/progstore.py`
+  serialised only `library_function_reached`, and `verify/gate.py` reconstructed
+  `VDynResult` without the file field. Since Docker is the only backend, **every value ever
+  recorded for it was a constant False** — impossible by the runner's own logic, which sets
+  the file flag *before* the function flag, and confirmed empirically by a run reporting
+  `library_function_reached=True` alongside `library_file_reached=False`. Both halves now
+  carry it. It is still measurement-only and never gates, so no past verdict was wrong, but
+  any figure computed from the old recorded value is meaningless.
+  The general lesson: the container hop is two hand-written halves
+  (`progstore.RUN_HARNESS` writes, `gate.breakdown_from_container` reads) and anything they
+  disagree about is lost silently. `breakdown_from_container` was extracted from
+  `_verify_docker` so that half is now unit-testable without Docker.
 
 ## The poc.py client contract
 
@@ -264,6 +368,8 @@ parity set even though it was not modified.
   measured", not "not reached".
 
 ## See also
-- [[vdyn-probes]] - proposal to replace the single marker with a per-CWE probe catalogue
+- [[vdyn-probes]] - the design behind §6, and the answers to its open questions
+- [[2026-09-29-vdyn-rework]] - the decision that authorised it (page lands with `claude/dataset-layout`)
 - [[2026-09-29-mobilecybench-probes]] - the paper behind the proposal
+- [[poc-form]] - the deliver region: one `poc.py` client for every seed
 - [[verifier-gate]] - the full V conjunction (page not written yet)

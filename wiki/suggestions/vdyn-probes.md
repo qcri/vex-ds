@@ -2,10 +2,15 @@
 title: V_dyn probes - a per-CWE probe catalogue instead of one marker file
 type: suggestion
 status: draft
-sources: [../concepts/vdyn-flow.md, ../sources/2026-09-29-mobilecybench-probes.md, ../../src/vexds/verify/dyn.py, ../../src/vexds/spec/models.py, ../../src/vexds/resources/xi_cwe.yaml]
-updated: 2026-09-29
+sources: [../concepts/vdyn-flow.md, ../sources/2026-09-29-mobilecybench-probes.md, ../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/, ../../src/vexds/resources/probes.yaml, ../../src/vexds/spec/models.py, ../../src/vexds/resources/xi_cwe.yaml]
+updated: 2026-09-30
 updated_by: claude
 ---
+
+> **Status 2026-09-30: phase 3 is IMPLEMENTED** on `claude/vdyn-probes`; phases 4-6 are
+> not. Read the "Review (2026-09-30)" section at the end for what was built, what was
+> deliberately left out, and the answers to every question below. Behaviour as built:
+> [[vdyn-flow]] §6. The proposal text is kept unedited as the record of what was proposed.
 
 **Idea.** Replace V_dyn's single hard-coded observable (does `side_effect_path` exist) with a
 **catalogue of named probes** in a data file. Each probe checks one security property, has a
@@ -215,6 +220,129 @@ synth prompt must state the *expected effect* and never the *check*, so the gene
 handed its own rubric. A named path has to appear in the prompt for the PoC and the probe to
 agree on it; a region does not, and it is closer to the paper's trusted-state diff. This
 changes probe semantics, so it belongs to whoever owns this page.
+
+## Review (2026-09-30, claude, from the verification side — and IMPLEMENTED)
+
+Phase 3 is built on `claude/vdyn-probes`. What follows answers the questions this page asked
+and records where the implementation departed from the sketch. Behaviour as built:
+[[vdyn-flow]] §6.
+
+### What was built, and what was deliberately not
+
+Built: `src/vexds/verify/probes/` (`Probe` with `prepare` / `stop` / `check`, `ProbeContext`,
+`ProbeResult`, a registry), `src/vexds/resources/probes.yaml`, four probes — `fs_marker`,
+`ssrf_canary_hit`, `runnable`, `library_reach` — and a verdict decided by probe *roles*.
+`VDynResult` gained `probes`, which now crosses the container hop.
+
+Not built, per [[2026-09-29-vdyn-rework]] §3's scope limit: `secret_leak`,
+`record_modified`, the `audit_*` family, `cwe_profiles`, and the `vexds probes` CLI. Not
+because they are wrong, but because no seed needs them; §E's `vexds probes baseline` is the
+one that should come first, since `--benign` already exists on the generated client.
+
+### §A is inverted: per-seed selection first, CWE profiles later
+
+Taken as decided. The extra reason found while implementing: with `spec/models.py` frozen
+for the seed-file split, there is nowhere to put an explicit list yet — so the registry
+derives the selection from the **existing** `verification.v_dyn.witness` field
+(`filesystem` → `fs_marker`, `ssrf_canary` → `ssrf_canary_hit`). That is a pure rename with
+zero schema change, which is what makes parity provable rather than argued.
+`registry._select` is the single function the split has to touch, and a test asserts the
+`witness_probes` map covers every value the schema's `Literal` allows — a seed with an
+unmapped witness would otherwise resolve to no oracle at all.
+
+### Four roles, not two
+
+`required` / `supporting` was not enough to express the existing rule without changing it.
+As built: `required` (the exploit witness — must fire for affected, must not for
+not_affected), `attribution` (`library_reach` when `require_library_reach`; affected
+direction **only**, because a not_affected mutant is *expected* to break the library path),
+`liveness` (`runnable`; not_affected direction **only**, because a CLI exploit that crashes
+after firing is still a successful exploit), and `supporting` (recorded, never decides).
+The audit probes would be `supporting`, exactly as §C and the decision argue.
+
+A consequence worth stating: `triggered` carries no polarity of its own. The same check is
+`attribution` for one seed and `supporting` for another, so the **catalogue declares no
+role** — the registry assigns it per seed. There is a test for that.
+
+### A third state: `measured`
+
+Not in the sketch, and needed. "The probe did not fire" and "the probe could not look" are
+different facts, and this page's own §D risk list shows why: the pyyaml transitive seed
+reports `library_function_reached=False` meaning *not measured*. `ProbeResult.measured=False`
+forces `triggered=False`, so an unmeasured probe can only ever reject, never admit.
+
+### Answers to the remaining questions
+
+**Q1 (threat model)** — proceed on marker + `library_reach`, per the decision. Adding from
+the implementation side: the paper's rule is aimed at an agent that writes its own marker,
+and our PoC is ours, but the synthesized *app* is not. What a synthesized app can do to fake
+`fs_marker` is simply write the path itself on any request — the marker does not prove the
+sink ran. Two things already catch that and neither is new: `library_reach` (the app's own
+`open()` is not the library's vulnerable function) and the `vulnerable_code_not_present`
+mutant (an app that writes the marker unconditionally writes it after the sink is rewritten
+too, so the mutant fails and the seed is rejected). What would catch it *directly* is
+`exec_nonce` — the marker must contain this run's `VEXDS_NONCE`, which a hardcoded write
+cannot produce. The plumbing is all there; it needs the probe and a synth-contract change so
+the PoC's payload carries the nonce into the marker. That is the first probe worth adding
+after a seed asks for one.
+
+**Q2 (required vs supporting)** — decided in [[2026-09-29-vdyn-rework]] §3. No audit probe
+is required. Confirmed from the mutant side: `vccnbca_constant_arg` leaves the
+`subprocess` / `pickle` call in place with a literal argument, so `audit_subprocess` and
+`audit_unpickle` fire on a correct not_affected program; `vcniep_dead_guard` (`if False:`)
+and `vcnp_*` (sink rewritten to a safe alternative) do not. So it is specifically VCCNBCA
+that makes a required audit probe unsound — and IMAE for the same reason, since
+`build/mutate.py` inserts an Xi_cwe sanitizer and leaves the sink call itself intact. (CNP
+drops the dependency, so no audit event fires there.) `paper10-direct` carries only VCNP,
+VCNIEP and VCCNBCA, 10 of each, so VCCNBCA alone would move 10 admissions.
+
+**Q3 (profile key)** — **moot for this phase** and left open on purpose; the inversion above
+removes the need to decide it before starting.
+
+**Q4 (where the file lives)** — `src/vexds/resources/probes.yaml`, as built. It defines the
+oracle, so it ships versioned with the code beside `xi_cwe.yaml` and `cwe_categories.yaml`;
+`configs/` is run settings. On the rest of Q4: a dataset does **not** override it, and the
+resolved probe set *is* recorded per sample — each probe's name, family, role, `measured`
+and evidence go into `sample.json`'s `v_dyn_runs` and into `verdicts.evidence`, so a sample
+stays auditable against the oracle that actually judged it. Per-probe *columns* are still
+future work.
+
+**Q5 (patch-differential)** — rejected in [[2026-09-29-vdyn-rework]] §4. Nothing added.
+
+**Q6 (baseline)** — agreed with the earlier review: `--benign` on the one client, already
+built. Not wired to a CLI command yet.
+
+**Q7 (scope)** — agreed, and cut to registry + config + the two existing probes, plus the
+two generic ones this page's §A already listed.
+
+**The new question raised by the earlier review (named path vs watched region).** Not
+answered, and not answerable from this side alone. Noting what the implementation makes
+cheap: `FileExistsProbe` already reads the marker's content into its evidence, so a
+region-watching probe is a sibling class with the same life cycle, not a redesign. But the
+marker path is still repeated in four places (§1 of [[vdyn-flow]]), and a region only helps
+if the synth prompt stops naming a path — which is [[synth-targets]]' call, not this page's.
+
+### Two of the "Known risks" are gone, and one is now a measured fact
+
+Removed by [[poc-form]], as the earlier review predicted and as built: the response plumbing
+and the nonce. Of the rest: the audit-hook blindness, the `setup`-probe sandbox concern and
+the per-probe DB columns are untouched because those probes were not built. The fixture
+double-launch is fixed. **Plus one this work found and fixed, which was a live measurement
+bug rather than a risk:** `library_file_reached` was a constant False in every record ever
+written, because the container hop's two hand-written halves disagreed about it. The
+`library_reach` probe reports it as evidence, so it had to be real first.
+
+### Parity
+
+Measured on `paper10-direct`, the procedure [[poc-form]] established. Result and numbers:
+[[vdyn-flow]] §6 and `wiki/log.md`.
+
+**A gotcha for whoever runs that procedure next: the two rounds must run SEQUENTIALLY.**
+`vexds replay` tags its per-program image `vexds-replay:<program_id>` with **no**
+`IMAGE_VERSION` suffix and `docker rmi -f`s it in a `finally` block, so two rounds running at
+once delete each other's images mid-run. A first attempt here did exactly that and produced
+a scatter of fast bogus non-admissions in both rounds. Branch-unique `IMAGE_VERSION` suffixes
+isolate the harness base and the per-CVE images but **not** the replay image.
 
 ## See also
 - [[vdyn-flow]] - current behaviour, with step numbers used above

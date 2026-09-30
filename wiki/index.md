@@ -12,7 +12,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [2026-09-27-paper10-synth-rerun](sources/2026-09-27-paper10-synth-rerun.md) - first v4 build of the 10 paper seeds with Opus 4.6 synthesis: 84 of 117 samples, causes of the gaps
 
 ## Concepts
-- [vdyn-flow](concepts/vdyn-flow.md) - how V_dyn and the PoC work today: the 4 PoC routes, the Docker hop, v_dyn() step by step, the verdict, every config that shapes it
+- [vdyn-flow](concepts/vdyn-flow.md) - how V_dyn and the PoC work today: where the PoC comes from, the Docker hop, v_dyn() step by step, the verdict, the probe registry (§6), every config that shapes it
 
 ## Entities
 _none yet_
@@ -24,7 +24,7 @@ _none yet_
 ## Suggestions
 - [repo-restructure](suggestions/repo-restructure.md) - the target layout proposal (superseded: implemented)
 - [dataset-layout](suggestions/dataset-layout.md) - built datasets named by lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`), code beside its sample.json, no duplicated build files (superseded: decided 2026-09-28)
-- [vdyn-probes](suggestions/vdyn-probes.md) - V_dyn as a per-CWE probe catalogue in `resources/probes.yaml` (draft; partial review added, Q1/Q2/Q4/Q5 still open)
+- [vdyn-probes](suggestions/vdyn-probes.md) - V_dyn as a per-CWE probe catalogue in `resources/probes.yaml` (**phase 3 implemented 2026-09-30**; full review added, every question answered; phases 4-6 held until a seed needs them)
 - [poc-form](suggestions/poc-form.md) - the PoC becomes an executable `poc.py` client that builds its own payload; `PocSpec.transport` splits into `app.launch` + the script (draft, awaiting review)
 - [synth-targets](suggestions/synth-targets.md) - one seed-driven synthesizer, `app` and `poc` as separate targets, prompt states the effect and never the check (draft, awaiting review)
 
@@ -34,7 +34,8 @@ _none yet_
 - Not split yet: `build/mutate.py` and `store/db.py`. No dataset `MANIFEST.json` yet. See the src-layout decision.
 - `raw/v3-docs/` cites v3 paths; map them with the src-layout decision table.
 - **Check v3's RQ2 for exploit leakage.** v0.2 NAT staging copied `poc.body` (the exploit payload) and a fixture's `poc.py` into the generator's workspace (see the dataset-layout decision). Whether the v3 datasets the paper scored had those files in their program dirs has not been checked.
-- **`library_file_reached` is always False on the Docker path**, so every value recorded for it is a constant. The runner computes it (`verify/dyn.py:193,202`) but `store/progstore.py:100` does not serialise it across the container hop and `verify/gate.py:144` does not read it back. Measurement-only, so no verdict is wrong; `library_function_reached` (the one that gates) is plumbed correctly. See [vdyn-flow](concepts/vdyn-flow.md) Observations.
+- ~~**`library_file_reached` is always False on the Docker path**~~ — **fixed 2026-09-30** on `claude/vdyn-probes`: both halves of the container hop now carry it. No past verdict was wrong (it never gated), but any figure computed from a value recorded before that date is a constant. See [vdyn-flow](concepts/vdyn-flow.md) Observations.
+- **`vexds replay` tags its per-program image `vexds-replay:<program_id>` with no `IMAGE_VERSION`** and `docker rmi -f`s it in a `finally` block, so two replay sweeps running at once delete each other's images mid-run and both produce bogus non-admissions. Branch-unique `IMAGE_VERSION` suffixes do **not** isolate this tag. Run before/after parity rounds sequentially, or version the replay tag.
 - **No integration test covers the transitive fixtures** (`tests/integration/` never mentions `transitive`), which is how the fixture double-launch bug survived. See the archived `handoff/archive/2026-09-29-fixture-poc-double-launch.md`.
 - Ingest backlog: the 31 old docs in `raw/v3-docs/` (PIPELINE, HANDOFF-*, NOTE-*, FINDINGS-*, LIMITATION-*, DECISION-*).
 - **Committed `rq1_metrics.json` costs are 3x too high** (priced at the old $15/$75 placeholder). The source pages give the corrected figures; the files themselves are left as built.
