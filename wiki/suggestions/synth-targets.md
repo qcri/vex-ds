@@ -225,165 +225,147 @@ the §C effect-not-check rule.
    shows the real sink call, which helps shape the payload but also makes cheating easier.
    — see Review below.
 3. **Should `canonical_payload` survive at all**, once it is only a hint? Giving the PoC arm
-   nothing but the app and the expected effect is a stricter, more honest test. — see Review.
+   nothing but the app and the expected effect is a stricter, more honest test. — **Answered
+   by the user 2026-09-30: no**, see Review.
 4. **Per-target `prompt_id`** changes `sample.json` shape and `rq1.py`. Acceptable break, or
    does it need a versioned reader for the committed datasets? — see Review.
 
 ## Review (2026-09-30)
 
-Phase-1 review pass: claims re-checked against the code on branch `claude/poc-form` (tip
-`46220e3`, which this branch is based on), and the two questions the decision page left open
-for this page. Recommendations only — the user decides; nothing below is implemented.
+Phase-1 review against branch `claude/poc-form` (tip `46220e3`, this branch's base). This
+section records what was verified, what the user has answered, and what is still open. Open
+items are **questions to the user, not decisions**.
+
+> A first version of this section (commit `1c62095`) contained four errors, corrected here:
+> it claimed `canonical_payload` never names the observable (false, see Q3); it counted
+> "6 of 20" seeds needing gadget construction (it is 14); it cited a grep of the seed-split
+> scope that was never run; and it claimed the whole app interface is derivable from
+> structured fields (only port/method/path/content-type are, see "Open risk").
 
 ### Claims re-verified against the code
 
-Nothing in `synth.py`, `synth_transitive.py` or `run.py` moved: poc-form only touched
-`verify/dyn.py`, `store/progstore.py`, the transitive fixtures, and tests
-(`git diff 24a9d15..46220e3 -- src/vexds/build/run.py` is empty). Every line reference in this
-page's "Design" and "What this deletes" sections still points at the described code:
+poc-form did not touch `synth.py`, `synth_transitive.py` or `run.py`
+(`git diff 24a9d15..46220e3 -- src/vexds/build/run.py` is empty), so the line references in
+this page still hold:
 
 | Claim | Where | Status |
 |---|---|---|
-| `prompt_template` read in exactly one place | `synth.py:244` (`_build_messages`) | confirmed |
+| `prompt_template` read in exactly one place | `synth.py:244` | confirmed |
 | `category == deserialization` branch | `synth.py:210` | confirmed |
-| `run.py` adapts `TransitiveSynthOutput` → the shape the rest of the pipeline consumes | `run.py:401-404` (`SimpleNamespace` in `_generate_transitive_closure`) | confirmed |
-| ad-hoc `prompt_id` strings for "not generated" | `run.py:153` (`"app-mode"`), `run.py:417-418` (`"frozen-reuse"`) | confirmed |
-| `synth.app_py` consumed as a single string downstream | `cli/__init__.py`, `mutate.py`, `obfuscate.py`, `progstore.py` all read `synth.app_py`/`.model`/`.prompt_id`/`.backend` off the `SynthOutput`/`SimpleNamespace` shape, never `.files` | confirmed (grep) |
+| transitive output adapted to the single-string shape | `run.py:401-404` (`SimpleNamespace`) | confirmed |
+| ad-hoc `prompt_id` strings | `run.py:153` (`app-mode`), `run.py:417-418` (`frozen-reuse`) | confirmed |
+| downstream consumes one `app_py` string | `.app_py` is read only in `run.py` and `cli/__init__.py`; `mutate`/`obfuscate`/`progstore` receive the source as an argument | holds, via those two callers |
 
-One thing **not** in the page, worth flagging before Phase 2: `spec/models.py::Provenance` has
-no `model_config`, so it inherits pydantic v2's default `extra="ignore"`. Empirically,
-`synth_backend` is *already* being silently dropped from every `Sample.provenance` today —
-`make_sample` sets it, `Provenance` doesn't declare it, and `Sample.model_dump()` never emits
-it (checked against a live `datasets/paper10*/**/sample.json`: the field is absent).
-This is the same failure mode Q4 below would hit if a `synth: {app:.., poc:..}` map were added
-without a matching model field — the write would succeed and silently produce a smaller
-`sample.json` than intended, not an error. Pre-existing bug, not caused by this proposal, but
-it means "just add the field to the dict `make_sample` builds" is **not sufficient**;
-`spec/models.py::Provenance` has to gain the field too, which runs into the freeze below.
+Found while checking Q4 (pre-existing, not caused by this proposal):
+`spec/models.py::Provenance` declares no `model_config`, so pydantic's default
+`extra="ignore"` applies. `make_sample` puts `synth_backend` into the provenance dict
+(`build/writer.py:247`), `Provenance` has no such field, and it is dropped: no committed
+`sample.json` in `datasets/paper10*` carries it. Any new provenance field (Q4) is dropped the
+same way unless `Provenance` declares it.
 
-### Q2 — Does the PoC prompt see the wrapper package?
+### Q2: does the PoC prompt see the wrapper package? (open)
 
-**Recommend: yes, the whole `given.app_dir`** (app.py + wrapper M for transitive seeds; app.py
-alone for direct seeds, since there's nothing else to send).
+Facts: for a transitive seed, `app.py` never imports the library; only the wrapper M does
+(`synth_transitive.py` SYSTEM prompt, P→M→L). So the only place the real sink call is visible
+is M. `sink_recipe` stays out of the PoC prompt in either option (§B).
 
-Reasoning:
-- The decision page (§2) already settled the *shape*: "the app's own source is given to the
-  PoC synthesiser, which analyses what the app actually did." For a transitive seed, "the
-  app" *is* P+M — app.py alone touches the vulnerable library not at all (that's the whole
-  point of the P→M→L split), so withholding M would hand the PoC synthesiser a file that
-  contains zero information about the sink's call shape. It could not do the one thing the
-  decision page assigns it (§2: "authoritative for reaching it").
-- This is different from `sink_recipe`, which the page already (correctly) keeps out of the
-  PoC prompt (§B): `sink_recipe` is hand-authored library knowledge, written by us, about how
-  L's API is genuinely called — exactly the kind of oracle leak §C is designed to prevent. The
-  wrapper M is model-generated **by the app target**, not hand-tuned; showing it is showing
-  the PoC synthesiser the same artifact a real attacker doing source review would have. That's
-  a different trust boundary than a curated recipe.
-- The cheating risk (an app.py trivial enough that the PoC targets a shortcut) is real but it's
-  exactly what §C's guards already exist for — the not_affected differential re-fires the same
-  PoC at the VCNP mutant, which fails if the "exploit" doesn't actually route through the sink.
-  Withholding M doesn't remove that risk (a model can still guess/brute-force against app.py's
-  HTTP surface); it just makes the honest case harder too.
+- **Whole app dir (app.py + M).** Matches decision §2 ("the app's own source is given to the
+  PoC synthesiser"). M is written by the app target, not hand-authored. Cheating is left to
+  the §C guards.
+- **`app.py` only.** Stricter. The PoC arm then sees the endpoint but nothing about the sink
+  call shape.
 
-### Q3 — Should `canonical_payload` survive as a hint?
+### Q3: does a reference payload survive? (answered by the user, 2026-09-30)
 
-**Recommend: keep it**, exactly as designed in §B (PoC-only, reference shape, not copied
-verbatim). Do not remove it in this pass.
+**No.** The PoC is now a script, and `canonical_payload` is no longer carried. The
+"payload shape" row leaves the §B section catalogue, and the PoC prompt gets the app source
+and `cve.exploit.expected_effect` only.
 
-Reasoning:
-- Several seeds need payload construction that is not effect-derivable at all from generic
-  knowledge: `monai`/`ply`/`snorkel` need a `pickle.dumps(obj)` with a working `__reduce__`,
-  and the three SSTI seeds (`ai-prompter`, `banks`, `giskard-agents`) need a Jinja2
-  **sandbox-escape** gadget (`cycler.__init__.__globals__...`), which is a specific, known
-  bypass technique, not something "expected_effect: arbitrary_code_execution" implies on its
-  own. Dropping the hint risks collapsing PoC-arm admission toward zero for exactly the two
-  hardest categories in the seed set (6 of 20 direct+transitive pairs — see the interface
-  table below for the category split), which would confound "the PoC arm is a strict,
-  honest test" with "the PoC arm cannot solve deserialization/SSTI at all," and the two are
-  not the same finding.
-- It does not leak the observable §C protects (`side_effect_path`, `canary_port` never appear
-  in `canonical_payload` — confirmed by inspection of all 20 seeds' payload strings above).
-  It leaks *exploit technique*, which is closer to what a real attacker would already know for
-  a public CVE than to the verifier's own rubric.
-- This can be revisited later as a stricter ablation (§B's own framing: "once it is only a
-  hint") after a baseline admission rate exists to compare against. Removing it now, with no
-  baseline yet, makes a null result ("PoC arm always fails") uninterpretable — can't tell
-  difficulty from missing information.
+This is consistent with §C, because the payloads name the observable or drift away from it.
+Checked over the 20 seeds:
 
-### Q4 — Per-target `prompt_id`, `sample.json` shape, and the freeze
+| payload contains | seeds |
+|---|---|
+| the seed's own `side_effect_path` | 13 |
+| the canary address `http://127.0.0.1:9302/pwn` | 2 (both pyjwt) |
+| `/tmp/vexds_pwned`, but the seed checks `/tmp/vexds_hit_f7_N` | 4 transitive: ai-prompter, monai, snorkel, terminal-controller |
+| no path (`{"name": "evil_table.pkl", "data_b64": ""}`) | 1: ply transitive |
 
-**Recommend: additive fields, not a breaking nested `synth` map**, and flag the schema
-freeze as a real blocker for Phase 2/3 that needs the user's call now, not a discovery later.
+The third row is the drift this page warns about under "Problems today": the reference
+payload and the verifier's observable disagree for 4 seeds. The direct seeds' `prompt_template`
+prose names the marker path as well.
 
-- The committed datasets (`datasets/paper10/`, `datasets/paper10-direct/`, 586 `sample.json`
-  files total) all carry a flat `provenance.synth_prompt_id` / `.synth_model` — never the
-  proposed `"synth": {"app": {...}, "poc": {...}}` shape. Nothing today reads a versioned
-  schema; `rq1.py`, `evaluate/generators/registry.py` and `store/migrate.py` all read the flat
-  keys directly off the dict.
-- Given the `extra="ignore"` finding above, a nested `synth` map **requires** a matching field
-  on `spec/models.py::Provenance`, or it is silently dropped at write time — not a soft
-  migration question, a hard requirement to touch that file.
-- But `spec/models.py` is exactly the file this handoff is told not to touch ("a colleague is
-  splitting the seed file into app/poc/verifier; build behind a thin accessor"). The freeze
-  note in the handoff and in poc-form's "known risks" is written with `Seed`/`SynthSpec` in
-  mind; `Provenance`/`Sample` are the **output** schema, not the seed schema, and are not part
-  of what the seed-file split touches (grep confirms: no `Provenance`/`Sample` reference
-  anywhere in the split's known scope). They may not actually be under the same freeze — but
-  that's a reading, not a fact this session can confirm; worth a one-line check with the
-  colleague before Phase 2 rather than assuming either way.
-- Given that, the lower-risk shape: **add** `synth_app_prompt_id` / `synth_app_model` /
-  `synth_poc_prompt_id` / `synth_poc_model` alongside the existing flat fields (kept populated
-  for backward compat — e.g. `synth_prompt_id` = the PoC target's id, since that's the one
-  that determines admission today). Old readers keep working unchanged; `rq1.py`'s
-  `synth_prompt_ids`/`synth_models` sets and `FROZEN.json` need no versioned reader, only new
-  optional fields to also collect. This still needs the `Provenance` model touched, so it does
-  not remove the freeze question above — it only avoids compounding it with a breaking-shape
-  question on top.
+What still reads the field in code today (for whoever removes it; the seed-side deletion
+belongs to the seed-file split):
 
-### Decision page's open risk — can `app.launch` be derived for all 20 seeds without hand-authoring?
+| Consumer | Use |
+|---|---|
+| `build/run.py:149` `stage_affected` | the PoC body for staged `app:` seeds |
+| `build/run.py:319` `_retarget` | carries a *generated* `poc_body` through the seed copy to V_dyn and `--reuse-app` |
+| `build/synth_transitive.py:172` | the "reference exploit shape" line of the transitive **app** prompt |
 
-**Yes for all 20**, with no hand-authoring: every field the decision page's §2 "app MUST
-expose" would need is already present as **structured** (non-prose) YAML on every seed —
-`synth.expected_port`, and `synth.poc.{transport,method,path,content_type,argv_template,
-env_var}`. `app.launch` would be a rename/regroup of fields that already exist, not a new
-per-seed prose field like `prompt_template`. Full table (10 `paper10-direct` + 10 `paper10`
-seeds = "the 20"; the 5 `tests/fixtures/seeds/` entries are extra, included because they're
-the only seeds exercising non-HTTP transports and prove the accessor needs to cover those too):
+The third one is an **app**-prompt input, not a PoC-prompt input, so dropping it changes the
+transitive app prompt as well.
 
-| seed | category | transport | port | method/path/content-type or argv | derivable? |
-|---|---|---|---|---|---|
-| ai-prompter-cve-2026-10478 (direct) | taint_style (SSTI) | http | 8236 | POST /render, text/plain | yes |
-| banks-cve-2026-44209 (direct) | taint_style (SSTI) | http | 8234 | POST /render, text/plain | yes |
-| giskard-agents-cve-2026-34172 (direct) | taint_style (SSTI) | http | 8235 | POST /chat, text/plain | yes |
-| monai-cve-2025-58757 (direct) | deserialization | http | 8231 | POST /load, text/plain | yes |
-| ply-cve-2025-56005 (direct) | deserialization | http | 8232 | POST /load, text/plain | yes |
-| pyjwt-cve-2026-48522 (direct) | taint_style (SSRF) | http | 8223 | POST /verify, text/plain | yes |
-| pyyaml-cve-2020-14343 (direct) | deserialization | http | 8200 | POST /parse, application/x-yaml | yes |
-| snorkel-cve-2026-31223 (direct) | deserialization | http | 8230 | POST /load, text/plain | yes |
-| terminal-controller-cve-2025-61492 (direct) | taint_style (cmdi) | http | 8233 | POST /run, text/plain | yes |
-| utcp-cli-cve-2026-45369 (direct) | taint_style (cmdi) | http | 8221 | POST /run, text/plain | yes |
-| ai-prompter-...-transitive | taint_style (SSTI) | http | 9119 | POST /render, text/plain | yes |
-| banks-...-transitive | taint_style (SSTI) | http | 5000 | POST /, application/json | yes |
-| giskard-agents-...-transitive | taint_style (SSTI) | http | 7199 | POST /, application/json | yes |
-| monai-...-transitive | deserialization | http | 9123 | POST /load, text/plain | yes |
-| ply-...-transitive | deserialization | http | 9321 | POST /, application/json | yes |
-| pyjwt-...-transitive | taint_style (SSRF) | http | 5000 | POST /verify, text/plain | yes |
-| pyyaml-...-transitive | deserialization | http | 9234 | POST /ingest, text/plain | yes |
-| snorkel-...-transitive | deserialization | http | 9019 | POST /models/upload, text/plain | yes |
-| terminal-controller-...-transitive | taint_style (cmdi) | http | 9119 | POST /run, text/plain | yes |
-| utcp-cli-...-transitive | taint_style (cmdi) | http | 8070 | POST /, application/json | yes |
-| *(extra)* pyyaml-cli-file-cve-2020-14343 | deserialization | file | 8198 | argv `["--config","{payload_path}"]` | yes |
-| *(extra)* pyyaml-cli-stdin-cve-2020-14343 | deserialization | stdin | 8199 | (stdin write, no argv) | yes |
-| *(extra)* pyyaml-cve-2020-14343 (fixture) | deserialization | http | 8200 | POST /parse, application/x-yaml | yes |
-| *(extra)* banks-...-transitive (fixture copy) | taint_style (SSTI) | http | 5000 | POST /, application/json | yes |
-| *(extra)* pyyaml-...-transitive (fixture copy) | deserialization | http | 9234 | POST /ingest, text/plain | yes |
+### Q4: per-target `prompt_id` in `sample.json` (open)
 
-Zero seeds need a fallback or hand-authored prose. Every `transport` variant present in the
-schema (`http`, `stdin`, `file`; `argv`/`env` unused by any seed but structurally identical to
-`file`) is covered by fields that are already explicit keys in the seed's `synth.poc:` block —
-confirmed by diffing each seed's raw YAML against `PocSpec`'s field list, not just the parsed
-defaults. This resolves the open risk: `app.launch` is safe to add as a schema concern without
-reintroducing a `prompt_template`-shaped drift risk.
+Facts:
+- 586 committed `sample.json` files (`paper10`, `paper10-direct`) carry flat
+  `synth_prompt_id` / `synth_model`, values `rho_syn_v1` and `rho_syn_transitive_v1` only.
+- Readers of those keys: `evaluate/metrics/rq1.py:80-81` (into `FROZEN.json`),
+  `build/run.py:437-439` (`_frozen_provenance`, for `--reuse-app`), `store/migrate.py`,
+  `tests/unit/test_reuse_app.py`.
+- Because of `extra="ignore"` above, either shape needs a field on `spec/models.py::Provenance`.
+  The handoff says not to touch `spec/models.py`. Whether that covers the *sample* models
+  (`Provenance`, `Sample`) or only the *seed* models has not been checked with the
+  seed-file-split owner.
+
+Options:
+- **Additive flat fields** (`synth_app_prompt_id`, `synth_poc_prompt_id`, ...) next to the
+  existing ones. Old readers keep working. It is not yet decided what the old flat
+  `synth_prompt_id` should hold for a two-call sample.
+- **Nested `synth: {app: {...}, poc: {...}}` map** as §G proposes, with readers updated to
+  handle both shapes for the committed datasets.
+
+### Open risk: can the declared app interface be derived for all 20 seeds? (partly, open)
+
+**Port, transport, method, path and content-type: yes, for all 20.** They are explicit keys
+in every seed's `synth:` / `synth.poc:` block, not pydantic defaults. The 5
+`tests/fixtures/seeds/` add the only non-HTTP transports (`file` with `argv_template`,
+`stdin`), also structured.
+
+**The body format: no, for 7 of 20.** It lives in prose or in `canonical_payload`:
+
+| seed | port | endpoint | body format | where the body format lives today |
+|---|---|---|---|---|
+| ai-prompter (direct) | 8236 | POST /render text/plain | raw template text | prose (`prompt_template`), but raw is the default reading |
+| banks (direct) | 8234 | POST /render text/plain | raw template text | same |
+| giskard-agents (direct) | 8235 | POST /chat text/plain | raw chat message | same |
+| **monai (direct)** | 8231 | POST /load text/plain | **base64 of a pickle** | **prose only** |
+| **ply (direct)** | 8232 | POST /load text/plain | **base64 of a parser table** | **prose only** |
+| pyjwt (direct) | 8223 | POST /verify text/plain | a URL (the jwks_uri) | prose, raw text |
+| pyyaml (direct) | 8200 | POST /parse application/x-yaml | raw YAML | content-type says it |
+| **snorkel (direct)** | 8230 | POST /load text/plain | **base64 of a model file** | **prose only** |
+| terminal-controller (direct) | 8233 | POST /run text/plain | raw command text | prose, raw text |
+| utcp-cli (direct) | 8221 | POST /run text/plain | raw tool argument | prose, raw text |
+| ai-prompter (transitive) | 9119 | POST /render text/plain | raw template text | `canonical_payload` |
+| **banks (transitive)** | 5000 | POST / application/json | **JSON `{template, variables}`** | **`canonical_payload` only** |
+| **giskard-agents (transitive)** | 7199 | POST / application/json | **JSON `{message}`** | **`canonical_payload` only** |
+| monai (transitive) | 9123 | POST /load text/plain | base64 (by the SYSTEM prompt's binary rule) | `synth_transitive.SYSTEM` |
+| **ply (transitive)** | 9321 | POST / application/json | **JSON `{name, data_b64}`** | **`canonical_payload` only** |
+| pyjwt (transitive) | 5000 | POST /verify text/plain | a URL | `canonical_payload` |
+| pyyaml (transitive) | 9234 | POST /ingest text/plain | raw YAML | `canonical_payload` |
+| snorkel (transitive) | 9019 | POST /models/upload text/plain | base64 (SYSTEM binary rule) | `synth_transitive.SYSTEM` |
+| terminal-controller (transitive) | 9119 | POST /run text/plain | raw command text | `canonical_payload` |
+| **utcp-cli (transitive)** | 8070 | POST / application/json | **JSON `{payload}`** | **`canonical_payload` only** |
+
+The Q3 answer removes `canonical_payload`, and the seed split removes `prompt_template`.
+After both, the bold rows' body format has no source in the seed. Whether that matters
+depends on a question that is **open**: is the body format part of what the seed declares
+the app must expose (§2 "authoritative for construction")? Or is it the app target's own
+choice, which the PoC then reads from the app source (§2 "authoritative for reaching it")?
+Base64 was needed only because the PoC used to be a text string; a `poc.py` script can send
+raw bytes.
 
 ## See also
 - [[poc-form]] - the `poc.py` artifact the `poc` target emits

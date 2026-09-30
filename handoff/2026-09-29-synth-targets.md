@@ -35,29 +35,27 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
   checks** (suggestion page §C), so the generator is not handed its own rubric.
 - Q1 (the ablation) decided by the user: two calls, not a combined default
   (`wiki/decisions/2026-09-29-vdyn-rework.md` §1).
-- **2026-09-30 review pass (this session):** all code line references in the suggestion page
-  re-checked against `claude/poc-form` tip (`46220e3`) — nothing moved, poc-form never touched
-  `synth.py`/`synth_transitive.py`/`run.py`. Added a "Review" section to
-  `wiki/suggestions/synth-targets.md` answering Q2/Q3/Q4 (recommendations, not decisions) and
-  the decision page's open risk (app-interface derivability), plus the per-seed table. See
-  that section for the reasoning; summary:
-  - Q2 (does the PoC prompt see the wrapper too): recommend **yes**.
-  - Q3 (drop `canonical_payload`): recommend **keep it as a hint**.
-  - Q4 (per-target `prompt_id` schema break): recommend **additive fields**, not a breaking
-    nested map — and flagged that `spec/models.py::Provenance` has no `model_config`, so it
-    already silently drops unmodeled provenance keys (`synth_backend` is dropped from every
-    committed sample today); any Q4 implementation needs that model touched, which may or may
-    not be inside the current freeze — unconfirmed, needs a one-line check with the seed-file-
-    split owner before Phase 2.
-  - Open risk (can `app.launch` be derived for all 20 seeds without hand-authoring): **yes**,
-    checked against all 20 seeds (paper10 + paper10-direct) plus the 5 fixture seeds (the only
-    non-HTTP-transport examples) — every needed field is already structured YAML.
-  - Still waiting on the user's decision on Q2/Q3/Q4 before writing the decision page or any
-    framework code (this handoff's instructions require review-then-stop for Phase 1).
+- **2026-09-30 review pass:** line references re-checked against `claude/poc-form`
+  (`46220e3`), all unchanged. The "Review" section of `wiki/suggestions/synth-targets.md`
+  records the findings. Its first version (`1c62095`) had four errors, since corrected there.
+  - Q3 **answered by the user**: no reference payload. The PoC is a script and
+    `canonical_payload` is no longer carried. Three code consumers remain (`run.py:149`,
+    `run.py:319`, `synth_transitive.py:172`), listed in the Review.
+  - Q2 **open**: whole app dir vs `app.py` only.
+  - Q4 **open**: additive flat fields vs nested map. Either needs a field on
+    `spec/models.py::Provenance`, because it has no `model_config` and pydantic drops unknown
+    keys (`synth_backend` is already dropped from every committed sample). Whether the
+    `spec/models.py` freeze covers the sample models is **unconfirmed**.
+  - App interface **partly derivable**: port/transport/method/path/content-type are structured
+    for all 20 seeds. The body format is not, for 7 (base64 in prose for 3 direct deser seeds,
+    JSON keys only in `canonical_payload` for 4 transitive seeds). Whether the body format
+    belongs in the declared interface is **open**.
+  - Found: 4 transitive seeds' `canonical_payload` names `/tmp/vexds_pwned` while the seed
+    checks `/tmp/vexds_hit_f7_N` (drift).
 
 ## Next steps
-0. **User decides Q2/Q3/Q4** (recommendations above / in the suggestion page's Review
-   section) — blocks the decision page and all Phase 2+ code.
+0. **User decides Q2, Q4, and whether body format is part of the declared interface**
+   (see the Review section). This blocks the decision page and all Phase 2+ code.
 1. Reviewer / user answers the four questions at the end of the suggestion page — especially
    **is the ablation worth two calls per seed**, which decides whether `--target` is a
    research instrument or only a retry optimisation.
