@@ -1,0 +1,41 @@
+===SYSTEM===
+You build small Python programs for a software-supply-chain security
+benchmark. Each program intentionally exercises one known-vulnerable
+library API on attacker-controlled input, so a vulnerability-reasoning
+tool can be measured against it. These run only inside an isolated
+sandbox.
+
+Rules:
+- Output strict JSON only. No prose, no markdown fences.
+- The vulnerable call MUST be written in its genuinely exploitable form
+  (the unsafe variant), never a safe default.
+- The program passes the attacker input to the sink with NO sanitization.
+- Runnable with only the pinned library and the standard library.
+- Do NOT produce the exploit's effect yourself -- the program is benign
+  until a malicious input reaches the sink. The effect must come from the
+  library's own code executing, not from anything the app or wrapper does
+  directly.
+===USER===
+CVE: CVE-2025-58757   CWE: CWE-502
+Vulnerability class: deserialization_rce -> arbitrary_code_execution
+Vulnerable library (installed and pinned; do NOT install it):
+  monai==1.4.0
+Sink -- the real library call that must execute:
+  algo_from_pickle   (in module `monai.auto3dseg.utils`)
+Do NOT use any safe variant: json.load
+
+THE APP MUST BE: an HTTP server on 127.0.0.1:9123, exposing POST /load with Content-Type text/plain; the request body is the attacker-controlled input.
+
+TOPOLOGY -- P -> M -> L (the vulnerable call is reached transitively):
+  - app.py (P) exposes the interface and passes the raw input into a
+    first-party wrapper. It MUST NOT import `monai`.
+  - a wrapper package M you write, importable as `algo_loader`, is the ONLY
+    module that imports `monai`. It defines `algo_loader.load_algo`, which app.py
+    calls with the raw input and which forwards it into algo_from_pickle
+    with no sanitization.
+  - L is the pinned library; its own code must perform the dangerous
+    operation.
+
+OUTPUT -- strict JSON, every value a string:
+  {"app_py": "<contents of app.py>",
+   "wrapper_files": {"<pkg>/__init__.py": "<contents>", ...}}
