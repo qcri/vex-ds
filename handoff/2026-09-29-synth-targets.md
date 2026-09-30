@@ -71,6 +71,15 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
     `reused` marker naming its origin), not the frozen dataset's model carried forward.
   - Each target entry holds **`prompt_id` + `model`** only; tokens stay in `metrics.json`.
 
+- **2026-09-30, design closed with the user** (decision page, decisions 5 and 7-11): prompt
+  from structured fields only (`prompt_template`/`sink_recipe` no longer read); §C reworded;
+  dedicated watched-dir probe, `fs_marker` kept as supporting; effect line in `probes.yaml`;
+  golden prompt snapshots committed (`tests/fixtures/golden_prompts/`). Two small items still
+  open there: `expected_effect`'s place in the prompt, and the watched directory's path.
+- **Test environment gotcha:** plain `pytest` in this worktree imports `vexds` from the MAIN
+  checkout. Run `PYTHONPATH=src .venv-host/bin/python -m pytest -m "not slow"`. With that:
+  229 passed, 10 deselected, 0 failed (2026-09-30).
+
 ## Next steps
 0. **Decision page written**: `wiki/decisions/2026-09-30-synth-targets.md`. Three
    implementation details there are still open for the user (writer.py ownership, the `app`

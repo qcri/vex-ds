@@ -1,8 +1,8 @@
 ---
-title: Synth targets - what the PoC prompt sees, no reference payload, per-target provenance
+title: Synth targets - PoC view, no reference payload, prompt from seed fields, watched-dir probe, provenance map
 type: decision
 status: stable
-sources: [../suggestions/synth-targets.md, ../../src/vexds/build/synth.py, ../../src/vexds/build/synth_transitive.py, ../../src/vexds/build/run.py, ../../src/vexds/build/writer.py, ../../src/vexds/spec/models.py, ../../src/vexds/evaluate/metrics/rq1.py, ../../datasets/paper10/spec/seeds, ../../datasets/paper10-direct/spec/seeds]
+sources: [../suggestions/synth-targets.md, ../../src/vexds/build/synth.py, ../../src/vexds/build/synth_transitive.py, ../../src/vexds/build/run.py, ../../src/vexds/build/writer.py, ../../src/vexds/spec/models.py, ../../src/vexds/evaluate/metrics/rq1.py, ../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/registry.py, ../../src/vexds/resources/probes.yaml, ../../datasets/paper10/spec/seeds, ../../datasets/paper10-direct/spec/seeds]
 updated: 2026-09-30
 updated_by: claude
 ---
@@ -19,15 +19,17 @@ synthesiser. The evidence for each point is in the "Review (2026-09-30)" section
 For a transitive seed that is `app.py` **and** the wrapper package M, not `app.py` alone.
 
 **Why.** In a P→M→L app, `app.py` never imports the vulnerable library. Only M does, so the
-sink call is visible nowhere else. `sink_recipe` still stays out of the PoC prompt: it is
-hand-authored library knowledge, while M is written by the app target.
+sink call is visible nowhere else. M is written by the app target, not hand-authored, so
+showing it does not leak curated library knowledge (`sink_recipe` is not read by either
+target, decision 7).
 
 ## 2. No reference payload
 
 The PoC is a `poc.py` script ([[poc-form]]), so `cve.exploit.canonical_payload` is no longer
 carried. The "payload shape" section leaves the prompt catalogue (§B of [[synth-targets]]). The
-PoC prompt is built from the declared interface, the app's source and
-`cve.exploit.expected_effect`.
+PoC prompt is built from the declared interface (decision 3), the app's source (decision 1)
+and the effect line of the seed's required probe (decision 9). Whether
+`cve.exploit.expected_effect` also stays in the prompt is open (see "What remains open").
 
 **Supporting evidence.** The payloads named the observable the verifier checks, which §C
 forbids. 13 of the 20 seeds carry their own `side_effect_path` and both pyjwt seeds the canary
@@ -39,6 +41,13 @@ their verifier checks `/tmp/vexds_hit_f7_N`.
 through the seed copy), and `build/synth_transitive.py:172`. The last is an input to the
 transitive **app** prompt, so that prompt changes too. Deleting the field from the seed schema
 and YAML belongs to the seed-file split.
+
+**A fourth code change, found 2026-09-30.** V_dyn only runs a seed-shipped `poc.py` for `app:`
+seeds; for every other seed it overwrites the workdir's `poc.py` with its generated template
+(`verify/dyn.py:459-462`, `_materialize_poc_client`). So a synthesized `poc.py` for the 10
+direct seeds would be silently replaced. `_materialize_poc_client` must prefer a synthesized
+script for every seed. (The handoff's claim that the `poc` target needs "no further change" in
+V_dyn holds only for `app:` seeds.)
 
 ## 3. The declared app interface is port, transport, method, path and content-type
 
@@ -77,25 +86,29 @@ It **replaces** the flat `synth_prompt_id` / `synth_model` (§G of [[synth-targe
 - **`spec/models.py` may be edited for this work.** The owner of the seed-file split
   reconciles afterwards. The seed YAML files are still not edited here.
 
-## 5. The synth prompt names no marker path; a watched-region probe judges the effect
+## 5. A dedicated watched directory replaces the named marker file
 
-The `fs_marker` probe checks one named `side_effect_path`, which the prompt would have to name
-for the PoC and the probe to agree on it — exactly the oracle leak §C forbids. Instead, a new
-probe watches a **region** (any new file appearing under a watched directory) and the prompt
-names no path.
+A new **region probe** watches one directory that V_dyn creates empty before each run; the
+exploit's effect is *any new file appearing there*. It becomes the `required` effect probe for
+the 18 filesystem-witness seeds. The prompt names **the directory** (the effect's target), never
+a file name and never how the check works (decision 8).
 
-**Why.** It is the only way to honour §C for the filesystem witness: the effect ("a file
-appears") can be stated without naming the check (which file). [[vdyn-probes]] agreed the
-effect-not-check rule and left this single sub-question to this handoff (its "named path vs
-watched region" note); its `FileExistsProbe` already reads marker content into evidence, so a
-region-watching probe is a sibling class with the same `prepare`/`check`/`stop` life cycle, not
-a redesign.
+`fs_marker`, the old named-file probe, is **kept as a `supporting` (recorded-only) probe for
+now**, so old and new readings can be compared on the same runs. It never decides a verdict.
 
-**Consequence.** New probe code in `verify/probes/` and a catalogue entry in
-`resources/probes.yaml`, beyond what [[vdyn-probes]] built. The named-path repetition
-[[vdyn-flow]] §1 flags (four places) collapses once the prompt stops naming it. This is the one
-decision here that adds verify-side code rather than synth-side; it is in scope because §C is
-the interface this handoff shares with [[vdyn-probes]].
+**Why a dedicated directory, not a diff of `/tmp`.** Some apps write the payload to a temp file
+before calling the sink, and a correctly `not_affected` mutant still does that. A watch over
+all of `/tmp` would fire on those mutants and reject them. An empty directory that only the
+exploit is asked to write into has no such false positive.
+
+**Why this is in scope here.** §C is the interface this handoff shares with [[vdyn-probes]];
+that page agreed the effect-not-check rule and left the "named path vs watched region"
+question to this handoff. Its `FileExistsProbe` already has the `prepare`/`check`/`stop` life
+cycle a region probe needs, so this is a sibling class plus a catalogue entry.
+
+**Consequence.** New code in `verify/probes/`, a new entry in `resources/probes.yaml`, and a
+change to `registry._select`: the filesystem witness maps to the region probe (required), with
+`fs_marker` added as supporting. The named marker path stops appearing in any prompt.
 
 ## 6. Provenance-map details
 
@@ -108,14 +121,72 @@ the interface this handoff shares with [[vdyn-probes]].
 - **`build/writer.py` is free to edit.** [[vdyn-probes]] is closed (2026-09-30), so decision 4's
   change to `make_sample` and the provenance dict has no owner conflict.
 
+## 7. The prompt is built from structured seed fields only
+
+The synthesiser **stops reading** `synth.prompt_template` and `synth.sink_recipe`, for both
+targets and both arms. The fields stay in the seed model for now (the seed-file split removes
+them); nothing in synthesis consumes them.
+
+**Consequence: expect both arms' admission to drop.** The direct arm loses its hand-written
+per-seed prose, and the transitive arm loses its call-form recipe. The field's own comment in
+`spec/models.py` (`SynthSpec.sink_recipe`) records that without it the transitive synthesiser
+"runs metadata-only (the 3/10 baseline)". This is expected, not a regression.
+
+## 8. §C, reworded: name the effect and its target, never the check's mechanics
+
+The earlier wording ("state the effect, never the observable") cannot be met for these probes:
+the effect's target (the watched directory, the internal service's address) *is* part of what
+is observed. The rule is now: **the prompt states the effect and its target; it never states
+how the check works** — not that any file counts, not the nonce, not that a canary records the
+hit, not the library-reach measurement, not the mutant differential.
+
+## 9. Probe types, and where the effect line lives
+
+Probes have four types, which are the roles already in the code (`verify/probes/base.py`):
+
+| Type (role) | Probe | Answers | Decides |
+|---|---|---|---|
+| app ran (`liveness`) | `runnable` | did the app start | not_affected only |
+| effect seen (`required`) | region probe (new) | did a file appear in the watched dir | both directions |
+| effect seen (`required`) | `ssrf_canary_hit` | was the internal canary service reached | both directions |
+| effect came through the library (`attribution`) | `library_reach` | did the library's own vulnerable function run | affected only, when `require_library_reach` |
+| recorded only (`supporting`) | `fs_marker` (for now) | does the old named marker file exist | never |
+
+There is **no "construction" probe**: whether the app is built right is V_spec's job (static),
+whether `poc.py` is a client is asserted by `tests/integration/test_poc_client.py`, and whether
+the PoC worked is what the effect probe answers.
+
+**The effect line lives in `probes.yaml`**, as an `effect:` field on each effect probe. Rule
+used: text that depends on the seed goes with the probe; text that is always the same goes in
+the prompt builder. The effect line depends on the seed (its witness type chooses the probe,
+and the SSRF line carries the seed's `canary_port`), so it goes with the probe.
+
+## 10. "The library must do it" is a construction rule in the app prompt
+
+The app prompt keeps telling the model that the dangerous operation must be performed by the
+library's own code, not reimplemented in the app or wrapper. That is an instruction about what
+to build, not a description of the `library_reach` check, so §C allows it.
+
+## 11. Golden prompt snapshots are kept
+
+`tests/fixtures/golden_prompts/` holds the final prompt text each seed produces, rendered with
+**no LLM call**, one file per seed (22 files for the 25 committed seed files; three seeds are
+committed twice and render identically). They are not a prompt bank and the model never reads
+them. They exist so a prompt change can be reviewed as a plain-text diff.
+
+- `tests/unit/test_golden_prompts.py` fails when a builder's output changes, and checks that
+  every committed seed has a snapshot.
+- After an **intended** prompt change: `python tests/fixtures/golden_prompts/regenerate.py`, then
+  review `git diff` like a prompt edit.
+- They first pin today's two builders; after the refactor there are two per seed (app, poc).
+
 ## What remains open
 
-Nothing blocking. Implementation-order notes:
-
-- The region probe (decision 5) is verify-side and can land before or after the synth-side
-  target split; the two meet only at the point the prompt stops naming the path.
-- The `spec/models.py::Provenance` change (decision 4) is small and far from the seed classes
-  the seed-file split is rewriting; the split's owner reconciles if they collide.
+- **`cve.exploit.expected_effect` in the prompt.** Keep it as a description of the
+  vulnerability class next to the probe's effect line, or drop it? Not decided.
+- **The watched directory's path.** Proposed default `/tmp/vexds_watch/` (the container's
+  `/tmp` is private per run). Not decided.
+- **Parity and `make test-slow`** need Docker, which is not free yet.
 
 ## See also
 - [[synth-targets]] - the proposal and its 2026-09-30 review

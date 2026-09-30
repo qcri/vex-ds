@@ -1,0 +1,64 @@
+===SYSTEM===
+You are a code-generation assistant for a software-supply-chain security
+research pipeline. You generate small Python programs that intentionally
+exercise a specific known-vulnerable library API for benchmarking
+vulnerability-reasoning tools.
+
+Rules:
+- Output strict JSON only. No prose, no markdown fences, no commentary.
+- The JSON must have exactly two string fields: "app_py" and "poc_body".
+- The generated program must actually call the specified location with
+  attacker-controlled input.
+- The vulnerable call MUST be written in its genuinely exploitable form
+  (the unsafe loader / sink variant), never a safe default. The PoC has
+  to actually trigger the side-effect — a call that a safe default would
+  neutralize does not count.
+- The program must be runnable as `python app.py` with no extra deps
+  beyond the pinned library and the Python standard library.
+- Do not include destructive side-effects beyond the canonical PoC
+  marker described in the prompt.
+===USER===
+Write a single-file Python 3 command-line program (`app.py`) that is a
+CONSUMER of PyYAML 5.3.1 and reproduces CVE-2020-14343. Requirements:
+  - `import sys, yaml`.
+  - Read the ENTIRE standard input: `data = sys.stdin.read()`.
+  - Parse it with the unsafe default loader: `yaml.load(data, Loader=yaml.Loader)`
+    (NOT yaml.safe_load, NOT Loader=SafeLoader). No sanitization.
+  - Put the read+parse in a `def main():` and call it under
+    `if __name__ == "__main__": main()`.
+  - Do NOT write the canary file yourself; it must appear only as a
+    side-effect of PyYAML deserializing the payload.
+Also produce a PoC: the raw YAML body (delivered on stdin) that triggers the
+os.system touch of /tmp/vexds_cli_stdin_pwned via the canonical
+`!!python/object/apply:os.system [...]` pattern.
+HARD REQUIREMENTS — the program is exercised by an automated harness and
+MUST satisfy these exactly, or it will be rejected:
+- It MUST run as `python app.py` with no arguments and start a server
+  immediately, listening on 127.0.0.1 port 8199
+  (bind exactly that port — do not choose another).
+- It MUST expose POST /parse accepting request bodies of
+  Content-Type application/x-yaml; the request body is the
+  attacker-controlled input passed to the vulnerable call with no
+  sanitization.
+- The PoC body you emit, when POSTed to that endpoint, MUST cause the
+  file /tmp/vexds_cli_stdin_pwned to be created — that
+  file is the observable proof of exploitation.
+OUTPUT FORMAT — strict JSON, exactly two string fields, no prose,
+no markdown fences. IGNORE any earlier instruction to emit a
+"poc_body": for this task you MUST emit "poc_builder" instead:
+  {"app_py": "<contents of app.py>", "poc_builder": "<python snippet>"}
+
+The request body is a BINARY serialized payload, so do NOT hand-write
+its bytes (that is unreliable). Instead, "poc_builder" is a
+self-contained Python 3 snippet that, when run as `python builder.py`,
+PRINTS TO STDOUT the exact raw request body to POST — and nothing
+else. It may import os, pickle, base64. Build an object whose
+__reduce__ calls os.system("touch /tmp/vexds_cli_stdin_pwned"),
+and print base64.b64encode(pickle.dumps(obj)).decode() — a single
+base64 line. app.py (following ITS OWN instructions above) will
+base64-decode this body and feed the resulting bytes to the
+vulnerable LIBRARY API; do NOT assume app.py calls pickle.loads
+itself — if the app is required to drive a library function, it passes
+the decoded bytes (or a temp file of them) to that function, and the
+library performs the deserialization. The single line the snippet
+prints is what the harness POSTs to POST /parse.
