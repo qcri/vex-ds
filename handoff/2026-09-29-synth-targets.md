@@ -33,8 +33,31 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
   alone; the PoC is a function of the seed *and* a concrete app.
 - Key design point: **the prompt states the expected effect, never the observable the verifier
   checks** (suggestion page §C), so the generator is not handed its own rubric.
+- Q1 (the ablation) decided by the user: two calls, not a combined default
+  (`wiki/decisions/2026-09-29-vdyn-rework.md` §1).
+- **2026-09-30 review pass (this session):** all code line references in the suggestion page
+  re-checked against `claude/poc-form` tip (`46220e3`) — nothing moved, poc-form never touched
+  `synth.py`/`synth_transitive.py`/`run.py`. Added a "Review" section to
+  `wiki/suggestions/synth-targets.md` answering Q2/Q3/Q4 (recommendations, not decisions) and
+  the decision page's open risk (app-interface derivability), plus the per-seed table. See
+  that section for the reasoning; summary:
+  - Q2 (does the PoC prompt see the wrapper too): recommend **yes**.
+  - Q3 (drop `canonical_payload`): recommend **keep it as a hint**.
+  - Q4 (per-target `prompt_id` schema break): recommend **additive fields**, not a breaking
+    nested map — and flagged that `spec/models.py::Provenance` has no `model_config`, so it
+    already silently drops unmodeled provenance keys (`synth_backend` is dropped from every
+    committed sample today); any Q4 implementation needs that model touched, which may or may
+    not be inside the current freeze — unconfirmed, needs a one-line check with the seed-file-
+    split owner before Phase 2.
+  - Open risk (can `app.launch` be derived for all 20 seeds without hand-authoring): **yes**,
+    checked against all 20 seeds (paper10 + paper10-direct) plus the 5 fixture seeds (the only
+    non-HTTP-transport examples) — every needed field is already structured YAML.
+  - Still waiting on the user's decision on Q2/Q3/Q4 before writing the decision page or any
+    framework code (this handoff's instructions require review-then-stop for Phase 1).
 
 ## Next steps
+0. **User decides Q2/Q3/Q4** (recommendations above / in the suggestion page's Review
+   section) — blocks the decision page and all Phase 2+ code.
 1. Reviewer / user answers the four questions at the end of the suggestion page — especially
    **is the ablation worth two calls per seed**, which decides whether `--target` is a
    research instrument or only a retry optimisation.
@@ -64,6 +87,12 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
 - Branch `claude/consistency-fixes` had uncommitted edits by another session in
   `store/progstore.py`, `store/replay.py`, `build/run.py`, `Makefile` (2026-09-28). This work
   touches `run.py`. Coordinate before starting.
+  **2026-09-30: checked.** Those edits are now committed (`bd8d895`, same message on both:
+  "Fix v3 leftovers found by a consistency pass"), and the `run.py` portion of that commit
+  (`DEFAULT_COST_IN`/`DEFAULT_COST_OUT` lowered, `SEEDS_DIR` made `Path | None` with no
+  default) is **already present, byte-for-byte, in `claude/poc-form`'s `run.py`** under a
+  different commit hash (`b14399c`, this branch's base) — the two branches converged on the
+  same fix independently. No outstanding conflict on `run.py` as of this branch's tip.
 - After changing framework code: `docker rmi` the `*-v<version>` images, then `make test-slow`.
 
 ## Branch and merge protocol
