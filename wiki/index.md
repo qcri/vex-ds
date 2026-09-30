@@ -24,7 +24,7 @@ _none yet_
 ## Suggestions
 - [repo-restructure](suggestions/repo-restructure.md) - the target layout proposal (superseded: implemented)
 - [dataset-layout](suggestions/dataset-layout.md) - built datasets named by lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`), code beside its sample.json, no duplicated build files (superseded: decided 2026-09-28)
-- [vdyn-probes](suggestions/vdyn-probes.md) - V_dyn as a per-CWE probe catalogue in `resources/probes.yaml` (**phase 3 implemented 2026-09-30**; full review added, every question answered; phases 4-6 held until a seed needs them)
+- [vdyn-probes](suggestions/vdyn-probes.md) - V_dyn as a per-CWE probe catalogue in `resources/probes.yaml` (**phase 3 implemented and verified 2026-09-30**: parity identical on paper10-direct; full review added, every question answered; phases 4-6 held until a seed needs them)
 - [poc-form](suggestions/poc-form.md) - the PoC becomes an executable `poc.py` client that builds its own payload; `PocSpec.transport` splits into `app.launch` + the script (draft, awaiting review)
 - [synth-targets](suggestions/synth-targets.md) - one seed-driven synthesizer, `app` and `poc` as separate targets, prompt states the effect and never the check (draft, awaiting review)
 

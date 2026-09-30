@@ -227,6 +227,18 @@ bound its port or exited 0; CLI: the `app_started` breadcrumb). It can only beco
 transport-agnostic once `app.launch` exists ([[poc-form]] §B), which is blocked on the same
 frozen schema. Moving the rule into a named probe without generalising it was the point.
 
+**Parity of the probe refactor, measured 2026-09-30.** Same procedure as poc-form's (below):
+all 112 `paper10-direct` programs replayed through `vexds replay`, round A with the
+pre-change code (`82e73d4`), round B with the probes (`154d1ba`), each from its own
+`git archive` export with its own `IMAGE_VERSION` suffix (`-vdppre`, `-vdppost`), run
+**sequentially**, and each base image checked to hold the intended code before the round.
+Both rounds: **108/112 admitted, 0 errors, and `admitted`, `v_spec_ok`, `v_stat_ok`,
+`v_dyn_ok`, `side_effect_observed`, `location_reached`, `library_function_reached`,
+`runnable` identical on all 112 (896 values, 0 differences)**. The 4 non-admissions are the
+known pyjwt `obf-alias_imports` programs in both rounds. pyjwt is the `ssrf_canary` seed; its
+canary bound on 9302 for all 12 programs, so dropping `_extract_ssrf_port` moved nothing.
+Not covered: the transitive `paper10` dataset (the `app:`-seed path), which was not replayed.
+
 ## Observations (2026-09-29)
 
 - **A fixture `poc.py` is a CLIENT, not a driver — V_dyn owns the launch.** (Resolved
@@ -254,6 +266,11 @@ frozen schema. Moving the rule into a named probe without generalising it was th
   (`progstore.RUN_HARNESS` writes, `gate.breakdown_from_container` reads) and anything they
   disagree about is lost silently. `breakdown_from_container` was extracted from
   `_verify_docker` so that half is now unit-testable without Docker.
+  **Verified end to end 2026-09-30** through the real Docker gate on the pyyaml stdin seed:
+  an app calling `yaml.load` gives `VDynResult.library_file_reached=True` (pre-fix code:
+  False beside `library_function_reached=True`), and an app that never imports yaml gives
+  False. In the `paper10-direct` replay the container now reports it True for 76 programs and
+  False for 36, never False where the function flag is True.
 
 ## The poc.py client contract
 

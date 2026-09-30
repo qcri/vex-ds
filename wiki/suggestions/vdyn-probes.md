@@ -334,8 +334,9 @@ written, because the container hop's two hand-written halves disagreed about it.
 
 ### Parity
 
-Measured on `paper10-direct`, the procedure [[poc-form]] established. Result and numbers:
-[[vdyn-flow]] §6 and `wiki/log.md`.
+Measured 2026-09-30 on `paper10-direct`, the procedure [[poc-form]] established:
+**identical** — 108/112 admitted in both rounds, 0 errors, all 8 compared fields equal on all
+112 programs. Details: [[vdyn-flow]] §6 and `wiki/log.md`.
 
 **A gotcha for whoever runs that procedure next: the two rounds must run SEQUENTIALLY.**
 `vexds replay` tags its per-program image `vexds-replay:<program_id>` with **no**
