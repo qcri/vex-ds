@@ -263,7 +263,9 @@ Found while checking Q4 (pre-existing, not caused by this proposal):
 `sample.json` in `datasets/paper10*` carries it. Any new provenance field (Q4) is dropped the
 same way unless `Provenance` declares it.
 
-### Q2: does the PoC prompt see the wrapper package? (open)
+### Q2: does the PoC prompt see the wrapper package? (answered by the user, 2026-09-30)
+
+**The whole app dir**: `app.py` plus the wrapper package. The options as they were put:
 
 Facts: for a transitive seed, `app.py` never imports the library; only the wrapper M does
 (`synth_transitive.py` SYSTEM prompt, P→M→L). So the only place the real sink call is visible
@@ -327,7 +329,12 @@ Options:
 - **Nested `synth: {app: {...}, poc: {...}}` map** as §G proposes, with readers updated to
   handle both shapes for the committed datasets.
 
-### Open risk: can the declared app interface be derived for all 20 seeds? (partly, open)
+### Open risk: can the declared app interface be derived for all 20 seeds? (answered by the user, 2026-09-30)
+
+**Yes, because the body format is the app's own choice, not part of the declared interface.**
+The seed declares port, transport, method, path and content-type (structured for all 20). The
+app target picks the body shape, and the PoC reads it from the app source (decision §2). So
+the 7 seeds whose body format has no structured source need nothing new. Evidence:
 
 **Port, transport, method, path and content-type: yes, for all 20.** They are explicit keys
 in every seed's `synth:` / `synth.poc:` block, not pydantic defaults. The 5
@@ -361,7 +368,7 @@ in every seed's `synth:` / `synth.poc:` block, not pydantic defaults. The 5
 
 The Q3 answer removes `canonical_payload`, and the seed split removes `prompt_template`.
 After both, the bold rows' body format has no source in the seed. Whether that matters
-depends on a question that is **open**: is the body format part of what the seed declares
+depended on a question the user answered as above: is the body format part of what the seed declares
 the app must expose (§2 "authoritative for construction")? Or is it the app target's own
 choice, which the PoC then reads from the app source (§2 "authoritative for reaching it")?
 Base64 was needed only because the PoC used to be a text string; a `poc.py` script can send

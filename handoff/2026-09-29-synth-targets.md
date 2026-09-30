@@ -41,7 +41,7 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
   - Q3 **answered by the user**: no reference payload. The PoC is a script and
     `canonical_payload` is no longer carried. Three code consumers remain (`run.py:149`,
     `run.py:319`, `synth_transitive.py:172`), listed in the Review.
-  - Q2 **open**: whole app dir vs `app.py` only.
+  - Q2 **answered by the user**: the PoC prompt sees the whole app dir (app.py + wrapper).
   - Q4 **open**: additive flat fields vs nested map. Either needs a field on
     `spec/models.py::Provenance`, because it has no `model_config` and pydantic drops unknown
     keys (`synth_backend` is already dropped from every committed sample). Whether the
@@ -49,12 +49,13 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
   - App interface **partly derivable**: port/transport/method/path/content-type are structured
     for all 20 seeds. The body format is not, for 7 (base64 in prose for 3 direct deser seeds,
     JSON keys only in `canonical_payload` for 4 transitive seeds). Whether the body format
-    belongs in the declared interface is **open**.
+    belongs in the declared interface: **answered by the user, no**. It is the app's own
+    choice, and the PoC reads it from the app source.
   - Found: 4 transitive seeds' `canonical_payload` names `/tmp/vexds_pwned` while the seed
     checks `/tmp/vexds_hit_f7_N` (drift).
 
 ## Next steps
-0. **User decides Q2, Q4, and whether body format is part of the declared interface**
+0. **User decides Q4 and the `spec/models.py` freeze scope**
    (see the Review section). This blocks the decision page and all Phase 2+ code.
 1. Reviewer / user answers the four questions at the end of the suggestion page — especially
    **is the ablation worth two calls per seed**, which decides whether `--target` is a
