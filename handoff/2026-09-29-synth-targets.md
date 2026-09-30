@@ -43,6 +43,16 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
    review artifact for the prompt change — commit them so the diff is readable text.
 
 ## Gotchas / do not repeat
+- **The artifact your `poc` target must emit is now defined and running.** poc-form landed
+  the V_dyn side on branch `claude/poc-form` (2026-09-30): V_dyn runs a `poc.py` client for
+  every seed, and `vexds.verify.dyn._GENERATED_POC_CLIENT` is the reference implementation of
+  the contract your synthesised script has to satisfy — argv `--benign`, the
+  `VEXDS_POC_SPEC` / `VEXDS_POC_BODY` / `VEXDS_POC_PORT_UP` / `VEXDS_NONCE` environment,
+  stdlib only, never starts `app.py`, exit code is not the oracle. Emit a script that meets
+  it and V_dyn needs no further change to run it. `tests/integration/test_poc_client.py`
+  already asserts the client-not-driver property over the AST; point it at your output too.
+  Note that the string-PoC machinery (`poc_builder`, `_run_poc_builder`, `poc_kind`) is
+  **still there** — poc-form could not delete it without touching the frozen schema.
 - **Do not migrate the seed YAMLs from this work.** A colleague is splitting the seed file
   into app / poc / verifier files; deleting `prompt_template` and dissolving `PocSpec.transport`
   is part of that migration. Two work items rewriting the same 20 files is what AGENTS.md
