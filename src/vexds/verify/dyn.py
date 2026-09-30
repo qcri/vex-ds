@@ -418,19 +418,19 @@ def _run_poc_client(
     swallowed and the verdict falls through to the coverage trace plus the
     side-effect marker.
     """
-    script = _materialize_poc_client(sandbox, seed)
-    env = {
-        "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
-        "VEXDS_POC_BODY": str(sandbox.workdir / "poc.body"),
-        "VEXDS_POC_PORT_UP": "1" if port_up else "0",
-        # (C) Run-time nonce. A script can embed it in the payload it builds, so
-        # a probe can tell THIS run's effect from a stale marker. Injected at run
-        # time rather than baked into a stored payload, so old datasets replay
-        # unchanged. A seed-shipped poc.py that ignores it is unaffected.
-        "VEXDS_NONCE": nonce,
-    }
     out = err = ""
     try:
+        script = _materialize_poc_client(sandbox, seed)
+        env = {
+            "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
+            "VEXDS_POC_BODY": str(sandbox.workdir / "poc.body"),
+            "VEXDS_POC_PORT_UP": "1" if port_up else "0",
+            # (C) Run-time nonce. A script can embed it in the payload it builds,
+            # so a probe can tell THIS run's effect from a stale marker. Injected
+            # at run time rather than baked into a stored payload, so old datasets
+            # replay unchanged. A seed-shipped poc.py that ignores it is fine.
+            "VEXDS_NONCE": nonce,
+        }
         pocp = sandbox.popen_python(
             script,
             args=["--benign"] if benign else None,
@@ -438,6 +438,9 @@ def _run_poc_client(
             cwd=sandbox.workdir,
         )
     except Exception:
+        # Nothing about staging or launching the client may take down the run:
+        # a delivery that never happened shows up as "no side-effect", which the
+        # verdict already handles, not as a crashed oracle.
         return
     try:
         out, err = pocp.communicate(
