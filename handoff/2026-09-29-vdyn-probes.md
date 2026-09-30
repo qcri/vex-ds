@@ -1,9 +1,9 @@
 ---
 topic: rework V_dyn as a per-CWE probe catalogue in a config file
-status: open
-owner:
+status: in-progress
+owner: claude
 created: 2026-09-28
-branch:
+branch: claude/vdyn-probes
 ---
 
 ## Goal
