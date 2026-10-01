@@ -22,7 +22,7 @@ measurable. The PoC is a `poc.py` script V_dyn runs. Design:
 ## Current state
 
 **Implemented and committed** (branch based on the closed `claude/vdyn-probes`; nothing pushed;
-offline suite 505 passed, 10 Docker tests deselected):
+offline suite 542 passed, 11 Docker tests deselected):
 
 | area | what | where |
 |---|---|---|
@@ -34,39 +34,41 @@ offline suite 505 passed, 10 Docker tests deselected):
 | storage | the script is `shared/poc.py` (and in `rejected/`) | `store/progstore.py` |
 | filesystem witness | `fs_region`: a watched directory, `/tmp/vexds_watch/`; `fs_marker` kept as recorded-only; the effect line lives in `probes.yaml` | `verify/probes/` |
 | PoC roles | `poc.py` is a **client** for http and a **payload builder** for stdin/argv/file/env, from one accessor `spec.models.poc_role` | `verify/dyn.py`, `build/prompt.py` |
-| PoC audit | every `poc.py` runs under an audit hook; the `poc_client` probe flags a file write, a spawn or a native load; blame goes to the PoC | `verify/dyn.py`, `verify/probes/generic.py` |
+| PoC audit | every `poc.py` runs under an audit hook; the `poc_client` probe flags a file write, a spawn, a native load or a read of the app's source; blame goes to the PoC | `verify/dyn.py`, `verify/probes/generic.py` |
+| app audit | the coverage runner records the APP's spawn / exec / unpickle / connect events; the `app_audit` probe is supporting only | `verify/dyn.py`, `verify/probes/generic.py` |
+| string payload | **deleted** (phase C): no generated client, no `poc.body` / `shared/poc.txt`, no fallback; a program with no `poc.py` has no PoC | `verify/dyn.py`, `store/`, `build/` |
 
 **Not verified by any test that runs the real flow** (checked by reading only, because it needs
 Docker or a live model):
-- `v_dyn()` itself: no offline test launches an app. Its helpers are tested with real
-  subprocesses, and the payload placement (argv/env/file/stdin, UTF-8 and NUL handling, binary
-  bytes) is now a pure function with its own tests. Still read-only: that `v_dyn()` runs the
-  builder before launch and skips the client after it.
-- The Docker integration tests (4 files, 10 tests) were updated to the new APIs and to write
-  into the watched directory, and **have not been run**.
+- `v_dyn()` itself: no offline test launches an app inside the gate. What IS tested for real:
+  the PoC audit runner and the CLI payload builder (subprocesses), the payload placement (a pure
+  function), and the **coverage runner with the app audit hook** (real coverage, seven apps,
+  old vs new identical). Still read-only: that `v_dyn()` runs the builder before launch and
+  skips the client after it.
+- The Docker integration tests (4 files, 11 tests) were rewritten to client / builder scripts
+  and to the watched directory, and **have not been run**.
+- **Phase C (the string-payload deletion) was done before the Docker run, at the user's request.**
+  If the builder path has a bug there is no `poc.body` fallback to fall back on.
 - No live synthesis has been run: the prompts are reviewed as text only.
-- The audit runner now wraps every `poc.py` run, including the generated template and the two
-  transitive fixtures. Reading shows they write nothing, but this is the first time they run
-  under it.
+- The runner and the audit runner ship in the Docker image: `docker rmi` the `*-v0-2-0` images first.
 
 ## Next steps
-1. **Phase B, the run (needs Docker).** The `test_cli_transport.py` tests are rewritten to use
-   builder scripts (plus two new ones: the legacy `poc.body` fallback, and a builder that
-   writes the effect itself and must NOT be admitted). They have not been run. `docker rmi`
-   every `*-v0-2-0` image, then `make test-slow`. This is the first real run of everything
-   listed above as unverified.
-2. **Phase C (after B is green).** Delete the string-payload machinery: `_GENERATED_POC_CLIENT`
-   and the nonce-token substitution, `poc.body`, `load_poc_body`, `shared/poc.txt`, `has_poc`
-   in `progstore` / `gate` / `db`, the `poc_body` parameters, and `--reuse-app` of old datasets.
-   The list and the reasons are in decision 15 of the decision page.
-3. **A first live synthesis run** on a few seeds, reading each rejected attempt: expect low
-   admission (decision 7). Prompt changes follow what the failures show, as golden diffs.
-4. **Choices taken by default, reversible** (decisions 15 and 16): the payload travels as
-   stdout bytes, a crashed builder launches the app with no payload, and a flagged script is
-   decisive (one line in `registry._select` makes it recorded-only). Confirm or change them.
+1. **The Docker run (needs Docker).** `docker rmi` every `*-v0-2-0` image, then `make test-slow`.
+   This is the first real run of everything listed above as unverified, including the rewritten
+   CLI tests (a builder, a builder that cheats and must NOT be admitted, an http client).
+2. **A first live synthesis run** on a few seeds, reading each rejected attempt and the new
+   `app_audit` evidence: expect low admission (decision 7). Prompt changes follow what the
+   failures show, as golden diffs.
+3. **Open, needs the user: the benign baseline.** Run the PoC with `--benign` and require that no
+   effect appears. Not built: "what is a benign input" is undecided. Options in the report of
+   2026-10-01 (the PoC's own `--benign`, V_dyn's own empty/neutral input, or both).
+4. **Choices taken by default, reversible** (decisions 15 and 16): payload as stdout bytes, a
+   crashed builder launches the app with no payload, a flagged script is decisive (one line in
+   `registry._select` makes it recorded-only).
 5. Housekeeping: `rq1.load_samples` finds no samples in the lineage-layout datasets (an older
-   bug, untouched); the seed-schema fields `prompt_template`, `sink_recipe`, `canonical_payload`
-   and `PocSpec.transport` stay until the seed-file split removes them.
+   bug); the seed-schema fields `prompt_template`, `sink_recipe`, `canonical_payload` and
+   `PocSpec.transport` stay until the seed-file split removes them; the rework decision page
+   lives only on `claude/real-app-discovery`, so a link to it dangles on this branch.
 
 ## Gotchas / do not repeat
 - **Run tests with `PYTHONPATH=src`**: plain `pytest` in this worktree imports `vexds` from the
@@ -75,14 +77,15 @@ Docker or a live model):
   the transitive arm lost `sink_recipe`; that is the result, not a regression (decision 7).
   The old parity (108/112 on `paper10-direct`) cannot be reused: programs whose PoC writes the
   old marker are no longer admitted on replay (decision 13).
-- **Old datasets are not a goal.** Programs built before the PoC was a script keep working only
-  through the `poc.body` fallback, which phase C deletes.
+- **Old datasets are not a goal.** Programs built before the PoC was a script cannot be replayed
+  or reused (their payload string is gone); `migrate-layout` still carries a v0.2 dataset's
+  `poc.txt` through verbatim.
 - **Do not migrate the seed YAMLs from this work.** A colleague is splitting the seed file into
   app / poc / verifier; two work items rewriting the same 20 files is what AGENTS.md forbids.
   `spec/models.py` was edited with the user's permission (the `Provenance` map, `poc_role`);
   that colleague reconciles it.
-- **V_dyn no longer overwrites a script in the workdir** for non-`app:` seeds (it used to).
-  The template left behind by the previous program is recognised by its content and replaced.
+- **V_dyn never writes a `poc.py`.** It runs the one in the workdir; with none, nothing runs and
+  `poc_client` reads unmeasured.
 - **Docker images are global, not per-worktree.** After changing framework code, `docker rmi`
   every image whose tag ends in `-v<version>` before `make test-slow`, or the Docker tests run
   stale in-container code. This matters here: `probes.yaml` and the audit runner ship in the image.
