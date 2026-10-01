@@ -75,16 +75,17 @@ def _load_env() -> None:
 def _client():
     _load_env()
     model = os.environ.get("VEXDS_RECON_MODEL") or DEFAULT_MODEL
+    resource = os.environ.get("ANTHROPIC_FOUNDRY_RESOURCE")
+    if os.environ.get("ANTHROPIC_FOUNDRY_API_KEY") and resource:
+        # The permanent key wins over a token: a stale or wrong token in .env
+        # must not shadow a working key.
+        from anthropic import AnthropicFoundry
+        return AnthropicFoundry(api_key=os.environ["ANTHROPIC_FOUNDRY_API_KEY"], resource=resource), model
     token = os.environ.get("ANTHROPIC_FOUNDRY_AD_TOKEN")
-    if token and os.environ.get("ANTHROPIC_FOUNDRY_RESOURCE"):
-        # A Microsoft Entra ID access token (short-lived, ~1 h) instead of a key.
+    if token and resource:
+        # A Microsoft Entra ID access token (short-lived, ~1 h), when there is no key.
         from anthropic import AnthropicFoundry
-        return AnthropicFoundry(resource=os.environ["ANTHROPIC_FOUNDRY_RESOURCE"],
-                                azure_ad_token_provider=lambda: token), model
-    if os.environ.get("ANTHROPIC_FOUNDRY_API_KEY") and os.environ.get("ANTHROPIC_FOUNDRY_RESOURCE"):
-        from anthropic import AnthropicFoundry
-        return AnthropicFoundry(api_key=os.environ["ANTHROPIC_FOUNDRY_API_KEY"],
-                                resource=os.environ["ANTHROPIC_FOUNDRY_RESOURCE"]), model
+        return AnthropicFoundry(resource=resource, azure_ad_token_provider=lambda: token), model
     if os.environ.get("ANTHROPIC_API_KEY"):
         import anthropic
         return anthropic.Anthropic(), model
