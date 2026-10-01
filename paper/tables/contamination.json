@@ -1,0 +1,121 @@
+{
+  "bound": "2026-04-16",
+  "seed_files": 20,
+  "counts": {
+    "after": 4,
+    "before": 6,
+    "undated": 0
+  },
+  "advisories": [
+    {
+      "cve": "CVE-2020-14343",
+      "library": "pyyaml",
+      "date": "2021-02-09",
+      "seeds": [
+        "pyyaml-cve-2020-14343-transitive",
+        "pyyaml-cve-2020-14343"
+      ],
+      "days": -1892,
+      "side": "before"
+    },
+    {
+      "cve": "CVE-2025-58757",
+      "library": "monai",
+      "date": "2025-09-08",
+      "seeds": [
+        "monai-cve-2025-58757-transitive",
+        "monai-cve-2025-58757"
+      ],
+      "days": -220,
+      "side": "before"
+    },
+    {
+      "cve": "CVE-2025-61492",
+      "library": "terminal-controller",
+      "date": "2026-01-07",
+      "seeds": [
+        "terminal-controller-cve-2025-61492-transitive",
+        "terminal-controller-cve-2025-61492"
+      ],
+      "days": -99,
+      "side": "before"
+    },
+    {
+      "cve": "CVE-2025-56005",
+      "library": "ply",
+      "date": "2026-01-20",
+      "seeds": [
+        "ply-cve-2025-56005-transitive",
+        "ply-cve-2025-56005"
+      ],
+      "days": -86,
+      "side": "before"
+    },
+    {
+      "cve": "CVE-2026-34172",
+      "library": "giskard-agents",
+      "date": "2026-03-27",
+      "seeds": [
+        "giskard-agents-cve-2026-34172-transitive",
+        "giskard-agents-cve-2026-34172"
+      ],
+      "days": -20,
+      "side": "before"
+    },
+    {
+      "cve": "CVE-2026-10478",
+      "library": "ai-prompter",
+      "date": "2026-04-15",
+      "seeds": [
+        "ai-prompter-cve-2026-10478-transitive",
+        "ai-prompter-cve-2026-10478"
+      ],
+      "days": -1,
+      "side": "before"
+    },
+    {
+      "cve": "CVE-2026-44209",
+      "library": "banks",
+      "date": "2026-05-08",
+      "seeds": [
+        "banks-cve-2026-44209-transitive",
+        "banks-cve-2026-44209"
+      ],
+      "days": 22,
+      "side": "after"
+    },
+    {
+      "cve": "CVE-2026-31223",
+      "library": "snorkel",
+      "date": "2026-05-12",
+      "seeds": [
+        "snorkel-cve-2026-31223-transitive",
+        "snorkel-cve-2026-31223"
+      ],
+      "days": 26,
+      "side": "after"
+    },
+    {
+      "cve": "CVE-2026-45369",
+      "library": "utcp-cli",
+      "date": "2026-05-14",
+      "seeds": [
+        "utcp-cli-cve-2026-45369-transitive",
+        "utcp-cli-cve-2026-45369"
+      ],
+      "days": 28,
+      "side": "after"
+    },
+    {
+      "cve": "CVE-2026-48522",
+      "library": "pyjwt",
+      "date": "2026-05-28",
+      "seeds": [
+        "pyjwt-cve-2026-48522-transitive",
+        "pyjwt-cve-2026-48522"
+      ],
+      "days": 42,
+      "side": "after"
+    }
+  ]
+}
