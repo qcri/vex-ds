@@ -1,0 +1,696 @@
+---
+topic: align Jawed's synth-targets work with Cathrine's harvester / schema v2 / MITRE-label work
+status: open
+owner: claude (for jkhelif)
+created: 2026-10-01
+branch: claude/align-with-cathrine
+---
+
+## Goal
+
+Go through every point where Jawed's finished V_dyn rework (`claude/synth-targets`) and Cathrine's
+open work (PRs #25, #26, #27, #29; issues #12, #16-#23, #28) differ. Decide each point together, with
+the outcome written in this file: **we change** (on our side, and how), **she changes** (and how),
+**both**, or **defer**. When every point has an outcome, the actions become commits, PR comments
+and issue edits, and anything reusable goes into the wiki.
+
+## How to use this file
+
+- Each point **P1-P18** has the same blocks: *Refs*, *Ours*, *Hers*, *Impact*, *Options*,
+  *Recommendation* (Claude's, to argue with), and an empty **Decision** block to fill in during the
+  session.
+- File:line references are at the commits in the snapshot below. If a branch moves, re-check the
+  lines before acting.
+- "Ours" = `claude/synth-targets`; "hers" = the named Cathrine branch.
+- Points are ordered by severity: **BLOCKING** (git conflict or run-time break on merge),
+  **SCHEMA** (must be settled before seed schema v2, #12, is final), **FOLLOW-UP** (small, can
+  land after the merges), **HOUSEKEEPING**.
+
+## Snapshot compared (2026-10-01, about 19:10)
+
+| Branch | Head | State |
+|---|---|---|
+| `claude/synth-targets` (ours, local only) | `ce5426a` | **done**, handoff archived. `make test-slow` 591 passed / 1 known skip; offline 578 passed; live run on 3 seeds: all admit after the decision-19 fixes |
+| `claude/issue-9-contamination` (ours) | `5062aee` local, `a33fcde` pushed | PR #24, draft |
+| `origin/claude/seed-harvester` | `2811ab6` | PR #27 into `main` (#7) |
+| `origin/claude/cwe-labels` | `c07b6b4` | PR #26 into `seed-harvester` (#19, MITRE labels) |
+| `origin/claude/safe-alternatives` | `b57140d` | PR #29 into `seed-harvester` (#18) |
+| `origin/claude/fix-rq1-layout` | `27d2bf2` | PR #25 into `main` |
+| `origin/claude/exploit-kinds` | `0fe27c3` | abandoned by Cathrine (superseded by #26) |
+| `origin/main` | `1468cdc` | |
+
+**Trial merges (git `merge-tree`, no checkout touched).** `synth-targets` + #26 conflicts in
+`src/vexds/build/synth_transitive.py` (we deleted it, she edits it), `src/vexds/build/writer.py`,
+`src/vexds/store/db.py`, `wiki/index.md` and `wiki/log.md`. Every other pair (#25, #27, #29, #24)
+conflicts only in `wiki/index.md` / `wiki/log.md`. An earlier trial merge of synth-targets +
+exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failures).
+
+## Decision summary (fill in as we go)
+
+| # | Subject | Severity | Refs | Recommendation (short) | Outcome |
+|---|---|---|---|---|---|
+| P1 | Exploit labels `kind` / `expected_effect` | BLOCKING | #19, PR #26, our D12 | adopt MITRE, CWE name only in the PoC prompt, no CAPEC | |
+| P2 | `synth_transitive.py` deleted vs edited; stale code refs in issues | BLOCKING | PR #26, #16 #18 #20 #22 | she rebases onto ours; we update the issue refs | |
+| P3 | `sample.json` / `harness.json` / DB format | BLOCKING | PR #26, our D4 D13 | keep both changes; one rebuild after all merges | |
+| P4 | PoC: payload string vs `poc.py` script | SCHEMA | #20, #12, our D2 D15 D19 | `poc.yaml` keeps the interface only; PoC is a `[synth]` target | |
+| P5 | Canary vs watched directory | SCHEMA | #12, #20, our D5 D8 D12 | v2 `v_dyn` names probes / witness; SYNTH gets the effect line, never the canary | |
+| P6 | Patched-version check | SCHEMA | #12, rework D4 | keep `fixed_version` as a fact; drop the check | |
+| P7 | `sink_recipe` | SCHEMA | #12, #17, our D7 | optional in v2; decide after a transitive live run | |
+| P8 | Exact `fq_call` form | SCHEMA | #7, #17, our D19 | agree a convention; harvester / critic enforce it | |
+| P9 | `prompt_template` and dead placeholders | FOLLOW-UP | #12, #21, our D7 | agreed; harvester stops writing them | |
+| P10 | `safe_alternatives_note` into the prompt | FOLLOW-UP | #18, PR #29 | append to the app-only "do not use" line in `prompt.py` | |
+| P11 | Prompt provenance / prompt bank | FOLLOW-UP | #21, v2 provenance | one record shape `{prompt_id, version, prompt_sha, model}` | |
+| P12 | Model separation | FOLLOW-UP | #17, v2 rule | record it; needs a second deployment | |
+| P13 | Temperature | FOLLOW-UP | #22 | add a temperature option to the new `synth.py` | |
+| P14 | Disclosure date: three field names | FOLLOW-UP | #9, PR #24, PR #27 | harvester writes `cve.date` too; `advisory.disclosed` in v2 | |
+| P15 | Category, mutation profiles, `_REGISTRY` | FOLLOW-UP | #16, #13 | no prompt conflict; keep `_REGISTRY` importable in the #13 split | |
+| P16 | Running untrusted code: resolve and PoC | FOLLOW-UP | #28, #20 | ours already in the sandbox; #28 reuses `ensure_cve_image` | |
+| P17 | Provided apps and transports | FOLLOW-UP | #5, #12 | v2 `consumer: provided` fits our PoC target; MCP stdio open | |
+| P18 | Wiki, handoffs, branches | HOUSEKEEPING | | list below | |
+
+## Where we already agree (confirm in one pass)
+
+- No per-seed prompt template: SYNTH builds the prompt from structured fields (#12 requirement;
+  our decision 7; v2 has no `prompt_template`).
+- Verifier settings belong to verification, not to the PoC (Jawed on #20, 2026-10-01: "under
+  verification.yaml"; our probe catalogue `src/vexds/resources/probes.yaml`).
+- The generated program must not do the library's job (v2 LLM-field check 4; our decision 10 and
+  the `app_audit` probe, decision 17).
+- PoC code runs in the sandbox, not on the host (#20's note; ours: `verify/dyn.py:576`
+  `_run_poc_payload` and `:688` `_run_poc_client` run through `sandbox.popen_python`).
+- LLM outputs carry their prompt and model (v2 `provenance`; our `provenance.synth` map).
+- Disclosure date = the earliest public record across sources (issue 9 and the harvester agree,
+  e.g. banks 2026-05-08 from GHSA, 18 days before NVD).
+- No literal canary path in the seed / synth / PoC files (v2 `SeedBundle._cross_file`,
+  `spec/v2.py:332-335`; our decision 8 says the same for the prompt).
+- `category` is not used by our prompt builder (`build/prompt.py` never reads `seed.category`), so
+  #16 does not touch synthesis.
+
+---
+
+## P1 · Exploit labels `kind` / `expected_effect` · BLOCKING
+
+**Refs.** Issue #19 (rewritten 2026-10-01: "Derive exploit labels from MITRE CWE and CAPEC"), PR #26,
+Cathrine's handoff `handoff/2026-10-01-cwe-labels.md` (on her branch); our decision 12 in
+`wiki/decisions/2026-09-30-synth-targets.md`.
+
+**Ours.**
+- PoC prompt only: `Vulnerability class: {seed.cve.exploit.kind} -> {seed.cve.exploit.expected_effect}`
+  (`src/vexds/build/prompt.py:286`). The app prompt does not use them.
+- Decision 12: "`expected_effect` stays in the prompt as a description of the vulnerability class,
+  next to the probe's effect line (decision 9)".
+- Written to outputs: `build/writer.py:201` (`sample.json` `poc.expected_effect`),
+  `store/progstore.py:244` (`harness.json`), `store/db.py:431` (DB column, defined `:73`).
+- Seed model: `spec/models.py:74` (`expected_effect: str`), `kind` just above.
+- **Tested in a real build:** the live run (decision 19) used this line; all 3 seeds admit.
+
+**Hers (`cwe-labels` `c07b6b4`).**
+- `ExploitSpec` keeps only `canonical_payload` (`spec/models.py:72-77`); old seed files still load
+  because unknown keys are ignored.
+- `vexds seed import-cwe` builds `src/vexds/resources/cwe_catalog.json` (CWE 4.20, CAPEC 3.9, 969
+  weaknesses) through `src/vexds/spec/cwe.py`.
+- Prompt: `Weakness: {_weakness_line(seed.cve.cwe)}`, the MITRE name plus up to 3 CAPEC patterns,
+  catch-all CWEs (`harvest/classify.py:34` `GENERIC_CWES`) left out when a specific one is present.
+  Written into `build/synth_transitive.py:114-156`, the file we deleted.
+- Samples: `cve.weaknesses` + `cve.weakness_catalog` (`build/writer.py:156`, `:283`);
+  `poc.expected_effect` dropped. `harness.json` drops it; DB `harness.get("expected_effect")`
+  (`store/db.py:426`), NULL for new runs.
+- Schema v2: no `exploit` block (`spec/v2.py`, comment in `SeedFile`).
+- **Not tested in a real build** (her handoff, next step 2).
+
+**What each line says for our seeds** (MITRE values read from her `cwe_catalog.json`):
+
+| CWE (seeds) | Our line | MITRE name; first 3 CAPEC |
+|---|---|---|
+| 502 (monai, ply, snorkel; pyyaml has CWE-20 + 502, and CWE-20 is left out as catch-all) | `deserialization_rce -> arbitrary_code_execution` | Deserialization of Untrusted Data; CAPEC-586 Object Injection |
+| 78 (terminal-controller, utcp-cli) | `os_command_injection -> arbitrary_command_execution` | OS Command Injection; CAPEC-108 *Command Line Execution through SQL Injection*, CAPEC-15, CAPEC-43 |
+| 918 (pyjwt) | `server_side_request_forgery -> reach_internal_service` | Server-Side Request Forgery; CAPEC-664 |
+| 94 (banks, giskard-agents, ai-prompter) | `server_side_template_injection -> arbitrary_code_execution` | Code Injection; CAPEC-242, CAPEC-35, CAPEC-77 |
+| 1336 (what the advisories list for those 3; #10) | n/a | Template Engine injection; no CAPEC |
+
+The golden prompts carry the line 22 times: 10× deserialization, 4× command injection, 2× SSRF,
+6× SSTI (`tests/fixtures/golden_prompts/*.poc.txt`, direct and transitive per seed, plus the CLI
+fixtures).
+
+**Impact if merged as-is.** Git: modify/delete conflict on `synth_transitive.py`, content
+conflicts in `writer.py` and `db.py`. Run time: once resolved, `prompt.py:286` raises
+`AttributeError` (`ExploitSpec` has no `kind`), so every PoC synthesis fails. Her prompt change is
+silently lost, because it lives in the deleted file.
+
+**Evidence.**
+1. Our probe effect line (decision 9; `verify/probes/registry.py:157` `effect_for`) already states
+   the concrete effect ("a new file is created inside `/tmp/vexds_watch/`", "an HTTP request to
+   `http://127.0.0.1:{canary_port}/`"). It comes from the verifier, so it is right by construction.
+   `expected_effect` adds little beyond it.
+2. `kind` carries the technique. That matters for the 3 template seeds: "template injection" is
+   more precise than MITRE's "Code Injection". The loss comes from #10 (CWE-94 instead of the
+   advisories' CWE-1336), not from MITRE.
+3. CAPEC is noisy for prompting: CWE-78's first pattern is "...through SQL Injection". MITRE's CWE-502
+   consequences do not mention code execution.
+4. Her issue says "nothing downstream acted on them". True on `main`; on our branch the PoC prompt
+   reads both.
+
+**Options.**
+- **A. Keep ours.** Keep both fields; she drops the prompt and model parts of #26 and keeps only
+  the sample labels. Cost: an unsourced vocabulary stays, and her v2 and harvester must carry it.
+- **B. Adopt hers, adapted (recommended).** Drop `kind` and `expected_effect` everywhere. Our PoC
+  prompt line becomes the **MITRE CWE name only** (catch-all CWEs left out, **no CAPEC**). CAPEC and
+  consequences go only into `sample.json`. Fix #10 for the 3 template seeds (CWE-94 -> CWE-1336).
+- **C. Adopt hers as is**, CAPEC included in the prompt.
+
+**Recommendation: B**, then re-run the 3 live-run seeds with the new line before the merge counts
+as verified. That closes #19's open task "check on a real build" without waiting for #22.
+
+**Work if B is chosen.**
+- Ours (or in her rebase, per P2): `prompt.py:286` uses a shared helper (put it in `spec/cwe.py`,
+  not in a prompt module); remove `writer.py:201` and `progstore.py:244`; `db.py:431` becomes
+  `.get(...)`; `models.py:74` (and `kind`) removed; regenerate 22 golden PoC prompts; a note in
+  decision 12 that P1 supersedes it; a wiki log entry.
+- Hers: drop the `synth_transitive.py` hunk; take CAPEC out of the prompt helper; keep the sample
+  labels; #10 for the 3 template seeds (seed CWE change, her issue).
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P2 · `synth_transitive.py` deleted vs edited; stale code references in issues · BLOCKING
+
+**Refs.** PR #26; issues #16, #18, #20, #22.
+
+**Ours.** `src/vexds/build/synth_transitive.py` deleted, along with `synth.run_synth`,
+`_build_messages`, `SynthOutput`, `_run_poc_builder` and `PocBuilderError` (archived handoff, "old
+code" row). One builder for both arms: `src/vexds/build/prompt.py`; the backend and
+`PROMPT_IDS` are in `src/vexds/build/synth.py:173`; the CLI is `vexds synth` (`build/synth_cmd.py`).
+
+**Hers.** #26 edits the deleted file (P1). Several of her issue texts point at the old code:
+
+| Issue | Old reference | Where it lives after our merge |
+|---|---|---|
+| #16 | `build/synth.py`, `build/synth_transitive.py` (prompts use `category`) | `build/prompt.py`, which does not read `category` |
+| #18 | pass the note to `build/synth_transitive.py:122` | `build/prompt.py:171-186` `_target_facts` (see P10) |
+| #20 | `synth_transitive.py:96`, `synth.py:280` (`poc_builder`), `verify/dyn.py:410-425` | replaced: `verify/dyn.py:576` `_run_poc_payload`, `:688` `_run_poc_client`; see P4 |
+| #22 | `synth_transitive.py:195`, `synth.py:345` (no temperature on Foundry) | `build/synth.py:327` (OpenAI path sets 0.2; see P13) |
+
+**Options.** A. Merge ours first; she rebases #26 and ports her change into `prompt.py`.
+B. Her #26 first; we re-apply our deletion and port her line while rebasing `synth-targets`.
+
+**Recommendation: A.** Ours is finished and verified (Docker plus live run); hers has no live
+build yet. After our merge, we edit the four issue texts (or comment) with the new locations,
+since we know the new code.
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P3 · `sample.json`, `harness.json` and DB format · BLOCKING (conflict, easy)
+
+**Refs.** PR #26; our decisions 4, 6 and 13; issue #19 open task "add labels to the built datasets".
+
+**Ours (`build/writer.py`, `store/db.py`, `store/progstore.py`).**
+- `poc` block: `kind: "script"`, `payload_uri` = hash of `poc.py` (was `http_request` + body hash).
+- `provenance.synth` = `{app: {prompt_id, model}, poc: {prompt_id, model}}`, with staged / reused
+  markers, replacing `synth_prompt_id` / `synth_model` / `synth_backend` (decision 4).
+  `evaluate/metrics/rq1.py` reads both shapes.
+- `evidence.v_dyn_runs[].probes` and the DB's verdict JSON carry each probe's reading.
+- Decision 13: old datasets are not kept admissible; both are rebuilt after all merges.
+
+**Hers.** `cve.weaknesses` and `cve.weakness_catalog` added; `poc.expected_effect` removed;
+`harness.json` drops `expected_effect`; DB column kept, NULL.
+
+**Impact.** Content conflicts in `writer.py` and `db.py` sit in neighbouring lines. They resolve by
+keeping both sides; nothing is contradictory once P1 is decided.
+
+**Recommendation.** Keep both changes. Answer #19's open task "migrate or rebuild the built datasets"
+with **rebuild**: decision 13 already requires one, so a single rebuild after all merges carries
+both formats. PR #25 (rq1 on the lineage layout) is compatible: it auto-merges with ours, and the
+trial merge passed.
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P4 · The PoC: payload string vs `poc.py` script · SCHEMA
+
+**Refs.** #20 (with Mohannad's and Jawed's comments), #12 (schema v2 section 3); our decisions 1, 2,
+3, 15, 16 and 19.
+
+**Ours.**
+- The PoC is a `poc.py` that **SYNTH writes per program**, in a second call after the app, given the
+  app's whole directory (decisions 1 and 2). There is no reference payload: `canonical_payload` is
+  no longer read (`spec/models.py:75`, `build/prompt.py:13`).
+- One script contract, two delivery modes (decision 15, clarified in 19; `spec/models.py:387`
+  `poc_role`): http → **client** (it sends the payload itself); stdin / argv / file / env →
+  **builder** (it prints the bytes and V_dyn places them). Both build the payload at run time.
+- Runs in the sandbox under an audit hook (decision 16); supports `--benign` (decision 18).
+- Phase C deleted the fixed-string path: no `poc.body`, no `shared/poc.txt`.
+
+**Hers.**
+- v2 `poc.yaml`: `payload` `[llm]`, "must contain `{canary}`" (`spec/v2.py:236`, `:244`), plus the
+  transport and the http / argv / env interface.
+- #20 asks to let the payload be a script stored with the seed, under one contract, run by V_dyn
+  for any seed, and marked `[llm]`.
+- The harvester writes `canonical_payload` as a placeholder (`harvest/emit_legacy.py:129`);
+  `ExploitSpec.canonical_payload` is still required on both branches.
+
+**#20's checkboxes, against our branch.**
+
+| #20 task | Our branch |
+|---|---|
+| one contract: send the exploit itself, or print the body | done (decisions 15 and 19) |
+| V_dyn runs the script for any seed | done (decision 2, "fourth code change") |
+| script is an `[llm]` field with provenance, unverified until it fires | done at the **sample** level: `provenance.synth.poc`, admitted only through the gate |
+| migrate the `poc.py` fixtures and the builder output | done (two fixture `poc.py`; the builder output is gone) |
+| keep a fixed-body path for simple cases | **not done on purpose** (phase C deleted it) |
+
+The remaining difference is **where the script lives**: a per-program SYNTH output (ours) or a
+seed field (#20 / v2).
+
+**Options.**
+- **A (recommended).** `poc.yaml` keeps only the declared interface (transport, http port / method /
+  path / content type, `argv_template`, `env_var`); this is exactly our decision 3. The script is a
+  `[synth]` output, not a seed field. Close #20 with our branch, noting that the fixed-body path was
+  removed on purpose. `canonical_payload` leaves with the seed-file split.
+- **B.** Keep an optional `[llm]` reference payload in `poc.yaml`, used only to check the seed at
+  harvest time and never shown to SYNTH.
+- **C.** Keep `payload` as is. This contradicts decision 2.
+
+**Recommendation: A.** It also covers #5 (provided apps): the PoC target already takes an existing
+app as input (decision 1), so a provided app needs only the PoC call.
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P5 · Canary vs watched directory · SCHEMA
+
+**Refs.** #12 (v2 sections 3-4, rule 3), #20 (Mohannad: probes under verification); our decisions 5,
+8, 9 and 12.
+
+**Ours.**
+- The required filesystem witness is `fs_region`: any new **file** in `/tmp/vexds_watch/`, which
+  V_dyn creates empty before each run (`resources/probes.yaml:52`; decisions 5 and 12).
+- The PoC prompt gets the probe's effect line through `effect_for` (`verify/probes/registry.py:157`).
+  It names the **directory**, never a file name or how the check works (decision 8).
+- `side_effect_path` stays: for the recorded-only `fs_marker` probe (`probes.yaml:62`) and for the
+  SSRF canary server (`verify/probes/net.py`). Probes are chosen per seed from the witness in
+  `registry._select` (`registry.py:122`).
+
+**Hers.**
+- v2 `verification.v_dyn.canary` is "the single source of truth for the side effect"
+  (`spec/v2.py:261`); #12 says it is the source for `poc.yaml` **and SYNTH**.
+- `payload` must contain `{canary}` (`spec/v2.py:244`); no literal canary in the other files
+  (`spec/v2.py:332-335`).
+- The harvester writes `side_effect_path: /tmp/vexds_pwned` (`harvest/facts.py:26`,
+  `emit_legacy.py:144`).
+
+**Impact.** No code conflict. But a v2 seed built as specified would give SYNTH the canary path,
+which decision 8 forbids, and would name a file that is no longer the required witness.
+
+**Options.**
+- **A (recommended).** v2 `v_dyn` keeps `witness: filesystem | ssrf_canary` and gains `probes`
+  (optional overrides of the registry's default choice). `canary` becomes optional and is used only
+  by the recorded-only `fs_marker` and the SSRF server. SYNTH never receives it; the prompt gets the
+  effect line. Drop "payload contains `{canary}`" (it follows from P4 A). **Keep** her
+  "no literal canary outside verification.yaml" rule: it enforces decision 8 in the schema.
+- **B.** Keep `canary` as the source, and have `effect_for` render from it. This brings back a named
+  file in the prompt.
+
+**Recommendation: A.** The harvester's default becomes "no canary needed for filesystem seeds".
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P6 · Patched-version check · SCHEMA
+
+**Refs.** #12 (v2 "Verification of LLM-written fields": "the canary does **not** fire on
+`fixed_version`"); `spec/v2.py:121` (`fixed_version`, "enables the patched-version check"); our
+V_dyn rework decision 4, `wiki/decisions/2026-09-29-vdyn-rework.md`.
+
+**Ours.** Rework decision 4 **rejected** the patched-library differential. Attribution rests on
+two checks that already exist: the required probes must not fire on any `not_affected` mutant, and
+must not fire on the safe-alternative build (the VCNP mutant). The patched check would need a
+second image and an extra verify run per seed, and it degrades where it is most needed (banks has no
+clean patched release: `litellm==1.51.1` is gone from PyPI). The decision page exists only on
+`claude/real-app-discovery` / `claude/dataset-layout`, not on `main` or our branch (see P18).
+
+**Hers.** The check is part of accepting an LLM-written `sink_recipe` / `payload` at **harvest time**
+(seed level, not sample level). Her #18 finding adds a second use for `fixed_version`: most real
+fixes are a version bump or a flag, not a drop-in function, so the faithful not-affected sample is
+often "upgrade" (the `fixed` VEX status).
+
+**Note.** If P4 = A and P7 drops or relaxes `sink_recipe`, the fields this check was meant to
+verify mostly disappear from the seed.
+
+**Options.**
+- **A (recommended).** Keep `fixed_version` as an `[auto]` fact (for #9, for a future `fixed`
+  status, for reports). Drop the patched-version check from v2.
+- **B.** Keep it as an optional, recorded-only check where `fixed_version` exists (a `supporting`
+  probe in our terms).
+- **C.** Make it required. This reverses rework decision 4.
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P7 · `sink_recipe` · SCHEMA
+
+**Refs.** #12 (v2 `synth.yaml`: required `[llm]`), #17 (critic), #7; our decision 7;
+`wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md`.
+
+**Ours.** Decision 7: synthesis no longer reads `sink_recipe` (or `prompt_template`), for either
+target or arm; the field is "NO LONGER READ" (`spec/models.py:177-182`). The expected cost is lower
+transitive admission (the old "metadata-only 3/10 baseline"). **The live run was on direct and CLI
+seeds only** (`pyyaml_cve_2020_14343`, `pyjwt_cve_2026_48522`, `pyyaml_cli_stdin_cve_2020_14343`),
+so the transitive arm without a recipe is untested live.
+
+**Hers.** `SynthFile.sink_recipe` `[llm]` (`spec/v2.py:209`). The harvester writes it as `None` and
+puts it in `unverified` (`harvest/emit_v2.py:131-132`), and v2 rule 7 forbids building a seed with
+anything unverified. So **no harvested v2 seed is buildable until something writes and verifies
+`sink_recipe`**. #17 plans the critic for it.
+
+**Options.**
+- **A.** Remove it from v2 (ours).
+- **B (recommended for now).** Make it optional in v2 and outside the `unverified` gate. Run a
+  transitive live run (e.g. 3 `datasets/paper10` seeds). If transitive admission is too low, bring
+  it back as a verified `[llm]` hint for the transitive **app** prompt only, which revises decision
+  7. Her argument for that: when an LLM writes it and running it verifies it, it is no longer the
+  hand-authored hint decision 7 objected to.
+- **C.** Keep it required (hers as is). This blocks building harvested seeds.
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P8 · Exact `fq_call` form · SCHEMA
+
+**Refs.** Our decision 19 (rule D19, `build/prompt.py:77`); PR #27 description; #17; v2 `Sink.fq_call`
+(`spec/v2.py:166-169`).
+
+**Ours.** V_spec and V_stat match the sink call **by name**. In the live run, pyjwt failed both
+although the exploit fired: the app wrote `jwt.PyJWKClient(...)` and the seed's `fq_call` is
+`PyJWKClient`. D19 makes the app write the call exactly as `fq_call` names it, with no alias.
+
+**Hers.** With `--judge`, the c.api picks are "mostly the right function or class in a different
+form", e.g. `full_load` vs `yaml.load`, `yacc` vs `yacc.yacc` (PR #27). After D19, a different form
+fails V_spec and V_stat exactly as pyjwt did.
+
+**Recommendation.** Agree one convention for `fq_call`, written into v2's field comment: the text
+of the call at a consumer call site, dotted when the consumer imports the module (`yaml.load`), and
+bare when it imports the symbol (`PyJWKClient`, with `module: jwt`). The harvester (or the #17
+critic) normalises picks to it. Score the judge on exact form, not only on "right function".
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P9 · `prompt_template` and the harvester's dead placeholders · FOLLOW-UP
+
+**Refs.** #12, #21; our decision 7.
+
+**Agreed in substance:** both drop `prompt_template`. The harvester's current-format writer still
+fills fields nothing reads after our merge: `prompt_template` (`harvest/emit_legacy.py:133`),
+`sink_recipe` (`:137`, see P7), and `canonical_payload` (`:129`). The last stays required in
+`ExploitSpec` until the seed-file split, so it keeps its placeholder until then.
+
+**Recommendation.** After our merge she stops writing `prompt_template` (and `sink_recipe` if P7
+= A). `canonical_payload` stays until the split.
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P10 · `safe_alternatives_note` into the prompt · FOLLOW-UP
+
+**Refs.** #18 (last task), PR #29; `spec/models.py:51` and `spec/v2.py:174` on her branch;
+`build/prompt.py:171-186` on ours.
+
+**Ours.** `_target_facts(seed, safe_variants=True)` gives the **app** prompt
+"Do NOT use any safe variant: {safe_alternatives}" (app only, not the PoC).
+
+**Hers.** The note says what the library's own fix changed. Only pyyaml's fix is a drop-in
+function; monai's is a **flag** (`torch.load(..., weights_only=True)`); giskard, banks and utcp-cli
+were fixed inside the same API.
+
+**Why it matters for us.** A list of callables cannot say "do not pass `weights_only=True`", so an
+app could follow our rule and still be safe by accident. The note can.
+
+**Recommendation.** Append the note to that app-only line in `prompt.py`, after P2's rebase. Do
+this in her #29 rebase, or we do it; then regenerate the affected golden app prompts.
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P11 · Prompt provenance and the prompt bank · FOLLOW-UP
+
+**Refs.** #21; v2 `Provenance` (`spec/v2.py:74-79`: `by`, `model`, `prompt_sha`, `verified`);
+the judge records `prompt_sha`.
+
+**Ours.** `PROMPT_IDS = {app: "rho_app_v1", poc: "rho_poc_v1"}` (`build/synth.py:173`), recorded per
+target in `provenance.synth`. Golden snapshots in `tests/fixtures/golden_prompts/` (an index in
+`MANIFEST.json`: seed file, target, snapshot name, bytes, **no hash**) catch any text change in
+review. All fixed rules sit in one tagged list, `RULES` in `build/prompt.py`.
+
+**Recommendation.** One record shape for every LLM output, seed fields and samples alike:
+`{prompt_id, version, prompt_sha, model}`. Our side: add `prompt_sha` (hash of the exact messages
+sent) to each `provenance.synth` entry, a small change in `synth.py`. #21 then moves `RULES` and the
+judge / safe-alt prompts into the bank. The golden test can enforce "text changed means the version
+changes".
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P12 · Model separation · FOLLOW-UP
+
+**Refs.** #17; v2 "the model that writes these fields must differ from SYNTH's model".
+
+**Facts.** SYNTH uses `claude-opus-4-6` on Foundry (the only deployment). The judge's default is
+`claude-sonnet-4-6` (`harvest/judge.py:32`), but it ran on Opus 4.6; so did `--safe-alt`. She
+records the violation in provenance.
+
+**Recommendation.** No code change on our side. Ask for a second deployment (Sonnet) for the
+harvester roles; until then, keep recording it. Decide whether the rule also covers the PoC target
+(same model as the app target today: decision 1 of the rework only separates the calls).
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P13 · Temperature (#22) · FOLLOW-UP
+
+**Refs.** #22 (assigned to Jawed for mode and seed choice).
+
+**Facts.** In our `build/synth.py`, only the OpenAI path sets `temperature=0.2` (`:327`); the
+Foundry/Claude path sends none (Claude's default 1.0 applies). #22's line references are stale (P2).
+
+**Recommendation.** Ours: add one temperature option to `synthesize()`, used on both backends and
+recorded in `provenance.synth`. Then #22 can run, and it can also test P1's new prompt line, as
+Cathrine suggests.
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P14 · Disclosure date: three field names · FOLLOW-UP
+
+**Refs.** #9 (closed), PR #24 (ours), PR #27; `wiki/decisions/2026-10-01-seed-cve-date.md` (on our
+issue-9 branch).
+
+**Facts.** Ours: `cve.date` (`spec/models.py:143` on `claude/issue-9-contamination`, excluded from
+dumps), read by `vexds report contamination`. Hers: the current-format writer emits `cve.disclosed`,
+`cve.disclosed_by` and `cve.dates`, which the Seed model ignores (`harvest/emit_legacy.py:113`); v2
+uses `advisory.disclosed`, `disclosed_by` and `dates`. Both use the same rule (earliest record); her
+sources add OSV.
+
+**Recommendation.** Hers: the current-format writer also writes `cve.date = disclosed`, so harvested
+seeds count in the contamination report. Ours, when v2 lands: point the report at
+`advisory.disclosed` and retire `cve.date` (already step 4 of the issue-9 handoff).
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P15 · Category, mutation profiles and `_REGISTRY` · FOLLOW-UP
+
+**Refs.** #16 (Cathrine's "mutation profiles" proposal after Mohannad's comment), #13 (split of
+`build/mutate.py`).
+
+**Facts.** Our prompt builder never reads `category`, so #16 does not touch synthesis. v2 imports
+`_REGISTRY` from `build/mutate.py` (`spec/v2.py:62-64`). #13's split of `mutate.py` must keep
+`vexds.build.mutate._REGISTRY` importable, or v2 must move to a public accessor first.
+
+**Recommendation.** Do #13's `mutate.py` split before #16 rewrites the registry, re-exporting
+`_REGISTRY` from the package's `__init__`. Ideally #16 introduces a public name (e.g.
+`registered(category_or_profile)`) and v2 uses that.
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P16 · Running untrusted code: resolve and PoC · FOLLOW-UP
+
+**Refs.** #28 (new), #20 (note on the host-run builder).
+
+**Facts.** Ours: the old host-run `poc_builder` is deleted; every `poc.py` runs in the per-CVE
+container through `sandbox.popen_python` (`verify/dyn.py:576`, `:688`). Hers: `--resolve` installs and
+imports the vulnerable library on the host (`harvest/resolve.py:312` `venv_for`). #28 plans to reuse
+`ensure_cve_image` (`sandbox/docker.py`, which we changed by only 2 lines).
+
+**Recommendation.** No conflict. Note in #20 that its trust concern is fixed by our branch. #28
+should run its probes the way our PoC runner does (`--network none`, non-root, time limit).
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P17 · Provided apps and transports · FOLLOW-UP
+
+**Refs.** #5, #12 (v2 `consumer: synthesized | provided`, `app`, `reach_via`; rules 4-5), our
+kubectl handoff `handoff/2026-09-28-kubectl-real-app.md` (stale, P18).
+
+**Facts.** v2 `SynthFile.consumer` and `App` (`spec/v2.py:204-220`) describe a provided app. Our
+pipeline takes a staged app and synthesizes only the PoC; that path already exists for `app:` seeds
+and, after our branch, gives every seed the same PoC contract. Transports match exactly on both
+sides (`http | stdin | argv | file | env`). Open on both sides: MCP over stdio (kubectl, #5).
+
+**Recommendation.** Map v2 `consumer: provided` onto the existing `app:` staging when the v2 loader
+is wired into `vexds build`. MCP stdio stays a separate item under #5.
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## P18 · Wiki, handoffs and branches · HOUSEKEEPING
+
+- `wiki/index.md` / `wiki/log.md` conflict on every merge. Resolve by keeping both sides' lines.
+- `wiki/decisions/2026-09-29-vdyn-rework.md` exists only on `claude/real-app-discovery` and
+  `claude/dataset-layout` (3 wiki commits not on `main`). Our decision pages link it 4×. Land
+  those 3 commits on `main` (a small PR), or cherry-pick them into the synth-targets PR.
+- `handoff/2026-09-28-kubectl-real-app.md` on `main` still says `in-progress`; nothing has happened
+  since 2026-09-28. Mark it `blocked` (on MCP stdio, #5) or archive it.
+- `origin/claude/exploit-kinds`: Cathrine set it aside; she can delete it after #26 merges.
+- Local leftovers already in `main` (delete once agreed): `refactor/target-layout`,
+  `claude/consistency-fixes`, `claude/kubectl-real-app`, `backup/dataset-layout-before-rewrite`,
+  `worktree-agent-*` (3). After the synth-targets merge: `claude/poc-double-launch`,
+  `claude/poc-form`, `claude/vdyn-probes` and their worktrees.
+
+**Decision.**
+- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+- Our action:
+- Her action:
+- Done when:
+
+---
+
+## Proposed merge order (confirm after P1-P3)
+
+1. PR #25 (rq1 fix): independent, ready.
+2. The 3 rework wiki commits (P18), so the decision links resolve.
+3. `claude/synth-targets`: PR after an optional transitive live run (P7). One PR for the whole
+   chain (poc-double-launch, poc-form, vdyn-probes, synth-targets), merge commit.
+4. PR #27 (harvester).
+5. PR #26 rebased onto 3, with P1 applied in `prompt.py` (P2).
+6. PR #29 rebased, with P10 applied.
+7. PR #24 (issue 9).
+8. One rebuild of `datasets/paper10*` (P3, decision 13).
+
+## Next steps
+
+1. Review session: go through P1-P18 and fill in every Decision block and the summary table.
+2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
+   Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
+3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
+4. Close this handoff and archive it.
+
+## Gotchas / do not repeat
+
+- The main checkout (`~/Documents/Vex-DS/vex-ds-v4`) is used by other sessions: it was switched to
+  `claude/real-app-discovery` at 14:58 on 2026-10-01. Work in this worktree
+  (`.claude/worktrees/align-with-cathrine`).
+- `claude/synth-targets` is local only (not pushed). Cathrine cannot see it until it is pushed; push
+  only when Jawed says so.
+- Do not post on PRs or issues before Jawed approves the wording.
+- Re-check the file:line references against the branch heads before acting; both sides are still
+  moving.
+
+## Relevant wiki pages and files
+
+- Ours: `wiki/decisions/2026-09-30-synth-targets.md` (decisions 1-19), `wiki/concepts/vdyn-flow.md`,
+  `wiki/decisions/2026-09-29-vdyn-rework.md` (on `claude/real-app-discovery`),
+  `handoff/archive/2026-09-29-synth-targets.md` (on `claude/synth-targets`).
+- Hers: `wiki/decisions/2026-09-29-seed-harvester.md`, `wiki/sources/2026-09-29-paper10-harvest.md`,
+  `wiki/sources/2026-10-01-safe-alternatives-run.md`, `handoff/2026-10-01-cwe-labels.md`,
+  `handoff/2026-09-29-seed-harvester.md`; schema v2 in the first comment on #12.
+- Code: `src/vexds/build/prompt.py`, `build/synth.py`, `build/writer.py`, `store/db.py`,
+  `store/progstore.py`, `spec/models.py`, `verify/probes/registry.py`, `resources/probes.yaml`
+  (ours); `spec/v2.py`, `spec/cwe.py`, `harvest/` (hers).
