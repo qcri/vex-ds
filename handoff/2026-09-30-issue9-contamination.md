@@ -1,6 +1,6 @@
 ---
 topic: seed CVE publication dates against the evaluated model's training cutoff (issue 9)
-status: blocked
+status: in-progress
 owner: claude (for jkhelif)
 created: 2026-09-30
 branch: claude/issue-9-contamination
@@ -16,31 +16,33 @@ the evaluated model's training cutoff, with the count produced by a `vexds` comm
 - Step 1 (model build and cutoff): ingested the findings of qcri/vex-ds-old#20 (branch
   `jkhelif/issue-16-contamination-provenance`, head `0d8648e9`) into `wiki/raw/issue9-contamination/`,
   and re-verified them on 2026-09-30. See `wiki/entities/qwen3.6-35b-a3b.md`.
-- Step 2 (dates), wiki part: every date of the 10 paper CVEs, fetched live 2026-10-01, in
-  `wiki/sources/2026-10-01-paper10-cve-dates.md`. 4 after the bound, 5 before, ai-prompter
-  undetermined. Not in the seeds yet.
-- Step 4 (paper), draft: `wiki/suggestions/contamination-paragraph.md`, awaiting review.
-  Not in the paper yet; its count is a hand count until step 3 exists.
+- Step 2 (dates): every date of the 10 paper CVEs fetched live 2026-10-01
+  (`wiki/sources/2026-10-01-paper10-cve-dates.md`) and recorded as `cve.date` in all 20 paper
+  seeds. The field is excluded from dumps, so seed.json is byte-identical
+  (`wiki/decisions/2026-10-01-seed-cve-date.md`).
+- Step 3 (command): `vexds report contamination`, with 5 unit tests; offline suite 145 passed.
+  Output committed in `paper/tables/contamination_{macros,table}.tex` and `contamination.json`:
+  4 after the 2026-04-16 bound, 6 on or before.
+- Step 4 (paper), draft: `wiki/suggestions/contamination-paragraph.md` uses the macros. Awaiting
+  review, and not yet in the paper (Overleaf).
 
 ## Next steps
 
-Blocked on seed schema v2 (with `advisory.dates` / `advisory.disclosed`), which a colleague is
-pushing (`origin/claude/seed-harvester`, `src/vexds/spec/v2.py`). Decided 2026-10-01 to wait for
-it instead of adding a date field to the current seed format. Once it lands:
-
-1. Fill `advisory.dates` / `advisory.disclosed` in the 10 paper seeds (both datasets) from the
-   table in `wiki/sources/2026-10-01-paper10-cve-dates.md`. The harvester fetches the same sources.
-2. Add a `vexds report` subcommand that counts seeds disclosed after a given bound
-   (`--bound 2026-04-16`) and lists the undetermined ones.
-3. Swap the hand count in `wiki/suggestions/contamination-paragraph.md` for that output, get the
-   paragraph reviewed, and put it in the paper (Overleaf).
+1. Review the paragraph; paste it and `\input{tables/contamination_macros}` into Overleaf.
+2. `make test-slow` has not been run. The change is a seed-model field, and the in-container
+   code loads the same model. Run it with fresh images once the issue-5 runs that share the
+   Docker images have finished.
+3. Push, open a PR, and tick issue #9's boxes.
+4. When seed schema v2 lands: copy `cve.date` into `advisory.disclosed`, point the report at it,
+   and retire `cve.date`.
 
 ## Gotchas / do not repeat
 
 - Do not cite the model's self-report of its cutoff (see the raw doc, section 1.4).
 - Cite the weights digest, not the Ollama tag: the tag was re-released on 2026-08-24.
 - ai-prompter's id is `AIKIDO-2026-10478`, not a CVE (issue #10). Disclosed 2026-04-15, one day
-  before the bound: undetermined, not "after".
+  before the bound, so it counts as "before" (may be in the training data).
+- A seed id like `on` parses as a YAML boolean (bit the first test run).
 
 ## Relevant wiki pages and files
 
