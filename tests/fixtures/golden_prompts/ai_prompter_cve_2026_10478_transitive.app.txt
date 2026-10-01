@@ -16,7 +16,7 @@ Sink -- the real library call that must execute:
   Prompter   (in module `ai_prompter`)
 Do NOT use any safe variant: jinja2.sandbox.SandboxedEnvironment
 
-THE APP MUST BE: an HTTP server on 127.0.0.1:9119, exposing POST /render with Content-Type text/plain; the request body is the attacker-controlled input.
+THE APP MUST BE: an HTTP server on 127.0.0.1:9119, exposing POST /render with Content-Type text/plain; the request body is the attacker-controlled input. It MUST run as `python app.py` with no arguments and start serving immediately, binding exactly port 9119 (do not choose another).
 
 TOPOLOGY -- P -> M -> L (the vulnerable call is reached transitively):
   - app.py (P) exposes the interface and passes the raw input into a

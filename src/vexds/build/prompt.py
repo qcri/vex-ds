@@ -77,6 +77,9 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "The app may still be starting when the script begins: retry connecting for up "
      "to about 8 seconds before sending anything."),
     (POC, "contract",
+     "The whole script must finish within about 15 seconds, including that wait: the "
+     "harness stops it after 20."),
+    (POC, "contract",
      "Reach the app the way the interface above describes, and use only the standard "
      "library (urllib.request, not requests)."),
     (POC, "contract",
@@ -125,18 +128,37 @@ def _interface(seed: Seed) -> str:
     return f"transport {t!r} on port {seed.synth.expected_port}"
 
 
-def _target_facts(seed: Seed) -> str:
+def _target_facts(seed: Seed, *, safe_variants: bool) -> str:
+    """The CVE, library and sink. `safe_variants` is for the app only: it is the
+    app that writes the call and must not pick a safe form of it; the PoC drives
+    an app that already exists."""
     loc = seed.cve.location
     lib = seed.library.purl.split("/")[-1]
-    safe = ", ".join(loc.safe_alternatives) or "(none listed -- never a safe variant)"
-    return textwrap.dedent(
+    text = textwrap.dedent(
         f"""\
         CVE: {seed.cve.id}   CWE: {", ".join(seed.cve.cwe)}
         Vulnerable library (installed and pinned; do NOT install it):
           {lib}=={seed.library.version}
         Sink -- the real library call that must execute:
-          {loc.fq_call}   (in module `{loc.module}`)
-        Do NOT use any safe variant: {safe}"""
+          {loc.fq_call}   (in module `{loc.module}`)"""
+    )
+    if safe_variants:
+        safe = ", ".join(loc.safe_alternatives) or "(none listed -- never a safe variant)"
+        text += f"\nDo NOT use any safe variant: {safe}"
+    return text
+
+
+def _launch_requirement(seed: Seed) -> str:
+    """How the harness starts the app. The previous prompts said this and the
+    first version of this builder dropped it: a program on any other port is
+    correct but never answers, and is rejected as not runnable. Only an http app
+    binds a port; the CLI transports say how they are invoked in `_interface`."""
+    if seed.synth.poc.transport != "http":
+        return ""
+    return (
+        "It MUST run as `python app.py` with no arguments and start serving "
+        f"immediately, binding exactly port {seed.synth.expected_port} "
+        "(do not choose another)."
     )
 
 
@@ -180,8 +202,8 @@ def _app_messages(seed: Seed) -> list[dict]:
         output = 'OUTPUT -- strict JSON: {"app_py": "<contents of app.py>"}'
 
     user = "\n\n".join([
-        _target_facts(seed),
-        f"THE APP MUST BE: {_interface(seed)}.",
+        _target_facts(seed, safe_variants=True),
+        " ".join(x for x in (f"THE APP MUST BE: {_interface(seed)}.", _launch_requirement(seed)) if x),
         topology,
         output,
     ])
@@ -200,7 +222,7 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
         f"--- {name} ---\n{content}" for name, content in sorted(app_files.items())
     )
     user = "\n\n".join([
-        _target_facts(seed),
+        _target_facts(seed, safe_variants=False),
         f"Vulnerability class: {seed.cve.exploit.kind} -> {seed.cve.exploit.expected_effect}",
         f"REACH THE APP: it is {_interface(seed)}.",
         "THE EFFECT YOU MUST CAUSE: " + effect_for(seed),

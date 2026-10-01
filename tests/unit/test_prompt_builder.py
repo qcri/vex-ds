@@ -146,3 +146,39 @@ def test_the_poc_is_told_to_wait_for_the_app():
 def test_the_app_must_survive_a_benign_request():
     _, seed = ALL[0]
     assert "benign request" in _text(build_messages(seed, TARGET_APP))
+
+
+# --------------------------------------------------------------------------
+# Launch rule, safe variants, time limit
+# --------------------------------------------------------------------------
+
+
+def test_an_http_app_is_told_how_it_is_launched_and_which_port():
+    seen = 0
+    for _, seed in ALL:
+        if seed.synth.poc.transport != "http":
+            continue
+        text = _text(build_messages(seed, TARGET_APP))
+        assert "`python app.py` with no arguments" in text
+        assert f"binding exactly port {seed.synth.expected_port}" in text
+        seen += 1
+    assert seen >= 20
+
+
+def test_a_cli_app_is_not_told_to_bind_a_port():
+    for _, seed in ALL:
+        if seed.synth.poc.transport == "http":
+            continue
+        assert "binding exactly port" not in _text(build_messages(seed, TARGET_APP))
+
+
+def test_safe_variants_are_an_app_concern_only():
+    for _, seed in ALL:
+        assert "Do NOT use any safe variant" in _text(build_messages(seed, TARGET_APP))
+        assert "safe variant" not in _text(
+            build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
+
+
+def test_the_poc_is_told_how_long_it_has():
+    _, seed = ALL[0]
+    assert "within about 15 seconds" in _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))

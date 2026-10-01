@@ -16,7 +16,7 @@ Sink -- the real library call that must execute:
   ChatWorkflow.chat   (in module `giskard.agents.workflow`)
 Do NOT use any safe variant: jinja2.sandbox.SandboxedEnvironment
 
-THE APP MUST BE: an HTTP server on 127.0.0.1:8235, exposing POST /chat with Content-Type text/plain; the request body is the attacker-controlled input.
+THE APP MUST BE: an HTTP server on 127.0.0.1:8235, exposing POST /chat with Content-Type text/plain; the request body is the attacker-controlled input. It MUST run as `python app.py` with no arguments and start serving immediately, binding exactly port 8235 (do not choose another).
 
 TOPOLOGY -- a single file app.py that imports the library directly and calls the sink on the attacker input.
 

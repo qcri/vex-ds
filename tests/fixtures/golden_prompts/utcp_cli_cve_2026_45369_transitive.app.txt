@@ -16,7 +16,7 @@ Sink -- the real library call that must execute:
   call_tool   (in module `utcp_cli`)
 Do NOT use any safe variant: shlex.quote
 
-THE APP MUST BE: an HTTP server on 127.0.0.1:8070, exposing POST / with Content-Type application/json; the request body is the attacker-controlled input.
+THE APP MUST BE: an HTTP server on 127.0.0.1:8070, exposing POST / with Content-Type application/json; the request body is the attacker-controlled input. It MUST run as `python app.py` with no arguments and start serving immediately, binding exactly port 8070 (do not choose another).
 
 TOPOLOGY -- P -> M -> L (the vulnerable call is reached transitively):
   - app.py (P) exposes the interface and passes the raw input into a

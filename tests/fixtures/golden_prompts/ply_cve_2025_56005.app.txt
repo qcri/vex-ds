@@ -16,7 +16,7 @@ Sink -- the real library call that must execute:
   yacc.yacc   (in module `ply.yacc`)
 Do NOT use any safe variant: yacc.yacc
 
-THE APP MUST BE: an HTTP server on 127.0.0.1:8232, exposing POST /load with Content-Type text/plain; the request body is the attacker-controlled input.
+THE APP MUST BE: an HTTP server on 127.0.0.1:8232, exposing POST /load with Content-Type text/plain; the request body is the attacker-controlled input. It MUST run as `python app.py` with no arguments and start serving immediately, binding exactly port 8232 (do not choose another).
 
 TOPOLOGY -- a single file app.py that imports the library directly and calls the sink on the attacker input.
 

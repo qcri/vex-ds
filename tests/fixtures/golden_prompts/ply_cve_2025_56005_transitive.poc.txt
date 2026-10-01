@@ -6,6 +6,7 @@ Rules:
 - Build the payload yourself, at run time; the app is real and unsanitized.
 - The script runs as `python poc.py`. V_dyn has ALREADY launched the app under its own coverage runner: the script is a CLIENT and MUST NOT start, restart or install the app -- doing so races the real instance and the exploit fires untraced.
 - The app may still be starting when the script begins: retry connecting for up to about 8 seconds before sending anything.
+- The whole script must finish within about 15 seconds, including that wait: the harness stops it after 20.
 - Reach the app the way the interface above describes, and use only the standard library (urllib.request, not requests).
 - Support a `--benign` flag: with it, send a harmless interaction that carries no attack, for the no-exploit baseline.
 ===USER===
@@ -14,7 +15,6 @@ Vulnerable library (installed and pinned; do NOT install it):
   ply==3.11
 Sink -- the real library call that must execute:
   yacc.yacc   (in module `ply.yacc`)
-Do NOT use any safe variant: yacc.yacc
 
 Vulnerability class: deserialization_rce -> arbitrary_code_execution
 
