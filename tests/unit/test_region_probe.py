@@ -75,6 +75,10 @@ def test_a_file_in_a_subdirectory_counts(tmp_path):
 
 
 def test_an_empty_directory_does_not_trigger(tmp_path):
+    # The stated effect is a FILE in the watched region. A bare directory (a
+    # live-run builder reached for os.makedirs) is not the effect and must not
+    # admit; the builder is steered to a file-creating payload instead (the
+    # no-spawn rule is client-only now, wiki decision 19).
     p = _probe(tmp_path)
     p.prepare(None)
     (tmp_path / "watch" / "only_a_dir").mkdir()

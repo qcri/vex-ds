@@ -74,9 +74,15 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "Do NOT produce the exploit's effect yourself -- the program is benign until a "
      "malicious input reaches the sink. The dangerous operation must be performed by "
      "the library's own code, not by anything the app or wrapper does directly."),
+    (APP, "D19",
+     "Write the sink call so the call site reads EXACTLY as the `Sink` line names it: "
+     "for a dotted name (`yaml.load`) import the module and call `yaml.load(...)`; for "
+     "a bare name (`PyJWKClient`) import that symbol (`from jwt import PyJWKClient`) and "
+     "call `PyJWKClient(...)`. Do not alias it with `as`, re-export it, or reach it "
+     "through a differently-named binding -- the verifier matches the call by that name."),
     (POC, "old",
      "Build the payload yourself, at run time; the app is real and unsanitized."),
-    (POC, "contract",
+    (POC_CLIENT, "contract",
      "The script must not create the exploit's effect itself or spawn/exec another "
      "process -- only talk to the app. Reaching the effect is the app's job; yours "
      "is to make it happen."),

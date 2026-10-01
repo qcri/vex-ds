@@ -8,6 +8,7 @@ Rules:
 - The program runs with only the pinned library and the standard library.
 - The program must also answer a benign request without crashing.
 - Do NOT produce the exploit's effect yourself -- the program is benign until a malicious input reaches the sink. The dangerous operation must be performed by the library's own code, not by anything the app or wrapper does directly.
+- Write the sink call so the call site reads EXACTLY as the `Sink` line names it: for a dotted name (`yaml.load`) import the module and call `yaml.load(...)`; for a bare name (`PyJWKClient`) import that symbol (`from jwt import PyJWKClient`) and call `PyJWKClient(...)`. Do not alias it with `as`, re-export it, or reach it through a differently-named binding -- the verifier matches the call by that name.
 ===USER===
 CVE: CVE-2026-48522   CWE: CWE-918
 Vulnerable library (installed and pinned; do NOT install it):

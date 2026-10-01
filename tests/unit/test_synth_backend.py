@@ -37,6 +37,13 @@ _SYNTH_ENV_VARS = (
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "VEXDS_SYNTH_MODEL",
+    # Cleared too: a repo-root .env (present on a machine set up for live runs)
+    # loads these at import, and the Foundry backend takes precedence, so a test
+    # that expects Azure/OpenAI/no-creds selection must control them as well.
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "ANTHROPIC_FOUNDRY_RESOURCE",
+    "VEXDS_ANTHROPIC_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
 )
 
 
