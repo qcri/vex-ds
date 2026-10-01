@@ -49,3 +49,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-09-30] ingest | model build and seed CVE dates for issue 9 (vex-ds-old PR 20) | claude
 - Added raw/issue9-contamination/ (3 files copied unchanged from PR head 0d8648e9), sources/2026-09-30-contamination-provenance, entities/qwen3.6-35b-a3b.
 - Re-verified today: the local tag loads blob f5ee307a, the Ollama registry still serves it (200), the QwenLM README gives release 2026-04-16, and the HF card states no cutoff.
+
+## [2026-10-01] ingest | dates of the 10 paper seed CVEs; draft contamination paragraph (issue 9) | claude
+- Added sources/2026-10-01-paper10-cve-dates (NVD, CVE.org, GHSA fetched live; all NVD/GHSA dates equal the 2026-09-20 values) and suggestions/contamination-paragraph.
+- Dates stay in the wiki until seed schema v2 (advisory.dates / advisory.disclosed) lands; the count then comes from a vexds command.
