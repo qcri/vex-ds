@@ -163,7 +163,7 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
     verdict = resolved = None
     if resolve and purl and version:
         from . import resolve as R
-        ranked = ground(ranked, R.public_api(purl, version), m.merged_text + "\n" + "\n".join(patches))
+        ranked = ground(ranked, R.public_api(purl, version), m.merged_text + "\n" + "\n".join(patches), own)
     ranked = reanchor(ranked, fix, own)
     if judge:
         ranked, verdict = _judge(m, category, ranked, purl, version)
@@ -180,7 +180,10 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
             reach_fn = (resolved.get("qualname") or top.name).split(".")[-1]
     prof = profile_for(category, cls["inferred_cwe"], m.cwe_ids)
     excluded = m.excluded_reason
-    disposition, gaps = _disposition(m, category, top, excluded, judged=verdict is not None)
+    # Judged only when the judge returned a ranking with the pick first; an
+    # unparseable reply leaves the heuristic order and must not upgrade it.
+    judged = bool(verdict and verdict.ranking and top and verdict.ranking[0] == top.name)
+    disposition, gaps = _disposition(m, category, top, excluded, judged=judged)
     disclosed, disclosed_by = m.disclosed()
 
     return Harvest(
@@ -216,6 +219,7 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
         resolved=resolved,
         library_reach_function=reach_fn,
         judge=None if verdict is None else {
+            "applied": judged,   # False if the reply had no usable ranking
             "model": verdict.model, "prompt_sha": verdict.prompt_sha,
             "same_model_as_synth": verdict.same_model_as_synth, "why": verdict.why,
             "ranking": verdict.ranking, "tokens_in": verdict.tokens_in,

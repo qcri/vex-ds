@@ -16,7 +16,9 @@ subprocess.*) to the library function the fix changed: a raw sink fires on every
 version, so a patch can never bind it to the CVE.
 
 Measured on 38 seeds (issue #7): baseline 23.7% top-1, improved 31.6%; an LLM
-judge given resolved signatures reaches 52.6% (not ported yet).
+judge given resolved signatures reaches 52.6%: `harvest/judge.py`, behind
+`vexds seed harvest --judge`, with `ground` (behind `--resolve`) grounding the
+candidates in the installed package first.
 """
 
 from __future__ import annotations
@@ -203,7 +205,8 @@ def import_names(pypi_name: str | None, fix: dict[str, Changed]) -> list[str]:
     return out
 
 
-def ground(ranked: list[Cand], api: list[str], haystack: str) -> list[Cand]:
+def ground(ranked: list[Cand], api: list[str], haystack: str,
+           own_modules: list[str] | None = None) -> list[Cand]:
     """Re-rank against the pinned package's real public API (from `resolve`).
 
     A candidate that is a public callable goes up (most when the advisory or
@@ -211,6 +214,12 @@ def ground(ranked: list[Cand], api: list[str], haystack: str) -> list[Cand]:
     as another ecosystem's names), except the class's canonical stdlib sinks,
     which are not the package's own. Public symbols named in the text but missed
     by the regexes are added (recall: configure_upload, call_tool, PyJWKClient).
+
+    A dotted candidate counts as public only if that exact name is in the API
+    (after dropping a leading module of the package, `yaml.load` -> `load`): a
+    matching last segment alone would make `WrongClass.load` public because the
+    package has `RightClass.load`. A bare name may match a method's last segment,
+    since it claims no class.
     """
     if not api:
         return ranked
@@ -220,9 +229,19 @@ def ground(ranked: list[Cand], api: list[str], haystack: str) -> list[Cand]:
         by_tail.setdefault(n.split(".")[-1], n)
     tokens = set(re.findall(r"[A-Za-z_]\w+", haystack))
     cands = {c.name: c for c in ranked}
+    own = set(own_modules or [])
+
+    def is_public(name: str) -> bool:
+        if name in api_set:
+            return True
+        if "." not in name:
+            return name in by_tail
+        head, rest = name.split(".", 1)
+        return head in own and rest in api_set
+
     for c in ranked:
         tail = c.name.split(".")[-1]
-        if c.name in api_set or tail in by_tail:
+        if is_public(c.name):
             c.public_api = True
             c.named_in_text = tail in tokens
         elif not c.class_sink and not c.in_fix:

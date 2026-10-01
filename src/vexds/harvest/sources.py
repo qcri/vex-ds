@@ -20,6 +20,7 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -45,11 +46,18 @@ CACHE_DIR = Path(os.environ.get("VEXDS_HARVEST_CACHE")
                  or Path(os.environ.get("TMPDIR", "/tmp")) / "vexds-harvest-cache")
 
 
+GITHUB_HOSTS = {"github.com", "api.github.com"}
+
+
 def _headers(url: str, extra: dict | None = None) -> dict:
-    """GITHUB_TOKEN (from the env, never stored) goes to github.com only."""
+    """GITHUB_TOKEN (from the env, never stored) goes to GitHub's own hosts only.
+
+    The host is parsed, not substring-matched: advisory references are
+    attacker-influenced, and `https://evil.example/github.com/...` must not get it.
+    """
     h = dict(_UA)
     tok = os.environ.get("GITHUB_TOKEN")
-    if tok and "github.com" in url:
+    if tok and (urllib.parse.urlsplit(url).hostname or "").lower() in GITHUB_HOSTS:
         h["Authorization"] = f"Bearer {tok}"
     return {**h, **(extra or {})}
 
@@ -80,6 +88,11 @@ def _day(ts: str | None) -> str | None:
     if ts and re.match(r"^\d{4}-\d{2}-\d{2}", ts):
         return ts[:10]
     return None
+
+
+def _norm(name: str | None) -> str:
+    """PyPI name normalization (PEP 503): case and -_. are not significant."""
+    return re.sub(r"[-_.]+", "-", (name or "").lower())
 
 
 def _is_semver(v: str) -> bool:
@@ -218,8 +231,14 @@ def _parse_osv(m: MultiAdvisory, rec: dict):
         m._add_alias(a)
     for aff in rec.get("affected", []):
         pkg = aff.get("package", {})
-        if pkg.get("ecosystem") == "PyPI" and not m.pypi_name:
-            m.pypi_name = pkg.get("name")
+        eco = pkg.get("ecosystem")
+        if eco and eco != "PyPI":
+            continue                    # npm, Go, ...: not this seed's versions
+        if eco == "PyPI":
+            if not m.pypi_name:
+                m.pypi_name = pkg.get("name")
+            elif _norm(pkg.get("name")) != _norm(m.pypi_name):
+                continue                # another PyPI package in the same advisory
         for rng in aff.get("ranges", []):
             ds = rng.get("database_specific") or {}
             cpe = _CPE_RE.search(ds.get("cpe", "") or "")

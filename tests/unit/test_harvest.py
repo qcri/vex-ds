@@ -178,3 +178,83 @@ def test_unknown_advisory_is_not_buildable(monkeypatch, tmp_path):
     assert "no publication date found" in path.read_text()
     _, res = emit_v2.write(h, tmp_path / "v2")
     assert not res["valid"]                                     # v2 invents nothing
+
+
+# ------------------------------------------------------------------ PR #27 review fixes
+
+def test_github_token_only_goes_to_github_hosts(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "t0ken")
+    assert sources._headers("https://api.github.com/advisories?cve_id=x")["Authorization"] == "Bearer t0ken"
+    assert sources._headers("https://github.com/o/r/commit/abc.patch")["Authorization"] == "Bearer t0ken"
+    for evil in ("https://evil.example/github.com/o/r/commit/abc", "https://github.com.evil.example/x"):
+        assert "Authorization" not in sources._headers(evil)
+
+
+def test_vexds_seed_validate_exits_non_zero_for_an_invalid_seed(tmp_path):
+    from click.testing import CliRunner
+    from vexds.cli import main
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("seed_id: x\n")
+    result = CliRunner().invoke(main, ["seed", "validate", str(bad)])
+    assert result.exit_code == 1, result.output
+
+
+def test_ground_matches_qualified_names_exactly():
+    ranked = [capi.Cand("WrongClass.load"), capi.Cand("yaml.load"), capi.Cand("load")]
+    out = {c.name: c for c in capi.ground(ranked, ["RightClass", "RightClass.load", "load"], "", ["yaml"])}
+    assert not out["WrongClass.load"].public_api and out["WrongClass.load"].unresolved
+    assert out["yaml.load"].public_api               # module prefix of the package dropped
+    assert out["load"].public_api                    # a bare name claims no class
+
+
+def test_cwes_spanning_two_classes_give_no_single_class():
+    from vexds.harvest.classify import infer
+    r = infer("", ["CWE-502", "CWE-78"])
+    assert r["category"] is None and r["ambiguous_categories"] == ["deserialization", "taint_style"]
+
+
+def test_an_unusable_judge_reply_is_not_applied(offline, monkeypatch):
+    from vexds.harvest import judge, resolve
+    monkeypatch.setattr(resolve, "public_api", lambda purl, version: [])
+    monkeypatch.setattr(resolve, "signature", lambda purl, version, name: None)
+    monkeypatch.setattr(resolve, "resolve", lambda purl, version, name: {"found": False})
+    monkeypatch.setattr(judge, "rank", lambda *a, **k: judge.Verdict([], "", "m", "sha", False))
+    h = harvest(CVE, use_cache=False, judge=True)
+    assert h.judge is not None and h.judge["applied"] is False
+
+
+def test_osv_versions_come_only_from_the_target_pypi_package():
+    m = sources.MultiAdvisory(vuln_id=CVE)
+    sources._parse_osv(m, {"id": CVE, "affected": [
+        {"package": {"ecosystem": "npm", "name": "demolib"}, "versions": ["9.9.9"]},
+        {"package": {"ecosystem": "PyPI", "name": "Demo_Lib"}, "versions": ["1.0.0", "1.1.0"]},
+        {"package": {"ecosystem": "PyPI", "name": "otherlib"}, "versions": ["8.0.0"]},
+    ]})
+    assert m.pypi_name == "Demo_Lib" and m.last_affected == "1.1.0"
+
+
+@pytest.mark.parametrize("transport, extra, ok", [
+    ("argv", {"argv_template": ["--x"]}, False),
+    ("argv", {"argv_template": ["--x", "{payload}"]}, True),
+    ("file", {}, False),
+    ("file", {"argv_template": ["{payload_path}"]}, True),
+    ("file", {"env_var": "INPUT"}, True),
+])
+def test_v2_cli_transports_must_deliver_the_payload(transport, extra, ok):
+    from vexds.spec.v2 import PocFile
+    make = lambda: PocFile(seed_id="s", transport=transport, unverified=["payload"], **extra)  # noqa: E731
+    if ok:
+        make()
+    else:
+        with pytest.raises(ValidationError, match="requires"):
+            make()
+
+
+def test_v2_empty_justifications_means_none(offline):
+    h = harvest(CVE, use_cache=False)
+    seed_dir, _ = emit_v2.write(h, offline / "v2")
+    mut = yaml.safe_load((seed_dir / "mutation.yaml").read_text())
+    mut["justifications"] = []
+    mut.pop("skip", None)
+    (seed_dir / "mutation.yaml").write_text(yaml.safe_dump(mut))
+    assert SeedBundle.load(seed_dir).justifications == []

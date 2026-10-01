@@ -14,7 +14,14 @@ and `tools/enrich/capi_resolve.py`; the probe scripts are kept close to the
 originals, which were hardened against lazy imports, optional extras that raise
 and CLI modules that call sys.exit at import. Venvs are cached under
 $VEXDS_RESOLVE_CACHE (default ~/.cache/vexds-seedmin, the old tools' cache, so
-their venvs are reused). Nothing here runs library code beyond importing it.
+their venvs are reused).
+
+SECURITY: this runs untrusted code on the host, as the invoking user. Installing
+a package can run its build scripts, and the probes import it, which runs its
+module code; the packages are, by construction, versions with known
+vulnerabilities, chosen from advisory data. A venv isolates dependencies, not
+code. Use `--resolve` only on a machine where that is acceptable, until the
+probes run inside the project's Docker sandbox (follow-up to PR #27).
 """
 
 from __future__ import annotations

@@ -31,7 +31,8 @@ def harvest_main(argv: list[str] | None = None) -> int:
                     help="write seeds only for ids the selection gate finds eligible")
     ap.add_argument("--resolve", action="store_true",
                     help="install each pinned library (cached venvs, $VEXDS_RESOLVE_CACHE) and ground the "
-                         "c.api candidates in its real public API; slow on first use")
+                         "c.api candidates in its real public API; slow on first use. WARNING: installs and "
+                         "imports known-vulnerable packages on this host, which runs their code; not sandboxed")
     ap.add_argument("--judge", action="store_true",
                     help="re-rank c.api candidates with the LLM judge ($VEXDS_RECON_MODEL; implies --resolve)")
     a = ap.parse_args(argv)

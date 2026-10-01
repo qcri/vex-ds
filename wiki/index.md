@@ -27,7 +27,7 @@ _none yet_
 - [dataset-layout](suggestions/dataset-layout.md) - built datasets named by lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`), code beside its sample.json, no duplicated build files (superseded: decided 2026-09-28)
 
 ## Open issues
-- **Harvester c.api pick is weak** (3/10 exact on the paper CVEs). Port the LLM judge and seedmin's resolver; see the paper10-harvest source page.
+- **Harvester c.api accuracy** (3/10 exact on the paper CVEs; with `--judge`, 2/10 exact but mostly the right function or class in another form). Settle what counts as a match (class vs method, alias vs full path) and re-measure; `--resolve` and `--judge` still need offline tests; `--resolve` is not sandboxed. See the paper10-harvest source page.
 - **Paper-10 rerun gaps** (see the rerun source page): banks' `litellm==1.51.1` is gone from PyPI; ply rejected 5/5 (role not diagnosed); utcp-cli wrapper shape unmatched by mutators; terminal-controller *transitive* seed lacks `safe_alternatives` for VCNP (the direct seed has it). pyjwt direct: 4 `alias_imports` variants fail V_dyn.
 - **v3's Docker verify runs stale code.** In the vex-ds-v3 checkout, the cached `vexds-harness:base-py3.11` image (about two months old) predates the current seed model. Verifying the pyyaml transitive fixture fails in-container with `Seed synth.prompt_template: Input should be a valid string`. Fix in v3: `docker rmi vexds-harness:base-py3.11` and its `vexds-cve:*_py3_11` images, then rebuild. v4 is unaffected because its tags are versioned.
 - Not split yet: `build/mutate.py` and `store/db.py`. No dataset `MANIFEST.json` yet. See the src-layout decision.

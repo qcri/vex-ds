@@ -31,16 +31,23 @@ seeds nothing can build.
 | `tools/cve2seed/build.py`, `emit.py`, `model.py`, `tools/enrich/to_seed.py` | `harvest/emit_legacy.py` |
 | `tools/seedschema/v2/models.py`, `validate.py`, `from_draft.py` | `spec/v2.py`, `harvest/emit_v2.py`, `harvest/cli.py` |
 
-Not ported yet: `tools/seedmin/` (PoC extraction, recon, verification), the LLM c.api judge
-(`capi_llm*.py`, which needs seedmin's resolver), `capi_resolve.py`, and the crawl, funnel,
-slurm and shortlist scripts.
+Also ported, after the first commit: `tools/seedmin/resolve.py`, `callshape.py` and
+`tools/enrich/capi_resolve.py` as `harvest/resolve.py` plus `capi.ground` (`--resolve`), and
+`tools/enrich/capi_llm2.py` as `harvest/judge.py` (`--judge`).
+
+Not ported yet: the rest of `tools/seedmin/` (PoC extraction, recon, verification), and the
+crawl, funnel, slurm and shortlist scripts.
+
+`--resolve` installs and imports known-vulnerable packages on the host, which runs their
+code; moving its probes into the Docker sandbox is a follow-up.
 
 ## Behaviour
 
 - **One record, two writers.** `harvest.facts.harvest()` returns a `Harvest`; `emit_legacy`
   and `emit_v2` only format it, so the two outputs cannot disagree on a fact.
-- **Nothing harvested is final.** Legacy: every harvested value carries an inline
-  `# NEEDS_HUMAN: AUTO-FILLED(harvest): … VERIFY` comment, and the fields no harvester fills
+- **Nothing harvested is final.** Legacy: every value the harvester chose or inferred carries
+  an inline `# NEEDS_HUMAN: AUTO-FILLED(harvest): … VERIFY` comment (facts copied verbatim
+  from the advisories, such as the CVE id, CWEs, link and dates, do not), and the fields no harvester fills
   (synth prompt, PoC, sink_recipe) carry type-legal placeholders, so the draft still loads.
   v2: harvested values go in `provenance`, the [llm] fields in `unverified`, so no harvested
   v2 seed is buildable as written.

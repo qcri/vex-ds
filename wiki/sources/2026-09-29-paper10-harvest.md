@@ -42,7 +42,21 @@ date are mostly right; the c.api pick is the weak part (3/10 exact).** Output wa
 
 This matches the deterministic rankers' accuracy measured on 38 seeds in issue #7 (baseline
 23.7%, improved 31.6% top-1). The same issue measured an LLM judge given the resolved
-signatures at 52.6%; porting it (with seedmin's resolver) is the next step.
+signatures at 52.6%. (This table is the baseline, before `--resolve` and `--judge`; see below.)
+
+## With `--resolve` and `--judge` (2026-09-29 and 2026-10-01)
+
+- `--resolve` (grounding in the installed package): exact top-1 still 3/10, but the junk picks
+  became real public APIs: banks `Prompt`, PyJWT `PyJWS.decode`, utcp-cli `CliCallTemplate.json`.
+- `--judge` (Opus 4.6 on Foundry; the same model as SYNTH, which schema v2's separation rule
+  does not allow): exact top-1 2/10, but most picks are the right function or class in another
+  form: PyYAML `full_load` (seed `yaml.load`; the advisory names `full_load`), ply `yacc`
+  (`yacc.yacc`), PyJWT `PyJWKClient.get_signing_key_from_jwt` (`PyJWKClient`), banks `Prompt`
+  (`Prompt.text`), snorkel `BaseLabeler.load` (`LabelModel.load`). Real misses: monai
+  (`list_data_collate` vs `algo_from_pickle`) and utcp-cli (`CliCallTemplate.json` vs
+  `asyncio.create_subprocess_exec`). About 7.2k input and 0.7k output tokens for all 10.
+- So exact match understates it; a fair score needs an agreed rule for what counts as the same
+  c.api (class vs method, alias vs full path).
 
 ## Other observations
 

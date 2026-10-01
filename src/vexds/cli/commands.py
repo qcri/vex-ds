@@ -83,9 +83,13 @@ def _passthrough(name: str, target: str, help_text: str, prog: str) -> click.Com
         old = sys.argv[0]
         sys.argv[0] = prog  # argparse uses it as the usage prefix
         try:
-            fn(list(args) + fixed)
+            rc = fn(list(args) + fixed)
         finally:
             sys.argv[0] = old
+        # A module's main() may return an exit status (e.g. `vexds seed validate`
+        # returns 1 for invalid seeds); pass it on so scripts and CI can see it.
+        if isinstance(rc, int) and rc != 0:
+            raise SystemExit(rc)
 
     return cmd
 

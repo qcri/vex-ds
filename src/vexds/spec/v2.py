@@ -249,8 +249,11 @@ class PocFile(_File):
             raise ValueError("payload must reference the canary as {canary}")
         if self.transport == "http" and self.http is None:
             raise ValueError("transport: http requires the http block")
-        if self.transport == "argv" and not self.argv_template:
-            raise ValueError("transport: argv requires argv_template")
+        argv = " ".join(self.argv_template)
+        if self.transport == "argv" and not ("{payload}" in argv or "{payload_path}" in argv):
+            raise ValueError("transport: argv requires an argv_template that passes {payload} or {payload_path}")
+        if self.transport == "file" and not ("{payload_path}" in argv or self.env_var):
+            raise ValueError("transport: file requires {payload_path} in argv_template, or env_var")
         if self.transport == "env" and not self.env_var:
             raise ValueError("transport: env requires env_var")
         return self
@@ -352,7 +355,9 @@ class SeedBundle(BaseModel):
 
     @property
     def justifications(self) -> list[str]:
-        js = self.mutation.justifications or registered(self.seed.category)
+        # None = every registered transformer; an explicit [] means none.
+        js = (registered(self.seed.category) if self.mutation.justifications is None
+              else self.mutation.justifications)
         return [j for j in js if j not in self.mutation.skip]
 
     @property

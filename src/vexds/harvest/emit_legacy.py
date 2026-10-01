@@ -1,9 +1,12 @@
 """Harvest -> a draft seed in the current single-file format (`vexds.spec.models.Seed`).
 
-Every value the harvester filled in is still flagged with an inline
-`# NEEDS_HUMAN:` comment saying where it came from, so a person checks it before
-the seed is built; the fields no harvester can fill (synth prompt, PoC,
-sink_recipe) carry a type-legal placeholder and the same flag. The V-gate stays
+Every value the harvester chose or inferred (version pin, class, c.api,
+module, safe alternatives, exploit details, reach function) is flagged with an
+inline `# NEEDS_HUMAN:` comment saying where it came from, so a person checks it
+before the seed is built; the fields no harvester can fill (synth prompt, PoC,
+sink_recipe) carry a type-legal placeholder and the same flag. Facts copied
+verbatim from the advisories (the CVE id, its CWEs, the advisory link, the
+publication dates) are not flagged. The V-gate stays
 the only arbiter of admission. Ported from qcri/vex-ds `tools/cve2seed/` and
 `tools/enrich/to_seed.py`.
 

@@ -68,8 +68,12 @@ def infer(text: str, reported_cwes: list[str]) -> dict:
     inferred_cwe = evidence[0][1] if evidence else None
 
     specific_unsupported = [c for c in reported_cwes if c not in GENERIC_CWES and c not in cat_map]
-    if reported_cats:
-        category, prose_allowed = sorted(reported_cats)[0], True
+    if len(reported_cats) > 1:
+        # CWEs spanning two classes: no single class, as in spec.v2.derive_category.
+        # Picking one would mark the CVE eligible while its v2 seed fails to validate.
+        category, prose_allowed = None, True
+    elif reported_cats:
+        category, prose_allowed = next(iter(reported_cats)), True
     elif not specific_unsupported:
         category, prose_allowed = inferred_cat, True    # generic/empty labels: prose rescues
     else:
@@ -82,8 +86,9 @@ def infer(text: str, reported_cwes: list[str]) -> dict:
         "inferred_cwe": inferred_cwe if prose_allowed else None,
         "evidence": [f"{cat}/{cwe} <- /{pat}/" for cat, cwe, pat in evidence],
         "category": category,
-        "category_from": ("reported CWE" if reported_cats
+        "category_from": ("reported CWE" if len(reported_cats) == 1
                           else "advisory prose" if category else None),
+        "ambiguous_categories": sorted(reported_cats) if len(reported_cats) > 1 else [],
         "specific_unsupported_cwes": specific_unsupported,
         "agreement": (not reported_cats or inferred_cat in reported_cats or inferred_cat is None),
     }
