@@ -22,12 +22,13 @@ obfuscation. Tags like `[B2]` and `(7)` are stable handles for questions.
         ▼
  [A] vexds build / vexds run          (build/run.py · cli/__init__.py)
         ├─► [S] open_sandbox()  → per-CVE image (pinned lib + coverage + vexds, tag *-v<IMAGE_VERSION>)
-        ├─► [B] get (app.py, PoC body)                       -- 4 routes, §1
+        ├─► [B] get (app, poc.py)                            -- app, then PoC given that app, §1
         ├─► [V] verify(app.py, expect_affected=True)         -- §2, §3
-        │        not admitted → rejected/ (B1 retries)   admitted ↓
-        ├─► progstore.write_shared → <out>/<seed>/shared/poc.txt   ◄── ONE PoC per seed
-        ├─► [M] each mutation → verify(mutant, expect_affected=False)   SAME poc.body
-        ├─► [O] each obfuscation of affected + mutants → verify(parent's expectation)  SAME poc.body
+        │        rejected → blamed on app or PoC, only that one regenerated; archived in rejected/
+        │        admitted ↓
+        ├─► progstore.write_shared → <out>/<seed>/shared/poc.py   ◄── ONE PoC script per seed
+        ├─► [M] each mutation → verify(mutant, expect_affected=False)   SAME poc.py
+        ├─► [O] each obfuscation of affected + mutants → verify(parent's expectation)  SAME poc.py
         └─► [W] writer.py → sample.json    [D] store/db.py → vexds.db
 ```
 
@@ -95,21 +96,35 @@ container-private.
 ```
  (1) write _vexds_runner.py (_COVERAGE_RUNNER, a string in dyn.py)
  (2) delete stale side_effect_path
- (3) read poc.body; transport = _delivery_declaration(seed); nonce = secrets.token_hex(8)
+ (3) role = poc_role(seed): "client" (http) or "builder" (stdin/argv/file/env)
+     nonce = secrets.token_hex(8); poc.body is read only as the fallback for a program with
+     no poc.py script
  (4) resolve the seed's PROBES (registry, §6) and prepare() each, before the launch:
        fs_marker / ssrf_canary_hit → delete a stale side_effect_path
        ssrf_canary_hit            → canary HTTP on 127.0.0.1:<v_dyn.canary_port>; any hit
                                     writes the marker
+ (3') BUILDER role only: run poc.py BEFORE the app exists, through the audit runner (below).
+     stdout (raw bytes) is the payload; stderr -> poc.stderr. Cap 10 s / 1 MiB. A crash, a
+     timeout or no output gives an EMPTY payload and the app still launches (the failure is
+     the PoC's). Status in poc.build.json, payload in poc.payload.
  (5) env: VEXDS_APP_PATH, VEXDS_TRACE_PATH, VEXDS_LOCATION_FILE_SUB/FUNC, VEXDS_LIBREACH_FILE_SUB/FUNC
-     CLI: VEXDS_APP_ARGV ({payload}/{payload_path}), env_var, poc.input, stdin pipe
+     CLI: VEXDS_APP_ARGV ({payload}/{payload_path}), env_var, poc.input, stdin pipe; the
+     payload bytes come from (3'). argv and env need UTF-8 without NUL, else the payload is
+     empty there; stdin and the file take any bytes
  (6) http: wait port free → launch runner in its own process group
        runner: coverage.start → runpy(app.py,"__main__"); on exit or SIGTERM _emit() writes
        _vexds_trace.json {location_reached, app_started, library_file_reached,
        library_function_reached (site-packages/<pkg>/ only)}
      http: wait_for_port(expected_port, 8 s) → port_up
  (5b) stdin → write, close (LAUNCH WIRING: the pipe is V_dyn's own, like argv/env/file)
- (7) deliver, ONE path: run the poc.py CLIENT (cap min(timeout_seconds, 20) s)
-       script = the app's own poc.py (app: seeds) else _GENERATED_POC_CLIENT
+ (7) CLIENT role only: run the poc.py client AFTER launch (cap min(timeout_seconds, 20) s)
+       script = any poc.py already in the workdir (synthesized, or an app: fixture's own),
+                else _GENERATED_POC_CLIENT
+       EVERY poc.py run, client or builder, goes through _vexds_poc_runner.py
+       (_POC_AUDIT_RUNNER): sys.addaudithook records a write-mode open, a spawn/exec/fork,
+       a rename/remove/mkdir/link/truncate, a shutil copy/move/remove or a ctypes.dlopen
+       into _vexds_poc_trace.jsonl, one line each, the moment it happens. Only the PoC is
+       hooked, never the app. Network I/O, reading and printing are never flagged.
        env: VEXDS_POC_SPEC (transport/method/path/content_type/port), VEXDS_POC_BODY,
             VEXDS_POC_PORT_UP, VEXDS_NONCE
        generated client: http → one urllib request, 3 s, response read (64 KiB cap);
@@ -187,6 +202,9 @@ seed from a catalogue. Design point 4 of 5; design page [[vdyn-probes]], decisio
                             ProbeContext: seed/spec/workdir/nonce + the run's observations
 ```
 
+**Six probes** (the table below is the original four; `fs_region` and `poc_client` were added
+2026-10-01, see the updates under it).
+
 **Four probes, deliberately.**
 
 | probe | family | observes | implementation |
@@ -195,6 +213,19 @@ seed from a catalogue. Design point 4 of 5; design page [[vdyn-probes]], decisio
 | `ssrf_canary_hit` | access_control | network | `probes/net.py::CanaryHttpHitProbe` (a `fs_marker` that also stands up the canary) |
 | `runnable` | liveness | process | `probes/generic.py::AppStartedProbe` |
 | `library_reach` | attribution | coverage | `probes/generic.py::LibraryReachProbe` |
+
+**Update 2026-10-01, branch `claude/synth-targets`: the PoC is watched, not scanned.** A sixth
+probe, `poc_client` (`probes/generic.py::PocClientProbe`, family attribution, observes process),
+has the `attribution` role: decisive on the AFFECTED direction only, because a not_affected
+verdict judges the app, not the script. It reads `_vexds_poc_trace.jsonl`, which the audit
+runner in step (7) writes. Triggered means the script stayed a client; `measured=false` when
+the runner left no trace, which can only reject. The reason: the effect probe reads a
+filesystem the script and the app share and cannot tell who wrote a file, so a script that
+wrote the file itself would look like a successful exploit. `build/run.py::blame` sends a
+flagged script back to the PoC. A static scan was rejected because it is evaded by
+`exec("imp"+"ort os; ...")`; the audit hook sees the call at run time. A write through
+native code is invisible to it, so loading native code is flagged instead. Decision 16 of
+[[2026-09-30-synth-targets]].
 
 **Update 2026-09-30, branch `claude/synth-targets`: the filesystem witness is now a watched
 directory.** A fifth probe, `fs_region` (`probes/fs.py::DirNewFileProbe`, family integrity,
