@@ -208,11 +208,6 @@ class Sink(_Strict):
         return self
 
 
-class Exploit(_Strict):
-    kind: str
-    effect: str
-
-
 class SeedFile(_File):
     LLM_FIELDS: ClassVar[tuple[str, ...]] = ("sink.module", "sink.fq_call", "sink.safe_alternatives",
                                              "sink.safe_alternatives_note")
@@ -222,7 +217,8 @@ class SeedFile(_File):
     advisory: Advisory
     category: Category                  # [derived] cached; must equal cls(advisory.cwe)
     sink: Sink
-    exploit: Exploit
+    # No `exploit` block (#19): readable labels come from MITRE's catalogues
+    # (vexds.spec.cwe), keyed by advisory.cwe.
 
     @model_validator(mode="after")
     def _category_is_derived(self):

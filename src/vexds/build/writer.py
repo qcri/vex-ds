@@ -209,7 +209,6 @@ def make_sample(
         {
             "kind": "script",
             "payload_uri": _sha(poc_py),
-            "expected_effect": seed.cve.exploit.expected_effect,
         }
         if poc_py is not None
         else None

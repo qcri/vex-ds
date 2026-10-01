@@ -185,6 +185,24 @@ def verified_recipe(seed: Seed) -> str | None:
     return None
 
 
+def weakness_line(cwes: list[str]) -> str:
+    """MITRE's name and CAPEC attack patterns for the CVE's CWEs, e.g.
+    'CWE-918 Server-Side Request Forgery (SSRF); attack patterns: CAPEC-664 Server
+    Side Request Forgery'. Replaces the hand-written exploit kind/effect (#19)."""
+    from vexds.harvest.classify import GENERIC_CWES
+    from vexds.spec.cwe import labels
+    # A catch-all CWE (CWE-20 lists 51 attack patterns, from buffer overflows to
+    # SSI injection) only misleads when a specific one is also given.
+    specific = [c for c in cwes if c not in GENERIC_CWES]
+    parts = []
+    for w in labels(specific or cwes)["weaknesses"]:
+        if "name" not in w:
+            continue                                   # a CWE category, not a weakness
+        caps = ", ".join(f"{c['id']} {c['name']}" for c in w["capec"][:3])
+        parts.append(f"{w['id']} {w['name']}" + (f"; attack patterns: {caps}" if caps else ""))
+    return " | ".join(parts) or ", ".join(cwes)
+
+
 def _target_facts(seed: Seed, *, for_app: bool) -> str:
     """The CVE, library and sink. The call form (a verified recipe) and the safe
     forms to avoid are for the app only: it is the app that writes the call and
@@ -308,7 +326,7 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
         )
     user = "\n\n".join([
         _target_facts(seed, for_app=False),
-        f"Vulnerability class: {seed.cve.exploit.kind} -> {seed.cve.exploit.expected_effect}",
+        "Weakness: " + weakness_line(seed.cve.cwe),
         reach,
         "THE EFFECT YOU MUST CAUSE: " + effect_for(seed),
         _time_limit(seed, client=client),
