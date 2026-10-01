@@ -19,7 +19,7 @@ from vexds.store import progstore as progstore
 from vexds.sandbox.docker import docker_available
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.sandbox import open_sandbox
-from vexds.build.synth import SynthOutput
+from vexds.build.synth import SynthResult, TargetProvenance
 from vexds.verify import (
     VDynResult,
     VSpecResult,
@@ -185,18 +185,38 @@ def test_cli_mutate_records_specific_transform_id(tmp_path, monkeypatch):
     app_py = (EXAMPLE / "app.py").read_text()
     poc_body = (EXAMPLE / "poc.body").read_text()
 
-    monkeypatch.setattr(
-        climod,
-        "run_synth",
-        lambda s: SynthOutput(
-            app_py=app_py,
-            poc_body=poc_body,
-            model="hand-crafted",
-            prompt_id="rho_syn_v1",
-            raw_response="",
-            backend=None,
-        ),
+    # The PoC is a script V_dyn runs as a client (poc-form). This one delivers the
+    # hand-crafted payload to the seed's endpoint, waiting for the app to bind.
+    poc_py = (
+        "import sys, time, urllib.error, urllib.request\n"
+        f"URL = 'http://127.0.0.1:{seed.synth.expected_port}{seed.synth.poc.path}'\n"
+        f"PAYLOAD = {poc_body!r}\n"
+        "data = b'' if '--benign' in sys.argv else PAYLOAD.encode()\n"
+        "deadline = time.time() + 8\n"
+        "while True:\n"
+        "    try:\n"
+        "        req = urllib.request.Request(URL, data=data, method='POST',\n"
+        f"            headers={{'Content-Type': {seed.synth.poc.content_type!r}}})\n"
+        "        urllib.request.urlopen(req, timeout=3).read()\n"
+        "        break\n"
+        "    except urllib.error.HTTPError:\n"
+        "        break\n"
+        "    except Exception:\n"
+        "        if time.time() > deadline:\n"
+        "            break\n"
+        "        time.sleep(0.3)\n"
     )
+
+    def fake_synthesize(seed, target, given=None, **_):
+        if target == "app":
+            return SynthResult(
+                app_files={"app.py": app_py},
+                per_target={"app": TargetProvenance("rho_app_v1", "hand-crafted")})
+        return SynthResult(
+            poc_py=poc_py,
+            per_target={"poc": TargetProvenance("rho_poc_v1", "hand-crafted")})
+
+    monkeypatch.setattr(climod, "synthesize", fake_synthesize)
 
     conn = dbmod.connect(tmp_path / "vexds.db")
     recorder = dbmod.Recorder(conn, tmp_path)

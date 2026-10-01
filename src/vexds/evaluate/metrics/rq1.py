@@ -77,8 +77,13 @@ def main(argv: list[str] | None = None) -> None:
         status = st["status"]
         just = st.get("justification")
         held = prov.get("held_out", False)
-        models.add(prov.get("synth_model"))
-        prompt_ids.add(prov.get("synth_prompt_id"))
+        # Two shapes: the nested per-target `synth` map (current) and the flat
+        # synth_model / synth_prompt_id the first committed datasets carry.
+        entries = list((prov.get("synth") or {}).values()) or [
+            {"model": prov.get("synth_model"), "prompt_id": prov.get("synth_prompt_id")}]
+        for entry in entries:
+            models.add(entry.get("model"))
+            prompt_ids.add(entry.get("prompt_id"))
         # A disagreement sample carries no admitted label: status is
         # under_investigation and provenance.disagreement lists the dissenting
         # oracle(s). These are the same condition, so count once (an earlier

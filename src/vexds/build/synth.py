@@ -395,3 +395,274 @@ def run_synth(
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
     )
+
+
+# ===========================================================================
+# Two-target synthesis (wiki/decisions/2026-09-30-synth-targets.md)
+#
+# Everything above this line is the previous single-call synthesizer. The
+# pipeline no longer calls it; it stays only until the user signs off on
+# removing it (see the handoff). Everything below is what the pipeline uses:
+# `synthesize(seed, target)` makes ONE model call for ONE target, with the
+# prompt built from the seed's structured fields (build/prompt.py).
+# ===========================================================================
+
+import ast  # noqa: E402
+from dataclasses import field  # noqa: E402
+from typing import Mapping  # noqa: E402
+
+from vexds.build.prompt import TARGET_APP, TARGET_POC, TARGETS, build_messages  # noqa: E402
+
+PROMPT_IDS = {TARGET_APP: "rho_app_v1", TARGET_POC: "rho_poc_v1"}
+
+#: Largest app file sent to the PoC prompt, in bytes. A larger file is almost
+#: certainly not source the exploit needs to read.
+_MAX_APP_FILE_BYTES = 64 * 1024
+
+
+@dataclass
+class TargetProvenance:
+    """How ONE target of a sample was produced.
+
+    `prompt_id` and `model` are what `sample.json` records (decision 6). A target
+    that no model wrote in this run is a plain marker, never a fake model call:
+    `staged` (a committed fixture) or `reused` (copied from an older dataset,
+    named in `origin`). `backend` and the token counts are for the build's own
+    metrics and the DB run row; they are not written to the sample.
+    """
+
+    prompt_id: str
+    model: str | None
+    backend: str | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    origin: str | None = None
+
+    @classmethod
+    def staged(cls) -> "TargetProvenance":
+        return cls(prompt_id="staged", model=None, backend="staged")
+
+    @classmethod
+    def reused(cls, origin: str) -> "TargetProvenance":
+        return cls(prompt_id="reused", model=None, backend="reused", origin=origin)
+
+    def to_sample(self) -> dict:
+        d: dict = {"prompt_id": self.prompt_id, "model": self.model}
+        if self.origin:
+            d["from"] = self.origin
+        return d
+
+
+@dataclass
+class SynthResult:
+    """What synthesis produced for a seed: the app, the PoC, or both.
+
+    `app_files` is every file of the app (relative path -> source), `app.py`
+    always among them. The PoC is `poc_py`, a script V_dyn runs as a client. A
+    plain payload string (`poc_body`) exists only for programs built before the
+    PoC was a script, and for the generated-client fallback.
+    """
+
+    app_files: dict[str, str] | None = None
+    poc_py: str | None = None
+    poc_body: str | None = None
+    per_target: dict[str, TargetProvenance] = field(default_factory=dict)
+    raw_responses: dict[str, str] = field(default_factory=dict)
+
+    # -- the shape the rest of the pipeline already consumes -----------------
+    @property
+    def app_py(self) -> str:
+        if not self.app_files or "app.py" not in self.app_files:
+            raise ValueError("this SynthResult has no app.py")
+        return self.app_files["app.py"]
+
+    @property
+    def targets(self) -> frozenset[str]:
+        return frozenset(self.per_target)
+
+    @property
+    def poc_text(self) -> str | None:
+        """The text that identifies the PoC: the script, else the old payload."""
+        return self.poc_py if self.poc_py is not None else self.poc_body
+
+    @property
+    def poc_kind(self) -> str | None:
+        if self.poc_py is not None:
+            return "script"
+        return "http_request" if self.poc_body is not None else None
+
+    def _first(self, attr: str):
+        for t in (TARGET_APP, TARGET_POC):
+            tp = self.per_target.get(t)
+            if tp is not None and getattr(tp, attr) is not None:
+                return getattr(tp, attr)
+        return None
+
+    @property
+    def model(self) -> str | None:
+        """The DB run row records one model/backend: the app target's, else the
+        PoC's. The per-target values live in `provenance()`."""
+        return self._first("model")
+
+    @property
+    def backend(self) -> str | None:
+        return self._first("backend")
+
+    def provenance(self) -> dict[str, dict]:
+        """The `synth` map written to `sample.json` (decision 4)."""
+        return {t: tp.to_sample() for t, tp in self.per_target.items()}
+
+    def tokens(self, target: str) -> tuple[int, int]:
+        tp = self.per_target.get(target)
+        return (tp.prompt_tokens or 0, tp.completion_tokens or 0) if tp else (0, 0)
+
+    def with_poc(self, poc: "SynthResult") -> "SynthResult":
+        """This app joined with a separately generated PoC."""
+        return SynthResult(
+            app_files=self.app_files,
+            poc_py=poc.poc_py,
+            poc_body=poc.poc_body,
+            per_target={**self.per_target, **poc.per_target},
+            raw_responses={**self.raw_responses, **poc.raw_responses},
+        )
+
+
+def read_app_dir(app_dir: Path) -> dict[str, str]:
+    """Read an app's source files for the PoC prompt.
+
+    Only Python source: the PoC needs the endpoint, the body handling and the
+    sink call, not build inputs. The exploit scripts themselves and the closure
+    lock file are skipped, so a PoC is never shown another PoC.
+    """
+    from vexds.store.progstore import POC_SCRIPTS, _BUILD_INPUTS
+
+    app_dir = Path(app_dir)
+    out: dict[str, str] = {}
+    for p in sorted(app_dir.rglob("*.py")):
+        rel = p.relative_to(app_dir)
+        if "__pycache__" in rel.parts or p.name in POC_SCRIPTS or p.name in _BUILD_INPUTS:
+            continue
+        if p.stat().st_size > _MAX_APP_FILE_BYTES:
+            continue
+        try:
+            out[rel.as_posix()] = p.read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+    if "app.py" not in out:
+        raise ValueError(f"no app.py found under {app_dir}")
+    return out
+
+
+def _chat(messages: list[dict], model: str | None) -> tuple[str, str, str, int | None, int | None]:
+    """One model call. Returns (raw text, backend, model id, prompt tokens,
+    completion tokens). The same two backends as `run_synth`."""
+    client, backend, default_id = _client()
+    target_id = model or default_id
+    if not target_id:
+        raise RuntimeError(
+            "No model/deployment id available for Synth. For Azure, set "
+            "AZURE_OPENAI_DEPLOYMENT in .env or pass `model=`; for OpenAI, set "
+            "VEXDS_SYNTH_MODEL in .env or pass `model=`."
+        )
+    if backend == "anthropic_foundry":
+        system = next(m["content"] for m in messages if m["role"] == "system")
+        user = next(m["content"] for m in messages if m["role"] == "user")
+        resp = client.messages.create(
+            model=target_id, max_tokens=8000, system=system,
+            messages=[{"role": "user", "content": user}],
+        )
+        raw = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
+        usage = getattr(resp, "usage", None)
+        return (raw, backend, target_id,
+                getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None))
+    resp = client.chat.completions.create(model=target_id, messages=messages, temperature=0.2)
+    raw = resp.choices[0].message.content or ""
+    usage = getattr(resp, "usage", None)
+    return (raw, backend, target_id,
+            getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None))
+
+
+def _require_python(name: str, source: object) -> str:
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError(f"{name} is missing or empty")
+    try:
+        ast.parse(source)
+    except SyntaxError as exc:
+        raise ValueError(f"{name} is not valid Python: {exc.msg} (line {exc.lineno})") from exc
+    return source
+
+
+def parse_app_response(seed: Seed, parsed: dict) -> dict[str, str]:
+    """The app's files from a model response. A seed with a wrapper
+    (`location.reach_via`) must come back with one."""
+    files = {"app.py": _require_python("app_py", parsed.get("app_py"))}
+    wrapper = parsed.get("wrapper_files")
+    if seed.cve.location.reach_via:
+        if not isinstance(wrapper, dict) or not wrapper:
+            raise ValueError(
+                f"response missing/empty 'wrapper_files'; got keys {list(parsed)}")
+        for rel, content in wrapper.items():
+            rel = str(rel).lstrip("/")
+            if rel == "app.py":
+                raise ValueError("wrapper_files must not redefine app.py")
+            files[rel] = (
+                _require_python(f"wrapper file {rel!r}", content)
+                if rel.endswith(".py") else str(content)
+            )
+    return files
+
+
+def synthesize(
+    seed: Seed,
+    target: str,
+    *,
+    given: "SynthResult | Mapping[str, str] | Path | None" = None,
+    model: str | None = None,
+    prompt_id: str | None = None,
+) -> SynthResult:
+    """Make ONE model call for ONE target.
+
+    `app` is a function of the seed alone. `poc` also needs a concrete app,
+    passed as `given`: a SynthResult from the app call, a path-to-source mapping,
+    or a directory to read (decision 1: the PoC prompt sees the whole app dir).
+    Raises ValueError for a response that cannot be used, so the caller counts it
+    as a failed attempt.
+    """
+    if target not in TARGETS:
+        raise ValueError(f"unknown target {target!r}; expected one of {TARGETS}")
+    pid = prompt_id or PROMPT_IDS[target]
+
+    if target == TARGET_APP:
+        messages = build_messages(seed, TARGET_APP)
+    else:
+        if seed.synth.poc.transport != "http":
+            raise NotImplementedError(
+                f"seed {seed.seed_id}: the poc target supports http only. Its "
+                f"transport is {seed.synth.poc.transport!r}, where V_dyn itself "
+                f"writes the input into the app's stdin/argv/env/file before "
+                f"launch, so a client script cannot deliver it.")
+        if isinstance(given, SynthResult):
+            app_files = given.app_files
+        elif isinstance(given, Mapping):
+            app_files = dict(given)
+        elif given is not None:
+            app_files = read_app_dir(Path(given))
+        else:
+            app_files = None
+        if not app_files:
+            raise ValueError("the poc target needs `given`: the concrete app to exploit")
+        messages = build_messages(seed, TARGET_POC, app_files=app_files)
+
+    raw, backend, model_id, ptok, ctok = _chat(messages, model)
+    parsed = _extract_json_object(raw)
+    prov = TargetProvenance(
+        prompt_id=pid, model=model_id, backend=backend,
+        prompt_tokens=ptok, completion_tokens=ctok)
+
+    if target == TARGET_APP:
+        return SynthResult(
+            app_files=parse_app_response(seed, parsed),
+            per_target={TARGET_APP: prov}, raw_responses={TARGET_APP: raw})
+    return SynthResult(
+        poc_py=_require_python("poc_py", parsed.get("poc_py")),
+        per_target={TARGET_POC: prov}, raw_responses={TARGET_POC: raw})

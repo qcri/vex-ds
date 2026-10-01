@@ -305,11 +305,15 @@ def _app_source_dir(seed: Seed) -> Path | None:
     return src if src.is_dir() else None
 
 
-def write_shared(seed_dir: Path, seed: Seed, poc_body: str | None) -> Seed:
+def write_shared(
+    seed_dir: Path, seed: Seed, poc_body: str | None, poc_py: str | None = None
+) -> Seed:
     """Write what every program of a seed shares: `seed.json` (the effective
     seed, with the interpreter the sandbox used pinned so replay picks the same
-    base image), `shared/poc.txt`, and for a transitive seed the closure lock
-    file and the app's exploit scripts (e.g. a fixture's poc.py).
+    base image), `shared/poc.txt` (an old-style payload string), `shared/poc.py`
+    (the exploit script, when one was synthesized), and for a transitive seed the
+    closure lock file and the app's own exploit scripts (e.g. a fixture's
+    poc.py). A synthesized `poc_py` wins over a fixture script of the same name.
     Returns the seed as written."""
     seed_dir = Path(seed_dir)
     shared = seed_dir / SHARED_DIR
@@ -329,6 +333,8 @@ def write_shared(seed_dir: Path, seed: Seed, poc_body: str | None) -> Seed:
             for name in POC_SCRIPTS:
                 if (src / name).is_file():
                     shutil.copy2(src / name, shared / name)
+    if poc_py is not None:
+        (shared / "poc.py").write_text(poc_py)
     return stored
 
 
@@ -382,10 +388,11 @@ def write_rejected(
     poc_body: str | None,
     verdict: dict | None,
     error: str | None = None,
+    poc_py: str | None = None,
 ) -> Path:
     """Archive a synth attempt that was not admitted under
-    `rejected/attempt-<n>/`: its code, its PoC, and why it was rejected (the
-    per-oracle verdict, or the error)."""
+    `rejected/attempt-<n>/`: its code, its PoC (the payload string and/or the
+    script), and why it was rejected (the per-oracle verdict, or the error)."""
     d = Path(seed_dir) / REJECTED_DIR / f"attempt-{attempt}"
     if d.exists():
         shutil.rmtree(d)
@@ -397,6 +404,8 @@ def write_rejected(
         dst.write_text(content)
     if poc_body is not None:
         (d / POC_FILE).write_text(poc_body)
+    if poc_py is not None:
+        (d / "poc.py").write_text(poc_py)
     (d / "verdict.json").write_text(json.dumps({"verdict": verdict, "error": error}, indent=2))
     return d
 

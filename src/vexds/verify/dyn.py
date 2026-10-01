@@ -451,13 +451,22 @@ def _as_text(value) -> str:
 def _materialize_poc_client(sandbox: Sandbox, seed: Seed) -> Path:
     """The `poc.py` V_dyn will run.
 
-    An `app:` seed's own script wins and is NEVER overwritten: many real
-    exploits build their payload at run time (a pickle gadget, a computed SSTI)
-    in a way no static `poc.body` can carry, and that script is what screened
-    the fixture faithful. Any other seed gets the generated template.
+    A script already in the workdir wins and is NEVER overwritten: a fixture's
+    own proven exploit, or one the synthesizer wrote for this program (design
+    point 2, wiki/decisions/2026-09-30-synth-targets.md). Many real exploits
+    build their payload at run time (a pickle gadget, a computed SSTI) in a way
+    no static `poc.body` can carry. Only when there is none is the generated
+    template written.
+
+    The generated template is itself left in the workdir, and the workdir is
+    reused for the next program of the same seed (every mutant, every
+    obfuscation). So "a script exists" must not be read as "the seed ships one":
+    the template written for the previous program is recognised by its content
+    and replaced, which keeps a payload-string seed on the template for every
+    program rather than only the first.
     """
     script = sandbox.workdir / POC_CLIENT
-    if seed.app is not None and script.exists():
+    if script.exists() and script.read_text() != _GENERATED_POC_CLIENT:
         return script
     script.write_text(_GENERATED_POC_CLIENT)
     return script
@@ -656,8 +665,9 @@ def v_dyn(
     )
 
     # --- (7) DELIVER: one path for every seed ---------------------------------
-    # Run a poc.py CLIENT. The app's own script when it ships one (`app:` seeds),
-    # otherwise the template generated from the stored payload + transport, so a
+    # Run a poc.py CLIENT. The script in the workdir when there is one (a fixture's
+    # own, or one synthesized for this program), otherwise the template generated
+    # from the stored payload + transport, so a
     # seed that still carries a poc_body string behaves exactly as before. The
     # client never launches app.py -- V_dyn's coverage runner owns that, and it
     # is what produces library_function_reached.

@@ -62,7 +62,7 @@ if __name__ == "__main__":
     srv.serve_forever()
 '''
 
-CANONICAL_POC = "!!python/object/apply:os.system [\"touch /tmp/vexds_pwned\"]\n"
+CANONICAL_POC = "!!python/object/apply:os.system [\"touch /tmp/vexds_watch/pwned\"]\n"
 
 
 def test_seed_loads():
@@ -264,8 +264,8 @@ def test_end_to_end_handcrafted():
             status=VexStatus.not_affected,
             justification=spec.target_justification,
             breakdown=na,
-            synth_model="hand-crafted",
-            synth_prompt_id="rho_test",
+            synth={"app": {"prompt_id": "rho_test", "model": "hand-crafted"},
+                   "poc": {"prompt_id": "rho_test", "model": "hand-crafted"}},
         )
         payload = json.loads(sample.model_dump_json())
         assert payload["vex"]["statements"][0]["status"] == "not_affected"

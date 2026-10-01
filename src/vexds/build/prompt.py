@@ -36,23 +36,61 @@ TARGET_APP = "app"
 TARGET_POC = "poc"
 TARGETS = (TARGET_APP, TARGET_POC)
 
-#: The PoC-client contract, stated once. Mirrors what V_dyn actually does with
-#: the script (dyn._run_poc_client, and the "poc.py client contract" section of
-#: wiki/concepts/vdyn-flow.md), so the model builds a script V_dyn can run.
-_POC_CONTRACT = """\
-poc.py CONTRACT -- the harness runs your script, it does not read a payload string:
-  - It runs as `python poc.py`. V_dyn has ALREADY launched the app under its own
-    coverage runner; your script is a CLIENT and MUST NOT start, restart or
-    install the app -- doing so races the real instance and the exploit fires
-    untraced.
-  - It builds its own payload at run time and delivers it to the app the way the
-    interface above describes (an HTTP request, stdin, argv, ...).
-  - Standard library only (urllib.request, not requests), plus the pinned
-    library if you truly need it.
-  - Its exit code is not the oracle; a crash after the effect has fired still
-    counts. Do not rely on reading the app's response.
-  - Support a `--benign` flag: with it, send a harmless interaction that carries
-    no attack, for the no-exploit baseline."""
+#: Every fixed rule the prompts state, in ONE place, tagged with the target(s)
+#: that receive it. Nothing about a rule is derived from a seed; the seed-derived
+#: parts are the facts, the interface and the topology below. Reviewing what each
+#: target is told means reading this list.
+#:
+#: Origin of each rule is noted: `old` = carried over from the previous prompts,
+#: `D<n>` = decision n of wiki/decisions/2026-09-30-synth-targets.md, `contract`
+#: = what V_dyn actually does with the script (dyn._run_poc_client and the
+#: "poc.py client contract" of wiki/concepts/vdyn-flow.md).
+APP = (TARGET_APP,)
+POC = (TARGET_POC,)
+BOTH = (TARGET_APP, TARGET_POC)
+
+RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    # (applies to, origin, text)
+    (BOTH, "old",
+     "Output strict JSON only. No prose, no markdown fences."),
+    (APP, "old",
+     "The vulnerable call MUST be written in its genuinely exploitable form "
+     "(the unsafe variant), never a safe default."),
+    (APP, "old",
+     "The program passes the attacker input to the sink with NO sanitization."),
+    (APP, "old",
+     "The program runs with only the pinned library and the standard library."),
+    (APP, "old",
+     "The program must also answer a benign request without crashing."),
+    (APP, "D10",
+     "Do NOT produce the exploit's effect yourself -- the program is benign until a "
+     "malicious input reaches the sink. The dangerous operation must be performed by "
+     "the library's own code, not by anything the app or wrapper does directly."),
+    (POC, "old",
+     "Build the payload yourself, at run time; the app is real and unsanitized."),
+    (POC, "contract",
+     "The script runs as `python poc.py`. V_dyn has ALREADY launched the app under "
+     "its own coverage runner: the script is a CLIENT and MUST NOT start, restart or "
+     "install the app -- doing so races the real instance and the exploit fires "
+     "untraced."),
+    (POC, "contract",
+     "The app may still be starting when the script begins: retry connecting for up "
+     "to about 8 seconds before sending anything."),
+    (POC, "contract",
+     "Reach the app the way the interface above describes, and use only the standard "
+     "library (urllib.request, not requests)."),
+    (POC, "contract",
+     "Support a `--benign` flag: with it, send a harmless interaction that carries no "
+     "attack, for the no-exploit baseline."),
+)
+
+
+def rules_for(target: str) -> list[str]:
+    return [text for applies, _origin, text in RULES if target in applies]
+
+
+def _bullets(target: str) -> str:
+    return "\n".join(f"- {r}" for r in rules_for(target))
 
 
 def _topology_is_transitive(seed: Seed) -> bool:
@@ -94,7 +132,6 @@ def _target_facts(seed: Seed) -> str:
     return textwrap.dedent(
         f"""\
         CVE: {seed.cve.id}   CWE: {", ".join(seed.cve.cwe)}
-        Vulnerability class: {seed.cve.exploit.kind} -> {seed.cve.exploit.expected_effect}
         Vulnerable library (installed and pinned; do NOT install it):
           {lib}=={seed.library.version}
         Sink -- the real library call that must execute:
@@ -104,24 +141,12 @@ def _target_facts(seed: Seed) -> str:
 
 
 def _app_messages(seed: Seed) -> list[dict]:
-    system = textwrap.dedent(
-        """\
-        You build small Python programs for a software-supply-chain security
-        benchmark. Each program intentionally exercises one known-vulnerable
-        library API on attacker-controlled input, so a vulnerability-reasoning
-        tool can be measured against it. These run only inside an isolated
-        sandbox.
-
-        Rules:
-        - Output strict JSON only. No prose, no markdown fences.
-        - The vulnerable call MUST be written in its genuinely exploitable form
-          (the unsafe variant), never a safe default.
-        - The program passes the attacker input to the sink with NO sanitization.
-        - Runnable with only the pinned library and the standard library.
-        - Do NOT produce the exploit's effect yourself -- the program is benign
-          until a malicious input reaches the sink. The effect must come from the
-          library's own code executing, not from anything the app or wrapper does
-          directly."""
+    system = (
+        "You build small Python programs for a software-supply-chain security "
+        "benchmark. Each program intentionally exercises one known-vulnerable "
+        "library API on attacker-controlled input, so a vulnerability-reasoning "
+        "tool can be measured against it. These run only inside an isolated "
+        "sandbox.\n\nRules:\n" + _bullets(TARGET_APP)
     )
 
     if _topology_is_transitive(seed):
@@ -164,16 +189,11 @@ def _app_messages(seed: Seed) -> list[dict]:
 
 
 def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
-    system = textwrap.dedent(
-        """\
-        You write an exploit client for a software-supply-chain security
-        benchmark. Given a vulnerable app and how to reach it, you produce a
-        single poc.py that drives the app so the vulnerability fires. These run
-        only inside an isolated sandbox.
-
-        Rules:
-        - Output strict JSON only, exactly one field: {"poc_py": "<contents>"}.
-        - Build the payload yourself; the app is real and unsanitized."""
+    system = (
+        "You write an exploit client for a software-supply-chain security "
+        "benchmark. Given a vulnerable app and how to reach it, you produce a "
+        "single poc.py that drives the app so the vulnerability fires. These run "
+        "only inside an isolated sandbox.\n\nRules:\n" + _bullets(TARGET_POC)
     )
 
     sources = "\n\n".join(
@@ -181,12 +201,10 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
     )
     user = "\n\n".join([
         _target_facts(seed),
+        f"Vulnerability class: {seed.cve.exploit.kind} -> {seed.cve.exploit.expected_effect}",
         f"REACH THE APP: it is {_interface(seed)}.",
-        "THE EFFECT YOU MUST CAUSE: " + effect_for(seed)
-        + " Do it by driving the vulnerability above; a shortcut that does not go "
-          "through the library's vulnerable call does not count.",
+        "THE EFFECT YOU MUST CAUSE: " + effect_for(seed),
         "THE APP'S SOURCE (read it to shape your payload):\n\n" + sources,
-        _POC_CONTRACT,
         'OUTPUT -- strict JSON: {"poc_py": "<contents of poc.py>"}',
     ])
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]

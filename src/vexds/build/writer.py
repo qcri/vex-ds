@@ -165,15 +165,18 @@ def make_sample(
     status: VexStatus,
     justification: VexJustification | None,
     breakdown: VerdictBreakdown,
-    synth_model: str,
-    synth_prompt_id: str,
-    synth_backend: str | None = None,
+    synth: dict[str, dict],
+    poc_kind: str = "http_request",
     mutation: dict | None = None,
     obfuscation: dict | None = None,
     held_out: bool = False,
     origin: str | None = None,
 ) -> Sample:
-    """`origin` is how this program's code was produced (see Provenance.origin);
+    """`synth` is the per-target provenance map (see Provenance.synth); `poc_body`
+    is the text that identifies the PoC -- its script, or an old-style payload
+    string -- and `poc_kind` says which ("script" or "http_request").
+
+    `origin` is how this program's code was produced (see Provenance.origin);
     left None it is derived: "mutation"/"obfuscation" from those arguments,
     else "fixture" for a staged app and "llm" otherwise."""
     if origin is None:
@@ -182,7 +185,7 @@ def make_sample(
         elif mutation:
             origin = "mutation"
         else:
-            origin = "fixture" if synth_backend == "staged" else "llm"
+            origin = "fixture" if synth.get("app", {}).get("prompt_id") == "staged" else "llm"
     vstat_engine = seed.verification.v_stat.engine
     program = {
         "entry_point": "app.py",
@@ -195,7 +198,7 @@ def make_sample(
     }
     poc = (
         {
-            "kind": "http_request",
+            "kind": poc_kind,
             "payload_uri": _sha(poc_body),
             "expected_effect": seed.cve.exploit.expected_effect,
         }
@@ -246,9 +249,7 @@ def make_sample(
     vstat = vstat_tool(vstat_engine)
     provenance = {
         "origin": origin,
-        "synth_prompt_id": synth_prompt_id,
-        "synth_model": synth_model,
-        "synth_backend": synth_backend,   # "azure" | "openai" | None for non-LLM
+        "synth": synth,
         "verifier_versions": {
             "V_dyn": "vexds-dyn@0.1.0",
             "V_stat": f"{vstat['name']}@{vstat['version']}",

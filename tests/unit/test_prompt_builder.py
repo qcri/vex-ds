@@ -96,3 +96,53 @@ def test_transitive_app_prompt_forbids_direct_import(name, seed):
         return
     text = _text(build_messages(seed, TARGET_APP))
     assert "MUST NOT import" in text and "wrapper" in text.lower()
+
+
+# --------------------------------------------------------------------------
+# The rules catalogue
+# --------------------------------------------------------------------------
+
+
+def test_every_rule_is_tagged_with_a_known_target_and_origin():
+    from vexds.build.prompt import RULES, TARGETS
+    assert RULES
+    for applies, origin, text in RULES:
+        assert applies and set(applies) <= set(TARGETS)
+        assert origin and text.strip()
+
+
+def test_each_target_is_told_only_its_own_rules():
+    from vexds.build.prompt import RULES, rules_for
+    _, seed = ALL[0]
+    app_text = _text(build_messages(seed, TARGET_APP))
+    poc_text = _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
+    for applies, _origin, text in RULES:
+        assert (text in app_text) == (TARGET_APP in applies), text[:50]
+        assert (text in poc_text) == (TARGET_POC in applies), text[:50]
+    assert rules_for(TARGET_APP) and rules_for(TARGET_POC)
+
+
+def test_the_effect_class_is_a_poc_concern_only():
+    for _, seed in ALL:
+        app = _text(build_messages(seed, TARGET_APP))
+        poc = _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
+        assert "Vulnerability class" not in app
+        assert f"Vulnerability class: {seed.cve.exploit.kind}" in poc
+
+
+def test_the_poc_prompt_does_not_state_the_library_reach_check():
+    """Decision 8: 'the library must do it' is a construction rule for the app;
+    telling the PoC would describe the library-reach check."""
+    for _, seed in ALL:
+        poc = _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP)).lower()
+        assert "shortcut" not in poc and "vulnerable call does not count" not in poc
+
+
+def test_the_poc_is_told_to_wait_for_the_app():
+    _, seed = ALL[0]
+    assert "retry connecting" in _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
+
+
+def test_the_app_must_survive_a_benign_request():
+    _, seed = ALL[0]
+    assert "benign request" in _text(build_messages(seed, TARGET_APP))

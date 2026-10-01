@@ -90,6 +90,9 @@ if __name__ == "__main__":
 '''
 
 CANONICAL_POC = '!!python/object/apply:os.system ["touch {marker}"]\n'
+# The filesystem witness is a dedicated directory V_dyn empties before the run
+# (fs_region); the exploit's file just has to appear in it.
+WATCH_MARKER = "/tmp/vexds_watch/pwned"
 
 
 def _mk_sandbox(seed):
@@ -124,7 +127,7 @@ def test_http_transport_is_the_default():
 @pytest.mark.slow
 def test_stdin_transport_fires_side_effect_and_reaches_library():
     seed = load_seed(SEED_STDIN)
-    marker = seed.verification.v_dyn.side_effect_path
+    marker = WATCH_MARKER
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.body").write_text(CANONICAL_POC.format(marker=marker))
         res = verify(sb, seed, STDIN_APP, expect_affected=True)
@@ -138,7 +141,7 @@ def test_stdin_transport_fires_side_effect_and_reaches_library():
 @pytest.mark.slow
 def test_file_argv_transport_fires_side_effect_and_reaches_library():
     seed = load_seed(SEED_FILE)
-    marker = seed.verification.v_dyn.side_effect_path
+    marker = WATCH_MARKER
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.body").write_text(CANONICAL_POC.format(marker=marker))
         res = verify(sb, seed, FILE_APP, expect_affected=True)
@@ -155,7 +158,7 @@ def test_stdin_not_affected_mutant_is_admitted():
     exploit -> admissible as not_affected. Confirms the CLI runnable signal
     accepts a clean-running, non-exploiting program."""
     seed = load_seed(SEED_STDIN)
-    marker = seed.verification.v_dyn.side_effect_path
+    marker = WATCH_MARKER
     spec = next(
         m for m in seed.mutations
         if m.target_justification == VexJustification.vulnerable_code_not_in_execute_path
@@ -178,7 +181,7 @@ def test_crashing_cli_mutant_is_non_runnable_and_rejected():
     """A CLI app that dies on startup executes no app.py line, so app_started
     (hence runnable) is False -> it must NOT be admitted as not_affected."""
     seed = load_seed(SEED_STDIN)
-    marker = seed.verification.v_dyn.side_effect_path
+    marker = WATCH_MARKER
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.body").write_text(CANONICAL_POC.format(marker=marker))
         res = verify(sb, seed, CRASHING_APP, expect_affected=False,
@@ -220,7 +223,7 @@ if __name__ == "__main__":
     srv.serve_forever()
 '''
 
-HTTP_POC = '!!python/object/apply:os.system ["touch /tmp/vexds_pwned"]\n'
+HTTP_POC = '!!python/object/apply:os.system ["touch /tmp/vexds_watch/pwned"]\n'
 
 
 @pytest.mark.slow

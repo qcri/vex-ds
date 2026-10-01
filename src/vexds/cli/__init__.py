@@ -39,7 +39,8 @@ from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
-from vexds.build.synth import run_synth
+from vexds.build.prompt import TARGET_APP, TARGET_POC
+from vexds.build.synth import synthesize
 from vexds.verify import verify
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample
 
@@ -99,16 +100,18 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
     # Same dataset layout as `vexds build` (store/progstore.py): one folder per
     # seed, one lineage-named folder per program.
     seed_dir = out_dir / seed.seed_id
-    log.info("running Synth")
-    synth = run_synth(seed)
-    log.info("synth model=%s app_py=%d bytes poc_body=%d bytes",
-             synth.model, len(synth.app_py), len(synth.poc_body))
+    log.info("running Synth: app, then PoC given that app")
+    app = synthesize(seed, TARGET_APP)
+    poc = synthesize(seed, TARGET_POC, given=app)
+    synth = app.with_poc(poc)
+    log.info("synth model=%s app_py=%d bytes poc_py=%d bytes",
+             synth.model, len(synth.app_py), len(synth.poc_py))
 
-    # Persist the PoC body for V_dyn.
-    (sandbox.workdir / "poc.body").write_text(synth.poc_body)
+    # The PoC script goes where V_dyn looks for it.
+    (sandbox.workdir / "poc.py").write_text(synth.poc_py)
 
     run_id = None
-    progstore.write_shared(seed_dir, seed, synth.poc_body)
+    progstore.write_shared(seed_dir, seed, synth.poc_body, poc_py=synth.poc_py)
     if recorder is not None:
         run_id = recorder.start_run(seed, synth_model=synth.model, synth_backend=synth.backend)
     synth_dir = seed_dir / progstore.lineage_name("synth")
@@ -132,13 +135,12 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
             seed=seed,
             sample_id=sample_id,
             program_source=synth.app_py,
-            poc_body=synth.poc_body,
+            poc_body=synth.poc_text,
+            poc_kind=synth.poc_kind or "http_request",
             status=VexStatus.under_investigation,
             justification=None,
             breakdown=aff_verdict,
-            synth_model=synth.model,
-            synth_prompt_id=synth.prompt_id,
-            synth_backend=synth.backend,
+            synth=synth.provenance(),
         )
         path = write_sample(sample, synth_dir)
         if recorder is not None:
@@ -157,13 +159,12 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         seed=seed,
         sample_id=aff_id,
         program_source=synth.app_py,
-        poc_body=synth.poc_body,
+        poc_body=synth.poc_text,
+        poc_kind=synth.poc_kind or "http_request",
         status=VexStatus.affected,
         justification=None,
         breakdown=aff_verdict,
-        synth_model=synth.model,
-        synth_prompt_id=synth.prompt_id,
-        synth_backend=synth.backend,
+        synth=synth.provenance(),
     )
     aff_path = write_sample(aff_sample, synth_dir)
     if recorder is not None:
@@ -227,13 +228,12 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
             seed=seed,
             sample_id=na_id,
             program_source=mut.new_source,
-            poc_body=synth.poc_body,
+            poc_body=synth.poc_text,
+            poc_kind=synth.poc_kind or "http_request",
             status=(VexStatus.not_affected if na_verdict.admitted else VexStatus.under_investigation),
             justification=(spec.target_justification if na_verdict.admitted else None),
             breakdown=na_verdict,
-            synth_model=synth.model,
-            synth_prompt_id=synth.prompt_id,
-            synth_backend=synth.backend,
+            synth=synth.provenance(),
             mutation={
                 "from_sample_id": aff_id,
                 "transformation": spec.id,
@@ -342,13 +342,12 @@ def _emit_obfuscations(
             seed=seed,
             sample_id=obf_sample_id,
             program_source=obf.new_source,
-            poc_body=poc_body,
+            poc_body=synth.poc_text,
+            poc_kind=synth.poc_kind or "http_request",
             status=(status if admitted else VexStatus.under_investigation),
             justification=(justification if admitted else None),
             breakdown=obf_verdict,
-            synth_model=synth.model,
-            synth_prompt_id=synth.prompt_id,
-            synth_backend=synth.backend,
+            synth=synth.provenance(),
             obfuscation={
                 "parent_sample_id": parent_sample_id,
                 "obfuscator_id": obf.obfuscator_id,

@@ -344,8 +344,17 @@ class Provenance(BaseModel):
     # "fixture" (a committed hand-written app staged as-is), "mutation" or
     # "obfuscation" (a transform of its parent, named in `mutation`/`obfuscation`).
     origin: str | None = None
-    synth_prompt_id: str
-    synth_model: str
+    # Who wrote each target of this program (wiki/decisions/2026-09-30-synth-
+    # targets.md, decision 4). One entry per target, `app` and `poc`:
+    #   {"app": {"prompt_id": "rho_app_v1", "model": "claude-opus-4-6"},
+    #    "poc": {"prompt_id": "rho_poc_v1", "model": "claude-opus-4-6"}}
+    # A target no model wrote in this run is a marker, never a fake model call:
+    # {"prompt_id": "staged", "model": None} for a committed fixture, and
+    # {"prompt_id": "reused", "model": None, "from": <dataset>} for one copied
+    # from an older dataset. Replaces the flat synth_prompt_id / synth_model that
+    # the 586 samples of datasets/paper10* still carry; readers accept both
+    # (evaluate/metrics/rq1.py).
+    synth: dict[str, dict]
     synth_seed: int | None = None
     mutation: dict | None = None
     # Obfuscation provenance: set when this sample is a held-out
