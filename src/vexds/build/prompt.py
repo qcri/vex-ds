@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import textwrap
 
-from vexds.spec.models import Seed
+from vexds.spec.models import POC_ROLE_CLIENT, Seed, poc_role
 from vexds.verify.probes import effect_for
 
 TARGET_APP = "app"
@@ -48,6 +48,14 @@ TARGETS = (TARGET_APP, TARGET_POC)
 APP = (TARGET_APP,)
 POC = (TARGET_POC,)
 BOTH = (TARGET_APP, TARGET_POC)
+#: Sub-tags for the two things a `poc` prompt can be, by seed.synth.poc.transport
+#: (decision 15): CLIENT (http) reaches an app V_dyn already launched; BUILDER
+#: (stdin/argv/file/env) prints a payload BEFORE the app exists, because only
+#: V_dyn can place it. A rule tagged POC applies to both; POC_CLIENT/POC_BUILDER
+#: only to its own role -- the mismatch of stating client rules to a builder
+#: prompt (or vice versa) is exactly what this split prevents.
+POC_CLIENT = ("poc:client",)
+POC_BUILDER = ("poc:builder",)
 
 RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
     # (applies to, origin, text)
@@ -69,31 +77,52 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
     (POC, "old",
      "Build the payload yourself, at run time; the app is real and unsanitized."),
     (POC, "contract",
-     "The script runs as `python poc.py`. V_dyn has ALREADY launched the app under "
-     "its own coverage runner: the script is a CLIENT and MUST NOT start, restart or "
-     "install the app -- doing so races the real instance and the exploit fires "
-     "untraced."),
+     "The script must not create the exploit's effect itself or spawn/exec another "
+     "process -- only talk to the app. Reaching the effect is the app's job; yours "
+     "is to make it happen."),
     (POC, "contract",
+     "Support a `--benign` flag: with it, produce a harmless interaction that carries "
+     "no attack, for the no-exploit baseline."),
+    (POC_CLIENT, "contract",
+     "The script runs as `python poc.py` AFTER V_dyn has already launched the app "
+     "under its own coverage runner. It is a CLIENT and MUST NOT start, restart or "
+     "install the app itself -- doing so races the real instance and the exploit "
+     "fires untraced."),
+    (POC_CLIENT, "contract",
      "The app may still be starting when the script begins: retry connecting for up "
      "to about 8 seconds before sending anything."),
-    (POC, "contract",
-     "The whole script must finish within about 15 seconds, including that wait: the "
-     "harness stops it after 20."),
-    (POC, "contract",
+    (POC_CLIENT, "contract",
      "Reach the app the way the interface above describes, and use only the standard "
      "library (urllib.request, not requests)."),
-    (POC, "contract",
-     "Support a `--benign` flag: with it, send a harmless interaction that carries no "
-     "attack, for the no-exploit baseline."),
+    (POC_CLIENT, "contract",
+     "The whole script must finish within about 15 seconds, including that wait: the "
+     "harness stops it after 20."),
+    (POC_BUILDER, "contract",
+     "The script runs BEFORE the app exists, and does not talk to it at all: the "
+     "app is not reachable yet. It PRINTS the raw payload to stdout and nothing "
+     "else -- no extra text, no trailing explanation -- and exits. The harness "
+     "takes what it prints and delivers it the way the interface above describes."),
+    (POC_BUILDER, "contract",
+     "The payload may contain arbitrary bytes (stdout is read raw, not as text), "
+     "except where the interface above says it is passed as a command-line "
+     "argument or an environment variable -- there it must be plain UTF-8 text "
+     "with no NUL bytes, because argv and the environment cannot carry arbitrary "
+     "bytes."),
+    (POC_BUILDER, "contract",
+     "Must finish within about 8 seconds: the harness stops it after 10 and "
+     "launches the app with no payload, which fails the exploit."),
 )
 
 
-def rules_for(target: str) -> list[str]:
-    return [text for applies, _origin, text in RULES if target in applies]
+def rules_for(target: str, *, role: str | None = None) -> list[str]:
+    """Every rule that applies: `target` alone (app, or poc for both poc roles),
+    plus `role`'s own ("poc:client" or "poc:builder") when given."""
+    tags = {target} | ({role} if role else set())
+    return [text for applies, _origin, text in RULES if set(applies) & tags]
 
 
-def _bullets(target: str) -> str:
-    return "\n".join(f"- {r}" for r in rules_for(target))
+def _bullets(target: str, *, role: str | None = None) -> str:
+    return "\n".join(f"- {r}" for r in rules_for(target, role=role))
 
 
 def _topology_is_transitive(seed: Seed) -> bool:
@@ -171,6 +200,7 @@ def _app_messages(seed: Seed) -> list[dict]:
         "sandbox.\n\nRules:\n" + _bullets(TARGET_APP)
     )
 
+
     if _topology_is_transitive(seed):
         loc = seed.cve.location
         dotted = (loc.reach_via or ["wrapper.handle"])[0]
@@ -211,20 +241,34 @@ def _app_messages(seed: Seed) -> list[dict]:
 
 
 def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
+    client = poc_role(seed) == POC_ROLE_CLIENT
+    role_tag = "poc:client" if client else "poc:builder"
+    what = (
+        "a single poc.py that drives the app so the vulnerability fires" if client
+        else "a single poc.py that PRINTS the exploit payload the harness will "
+             "deliver into the app, so the vulnerability fires"
+    )
     system = (
-        "You write an exploit client for a software-supply-chain security "
-        "benchmark. Given a vulnerable app and how to reach it, you produce a "
-        "single poc.py that drives the app so the vulnerability fires. These run "
-        "only inside an isolated sandbox.\n\nRules:\n" + _bullets(TARGET_POC)
+        "You write an exploit script for a software-supply-chain security "
+        f"benchmark. Given a vulnerable app and how to reach it, you produce {what}. "
+        "These run only inside an isolated sandbox.\n\nRules:\n"
+        + _bullets(TARGET_POC, role=role_tag)
     )
 
     sources = "\n\n".join(
         f"--- {name} ---\n{content}" for name, content in sorted(app_files.items())
     )
+    if client:
+        reach = f"REACH THE APP yourself: it is {_interface(seed)}."
+    else:
+        reach = (
+            f"YOU DO NOT REACH THE APP. It is {_interface(seed)}, but the harness -- "
+            "not you -- delivers your printed payload into it, after you exit."
+        )
     user = "\n\n".join([
         _target_facts(seed, safe_variants=False),
         f"Vulnerability class: {seed.cve.exploit.kind} -> {seed.cve.exploit.expected_effect}",
-        f"REACH THE APP: it is {_interface(seed)}.",
+        reach,
         "THE EFFECT YOU MUST CAUSE: " + effect_for(seed),
         "THE APP'S SOURCE (read it to shape your payload):\n\n" + sources,
         'OUTPUT -- strict JSON: {"poc_py": "<contents of poc.py>"}',

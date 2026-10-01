@@ -188,6 +188,13 @@ def blame(v) -> str:
         return TARGET_APP
     if not v.v_dyn.runnable:
         return TARGET_APP
+    # A script that wrote the effect itself or drove a process is the PoC's fault
+    # whatever else was observed: an effect seen beside it proves nothing about
+    # the app. (A stub without the probe lookup, or a verdict from before this
+    # probe existed, simply has no reading.)
+    probe = getattr(v.v_dyn, "probe", lambda name: None)("poc_client")
+    if probe is not None and probe.measured and not probe.triggered:
+        return TARGET_POC
     if v.v_dyn.side_effect_observed:
         return TARGET_APP
     return TARGET_POC

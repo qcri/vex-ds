@@ -380,6 +380,29 @@ class Sample(BaseModel):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
+POC_ROLE_CLIENT = "client"
+POC_ROLE_BUILDER = "builder"
+
+
+def poc_role(seed: "Seed") -> str:
+    """Whether this seed's `poc.py` is a CLIENT or a payload BUILDER, from the
+    one field that decides it on both sides of the Synth/V_dyn split (decision
+    15 of wiki/decisions/2026-09-30-synth-targets.md):
+
+      http                     -> client:  V_dyn launches the app, THEN the
+                                  script reaches it over the network.
+      stdin, argv, file, env   -> builder: the script prints the payload
+                                  BEFORE the app exists; only V_dyn can place
+                                  it into the app's stdin/argv/env/a file, so
+                                  the script cannot deliver it itself.
+
+    The synth prompt builder (build/prompt.py) and V_dyn (verify/dyn.py) both
+    call this rather than each re-reading `synth.poc.transport`, so the two
+    sides cannot independently drift into disagreeing about a seed's role.
+    """
+    return POC_ROLE_CLIENT if seed.synth.poc.transport == "http" else POC_ROLE_BUILDER
+
+
 def load_seed(path: str | Path) -> Seed:
     import yaml
 

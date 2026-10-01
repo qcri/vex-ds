@@ -103,23 +103,29 @@ def test_transitive_app_prompt_forbids_direct_import(name, seed):
 # --------------------------------------------------------------------------
 
 
-def test_every_rule_is_tagged_with_a_known_target_and_origin():
-    from vexds.build.prompt import RULES, TARGETS
+def test_every_rule_is_tagged_with_a_known_tag_and_origin():
+    from vexds.build.prompt import POC_BUILDER, POC_CLIENT, RULES, TARGETS
+    known = set(TARGETS) | set(POC_CLIENT) | set(POC_BUILDER)
     assert RULES
     for applies, origin, text in RULES:
-        assert applies and set(applies) <= set(TARGETS)
+        assert applies and set(applies) <= known
         assert origin and text.strip()
 
 
-def test_each_target_is_told_only_its_own_rules():
-    from vexds.build.prompt import RULES, rules_for
+def test_each_target_and_poc_role_is_told_only_its_own_rules():
+    """`seed` (ALL[0]) is a direct http seed, so its poc prompt is the CLIENT
+    role: a rule applies there iff it is tagged POC (both roles) or POC_CLIENT."""
+    from vexds.build.prompt import POC_CLIENT, RULES, rules_for
     _, seed = ALL[0]
+    assert seed.synth.poc.transport == "http"
     app_text = _text(build_messages(seed, TARGET_APP))
     poc_text = _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
     for applies, _origin, text in RULES:
         assert (text in app_text) == (TARGET_APP in applies), text[:50]
-        assert (text in poc_text) == (TARGET_POC in applies), text[:50]
-    assert rules_for(TARGET_APP) and rules_for(TARGET_POC)
+        poc_applies = TARGET_POC in applies or set(applies) & set(POC_CLIENT)
+        assert (text in poc_text) == bool(poc_applies), text[:50]
+    assert rules_for(TARGET_APP) and rules_for(TARGET_POC, role="poc:client")
+    assert rules_for(TARGET_POC, role="poc:builder")
 
 
 def test_the_effect_class_is_a_poc_concern_only():
@@ -182,3 +188,50 @@ def test_safe_variants_are_an_app_concern_only():
 def test_the_poc_is_told_how_long_it_has():
     _, seed = ALL[0]
     assert "within about 15 seconds" in _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
+
+
+# --------------------------------------------------------------------------
+# CLI (payload-builder) PoC prompts
+# --------------------------------------------------------------------------
+
+
+def _cli_seeds():
+    return [(n, s) for n, s in ALL if s.synth.poc.transport != "http"]
+
+
+def test_every_cli_seed_gets_a_builder_prompt_not_a_client_prompt():
+    seeds = _cli_seeds()
+    assert seeds
+    for name, seed in seeds:
+        text = _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
+        assert "YOU DO NOT REACH THE APP" in text
+        assert "PRINTS the exploit payload" in text
+        # none of the client-only rules leak into a builder prompt
+        assert "V_dyn has ALREADY launched" not in text
+        assert "retry connecting" not in text
+        assert "urllib.request" not in text
+
+
+def test_a_builder_prompt_states_the_byte_and_time_rules():
+    _, seed = _cli_seeds()[0]
+    text = _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
+    assert "argv" in text and "environment variable" in text and "NUL" in text
+    assert "about 8 seconds" in text
+
+
+def test_an_http_seed_gets_a_client_prompt_not_a_builder_prompt():
+    http_seeds = [(n, s) for n, s in ALL if s.synth.poc.transport == "http"]
+    assert http_seeds
+    for name, seed in http_seeds[:5]:
+        text = _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
+        assert "REACH THE APP yourself" in text
+        assert "PRINTS the exploit payload" not in text
+
+
+def test_poc_role_matches_on_both_sides():
+    """build/prompt.py and verify/dyn.py must read the same accessor, never
+    re-derive the role independently, so they cannot drift apart (decision 15)."""
+    from vexds.spec.models import POC_ROLE_CLIENT, POC_ROLE_BUILDER, poc_role
+    for name, seed in ALL:
+        want = POC_ROLE_CLIENT if seed.synth.poc.transport == "http" else POC_ROLE_BUILDER
+        assert poc_role(seed) == want, name

@@ -104,11 +104,13 @@ def test_poc_must_be_python(monkeypatch):
         synthesize(_seed(DIRECT), "poc", given={"app.py": "x = 1\n"})
 
 
-def test_poc_for_a_non_http_seed_is_refused_not_silently_wrong(monkeypatch):
-    _canned(monkeypatch, {"poc_py": "x = 1\n"})
+def test_poc_for_a_cli_seed_gets_the_builder_role_prompt(monkeypatch):
+    seen = _canned(monkeypatch, {"poc_py": "print('payload')\n"})
     seed = Seed.model_validate(yaml.safe_load(CLI.read_text()))
-    with pytest.raises(NotImplementedError, match="http only"):
-        synthesize(seed, "poc", given={"app.py": "x = 1\n"})
+    r = synthesize(seed, "poc", given={"app.py": "x = 1\n"})
+    assert r.poc_py == "print('payload')\n"
+    text = "\n".join(m["content"] for m in seen["messages"])
+    assert "YOU DO NOT REACH THE APP" in text and "PRINTS the exploit payload" in text
 
 
 def test_unknown_target_is_refused():

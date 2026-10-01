@@ -14,12 +14,13 @@ import textwrap
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from vexds.spec.models import Seed, VDynSpec
+from vexds.spec.models import POC_ROLE_CLIENT, Seed, VDynSpec, poc_role
 from vexds.sandbox import Sandbox, wait_for_port, wait_for_port_free
 from vexds.verify.probes import (
     ROLE_ATTRIBUTION,
     ROLE_LIVENESS,
     ROLE_REQUIRED,
+    POC_TRACE_FILE,
     Probe,
     ProbeContext,
     ProbeResult,
@@ -438,6 +439,85 @@ _GENERATED_POC_CLIENT = textwrap.dedent(
 ).lstrip()
 
 
+#: The runner every poc.py goes through, and the file it records into (decision
+#: 16 of wiki/decisions/2026-09-30-synth-targets.md).
+POC_RUNNER_FILE = "_vexds_poc_runner.py"
+
+_POC_AUDIT_RUNNER = textwrap.dedent(
+    '''
+    """Run a poc.py under Python's audit hook and record what it did.
+
+    The PoC is the ATTACKER: it may talk to the app, but it must not create the
+    exploit's effect itself or drive the process. The effect probe reads the
+    container's shared filesystem and cannot tell who wrote a file, so this
+    watches the script instead. Only this process is hooked, never the app (the
+    app legitimately writes the exploit's file).
+
+    Every flagged event is appended to VEXDS_POC_TRACE as one JSON line the moment
+    it happens, so a script that is later killed on its timeout still leaves its
+    record. Network I/O, reading files and printing are never flagged.
+    """
+    import json, os, runpy, sys
+
+    SCRIPT = os.environ["VEXDS_POC_SCRIPT"]
+    TRACE = os.environ["VEXDS_POC_TRACE"]
+
+    # Opened BEFORE the hook is installed and written with os.write, which raises
+    # no audit event, so the runner's own bookkeeping is never flagged.
+    _fd = os.open(TRACE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    os.write(_fd, b'{"started": true}\\n')
+
+    _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+    _FLAGGED = frozenset({
+        "subprocess.Popen", "os.system", "os.fork", "os.forkpty", "os.posix_spawn",
+        "os.spawn", "os.exec",
+        "os.mkdir", "os.rename", "os.remove", "os.rmdir", "os.symlink", "os.link",
+        "os.truncate",
+        "shutil.copyfile", "shutil.copytree", "shutil.move", "shutil.rmtree",
+        # A write through native code raises no event of its own, so loading
+        # native code is flagged instead.
+        "ctypes.dlopen",
+    })
+    _MAX = 50
+    _state = {"n": 0, "busy": False}
+
+
+    def _hook(event, args):
+        if _state["busy"]:
+            return
+        if event == "open":
+            path, mode, flags = args
+            writes = bool(mode) and any(c in str(mode) for c in "wax+")
+            if not writes and isinstance(flags, int):
+                writes = bool(flags & _WRITE_FLAGS)
+            if not writes:
+                return
+            target = path
+        elif event in _FLAGGED:
+            target = args[0] if args else ""
+        else:
+            return
+        _state["busy"] = True
+        try:
+            _state["n"] += 1
+            if _state["n"] <= _MAX:
+                line = json.dumps({"event": event, "target": str(target)[:200]})
+                os.write(_fd, (line + "\\n").encode("utf-8", "replace"))
+        finally:
+            _state["busy"] = False
+
+
+    sys.argv = [SCRIPT] + sys.argv[1:]
+    sys.path.insert(0, os.path.dirname(os.path.abspath(SCRIPT)))
+    sys.addaudithook(_hook)
+    try:
+        runpy.run_path(SCRIPT, run_name="__main__")
+    finally:
+        os.write(_fd, b'{"finished": true}\\n')
+    '''
+).lstrip()
+
+
 def _as_text(value) -> str:
     """communicate() returns str, but TimeoutExpired carries the partial output
     as raw bytes; normalise both."""
@@ -472,6 +552,107 @@ def _materialize_poc_client(sandbox: Sandbox, seed: Seed) -> Path:
     return script
 
 
+def _stage_audit_runner(sandbox: Sandbox) -> Path:
+    runner = sandbox.workdir / POC_RUNNER_FILE
+    runner.write_text(_POC_AUDIT_RUNNER)
+    return runner
+
+
+def _audit_env(sandbox: Sandbox, script: Path) -> dict[str, str]:
+    """Which script the audit runner runs, and where it records. The previous
+    program's trace is removed first: a run that never reached the runner must
+    read as UNMEASURED, not inherit the last program's clean record."""
+    trace = sandbox.workdir / POC_TRACE_FILE
+    try:
+        trace.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return {"VEXDS_POC_SCRIPT": str(script), "VEXDS_POC_TRACE": str(trace)}
+
+
+def has_payload_builder(sandbox: Sandbox) -> bool:
+    """True when the workdir holds a synthesized (or fixture) poc.py, as opposed
+    to nothing or the generated template. For the CLI transports that script is a
+    payload BUILDER (decision 15); without one the stored `poc.body` is used."""
+    script = sandbox.workdir / POC_CLIENT
+    return script.is_file() and script.read_text() != _GENERATED_POC_CLIENT
+
+
+#: Bounds on the payload builder, as the client has `_POC_CLIENT_CAP_S`.
+_POC_BUILDER_CAP_S = 10
+_POC_PAYLOAD_MAX_BYTES = 1024 * 1024
+#: What V_dyn keeps of a builder run, beside the client's poc.stderr/poc.nonce.
+POC_PAYLOAD = "poc.payload"
+POC_BUILD_STATUS = "poc.build.json"
+
+
+def _run_poc_payload(
+    sandbox: Sandbox, seed: Seed, *, nonce: str, benign: bool = False
+) -> tuple[bytes, str]:
+    """Run the PoC as a payload BUILDER; return (payload bytes, status).
+
+    For the CLI transports (stdin, argv, file, env) V_dyn puts the input into the
+    app, because only V_dyn owns the process. So the script runs BEFORE the app
+    exists and prints the payload to stdout and nothing else, as raw bytes (a
+    pickle needs no base64). It goes through the same audit runner as a client, so
+    the `poc_client` probe judges it too (decision 15).
+
+    A builder that is missing, fails, times out or prints nothing yields an EMPTY
+    payload and a status saying why. The app still launches, no effect is seen,
+    and the failure is the PoC's. Never raises: a bad builder must not take the
+    oracle down.
+    """
+    status, payload, err = "ok", b"", b""
+    try:
+        script = sandbox.workdir / POC_CLIENT
+        if not has_payload_builder(sandbox):
+            status = "no-script"
+        else:
+            proc = sandbox.popen_python(
+                _stage_audit_runner(sandbox),
+                args=["--benign"] if benign else None,
+                env={
+                    **_audit_env(sandbox, script),
+                    "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
+                    "VEXDS_POC_PORT_UP": "0",
+                    "VEXDS_NONCE": nonce,
+                },
+                cwd=sandbox.workdir,
+                text=False,
+            )
+            try:
+                payload, err = proc.communicate(timeout=_POC_BUILDER_CAP_S)
+                if proc.returncode != 0:
+                    status = f"exit {proc.returncode}"
+            except subprocess.TimeoutExpired:
+                status = "timeout"
+                _kill_group(proc, signal.SIGKILL)
+                try:
+                    _out, err = proc.communicate(timeout=2)
+                except Exception:
+                    err = b""
+            if status == "ok" and not payload:
+                status = "empty"
+            if status == "ok" and len(payload) > _POC_PAYLOAD_MAX_BYTES:
+                status = "too-large"
+            if status != "ok":
+                payload = b""
+    except Exception as exc:  # noqa: BLE001
+        status, payload = f"error: {type(exc).__name__}", b""
+    for name, data in ((POC_PAYLOAD, payload), ("poc.stderr", err or b""),
+                       (POC_NONCE, nonce.encode())):
+        try:
+            (sandbox.workdir / name).write_bytes(data)
+        except OSError:
+            pass
+    try:
+        (sandbox.workdir / POC_BUILD_STATUS).write_text(
+            json.dumps({"status": status, "bytes": len(payload)}))
+    except OSError:
+        pass
+    return payload, status
+
+
 def _run_poc_client(
     sandbox: Sandbox,
     seed: Seed,
@@ -491,6 +672,7 @@ def _run_poc_client(
     try:
         script = _materialize_poc_client(sandbox, seed)
         env = {
+            **_audit_env(sandbox, script),
             "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
             "VEXDS_POC_BODY": str(sandbox.workdir / "poc.body"),
             "VEXDS_POC_PORT_UP": "1" if port_up else "0",
@@ -501,7 +683,7 @@ def _run_poc_client(
             "VEXDS_NONCE": nonce,
         }
         pocp = sandbox.popen_python(
-            script,
+            _stage_audit_runner(sandbox),
             args=["--benign"] if benign else None,
             env=env,
             cwd=sandbox.workdir,
@@ -566,7 +748,7 @@ def v_dyn(
     runner_path.write_text(_COVERAGE_RUNNER)
 
     transport = seed.synth.poc.transport
-    is_http = transport == "http"
+    is_http = poc_role(seed) == POC_ROLE_CLIENT
     # Fresh per run, handed to the PoC client in VEXDS_NONCE so a script can
     # embed it in the payload it builds. Nothing reads it back yet; it is the
     # plumbing a probe needs to tell THIS run's effect from a stale marker.
@@ -614,10 +796,28 @@ def v_dyn(
     # --- CLI payload wiring (non-http transports) -----------------------------
     # For stdin/argv/file/env the payload does not arrive over a socket; it is
     # placed into the child's stdin, argv, or environment. The HTTP path below
-    # is left untouched, so http seeds are byte-identical to before.
+    # is untouched, so http seeds are byte-identical to before.
     stdin_mode = None
+    payload_bytes = poc_body.encode("utf-8")
+    builder_ran = False
     if not is_http:
         poc = seed.synth.poc
+        # The payload comes from the PoC run as a BUILDER (decision 15), before
+        # the app exists. A program with no synthesized/fixture script falls back
+        # to the stored `poc.body`, so old datasets replay unchanged.
+        if has_payload_builder(sandbox):
+            payload_bytes, _build_status = _run_poc_payload(sandbox, seed, nonce=nonce)
+            builder_ran = True
+        # argv and the environment can only carry text with no NUL; stdin and a
+        # temp file carry any bytes. A payload that cannot be decoded as such
+        # (a binary builder output asked to go via argv/env) becomes empty there
+        # rather than mangled -- the prompt tells the model this up front.
+        try:
+            payload_text = payload_bytes.decode("utf-8")
+            if "\x00" in payload_text:
+                raise ValueError("NUL byte")
+        except (UnicodeDecodeError, ValueError):
+            payload_text = ""
         # Write the body to a temp file when the app expects a *path*: the file
         # transport always, or an argv/env template that references it.
         payload_path = sandbox.workdir / "poc.input"
@@ -625,16 +825,16 @@ def v_dyn(
             "{payload_path}" in a for a in poc.argv_template
         )
         if needs_path:
-            payload_path.write_text(poc_body)
+            payload_path.write_bytes(payload_bytes)
 
         def _sub(arg: str) -> str:
-            return arg.replace("{payload}", poc_body).replace(
+            return arg.replace("{payload}", payload_text).replace(
                 "{payload_path}", str(payload_path)
             )
 
         env["VEXDS_APP_ARGV"] = json.dumps([_sub(a) for a in poc.argv_template])
         if poc.env_var is not None:
-            env[poc.env_var] = poc_body if transport == "env" else str(payload_path)
+            env[poc.env_var] = payload_text if transport == "env" else str(payload_path)
         if transport == "stdin":
             stdin_mode = subprocess.PIPE
 
@@ -685,12 +885,16 @@ def v_dyn(
         if stdin_mode is not None:
             try:
                 if proc.stdin is not None:
-                    proc.stdin.write(poc_body)
+                    proc.stdin.buffer.write(payload_bytes)
                     proc.stdin.close()
             except Exception:
                 pass
 
-        _run_poc_client(sandbox, seed, port_up=bool(port_up), nonce=nonce)
+        # A CLI payload builder already ran, BEFORE launch, above. Only the http
+        # client -- or the no-op template reply for a non-http seed with no
+        # script -- runs here, after launch.
+        if not builder_ran:
+            _run_poc_client(sandbox, seed, port_up=bool(port_up), nonce=nonce)
 
         # Give the trace a moment to land, then end the run.
         try:

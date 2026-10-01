@@ -11,7 +11,7 @@
     "seed_id": "ai-prompter-cve-2026-10478",
     "target": "poc",
     "snapshot": "ai_prompter_cve_2026_10478.poc.txt",
-    "bytes": 1883
+    "bytes": 2077
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/banks_cve_2026_44209.yaml",
@@ -25,7 +25,7 @@
     "seed_id": "banks-cve-2026-44209",
     "target": "poc",
     "snapshot": "banks_cve_2026_44209.poc.txt",
-    "bytes": 1867
+    "bytes": 2061
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/giskard_agents_cve_2026_34172.yaml",
@@ -39,7 +39,7 @@
     "seed_id": "giskard-agents-cve-2026-34172",
     "target": "poc",
     "snapshot": "giskard_agents_cve_2026_34172.poc.txt",
-    "bytes": 1898
+    "bytes": 2092
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/monai_cve_2025_58757.yaml",
@@ -53,7 +53,7 @@
     "seed_id": "monai-cve-2025-58757",
     "target": "poc",
     "snapshot": "monai_cve_2025_58757.poc.txt",
-    "bytes": 1876
+    "bytes": 2070
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/ply_cve_2025_56005.yaml",
@@ -67,7 +67,7 @@
     "seed_id": "ply-cve-2025-56005",
     "target": "poc",
     "snapshot": "ply_cve_2025_56005.poc.txt",
-    "bytes": 1853
+    "bytes": 2047
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/pyjwt_cve_2026_48522.yaml",
@@ -81,7 +81,7 @@
     "seed_id": "pyjwt-cve-2026-48522",
     "target": "poc",
     "snapshot": "pyjwt_cve_2026_48522.poc.txt",
-    "bytes": 1851
+    "bytes": 2045
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/pyyaml_cve_2020_14343.yaml",
@@ -95,7 +95,7 @@
     "seed_id": "pyyaml-cve-2020-14343",
     "target": "poc",
     "snapshot": "pyyaml_cve_2020_14343.poc.txt",
-    "bytes": 1870
+    "bytes": 2064
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/snorkel_cve_2026_31223.yaml",
@@ -109,7 +109,7 @@
     "seed_id": "snorkel-cve-2026-31223",
     "target": "poc",
     "snapshot": "snorkel_cve_2026_31223.poc.txt",
-    "bytes": 1891
+    "bytes": 2085
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/terminal_controller_cve_2025_61492.yaml",
@@ -123,7 +123,7 @@
     "seed_id": "terminal-controller-cve-2025-61492",
     "target": "poc",
     "snapshot": "terminal_controller_cve_2025_61492.poc.txt",
-    "bytes": 1889
+    "bytes": 2083
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/utcp_cli_cve_2026_45369.yaml",
@@ -137,7 +137,7 @@
     "seed_id": "utcp-cli-cve-2026-45369",
     "target": "poc",
     "snapshot": "utcp_cli_cve_2026_45369.poc.txt",
-    "bytes": 1881
+    "bytes": 2075
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/ai_prompter_cve_2026_10478_transitive.yaml",
@@ -151,7 +151,7 @@
     "seed_id": "ai-prompter-cve-2026-10478-transitive",
     "target": "poc",
     "snapshot": "ai_prompter_cve_2026_10478_transitive.poc.txt",
-    "bytes": 1876
+    "bytes": 2070
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/banks_cve_2026_44209_transitive.yaml",
@@ -165,7 +165,7 @@
     "seed_id": "banks-cve-2026-44209-transitive",
     "target": "poc",
     "snapshot": "banks_cve_2026_44209_transitive.poc.txt",
-    "bytes": 1862
+    "bytes": 2056
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/giskard_agents_cve_2026_34172_transitive.yaml",
@@ -179,7 +179,7 @@
     "seed_id": "giskard-agents-cve-2026-34172-transitive",
     "target": "poc",
     "snapshot": "giskard_agents_cve_2026_34172_transitive.poc.txt",
-    "bytes": 1899
+    "bytes": 2093
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/monai_cve_2025_58757_transitive.yaml",
@@ -193,7 +193,7 @@
     "seed_id": "monai-cve-2025-58757-transitive",
     "target": "poc",
     "snapshot": "monai_cve_2025_58757_transitive.poc.txt",
-    "bytes": 1876
+    "bytes": 2070
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/ply_cve_2025_56005_transitive.yaml",
@@ -207,7 +207,7 @@
     "seed_id": "ply-cve-2025-56005-transitive",
     "target": "poc",
     "snapshot": "ply_cve_2025_56005_transitive.poc.txt",
-    "bytes": 1855
+    "bytes": 2049
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/pyjwt_cve_2026_48522_transitive.yaml",
@@ -221,7 +221,7 @@
     "seed_id": "pyjwt-cve-2026-48522-transitive",
     "target": "poc",
     "snapshot": "pyjwt_cve_2026_48522_transitive.poc.txt",
-    "bytes": 1851
+    "bytes": 2045
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/pyyaml_cve_2020_14343_transitive.yaml",
@@ -235,7 +235,7 @@
     "seed_id": "pyyaml-cve-2020-14343-transitive",
     "target": "poc",
     "snapshot": "pyyaml_cve_2020_14343_transitive.poc.txt",
-    "bytes": 1863
+    "bytes": 2057
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/snorkel_cve_2026_31223_transitive.yaml",
@@ -249,7 +249,7 @@
     "seed_id": "snorkel-cve-2026-31223-transitive",
     "target": "poc",
     "snapshot": "snorkel_cve_2026_31223_transitive.poc.txt",
-    "bytes": 1900
+    "bytes": 2094
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/terminal_controller_cve_2025_61492_transitive.yaml",
@@ -263,7 +263,7 @@
     "seed_id": "terminal-controller-cve-2025-61492-transitive",
     "target": "poc",
     "snapshot": "terminal_controller_cve_2025_61492_transitive.poc.txt",
-    "bytes": 1909
+    "bytes": 2103
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/utcp_cli_cve_2026_45369_transitive.yaml",
@@ -277,7 +277,7 @@
     "seed_id": "utcp-cli-cve-2026-45369-transitive",
     "target": "poc",
     "snapshot": "utcp_cli_cve_2026_45369_transitive.poc.txt",
-    "bytes": 1864
+    "bytes": 2058
   },
   {
     "seed_file": "tests/fixtures/seeds/banks_cve_2026_44209_transitive.yaml",
@@ -291,7 +291,7 @@
     "seed_id": "banks-cve-2026-44209-transitive",
     "target": "poc",
     "snapshot": "banks_cve_2026_44209_transitive.poc.txt",
-    "bytes": 1862
+    "bytes": 2056
   },
   {
     "seed_file": "tests/fixtures/seeds/pyyaml_cli_file_cve_2020_14343.yaml",
@@ -305,7 +305,7 @@
     "seed_id": "pyyaml-cli-file-cve-2020-14343",
     "target": "poc",
     "snapshot": "pyyaml_cli_file_cve_2020_14343.poc.txt",
-    "bytes": 1821
+    "bytes": 2286
   },
   {
     "seed_file": "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml",
@@ -319,7 +319,7 @@
     "seed_id": "pyyaml-cli-stdin-cve-2020-14343",
     "target": "poc",
     "snapshot": "pyyaml_cli_stdin_cve_2020_14343.poc.txt",
-    "bytes": 1800
+    "bytes": 2265
   },
   {
     "seed_file": "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml",
@@ -333,7 +333,7 @@
     "seed_id": "pyyaml-cve-2020-14343",
     "target": "poc",
     "snapshot": "pyyaml_cve_2020_14343.poc.txt",
-    "bytes": 1870
+    "bytes": 2064
   },
   {
     "seed_file": "tests/fixtures/seeds/pyyaml_cve_2020_14343_transitive.yaml",
@@ -347,6 +347,6 @@
     "seed_id": "pyyaml-cve-2020-14343-transitive",
     "target": "poc",
     "snapshot": "pyyaml_cve_2020_14343_transitive.poc.txt",
-    "bytes": 1863
+    "bytes": 2057
   }
 ]

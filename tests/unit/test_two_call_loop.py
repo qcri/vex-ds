@@ -19,11 +19,20 @@ from vexds.build.synth import SynthResult, TargetProvenance
 
 
 def _breakdown(*, spec=True, stat=True, stat_required=True, runnable=True,
-               effect=False, admitted=False):
+               effect=False, admitted=False, poc_client=None):
+    """`poc_client`: None = no reading, "clean", "violated" or "unmeasured"."""
+    readings = {
+        None: None,
+        "clean": SimpleNamespace(measured=True, triggered=True),
+        "violated": SimpleNamespace(measured=True, triggered=False),
+        "unmeasured": SimpleNamespace(measured=False, triggered=False),
+    }
     return SimpleNamespace(
         v_spec=SimpleNamespace(ok=spec), v_stat=SimpleNamespace(ok=stat),
         v_stat_required=stat_required,
-        v_dyn=SimpleNamespace(runnable=runnable, side_effect_observed=effect),
+        v_dyn=SimpleNamespace(
+            runnable=runnable, side_effect_observed=effect,
+            probe=lambda name: readings[poc_client] if name == "poc_client" else None),
         admitted=admitted)
 
 
@@ -39,6 +48,11 @@ def _breakdown(*, spec=True, stat=True, stat_required=True, runnable=True,
     (dict(stat=False, stat_required=False), "poc"),   # ...unless V_stat is advisory
     (dict(runnable=False), "app"),                    # never started
     (dict(effect=True), "app"),                       # effect without the library running
+    (dict(poc_client="violated"), "poc"),             # the script broke the client rule
+    (dict(poc_client="violated", effect=True), "poc"),  # ...even though an effect was seen
+    (dict(poc_client="clean", effect=True), "app"),   # clean script, effect without the library
+    (dict(poc_client="unmeasured"), "poc"),           # no reading: falls through to the old rule
+    (dict(poc_client="violated", runnable=False), "app"),  # an app that never ran comes first
 ])
 def test_blame(kwargs, expected):
     assert run.blame(_breakdown(**kwargs)) == expected

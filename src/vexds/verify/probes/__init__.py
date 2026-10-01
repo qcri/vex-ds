@@ -19,7 +19,12 @@ from vexds.verify.probes.base import (
     ProbeResult,
 )
 from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe
-from vexds.verify.probes.generic import AppStartedProbe, LibraryReachProbe
+from vexds.verify.probes.generic import (
+    POC_TRACE_FILE,
+    AppStartedProbe,
+    LibraryReachProbe,
+    PocClientProbe,
+)
 from vexds.verify.probes.net import CanaryHttpHitProbe, start_ssrf_canary
 from vexds.verify.probes.registry import (
     CHECKS,
@@ -45,6 +50,8 @@ __all__ = [
     "start_ssrf_canary",
     "AppStartedProbe",
     "LibraryReachProbe",
+    "PocClientProbe",
+    "POC_TRACE_FILE",
     "CHECKS",
     "ProbeCatalogueError",
     "describe",

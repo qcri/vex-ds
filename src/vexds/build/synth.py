@@ -392,12 +392,6 @@ def synthesize(
     if target == TARGET_APP:
         messages = build_messages(seed, TARGET_APP)
     else:
-        if seed.synth.poc.transport != "http":
-            raise NotImplementedError(
-                f"seed {seed.seed_id}: the poc target supports http only. Its "
-                f"transport is {seed.synth.poc.transport!r}, where V_dyn itself "
-                f"writes the input into the app's stdin/argv/env/file before "
-                f"launch, so a client script cannot deliver it.")
         if isinstance(given, SynthResult):
             app_files = given.app_files
         elif isinstance(given, Mapping):

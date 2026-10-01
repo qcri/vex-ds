@@ -109,6 +109,19 @@ probes:
       measured=false when the seed declares no library_reach_file -- there,
       "false" means "not measured", not "not reached".
 
+  poc_client:
+    family: attribution
+    observes: process
+    check: poc_client
+    description: >
+      The PoC stayed a client. It is the attacker: it may talk to the app but must
+      not create the exploit's effect itself or drive a process. The effect probes
+      read a filesystem the script and the app share and cannot tell who wrote a
+      file, so the script runs under an audit hook (verify/dyn.py
+      _POC_AUDIT_RUNNER) and any write, spawn, exec or native-code load is
+      recorded. Network I/O, reading and printing are never flagged. Only the PoC
+      is hooked, never the app. measured=false when the runner left no trace.
+
 # How a seed's probes are selected in this phase. The seed schema is frozen
 # while the seed YAML is split into app/poc/verifier files, so there is nowhere
 # to put an explicit per-seed probe list yet; the selection is derived from the

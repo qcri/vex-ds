@@ -141,13 +141,17 @@ class Sandbox:
         env: dict[str, str] | None = None,
         cwd: Path | None = None,
         stdin: int | None = None,
+        text: bool = True,
     ) -> subprocess.Popen:
         """Long-running variant: caller manages lifecycle (e.g. for the HTTP server).
 
         `stdin` defaults to None (inherit the parent's stdin, unchanged) so the
         HTTP transport is byte-identical to before. Pass subprocess.PIPE to make
         the child's stdin writable -- the CLI `stdin` transport uses this to
-        deliver the payload as the program's standard input."""
+        deliver the payload as the program's standard input.
+
+        `text=False` returns stdout/stderr as raw bytes. The PoC payload builder
+        needs it: its stdout IS the payload, which may be binary (a pickle)."""
         merged_env = os.environ.copy()
         if env:
             merged_env.update(env)
@@ -161,7 +165,7 @@ class Sandbox:
             stdin=stdin,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            text=text,
             # Put the app in its own process group so V_dyn teardown can kill the
             # WHOLE tree (the server plus any child it spawned, e.g. the `sh`/
             # `touch` from an os.system/subprocess payload). Killing only the

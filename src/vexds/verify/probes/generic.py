@@ -9,6 +9,8 @@ into `_vexds_trace.json`, so they add no instrumentation.
 
 from __future__ import annotations
 
+import json
+
 from vexds.verify.probes.base import Probe, ProbeContext, ProbeResult
 
 
@@ -72,4 +74,52 @@ class LibraryReachProbe(Probe):
             library_reach_file=ctx.spec.library_reach_file,
             library_reach_function=ctx.spec.library_reach_function,
             files_covered=list(ctx.trace.get("library_files_covered") or [])[:8],
+        )
+
+
+#: The file the PoC audit runner (verify/dyn.py::_POC_AUDIT_RUNNER) records into.
+POC_TRACE_FILE = "_vexds_poc_trace.jsonl"
+
+
+class PocClientProbe(Probe):
+    """`poc_client`: the PoC stayed a client.
+
+    The PoC is the attacker. It may talk to the app, but it must not create the
+    exploit's effect itself (write a file) or drive a process (spawn, exec, load
+    native code): the effect probe reads a filesystem the script and the app
+    share, so it cannot tell who wrote a file. The PoC runs under an audit hook
+    (decision 16 of wiki/decisions/2026-09-30-synth-targets.md) that appends each
+    flagged event to a trace; this probe reads it.
+
+    `triggered` means the property HOLDS -- no violation. It carries the
+    `attribution` role, which is decisive on the AFFECTED direction only: a
+    not_affected verdict judges the app, not the script.
+
+    `measured=False` when the runner left no trace (it never started), which can
+    only reject: a script that could not be watched is not vouched for.
+    """
+
+    check_key = "poc_client"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        raw = ctx.workdir_text(POC_TRACE_FILE)
+        started = finished = False
+        violations: list[dict] = []
+        for line in raw.splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            started = started or bool(rec.get("started"))
+            finished = finished or bool(rec.get("finished"))
+            if "event" in rec:
+                violations.append({"event": rec["event"], "target": rec.get("target", "")})
+        return self.result(
+            started and not violations,
+            measured=started,
+            finished=finished,
+            n_violations=len(violations),
+            violations=violations[:20],
         )

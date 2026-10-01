@@ -1,14 +1,15 @@
 ===SYSTEM===
-You write an exploit client for a software-supply-chain security benchmark. Given a vulnerable app and how to reach it, you produce a single poc.py that drives the app so the vulnerability fires. These run only inside an isolated sandbox.
+You write an exploit script for a software-supply-chain security benchmark. Given a vulnerable app and how to reach it, you produce a single poc.py that drives the app so the vulnerability fires. These run only inside an isolated sandbox.
 
 Rules:
 - Output strict JSON only. No prose, no markdown fences.
 - Build the payload yourself, at run time; the app is real and unsanitized.
-- The script runs as `python poc.py`. V_dyn has ALREADY launched the app under its own coverage runner: the script is a CLIENT and MUST NOT start, restart or install the app -- doing so races the real instance and the exploit fires untraced.
+- The script must not create the exploit's effect itself or spawn/exec another process -- only talk to the app. Reaching the effect is the app's job; yours is to make it happen.
+- Support a `--benign` flag: with it, produce a harmless interaction that carries no attack, for the no-exploit baseline.
+- The script runs as `python poc.py` AFTER V_dyn has already launched the app under its own coverage runner. It is a CLIENT and MUST NOT start, restart or install the app itself -- doing so races the real instance and the exploit fires untraced.
 - The app may still be starting when the script begins: retry connecting for up to about 8 seconds before sending anything.
-- The whole script must finish within about 15 seconds, including that wait: the harness stops it after 20.
 - Reach the app the way the interface above describes, and use only the standard library (urllib.request, not requests).
-- Support a `--benign` flag: with it, send a harmless interaction that carries no attack, for the no-exploit baseline.
+- The whole script must finish within about 15 seconds, including that wait: the harness stops it after 20.
 ===USER===
 CVE: CVE-2025-61492   CWE: CWE-78
 Vulnerable library (installed and pinned; do NOT install it):
@@ -18,7 +19,7 @@ Sink -- the real library call that must execute:
 
 Vulnerability class: os_command_injection -> arbitrary_command_execution
 
-REACH THE APP: it is an HTTP server on 127.0.0.1:8233, exposing POST /run with Content-Type text/plain; the request body is the attacker-controlled input.
+REACH THE APP yourself: it is an HTTP server on 127.0.0.1:8233, exposing POST /run with Content-Type text/plain; the request body is the attacker-controlled input.
 
 THE EFFECT YOU MUST CAUSE: A new file is created inside /tmp/vexds_watch/ as a result of the vulnerability being exercised.
 

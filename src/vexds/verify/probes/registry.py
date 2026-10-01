@@ -55,7 +55,7 @@ from vexds.verify.probes.base import (
     Probe,
 )
 from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe
-from vexds.verify.probes.generic import AppStartedProbe, LibraryReachProbe
+from vexds.verify.probes.generic import AppStartedProbe, LibraryReachProbe, PocClientProbe
 from vexds.verify.probes.net import CanaryHttpHitProbe
 
 CATALOGUE_FILE = "probes.yaml"
@@ -66,7 +66,7 @@ CATALOGUE_FILE = "probes.yaml"
 CHECKS: dict[str, type[Probe]] = {
     cls.check_key: cls
     for cls in (FileExistsProbe, DirNewFileProbe, CanaryHttpHitProbe, AppStartedProbe,
-                LibraryReachProbe)
+                LibraryReachProbe, PocClientProbe)
 }
 
 
@@ -131,6 +131,9 @@ def _select(seed) -> list[tuple[str, str]]:
         ROLE_ATTRIBUTION if spec.require_library_reach else ROLE_SUPPORTING,
     ))
     out.append(("runnable", ROLE_LIVENESS))
+    # The PoC must have stayed a client (decision 16). Decisive on the affected
+    # direction only. To make it recorded-only instead, change this one role.
+    out.append(("poc_client", ROLE_ATTRIBUTION))
     return out
 
 
