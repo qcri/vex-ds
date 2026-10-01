@@ -194,6 +194,7 @@ class Sink(_Strict):
     # every import style in V_spec, the mutations and V_stat.
     fq_call: str | None = None
     safe_alternatives: list[str] = Field(default_factory=list)  # [llm]
+    safe_alternatives_note: str | None = None   # LLM-written free text from the fix (#18); provenance only
 
     @model_validator(mode="after")
     def _fq_call_form(self):

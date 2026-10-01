@@ -670,3 +670,60 @@ def test_the_vendor_must_be_a_whole_label_of_the_project_pages(monkeypatch):
                                   git_repos=["https://github.com/i/foo|a|None"])
     sources._accept_cpe_product(other)
     assert other.pypi_name is None                              # `i` is only a substring
+# ------------------------------------------------------------------ --safe-alt (issue #18)
+
+class _FakeClient:
+    """Stands in for the Foundry client: returns `reply` and records prompts."""
+    def __init__(self, reply: str):
+        self.reply, self.prompts = reply, []
+        self.messages = self
+
+    def create(self, **kw):
+        self.prompts.append(kw["messages"][0]["content"])
+        from types import SimpleNamespace as NS
+        return NS(content=[NS(type="text", text=self.reply)], usage=NS(input_tokens=100, output_tokens=20))
+
+
+def test_gather_fix_prefers_commits_and_prs_then_the_release_diff(monkeypatch):
+    m = sources.MultiAdvisory(vuln_id=CVE, pypi_name="demolib",
+                              fix_commits=["https://github.com/demo/demolib/commit/abcdef1234567"],
+                              references=["https://github.com/demo/demolib/pull/42"])
+    monkeypatch.setattr(fixcommit, "_fetch_text", lambda url: f"diff for {url}")
+    monkeypatch.setattr(fixcommit, "release_diff", lambda *a: "release diff")
+    assert [f.source for f in fixcommit.gather_fix(m, "1.1.0", "1.2.0")] == ["commit", "pr"]
+    bare = sources.MultiAdvisory(vuln_id=CVE, pypi_name="demolib")
+    assert [(f.source, f.text) for f in fixcommit.gather_fix(bare, "1.1.0", "1.2.0")] == [("release-diff", "release diff")]
+    assert fixcommit.gather_fix(bare, "1.1.0", None) == []          # no fixed version: nothing to diff
+
+
+def test_safe_alt_reads_the_fix_and_keeps_only_checked_callables(offline, monkeypatch):
+    from vexds.harvest import judge, safealt
+    monkeypatch.setattr(safealt, "CACHE_DIR", offline / "cache")
+    fake = _FakeClient('{"note": "The fix replaces pickle with json, a drop-in for config files.", '
+                       '"alternatives": ["json.loads", "demolib.safe_load_config"]}')
+    monkeypatch.setattr(judge, "_client", lambda: (fake, "fake-model"))
+    h = harvest(CVE, use_cache=False, safe_alt=True)
+    assert "pickle.load(f)" in fake.prompts[0] and "load_config" in fake.prompts[0]   # the fix diff was shown
+    names = {a["name"]: a["verified"] for a in h.safe_alt["alternatives"]}
+    assert names == {"json.loads": True, "demolib.safe_load_config": None}   # stdlib checked; other unchecked
+    assert h.safe_alternatives == ["json.loads"] and h.safe_alternatives_from == "LLM, from the fix (commit)"
+
+    path, ok, detail, _ = emit_legacy.write(h, offline / "legacy")
+    assert ok, detail
+    loc = yaml.safe_load(path.read_text())["cve"]["location"]
+    assert loc["safe_alternatives_note"].startswith("The fix replaces pickle")
+    seed_dir, res = emit_v2.write(h, offline / "v2")
+    assert res["valid"], res["errors"]
+    seed = SeedBundle.load(seed_dir).seed
+    assert seed.sink.safe_alternatives_note.startswith("The fix")
+    p = seed.provenance["sink.safe_alternatives"]
+    assert p.by == "llm" and "demolib.safe_load_config" in p.source       # the unchecked one is named
+
+
+def test_safe_alt_without_a_fix_keeps_the_class_default(offline, monkeypatch):
+    from vexds.harvest import judge
+    monkeypatch.setattr(fixcommit, "_fetch_text", lambda url: None)           # no fix diff anywhere
+    monkeypatch.setattr(fixcommit, "release_diff", lambda *a: None)
+    monkeypatch.setattr(judge, "_client", lambda: pytest.fail("no LLM call without a fix"))
+    h = harvest(CVE, use_cache=False, safe_alt=True)
+    assert h.safe_alt is None and h.safe_alternatives_from == "class default"

@@ -98,6 +98,9 @@ class Harvest:
     library_reach_function: str | None = None
     # --judge: the LLM re-rank
     judge: dict | None = None          # {model, prompt_sha, same_model_as_synth, why, ...}
+    # --safe-alt: what the seed's own fix says to use instead (issue #18)
+    safe_alt: dict | None = None       # {note, alternatives: [{name, verified, where}], fix_sources, model, ...}
+    safe_alternatives_from: str = "class default"
 
     @property
     def top(self) -> Candidate | None:
@@ -190,21 +193,23 @@ def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | Non
 
 
 def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
-            judge: bool = False) -> Harvest:
+            judge: bool = False, safe_alt: bool = False) -> Harvest:
     """`resolve` reads the pinned library in the Docker sandbox to ground the c.api
     candidates in its real public API; `judge` (implies resolve) asks the LLM
-    judge to re-rank them. Both are off by default: they are slow and, for the
-    judge, need credentials."""
+    judge to re-rank them; `safe_alt` asks the same model what to call instead,
+    from the seed's own fix diff (issue #18). All are off by default: they are
+    slow, and the LLM steps need credentials."""
     resolve = resolve or judge
     from . import fixcommit
     fixcommit.BYPASS_CACHE = not use_cache
     try:
-        return _harvest(vuln_id, use_cache, resolve, judge)
+        return _harvest(vuln_id, use_cache, resolve, judge, safe_alt)
     finally:
         fixcommit.BYPASS_CACHE = False
 
 
-def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool) -> Harvest:
+def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
+             safe_alt: bool) -> Harvest:
     from .sources import tracking_failures
     m = aggregate(vuln_id, use_cache=use_cache)
     with tracking_failures() as failures:
@@ -263,6 +268,20 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool) -> Harve
              for f in resolve_failed]
     disclosed, disclosed_by = m.disclosed()
 
+    safe = list(prof["safe"])
+    safe_from = "class default"
+    sa = None
+    if safe_alt:
+        from .fixcommit import gather_fix
+        from .safealt import suggest
+        fixed = m.fixed or (m.fixed_versions[0] if m.fixed_versions else None)
+        sa = suggest(vuln_id=m.vuln_id, library=m.pypi_name, version=m.last_affected,
+                     fixed_version=fixed, c_api=top.name if top else None, cwe=m.cwe_ids,
+                     fixes=gather_fix(m, m.last_affected, fixed), resolve=resolve)
+        checked = [a["name"] for a in (sa or {}).get("alternatives", []) if a["verified"]]
+        if checked:
+            safe, safe_from = checked, f"LLM, from the fix ({', '.join(sa['fix_sources'])})"
+
     return Harvest(
         vuln_id=m.vuln_id,
         seed_id=f"{(m.pypi_name or 'pkg').lower()}-{m.vuln_id.lower()}",
@@ -282,7 +301,7 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool) -> Harve
         class_evidence=cls["evidence"],
         capi=[Candidate(c.name, c.confidence(), c.why()) for c in ranked[:6]],
         module=module,
-        safe_alternatives=prof["safe"],
+        safe_alternatives=safe,
         kind=prof["kind"],
         effect=prof["effect"],
         vstat_engine=prof["vstat"],
@@ -298,6 +317,8 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool) -> Harve
         resolve_failed=resolve_failed,
         fq_call=fq_call,
         fq_call_head_from=head_from,
+        safe_alt=sa,
+        safe_alternatives_from=safe_from,
         library_reach_function=reach_fn,
         judge=None if verdict is None else {
             "applied": judged,   # False if the reply had no usable ranking

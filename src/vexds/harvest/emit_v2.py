@@ -79,6 +79,19 @@ def _capi_provenance(h: Harvest) -> dict:
     return {"by": "auto", "source": f"harvest c.api ranker [{top.why}]{form}", **p}
 
 
+def _safe_provenance(h: Harvest) -> dict:
+    sa = h.safe_alt
+    if not sa:
+        return {"by": "auto", "source": f"class default for {h.category}"}
+    unchecked = [a["name"] for a in sa["alternatives"] if not a["verified"]]
+    note = f"{h.safe_alternatives_from}; LLM read the seed's fix diff"
+    if unchecked:
+        note += f"; not confirmed to exist, so not used: {unchecked}"
+    if sa.get("same_model_as_synth"):
+        note += "; SAME model as SYNTH: schema v2 model separation not met"
+    return {"by": "llm", "model": sa["model"], "prompt_sha": sa["prompt_sha"], "source": note}
+
+
 def _clean(prov: dict) -> dict:
     return {f: {k: v for k, v in p.items() if v not in (None, [], "")} for f, p in prov.items()}
 
@@ -122,10 +135,14 @@ def build(h: Harvest) -> dict[str, dict]:
                                      or "UNRESOLVED: pin the last affected release by hand"},
         "sink.module": {"by": "auto", "source": _resolved_note(h, call)},
         "sink.fq_call": _capi_provenance(h),
-        "sink.safe_alternatives": {"by": "auto", "source": f"class default for {h.category}"},
+        "sink.safe_alternatives": _safe_provenance(h),
         "exploit.kind": {"by": "auto", "source": f"class default for {h.category}"},
         "exploit.effect": {"by": "auto", "source": f"class default for {h.category}"},
     }
+    if h.safe_alt and h.safe_alt.get("note"):
+        seed_prov["sink.safe_alternatives_note"] = {
+            "by": "llm", "model": h.safe_alt["model"], "prompt_sha": h.safe_alt["prompt_sha"],
+            "source": f"from the fix ({', '.join(h.safe_alt['fix_sources'])}); free text, not executed"}
     if h.fixed_version:
         seed_prov["library.fixed_version"] = {"by": "auto", "source": "advisory fix boundary"}
     if h.excluded_reason:
@@ -134,7 +151,8 @@ def build(h: Harvest) -> dict[str, dict]:
     seed = {
         **hdr, "language": "python", "library": library, "advisory": advisory,
         "category": derived or h.category,
-        "sink": {"module": h.module, "fq_call": h.fq_call, "safe_alternatives": list(h.safe_alternatives)},
+        "sink": {"module": h.module, "fq_call": h.fq_call, "safe_alternatives": list(h.safe_alternatives),
+                 **({"safe_alternatives_note": h.safe_alt["note"]} if h.safe_alt and h.safe_alt.get("note") else {})},
         "exploit": {"kind": h.kind, "effect": h.effect},
         "provenance": _clean(seed_prov),
         "unverified": ["sink.module", "sink.fq_call", "sink.safe_alternatives"],

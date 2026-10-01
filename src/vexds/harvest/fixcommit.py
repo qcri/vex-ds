@@ -102,3 +102,108 @@ def gather_patches(m: MultiAdvisory) -> list[str]:
             if t:
                 patches.append(t)
     return patches
+
+
+# ------------------------------------------------------------------ fix patches with their source
+
+@dataclass
+class FixPatch:
+    """One fix diff and where it came from. `source` is, from most to least
+    precise: "commit", "pr", "osv-range" or "release-diff" (the two wide ones
+    span unrelated changes too)."""
+    source: str
+    url: str
+    text: str
+
+
+_PR = re.compile(r"^https://github\.com/[^/]+/[^/]+/pull/\d+$")
+
+
+def _release_py_files(name: str, version: str) -> dict[str, str]:
+    """The .py files of a PyPI release (sdist, else a wheel), by path."""
+    import io
+    import tarfile
+    import zipfile
+
+    from .sources import _get_json
+    info = _get_json(f"https://pypi.org/pypi/{name}/{version}/json") or {}
+    urls = info.get("urls", [])
+    url = next((u["url"] for u in urls if u.get("packagetype") == "sdist"), None) \
+        or next((u["url"] for u in urls if u.get("filename", "").endswith(".whl")), None)
+    if not url:
+        return {}
+    status, data = _get(url)
+    if status != 200 or not data:
+        return {}
+    out: dict[str, str] = {}
+    try:
+        if url.endswith(".whl"):
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                for n in z.namelist():
+                    if n.endswith(".py"):
+                        out[n] = z.read(n).decode(errors="replace")
+        else:
+            with tarfile.open(fileobj=io.BytesIO(data)) as t:
+                for mem in t.getmembers():
+                    if mem.isfile() and mem.name.endswith(".py") and "/" in mem.name:
+                        f = t.extractfile(mem)
+                        if f is not None:
+                            out[mem.name.split("/", 1)[1]] = f.read().decode(errors="replace")
+    except (tarfile.TarError, zipfile.BadZipFile, OSError):
+        return {}
+    return out
+
+
+def release_diff(name: str, old: str, new: str) -> str | None:
+    """Unified diff of the non-test .py files between two PyPI releases (cached)."""
+    import difflib
+    cf = _PATCH_CACHE / f"release-{name}-{old}-{new}.diff"
+    if cf.exists():
+        return cf.read_text(errors="replace") or None
+    a, b = _release_py_files(name, old), _release_py_files(name, new)
+    if not a or not b:
+        return None
+    parts = []
+    for path in sorted(set(a) | set(b)):
+        if is_test_path(path) or a.get(path) == b.get(path):
+            continue
+        parts.append("".join(difflib.unified_diff(
+            (a.get(path) or "").splitlines(True), (b.get(path) or "").splitlines(True),
+            f"a/{path}", f"b/{path}", n=3)))
+    text = "\n".join(parts)
+    try:
+        _PATCH_CACHE.mkdir(parents=True, exist_ok=True)
+        cf.write_text(text)
+    except OSError:
+        pass
+    return text or None
+
+
+def gather_fix(m: MultiAdvisory, affected: str | None = None, fixed: str | None = None) -> list[FixPatch]:
+    """Every fix diff we can reach, most precise first: linked fix commits and pull
+    requests; else OSV's introduced...fixed range; else the diff between the
+    affected and fixed PyPI releases. (c.api ranking keeps using gather_patches,
+    which leaves out PRs and release diffs.)"""
+    out = [FixPatch("commit", u, t) for u in m.fix_commits if (t := _fetch_text(u.rstrip("/") + ".patch"))]
+    for ref in m.references:
+        u = ref.split("#")[0].rstrip("/")
+        if _PR.match(u) and (t := _fetch_text(u + ".patch")):
+            out.append(FixPatch("pr", u, t))
+    if out:
+        return out
+    for spec in m.git_repos:
+        repo, intro, fix = (spec.split("|") + [None, None, None])[:3]
+        if repo and intro and fix and fix != "None" and "github.com" in repo:
+            u = f"{repo.rstrip('/')}/compare/{intro}...{fix}.diff"
+            if (t := _fetch_text(u)):
+                out.append(FixPatch("osv-range", u, t))
+    if out or not (m.pypi_name and affected and fixed):
+        return out
+    t = release_diff(m.pypi_name, affected, fixed)
+    return [FixPatch("release-diff", f"pypi:{m.pypi_name} {affected}..{fixed}", t)] if t else []
+
+
+def source_hunks(patch: str, limit: int = 7000) -> str:
+    """The non-test .py parts of a diff, cut to `limit` characters for a prompt."""
+    keep = [b for p, b in _split_by_file(patch) if p.endswith(".py") and not is_test_path(p)]
+    return "\n".join(keep)[:limit]
