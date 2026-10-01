@@ -8,6 +8,7 @@ cve:
   id: CVE-2020-14343
   cwe: ["CWE-20", "CWE-502"]
   advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2020-14343"
+  date: 2021-02-09  # earliest public disclosure: NVD and CVE.org (wiki/sources/2026-10-01-paper10-cve-dates.md)
   location:
     module: yaml
     symbol: yaml.load

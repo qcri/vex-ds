@@ -11,6 +11,7 @@ cve:
   cwe:
   - CWE-94
   advisory_uri: https://nvd.nist.gov/vuln/detail/CVE-2026-10478
+  date: 2026-04-15  # earliest public disclosure: Aikido AIKIDO-2026-10478; no CVE record (wiki/sources/2026-10-01-paper10-cve-dates.md)
   location:
     module: ai_prompter
     # c.loc is the CONSTRUCTOR: attacker taint enters ai_prompter here

@@ -11,6 +11,7 @@ cve:
   cwe:
   - CWE-78
   advisory_uri: https://nvd.nist.gov/vuln/detail/CVE-2026-45369
+  date: 2026-05-14  # earliest public disclosure: CVE.org 20:14Z; NVD the same day (wiki/sources/2026-10-01-paper10-cve-dates.md)
   location:
     module: utcp_cli
     symbol: call_tool

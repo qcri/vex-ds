@@ -21,6 +21,7 @@ cve:
   id: CVE-2026-48522
   cwe: ["CWE-918"]
   advisory_uri: "https://pyjwt.readthedocs.io/en/stable/usage.html#retrieve-rsa-signing-keys-from-a-jwks-endpoint"
+  date: 2026-05-28  # earliest public disclosure: CVE.org 15:00Z; NVD the same day (wiki/sources/2026-10-01-paper10-cve-dates.md)
   location:
     module: jwt
     symbol: PyJWKClient

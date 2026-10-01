@@ -24,6 +24,7 @@ cve:
   id: CVE-2026-44209
   cwe: ["CWE-94"]
   advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2026-44209"
+  date: 2026-05-08  # earliest public disclosure: GHSA-gphh-9q3h-jgpp; NVD 2026-05-26 (wiki/sources/2026-10-01-paper10-cve-dates.md)
   location:
     module: banks
     symbol: Prompt.text
