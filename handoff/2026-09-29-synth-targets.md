@@ -54,6 +54,10 @@ Docker or a live model):
 - The runner and the audit runner ship in the Docker image: `docker rmi` the `*-v0-2-0` images first.
 
 ## Next steps
+**2026-10-01: Docker released by the user; the Foundry key (claude-opus-4-6) was checked and works.
+Step 1 (stale-image removal + `make test-slow`) is running now, step 2 (live synthesis) follows;
+results are recorded below as each finishes.**
+
 1. **The Docker run (needs Docker).** `docker rmi` every `*-v0-2-0` image, then `make test-slow`.
    This is the first real run of everything listed above as unverified, including the rewritten
    CLI tests (a builder, a builder that cheats and must NOT be admitted, an http client).
