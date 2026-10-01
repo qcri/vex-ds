@@ -60,7 +60,16 @@ Step 1 DONE: the three `*-v0-2-0` images were removed, then `make test-slow` gav
 admitted, http client, watched dir, benign baseline) all pass. The one skip is the known banks
 lock rot (`litellm==1.51.1` gone from PyPI). Step 2 (live synthesis) is next, on three seeds:
 `pyyaml_cve_2020_14343` (client, fs), `pyjwt_cve_2026_48522` (client, ssrf),
-`pyyaml_cli_stdin_cve_2020_14343` (builder); waiting on a `.env` with the Foundry key.**
+`pyyaml_cli_stdin_cve_2020_14343` (builder).
+
+Step 2 DONE (2026-10-01). First live run admitted only pyyaml; pyjwt and the stdin builder
+failed. Two fixes (wiki decision 19, commit f05e626): APP rule D19 pins the sink call to the
+seed's exact `fq_call` name (pyjwt wrote `jwt.PyJWKClient`, static matchers wanted bare
+`PyJWKClient`); the shared no-spawn PoC rule is now CLIENT-only (it had steered the builder to
+`os.makedirs`, a dir not a file). Also `test_synth_backend` clears `ANTHROPIC_FOUNDRY_*`. After
+the fixes ALL THREE admit (run2, run3): 30 samples, Y_synth=0.5, 2 disagreements, Y_mut=0.78.
+poc_role clarified as a delivery mode in docs only (commit a08735a). Offline 578 passed; Docker
+591 passed / 1 known skip. Runs under datasets/synth-targets-live/ (gitignored).**
 
 1. **The Docker run (needs Docker).** `docker rmi` every `*-v0-2-0` image, then `make test-slow`.
    This is the first real run of everything listed above as unverified, including the rewritten
