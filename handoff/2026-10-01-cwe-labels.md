@@ -1,0 +1,48 @@
+---
+topic: exploit labels from MITRE CWE/CAPEC instead of hand-written kind/effect (issue #19)
+status: in-progress
+owner: claude (for CathrineShalby)
+created: 2026-10-01
+branch: claude/cwe-labels
+---
+
+## Goal
+
+Issue #19 (schema review feedback): seeds carried a hand-written `exploit.kind` and
+`expected_effect` that nothing downstream acted on. Replace them with citable labels derived from
+MITRE's CWE and CAPEC catalogues. Decided with Cathrine on 2026-09-30 after a first attempt (a
+hand-written kind -> effect file, branch `claude/exploit-kinds`, kept but not used) turned out to
+validate labels nothing reads.
+
+## Current state (2026-10-01)
+
+- **PR #26** into `claude/seed-harvester` (merge after #27), reviewer Jawed. Issue #19's
+  description was rewritten to match (two tasks still open, below).
+- Done: `vexds seed import-cwe` -> `resources/cwe_catalog.json` (CWE 4.20, CAPEC 3.9, 969
+  weaknesses); samples carry `seed.cve.weaknesses` and `weakness_catalog`; `kind`/`expected_effect`
+  dropped from the seed model, samples, harness.json and the run DB (old seed files still load; the
+  DB column stays, NULL); the transitive SYNTH prompt names the weakness from MITRE (catch-all CWEs
+  such as CWE-20 left out when a specific one is present); schema v2 drops `exploit`.
+- Copilot's 2 findings on #26 fixed (README command, log entry type). Offline suite passes;
+  `make test-slow` 175 passed on fresh images.
+
+## Next steps
+
+1. Merge after #27 and Jawed's review.
+2. #19 open task: check the SYNTH prompt change on a real build (no build has used it yet). The
+   template-injection seeds (banks, giskard-agents, ai-prompter) now get MITRE's broader
+   "Code Injection" instead of SSTI, because they carry CWE-94 where the advisories list CWE-1336
+   (#10). Jawed's temperature experiment (#22) is a natural place to compare.
+3. #19 open task: decide whether to add the labels to the already-built `datasets/paper10*`
+   (rebuild or migration).
+
+## Gotchas
+
+- `paper/latex/` is empty in this checkout; nothing in the code read `expected_effect`, but check
+  the paper text before claiming it is unused there.
+- Refresh the catalogue with `vexds seed import-cwe` (downloads MITRE's latest); commit the JSON.
+
+## Relevant files
+
+`src/vexds/spec/cwe.py`, `src/vexds/build/writer.py`, `src/vexds/build/synth_transitive.py`,
+`tests/unit/test_cwe_labels.py`, wiki/log.md (2026-10-01 decision entry).
