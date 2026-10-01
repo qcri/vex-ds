@@ -653,6 +653,51 @@ def _run_poc_payload(
     return payload, status
 
 
+@dataclass
+class CliPlacement:
+    """Where a CLI payload goes: extra environment for the app's launch (its argv
+    as JSON and/or an env var) and the bytes to write to its stdin, if any."""
+
+    env: dict[str, str]
+    stdin: bytes | None = None
+
+
+def _place_cli_payload(
+    seed: Seed, payload: bytes, workdir: Path
+) -> CliPlacement:
+    """Place `payload` into the app's stdin, argv, a file or an env var, per the
+    seed's transport. Pure apart from writing `workdir/poc.input` for the transports
+    that hand the app a PATH.
+
+    argv and the environment can only carry text with no NUL, so a payload that is
+    not valid UTF-8, or contains a NUL, becomes EMPTY there rather than mangled
+    (the builder prompt tells the model so up front). stdin and a file carry any
+    bytes, which is what lets a builder print a pickle with no base64.
+    """
+    poc = seed.synth.poc
+    transport = poc.transport
+    try:
+        text = payload.decode("utf-8")
+        if "\x00" in text:
+            raise ValueError("NUL byte")
+    except (UnicodeDecodeError, ValueError):
+        text = ""
+
+    # A path is needed when the app expects one: the file transport always, or an
+    # argv/env template that references it.
+    payload_path = workdir / "poc.input"
+    if transport == "file" or any("{payload_path}" in a for a in poc.argv_template):
+        payload_path.write_bytes(payload)
+
+    def _sub(arg: str) -> str:
+        return arg.replace("{payload}", text).replace("{payload_path}", str(payload_path))
+
+    env = {"VEXDS_APP_ARGV": json.dumps([_sub(a) for a in poc.argv_template])}
+    if poc.env_var is not None:
+        env[poc.env_var] = text if transport == "env" else str(payload_path)
+    return CliPlacement(env=env, stdin=payload if transport == "stdin" else None)
+
+
 def _run_poc_client(
     sandbox: Sandbox,
     seed: Seed,
@@ -747,7 +792,6 @@ def v_dyn(
     trace_path = sandbox.workdir / "_vexds_trace.json"
     runner_path.write_text(_COVERAGE_RUNNER)
 
-    transport = seed.synth.poc.transport
     is_http = poc_role(seed) == POC_ROLE_CLIENT
     # Fresh per run, handed to the PoC client in VEXDS_NONCE so a script can
     # embed it in the payload it builds. Nothing reads it back yet; it is the
@@ -798,44 +842,19 @@ def v_dyn(
     # placed into the child's stdin, argv, or environment. The HTTP path below
     # is untouched, so http seeds are byte-identical to before.
     stdin_mode = None
-    payload_bytes = poc_body.encode("utf-8")
+    placement: CliPlacement | None = None
     builder_ran = False
     if not is_http:
-        poc = seed.synth.poc
+        payload_bytes = poc_body.encode("utf-8")
         # The payload comes from the PoC run as a BUILDER (decision 15), before
         # the app exists. A program with no synthesized/fixture script falls back
         # to the stored `poc.body`, so old datasets replay unchanged.
         if has_payload_builder(sandbox):
             payload_bytes, _build_status = _run_poc_payload(sandbox, seed, nonce=nonce)
             builder_ran = True
-        # argv and the environment can only carry text with no NUL; stdin and a
-        # temp file carry any bytes. A payload that cannot be decoded as such
-        # (a binary builder output asked to go via argv/env) becomes empty there
-        # rather than mangled -- the prompt tells the model this up front.
-        try:
-            payload_text = payload_bytes.decode("utf-8")
-            if "\x00" in payload_text:
-                raise ValueError("NUL byte")
-        except (UnicodeDecodeError, ValueError):
-            payload_text = ""
-        # Write the body to a temp file when the app expects a *path*: the file
-        # transport always, or an argv/env template that references it.
-        payload_path = sandbox.workdir / "poc.input"
-        needs_path = transport == "file" or any(
-            "{payload_path}" in a for a in poc.argv_template
-        )
-        if needs_path:
-            payload_path.write_bytes(payload_bytes)
-
-        def _sub(arg: str) -> str:
-            return arg.replace("{payload}", payload_text).replace(
-                "{payload_path}", str(payload_path)
-            )
-
-        env["VEXDS_APP_ARGV"] = json.dumps([_sub(a) for a in poc.argv_template])
-        if poc.env_var is not None:
-            env[poc.env_var] = payload_text if transport == "env" else str(payload_path)
-        if transport == "stdin":
+        placement = _place_cli_payload(seed, payload_bytes, sandbox.workdir)
+        env.update(placement.env)
+        if placement.stdin is not None:
             stdin_mode = subprocess.PIPE
 
     # (B) Pre-launch guard (http only): a prior verify in the same sandbox reuses
@@ -885,7 +904,7 @@ def v_dyn(
         if stdin_mode is not None:
             try:
                 if proc.stdin is not None:
-                    proc.stdin.buffer.write(payload_bytes)
+                    proc.stdin.buffer.write(placement.stdin or b"")
                     proc.stdin.close()
             except Exception:
                 pass
