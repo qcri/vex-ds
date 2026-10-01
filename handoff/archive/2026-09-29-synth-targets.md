@@ -1,6 +1,6 @@
 ---
 topic: one seed-driven synthesizer with app and PoC as separate targets
-status: in-progress
+status: done
 owner: claude (synth-targets session, 2026-09-30)
 created: 2026-09-29
 branch: claude/synth-targets
@@ -87,8 +87,15 @@ poc_role clarified as a delivery mode in docs only (commit a08735a). Offline 578
    `registry._select` makes it recorded-only).
 5. Housekeeping: `rq1.load_samples` finds no samples in the lineage-layout datasets (an older
    bug); the seed-schema fields `prompt_template`, `sink_recipe`, `canonical_payload` and
-   `PocSpec.transport` stay until the seed-file split removes them; the rework decision page
-   lives only on `claude/real-app-discovery`, so a link to it dangles on this branch.
+   `PocSpec.transport` stay until the seed-file split removes them.
+
+**Dangling wiki links (checked 2026-10-01; decision: leave them).** Four `[[...]]` targets do not
+resolve on this branch. `[[2026-09-29-vdyn-rework]]` lives only on `claude/real-app-discovery` and
+`claude/dataset-layout` -- our decision page links it 4x. This branch and `claude/vdyn-probes`
+dangle it identically (they agree, so it is a lineage split, not a contradiction); it resolves when
+all branches merge to `main`. The file was NOT copied here, to avoid a second divergeable copy
+(AGENTS.md). The other three -- `[[verifier-gate]]`, `[[mutation-coverage]]`, `[[split-seed-configs]]`
+-- predate this work (the last is a forward-ref to the seed-file split) and are not ours to fix.
 
 ## Gotchas / do not repeat
 - **Run tests with `PYTHONPATH=src`**: plain `pytest` in this worktree imports `vexds` from the
