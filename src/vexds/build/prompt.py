@@ -269,6 +269,11 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
     sources = "\n\n".join(
         f"--- {name} ---\n{content}" for name, content in sorted(app_files.items())
     )
+    # Both roles BUILD the payload -- that rule is shared (the POC-tagged "Build
+    # the payload yourself"). The role only switches DELIVERY: a client reaches
+    # the app itself, a builder prints bytes the harness places. Keep delivery
+    # rules role-scoped, never POC-shared: a delivery rule that leaks onto the
+    # builder poisons its payload construction (the no-spawn rule once did).
     if client:
         reach = f"REACH THE APP yourself: it is {_interface(seed)}."
     else:

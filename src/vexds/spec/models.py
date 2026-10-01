@@ -385,16 +385,26 @@ POC_ROLE_BUILDER = "builder"
 
 
 def poc_role(seed: "Seed") -> str:
-    """Whether this seed's `poc.py` is a CLIENT or a payload BUILDER, from the
-    one field that decides it on both sides of the Synth/V_dyn split (decision
-    15 of wiki/decisions/2026-09-30-synth-targets.md):
+    """The seed's `poc.py` DELIVERY mode, from the one field that decides it on
+    both sides of the Synth/V_dyn split (decision 15 of
+    wiki/decisions/2026-09-30-synth-targets.md).
 
-      http                     -> client:  V_dyn launches the app, THEN the
-                                  script reaches it over the network.
-      stdin, argv, file, env   -> builder: the script prints the payload
-                                  BEFORE the app exists; only V_dyn can place
-                                  it into the app's stdin/argv/env/a file, so
-                                  the script cannot deliver it itself.
+    BOTH roles build the payload at run time; the "builder" name is only that --
+    a name. What this decides is delivery: whether the script can reach the app
+    itself.
+
+      http                     -> client:  the app is a live server, so V_dyn
+                                  launches it and THEN the script connects and
+                                  sends the payload itself (self-delivered).
+      stdin, argv, file, env   -> builder: the app is a one-shot CLI that does
+                                  not exist yet when poc.py runs, launched with
+                                  the payload already in place. The script can
+                                  only print the bytes; V_dyn places them into
+                                  the app's stdin/argv/env/a file (harness-
+                                  placed). "Build the payload, then POST it over
+                                  http" is not a separate role -- that IS the
+                                  client, because an http endpoint means a live
+                                  server to connect to.
 
     The synth prompt builder (build/prompt.py) and V_dyn (verify/dyn.py) both
     call this rather than each re-reading `synth.poc.transport`, so the two

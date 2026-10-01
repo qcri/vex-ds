@@ -256,6 +256,15 @@ Settled while building phase A (reversible, listed for review):
 
 Phase C removed the `poc.body` fallback: a CLI seed whose workdir has no script has an empty payload and no PoC.
 
+**Clarification (2026-10-01, decision 19).** The role is a *delivery* mode, not a
+construction one. **Both roles build the payload** at run time — "builder" is only a name.
+What the role decides is whether the script can reach the app itself: an http app is a live
+server the client connects to (self-delivered); a CLI app is launched with the payload already
+in place, so the builder can only print bytes the harness places (harness-placed). "Build the
+payload, then POST it over http" is not a missing third role — that *is* the client, because an
+http endpoint means a live server to connect to. The naming (`POC_ROLE_BUILDER`) is left as-is;
+only the docs say this, because a rename would touch `models.py`, which the seed-file split owns.
+
 ## 16. The PoC is watched while it runs, not scanned (the `poc_client` probe)
 
 A static scan of the script (an AST check) is evaded by `exec("imp"+"ort os; ...")`. Instead
@@ -359,13 +368,45 @@ verify(candidate, expect_affected=True, baseline=True)
 - The "mentions `--benign`" test is a string check, so a script can mention the flag and
   still ignore it. That case is the one the baseline exists to catch (recorded as `effect`).
 
+## 19. What the first live run surfaced, and the two fixes (2026-10-01)
+
+Docker was released and the Foundry key (claude-opus-4-6) was checked. `make test-slow` passed
+on fresh images (591 passed, 1 known skip -- the banks lock rot). The first live synthesis ran
+on three seeds: `pyyaml` (http client), `pyjwt` (http client, SSRF), `pyyaml-cli-stdin` (builder).
+
+First pass: only `pyyaml` admitted. Two findings, both traced to the same root -- the prompt is
+now built from structured fields with no hand-written template, so the model is free to write the
+app and the payload as it likes, and that freedom exposed brittleness:
+
+- **pyjwt failed V_spec and V_stat though the SSRF canary fired.** The app wrote
+  `jwt.PyJWKClient(...)` (attribute form) but the seed's `fq_call` is the bare `PyJWKClient`, so
+  the static matchers saw 0 calls. V_dyn passed completely -- the exploit worked. Fix: a new APP
+  rule (D19) pins the call site to read exactly as the `Sink` line names it (`from jwt import
+  PyJWKClient; PyJWKClient(...)`), no alias. This lives in the prompt builder, our code.
+- **pyyaml-cli-stdin (builder) failed `fs_region` on all 15 attempts.** The payload used
+  `os.makedirs` -- a directory, not a file -- so the required file witness read false. The effect
+  line already says *a file*, so the oracle was right to reject; the probe stays files-only. The
+  cause was the shared no-spawn PoC rule ("only talk to the app; do not spawn/exec"), which is a
+  *delivery* (client) concern that leaked onto the builder and steered it away from a
+  file-creating `os.system("touch …")` payload. Fix: that rule is now `POC_CLIENT`-only. This is
+  the conflation the decision-15 clarification above records: both roles build; only delivery
+  differs, so delivery rules must be role-scoped, never `POC`-shared.
+
+Also: `test_synth_backend` now clears `ANTHROPIC_FOUNDRY_*` too, or a repo-root `.env` (present on
+a machine set up for live runs) makes the Foundry backend always win in those backend-selection
+tests.
+
+Second pass after the fixes: **all three seeds admit** (pyjwt and the stdin builder on the first
+attempt; pyyaml within its retry budget), each with its three mutations. Offline suite 578 passed.
+
 ## Plan and status
 
 | phase | what | needs Docker | state |
 |---|---|---|---|
 | A | `popen_python(text=)`; audit runner; `_run_poc_payload`; CLI wiring from the builder with `poc.body` fallback; `poc_client` probe and `blame`; role-tagged prompt rules and one shared transport accessor; lift the "http only" refusal; unit tests; golden files | no | **done**, `8e85327` |
-| B | rewrite the 4 `test_cli_transport` tests to use builder scripts; run `make test-slow` on fresh images | **yes** | tests **rewritten, not run** (`66103c9` and after); the run waits for Docker |
-| C | delete the string machinery: `_GENERATED_POC_CLIENT`, the nonce-token substitution, `poc.body`, `load_poc_body`, `shared/poc.txt`, `has_poc`, the `poc_body` parameters, old-dataset reuse | no | **code and tests done offline, not yet run on Docker** (the user chose to do it before the Docker run) |
+| B | rewrite the 4 `test_cli_transport` tests to use builder scripts; run `make test-slow` on fresh images | **yes** | **done, 2026-10-01**: 591 passed, 1 skip (banks lock rot) on fresh images |
+| C | delete the string machinery: `_GENERATED_POC_CLIENT`, the nonce-token substitution, `poc.body`, `load_poc_body`, `shared/poc.txt`, `has_poc`, the `poc_body` parameters, old-dataset reuse | no | **done**, verified by the Docker run above |
+| D | first live synthesis run + the two fixes it surfaced | **yes** | **done, 2026-10-01** (decision 19); all three seeds admit after the fixes |
 
 ## What remains open
 
@@ -376,12 +417,12 @@ verify(candidate, expect_affected=True, baseline=True)
   `ExploitSpec.canonical_payload`, `PocSpec.transport` -- the existing seed YAMLs still carry
   them, the seed-file split removes them, and their comments in `spec/models.py` now say
   "NO LONGER READ".
-- **The Docker tests have not been run.** `tests/integration/` (4 files, 10 tests) was updated
-  to write into `/tmp/vexds_watch/` and to the new APIs, and the two fixture `poc.py` too, but
-  Docker is not free. Run `make test-slow` on fresh images before trusting any of it.
+- **The Docker tests have been run** (2026-10-01, decision 19): `make test-slow` on fresh images,
+  591 passed, 1 skip (the banks lock rot). This covered the rewritten `tests/integration/` and the
+  two fixture `poc.py`.
 - **Parity cannot be reused** (decision 13); a new baseline is needed after the merges.
-- **No live synthesis has been run.** The prompts are reviewed as text only. Expect low
-  admission first (decision 7) and read the first rejected attempts per seed.
+- **The first live synthesis has been run** (decision 19): three seeds, all admit after the two
+  fixes. A broader run over all paper10 seeds is still worth doing before the merge.
 - `rq1.load_samples` globs the old two-level layout and finds no samples in the lineage-layout
   datasets. Older than this work; not touched.
 
