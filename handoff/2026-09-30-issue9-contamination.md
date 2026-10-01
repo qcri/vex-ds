@@ -17,8 +17,8 @@ the evaluated model's training cutoff, with the count produced by a `vexds` comm
   `jkhelif/issue-16-contamination-provenance`, head `0d8648e9`) into `wiki/raw/issue9-contamination/`,
   and re-verified them on 2026-09-30. See `wiki/entities/qwen3.6-35b-a3b.md`.
 - Step 2 (dates): every date of the 10 paper CVEs fetched live 2026-10-01
-  (`wiki/sources/2026-10-01-paper10-cve-dates.md`) and recorded as `cve.date` in all 20 paper
-  seeds. The field is excluded from dumps, so seed.json is byte-identical
+  (`wiki/sources/2026-10-01-paper10-cve-dates.md`) and recorded as `cve.date` in both seed files
+  of each of the 10 paper CVEs (20 files). The field is excluded from dumps, so seed.json is byte-identical
   (`wiki/decisions/2026-10-01-seed-cve-date.md`).
 - Step 3 (command): `vexds report contamination`, with 5 unit tests; offline suite 145 passed.
   Output committed in `paper/tables/contamination_{macros,table}.tex` and `contamination.json`:
