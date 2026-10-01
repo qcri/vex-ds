@@ -56,15 +56,37 @@ seedmin's resolver), crawl/scale/slurm scripts, `vexds build` reading v2 seeds (
   PyJWS.decode (seed: PyJWKClient), utcp-cli match.group -> CliCallTemplate.json. Grounding cleans
   the candidate set; picking the entry point needs the judge.
 
+## Update, 2026-10-01
+
+- **Credentials work.** The same 84-character key on `.env` line 44 now authenticates (the 2026-09-29
+  failures were on Azure's side). The judge first tried the 540-character value on line 52
+  (`ANTHROPIC_FOUNDRY_AD_TOKEN`, not a valid credential); it now prefers the API key (e69e126).
+  Line 52 can be cleared.
+- **`--judge` ran** on the 10 paper CVEs: exact c.api top-1 2/10, but most picks are the right
+  function or class in another form (`full_load` vs `yaml.load`, `yacc` vs `yacc.yacc`); real misses
+  monai and utcp-cli. About 7k tokens. Recorded in wiki/sources/2026-09-29-paper10-harvest.md.
+- **PR #27** (into main) is open, reviewer Jawed. Copilot's 14 findings: 13 fixed (d41858b: token
+  host check, exit codes through the CLI, exact-name grounding, ambiguous classes, judge-applied flag,
+  OSV package filter, v2 transport and justification rules, docs), 1 deferred to **#28** (run
+  `--resolve` inside the Docker sandbox). All 14 answered on the PR.
+- **`make test-slow` passed** (175, fresh images, run on claude/cwe-labels which contains this branch).
+  Cathrine is in the `docker` group on crimv3srv024 since 2026-10-01; panther-login has no Docker.
+- Branches built on this one: claude/cwe-labels (#19, PR #26) and claude/safe-alternatives (#18,
+  PR #29). Both have merged this branch's latest commits; merge order: #27, then #26 and #29.
+
 ## Next steps
 
-1. Get a working Foundry key; test with a one-line call; run `--judge` on the 10 paper CVEs and
-   compare with the 3/10 baseline.
-2. Offline tests for `ground` and the judge (mock the client).
-3. Update the wiki source page with the resolve and judge numbers; open a PR when Cathrine is happy.
+1. Wait for Jawed's review of #27; answer it, then merge #27 before #26 and #29.
+2. After the merge: #28 (sandbox `--resolve`), and a rule for what counts as the same c.api
+   (class vs method, alias vs full path) to re-measure the judge fairly.
+3. When this is merged and nothing is left: set `status: done` and move this file to handoff/archive/.
 
 ## Gotchas
 
 - Advisory cache: `$VEXDS_HARVEST_CACHE` or `$TMPDIR/vexds-harvest-cache`. It stores the parsed
   record, so use `--no-cache` after changing `sources.py`.
 - Stage files by name: `third_party/nat-vuln-analysis` is modified locally and must not be committed.
+- `make test` / `make test-slow` with `.env` present: three `test_synth_backend` tests fail, because
+  `build/synth.py` loads `.env` at import. Move `.env` aside for the run (pre-existing, not from here).
+- `--resolve` installs and imports known-vulnerable packages on the host (see #28).
+- This server's git is 2.25: `git merge-tree --write-tree` does not exist; it reports false conflicts.
