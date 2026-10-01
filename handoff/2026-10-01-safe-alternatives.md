@@ -25,3 +25,11 @@ per seed, not per CWE; fall back to the CWE default when no fix exists.
 ## Out of scope
 
 Passing the note to SYNTH's prompt (#18 last task), the critic (#17).
+
+## Current state (2026-10-01)
+
+- Done: `fixcommit.gather_fix`, `harvest/safealt.py`, `--safe-alt`, `safe_alternatives_note` in
+  both seed formats, 3 offline tests, a fix for long flagged values breaking legacy YAML.
+- Live run on the 10 paper CVEs: wiki/sources/2026-10-01-safe-alternatives-run.md.
+- Next: PR into claude/seed-harvester (like #26); comments on #8/#18 (VCNP vs upgrade) and #17.
+- Not done: passing the note to SYNTH's prompt (#18 last task).
