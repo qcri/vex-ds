@@ -28,8 +28,31 @@ Passing the note to SYNTH's prompt (#18 last task), the critic (#17).
 
 ## Current state (2026-10-01)
 
-- Done: `fixcommit.gather_fix`, `harvest/safealt.py`, `--safe-alt`, `safe_alternatives_note` in
-  both seed formats, 3 offline tests, a fix for long flagged values breaking legacy YAML.
-- Live run on the 10 paper CVEs: wiki/sources/2026-10-01-safe-alternatives-run.md.
-- Next: PR into claude/seed-harvester (like #26); comments on #8/#18 (VCNP vs upgrade) and #17.
-- Not done: passing the note to SYNTH's prompt (#18 last task).
+- **PR #29** into `claude/seed-harvester` (merge after #27), reviewer Jawed.
+- Done: `fixcommit.gather_fix` (commit + PR links, else OSV range, else PyPI release diff, each
+  labelled with its source), `harvest/safealt.py`, `vexds seed harvest --safe-alt`,
+  `safe_alternatives_note` in both seed formats; the legacy writer no longer wraps long values.
+- Copilot's 5 findings on #29 fixed (2663a7b): reply shape checked, note flattened to one line, zip
+  sdists and wheel fallback, the note is an [llm] field in v2 `unverified`, provenance `auto` when
+  the class default stays. All answered on the PR.
+- Tests: 7 offline tests for this step (fake model); full offline suite passes; `make test-slow`
+  174 passed.
+- Live run on the 10 paper CVEs: wiki/sources/2026-10-01-safe-alternatives-run.md. Only pyyaml's
+  fix has a drop-in (`yaml.safe_load`); monai's is a flag (`weights_only=True`); giskard, banks and
+  utcp-cli were fixed inside the same API (upgrade). Posted on #18 (one comment, findings for #8
+  and #17 included there).
+
+## Next steps
+
+1. Merge after #27 and Jawed's review.
+2. #18 last task: pass the note to SYNTH's transitive prompt (changes what SYNTH is told; check on a
+   build).
+3. Raised on #18 for #8: most real fixes have no drop-in function, so a faithful sample would be a
+   version bump (`fixed` status), which nothing produces yet.
+
+## Gotchas
+
+- The model is Opus 4.6, the same as SYNTH: provenance records that schema v2's separation rule is
+  not met.
+- Experiment script (not in the repo): RESCUE's per-CWE prompt run on the pooled fix diffs; its
+  results are in the wiki source page above.
