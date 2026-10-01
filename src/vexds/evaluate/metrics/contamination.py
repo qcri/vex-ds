@@ -109,6 +109,7 @@ def _header(cmd: str) -> list[str]:
 def to_latex_macros(advisories: list[dict], bound: date, cmd: str) -> str:
     """Macros for the paper's prose; \\input it once, in the preamble."""
     c = counts(advisories)
+    after = [str(a["date"]) for a in advisories if a["side"] == "after"]
     return "\n".join(_header(cmd) + [
         f"\\newcommand{{\\ContamBound}}{{{bound}}}",
         f"\\newcommand{{\\ContamAdvisories}}{{{len(advisories)}}}",
@@ -117,6 +118,9 @@ def to_latex_macros(advisories: list[dict], bound: date, cmd: str) -> str:
         f"\\newcommand{{\\ContamUndated}}{{{c['undated']}}}",
         f"\\newcommand{{\\ContamAfterLibs}}{{{_libs(advisories, 'after')}}}",
         f"\\newcommand{{\\ContamBeforeLibs}}{{{_libs(advisories, 'before')}}}",
+        # earliest and latest disclosure among the advisories after the bound
+        f"\\newcommand{{\\ContamAfterFirst}}{{{min(after, default='--')}}}",
+        f"\\newcommand{{\\ContamAfterLast}}{{{max(after, default='--')}}}",
         ""])
 
 
