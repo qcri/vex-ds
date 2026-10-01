@@ -166,3 +166,5 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-11] fix | synth-targets: PR #33 review round 3 (Cathrine) | claude
 - Decision 21, round 3: `runnable` is the app's liveness again, not including `poc_delivered` (a regression: it threw a running app away in `blame()` and changed the recorded field); a not_affected verdict requires the required probes to be measured; the PoC audit flags `sqlite3.connect` (stopgap); the pre-rework refusal is in `assemble_context` (export and realism too); the benign run reads its own builder status. Offline suite 758 passed.
 
+## [2026-10-01] decision | issues and board on qcri/vex-ds and qcri project 35 | claude
+- Added decisions/2026-10-01-issue-tracking (old-to-new map, conventions, leftovers); archived handoff/2026-09-28-issue-migration.

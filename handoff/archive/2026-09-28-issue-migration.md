@@ -1,10 +1,17 @@
 ---
 topic: migrate qcri/vex-ds issues and project 34 to the new repo
-status: in-progress
+status: done
 owner: claude (for CathrineShalby)
 created: 2026-09-28
 branch: claude/issue-migration
 ---
+
+## Outcome (2026-10-01): done
+
+All 12 old issues are on qcri/vex-ds (#4-#15) and qcri project 35, with the schema review's new
+issues (#16-#23) and #28. Repos renamed: the new repo is qcri/vex-ds, the old one qcri/vex-ds-old.
+Old-to-new map, conventions and leftovers: wiki/decisions/2026-10-01-issue-tracking.md. The rest
+of this file is the working record (some names in it predate the rename).
 
 ## Goal
 
