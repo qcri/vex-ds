@@ -288,6 +288,33 @@ app"), because it describes what to build, not how the check works.
 Defaults taken, reversible by changing one line in `registry._select`: **decisive** (not just
 recorded), and **any** write or spawn is flagged, not only writes under the watched directory.
 
+## 17. The APP is audited too, recorded only (`app_audit`)
+
+The user asked for the app-side audit probe the V_dyn rework decision deferred ("revisit
+after data exists"). The coverage runner installs `sys.addaudithook` just before the app
+runs and records, one JSON line each the moment it happens: `subprocess.Popen`,
+`os.system`, `os.exec`, `os.posix_spawn`, `os.spawn`, `os.fork`, `os.forkpty`,
+`pickle.find_class` and `socket.connect`. The `app_audit` probe reads them.
+
+- **Supporting only, for every seed.** It is recorded and never decides: a correct
+  `vulnerable_code_cannot_be_controlled_by_adversary` mutant still calls `subprocess`, so a
+  required audit probe would reject a legitimately `not_affected` program. A test proves a
+  supporting probe cannot change a verdict in either direction.
+- **`socket.connect` was my addition** to the user's list (subprocess / exec / unpickle). The
+  pyjwt failures are an SSRF, where the connection to the canary is the evidence. Removing it
+  is one entry in the hook's set.
+- **Why it is safe to touch the coverage runner.** The old and new runner were run on seven
+  apps (plain, spawning, unpickling, connecting, `sys.exit(2)`, crashing, import error): exit
+  code and `_vexds_trace.json` were **identical** with the hook off and on. The hook cannot
+  raise (an exception in an audit hook aborts the audited operation), a missing or
+  unwritable path leaves the app running, and a server killed by SIGTERM keeps its record
+  because every event is written immediately.
+- **The image must be rebuilt.** The runner ships inside the Docker image, so `docker rmi` the
+  `*-v0-2-0` images before `make test-slow`, or the container runs the old runner.
+- The purpose is diagnosis: it can show whether the exploit reached `pickle.find_class`, whether
+  the sink spawned the shell, whether the SSRF connected. It is the first thing to read for the
+  four failing pyjwt `obf-alias_imports` programs and the ply failures.
+
 ## Plan and status
 
 | phase | what | needs Docker | state |

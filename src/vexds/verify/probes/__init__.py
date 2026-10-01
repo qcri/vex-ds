@@ -20,7 +20,9 @@ from vexds.verify.probes.base import (
 )
 from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe
 from vexds.verify.probes.generic import (
+    APP_AUDIT_FILE,
     POC_TRACE_FILE,
+    AppAuditProbe,
     AppStartedProbe,
     LibraryReachProbe,
     PocClientProbe,
@@ -51,6 +53,8 @@ __all__ = [
     "AppStartedProbe",
     "LibraryReachProbe",
     "PocClientProbe",
+    "AppAuditProbe",
+    "APP_AUDIT_FILE",
     "POC_TRACE_FILE",
     "CHECKS",
     "ProbeCatalogueError",

@@ -212,6 +212,13 @@ seed from a catalogue. Design point 4 of 5; design page [[vdyn-probes]], decisio
 | `runnable` | liveness | process | `probes/generic.py::AppStartedProbe` |
 | `library_reach` | attribution | coverage | `probes/generic.py::LibraryReachProbe` |
 
+**Update 2026-10-01, branch `claude/synth-targets`: the app is audited too.** A seventh probe,
+`app_audit` (`probes/generic.py::AppAuditProbe`, family diagnostics), is `supporting` for every
+seed: recorded, never deciding. An audit hook in `_COVERAGE_RUNNER` records the APP spawning a
+process, exec'ing, unpickling (`pickle.find_class`) or connecting (`socket.connect`) into
+`_vexds_app_audit.jsonl`. It explains failures rather than judging them. Decision 17 of
+[[2026-09-30-synth-targets]].
+
 **Update 2026-10-01, branch `claude/synth-targets`: the PoC is watched, not scanned.** A sixth
 probe, `poc_client` (`probes/generic.py::PocClientProbe`, family attribution, observes process),
 has the `attribution` role: decisive on the AFFECTED direction only, because a not_affected

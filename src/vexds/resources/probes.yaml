@@ -122,6 +122,20 @@ probes:
       recorded. Network I/O, reading and printing are never flagged. Only the PoC
       is hooked, never the app. measured=false when the runner left no trace.
 
+  app_audit:
+    family: diagnostics
+    observes: process
+    check: app_audit
+    description: >
+      What the APP did that is worth knowing: spawned a process, exec'd, unpickled
+      or opened a network connection, recorded by an audit hook in the coverage
+      runner. SUPPORTING ONLY (the registry assigns the role): it is recorded and
+      never decides, because a correct vulnerable_code_cannot_be_controlled_by_
+      adversary mutant still calls subprocess, so requiring it would reject a
+      legitimately not_affected program. It exists to explain failures -- did the
+      exploit reach pickle.find_class, did the sink spawn the shell, did the SSRF
+      connect. measured=false when the runner left no record.
+
 # How a seed's probes are selected in this phase. The seed schema is frozen
 # while the seed YAML is split into app/poc/verifier files, so there is nowhere
 # to put an explicit per-seed probe list yet; the selection is derived from the

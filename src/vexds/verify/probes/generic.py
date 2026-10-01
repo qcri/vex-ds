@@ -123,3 +123,56 @@ class PocClientProbe(Probe):
             n_violations=len(violations),
             violations=violations[:20],
         )
+
+
+#: The file the coverage runner (verify/dyn.py::_COVERAGE_RUNNER) records the APP's
+#: audited events into.
+APP_AUDIT_FILE = "_vexds_app_audit.jsonl"
+
+
+class AppAuditProbe(Probe):
+    """`app_audit`: what the APP did that is worth knowing -- spawned a process,
+    exec'd, unpickled, or opened a network connection.
+
+    DIAGNOSTIC ONLY: the registry gives it the `supporting` role, so it is
+    recorded and never decides. It cannot decide: a correct
+    `vulnerable_code_cannot_be_controlled_by_adversary` mutant still calls
+    subprocess, so requiring it would reject a legitimately not_affected program
+    (decision 3 of wiki/decisions/2026-09-29-vdyn-rework.md). Its value is to
+    explain a failure -- did the exploit reach `pickle.find_class`, did the sink
+    spawn the shell, did the SSRF connect -- after a run has produced data.
+
+    `triggered` means the app did at least one audited thing. `measured=False`
+    when the runner left no record, which can only mean "no reading".
+    """
+
+    check_key = "app_audit"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        raw = ctx.workdir_text(APP_AUDIT_FILE)
+        started = finished = False
+        total = 0
+        events: list[dict] = []
+        by_event: dict[str, int] = {}
+        for line in raw.splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            started = started or bool(rec.get("started"))
+            if rec.get("finished"):
+                finished = True
+                total = int(rec.get("n") or 0)
+            if "event" in rec:
+                events.append({"event": rec["event"], "target": rec.get("target", "")})
+                by_event[rec["event"]] = by_event.get(rec["event"], 0) + 1
+        return self.result(
+            bool(events),
+            measured=started,
+            finished=finished,
+            n_events=max(total, len(events)),
+            by_event=by_event,
+            events=events[:20],
+        )

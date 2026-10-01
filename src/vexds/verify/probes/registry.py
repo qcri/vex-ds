@@ -55,7 +55,12 @@ from vexds.verify.probes.base import (
     Probe,
 )
 from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe
-from vexds.verify.probes.generic import AppStartedProbe, LibraryReachProbe, PocClientProbe
+from vexds.verify.probes.generic import (
+    AppAuditProbe,
+    AppStartedProbe,
+    LibraryReachProbe,
+    PocClientProbe,
+)
 from vexds.verify.probes.net import CanaryHttpHitProbe
 
 CATALOGUE_FILE = "probes.yaml"
@@ -66,7 +71,7 @@ CATALOGUE_FILE = "probes.yaml"
 CHECKS: dict[str, type[Probe]] = {
     cls.check_key: cls
     for cls in (FileExistsProbe, DirNewFileProbe, CanaryHttpHitProbe, AppStartedProbe,
-                LibraryReachProbe, PocClientProbe)
+                LibraryReachProbe, PocClientProbe, AppAuditProbe)
 }
 
 
@@ -134,6 +139,9 @@ def _select(seed) -> list[tuple[str, str]]:
     # The PoC must have stayed a client (decision 16). Decisive on the affected
     # direction only. To make it recorded-only instead, change this one role.
     out.append(("poc_client", ROLE_ATTRIBUTION))
+    # What the app itself did (spawn, exec, unpickle, connect). Diagnostics only:
+    # supporting probes never decide, so admissions cannot move.
+    out.append(("app_audit", ROLE_SUPPORTING))
     return out
 
 

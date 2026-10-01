@@ -120,3 +120,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-01] decision | poc-form Q2 answered: the PoC may not read the app's source at run time | claude
 - The PoC audit runner now also flags a read-mode `open` of any `.py` file under the workdir other than the script and the runner (so also an `import` of the app's modules, and a symlink to them). The synth prompt states it as a rule. poc-form Q2 is closed on the suggestion page. Offline suite 517 passed.
+
+## [2026-10-01] code | synth-targets: the app audit probe (recorded only) | claude
+- `app_audit`: the coverage runner now installs an audit hook just before the app runs and records spawn / exec / unpickle / connect events; the probe is `supporting` for every seed, so it can never decide. `socket.connect` is an addition to the user's list. Safety check on the sensitive part: the old and new runner were run on seven apps and wrote identical coverage traces and exit codes with the hook off and on. Offline suite 542 passed. Decision 17. The runner ships in the Docker image, so the images must be rebuilt before `make test-slow`.

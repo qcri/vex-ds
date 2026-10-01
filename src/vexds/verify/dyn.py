@@ -20,6 +20,7 @@ from vexds.verify.probes import (
     ROLE_ATTRIBUTION,
     ROLE_LIVENESS,
     ROLE_REQUIRED,
+    APP_AUDIT_FILE,
     POC_TRACE_FILE,
     Probe,
     ProbeContext,
@@ -122,6 +123,8 @@ _COVERAGE_RUNNER = textwrap.dedent(
     # that check (report False). These do NOT affect the admission verdict.
     LIBREACH_FILE_SUB = os.environ.get("VEXDS_LIBREACH_FILE_SUB", "")
     LIBREACH_FUNC = os.environ.get("VEXDS_LIBREACH_FUNC", "")
+    _audit_fd = None
+    _audit_n = [0]
 
     # Reconstruct sys.argv for the argv/file CLI transports. Absent env (the http
     # and stdin/env transports never set it) => leave sys.argv untouched, so
@@ -209,6 +212,12 @@ _COVERAGE_RUNNER = textwrap.dedent(
         if _emitted[0]:
             return
         _emitted[0] = True
+        if _audit_fd is not None:
+            try:
+                os.write(_audit_fd, (json.dumps({"finished": True, "n": _audit_n[0]})
+                                     + chr(10)).encode("utf-8"))
+            except Exception:
+                pass
         try:
             cov.stop()
         except Exception:
@@ -275,6 +284,52 @@ _COVERAGE_RUNNER = textwrap.dedent(
         signal.signal(signal.SIGTERM, _on_sigterm)
     except Exception:
         pass
+
+    # App audit: DIAGNOSTICS ONLY, never part of the verdict (the app_audit probe is
+    # recorded-only). Python's audit hook records when the APP spawns a process,
+    # execs, unpickles or opens a network connection -- the evidence that explains
+    # WHY an exploit did or did not fire. Installed here, after coverage and this
+    # runner's own imports, so only the app and its libraries are watched. Each
+    # event is written the moment it happens (os.write raises no audit event), so
+    # a server killed on its timeout still leaves its record. The hook can never
+    # raise: an exception in an audit hook would abort the audited operation.
+    _audit_path = os.environ.get("VEXDS_APP_AUDIT_PATH", "")
+    if _audit_path:
+        try:
+            _audit_fd = os.open(_audit_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+            os.write(_audit_fd, b'{"started": true}' + chr(10).encode())
+        except OSError:
+            _audit_fd = None
+    if _audit_fd is not None:
+        _AUDITED = frozenset([
+            "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn",
+            "os.fork", "os.forkpty", "pickle.find_class", "socket.connect",
+        ])
+        _audit_busy = [False]
+
+        def _audit_hook(event, args):
+            if event not in _AUDITED or _audit_busy[0]:
+                return
+            _audit_busy[0] = True
+            try:
+                _audit_n[0] += 1
+                if _audit_n[0] <= 50:
+                    if event == "pickle.find_class":
+                        target = "%s.%s" % (args[0], args[1])
+                    elif event == "socket.connect":
+                        target = str(args[1])
+                    elif event == "subprocess.Popen" and len(args) > 1:
+                        target = repr(args[1])
+                    else:
+                        target = str(args[0]) if args else ""
+                    line = json.dumps({"event": event, "target": target[:200]})
+                    os.write(_audit_fd, (line + chr(10)).encode("utf-8", "replace"))
+            except Exception:
+                pass
+            finally:
+                _audit_busy[0] = False
+
+        sys.addaudithook(_audit_hook)
 
     cov.start()
     try:
@@ -754,7 +809,15 @@ def v_dyn(
         # measurement-only (library reachability diagnostic); "" => runner skips.
         "VEXDS_LIBREACH_FILE_SUB": spec.library_reach_file or "",
         "VEXDS_LIBREACH_FUNC": spec.library_reach_function or "",
+        # Where the runner records what the APP did (the app_audit probe). The
+        # previous program's file is removed first: a run whose runner never got
+        # that far must read as UNMEASURED, not inherit the last program's record.
+        "VEXDS_APP_AUDIT_PATH": str(sandbox.workdir / APP_AUDIT_FILE),
     }
+    try:
+        (sandbox.workdir / APP_AUDIT_FILE).unlink(missing_ok=True)
+    except OSError:
+        pass
 
     # --- CLI payload wiring (non-http transports) -----------------------------
     # For stdin/argv/file/env the payload does not arrive over a socket; it is
