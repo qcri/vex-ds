@@ -3,8 +3,8 @@
 Design point 1+2 of the V_dyn rework: a single builder assembles the synth
 prompt from the seed's *structured* fields, and `app` and `poc` are two
 independently requestable targets. This replaces the two hand-written builders
-(`synth._build_messages`, `synth_transitive._build_task`) and the per-seed prose
-they read. Decisions: wiki/decisions/2026-09-30-synth-targets.md.
+(`synth._build_messages` and `synth_transitive._build_task`, now deleted) and the
+per-seed prose they read. Decisions: wiki/decisions/2026-09-30-synth-targets.md.
 
 What is deliberately NOT read here (decisions 2 and 7):
 

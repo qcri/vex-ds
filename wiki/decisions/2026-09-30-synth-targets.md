@@ -229,12 +229,13 @@ Recorded so they can be reviewed and reversed. None changes a decision above.
 
 ## What remains open
 
-- **Removal needs the user's sign-off.** Nothing in the pipeline calls these any more, and none
-  has been deleted: `build/synth_transitive.py`; in `build/synth.py` the old `run_synth`,
-  `_build_messages`, `SynthOutput`, `_run_poc_builder`, `PocBuilderError`; and
-  `tests/unit/test_synth_backend.py`, which tests the old `run_synth`. In the seed schema
-  (`spec/models.py`, which the seed-file split rewrites): `SynthSpec.prompt_template`,
-  `SynthSpec.sink_recipe`, `ExploitSpec.canonical_payload`, `PocSpec.transport`.
+- **Removed, with the user's sign-off (2026-10-01):** `build/synth_transitive.py`, and from
+  `build/synth.py` the old `run_synth`, `_build_messages`, `SynthOutput`, `_run_poc_builder`
+  and `PocBuilderError`. `tests/unit/test_synth_backend.py` stays, ported to `synthesize()`.
+  **Not removed:** the seed-schema fields `SynthSpec.prompt_template`, `SynthSpec.sink_recipe`,
+  `ExploitSpec.canonical_payload`, `PocSpec.transport` -- the existing seed YAMLs still carry
+  them, the seed-file split removes them, and their comments in `spec/models.py` now say
+  "NO LONGER READ".
 - **The Docker tests have not been run.** `tests/integration/` (4 files, 10 tests) was updated
   to write into `/tmp/vexds_watch/` and to the new APIs, and the two fixture `poc.py` too, but
   Docker is not free. Run `make test-slow` on fresh images before trusting any of it.

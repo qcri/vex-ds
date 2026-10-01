@@ -166,24 +166,19 @@ class PocSpec(BaseModel):
 
 
 class SynthSpec(BaseModel):
-    # The DIRECT-import Synth prompt (synth.py). None for `app:`-mode seeds: the
-    # transitive synthesizer (synth_transitive.py) builds its own prompt from
-    # `sink_recipe` + the CVE metadata and NEVER reads this field, so carrying a
-    # prompt there is dead weight that falsely reads as "this is what generated
-    # the app". synth.py fails loudly if a direct seed omits it.
+    # NO LONGER READ. The synth prompt is built from the structured fields of the
+    # seed (build/prompt.py); per-seed prose is not part of it (decision 7 of
+    # wiki/decisions/2026-09-30-synth-targets.md). The field stays only because the
+    # existing seed YAMLs still carry it; the seed-file split removes it.
     prompt_template: str | None = None
     expected_entrypoint: str
     expected_port: int
     poc: PocSpec
-    # Library-call recipe for the transitive LLM synthesizer (synth_transitive).
-    # The one fact the structured CVE metadata cannot convey: the *exact real
-    # call form* that drives the sink `c.loc` inside L (constructor/keyword
-    # shape, sync-vs-async, file-mediated deser, etc.). This is public library
-    # API knowledge -- equivalent to what a developer reads from the library's
-    # source/docs -- extracted from L, NOT tuned against our verifier. Absent
-    # (None) => the synthesizer runs metadata-only (the 3/10 baseline). See the
-    # RQ1 limitation note (wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md): deriving
-    # this automatically (a grounded recon agent reading L) is future work.
+    # NO LONGER READ, like prompt_template: it was the one hand-authored hint the old
+    # transitive synthesizer received (the exact real call form of the sink). The
+    # prompt now carries no such hint, so admission is expected to drop; see decision
+    # 7 and wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md for what it was for.
+    # Removed by the seed-file split.
     sink_recipe: str | None = None
 
 

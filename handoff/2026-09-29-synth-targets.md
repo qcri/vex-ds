@@ -94,6 +94,11 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
   and updates fixtures/tests. Offline suite: 461 passed, 10 deselected (Docker). Choices I made
   without asking are listed as decision 14 of the decision page.
 
+- **2026-10-01, old synthesizer deleted** at the user's request (`synth_transitive.py`, and
+  the old `run_synth` / `_build_messages` / `SynthOutput` / `_run_poc_builder` /
+  `PocBuilderError` in `synth.py`). Offline suite 461 passed. Left: the Docker tests
+  (updated, unrun), the seed-schema fields (seed split), and a first live synthesis run.
+
 ## Next steps
 0. **Decision page written**: `wiki/decisions/2026-09-30-synth-targets.md`. Three
    implementation details there are still open for the user (writer.py ownership, the `app`
