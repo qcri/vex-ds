@@ -84,8 +84,10 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "The script must not read the app's source files at run time: they are shown "
      "below for you to write the script from, not for the script to read."),
     (POC, "contract",
-     "Support a `--benign` flag: with it, produce a harmless interaction that carries "
-     "no attack, for the no-exploit baseline."),
+     "Support a `--benign` flag. With it the script carries NO attack: it sends (a "
+     "client) or prints (a payload builder) a harmless input of the SAME shape as a "
+     "real one -- same endpoint, same format, ordinary content -- that must NOT cause "
+     "the effect described above. It is run once as a no-exploit baseline."),
     (POC_CLIENT, "contract",
      "The script runs as `python poc.py` AFTER V_dyn has already launched the app "
      "under its own coverage runner. It is a CLIENT and MUST NOT start, restart or "

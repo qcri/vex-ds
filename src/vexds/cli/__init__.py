@@ -123,7 +123,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         log.info("recorded run %s, synth program %s", run_id, synth_pid)
 
     log.info("verifying as `affected`")
-    aff_verdict = verify(sandbox, seed, synth.app_py, expect_affected=True)
+    aff_verdict = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
     log.info("V_spec: %s", aff_verdict.v_spec.detail)
     log.info("V_stat: %s", aff_verdict.v_stat.detail)
     log.info("V_dyn : %s", aff_verdict.v_dyn.detail)

@@ -29,6 +29,8 @@ from vexds.verify.probes.generic import (
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, start_ssrf_canary
 from vexds.verify.probes.registry import (
+    BASELINE_PROBE,
+    BASELINE_ROLE,
     CHECKS,
     ProbeCatalogueError,
     describe,
@@ -56,6 +58,8 @@ __all__ = [
     "AppAuditProbe",
     "APP_AUDIT_FILE",
     "POC_TRACE_FILE",
+    "BASELINE_PROBE",
+    "BASELINE_ROLE",
     "CHECKS",
     "ProbeCatalogueError",
     "describe",

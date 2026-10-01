@@ -72,9 +72,10 @@ def _stub_sandbox_and_verify(monkeypatch, tmp_path: Path, admitted: bool):
         calls["app_spec"] = kwargs.get("app_spec")
         yield SimpleNamespace(workdir=wd)
 
-    def fake_verify(sandbox, seed, app_py, expect_affected):
+    def fake_verify(sandbox, seed, app_py, expect_affected, baseline=False):
         calls["verified_seed"] = seed
         calls["expect_affected"] = expect_affected
+        calls["baseline"] = baseline
         return SimpleNamespace(admitted=admitted)
 
     monkeypatch.setattr(run_rq1, "open_sandbox", fake_open_sandbox)
@@ -121,6 +122,8 @@ def test_reuse_stages_copy_and_marks_both_targets_reused(tmp_path, monkeypatch, 
     assert sr["synth"].tokens("app") == (0, 0) and sr["synth"].tokens("poc") == (0, 0)
     # the re-verify ran against the retargeted seed under the current gate
     assert calls["expect_affected"] is True
+    # admitting a candidate takes the benign baseline (recorded-only)
+    assert calls["baseline"] is True
     assert calls["verified_seed"] is tseed
     rec = sr["attempts"][0]
     assert rec["admitted"] is True

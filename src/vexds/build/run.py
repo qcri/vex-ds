@@ -160,14 +160,16 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None) -> dict:
         per_target={TARGET_APP: TargetProvenance.staged(),
                     TARGET_POC: TargetProvenance.staged()})
     t = time.monotonic()
-    v = verify(sandbox, seed, app_py, expect_affected=True)
+    v = verify(sandbox, seed, app_py, expect_affected=True, baseline=True)
     if not v.admitted and seed_dir is not None:
         progstore.write_rejected(seed_dir, 0, files={"app.py": app_py},
                                  poc_py=poc_py, verdict=dbmod.verdict_summary(v))
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
-           "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind}
-    log.info("  staged affected: admitted=%s (V %.1fs)", v.admitted, rec["verify_s"])
+           "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
+           "baseline": baseline_state(v)}
+    log.info("  staged affected: admitted=%s baseline=%s (V %.1fs)",
+             v.admitted, rec["baseline"], rec["verify_s"])
     return {"attempts": [rec], "synth": synth if v.admitted else None,
             "aff_verdict": v if v.admitted else None}
 
@@ -195,9 +197,27 @@ def blame(v) -> str:
     probe = getattr(v.v_dyn, "probe", lambda name: None)("poc_client")
     if probe is not None and probe.measured and not probe.triggered:
         return TARGET_POC
+    # The effect appeared in the BENIGN run too. The app is never told the watched
+    # directory or the canary port, so it cannot produce the effect by accident: the
+    # "harmless" input the PoC built was an exploit. The PoC's fault.
+    base = getattr(v.v_dyn, "probe", lambda name: None)("benign_baseline")
+    if base is not None and base.measured and not base.triggered:
+        return TARGET_POC
     if v.v_dyn.side_effect_observed:
         return TARGET_APP
     return TARGET_POC
+
+
+def baseline_state(v) -> str | None:
+    """The benign-baseline reading of a verdict, for the attempt record and the
+    metrics: "clean" (no effect in the benign run), "effect" (the effect appeared),
+    "unmeasured" (no reading to conclude from), or None when no baseline was taken."""
+    probe = getattr(getattr(v, "v_dyn", None), "probe", lambda name: None)("benign_baseline")
+    if probe is None:
+        return None
+    if not probe.measured:
+        return "unmeasured"
+    return "clean" if probe.triggered else "effect"
 
 
 def _new_rec(i: int, app_try: int, poc_try: int | None) -> dict:
@@ -205,7 +225,8 @@ def _new_rec(i: int, app_try: int, poc_try: int | None) -> dict:
             "ok_synth": False, "admitted": False, "synth_s": None, "verify_s": None,
             "prompt_tokens": 0, "completion_tokens": 0,
             "app_tokens": [0, 0], "poc_tokens": [0, 0], "app_synth_s": None,
-            "poc_synth_s": None, "poc_kind": None, "blame": None, "error": None}
+            "poc_synth_s": None, "poc_kind": None, "blame": None, "baseline": None,
+            "error": None}
 
 
 def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
@@ -291,9 +312,10 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                     break   # an infrastructure error says nothing about the PoC
                 rec["verify_s"] = round(time.monotonic() - tv, 3)
                 rec["admitted"] = v.admitted
+                rec["baseline"] = baseline_state(v)
                 attempts.append(rec)
-                log.info("  attempt %d.%d: admitted=%s (gen %.1fs, V %.1fs)",
-                         a, b, v.admitted, rec["synth_s"], rec["verify_s"])
+                log.info("  attempt %d.%d: admitted=%s baseline=%s (gen %.1fs, V %.1fs)",
+                         a, b, v.admitted, rec["baseline"], rec["synth_s"], rec["verify_s"])
                 if v.admitted:
                     return {"attempts": attempts, "synth": pair, "aff_verdict": v,
                             "state": state}
@@ -320,7 +342,7 @@ def synth_with_retry(seed, sandbox, retry_app: int, retry_poc: int,
     def candidate(app):
         def attempt(pair):
             (sandbox.workdir / "poc.py").write_text(pair.poc_py)
-            return verify(sandbox, seed, app.app_py, expect_affected=True)
+            return verify(sandbox, seed, app.app_py, expect_affected=True, baseline=True)
         yield attempt, None
 
     out = two_call_loop(seed, retry_app, retry_poc, candidate=candidate, seed_dir=seed_dir)
@@ -356,6 +378,10 @@ def _synth_block(attempts: list[dict], synth, cost_in, cost_out) -> dict:
         "prompt_tokens": sum(a["prompt_tokens"] or 0 for a in attempts),
         "completion_tokens": sum(a["completion_tokens"] or 0 for a in attempts),
         "by_target": by_target,
+        # How often the benign baseline came out clean / showed the effect / could not
+        # be read, over the attempts that got that far (recorded only).
+        "baseline": {k: sum(1 for a in attempts if a.get("baseline") == k)
+                     for k in ("clean", "effect", "unmeasured")},
     }
     block["cost_usd"] = _cost(block["prompt_tokens"], block["completion_tokens"],
                               cost_in, cost_out)
@@ -508,7 +534,7 @@ def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc:
                           app_spec=tseed.app) as sb:
             def attempt(pair):
                 (sb.workdir / "poc.py").write_text(pair.poc_py)
-                return verify(sb, tseed, app.app_py, expect_affected=True)
+                return verify(sb, tseed, app.app_py, expect_affected=True, baseline=True)
             yield attempt, (code, lock)
 
     try:
@@ -570,7 +596,7 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
                           python_version=seed.library.python_version,
                           app_spec=tseed.app) as sb:
             _stage_poc(sb, synth)
-            v = verify(sb, tseed, app_py, expect_affected=True)
+            v = verify(sb, tseed, app_py, expect_affected=True, baseline=True)
     except Exception as exc:  # noqa: BLE001
         rec["verify_s"] = round(time.monotonic() - tv, 3)
         rec["error"] = f"verify: {type(exc).__name__}: {exc}"[:200]
@@ -579,6 +605,7 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
         return {"attempts": [rec], "synth": None, "aff_verdict": None, "seed": seed}
     rec["verify_s"] = round(time.monotonic() - tv, 3)
     rec["admitted"] = v.admitted
+    rec["baseline"] = baseline_state(v)
     log.info("  frozen closure %s: admitted=%s (V %.1fs)",
              src_code, v.admitted, rec["verify_s"])
     if not v.admitted:

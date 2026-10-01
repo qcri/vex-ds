@@ -155,11 +155,15 @@ def test_transitive_pyyaml_fixture_is_admitted_through_the_real_gate():
         app_py = (sb.workdir / "app.py").read_text()
         # The fixture ships its own poc.py; it must have been staged.
         assert (sb.workdir / "poc.py").is_file()
-        res = verify(sb, seed, app_py, expect_affected=True)
+        res = verify(sb, seed, app_py, expect_affected=True, baseline=True)
     assert res.v_dyn.side_effect_observed, res.v_dyn.detail
     # the fixture's own script ran under the audit hook and stayed a client
     pc = res.v_dyn.probe("poc_client")
     assert pc is not None and pc.measured and pc.triggered, pc
+    # The fixture's script does not know `--benign`, so its "benign" run would just
+    # exploit again: the baseline must ABSTAIN (unmeasured), never fail it.
+    base = res.v_dyn.probe("benign_baseline")
+    assert base is not None and not base.measured, base
     assert res.v_dyn.location_reached, res.v_dyn.detail
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)

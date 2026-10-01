@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from vexds.spec.models import Seed, VexJustification
 from vexds.sandbox import Sandbox
 
-from vexds.verify.dyn import VDynResult, v_dyn
+from vexds.verify.dyn import VDynResult, v_dyn_baselined
 from vexds.verify.probes import ProbeResult
 from vexds.verify.spec import VSpecResult, _purl_project, resolve_wrapper_file, v_spec
 from vexds.verify.stat import VStatResult, _sandbox_site_packages, v_stat
@@ -59,6 +59,7 @@ def _verify_docker(
     *,
     expect_affected: bool,
     justification: VexJustification | None,
+    baseline: bool = False,
 ) -> VerdictBreakdown:
     """Docker backend: stage the candidate and run the *whole* oracle inside a
     throwaway per-CVE container via run_harness.py (the exact driver replay.py
@@ -83,6 +84,7 @@ def _verify_docker(
         seed,
         expect_affected=expect_affected,
         justification=None if expect_affected else justification,
+        baseline=baseline,
     )
     (wd / "harness.json").write_text(json.dumps(harness, indent=2))
 
@@ -95,7 +97,10 @@ def _verify_docker(
     v = dockersandbox.run_verify_container(
         sandbox.docker_image or "",
         wd,
-        run_timeout_s=seed.verification.v_dyn.timeout_seconds + (600 if is_codeql else 60),
+        # The baseline is a second launch of the app inside the same container.
+        run_timeout_s=(seed.verification.v_dyn.timeout_seconds
+                       + (600 if is_codeql else 60)
+                       + (seed.verification.v_dyn.timeout_seconds + 30 if baseline else 0)),
         memory="6g" if is_codeql else "2g",
         tmpfs_size="4g" if is_codeql else "128m",
     )
@@ -174,8 +179,14 @@ def verify(
     *,
     expect_affected: bool,
     justification: VexJustification | None = None,
+    baseline: bool = False,
 ) -> VerdictBreakdown:
     """Run V_spec, V_stat, V_dyn and return the conjunction.
+
+    `baseline=True` is for ADMITTING a candidate affected program: V_dyn then also
+    fires the PoC once with `--benign` and records whether the effect appeared (the
+    `benign_baseline` reading, recorded-only unless its role is changed). Leave it
+    off for mutants and obfuscations.
 
     `justification` parameterizes V_spec (and V_stat's expected polarity)
     when the proposed label is not_affected; it is ignored when
@@ -189,6 +200,7 @@ def verify(
         return _verify_docker(
             sandbox, seed, source,
             expect_affected=expect_affected, justification=justification,
+            baseline=baseline,
         )
     src_path = sandbox.workdir / "app.py"
     src_path.write_text(source)
@@ -240,7 +252,8 @@ def verify(
         module=seed.cve.location.module,
         cwe=seed.cve.cwe,
     )
-    dyn_res = v_dyn(sandbox, seed, expect_reached=expect_affected)
+    dyn_res = v_dyn_baselined(
+        sandbox, seed, expect_reached=expect_affected, baseline=baseline)
     return VerdictBreakdown(
         v_spec=spec_res, v_stat=stat_res, v_dyn=dyn_res,
         v_stat_required=(seed.verification.v_stat.mode == "hard"),

@@ -65,6 +65,15 @@ from vexds.verify.probes.net import CanaryHttpHitProbe
 
 CATALOGUE_FILE = "probes.yaml"
 
+#: The benign-baseline reading (decision 18 of wiki/decisions/2026-09-30-synth-targets.md).
+#: Not a probe CLASS: it is derived from a SECOND V_dyn run of the same PoC with
+#: `--benign` (dyn.v_dyn_baselined), so it has no catalogue entry and is not in
+#: `_select`. Its role lives here. RECORDED ONLY to start (`supporting`): flip it to
+#: ROLE_ATTRIBUTION to make it decisive on the affected direction -- `v_dyn_baselined`
+#: recomputes the verdict, so that one line is the whole switch.
+BASELINE_PROBE = "benign_baseline"
+BASELINE_ROLE = ROLE_SUPPORTING
+
 #: `check:` in the catalogue -> the class that implements it. A catalogue entry
 #: naming an unknown check is skipped rather than fatal, so a newer data file
 #: does not break an older interpreter.

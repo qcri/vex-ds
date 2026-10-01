@@ -22,7 +22,7 @@ measurable. The PoC is a `poc.py` script V_dyn runs. Design:
 ## Current state
 
 **Implemented and committed** (branch based on the closed `claude/vdyn-probes`; nothing pushed;
-offline suite 542 passed, 11 Docker tests deselected):
+offline suite 578 passed, 14 Docker tests deselected):
 
 | area | what | where |
 |---|---|---|
@@ -36,6 +36,7 @@ offline suite 542 passed, 11 Docker tests deselected):
 | PoC roles | `poc.py` is a **client** for http and a **payload builder** for stdin/argv/file/env, from one accessor `spec.models.poc_role` | `verify/dyn.py`, `build/prompt.py` |
 | PoC audit | every `poc.py` runs under an audit hook; the `poc_client` probe flags a file write, a spawn, a native load or a read of the app's source; blame goes to the PoC | `verify/dyn.py`, `verify/probes/generic.py` |
 | app audit | the coverage runner records the APP's spawn / exec / unpickle / connect events; the `app_audit` probe is supporting only | `verify/dyn.py`, `verify/probes/generic.py` |
+| benign baseline | the PoC is re-run with `--benign`; the reading `benign_baseline` is recorded-only | `verify/dyn.py` (`v_dyn_baselined`), `verify/gate.py`, `build/run.py` |
 | string payload | **deleted** (phase C): no generated client, no `poc.body` / `shared/poc.txt`, no fallback; a program with no `poc.py` has no PoC | `verify/dyn.py`, `store/`, `build/` |
 
 **Not verified by any test that runs the real flow** (checked by reading only, because it needs
@@ -45,7 +46,7 @@ Docker or a live model):
   function), and the **coverage runner with the app audit hook** (real coverage, seven apps,
   old vs new identical). Still read-only: that `v_dyn()` runs the builder before launch and
   skips the client after it.
-- The Docker integration tests (4 files, 11 tests) were rewritten to client / builder scripts
+- The Docker integration tests (4 files, 14 tests) were rewritten to client / builder scripts
   and to the watched directory, and **have not been run**.
 - **Phase C (the string-payload deletion) was done before the Docker run, at the user's request.**
   If the builder path has a bug there is no `poc.body` fallback to fall back on.
@@ -59,9 +60,11 @@ Docker or a live model):
 2. **A first live synthesis run** on a few seeds, reading each rejected attempt and the new
    `app_audit` evidence: expect low admission (decision 7). Prompt changes follow what the
    failures show, as golden diffs.
-3. **Open, needs the user: the benign baseline.** Run the PoC with `--benign` and require that no
-   effect appears. Not built: "what is a benign input" is undecided. Options in the report of
-   2026-10-01 (the PoC's own `--benign`, V_dyn's own empty/neutral input, or both).
+3. **The benign baseline is built, recorded-only** (decision 18). It has not run on Docker. Read
+   `benign_baseline` in the first live runs: `clean` is what we want, `effect` means the PoC's
+   "benign" input exploited, `unmeasured` means the script ignores `--benign` or the app did not
+   start. Flip `registry.BASELINE_ROLE` to `ROLE_ATTRIBUTION` to make it decisive once the data
+   supports it. The two transitive fixtures read `unmeasured` by design.
 4. **Choices taken by default, reversible** (decisions 15 and 16): payload as stdout bytes, a
    crashed builder launches the app with no payload, a flagged script is decisive (one line in
    `registry._select` makes it recorded-only).

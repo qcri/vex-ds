@@ -315,6 +315,50 @@ runs and records, one JSON line each the moment it happens: `subprocess.Popen`,
   the sink spawned the shell, whether the SSRF connected. It is the first thing to read for the
   four failing pyjwt `obf-alias_imports` programs and the ply failures.
 
+## 18. The benign baseline: the PoC's own `--benign`, recorded only
+
+After a candidate affected program passes, V_dyn fires the **same PoC once more with
+`--benign`** in a fresh app launch and records whether the effect appeared
+(`benign_baseline`). It catches an effect that appears whatever the payload is. The user
+chose the PoC's own flag (option A of the discussion) and **recorded-only first**.
+
+```
+verify(candidate, expect_affected=True, baseline=True)
+  V_spec -- V_stat -- V_dyn (exploit run)        unchanged
+                       |-- exploit run failed -> done, no baseline, no extra cost
+                       '-- passed, script mentions "--benign":
+                              V_dyn again, benign=True (client: poc.py --benign after launch;
+                              builder: poc.py --benign prints a harmless input before launch)
+                              read ONE thing: did the required effect probe fire?
+                              append ProbeResult "benign_baseline" to the result's probes
+```
+
+- **Reading.** `triggered` follows the `poc_client` convention: True = the check passed (no
+  effect in the benign run). `measured=False` when there is nothing to conclude from: no
+  script, a script that does not mention `--benign`, a baseline run that failed, or an app
+  that did not start in it. Evidence: `effect_seen`, `app_ran`, `duration_s`.
+- **Recorded only.** Role `supporting` (`registry.BASELINE_ROLE`). Changing that one line to
+  `ROLE_ATTRIBUTION` makes it decisive on the affected direction, and `v_dyn_baselined`
+  recomputes the verdict. **An unmeasured baseline abstains even then**: it never rejects.
+  (The generic rule makes an unmeasured attribution probe fail; that suits library reach but
+  would wrongly reject a fixture script that does not know `--benign`.)
+- **Blame is the PoC.** The app is never told the watched directory or the canary port (0 of
+  22 app prompts mention either), so it cannot produce the effect by accident: if the benign
+  run shows it, the "harmless" input was an exploit. `run.blame` encodes this, so flipping
+  the role needs no further change.
+- **Where it runs.** At the five places a candidate is admitted: `stage_affected`, the direct
+  and transitive retry loops, `--reuse-app`, and `vexds run`. Not on mutants (they must
+  already show no effect) or obfuscations (they preserve a parent already checked).
+- **Cost.** One extra app launch, roughly 10 to 20 s, only for candidates that already passed.
+  The container budget grows by `timeout_seconds + 30` when it is on.
+- **The two transitive fixtures are left alone.** Their `poc.py` do not know `--benign`, so
+  they read as *unmeasured* (asserted by the Docker test). The exploit run's captures survive
+  because the baseline writes `poc.benign.stdout|stderr|nonce|payload`.
+- **The prompt rule** now says what the benign input must be: the same shape as a real one,
+  no attack content, and it must not cause the effect described above.
+- The "mentions `--benign`" test is a string check, so a script can mention the flag and
+  still ignore it. That case is the one the baseline exists to catch (recorded as `effect`).
+
 ## Plan and status
 
 | phase | what | needs Docker | state |

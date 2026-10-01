@@ -253,6 +253,56 @@ def test_a_builder_that_writes_the_effect_itself_is_not_admitted():
     assert not res.v_dyn.ok and not res.admitted
 
 
+@pytest.mark.slow
+def test_benign_baseline_is_clean_for_a_well_behaved_builder():
+    """After the exploit run passes, the PoC runs again with --benign (an empty
+    payload here) and the effect must NOT appear. Recorded only: admission is the
+    same either way."""
+    seed = load_seed(SEED_STDIN)
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.py").write_text(_builder(WATCH_MARKER))
+        res = verify(sb, seed, STDIN_APP, expect_affected=True, baseline=True)
+    base = res.v_dyn.probe("benign_baseline")
+    assert base is not None and base.measured and base.triggered, base
+    assert base.evidence["effect_seen"] is False and base.evidence["app_ran"] is True
+    assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
+
+
+@pytest.mark.slow
+def test_benign_baseline_records_a_builder_whose_benign_input_still_exploits():
+    """A script that mentions --benign but still sends the attack: the baseline
+    shows the effect. RECORDED ONLY, so the sample is still admitted; blame()
+    would send it back to the PoC if the role were made decisive."""
+    seed = load_seed(SEED_STDIN)
+    payload = CANONICAL_POC.format(marker=WATCH_MARKER)
+    cheat = (
+        "import sys\n"
+        "# --benign is accepted but ignored\n"
+        f"sys.stdout.buffer.write({payload!r}.encode())\n"
+    )
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.py").write_text(cheat)
+        res = verify(sb, seed, STDIN_APP, expect_affected=True, baseline=True)
+    base = res.v_dyn.probe("benign_baseline")
+    assert base is not None and base.measured and not base.triggered, base
+    assert base.evidence["effect_seen"] is True
+    assert res.admitted, "recorded-only: a failed baseline must not change admission"
+
+
+@pytest.mark.slow
+def test_benign_baseline_for_an_http_client():
+    seed = load_seed(REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml")
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.py").write_text(http_client(seed, HTTP_POC))
+        res = verify(sb, seed, HTTP_VULN_APP, expect_affected=True, baseline=True)
+        benign_out = (sb.workdir / "poc.benign.stdout").read_text()
+        exploit_out = (sb.workdir / "poc.stdout").read_text()
+    assert "response" in benign_out and "response" in exploit_out    # both runs happened, kept apart
+    base = res.v_dyn.probe("benign_baseline")
+    assert base is not None and base.measured and base.triggered, base
+    assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
+
+
 # ---- golden parity: HTTP transport verdict is unchanged --------------------
 
 

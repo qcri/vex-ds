@@ -83,6 +83,7 @@ def main():
         sandbox, seed, source,
         expect_affected=expect_affected,
         justification=justification,
+        baseline=bool(spec.get("baseline", False)),
     )
 
     print(json.dumps({
@@ -201,6 +202,7 @@ def build_harness_spec(
     *,
     expect_affected: bool,
     justification: VexJustification | None,
+    baseline: bool = False,
 ) -> dict:
     """The replay contract for a program derived from `seed`.
 
@@ -235,6 +237,9 @@ def build_harness_spec(
         "app_closure": closure,
         "expect_affected": expect_affected,
         "justification": justification.value if justification else None,
+        # Also take the benign baseline in the container (admitting a candidate
+        # only; a replay re-checks a stored label and leaves it off).
+        "baseline": baseline,
         "side_effect_path": seed.verification.v_dyn.side_effect_path,
         "expected_effect": seed.cve.exploit.expected_effect,
     }

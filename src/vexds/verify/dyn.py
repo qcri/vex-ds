@@ -21,6 +21,8 @@ from vexds.verify.probes import (
     ROLE_LIVENESS,
     ROLE_REQUIRED,
     APP_AUDIT_FILE,
+    BASELINE_PROBE,
+    BASELINE_ROLE,
     POC_TRACE_FILE,
     Probe,
     ProbeContext,
@@ -530,6 +532,13 @@ def _poc_script(sandbox: Sandbox) -> Path | None:
     return script if script.is_file() else None
 
 
+def _capture_name(name: str, benign: bool) -> str:
+    """Where a run keeps what the PoC saw. The benign baseline is a SECOND run in
+    the same workdir, and the exploit run's captures must survive it, so its files
+    carry `benign.`: poc.stdout -> poc.benign.stdout."""
+    return name.replace("poc.", "poc.benign.", 1) if benign else name
+
+
 def _stage_audit_runner(sandbox: Sandbox) -> Path:
     runner = sandbox.workdir / POC_RUNNER_FILE
     runner.write_text(_POC_AUDIT_RUNNER)
@@ -620,11 +629,11 @@ def _run_poc_payload(
     for name, data in ((POC_PAYLOAD, payload), ("poc.stderr", err or b""),
                        (POC_NONCE, nonce.encode())):
         try:
-            (sandbox.workdir / name).write_bytes(data)
+            (sandbox.workdir / _capture_name(name, benign)).write_bytes(data)
         except OSError:
             pass
     try:
-        (sandbox.workdir / POC_BUILD_STATUS).write_text(
+        (sandbox.workdir / _capture_name(POC_BUILD_STATUS, benign)).write_text(
             json.dumps({"status": status, "bytes": len(payload)}))
     except OSError:
         pass
@@ -733,7 +742,7 @@ def _run_poc_client(
     # needs, and writing them costs nothing.
     for name, text in ((POC_STDOUT, out), (POC_STDERR, err), (POC_NONCE, nonce)):
         try:
-            (sandbox.workdir / name).write_text(_as_text(text))
+            (sandbox.workdir / _capture_name(name, benign)).write_text(_as_text(text))
         except OSError:
             pass
 
@@ -763,7 +772,11 @@ def v_dyn(
     seed: Seed,
     *,
     expect_reached: bool,
+    benign: bool = False,
 ) -> VDynResult:
+    """One launch-deliver-observe-judge pass. `benign=True` runs the PoC with
+    `--benign` (the baseline run, see `v_dyn_baselined`); the verdict it returns is
+    then not meant to be used, only its readings."""
     spec: VDynSpec = seed.verification.v_dyn
     app_path = sandbox.workdir / "app.py"
     runner_path = sandbox.workdir / "_vexds_runner.py"
@@ -831,7 +844,8 @@ def v_dyn(
         # (decision 15), before the app exists. No script -> an empty payload.
         payload_bytes = b""
         if has_poc_script(sandbox):
-            payload_bytes, _build_status = _run_poc_payload(sandbox, seed, nonce=nonce)
+            payload_bytes, _build_status = _run_poc_payload(
+                sandbox, seed, nonce=nonce, benign=benign)
             builder_ran = True
         placement = _place_cli_payload(seed, payload_bytes, sandbox.workdir)
         env.update(placement.env)
@@ -889,7 +903,7 @@ def v_dyn(
         # A CLI payload builder already ran, BEFORE launch, above. Only an http
         # client runs here, after launch (and nothing runs without a script).
         if not builder_ran:
-            _run_poc_client(sandbox, seed, port_up=bool(port_up), nonce=nonce)
+            _run_poc_client(sandbox, seed, port_up=bool(port_up), nonce=nonce, benign=benign)
 
         # Give the trace a moment to land, then end the run.
         try:
@@ -1037,3 +1051,77 @@ def v_dyn(
         library_function_reached=library_function_reached,
         probes=results,
     )
+
+
+def _benign_baseline_reading(sandbox: Sandbox, seed: Seed) -> ProbeResult:
+    """Run the PoC once more with `--benign` and read whether the effect appeared.
+
+    `triggered` follows the `poc_client` convention -- True means the CHECK PASSED,
+    here "no effect in the benign run", so the effect depends on the payload.
+    `measured=False` (never a clean negative) when there is nothing to conclude from:
+    no script, a script that does not mention `--benign` (a fixture's own proven
+    exploit ignores unknown flags, so its "benign" run would just exploit again), a
+    failed run, or an app that did not start (no effect from a program that never
+    ran proves nothing). An unmeasured reading can only fail to vouch.
+
+    Who is at fault when the effect DOES appear: the PoC. The app is never told the
+    watched directory or the canary port, so it cannot produce the effect by
+    accident; a "harmless" input that does is an exploit.
+    """
+    def reading(clean: bool, measured: bool, **evidence) -> ProbeResult:
+        return ProbeResult(
+            BASELINE_PROBE, "attribution", bool(clean) and measured, BASELINE_ROLE,
+            measured=measured, evidence=evidence)
+
+    script = _poc_script(sandbox)
+    if script is None:
+        return reading(False, False, reason="no poc.py")
+    if "--benign" not in script.read_text():
+        return reading(False, False, reason="poc.py does not mention --benign")
+    t0 = time.monotonic()
+    try:
+        run = v_dyn(sandbox, seed, expect_reached=False, benign=True)
+    except Exception as exc:  # noqa: BLE001 - a baseline must never take the oracle down
+        return reading(False, False, reason=f"baseline run failed: {type(exc).__name__}")
+    effect = bool(run.side_effect_observed)
+    ran = bool(run.runnable)
+    measured = ran or effect
+    evidence = {"effect_seen": effect, "app_ran": ran,
+                "duration_s": round(time.monotonic() - t0, 2)}
+    if not measured:
+        evidence["reason"] = "the app did not run in the benign run"
+    return reading(not effect, measured, **evidence)
+
+
+def v_dyn_baselined(
+    sandbox: Sandbox, seed: Seed, *, expect_reached: bool, baseline: bool = False
+) -> VDynResult:
+    """`v_dyn`, plus the benign baseline when asked and worth taking.
+
+    The baseline runs only when it can matter: the program is expected affected, the
+    exploit run already PASSED, and the caller asked (`baseline=True` is for
+    admitting a candidate -- not for mutants, which must already show no effect, nor
+    for obfuscations, which preserve a parent that was already checked). The reading
+    is appended to the result's probes, so it crosses the container hop with them,
+    and the verdict is recomputed: with the role `supporting` that changes nothing;
+    with `attribution` a MEASURED failed baseline rejects the sample, and an
+    unmeasured one abstains.
+    """
+    res = v_dyn(sandbox, seed, expect_reached=expect_reached)
+    if not (baseline and expect_reached and res.ok):
+        return res
+    reading = _benign_baseline_reading(sandbox, seed)
+    res.probes.append(reading)
+    # Judge with the baseline only when it was MEASURED. The generic rule makes an
+    # unmeasured probe fail an attribution role ("a probe that could not look cannot
+    # vouch"), which is right for the library-reach check but wrong here: a fixture
+    # script that does not know `--benign`, or a benign run whose app never started,
+    # must abstain, not reject. The reading is still recorded either way.
+    judged = [r for r in res.probes if r.name != BASELINE_PROBE or r.measured]
+    ok, blocking = _probe_verdict(judged, expect_reached=True)
+    state = "?" if not reading.measured else reading.triggered
+    res.detail += f"; baseline: {BASELINE_PROBE}={state}({reading.role})"
+    if not ok:
+        res.detail += f"; REJECTED, not triggered: {', '.join(blocking)}"
+    res.ok = ok
+    return res
