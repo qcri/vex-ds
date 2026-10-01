@@ -227,6 +227,67 @@ Recorded so they can be reviewed and reversed. None changes a decision above.
   was restored to the app; the PoC is told to wait for the app to come up, as the fixture
   contract requires.
 
+## 15. `poc.py` is a payload builder for the CLI transports, a client for http
+
+One file, one synthesis target, one safety check. The seed's transport decides the role,
+**on both sides**: the prompt builder picks the rules at synthesis, V_dyn picks the timing at
+run time. There is no runtime mode variable, because each script is synthesized for one seed
+with one fixed transport.
+
+| transport | role | V_dyn runs it | the script |
+|---|---|---|---|
+| http | client | after the app is up | builds the payload and sends it itself (unchanged) |
+| stdin, argv, file, env | payload builder | **before** the app exists | prints the payload to stdout, nothing else; V_dyn places the bytes |
+
+```
+  http:   (6) launch app -> (6') wait for port -> (7) run poc.py -> probes
+  cli :   (3') run poc.py  -> payload bytes -> (5) wire stdin/argv/file/env -> (6) launch app -> probes
+```
+
+Defaults taken while the user had not yet chosen (each is reversible, listed for review):
+- **Payload channel: stdout as raw bytes** (`popen_python(text=False)`), not an output file.
+  Binary-safe, so a pickle needs no base64, and the script writes nothing.
+- **argv and env payloads must be UTF-8 without NUL**; anything else is a payload error.
+  stdin and file take any bytes.
+- **A builder that crashes, times out (10 s) or prints nothing** gives an empty payload; the app
+  still launches, no effect is seen, and the failure is blamed on the PoC.
+- **`--benign`** makes the builder print a harmless input.
+- The emit run's stdout is the payload only; its stderr is kept in `poc.stderr`.
+
+Until phase C, a CLI seed whose workdir has no synthesized script keeps using `poc.body`.
+
+## 16. The PoC is watched while it runs, not scanned (the `poc_client` probe)
+
+A static scan of the script (an AST check) is evaded by `exec("imp"+"ort os; ...")`. Instead
+V_dyn runs every `poc.py` through a small runner that installs Python's audit hook
+(`sys.addaudithook`), the same pattern as the coverage runner for the app. Only the PoC
+process is hooked, never the app: the app legitimately writes the exploit's file.
+
+A violation is the script creating the effect itself or driving the process instead of
+talking to the app. Flagged: a write-mode `open`, `subprocess.Popen`, `os.system`,
+`os.exec*`, `os.fork`, `os.posix_spawn`, `os.spawn*`, file create/rename/remove/link/truncate,
+`shutil` copy/move/remove, and `ctypes.dlopen` (a native write is invisible to the hook, so
+loading native code is flagged instead). Allowed: network I/O, reading files, printing.
+Tested on five scripts: a plain client is clean; a plain write, a spawn and an `exec`-hidden
+write are caught; a `ctypes` write is caught only through `ctypes.dlopen`.
+
+The probe `poc_client` has the `attribution` role: decisive on the affected direction only (a
+not_affected verdict judges the app, not the script). It is `measured=False` when the runner
+left no trace, which can only reject. A violation is blamed on the PoC, so only the PoC is
+regenerated. The prompt states the rule as a construction rule ("the script only talks to the
+app"), because it describes what to build, not how the check works.
+
+Defaults taken, reversible by changing one line in `registry._select`: **decisive** (not just
+recorded), and **any** write or spawn is flagged, not only writes under the watched directory.
+
+## Plan and status
+
+| phase | what | needs Docker | state |
+|---|---|---|---|
+| A | `popen_python(text=)`; audit runner; `_run_poc_payload`; CLI wiring from the builder with `poc.body` fallback; `poc_client` probe and `blame`; role-tagged prompt rules and one shared transport accessor; lift the "http only" refusal; unit tests; golden files | no | in progress |
+| B | rewrite the 4 `test_cli_transport` tests to use builder scripts; run `make test-slow` on fresh images | **yes** | waiting for Docker |
+| C | delete the string machinery: `_GENERATED_POC_CLIENT`, the nonce-token substitution, `poc.body`, `load_poc_body`, `shared/poc.txt`, `has_poc`, the `poc_body` parameters, old-dataset reuse | no, but after B is green | after B |
+
 ## What remains open
 
 - **Removed, with the user's sign-off (2026-10-01):** `build/synth_transitive.py`, and from

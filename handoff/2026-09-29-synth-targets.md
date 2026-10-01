@@ -99,6 +99,9 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
   `PocBuilderError` in `synth.py`). Offline suite 461 passed. Left: the Docker tests
   (updated, unrun), the seed-schema fields (seed split), and a first live synthesis run.
 
+- **2026-10-01, plan for the CLI payload builder and the PoC behaviour probe** is decisions 15
+  and 16 plus the phase table of the decision page. Phase A is in progress; B and C wait for Docker.
+
 ## Next steps
 0. **Decision page written**: `wiki/decisions/2026-09-30-synth-targets.md`. Three
    implementation details there are still open for the user (writer.py ownership, the `app`
