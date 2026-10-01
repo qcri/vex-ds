@@ -35,8 +35,13 @@ CATEGORIES = ["deserialization", "taint_style"]
 
 
 def load_samples(dataset: Path) -> list[dict]:
+    """Every sample record in a built dataset, in either layout:
+    `<seed>/<lineage>/sample.json` (lineage layout, wiki/decisions/
+    2026-09-28-dataset-layout.md) or `<seed>/vexds-*.json` (vexds 0.2)."""
     out = []
-    for f in glob.glob(str(dataset / "*" / "*.json")):
+    files = (glob.glob(str(dataset / "*" / "*" / "sample.json"))
+             + glob.glob(str(dataset / "*" / "*.json")))
+    for f in sorted(files):
         if os.path.basename(f) in ("metrics.json", "FROZEN.json"):
             continue
         try:
