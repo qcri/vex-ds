@@ -9,8 +9,9 @@ updated_by: claude
 
 Replacement for the "LLM knowledge contamination" paragraph in the Limitations section
 (`limitations.tex`, lines 30-34 in the July local draft, `writing paper/`; the Overleaf copy may
-differ). It turns the generic statement into the empirical one reviewers asked for. **Awaiting
-review.** Every number is a macro from `paper/tables/contamination_macros.tex`, which
+differ). It turns the generic statement into the empirical one reviewers asked for. **Rewritten
+in the paper on Overleaf from this draft (2026-10-01), awaiting review; the Overleaf text is the
+current version.** Every number is a macro from `paper/tables/contamination_macros.tex`, which
 `vexds report contamination` writes from the seeds' `cve.date` (see
 [[2026-10-01-seed-cve-date]]).
 

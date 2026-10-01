@@ -23,12 +23,12 @@ the evaluated model's training cutoff, with the count produced by a `vexds` comm
 - Step 3 (command): `vexds report contamination`, with 5 unit tests; offline suite 145 passed.
   Output committed in `paper/tables/contamination_{macros,table}.tex` and `contamination.json`:
   4 after the 2026-04-16 bound, 6 on or before.
-- Step 4 (paper), draft: `wiki/suggestions/contamination-paragraph.md` uses the macros. Awaiting
-  review, and not yet in the paper (Overleaf).
+- Step 4 (paper): rewritten in the paper on Overleaf from the draft in
+  `wiki/suggestions/contamination-paragraph.md` (2026-10-01). Awaiting review.
 
 ## Next steps
 
-1. Review the paragraph; paste it and `\input{tables/contamination_macros}` into Overleaf.
+1. Get the Overleaf paragraph reviewed. Check that it uses `\input{tables/contamination_macros}`.
 2. `make test-slow` has not been run. The change is a seed-model field, and the in-container
    code loads the same model. Run it with fresh images once the issue-5 runs that share the
    Docker images have finished.
