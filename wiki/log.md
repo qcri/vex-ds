@@ -189,3 +189,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-01] ingest | safe alternatives from each seed's fix (RESCUE experiment and --safe-alt, issue #18) | claude
 - Added sources/2026-10-01-safe-alternatives-run: per-CWE (RESCUE) vs per-seed extraction on the 10 paper CVEs; 4 of 5 real fixes have no drop-in function (upgrade is the safe alternative); the note caught monai's wrong c.api. Updated the harvester decision page and index.
+
+## [2026-10-01] change | MITRE CWE/CAPEC labels in samples (issue #19, first step) | claude
+- Added `vexds seed import-cwe` and resources/cwe_catalog.json (969 weaknesses; CWE 4.20, CAPEC 3.9). Each sample's cve block now carries `weaknesses` (MITRE name, Common Consequences, CAPEC patterns) and `weakness_catalog` (versions). Additive: seeds keep `kind`/`expected_effect` for now; SYNTH's prompt is unchanged. The hand-written kind->effect file on branch claude/exploit-kinds is kept but not used.

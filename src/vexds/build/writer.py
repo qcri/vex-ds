@@ -22,6 +22,7 @@ from vexds.spec.models import (
     VexStatus,
     Witness,
 )
+from vexds.spec.cwe import labels as cwe_labels
 from vexds.verify import VerdictBreakdown
 
 
@@ -156,6 +157,16 @@ def _purl_pkg_name(purl: str) -> str:
     return purl
 
 
+def _weakness_labels(cwes: list[str]) -> dict:
+    """{"weaknesses": [...], "weakness_catalog": {...}} for the sample's cve block.
+    Empty if the catalogue file is missing, so an old checkout still writes samples."""
+    try:
+        lab = cwe_labels(cwes)
+    except FileNotFoundError:
+        return {}
+    return {"weaknesses": lab["weaknesses"], "weakness_catalog": lab["catalog"]}
+
+
 def make_sample(
     *,
     seed: Seed,
@@ -270,6 +281,10 @@ def make_sample(
             "cve": {
                 "id": seed.cve.id,
                 "cwe": seed.cve.cwe,
+                # MITRE's name, Common Consequences and CAPEC patterns for each
+                # CWE, with the catalogue versions (resources/cwe_catalog.json,
+                # issue #19). What this run demonstrated is the witness below.
+                **_weakness_labels(seed.cve.cwe),
                 "location": seed.cve.location.model_dump(),
                 "advisory_uri": seed.cve.advisory_uri,
             },
