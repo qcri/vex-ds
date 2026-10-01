@@ -38,10 +38,10 @@ offline suite 505 passed, 10 Docker tests deselected):
 
 **Not verified by any test that runs the real flow** (checked by reading only, because it needs
 Docker or a live model):
-- `v_dyn()` itself: no offline test launches an app. The helpers it uses are tested with real
-  subprocesses, but the wiring inside it is not: running the builder before launch, decoding
-  the payload for argv/env (UTF-8, no NUL), the binary stdin write, and skipping the client
-  after a builder ran.
+- `v_dyn()` itself: no offline test launches an app. Its helpers are tested with real
+  subprocesses, and the payload placement (argv/env/file/stdin, UTF-8 and NUL handling, binary
+  bytes) is now a pure function with its own tests. Still read-only: that `v_dyn()` runs the
+  builder before launch and skips the client after it.
 - The Docker integration tests (4 files, 10 tests) were updated to the new APIs and to write
   into the watched directory, and **have not been run**.
 - No live synthesis has been run: the prompts are reviewed as text only.
@@ -50,9 +50,11 @@ Docker or a live model):
   under it.
 
 ## Next steps
-1. **Phase B (needs Docker).** Rewrite the 4 `tests/integration/test_cli_transport.py` tests to
-   use builder scripts instead of writing `poc.body`; then `docker rmi` every `*-v0-2-0` image
-   and run `make test-slow`. This is the first real run of everything listed above as unverified.
+1. **Phase B, the run (needs Docker).** The `test_cli_transport.py` tests are rewritten to use
+   builder scripts (plus two new ones: the legacy `poc.body` fallback, and a builder that
+   writes the effect itself and must NOT be admitted). They have not been run. `docker rmi`
+   every `*-v0-2-0` image, then `make test-slow`. This is the first real run of everything
+   listed above as unverified.
 2. **Phase C (after B is green).** Delete the string-payload machinery: `_GENERATED_POC_CLIENT`
    and the nonce-token substitution, `poc.body`, `load_poc_body`, `shared/poc.txt`, `has_poc`
    in `progstore` / `gate` / `db`, the `poc_body` parameters, and `--reuse-app` of old datasets.

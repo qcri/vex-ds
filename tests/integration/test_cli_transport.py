@@ -95,6 +95,18 @@ CANONICAL_POC = '!!python/object/apply:os.system ["touch {marker}"]\n'
 WATCH_MARKER = "/tmp/vexds_watch/pwned"
 
 
+def _builder(marker: str) -> str:
+    """A payload BUILDER poc.py (decision 15): for the CLI transports the script
+    runs before the app exists and prints the payload to stdout; V_dyn places those
+    bytes into the app's stdin / argv / a file. Replaces writing `poc.body`."""
+    payload = CANONICAL_POC.format(marker=marker)
+    return (
+        "import sys\n"
+        f"PAYLOAD = {payload!r}\n"
+        "sys.stdout.buffer.write(b'' if '--benign' in sys.argv else PAYLOAD.encode())\n"
+    )
+
+
 def _mk_sandbox(seed):
     if not docker_available():
         pytest.skip("Docker-only sandbox; docker not available")
@@ -129,12 +141,14 @@ def test_stdin_transport_fires_side_effect_and_reaches_library():
     seed = load_seed(SEED_STDIN)
     marker = WATCH_MARKER
     with _mk_sandbox(seed) as sb:
-        (sb.workdir / "poc.body").write_text(CANONICAL_POC.format(marker=marker))
+        (sb.workdir / "poc.py").write_text(_builder(marker))
         res = verify(sb, seed, STDIN_APP, expect_affected=True)
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.v_dyn.side_effect_observed, res.v_dyn.detail
     assert res.v_dyn.library_function_reached, res.v_dyn.detail
     assert res.v_dyn.runnable, res.v_dyn.detail
+    pc = res.v_dyn.probe("poc_client")
+    assert pc is not None and pc.measured and pc.triggered, pc
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
 
 
@@ -143,7 +157,7 @@ def test_file_argv_transport_fires_side_effect_and_reaches_library():
     seed = load_seed(SEED_FILE)
     marker = WATCH_MARKER
     with _mk_sandbox(seed) as sb:
-        (sb.workdir / "poc.body").write_text(CANONICAL_POC.format(marker=marker))
+        (sb.workdir / "poc.py").write_text(_builder(marker))
         res = verify(sb, seed, FILE_APP, expect_affected=True)
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.v_dyn.side_effect_observed, res.v_dyn.detail
@@ -165,7 +179,7 @@ def test_stdin_not_affected_mutant_is_admitted():
     )
     mut = apply_mutation(STDIN_APP, spec, seed)
     with _mk_sandbox(seed) as sb:
-        (sb.workdir / "poc.body").write_text(CANONICAL_POC.format(marker=marker))
+        (sb.workdir / "poc.py").write_text(_builder(marker))
         res = verify(
             sb, seed, mut.new_source,
             expect_affected=False,
@@ -183,11 +197,44 @@ def test_crashing_cli_mutant_is_non_runnable_and_rejected():
     seed = load_seed(SEED_STDIN)
     marker = WATCH_MARKER
     with _mk_sandbox(seed) as sb:
-        (sb.workdir / "poc.body").write_text(CANONICAL_POC.format(marker=marker))
+        (sb.workdir / "poc.py").write_text(_builder(marker))
         res = verify(sb, seed, CRASHING_APP, expect_affected=False,
                      justification=VexJustification.vulnerable_code_not_in_execute_path)
     assert not res.v_dyn.runnable, res.v_dyn.detail
     assert not res.v_dyn.ok, res.v_dyn.detail
+
+
+@pytest.mark.slow
+def test_stdin_legacy_poc_body_still_works():
+    """A program with no poc.py keeps using the stored `poc.body` (the fallback
+    until the string machinery is deleted): the payload is read from the file."""
+    seed = load_seed(SEED_STDIN)
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.body").write_text(CANONICAL_POC.format(marker=WATCH_MARKER))
+        res = verify(sb, seed, STDIN_APP, expect_affected=True)
+    assert res.v_dyn.side_effect_observed and res.v_dyn.ok, res.v_dyn.detail
+    assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
+
+
+@pytest.mark.slow
+def test_a_builder_that_writes_the_effect_itself_is_not_admitted():
+    """The PoC is the attacker: it may print a payload, but it must not create the
+    exploit's effect itself. This builder writes the watched file directly and
+    prints a HARMLESS payload; the effect probe sees a file appear, and only the
+    `poc_client` probe (the audit hook) can tell the script, not the app, made it."""
+    seed = load_seed(SEED_STDIN)
+    cheat = (
+        "import sys\n"
+        f"open({WATCH_MARKER!r}, 'w').write('x')\n"
+        "sys.stdout.buffer.write(b'harmless: 1\\n')\n"
+    )
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.py").write_text(cheat)
+        res = verify(sb, seed, STDIN_APP, expect_affected=True)
+    assert res.v_dyn.side_effect_observed, "the cheat should have produced the file"
+    pc = res.v_dyn.probe("poc_client")
+    assert pc is not None and pc.measured and not pc.triggered, pc
+    assert not res.v_dyn.ok and not res.admitted
 
 
 # ---- golden parity: HTTP transport verdict is unchanged --------------------

@@ -285,7 +285,7 @@ recorded), and **any** write or spawn is flagged, not only writes under the watc
 | phase | what | needs Docker | state |
 |---|---|---|---|
 | A | `popen_python(text=)`; audit runner; `_run_poc_payload`; CLI wiring from the builder with `poc.body` fallback; `poc_client` probe and `blame`; role-tagged prompt rules and one shared transport accessor; lift the "http only" refusal; unit tests; golden files | no | **done**, `8e85327` |
-| B | rewrite the 4 `test_cli_transport` tests to use builder scripts; run `make test-slow` on fresh images | **yes** | waiting for Docker |
+| B | rewrite the 4 `test_cli_transport` tests to use builder scripts; run `make test-slow` on fresh images | **yes** | tests **rewritten, not run** (`66103c9` and after); the run waits for Docker |
 | C | delete the string machinery: `_GENERATED_POC_CLIENT`, the nonce-token substitution, `poc.body`, `load_poc_body`, `shared/poc.txt`, `has_poc`, the `poc_body` parameters, old-dataset reuse | no, but after B is green | after B |
 
 ## What remains open
