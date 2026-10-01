@@ -192,3 +192,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-01] change | MITRE CWE/CAPEC labels in samples (issue #19, first step) | claude
 - Added `vexds seed import-cwe` and resources/cwe_catalog.json (969 weaknesses; CWE 4.20, CAPEC 3.9). Each sample's cve block now carries `weaknesses` (MITRE name, Common Consequences, CAPEC patterns) and `weakness_catalog` (versions). Additive: seeds keep `kind`/`expected_effect` for now; SYNTH's prompt is unchanged. The hand-written kind->effect file on branch claude/exploit-kinds is kept but not used.
+
+## [2026-10-01] decision | exploit labels come from MITRE CWE/CAPEC, not hand-written kind/effect (issue #19) | claude
+- Added `vexds seed import-cwe` and resources/cwe_catalog.json (969 weaknesses; CWE 4.20, CAPEC 3.9). Each sample's cve block carries `weaknesses` (MITRE name, Common Consequences, CAPEC patterns) and `weakness_catalog` (versions).
+- Dropped `exploit.kind`/`expected_effect` from the seed model, samples, harness.json and the run DB (old seed files still load), and from schema v2 and the harvester. The transitive SYNTH prompt names the weakness from MITRE (catch-all CWEs left out when a specific one is present). The hand-written kind->effect file on branch claude/exploit-kinds was set aside.
