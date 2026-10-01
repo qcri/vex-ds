@@ -117,13 +117,6 @@ def test_a_stale_trace_from_the_previous_program_is_cleared(tmp_path):
     assert not (tmp_path / dyn.POC_TRACE_FILE).exists()
 
 
-def test_the_generated_template_is_clean(tmp_path):
-    """The template reads poc.body and makes one request: never flagged."""
-    r, out, _ = _run(tmp_path, dyn._GENERATED_POC_CLIENT)
-    assert r.measured and r.triggered, r.evidence
-    assert "no-op" in out
-
-
 def test_the_trace_file_is_not_flagged_by_its_own_runner(tmp_path):
     r, _, _ = _run(tmp_path, "pass")
     assert r.triggered and r.evidence["n_violations"] == 0

@@ -86,7 +86,7 @@ def test_poc_target_reads_the_given_app_and_returns_a_script(monkeypatch):
     seen = _canned(monkeypatch, {"poc_py": "print('hi')\n"})
     app = SynthResult(app_files={"app.py": "# THE-APP-SOURCE\n"})
     r = synthesize(_seed(DIRECT), "poc", given=app)
-    assert r.poc_py == "print('hi')\n" and r.poc_kind == "script" and r.poc_body is None
+    assert r.poc_py == "print('hi')\n" and r.poc_kind == "script"
     assert r.app_files is None and r.targets == frozenset({"poc"})
     assert r.per_target["poc"].prompt_id == "rho_poc_v1"
     assert "THE-APP-SOURCE" in "\n".join(m["content"] for m in seen["messages"])

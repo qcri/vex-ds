@@ -95,6 +95,34 @@ CANONICAL_POC = '!!python/object/apply:os.system ["touch {marker}"]\n'
 WATCH_MARKER = "/tmp/vexds_watch/pwned"
 
 
+def http_client(seed, payload: str) -> str:
+    """A `poc.py` CLIENT (http seeds): wait for the app, POST `payload` to the
+    seed's endpoint once, print the status. V_dyn runs it after launching the app."""
+    poc = seed.synth.poc
+    return (
+        "import sys, time, urllib.error, urllib.request\n"
+        f"URL = 'http://127.0.0.1:{seed.synth.expected_port}{poc.path}'\n"
+        f"PAYLOAD = {payload!r}\n"
+        "data = b'' if '--benign' in sys.argv else PAYLOAD.encode()\n"
+        "deadline = time.time() + 8\n"
+        "while True:\n"
+        "    try:\n"
+        f"        req = urllib.request.Request(URL, data=data, method={poc.method!r},\n"
+        f"            headers={{'Content-Type': {poc.content_type!r}}})\n"
+        "        with urllib.request.urlopen(req, timeout=3) as resp:\n"
+        "            print('response', resp.status)\n"
+        "        break\n"
+        "    except urllib.error.HTTPError as exc:\n"
+        "        print('response', exc.code)\n"
+        "        break\n"
+        "    except Exception:\n"
+        "        if time.time() > deadline:\n"
+        "            print('request error')\n"
+        "            break\n"
+        "        time.sleep(0.3)\n"
+    )
+
+
 def _builder(marker: str) -> str:
     """A payload BUILDER poc.py (decision 15): for the CLI transports the script
     runs before the app exists and prints the payload to stdout; V_dyn places those
@@ -205,18 +233,6 @@ def test_crashing_cli_mutant_is_non_runnable_and_rejected():
 
 
 @pytest.mark.slow
-def test_stdin_legacy_poc_body_still_works():
-    """A program with no poc.py keeps using the stored `poc.body` (the fallback
-    until the string machinery is deleted): the payload is read from the file."""
-    seed = load_seed(SEED_STDIN)
-    with _mk_sandbox(seed) as sb:
-        (sb.workdir / "poc.body").write_text(CANONICAL_POC.format(marker=WATCH_MARKER))
-        res = verify(sb, seed, STDIN_APP, expect_affected=True)
-    assert res.v_dyn.side_effect_observed and res.v_dyn.ok, res.v_dyn.detail
-    assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
-
-
-@pytest.mark.slow
 def test_a_builder_that_writes_the_effect_itself_is_not_admitted():
     """The PoC is the attacker: it may print a payload, but it must not create the
     exploit's effect itself. This builder writes the watched file directly and
@@ -280,7 +296,7 @@ def test_http_transport_golden_parity():
     seed = load_seed(REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml")
     assert seed.synth.poc.transport == "http"
     with _mk_sandbox(seed) as sb:
-        (sb.workdir / "poc.body").write_text(HTTP_POC)
+        (sb.workdir / "poc.py").write_text(http_client(seed, HTTP_POC))
         res = verify(sb, seed, HTTP_VULN_APP, expect_affected=True)
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.v_dyn.runnable, res.v_dyn.detail

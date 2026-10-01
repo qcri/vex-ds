@@ -144,13 +144,13 @@ class PocSpec(BaseModel):
     # behaviour (one HTTP request at synth.expected_port).
     #   "http" (default): POST/GET the body to method/path on expected_port.
     #                     method/path/content_type below are used iff http.
-    #   "stdin": write poc.body to the app's stdin, then EOF.
+    #   "stdin": the PoC builder's output is written to the app's stdin, then EOF.
     #   "argv" : render argv_template into the app's sys.argv. Each entry may
     #            contain the placeholders {payload} (the literal body) and
     #            {payload_path} (a temp file V_dyn writes with the body).
-    #   "file" : write poc.body to a temp file and hand its PATH to the app via
+    #   "file" : the builder's output is written to a temp file and its PATH handed to the app via
     #            argv_template ({payload_path}) and/or env_var.
-    #   "env"  : set env_var to poc.body in the child's environment.
+    #   "env"  : env_var is set to the builder's output in the child's environment.
     # Future channels (socket/queue/grpc, multi-request stateful exploits) slot
     # in as new enum values without another schema break.
     transport: Literal["http", "stdin", "argv", "file", "env"] = "http"

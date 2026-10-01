@@ -40,11 +40,11 @@ def test_nat_staging_copies_code_and_manifest_only(tmp_path):
 
 
 def test_rejected_attempt_is_archived_with_its_verdict(tmp_path):
-    d = progstore.write_rejected(tmp_path, 3, files={"app.py": "x = 1\n"}, poc_body="p",
+    d = progstore.write_rejected(tmp_path, 3, files={"app.py": "x = 1\n"}, poc_py="p",
                                  verdict={"v_dyn_ok": False}, error=None)
     assert d == tmp_path / "rejected" / "attempt-3"
     assert (d / "code" / "app.py").read_text() == "x = 1\n"
-    assert (d / "poc.txt").read_text() == "p"
+    assert (d / "poc.py").read_text() == "p"
     assert json.loads((d / "verdict.json").read_text())["verdict"] == {"v_dyn_ok": False}
 
 

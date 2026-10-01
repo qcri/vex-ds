@@ -215,14 +215,12 @@ class SynthResult:
     """What synthesis produced for a seed: the app, the PoC, or both.
 
     `app_files` is every file of the app (relative path -> source), `app.py`
-    always among them. The PoC is `poc_py`, a script V_dyn runs as a client. A
-    plain payload string (`poc_body`) exists only for programs built before the
-    PoC was a script, and for the generated-client fallback.
+    always among them. The PoC is `poc_py`, a script V_dyn runs: a client for an
+    http seed, a payload builder for stdin/argv/file/env.
     """
 
     app_files: dict[str, str] | None = None
     poc_py: str | None = None
-    poc_body: str | None = None
     per_target: dict[str, TargetProvenance] = field(default_factory=dict)
     raw_responses: dict[str, str] = field(default_factory=dict)
 
@@ -238,15 +236,10 @@ class SynthResult:
         return frozenset(self.per_target)
 
     @property
-    def poc_text(self) -> str | None:
-        """The text that identifies the PoC: the script, else the old payload."""
-        return self.poc_py if self.poc_py is not None else self.poc_body
-
-    @property
     def poc_kind(self) -> str | None:
-        if self.poc_py is not None:
-            return "script"
-        return "http_request" if self.poc_body is not None else None
+        """For the build metrics: "script" when there is a PoC, else None."""
+        return "script" if self.poc_py is not None else None
+
 
     def _first(self, attr: str):
         for t in (TARGET_APP, TARGET_POC):
@@ -278,7 +271,6 @@ class SynthResult:
         return SynthResult(
             app_files=self.app_files,
             poc_py=poc.poc_py,
-            poc_body=poc.poc_body,
             per_target={**self.per_target, **poc.per_target},
             raw_responses={**self.raw_responses, **poc.raw_responses},
         )

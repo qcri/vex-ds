@@ -8,9 +8,8 @@ what they have in common:
         seed.json               the effective seed the build used (interpreter pinned)
         metrics.json            build stats (written by build/run.py)
         shared/
-            poc.txt             the admitted PoC body (absent when there is none)
+            poc.py              the admitted PoC: the script V_dyn runs (client or builder)
             requirements.lock   transitive seeds: the full pinned closure
-            poc.py, ...         transitive fixtures: the exploit script(s) V_dyn runs
         synth/                  one folder per program, named by lineage:
         synth.obf-<obf_id>/       synth, mut-<mutation_id>, <parent>.obf-<obf_id>
         mut-<mutation_id>/
@@ -63,10 +62,8 @@ def main():
     seed = Seed.model_validate_json(Path("seed.json").read_text())
     source = Path("app.py").read_text()
 
+    # The PoC script (poc.py) arrived in /app with the rest of the build context.
     workdir = Path("/app")
-    # v_dyn reads the PoC from <workdir>/poc.body (see verify.load_poc_body).
-    poc_txt = Path("poc.txt")
-    (workdir / "poc.body").write_text(poc_txt.read_text() if poc_txt.exists() else "")
 
     # In the container we ARE the pinned environment: the system interpreter at
     # /usr/local/bin/python has the vulnerable library installed, so the Sandbox
@@ -202,7 +199,6 @@ def _entry_point_filename(expected_entrypoint: str | None) -> str:
 def build_harness_spec(
     seed: Seed,
     *,
-    has_poc: bool,
     expect_affected: bool,
     justification: VexJustification | None,
 ) -> dict:
@@ -210,7 +206,8 @@ def build_harness_spec(
 
     Carries everything the in-container driver needs that is NOT already in
     seed.json: which label to check (expect_affected + justification), the
-    listen port, the PoC request shape, and the pinned requirements.
+    listen port, and the pinned requirements. (It used to carry the PoC request
+    shape too; the PoC is a script now, stored beside the program.)
     """
     pkg = _purl_pkg_name(seed.library.purl)
     # Transitive `app:` seeds replay from the FULL pinned closure (app.lockfile)
@@ -238,16 +235,6 @@ def build_harness_spec(
         "app_closure": closure,
         "expect_affected": expect_affected,
         "justification": justification.value if justification else None,
-        "poc": (
-            {
-                "method": seed.synth.poc.method,
-                "path": seed.synth.poc.path,
-                "content_type": seed.synth.poc.content_type,
-                "body_file": "poc.txt",
-            }
-            if has_poc
-            else None
-        ),
         "side_effect_path": seed.verification.v_dyn.side_effect_path,
         "expected_effect": seed.cve.exploit.expected_effect,
     }
@@ -261,20 +248,19 @@ SEED_FILE = "seed.json"
 SHARED_DIR = "shared"
 CODE_DIR = "code"
 SAMPLE_FILE = "sample.json"
-POC_FILE = "poc.txt"
 LOCK_FILE = "requirements.lock"
 REJECTED_DIR = "rejected"
 
 # Top-level entries of an app source that are not program code: build inputs
-# (the closure is recorded once as shared/requirements.lock), the PoC body
-# (shared/poc.txt) and the exploit scripts V_dyn runs (kept in shared/, so the
-# code a VEX generator is shown never contains the exploit).
+# (the closure is recorded once as shared/requirements.lock) and the exploit
+# scripts V_dyn runs (kept in shared/, so the code a VEX generator is shown never
+# contains the exploit).
 _BUILD_INPUTS = frozenset({
     "requirements.txt", "requirements.in", LOCK_FILE,
     "pyproject.toml", "poetry.lock", "Pipfile", "Pipfile.lock", "setup.py", "setup.cfg",
 })
 POC_SCRIPTS = frozenset({"poc.py", "gen_payload.py"})
-_NOT_CODE = _BUILD_INPUTS | POC_SCRIPTS | {"poc.body", POC_FILE, "__pycache__", ".git"}
+_NOT_CODE = _BUILD_INPUTS | POC_SCRIPTS | {"__pycache__", ".git"}
 
 
 def lineage_name(step: str, transform: str | None = None, parent: str | None = None) -> str:
@@ -305,15 +291,13 @@ def _app_source_dir(seed: Seed) -> Path | None:
     return src if src.is_dir() else None
 
 
-def write_shared(
-    seed_dir: Path, seed: Seed, poc_body: str | None, poc_py: str | None = None
-) -> Seed:
+def write_shared(seed_dir: Path, seed: Seed, poc_py: str | None = None) -> Seed:
     """Write what every program of a seed shares: `seed.json` (the effective
     seed, with the interpreter the sandbox used pinned so replay picks the same
-    base image), `shared/poc.txt` (an old-style payload string), `shared/poc.py`
-    (the exploit script, when one was synthesized), and for a transitive seed the
-    closure lock file and the app's own exploit scripts (e.g. a fixture's
-    poc.py). A synthesized `poc_py` wins over a fixture script of the same name.
+base image), `shared/poc.py` (the exploit script, when there is one), and for
+    a transitive seed the closure lock file and the app's own exploit scripts (e.g.
+    a fixture's poc.py). A synthesized `poc_py` wins over a fixture script of the
+    same name.
     Returns the seed as written."""
     seed_dir = Path(seed_dir)
     shared = seed_dir / SHARED_DIR
@@ -321,8 +305,6 @@ def write_shared(
     stored = seed.model_copy(deep=True)
     stored.library.python_version = effective_pyver(seed.library.python_version)
     (seed_dir / SEED_FILE).write_text(stored.model_dump_json(indent=2))
-    if poc_body is not None:
-        (shared / POC_FILE).write_text(poc_body)
     if seed.app is not None:
         from vexds.sandbox import resolve_repo_path
         lock = resolve_repo_path(seed.app.lockfile)
@@ -385,14 +367,13 @@ def write_rejected(
     attempt: int,
     *,
     files: dict[str, str],
-    poc_body: str | None,
     verdict: dict | None,
     error: str | None = None,
     poc_py: str | None = None,
 ) -> Path:
     """Archive a synth attempt that was not admitted under
-    `rejected/attempt-<n>/`: its code, its PoC (the payload string and/or the
-    script), and why it was rejected (the per-oracle verdict, or the error)."""
+    `rejected/attempt-<n>/`: its code, its PoC script, and why it was rejected
+    (the per-oracle verdict, or the error)."""
     d = Path(seed_dir) / REJECTED_DIR / f"attempt-{attempt}"
     if d.exists():
         shutil.rmtree(d)
@@ -402,8 +383,6 @@ def write_rejected(
         dst = code / rel.lstrip("/")
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(content)
-    if poc_body is not None:
-        (d / POC_FILE).write_text(poc_body)
     if poc_py is not None:
         (d / "poc.py").write_text(poc_py)
     (d / "verdict.json").write_text(json.dumps({"verdict": verdict, "error": error}, indent=2))
@@ -432,7 +411,7 @@ def assemble_context(
     justification: str | None,
 ) -> Path:
     """Write the program's self-contained Docker build context into `dest`:
-    shared runtime files, code/, poc.txt, seed.json, harness.json,
+    shared runtime files (incl. poc.py), code/, seed.json, harness.json,
     run_harness.py, the dependency manifest and a Dockerfile FROM the same
     per-interpreter harness base the build verified it in. Returns `dest`."""
     program_dir = Path(program_dir)
@@ -442,16 +421,13 @@ def assemble_context(
     dest.mkdir(parents=True, exist_ok=True)
     if shared.is_dir():
         for entry in shared.iterdir():
-            if entry.is_file() and entry.name not in {POC_FILE, LOCK_FILE}:
+            if entry.is_file() and entry.name != LOCK_FILE:
                 shutil.copy2(entry, dest / entry.name)
     shutil.copytree(code_dir(program_dir), dest, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__"))
-    has_poc = (shared / POC_FILE).is_file()
-    if has_poc:
-        shutil.copy2(shared / POC_FILE, dest / POC_FILE)
     just = VexJustification(justification) if justification else None
     harness = build_harness_spec(
-        seed, has_poc=has_poc, expect_affected=expect_affected, justification=just)
+        seed, expect_affected=expect_affected, justification=just)
     (dest / SEED_FILE).write_text(seed.model_dump_json())
     (dest / "harness.json").write_text(json.dumps(harness, indent=2))
     (dest / "run_harness.py").write_text(RUN_HARNESS)

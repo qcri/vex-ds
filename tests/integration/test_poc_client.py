@@ -9,10 +9,10 @@ which is exactly how the fixture double-launch bug
 test below drives the pyyaml P->M->L fixture through the *real* gate.
 
 **The delivery collapse.** V_dyn used to pick between four delivery branches;
-it now always runs a `poc.py` CLIENT -- the app's own script when it ships one,
-otherwise one generated from the stored payload + transport. See
-`wiki/suggestions/poc-form.md` and the "poc.py client contract" section of
-`wiki/concepts/vdyn-flow.md`.
+it now always runs the program's own `poc.py` -- a client for an http seed, a
+payload builder for the CLI transports. There is no generated fallback. See
+`wiki/decisions/2026-09-30-synth-targets.md` and the "poc.py client contract"
+section of `wiki/concepts/vdyn-flow.md`.
 
 The fast tests here run under `make test`; the `slow` ones need Docker and
 build the app-closure image on first use, so they need `make test-slow`.
@@ -51,11 +51,7 @@ SEED_BANKS_TRANSITIVE = SEEDS / "banks_cve_2026_44209_transitive.yaml"
 SEED_PYYAML_HTTP = SEEDS / "pyyaml_cve_2020_14343.yaml"
 
 
-# ---- the generated client (fast) ------------------------------------------
-
-
-def test_generated_client_is_valid_python():
-    ast.parse(dyn._GENERATED_POC_CLIENT)
+# ---- the fixture scripts (fast) ------------------------------------------
 
 
 #: Modules a PoC client must not import. `subprocess`/`multiprocessing` are how
@@ -102,14 +98,6 @@ def _assert_client_not_driver(src: str, who: str) -> None:
                 pytest.fail(f"{who} must not spawn a process (os.{fn.attr})")
 
 
-def test_generated_client_is_a_client_not_a_driver():
-    _assert_client_not_driver(dyn._GENERATED_POC_CLIENT, "the generated poc.py")
-    # stdlib only -- the same "pinned library + stdlib" rule the synth prompt
-    # enforces. urllib.request, never requests.
-    roots = _imported_roots(ast.parse(dyn._GENERATED_POC_CLIENT))
-    assert roots <= {"json", "os", "sys", "urllib"}, roots
-
-
 @pytest.mark.parametrize(
     "fixture", sorted(p.name for p in FIXTURE_APPS.iterdir() if p.is_dir()))
 def test_fixture_poc_scripts_are_clients_not_drivers(fixture):
@@ -140,56 +128,6 @@ def test_delivery_declaration_reads_the_seed():
     assert decl["content_type"] == seed.synth.poc.content_type
 
 
-def test_materialize_generates_for_a_seed_without_one(tmp_path):
-    from types import SimpleNamespace
-
-    sb = SimpleNamespace(workdir=tmp_path)
-    seed = load_seed(SEED_PYYAML_HTTP)
-    assert seed.app is None
-    script = dyn._materialize_poc_client(sb, seed)
-    assert script == tmp_path / "poc.py"
-    assert script.read_text() == dyn._GENERATED_POC_CLIENT
-
-
-def test_materialize_never_overwrites_an_app_shipped_client(tmp_path):
-    """An `app:` seed's own script is the proven exploit that screened the
-    fixture faithful -- many build their payload at run time in a way no static
-    poc.body can carry. It must survive untouched."""
-    from types import SimpleNamespace
-
-    sb = SimpleNamespace(workdir=tmp_path)
-    seed = load_seed(SEED_PYYAML_TRANSITIVE)
-    assert seed.app is not None
-    (tmp_path / "poc.py").write_text("# the fixture's own script\n")
-    script = dyn._materialize_poc_client(sb, seed)
-    assert script.read_text() == "# the fixture's own script\n"
-
-
-def test_generated_client_substitutes_the_nonce(tmp_path, monkeypatch):
-    """The nonce is injected at RUN time rather than baked into a stored
-    payload, which is why old datasets still replay unchanged."""
-    body = tmp_path / "poc.body"
-    body.write_text(f'touch /tmp/m-{dyn.NONCE_TOKEN}')
-    ns: dict = {}
-    exec(compile(dyn._GENERATED_POC_CLIENT, "poc.py", "exec"), ns)
-    monkeypatch.setenv("VEXDS_POC_BODY", str(body))
-    monkeypatch.setenv("VEXDS_NONCE", "cafef00d")
-    assert ns["payload"]() == "touch /tmp/m-cafef00d"
-
-
-def test_stored_payloads_do_not_contain_the_nonce_token():
-    """The substitution is only inert for existing datasets while no stored
-    payload carries the token. Assert that, rather than assuming it."""
-    datasets = REPO_ROOT / "datasets"
-    if not datasets.is_dir():
-        pytest.skip("no committed datasets in this checkout")
-    hits = [
-        p for p in datasets.rglob("poc.txt")
-        if dyn.NONCE_TOKEN in p.read_text(errors="replace")
-    ]
-    assert not hits, hits
-
-
 # ---- end-to-end over the real gate (slow) ---------------------------------
 
 
@@ -217,9 +155,11 @@ def test_transitive_pyyaml_fixture_is_admitted_through_the_real_gate():
         app_py = (sb.workdir / "app.py").read_text()
         # The fixture ships its own poc.py; it must have been staged.
         assert (sb.workdir / "poc.py").is_file()
-        (sb.workdir / "poc.body").write_text(seed.cve.exploit.canonical_payload or "")
         res = verify(sb, seed, app_py, expect_affected=True)
     assert res.v_dyn.side_effect_observed, res.v_dyn.detail
+    # the fixture's own script ran under the audit hook and stayed a client
+    pc = res.v_dyn.probe("poc_client")
+    assert pc is not None and pc.measured and pc.triggered, pc
     assert res.v_dyn.location_reached, res.v_dyn.detail
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
@@ -245,7 +185,6 @@ def test_transitive_banks_fixture_is_admitted_through_the_real_gate():
         python_version=seed.library.python_version, app_spec=seed.app,
     ) as sb:
         app_py = (sb.workdir / "app.py").read_text()
-        (sb.workdir / "poc.body").write_text(seed.cve.exploit.canonical_payload or "")
         res = verify(sb, seed, app_py, expect_affected=True)
     assert res.v_dyn.side_effect_observed, res.v_dyn.detail
     # banks sets require_library_reach, so the exploit must provably have run
@@ -255,22 +194,22 @@ def test_transitive_banks_fixture_is_admitted_through_the_real_gate():
 
 
 @pytest.mark.slow
-def test_http_seed_gets_a_generated_client_and_its_output_is_captured():
-    """A plain `poc_body`-carrying http seed is now delivered by a generated
-    poc.py, and what that client saw is captured beside it -- the plumbing the
-    response-reading probes need."""
+def test_http_client_script_runs_after_launch_and_its_output_is_captured():
+    """An http seed's `poc.py` is a CLIENT run after V_dyn launches the app; what
+    it saw is captured beside it -- the plumbing response-reading probes need."""
     _skip_without_docker()
-    from tests.integration.test_cli_transport import HTTP_POC, HTTP_VULN_APP
+    from tests.integration.test_cli_transport import HTTP_POC, HTTP_VULN_APP, http_client
 
     seed = load_seed(SEED_PYYAML_HTTP)
     with open_sandbox(seed.library.purl, seed.library.version) as sb:
-        (sb.workdir / "poc.body").write_text(HTTP_POC)
+        (sb.workdir / "poc.py").write_text(http_client(seed, HTTP_POC))
         res = verify(sb, seed, HTTP_VULN_APP, expect_affected=True)
         # The container writes into the bind-mounted workdir, so the capture is
         # visible on the host after the run.
         out = (sb.workdir / dyn.POC_STDOUT).read_text()
         assert (sb.workdir / dyn.POC_STDERR).is_file()
         assert (sb.workdir / dyn.POC_NONCE).read_text().strip()
-        assert (sb.workdir / dyn.POC_CLIENT).read_text() == dyn._GENERATED_POC_CLIENT
     assert "response 200" in out, out
+    pc = res.v_dyn.probe("poc_client")
+    assert pc is not None and pc.measured and pc.triggered, pc
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)

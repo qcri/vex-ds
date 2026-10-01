@@ -124,7 +124,7 @@ def _cost(prompt_tokens, completion_tokens, cost_in, cost_out) -> float | None:
 
 
 def _archive_program(recorder, run_id, step, program_dir: Path, *, seed, source,
-                     poc_body, expect_affected, justification=None,
+                     poc_py, expect_affected, justification=None,
                      parent_program_id=None, transform=None,
                      extra_file_overrides=None) -> str | None:
     """Write a program's code into its lineage folder and, with a DB, index it.
@@ -132,7 +132,7 @@ def _archive_program(recorder, run_id, step, program_dir: Path, *, seed, source,
     if recorder is not None:
         return recorder.record_program(
             run_id, step, seed=seed, source=source, program_dir=program_dir,
-            poc_body=poc_body, expect_affected=expect_affected,
+            poc_py=poc_py, expect_affected=expect_affected,
             justification=justification, parent_program_id=parent_program_id,
             transform=transform, extra_file_overrides=extra_file_overrides)
     progstore.materialize(program_dir, source=source, seed=seed,
@@ -162,7 +162,7 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None) -> dict:
     t = time.monotonic()
     v = verify(sandbox, seed, app_py, expect_affected=True)
     if not v.admitted and seed_dir is not None:
-        progstore.write_rejected(seed_dir, 0, files={"app.py": app_py}, poc_body=None,
+        progstore.write_rejected(seed_dir, 0, files={"app.py": app_py},
                                  poc_py=poc_py, verdict=dbmod.verdict_summary(v))
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
@@ -285,7 +285,7 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                     attempts.append(rec)
                     if seed_dir is not None:
                         progstore.write_rejected(
-                            seed_dir, rec["attempt"], files=app.app_files, poc_body=None,
+                            seed_dir, rec["attempt"], files=app.app_files,
                             poc_py=pair.poc_py, verdict=None, error=rec["error"])
                     log.warning("  attempt %d.%d verify errored: %s", a, b, rec["error"])
                     break   # an infrastructure error says nothing about the PoC
@@ -300,7 +300,7 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                 rec["blame"] = blame(v)
                 if seed_dir is not None:
                     progstore.write_rejected(
-                        seed_dir, rec["attempt"], files=app.app_files, poc_body=None,
+                        seed_dir, rec["attempt"], files=app.app_files,
                         poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v))
                 if rec["blame"] == TARGET_APP:
                     break   # the app is at fault: regenerate it, not the PoC
@@ -362,7 +362,7 @@ def _synth_block(attempts: list[dict], synth, cost_in, cost_out) -> dict:
     return block
 
 
-def _emit_obfs(seed, sandbox, parent_id, source, poc_body, status, justification,
+def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                out_dir, synth, metrics_obfs, recorder=None, run_id=None,
                parent_program_id=None, wrapper_override=None,
                parent_name: str = "synth") -> list[bool]:
@@ -402,13 +402,13 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_body, status, justification
             "obfuscate", obf.obfuscator_id, parent=parent_name)
         obf_pid = _archive_program(
             recorder, run_id, "obfuscate", obf_dir, seed=seed, source=obf.new_source,
-            poc_body=poc_body, expect_affected=expect_affected,
+            poc_py=poc_py, expect_affected=expect_affected,
             justification=None if expect_affected else justification,
             parent_program_id=parent_program_id, transform=obf.obfuscator_id,
             extra_file_overrides=obf_overrides)
         path = write_sample(make_sample(
             seed=seed, sample_id=sid, program_source=obf.new_source,
-            poc_body=synth.poc_text, poc_kind=synth.poc_kind or "http_request",
+            poc_py=synth.poc_py,
             status=obf_status,
             justification=obf_just, breakdown=v,
             synth=synth.provenance(),
@@ -526,9 +526,9 @@ def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc:
 
 def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     """--reuse-app: re-stage the frozen LLM-synthesized closure archived at
-    <reuse_root>/<seed_id>/synth/code/ (+ shared/requirements.lock and the PoC,
-    shared/poc.py or, in an older dataset, shared/poc.txt) instead of calling the
-    model again. The closure is COPIED into this run's out_dir and the seed
+    <reuse_root>/<seed_id>/synth/code/ (+ shared/requirements.lock and the PoC script
+    shared/poc.py) instead of calling the model again. A dataset built before the PoC
+    was a script has no shared/poc.py and cannot be reused. The closure is COPIED into this run's out_dir and the seed
     retargeted at the copy, exactly like _generate_transitive_closure.
 
     Nothing was generated in this run, so both targets are recorded as `reused`
@@ -542,20 +542,17 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     src_code = frozen / progstore.lineage_name("synth") / progstore.CODE_DIR
     src_lock = frozen / progstore.SHARED_DIR / progstore.LOCK_FILE
     src_poc_py = frozen / progstore.SHARED_DIR / "poc.py"
-    src_poc_txt = frozen / progstore.SHARED_DIR / progstore.POC_FILE
-    if not (src_code.is_dir() and src_lock.is_file()
-            and (src_poc_py.is_file() or src_poc_txt.is_file())):
+    if not (src_code.is_dir() and src_lock.is_file() and src_poc_py.is_file()):
         raise FileNotFoundError(
             f"--reuse-app: no frozen closure under {frozen} (expected synth/code/ "
-            f"+ shared/requirements.lock + shared/poc.py or shared/poc.txt)")
-    poc_py = src_poc_py.read_text() if src_poc_py.is_file() else None
-    poc_body = src_poc_txt.read_text() if src_poc_txt.is_file() else None
+            f"+ shared/requirements.lock + shared/poc.py)")
+    poc_py = src_poc_py.read_text()
     tseed = _promote_closure(seed, out_dir, src_code, src_lock)
     gen_code = out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR
     app_py = (gen_code / "app.py").read_text()
     origin = str(reuse_root)
     synth = SynthResult(
-        app_files={"app.py": app_py}, poc_py=poc_py, poc_body=poc_body,
+        app_files={"app.py": app_py}, poc_py=poc_py,
         per_target={TARGET_APP: TargetProvenance.reused(origin),
                     TARGET_POC: TargetProvenance.reused(origin)})
 
@@ -591,14 +588,11 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
 
 
 def _stage_poc(sandbox, synth) -> None:
-    """Put a program's PoC where V_dyn looks for it: the script as poc.py and/or
-    an old-style payload string as poc.body, in the sandbox workdir. A sandbox
-    opened over a closure starts without either, and the same workdir then serves
-    the affected program, every mutant and every obfuscation."""
+    """Put a program's PoC script where V_dyn looks for it: poc.py in the sandbox
+    workdir. A sandbox opened over a closure starts without one, and the same
+    workdir then serves the affected program, every mutant and every obfuscation."""
     if synth.poc_py is not None:
         (sandbox.workdir / "poc.py").write_text(synth.poc_py)
-    if synth.poc_body is not None:
-        (sandbox.workdir / "poc.body").write_text(synth.poc_body)
 
 
 def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_in, cost_out,
@@ -691,20 +685,20 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         # The sandbox's workdir serves the affected program, every mutant and
         # every obfuscation, so the PoC has to be in it for all of them.
         _stage_poc(sandbox, synth)
-        progstore.write_shared(out_dir, seed, synth.poc_body, poc_py=synth.poc_py)
+        progstore.write_shared(out_dir, seed, poc_py=synth.poc_py)
         if recorder is not None:
             run_id = recorder.start_run(seed, synth_model=synth.model,
                                         synth_backend=synth.backend)
         synth_dir = out_dir / progstore.lineage_name("synth")
         synth_pid = _archive_program(
             recorder, run_id, "synth", synth_dir, seed=seed, source=synth.app_py,
-            poc_body=synth.poc_body, expect_affected=True)
+            poc_py=synth.poc_py, expect_affected=True)
 
         # ---- affected canonical sample + its obfuscations ----
         aff_id = fresh_sample_id()
         aff_path = write_sample(make_sample(
             seed=seed, sample_id=aff_id, program_source=synth.app_py,
-            poc_body=synth.poc_text, poc_kind=synth.poc_kind or "http_request",
+            poc_py=synth.poc_py,
             status=VexStatus.affected, justification=None, breakdown=aff,
             synth=synth.provenance(),
         ), synth_dir)
@@ -714,7 +708,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                                    status=VexStatus.affected, justification=None,
                                    held_out=False, json_path=aff_path)
         log.info("  admitted affected [%s]", aff_id)
-        _emit_obfs(seed, sandbox, aff_id, synth.app_py, synth.poc_body,
+        _emit_obfs(seed, sandbox, aff_id, synth.app_py, synth.poc_py,
                    VexStatus.affected, None, out_dir, synth, m["obfuscations"],
                    recorder=recorder, run_id=run_id, parent_program_id=synth_pid)
 
@@ -780,7 +774,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 mut_dir = out_dir / progstore.lineage_name("mutate", spec.id)
                 mut_pid = _archive_program(
                     recorder, run_id, "mutate", mut_dir, seed=seed, source=mut.new_source,
-                    poc_body=synth.poc_body, expect_affected=False,
+                    poc_py=synth.poc_py, expect_affected=False,
                     justification=spec.target_justification,
                     parent_program_id=synth_pid, transform=spec.id,
                     extra_file_overrides=mut_overrides)
@@ -789,7 +783,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 na_just = spec.target_justification if na.admitted else None
                 na_path = write_sample(make_sample(
                     seed=seed, sample_id=na_id, program_source=mut.new_source,
-                    poc_body=synth.poc_text, poc_kind=synth.poc_kind or "http_request",
+                    poc_py=synth.poc_py,
                     status=status, justification=na_just,
                     breakdown=na, synth=synth.provenance(),
                     mutation={"from_sample_id": aff_id, "transformation": spec.id,
@@ -803,7 +797,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                                            held_out=False, json_path=na_path)
                 log.info("  %s/%s [%s]", status.value, spec.target_justification.value, na_id)
                 if na.admitted:
-                    _emit_obfs(seed, sandbox, na_id, mut.new_source, synth.poc_body,
+                    _emit_obfs(seed, sandbox, na_id, mut.new_source, synth.poc_py,
                                VexStatus.not_affected, spec.target_justification,
                                out_dir, synth, m["obfuscations"],
                                recorder=recorder, run_id=run_id, parent_program_id=mut_pid,

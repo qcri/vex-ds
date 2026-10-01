@@ -60,13 +60,6 @@ def test_no_script_is_no_script(tmp_path):
     assert payload == b"" and status == "no-script"
 
 
-def test_the_generated_template_does_not_count_as_a_builder(tmp_path):
-    sb = _sandbox(tmp_path)
-    (tmp_path / "poc.py").write_text(dyn._GENERATED_POC_CLIENT)
-    payload, status = dyn._run_poc_payload(sb, STDIN_SEED, nonce="n")
-    assert status == "no-script" and payload == b""
-
-
 def test_a_crashing_builder_yields_empty_with_a_status(tmp_path):
     (payload, status), _ = _build(tmp_path, "raise RuntimeError('boom')")
     assert payload == b"" and status.startswith("exit")

@@ -47,8 +47,8 @@ obfuscation. Tags like `[B2]` and `(7)` are stable handles for questions.
  run.py::synth_with_retry run.py::stage_affected   run.py::_generate_          run.py::_stage_frozen_closure
                                                     transitive_closure
  two_call_loop            files + poc.py ← the     two_call_loop              code + lock + shared/poc.py
-  1. app  = synthesize(seed,"app")                 (candidate = a sandbox      (or an older dataset's
-  2. poc  = synthesize(seed,"poc", given=app)       over the staged closure)   shared/poc.txt)
+  1. app  = synthesize(seed,"app")                 (candidate = a sandbox      (a frozen dataset's
+  2. poc  = synthesize(seed,"poc", given=app)       over the staged closure)   (a dataset without it is refused)
   a rejection is blamed on ONE target; a PoC fault regenerates only the PoC
   budgets: --retry-app (5)  --retry-poc (3, per app)
           └──────────────────────┴────────────┬────────────┴──────────────────────────┘
@@ -70,17 +70,18 @@ prompts for review (regenerate with `tests/fixtures/golden_prompts/regenerate.py
 A staged fixture that ships no `poc.py` has no PoC; produce one with
 `vexds synth --target poc --app-from <dir>`.
 
-**Which `poc.py` V_dyn runs** (`dyn._materialize_poc_client`): any script already in the
-workdir, for every seed; otherwise the generated template, which sends a stored payload string.
+**Which `poc.py` V_dyn runs** (`dyn._poc_script`): the one in the workdir, for every seed. V_dyn
+never writes one: **there is no generated fallback and no stored payload string** (deleted
+2026-10-01, phase C of decision 15). A program with no script has no PoC, so nothing exploits it.
 
 ## 2. [V] verify() and the Docker hop
 
 ```
  HOST  verify/gate.py::verify() → _verify_docker()          CONTAINER  docker run --rm --network none
-   stages in workdir: app.py, poc.txt, seed.json,             --memory 2g --pids-limit 512
+   stages in workdir: app.py, seed.json (poc.py is there),    --memory 2g --pids-limit 512
    harness.json (expect_affected, justification, port,        --tmpfs /tmp:exec,size=128m -v wd:/app
    request shape), run_harness.py (progstore.RUN_HARNESS)   ┌───────────────────────────────────┐
-   [+ wrapper M, requirements.lock for transitive]  ──────► │ run_harness.py: poc.txt→poc.body  │
+   [+ wrapper M, requirements.lock for transitive]  ──────► │ run_harness.py                    │
    timeout = v_dyn.timeout_seconds + 60 s (+600 codeql)     │ Sandbox(/usr/local, /app)         │
                                                             │ verify() in-process:              │
  _parse_verdict(stdout) → VerdictBreakdown  ◄────────────── │  v_spec · v_stat · v_dyn (§3)     │
@@ -97,8 +98,7 @@ container-private.
  (1) write _vexds_runner.py (_COVERAGE_RUNNER, a string in dyn.py)
  (2) delete stale side_effect_path
  (3) role = poc_role(seed): "client" (http) or "builder" (stdin/argv/file/env)
-     nonce = secrets.token_hex(8); poc.body is read only as the fallback for a program with
-     no poc.py script
+     nonce = secrets.token_hex(8)
  (4) resolve the seed's PROBES (registry, §6) and prepare() each, before the launch:
        fs_marker / ssrf_canary_hit → delete a stale side_effect_path
        ssrf_canary_hit            → canary HTTP on 127.0.0.1:<v_dyn.canary_port>; any hit
@@ -118,17 +118,15 @@ container-private.
      http: wait_for_port(expected_port, 8 s) → port_up
  (5b) stdin → write, close (LAUNCH WIRING: the pipe is V_dyn's own, like argv/env/file)
  (7) CLIENT role only: run the poc.py client AFTER launch (cap min(timeout_seconds, 20) s)
-       script = any poc.py already in the workdir (synthesized, or an app: fixture's own),
-                else _GENERATED_POC_CLIENT
+       script = the poc.py in the workdir (synthesized, or an app: fixture's own);
+                none -> nothing runs, no trace, so poc_client reads unmeasured
        EVERY poc.py run, client or builder, goes through _vexds_poc_runner.py
        (_POC_AUDIT_RUNNER): sys.addaudithook records a write-mode open, a spawn/exec/fork,
        a rename/remove/mkdir/link/truncate, a shutil copy/move/remove or a ctypes.dlopen
        into _vexds_poc_trace.jsonl, one line each, the moment it happens. Only the PoC is
        hooked, never the app. Network I/O, reading and printing are never flagged.
-       env: VEXDS_POC_SPEC (transport/method/path/content_type/port), VEXDS_POC_BODY,
+       env: VEXDS_POC_SPEC (transport/method/path/content_type/port),
             VEXDS_POC_PORT_UP, VEXDS_NONCE
-       generated client: http → one urllib request, 3 s, response read (64 KiB cap);
-            non-http or port down → no-op; --benign → same request, empty body
        capture → workdir/poc.stdout, poc.stderr, poc.nonce
  (8) wait timeout_seconds (10) → SIGTERM group → 15 s grace → SIGKILL
  (9) drain stderr tail; wait port free; probe.stop() each (this is where the canary
@@ -179,8 +177,8 @@ the not_affected side: a not_affected mutant is *expected* to break the library 
 | C6 | `resources/xi_cwe.yaml`, `resources/rules/` | V_spec / V_stat, not V_dyn (same per-CWE data-file pattern) |
 | C6b | `resources/probes.yaml` | the V_dyn probe catalogue: family, observed channel, implementing class, and the `witness_probes` map that selects a seed's probes (§6) |
 | C7 | `src/vexds/__init__.py::IMAGE_VERSION` | image tags; stale image = stale in-container V_dyn |
-| C8 | code constants | 8 s port wait, 3 s HTTP, 20 s poc.py cap (`_POC_CLIENT_CAP_S`), 64 KiB response read cap, 15 s grace, +60 s budget, container limits, the runner, the generated PoC client (`_GENERATED_POC_CLIENT`), the synth contract |
-| C9 | per-run files | harness.json, seed.json, poc.txt, run_harness.py (the replay contract) |
+| C8 | code constants | 8 s port wait, 20 s poc.py cap (`_POC_CLIENT_CAP_S`), 15 s grace, +60 s budget, container limits, the coverage runner, the PoC audit runner (`_POC_AUDIT_RUNNER`), the builder caps (`_POC_BUILDER_CAP_S` 10 s, 1 MiB), the prompt rules (`build/prompt.py::RULES`) |
+| C9 | per-run files | harness.json, seed.json, poc.py, run_harness.py (the replay contract) |
 | C10 | `configs/generators.yml`, `configs/nat/` | evaluation only, not V_dyn |
 
 ## 6. The probe registry (2026-09-30)
@@ -359,6 +357,11 @@ inside V_dyn's traced process — banks reports `library_function_reached=True` 
 switched on, which its seed does not do).
 
 ## One delivery path (2026-09-30)
+
+> **Superseded 2026-10-01.** This section records the first step. The generated client
+> template it describes, the stored `poc.body` / `shared/poc.txt` it reads, and the nonce
+> token substitution were **deleted** (phase C). V_dyn runs only the program's own `poc.py`;
+> the sections above are current. Kept for the reasoning and the parity measurement below.
 
 Delivery used to be four branches chosen by `transport`: the fixture script, an inline HTTP
 request, a stdin write, and an implicit no-op for argv/file/env. It is now **one**: V_dyn

@@ -254,7 +254,7 @@ Settled while building phase A (reversible, listed for review):
 - **`--benign`** makes the builder print a harmless input.
 - The emit run's stdout is the payload only; its stderr is kept in `poc.stderr`.
 
-Until phase C, a CLI seed whose workdir has no synthesized script keeps using `poc.body`.
+Phase C removed the `poc.body` fallback: a CLI seed whose workdir has no script has an empty payload and no PoC.
 
 ## 16. The PoC is watched while it runs, not scanned (the `poc_client` probe)
 
@@ -286,7 +286,7 @@ recorded), and **any** write or spawn is flagged, not only writes under the watc
 |---|---|---|---|
 | A | `popen_python(text=)`; audit runner; `_run_poc_payload`; CLI wiring from the builder with `poc.body` fallback; `poc_client` probe and `blame`; role-tagged prompt rules and one shared transport accessor; lift the "http only" refusal; unit tests; golden files | no | **done**, `8e85327` |
 | B | rewrite the 4 `test_cli_transport` tests to use builder scripts; run `make test-slow` on fresh images | **yes** | tests **rewritten, not run** (`66103c9` and after); the run waits for Docker |
-| C | delete the string machinery: `_GENERATED_POC_CLIENT`, the nonce-token substitution, `poc.body`, `load_poc_body`, `shared/poc.txt`, `has_poc`, the `poc_body` parameters, old-dataset reuse | no, but after B is green | after B |
+| C | delete the string machinery: `_GENERATED_POC_CLIENT`, the nonce-token substitution, `poc.body`, `load_poc_body`, `shared/poc.txt`, `has_poc`, the `poc_body` parameters, old-dataset reuse | no | **code and tests done offline, not yet run on Docker** (the user chose to do it before the Docker run) |
 
 ## What remains open
 

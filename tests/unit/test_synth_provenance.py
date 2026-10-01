@@ -35,7 +35,7 @@ def _breakdown() -> VerdictBreakdown:
 
 def _sample(synth: dict, **kw):
     return make_sample(seed=SEED, sample_id=fresh_sample_id(), program_source="x = 1\n",
-                       poc_body="print(1)\n", status=VexStatus.affected, justification=None,
+                       poc_py="print(1)\n", status=VexStatus.affected, justification=None,
                        breakdown=_breakdown(), synth=synth, **kw)
 
 
@@ -66,9 +66,16 @@ def test_a_reused_app_is_llm_written_code_not_a_fixture():
     assert s.provenance.origin == "llm" and s.provenance.synth == reused
 
 
-def test_the_poc_section_says_script_or_payload():
-    assert _sample(GENERATED, poc_kind="script").poc["kind"] == "script"
-    assert _sample(GENERATED).poc["kind"] == "http_request"
+def test_the_poc_section_describes_the_script():
+    poc = _sample(GENERATED).poc
+    assert poc["kind"] == "script" and poc["payload_uri"]
+
+
+def test_a_program_with_no_script_has_no_poc_section():
+    s = make_sample(seed=SEED, sample_id=fresh_sample_id(), program_source="x = 1\n",
+                    poc_py=None, status=VexStatus.affected, justification=None,
+                    breakdown=_breakdown(), synth=GENERATED)
+    assert s.poc is None
 
 
 def test_write_sample_round_trips_the_map(tmp_path):
@@ -82,14 +89,12 @@ def test_write_sample_round_trips_the_map(tmp_path):
 
 
 def test_write_shared_stores_the_script(tmp_path):
-    progstore.write_shared(tmp_path, SEED, None, poc_py="print('exploit')\n")
+    progstore.write_shared(tmp_path, SEED, poc_py="print('exploit')\n")
     assert (tmp_path / "shared" / "poc.py").read_text() == "print('exploit')\n"
-    assert not (tmp_path / "shared" / "poc.txt").exists()
 
 
 def test_write_shared_without_a_script_writes_none(tmp_path):
-    progstore.write_shared(tmp_path, SEED, "payload")
-    assert (tmp_path / "shared" / "poc.txt").read_text() == "payload"
+    progstore.write_shared(tmp_path, SEED)
     assert not (tmp_path / "shared" / "poc.py").exists()
 
 
@@ -97,7 +102,7 @@ def test_the_script_reaches_the_replay_context(tmp_path):
     """assemble_context copies shared/ into the Docker build context, so a stored
     poc.py is /app/poc.py on replay with no further wiring."""
     seed_dir = tmp_path / SEED.seed_id
-    progstore.write_shared(seed_dir, SEED, None, poc_py="print('exploit')\n")
+    progstore.write_shared(seed_dir, SEED, poc_py="print('exploit')\n")
     progstore.materialize(seed_dir / "synth", source="x = 1\n", seed=SEED)
     ctx = progstore.assemble_context(seed_dir / "synth", tmp_path / "ctx",
                                      expect_affected=True, justification=None)
@@ -105,7 +110,7 @@ def test_the_script_reaches_the_replay_context(tmp_path):
 
 
 def test_a_rejected_attempt_keeps_its_script(tmp_path):
-    progstore.write_rejected(tmp_path, 3, files={"app.py": "a\n"}, poc_body=None,
+    progstore.write_rejected(tmp_path, 3, files={"app.py": "a\n"},
                              poc_py="p\n", verdict={"admitted": False})
     assert (tmp_path / "rejected" / "attempt-3" / "poc.py").read_text() == "p\n"
 

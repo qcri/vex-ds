@@ -73,17 +73,14 @@ def _verify_docker(
     from vexds.store.progstore import RUN_HARNESS, build_harness_spec
 
     wd = sandbox.workdir
-    poc_file = wd / "poc.body"
-    poc_body = poc_file.read_text() if poc_file.exists() else ""
-    has_poc = bool(poc_body)
 
+    # The PoC script (poc.py) is already in the workdir, which the container mounts
+    # as /app; nothing about it needs staging here.
     (wd / "app.py").write_text(source)
-    (wd / "poc.txt").write_text(poc_body)
     (wd / "seed.json").write_text(seed.model_dump_json())
     (wd / "run_harness.py").write_text(RUN_HARNESS)
     harness = build_harness_spec(
         seed,
-        has_poc=has_poc,
         expect_affected=expect_affected,
         justification=None if expect_affected else justification,
     )

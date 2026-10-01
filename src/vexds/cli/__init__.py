@@ -111,13 +111,13 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
     (sandbox.workdir / "poc.py").write_text(synth.poc_py)
 
     run_id = None
-    progstore.write_shared(seed_dir, seed, synth.poc_body, poc_py=synth.poc_py)
+    progstore.write_shared(seed_dir, seed, poc_py=synth.poc_py)
     if recorder is not None:
         run_id = recorder.start_run(seed, synth_model=synth.model, synth_backend=synth.backend)
     synth_dir = seed_dir / progstore.lineage_name("synth")
     synth_pid = _archive(
         recorder, run_id, "synth", synth_dir, seed=seed, source=synth.app_py,
-        poc_body=synth.poc_body, expect_affected=True,
+        poc_py=synth.poc_py, expect_affected=True,
     )
     if recorder is not None:
         log.info("recorded run %s, synth program %s", run_id, synth_pid)
@@ -135,8 +135,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
             seed=seed,
             sample_id=sample_id,
             program_source=synth.app_py,
-            poc_body=synth.poc_text,
-            poc_kind=synth.poc_kind or "http_request",
+            poc_py=synth.poc_py,
             status=VexStatus.under_investigation,
             justification=None,
             breakdown=aff_verdict,
@@ -159,8 +158,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         seed=seed,
         sample_id=aff_id,
         program_source=synth.app_py,
-        poc_body=synth.poc_text,
-        poc_kind=synth.poc_kind or "http_request",
+        poc_py=synth.poc_py,
         status=VexStatus.affected,
         justification=None,
         breakdown=aff_verdict,
@@ -181,7 +179,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         sandbox=sandbox,
         parent_sample_id=aff_id,
         program_source=synth.app_py,
-        poc_body=synth.poc_body,
+        poc_py=synth.poc_py,
         status=VexStatus.affected,
         justification=None,
         synth=synth,
@@ -217,7 +215,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         mut_dir = seed_dir / progstore.lineage_name("mutate", spec.id)
         mut_pid = _archive(
             recorder, run_id, "mutate", mut_dir, seed=seed, source=mut.new_source,
-            poc_body=synth.poc_body, expect_affected=False,
+            poc_py=synth.poc_py, expect_affected=False,
             justification=spec.target_justification,
             parent_program_id=synth_pid,
             transform=spec.id,
@@ -228,8 +226,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
             seed=seed,
             sample_id=na_id,
             program_source=mut.new_source,
-            poc_body=synth.poc_text,
-            poc_kind=synth.poc_kind or "http_request",
+            poc_py=synth.poc_py,
             status=(VexStatus.not_affected if na_verdict.admitted else VexStatus.under_investigation),
             justification=(spec.target_justification if na_verdict.admitted else None),
             breakdown=na_verdict,
@@ -257,7 +254,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
                 sandbox=sandbox,
                 parent_sample_id=na_id,
                 program_source=mut.new_source,
-                poc_body=synth.poc_body,
+                poc_py=synth.poc_py,
                 status=VexStatus.not_affected,
                 justification=spec.target_justification,
                 synth=synth,
@@ -288,7 +285,7 @@ def _emit_obfuscations(
     sandbox,
     parent_sample_id: str,
     program_source: str,
-    poc_body: str | None,
+    poc_py: str | None,
     status: VexStatus,
     justification: VexJustification | None,
     synth,
@@ -332,7 +329,7 @@ def _emit_obfuscations(
             "obfuscate", obf.obfuscator_id, parent=parent_name)
         obf_pid = _archive(
             recorder, run_id, "obfuscate", obf_dir, seed=seed, source=obf.new_source,
-            poc_body=poc_body, expect_affected=expect_affected,
+            poc_py=poc_py, expect_affected=expect_affected,
             justification=None if expect_affected else justification,
             parent_program_id=parent_program_id,
             transform=obf.obfuscator_id,
@@ -342,8 +339,7 @@ def _emit_obfuscations(
             seed=seed,
             sample_id=obf_sample_id,
             program_source=obf.new_source,
-            poc_body=synth.poc_text,
-            poc_kind=synth.poc_kind or "http_request",
+            poc_py=synth.poc_py,
             status=(status if admitted else VexStatus.under_investigation),
             justification=(justification if admitted else None),
             breakdown=obf_verdict,

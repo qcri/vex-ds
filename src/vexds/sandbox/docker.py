@@ -316,7 +316,7 @@ def run_verify_container(
 ) -> dict:
     """Run run_harness.py inside a fresh container over the staged candidate.
 
-    `staging_dir` holds app.py / poc.txt / seed.json / harness.json /
+    `staging_dir` holds app.py / poc.py / seed.json / harness.json /
     run_harness.py (written by verify._verify_docker). It is bind-mounted
     read-write at /app (the app rewrites app.py + emits its coverage trace
     there); the security-sensitive canary lands in the container-private tmpfs

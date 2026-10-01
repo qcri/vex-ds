@@ -383,7 +383,7 @@ class Recorder:
         seed: Seed,
         source: str,
         program_dir: Path,
-        poc_body: str | None,
+        poc_py: str | None,
         expect_affected: bool,
         justification: VexJustification | None = None,
         parent_program_id: str | None = None,
@@ -395,11 +395,12 @@ class Recorder:
         program's lineage folder inside the dataset. `expect_affected`/
         `justification` are the label replay will re-check. `extra_file_overrides`
         (code-relative path -> content) replaces pristine wrapper files -- used to
-        archive a transitive mutant's MUTATED wrapper M. Returns the new program_id."""
+        archive a transitive mutant's MUTATED wrapper M. `poc_py` is the program's PoC
+        script (None when it has none); the row records where it is stored.
+        Returns the new program_id."""
         program_id = _new_program_id()
         harness = progstore.build_harness_spec(
             seed,
-            has_poc=poc_body is not None,
             expect_affected=expect_affected,
             justification=justification,
         )
@@ -426,7 +427,7 @@ class Recorder:
                 harness["runtime"],
                 json.dumps({"pinned_deps": harness["requirements"]}),
                 (f"{Path(rel_path).parent.as_posix()}/{progstore.SHARED_DIR}/"
-                 f"{progstore.POC_FILE}") if poc_body is not None else None,
+                 f"poc.py") if poc_py is not None else None,
                 harness["expected_effect"],
                 harness["exposed_port"],
                 int(expect_affected),

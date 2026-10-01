@@ -107,12 +107,12 @@ def _build_witness(
     )
 
 
-def _build_evidence(breakdown: VerdictBreakdown, *, poc_body: str | None) -> Evidence:
+def _build_evidence(breakdown: VerdictBreakdown, *, poc_py: str | None) -> Evidence:
     """Cross-check observations from all three oracles, recorded for audit."""
     return Evidence(
         v_dyn_runs=[
             {
-                **({"input_uri": _sha(poc_body)} if poc_body is not None else {}),
+                **({"input_uri": _sha(poc_py)} if poc_py is not None else {}),
                 "location_reached": breakdown.v_dyn.location_reached,
                 "side_effect_observed": breakdown.v_dyn.side_effect_observed,
                 "runnable": breakdown.v_dyn.runnable,
@@ -161,20 +161,18 @@ def make_sample(
     seed: Seed,
     sample_id: str,
     program_source: str,
-    poc_body: str | None,
+    poc_py: str | None,
     status: VexStatus,
     justification: VexJustification | None,
     breakdown: VerdictBreakdown,
     synth: dict[str, dict],
-    poc_kind: str = "http_request",
     mutation: dict | None = None,
     obfuscation: dict | None = None,
     held_out: bool = False,
     origin: str | None = None,
 ) -> Sample:
-    """`synth` is the per-target provenance map (see Provenance.synth); `poc_body`
-    is the text that identifies the PoC -- its script, or an old-style payload
-    string -- and `poc_kind` says which ("script" or "http_request").
+    """`synth` is the per-target provenance map (see Provenance.synth); `poc_py` is
+    the PoC script, whose hash identifies it (None when the program has none).
 
     `origin` is how this program's code was produced (see Provenance.origin);
     left None it is derived: "mutation"/"obfuscation" from those arguments,
@@ -198,11 +196,11 @@ def make_sample(
     }
     poc = (
         {
-            "kind": poc_kind,
-            "payload_uri": _sha(poc_body),
+            "kind": "script",
+            "payload_uri": _sha(poc_py),
             "expected_effect": seed.cve.exploit.expected_effect,
         }
-        if poc_body is not None
+        if poc_py is not None
         else None
     )
     vex = {
@@ -230,7 +228,7 @@ def make_sample(
     # confirm the semantics-preserving rewrite kept the parent's label
     # (paper §2.3); the `breakdown` here is therefore always the verdict on
     # *this* program, never an inherited one.
-    evidence = _build_evidence(breakdown, poc_body=poc_body)
+    evidence = _build_evidence(breakdown, poc_py=poc_py)
     delta = _disagreement_vector(breakdown)
     admission = {
         "verdict": "admitted" if breakdown.admitted else "disagreement",
