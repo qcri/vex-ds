@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date as _date
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -136,6 +137,10 @@ class CveRecord(BaseModel):
     advisory_uri: str
     location: VulnLocation
     exploit: ExploitSpec
+    # Earliest public disclosure of the advisory (NVD, CVE.org, GHSA or the vendor),
+    # read by `vexds report contamination`. Provenance, not pipeline input: excluded
+    # from dumps, so seed.json and everything hashed from it stay byte-identical.
+    date: _date | None = Field(default=None, exclude=True)
 
 
 class PocSpec(BaseModel):

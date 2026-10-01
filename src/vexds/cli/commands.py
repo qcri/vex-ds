@@ -41,6 +41,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("rq3", "vexds.evaluate.metrics.rq3:main", "RQ3 obfuscation robustness (scopes + paired flips)."),
         ("rq3-flips", "vexds.evaluate.metrics.rq3_flips:main", "RQ3 paired flips and McNemar only."),
         ("realism", "vexds.evaluate.metrics.realism:main", "Structural realism metrics, synthetic vs real programs."),
+        ("contamination", "vexds.evaluate.metrics.contamination:main",
+         "Seed advisory dates against a model's training-cutoff bound."),
     ],
     "nat": [
         ("plan", "vexds.evaluate.generators.nat.runner:main plan",
