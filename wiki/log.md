@@ -107,3 +107,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - `sample.json` provenance is the per-target `synth` map (staged / reused markers, not the frozen run's model); `rq1` reads both shapes. `canonical_payload` is no longer read. Fixtures and Docker tests now target `/tmp/vexds_watch/`.
 - Offline suite 461 passed. Docker tests updated, NOT run. Old synth code left unreferenced pending the user's sign-off to delete (list in decision 14 / "What remains open").
 - Deleted the old synthesizer at the user's request: `build/synth_transitive.py` and, from `build/synth.py`, `run_synth`, `_build_messages`, `SynthOutput`, `_run_poc_builder`, `PocBuilderError`. `test_synth_backend.py` ported to `synthesize()`. The seed-schema fields they read stay (seed split) with comments marking them unread.
+
+## [2026-10-01] code | synth-targets: CLI payload builder, PoC audited at run time | claude
+- `poc.py`'s role (client vs payload builder) is now fixed by `spec.models.poc_role(seed)`, read by both the prompt builder and V_dyn, closing the mismatch found in review where a CLI seed's PoC prompt described itself as an HTTP client. For stdin/argv/file/env, V_dyn runs the script BEFORE the app exists and places its stdout bytes into the app's stdin/argv/file/env.
+- Added a `poc_client` probe: every `poc.py` run goes through an audit-hook runner (`sys.addaudithook`) that flags a file write, process spawn/exec or native-code load -- a dynamic check, not a source scan, so it catches a write hidden inside `exec()`. `blame()` sends a flagged script back to the PoC.
+- Phase A of decisions 15/16, `8e85327`. Offline suite 505 passed. Phase B (rewrite the Docker CLI tests, run make test-slow) and phase C (delete the string machinery) need Docker.

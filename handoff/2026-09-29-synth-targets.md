@@ -102,6 +102,16 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
 - **2026-10-01, plan for the CLI payload builder and the PoC behaviour probe** is decisions 15
   and 16 plus the phase table of the decision page. Phase A is in progress; B and C wait for Docker.
 
+- **2026-10-01, phase A of the CLI payload builder / PoC audit plan done** (`8e85327`).
+  `poc.py` is a client (http) or a payload builder (stdin/argv/file/env), the role fixed by
+  `spec.models.poc_role(seed)` and read by both the prompt builder and V_dyn so they cannot
+  disagree. Found and fixed in review: the builder-role PoC prompt used to say "a client,
+  V_dyn already launched the app" even for a CLI seed, which was wrong -- it now gets its own
+  rules. Every `poc.py` run goes through a new audit-hook runner; the `poc_client` probe
+  flags a script that writes a file or spawns a process, and `blame()` sends that back to the
+  PoC. Offline suite: 505 passed. Phase B (rewrite the 4 Docker CLI-transport tests, run
+  `make test-slow`) and phase C (delete the old string machinery) still need Docker.
+
 ## Next steps
 0. **Decision page written**: `wiki/decisions/2026-09-30-synth-targets.md`. Three
    implementation details there are still open for the user (writer.py ownership, the `app`

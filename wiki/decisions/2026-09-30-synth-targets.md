@@ -244,7 +244,7 @@ with one fixed transport.
   cli :   (3') run poc.py  -> payload bytes -> (5) wire stdin/argv/file/env -> (6) launch app -> probes
 ```
 
-Defaults taken while the user had not yet chosen (each is reversible, listed for review):
+Settled while building phase A (reversible, listed for review):
 - **Payload channel: stdout as raw bytes** (`popen_python(text=False)`), not an output file.
   Binary-safe, so a pickle needs no base64, and the script writes nothing.
 - **argv and env payloads must be UTF-8 without NUL**; anything else is a payload error.
@@ -284,7 +284,7 @@ recorded), and **any** write or spawn is flagged, not only writes under the watc
 
 | phase | what | needs Docker | state |
 |---|---|---|---|
-| A | `popen_python(text=)`; audit runner; `_run_poc_payload`; CLI wiring from the builder with `poc.body` fallback; `poc_client` probe and `blame`; role-tagged prompt rules and one shared transport accessor; lift the "http only" refusal; unit tests; golden files | no | in progress |
+| A | `popen_python(text=)`; audit runner; `_run_poc_payload`; CLI wiring from the builder with `poc.body` fallback; `poc_client` probe and `blame`; role-tagged prompt rules and one shared transport accessor; lift the "http only" refusal; unit tests; golden files | no | **done**, `8e85327` |
 | B | rewrite the 4 `test_cli_transport` tests to use builder scripts; run `make test-slow` on fresh images | **yes** | waiting for Docker |
 | C | delete the string machinery: `_GENERATED_POC_CLIENT`, the nonce-token substitution, `poc.body`, `load_poc_body`, `shared/poc.txt`, `has_poc`, the `poc_body` parameters, old-dataset reuse | no, but after B is green | after B |
 
