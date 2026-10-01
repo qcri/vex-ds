@@ -1,0 +1,5 @@
+Integrity (case 07): all 30 tracked .py files byte-identical to commit 8d4831e before install and
+after the run. `git status` shows only untracked `__pycache__/` directories: MegaTTS3 runs from the
+checkout (no setup.py, PYTHONPATH=.), so CPython wrote its bytecode cache there. No tracked file
+changed. Deviation: torch/torchaudio 2.3.0 CPU wheels instead of the default CUDA wheels
+(torch.serialization.load is identical pure Python in both).

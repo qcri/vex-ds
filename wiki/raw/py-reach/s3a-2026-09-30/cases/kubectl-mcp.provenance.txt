@@ -1,0 +1,5 @@
+repo:      https://github.com/rohitg00/kubectl-mcp-server
+commit:    0c7fb95d0e5670cd5a2fa8499639503c6bfaa4ef
+committed: 2025-05-06T15:25:45+01:00
+subject:   Version 1.1.1: Fix JSON RPC errors and improve logging
+tree_sha:  eefc9a8843289949e30e59936a0c842a8bc016c2

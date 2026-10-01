@@ -1,0 +1,19 @@
+CVE	GHSA	CWEs	SEV	PKG	VULN_RANGE	FIXED
+CVE-2020-14343	GHSA-8q59-q68h-6hv4	CWE-20	critical	PyYAML	< 5.4	5.4
+CVE-2023-40267	GHSA-pr76-5cm5-w9cj	CWE-78	critical	GitPython	< 3.1.32	3.1.32
+CVE-2022-24439	GHSA-hcpj-qp55-gfph	CWE-20,CWE-94	critical	GitPython	<= 3.1.29	3.1.30
+CVE-2023-6018	GHSA-5p3h-7fwh-92rc	CWE-78	critical	mlflow	<= 2.8.1	2.9.2
+CVE-2023-34540	GHSA-x32c-59v5-h7fg	CWE-78	critical	langchain	< 0.0.225	0.0.225
+CVE-2025-32434	GHSA-53q9-r3pm-6pq6	CWE-502	critical	torch	< 2.6.0	2.6.0
+CVE-2024-6345	GHSA-cx63-2mw6-8hw5	CWE-94	high	setuptools	< 70.0.0	70.0.0
+CVE-2024-39705	GHSA-cgvx-9447-vcch	CWE-300,CWE-502	high	nltk	< 3.9	3.9
+CVE-2024-11392	GHSA-qxrp-vhvm-j765	CWE-502	high	transformers	>= 0, < 4.48.0	4.48.0
+CVE-2024-34069	GHSA-2g68-c3qc-8985	CWE-352	high	Werkzeug	< 3.0.3	3.0.3
+CVE-2024-23334	GHSA-5h86-8mv2-jq9f	CWE-22	high	aiohttp	>= 1.0.5, < 3.9.2	3.9.2
+CVE-2024-1561	GHSA-g9cj-cfpp-4g2x	CWE-29	high	gradio	< 4.13.0	4.13.0
+CVE-2024-22195	GHSA-h5c8-rqwp-cp95	CWE-79	medium	jinja2	< 3.1.3	3.1.3
+CVE-2024-46946	GHSA-p2qj-r53j-h3xj	CWE-95	critical	langchain-experimental	>= 0.1.17, <= 0.3.0	-
+CVE-2023-6019	GHSA-h3xg-wv58-5p43	CWE-78	critical	ray	< 2.8.1	2.8.1
+CVE-2025-49655	GHSA-cvhh-q5g5-qprp	CWE-502	critical	keras	>= 3.11.0, < 3.11.3	3.11.3
+CVE-2023-50447	GHSA-3f63-hfp8-52jq	CWE-94,CWE-95	critical	Pillow	< 10.2.0	10.2.0
+CVE-2025-65719	GHSA-94gr-w3q5-rfqr	CWE-94	critical	kubectl-mcp-server	< 1.2.0	1.2.0

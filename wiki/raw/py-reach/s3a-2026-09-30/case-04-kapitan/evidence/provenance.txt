@@ -1,0 +1,14 @@
+repo:       https://github.com/kapicorp/kapitan
+ref:        9921d31253f763a70097e985af0dee4b996a3069
+head:       9921d31253f763a70097e985af0dee4b996a3069
+python:     3.10
+venv:       /home/lab/v_kapitan
+src:        /home/lab/src/kapitan
+install:    pip install -e .   (site-packages points at the clone)
+extra pins: none
+target:     git.repo.base.Repo.clone_from
+py files:   74  (sha256 verified unchanged)
+generated:  2026-09-30T11:33:32Z
+reclass pinned: 5246e6af973df7b5375af2aa0765b7664d4e88d7
+superproject status: []
+0.31.0rc0

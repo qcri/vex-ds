@@ -1,0 +1,7 @@
+target : __main__.run_kubectl_command
+app    : kubectl_mcp_tool   (47 app functions in the graph)
+reached backwards from the target: 12 functions
+
+VERDICT: NOT REACHED
+  No resolved chain from application code, and no unresolved call whose
+  target name matches anything on the route.

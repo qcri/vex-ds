@@ -1,0 +1,6 @@
+case	app	stars	cve	cwe	category	vuln_pin	pre_bump_ref	bump_commit	sink	transport	witness	reach
+04	kapicorp/kapitan	1928	CVE-2022-24439	CWE-94	taint_style	gitpython==3.1.24	9921d31253f763a70097e985af0dee4b996a3069	079866284dda	git.Repo.clone_from	file|argv	filesystem	REACH-STATIC
+05	home-assistant/supervisor	2229	CVE-2022-24439	CWE-94	taint_style	gitpython==3.1.29	83265c4dc5b111a7ee57580ea4d25342c0f25598	32d0d84c5375	git.Repo.clone_from	http	filesystem	REACH-STATIC
+06	nautobot/nautobot	1616	CVE-2022-24439	CWE-94	taint_style	GitPython~3.1.29	13aff79f9a74b635d6db30c781409cb9cd993e10	a3dce17496b6	git.Repo.clone_from	http	filesystem	REACH-STATIC
+07	bytedance/MegaTTS3	6097	CVE-2025-32434	CWE-502	deserialization	torch==2.3.0	8d4831e65a199ca8586fc01d5d3364496db90f0e	c38135aca500	torch.load	file	filesystem	REACH-STATIC-CAVEAT
+01	rohitg00/kubectl-mcp-server	961	CVE-2025-65719	CWE-94	taint_style	first-party v1.1.1	0c7fb95d0e5670cd5a2fa8499639503c6bfaa4ef	(upstream 1.2.0)	subprocess.run shell=True	mcp-stdio(BLOCKED)	filesystem	py-reach(prior)

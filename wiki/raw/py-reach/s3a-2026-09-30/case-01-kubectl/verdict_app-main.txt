@@ -1,0 +1,26 @@
+target : __main__.run_kubectl_command
+app    : __main__   (22 app functions in the graph)
+reached backwards from the target: 12 functions
+
+VERDICT: REACHABLE  (11 application function(s) reach it)
+
+  __main__.get_api_resources
+      --static--> __main__.run_kubectl_command   minimal_wrapper.py:216
+  __main__.get_cluster_events
+      --static--> __main__.run_kubectl_command   minimal_wrapper.py:211
+  __main__.get_deployments_with_replicas
+      --static--> __main__.run_kubectl_command   minimal_wrapper.py:191
+  __main__.get_node_resource_usage
+      --static--> __main__.run_kubectl_command   minimal_wrapper.py:185
+  __main__.get_persistent_volumes
+      --static--> __main__.run_kubectl_command   minimal_wrapper.py:201
+  __main__.get_pod_resource_usage
+      --static--> __main__.run_kubectl_command   minimal_wrapper.py:174
+  __main__.get_pods_with_restart_counts
+      --static--> __main__.run_kubectl_command   minimal_wrapper.py:180
+  __main__.get_service_accounts
+      --static--> __main__.run_kubectl_command   minimal_wrapper.py:206
+  __main__.get_service_endpoints
+      --static--> __main__.run_kubectl_command   minimal_wrapper.py:196
+  __main__.main.process_natural_language
+      --static--> __main__.run_kubectl_command   minimal_wrapper.py:596

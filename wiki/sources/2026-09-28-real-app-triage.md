@@ -3,7 +3,7 @@ title: Real-world app triage for a no-synthesis vexds build (issue 12)
 type: source
 status: draft
 sources: [../raw/py-reach/2026-09-27-vex-bench-NOTES.md, ../../src/vexds/spec/models.py, ../../src/vexds/resources/cwe_categories.yaml]
-updated: 2026-09-28
+updated: 2026-10-01
 updated_by: claude
 ---
 
@@ -67,6 +67,11 @@ Two things to watch when running it:
 - Both servers speak MCP over stdio, and a stdio server exits on stdin EOF (py-reach
   handoff trap 5). The PoC needs `initialize`, `notifications/initialized`, then
   `tools/call` (see `py-reach/results/handoff/minimal_wrapper/drive_mw.sh`).
+
+> **Update 2026-10-01.** A live-process py-reach run on the affected `minimal_wrapper` route
+> (judged with `--app __main__`) reports REACHABLE; the only earlier run on that route said
+> NOT REACHED because of a wrong `--app`. The REACHABLE cited above was for `mcp_server`. See
+> [[2026-10-01-s3a-reachability-real-apps]].
 
 ## docling-serve CVE-2026-24009: later candidate
 

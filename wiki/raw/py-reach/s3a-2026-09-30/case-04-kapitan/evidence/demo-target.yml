@@ -1,0 +1,14 @@
+parameters:
+  kapitan:
+    vars:
+      target: demo
+    compile:
+      - output_path: manifests
+        input_type: jinja2
+        input_paths:
+          - templates/hello.txt
+    dependencies:
+      - type: git
+        output_path: components/dep
+        ref: master
+        source: /home/lab/kap_dep.git

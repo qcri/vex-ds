@@ -1,0 +1,5 @@
+repo:      https://github.com/nautobot/nautobot
+commit:    13aff79f9a74b635d6db30c781409cb9cd993e10
+committed: 2023-01-13T15:30:05-05:00
+subject:   Converted eligible `prefetch_related` to `select_related` queries (#3112)
+tree_sha:  aad40f70eb9b8f2adbcef7885357da2b7a4be0ed

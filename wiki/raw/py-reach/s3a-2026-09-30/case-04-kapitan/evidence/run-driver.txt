@@ -1,0 +1,23 @@
+PID=48254 alive=yes procs=2
+--- drv.log (first 30 lines) ---
+Dependency /home/lab/kap_dep.git: fetching now
+Dependency /home/lab/kap_dep.git: successfully fetched
+Dependency /home/lab/kap_dep.git: saved to components/dep
+Rendered inventory (0.40s)
+Compiled demo (0.00s)
+DRIVER-DONE
+log bytes: 221
+--- fetched dependency on disk? ---
+ls: cannot access 'compiled/demo/components/dep': No such file or directory
+
+hello demo--- dependency working copy ---
+total 12
+drwxrwxr-x 2 lab lab 4096 Sep 30 11:38 .
+drwxrwxr-x 3 lab lab 4096 Sep 30 11:38 ..
+-rw-rw-r-- 1 lab lab   35 Sep 30 11:38 README
+benign dependency for reachability
+--- its origin = the local bare repo ---
+--- live processes ---
+48254 /home/lab/v_kapitan/bin/python /home/lab/kapitan_lab/drv_kapitan.py
+48263 /home/lab/v_kapitan/bin/python -c from multiprocessing.resource_tracker import main;main(5)
+48379 bash -c cd /home/lab/kapitan_lab; echo "--- dependency working copy ---"; ls -la components/dep; cat components/dep/README   echo "--- its origi

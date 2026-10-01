@@ -1,0 +1,16 @@
+PID=2100 alive=yes cmd=/home/lab/v_megatts3/bin/python /home/lab/megatts3_run/drv_megatts3.py 
+| loaded 'dur_model' from './checkpoints/duration_lm/model_only_last.ckpt'.
+| Missing keys: 0, Unexpected keys: 0
+constructor stopped: AssertionError | ckpt not found in ./checkpoints/diffusion_transformer.
+Traceback (most recent call last):
+  File "/home/lab/megatts3_run/drv_megatts3.py", line 14, in <module>
+    KEEP = MegaTTS3DiTInfer()
+  File "/home/lab/src/megatts3/tts/infer_cli.py", line 90, in __init__
+    self.build_model(self.device)
+  File "/home/lab/src/megatts3/tts/infer_cli.py", line 125, in build_model
+    load_ckpt(self.dit, f'{self.dit_exp_name}', 'dit', strict=False)
+  File "/home/lab/src/megatts3/tts/utils/commons/ckpt_utils.py", line 156, in load_ckpt
+    assert False, e_msg
+AssertionError: | ckpt not found in ./checkpoints/diffusion_transformer.
+DRIVER-DONE
+Mem:           3919        2624         225          13        1069        1045

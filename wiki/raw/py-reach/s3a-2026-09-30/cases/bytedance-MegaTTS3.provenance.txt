@@ -1,0 +1,5 @@
+repo:      https://github.com/bytedance/MegaTTS3
+commit:    8d4831e65a199ca8586fc01d5d3364496db90f0e
+committed: 2025-08-21T17:48:07+08:00
+subject:   bug fix: fix unauthenticated interface access issue, bind to localhost
+tree_sha:  d4752394e7c86313acefdb99f865b5041e2252b7

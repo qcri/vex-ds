@@ -1,0 +1,16 @@
+0a1
+> import sys
+1579a1581,1593
+>         # VEXDS-LOCAL PATCH (2026-10-01, scratch copy only): some resolved edges arrive here
+>         # with a non-string callee_func (seen on a torch 2.3.0 dump), which crashed this pass
+>         # with "'dict' object has no attribute 'endswith'". Conservative workaround: downgrade
+>         # those edges to unresolved (can only REMOVE resolved edges, never add reachability),
+>         # and report them so the bug can be filed against py-reach.
+>         _bad = [e for e in self.edges if not isinstance(e.callee_func, str)]
+>         for e in _bad:
+>             sys.stderr.write(f"VEXDS-PATCH non-string callee_func: kind={e.kind} type={type(e.callee_func).__name__} "
+>                              f"caller={e.caller_module}.{e.caller_func} @{e.caller_file}:{e.caller_line} "
+>                              f"value={str(e.callee_func)[:120]}\n")
+>             e.callee_func, e.kind, e.confidence = "?", "unresolved", "none"
+>             e.reason = "pyreach-bug: non-string callee name"
+>         sys.stderr.write(f"VEXDS-PATCH downgraded {len(_bad)} edge(s) with non-string callee_func\n")

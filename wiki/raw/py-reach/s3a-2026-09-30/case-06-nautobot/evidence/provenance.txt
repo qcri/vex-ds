@@ -1,0 +1,9 @@
+repo: https://github.com/nautobot/nautobot
+ref: 13aff79f9a74b635d6db30c781409cb9cd993e10
+head: 13aff79f9a74b635d6db30c781409cb9cd993e10
+python: 3.10 (/opt/py310)
+venv: /home/lab/v_nautobot
+src: /home/lab/src/nautobot
+install: pip install -r <lock> ; pip install --no-deps -e .
+lock: requirements.lock.txt sha256=ef0bac3ebfd2526d1ffbbfdc6d410c65f1f85608e9b089b2040d27bd7eda3e1e
+generated: 2026-09-30T11:50:38Z

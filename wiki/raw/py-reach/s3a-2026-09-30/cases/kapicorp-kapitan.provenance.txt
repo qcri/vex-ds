@@ -1,0 +1,5 @@
+repo:      https://github.com/kapicorp/kapitan
+commit:    9921d31253f763a70097e985af0dee4b996a3069
+committed: 2023-01-14T16:50:13Z
+subject:   fix #906: Jinja input_params gets reset (#907)
+tree_sha:  33fdc6e996b0f7c873ff3c5b8a8c129261f26422

@@ -1,0 +1,15 @@
+CREATE -> {"id":"1db293fb-b69b-4a72-beba-c86c710babff","display":"lab-dep","url":"http://127.0.0.1:8610/api/extras/git-repositories/1db293fb-b69b-4a72-beba-c86c710babff/","name":"lab-dep","slug":"lab-dep","remote_url":"http://127.0.0.1:8611/nb_dep.git","branch
+SYNC   -> {"message":"Repository lab-dep sync job added to queue."}
+--- worker log (task lines) ---
+[2026-09-30 11:52:59,287: INFO/MainProcess] Task nautobot.extras.datasources.git.pull_git_repository_and_refresh_data[a702db8e-f8cb-48ae-a60f-9789dad032e6] received
+[2026-09-30 11:52:59,488: INFO/MainProcess] Task nautobot.extras.datasources.git.pull_git_repository_and_refresh_data[a702db8e-f8cb-48ae-a60f-9789dad032e6] succeeded in 0.20021395990625024s: None
+[2026-09-30 11:53:00,509: INFO/MainProcess] Task nautobot.extras.datasources.git.pull_git_repository_and_refresh_data[86c54040-4bdd-4188-8083-bf99314cc0a6] received
+--- cloned into GIT_ROOT? ---
+total 16
+drwxrwxr-x 3 lab lab 4096 Sep 30 11:52 .
+drwxrwxr-x 3 lab lab 4096 Sep 30 11:52 ..
+drwxrwxr-x 8 lab lab 4096 Sep 30 11:52 .git
+-rw-rw-r-- 1 lab lab   35 Sep 30 11:52 README
+benign dependency for reachability
+--- JobResult ---
+lab-dep running

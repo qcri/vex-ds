@@ -1,0 +1,126 @@
+# Extract of megatts3.run.log (ANSI codes stripped): audit, verdict, effect gate. Full log (555 KB) and graph (40 MB) stay in the lab scratchpad.
+
+== audit T1-T4  (chain integrity)
+graph   : <scratchpad>/pyreach/case-07-megatts3/results/megatts3.json
+target  : torch.serialization.load
+edges   : 55148 total, 17079 resolved
+
+T1  key consistency (callee resolvable to a real node)
+      dynamic   4582/5252   87%
+      ipc         20/20    100%
+      static    9024/11807  76%
+
+T2  intra-module reachability
+      same-module resolved edges : 5925
+      of those, hoppable         : 4813
+      2-hop example inside torch._utils:
+        torch._utils._get_current_device_index  ->  torch._utils._get_device_attr  :735
+        torch._utils._get_device_attr  ->  torch._utils._get_available_device_type  :722
+
+T3  closure agreement
+      independently computed reach-set : 13
+      (paths stored as table rows, not chains -- closure only)
+        reaches: torch._prims.debug_prims.register_debug_prims.load_tensor_factory
+        reaches: torch.hub._legacy_zip_load
+        reaches: torch.hub.load_state_dict_from_url
+        reaches: torch.storage._load_from_bytes
+        reaches: torch.utils._content_store.ContentStoreReader.read_storage
+        reaches: torch.utils._content_store.ContentStoreReader.read_tensor
+
+T4  viz completeness
+      nodes drawn      : 41
+      edges drawn      : 38
+      resolved edges between drawn nodes but NOT drawn: 0
+
+T5  sink-module coverage
+      sink module              : torch.serialization
+      edges originating there  : 442 (158 resolved)
+
+T6  liveness gate (application present in the graph)
+      app                      : tts
+      functions in the graph   : 207
+      submodules represented   : 4
+
+RESULT: PASS
+
+== audit: do the reported line numbers exist in the real source?
+edges with a file:line : 17059
+  line exists + plausible : 17035
+  source file not fetched : 24
+  line beyond end of file : 0   <-- real errors
+  callee not near line    : 0
+
+  precision (of checkable) : 100.0%
+
+  samples:
+    infer_cli.py:80  -> is_available()
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    infer_cli.py:85  -> join()
+        self.dit_exp_name = os.path.join(ckpt_root, dit_exp_name)
+    infer_cli.py:86  -> join()
+== verdict for application 'tts'
+target : torch.serialization.load
+app    : tts   (214 app functions in the graph)
+reached backwards from the target: 14 functions
+
+VERDICT: REACHABLE  (5 application function(s) reach it)
+
+  tts.infer_cli.MegaTTS3DiTInfer.__init__
+      --dynamic--> tts.infer_cli.MegaTTS3DiTInfer.build_model   infer_cli.py:90
+          | self.build_model(self.device)
+      --static--> tts.utils.commons.ckpt_utils.load_ckpt   infer_cli.py:118
+          | load_ckpt(self.dur_model, f'{self.dur_exp_name}', 'dur_model')
+      --static--> tts.utils.commons.ckpt_utils.torch_load_dist   ckpt_utils.py:79
+          | checkpoint = torch_load_dist(ckpt_base_dir, map_location='cpu')
+      --static--> torch.serialization.load   ckpt_utils.py:50
+          | checkpoint = torch.load(tmp_path, map_location=map_location)
+  tts.infer_cli.MegaTTS3DiTInfer.build_model
+      --static--> tts.utils.commons.ckpt_utils.load_ckpt   infer_cli.py:118
+          | load_ckpt(self.dur_model, f'{self.dur_exp_name}', 'dur_model')
+      --static--> tts.utils.commons.ckpt_utils.torch_load_dist   ckpt_utils.py:79
+          | checkpoint = torch_load_dist(ckpt_base_dir, map_location='cpu')
+      --static--> torch.serialization.load   ckpt_utils.py:50
+          | checkpoint = torch.load(tmp_path, map_location=map_location)
+  tts.utils.commons.ckpt_utils.get_last_checkpoint
+      --static--> tts.utils.commons.ckpt_utils.torch_load_dist   ckpt_utils.py:60
+          | checkpoint = torch_load_dist(last_ckpt_path, map_location='cpu')
+      --static--> torch.serialization.load   ckpt_utils.py:50
+          | checkpoint = torch.load(tmp_path, map_location=map_location)
+  tts.utils.commons.ckpt_utils.load_ckpt
+      --static--> tts.utils.commons.ckpt_utils.torch_load_dist   ckpt_utils.py:79
+          | checkpoint = torch_load_dist(ckpt_base_dir, map_location='cpu')
+      --static--> torch.serialization.load   ckpt_utils.py:50
+          | checkpoint = torch.load(tmp_path, map_location=map_location)
+  tts.utils.commons.ckpt_utils.torch_load_dist
+      --static--> torch.serialization.load   ckpt_utils.py:50
+          | checkpoint = torch.load(tmp_path, map_location=map_location)
+
+== effect gate (G6)
+
+======================================================================
+EFFECT GATE (G6) -- does reaching it actually do anything?
+======================================================================
+
+  target   torch.serialization.load
+  sink     <scratchpad>/pyreach/sources/home/lab/v_megatts3/lib/python3.10/site-packages/torch/serialization.p
+  verdict  EFFECTIVE
+  reason   28 non-logging call(s) in the sink; no configuration-level neutralisation found
+
+  logging calls in the sink: warn@1006
+
+  log-level configuration found in the application:
+    <scratchpad>/pyreach/sources/home/lab/v_megatts3/lib/python3.10/site-packages/torch/testing/_internal/logg
+    <scratchpad>/pyreach/sources/home/lab/v_megatts3/lib/python3.10/site-packages/torch/testing/_internal/dist
+    <scratchpad>/pyreach/sources/home/lab/v_megatts3/lib/python3.10/site-packages/torch/testing/_internal/dist
+    <scratchpad>/pyreach/sources/home/lab/v_megatts3/lib/python3.10/site-packages/torch/onnx/_internal/diagnos
+    <scratchpad>/pyreach/sources/home/lab/v_megatts3/lib/python3.10/site-packages/torch/onnx/_internal/diagnos
+    <scratchpad>/pyreach/sources/home/lab/v_megatts3/lib/python3.10/site-packages/torch/fx/passes/utils/source
+
+  This does NOT change the reach verdict. 'Reachable, effect
+  suppressed by configuration' is a VEX justification; 'not
+  reachable' is a different claim.
+
+
+==========================================================================
+GAP REPORT -- docs/GAPS.md G1..G8, from this one run
+==========================================================================

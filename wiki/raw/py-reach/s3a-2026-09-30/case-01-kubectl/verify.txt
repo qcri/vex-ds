@@ -1,0 +1,25 @@
+edges with a file:line : 2481
+  line exists + plausible : 494
+  source file not fetched : 1987
+  line beyond end of file : 0   <-- real errors
+  callee not near line    : 0
+
+  precision (of checkable) : 100.0%
+
+  samples:
+    claude_message_framing.py:241  -> create_response_buffer()
+        self.response_buffer = create_response_buffer()
+    claude_message_framing.py:257  -> frame_jsonrpc_message()
+        response = frame_jsonrpc_message(data, request_id)
+    claude_message_framing.py:258  -> add_to_response_buffer()
+        add_to_response_buffer(self.response_buffer, response)
+    claude_message_framing.py:260  -> flush_response_buffer()
+        return flush_response_buffer(self.response_buffer)
+    claude_message_framing.py:272  -> extract_message_id()
+        return extract_message_id(request)
+    claude_message_framing.py:197  -> debug()
+        logger.debug(f"Extracting clean JSON from text: '{text[:50]}'...")
+    claude_message_framing.py:201  -> warning()
+        logger.warning("Could not find valid JSON boundaries in the text")
+    claude_message_framing.py:217  -> warning()
+        logger.warning("Could not find valid JSON boundaries in the text")

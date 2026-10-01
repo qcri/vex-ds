@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/home/lab/v_kapitan/bin/kapitan", line 3, in <module>
+    from kapitan.cli import main
+  File "/home/lab/src/kapitan/kapitan/cli.py", line 23, in <module>
+    from kapitan.inputs.jsonnet import jsonnet_file
+  File "/home/lab/src/kapitan/kapitan/inputs/jsonnet.py", line 15, in <module>
+    from kapitan.resources import resource_callbacks, search_imports
+  File "/home/lab/src/kapitan/kapitan/resources.py", line 27, in <module>
+    import reclass
+ModuleNotFoundError: No module named 'reclass'

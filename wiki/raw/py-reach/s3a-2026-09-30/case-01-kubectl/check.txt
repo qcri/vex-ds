@@ -1,0 +1,31 @@
+graph   : /home/user/Documents/py-reach/results/handoff/minimal_wrapper/kmcp_mw.json
+target  : __main__.run_kubectl_command
+edges   : 5481 total, 2486 resolved
+
+T1  key consistency (callee resolvable to a real node)
+      dynamic   1084/1149   94%
+      ipc          5/5     100%
+      static     323/1332   24%
+
+T2  intra-module reachability
+      same-module resolved edges : 738
+      of those, hoppable         : 514
+      2-hop example inside kubectl_mcp_tool.enhanced_json_fix:
+        kubectl_mcp_tool.enhanced_json_fix.parse_json_safely  ->  kubectl_mcp_tool.enhanced_json_fix.sanitize_json  :471
+        kubectl_mcp_tool.enhanced_json_fix.sanitize_json  ->  kubectl_mcp_tool.enhanced_json_fix.sanitize_json_content  :209
+
+T3  closure agreement
+      independently computed reach-set : 11
+      (paths stored as table rows, not chains -- closure only)
+        reaches: __main__.get_api_resources
+        reaches: __main__.get_cluster_events
+        reaches: __main__.get_deployments_with_replicas
+        reaches: __main__.get_node_resource_usage
+        reaches: __main__.get_persistent_volumes
+        reaches: __main__.get_pod_resource_usage
+
+T5  sink-module coverage
+      sink module              : __main__
+      edges originating there  : 363 (239 resolved)
+
+RESULT: PASS
