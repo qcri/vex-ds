@@ -89,6 +89,11 @@ decision page** (`wiki/decisions/`) before any code, per AGENTS.md.
   Test gotcha: run `PYTHONPATH=src .venv-host/bin/python -m pytest -m "not slow"`, else pytest
   loads `vexds` from the MAIN checkout, not this worktree.
 
+- **2026-10-01, implementation done except removal and Docker.** Commit `9114e00` wires the
+  two-call flow through `run.py`, `cli`, `writer`, `progstore`, `dyn`, `rq1`, adds `vexds synth`,
+  and updates fixtures/tests. Offline suite: 461 passed, 10 deselected (Docker). Choices I made
+  without asking are listed as decision 14 of the decision page.
+
 ## Next steps
 0. **Decision page written**: `wiki/decisions/2026-09-30-synth-targets.md`. Three
    implementation details there are still open for the user (writer.py ownership, the `app`

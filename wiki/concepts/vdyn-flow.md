@@ -31,33 +31,46 @@ obfuscation. Tags like `[B2]` and `(7)` are stable handles for questions.
         └─► [W] writer.py → sample.json    [D] store/db.py → vexds.db
 ```
 
-## 1. [B] Where the PoC comes from
+## 1. [B] Where the app and the PoC come from
+
+> **Rewritten 2026-10-01, branch `claude/synth-targets`.** The four routes below used to
+> differ in prompt, in output (a `poc_body` string or a `poc_builder` run on the host) and in
+> how the PoC was produced. Now every route yields the same two things: an app, and a `poc.py`
+> client script. Decisions: [[2026-09-30-synth-targets]]. The old description is in git history.
 
 ```
-                           seed.app is None ?
-          ┌──────── yes ─────────┬───────────────── no (transitive P→M→L) ──────────────────┐
-          ▼                      ▼                          ▼                               ▼
- [B1] DIRECT SYNTH        [B2] STAGED FIXTURE        [B3] TRANSITIVE SYNTH           [B4] REUSE-APP
- synth.py::run_synth      run.py::stage_affected     synth_transitive.py             run.py::_stage_frozen_closure
- retry ≤ budget B_s       (app: default)             (--synthesize)                  (--reuse-app <dataset>)
- prompt = system rules    files ← app.source         prompt = CVE metadata           code + lock + shared/poc.txt
-  + prompt_template       PoC ← cve.exploit.           + synth.sink_recipe            from the old dataset
-  + CONTRACT: port,         canonical_payload          + v_dyn.library_reach_*
-    method/path/ctype,    + fixture poc.py           LLM → app.py + wrapper M
-    side_effect_path        (the client; every other       + poc_body | poc_builder
- category==deserial.?       seed gets a GENERATED one,
-                            §3 step 7)
-  no → {"app_py","poc_body"}
-  yes→ {"app_py","poc_builder"}; builder runs on the HOST and prints
-       base64(pickle.dumps(gadget)), gadget = os.system("touch <side_effect_path>")
-          └──────────────────────┴────────────┬─────────────┴───────────────────────────────┘
+                              seed.app is None ?
+          ┌──────── yes ─────────┬────────────── no (transitive P→M→L) ──────────────┐
+          ▼                      ▼                        ▼                          ▼
+ [B1] DIRECT SYNTH        [B2] STAGED FIXTURE      [B3] TRANSITIVE SYNTH      [B4] REUSE-APP
+ run.py::synth_with_retry run.py::stage_affected   run.py::_generate_          run.py::_stage_frozen_closure
+                                                    transitive_closure
+ two_call_loop            files + poc.py ← the     two_call_loop              code + lock + shared/poc.py
+  1. app  = synthesize(seed,"app")                 (candidate = a sandbox      (or an older dataset's
+  2. poc  = synthesize(seed,"poc", given=app)       over the staged closure)   shared/poc.txt)
+  a rejection is blamed on ONE target; a PoC fault regenerates only the PoC
+  budgets: --retry-app (5)  --retry-poc (3, per app)
+          └──────────────────────┴────────────┬────────────┴──────────────────────────┘
                                               ▼
-                               sandbox.workdir/poc.body (+ app.py) → [V]
+                  sandbox.workdir/poc.py (+ app.py, wrapper) → [V]      shared/poc.py → replay
 ```
 
-The marker path is repeated in four places: `v_dyn.side_effect_path`, the synth contract
-(`build/synth.py` `_build_messages`), the free text of `synth.prompt_template`, and
-`cve.exploit.canonical_payload`.
+**The prompt** (`build/prompt.py`) is assembled from the seed's structured fields; nothing
+per seed is prose. `synthesize(seed, "app")` is told the CVE, the sink, the topology
+(single file, or P→M→L from `location.reach_via`) and the interface the app must expose.
+`synthesize(seed, "poc", given=app)` is told the interface, the **whole app source** (wrapper
+included), the vulnerability class, and **one effect line**: the required probe's `effect:` in
+`resources/probes.yaml`, which names the effect's target (`/tmp/vexds_watch/`, or the canary
+address) and never a file name or how the check works (§C, decision 8). Fixed rules live in one
+tagged list, `prompt.RULES`; `tests/fixtures/golden_prompts/` holds every seed's rendered
+prompts for review (regenerate with `tests/fixtures/golden_prompts/regenerate.py`).
+
+`prompt_template`, `sink_recipe` and `canonical_payload` are **no longer read** by the pipeline.
+A staged fixture that ships no `poc.py` has no PoC; produce one with
+`vexds synth --target poc --app-from <dir>`.
+
+**Which `poc.py` V_dyn runs** (`dyn._materialize_poc_client`): any script already in the
+workdir, for every seed; otherwise the generated template, which sends a stored payload string.
 
 ## 2. [V] verify() and the Docker hop
 

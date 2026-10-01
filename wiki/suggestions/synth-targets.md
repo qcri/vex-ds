@@ -1,7 +1,7 @@
 ---
 title: Synth targets - one seed-driven synthesizer, app and PoC requestable separately
 type: suggestion
-status: draft
+status: draft  # decided 2026-09-30; phases 1-4 implemented on claude/synth-targets, see the decision page
 sources: [../../src/vexds/build/synth.py, ../../src/vexds/build/synth_transitive.py, ../../src/vexds/build/run.py, ../../src/vexds/spec/models.py, ../../src/vexds/evaluate/metrics/rq1.py, ../concepts/vdyn-flow.md, poc-form.md, vdyn-probes.md]
 updated: 2026-09-30
 updated_by: claude

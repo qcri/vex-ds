@@ -100,3 +100,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-09-30] code | synth-targets: the watched-directory probe | claude
 - Added `fs_region` (`verify/probes/fs.py::DirNewFileProbe`): the required filesystem witness, a directory V_dyn empties before each run (`/tmp/vexds_watch/`). `fs_marker` is kept beside it as supporting; `ssrf_canary_hit` unchanged. Each witness probe now carries an `effect:` line in `resources/probes.yaml`, filled per seed by `registry.effect_for(seed)` for the synth prompt. New `tests/unit/test_region_probe.py` (13 tests). Offline suite: 242 passed, 10 deselected (Docker), 0 failed.
 - Recorded decision 13 (user): old datasets are not kept admissible on replay. Updated `concepts/vdyn-flow` §6.
+
+## [2026-10-01] code | synth-targets: two-call synthesis wired through the pipeline | claude
+- `build/prompt.py` is now what the pipeline calls. `synth.synthesize(seed, target)` makes one model call for `app` (from the seed alone) or `poc` (given the whole app dir); the PoC is a `poc.py` client script. `run.py::two_call_loop` serves the direct and transitive paths, blames each rejection on one target and regenerates only that one; budgets `--retry-app` / `--retry-poc`; metrics split by target. New `vexds synth --target app|poc --app-from`.
+- V_dyn runs any `poc.py` in the workdir for every seed (was `app:` seeds only), replacing the template left by the previous program; the script is stored in `shared/poc.py`.
+- `sample.json` provenance is the per-target `synth` map (staged / reused markers, not the frozen run's model); `rq1` reads both shapes. `canonical_payload` is no longer read. Fixtures and Docker tests now target `/tmp/vexds_watch/`.
+- Offline suite 461 passed. Docker tests updated, NOT run. Old synth code left unreferenced pending the user's sign-off to delete (list in decision 14 / "What remains open").

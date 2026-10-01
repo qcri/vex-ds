@@ -198,9 +198,51 @@ all four branches merge. The earlier parity procedure (108/112 on `paper10-direc
 cannot be reused as-is for this branch. The two transitive fixture `poc.py` files
 (`tests/fixtures/apps/transitive/`) must be updated to write into the watched directory.
 
+## 14. Implementation choices made while building it (not asked of the user)
+
+Recorded so they can be reviewed and reversed. None changes a decision above.
+
+- **Retry budgets.** `vexds build` takes `--retry-app` (default 5, the old `--retry-budget`
+  default) and `--retry-poc` (default 3, per generated app). `--retry-budget` is gone.
+- **Blame rule** (`run.blame`). A rejection regenerates the PoC only when the app is
+  demonstrably sound: V_spec ok, V_stat ok (when it is required), the app ran, and no effect
+  was observed. Anything else regenerates the app, including an effect observed without the
+  library's own function running.
+- **An attempt is one (app, PoC) pair reaching the verifier**, or one model call that returned
+  nothing usable. So `Y_synth` and `retries_to_first_affected` now count PoC retries too.
+  `metrics.json` gains `synth.by_target` with calls, tokens, wall time and cost per target.
+- **`vexds synth` has `--target app|poc` and no `both`**, per decision 1 of
+  [[2026-09-29-vdyn-rework]]. `--app-from` takes a directory with `app.py`, or a built
+  dataset's seed folder.
+- **The `poc` target supports `http` seeds only.** For stdin/argv/file/env seeds V_dyn itself
+  writes the input into the app before launch, so a client script cannot deliver it. It raises
+  `NotImplementedError` rather than produce a script that cannot work. None of the 20 seeds is
+  affected; two test-fixture seeds are.
+- **`--reuse-app`** takes the frozen `shared/poc.py`, or an older dataset's `shared/poc.txt`.
+  Both targets are recorded as `reused`, naming the dataset.
+- **A synthesized PoC is checked as Python** (`ast.parse`) and a wrapper may not redefine
+  `app.py`; an unusable response counts as a failed attempt, not a crash.
+- **Rules removed or added to the prompts**, found by review: the vulnerability class is a PoC
+  concern only; "the library must do it" is stated to the app only; "answer a benign request"
+  was restored to the app; the PoC is told to wait for the app to come up, as the fixture
+  contract requires.
+
 ## What remains open
 
-- **Parity and `make test-slow`** need Docker, which is not free yet.
+- **Removal needs the user's sign-off.** Nothing in the pipeline calls these any more, and none
+  has been deleted: `build/synth_transitive.py`; in `build/synth.py` the old `run_synth`,
+  `_build_messages`, `SynthOutput`, `_run_poc_builder`, `PocBuilderError`; and
+  `tests/unit/test_synth_backend.py`, which tests the old `run_synth`. In the seed schema
+  (`spec/models.py`, which the seed-file split rewrites): `SynthSpec.prompt_template`,
+  `SynthSpec.sink_recipe`, `ExploitSpec.canonical_payload`, `PocSpec.transport`.
+- **The Docker tests have not been run.** `tests/integration/` (4 files, 10 tests) was updated
+  to write into `/tmp/vexds_watch/` and to the new APIs, and the two fixture `poc.py` too, but
+  Docker is not free. Run `make test-slow` on fresh images before trusting any of it.
+- **Parity cannot be reused** (decision 13); a new baseline is needed after the merges.
+- **No live synthesis has been run.** The prompts are reviewed as text only. Expect low
+  admission first (decision 7) and read the first rejected attempts per seed.
+- `rq1.load_samples` globs the old two-level layout and finds no samples in the lineage-layout
+  datasets. Older than this work; not touched.
 
 ## See also
 - [[synth-targets]] - the proposal and its 2026-09-30 review

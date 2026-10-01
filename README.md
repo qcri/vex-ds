@@ -114,7 +114,8 @@ Each command forwards its options to the module that implements it, so
 src/vexds/
   cli/         the `vexds` command
   spec/        seed schema and loader
-  build/       synth, synth_transitive, mutate, obfuscate, writer, build driver
+  build/       prompt (the one prompt builder), synth, synth_cmd (`vexds synth`),
+               mutate, obfuscate, writer, build driver
   verify/      the gate: spec.py (V_spec), stat.py (V_stat), dyn.py (V_dyn), gate.py
   sandbox/     venv and Docker sandboxes
   store/       SQLite index, program store, Docker replay
