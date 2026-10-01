@@ -3,7 +3,7 @@ title: Provenance of the evaluated model build and the seed CVE dates (from vex-
 type: source
 status: stable
 sources: [../raw/issue9-contamination/PROVENANCE-model-build-and-cve-dates.md, ../raw/issue9-contamination/cve_publication_dates.json, ../raw/issue9-contamination/qwen_selfreport_probe.json]
-updated: 2026-09-30
+updated: 2026-10-01
 updated_by: claude
 ---
 
@@ -52,24 +52,25 @@ The 10 paper CVEs, by earliest public date:
 | CVE-2025-61492 | terminal-controller | 2026-01-07 | NVD | before |
 | CVE-2025-56005 | ply | 2026-01-20 | NVD | before |
 | CVE-2026-34172 | giskard-agents | 2026-03-27 | GHSA | before |
-| (AIKIDO-2026-10478) | ai-prompter | 2026-04-15 | Aikido | undetermined (one day before) |
+| (AIKIDO-2026-10478) | ai-prompter | 2026-04-15 | Aikido | before (by one day; the raw doc §2.2 calls it undetermined) |
 | CVE-2026-44209 | banks | 2026-05-08 | GHSA | after |
 | CVE-2026-31223 | snorkel | 2026-05-12 | NVD | after |
 | CVE-2026-45369 | utcp-cli | 2026-05-14 | GHSA | after |
 | CVE-2026-48522 | pyjwt | 2026-05-28 | NVD | after |
 
-So 4 of the 10 paper seeds post-date the bound on these dates. **This count is not yet produced
-by a `vexds` command, so it cannot go into `paper/` as is** (AGENTS.md).
+So 4 of the 10 paper seeds post-date the bound and 6 do not. Since 2026-10-01 this count comes
+from `vexds report contamination` reading each seed's `cve.date` ([[2026-10-01-seed-cve-date]]).
+The dates were re-fetched that day: [[2026-10-01-paper10-cve-dates]].
 
-The seed harvester found some earlier dates in CVE.org records: giskard 4 days before NVD and
-MONAI 1 day before (`sources/2026-09-29-paper10-harvest.md` on branch
+The seed harvester found some dates earlier than NVD's: giskard 4 days (GHSA, as above) and
+MONAI 1 day (CVE.org, 2025-09-08, which is now its `cve.date`) (`sources/2026-09-29-paper10-harvest.md` on branch
 `origin/claude/seed-harvester`). Neither changes a before/after side.
 
 ## Where the PR stored the dates
 
 It stored them as a `cve.published` block in each v3 seed YAML, which the loader drops because of
-`extra='ignore'`. v4 seeds have no such field, and the dates are not in this repository's seeds.
-Where they go is step 2 of the handoff `handoff/2026-09-30-issue9-contamination.md`.
+`extra='ignore'`. v4 uses a real field instead, `cve.date`, which is excluded from dumps so
+`seed.json` is unchanged ([[2026-10-01-seed-cve-date]]).
 
 ## See also
 - [[qwen3.6-35b-a3b]] - the evaluated build and its cutoff bound

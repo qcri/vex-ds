@@ -6,7 +6,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
-- [2026-10-01-paper10-cve-dates](sources/2026-10-01-paper10-cve-dates.md) - NVD/CVE.org/GHSA dates of the 10 paper CVEs fetched 2026-10-01: 4 after the 2026-04-16 bound, 5 before, ai-prompter undetermined (issue 9; dates not yet in the seeds)
+- [2026-10-01-paper10-cve-dates](sources/2026-10-01-paper10-cve-dates.md) - NVD/CVE.org/GHSA dates of the 10 paper CVEs fetched 2026-10-01: 4 after the 2026-04-16 bound, 6 on or before (issue 9; recorded as `cve.date` in the seeds)
 - [2026-09-30-contamination-provenance](sources/2026-09-30-contamination-provenance.md) - vex-ds-old PR 20 ingested for issue 9: model build pinned by digest, no published cutoff (bound 2026-04-16), NVD/GHSA dates of every v3 seed CVE; 4 of the 10 paper CVEs after the bound (not yet from a `vexds` command)
 - [2026-09-28-real-app-triage](sources/2026-09-28-real-app-triage.md) - which py-reach real apps fit a no-synthesis build: VEX-Bench set aside (no DoS witness), kubectl's two entry points give two labels
 - [2026-09-28-paper10-direct-rerun](sources/2026-09-28-paper10-direct-rerun.md) - v4 build of the 10 paper CVEs from their direct seeds: 112 samples, clean; pyjwt alias_imports disagreements
@@ -19,11 +19,12 @@ _none yet_
 - [qwen3.6-35b-a3b](entities/qwen3.6-35b-a3b.md) - the evaluated `nat-qwen` model: Qwen3.6-35B-A3B Q4_K_M, blob `sha256:f5ee307a…`, released 2026-04-16 (the cutoff bound); cite the digest, not the tag
 
 ## Decisions
+- [2026-10-01-seed-cve-date](decisions/2026-10-01-seed-cve-date.md) - optional `cve.date` in seeds (excluded from dumps, so seed.json stays byte-identical) and `vexds report contamination` (LaTeX macros for the paper); stopgap until seed schema v2
 - [2026-09-27-src-layout](decisions/2026-09-27-src-layout.md) - the `src/vexds` layout and single `vexds` CLI, with the v3-to-v4 path map
 - [2026-09-28-dataset-layout](decisions/2026-09-28-dataset-layout.md) - built datasets laid out by program lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`, `shared/`, `rejected/`); `vexds export`, `vexds migrate-layout`
 
 ## Suggestions
-- [contamination-paragraph](suggestions/contamination-paragraph.md) - proposed Limitations paragraph for issue 9: model pinned by digest, release date as cutoff bound, 4/10 seeds after it (draft, awaiting review)
+- [contamination-paragraph](suggestions/contamination-paragraph.md) - proposed Limitations paragraph for issue 9: model pinned by digest, release date as cutoff bound, counts as macros from `vexds report contamination` (draft, awaiting review)
 - [repo-restructure](suggestions/repo-restructure.md) - the target layout proposal (superseded: implemented)
 - [dataset-layout](suggestions/dataset-layout.md) - built datasets named by lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`), code beside its sample.json, no duplicated build files (superseded: decided 2026-09-28)
 

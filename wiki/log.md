@@ -53,3 +53,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-01] ingest | dates of the 10 paper seed CVEs; draft contamination paragraph (issue 9) | claude
 - Added sources/2026-10-01-paper10-cve-dates (NVD, CVE.org, GHSA fetched live; all NVD/GHSA dates equal the 2026-09-20 values) and suggestions/contamination-paragraph.
 - Dates stay in the wiki until seed schema v2 (advisory.dates / advisory.disclosed) lands; the count then comes from a vexds command.
+
+## [2026-10-01] decision | seeds carry cve.date; vexds report contamination (issue 9) | claude
+- Added decisions/2026-10-01-seed-cve-date. `CveRecord.date` (excluded from dumps; all 20 paper seed dumps byte-identical), dates filled in the 20 paper seeds, `vexds report contamination` with 5 unit tests; offline suite 145 passed.
+- paper/tables/contamination_{macros,table}.tex + contamination.json generated: 4 after the 2026-04-16 bound, 6 on or before. ai-prompter moved from "undetermined" to "before" (the bound only rules out later dates); updated the dates source page and the paragraph suggestion, which now uses the macros.
