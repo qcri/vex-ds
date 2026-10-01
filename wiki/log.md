@@ -117,3 +117,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-01] code | synth-targets: the string-payload machinery deleted (phase C) | claude
 - Deleted, at the user's request and before the Docker run (so unverified there): the generated client template and the nonce-token substitution, `poc.body` / `shared/poc.txt` and the stdin-style fallback, `has_poc`, `load_poc_body`, the `poc_body` parameters (now `poc_py`), and `--reuse-app` of datasets without `shared/poc.py`. V_dyn only runs the program's own `poc.py`; a program with none has no PoC. `migrate-layout` still carries a v0.2 dataset's `poc.txt` through, under a local name.
 - Offline suite 509 passed, 11 deselected (Docker). The Docker tests were rewritten to client/builder scripts; none has run.
+
+## [2026-10-01] decision | poc-form Q2 answered: the PoC may not read the app's source at run time | claude
+- The PoC audit runner now also flags a read-mode `open` of any `.py` file under the workdir other than the script and the runner (so also an `import` of the app's modules, and a symlink to them). The synth prompt states it as a rule. poc-form Q2 is closed on the suggestion page. Offline suite 517 passed.

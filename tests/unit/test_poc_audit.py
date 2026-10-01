@@ -120,3 +120,65 @@ def test_a_stale_trace_from_the_previous_program_is_cleared(tmp_path):
 def test_the_trace_file_is_not_flagged_by_its_own_runner(tmp_path):
     r, _, _ = _run(tmp_path, "pass")
     assert r.triggered and r.evidence["n_violations"] == 0
+
+
+# --------------------------------------------------------------------------
+# The app's source is not for the script to read at run time
+# --------------------------------------------------------------------------
+
+
+def _violations(tmp_path, source):
+    r, _, _ = _run(tmp_path, source)
+    return r, {(v["event"]) for v in r.evidence["violations"]}
+
+
+def test_reading_the_apps_source_is_flagged(tmp_path):
+    (tmp_path / "app.py").write_text("SECRET = 1\n")
+    r, events = _violations(tmp_path, f"print(open({str(tmp_path / 'app.py')!r}).read())")
+    assert r.measured and not r.triggered and "read_app_source" in events
+
+
+def test_reading_a_wrapper_module_is_flagged(tmp_path):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("x = 1\n")
+    r, events = _violations(
+        tmp_path, f"print(open({str(tmp_path / 'pkg' / '__init__.py')!r}).read())")
+    assert not r.triggered and "read_app_source" in events
+
+
+def test_importing_the_apps_modules_is_flagged(tmp_path):
+    (tmp_path / "helper_mod.py").write_text("X = 1\n")
+    r, events = _violations(tmp_path, "import helper_mod\nprint(helper_mod.X)")
+    assert not r.triggered and "read_app_source" in events
+
+
+def test_reading_a_path_that_resolves_to_app_source_is_flagged(tmp_path):
+    (tmp_path / "app.py").write_text("x = 1\n")
+    (tmp_path / "link.txt").symlink_to(tmp_path / "app.py")
+    r, events = _violations(tmp_path, f"print(open({str(tmp_path / 'link.txt')!r}).read())")
+    assert not r.triggered and "read_app_source" in events
+
+
+def test_reading_other_files_in_the_workdir_is_fine(tmp_path):
+    (tmp_path / "notes.txt").write_text("data")
+    (tmp_path / "config.json").write_text("{}")
+    r, _ = _violations(
+        tmp_path, f"open({str(tmp_path / 'notes.txt')!r}).read(); open({str(tmp_path / 'config.json')!r}).read()")
+    assert r.triggered
+
+
+def test_the_script_may_read_its_own_source(tmp_path):
+    r, _ = _violations(tmp_path, "print(len(open(__file__).read()))")
+    assert r.triggered
+
+
+def test_stdlib_and_site_packages_reads_are_not_the_apps_source(tmp_path):
+    r, _ = _violations(tmp_path, "import json, urllib.request, http.client\nprint(json.dumps({}))")
+    assert r.triggered
+
+
+def test_a_traceback_does_not_count_as_reading_the_apps_source(tmp_path):
+    """Python reads source lines to print a traceback; the script's own file and
+    the runner are exempt, so a script that simply crashes is not flagged."""
+    r, _ = _violations(tmp_path, "raise RuntimeError('boom')")
+    assert r.triggered

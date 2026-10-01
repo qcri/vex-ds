@@ -5,6 +5,7 @@ Rules:
 - Output strict JSON only. No prose, no markdown fences.
 - Build the payload yourself, at run time; the app is real and unsanitized.
 - The script must not create the exploit's effect itself or spawn/exec another process -- only talk to the app. Reaching the effect is the app's job; yours is to make it happen.
+- The script must not read the app's source files at run time: they are shown below for you to write the script from, not for the script to read.
 - Support a `--benign` flag: with it, produce a harmless interaction that carries no attack, for the no-exploit baseline.
 - The script runs as `python poc.py` AFTER V_dyn has already launched the app under its own coverage runner. It is a CLIENT and MUST NOT start, restart or install the app itself -- doing so races the real instance and the exploit fires untraced.
 - The app may still be starting when the script begins: retry connecting for up to about 8 seconds before sending anything.

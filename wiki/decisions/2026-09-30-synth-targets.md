@@ -271,6 +271,14 @@ loading native code is flagged instead). Allowed: network I/O, reading files, pr
 Tested on five scripts: a plain client is clean; a plain write, a spawn and an `exec`-hidden
 write are caught; a `ctypes` write is caught only through `ctypes.dlopen`.
 
+**The PoC may not read the app's source at run time** (the user's answer to poc-form Q2,
+2026-10-01). The model is shown the source to write the script from; the script itself must
+not learn it again. The runner flags a read-mode `open` of any `.py` file under the workdir
+other than the script and the runner, which also catches `import`-ing the app's modules and a
+symlink to them. Its own source, other files in the workdir, the standard library and
+site-packages are fine, and a script that merely crashes is not flagged. The prompt states it
+as a construction rule.
+
 The probe `poc_client` has the `attribution` role: decisive on the affected direction only (a
 not_affected verdict judges the app, not the script). It is `measured=False` when the runner
 left no trace, which can only reject. A violation is blamed on the PoC, so only the PoC is

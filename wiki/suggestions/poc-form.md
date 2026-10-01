@@ -170,8 +170,8 @@ Answered by the user 2026-09-30, except Q2.
    own source is additionally given to the PoC synthesiser for analysis. The schema field
    itself waits for the seed-file split.
 2. **Does `poc.py` get the app source at verify time?** It is in the same workdir, so it can
-   read it. Should it, or is that a gaming vector? — **Still open.** Nothing built so far
-   depends on it either way.
+   read it. Should it, or is that a gaming vector? — **No (user, 2026-10-01).** The PoC audit
+   runner flags a read of the app's source; see decision 16 of [[2026-09-30-synth-targets]].
 3. **`--benign` as a flag on one script**, or a second script? — **One script with the
    flag.** Implemented on the generated client; nothing invokes it yet, since the no-exploit
    baseline probe belongs to [[vdyn-probes]].

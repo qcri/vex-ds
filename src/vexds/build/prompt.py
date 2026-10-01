@@ -81,6 +81,9 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "process -- only talk to the app. Reaching the effect is the app's job; yours "
      "is to make it happen."),
     (POC, "contract",
+     "The script must not read the app's source files at run time: they are shown "
+     "below for you to write the script from, not for the script to read."),
+    (POC, "contract",
      "Support a `--benign` flag: with it, produce a harmless interaction that carries "
      "no attack, for the no-exploit baseline."),
     (POC_CLIENT, "contract",
