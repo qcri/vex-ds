@@ -120,38 +120,49 @@ _PR = re.compile(r"^https://github\.com/[^/]+/[^/]+/pull/\d+$")
 
 
 def _release_py_files(name: str, version: str) -> dict[str, str]:
-    """The .py files of a PyPI release (sdist, else a wheel), by path."""
+    """The .py files of a PyPI release: its sdist (tar or zip), else a wheel."""
     import io
     import tarfile
     import zipfile
 
     from .sources import _get_json
+
+    def from_zip(data: bytes, strip_top: bool) -> dict[str, str]:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = [n for n in z.namelist() if n.endswith(".py")]
+            return {(n.split("/", 1)[1] if strip_top and "/" in n else n): z.read(n).decode(errors="replace")
+                    for n in names if not strip_top or "/" in n}
+
+    def from_tar(data: bytes) -> dict[str, str]:
+        out = {}
+        with tarfile.open(fileobj=io.BytesIO(data)) as t:
+            for mem in t.getmembers():
+                if mem.isfile() and mem.name.endswith(".py") and "/" in mem.name:
+                    f = t.extractfile(mem)
+                    if f is not None:
+                        out[mem.name.split("/", 1)[1]] = f.read().decode(errors="replace")
+        return out
+
     info = _get_json(f"https://pypi.org/pypi/{name}/{version}/json") or {}
     urls = info.get("urls", [])
-    url = next((u["url"] for u in urls if u.get("packagetype") == "sdist"), None) \
-        or next((u["url"] for u in urls if u.get("filename", "").endswith(".whl")), None)
-    if not url:
-        return {}
-    status, data = _get(url)
-    if status != 200 or not data:
-        return {}
-    out: dict[str, str] = {}
-    try:
-        if url.endswith(".whl"):
-            with zipfile.ZipFile(io.BytesIO(data)) as z:
-                for n in z.namelist():
-                    if n.endswith(".py"):
-                        out[n] = z.read(n).decode(errors="replace")
-        else:
-            with tarfile.open(fileobj=io.BytesIO(data)) as t:
-                for mem in t.getmembers():
-                    if mem.isfile() and mem.name.endswith(".py") and "/" in mem.name:
-                        f = t.extractfile(mem)
-                        if f is not None:
-                            out[mem.name.split("/", 1)[1]] = f.read().decode(errors="replace")
-    except (tarfile.TarError, zipfile.BadZipFile, OSError):
-        return {}
-    return out
+    candidates = ([u["url"] for u in urls if u.get("packagetype") == "sdist"]
+                  + [u["url"] for u in urls if u.get("filename", "").endswith(".whl")])
+    for url in candidates:                       # sdist first, then any wheel
+        status, data = _get(url)
+        if status != 200 or not data:
+            continue
+        try:
+            if url.endswith(".whl"):
+                files = from_zip(data, strip_top=False)
+            elif url.endswith(".zip"):
+                files = from_zip(data, strip_top=True)
+            else:
+                files = from_tar(data)
+        except (tarfile.TarError, zipfile.BadZipFile, OSError):
+            continue
+        if files:
+            return files
+    return {}
 
 
 def release_diff(name: str, old: str, new: str) -> str | None:

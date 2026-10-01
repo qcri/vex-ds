@@ -61,12 +61,7 @@ def _ask(client, model: str, user: str) -> tuple[dict, int, int, bool, str]:
     resp = client.messages.create(model=model, max_tokens=700, system=SYSTEM,
                                   messages=[{"role": "user", "content": user}])
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
-    try:
-        out = json.loads(text[text.index("{"):text.rindex("}") + 1])
-    except (ValueError, json.JSONDecodeError):
-        out = {}
-    out = {"note": str(out.get("note") or "").strip() or None,
-           "alternatives": [a for a in out.get("alternatives") or [] if isinstance(a, str) and a.strip()]}
+    out = _parse(text)
     u = getattr(resp, "usage", None)
     t_in, t_out = (getattr(u, "input_tokens", 0) or 0, getattr(u, "output_tokens", 0) or 0) if u else (0, 0)
     try:
@@ -75,6 +70,24 @@ def _ask(client, model: str, user: str) -> tuple[dict, int, int, bool, str]:
     except OSError:
         pass
     return out, t_in, t_out, False, sha
+
+
+def _parse(text: str) -> dict:
+    """The model's JSON, checked for shape: a malformed reply gives no note and no
+    alternatives instead of crashing the harvest (the endpoint enforces no schema).
+    The note is flattened to one line, so it cannot carry line breaks into the
+    seed files (a multi-line value broke the legacy writer's inline markers)."""
+    try:
+        out = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    except (ValueError, json.JSONDecodeError):
+        out = None
+    if not isinstance(out, dict):
+        return {"note": None, "alternatives": []}
+    note = out.get("note")
+    note = " ".join(note.split()) if isinstance(note, str) else ""
+    alts = out.get("alternatives")
+    alts = [a.strip() for a in alts if isinstance(a, str) and a.strip()] if isinstance(alts, list) else []
+    return {"note": note or None, "alternatives": alts}
 
 
 def _stdlib_callable(name: str) -> bool:

@@ -81,9 +81,13 @@ def _capi_provenance(h: Harvest) -> dict:
 
 def _safe_provenance(h: Harvest) -> dict:
     sa = h.safe_alt
-    if not sa:
-        return {"by": "auto", "source": f"class default for {h.category}"}
-    unchecked = [a["name"] for a in sa["alternatives"] if not a["verified"]]
+    unchecked = [a["name"] for a in (sa or {}).get("alternatives", []) if not a["verified"]]
+    if not sa or h.safe_alternatives_from == "class default":
+        src = f"class default for {h.category}"
+        if sa:
+            src += ("; the LLM read the fix but named no callable that could be checked"
+                    + (f" (unchecked: {unchecked})" if unchecked else ""))
+        return {"by": "auto", "source": src}
     note = f"{h.safe_alternatives_from}; LLM read the seed's fix diff"
     if unchecked:
         note += f"; not confirmed to exist, so not used: {unchecked}"
@@ -155,7 +159,8 @@ def build(h: Harvest) -> dict[str, dict]:
                  **({"safe_alternatives_note": h.safe_alt["note"]} if h.safe_alt and h.safe_alt.get("note") else {})},
         "exploit": {"kind": h.kind, "effect": h.effect},
         "provenance": _clean(seed_prov),
-        "unverified": ["sink.module", "sink.fq_call", "sink.safe_alternatives"],
+        "unverified": ["sink.module", "sink.fq_call", "sink.safe_alternatives"]
+                      + (["sink.safe_alternatives_note"] if h.safe_alt and h.safe_alt.get("note") else []),
     }
     synth = {**hdr, "transitive": False, "consumer": "synthesized",
              "app": {"launch": {

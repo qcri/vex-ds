@@ -727,3 +727,60 @@ def test_safe_alt_without_a_fix_keeps_the_class_default(offline, monkeypatch):
     monkeypatch.setattr(judge, "_client", lambda: pytest.fail("no LLM call without a fix"))
     h = harvest(CVE, use_cache=False, safe_alt=True)
     assert h.safe_alt is None and h.safe_alternatives_from == "class default"
+
+
+# ------------------------------------------------------------------ PR #29 review fixes
+
+def test_safe_alt_parse_survives_malformed_replies_and_flattens_the_note():
+    from vexds.harvest.safealt import _parse
+    assert _parse('[1, 2]') == {"note": None, "alternatives": []}                  # wrong top-level type
+    assert _parse('{"note": 5, "alternatives": "json.loads"}') == {"note": None, "alternatives": []}
+    assert _parse('not json') == {"note": None, "alternatives": []}
+    out = _parse('{"note": "Line one.\\n\\n  Line two.", "alternatives": ["json.loads", 3, " "]}')
+    assert out == {"note": "Line one. Line two.", "alternatives": ["json.loads"]}
+
+
+def test_release_files_read_zip_sdists_and_fall_back_to_the_wheel(monkeypatch):
+    import io
+    import zipfile
+    def zipped(files):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for n, t in files.items():
+                z.writestr(n, t)
+        return buf.getvalue()
+    urls = {"https://x/demolib-1.0.zip": zipped({"demolib-1.0/demolib/core.py": "A = 1\n"}),
+            "https://x/demolib-1.1.tar.gz": b"not a tarball",
+            "https://x/demolib-1.1-py3-none-any.whl": zipped({"demolib/core.py": "A = 2\n"})}
+    meta = {"1.0": [{"packagetype": "sdist", "url": "https://x/demolib-1.0.zip", "filename": "demolib-1.0.zip"}],
+            "1.1": [{"packagetype": "sdist", "url": "https://x/demolib-1.1.tar.gz", "filename": "demolib-1.1.tar.gz"},
+                    {"packagetype": "bdist_wheel", "url": "https://x/demolib-1.1-py3-none-any.whl",
+                     "filename": "demolib-1.1-py3-none-any.whl"}]}
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: {"urls": meta[url.split("/")[-2]]})
+    monkeypatch.setattr(fixcommit, "_get", lambda url, headers=None: (200, urls[url]))
+    assert fixcommit._release_py_files("demolib", "1.0") == {"demolib/core.py": "A = 1\n"}   # zip sdist
+    assert fixcommit._release_py_files("demolib", "1.1") == {"demolib/core.py": "A = 2\n"}   # bad sdist -> wheel
+
+
+def test_v2_note_is_an_llm_field_that_must_be_accounted_for(offline):
+    h = harvest(CVE, use_cache=False)
+    seed_dir, _ = emit_v2.write(h, offline / "v2")
+    seed = yaml.safe_load((seed_dir / "seed.yaml").read_text())
+    assert "sink.safe_alternatives_note" not in seed["unverified"]          # no note: nothing to account for
+    seed["sink"]["safe_alternatives_note"] = "Use json.loads."
+    (seed_dir / "seed.yaml").write_text(yaml.safe_dump(seed))
+    res = emit_v2.check(seed_dir)
+    assert not res["valid"] and "safe_alternatives_note" in res["errors"][0]
+
+
+def test_safe_alternatives_provenance_stays_auto_when_the_default_is_kept(offline, monkeypatch):
+    from vexds.harvest import judge, safealt
+    monkeypatch.setattr(safealt, "CACHE_DIR", offline / "cache")
+    fake = _FakeClient('{"note": "Upgrade; no separate safe call.", "alternatives": ["demolib.not_checkable"]}')
+    monkeypatch.setattr(judge, "_client", lambda: (fake, "fake-model"))
+    h = harvest(CVE, use_cache=False, safe_alt=True)
+    assert h.safe_alternatives_from == "class default"
+    seed_dir, res = emit_v2.write(h, offline / "v2")
+    assert res["valid"], res["errors"]
+    p = SeedBundle.load(seed_dir).seed.provenance["sink.safe_alternatives"]
+    assert p.by == "auto" and "demolib.not_checkable" in p.source
