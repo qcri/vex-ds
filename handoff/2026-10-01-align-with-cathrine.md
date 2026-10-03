@@ -54,7 +54,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P3 | `sample.json` / `harness.json` / DB format | BLOCKING | PR #26, our D4 D13 | keep both changes; one rebuild after all merges | **Decided 2026-10-03: both (union)**; conflicts resolved as recorded; rebuild 3 seeds after all P's and merges, no RQ1 until then; format page at the end |
 | P4 | PoC: payload string vs `poc.py` script | SCHEMA | #20, #12, our D2 D15 D19 | `poc.yaml` keeps the interface only; PoC is a `[synth]` target | **Decided 2026-10-03: ours (A) + delete `poc.yaml`**; interface → `synth.yaml` `app.launch`; v2 = 4 files; defaults/ports later; needs Cathrine's agreement |
 | P5 | Canary vs watched directory | SCHEMA | #12, #20, our D5 D8 D12 | v2 `v_dyn` names probes / witness; SYNTH gets the effect line, never the canary | **Decided 2026-10-03: ours prevails on the design**; no per-seed canary, no leak rule; we take 4 from hers (import-name default, `require_library_reach: True` after making 7 seeds explicit, `do_POST`/`app.py` defaults, strict loading); we retire `fs_marker`; `canary_port` leaves the seed (global 9301 in `probes.yaml`), so the seed carries only `witness` |
-| P6 | Patched-version check | SCHEMA | #12, rework D4 | keep `fixed_version` as a fact; drop the check | |
+| P6 | Patched-version check | SCHEMA | #12, rework D4 | keep `fixed_version` as a fact; drop the check | **Decided 2026-10-03: A** (fact kept, check dropped; rework D4 stands) |
 | P7 | `sink_recipe` | SCHEMA | #12, #17, our D7 | optional in v2; decide after a transitive live run | |
 | P8 | Exact `fq_call` form | SCHEMA | #7, #17, our D19 | agree a convention; harvester / critic enforce it | |
 | P9 | `prompt_template` and dead placeholders | FOLLOW-UP | #12, #21, our D7 | agreed; harvester stops writing them | |
@@ -576,11 +576,28 @@ verify mostly disappear from the seed.
   probe in our terms).
 - **C.** Make it required. This reverses rework decision 4.
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Checked 2026-10-03.** After P4 (no `payload`), v2's check could only verify `sink_recipe`, whose
+future is P7. The other three v2 conditions (effect fires on `affected_version`,
+`library_reach_function` ran, the wrapper does not re-implement the sink) are already V_dyn's
+required effect probe, `library_reach` (attribution; default on per P5-3) and the app rule D10 /
+`app_audit`. Our attribution rests on the same PoC re-fired at every `not_affected` mutant and at
+the VCNP safe-alternative mutant. The harvester fills `fixed_version` from the advisories
+(`harvest/facts.py:196`, `emit_v2.py:86-87`). Our model has no such field; `VexStatus.fixed`
+exists (`spec/models.py:14`) but nothing produces it, and a comment (`spec/models.py:119-124`)
+plans a version-bump `fixed` mutation that is not built.
+
+**Decision (2026-10-03, Jawed).**
+- Outcome: ☒ ours prevails: she changes (option **A**).
+- Agreed: keep `library.fixed_version` in v2 as an `[auto]` **fact** (filled by the harvester,
+  usable for reports and a possible later `fixed` sample type). **Drop the patched-version check**
+  from v2's "Verification of LLM-written fields" (rework decision 4 stands). A `fixed` sample type
+  (version bump) was mentioned but is not part of this review.
+- Our action: none in code. Land the rework decision page (`wiki/decisions/2026-09-29-vdyn-rework.md`,
+  only on `claude/real-app-discovery`; P18) so decision 4 is citable on `main`.
+- Her action: in the #12 schema text, remove "the canary does not fire on `fixed_version`" and the
+  "enables the patched-version check" comment (`spec/v2.py:121`); keep the field and its
+  harvesting.
+- Done when: v2 and #12 no longer mention the patched-version check; `fixed_version` stays a fact.
 
 ---
 
@@ -940,8 +957,8 @@ before the 3-seed rebuild.
      `synth.yaml` as `app.launch` (v2 becomes 4 files); closing #20 with our branch.
    - P5: her agreement to remove v2's per-seed `canary` (and the "source of truth for SYNTH"
      wording; no port field either, the canary port is global), drop the literal-canary rule,
-     and derive `witness`
-     from the CWEs in the harvester.
+     and derive `witness` from the CWEs in the harvester.
+   - P6: her agreement to drop the patched-version check from v2 (keep `fixed_version` as a fact).
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
