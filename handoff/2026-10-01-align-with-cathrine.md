@@ -487,7 +487,23 @@ which decision 8 forbids, and would name a file that is no longer the required w
 - Our action:
   1. **Retire `fs_marker`** (kept only to compare old and new readings) and make the SSRF
      server's marker an internal fixed path, so `side_effect_path` leaves the seed. Before the
-     3-seed rebuild (P3).
+     3-seed rebuild (P3). **Order matters (checked 2026-10-03):** `fs_marker` is supporting
+     only, so retiring it changes no verdict. But the SSRF **required** probe depends on
+     `side_effect_path`: `CanaryHttpHitProbe(FileExistsProbe)` (`verify/probes/net.py:51`) starts
+     its canary server with that path (`:93`) and inherits the check that reads it
+     (`verify/probes/fs.py:27`). Removing the field first would make SSRF seeds (pyjwt)
+     unadmittable. Steps:
+     a. Give `CanaryHttpHitProbe` its own fixed marker path (override `_path()`, path as a
+        `probes.yaml` param) and pass it to `start_ssrf_canary`.
+     b. Remove `fs_marker` from `witness_supporting` (`probes.yaml:155-156`) and the catalogue;
+        keep the `FileExistsProbe` class as the SSRF probe's base.
+     c. Then remove `side_effect_path` from `VDynSpec` (`spec/models.py:188`), `harness.json`
+        (`store/progstore.py:243`) and the harvester.
+     d. Update the tests: `test_region_probe.py` (5, 123, 129-136, 172), `test_prompt_builder.py`
+        (65, 76), `test_program_db.py:152`, `test_imae_cnp_mutations.py:395`, `test_vdyn_probes.py`
+        (uses the name only); fix the `sandbox/docker.py:13` docstring.
+     e. Verify: `make test-slow` with fresh images, plus one SSRF seed (pyjwt) and one filesystem
+        seed live, since step a touches a required probe.
   2. **`library_reach_file` defaults to the library's import name**, so library reach is always
      measured unless a seed overrides it.
   3. **`require_library_reach` defaults to `True`.** **Caution:** 5 paper seeds and 2 test seeds
