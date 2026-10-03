@@ -51,7 +51,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 |---|---|---|---|---|---|
 | P1 | Exploit labels `kind` / `expected_effect` | BLOCKING | #19, PR #26, our D12 | adopt MITRE, CWE name only in the PoC prompt, no CAPEC | **Decided 2026-10-03: both, hers as is** (MITRE name + CAPEC); who/order open (Jawed to talk to Cathrine); verified via #22; code after the session |
 | P2 | `synth_transitive.py` deleted vs edited; stale code refs in issues | BLOCKING | PR #26, #16 #18 #20 #22 | she rebases onto ours; we update the issue refs | **Decided 2026-10-03: ours prevails** (`prompt.py` is the single builder; 7 issues to repoint); merge order / who / when open with P1 (b) |
-| P3 | `sample.json` / `harness.json` / DB format | BLOCKING | PR #26, our D4 D13 | keep both changes; one rebuild after all merges | |
+| P3 | `sample.json` / `harness.json` / DB format | BLOCKING | PR #26, our D4 D13 | keep both changes; one rebuild after all merges | **Decided 2026-10-03: both (union)**; conflicts resolved as recorded; rebuild 3 seeds after all P's and merges, no RQ1 until then; format page at the end |
 | P4 | PoC: payload string vs `poc.py` script | SCHEMA | #20, #12, our D2 D15 D19 | `poc.yaml` keeps the interface only; PoC is a `[synth]` target | |
 | P5 | Canary vs watched directory | SCHEMA | #12, #20, our D5 D8 D12 | v2 `v_dyn` names probes / witness; SYNTH gets the effect line, never the canary | |
 | P6 | Patched-version check | SCHEMA | #12, rework D4 | keep `fixed_version` as a fact; drop the check | |
@@ -293,11 +293,36 @@ with **rebuild**: decision 13 already requires one, so a single rebuild after al
 both formats. PR #25 (rq1 on the lineage layout) is compatible: it auto-merges with ours, and the
 trial merge passed.
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**The two conflict spots** (`git merge-tree` of `synth-targets` + `cwe-labels`, 2026-10-03):
+- `build/writer.py`, the `poc` block: ours `"kind": "script"`, `"payload_uri": _sha(poc_py)`,
+  `"expected_effect": …` vs hers `"kind": "http_request"`, `"payload_uri": _sha(poc_body)`.
+- `store/db.py`, the harness row: ours `f"poc.py") if poc_py is not None` + `harness["expected_effect"]`
+  vs hers `f"{progstore.POC_FILE}") if poc_body is not None` + `harness.get("expected_effect")`.
+
+No wiki page documents the `sample.json` fields today; each side describes its change only in its
+own decision page.
+
+**Decision (2026-10-03, Jawed).**
+- Outcome: ☒ both: the format is the union of the two sides' changes.
+- Agreed:
+  - Content: ours (`poc.kind: "script"`, `payload_uri` = hash of `poc.py`,
+    `evidence.v_dyn_runs[].probes`, `provenance.synth` map) plus hers (`cve.weaknesses`,
+    `cve.weakness_catalog`), and `expected_effect` removed per P1 (DB column kept, NULL).
+  - Conflict resolution: `writer.py` keeps our two lines and drops `expected_effect`; `db.py`
+    keeps our `poc.py` path line and her `harness.get("expected_effect")`.
+  - Datasets (#19's "migrate or rebuild"): **rebuild, only 3 seeds**, and only **after every P is
+    resolved and both sides' code is merged**. No migration script. No RQ1 numbers until then
+    (accepted); the paper's numbers are regenerated with `vexds report` after that rebuild.
+    Which 3 seeds: to choose at rebuild time.
+  - The format is not frozen: P4, P11 (`prompt_sha` in `provenance.synth`) and P13 (temperature in
+    `provenance.synth`) may still add to it. A single wiki page describing every `sample.json` field
+    and who adds it (`wiki/concepts/sample-format.md`) is written **at the end of the session**,
+    after those points.
+- Our action: resolve the two conflict spots as above (in whichever merge P1 (b) / P2 settle);
+  write the format page at the end; run the 3-seed rebuild after all merges.
+- Her action: none beyond P1; answer #19's open task with "rebuild, 3 seeds, after the merges".
+- Done when: both changes are on `main`; the 3-seed rebuild has produced samples in the merged
+  format; the format page exists.
 
 ---
 
@@ -722,7 +747,8 @@ is wired into `vexds build`. MCP stdio stays a separate item under #5.
 5. PR #26 rebased onto 3, with P1 applied in `prompt.py` (P2).
 6. PR #29 rebased, with P10 applied.
 7. PR #24 (issue 9).
-8. One rebuild of `datasets/paper10*` (P3, decision 13).
+8. A rebuild of 3 seeds, once every P is resolved and merged (P3, decision 13); then the
+   `sample.json` format page and the paper numbers.
 
 ## Next steps
 
