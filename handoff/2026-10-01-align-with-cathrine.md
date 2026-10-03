@@ -1,6 +1,6 @@
 ---
 topic: align Jawed's synth-targets work with Cathrine's harvester / schema v2 / MITRE-label work
-status: open
+status: in-progress
 owner: claude (for jkhelif)
 created: 2026-10-01
 branch: claude/align-with-cathrine
@@ -49,7 +49,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 
 | # | Subject | Severity | Refs | Recommendation (short) | Outcome |
 |---|---|---|---|---|---|
-| P1 | Exploit labels `kind` / `expected_effect` | BLOCKING | #19, PR #26, our D12 | adopt MITRE, CWE name only in the PoC prompt, no CAPEC | |
+| P1 | Exploit labels `kind` / `expected_effect` | BLOCKING | #19, PR #26, our D12 | adopt MITRE, CWE name only in the PoC prompt, no CAPEC | **Decided 2026-10-03: both, hers as is** (MITRE name + CAPEC); who/order open (Jawed to talk to Cathrine); verified via #22; code after the session |
 | P2 | `synth_transitive.py` deleted vs edited; stale code refs in issues | BLOCKING | PR #26, #16 #18 #20 #22 | she rebases onto ours; we update the issue refs | |
 | P3 | `sample.json` / `harness.json` / DB format | BLOCKING | PR #26, our D4 D13 | keep both changes; one rebuild after all merges | |
 | P4 | PoC: payload string vs `poc.py` script | SCHEMA | #20, #12, our D2 D15 D19 | `poc.yaml` keeps the interface only; PoC is a `[synth]` target | |
@@ -142,9 +142,11 @@ silently lost, because it lives in the deleted file.
    the concrete effect ("a new file is created inside `/tmp/vexds_watch/`", "an HTTP request to
    `http://127.0.0.1:{canary_port}/`"). It comes from the verifier, so it is right by construction.
    `expected_effect` adds little beyond it.
-2. `kind` carries the technique. That matters for the 3 template seeds: "template injection" is
+2. `kind` carries the technique. That matters for the template seeds: "template injection" is
    more precise than MITRE's "Code Injection". The loss comes from #10 (CWE-94 instead of the
-   advisories' CWE-1336), not from MITRE.
+   advisories' CWE-1336), not from MITRE. *Corrected 2026-10-03:* #10 concerns **2** seeds, banks
+   and giskard-agents (CWE-1336 in NVD and GHSA). ai-prompter has no CWE in any public database
+   (only Aikido's advisory), so it stays CWE-94 unless that advisory lists 1336.
 3. CAPEC is noisy for prompting: CWE-78's first pattern is "...through SQL Injection". MITRE's CWE-502
    consequences do not mention code execution.
 4. Her issue says "nothing downstream acted on them". True on `main`; on our branch the PoC prompt
@@ -155,7 +157,8 @@ silently lost, because it lives in the deleted file.
   the sample labels. Cost: an unsourced vocabulary stays, and her v2 and harvester must carry it.
 - **B. Adopt hers, adapted (recommended).** Drop `kind` and `expected_effect` everywhere. Our PoC
   prompt line becomes the **MITRE CWE name only** (catch-all CWEs left out, **no CAPEC**). CAPEC and
-  consequences go only into `sample.json`. Fix #10 for the 3 template seeds (CWE-94 -> CWE-1336).
+  consequences go only into `sample.json`. Fix #10 for banks and giskard-agents (CWE-94 ->
+  CWE-1336).
 - **C. Adopt hers as is**, CAPEC included in the prompt.
 
 **Recommendation: B**, then re-run the 3 live-run seeds with the new line before the merge counts
@@ -167,13 +170,54 @@ as verified. That closes #19's open task "check on a real build" without waiting
   `.get(...)`; `models.py:74` (and `kind`) removed; regenerate 22 golden PoC prompts; a note in
   decision 12 that P1 supersedes it; a wiki log entry.
 - Hers: drop the `synth_transitive.py` hunk; take CAPEC out of the prompt helper; keep the sample
-  labels; #10 for the 3 template seeds (seed CWE change, her issue).
+  labels; #10 for banks and giskard-agents (seed CWE change, her issue).
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Checked 2026-10-03: verifiers are not affected by P1.** The probe menu
+(`verify/probes/registry.py` `_select`, `effect_for`) reads only `verification.v_dyn.*` (`witness`,
+`require_library_reach`, `canary_port`) and `resources/probes.yaml`. No file under `verify/`,
+`probes.yaml` or `sandbox/` reads `kind`, `expected_effect`, `cwe` or `category`, and none of
+Cathrine's branches changes those files. Scored generators never see `sample.json` or
+`harness.json` (contamination denylist, `evaluate/generators/nat/layout.py:76`).
+
+**But #10 does touch a verifier map.** `verify/boundary.py:24` maps CWE-94 to V_stat's `ssti`
+CodeQL query, and `resources/cwe_categories.yaml` has no CWE-1336. Moving banks and giskard-agents to
+CWE-1336 needs `"CWE-1336": "ssti"` in `boundary.py` and CWE-1336 under `taint_style` in
+`cwe_categories.yaml` in the same change, or V_stat loses its query for those seeds.
+
+**Decision (2026-10-03, Jawed).**
+- Outcome: ☒ both (option **C**: adopt hers as is)
+- Agreed:
+  - (decision) Drop `exploit.kind` and `expected_effect` from the seed model and from every output
+    (`sample.json`, `harness.json`, DB column NULL for new runs), as in #26.
+  - (a) The PoC prompt line is **her line as is**: `Weakness:` MITRE CWE name **plus up to 3 CAPEC
+    patterns**, catch-all CWEs left out. CAPEC noise (e.g. CAPEC-108 for CWE-78) accepted.
+  - (b) **Open.** Who makes the change and the merge order are not decided yet; Jawed will talk to
+    Cathrine. The options are: ours first and she rebases #26 / we copy her `spec/cwe.py` and
+    `cwe_catalog.json` into our branch and do it all / hers first and we rebase.
+  - (c) **No live run now** for this change: the temperature experiment (#22) covers the new
+    prompt line, as Cathrine proposed.
+  - Code changes happen **after the review session**, in one pass with P3-P5, which touch the same
+    files.
+- Our action (whoever types it, per b), on the `synth-targets` code:
+  1. `build/prompt.py:286`: `Vulnerability class: {kind} -> {expected_effect}` becomes
+     `Weakness: {_weakness_line(seed.cve.cwe)}`, the helper from #26 moved out of
+     `synth_transitive.py` (into `spec/cwe.py`).
+  2. `spec/models.py:73-74`: remove `kind` and `expected_effect`.
+  3. `build/writer.py:201`: remove `poc.expected_effect`.
+  4. `store/progstore.py:244`: remove `expected_effect` from `harness.json`.
+  5. `store/db.py:431`: `harness.get("expected_effect")`.
+  6. `tests/fixtures/golden_prompts/*.poc.txt` (22 files) and `MANIFEST.json`: regenerate.
+  7. `tests/unit/test_prompt_builder.py:136`: assert the `Weakness:` line instead.
+  8. `tests/unit/test_imae_cnp_mutations.py:386`: drop `expected_effect` from its test seed.
+  9. `tests/fixtures/seeds/` (5 files): remove the two lines (already in #26).
+  10. Wiki: note in decision 12 of `wiki/decisions/2026-09-30-synth-targets.md` that P1 replaces
+      it; a `wiki/log.md` entry.
+- Her action: per (b), either rebase #26 onto our merge (drop the `synth_transitive.py` hunk, port
+  the line into `prompt.py`, keep both sides in `writer.py` / `db.py`) or provide the helper for
+  us to use. #10 for banks and giskard-agents, including the `boundary.py` and
+  `cwe_categories.yaml` entries above. Check the prompt change in #22.
+- Done when: (b) is decided; the 10 changes above are in; the offline suite and `make test-slow`
+  pass; #22 reports on the new line; #19 closed.
 
 ---
 
