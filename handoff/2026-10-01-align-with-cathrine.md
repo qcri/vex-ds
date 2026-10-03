@@ -50,7 +50,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | # | Subject | Severity | Refs | Recommendation (short) | Outcome |
 |---|---|---|---|---|---|
 | P1 | Exploit labels `kind` / `expected_effect` | BLOCKING | #19, PR #26, our D12 | adopt MITRE, CWE name only in the PoC prompt, no CAPEC | **Decided 2026-10-03: both, hers as is** (MITRE name + CAPEC); who/order open (Jawed to talk to Cathrine); verified via #22; code after the session |
-| P2 | `synth_transitive.py` deleted vs edited; stale code refs in issues | BLOCKING | PR #26, #16 #18 #20 #22 | she rebases onto ours; we update the issue refs | |
+| P2 | `synth_transitive.py` deleted vs edited; stale code refs in issues | BLOCKING | PR #26, #16 #18 #20 #22 | she rebases onto ours; we update the issue refs | **Decided 2026-10-03: ours prevails** (`prompt.py` is the single builder; 7 issues to repoint); merge order / who / when open with P1 (b) |
 | P3 | `sample.json` / `harness.json` / DB format | BLOCKING | PR #26, our D4 D13 | keep both changes; one rebuild after all merges | |
 | P4 | PoC: payload string vs `poc.py` script | SCHEMA | #20, #12, our D2 D15 D19 | `poc.yaml` keeps the interface only; PoC is a `[synth]` target | |
 | P5 | Canary vs watched directory | SCHEMA | #12, #20, our D5 D8 D12 | v2 `v_dyn` names probes / witness; SYNTH gets the effect line, never the canary | |
@@ -223,7 +223,7 @@ CWE-1336 needs `"CWE-1336": "ssti"` in `boundary.py` and CWE-1336 under `taint_s
 
 ## P2 · `synth_transitive.py` deleted vs edited; stale code references in issues · BLOCKING
 
-**Refs.** PR #26; issues #16, #18, #20, #22.
+**Refs.** PR #26; issues #8, #11, #16, #18, #20, #21, #22 (full scan of open issues, 2026-10-03).
 
 **Ours.** `src/vexds/build/synth_transitive.py` deleted, along with `synth.run_synth`,
 `_build_messages`, `SynthOutput`, `_run_poc_builder` and `PocBuilderError` (archived handoff, "old
@@ -237,7 +237,15 @@ code" row). One builder for both arms: `src/vexds/build/prompt.py`; the backend 
 | #16 | `build/synth.py`, `build/synth_transitive.py` (prompts use `category`) | `build/prompt.py`, which does not read `category` |
 | #18 | pass the note to `build/synth_transitive.py:122` | `build/prompt.py:171-186` `_target_facts` (see P10) |
 | #20 | `synth_transitive.py:96`, `synth.py:280` (`poc_builder`), `verify/dyn.py:410-425` | replaced: `verify/dyn.py:576` `_run_poc_payload`, `:688` `_run_poc_client`; see P4 |
-| #22 | `synth_transitive.py:195`, `synth.py:345` (no temperature on Foundry) | `build/synth.py:327` (OpenAI path sets 0.2; see P13) |
+| #22 | `synth_transitive.py:195`, `synth.py:345` (no temperature on Foundry) | `build/synth.py:319` (Foundry, still none) and `:327` (OpenAI, 0.2); see P13 |
+| #8 | `verify/dyn.py:584-585` (not_affected admitted if it ran without the effect) | still true; now `_probe_verdict`, `verify/dyn.py:71-100` (line moved) |
+| #11 | `build/run.py:686-691` (CNP mutant only rewrites the workdir) | still true; now `build/run.py:788-793` (line moved) |
+| #21 | prompts in `synth.py` / `synth_transitive.py`; ids `rho_syn_v1`, `rho_syn_transitive_v1` | one builder `build/prompt.py`; ids `rho_app_v1` / `rho_poc_v1` (`build/synth.py:173`) (renamed) |
+
+Not affected: #4 (`writer.py:49` unchanged); #7, #12, #17 name `sink_recipe` / `prompt_template` as
+design questions, not code lines (P7, P9). These references are **correct today**, because they
+describe `main`; they become wrong only when `synth-targets` merges. P2 fixes the pointers only;
+what the changes mean for #16, #18, #20 and #22 is decided at P15, P10, P4 and P13.
 
 **Options.** A. Merge ours first; she rebases #26 and ports her change into `prompt.py`.
 B. Her #26 first; we re-apply our deletion and port her line while rebasing `synth-targets`.
@@ -246,11 +254,19 @@ B. Her #26 first; we re-apply our deletion and port her line while rebasing `syn
 build yet. After our merge, we edit the four issue texts (or comment) with the new locations,
 since we know the new code.
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Decision (2026-10-03, Jawed).**
+- Outcome: ☒ **ours prevails**: she changes. How and when are open.
+- Agreed: `synth_transitive.py` stays deleted. `build/prompt.py` is the single prompt builder, so
+  any prompt change from Cathrine's side (#26's line from P1, #18's note from P10) lands there.
+  The issue references in the table above are updated to the new code.
+- **Open, together with P1 (b):** the merge order (ours first and she rebases #26, or another
+  order), who updates the 7 issue texts, when (after our merge, when the references actually
+  become wrong) and how (a comment per issue, or edits to the body). Jawed will settle this with
+  Cathrine.
+- Our action: none decided yet beyond the above; depends on the open part.
+- Her action: none decided yet beyond the above; depends on the open part.
+- Done when: the merge order is agreed; `synth_transitive.py` is not reintroduced by any merge; the
+  7 issues point at the new code.
 
 ---
 
@@ -711,6 +727,9 @@ is wired into `vexds build`. MCP stdio stays a separate item under #5.
 ## Next steps
 
 1. Review session: go through P1-P18 and fill in every Decision block and the summary table.
+   **To settle with Cathrine** (collected as we go):
+   - P1 (b) + P2: merge order (ours first and she rebases #26?), who ports the MITRE line into
+     `prompt.py`, who updates the 7 issue texts and when.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
