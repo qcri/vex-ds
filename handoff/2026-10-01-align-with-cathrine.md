@@ -53,7 +53,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P2 | `synth_transitive.py` deleted vs edited; stale code refs in issues | BLOCKING | PR #26, #16 #18 #20 #22 | she rebases onto ours; we update the issue refs | **Decided 2026-10-03: ours prevails** (`prompt.py` is the single builder; 7 issues to repoint); merge order / who / when open with P1 (b) |
 | P3 | `sample.json` / `harness.json` / DB format | BLOCKING | PR #26, our D4 D13 | keep both changes; one rebuild after all merges | **Decided 2026-10-03: both (union)**; conflicts resolved as recorded; rebuild 3 seeds after all P's and merges, no RQ1 until then; format page at the end |
 | P4 | PoC: payload string vs `poc.py` script | SCHEMA | #20, #12, our D2 D15 D19 | `poc.yaml` keeps the interface only; PoC is a `[synth]` target | **Decided 2026-10-03: ours (A) + delete `poc.yaml`**; interface → `synth.yaml` `app.launch`; v2 = 4 files; defaults/ports later; needs Cathrine's agreement |
-| P5 | Canary vs watched directory | SCHEMA | #12, #20, our D5 D8 D12 | v2 `v_dyn` names probes / witness; SYNTH gets the effect line, never the canary | |
+| P5 | Canary vs watched directory | SCHEMA | #12, #20, our D5 D8 D12 | v2 `v_dyn` names probes / witness; SYNTH gets the effect line, never the canary | **Decided 2026-10-03: ours prevails on the design**; no per-seed canary, no leak rule; we take 4 from hers (import-name default, `require_library_reach: True` after making 7 seeds explicit, `do_POST`/`app.py` defaults, strict loading); we retire `fs_marker` |
 | P6 | Patched-version check | SCHEMA | #12, rework D4 | keep `fixed_version` as a fact; drop the check | |
 | P7 | `sink_recipe` | SCHEMA | #12, #17, our D7 | optional in v2; decide after a transitive live run | |
 | P8 | Exact `fq_call` form | SCHEMA | #7, #17, our D19 | agree a convention; harvester / critic enforce it | |
@@ -85,8 +85,9 @@ PoC-script rule (agreed), **F2** record the PoC mode in `sample.json`, **F3** CL
 - LLM outputs carry their prompt and model (v2 `provenance`; our `provenance.synth` map).
 - Disclosure date = the earliest public record across sources (issue 9 and the harvester agree,
   e.g. banks 2026-05-08 from GHSA, 18 days before NVD).
-- No literal canary path in the seed / synth / PoC files (v2 `SeedBundle._cross_file`,
-  `spec/v2.py:332-335`; our decision 8 says the same for the prompt).
+- The checked path must not reach SYNTH (our decision 8; v2's intent behind its literal-canary
+  rule, `spec/v2.py:332-335`). *P5 (2026-10-03): the rule itself is dropped, because the new seed
+  holds no checked path.*
 - `category` is not used by our prompt builder (`build/prompt.py` never reads `seed.category`), so
   #16 does not touch synthesis.
 
@@ -462,11 +463,48 @@ which decision 8 forbids, and would name a file that is no longer the required w
 
 **Recommendation: A.** The harvester's default becomes "no canary needed for filesystem seeds".
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+**What we have, what hers has, what we take** (checked 2026-10-03):
+
+| Concept | Ours | Hers (v2) | Take from hers? |
+|---|---|---|---|
+| kind of effect | `v_dyn.witness` | `v_dyn.witness`, same values (`v2.py:262`) | same |
+| where the fs check looks | global `/tmp/vexds_watch/` (`probes.yaml:52`) | per-seed `canary` path (`v2.py:261`) | no |
+| SSRF | `v_dyn.canary_port` (9302 in both SSRF seeds; default 9301 in `probes.yaml`) | no port; the harvester writes a file path even for SSRF (`emit_v2.py:140`) | no (she adopts `canary_port`) |
+| what SYNTH is told | the effect line only (`registry.py:157` `effect_for`) | the canary (#12 text) | no |
+| named marker | `side_effect_path`: only the recorded-only `fs_marker` (`fs.py:27`) and the SSRF server's marker (`net.py:93`) | `canary`, required | no |
+| no checked path in other files | prompt side only (decision 8) | schema rule `v2.py:332-335` | **no**: the new seed holds no checked path to protect, and the PoC is told the directory and the port anyway; decision 8 hides the mechanism, which is never in a seed |
+| library-reach file | optional; missing = "not measured" | default = the library's import name (`v2.py:349-350`) | **yes** |
+| `require_library_reach` default | `False` | `True` (`v2.py:267`) | **yes** (see the caution below) |
+| entry function / file | `location_function_name` / `_filename_substring` required | defaults `do_POST` / `app.py` (`v2.py:265-266`) | **yes** |
+| unknown keys | silently ignored | `_Strict`: fail to load | **yes**, with the seed-file split |
+
+**Decision (2026-10-03, Jawed).**
+- Outcome: ☒ both: **ours prevails on the design**; we take 4 items from hers.
+- Agreed (design): the seed says *which kind* of effect (`witness`, plus `canary_port` for SSRF);
+  the probe catalogue says how to check it (the global watched directory for filesystem); SYNTH
+  only ever receives the probe's effect line, never a canary. No per-seed canary path in v2. No
+  "no literal canary" load rule: nothing in the new seed needs protecting.
 - Our action:
-- Her action:
-- Done when:
+  1. **Retire `fs_marker`** (kept only to compare old and new readings) and make the SSRF
+     server's marker an internal fixed path, so `side_effect_path` leaves the seed. Before the
+     3-seed rebuild (P3).
+  2. **`library_reach_file` defaults to the library's import name**, so library reach is always
+     measured unless a seed overrides it.
+  3. **`require_library_reach` defaults to `True`.** **Caution:** 5 paper seeds and 2 test seeds
+     omit the field and rely on today's `False` (`paper10-direct`: pyjwt, pyyaml, utcp-cli;
+     `paper10`: pyyaml and utcp-cli transitive; `tests/fixtures/seeds/`: pyyaml and pyyaml
+     transitive). Write `require_library_reach: false` into them **before** flipping the default,
+     or their admissions change silently.
+  4. **Entry function / file default to `do_POST` / `app.py`**; seeds that point elsewhere
+     (pyyaml: `load` in `yaml/__init__.py`) keep setting them.
+  5. **Strict loading** (unknown keys fail) with the seed-file split.
+- Her action: in `spec/v2.py` `VDyn`, remove `canary` and add `canary_port` (optional, SSRF only);
+  remove the cross-file literal-canary rule (`v2.py:332-335`) and the "source of truth for SYNTH"
+  wording in #12; in the harvester, derive `witness` from the CWEs (CWE-918 → `ssrf_canary`;
+  `facts.py:79` uses the internal `kind`, which P1 drops) and stop writing a canary path
+  (`DEFAULT_CANARY`, `facts.py:26`; `emit_v2.py:140`, `emit_legacy.py:139`).
+- Done when: v2 `VDyn` has no `canary`; no seed carries `side_effect_path`; the 4 defaults are in
+  our model with the 7 seeds made explicit; the offline suite and `make test-slow` pass.
 
 ---
 
@@ -860,6 +898,9 @@ before the 3-seed rebuild.
      `prompt.py`, who updates the 7 issue texts and when.
    - P4: her agreement to drop `payload` and **delete `poc.yaml`**, moving the interface into
      `synth.yaml` as `app.launch` (v2 becomes 4 files); closing #20 with our branch.
+   - P5: her agreement to remove v2's per-seed `canary` (and the "source of truth for SYNTH"
+     wording), add `canary_port` for SSRF, drop the literal-canary rule, and derive `witness`
+     from the CWEs in the harvester.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
