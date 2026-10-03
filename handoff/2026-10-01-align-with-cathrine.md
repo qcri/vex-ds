@@ -52,7 +52,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P1 | Exploit labels `kind` / `expected_effect` | BLOCKING | #19, PR #26, our D12 | adopt MITRE, CWE name only in the PoC prompt, no CAPEC | **Decided 2026-10-03: both, hers as is** (MITRE name + CAPEC); who/order open (Jawed to talk to Cathrine); verified via #22; code after the session |
 | P2 | `synth_transitive.py` deleted vs edited; stale code refs in issues | BLOCKING | PR #26, #16 #18 #20 #22 | she rebases onto ours; we update the issue refs | **Decided 2026-10-03: ours prevails** (`prompt.py` is the single builder; 7 issues to repoint); merge order / who / when open with P1 (b) |
 | P3 | `sample.json` / `harness.json` / DB format | BLOCKING | PR #26, our D4 D13 | keep both changes; one rebuild after all merges | **Decided 2026-10-03: both (union)**; conflicts resolved as recorded; rebuild 3 seeds after all P's and merges, no RQ1 until then; format page at the end |
-| P4 | PoC: payload string vs `poc.py` script | SCHEMA | #20, #12, our D2 D15 D19 | `poc.yaml` keeps the interface only; PoC is a `[synth]` target | |
+| P4 | PoC: payload string vs `poc.py` script | SCHEMA | #20, #12, our D2 D15 D19 | `poc.yaml` keeps the interface only; PoC is a `[synth]` target | **Decided 2026-10-03: ours (A) + delete `poc.yaml`**; interface → `synth.yaml` `app.launch`; v2 = 4 files; defaults/ports later; needs Cathrine's agreement |
 | P5 | Canary vs watched directory | SCHEMA | #12, #20, our D5 D8 D12 | v2 `v_dyn` names probes / witness; SYNTH gets the effect line, never the canary | |
 | P6 | Patched-version check | SCHEMA | #12, rework D4 | keep `fixed_version` as a fact; drop the check | |
 | P7 | `sink_recipe` | SCHEMA | #12, #17, our D7 | optional in v2; decide after a transitive live run | |
@@ -374,11 +374,51 @@ seed field (#20 / v2).
 **Recommendation: A.** It also covers #5 (provided apps): the PoC target already takes an existing
 app as input (decision 1), so a provided app needs only the PoC call.
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Where the interface fields live and who reads them** (checked 2026-10-03; ours at `ce5426a`,
+hers at `c07b6b4`):
+
+| Field | Ours (`spec/models.py`) | Hers (`spec/v2.py`) | SYNTH (`build/prompt.py`) | V_dyn (`verify/dyn.py`) | `progstore.py` | Harvester writes |
+|---|---|---|---|---|---|---|
+| transport | `:156` `synth.poc.transport` | `:237` `poc.yaml` | `:150`, `:196`, `:255` | `:409`, `:665`, `:786` | — | v2 `http` |
+| port | `:175` `synth.expected_port` | `:227` `http.port` | `:153`, `:168`, `:200` | `:413`, `:860`, `:877`, `:944` | `:235` | 8000 |
+| method | `:157` | `:228` | `:154` | `:410` | — | POST |
+| path | `:158` (default `/parse`) | `:229` (default `/`) | `:154` | `:411` | — | legacy `/parse`, v2 `/` |
+| content type | `:159` (default `application/x-yaml`) | `:230` (default `text/plain`) | `:154` | `:412` | — | `text/plain` |
+| argv template | `:164` | `:239` | `:160`, `:163` | `:676`, `:682` | — | — |
+| env var | `:165` | `:240` | `:164`, `:167` | `:683-684` | — | — |
+| start command | `:174` `synth.expected_entrypoint` | `:211` `synth.yaml entrypoint` | — | — | `:232` | `python app.py` |
+
+No field is stored twice on either side, and the two sides match field for field. Once `payload`
+goes, everything left in `poc.yaml` describes how the **app** is started and reached. Our own
+`wiki/suggestions/poc-form.md` §B already splits it that way (`app.launch` = property of the app;
+`poc.py` = property of the exploit), and `verify/dyn.py:399` `_delivery_declaration()` is the one
+V_dyn accessor written to switch to `app.launch` when it exists. The `runnable` probe
+(`verify/probes/generic.py:20-31`) is waiting on the same block to become transport-independent.
+It also answers #12's open item "a concrete reason to keep `http.port` / `path` in the seed": SYNTH
+must tell the app what to expose before the app exists (decision 3), so it is a construction input,
+not a verifier-only setting.
+
+**Decision (2026-10-03, Jawed).**
+- Outcome: ☒ ours prevails: she changes (schema v2).
+- Agreed:
+  - Option **A**: no exploit in the seed. The PoC is a `[synth]` output (`poc.py`, client or
+    builder per decision 15); `payload`, its `[llm]` tag and the `{canary}` rule leave v2.
+    `canonical_payload` leaves the current model with the seed-file split.
+  - **`poc.yaml` is deleted.** The interface (transport, port, method, path, content type,
+    argv template, env var, start command) moves into `synth.yaml` as an **`app.launch`** block.
+    Schema v2 becomes 4 files: `seed.yaml`, `synth.yaml`, `verification.yaml`, `mutation.yaml`.
+  - #20 is closed by our branch, noting that the fixed-body path was removed on purpose (phase C).
+- Not decided (later): one documented set of defaults (path, content type; they differ today:
+  ours `/parse` + `application/x-yaml`, hers `/` + `text/plain`), and per-seed ports (the paper
+  seeds use 8200-8236; the harvester always writes 8000).
+- Our action: none for P4 in our code (it already works this way). When v2 is wired into
+  `vexds build`, `_delivery_declaration()` and `poc_role()` read `synth.app.launch` instead of
+  `synth.poc.*`. Comment on #20 when our branch merges.
+- Her action: in `spec/v2.py` remove `PocFile` (and `poc` from `FILES` and `SeedBundle`), add
+  `app.launch` to `SynthFile` with the transport rules moved over; in `harvest/emit_v2.py` stop
+  writing `poc.yaml` (no `payload`, nothing unverified); update the #12 schema text (section 3,
+  rule 3, the file list) and close or rewrite #20.
+- Done when: v2 loads 4 files with `app.launch`; no `payload` / `{canary}` rule remains; #20 closed.
 
 ---
 
@@ -756,6 +796,8 @@ is wired into `vexds build`. MCP stdio stays a separate item under #5.
    **To settle with Cathrine** (collected as we go):
    - P1 (b) + P2: merge order (ours first and she rebases #26?), who ports the MITRE line into
      `prompt.py`, who updates the 7 issue texts and when.
+   - P4: her agreement to drop `payload` and **delete `poc.yaml`**, moving the interface into
+     `synth.yaml` as `app.launch` (v2 becomes 4 files); closing #20 with our branch.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
