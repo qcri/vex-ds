@@ -68,6 +68,10 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P17 | Provided apps and transports | FOLLOW-UP | #5, #12 | v2 `consumer: provided` fits our PoC target; MCP stdio open | |
 | P18 | Wiki, handoffs, branches | HOUSEKEEPING | | list below | |
 
+Our own follow-ups found during the review (not differences with Cathrine): **F1** one shared
+PoC-script rule (agreed), **F2** record the PoC mode in `sample.json`, **F3** CLI-mode coverage. See
+"Our own follow-ups" near the end.
+
 ## Where we already agree (confirm in one pass)
 
 - No per-seed prompt template: SYNTH builds the prompt from structured fields (#12 requirement;
@@ -776,6 +780,64 @@ is wired into `vexds build`. MCP stdio stays a separate item under #5.
 - Done when:
 
 ---
+
+## Our own follow-ups (found during the review; not differences with Cathrine)
+
+Found while checking P4 on 2026-10-03 (`claude/synth-targets` at `ce5426a`). They are fixes to
+our own code, done on our side whatever Cathrine decides.
+
+### F1 · One shared rule for what the PoC script itself may do · agreed 2026-10-03
+
+**Problem.** The PoC audit (decision 16; `verify/dyn.py:425-500`, the `_POC_AUDIT_RUNNER`) applies
+to **both** roles and rejects a script that starts a process (`subprocess`, `os.system`, `fork`,
+`exec`, `spawn`), writes **any** file (temp files included) or creates / renames / removes / copies
+one, loads native code (`ctypes.dlopen`), or reads the app's source. Network, reading other
+files and printing are never flagged. But the prompt tells each role only part of this:
+
+| The audit flags | Client told? | Builder told? |
+|---|---|---|
+| starting a process | yes (`prompt.py:85`, client-only rule) | **no** |
+| writing any file, mkdir, … | partly ("must not create the exploit's effect itself"; a temp file is not the effect but is flagged) | **no** |
+| reading the app's source | yes (`prompt.py:89`, shared) | yes |
+| loading native code | no | **no** |
+
+This is what remains of the decision-19 bug. The old shared no-spawn rule made the stdin builder
+avoid `os.system` even *inside its payload*, so it fell back to `os.makedirs` (a directory, not a
+file), and `fs_region` rejected 15/15. Making the rule client-only fixed that, but left the
+builder untold about limits the audit still enforces on it.
+
+**Fix (wording agreed by Jawed).** Replace the client-only rule at `prompt.py:85` with one `POC`
+(shared) rule that separates the script's own actions from the payload's content:
+
+> Your script may compute anything in memory, read files, use the network (client) and print.
+> It must not itself write files, create directories, start processes or load native code. The
+> payload you build may CONTAIN commands; your script must never RUN them.
+
+**Work.** `build/prompt.py` `RULES` (replace `:85`, keep the other client rules); regenerate the
+golden PoC prompts (`tests/fixtures/golden_prompts/*.poc.txt` + `MANIFEST.json`); a prompt-builder
+test that both roles receive the rule; re-run the stdin builder and one http client live (the
+decision-19 seeds) to confirm nothing regresses. Optional: rename the `poc_client` probe (it now
+audits builders too), e.g. to `poc_audit`. That touches `resources/probes.yaml`,
+`verify/probes/registry.py` and the stored probe names, so decide before the 3-seed rebuild (P3).
+
+### F2 · Record the PoC mode in `sample.json`
+
+**Problem.** `poc.kind` is `"script"` for both roles. Whether a sample's PoC was a client (http)
+or a builder (stdin / argv / file / env) appears only inside the `runnable` probe's detail
+(`transport: http | cli`).
+
+**Fix.** Add `role` and `transport` to the `poc` block in `build/writer.py`, from `poc_role()`
+and the transport field (`app.launch` after P4). Belongs with the P3 format page and must land
+before the 3-seed rebuild.
+
+### F3 · Coverage of the CLI modes
+
+**Problem.** Seeds per transport: 23 http, 1 stdin, 1 file (both test fixtures). `argv` alone and
+`env` have no seed and no Docker test, only the pure placement test
+(`tests/unit/test_cli_placement.py`). The live run covered 2 http clients and 1 stdin builder.
+
+**Fix.** Add one `argv` and one `env` fixture seed (e.g. PyYAML variants like the existing
+`pyyaml_cli_*`) and a Docker test for each in `tests/integration/test_cli_transport.py`.
 
 ## Proposed merge order (confirm after P1-P3)
 
