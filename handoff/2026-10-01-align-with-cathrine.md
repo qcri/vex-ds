@@ -177,7 +177,7 @@ as verified. That closes #19's open task "check on a real build" without waiting
 `require_library_reach`, `canary_port`) and `resources/probes.yaml`. No file under `verify/`,
 `probes.yaml` or `sandbox/` reads `kind`, `expected_effect`, `cwe` or `category`, and none of
 Cathrine's branches changes those files. Scored generators never see `sample.json` or
-`harness.json` (contamination denylist, `evaluate/generators/nat/layout.py:76`).
+`harness.json` (contamination denylist, `evaluate/generators/nat/layout.py:78`).
 
 **But #10 does touch a verifier map.** `verify/boundary.py:24` maps CWE-94 to V_stat's `ssti`
 CodeQL query, and `resources/cwe_categories.yaml` has no CWE-1336. Moving banks and giskard-agents to
