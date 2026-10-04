@@ -64,7 +64,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P13 | Temperature | FOLLOW-UP | #22 | add a temperature option to the new `synth.py` | **Decided 2026-10-04: A**, one setting for both backends, recorded in `provenance.synth`; default unchanged for now; experiment later |
 | P14 | Disclosure date: three field names | FOLLOW-UP | #9, PR #24, PR #27 | harvester writes `cve.date` too; `advisory.disclosed` in v2 (not chosen) | **Decided 2026-10-04: we adopt her fields** (`cve.disclosed`, `disclosed_by`, `dates`), retire `cve.date`; report reads `cve.disclosed`; best inside PR #24 |
 | P15 | Category, mutation profiles, `_REGISTRY` | FOLLOW-UP | #16, #13 | no prompt conflict; keep `_REGISTRY` importable in the #13 split | **Decided 2026-10-04: adopt her mutation profiles (#16), mutation rework accepted; guard: no change to synthesis** (golden test); order with #13 open |
-| P16 | Running untrusted code: resolve and PoC | FOLLOW-UP | #28, #20 | ours already in the sandbox; #28 reuses `ensure_cve_image` | |
+| P16 | Running untrusted code: resolve and PoC | FOLLOW-UP | #28, #20 | ours already in the sandbox; #28 reuses `ensure_cve_image` | **Decided 2026-10-04: A**, #28 reuses our sandbox; the P7 recipe check runs there too; shared helper optional |
 | P17 | Provided apps and transports | FOLLOW-UP | #5, #12 | v2 `consumer: provided` fits our PoC target; MCP stdio open | |
 | P18 | Wiki, handoffs, branches | HOUSEKEEPING | | list below | |
 
@@ -1033,11 +1033,25 @@ imports the vulnerable library on the host (`harvest/resolve.py:312` `venv_for`)
 **Recommendation.** No conflict. Note in #20 that its trust concern is fixed by our branch. #28
 should run its probes the way our PoC runner does (`--network none`, non-root, time limit).
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Checked 2026-10-04.** Ours: model-written code (app, `poc.py`) runs in a fresh per-CVE container
+via `run_verify_container` (`sandbox/docker.py:308`: `--network none` by default `:313`/`:330`,
+`--memory`, `--pids-limit 512` `:331`, private `/tmp`, `--rm`); our branch changed one docstring
+line in `sandbox/docker.py`. Hers: `harvest/resolve.py` `venv_for` pip-installs the vulnerable
+version into a host venv and `_probe` runs `python -c …` against it on the host. New link: P7's
+"verified by running" recipe check fires the exploit, so it carries more risk than `--resolve`.
+
+**Decision (2026-10-04, Jawed).**
+- Outcome: ☒ she changes: option **A**.
+- Agreed: no change on our side. #28 reuses our sandbox (`ensure_cve_image`, `sandbox/docker.py:127`,
+  with the same container flags as `run_verify_container`), and **the P7 recipe check runs in the
+  sandbox too**, never in a host venv. #20's note about host-run builder code is answered by our
+  branch.
+- Not decided: an optional public helper on our side ("run this script in the CVE's image") so the
+  harvester does not copy the container setup.
+- Our action: comment on #20 that the host-run builder is gone (after our merge).
+- Her action: #28 as planned on `ensure_cve_image`; run the P7 recipe check through the same
+  sandbox; remove the host venv path (`venv_for`) once the sandboxed path works.
+- Done when: no harvester step installs or runs vulnerable code on the host.
 
 ---
 
@@ -1181,6 +1195,8 @@ before the 3-seed rebuild.
      then switches the harvester roles to it.
    - P15: her #16 profiles are adopted for the mutations; #16 must not touch `build/prompt.py` or
      the golden prompts (remove its SYNTH task); order with #13 and who implements #16.
+   - P16: #28 on our sandbox (`ensure_cve_image`); the P7 recipe check also runs in the sandbox;
+     whether she wants a shared "run in the CVE image" helper from us.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
