@@ -61,7 +61,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P10 | `safe_alternatives_note` into the prompt | FOLLOW-UP | #18, PR #29 | append to the app-only "do not use" line in `prompt.py` (revised) | **Decided 2026-10-04: A**, the note stays out of SYNTH's prompts (decision 7); structured list only; #18's SYNTH task dropped |
 | P11 | Prompt provenance / prompt bank | FOLLOW-UP | #21, v2 provenance | one record shape `{prompt_id, version, prompt_sha, model}` | **Decided 2026-10-04: A**, one shape both sides, same hash recipe; we add `version` + `prompt_sha` before the rebuild; full bank later (#21) |
 | P12 | Model separation | FOLLOW-UP | #17, v2 rule | record it; needs a second deployment | **Decided 2026-10-04: A**, rule kept, violation recorded until a second (Sonnet) deployment exists; not app vs PoC |
-| P13 | Temperature | FOLLOW-UP | #22 | add a temperature option to the new `synth.py` | |
+| P13 | Temperature | FOLLOW-UP | #22 | add a temperature option to the new `synth.py` | **Decided 2026-10-04: A**, one setting for both backends, recorded in `provenance.synth`; default unchanged for now; experiment later |
 | P14 | Disclosure date: three field names | FOLLOW-UP | #9, PR #24, PR #27 | harvester writes `cve.date` too; `advisory.disclosed` in v2 | |
 | P15 | Category, mutation profiles, `_REGISTRY` | FOLLOW-UP | #16, #13 | no prompt conflict; keep `_REGISTRY` importable in the #13 split | |
 | P16 | Running untrusted code: resolve and PoC | FOLLOW-UP | #28, #20 | ours already in the sandbox; #28 reuses `ensure_cve_image` | |
@@ -905,11 +905,26 @@ Foundry/Claude path sends none (Claude's default 1.0 applies). #22's line refere
 recorded in `provenance.synth`. Then #22 can run, and it can also test P1's new prompt line, as
 Cathrine suggests.
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Checked 2026-10-04.** Every SYNTH call goes through `_chat` (`build/synth.py:305-330`). The
+Foundry / Claude path (`:318-321`, the one used) sends no temperature (Claude's default, 1.0); the
+OpenAI / Azure path (`:327`) hard-codes `0.2`. Nothing records the value. #22 is assigned to Jawed
+for choosing the mode and the seeds.
+
+**Decision (2026-10-04, Jawed).**
+- Outcome: ☒ we change: option **A**.
+- Agreed: one temperature setting for SYNTH, sent on **both** backends; unset means "the backend's
+  default", recorded as such; the value used is written into each `provenance.synth` entry next to
+  P11's fields. The #22 experiment itself (mode, seeds, runs) is a separate decision, after the
+  merges.
+- Not decided: whether the default stays "backend default" (as the live run used, so results stay
+  comparable) or becomes a fixed value for both backends. Until decided, the default is unchanged.
+- Our action: `build/synth.py` `_chat` / `synthesize()` take a temperature (a `vexds build
+  --temperature` flag or an env var), pass it to both backends (the OpenAI path stops hard-coding
+  0.2 only if the default changes), and record it per target; a unit test per backend. Lands before
+  the 3-seed rebuild (P3, P11).
+- Her action: update #22's line references (P2); nothing else.
+- Done when: both backends honour one setting; every `provenance.synth` entry records the
+  temperature; #22 can run without code changes.
 
 ---
 
