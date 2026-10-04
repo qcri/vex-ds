@@ -65,7 +65,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P14 | Disclosure date: three field names | FOLLOW-UP | #9, PR #24, PR #27 | harvester writes `cve.date` too; `advisory.disclosed` in v2 (not chosen) | **Decided 2026-10-04: we adopt her fields** (`cve.disclosed`, `disclosed_by`, `dates`), retire `cve.date`; report reads `cve.disclosed`; best inside PR #24 |
 | P15 | Category, mutation profiles, `_REGISTRY` | FOLLOW-UP | #16, #13 | no prompt conflict; keep `_REGISTRY` importable in the #13 split | **Decided 2026-10-04: adopt her mutation profiles (#16), mutation rework accepted; guard: no change to synthesis** (golden test); order with #13 open |
 | P16 | Running untrusted code: resolve and PoC | FOLLOW-UP | #28, #20 | ours already in the sandbox; #28 reuses `ensure_cve_image` | **Decided 2026-10-04: A**, #28 reuses our sandbox; the P7 recipe check runs there too; shared helper optional |
-| P17 | Provided apps and transports | FOLLOW-UP | #5, #12 | v2 `consumer: provided` fits our PoC target; MCP stdio open | |
+| P17 | Provided apps and transports | FOLLOW-UP | #5, #12 | v2 `consumer: provided` fits our PoC target; MCP stdio open | **Decided 2026-10-04: A**, `provided` maps onto our staged-app path; we separate "has app" from "transitive" and add clone-at-commit; #5 text updated; MCP stdio later |
 | P18 | Wiki, handoffs, branches | HOUSEKEEPING | | list below | |
 
 Our own follow-ups found during the review (not differences with Cathrine): **F1** one shared
@@ -1068,11 +1068,28 @@ sides (`http | stdin | argv | file | env`). Open on both sides: MCP over stdio (
 **Recommendation.** Map v2 `consumer: provided` onto the existing `app:` staging when the v2 loader
 is wired into `vexds build`. MCP stdio stays a separate item under #5.
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Checked 2026-10-04.** Ours: `AppSpec` (`spec/models.py`: `source` = a local committed fixture,
+`lockfile`, `library_pin`, `system_deps`); PoC-only synthesis for a given app exists (app marked
+`staged`, the PoC call reads its source, decision 1); **having an `app:` block means transitive**
+(`build/run.py:653`, `transitive = seed.app is not None`). Hers: v2 `SynthFile.consumer`
+(`synthesized | provided`), a separate `transitive` flag, `App {source, commit, lockfile,
+library_pin}` (`spec/v2.py`), `reach_via` required for a provided transitive app. #5's text still
+describes the PoC as a `poc.yaml` payload checked against the fixed version, which P4 and P6
+superseded.
+
+**Decision (2026-10-04, Jawed).**
+- Outcome: ☒ both: option **A**.
+- Agreed: when v2 is wired into `vexds build`, v2's `consumer: provided` maps onto our existing
+  staged-app path (PoC-only synthesis). "Has an app" and "is transitive" become separate, so a real
+  app that imports the library directly can be expressed. Apps are checked out at an exact commit
+  (a verified, git-ignored checkout cache, as the kubectl handoff planned). MCP over stdio stays a
+  separate #5 item.
+- Our action: separate the transitive flag from `seed.app` (`build/run.py:653` and its readers);
+  add the clone-at-commit checkout for `app.source` URLs with `app.commit`; both when v2 is wired
+  in.
+- Her action: update #5's text for P4 (the PoC is SYNTH's `poc.py` given the app) and P6 (no
+  fixed-version check); keep `consumer`, `transitive` and `app.commit` in v2.
+- Done when: a provided direct app and a provided transitive app can both be built from a v2 seed.
 
 ---
 
@@ -1197,6 +1214,7 @@ before the 3-seed rebuild.
      the golden prompts (remove its SYNTH task); order with #13 and who implements #16.
    - P16: #28 on our sandbox (`ensure_cve_image`); the P7 recipe check also runs in the sandbox;
      whether she wants a shared "run in the CVE image" helper from us.
+   - P17: #5's text updated for P4 and P6; v2 keeps `consumer`, `transitive` and `app.commit`.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
