@@ -1009,6 +1009,9 @@ on our branch.
   - **Guard: no change to synthesis.** #16 does not touch `build/prompt.py` or
     `tests/fixtures/golden_prompts/`; the golden test enforces it; any change there needs Jawed's
     approval. #16's SYNTH-prompt task is removed from its text.
+- *Note (2026-10-04):* a third change to `build/mutate.py` is planned on `claude/real-app-poc`
+  (finding F08, a keyword-aware VCNP mutator), so three pieces of work touch that file: the #13
+  split, #16's profiles and F08. Sequence them; the split first keeps the other two reviewable.
 - Not decided: the order with #13 (the proposal stays: the `mutate.py` split first as a pure move,
   re-exporting `_REGISTRY` and adding a public accessor for v2, then #16 inside it), who implements
   #16, and an optional `CODEOWNERS` entry for the two guarded paths.
@@ -1090,6 +1093,11 @@ superseded.
 - Her action: update #5's text for P4 (the PoC is SYNTH's `poc.py` given the app) and P6 (no
   fixed-version check); keep `consumer`, `transitive` and `app.commit` in v2.
 - Done when: a provided direct app and a provided transitive app can both be built from a v2 seed.
+- *Evidence (2026-10-04):* the #5 session on `claude/real-app-poc` (built on `synth-targets`) ran a
+  real app through the staged-app path end to end: MegaTTS3, CVE-2025-32434, 9 samples admitted
+  (`wiki/sources/2026-10-04-real-app-pipeline-run.md` on that branch). Its findings F02-F08 include
+  kubectl's MCP stdio (F04: try a `stdin` builder first) and changes to `verify/dyn.py`,
+  `sandbox/docker.py` and `build/mutate.py` that need decision pages.
 
 ---
 
@@ -1146,6 +1154,13 @@ builder untold about limits the audit still enforces on it.
 > Your script may compute anything in memory, read files, use the network (client) and print.
 > It must not itself write files, create directories, start processes or load native code. The
 > payload you build may CONTAIN commands; your script must never RUN them.
+
+*Addition (2026-10-04, from `claude/real-app-poc` finding F07):* "load native code" in practice
+forbids importing the library under test (e.g. `torch`) to mint a payload, because the import loads
+native extensions and the audit flags it. Today only the client is told "use only the standard
+library" (`prompt.py:105`). The shared rule should say it for both roles, e.g. "…or load native
+code, so use only the standard library (e.g. raw `pickle.dumps`, not the library under test)".
+Check the exact wording with Jawed before changing `RULES`.
 
 **Work.** `build/prompt.py` `RULES` (replace `:85`, keep the other client rules); regenerate the
 golden PoC prompts (`tests/fixtures/golden_prompts/*.poc.txt` + `MANIFEST.json`); a prompt-builder
@@ -1225,8 +1240,10 @@ before the 3-seed rebuild.
 - The main checkout (`~/Documents/Vex-DS/vex-ds-v4`) is used by other sessions: it was switched to
   `claude/real-app-discovery` at 14:58 on 2026-10-01. Work in this worktree
   (`.claude/worktrees/align-with-cathrine`).
-- `claude/synth-targets` is local only (not pushed). Cathrine cannot see it until it is pushed; push
-  only when Jawed says so.
+- ~~`claude/synth-targets` is local only~~ (2026-10-04): `synth-targets` and its chain
+  (`poc-double-launch`, `poc-form`, `vdyn-probes`) are now on GitHub, as is `claude/real-app-poc`.
+  This branch, `claude/align-with-cathrine`, was pushed at `5505253` (P8) by someone other than this
+  session; the local branch is ahead. Push only when Jawed says so, and never force.
 - Do not post on PRs or issues before Jawed approves the wording.
 - Re-check the file:line references against the branch heads before acting; both sides are still
   moving.
