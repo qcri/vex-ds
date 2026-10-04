@@ -62,7 +62,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P11 | Prompt provenance / prompt bank | FOLLOW-UP | #21, v2 provenance | one record shape `{prompt_id, version, prompt_sha, model}` | **Decided 2026-10-04: A**, one shape both sides, same hash recipe; we add `version` + `prompt_sha` before the rebuild; full bank later (#21) |
 | P12 | Model separation | FOLLOW-UP | #17, v2 rule | record it; needs a second deployment | **Decided 2026-10-04: A**, rule kept, violation recorded until a second (Sonnet) deployment exists; not app vs PoC |
 | P13 | Temperature | FOLLOW-UP | #22 | add a temperature option to the new `synth.py` | **Decided 2026-10-04: A**, one setting for both backends, recorded in `provenance.synth`; default unchanged for now; experiment later |
-| P14 | Disclosure date: three field names | FOLLOW-UP | #9, PR #24, PR #27 | harvester writes `cve.date` too; `advisory.disclosed` in v2 | |
+| P14 | Disclosure date: three field names | FOLLOW-UP | #9, PR #24, PR #27 | harvester writes `cve.date` too; `advisory.disclosed` in v2 (not chosen) | **Decided 2026-10-04: we adopt her fields** (`cve.disclosed`, `disclosed_by`, `dates`), retire `cve.date`; report reads `cve.disclosed`; best inside PR #24 |
 | P15 | Category, mutation profiles, `_REGISTRY` | FOLLOW-UP | #16, #13 | no prompt conflict; keep `_REGISTRY` importable in the #13 split | |
 | P16 | Running untrusted code: resolve and PoC | FOLLOW-UP | #28, #20 | ours already in the sandbox; #28 reuses `ensure_cve_image` | |
 | P17 | Provided apps and transports | FOLLOW-UP | #5, #12 | v2 `consumer: provided` fits our PoC target; MCP stdio open | |
@@ -942,12 +942,38 @@ sources add OSV.
 **Recommendation.** Hers: the current-format writer also writes `cve.date = disclosed`, so harvested
 seeds count in the contamination report. Ours, when v2 lands: point the report at
 `advisory.disclosed` and retire `cve.date` (already step 4 of the issue-9 handoff).
+*Not chosen; see the decision.*
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Checked 2026-10-04.** Her date keys are `<source>:<advisory id>` with sources `nvd`, `cve.org`,
+`osv`, `ghsa` (`harvest/sources.py:181`, `:197`, `:280`); v2 `Advisory` validates that `disclosed` is
+the earliest of `dates` and that `disclosed_by` is its key (`spec/v2.py`, `_disclosed_is_earliest`).
+Her paper-10 harvest found the same earliest dates as issue 9 (banks via GHSA, giskard and MONAI via
+CVE.org). With strict loading (P5-5), her current-format drafts' `cve.disclosed` / `disclosed_by` /
+`dates` would fail to load unless our model declares them.
+
+**Decision (2026-10-04, Jawed).**
+- Outcome: ☒ we change: **our model adopts her fields** (more precise: the source of the earliest
+  date and every date found), and `cve.date` is retired.
+- Agreed: the current seed format carries `cve.disclosed`, `cve.disclosed_by` and `cve.dates`
+  (keys `<source>:<id>`, her sources and spelling), validated like her v2 `Advisory`, and excluded
+  from dumps like `cve.date` (so `seed.json` stays byte-identical). v2 keeps the same three names
+  under `advisory`.
+- Our action (best inside PR #24, before it merges, so `cve.date` never reaches `main`;
+  coordinate with the session handling the PR #24 review):
+  1. `spec/models.py` (`claude/issue-9-contamination`, `:143`): replace `date` with `disclosed`,
+     `disclosed_by`, `dates` and the earliest-date validator.
+  2. `evaluate/metrics/contamination.py` (`:59`, `:71`): read `cve.disclosed`; also report
+     `disclosed_by`; unit tests updated.
+  3. Fill the 20 paper seeds by running `vexds seed harvest` on the 10 CVEs (her harvester; adds OSV)
+     and copying the three fields; ai-prompter (no public record) gets its Aikido date by hand,
+     keyed `aikido:AIKIDO-2026-10478`, with the source noted (as issue 9 did).
+  4. Re-run `vexds report contamination`; expected unchanged (4 after the bound, 6 on or before);
+     regenerate `paper/tables/contamination_*` and update the wiki pages
+     (`wiki/decisions/2026-10-01-seed-cve-date.md` superseded by this, the dates source page).
+- Her action: none beyond keeping her current-format writer's three field names (it already writes
+  them, `harvest/emit_legacy.py:113`); later v2 wiring maps `advisory.*` to the same report.
+- Done when: no seed or code uses `cve.date`; the report reads `cve.disclosed`; the counts are
+  re-derived by the command.
 
 ---
 
