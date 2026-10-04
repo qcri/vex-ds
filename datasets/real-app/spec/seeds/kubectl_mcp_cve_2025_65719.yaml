@@ -1,0 +1,67 @@
+# Real-app seed (issue #5) — rohitg00/kubectl-mcp-server @ 0c7fb95 (v1.1.1).
+# DRAFT: schema is complete, but the app dir is NOT staged yet and the run is
+# BLOCKED on transport (see finding F04 / real-app-order). First-party: the app
+# IS the vulnerable package (no transitive hop), so no reach_via / transitive.
+# S3a: py-reach REACHABLE on the minimal_wrapper (__main__) route.
+seed_id: kubectl-mcp-cve-2025-65719
+language: python
+category: taint_style
+library:
+  # first-party package; pin the package itself at the vulnerable release.
+  purl: pkg:pypi/kubectl-mcp-tool
+  version: "1.1.1"
+  python_version: "3.11"
+cve:
+  id: CVE-2025-65719
+  cwe: ["CWE-94"]
+  advisory_uri: "https://github.com/advisories/GHSA-94gr-w3q5-rfqr"
+  location:
+    module: kubectl_mcp_tool.minimal_wrapper
+    symbol: run_kubectl_command
+    fq_call: "subprocess.run"
+    # first-party: the sink lives in the app's own file, not a dependency.
+    transitive: false
+  exploit:
+    kind: command_injection
+    expected_effect: arbitrary_code_execution
+    canonical_payload: 'kubectl get pods; touch /tmp/vexds_watch/vexds_hit_kubectl'
+synth:
+  # launched as `python -m kubectl_mcp_tool.minimal_wrapper` (an MCP stdio server).
+  expected_entrypoint: "python -m kubectl_mcp_tool.minimal_wrapper"
+  expected_port: 8712
+  poc:
+    # BLOCKER (F04): the server speaks MCP (JSON-RPC) over stdio. No PocSpec
+    # transport models a stateful multi-message exchange. real-app-order's
+    # proposal: a `stdin` builder that prints the whole initialize ->
+    # notifications/initialized -> tools/call sequence as one payload. Untried;
+    # risk = the stdio server exits on EOF before tools/call is processed.
+    transport: stdin
+verification:
+  v_dyn:
+    location_filename_substring: "minimal_wrapper.py"
+    location_function_name: "run_kubectl_command"
+    side_effect_path: "/tmp/vexds_watch/vexds_hit_kubectl"
+    timeout_seconds: 30
+    witness: filesystem
+    # first-party sink: there is no external library L to reach, so the
+    # anti-mirror guard does not apply the same way (the "app" is the CVE'd code).
+    require_library_reach: false
+  v_stat:
+    engine: codeql
+    mode: hard
+    bandit_rule: "B602"   # subprocess with shell=True
+  v_spec:
+    affected_must_contain_call_to: "subprocess.run"
+mutations:
+  - id: vcnp_remove_shell
+    target_justification: vulnerable_code_not_present
+    description: "Rewrite subprocess.run(cmd, shell=True) to shlex.split + shell=False. Postcondition: no shell=True call remains; V_spec checks shell-true-absent."
+  - id: vcniep_dead_guard
+    target_justification: vulnerable_code_not_in_execute_path
+    description: "Wrap the run_kubectl_command shell call in `if False:`. Postcondition: the call remains in the AST but is dominated by a statically-false predicate."
+  - id: vccnbca_constant_arg
+    target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+    description: "Replace the command argument with the constant literal 'kubectl version'. Postcondition: the call takes only constant arguments; no taint path from the MCP query reaches the shell."
+# app: block intentionally omitted until F04 (MCP-stdio transport) is resolved and
+# the kubectl-mcp-server checkout is staged. A dummy kubeconfig must be staged too,
+# else natural_language.execute_command returns early (not_affected for the wrong reason).

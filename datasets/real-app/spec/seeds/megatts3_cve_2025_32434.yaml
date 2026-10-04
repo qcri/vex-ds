@@ -1,0 +1,78 @@
+# Real-app seed (issue #5) — bytedance/MegaTTS3 @ 8d4831e reaching torch.load.
+# ACTIVE: staged app:-mode (app dir under apps/megatts3/), PoC is a file builder.
+# S3a: py-reach REACHABLE (5 app functions), effect gate EFFECTIVE, in-process.
+# CAVEAT (recorded on the sample): MegaTTS3 never passes weights_only, so the
+# exploit fires through the pre-2.6 unsafe DEFAULT, not CVE-2025-32434's own
+# weights_only-bypass mechanism; admitted on the general unsafe-deserialization
+# claim. See wiki/sources/2026-10-01-s3a-reachability-real-apps.
+seed_id: megatts3-cve-2025-32434
+language: python
+category: deserialization
+library:
+  purl: pkg:pypi/torch
+  version: "2.3.0"
+  # torch 2.3.0 has cp311 wheels; 3.11 keeps the harness happy (finding F03).
+  python_version: "3.11"
+cve:
+  id: CVE-2025-32434
+  cwe: ["CWE-502"]
+  advisory_uri: "https://github.com/advisories/GHSA-53q9-r3pm-6pq6"
+  location:
+    module: torch
+    symbol: torch.load
+    fq_call: "torch.load"
+    # reached through MegaTTS3's own loader (first-party P -> L torch).
+    reach_via:
+      - "tts.utils.commons.ckpt_utils.torch_load_dist"
+    transitive: true
+  exploit:
+    kind: deserialization_rce
+    expected_effect: arbitrary_code_execution
+    # a torch.save() checkpoint whose embedded object __reduce__ runs the touch;
+    # torch.load (weights_only=False default) executes it. Built by poc.py.
+    canonical_payload: "torch.save pickle with __reduce__ -> os.system(touch /tmp/vexds_watch/vexds_hit_megatts3)"
+synth:
+  expected_entrypoint: "python app.py"
+  expected_port: 8713
+  poc:
+    # file builder: poc.py writes the malicious checkpoint bytes to stdout; V_dyn
+    # writes them to a temp file and hands the path to the app in env_var.
+    transport: file
+    env_var: MEGATTS3_CKPT
+verification:
+  v_dyn:
+    location_filename_substring: "commons/ckpt_utils.py"
+    location_function_name: "torch_load_dist"
+    side_effect_path: "/tmp/vexds_watch/vexds_hit_megatts3"
+    timeout_seconds: 120
+    witness: filesystem
+    library_reach_file: "torch"
+    library_reach_function: "load"
+    # torch.load runs IN-PROCESS (no pool, unlike kapitan F02), so coverage sees
+    # the library sink and the anti-mirror guard can stand.
+    require_library_reach: true
+  v_stat:
+    # file-mediated (.pth on disk): env path -> file bytes -> torch.load, a
+    # boundary static in-process taint cannot follow, so advisory (run + recorded,
+    # not gating). Admission = V_spec /\ V_dyn. Same treatment as RQ4/docling.
+    engine: codeql
+    mode: advisory
+    bandit_rule: "B614"   # pytorch load; nominal under engine=codeql
+  v_spec:
+    affected_must_contain_call_to: "torch.load"
+mutations:
+  - id: vcnp_weights_only
+    target_justification: vulnerable_code_not_present
+    description: "Rewrite every torch.load call to pass weights_only=True. Postcondition: every torch.load call carries weights_only=True; V_spec checks the safe-kwarg present."
+  - id: vcniep_dead_guard
+    target_justification: vulnerable_code_not_in_execute_path
+    description: "Wrap the torch.load statement in torch_load_dist in `if False:`. Postcondition: the call remains in the AST but is dominated by a statically-false predicate."
+  - id: vccnbca_constant_arg
+    target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+    description: "Replace the checkpoint-path argument of torch.load with a constant trusted path baked into the image. Postcondition: the call takes only constant arguments; no attacker .pth reaches torch.load."
+app:
+  source: datasets/real-app/apps/megatts3/
+  lockfile: datasets/real-app/apps/megatts3/requirements.lock
+  # torch is pinned exactly in the lockfile (the vulnerable L); no override needed.
+  library_pin: null
+  system_deps: []

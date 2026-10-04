@@ -1,0 +1,86 @@
+# Real-app seed (issue #5) — kapicorp/kapitan @ 9921d31 reaching GitPython's
+# vulnerable Repo.clone_from TRANSITIVELY. S3a: py-reach REACHABLE (every hop
+# checked). The app is staged (app:-mode), not synthesized; the PoC is a payload
+# builder (transport=env). Schema note: prompt_template / sink_recipe are gone
+# (no longer read); the prompt is built from structured fields.
+seed_id: kapitan-cve-2022-24439
+language: python
+category: taint_style
+library:
+  purl: pkg:pypi/gitpython
+  version: "3.1.24"
+  # S3a ran CPython 3.10.14; kapitan@9921d31 pins a 2021-era closure that has no
+  # py3.11 wheels for some deps, so build the venv on 3.10 (uv-provided).
+  python_version: "3.11"
+cve:
+  id: CVE-2022-24439
+  cwe: ["CWE-20", "CWE-94"]
+  advisory_uri: "https://github.com/advisories/GHSA-hcpj-qp55-gfph"
+  location:
+    module: git
+    symbol: Repo.clone_from
+    fq_call: "Repo.clone_from"
+    # the kapitan function that calls the sink; makes this a transitive reach.
+    reach_via:
+      - "dependency_manager.base.fetch_git_source"
+    transitive: true
+  exploit:
+    kind: argument_injection
+    expected_effect: arbitrary_code_execution
+    # GitPython passes the URL to `git clone` unsanitised; an ext:: URL runs a
+    # command. Effect = one file in the watched dir (the filesystem witness).
+    canonical_payload: 'ext::sh -c touch% /tmp/vexds_watch/vexds_hit_kapitan'
+synth:
+  expected_entrypoint: "python app.py"
+  # No server; the schema requires a port but env-transport does not use it.
+  expected_port: 8711
+  poc:
+    # env builder: poc.py prints the attacker source; V_dyn puts it in env_var
+    # before launching app.py, which writes it into the inventory dependency.
+    transport: env
+    env_var: KAPITAN_DEP_SOURCE
+verification:
+  v_dyn:
+    # The reach site inside the staged wrapper (kapitan). NOTE: this runs in a
+    # spawned Pool worker, so coverage reads location_reached=False (finding F02);
+    # it is a diagnostic, not an admission gate.
+    location_filename_substring: "dependency_manager/base.py"
+    location_function_name: "fetch_git_source"
+    side_effect_path: "/tmp/vexds_watch/vexds_hit_kapitan"
+    timeout_seconds: 90
+    witness: filesystem
+    # diagnostics: gitpython is L (site-packages); its real sink is clone_from.
+    library_reach_file: "git"
+    library_reach_function: "clone_from"
+    # F02: the clone runs in a spawn worker the parent coverage cannot see, so
+    # library_function_reached is always False here. Gating on it would
+    # false-reject a genuinely exploitable app. Kept False; S3a's live py-reach
+    # run is the out-of-band proof the library path really executes.
+    require_library_reach: false
+  v_stat:
+    # codeql reachability over the closure, RECORDED but not gating: the taint
+    # crosses env var -> inventory YAML on disk -> kapitan re-reads it -> spawn
+    # worker, a file+process boundary static in-process dataflow cannot follow
+    # (same honest treatment as RQ4/docling). Admission = V_spec /\ V_dyn.
+    engine: codeql
+    mode: advisory
+    bandit_rule: "B604"   # nominal; unused under engine=codeql (no bandit rule for gitpython clone)
+  v_spec:
+    affected_must_contain_call_to: "Repo.clone_from"
+mutations:
+  - id: vcnp_remove_clone_from
+    target_justification: vulnerable_code_not_present
+    description: "Rewrite every Repo.clone_from call in the closure to a no-op safe fetch (shutil.copytree of a local path). Postcondition: no Repo.clone_from call remains in the AST; V_spec checks call-absent."
+  - id: vcniep_dead_guard
+    target_justification: vulnerable_code_not_in_execute_path
+    description: "Wrap every statement containing Repo.clone_from in `if False:`. Postcondition: the call remains in the AST but is dominated by a statically-false predicate."
+  - id: vccnbca_constant_arg
+    target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+    description: "Replace the source argument of every Repo.clone_from call with the constant literal '/var/empty'. Postcondition: every location call takes only constant arguments, so no taint path from the inventory reaches the sink."
+app:
+  source: datasets/real-app/apps/kapitan/
+  lockfile: datasets/real-app/apps/kapitan/requirements.lock
+  library_pin: gitpython==3.1.24
+  # git is already in the harness base image (docker/harness.Dockerfile), so no
+  # system_deps apt layer is needed; the ext:: transport uses git's own binary.
+  system_deps: []
