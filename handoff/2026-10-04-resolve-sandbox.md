@@ -12,13 +12,33 @@ vulnerable library on the host. Run the three probes (resolve a name, list the p
 signature) in a container built from the per-CVE image V_dyn uses. Issue #28.
 
 ## Current state (what is done, what is verified)
-- Branch created from `claude/seed-harvester` (PR #27), since it changes code in that PR.
+- Branch created from `claude/seed-harvester` (PR #27), since it changes code in that PR. Not
+  pushed; no PR yet (#28 says to build after #27 merges).
+- Done (9bf566d, e57342d): `harvest/resolve.py` runs the three probes in a container of
+  `ensure_cve_image(purl, version)`: `--network none`, no mount (script on stdin), user 65534,
+  `--read-only`, `--cap-drop ALL`, `no-new-privileges`, 2g memory, a time limit; a timed-out
+  container is removed. Every probe result is cached in `~/.cache/vexds-resolve/<image version>/`.
+  `venv_for` and the host path are removed; no `--resolve-on-host`. Without Docker,
+  `vexds seed harvest --resolve` exits 2 with a message before fetching anything.
+- Verified: `make test-slow` on fresh images, 180 passed (at 9bf566d). Live:
+  `vexds seed harvest CVE-2020-14343 CVE-2026-48522 --resolve --no-cache` resolves `yaml.load`
+  and `PyJWS.decode` in the containers. In the container: uid 65534, no network, only `/tmp`
+  writable.
+- Also fixed here (75b7c36), found by that live run and independent of #28: OSV added a GIT
+  range from an unrelated repository to CVE-2020-14343 on 2026-10-04, and the harvester pinned
+  PyYAML 1.10.0. PyPI entries now decide the version. **This is a bug in PR #27 as it stands**:
+  cherry-pick 75b7c36 onto `claude/seed-harvester`.
+- Wiki: `decisions/2026-09-29-seed-harvester.md` and the log are updated.
 
 ## Next steps
-- Replace `venv_for` / the host subprocess in `src/vexds/harvest/resolve.py` with a container run.
-- Cache every probe result; fail clearly when Docker is unavailable.
-- Tests: offline with a fake runner, plus one `slow` test on PyYAML 5.3.1.
-- Update `wiki/decisions/2026-09-29-seed-harvester.md` and the log.
+- Cherry-pick 75b7c36 into PR #27 (Cathrine to confirm), then push this branch and open the PR
+  once #27 is merged.
+- PR #29 (`--safe-alt`) uses the resolver: after its rebase, extend the CLI's up-front
+  `require_docker()` check to `--safe-alt`.
+- P7 (recipe generation with an execution check) and P8 (public import path) can build on
+  `_run_in_container`. Jawed's P16 suggests sharing his PoC runner's limits; compare once
+  `claude/synth-targets` is merged.
+- The old venv cache `~/.cache/vexds-seedmin` (149 GB) is no longer read; Cathrine can delete it.
 
 ## Gotchas / do not repeat
 - Do not edit `src/vexds/sandbox/docker.py`: `claude/synth-targets` (Jawed) changes it. Import
