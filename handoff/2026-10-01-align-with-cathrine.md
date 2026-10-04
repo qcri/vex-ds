@@ -57,7 +57,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P6 | Patched-version check | SCHEMA | #12, rework D4 | keep `fixed_version` as a fact; drop the check | **Decided 2026-10-03: A** (fact kept, check dropped; rework D4 stands) |
 | P7 | `sink_recipe` | SCHEMA | #12, #17, our D7 | optional in v2; decide after a transitive live run | **Decided 2026-10-04: she generates it (LLM, grounded, run-verified), optional, outside the gate; SYNTH does not read it**; revisit if transitive admission is low |
 | P8 | Exact `fq_call` form | SCHEMA | #7, #17, our D19 | agree a convention; harvester / critic enforce it | **Decided 2026-10-04: A**, `fq_call` always two-part `Head.name`; 3 bare seeds change; **requires fixing CodeQL head doubling** (also a latent bug today for pyyaml/ply/utcp-cli) |
-| P9 | `prompt_template` and dead placeholders | FOLLOW-UP | #12, #21, our D7 | agreed; harvester stops writing them | |
+| P9 | `prompt_template` and dead placeholders | FOLLOW-UP | #12, #21, our D7 | agreed; harvester stops writing them | **Decided 2026-10-04: we don't use them → removed** from our model (with `cve.exploit`) and the 25 seeds; she stops writing them (after our model change) |
 | P10 | `safe_alternatives_note` into the prompt | FOLLOW-UP | #18, PR #29 | append to the app-only "do not use" line in `prompt.py` | |
 | P11 | Prompt provenance / prompt bank | FOLLOW-UP | #21, v2 provenance | one record shape `{prompt_id, version, prompt_sha, model}` | |
 | P12 | Model separation | FOLLOW-UP | #17, v2 rule | record it; needs a second deployment | |
@@ -742,11 +742,34 @@ fills fields nothing reads after our merge: `prompt_template` (`harvest/emit_leg
 **Recommendation.** After our merge she stops writing `prompt_template` (and `sink_recipe` if P7
 = A). `canonical_payload` stays until the split.
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Checked 2026-10-04 (`ce5426a`).** No code reads any of the three. `spec/models.py` only declares
+them (`:75` `canonical_payload`, `:173` `prompt_template`, `:182` `sink_recipe`, marked "NO LONGER
+READ"); the other mentions are comments (`build/prompt.py:11-13`, `build/run.py:149`, `:490`). Tests:
+`test_prompt_builder.py:53-57`, `:78` assert they do **not** appear in prompts;
+`test_imae_cnp_mutations.py:387-389` builds a seed with them; `test_vdyn_probes.py:273` reads
+`canonical_payload`. 25 seed files (`datasets/paper10*/spec/seeds/`, `tests/fixtures/seeds/`) carry
+them.
+
+**Decision (2026-10-04, Jawed).**
+- Outcome: ☒ both: **we don't use them, so they are removed**, not kept as ignored placeholders.
+- Agreed (message for Cathrine): "we don't use `prompt_template`, `sink_recipe` or
+  `canonical_payload` in the current seed format: stop writing them." `sink_recipe` lives only in
+  v2, generated and run-verified, optional (P7).
+- Our action (in the code pass after the session, with P1 and P5-5):
+  1. Remove the three fields from `spec/models.py`. With P1's removal of `kind` and
+     `expected_effect`, `ExploitSpec` is empty, so the `cve.exploit` block goes entirely.
+  2. Strip them (and `cve.exploit`) from the 25 seed files at the same time; strict loading (P5-5)
+     would otherwise reject those seeds.
+  3. Tests: drop the "not in prompt" assertions for removed fields (`test_prompt_builder.py:53-57`,
+     `:78`), remove them from the test seed (`test_imae_cnp_mutations.py:387-389`), and rewrite
+     `test_vdyn_probes.py:273` without `canonical_payload`.
+  4. Comments that name them (`build/prompt.py:11-13`, `build/run.py:149`, `:490`) shortened to a
+     pointer to this decision.
+- Her action: `harvest/emit_legacy.py` stops writing `canonical_payload` (`:129`), `prompt_template`
+  (`:133`) and `sink_recipe` (`:137`), and the `cve.exploit` block. Until our model change lands,
+  `canonical_payload` is still required, so this lands **after** ours (or together in one merge).
+- Done when: the current seed model has no `prompt_template`, `sink_recipe`, `canonical_payload`
+  or `cve.exploit`; no seed file or harvested draft carries them.
 
 ---
 
@@ -1033,6 +1056,8 @@ before the 3-seed rebuild.
      it; SYNTH does not read it.
    - P8: the `fq_call` convention (always two-part `Head.name`) for the harvester, judge and
      critic; judge scored on exact form and exact function.
+   - P9: "we don't use `prompt_template`, `sink_recipe`, `canonical_payload`": she stops writing them
+     in the current format, after (or with) our model change.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
