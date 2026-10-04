@@ -58,7 +58,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P7 | `sink_recipe` | SCHEMA | #12, #17, our D7 | optional in v2; decide after a transitive live run | **Decided 2026-10-04: she generates it (LLM, grounded, run-verified), optional, outside the gate; SYNTH does not read it**; revisit if transitive admission is low |
 | P8 | Exact `fq_call` form | SCHEMA | #7, #17, our D19 | agree a convention; harvester / critic enforce it | **Decided 2026-10-04: A**, `fq_call` always two-part `Head.name`; 3 bare seeds change; **requires fixing CodeQL head doubling** (also a latent bug today for pyyaml/ply/utcp-cli) |
 | P9 | `prompt_template` and dead placeholders | FOLLOW-UP | #12, #21, our D7 | agreed; harvester stops writing them | **Decided 2026-10-04: we don't use them → removed** from our model (with `cve.exploit`) and the 25 seeds; she stops writing them (after our model change) |
-| P10 | `safe_alternatives_note` into the prompt | FOLLOW-UP | #18, PR #29 | append to the app-only "do not use" line in `prompt.py` | |
+| P10 | `safe_alternatives_note` into the prompt | FOLLOW-UP | #18, PR #29 | append to the app-only "do not use" line in `prompt.py` (revised) | **Decided 2026-10-04: A**, the note stays out of SYNTH's prompts (decision 7); structured list only; #18's SYNTH task dropped |
 | P11 | Prompt provenance / prompt bank | FOLLOW-UP | #21, v2 provenance | one record shape `{prompt_id, version, prompt_sha, model}` | |
 | P12 | Model separation | FOLLOW-UP | #17, v2 rule | record it; needs a second deployment | |
 | P13 | Temperature | FOLLOW-UP | #22 | add a temperature option to the new `synth.py` | |
@@ -790,12 +790,29 @@ app could follow our rule and still be safe by accident. The note can.
 
 **Recommendation.** Append the note to that app-only line in `prompt.py`, after P2's rebase. Do
 this in her #29 rebase, or we do it; then regenerate the affected golden app prompts.
+*Revised 2026-10-04 after reading the real notes; see below.*
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Checked 2026-10-04** (`wiki/sources/2026-10-01-safe-alternatives-run.md` on her branch): 5 of 10
+CVEs have a fix diff and get a note. pyyaml names `yaml.safe_load` (checked; already the
+structured list). The other 4 describe a change inside the library or an upgrade: monai's fix is
+`torch.load(..., weights_only=True)` inside MONAI; utcp-cli and banks are fixed inside the same
+API (upgrade); giskard adds an `as_template=False` default that the vulnerable version does not
+have. An app pinned to the vulnerable version cannot act on any of these. Her field comment
+(`spec/models.py:47-50` on `claude/safe-alternatives`) already says the note is "for people, not
+read by the mutators".
+
+**Decision (2026-10-04, Jawed).**
+- Outcome: ☒ both: option **A**, the note stays **out of SYNTH's prompts**.
+- Agreed: decision 7 (prompts built from structured fields only) applies: a per-seed free-text
+  note is the kind of prose decision 7 removed with `prompt_template`. The app prompt keeps
+  reading only the structured `safe_alternatives` list (`build/prompt.py:186`). The note is
+  documentation and input to the critic (#17); it caught the judge's wrong c.api for monai. #18's
+  last task ("pass the note to SYNTH's transitive prompt") is dropped.
+- Our action: none in code; `build/prompt.py` keeps not reading the note.
+- Her action: keep `--safe-alt` improving the **structured list** with checked callables (e.g.
+  replace a guessed entry such as monai's `json.load` when the fix names a real drop-in); drop
+  #18's SYNTH task; use the note in the critic (#17).
+- Done when: #18's SYNTH task is removed; the note is not in any SYNTH prompt.
 
 ---
 
@@ -1058,6 +1075,8 @@ before the 3-seed rebuild.
      critic; judge scored on exact form and exact function.
    - P9: "we don't use `prompt_template`, `sink_recipe`, `canonical_payload`": she stops writing them
      in the current format, after (or with) our model change.
+   - P10: the safe-alternative note stays out of SYNTH's prompts (decision 7); drop #18's SYNTH
+     task; `--safe-alt` improves the structured list.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
