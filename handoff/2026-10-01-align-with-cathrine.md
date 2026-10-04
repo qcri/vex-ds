@@ -56,7 +56,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P5 | Canary vs watched directory | SCHEMA | #12, #20, our D5 D8 D12 | v2 `v_dyn` names probes / witness; SYNTH gets the effect line, never the canary | **Decided 2026-10-03: ours prevails on the design**; no per-seed canary, no leak rule; we take 4 from hers (import-name default, `require_library_reach: True` after making 7 seeds explicit, `do_POST`/`app.py` defaults, strict loading); we retire `fs_marker`; `canary_port` leaves the seed (global 9301 in `probes.yaml`), so the seed carries only `witness` |
 | P6 | Patched-version check | SCHEMA | #12, rework D4 | keep `fixed_version` as a fact; drop the check | **Decided 2026-10-03: A** (fact kept, check dropped; rework D4 stands) |
 | P7 | `sink_recipe` | SCHEMA | #12, #17, our D7 | optional in v2; decide after a transitive live run | **Decided 2026-10-04: she generates it (LLM, grounded, run-verified), optional, outside the gate; SYNTH does not read it**; revisit if transitive admission is low |
-| P8 | Exact `fq_call` form | SCHEMA | #7, #17, our D19 | agree a convention; harvester / critic enforce it | |
+| P8 | Exact `fq_call` form | SCHEMA | #7, #17, our D19 | agree a convention; harvester / critic enforce it | **Decided 2026-10-04: A**, `fq_call` always two-part `Head.name`; 3 bare seeds change; **requires fixing CodeQL head doubling** (also a latent bug today for pyyaml/ply/utcp-cli) |
 | P9 | `prompt_template` and dead placeholders | FOLLOW-UP | #12, #21, our D7 | agreed; harvester stops writing them | |
 | P10 | `safe_alternatives_note` into the prompt | FOLLOW-UP | #18, PR #29 | append to the app-only "do not use" line in `prompt.py` | |
 | P11 | Prompt provenance / prompt bank | FOLLOW-UP | #21, v2 provenance | one record shape `{prompt_id, version, prompt_sha, model}` | |
@@ -676,11 +676,57 @@ of the call at a consumer call site, dotted when the consumer imports the module
 bare when it imports the symbol (`PyJWKClient`, with `module: jwt`). The harvester (or the #17
 critic) normalises picks to it. Score the judge on exact form, not only on "right function".
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+**Checked 2026-10-04 (`claude/synth-targets` `ce5426a`).** `fq_call` is read in five places:
+the app prompt (D19, `build/prompt.py:77`); V_spec (`verify/spec.py:116` `_call_matches`) and the
+mutations (`build/mutate.py:80` `_matches_location`), which share one matcher; V_stat Semgrep
+(`verify/stat.py:39-68`); V_stat CodeQL (`verify/boundary.py:138` → `translate_sink`).
+
+- **The shared matcher is asymmetric** (`verify/spec.py:77-114`). A dotted target `Head.attr`
+  matches `Head.attr(...)`, `alias.attr(...)`, instance forms and bare `attr(...)`. A bare target
+  matches only the bare call, so `jwt.PyJWKClient(...)` is missed for `fq_call: PyJWKClient`: the
+  live-run pyjwt failure. A many-part target is compared on its last two parts.
+- **Semgrep** emits `fq_call(...)` plus `last(...)`, so a dotted target also covers both import styles.
+- **CodeQL's import-chain arm joins `module` + `fq_call`** (`translate_sink`), doubling the head
+  when `fq_call` starts with the module: `yaml.yaml.load`, `ply.yacc.yacc.yacc`,
+  `asyncio.asyncio.create_subprocess_exec` **today**, so for those seeds CodeQL misses the
+  from-import style and only its method arm (`yaml.load(...)`) matches. The 10 transitive seeds use
+  CodeQL in hard mode (2 advisory); the 10 direct seeds use Semgrep (pyyaml: Bandit).
+- Seeds: 7 dotted; **3 bare**: `PyJWKClient` (pyjwt), `execute_command` (terminal-controller),
+  `algo_from_pickle` (monai), each in `paper10` and `paper10-direct`. Each repeats the name in
+  `symbol`, `fq_call` and `v_spec.affected_must_contain_call_to` (plus prose in descriptions). The
+  keyed maps `_SHELL_SINKS` / `_GATED_SINKS` (`mutate.py:123`, `:160`; `spec.py:261`, `:267`) do
+  not contain them.
+- Her judge's "different form" picks (PR #27): `yacc` vs `yacc.yacc` is the bare form of the same
+  call (would fail like pyjwt); `full_load` vs `yaml.load` is a **different function**.
+
+**Decision (2026-10-04, Jawed).**
+- Outcome: ☒ both: option **A**.
+- Agreed: **`fq_call` is always two-part `Head.name`**: Head is the class for a method
+  (`Prompt.text`), or the module a consumer imports for a function or class (`yaml.load`,
+  `jwt.PyJWKClient`). The dotted form matches every import style in V_spec, the mutations and
+  Semgrep. D19 drops its bare-name branch.
+- **Required with A: fix CodeQL's head doubling** in `translate_sink` (do not repeat the head when
+  `fq_call` starts with the module's last segment). Without it, A would make pyjwt lose the
+  from-import style CodeQL matches today; with it, the latent bug for pyyaml, ply and utcp-cli is
+  fixed as well.
 - Our action:
-- Her action:
-- Done when:
+  1. `verify/boundary.py` `translate_sink`: de-duplicate the head; a unit test on the chain for all
+     10 seeds (`yaml.load` → `yaml.load`, `ply.yacc` + `yacc.yacc` → `ply.yacc.yacc`, …).
+  2. The 3 bare seeds × 2 datasets: `fq_call`, `symbol`, `affected_must_contain_call_to` →
+     `jwt.PyJWKClient`, `terminal_controller.execute_command`, `utils.algo_from_pickle` (monai: the
+     matcher compares the last two parts, so Head is `utils`; `from monai.auto3dseg import utils`
+     or `from monai.auto3dseg.utils import algo_from_pickle` both match, the full dotted path does
+     not).
+  3. `build/prompt.py` D19: one rule for the dotted form only; regenerate the golden app prompts
+     (all seeds carry D19) and the 6 affected Sink lines.
+  4. A loader check that `fq_call` has at least two parts.
+  5. Verify: offline suite, `make test-slow` (CodeQL runs in Docker), and pyjwt + one transitive
+     CodeQL seed live.
+- Her action: the harvester, judge and critic (#17) output `fq_call` in this form; score the judge
+  on the exact form and the exact function (`full_load` ≠ `yaml.load`); v2's `Sink.fq_call` comment
+  states the convention.
+- Done when: no seed has a one-part `fq_call`; the CodeQL chain is right for all 10 seeds; pyjwt
+  admits with either import style.
 
 ---
 
@@ -985,6 +1031,8 @@ before the 3-seed rebuild.
    - P6: her agreement to drop the patched-version check from v2 (keep `fixed_version` as a fact).
    - P7: `sink_recipe` optional and outside the `unverified` gate; she generates and run-verifies
      it; SYNTH does not read it.
+   - P8: the `fq_call` convention (always two-part `Head.name`) for the harvester, judge and
+     critic; judge scored on exact form and exact function.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
