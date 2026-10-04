@@ -66,7 +66,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P15 | Category, mutation profiles, `_REGISTRY` | FOLLOW-UP | #16, #13 | no prompt conflict; keep `_REGISTRY` importable in the #13 split | **Decided 2026-10-04: adopt her mutation profiles (#16), mutation rework accepted; guard: no change to synthesis** (golden test); order with #13 open |
 | P16 | Running untrusted code: resolve and PoC | FOLLOW-UP | #28, #20 | ours already in the sandbox; #28 reuses `ensure_cve_image` | **Decided 2026-10-04: A**, #28 reuses our sandbox; the P7 recipe check runs there too; shared helper optional |
 | P17 | Provided apps and transports | FOLLOW-UP | #5, #12 | v2 `consumer: provided` fits our PoC target; MCP stdio open | **Decided 2026-10-04: A**, `provided` maps onto our staged-app path; we separate "has app" from "transitive" and add clone-at-commit; #5 text updated; MCP stdio later |
-| P18 | Wiki, handoffs, branches | HOUSEKEEPING | | list below | |
+| P18 | Wiki, handoffs, branches | HOUSEKEEPING | | list below | **Decided 2026-10-04: all accepted**; rework page landed on `synth-targets` (`2820093`); 7 leftover local branches deleted; the rest after the merges |
 
 Our own follow-ups found during the review (not differences with Cathrine): **F1** one shared
 PoC-script rule (agreed), **F2** record the PoC mode in `sample.json`, **F3** CLI-mode coverage. See
@@ -1115,11 +1115,31 @@ superseded.
   `worktree-agent-*` (3). After the synth-targets merge: `claude/poc-double-launch`,
   `claude/poc-form`, `claude/vdyn-probes` and their worktrees.
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Decision (2026-10-04, Jawed): all items accepted; item 2 goes into `synth-targets`.**
+1. `wiki/index.md` / `wiki/log.md` merge conflicts: keep both sides' lines. Whoever merges.
+2. **Done 2026-10-04:** the rework decision page landed on `claude/synth-targets` as commit
+   `2820093` (local, not pushed; `synth-targets` is now 1 commit ahead of `origin`). Only the
+   page, its index line, a log entry and the `.gitignore` line (`.claude/worktrees/`) from
+   `9afe75f` were copied. The other two commits of `claude/dataset-layout` are already on
+   `synth-targets` in later versions (handoffs archived, pages updated), so they were not
+   brought over. Consequence: `claude/real-app-poc` (built on `synth-targets`) needs a
+   rebase or merge to pick it up. After `synth-targets` merges, `claude/dataset-layout` and
+   `claude/real-app-discovery` (identical) can be deleted; the main checkout currently has
+   `real-app-discovery` checked out.
+3. Archive `handoff/2026-09-28-kubectl-real-app.md` with a pointer to
+   `2026-10-01-real-app-poc-step.md` (which continues it). The #5 session or Jawed.
+4. **Done 2026-10-04:** deleted 7 local branches, each re-checked first as fully contained in
+   `main` (`git cherry`) and not checked out anywhere: `backup/dataset-layout-before-rewrite`
+   (`3a2ee4d`), `claude/consistency-fixes` (`f228b8c`), `claude/kubectl-real-app` (`e51a908`),
+   `refactor/target-layout` (`e83385b`), `worktree-agent-a33a9e8b8252806a7`,
+   `worktree-agent-a7aa22a9fd52c4a6a`, `worktree-agent-ac6dc69498cff311c` (all `1468cdc`).
+   Remote branches were not touched.
+5. After `synth-targets` merges: delete `claude/poc-double-launch`, `claude/poc-form`,
+   `claude/vdyn-probes` (local and remote) and their three worktrees.
+6. Cathrine: delete `claude/exploit-kinds` after #26 merges; `claude/issue-migration` is finished
+   (her handoff is archived).
+7. Push `claude/align-with-cathrine` when Jawed decides to share the review (it was pushed once at
+   `5505253`; local is ahead).
 
 ---
 
@@ -1203,7 +1223,9 @@ before the 3-seed rebuild.
 
 ## Next steps
 
-1. Review session: go through P1-P18 and fill in every Decision block and the summary table.
+1. ~~Review session: go through P1-P18 and fill in every Decision block and the summary table.~~
+   **Done 2026-10-04:** all 18 points decided (open sub-points are named in each block), plus our
+   own follow-ups F1-F3.
    **To settle with Cathrine** (collected as we go):
    - P1 (b) + P2: merge order (ours first and she rebases #26?), who ports the MITRE line into
      `prompt.py`, who updates the 7 issue texts and when.
@@ -1230,6 +1252,7 @@ before the 3-seed rebuild.
    - P16: #28 on our sandbox (`ensure_cve_image`); the P7 recipe check also runs in the sandbox;
      whether she wants a shared "run in the CVE image" helper from us.
    - P17: #5's text updated for P4 and P6; v2 keeps `consumer`, `transitive` and `app.commit`.
+   - P18: she deletes `claude/exploit-kinds` after #26 merges.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
