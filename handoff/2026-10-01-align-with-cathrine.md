@@ -63,7 +63,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P12 | Model separation | FOLLOW-UP | #17, v2 rule | record it; needs a second deployment | **Decided 2026-10-04: A**, rule kept, violation recorded until a second (Sonnet) deployment exists; not app vs PoC |
 | P13 | Temperature | FOLLOW-UP | #22 | add a temperature option to the new `synth.py` | **Decided 2026-10-04: A**, one setting for both backends, recorded in `provenance.synth`; default unchanged for now; experiment later |
 | P14 | Disclosure date: three field names | FOLLOW-UP | #9, PR #24, PR #27 | harvester writes `cve.date` too; `advisory.disclosed` in v2 (not chosen) | **Decided 2026-10-04: we adopt her fields** (`cve.disclosed`, `disclosed_by`, `dates`), retire `cve.date`; report reads `cve.disclosed`; best inside PR #24 |
-| P15 | Category, mutation profiles, `_REGISTRY` | FOLLOW-UP | #16, #13 | no prompt conflict; keep `_REGISTRY` importable in the #13 split | |
+| P15 | Category, mutation profiles, `_REGISTRY` | FOLLOW-UP | #16, #13 | no prompt conflict; keep `_REGISTRY` importable in the #13 split | **Decided 2026-10-04: adopt her mutation profiles (#16), mutation rework accepted; guard: no change to synthesis** (golden test); order with #13 open |
 | P16 | Running untrusted code: resolve and PoC | FOLLOW-UP | #28, #20 | ours already in the sandbox; #28 reuses `ensure_cve_image` | |
 | P17 | Provided apps and transports | FOLLOW-UP | #5, #12 | v2 `consumer: provided` fits our PoC target; MCP stdio open | |
 | P18 | Wiki, handoffs, branches | HOUSEKEEPING | | list below | |
@@ -990,11 +990,34 @@ CVE.org). With strict loading (P5-5), her current-format drafts' `cve.disclosed`
 `_REGISTRY` from the package's `__init__`. Ideally #16 introduces a public name (e.g.
 `registered(category_or_profile)`) and v2 uses that.
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Checked 2026-10-04 (`ce5426a`).** `build/prompt.py` and `build/synth.py` never read `category`,
+`VulnCategory`, profiles or `cwe_categories`; no golden prompt contains `taint_style`,
+`deserialization` or `Category:`. `tests/unit/test_golden_prompts.py` compares every seed's app and
+PoC prompt byte for byte with `tests/fixtures/golden_prompts/`, so any prompt change fails
+`make test` unless the snapshots are regenerated (a visible diff). #16's task "update the SYNTH
+prompts (`build/synth.py`, `build/synth_transitive.py`)" was written for the old code and is empty
+on our branch.
+
+**Decision (2026-10-04, Jawed).**
+- Outcome: ☒ both: **the mutation side is reworked with Cathrine's mapping; synthesis does not
+  change.**
+- Agreed:
+  - Adopt #16's **mutation-profile** mapping (CWE → named profile, e.g. `sanitizable_input`,
+    `unsafe_parser`, each listing its valid justifications with a stated reason), replacing
+    `category` / `cwe_categories.yaml` for the mutation registry. Reworking the mutation code for it
+    is accepted.
+  - **Guard: no change to synthesis.** #16 does not touch `build/prompt.py` or
+    `tests/fixtures/golden_prompts/`; the golden test enforces it; any change there needs Jawed's
+    approval. #16's SYNTH-prompt task is removed from its text.
+- Not decided: the order with #13 (the proposal stays: the `mutate.py` split first as a pure move,
+  re-exporting `_REGISTRY` and adding a public accessor for v2, then #16 inside it), who implements
+  #16, and an optional `CODEOWNERS` entry for the two guarded paths.
+- Our action: #13's split (order to confirm); review #16's PR against the guard.
+- Her action: implement #16's profiles in the mutation registry and its other readers
+  (`verify/boundary.py` `CATEGORY_BY_CWE`, `build/run.py` metrics, `evaluate/metrics/rq1.py`
+  grouping, v2's `category` / `registered`); remove the SYNTH-prompt task from #16.
+- Done when: the registry and v2 use profiles; `category` is gone from the mutation path; the golden
+  prompt test passes with no snapshot change.
 
 ---
 
@@ -1156,6 +1179,8 @@ before the 3-seed rebuild.
      adds id + version to v2 `Provenance`, the judge and `--safe-alt`.
    - P12: model separation kept; she records the violation until the second deployment exists and
      then switches the harvester roles to it.
+   - P15: her #16 profiles are adopted for the mutations; #16 must not touch `build/prompt.py` or
+     the golden prompts (remove its SYNTH task); order with #13 and who implements #16.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
