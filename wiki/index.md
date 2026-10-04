@@ -20,6 +20,7 @@ _none yet_
 ## Decisions
 - [2026-09-27-src-layout](decisions/2026-09-27-src-layout.md) - the `src/vexds` layout and single `vexds` CLI, with the v3-to-v4 path map
 - [2026-09-28-dataset-layout](decisions/2026-09-28-dataset-layout.md) - built datasets laid out by program lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`, `shared/`, `rejected/`); `vexds export`, `vexds migrate-layout`
+- [2026-09-29-vdyn-rework](decisions/2026-09-29-vdyn-rework.md) - two-call synthesis (app then PoC), the app interface from seed + app analysis, probes as a menu with per-seed expectations, and no patched-library differential
 - [2026-09-30-synth-targets](decisions/2026-09-30-synth-targets.md) - synth targets: PoC sees the whole app dir; no reference payload; prompt from structured seed fields only; declared interface; §C reworded; watched-dir region probe (fs_marker kept as supporting); effect line in probes.yaml; nested per-target provenance; golden prompt snapshots
 
 ## Suggestions
