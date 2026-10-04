@@ -60,7 +60,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P9 | `prompt_template` and dead placeholders | FOLLOW-UP | #12, #21, our D7 | agreed; harvester stops writing them | **Decided 2026-10-04: we don't use them → removed** from our model (with `cve.exploit`) and the 25 seeds; she stops writing them (after our model change) |
 | P10 | `safe_alternatives_note` into the prompt | FOLLOW-UP | #18, PR #29 | append to the app-only "do not use" line in `prompt.py` (revised) | **Decided 2026-10-04: A**, the note stays out of SYNTH's prompts (decision 7); structured list only; #18's SYNTH task dropped |
 | P11 | Prompt provenance / prompt bank | FOLLOW-UP | #21, v2 provenance | one record shape `{prompt_id, version, prompt_sha, model}` | **Decided 2026-10-04: A**, one shape both sides, same hash recipe; we add `version` + `prompt_sha` before the rebuild; full bank later (#21) |
-| P12 | Model separation | FOLLOW-UP | #17, v2 rule | record it; needs a second deployment | |
+| P12 | Model separation | FOLLOW-UP | #17, v2 rule | record it; needs a second deployment | **Decided 2026-10-04: A**, rule kept, violation recorded until a second (Sonnet) deployment exists; not app vs PoC |
 | P13 | Temperature | FOLLOW-UP | #22 | add a temperature option to the new `synth.py` | |
 | P14 | Disclosure date: three field names | FOLLOW-UP | #9, PR #24, PR #27 | harvester writes `cve.date` too; `advisory.disclosed` in v2 | |
 | P15 | Category, mutation profiles, `_REGISTRY` | FOLLOW-UP | #16, #13 | no prompt conflict; keep `_REGISTRY` importable in the #13 split | |
@@ -872,11 +872,25 @@ records the violation in provenance.
 harvester roles; until then, keep recording it. Decide whether the rule also covers the PoC target
 (same model as the app target today: decision 1 of the rework only separates the calls).
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Checked 2026-10-04.** SYNTH: `claude-opus-4-6` (`build/synth.py:110-112`). Generators evaluated
+(`configs/generators.yml`): `glm-4.6`, `glm-4.5-air`, `qwen3.6-nothink`, `osv-db` (a lookup), all
+different from SYNTH (the config notes "de-confounded"). Harvester judge and `--safe-alt`: default
+`claude-sonnet-4-6` (`harvest/judge.py:32`) but run on Opus 4.6, the only Foundry deployment;
+recorded as `same_model_as_synth`. After P7 and P10, only two harvester LLM outputs reach SYNTH's
+prompts, both checked: `fq_call` (must resolve in the installed library; P8 form) and
+`safe_alternatives` (callables checked to exist).
+
+**Decision (2026-10-04, Jawed).**
+- Outcome: ☒ defer the fix, keep the rule: option **A**, no code change.
+- Agreed: keep v2's model-separation rule (harvester LLM ≠ SYNTH ≠ every generator evaluated). Until
+  a second deployment exists, the violation is recorded in provenance, as it is today. The rule
+  does not apply between SYNTH's own app and PoC calls (both are SYNTH).
+- Our action: request a second Foundry deployment (Sonnet, the judge's default) for the harvester
+  roles (judge, `--safe-alt`, recipe, critic).
+- Her action: keep recording `same_model_as_synth`; switch the harvester roles to the second
+  deployment when it exists; state in the v2 rule text that it covers harvester vs SYNTH vs
+  generators, not app vs PoC.
+- Done when: the harvester roles run on a model different from SYNTH's.
 
 ---
 
@@ -1099,6 +1113,8 @@ before the 3-seed rebuild.
      task; `--safe-alt` improves the structured list.
    - P11: one provenance shape `{prompt_id, version, prompt_sha, model}` and one hash recipe; she
      adds id + version to v2 `Provenance`, the judge and `--safe-alt`.
+   - P12: model separation kept; she records the violation until the second deployment exists and
+     then switches the harvester roles to it.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
