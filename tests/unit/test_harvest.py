@@ -258,3 +258,26 @@ def test_v2_empty_justifications_means_none(offline):
     mut.pop("skip", None)
     (seed_dir / "mutation.yaml").write_text(yaml.safe_dump(mut))
     assert SeedBundle.load(seed_dir).justifications == []
+
+
+def test_a_git_range_from_another_repo_does_not_set_the_version(monkeypatch):
+    """OSV's CVE-2020-14343 record gained a range from an unrelated repository
+    (last_affected 1.10.0) on 2026-10-04; PyPI entries decide the version."""
+    from vexds.harvest import sources as S
+    m = S.MultiAdvisory(vuln_id="CVE-2020-14343")
+    S._parse_osv(m, {"id": "CVE-2020-14343", "affected": [{"ranges": [{
+        "type": "GIT", "repo": "https://example.org/other", "events": [{"introduced": "abc"}],
+        "database_specific": {"extracted_events": [{"introduced": "1.10.0"}, {"last_affected": "1.10.0"}]}}],
+        "versions": ["1.10.0"]}]})
+    assert m.last_affected is None and m.introduced is None
+    S._parse_osv(m, {"id": "PYSEC-2021-142", "affected": [{
+        "package": {"ecosystem": "PyPI", "name": "pyyaml"},
+        "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "5.4"}]}],
+        "versions": ["5.3", "5.3.1", "5.4b2"]}]})
+    monkeypatch.setattr(S, "_pypi_json", lambda name: {"releases": {"5.3.1": [], "5.4": []}})
+    S._resolve_pin(m)
+    assert (m.last_affected, m.fixed) == ("5.3.1", "5.4")
+
+    only_git = S.MultiAdvisory(vuln_id="CVE-0000-0001", pypi_name="pyyaml", git_events={"last_affected": "1.10.0", "fixed": "5.4"})
+    S._resolve_pin(only_git)                    # 1.10.0 is not a PyYAML release
+    assert only_git.last_affected == "5.3.1" and "below fixed 5.4" in only_git.version_source

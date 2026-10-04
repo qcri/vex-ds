@@ -121,6 +121,7 @@ class MultiAdvisory:
     aliases: list[str] = field(default_factory=list)
     fix_commits: list[str] = field(default_factory=list)      # github commit URLs
     git_repos: list[str] = field(default_factory=list)        # "repo|introduced|fixed"
+    git_events: dict[str, str] = field(default_factory=dict)  # versions from package-less GIT ranges
     dates: dict[str, str] = field(default_factory=dict)       # "<source>:<id>" -> YYYY-MM-DD
     sources: list[str] = field(default_factory=list)
 
@@ -251,6 +252,14 @@ def _parse_osv(m: MultiAdvisory, rec: dict):
                 if spec not in m.git_repos:
                     m.git_repos.append(spec)
             events = ds.get("extracted_events") or rng.get("events", [])
+            if eco != "PyPI":
+                # A GIT range names a repository, not this package: a CVE record can
+                # list another project's repo. Used only where PyPI data says nothing.
+                for ev in events:
+                    for k in ("introduced", "fixed", "last_affected"):
+                        if k in ev and _is_semver(ev[k]):
+                            m.git_events.setdefault(k, ev[k])
+                continue
             for ev in events:
                 if "introduced" in ev and m.introduced is None and _is_semver(ev["introduced"]):
                     m.introduced = ev["introduced"]
@@ -258,7 +267,7 @@ def _parse_osv(m: MultiAdvisory, rec: dict):
                     m.fixed = m.fixed or ev["fixed"]
                 if "last_affected" in ev and _is_semver(ev["last_affected"]):
                     m.last_affected = ev["last_affected"]
-        vers = [v for v in aff.get("versions", []) if _is_semver(v)]
+        vers = [v for v in aff.get("versions", []) if _is_semver(v)] if eco == "PyPI" else []
         if vers and m.last_affected is None:
             m.last_affected = max(vers, key=_vkey)
             m.version_source = "osv: newest listed affected version"
@@ -353,10 +362,13 @@ def _pull_gemnasium(m: MultiAdvisory):
 def _resolve_pin(m: MultiAdvisory):
     """The version to build against: the last affected release. Never invented.
 
-    Order: OSV last_affected / newest listed version -> highest PyPI release
+    Order: OSV last_affected / newest listed version (PyPI entries; a package-less
+    GIT range's last_affected only when it is a PyPI release) -> highest PyPI release
     below the fix -> latest PyPI release when no fix exists (provisional) ->
     unset, for a human to fill.
     """
+    m.introduced = m.introduced or m.git_events.get("introduced")
+    m.fixed = m.fixed or m.git_events.get("fixed")
     if m.last_affected:
         m.version_source = m.version_source or "osv: last affected version"
         return
@@ -364,6 +376,10 @@ def _resolve_pin(m: MultiAdvisory):
     if not m.pypi_name:
         return
     releases = [v for v in ((_pypi_json(m.pypi_name) or {}).get("releases") or {}) if _is_semver(v)]
+    if m.git_events.get("last_affected") in releases:
+        m.last_affected = m.git_events["last_affected"]
+        m.version_source = "osv: last affected version (git range)"
+        return
     if fixed:
         below = [v for v in releases if _vkey(v) < _vkey(fixed)]
         if below:
