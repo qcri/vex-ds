@@ -87,3 +87,14 @@ def test_cli_writes_macros_and_json(tmp_path, capsys):
     rep = json.loads((out / "contamination.json").read_text())
     assert rep["counts"] == {"after": 1, "before": 1, "undated": 0}
     assert rep["advisories"][0]["date"] == "2026-01-07"
+
+
+def test_latex_escapes_special_characters(tmp_path):
+    p = _seed(tmp_path / "s", "te", "CVE-2026-0001", "2026-05-08")
+    p.write_text(re.sub(r'(?m)^(  purl: ).*$', r'\1"pkg:pypi/typing_extensions"', p.read_text()))
+    adv = C.classify(C.collect([tmp_path / "s"]), BOUND)
+    macros = C.to_latex_macros(adv, BOUND, "cmd")
+    table = C.to_latex_table(adv, BOUND, "cmd")
+    assert "\\newcommand{\\ContamAfterLibs}{typing\\_extensions}" in macros
+    assert table.count("typing\\_extensions & ") == 1
+    assert "typing_extensions" not in macros + table

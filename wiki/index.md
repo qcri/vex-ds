@@ -7,7 +7,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 
 ## Sources
 - [2026-10-01-paper10-cve-dates](sources/2026-10-01-paper10-cve-dates.md) - NVD/CVE.org/GHSA dates of the 10 paper CVEs fetched 2026-10-01: 4 after the 2026-04-16 bound, 6 on or before (issue 9; recorded as `cve.date` in the seeds)
-- [2026-09-30-contamination-provenance](sources/2026-09-30-contamination-provenance.md) - vex-ds-old PR 20 ingested for issue 9: model build pinned by digest, no published cutoff (bound 2026-04-16), NVD/GHSA dates of every v3 seed CVE; 4 of the 10 paper CVEs after the bound (not yet from a `vexds` command)
+- [2026-09-30-contamination-provenance](sources/2026-09-30-contamination-provenance.md) - vex-ds-old PR 20 ingested for issue 9: model build pinned by digest, no published cutoff (bound 2026-04-16), NVD/GHSA dates of every v3 seed CVE; 4 of the 10 paper CVEs after the bound (now produced by `vexds report contamination`)
 - [2026-09-28-real-app-triage](sources/2026-09-28-real-app-triage.md) - which py-reach real apps fit a no-synthesis build: VEX-Bench set aside (no DoS witness), kubectl's two entry points give two labels
 - [2026-09-28-paper10-direct-rerun](sources/2026-09-28-paper10-direct-rerun.md) - v4 build of the 10 paper CVEs from their direct seeds: 112 samples, clean; pyjwt alias_imports disagreements
 - [2026-09-27-paper10-synth-rerun](sources/2026-09-27-paper10-synth-rerun.md) - first v4 build of the 10 paper seeds with Opus 4.6 synthesis: 84 of 117 samples, causes of the gaps

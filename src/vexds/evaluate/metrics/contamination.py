@@ -37,6 +37,10 @@ from vexds.spec.models import load_seed
 
 SIDES = ("after", "before", "undated")
 
+_TEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$",
+                "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
+                "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
+
 
 def collect(seed_dirs: list[Path]) -> list[dict]:
     """One row per seed file: seed_id, advisory id, library, date."""
@@ -98,8 +102,13 @@ def summarize(advisories: list[dict], bound: date, n_seeds: int) -> str:
     return "\n".join(lines)
 
 
+def _tex(text: str) -> str:
+    """Escape LaTeX special characters in a library name or advisory id."""
+    return "".join(_TEX_SPECIAL.get(ch, ch) for ch in text)
+
+
 def _libs(advisories: list[dict], side: str) -> str:
-    return ", ".join(sorted(a["library"] for a in advisories if a["side"] == side))
+    return ", ".join(sorted(_tex(a["library"]) for a in advisories if a["side"] == side))
 
 
 def _header(cmd: str) -> list[str]:
@@ -134,7 +143,7 @@ def to_latex_table(advisories: list[dict], bound: date, cmd: str) -> str:
     for a in advisories:
         when = "--" if a["date"] is None else str(a["date"])
         side = a["side"] if a["days"] is None else f"{a['side']} (${a['days']:+d}$\\,d)"
-        out.append(f"{a['library']} & \\texttt{{{a['cve']}}} & {when} & {side} \\\\")
+        out.append(f"{_tex(a['library'])} & \\texttt{{{_tex(a['cve'])}}} & {when} & {side} \\\\")
     out += ["\\bottomrule", "\\end{tabular}", ""]
     return "\n".join(out)
 
