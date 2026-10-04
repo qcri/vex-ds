@@ -6,6 +6,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
+- [2026-10-04-real-app-pipeline-run](sources/2026-10-04-real-app-pipeline-run.md) - first real app through vexds (app:-mode): MegaTTS3 CVE-2025-32434 admitted end-to-end (9 samples); kapitan/kubectl blocked; 8 findings + 3 framework improvements
 - [2026-10-01-s3a-reachability-real-apps](sources/2026-10-01-s3a-reachability-real-apps.md) - issue 5 criterion 4: live-process py-reach on the real-app candidates; kubectl, kapitan, nautobot, MegaTTS3 REACHABLE, supervisor not completed; py-reach defects; case 07 mechanism caveat
 - [2026-09-29-mobilecybench-probes](sources/2026-09-29-mobilecybench-probes.md) - arXiv 2609.23980: executable probes (one property each, trusted state vs seeded baseline, CIAA families); inspiration for the V_dyn probe rework
 - [2026-09-28-real-app-triage](sources/2026-09-28-real-app-triage.md) - which py-reach real apps fit a no-synthesis build: VEX-Bench set aside (no DoS witness), kubectl's two entry points give two labels

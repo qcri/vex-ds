@@ -30,6 +30,15 @@ that tests the most with the least new machinery. It is a proposal; nothing is d
 Not there yet: staging an app from `repo + ref` (today a directory), an `app.launch` field
 ([[poc-form]] section B), services (a database, a broker), a multi-message stdio protocol.
 
+> **Outcome update 2026-10-04** (see [[2026-10-04-real-app-pipeline-run]]). The ranking below
+> ordered by *pre-run* blockers; the actual run reordered things. **kapitan did NOT run first**:
+> its 2021 closure is 3.10-era but vexds needs py3.11 (F03/F05), and its clone runs in a spawn
+> worker invisible to coverage (F02) — parked. **MegaTTS3 was taken instead and ADMITTED
+> end-to-end** (the only S3a-verified, 3.11-friendly, in-process candidate). The "switch to a
+> leaner GitPython app" idea has no winner (F06: lean consumers don't reach the sink with tainted
+> input). So the practical order became: **MegaTTS3 (done) → kapitan (needs interpreter decoupling
+> or a relock) → kubectl (F04 transport)**.
+
 ## Ranking
 
 | Order | Case | Why here | What it needs | Expected label |

@@ -19,11 +19,15 @@ issue 5); its remaining steps are folded in here and it is left untouched.
 - **S3a done for four of five** (live-process py-reach, every unresolved hop checked by hand):
   01 kubectl-mcp-server, 04 kapitan, 06 nautobot, 07 MegaTTS3 are REACHABLE. 05 supervisor was
   not completed. Details and the five py-reach defects: `wiki/sources/2026-10-01-s3a-reachability-real-apps.md`.
-- **Order proposed** (by blocker): 04, 01, 07, 06; drop 05. `wiki/suggestions/real-app-order.md`.
-- **Nothing is written or run for S3b/S3c.** No PoC, no seed, no lockfile, no `vexds build`.
-- Committed on this branch: the S3a wiki material and `real-app-order` (one wiki commit). The
-  pages were first drafted on `claude/real-app-discovery`, which is left as it was; its V_dyn
-  rework wiki pages (for example the rework decision page) were not brought over.
+- **S3b/S3c DONE for MegaTTS3 (2026-10-04).** CVE-2025-32434 ADMITTED end-to-end in app:-mode:
+  9 samples (1 affected + 2 not_affected mutants + 6 obfuscations), Y_synth=Y_mut=Y_obf=1.0. The
+  real torch.load RCE fired in-process. Write-up: `wiki/sources/2026-10-04-real-app-pipeline-run.md`;
+  seeds + 8 findings + app scaffolding under `datasets/real-app/` (committed via a .gitignore
+  exception; vendored kapitan/reclass source and run outputs stay ignored).
+- **Three seeds exist** (current schema): megatts3 (active/done), kapitan (parked, F03/F05),
+  kubectl (draft, F04).
+- **This branch was built on the merged synth-targets** (rebased); its live run admits all three
+  synth seeds (NOT "1 of 3" — that earlier note is superseded).
 
 ## Next steps
 1. **User decisions** (not mine to take): drop case 05 or continue it; for case 07, re-anchor the
@@ -66,3 +70,22 @@ issue 5); its remaining steps are folded in here and it is left untouched.
 - `wiki/concepts/vdyn-flow.md`
 - `wiki/raw/py-reach/s3a-2026-09-30/` (README there lists what is and is not committed)
 - `src/vexds/spec/models.py` (`AppSpec`, `PocSpec`, `VDynSpec`), `src/vexds/sandbox/docker.py`
+
+## Addendum 2026-10-04 (after the MegaTTS3 run)
+**Done:** MegaTTS3 admitted end-to-end (above). **Updated next steps:**
+1. kapitan — revive via framework improvement #2 (decouple app vs harness interpreter, the
+   faithful fix) or a 3.11 relock of its P/M closure. Blockers F02/F03/F05.
+2. kubectl — try a `stdin` builder that prints the whole MCP JSON-RPC exchange before adding an
+   MCP transport to `PocSpec` (F04).
+3. Three framework improvements, each needing a decision page + user go-ahead before any `src/`
+   edit: subprocess-aware V_dyn coverage (F02, `verify/dyn.py`); app/harness interpreter
+   decoupling (F03/F05, `sandbox/docker.py`); kwarg-aware vcnp mutator (F08, `build/mutate.py`).
+4. MegaTTS3 mechanism-caveat decision still open (re-anchor to general unsafe-deser, or swap app).
+
+**Gotchas / do not repeat (new):**
+- The committed kapitan app dir has empty `inventory/targets` + `inventory/classes` (git drops
+  empty dirs). The launcher writes `inventory/targets/demo.yml` at runtime but does not `mkdir`
+  the parents — add a `mkdir -p` when reviving kapitan, or stage a `.gitkeep`.
+- A deserialization PoC builder must be **stdlib-only**: importing the library-under-test to mint
+  the payload trips the `poc_client` native-load audit (F07). Raw `pickle.dumps` fires via
+  torch.load's legacy path.

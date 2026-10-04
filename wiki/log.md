@@ -137,3 +137,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - Case 07 reaches torch.load but not through the CVE's own mechanism (no weights_only anywhere); decision open. Five py-reach defects listed on the source page, to file upstream.
 - Added suggestions/real-app-order: the four cases ranked by blocker. Two open points found while ranking: V_dyn's coverage does not follow child processes (kapitan's sink runs in a pool worker), and whether stock git allows the CVE's URL form was not checked.
 - Work moved to branch claude/real-app-poc (from claude/synth-targets); the wiki pages were first drafted on claude/real-app-discovery, which is left as it was.
+
+## [2026-10-04] ingest | first real-world app through vexds (issue #5) | claude
+- Added sources/2026-10-04-real-app-pipeline-run: MegaTTS3 (CVE-2025-32434, unsafe torch.load) ADMITTED end-to-end in app:-mode on claude/real-app-poc; 9 samples (1 affected + 2 not_affected mutants + 6 obfuscations), Y_synth=Y_mut=Y_obf=1.0. The real torch.load RCE fired in-process (library_reach=True); mechanism caveat recorded (pre-2.6 unsafe default, not the weights_only bypass).
+- 8 findings recorded under datasets/real-app/findings/ (committed via a .gitignore exception alongside the 3 seeds and the app scaffolding; vendored kapitan/reclass source and run outputs stay ignored). kapitan parked on a py3.10-vs-vexds->=3.11 coupling (F03/F05) + a spawn-worker coverage gap (F02); kubectl blocked on MCP-stdio transport (F04); the lean GitPython consumers are not genuinely exploitable (F06).
+- Surfaced 3 framework improvements, none acted on (each needs a decision + go-ahead): subprocess-aware V_dyn coverage (F02), app-vs-harness interpreter decoupling (F03/F05), a kwarg-aware vcnp mutator (F08).
+- Annotated real-app-order with the outcomes.
