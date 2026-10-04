@@ -30,9 +30,9 @@ def harvest_main(argv: list[str] | None = None) -> int:
     ap.add_argument("--eligible-only", action="store_true",
                     help="write seeds only for ids the selection gate finds eligible")
     ap.add_argument("--resolve", action="store_true",
-                    help="install each pinned library (cached venvs, $VEXDS_RESOLVE_CACHE) and ground the "
-                         "c.api candidates in its real public API; slow on first use. WARNING: installs and "
-                         "imports known-vulnerable packages on this host, which runs their code; not sandboxed")
+                    help="ground the c.api candidates in each pinned library's real public API, read in the "
+                         "Docker sandbox (the per-CVE image, no network); needs Docker, slow on a library's "
+                         "first use; results are cached in $VEXDS_RESOLVE_CACHE")
     ap.add_argument("--judge", action="store_true",
                     help="re-rank c.api candidates with the LLM judge ($VEXDS_RECON_MODEL; implies --resolve)")
     a = ap.parse_args(argv)
@@ -43,6 +43,13 @@ def harvest_main(argv: list[str] | None = None) -> int:
     ids = [i for i in dict.fromkeys(ids) if i]
     if not ids:
         ap.error("give at least one id, or --from-file")
+
+    if a.resolve or a.judge:
+        from .resolve import SandboxUnavailable, require_docker
+        try:
+            require_docker()
+        except SandboxUnavailable as e:
+            ap.error(str(e))
 
     rows = []
     for vid in ids:

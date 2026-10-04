@@ -153,7 +153,7 @@ def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | Non
 
 def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
             judge: bool = False) -> Harvest:
-    """`resolve` installs the pinned library (cached venvs) to ground the c.api
+    """`resolve` reads the pinned library in the Docker sandbox to ground the c.api
     candidates in its real public API; `judge` (implies resolve) asks the LLM
     judge to re-rank them. Both are off by default: they are slow and, for the
     judge, need credentials."""
