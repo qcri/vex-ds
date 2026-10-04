@@ -59,7 +59,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P8 | Exact `fq_call` form | SCHEMA | #7, #17, our D19 | agree a convention; harvester / critic enforce it | **Decided 2026-10-04: A**, `fq_call` always two-part `Head.name`; 3 bare seeds change; **requires fixing CodeQL head doubling** (also a latent bug today for pyyaml/ply/utcp-cli) |
 | P9 | `prompt_template` and dead placeholders | FOLLOW-UP | #12, #21, our D7 | agreed; harvester stops writing them | **Decided 2026-10-04: we don't use them → removed** from our model (with `cve.exploit`) and the 25 seeds; she stops writing them (after our model change) |
 | P10 | `safe_alternatives_note` into the prompt | FOLLOW-UP | #18, PR #29 | append to the app-only "do not use" line in `prompt.py` (revised) | **Decided 2026-10-04: A**, the note stays out of SYNTH's prompts (decision 7); structured list only; #18's SYNTH task dropped |
-| P11 | Prompt provenance / prompt bank | FOLLOW-UP | #21, v2 provenance | one record shape `{prompt_id, version, prompt_sha, model}` | |
+| P11 | Prompt provenance / prompt bank | FOLLOW-UP | #21, v2 provenance | one record shape `{prompt_id, version, prompt_sha, model}` | **Decided 2026-10-04: A**, one shape both sides, same hash recipe; we add `version` + `prompt_sha` before the rebuild; full bank later (#21) |
 | P12 | Model separation | FOLLOW-UP | #17, v2 rule | record it; needs a second deployment | |
 | P13 | Temperature | FOLLOW-UP | #22 | add a temperature option to the new `synth.py` | |
 | P14 | Disclosure date: three field names | FOLLOW-UP | #9, PR #24, PR #27 | harvester writes `cve.date` too; `advisory.disclosed` in v2 | |
@@ -832,11 +832,31 @@ sent) to each `provenance.synth` entry, a small change in `synth.py`. #21 then m
 judge / safe-alt prompts into the bank. The golden test can enforce "text changed means the version
 changes".
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
+**Checked 2026-10-04.** Ours: `TargetProvenance` (`build/synth.py:180-210`) writes
+`{prompt_id, model}` per target; `prompt_id` names the template and is typed by hand
+(`PROMPT_IDS`, `:173`); no hash of the exact text sent. Hers: v2 `Provenance` (`spec/v2.py:74-82`:
+`by`, `source`, `model`, `prompt_sha`, `confidence`, `candidates`, `verified`); `prompt_sha` =
+`sha256(model + "\n" + SYSTEM + "\n" + user)[:16]` in `harvest/judge.py:122` and
+`harvest/safealt.py:53`; no template id or version. The two halves are complementary: ours says
+which template, hers says exactly what was sent.
+
+**Decision (2026-10-04, Jawed).**
+- Outcome: ☒ both: option **A**.
+- Agreed: **one record shape for every LLM output**, seed fields and samples alike:
+  `{prompt_id, version, prompt_sha, model}`, with the same hash recipe on both sides
+  (`sha256(model + "\n" + system + "\n" + user)[:16]`). The full prompt bank (prompts moved into
+  `resources/prompts/` files) stays with #21, later.
 - Our action:
-- Her action:
-- Done when:
+  1. `build/synth.py`: add `version` (e.g. `PROMPT_IDS` → id + version) and `prompt_sha` (hash of
+     the exact messages sent) to each `provenance.synth` entry (`TargetProvenance.to_sample`);
+     `staged` / `reused` markers carry neither.
+  2. The golden prompt test also requires the version to change when a snapshot changes (record
+     the version per snapshot in `tests/fixtures/golden_prompts/MANIFEST.json`).
+  3. Lands **before the 3-seed rebuild** (it adds a `sample.json` field; P3 format page).
+- Her action: add `prompt_id` and `version` to v2 `Provenance` and to the judge and `--safe-alt`
+  records; keep `prompt_sha` with the same recipe; #21 later moves all prompts into the bank.
+- Done when: every LLM-written field and every synthesized target records all four values; a prompt
+  text change without a version change fails the tests.
 
 ---
 
@@ -1077,6 +1097,8 @@ before the 3-seed rebuild.
      in the current format, after (or with) our model change.
    - P10: the safe-alternative note stays out of SYNTH's prompts (decision 7); drop #18's SYNTH
      task; `--safe-alt` improves the structured list.
+   - P11: one provenance shape `{prompt_id, version, prompt_sha, model}` and one hash recipe; she
+     adds id + version to v2 `Provenance`, the judge and `--safe-alt`.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
