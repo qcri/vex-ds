@@ -38,8 +38,16 @@ Also ported, after the first commit: `tools/seedmin/resolve.py`, `callshape.py` 
 Not ported yet: the rest of `tools/seedmin/` (PoC extraction, recon, verification), and the
 crawl, funnel, slurm and shortlist scripts.
 
-`--resolve` installs and imports known-vulnerable packages on the host, which runs their
-code; moving its probes into the Docker sandbox is a follow-up.
+`--resolve` (and `--judge`, which implies it) reads the library **in the Docker sandbox**, never
+on the host (#28, 2026-10-04). Importing a known-vulnerable package runs its code, so each of the
+three probes runs in a throwaway container of the per-CVE image V_dyn uses
+(`sandbox.docker.ensure_cve_image`): no network, no host mount (the script goes in on stdin),
+user `nobody`, read-only root filesystem, no capabilities, a time limit. Every probe result is
+cached under `$VEXDS_RESOLVE_CACHE` (default `~/.cache/vexds-resolve/<image version>/`), so a
+repeated harvest starts no container. Without Docker the command stops with a message; there is
+no host fallback, and the venv code (`venv_for`) is gone. The old tools' venv cache
+(`~/.cache/vexds-seedmin`, 149 GB) is no longer read. `resolved.file` is now a path inside the
+image. The image is built for the host's Python version, as the venv was.
 
 ## Behaviour
 
