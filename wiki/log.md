@@ -45,3 +45,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - `vexds replay` reproduced the verdict of 6 migrated programs (synth, mutant, obfuscation in each dataset) and of 2 programs from a fresh build; a fresh build of the pyyaml transitive fixture admits 8 of 8 (same as the src-layout baseline).
 - `make test-slow`: 147 passed on freshly built images.
 
+
+## [2026-10-01] lint | vexds report rq1 found no samples in lineage-layout datasets | claude
+- `load_samples` globbed `<seed>/*.json`; since the dataset-layout change samples are at `<seed>/<lineage>/sample.json`, so the report counted 0 and crashed (ZeroDivisionError). It now reads both layouts. On copies of the committed datasets: paper10 N=84 d=0%, paper10-direct N=112 d=3.57%, matching the rerun source pages. Regression test: tests/unit/test_rq1_report.py.
