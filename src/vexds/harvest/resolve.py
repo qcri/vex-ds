@@ -377,7 +377,7 @@ def _run_in_container(image: str, script: str, args: tuple[str, ...], timeout: i
 
 
 def _cache_file(purl: str, version: str, probe: str, args: tuple[str, ...]) -> Path:
-    env = f"{_dist(purl)}-{version}-py{effective_pyver(None)}".replace("/", "_")
+    env = f"{_dist(purl).lower()}-{version}-py{effective_pyver(None)}".replace("/", "_")
     key = hashlib.sha256("\0".join(args).encode()).hexdigest()[:16]
     return CACHE / IMAGE_VERSION / env / f"{probe}-{key}.json"
 
