@@ -55,7 +55,7 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P4 | PoC: payload string vs `poc.py` script | SCHEMA | #20, #12, our D2 D15 D19 | `poc.yaml` keeps the interface only; PoC is a `[synth]` target | **Decided 2026-10-03: ours (A) + delete `poc.yaml`**; interface → `synth.yaml` `app.launch`; v2 = 4 files; defaults/ports later; needs Cathrine's agreement |
 | P5 | Canary vs watched directory | SCHEMA | #12, #20, our D5 D8 D12 | v2 `v_dyn` names probes / witness; SYNTH gets the effect line, never the canary | **Decided 2026-10-03: ours prevails on the design**; no per-seed canary, no leak rule; we take 4 from hers (import-name default, `require_library_reach: True` after making 7 seeds explicit, `do_POST`/`app.py` defaults, strict loading); we retire `fs_marker`; `canary_port` leaves the seed (global 9301 in `probes.yaml`), so the seed carries only `witness` |
 | P6 | Patched-version check | SCHEMA | #12, rework D4 | keep `fixed_version` as a fact; drop the check | **Decided 2026-10-03: A** (fact kept, check dropped; rework D4 stands) |
-| P7 | `sink_recipe` | SCHEMA | #12, #17, our D7 | optional in v2; decide after a transitive live run | |
+| P7 | `sink_recipe` | SCHEMA | #12, #17, our D7 | optional in v2; decide after a transitive live run | **Decided 2026-10-04: she generates it (LLM, grounded, run-verified), optional, outside the gate; SYNTH does not read it**; revisit if transitive admission is low |
 | P8 | Exact `fq_call` form | SCHEMA | #7, #17, our D19 | agree a convention; harvester / critic enforce it | |
 | P9 | `prompt_template` and dead placeholders | FOLLOW-UP | #12, #21, our D7 | agreed; harvester stops writing them | |
 | P10 | `safe_alternatives_note` into the prompt | FOLLOW-UP | #18, PR #29 | append to the app-only "do not use" line in `prompt.py` | |
@@ -626,11 +626,35 @@ anything unverified. So **no harvested v2 seed is buildable until something writ
   hand-authored hint decision 7 objected to.
 - **C.** Keep it required (hers as is). This blocks building harvested seeds.
 
-**Decision.**
-- Outcome: ☐ we change ☐ she changes ☐ both ☐ defer
-- Our action:
-- Her action:
-- Done when:
+**Checked 2026-10-04.** Only the 10 transitive `paper10` seeds carry a recipe (277-706 chars);
+the 10 direct seeds have none. The old limitation note
+(`wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md`) records 3/10 transitive admission with
+metadata only, and names as future work a "recon agent" that reads the installed library, writes
+the snippet, **runs it to check the effect**, and hands the verified recipe on. That is Cathrine's
+plan. Decision 7 objected to a *hand-authored* recipe, not to the recipe as such.
+
+**Decision (2026-10-04, Jawed).**
+- Outcome: ☒ both: **she generates it, we do not use it.**
+- Agreed:
+  - Cathrine's harvester generates `sink_recipe`: LLM-written, grounded in the installed library
+    (`--resolve`), verified by running it (the effect fires and the library function is reached).
+  - In v2 it is **optional and outside the `unverified` gate**, so a harvested seed can be built
+    without it.
+  - SYNTH does **not** read it (decision 7 stands); `build/prompt.py` already never reads it, and
+    the golden prompt tests would catch it appearing.
+  - Its value without SYNTH: a verified recipe shows at harvest time that the CVE is exploitable
+    at all (the check P4 removed with `payload`), and it confirms the `fq_call` name and call form
+    (P8; useful to the judge / critic, #17).
+  - **Revisit** only if transitive admission is too low when transitive seeds are first built
+    (the 3-seed rebuild at the latest; the old 3/10 note is the risk). If so, feed it to the
+    transitive **app** prompt only.
+- Our action: none in code. When transitive seeds are first built, compare admission with the
+  old 3/10 note and decide whether to revisit.
+- Her action: `spec/v2.py` `SynthFile.sink_recipe` optional and not part of the `unverified`
+  build gate (`emit_v2.py:131-132` no longer blocks the seed); produce it through the harvester
+  with an execution check; update the #12 text (`sink_recipe` "required" → optional).
+- Done when: harvested v2 seeds build without a recipe; recipes that exist are execution-verified;
+  SYNTH's prompts contain no recipe.
 
 ---
 
@@ -959,6 +983,8 @@ before the 3-seed rebuild.
      wording; no port field either, the canary port is global), drop the literal-canary rule,
      and derive `witness` from the CWEs in the harvester.
    - P6: her agreement to drop the patched-version check from v2 (keep `fixed_version` as a fact).
+   - P7: `sink_recipe` optional and outside the `unverified` gate; she generates and run-verifies
+     it; SYNTH does not read it.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
