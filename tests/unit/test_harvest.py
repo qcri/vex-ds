@@ -408,3 +408,27 @@ def test_v2_refuses_a_seed_that_still_has_poc_yaml(offline):
     (seed_dir / "poc.yaml").write_text("seed_id: x\n")
     res = emit_v2.check(seed_dir)
     assert not res["valid"] and "poc.yaml is no longer part of schema v2" in res["errors"][0]
+
+
+def test_the_judge_prefers_its_own_deployment(monkeypatch):
+    """P12: the harvester's model must differ from SYNTH's, and may be on another resource."""
+    import anthropic
+
+    from vexds.harvest import judge
+    made = []
+    monkeypatch.setattr(anthropic, "AnthropicFoundry", lambda **kw: made.append(kw) or "client")
+    monkeypatch.setattr(judge, "_load_env", lambda: None)
+    for k in ("VEXDS_RECON_FOUNDRY_API_KEY", "VEXDS_RECON_FOUNDRY_RESOURCE", "VEXDS_RECON_FOUNDRY_BASE_URL",
+              "ANTHROPIC_FOUNDRY_AD_TOKEN", "ANTHROPIC_API_KEY", "VEXDS_RECON_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("ANTHROPIC_FOUNDRY_API_KEY", "synth-key")
+    monkeypatch.setenv("ANTHROPIC_FOUNDRY_RESOURCE", "synth-res")
+    assert judge._client() == ("client", judge.DEFAULT_MODEL)
+    assert made[-1] == {"api_key": "synth-key", "resource": "synth-res"}       # the shared one
+    monkeypatch.setenv("VEXDS_RECON_FOUNDRY_API_KEY", "recon-key")
+    monkeypatch.setenv("VEXDS_RECON_FOUNDRY_RESOURCE", "recon-res")
+    judge._client()
+    assert made[-1] == {"api_key": "recon-key", "resource": "recon-res"}
+    monkeypatch.setenv("VEXDS_RECON_FOUNDRY_BASE_URL", "https://x.example/anthropic")
+    judge._client()
+    assert made[-1] == {"api_key": "recon-key", "base_url": "https://x.example/anthropic"}
