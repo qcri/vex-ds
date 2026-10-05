@@ -1,0 +1,432 @@
+"""Aggregate what the public advisory sources say about one vulnerability.
+
+Sources, each skipped gracefully when unreachable:
+  - CVE.org       record state (PUBLISHED / RESERVED / REJECTED), publication date
+  - NVD           description, CWEs, references, publication date
+  - OSV           PyPI package, version events, aliases, GIT ranges; followed
+                  through GHSA-/PYSEC- aliases; publication date of each record
+  - GitHub GHSA   description, CWEs, references, package, publication date
+  - GitLab gemnasium-db  often the richest prose, fixed versions
+
+Every publication date found is kept in `dates` ("<source>:<id>" -> YYYY-MM-DD,
+UTC day), so the seed can record the earliest public mention (`disclosed`) and
+anyone can check how it was chosen. Ported from qcri/vex-ds `tools/enrich/
+sources.py` and `tools/cve2seed/advisory.py`. Writes nothing but its cache.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import yaml
+
+_TIMEOUT = 30
+_UA = {"User-Agent": "vexds-harvest/0.2"}
+
+CVE_STATE = "https://cveawg.mitre.org/api/cve/{cve}"
+NVD = "https://services.nvd.nist.gov/rest/json/cves/2.0?cveId={cve}"
+OSV = "https://api.osv.dev/v1/vulns/{id}"
+GHSA_BY_CVE = "https://api.github.com/advisories?cve_id={cve}"
+GHSA_BY_ID = "https://api.github.com/advisories/{ghsa}"
+GEMNASIUM = ("https://gitlab.com/gitlab-org/security-products/gemnasium-db/-/raw/"
+             "master/pypi/{pkg}/{cve}.yml")
+PYPI = "https://pypi.org/pypi/{name}/json"
+# gemnasium-db tags nearly every entry with these OWASP "known vulnerable
+# component" categories; they are not the advisory's CWE.
+GEMNASIUM_BLANKET_CWES = {"CWE-937", "CWE-1035"}
+
+# The user's own cache, not a shared /tmp another user could plant records in.
+CACHE_DIR = Path(os.environ.get("VEXDS_HARVEST_CACHE")
+                 or Path.home() / ".cache" / "vexds-harvest")
+
+
+GITHUB_HOSTS = {"github.com", "api.github.com"}
+
+
+def _headers(url: str, extra: dict | None = None) -> dict:
+    """GITHUB_TOKEN (from the env, never stored) goes to GitHub's own hosts only.
+
+    The host is parsed, not substring-matched: advisory references are
+    attacker-influenced, and `https://evil.example/github.com/...` must not get it.
+    """
+    h = dict(_UA)
+    tok = os.environ.get("GITHUB_TOKEN")
+    if tok and (urllib.parse.urlsplit(url).hostname or "").lower() in GITHUB_HOSTS:
+        h["Authorization"] = f"Bearer {tok}"
+    return {**h, **(extra or {})}
+
+
+def _get(url: str, headers: dict | None = None) -> tuple[int, bytes | None]:
+    try:
+        hs = _headers(url, headers)
+        auth = hs.pop("Authorization", None)
+        req = urllib.request.Request(url, headers=hs)
+        if auth:
+            req.add_unredirected_header("Authorization", auth)
+        with urllib.request.urlopen(req, timeout=_TIMEOUT) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return 0, None
+
+
+def _get_json(url: str, headers: dict | None = None):
+    status, body = _get(url, headers)
+    if status == 200 and body:
+        try:
+            return json.loads(body.decode())
+        except ValueError:
+            return None
+    return None
+
+
+def _day(ts: str | None) -> str | None:
+    """'2026-05-08T17:31:10Z' -> '2026-05-08' (all sources report UTC)."""
+    if ts and re.match(r"^\d{4}-\d{2}-\d{2}", ts):
+        return ts[:10]
+    return None
+
+
+def _norm(name: str | None) -> str:
+    """PyPI name normalization (PEP 503): case and -_. are not significant."""
+    return re.sub(r"[-_.]+", "-", (name or "").lower())
+
+
+def _is_semver(v: str) -> bool:
+    return bool(re.match(r"^\d+(\.\w+)*$", str(v)))
+
+
+def _vkey(v: str) -> list[int]:
+    return [int(p) if p.isdigit() else 0 for p in re.split(r"[.\-]", v)]
+
+
+@dataclass
+class MultiAdvisory:
+    vuln_id: str
+    descriptions: dict[str, str] = field(default_factory=dict)  # source -> text
+    state: str = ""             # CVE.org: PUBLISHED | RESERVED | REJECTED
+    withdrawn: bool = False     # OSV withdrew the advisory
+    cwe_ids: list[str] = field(default_factory=list)
+    pypi_name: str | None = None
+    cpe_product: str | None = None   # NVD CPE product: a last-resort package name
+    introduced: str | None = None
+    fixed: str | None = None
+    last_affected: str | None = None
+    version_source: str | None = None
+    fixed_versions: list[str] = field(default_factory=list)   # gemnasium
+    references: list[str] = field(default_factory=list)
+    aliases: list[str] = field(default_factory=list)
+    fix_commits: list[str] = field(default_factory=list)      # github commit URLs
+    git_repos: list[str] = field(default_factory=list)        # "repo|introduced|fixed"
+    git_events: dict[str, str] = field(default_factory=dict)  # versions from package-less GIT ranges
+    dates: dict[str, str] = field(default_factory=dict)       # "<source>:<id>" -> YYYY-MM-DD
+    sources: list[str] = field(default_factory=list)
+
+    @property
+    def merged_text(self) -> str:
+        return "\n".join(self.descriptions.values())
+
+    @property
+    def advisory_uri(self) -> str:
+        if self.vuln_id.startswith("CVE-"):
+            return f"https://nvd.nist.gov/vuln/detail/{self.vuln_id}"
+        if self.vuln_id.startswith("GHSA-"):
+            return f"https://github.com/advisories/{self.vuln_id}"
+        return f"https://osv.dev/vulnerability/{self.vuln_id}"
+
+    @property
+    def excluded_reason(self) -> str | None:
+        """Why this vulnerability must not be built (disputed, withdrawn,
+        reserved or rejected records are flagged, never labelled). None = OK."""
+        if self.state == "REJECTED":
+            return "CVE record is REJECTED"
+        if self.state == "RESERVED":
+            return "CVE is RESERVED (no qualifying public record yet)"
+        if self.withdrawn:
+            return "advisory WITHDRAWN by OSV"
+        text = self.merged_text.upper()
+        for marker in ("** RESERVED", "** DISPUTED", "** REJECT"):
+            if marker in text:
+                return f"description marked {marker.strip('* ').title()}"
+        return None
+
+    def disclosed(self) -> tuple[str | None, str | None]:
+        """(earliest date, its key). Ties go to the entry for vuln_id itself,
+        then to the alphabetically first key, so the choice is reproducible."""
+        if not self.dates:
+            return None, None
+        earliest = min(self.dates.values())
+        keys = sorted(k for k, d in self.dates.items() if d == earliest)
+        own = [k for k in keys if k.endswith(":" + self.vuln_id)]
+        return earliest, (own or keys)[0]
+
+    # --- accumulation helpers ---------------------------------------------
+    def _add_cwe(self, c: str):
+        if c and c.startswith("CWE-") and c not in self.cwe_ids:
+            self.cwe_ids.append(c)
+
+    def _add_ref(self, u: str | None):
+        if u and u not in self.references:
+            self.references.append(u)
+        if u and re.search(r"github\.com/[^/]+/[^/]+/commit/[0-9a-f]{7,40}", u):
+            base = u.split("#")[0]
+            if base not in self.fix_commits:
+                self.fix_commits.append(base)
+
+    def _add_date(self, source: str, ident: str, ts: str | None):
+        d = _day(ts)
+        if d and ident:
+            self.dates[f"{source}:{ident}"] = d
+
+    def _add_alias(self, a: str):
+        if a and a != self.vuln_id and a not in self.aliases:
+            self.aliases.append(a)
+
+
+# ------------------------------------------------------------------ pullers
+
+def _pull_cve_state(m: MultiAdvisory):
+    if not m.vuln_id.startswith("CVE-"):
+        return
+    d = _get_json(CVE_STATE.format(cve=m.vuln_id))
+    if d:
+        meta = d.get("cveMetadata") or {}
+        m.state = (meta.get("state") or "").upper()
+        m._add_date("cve.org", m.vuln_id, meta.get("datePublished"))
+
+
+def _pull_nvd(m: MultiAdvisory):
+    if not m.vuln_id.startswith("CVE-"):
+        return
+    d = _get_json(NVD.format(cve=m.vuln_id))
+    if not d or not d.get("vulnerabilities"):
+        return
+    cve = d["vulnerabilities"][0].get("cve", {})
+    for x in cve.get("descriptions", []):
+        if x.get("lang") == "en":
+            m.descriptions["nvd"] = x.get("value", "")
+    for w in cve.get("weaknesses", []):
+        for desc in w.get("description", []):
+            m._add_cwe(desc.get("value", ""))
+    for r in cve.get("references", []):
+        m._add_ref(r.get("url"))
+    m._add_date("nvd", m.vuln_id, cve.get("published"))
+    m.sources.append("nvd")
+
+
+_CPE_RE = re.compile(r"cpe:2\.3:a:[^:]+:([^:]+):")
+
+
+def _parse_osv(m: MultiAdvisory, rec: dict):
+    rid = rec.get("id", "")
+    m._add_date("osv", rid, rec.get("published"))
+    if rec.get("withdrawn"):
+        m.withdrawn = True
+    m.descriptions.setdefault("osv", rec.get("details", "") or rec.get("summary", ""))
+    for c in (rec.get("database_specific") or {}).get("cwe_ids", []) or []:
+        m._add_cwe(c)
+    for a in rec.get("aliases") or []:       # not `related`: those are other vulnerabilities
+        m._add_alias(a)
+    for aff in rec.get("affected", []):
+        pkg = aff.get("package", {})
+        eco = pkg.get("ecosystem")
+        if eco and eco != "PyPI":
+            continue                    # npm, Go, ...: not this seed's versions
+        if eco == "PyPI":
+            if not m.pypi_name:
+                m.pypi_name = pkg.get("name")
+            elif _norm(pkg.get("name")) != _norm(m.pypi_name):
+                continue                # another PyPI package in the same advisory
+        for rng in aff.get("ranges", []):
+            ds = rng.get("database_specific") or {}
+            cpe = _CPE_RE.search(ds.get("cpe", "") or "")
+            if cpe and not m.cpe_product:
+                m.cpe_product = cpe.group(1)
+            if rng.get("type") == "GIT" and rng.get("repo"):
+                intro = next((e["introduced"] for e in rng.get("events", []) if "introduced" in e), None)
+                fixed = next((e["fixed"] for e in rng.get("events", []) if "fixed" in e), None)
+                spec = f"{rng['repo']}|{intro}|{fixed}"
+                if spec not in m.git_repos:
+                    m.git_repos.append(spec)
+            events = ds.get("extracted_events") or rng.get("events", [])
+            if eco != "PyPI":
+                # A GIT range names a repository, not this package: a CVE record can
+                # list another project's repo. Used only where PyPI data says nothing.
+                for ev in events:
+                    for k in ("introduced", "fixed", "last_affected"):
+                        if k in ev and _is_semver(ev[k]):
+                            m.git_events.setdefault(k, ev[k])
+                continue
+            for ev in events:
+                if "introduced" in ev and m.introduced is None and _is_semver(ev["introduced"]):
+                    m.introduced = ev["introduced"]
+                if "fixed" in ev and _is_semver(ev["fixed"]):
+                    m.fixed = m.fixed or ev["fixed"]
+                if "last_affected" in ev and _is_semver(ev["last_affected"]):
+                    m.last_affected = ev["last_affected"]
+        vers = [v for v in aff.get("versions", []) if _is_semver(v)] if eco == "PyPI" else []
+        if vers and m.last_affected is None:
+            m.last_affected = max(vers, key=_vkey)
+            m.version_source = "osv: newest listed affected version"
+    for r in rec.get("references", []):
+        m._add_ref(r.get("url"))
+
+
+def _pull_osv(m: MultiAdvisory):
+    rec = _get_json(OSV.format(id=m.vuln_id))
+    if rec:
+        _parse_osv(m, rec)
+        m.sources.append("osv")
+
+
+def _follow_osv_aliases(m: MultiAdvisory):
+    """GHSA/PYSEC aliases (from OSV or GitHub) have their own OSV records: the
+    PyPI-ecosystem ones carry the package, SemVer events and a publication date."""
+    for a in list(m.aliases):
+        if a.startswith(("GHSA-", "PYSEC-")) and f"osv:{a}" not in m.dates:
+            extra = _get_json(OSV.format(id=a))
+            if extra:
+                _parse_osv(m, extra)
+
+
+def _parse_ghsa(m: MultiAdvisory, a: dict):
+    if a.get("description"):
+        m.descriptions["ghsa"] = a["description"]
+    for c in (a.get("cwes") or []):
+        m._add_cwe(c.get("cwe_id", ""))
+    for r in (a.get("references") or []):
+        m._add_ref(r if isinstance(r, str) else r.get("url"))
+    for v in (a.get("vulnerabilities") or []):
+        pkg = v.get("package") or {}
+        if pkg.get("ecosystem", "").lower() == "pip" and not m.pypi_name:
+            m.pypi_name = pkg.get("name")
+    gid = a.get("ghsa_id")
+    if gid:
+        m._add_alias(gid)
+        m._add_date("ghsa", gid, a.get("published_at"))
+    if a.get("cve_id"):
+        m._add_alias(a["cve_id"])
+
+
+def _pull_ghsa(m: MultiAdvisory):
+    hdr = {"Accept": "application/vnd.github+json"}
+    if m.vuln_id.startswith("CVE-"):
+        arr = _get_json(GHSA_BY_CVE.format(cve=m.vuln_id), headers=hdr)
+        recs = arr if isinstance(arr, list) else []
+    elif m.vuln_id.startswith("GHSA-"):
+        one = _get_json(GHSA_BY_ID.format(ghsa=m.vuln_id), headers=hdr)
+        recs = [one] if isinstance(one, dict) else []
+    else:
+        recs = []
+    for a in recs:
+        _parse_ghsa(m, a)
+    if recs:
+        m.sources.append("ghsa")
+
+
+def _pypi_json(name: str):
+    return _get_json(PYPI.format(name=name))
+
+
+def _pull_gemnasium(m: MultiAdvisory):
+    if not m.pypi_name or not m.vuln_id.startswith("CVE-"):
+        return
+    info = _pypi_json(m.pypi_name) or {}
+    canon = (info.get("info") or {}).get("name") or m.pypi_name
+    # gemnasium slugs are case-sensitive; try the canonical name and variants.
+    for pkg in dict.fromkeys([canon, m.pypi_name, m.pypi_name.title(), m.pypi_name.lower()]):
+        status, body = _get(GEMNASIUM.format(pkg=pkg, cve=m.vuln_id))
+        if status != 200 or not body:
+            continue
+        try:
+            y = yaml.safe_load(body.decode()) or {}
+        except yaml.YAMLError:
+            continue
+        if y.get("description"):
+            m.descriptions["gemnasium"] = y["description"]
+        for c in (y.get("cwe_ids") or []):
+            if c not in GEMNASIUM_BLANKET_CWES:
+                m._add_cwe(c)
+        for fv in (y.get("fixed_versions") or []):
+            if fv not in m.fixed_versions:
+                m.fixed_versions.append(fv)
+        for u in (y.get("urls") or []):
+            m._add_ref(u)
+        m.sources.append("gemnasium")
+        return
+
+
+def _resolve_pin(m: MultiAdvisory):
+    """The version to build against: the last affected release. Never invented.
+
+    Order: OSV last_affected / newest listed version (PyPI entries; a package-less
+    GIT range's last_affected only when it is a PyPI release) -> highest PyPI release
+    below the fix -> latest PyPI release when no fix exists (provisional) ->
+    unset, for a human to fill.
+    """
+    releases = [v for v in ((_pypi_json(m.pypi_name) or {}).get("releases") or {}) if _is_semver(v)] \
+        if m.pypi_name else []
+    git = {k: v for k, v in m.git_events.items() if v in releases}   # a tag of this package
+    m.introduced = m.introduced or git.get("introduced")
+    m.fixed = m.fixed or git.get("fixed")
+    fixed = m.fixed or (m.fixed_versions[0] if m.fixed_versions else None)
+    if m.last_affected is None and git.get("last_affected"):
+        m.last_affected = git["last_affected"]
+        m.version_source = "osv: last affected version (git range)"
+    if m.last_affected and fixed and _vkey(m.last_affected) >= _vkey(fixed):
+        m.last_affected = m.version_source = None      # a pin at or above the fix is not affected
+    if m.last_affected:
+        m.version_source = m.version_source or "osv: last affected version"
+        return
+    if not m.pypi_name:
+        return
+    if fixed:
+        below = [v for v in releases if _vkey(v) < _vkey(fixed)]
+        if below:
+            m.last_affected = max(below, key=_vkey)
+            m.version_source = f"pypi: highest release below fixed {fixed}"
+    elif m.introduced and releases:
+        m.last_affected = max(releases, key=_vkey)
+        m.version_source = "pypi: latest release (provisional, no fix boundary)"
+
+
+# ------------------------------------------------------------------ entry
+
+def _cache_file(vuln_id: str) -> Path:
+    return CACHE_DIR / f"{vuln_id}.json"
+
+
+def aggregate(vuln_id: str, use_cache: bool = True) -> MultiAdvisory:
+    vuln_id = vuln_id.strip().upper()
+    if vuln_id.startswith("GHSA-"):
+        vuln_id = "GHSA-" + vuln_id[5:].lower()
+    f = _cache_file(vuln_id)
+    if use_cache and f.exists():
+        try:
+            return MultiAdvisory(**json.loads(f.read_text()))
+        except (ValueError, TypeError):
+            pass
+    m = MultiAdvisory(vuln_id=vuln_id)
+    _pull_cve_state(m)
+    _pull_nvd(m)
+    _pull_osv(m)
+    _pull_ghsa(m)
+    _follow_osv_aliases(m)
+    if m.pypi_name is None and m.cpe_product:
+        m.pypi_name = m.cpe_product   # vendor/product naming; often not the PyPI name
+    _pull_gemnasium(m)
+    _resolve_pin(m)
+    try:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(asdict(m)))
+    except OSError:
+        pass
+    return m
