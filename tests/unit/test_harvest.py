@@ -364,6 +364,8 @@ def test_the_github_token_is_not_resent_on_a_redirect(monkeypatch):
     ("yaml.load", "yaml", None, "yaml.load"),
     ("PyJWKClient", "jwt", "PyJWKClient", "jwt.PyJWKClient"),          # public path, not jwt.jwks_client
     ("PyJWS.decode", "jwt", "PyJWS.decode", "PyJWS.decode"),           # a method keeps its class
+    ("CliCallTemplate.json", "utcp_cli", "BaseModel.json", "CliCallTemplate.json"),   # not the base class
+    ("decode", "jwt", "PyJWS.decode", "PyJWS.decode"),                 # a bare method name, resolved
     ("execute_command", "terminal_controller", None, "terminal_controller.execute_command"),
     ("algo_from_pickle", "monai.auto3dseg.utils", "algo_from_pickle", "utils.algo_from_pickle"),
     ("load_config", None, None, None),                                 # no module known

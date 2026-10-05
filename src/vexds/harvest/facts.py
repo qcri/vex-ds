@@ -32,9 +32,11 @@ def fq_call_form(name: str, module: str | None = None, qualname: str | None = No
     takes the last segment of the module a consumer imports it from
     (`yaml.load`, `jwt.PyJWKClient`, `utils.algo_from_pickle`). None when no
     module is known."""
-    parts = (qualname or name).split(".")
-    if len(parts) >= 2 and parts[-2][:1].isupper():
-        return ".".join(parts[-2:])
+    # The pick's own class first: an inherited method resolves to its base
+    # class's qualname (CliCallTemplate.json -> BaseModel.json), which no consumer writes.
+    for parts in (name.split("."), (qualname or name).split(".")):
+        if len(parts) >= 2 and parts[-2][:1].isupper():
+            return ".".join(parts[-2:])
     head = (module or "").split(".")[-1]
     return f"{head}.{parts[-1]}" if head else None
 
