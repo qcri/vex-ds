@@ -13,17 +13,30 @@ applies or why none does. File format: Jawed's comment on #16 (2026-10-05), from
 proposal there (2026-10-01). Jawed asked Cathrine to start this on a new branch (2026-10-05).
 
 ## Current state (what is done, what is verified)
-- Branch created from `main` at 05e1120 (after PR #27).
+- Branch created from `main` at 05e1120 (after PR #27). Pushed; no PR yet.
+- **Stage 1 done (e1842d1):** `resources/mutation_profiles.yaml` (Jawed's format),
+  `spec/profiles.py` (loader and checks), and `build/mutate.py` dispatching through it. No
+  behaviour change: `tests/unit/test_mutation_profiles.py` checks that each of the 25 seed files
+  gets the transformers its `category` gave. `make test-slow` on fresh images: 228 passed.
+- **Stripped-library experiment done:** `wiki/suggestions/literal-vcnp-stripped-library.md`, raw
+  script and output in `wiki/raw/2026-10-05-vcnp-strip-experiment/`. Removing PyYAML's vulnerable
+  constructor and its registration stops the CVE's exploit and keeps the library working.
+- **Finding to raise with Jawed and Mohannad:** the paper's PyYAML sample
+  (`yaml.load(body, Loader=yaml.Loader)` + `python/object/apply`) also fires on the fixed 6.0.1,
+  so it does not exercise CVE-2020-14343 (which is `FullLoader` + `python/object/new`). Only
+  PyYAML was checked; the other nine seeds were not.
+- Wiki: `decisions/2026-10-05-mutation-profiles.md`, the suggestion page, index and log.
 
 ## Next steps
-- Stage 1 (this branch): `resources/mutation_profiles.yaml`, a loader that checks it, and the
-  mutation dispatch reading it. No behaviour change: a test proves every seed gets the same
-  transformers as with `category`.
-- Stage 2 (later, after `claude/synth-targets` and the #13 split are merged): remove `category`
-  from the seed models, the 25 seed files, `build/run.py`, `verify/boundary.py`, the RQ1 report,
-  schema v2 and the harvester.
-- A proposal page for a literal `vulnerable_code_not_present` in Python (the vulnerable code
-  removed from the installed library), with a small PyYAML experiment.
+- Open the PR for stage 1 (show Cathrine the draft first). It touches `build/mutate.py` only in
+  the registry block and `_lookup_transform`.
+- Stage 2 (after `claude/synth-targets` and the #13 split are merged): remove `category` from the
+  seed models, the 25 seed files, `build/run.py`, `verify/boundary.py`, the RQ1 report, schema v2
+  and the harvester; delete `resources/cwe_categories.yaml`.
+- Decide with the team: CWE-94 / CWE-1336 (template injection) profile; whether to adopt the
+  literal VCNP and relabel today's safe-swap samples; whether to run the fixed-version check on
+  the other nine paper seeds now.
+- Update #16's text: remove its "SYNTH prompts" task (the P15 guard), and point to the profile file.
 
 ## Gotchas / do not repeat
 - Guard from the alignment review (P15): **no change to SYNTH's prompts.** Do not touch
