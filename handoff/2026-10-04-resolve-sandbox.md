@@ -47,3 +47,9 @@ signature) in a container built from the per-CVE image V_dyn uses. Issue #28.
 - `wiki/decisions/2026-09-29-seed-harvester.md`, `handoff/2026-09-29-seed-harvester.md`
 - `src/vexds/harvest/resolve.py`, `src/vexds/sandbox/docker.py`
 - Jawed's P16 in `handoff/2026-10-01-align-with-cathrine.md` (branch `claude/align-with-cathrine`).
+
+## Update, end of 2026-10-05
+
+- PR #27 was merged, so PR #32 now targets `main` and is mergeable. Nothing else changed here.
+  Waiting for Jawed's review.
+- The overview of every open branch and PR is in `handoff/2026-10-05-mutation-profiles.md` on `claude/mutation-profiles`.
