@@ -24,15 +24,12 @@ signature) in a container built from the per-CVE image V_dyn uses. Issue #28.
   `vexds seed harvest CVE-2020-14343 CVE-2026-48522 --resolve --no-cache` resolves `yaml.load`
   and `PyJWS.decode` in the containers. In the container: uid 65534, no network, only `/tmp`
   writable.
-- Also fixed here (75b7c36), found by that live run and independent of #28: OSV added a GIT
-  range from an unrelated repository to CVE-2020-14343 on 2026-10-04, and the harvester pinned
-  PyYAML 1.10.0. PyPI entries now decide the version. **This is a bug in PR #27 as it stands**:
-  cherry-pick 75b7c36 onto `claude/seed-harvester`.
+- The OSV version bug this run found (PyYAML pinned to 1.10.0) is fixed in PR #27 itself
+  (b666093, 9056707); this branch is rebased onto it (2026-10-05).
 - Wiki: `decisions/2026-09-29-seed-harvester.md` and the log are updated.
 
 ## Next steps
-- Cherry-pick 75b7c36 into PR #27 (Cathrine to confirm), then push this branch and open the PR
-  once #27 is merged.
+- Pushed 2026-10-05; PR to open, stacked on #27 (base `claude/seed-harvester`).
 - PR #29 (`--safe-alt`) uses the resolver: after its rebase, extend the CLI's up-front
   `require_docker()` check to `--safe-alt`.
 - P7 (recipe generation with an execution check) and P8 (public import path) can build on
