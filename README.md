@@ -97,6 +97,7 @@ build context from these folders when it is needed. A dataset built by vexds 0.2
 | Command | What it does |
 |---|---|
 | `vexds build`, `vexds reaggregate` | Build a dataset; recompute its build metrics |
+| `vexds seed harvest\|validate` | Draft seeds from CVE ids (current format and schema v2); validate seeds |
 | `vexds run` | One pass over one seed (direct-import path) |
 | `vexds relabel direct\|pysa\|pysa-report\|validity-table` | Independent re-labelers and label validity |
 | `vexds score` | Score a VEX generator over a dataset |

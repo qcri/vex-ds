@@ -135,3 +135,10 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-04] decision | synth-targets: verified LLM recipe and safe-alternatives note in the app prompt | claude
 - Decision 20 (revises decision 7 for two fields): the app prompt reads `sink_recipe` only when `sink_recipe_provenance` says LLM-written and run-verified, and Cathrine's `safe_alternatives_note`; the safe-variant rule now covers flags and configurations. Trigger: a transitive live run admitted 1/3 (wrong constructor keyword for ai-prompter, missing `asyncio.run` for terminal-controller). Hand-written paper10 recipes stay unused. 22 golden app prompts regenerated, PoC prompts unchanged, offline 583 passed. Not yet run on Docker or live.
+## [2026-09-29] decision | seed harvester ported into vexds.harvest | claude
+- Added decisions/2026-09-29-seed-harvester (old->new map, behaviour, fixes) and sources/2026-09-29-paper10-harvest (field-by-field comparison with the hand-written seeds); updated index.
+
+## [2026-10-05] decision | harvester fixes from the PR #27 review | claude
+- Updated decisions/2026-09-29-seed-harvester ("Fixed after review"): aliases only, PyPI-first versions, raw sinks not eligible, resolved module must belong to the package, validate on a missing path, token on redirects, cache out of /tmp. Paper-10 rerun: ply and utcp-cli drop from eligible to rejected_buildable (raw-sink picks); nothing else changes.
+## [2026-10-01] lint | vexds report rq1 found no samples in lineage-layout datasets | claude
+- `load_samples` globbed `<seed>/*.json`; since the dataset-layout change samples are at `<seed>/<lineage>/sample.json`, so the report counted 0 and crashed (ZeroDivisionError). It now reads both layouts. On copies of the committed datasets: paper10 N=84 d=0%, paper10-direct N=112 d=3.57%, matching the rerun source pages. Regression test: tests/unit/test_rq1_report.py.

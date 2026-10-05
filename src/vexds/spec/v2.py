@@ -1,0 +1,370 @@
+"""Seed schema v2: one seed = five files joined by seed_id.
+
+    <seed_id>/
+      seed.yaml          the vulnerability (intrinsic, harvestable)
+      synth.yaml         how the consumer app is produced
+      poc.yaml           the exploit input and how it is delivered
+      verification.yaml  V_spec / V_stat / V_dyn settings (owns the canary)
+      mutation.yaml      which not_affected variants to generate
+
+This is the proposal on issue #12, ported from qcri/vex-ds `tools/seedschema/v2`.
+It sits beside `vexds.spec.models.Seed` (the format `vexds build` reads today);
+nothing in the pipeline loads v2 seeds yet.
+
+Fields tagged [llm] are proposed by a model (or filled by harvesting) and must
+be execution-verified before the seed is built; until then they are listed in
+the file's `unverified`.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from functools import lru_cache
+from pathlib import Path
+from typing import ClassVar, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from ..paths import RESOURCES
+
+FILES = ("seed", "synth", "poc", "verification", "mutation")
+
+Category = Literal["taint_style", "deserialization"]
+Justification = Literal[
+    "component_not_present",
+    "vulnerable_code_not_present",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_cannot_be_controlled_by_adversary",
+    "inline_mitigations_already_exist",
+]
+
+
+@lru_cache(maxsize=1)
+def cwe_map() -> dict[str, str]:
+    """CWE id -> category, from resources/cwe_categories.yaml."""
+    raw = yaml.safe_load((RESOURCES / "cwe_categories.yaml").read_text())
+    return {c: cat for cat, cwes in raw.items() for c in cwes}
+
+
+def derive_category(cwes: list[str]) -> str | None:
+    """cls(cwe): the single category the CWEs map to; None if none or several."""
+    m = cwe_map()
+    cats = {m[c] for c in cwes if c in m}
+    if len(cats) == 1:
+        return cats.pop()
+    return None
+
+
+def registered(category: str) -> list[str]:
+    """Justifications with a transformer for `category`, from the live mutation
+    registry. A None cell there is a declared collapse and is left out."""
+    from ..build.mutate import _REGISTRY  # lazy: mutate pulls in libcst
+
+    for cat, cells in _REGISTRY.items():
+        if cat.value == category:
+            return [j.value for j, fn in cells.items() if fn is not None]
+    return []
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Provenance(_Strict):
+    """How one field got its value."""
+    by: Literal["auto", "llm", "human", "derived"]
+    source: str | None = None           # e.g. "harvest: dotted-in-prose", "class default"
+    model: str | None = None            # for by: llm
+    prompt_sha: str | None = None       # for by: llm
+    confidence: Literal["high", "medium", "low"] | None = None
+    candidates: list[str] = Field(default_factory=list)  # ranked alternatives, for the judge
+    verified: bool = False              # execution-verified
+
+
+class _File(_Strict):
+    schema_version: Literal[2] = 2
+    seed_id: str
+    provenance: dict[str, Provenance] = Field(default_factory=dict)
+    unverified: list[str] = Field(default_factory=list)
+
+    # dotted paths of this file's [llm] fields; subclasses override
+    LLM_FIELDS: ClassVar[tuple[str, ...]] = ()
+
+    def field_value(self, dotted: str):
+        o = self
+        for part in dotted.split("."):
+            o = getattr(o, part, None)
+        return o
+
+    @model_validator(mode="after")
+    def _llm_fields_accounted(self):
+        # An [llm] field that is empty, or present but not execution-verified,
+        # must be declared in `unverified`; a verified one must not be.
+        for f in self.LLM_FIELDS:
+            val = self.field_value(f)
+            p = self.provenance.get(f)
+            ok = val not in (None, "", []) and p is not None and p.verified
+            if not ok and f not in self.unverified:
+                raise ValueError(f"[llm] field {f!r} is unset or unverified but not listed in `unverified`")
+            if ok and f in self.unverified:
+                raise ValueError(f"{f!r} is verified but still listed in `unverified`")
+        return self
+
+
+# ---------------------------------------------------------------- seed.yaml
+
+class Library(_Strict):
+    purl: str = Field(pattern=r"^pkg:pypi/[A-Za-z0-9._-]+$")
+    import_name: str | None = None      # only when it differs from the dist name
+    affected_version: str
+    fixed_version: str | None = None    # enables the patched-version check
+    python_version: str
+    extra_reqs: list[str] = Field(default_factory=list)
+    system_deps: list[str] = Field(default_factory=list)
+
+    @property
+    def dist_name(self) -> str:
+        return self.purl.split("/", 1)[1]
+
+    @property
+    def top_import(self) -> str:
+        return self.import_name or self.dist_name.replace("-", "_").lower()
+
+
+class Advisory(_Strict):
+    id: str = Field(pattern=r"^(CVE-\d{4}-\d{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3}|PYSEC-\d{4}-\d+|AIKIDO-\d{4}-\d+)$")
+    aliases: list[str] = Field(default_factory=list)
+    uri: str
+    cwe: list[str] = Field(min_length=1)  # exactly as the advisory lists them
+    disputed: bool = False
+    # Earliest public mention of the vulnerability across all its advisories
+    # (the id and every alias, in every source that has a date). `dates` holds
+    # each date found, keyed "<source>:<advisory id>" (e.g. "nvd:CVE-2026-44209",
+    # "ghsa:GHSA-xxxx-xxxx-xxxx"); `disclosed` is the earliest and
+    # `disclosed_by` the key it came from. A seed with no date is not buildable:
+    # it cannot be placed against a model's training cutoff.
+    disclosed: date | None = None       # [derived] min(dates)
+    disclosed_by: str | None = None     # [derived] the key of that date
+    dates: dict[str, date] = Field(default_factory=dict)  # [auto]
+
+    @model_validator(mode="after")
+    def _disclosed_is_earliest(self):
+        if not self.dates:
+            if self.disclosed or self.disclosed_by:
+                raise ValueError("advisory.disclosed is set but advisory.dates is empty")
+            return self
+        earliest = min(self.dates.values())
+        if self.disclosed != earliest:
+            raise ValueError(f"advisory.disclosed {self.disclosed} != earliest of dates ({earliest})")
+        if self.dates.get(self.disclosed_by or "") != earliest:
+            raise ValueError(f"advisory.disclosed_by {self.disclosed_by!r} is not a key of dates "
+                             f"dated {earliest}")
+        return self
+
+
+class Sink(_Strict):
+    module: str | None = None           # [llm]
+    fq_call: str | None = None          # [llm] c.api
+    safe_alternatives: list[str] = Field(default_factory=list)  # [llm]
+
+
+class Exploit(_Strict):
+    kind: str
+    effect: str
+
+
+class SeedFile(_File):
+    LLM_FIELDS: ClassVar[tuple[str, ...]] = ("sink.module", "sink.fq_call", "sink.safe_alternatives")
+
+    language: Literal["python"] = "python"
+    library: Library
+    advisory: Advisory
+    category: Category                  # [derived] cached; must equal cls(advisory.cwe)
+    sink: Sink
+    exploit: Exploit
+
+    @model_validator(mode="after")
+    def _category_is_derived(self):
+        want = derive_category(self.advisory.cwe)
+        if want is None:
+            raise ValueError(
+                f"no single category for CWEs {self.advisory.cwe} in resources/cwe_categories.yaml"
+            )
+        if self.category != want:
+            raise ValueError(f"category {self.category!r} != cls(cwe) = {want!r}")
+        return self
+
+
+# ---------------------------------------------------------------- synth.yaml
+
+class App(_Strict):
+    source: str
+    commit: str | None = None
+    lockfile: str
+    library_pin: str
+
+
+class SynthFile(_File):
+    LLM_FIELDS: ClassVar[tuple[str, ...]] = ("sink_recipe",)
+
+    transitive: bool
+    consumer: Literal["synthesized", "provided"]
+    sink_recipe: str | None = None      # [llm] executable call form; INPUT marks the attacker slot
+    reach_via: list[str] = Field(default_factory=list)  # [synth] or fact of a provided app
+    entrypoint: str = "python app.py"
+    app: App | None = None
+
+    @model_validator(mode="after")
+    def _consumer_rules(self):
+        if self.consumer == "provided":
+            if self.app is None or not self.app.commit:
+                raise ValueError("consumer: provided requires app.source, app.commit, app.lockfile")
+            if self.transitive and not self.reach_via:
+                raise ValueError("a provided transitive app must declare reach_via")
+        return self
+
+
+# ---------------------------------------------------------------- poc.yaml
+
+class Http(_Strict):
+    port: int = Field(ge=1, le=65535)
+    method: str = "POST"
+    path: str = "/"
+    content_type: str = "text/plain"
+
+
+class PocFile(_File):
+    LLM_FIELDS: ClassVar[tuple[str, ...]] = ("payload",)
+
+    payload: str | None = None          # [llm] must contain {canary}
+    transport: Literal["http", "stdin", "argv", "file", "env"] = "http"
+    http: Http | None = None
+    argv_template: list[str] = Field(default_factory=list)
+    env_var: str | None = None
+
+    @model_validator(mode="after")
+    def _transport_rules(self):
+        if self.payload is not None and "{canary}" not in self.payload:
+            raise ValueError("payload must reference the canary as {canary}")
+        if self.transport == "http" and self.http is None:
+            raise ValueError("transport: http requires the http block")
+        argv = " ".join(self.argv_template)
+        if self.transport == "argv" and not ("{payload}" in argv or "{payload_path}" in argv):
+            raise ValueError("transport: argv requires an argv_template that passes {payload} or {payload_path}")
+        if self.transport == "file" and not ("{payload_path}" in argv or self.env_var):
+            raise ValueError("transport: file requires {payload_path} in argv_template, or env_var")
+        if self.transport == "env" and not self.env_var:
+            raise ValueError("transport: env requires env_var")
+        return self
+
+
+# ---------------------------------------------------------------- verification.yaml
+
+class VDyn(_Strict):
+    canary: str                         # the single source of truth for the side effect
+    witness: Literal["filesystem", "ssrf_canary"] = "filesystem"
+    library_reach_function: str | None = None  # [llm]
+    library_reach_file: str | None = None      # [derived] default: library import name
+    entry_function: str = "do_POST"
+    entry_file: str = "app.py"
+    require_library_reach: bool = True
+    timeout_seconds: int = 10
+
+
+class VStat(_Strict):
+    engine: Literal["codeql", "semgrep", "bandit"] = "codeql"
+    mode: Literal["hard", "advisory"] = "hard"
+    rule: str | None = None             # bandit test id; codeql/semgrep key on sink.fq_call
+
+    @model_validator(mode="after")
+    def _rule_for_bandit(self):
+        if self.engine == "bandit" and not self.rule:
+            raise ValueError("v_stat.engine: bandit requires v_stat.rule")
+        return self
+
+
+class VSpec(_Strict):
+    must_call: str | None = None        # [derived] default: sink.fq_call
+
+
+class VerificationFile(_File):
+    LLM_FIELDS: ClassVar[tuple[str, ...]] = ("v_dyn.library_reach_function",)
+
+    v_dyn: VDyn
+    v_stat: VStat = Field(default_factory=VStat)
+    v_spec: VSpec = Field(default_factory=VSpec)
+
+
+# ---------------------------------------------------------------- mutation.yaml
+
+class MutationFile(_File):
+    justifications: list[Justification] | None = None  # None = all registered for the category
+    skip: dict[Justification, str] = Field(default_factory=dict)
+
+
+# ---------------------------------------------------------------- the bundle
+
+MODELS = {
+    "seed": SeedFile, "synth": SynthFile, "poc": PocFile,
+    "verification": VerificationFile, "mutation": MutationFile,
+}
+
+
+class SeedBundle(BaseModel):
+    seed: SeedFile
+    synth: SynthFile
+    poc: PocFile
+    verification: VerificationFile
+    mutation: MutationFile
+
+    @classmethod
+    def load(cls, seed_dir: Path) -> "SeedBundle":
+        docs = {}
+        for name in FILES:
+            p = seed_dir / f"{name}.yaml"
+            if not p.exists():
+                raise FileNotFoundError(f"{seed_dir.name}: missing {name}.yaml")
+            docs[name] = yaml.safe_load(p.read_text()) or {}
+        return cls(**docs)
+
+    @model_validator(mode="after")
+    def _cross_file(self):
+        ids = {n: getattr(self, n).seed_id for n in FILES}
+        if len(set(ids.values())) != 1:
+            raise ValueError(f"seed_id differs across files: {ids}")
+        canary = self.verification.v_dyn.canary
+        for n in ("seed", "synth", "poc"):
+            if canary in getattr(self, n).model_dump_json():
+                raise ValueError(f"{n}.yaml contains the literal canary {canary!r}; use {{canary}}")
+        allowed = registered(self.seed.category)
+        for j in (self.mutation.justifications or []) + list(self.mutation.skip):
+            if j not in allowed:
+                raise ValueError(f"no transformer registered for {j} in category {self.seed.category}")
+        return self
+
+    # --- derived values the pipeline consumes -------------------------------
+
+    @property
+    def must_call(self) -> str | None:
+        return self.verification.v_spec.must_call or self.seed.sink.fq_call
+
+    @property
+    def library_reach_file(self) -> str:
+        return self.verification.v_dyn.library_reach_file or self.seed.library.top_import
+
+    @property
+    def justifications(self) -> list[str]:
+        # None = every registered transformer; an explicit [] means none.
+        js = (registered(self.seed.category) if self.mutation.justifications is None
+              else self.mutation.justifications)
+        return [j for j in js if j not in self.mutation.skip]
+
+    @property
+    def unverified(self) -> list[str]:
+        return [f"{n}.{f}" for n in FILES for f in getattr(self, n).unverified]
+
+    @property
+    def buildable(self) -> bool:
+        return (not self.unverified and not self.seed.advisory.disputed
+                and bool(self.seed.advisory.dates))

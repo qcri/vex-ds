@@ -27,6 +27,12 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("migrate-layout", "vexds.store.migrate:main",
          "Convert a dataset built by vexds 0.2 to the lineage-named layout."),
     ],
+    "seed": [
+        ("harvest", "vexds.harvest.cli:harvest_main",
+         "Harvest draft seeds from CVE ids (current format and schema v2)."),
+        ("validate", "vexds.harvest.cli:validate_main",
+         "Validate seed files (current format) and v2 seed directories."),
+    ],
     "relabel": [
         ("direct", "vexds.relabel.direct:main",
          "Semgrep/OpenGrep re-labeler for direct-import samples, plus kappa."),
@@ -56,6 +62,7 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
 }
 
 GROUP_HELP = {
+    "seed": "Seed harvesting (CVE -> draft seed) and seed validation.",
     "relabel": "Independent, tool-disjoint re-labelers (label validity).",
     "report": "Metrics and tables computed from a dataset (no LLM or analyzer calls).",
     "nat": "NVIDIA NAT generator: Docker stack and input building.",
@@ -78,9 +85,13 @@ def _passthrough(name: str, target: str, help_text: str, prog: str) -> click.Com
         old = sys.argv[0]
         sys.argv[0] = prog  # argparse uses it as the usage prefix
         try:
-            fn(list(args) + fixed)
+            rc = fn(list(args) + fixed)
         finally:
             sys.argv[0] = old
+        # A module's main() may return an exit status (e.g. `vexds seed validate`
+        # returns 1 for invalid seeds); pass it on so scripts and CI can see it.
+        if isinstance(rc, int) and rc != 0:
+            raise SystemExit(rc)
 
     return cmd
 

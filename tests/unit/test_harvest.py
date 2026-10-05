@@ -1,0 +1,353 @@
+"""Seed harvesting (`vexds seed harvest`) and schema v2, offline.
+
+Every advisory source is replaced by canned responses for a made-up CVE, so the
+whole path (aggregate -> fix commit -> class -> c.api -> both writers) runs
+without network.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+from vexds.harvest import capi, emit_legacy, emit_v2, fixcommit, sources
+from vexds.harvest.cli import validate_main
+from vexds.harvest.facts import harvest
+from vexds.spec.v2 import Advisory, SeedBundle
+
+CVE = "CVE-2099-0001"
+GHSA = "GHSA-aaaa-bbbb-cccc"
+PROSE = ("demolib's demolib.loader.load_config function uses pickle to deserialize "
+         "untrusted data, allowing arbitrary code execution.")
+PATCH = """diff --git a/src/demolib/loader.py b/src/demolib/loader.py
+--- a/src/demolib/loader.py
++++ b/src/demolib/loader.py
+@@ -10,3 +10,3 @@ def load_config(path):
+-    return pickle.load(f)
++    return json.load(f)
+"""
+
+RESPONSES = {
+    sources.CVE_STATE.format(cve=CVE): {
+        "cveMetadata": {"state": "PUBLISHED", "datePublished": "2099-01-10T00:00:00Z"}},
+    sources.NVD.format(cve=CVE): {"vulnerabilities": [{"cve": {
+        "published": "2099-01-12T10:00:00.000",
+        "descriptions": [{"lang": "en", "value": PROSE}],
+        "weaknesses": [{"description": [{"value": "CWE-502"}]}],
+        "references": [{"url": "https://github.com/demo/demolib/commit/abcdef1234567"}]}}]},
+    sources.OSV.format(id=CVE): {"id": CVE, "published": "2099-01-12T11:00:00Z", "aliases": [GHSA]},
+    sources.OSV.format(id=GHSA): {
+        "id": GHSA, "published": "2099-01-05T00:00:00Z",
+        "affected": [{"package": {"ecosystem": "PyPI", "name": "demolib"},
+                      "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "1.2.0"}]}],
+                      "versions": ["1.0.0", "1.1.0"]}]},
+    sources.GHSA_BY_CVE.format(cve=CVE): [{
+        "ghsa_id": GHSA, "cve_id": CVE, "published_at": "2099-01-05T08:00:00Z",
+        "description": PROSE, "cwes": [{"cwe_id": "CWE-502"}],
+        "vulnerabilities": [{"package": {"ecosystem": "pip", "name": "demolib"}}]}],
+    sources.PYPI.format(name="demolib"): {
+        "info": {"name": "demolib"}, "releases": {"1.0.0": [], "1.1.0": [], "1.2.0": []}},
+}
+
+
+@pytest.fixture
+def offline(monkeypatch, tmp_path):
+    monkeypatch.setattr(sources, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: RESPONSES.get(url))
+    monkeypatch.setattr(sources, "_get", lambda url, headers=None: (404, None))
+    monkeypatch.setattr(fixcommit, "_fetch_text",
+                        lambda url: PATCH if url.endswith("abcdef1234567.patch") else None)
+    return tmp_path
+
+
+# ------------------------------------------------------------------ dates
+
+def test_disclosed_is_the_earliest_date_and_ties_prefer_the_own_id():
+    m = sources.MultiAdvisory(vuln_id=CVE, dates={
+        f"nvd:{CVE}": "2099-01-12", f"ghsa:{GHSA}": "2099-01-05", f"osv:{GHSA}": "2099-01-05"})
+    assert m.disclosed() == ("2099-01-05", f"ghsa:{GHSA}")        # tie: alphabetical
+    m.dates[f"cve.org:{CVE}"] = "2099-01-05"
+    assert m.disclosed() == ("2099-01-05", f"cve.org:{CVE}")      # tie: the CVE's own entry
+    assert sources.MultiAdvisory(vuln_id=CVE).disclosed() == (None, None)
+
+
+def test_v2_advisory_checks_disclosed_against_dates():
+    base = {"id": CVE, "uri": "u", "cwe": ["CWE-502"]}
+    dates = {f"nvd:{CVE}": date(2099, 1, 12), f"ghsa:{GHSA}": date(2099, 1, 5)}
+    Advisory(**base, dates=dates, disclosed=date(2099, 1, 5), disclosed_by=f"ghsa:{GHSA}")
+    with pytest.raises(ValidationError, match="earliest"):
+        Advisory(**base, dates=dates, disclosed=date(2099, 1, 12), disclosed_by=f"nvd:{CVE}")
+    with pytest.raises(ValidationError, match="disclosed_by"):
+        Advisory(**base, dates=dates, disclosed=date(2099, 1, 5), disclosed_by=f"nvd:{CVE}")
+    with pytest.raises(ValidationError, match="dates is empty"):
+        Advisory(**base, disclosed=date(2099, 1, 5), disclosed_by=f"nvd:{CVE}")
+
+
+# ------------------------------------------------------------------ c.api
+
+def test_import_names_prefer_the_fix_commit_paths():
+    fix = fixcommit.extract([PATCH.replace("src/demolib", "lib/yaml")])
+    assert capi.import_names("pyyaml", fix)[0] == "yaml"
+    # Without fix paths the dist name leads; stripped forms are extra candidates only.
+    assert capi.import_names("pyjwt", {}) == ["pyjwt", "jwt"]
+    assert capi.import_names("pydantic", {})[0] == "pydantic"
+
+
+def test_raw_sink_is_relative_to_the_library():
+    assert capi.is_raw_sink("pickle.loads", ["demolib"])
+    assert capi.is_raw_sink("eval")
+    assert not capi.is_raw_sink("yaml.load", ["yaml", "pyyaml"])   # pyyaml's own module
+    assert not capi.is_raw_sink("PyJWKClient")                      # a library class
+
+
+@pytest.mark.parametrize("junk", ["powershell.exe", "Microsoft.IdentityModel.Tokens", "p.text"])
+def test_prose_junk_is_not_a_candidate(junk):
+    names = [c.name for c in capi.propose_baseline(f"the {junk} call", {})]
+    assert junk not in names
+
+
+# ------------------------------------------------------------------ end to end
+
+def test_harvest_facts(offline):
+    h = harvest(CVE, use_cache=False)
+    assert (h.pypi_name, h.import_name, h.affected_version, h.fixed_version) == \
+        ("demolib", "demolib", "1.1.0", "1.2.0")
+    assert h.cwe == ["CWE-502"] and h.category == "deserialization"
+    # pickle.loads is a raw sink, so the fix-touched library function goes on top.
+    assert h.top.name == "load_config" and "re-anchored from raw sink pickle.loads" in h.top.why
+    assert h.disposition == "eligible"
+    assert h.dates == {f"cve.org:{CVE}": "2099-01-10", f"ghsa:{GHSA}": "2099-01-05",
+                       f"nvd:{CVE}": "2099-01-12", f"osv:{CVE}": "2099-01-12",
+                       f"osv:{GHSA}": "2099-01-05"}
+    assert (h.disclosed, h.disclosed_by) == ("2099-01-05", f"ghsa:{GHSA}")
+
+
+def test_legacy_draft_validates_and_flags_every_harvested_value(offline):
+    h = harvest(CVE, use_cache=False)
+    path, ok, detail, flags = emit_legacy.write(h, offline / "legacy")
+    assert ok, detail
+    text = path.read_text()
+    d = yaml.safe_load(text)
+    assert d["cve"]["location"]["fq_call"] == "load_config"
+    assert d["cve"]["disclosed"] == "2099-01-05"
+    assert "fq_call: load_config  # NEEDS_HUMAN: AUTO-FILLED(harvest)" in text
+    assert "prompt_template: 'TODO: synth prompt'  # NEEDS_HUMAN" in text
+    assert flags == text.count("  # NEEDS_HUMAN:")         # one per flagged line, header excluded
+    assert validate_main([str(path)]) == 0
+
+
+def test_v2_draft_is_valid_but_not_buildable(offline):
+    h = harvest(CVE, use_cache=False)
+    seed_dir, res = emit_v2.write(h, offline / "v2")
+    assert res["valid"], res["errors"]
+    assert not res["buildable"]
+    assert set(res["unverified"]) == {"seed.sink.module", "seed.sink.fq_call", "seed.sink.safe_alternatives",
+                                      "synth.sink_recipe", "poc.payload",
+                                      "verification.v_dyn.library_reach_function"}
+    b = SeedBundle.load(seed_dir)
+    assert b.seed.advisory.disclosed == date(2099, 1, 5)
+    assert b.seed.sink.fq_call == "load_config"
+    assert "component_not_present" in b.mutation.skip           # V_dyn cannot see absence yet
+    assert "component_not_present" not in b.justifications
+    assert b.seed.provenance["sink.fq_call"].candidates[0] == "load_config"
+    assert validate_main([str(offline / "v2")]) == 0
+    assert validate_main([str(offline / "v2"), "--buildable"]) == 1
+
+
+def test_v2_rejects_a_category_the_cwes_do_not_give(offline):
+    h = harvest(CVE, use_cache=False)
+    seed_dir, _ = emit_v2.write(h, offline / "v2")
+    seed = yaml.safe_load((seed_dir / "seed.yaml").read_text())
+    seed["advisory"]["cwe"] = ["CWE-20"]                        # generic: maps to no class
+    (seed_dir / "seed.yaml").write_text(yaml.safe_dump(seed))
+    res = emit_v2.check(seed_dir)
+    assert not res["valid"] and "no single category" in res["errors"][0]
+
+
+def test_unknown_advisory_is_not_buildable(monkeypatch, tmp_path):
+    monkeypatch.setattr(sources, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: None)
+    monkeypatch.setattr(sources, "_get", lambda url, headers=None: (404, None))
+    h = harvest("CVE-2099-9999", use_cache=False)
+    assert h.disposition == "not_buildable" and h.disclosed is None
+    path, ok, _, _ = emit_legacy.write(h, tmp_path / "legacy")
+    assert ok                                                   # placeholders keep it loadable
+    assert "no publication date found" in path.read_text()
+    _, res = emit_v2.write(h, tmp_path / "v2")
+    assert not res["valid"]                                     # v2 invents nothing
+
+
+# ------------------------------------------------------------------ PR #27 review fixes
+
+def test_github_token_only_goes_to_github_hosts(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "t0ken")
+    assert sources._headers("https://api.github.com/advisories?cve_id=x")["Authorization"] == "Bearer t0ken"
+    assert sources._headers("https://github.com/o/r/commit/abc.patch")["Authorization"] == "Bearer t0ken"
+    for evil in ("https://evil.example/github.com/o/r/commit/abc", "https://github.com.evil.example/x"):
+        assert "Authorization" not in sources._headers(evil)
+
+
+def test_vexds_seed_validate_exits_non_zero_for_an_invalid_seed(tmp_path):
+    from click.testing import CliRunner
+    from vexds.cli import main
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("seed_id: x\n")
+    result = CliRunner().invoke(main, ["seed", "validate", str(bad)])
+    assert result.exit_code == 1, result.output
+
+
+def test_ground_matches_qualified_names_exactly():
+    ranked = [capi.Cand("WrongClass.load"), capi.Cand("yaml.load"), capi.Cand("load")]
+    out = {c.name: c for c in capi.ground(ranked, ["RightClass", "RightClass.load", "load"], "", ["yaml"])}
+    assert not out["WrongClass.load"].public_api and out["WrongClass.load"].unresolved
+    assert out["yaml.load"].public_api               # module prefix of the package dropped
+    assert out["load"].public_api                    # a bare name claims no class
+
+
+def test_cwes_spanning_two_classes_give_no_single_class():
+    from vexds.harvest.classify import infer
+    r = infer("", ["CWE-502", "CWE-78"])
+    assert r["category"] is None and r["ambiguous_categories"] == ["deserialization", "taint_style"]
+
+
+def test_an_unusable_judge_reply_is_not_applied(offline, monkeypatch):
+    from vexds.harvest import judge, resolve
+    monkeypatch.setattr(resolve, "public_api", lambda purl, version: [])
+    monkeypatch.setattr(resolve, "signature", lambda purl, version, name: None)
+    monkeypatch.setattr(resolve, "resolve", lambda purl, version, name: {"found": False})
+    monkeypatch.setattr(judge, "rank", lambda *a, **k: judge.Verdict([], "", "m", "sha", False))
+    h = harvest(CVE, use_cache=False, judge=True)
+    assert h.judge is not None and h.judge["applied"] is False
+
+
+def test_osv_versions_come_only_from_the_target_pypi_package():
+    m = sources.MultiAdvisory(vuln_id=CVE)
+    sources._parse_osv(m, {"id": CVE, "affected": [
+        {"package": {"ecosystem": "npm", "name": "demolib"}, "versions": ["9.9.9"]},
+        {"package": {"ecosystem": "PyPI", "name": "Demo_Lib"}, "versions": ["1.0.0", "1.1.0"]},
+        {"package": {"ecosystem": "PyPI", "name": "otherlib"}, "versions": ["8.0.0"]},
+    ]})
+    assert m.pypi_name == "Demo_Lib" and m.last_affected == "1.1.0"
+
+
+@pytest.mark.parametrize("transport, extra, ok", [
+    ("argv", {"argv_template": ["--x"]}, False),
+    ("argv", {"argv_template": ["--x", "{payload}"]}, True),
+    ("file", {}, False),
+    ("file", {"argv_template": ["{payload_path}"]}, True),
+    ("file", {"env_var": "INPUT"}, True),
+])
+def test_v2_cli_transports_must_deliver_the_payload(transport, extra, ok):
+    from vexds.spec.v2 import PocFile
+    make = lambda: PocFile(seed_id="s", transport=transport, unverified=["payload"], **extra)  # noqa: E731
+    if ok:
+        make()
+    else:
+        with pytest.raises(ValidationError, match="requires"):
+            make()
+
+
+def test_v2_empty_justifications_means_none(offline):
+    h = harvest(CVE, use_cache=False)
+    seed_dir, _ = emit_v2.write(h, offline / "v2")
+    mut = yaml.safe_load((seed_dir / "mutation.yaml").read_text())
+    mut["justifications"] = []
+    mut.pop("skip", None)
+    (seed_dir / "mutation.yaml").write_text(yaml.safe_dump(mut))
+    assert SeedBundle.load(seed_dir).justifications == []
+
+
+def test_a_git_range_from_another_repo_does_not_set_the_version(monkeypatch):
+    """OSV's CVE-2020-14343 record gained a range from an unrelated repository
+    (last_affected 1.10.0) on 2026-10-04; PyPI entries decide the version."""
+    from vexds.harvest import sources as S
+    m = S.MultiAdvisory(vuln_id="CVE-2020-14343")
+    S._parse_osv(m, {"id": "CVE-2020-14343", "affected": [{"ranges": [{
+        "type": "GIT", "repo": "https://example.org/other", "events": [{"introduced": "abc"}],
+        "database_specific": {"extracted_events": [{"introduced": "1.10.0"}, {"last_affected": "1.10.0"}]}}],
+        "versions": ["1.10.0"]}]})
+    assert m.last_affected is None and m.introduced is None
+    S._parse_osv(m, {"id": "PYSEC-2021-142", "affected": [{
+        "package": {"ecosystem": "PyPI", "name": "pyyaml"},
+        "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "5.4"}]}],
+        "versions": ["5.3", "5.3.1", "5.4b2"]}]})
+    monkeypatch.setattr(S, "_pypi_json", lambda name: {"releases": {"5.3.1": [], "5.4": []}})
+    S._resolve_pin(m)
+    assert (m.last_affected, m.fixed) == ("5.3.1", "5.4")
+
+    only_git = S.MultiAdvisory(vuln_id="CVE-0000-0001", pypi_name="pyyaml", git_events={"last_affected": "1.10.0", "fixed": "5.4"})
+    S._resolve_pin(only_git)                    # 1.10.0 is not a PyYAML release
+    assert only_git.last_affected == "5.3.1" and "below fixed 5.4" in only_git.version_source
+
+
+# ------------------------------------------------------------------ review of PR #27 (Jawed)
+
+def test_related_osv_ids_are_not_followed_as_aliases():
+    m = sources.MultiAdvisory(vuln_id=CVE)
+    sources._parse_osv(m, {"id": CVE, "aliases": [GHSA], "related": ["GHSA-zzzz-zzzz-zzzz"]})
+    assert m.aliases == [GHSA]
+
+
+def test_a_pin_at_or_above_the_fix_is_dropped(monkeypatch):
+    """Jawed's repro: a package-less OSV entry tagged `20230101`, fix 1.2.0."""
+    monkeypatch.setattr(sources, "_pypi_json",
+                        lambda name: {"releases": {"1.0.0": [], "1.1.0": [], "1.2.0": []}})
+    m = sources.MultiAdvisory(vuln_id=CVE, pypi_name="demolib", fixed="1.2.0")
+    sources._parse_osv(m, {"id": CVE, "affected": [{"versions": ["20230101"], "ranges": [{
+        "type": "GIT", "events": [{"introduced": "0"}, {"last_affected": "20230101"}]}]}]})
+    sources._resolve_pin(m)
+    assert m.last_affected == "1.1.0"
+    high = sources.MultiAdvisory(vuln_id=CVE, pypi_name="demolib", fixed="1.2.0", last_affected="1.2.0")
+    sources._resolve_pin(high)
+    assert high.last_affected == "1.1.0" and "below fixed" in high.version_source
+
+
+def test_a_raw_stdlib_sink_is_not_an_eligible_pick():
+    from vexds.harvest.facts import _disposition
+    m = sources.MultiAdvisory(vuln_id=CVE, pypi_name="demolib", cwe_ids=["CWE-502"])
+    raw = capi.Cand("pickle.loads", in_prose_dotted=True, class_sink=True, in_fix=True)
+    assert raw.confidence() != "low"
+    d, gaps = _disposition(m, "deserialization", raw, None, own=["demolib"])
+    assert d == "rejected_buildable" and "raw sink" in gaps[0]
+    own = capi.Cand("demolib.loader.load_config", in_prose_dotted=True, in_fix=True)
+    assert _disposition(m, "deserialization", own, None, own=["demolib"])[0] == "eligible"
+
+
+def test_resolve_does_not_point_library_reach_at_another_package(offline, monkeypatch):
+    from vexds.harvest import resolve
+    monkeypatch.setattr(resolve, "public_api", lambda purl, version: [])
+    monkeypatch.setattr(resolve, "resolve", lambda purl, version, name: {
+        "found": True, "module": "_pickle", "qualname": "loads", "roots": ["demolib"]})
+    h = harvest(CVE, use_cache=False, resolve=True)
+    assert h.resolved["outside_package"] is True
+    assert h.import_name == "demolib" and not (h.module or "").startswith("_pickle")
+
+
+def test_validate_a_missing_path_fails(tmp_path):
+    from click.testing import CliRunner
+
+    from vexds.cli import main
+    result = CliRunner().invoke(main, ["seed", "validate", str(tmp_path / "nope")])
+    assert result.exit_code == 1 and "NOT FOUND" in result.output
+
+
+def test_the_github_token_is_not_resent_on_a_redirect(monkeypatch):
+    seen = {}
+
+    class _Resp:
+        status = 200
+        def read(self): return b"{}"
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def urlopen(req, timeout=None):
+        seen["plain"], seen["unredirected"] = dict(req.headers), dict(req.unredirected_hdrs)
+        return _Resp()
+
+    monkeypatch.setenv("GITHUB_TOKEN", "t0ken")
+    monkeypatch.setattr(sources.urllib.request, "urlopen", urlopen)
+    sources._get("https://api.github.com/advisories")
+    assert "Authorization" not in seen["plain"] and seen["unredirected"]["Authorization"] == "Bearer t0ken"
