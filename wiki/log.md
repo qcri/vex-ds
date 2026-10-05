@@ -197,3 +197,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-05] ingest | stripped-library experiment on PyYAML; mutation profiles (#16) | claude
 - Added raw/2026-10-05-vcnp-strip-experiment (script and output) and suggestions/literal-vcnp-stripped-library: removing the vulnerable constructor and its registration from PyYAML 5.3.1 stops the CVE's exploit and keeps the library working; removing definitions alone breaks import. The paper's PyYAML sample (`Loader=yaml.Loader`, `python/object/apply`) also fires on the fixed 6.0.1.
 - Mutation dispatch now reads resources/mutation_profiles.yaml (stage 1 of #16; no behaviour change).
+
+## [2026-10-05] ingest | fixed-version check of the paper10-direct affected samples | claude
+- Added raw/2026-10-05-fixed-version-check and sources/2026-10-05-fixed-version-check: 3 samples stop firing on the fixed release (banks, giskard-agents, ai-prompter), 3 still fire (PyYAML: unsafe Loader; utcp-cli: the app re-implements the sink; PyJWT: to examine), terminal-controller has no known fix, ply and snorkel have no later release, monai pending.
