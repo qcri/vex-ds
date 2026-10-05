@@ -54,11 +54,11 @@ exploit-kinds + issue 9 + #25 passed the full offline suite (629 tests, 0 failur
 | P3 | `sample.json` / `harness.json` / DB format | BLOCKING | PR #26, our D4 D13 | keep both changes; one rebuild after all merges | **Decided 2026-10-03: both (union)**; conflicts resolved as recorded; rebuild 3 seeds after all P's and merges, no RQ1 until then; format page at the end |
 | P4 | PoC: payload string vs `poc.py` script | SCHEMA | #20, #12, our D2 D15 D19 | `poc.yaml` keeps the interface only; PoC is a `[synth]` target | **Decided 2026-10-03: ours (A) + delete `poc.yaml`**; interface → `synth.yaml` `app.launch`; v2 = 4 files; defaults/ports later; needs Cathrine's agreement |
 | P5 | Canary vs watched directory | SCHEMA | #12, #20, our D5 D8 D12 | v2 `v_dyn` names probes / witness; SYNTH gets the effect line, never the canary | **Decided 2026-10-03: ours prevails on the design**; no per-seed canary, no leak rule; we take 4 from hers (import-name default, `require_library_reach: True` after making 7 seeds explicit, `do_POST`/`app.py` defaults, strict loading); we retire `fs_marker`; `canary_port` leaves the seed (global 9301 in `probes.yaml`), so the seed carries only `witness` |
-| P6 | Patched-version check | SCHEMA | #12, rework D4 | keep `fixed_version` as a fact; drop the check | **Decided 2026-10-03: A** (fact kept, check dropped; rework D4 stands) |
-| P7 | `sink_recipe` | SCHEMA | #12, #17, our D7 | optional in v2; decide after a transitive live run | **Decided 2026-10-04: she generates it (LLM, grounded, run-verified), optional, outside the gate; SYNTH does not read it**; revisit if transitive admission is low |
+| P6 | Patched-version check | SCHEMA | #12, rework D4 | keep `fixed_version` as a fact; drop the check | ~~A~~ **REVISED 2026-10-04: C**, fixed-version check added (decisive where a fixed version installs, recorded otherwise), after Cathrine's reply and the pyyaml `UnsafeLoader` evidence |
+| P7 | `sink_recipe` | SCHEMA | #12, #17, our D7 | optional in v2; decide after a transitive live run | ~~not read by SYNTH~~ **REVISED 2026-10-04:** transitive run 1/3 (wrong call form); SYNTH's app prompt uses the recipe as free text, **only LLM-written, run-verified** ones; merge timing open |
 | P8 | Exact `fq_call` form | SCHEMA | #7, #17, our D19 | agree a convention; harvester / critic enforce it | **Decided 2026-10-04: A**, `fq_call` always two-part `Head.name`; 3 bare seeds change; **requires fixing CodeQL head doubling** (also a latent bug today for pyyaml/ply/utcp-cli) |
 | P9 | `prompt_template` and dead placeholders | FOLLOW-UP | #12, #21, our D7 | agreed; harvester stops writing them | **Decided 2026-10-04: we don't use them → removed** from our model (with `cve.exploit`) and the 25 seeds; she stops writing them (after our model change) |
-| P10 | `safe_alternatives_note` into the prompt | FOLLOW-UP | #18, PR #29 | append to the app-only "do not use" line in `prompt.py` (revised) | **Decided 2026-10-04: A**, the note stays out of SYNTH's prompts (decision 7); structured list only; #18's SYNTH task dropped |
+| P10 | `safe_alternatives_note` into the prompt | FOLLOW-UP | #18, PR #29 | append to the app-only "do not use" line in `prompt.py` (revised) | ~~A~~ **REVISED 2026-10-04:** SYNTH's app prompt uses the note as free text; new SYSTEM rule + USER block wording agreed |
 | P11 | Prompt provenance / prompt bank | FOLLOW-UP | #21, v2 provenance | one record shape `{prompt_id, version, prompt_sha, model}` | **Decided 2026-10-04: A**, one shape both sides, same hash recipe; we add `version` + `prompt_sha` before the rebuild; full bank later (#21) |
 | P12 | Model separation | FOLLOW-UP | #17, v2 rule | record it; needs a second deployment | **Decided 2026-10-04: A**, rule kept, violation recorded until a second (Sonnet) deployment exists; not app vs PoC |
 | P13 | Temperature | FOLLOW-UP | #22 | add a temperature option to the new `synth.py` | **Decided 2026-10-04: A**, one setting for both backends, recorded in `provenance.synth`; default unchanged for now; experiment later |
@@ -599,6 +599,26 @@ plans a version-bump `fixed` mutation that is not built.
   harvesting.
 - Done when: v2 and #12 no longer mention the patched-version check; `fixed_version` stays a fact.
 
+**REOPENED and REVISED (2026-10-04, Jawed, after Cathrine's reply): the fixed-version check is
+added (option C).** Cathrine asked what shows that the effect comes from the CVE and not from
+something else the library does. Our guards (`library_reach`, the VCNP and constant-argument
+mutants, the audits) show the effect goes through the call inside the library, not that it is the
+bug the fix removes. Evidence: CVE-2020-14343 is a `FullLoader` bug; `yaml.Loader` /
+`UnsafeLoader` run code by design in every version. In the built paper datasets, 9 of the pyyaml
+program files that call the loader use `Loader=yaml.Loader` (6 use `FullLoader`), and the transitive
+live run (2026-10-04) admitted a wrapper using `Loader=yaml.UnsafeLoader`. The decision:
+- Once per seed, re-run the admitted affected program's PoC with the **fixed** library version
+  pinned. If the effect still fires, the affected program is **rejected**. Where no fixed version
+  installs (banks), record "unavailable" and do not block. Mutants and obfuscations inherit the
+  parent's result, so the cost is one extra image and one verify run per seed.
+- Rework decision 4 is superseded on this point; `fixed_version` comes back into our model.
+- Our action (code pass, step 8): `library.fixed_version` in the seed model; a fixed-pin image
+  (`ensure_cve_image` with the fixed version); the check after the affected program is admitted, in
+  `build/run.py`; the verdict recorded in `sample.json` and the DB; tests and a live check on pyyaml
+  (must reject an `UnsafeLoader` app, admit a `FullLoader` app).
+- Her action: keep harvesting `fixed_version` (already done).
+- Told to Cathrine in the team chat: "we agreed on doing the fixed-version check".
+
 ---
 
 ## P7 · `sink_recipe` · SCHEMA
@@ -655,6 +675,40 @@ plan. Decision 7 objected to a *hand-authored* recipe, not to the recipe as such
   with an execution check; update the #12 text (`sink_recipe` "required" → optional).
 - Done when: harvested v2 seeds build without a recipe; recipes that exist are execution-verified;
   SYNTH's prompts contain no recipe.
+
+**Transitive live run (2026-10-04, `synth-targets` at `2820093`, `vexds build --synthesize`,
+default budgets 5 app × 3 PoC, run once): 1/3 admitted.** Output (gitignored):
+`.claude/worktrees/synth-targets/datasets/synth-targets-transitive/run1/` (+ `run1.log`); the exact
+app and PoC prompts, rebuilt from the saved attempts with `build_messages`, are in `run1/prompts/`.
+- pyyaml transitive (control): admitted on the first attempt; 12 samples (1 affected, 3/3 mutants,
+  8 obfuscations). The wrapper used `Loader=yaml.UnsafeLoader` (the P6 problem).
+- ai-prompter transitive: 15/15 rejected by the required `fs_region` probe. Every wrapper wrote
+  `Prompter(template_string=…)`; the real keyword is `template_text=` and `**kwargs` swallows the
+  wrong one, so `render()` runs on an empty template.
+- terminal-controller transitive: 15/15 rejected the same way. Every wrapper called the async
+  `execute_command(cmd)` without `asyncio.run` / `await` (0 files mention asyncio).
+- Both failures are exactly what the hand-written recipes encoded. The app prompt names the sink but
+  never says how to call it. Cost $0.97, about 50 min. Side findings: F4 (blame) and F5
+  (`library_reach` too weak), under "Our own follow-ups".
+
+**REVISED (2026-10-04, Jawed): SYNTH uses the recipe, as free text, but only LLM-written,
+run-verified ones.**
+- Decision 7 ("prompt from structured fields only") is revised for `sink_recipe` and
+  `safe_alternatives_note` (P10): its objection was to *hand-written* prose; an LLM-written recipe
+  grounded in the installed library and verified by running is accepted.
+- The recipe goes into the **app** prompt only (the PoC already sees the generated app), for **any
+  seed that has a verified recipe** (direct and transitive), as a "HOW TO CALL THE SINK" block
+  under the `Sink` line in `_target_facts`.
+- **Only recipes whose provenance says LLM-written and run-verified are used.** The 10 hand-written
+  recipes in `datasets/paper10/spec/seeds/` are not (Jawed's choice of "recipes generated by LLM";
+  correct here if he meant otherwise). Until Cathrine's generator runs (after #28 / PR #32),
+  transitive admission stays near the 1/3 seen above.
+- Open: merge `synth-targets` now with low transitive admission, or wait for the generator (step 4).
+- Our action: the prompt block in `build/prompt.py`, read only when the recipe is verified; a seed
+  field (or v2 provenance) that says so; golden prompts regenerated; re-run the 3 transitive seeds
+  once verified recipes exist.
+- Her action: generate and run-verify recipes in the sandbox (P16), record model, prompt hash and
+  `verified` (P11), on a model other than SYNTH's when available (P12).
 
 ---
 
@@ -813,6 +867,31 @@ read by the mutators".
   replace a guessed entry such as monai's `json.load` when the fix names a real drop-in); drop
   #18's SYNTH task; use the note in the critic (#17).
 - Done when: #18's SYNTH task is removed; the note is not in any SYNTH prompt.
+
+**Reply given to Cathrine (team chat, 2026-10-04):** the monai case cannot produce a wrong label (an
+affected label needs the effect to fire and `library_reach`; an app safe by accident is rejected);
+keep the note out of the synthesizer but keep the field for future mutations.
+
+**REVISED (2026-10-04, Jawed): SYNTH uses the note, as free text, in the app prompt.** It covers
+safe forms a list of functions cannot express (flags, configurations: monai's
+`weights_only=True`). Decision 7 is revised for this field together with `sink_recipe` (P7). Cathrine
+must be told this reverses the earlier reply. Wording agreed:
+- SYSTEM rule, replacing `build/prompt.py:64-66` ("The vulnerable call MUST be written in its
+  genuinely exploitable form (the unsafe variant), never a safe default."):
+  > Write the vulnerable call in its exploitable form. Do not use any safe form of it: not a safe
+  > function, and not a safe argument, flag or configuration (for example a safe loader,
+  > `weights_only=True`, or a sandboxed environment). The safe forms known for this library are
+  > listed below.
+- USER block, replacing the line at `build/prompt.py:185-187` ("Do NOT use any safe variant: …"):
+  ```
+  Safe forms to avoid:
+    functions: <safe_alternatives, or "(none listed)">
+    note (from the library's fix): <safe_alternatives_note>      ← only when the seed has a note
+  ```
+  The P7 "HOW TO CALL THE SINK" block goes just above it, under the `Sink` line.
+- App prompt only, as today. All golden app prompts are regenerated (every app prompt carries the
+  rule).
+- The field also stays for future mutations (the #16 profiles: a `set_safe_flag` transformer).
 
 ---
 
@@ -1208,18 +1287,48 @@ before the 3-seed rebuild.
 **Fix.** Add one `argv` and one `env` fixture seed (e.g. PyYAML variants like the existing
 `pyyaml_cli_*`) and a Docker test for each in `tests/integration/test_cli_transport.py`.
 
-## Proposed merge order (confirm after P1-P3)
+### F4 · The retry loop blames the PoC for app defects (from the 2026-10-04 transitive run)
 
-1. PR #25 (rq1 fix): independent, ready.
-2. The 3 rework wiki commits (P18), so the decision links resolve.
-3. `claude/synth-targets`: PR after an optional transitive live run (P7). One PR for the whole
-   chain (poc-double-launch, poc-form, vdyn-probes, synth-targets), merge commit.
-4. PR #27 (harvester).
-5. PR #26 rebased onto 3, with P1 applied in `prompt.py` (P2).
-6. PR #29 rebased, with P10 applied.
-7. PR #24 (issue 9).
-8. A rebuild of 3 seeds, once every P is resolved and merged (P3, decision 13); then the
-   `sample.json` format page and the paper numbers.
+All 30 failed transitive attempts were blamed on the **PoC** (`build/run.py` `blame`): with V_spec,
+V_stat, `runnable` and `poc_client` passing and no effect observed, `blame` always returns the PoC
+target. So the loop regenerated correct PoCs 3 times per app while the defect was in the wrapper (a
+wrong call form). Fix to design: use evidence that the attacker data reached the dangerous path (see
+F5) to blame the app, or alternate targets.
+
+### F5 · `library_reach` proves the function was entered, not that the dangerous path ran
+
+It read *true* in every failed transitive attempt: `Prompter.render()` ran on an empty template; the
+async `execute_command` was entered only to create a coroutine. It is decisive by default after P5-3,
+so a stronger signal is worth designing (e.g. coverage of the dangerous line, or the app audit
+seeing the expected primitive: a spawn, an unpickle, a template render of attacker data).
+
+## Merge order and status (updated 2026-10-05 after Cathrine's reply)
+
+**Cathrine's reply (2026-10-04, team chat).** Agreed: P4, P5, P7 (optional now; generating and
+run-checking recipes after #28), P8 (refined: the head is the module people import from, e.g.
+`jwt.PyJWKClient` though defined in `jwt/jwks_client.py`; the seed's `module` field must follow the
+same rule for P8's CodeQL fix); #26 and #29 rebased onto our PR. She asked to merge #27 first, to
+run transitive seeds before our PR, and questioned P10 and P6. P9-P18 not yet read by her.
+
+**Order and status:**
+1. ✓ PR #25 merged (2026-10-04).
+2. ✓ PR #27 merged (2026-10-05) with the review's fixes 1-4 and 8-10
+   (https://github.com/qcri/vex-ds/pull/27#issuecomment-5980869323); 5-7 go to one follow-up issue.
+   Also open: PR #32 (#28, `--resolve` in the Docker sandbox; her side of P16), PR #31 (issue
+   migration docs).
+3. ✓ Transitive live run (P7 above): 1/3. Led to the P7 and P10 revisions.
+4. `claude/synth-targets` PR (one PR, merge commit). Push the local commit `2820093` first.
+   **Open:** merge now (transitive admission low until verified LLM recipes exist) or after the P7/P10
+   prompt change and her recipe generator. `claude/real-app-poc` rebases afterwards.
+5. Her small schema PR (P4, P5, P7, P8).
+6. PR #26 rebased (P1: the MITRE line into `prompt.py`); PR #29 already rebased onto `main`.
+7. Our PR #24 with P14 (her date fields, filled by `vexds seed harvest`): can start now.
+8. Our code pass: P1 rest, P5, P6 (fixed-version check, revised), P7/P10 prompt change, P8 (+
+   CodeQL fix), P9, P11, P13, F1-F5; `make test-slow` and live seeds. Then her last P9 bit.
+9. `build/mutate.py`: #13 split, then #16 profiles (Jawed's example `mutation_profiles.yaml`, a
+   fixed set of 5 justifications with a transformer per profile, posted on #16:
+   https://github.com/qcri/vex-ds/issues/16#issuecomment-5991678649), then F08.
+10. 3-seed rebuild, the `sample.json` format page, the paper numbers.
 
 ## Next steps
 
@@ -1253,6 +1362,9 @@ before the 3-seed rebuild.
      whether she wants a shared "run in the CVE image" helper from us.
    - P17: #5's text updated for P4 and P6; v2 keeps `consumer`, `transitive` and `app.commit`.
    - P18: she deletes `claude/exploit-kinds` after #26 merges.
+   - **New (2026-10-04/05):** tell her P10 is reversed (the note goes into the app prompt as free
+     text, with the agreed wording) and that SYNTH will use her recipes once LLM-written and
+     run-verified (P7 revised); P6 is now a fixed-version check; she still has to read P9-P18.
 2. Turn the outcomes into actions: commits on our side, one comment per affected PR / issue for
    Cathrine (#26, #27, #29, #12, #20, #22, #18, #16), and issue text edits for the stale references.
 3. File the outcomes into the wiki: a decision page for P1, P4 and P5 at least, plus a log entry.
