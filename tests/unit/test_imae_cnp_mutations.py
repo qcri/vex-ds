@@ -449,12 +449,12 @@ def test_cnp_transitive_carries_wrapper_and_manifest(tmp_path):
 
 
 def test_deserialization_imae_cell_stays_collapsed(tmp_path):
-    """The registry's explicit None must survive this work."""
+    """The profile's explicit `none` must survive this work."""
     seed = _seed(tmp_path, "deserialization", "CWE-502", "yaml.load", "yaml",
                  "pkg:pypi/pyyaml")
     spec = MutationSpec(id="imae", description="x",
                         target_justification=VexJustification.inline_mitigations_already_exist)
-    with pytest.raises(NotImplementedError, match="collapses"):
+    with pytest.raises(NotImplementedError, match="unsafe_parser: a safer parser is the mitigation"):
         apply_mutation(YAML_WRAPPER, spec, seed)
 
 

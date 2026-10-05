@@ -1,0 +1,84 @@
+# Mutation profiles: which not_affected samples can be made for a CVE, and how.
+#
+# A CWE maps to one profile. A profile is named after the property of the
+# vulnerability that decides which mutations are sound, and gives, for each of
+# the five VEX justifications, the transformer that produces the sample, or
+# `none` with the reason no sound sample exists. This replaces the
+# `taint_style` / `deserialization` category and the per-category columns of
+# the mutation registry (issue #16).
+#
+# Shipped as data so that disagreements about the mapping are first-class: to
+# support a new CWE, assign it to a profile here; to change what a class of
+# CWEs can yield, edit its profile.
+
+# The fixed set. Every profile must give all five.
+justifications:
+  - vulnerable_code_not_present
+  - vulnerable_code_not_in_execute_path
+  - vulnerable_code_cannot_be_controlled_by_adversary
+  - inline_mitigations_already_exist
+  - component_not_present
+
+# The transformers that exist in code (vexds.build.mutate): what each does, and
+# what the seed or the resources must provide for it to apply.
+transformers:
+  swap_safe_callable:   # the vulnerable call -> the seed's first safe alternative
+    fn: _apply_remove
+    needs: [safe_alternatives]
+  dead_guard:           # the call is wrapped in a statically false condition
+    fn: _apply_dead_guard
+    needs: []
+  constant_arg:         # the attacker-controlled arguments -> constants
+    fn: _apply_constant_arg
+    needs: []
+  insert_sanitizer:     # a sanitizer from xi_cwe.yaml on every path to the call
+    fn: _apply_sanitize
+    needs: [xi_cwe]
+  drop_component:       # the library leaves the manifest; its import is guarded
+    fn: _apply_component_absent
+    needs: []
+
+profiles:
+  # The fix sanitizes or escapes the input, so an inline mitigation exists.
+  sanitizable_input:
+    vulnerable_code_not_present: swap_safe_callable
+    vulnerable_code_not_in_execute_path: dead_guard
+    vulnerable_code_cannot_be_controlled_by_adversary: constant_arg
+    inline_mitigations_already_exist: insert_sanitizer
+    component_not_present: drop_component
+
+  # The only fix is a safer parser, so the inline mitigation is the safe
+  # alternative itself.
+  unsafe_parser:
+    vulnerable_code_not_present: swap_safe_callable
+    vulnerable_code_not_in_execute_path: dead_guard
+    vulnerable_code_cannot_be_controlled_by_adversary: constant_arg
+    inline_mitigations_already_exist:
+      none: a safer parser is the mitigation, so the sample would be the same as vulnerable_code_not_present
+    component_not_present: drop_component
+
+cwe:
+  CWE-22: sanitizable_input    # path traversal
+  CWE-77: sanitizable_input    # command injection
+  CWE-78: sanitizable_input    # OS command injection
+  CWE-79: sanitizable_input    # cross-site scripting
+  CWE-89: sanitizable_input    # SQL injection
+  CWE-90: sanitizable_input    # LDAP injection
+  CWE-91: sanitizable_input    # XML injection
+  CWE-918: sanitizable_input   # server-side request forgery
+  # Code injection. Kept where cwe_categories.yaml had it; whether template
+  # injection (CWE-1336, which three paper seeds were filed under) belongs here
+  # is open on issue #16.
+  CWE-94: sanitizable_input
+  CWE-502: unsafe_parser       # deserialization of untrusted data
+  CWE-915: unsafe_parser       # modification of dynamically-determined object attributes
+
+# Too broad to choose a profile: ignored when the CVE also lists a CWE above.
+generic:
+  - CWE-20      # improper input validation
+
+# Until `category` leaves the seed format (stage 2 of issue #16): the profile
+# each old category stands for. Used only where a seed's CWEs give no profile.
+legacy_category:
+  taint_style: sanitizable_input
+  deserialization: unsafe_parser
