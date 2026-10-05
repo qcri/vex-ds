@@ -56,3 +56,15 @@ Passing the note to SYNTH's prompt (#18 last task), the critic (#17).
   not met.
 - Experiment script (not in the repo): RESCUE's per-CWE prompt run on the pooled fix diffs; its
   results are in the wiki source page above.
+
+## Update, 2026-10-05
+
+- PR #27 was merged into `main` (05e1120). This branch is rebased onto `main` and force-pushed
+  (was b57140d, now e14f7d3); PR #29's base is `main`. `make test-slow` on fresh images: 189 passed.
+  The pre-rebase state is kept locally as `backup/safe-alternatives-before-rebase` until the PR
+  is checked.
+- Still to do here: when PR #32 (sandboxed `--resolve`) is merged, add `--safe-alt` to the CLI's
+  up-front `require_docker()` check. Per Jawed's flow, #29 merges after his synth-targets PR and
+  may need one more rebase then (P10: the note stays out of SYNTH's prompt, the field is kept).
+- `--safe-alt` has not been run on the harvester's own Sonnet deployment yet
+  (`VEXDS_RECON_FOUNDRY_*`, added on `claude/v2-align`).
