@@ -29,7 +29,7 @@ signature) in a container built from the per-CVE image V_dyn uses. Issue #28.
 - Wiki: `decisions/2026-09-29-seed-harvester.md` and the log are updated.
 
 ## Next steps
-- Pushed 2026-10-05; PR to open, stacked on #27 (base `claude/seed-harvester`).
+- PR #32 is open (2026-10-05), stacked on #27 (base `claude/seed-harvester`). When #27 merges, check it retargets to `main`.
 - PR #29 (`--safe-alt`) uses the resolver: after its rebase, extend the CLI's up-front
   `require_docker()` check to `--safe-alt`.
 - P7 (recipe generation with an execution check) and P8 (public import path) can build on
