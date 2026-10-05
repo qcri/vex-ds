@@ -90,3 +90,19 @@ seedmin's resolver), crawl/scale/slurm scripts, `vexds build` reading v2 seeds (
   `build/synth.py` loads `.env` at import. Move `.env` aside for the run (pre-existing, not from here).
 - `--resolve` installs and imports known-vulnerable packages on the host (see #28).
 - This server's git is 2.25: `git merge-tree --write-tree` does not exist; it reports false conflicts.
+
+## Update, 2026-10-05
+
+- Jawed reviewed PR #27 on 2026-10-04 (10 points). Fixed and pushed (b666093, 9056707): only OSV
+  `aliases` are followed; versions come from PyPI entries, a package-less GIT range counts only
+  when it is a PyPI release, and a pin at or above the fix is dropped; a raw sink is never a
+  confident pick; a `--resolve` result outside the package does not set the import name;
+  `vexds seed validate` fails on a missing path; `GITHUB_TOKEN` is not re-sent on a redirect; the
+  advisory cache is `~/.cache/vexds-harvest`. `make test-slow` on fresh images: 178 passed.
+- His points 5, 6 and 7 (cached failures, GHSA dates, the CPE fallback) are issue #30.
+- On the 10 paper CVEs the fixes change only this: ply (`pickle.loads`) and utcp-cli
+  (`match.group`) go from eligible to rejected_buildable. `--judge` has not been re-run on them.
+- CVE-2026-10478 (ai-prompter) returns nothing from any source, before and after the fixes.
+- Waiting on Jawed to merge. Built on this branch: `claude/resolve-sandbox` (PR #32, #28) and
+  `claude/v2-align` (schema v2 alignment, PR held; see `handoff/2026-10-05-v2-align.md` there
+  for where the whole alignment with Jawed stands).
