@@ -709,6 +709,11 @@ run-verified ones.**
   once verified recipes exist.
 - Her action: generate and run-verify recipes in the sandbox (P16), record model, prompt hash and
   `verified` (P11), on a model other than SYNTH's when available (P12).
+- **Done on our side (2026-10-05):** `claude/synth-targets` commit `5efe615` (decision 20): the app
+  prompt reads a verified LLM recipe and the note; `RecipeProvenance` / `sink_recipe_provenance`
+  and `safe_alternatives_note` (identical to PR #29's definition) in `spec/models.py`; the `D20`
+  rule; 22 golden app prompts regenerated; 5 new tests; offline 583 passed. Not yet run on Docker
+  or live.
 
 ---
 
@@ -824,6 +829,13 @@ them.
   `canonical_payload` is still required, so this lands **after** ours (or together in one merge).
 - Done when: the current seed model has no `prompt_template`, `sink_recipe`, `canonical_payload`
   or `cve.exploit`; no seed file or harvested draft carries them.
+
+**REVISED (2026-10-05) by P7's revision:** `sink_recipe` is **no longer removed**. SYNTH's app prompt
+now reads it when `sink_recipe_provenance` says LLM-written and run-verified (decision 20,
+`claude/synth-targets` commit `5efe615`). So P9 removes only `prompt_template`, `canonical_payload`
+and the `cve.exploit` block. Cathrine's current-format writer keeps writing `sink_recipe` **with**
+`sink_recipe_provenance: {by: llm, model, prompt_sha, verified}` once her generator runs (and
+writes nothing for it before then); the hand-written recipes in the 10 paper seeds stay, unused.
 
 ---
 
