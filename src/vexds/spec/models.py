@@ -44,6 +44,11 @@ class VulnLocation(BaseModel):
     symbol: str
     fq_call: str
     safe_alternatives: list[str] = Field(default_factory=list)
+    # Free text on what is safe to use instead (issue #18): whether the package
+    # offers a safe variant or flag, a stdlib default, whether it is a drop-in.
+    # LLM-written from the seed's fix (`vexds seed harvest --safe-alt`); for people,
+    # not read by the mutators, which use the structured list above.
+    safe_alternatives_note: str | None = None
     # Transitive-dependency support (wiki/raw/v3-docs/HANDOFF-vstat-vspec-transitive.md).
     # Both DEFAULTED so every existing direct-dep (1=2) seed is byte-identical:
     # empty `reach_via` + transitive=False reproduce the pre-transitive code path
@@ -165,6 +170,18 @@ class PocSpec(BaseModel):
     env_var: str | None = None
 
 
+class RecipeProvenance(BaseModel):
+    """How a seed's `sink_recipe` was written (decision 20 of
+    wiki/decisions/2026-09-30-synth-targets.md). The synth prompt uses a recipe
+    only when it was written by a model AND checked by running it; a hand-written
+    recipe (the paper10 seeds, which carry no provenance) is never used."""
+
+    by: Literal["llm", "human"]
+    model: str | None = None
+    prompt_sha: str | None = None
+    verified: bool = False
+
+
 class SynthSpec(BaseModel):
     # NO LONGER READ. The synth prompt is built from the structured fields of the
     # seed (build/prompt.py); per-seed prose is not part of it (decision 7 of
@@ -174,12 +191,14 @@ class SynthSpec(BaseModel):
     expected_entrypoint: str
     expected_port: int
     poc: PocSpec
-    # NO LONGER READ, like prompt_template: it was the one hand-authored hint the old
-    # transitive synthesizer received (the exact real call form of the sink). The
-    # prompt now carries no such hint, so admission is expected to drop; see decision
-    # 7 and wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md for what it was for.
-    # Removed by the seed-file split.
+    # The exact real call form of the sink (constructor keywords, sync vs async,
+    # file-mediated input). Read by the APP prompt only when `sink_recipe_provenance`
+    # says a model wrote it and running it verified it (decision 20); the hand-written
+    # recipes the paper10 seeds carry have no provenance and are not read. Without a
+    # usable recipe, transitive admission drops (1/3 in the 2026-10-04 live run; see
+    # wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md).
     sink_recipe: str | None = None
+    sink_recipe_provenance: RecipeProvenance | None = None
 
 
 class VDynSpec(BaseModel):

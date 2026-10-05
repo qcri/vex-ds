@@ -47,12 +47,13 @@ def test_app_prompt_states_the_sink_and_interface(name, seed):
 
 @pytest.mark.parametrize("name,seed", ALL, ids=[n for n, _ in ALL])
 def test_app_prompt_carries_no_prose_fields(name, seed):
-    """Decisions 2 and 7: the app prompt is built from structured fields, so it
-    must not contain the per-seed prose or the reference payload."""
+    """Decisions 2 and 7: the app prompt must not contain the per-seed prose, a
+    hand-written recipe or the reference payload. (Decision 20: only an
+    LLM-written, verified recipe is read; the committed seeds carry none.)"""
     text = _text(build_messages(seed, TARGET_APP))
     if seed.synth.prompt_template:
         assert seed.synth.prompt_template.strip() not in text
-    if seed.synth.sink_recipe:
+    if seed.synth.sink_recipe and seed.synth.sink_recipe_provenance is None:
         assert seed.synth.sink_recipe.strip() not in text
     assert seed.cve.exploit.canonical_payload.strip() not in text
 
@@ -180,9 +181,58 @@ def test_a_cli_app_is_not_told_to_bind_a_port():
 
 def test_safe_variants_are_an_app_concern_only():
     for _, seed in ALL:
-        assert "Do NOT use any safe variant" in _text(build_messages(seed, TARGET_APP))
-        assert "safe variant" not in _text(
-            build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
+        assert "Safe forms to avoid:" in _text(build_messages(seed, TARGET_APP))
+        poc = _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
+        assert "Safe forms to avoid" not in poc and "safe form" not in poc
+
+
+# ---- decision 20: the verified recipe and the safe-alternatives note --------
+
+_RECIPE = "from lib import Thing\nout = Thing(text=INPUT).run()\n# run() is synchronous"
+
+
+def _with(seed, *, recipe=None, prov=None, note=None):
+    s = seed.model_copy(deep=True)
+    s.synth.sink_recipe = recipe
+    s.synth.sink_recipe_provenance = prov
+    s.cve.location.safe_alternatives_note = note
+    return s
+
+
+def test_a_verified_llm_recipe_is_given_to_the_app_only():
+    from vexds.spec.models import RecipeProvenance
+    _, seed = ALL[0]
+    s = _with(seed, recipe=_RECIPE,
+              prov=RecipeProvenance(by="llm", model="m", prompt_sha="abc", verified=True))
+    app = _text(build_messages(s, TARGET_APP))
+    assert "HOW TO CALL THE SINK" in app
+    assert "out = Thing(text=INPUT).run()" in app
+    poc = _text(build_messages(s, TARGET_POC, app_files=DUMMY_APP))
+    assert "HOW TO CALL THE SINK" not in poc and "Thing(text=INPUT)" not in poc
+
+
+@pytest.mark.parametrize("prov", [
+    None,                                              # hand-written (paper10 seeds)
+    {"by": "human", "verified": True},
+    {"by": "llm", "model": "m", "verified": False},    # written, not yet run
+])
+def test_an_unverified_or_hand_written_recipe_is_not_used(prov):
+    from vexds.spec.models import RecipeProvenance
+    _, seed = ALL[0]
+    s = _with(seed, recipe=_RECIPE, prov=RecipeProvenance(**prov) if prov else None)
+    app = _text(build_messages(s, TARGET_APP))
+    assert "HOW TO CALL THE SINK" not in app and "Thing(text=INPUT)" not in app
+
+
+def test_the_safe_alternatives_note_is_given_to_the_app_only():
+    _, seed = ALL[0]
+    s = _with(seed, note="The fix passes weights_only=True to torch.load;\n  no drop-in function.")
+    app = _text(build_messages(s, TARGET_APP))
+    assert ("note (from the library's fix): The fix passes weights_only=True to "
+            "torch.load; no drop-in function.") in app
+    assert "weights_only=True to torch.load" not in _text(
+        build_messages(s, TARGET_POC, app_files=DUMMY_APP))
+    assert "note (from the library's fix)" not in _text(build_messages(_with(seed), TARGET_APP))
 
 
 def test_the_poc_is_told_how_long_it_has():

@@ -132,6 +132,9 @@ per-seed prose, and the transitive arm loses its call-form recipe. The field's o
 `spec/models.py` (`SynthSpec.sink_recipe`) records that without it the transitive synthesiser
 "runs metadata-only (the 3/10 baseline)". This is expected, not a regression.
 
+*Revised by decision 20 (2026-10-04) for `sink_recipe` (only LLM-written, run-verified) and for
+Cathrine's `safe_alternatives_note`.*
+
 ## 8. §C, reworded: name the effect and its target, never the check's mechanics
 
 The earlier wording ("state the effect, never the observable") cannot be met for these probes:
@@ -398,6 +401,35 @@ tests.
 
 Second pass after the fixes: **all three seeds admit** (pyjwt and the stdin builder on the first
 attempt; pyyaml within its retry budget), each with its three mutations. Offline suite 578 passed.
+
+## 20. A verified LLM recipe and the safe-alternatives note go into the app prompt (2026-10-04)
+
+**Trigger.** A transitive live run (2026-10-04; `vexds build --synthesize`, default budgets, three
+`paper10` seeds) admitted **1/3**. pyyaml passed (its sink `yaml.load` explains itself). ai-prompter
+failed 15/15: every wrapper wrote `Prompter(template_string=...)`, but the keyword is `template_text=`
+and `**kwargs` swallows the wrong one, so `render()` ran on an empty template. terminal-controller
+failed 15/15: every wrapper called the async `execute_command(cmd)` without `asyncio.run`/`await`.
+Both are exactly what the hand-written recipes carried. The app prompt named the sink but never
+said how to call it. Decided by the user in the alignment review with Cathrine's work (P7, P10).
+
+**Decision.** Decision 7 is revised for two free-text fields, read by the **app** prompt only:
+- `synth.sink_recipe`, but only when `synth.sink_recipe_provenance` says a model wrote it
+  (`by: llm`) and running it verified it (`verified: true`), shown as a "HOW TO CALL THE SINK" block
+  under the `Sink` line. A hand-written recipe (the paper10 seeds carry no provenance) is not used.
+  Decision 7's objection was to hand-written prose, not to the call form; an LLM-written recipe
+  grounded in the installed library and checked by running it meets that objection. Until
+  Cathrine's harvester produces verified recipes (after #28), transitive admission stays near the
+  1/3 above.
+- `cve.location.safe_alternatives_note` (Cathrine's #18 field, same definition as PR #29), shown in
+  a "Safe forms to avoid" block under the structured `functions:` list. It names safe forms a list of
+  callables cannot: a flag (monai's `torch.load(..., weights_only=True)`), a configuration.
+- The app rule about safe variants is reworded (tag `D20`) to cover functions, arguments, flags and
+  configurations. The PoC prompt is unchanged.
+
+**Code.** `spec/models.py`: `RecipeProvenance` and `SynthSpec.sink_recipe_provenance`;
+`VulnLocation.safe_alternatives_note`. `build/prompt.py`: `verified_recipe()`, `_target_facts(for_app=)`,
+the `D20` rule. All 22 golden app prompts regenerated (the rule and the block); no PoC prompt
+changed. 5 new unit tests. Offline suite 583 passed.
 
 ## Plan and status
 

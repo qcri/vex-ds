@@ -9,12 +9,18 @@ per-seed prose they read. Decisions: wiki/decisions/2026-09-30-synth-targets.md.
 What is deliberately NOT read here (decisions 2 and 7):
 
 * `synth.prompt_template` -- the per-seed prose the direct arm used to carry.
-* `synth.sink_recipe` -- the hand-authored call-form hint the transitive arm used.
+* a HAND-WRITTEN `synth.sink_recipe` -- the call-form hint the paper10 seeds carry.
 * `cve.exploit.canonical_payload` -- the reference payload. The PoC is a script
   now, and handing it the exact payload leaks the exploit.
 
-So the app prompt is built from the CVE metadata, the sink, the topology and the
-declared interface alone, and the PoC prompt from the interface, the app's own
+Two free-text fields ARE read, by the app prompt only (decision 20, which revises
+decision 7 for them after the 2026-10-04 transitive run admitted 1/3 for want of
+the call form): `synth.sink_recipe` when `sink_recipe_provenance` says a model
+wrote it and running it verified it, and `cve.location.safe_alternatives_note`,
+which names safe forms a list of callables cannot (a flag, a configuration).
+
+So the app prompt is built from the CVE metadata, the sink, the topology, the
+declared interface and those two fields, and the PoC prompt from the interface, the app's own
 source and the effect line the required probe declares (`effect_for`). The
 prompt states the effect and its target, never how the check works (§C, as
 reworded in decision 8): the app is told the vulnerability class and told not to
@@ -61,9 +67,11 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
     # (applies to, origin, text)
     (BOTH, "old",
      "Output strict JSON only. No prose, no markdown fences."),
-    (APP, "old",
-     "The vulnerable call MUST be written in its genuinely exploitable form "
-     "(the unsafe variant), never a safe default."),
+    (APP, "D20",
+     "Write the vulnerable call in its exploitable form. Do not use any safe form of "
+     "it: not a safe function, and not a safe argument, flag or configuration (for "
+     "example a safe loader, `weights_only=True`, or a sandboxed environment). The "
+     "safe forms known for this library are listed below."),
     (APP, "old",
      "The program passes the attacker input to the sink with NO sanitization."),
     (APP, "old",
@@ -168,10 +176,21 @@ def _interface(seed: Seed) -> str:
     return f"transport {t!r} on port {seed.synth.expected_port}"
 
 
-def _target_facts(seed: Seed, *, safe_variants: bool) -> str:
-    """The CVE, library and sink. `safe_variants` is for the app only: it is the
-    app that writes the call and must not pick a safe form of it; the PoC drives
-    an app that already exists."""
+def verified_recipe(seed: Seed) -> str | None:
+    """The seed's `sink_recipe` if a model wrote it and running it verified it,
+    else None (decision 20). A hand-written recipe has no provenance and is not
+    used."""
+    recipe = (seed.synth.sink_recipe or "").strip()
+    prov = seed.synth.sink_recipe_provenance
+    if recipe and prov is not None and prov.by == "llm" and prov.verified:
+        return recipe
+    return None
+
+
+def _target_facts(seed: Seed, *, for_app: bool) -> str:
+    """The CVE, library and sink. The call form (a verified recipe) and the safe
+    forms to avoid are for the app only: it is the app that writes the call and
+    must not pick a safe form of it; the PoC drives an app that already exists."""
     loc = seed.cve.location
     lib = seed.library.purl.split("/")[-1]
     text = textwrap.dedent(
@@ -182,9 +201,17 @@ def _target_facts(seed: Seed, *, safe_variants: bool) -> str:
         Sink -- the real library call that must execute:
           {loc.fq_call}   (in module `{loc.module}`)"""
     )
-    if safe_variants:
-        safe = ", ".join(loc.safe_alternatives) or "(none listed -- never a safe variant)"
-        text += f"\nDo NOT use any safe variant: {safe}"
+    if for_app:
+        recipe = verified_recipe(seed)
+        if recipe:
+            text += ("\nHOW TO CALL THE SINK (written by a model from the installed library "
+                     "and checked by running it; INPUT is the attacker input):\n"
+                     + textwrap.indent(recipe, "  "))
+        functions = ", ".join(loc.safe_alternatives) or "(none listed)"
+        text += f"\nSafe forms to avoid:\n  functions: {functions}"
+        note = (loc.safe_alternatives_note or "").strip()
+        if note:
+            text += "\n  note (from the library's fix): " + " ".join(note.split())
     return text
 
 
@@ -243,7 +270,7 @@ def _app_messages(seed: Seed) -> list[dict]:
         output = 'OUTPUT -- strict JSON: {"app_py": "<contents of app.py>"}'
 
     user = "\n\n".join([
-        _target_facts(seed, safe_variants=True),
+        _target_facts(seed, for_app=True),
         " ".join(x for x in (f"THE APP MUST BE: {_interface(seed)}.", _launch_requirement(seed)) if x),
         topology,
         output,
@@ -282,7 +309,7 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
             "not you -- delivers your printed payload into it, after you exit."
         )
     user = "\n\n".join([
-        _target_facts(seed, safe_variants=False),
+        _target_facts(seed, for_app=False),
         f"Vulnerability class: {seed.cve.exploit.kind} -> {seed.cve.exploit.expected_effect}",
         reach,
         "THE EFFECT YOU MUST CAUSE: " + effect_for(seed),
