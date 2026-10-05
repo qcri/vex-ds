@@ -1,0 +1,236 @@
+{
+ "banks": {
+  "cve": "CVE-2026-44209",
+  "affected_version": "2.4.1",
+  "compared_version": "2.4.2",
+  "compared_is": "advisory's fixed version",
+  "on_affected": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "on_compared": {
+   "side_effect_observed": false,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": false,
+   "v_dyn_ok": false,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "seconds": 62
+ },
+ "pyyaml": {
+  "cve": "CVE-2020-14343",
+  "affected_version": "5.3.1",
+  "compared_version": "6.0.1",
+  "compared_is": "fixed (5.4 and 5.4.1 do not build on py3.11)",
+  "on_affected": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "on_compared": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "seconds": 45
+ },
+ "ai-prompter": {
+  "cve": "CVE-2026-10478",
+  "affected_version": "0.3.2",
+  "compared_version": "0.4.0",
+  "compared_is": "next release; no fixed version in any advisory",
+  "on_affected": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "on_compared": {
+   "side_effect_observed": false,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": false,
+   "v_dyn_ok": false,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "seconds": 60
+ },
+ "giskard-agents": {
+  "cve": "CVE-2026-34172",
+  "affected_version": "0.3.3",
+  "compared_version": "0.3.4",
+  "compared_is": "advisory's fixed version",
+  "on_affected": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "on_compared": {
+   "side_effect_observed": false,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": false,
+   "v_dyn_ok": false,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "seconds": 236
+ },
+ "ply": {
+  "cve": "CVE-2025-56005",
+  "affected_version": "3.11",
+  "compared_version": null,
+  "compared_is": "no release after the affected one",
+  "on_affected": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "on_compared": null,
+  "seconds": 26
+ },
+ "pyjwt": {
+  "cve": "CVE-2026-48522",
+  "affected_version": "2.12.1",
+  "compared_version": "2.13.0",
+  "compared_is": "advisory's fixed version",
+  "on_affected": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "on_compared": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "seconds": 52
+ },
+ "snorkel": {
+  "cve": "CVE-2026-31223",
+  "affected_version": "0.10.0",
+  "compared_version": null,
+  "compared_is": "no release after the affected one",
+  "on_affected": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "on_compared": null,
+  "seconds": 206
+ },
+ "terminal-controller": {
+  "cve": "CVE-2025-61492",
+  "affected_version": "0.1.7",
+  "compared_version": "0.1.9",
+  "compared_is": "latest release; no fixed version in any advisory",
+  "on_affected": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "on_compared": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "seconds": 48
+ },
+ "utcp-cli": {
+  "cve": "CVE-2026-45369",
+  "affected_version": "1.1.1",
+  "compared_version": "1.1.2",
+  "compared_is": "advisory's fixed version",
+  "on_affected": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "on_compared": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "seconds": 44
+ },
+ "monai": {
+  "cve": "CVE-2025-58757",
+  "affected_version": "1.4.0",
+  "compared_version": "1.5.1",
+  "compared_is": "advisory's fixed version",
+  "on_affected": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "on_compared": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "seconds": 900
+ }
+}

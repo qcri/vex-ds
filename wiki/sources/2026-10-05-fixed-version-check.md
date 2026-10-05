@@ -2,7 +2,7 @@
 title: Fixed-version check of the paper10-direct affected samples
 type: source
 status: draft
-sources: [../raw/2026-10-05-fixed-version-check/check.py, ../raw/2026-10-05-fixed-version-check/results-9-seeds.json, ../raw/2026-10-05-fixed-version-check/results-latest-pyjwt-utcp.json, ../../datasets/paper10-direct/]
+sources: [../raw/2026-10-05-fixed-version-check/check.py, ../raw/2026-10-05-fixed-version-check/results-9-seeds.json, ../raw/2026-10-05-fixed-version-check/results-10-seeds.json, ../raw/2026-10-05-fixed-version-check/results-latest-pyjwt-utcp.json, ../../datasets/paper10-direct/]
 updated: 2026-10-05
 updated_by: claude
 ---
@@ -24,7 +24,7 @@ exploratory (not a `vexds` command): no number here may go into the paper as is.
 | terminal-controller, CVE-2025-61492 | 0.1.7 | 0.1.9, the latest (no fix named) | yes | yes | no conclusion: there may be no fix |
 | ply, CVE-2025-56005 | 3.11 | none: no later release | yes | not run | cannot be checked |
 | snorkel, CVE-2026-31223 | 0.10.0 | none: no later release | yes | not run | cannot be checked |
-| monai, CVE-2025-58757 | 1.4.0 | 1.5.1, the advisory's fix | pending | pending | not run yet (large image) |
+| monai, CVE-2025-58757 | 1.4.0 | 1.5.1, the advisory's fix | yes | **yes** | to examine |
 
 ## Why the two clear cases fire on the fixed version
 
@@ -43,6 +43,13 @@ The app builds `PyJWKClient(jwks_uri)` from a URL the request supplies and the c
 this still happens on 2.13.0 and 2.15.1. Either the fix restricts something narrower than
 "fetches the URL it is given" and the sample exercises the client's normal behaviour, or the
 advisory's fixed version is wrong. Not examined further.
+
+## monai
+
+The app calls the library's own `monai.auto3dseg.utils.algo_from_pickle`, which unpickles the file
+it is given, and it still fires on 1.5.1. The harvester's reading of the fix (issue #18) was a
+flag, `torch.load(..., weights_only=True)`, which is another code path. So either the seed's
+function is not the one the fix covers, or the fix leaves it open. Not examined further.
 
 ## Limits
 
