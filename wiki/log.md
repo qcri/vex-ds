@@ -177,3 +177,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-11] decision | a failed resolver probe is a gap, not a fact (PR #32 review) | claude
 - Updated decisions/2026-09-29-seed-harvester: `probe_failed` status, script hash in the cache key, output cap and shape check, package names validated before the image build; index no longer says `--resolve` is unsandboxed.
+
+## [2026-10-05] decision | schema v2 aligned with the SYNTH and V_dyn rework | claude
+- Added decisions/2026-10-05-schema-v2-alignment (P4 no poc.yaml and `app.launch`, P5 no canary, P7 optional `sink_recipe`, P8 two-part `fq_call`); updated index.

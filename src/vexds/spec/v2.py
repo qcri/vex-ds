@@ -1,11 +1,15 @@
-"""Seed schema v2: one seed = five files joined by seed_id.
+"""Seed schema v2: one seed = four files joined by seed_id.
 
     <seed_id>/
       seed.yaml          the vulnerability (intrinsic, harvestable)
-      synth.yaml         how the consumer app is produced
-      poc.yaml           the exploit input and how it is delivered
-      verification.yaml  V_spec / V_stat / V_dyn settings (owns the canary)
+      synth.yaml         how the consumer app is produced, started and reached
+      verification.yaml  V_spec / V_stat / V_dyn settings
       mutation.yaml      which not_affected variants to generate
+
+A seed holds no exploit: SYNTH writes the PoC (`poc.py`) for each program, so
+there is no poc.yaml, no payload and no canary here. The seed says only which
+kind of effect to expect (`v_dyn.witness`); the probe catalogue says how it is
+checked (wiki/decisions/2026-10-05-schema-v2-alignment.md).
 
 This is the proposal on issue #12, ported from qcri/vex-ds `tools/seedschema/v2`.
 It sits beside `vexds.spec.models.Seed` (the format `vexds build` reads today);
@@ -13,11 +17,13 @@ nothing in the pipeline loads v2 seeds yet.
 
 Fields tagged [llm] are proposed by a model (or filled by harvesting) and must
 be execution-verified before the seed is built; until then they are listed in
-the file's `unverified`.
+the file's `unverified`. `synth.sink_recipe` is the exception: it is optional,
+and kept only once running it has confirmed it.
 """
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -28,7 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..paths import RESOURCES
 
-FILES = ("seed", "synth", "poc", "verification", "mutation")
+FILES = ("seed", "synth", "verification", "mutation")
 
 Category = Literal["taint_style", "deserialization"]
 Justification = Literal[
@@ -163,10 +169,25 @@ class Advisory(_Strict):
         return self
 
 
+FQ_CALL = re.compile(r"^[A-Za-z_]\w*\.[A-Za-z_]\w*$")
+
+
 class Sink(_Strict):
     module: str | None = None           # [llm]
-    fq_call: str | None = None          # [llm] c.api
+    # [llm] c.api, always two parts, `Head.name`. For a function or class, Head is
+    # the module a consumer imports it from, by its last segment (`yaml.load`,
+    # `jwt.PyJWKClient`: the public import path, not the file that defines it).
+    # For a method, Head is the class (`Prompt.text`). The dotted form matches
+    # every import style in V_spec, the mutations and V_stat.
+    fq_call: str | None = None
     safe_alternatives: list[str] = Field(default_factory=list)  # [llm]
+
+    @model_validator(mode="after")
+    def _fq_call_form(self):
+        if self.fq_call is not None and not FQ_CALL.match(self.fq_call):
+            raise ValueError(f"sink.fq_call {self.fq_call!r} must be two parts, Head.name "
+                             "(the import module or the class, then the function)")
+        return self
 
 
 class Exploit(_Strict):
@@ -198,35 +219,6 @@ class SeedFile(_File):
 
 # ---------------------------------------------------------------- synth.yaml
 
-class App(_Strict):
-    source: str
-    commit: str | None = None
-    lockfile: str
-    library_pin: str
-
-
-class SynthFile(_File):
-    LLM_FIELDS: ClassVar[tuple[str, ...]] = ("sink_recipe",)
-
-    transitive: bool
-    consumer: Literal["synthesized", "provided"]
-    sink_recipe: str | None = None      # [llm] executable call form; INPUT marks the attacker slot
-    reach_via: list[str] = Field(default_factory=list)  # [synth] or fact of a provided app
-    entrypoint: str = "python app.py"
-    app: App | None = None
-
-    @model_validator(mode="after")
-    def _consumer_rules(self):
-        if self.consumer == "provided":
-            if self.app is None or not self.app.commit:
-                raise ValueError("consumer: provided requires app.source, app.commit, app.lockfile")
-            if self.transitive and not self.reach_via:
-                raise ValueError("a provided transitive app must declare reach_via")
-        return self
-
-
-# ---------------------------------------------------------------- poc.yaml
-
 class Http(_Strict):
     port: int = Field(ge=1, le=65535)
     method: str = "POST"
@@ -234,10 +226,11 @@ class Http(_Strict):
     content_type: str = "text/plain"
 
 
-class PocFile(_File):
-    LLM_FIELDS: ClassVar[tuple[str, ...]] = ("payload",)
-
-    payload: str | None = None          # [llm] must contain {canary}
+class Launch(_Strict):
+    """How the app is started and reached: a property of the app, not of the
+    exploit. SYNTH is told this before the app exists, and V_dyn and the PoC use
+    the same declaration."""
+    entrypoint: str = "python app.py"
     transport: Literal["http", "stdin", "argv", "file", "env"] = "http"
     http: Http | None = None
     argv_template: list[str] = Field(default_factory=list)
@@ -245,8 +238,6 @@ class PocFile(_File):
 
     @model_validator(mode="after")
     def _transport_rules(self):
-        if self.payload is not None and "{canary}" not in self.payload:
-            raise ValueError("payload must reference the canary as {canary}")
         if self.transport == "http" and self.http is None:
             raise ValueError("transport: http requires the http block")
         argv = " ".join(self.argv_template)
@@ -259,10 +250,49 @@ class PocFile(_File):
         return self
 
 
+class App(_Strict):
+    launch: Launch
+    # a provided app only
+    source: str | None = None
+    commit: str | None = None
+    lockfile: str | None = None
+    library_pin: str | None = None
+
+
+class SynthFile(_File):
+    transitive: bool
+    consumer: Literal["synthesized", "provided"]
+    # Optional: an executable call form (INPUT marks the attacker slot), written
+    # by the harvester and kept only when running it fired the effect and reached
+    # the library function. SYNTH does not read it. A seed builds without one.
+    sink_recipe: str | None = None
+    reach_via: list[str] = Field(default_factory=list)  # [synth] or fact of a provided app
+    app: App
+
+    @model_validator(mode="after")
+    def _consumer_rules(self):
+        if self.consumer == "provided":
+            if not (self.app.source and self.app.commit and self.app.lockfile):
+                raise ValueError("consumer: provided requires app.source, app.commit, app.lockfile")
+            if self.transitive and not self.reach_via:
+                raise ValueError("a provided transitive app must declare reach_via")
+        return self
+
+    @model_validator(mode="after")
+    def _recipe_is_verified(self):
+        if self.sink_recipe is not None:
+            p = self.provenance.get("sink_recipe")
+            if p is None or not p.verified:
+                raise ValueError("sink_recipe is kept only when running it confirmed it "
+                                 "(provenance.sink_recipe.verified); otherwise leave it out")
+        return self
+
+
 # ---------------------------------------------------------------- verification.yaml
 
 class VDyn(_Strict):
-    canary: str                         # the single source of truth for the side effect
+    # Which kind of effect to expect. Where it is looked for (the watched
+    # directory, the canary port) is the probe catalogue's, the same for every seed.
     witness: Literal["filesystem", "ssrf_canary"] = "filesystem"
     library_reach_function: str | None = None  # [llm]
     library_reach_file: str | None = None      # [derived] default: library import name
@@ -306,7 +336,7 @@ class MutationFile(_File):
 # ---------------------------------------------------------------- the bundle
 
 MODELS = {
-    "seed": SeedFile, "synth": SynthFile, "poc": PocFile,
+    "seed": SeedFile, "synth": SynthFile,
     "verification": VerificationFile, "mutation": MutationFile,
 }
 
@@ -314,12 +344,14 @@ MODELS = {
 class SeedBundle(BaseModel):
     seed: SeedFile
     synth: SynthFile
-    poc: PocFile
     verification: VerificationFile
     mutation: MutationFile
 
     @classmethod
     def load(cls, seed_dir: Path) -> "SeedBundle":
+        if (seed_dir / "poc.yaml").exists():
+            raise ValueError(f"{seed_dir.name}: poc.yaml is no longer part of schema v2 (the PoC is "
+                             "SYNTH's output; launch settings are synth.yaml `app.launch`)")
         docs = {}
         for name in FILES:
             p = seed_dir / f"{name}.yaml"
@@ -333,10 +365,6 @@ class SeedBundle(BaseModel):
         ids = {n: getattr(self, n).seed_id for n in FILES}
         if len(set(ids.values())) != 1:
             raise ValueError(f"seed_id differs across files: {ids}")
-        canary = self.verification.v_dyn.canary
-        for n in ("seed", "synth", "poc"):
-            if canary in getattr(self, n).model_dump_json():
-                raise ValueError(f"{n}.yaml contains the literal canary {canary!r}; use {{canary}}")
         allowed = registered(self.seed.category)
         for j in (self.mutation.justifications or []) + list(self.mutation.skip):
             if j not in allowed:
