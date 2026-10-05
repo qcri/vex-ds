@@ -46,3 +46,13 @@ validate labels nothing reads.
 
 `src/vexds/spec/cwe.py`, `src/vexds/build/writer.py`, `src/vexds/build/synth_transitive.py`,
 `tests/unit/test_cwe_labels.py`, wiki/log.md (2026-10-01 decision entry).
+
+## Update, 2026-10-05
+
+- PR #27 was merged. This branch is rebased onto `main` and force-pushed (was c07b6b4, now
+  5bff327); PR #26 targets `main` and is mergeable. `make test-slow` on fresh images: 186
+  passed. The pre-rebase state is kept locally as `backup/cwe-labels-before-rebase`.
+- Jawed adopts this PR as is (P1 of the alignment review). It needs **one more rebase after his
+  synth-targets PR**: that branch deletes `build/synth_transitive.py`, so the weakness line moves
+  into his `build/prompt.py`, and the golden prompts are regenerated.
+- The overview of every open branch and PR is in `handoff/2026-10-05-mutation-profiles.md` on `claude/mutation-profiles`.
