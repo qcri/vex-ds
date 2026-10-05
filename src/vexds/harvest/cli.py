@@ -26,7 +26,7 @@ def harvest_main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, required=True, help="output directory")
     ap.add_argument("--format", choices=("legacy", "v2", "both"), default="both")
     ap.add_argument("--no-cache", action="store_true",
-                    help="refetch advisories (cache: $VEXDS_HARVEST_CACHE or $TMPDIR/vexds-harvest-cache)")
+                    help="refetch advisories (cache: $VEXDS_HARVEST_CACHE or ~/.cache/vexds-harvest)")
     ap.add_argument("--eligible-only", action="store_true",
                     help="write seeds only for ids the selection gate finds eligible")
     ap.add_argument("--resolve", action="store_true",
@@ -96,6 +96,11 @@ def validate_main(argv: list[str] | None = None) -> int:
     from ..spec.models import Seed
     bad = total = 0
     for p in a.paths:
+        if not p.exists():
+            bad += 1
+            total += 1
+            print(f"NOT FOUND          {p}")
+            continue
         v2 = _v2_dirs(p) if p.is_dir() else []
         legacy = [] if v2 else ([p] if p.is_file() else sorted(p.glob("*.yaml")))
         for d in v2:

@@ -42,8 +42,9 @@ PYPI = "https://pypi.org/pypi/{name}/json"
 # component" categories; they are not the advisory's CWE.
 GEMNASIUM_BLANKET_CWES = {"CWE-937", "CWE-1035"}
 
+# The user's own cache, not a shared /tmp another user could plant records in.
 CACHE_DIR = Path(os.environ.get("VEXDS_HARVEST_CACHE")
-                 or Path(os.environ.get("TMPDIR", "/tmp")) / "vexds-harvest-cache")
+                 or Path.home() / ".cache" / "vexds-harvest")
 
 
 GITHUB_HOSTS = {"github.com", "api.github.com"}
@@ -64,7 +65,11 @@ def _headers(url: str, extra: dict | None = None) -> dict:
 
 def _get(url: str, headers: dict | None = None) -> tuple[int, bytes | None]:
     try:
-        req = urllib.request.Request(url, headers=_headers(url, headers))
+        hs = _headers(url, headers)
+        auth = hs.pop("Authorization", None)
+        req = urllib.request.Request(url, headers=hs)
+        if auth:
+            req.add_unredirected_header("Authorization", auth)
         with urllib.request.urlopen(req, timeout=_TIMEOUT) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
@@ -228,7 +233,7 @@ def _parse_osv(m: MultiAdvisory, rec: dict):
     m.descriptions.setdefault("osv", rec.get("details", "") or rec.get("summary", ""))
     for c in (rec.get("database_specific") or {}).get("cwe_ids", []) or []:
         m._add_cwe(c)
-    for a in (rec.get("aliases") or []) + (rec.get("related") or []):
+    for a in rec.get("aliases") or []:       # not `related`: those are other vulnerabilities
         m._add_alias(a)
     for aff in rec.get("affected", []):
         pkg = aff.get("package", {})
@@ -367,18 +372,21 @@ def _resolve_pin(m: MultiAdvisory):
     below the fix -> latest PyPI release when no fix exists (provisional) ->
     unset, for a human to fill.
     """
-    m.introduced = m.introduced or m.git_events.get("introduced")
-    m.fixed = m.fixed or m.git_events.get("fixed")
+    releases = [v for v in ((_pypi_json(m.pypi_name) or {}).get("releases") or {}) if _is_semver(v)] \
+        if m.pypi_name else []
+    git = {k: v for k, v in m.git_events.items() if v in releases}   # a tag of this package
+    m.introduced = m.introduced or git.get("introduced")
+    m.fixed = m.fixed or git.get("fixed")
+    fixed = m.fixed or (m.fixed_versions[0] if m.fixed_versions else None)
+    if m.last_affected is None and git.get("last_affected"):
+        m.last_affected = git["last_affected"]
+        m.version_source = "osv: last affected version (git range)"
+    if m.last_affected and fixed and _vkey(m.last_affected) >= _vkey(fixed):
+        m.last_affected = m.version_source = None      # a pin at or above the fix is not affected
     if m.last_affected:
         m.version_source = m.version_source or "osv: last affected version"
         return
-    fixed = m.fixed or (m.fixed_versions[0] if m.fixed_versions else None)
     if not m.pypi_name:
-        return
-    releases = [v for v in ((_pypi_json(m.pypi_name) or {}).get("releases") or {}) if _is_semver(v)]
-    if m.git_events.get("last_affected") in releases:
-        m.last_affected = m.git_events["last_affected"]
-        m.version_source = "osv: last affected version (git range)"
         return
     if fixed:
         below = [v for v in releases if _vkey(v) < _vkey(fixed)]

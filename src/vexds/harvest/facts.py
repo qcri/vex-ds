@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .capi import Cand, ground, import_names, propose, reanchor
+from .capi import Cand, ground, import_names, is_raw_sink, propose, reanchor
 from .classify import infer, profile_for
 from .fixcommit import extract, gather_patches
 from .sources import aggregate
@@ -92,7 +92,8 @@ def _module_of(fq: str, import_name: str | None) -> str | None:
     return import_name
 
 
-def _disposition(m, category, top, excluded, judged: bool = False) -> tuple[str, list[str]]:
+def _disposition(m, category, top, excluded, judged: bool = False,
+                 own: list[str] | None = None) -> tuple[str, list[str]]:
     if excluded:
         return "excluded_status", [excluded]
     if not m.pypi_name:
@@ -100,12 +101,18 @@ def _disposition(m, category, top, excluded, judged: bool = False) -> tuple[str,
     c1 = category is not None
     # A judged pick that is a real public API counts as confident.
     c2 = bool(top and (top.confidence() in ("high", "medium") or (judged and top.public_api)))
+    # A raw sink (pickle.loads, eval) is not the library's code: it fires on every
+    # version, so it is never a confident c.api (see capi.reanchor).
+    raw = bool(top and not top.reanchored_from and is_raw_sink(top.name, own))
+    c2 = c2 and not raw
     if c1 and c2:
         return "eligible", []
     gaps = []
     if not c1:
         gaps.append(f"needs a mutation class for CWE {m.cwe_ids or 'none reported'}")
-    if not c2:
+    if raw:
+        gaps.append(f"c.api {top.name} is a raw sink, not the library's own function")
+    elif not c2:
         gaps.append("needs a confident c.api (manual/recon or a linked fix commit)")
     if m.cwe_ids or top:
         return "rejected_buildable", gaps
@@ -174,7 +181,12 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
     if resolve and purl and version and top:
         from . import resolve as R
         resolved = R.resolve(purl, version, top.name)
-        if resolved.get("found"):
+        roots = {r.lower() for r in (resolved.get("roots") or []) + own}
+        if resolved.get("found") and (resolved.get("module") or "").split(".")[0].lower() not in roots:
+            # pickle.loads resolves to the stdlib's _pickle: not this package, so
+            # library reach must not be pointed at it.
+            resolved["outside_package"] = True
+        elif resolved.get("found"):
             module = resolved.get("module") or module
             import_name = (module or "").split(".")[0] or import_name
             reach_fn = (resolved.get("qualname") or top.name).split(".")[-1]
@@ -183,7 +195,7 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
     # Judged only when the judge returned a ranking with the pick first; an
     # unparseable reply leaves the heuristic order and must not upgrade it.
     judged = bool(verdict and verdict.ranking and top and verdict.ranking[0] == top.name)
-    disposition, gaps = _disposition(m, category, top, excluded, judged=judged)
+    disposition, gaps = _disposition(m, category, top, excluded, judged=judged, own=own)
     disclosed, disclosed_by = m.disclosed()
 
     return Harvest(

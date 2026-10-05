@@ -3,7 +3,7 @@ title: The seed harvester lives in vexds.harvest and writes both seed formats
 type: decision
 status: stable
 sources: [../../src/vexds/harvest/, ../../src/vexds/spec/v2.py, ../../tests/unit/test_harvest.py, ../../handoff/2026-09-29-seed-harvester.md]
-updated: 2026-09-29
+updated: 2026-10-05
 updated_by: claude
 ---
 
@@ -75,6 +75,20 @@ code; moving its probes into the Docker sandbox is a follow-up.
   advisory's CWEs.
 - File names (`powershell.exe`), namespaces (`Microsoft.IdentityModel.Tokens`) and one-letter
   roots (`p.text`) are no longer c.api candidates.
+
+## Fixed after review (PR #27, Jawed, 2026-10-04)
+
+- OSV `related` ids are other vulnerabilities: only `aliases` are followed.
+- Versions come from PyPI-ecosystem entries. A package-less GIT range (NVD-converted records;
+  it can name another project's repository) fills in only where they say nothing, and only with
+  a value that is a PyPI release of the package. A pin at or above the fix is dropped.
+- A raw sink (`pickle.loads`, `eval`) is never a confident c.api, so it cannot make a CVE eligible.
+- With `--resolve`, a pick that resolves outside the package (`pickle.loads` -> `_pickle`) is
+  marked `resolved.outside_package` and does not set `import_name` / the reach module.
+- `vexds seed validate <missing path>` fails; `GITHUB_TOKEN` is not re-sent on a redirect; the
+  advisory cache is `~/.cache/vexds-harvest` (was shared `/tmp`).
+- Open, tracked as follow-ups: failed fetches are cached; a GHSA id does not pull its CVE alias's
+  NVD / CVE.org dates; the CPE fallback can name a non-Python product.
 
 ## See also
 - [[2026-09-29-paper10-harvest]] - the first run, on the 10 paper CVEs

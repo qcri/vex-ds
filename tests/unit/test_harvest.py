@@ -281,3 +281,73 @@ def test_a_git_range_from_another_repo_does_not_set_the_version(monkeypatch):
     only_git = S.MultiAdvisory(vuln_id="CVE-0000-0001", pypi_name="pyyaml", git_events={"last_affected": "1.10.0", "fixed": "5.4"})
     S._resolve_pin(only_git)                    # 1.10.0 is not a PyYAML release
     assert only_git.last_affected == "5.3.1" and "below fixed 5.4" in only_git.version_source
+
+
+# ------------------------------------------------------------------ review of PR #27 (Jawed)
+
+def test_related_osv_ids_are_not_followed_as_aliases():
+    m = sources.MultiAdvisory(vuln_id=CVE)
+    sources._parse_osv(m, {"id": CVE, "aliases": [GHSA], "related": ["GHSA-zzzz-zzzz-zzzz"]})
+    assert m.aliases == [GHSA]
+
+
+def test_a_pin_at_or_above_the_fix_is_dropped(monkeypatch):
+    """Jawed's repro: a package-less OSV entry tagged `20230101`, fix 1.2.0."""
+    monkeypatch.setattr(sources, "_pypi_json",
+                        lambda name: {"releases": {"1.0.0": [], "1.1.0": [], "1.2.0": []}})
+    m = sources.MultiAdvisory(vuln_id=CVE, pypi_name="demolib", fixed="1.2.0")
+    sources._parse_osv(m, {"id": CVE, "affected": [{"versions": ["20230101"], "ranges": [{
+        "type": "GIT", "events": [{"introduced": "0"}, {"last_affected": "20230101"}]}]}]})
+    sources._resolve_pin(m)
+    assert m.last_affected == "1.1.0"
+    high = sources.MultiAdvisory(vuln_id=CVE, pypi_name="demolib", fixed="1.2.0", last_affected="1.2.0")
+    sources._resolve_pin(high)
+    assert high.last_affected == "1.1.0" and "below fixed" in high.version_source
+
+
+def test_a_raw_stdlib_sink_is_not_an_eligible_pick():
+    from vexds.harvest.facts import _disposition
+    m = sources.MultiAdvisory(vuln_id=CVE, pypi_name="demolib", cwe_ids=["CWE-502"])
+    raw = capi.Cand("pickle.loads", in_prose_dotted=True, class_sink=True, in_fix=True)
+    assert raw.confidence() != "low"
+    d, gaps = _disposition(m, "deserialization", raw, None, own=["demolib"])
+    assert d == "rejected_buildable" and "raw sink" in gaps[0]
+    own = capi.Cand("demolib.loader.load_config", in_prose_dotted=True, in_fix=True)
+    assert _disposition(m, "deserialization", own, None, own=["demolib"])[0] == "eligible"
+
+
+def test_resolve_does_not_point_library_reach_at_another_package(offline, monkeypatch):
+    from vexds.harvest import resolve
+    monkeypatch.setattr(resolve, "public_api", lambda purl, version: [])
+    monkeypatch.setattr(resolve, "resolve", lambda purl, version, name: {
+        "found": True, "module": "_pickle", "qualname": "loads", "roots": ["demolib"]})
+    h = harvest(CVE, use_cache=False, resolve=True)
+    assert h.resolved["outside_package"] is True
+    assert h.import_name == "demolib" and not (h.module or "").startswith("_pickle")
+
+
+def test_validate_a_missing_path_fails(tmp_path):
+    from click.testing import CliRunner
+
+    from vexds.cli import main
+    result = CliRunner().invoke(main, ["seed", "validate", str(tmp_path / "nope")])
+    assert result.exit_code == 1 and "NOT FOUND" in result.output
+
+
+def test_the_github_token_is_not_resent_on_a_redirect(monkeypatch):
+    seen = {}
+
+    class _Resp:
+        status = 200
+        def read(self): return b"{}"
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def urlopen(req, timeout=None):
+        seen["plain"], seen["unredirected"] = dict(req.headers), dict(req.unredirected_hdrs)
+        return _Resp()
+
+    monkeypatch.setenv("GITHUB_TOKEN", "t0ken")
+    monkeypatch.setattr(sources.urllib.request, "urlopen", urlopen)
+    sources._get("https://api.github.com/advisories")
+    assert "Authorization" not in seen["plain"] and seen["unredirected"]["Authorization"] == "Bearer t0ken"
