@@ -3,14 +3,16 @@
 counts + abstract N/j/d. (Formerly table5.py, named for the draft's table
 number; renamed so the RQ -> script mapping is discoverable.)
 
-Reads every admitted sample under <dataset>/<seed>/*.json and produces the
+Reads every admitted sample in the dataset, in either layout:
+<dataset>/<seed>/<lineage>/sample.json (the lineage layout, current) or
+<dataset>/<seed>/vexds-*.json (vexds 0.2), and produces the
 per-(status/justification x category) counts, the held-out (Obf) row, and the
 disagreement stream size. The kappa column is left null here — it is filled by
 the tool-disjoint re-labeler (separate step). Also writes FROZEN.json marking
 the dataset as the frozen D for downstream scoring.
 
 Usage:
-    vexds report rq1 --dataset datasets/rq1_llm_synth_final
+    vexds report rq1 --dataset datasets/paper10
 """
 
 from __future__ import annotations
@@ -35,8 +37,13 @@ CATEGORIES = ["deserialization", "taint_style"]
 
 
 def load_samples(dataset: Path) -> list[dict]:
+    """Every sample record in a built dataset, in either layout:
+    `<seed>/<lineage>/sample.json` (lineage layout, wiki/decisions/
+    2026-09-28-dataset-layout.md) or `<seed>/vexds-*.json` (vexds 0.2)."""
     out = []
-    for f in glob.glob(str(dataset / "*" / "*.json")):
+    files = (glob.glob(str(dataset / "*" / "*" / "sample.json"))
+             + glob.glob(str(dataset / "*" / "*.json")))
+    for f in sorted(files):
         if os.path.basename(f) in ("metrics.json", "FROZEN.json"):
             continue
         try:
