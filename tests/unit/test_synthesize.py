@@ -69,6 +69,24 @@ def test_transitive_app_collects_wrapper_files(monkeypatch):
     assert set(r.app_files) == {"app.py", "prompt_service/__init__.py"}
 
 
+@pytest.mark.parametrize("name", [
+    "../escape.py", "pkg/../../escape.py", "/../escape.py", "pkg//x.py", "",
+    "..\\escape.py", "C:/escape.py",
+])
+def test_a_wrapper_file_name_cannot_leave_the_app_dir(monkeypatch, name):
+    """PR #33 review: the names come from the model and are written on the host."""
+    _canned(monkeypatch, {"app_py": "x = 1\n", "wrapper_files": {name: "y = 2\n"}})
+    with pytest.raises(ValueError, match="unsafe file name"):
+        synthesize(_seed(TRANSITIVE), "app")
+
+
+@pytest.mark.parametrize("name,kept", [
+    ("pkg/__init__.py", "pkg/__init__.py"), ("/pkg/a.py", "pkg/a.py"), ("./pkg/b.py", "pkg/b.py"),
+])
+def test_safe_relpath_keeps_ordinary_names(name, kept):
+    assert synth.safe_relpath(name) == kept
+
+
 def test_a_wrapper_may_not_redefine_app_py(monkeypatch):
     _canned(monkeypatch, {"app_py": "x = 1\n", "wrapper_files": {"app.py": "z = 3\n"}})
     with pytest.raises(ValueError, match="app.py"):

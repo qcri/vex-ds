@@ -71,7 +71,8 @@ def container_input_relpath(sample_id: str) -> str:
 
 # Benchmark scaffolding that must NEVER reach the generator: run_harness.py
 # prints the ground-truth `expect_affected` and reads seed.json; seed.json,
-# poc.txt, poc.body and the exploit scripts carry the exploit; harness.json
+# the exploit scripts and, in datasets built before the V_dyn rework, poc.txt and
+# poc.body carry the exploit; harness.json
 # carries the truth label; the Dockerfile's CMD runs the harness, not the app.
 # Staging copies only the program's code/ dir, which holds none of these by
 # construction (store/progstore.py); the denylist is the second line of defence.

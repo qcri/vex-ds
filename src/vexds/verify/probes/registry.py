@@ -61,7 +61,7 @@ from vexds.verify.probes.generic import (
     LibraryReachProbe,
     PocClientProbe,
 )
-from vexds.verify.probes.net import CanaryHttpHitProbe
+from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port
 
 CATALOGUE_FILE = "probes.yaml"
 
@@ -168,9 +168,25 @@ def effect_for(seed) -> str:
     spec = seed.verification.v_dyn
     values = {
         "watch_dir": str(params.get("watch_dir", "")).rstrip("/"),
-        "canary_port": spec.canary_port or params.get("default_port", ""),
+        "canary_port": canary_port(spec, params) if entry.get("check") == "canary_http_hit" else "",
     }
     return " ".join(str(text).split()).format(**values)
+
+
+def poc_forbidden_ports(seed) -> list[int]:
+    """Ports the PoC itself must never connect to: the SSRF canary's.
+
+    The canary records ANY request, and the PoC is told its URL (the effect line).
+    A PoC that fetched it directly would satisfy the required probe with no SSRF
+    in the app, so the PoC audit flags a connection to it (PR #33 review). The
+    PoC may still connect anywhere else, the app's own port included."""
+    cat = load_catalogue().get("probes") or {}
+    ports: list[int] = []
+    for name, _role in _select(seed):
+        entry = cat.get(name) or {}
+        if entry.get("check") == "canary_http_hit":
+            ports.append(canary_port(seed.verification.v_dyn, entry.get("params") or {}))
+    return ports
 
 
 def probes_for(seed) -> list[Probe]:

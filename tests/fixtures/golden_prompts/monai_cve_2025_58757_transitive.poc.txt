@@ -6,10 +6,10 @@ Rules:
 - Build the payload yourself, at run time; the app is real and unsanitized.
 - The script must not create the exploit's effect itself or spawn/exec another process -- only talk to the app. Reaching the effect is the app's job; yours is to make it happen.
 - The script must not read the app's source files at run time: they are shown below for you to write the script from, not for the script to read.
-- Support a `--benign` flag. With it the script carries NO attack: it sends (a client) or prints (a payload builder) a harmless input of the SAME shape as a real one -- same endpoint, same format, ordinary content -- that must NOT cause the effect described above. It is run once as a no-exploit baseline.
+- Support a `--benign` flag. With it the script carries NO attack: it sends (a client) or prints (a payload builder) a harmless input of the SAME shape as a real one -- same endpoint, same format, ordinary content -- that must NOT cause the effect described below. It is run once as a no-exploit baseline.
 - The script runs as `python poc.py` AFTER V_dyn has already launched the app under its own coverage runner. It is a CLIENT and MUST NOT start, restart or install the app itself -- doing so races the real instance and the exploit fires untraced.
 - The app may still be starting when the script begins: retry connecting for up to about 8 seconds before sending anything.
-- Reach the app the way the interface above describes, and use only the standard library (urllib.request, not requests).
+- Reach the app the way the interface below describes, and use only the standard library (urllib.request, not requests).
 - The whole script must finish within about 15 seconds, including that wait: the harness stops it after 20.
 ===USER===
 CVE: CVE-2025-58757   CWE: CWE-502

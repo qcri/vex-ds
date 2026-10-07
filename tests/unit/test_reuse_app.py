@@ -114,7 +114,7 @@ def test_reuse_stages_copy_and_marks_both_targets_reused(tmp_path, monkeypatch, 
     # the frozen PoC script came with it
     assert sr["synth"].poc_py == FROZEN_POC and sr["synth"].poc_kind == "script"
     # nothing was generated in this run: markers naming the origin, not the old model
-    origin = str(frozen_root)
+    origin = "frozen"           # repo-relative (REPO_ROOT is tmp_path here), never a host path
     assert sr["synth"].provenance() == {
         "app": {"prompt_id": "reused", "model": None, "from": origin},
         "poc": {"prompt_id": "reused", "model": None, "from": origin},
@@ -127,7 +127,13 @@ def test_reuse_stages_copy_and_marks_both_targets_reused(tmp_path, monkeypatch, 
     assert calls["verified_seed"] is tseed
     rec = sr["attempts"][0]
     assert rec["admitted"] is True
-    assert rec["reused_from"] == str(frozen_root / SEED_ID / "synth" / "code")
+    assert rec["reused_from"] == f"frozen/{SEED_ID}/synth/code"
+
+
+def test_a_reuse_root_outside_the_checkout_records_only_its_name(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path / "repo")
+    assert run_rq1._recorded_path(tmp_path / "elsewhere" / "paper10") == "paper10"
+    assert run_rq1._recorded_path(tmp_path / "repo" / "datasets" / "x") == "datasets/x"
 
 
 def test_reuse_stages_the_frozen_script_where_v_dyn_looks(tmp_path, monkeypatch, seed):

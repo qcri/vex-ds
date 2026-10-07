@@ -48,6 +48,18 @@ def start_ssrf_canary(port: int, marker_path: str):
     return srv
 
 
+def canary_port(spec, params: dict | None = None) -> int:
+    """The port the SSRF canary listens on for a seed: `canary_port` when the
+    seed sets it, else the catalogue's `default_port`. One function, so the probe
+    that listens, the effect line that names the URL and the PoC audit that must
+    keep the PoC off it (`registry.poc_forbidden_ports`) cannot disagree."""
+    return int(
+        spec.canary_port
+        or (params or {}).get("default_port")
+        or CanaryHttpHitProbe.default_port
+    )
+
+
 class CanaryHttpHitProbe(FileExistsProbe):
     """`ssrf_canary_hit`: the app made a request to an internal-only service.
 
@@ -85,11 +97,7 @@ class CanaryHttpHitProbe(FileExistsProbe):
 
     def prepare(self, ctx: ProbeContext) -> None:
         super().prepare(ctx)  # clear a stale marker
-        self._port = int(
-            ctx.spec.canary_port
-            or self.params.get("default_port")
-            or self.default_port
-        )
+        self._port = canary_port(ctx.spec, self.params)
         self._srv = start_ssrf_canary(self._port, ctx.spec.side_effect_path)
         self._bound = self._srv is not None
 

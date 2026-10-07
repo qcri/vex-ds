@@ -178,16 +178,58 @@ def test_record_indexes_are_unique_and_ordered(script):
     assert [a["attempt"] for a in out["attempts"]] == list(range(len(out["attempts"])))
 
 
-def test_a_verifier_error_stops_that_app_without_blaming_the_poc(script, monkeypatch):
+def test_a_verifier_error_twice_stops_the_seed_without_new_model_calls(script):
+    """PR #33 review: an infra error says nothing about the app or the PoC, so it
+    must not buy a regeneration. The same pair is tried once more, then the seed stops."""
     s = script([])
+    tries = []
     @contextmanager
     def exploding(app):
         def attempt(pair):
+            tries.append(pair.poc_py)
             raise RuntimeError("docker build failed")
         yield attempt, None
     out = run.two_call_loop(SimpleNamespace(seed_id="x"), 2, 3, candidate=exploding)
-    assert s.calls == ["app", "poc", "app", "poc"]   # one poc per app, then next app
-    assert all("verify:" in (a["error"] or "") for a in out["attempts"])
+    assert s.calls == ["app", "poc"]
+    assert tries == ["poc1\n", "poc1\n"]                 # the same pair, twice
+    assert out["synth"] is None and len(out["attempts"]) == 1
+    assert out["attempts"][0]["error"].startswith("verify: RuntimeError")
+
+
+def test_a_transient_verifier_error_retries_the_same_pair(script):
+    s = script([])
+    calls = []
+    @contextmanager
+    def flaky(app):
+        def attempt(pair):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("port still bound")
+            return _breakdown(admitted=True)
+        yield attempt, "st"
+    out = run.two_call_loop(SimpleNamespace(seed_id="x"), 2, 3, candidate=flaky)
+    assert s.calls == ["app", "poc"] and out["synth"] is not None
+
+
+def test_an_exception_in_the_loop_reaches_the_candidate_context(script, monkeypatch):
+    """PR #33 review: the context is entered with `with`, not by hand."""
+    script([_breakdown()])
+    seen = []
+    @contextmanager
+    def watching(app):
+        def attempt(pair):
+            return _breakdown()
+        try:
+            yield attempt, None
+        except Exception as exc:
+            seen.append(type(exc).__name__)
+            raise
+    def boom(v):
+        raise KeyError("blame failed")
+    monkeypatch.setattr(run, "blame", boom)
+    with pytest.raises(KeyError):
+        run.two_call_loop(SimpleNamespace(seed_id="x"), 1, 1, candidate=watching)
+    assert seen == ["KeyError"]
 
 
 def test_a_candidate_that_cannot_be_staged_is_an_app_attempt(script):

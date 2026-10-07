@@ -14,6 +14,7 @@ import textwrap
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Iterable
 from vexds.spec.models import POC_ROLE_CLIENT, Seed, VDynSpec, poc_role
 from vexds.sandbox import Sandbox, wait_for_port, wait_for_port_free
 from vexds.verify.probes import (
@@ -27,6 +28,7 @@ from vexds.verify.probes import (
     Probe,
     ProbeContext,
     ProbeResult,
+    poc_forbidden_ports,
     probes_for,
 )
 
@@ -430,7 +432,9 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
 
     Every flagged event is appended to VEXDS_POC_TRACE as one JSON line the moment
     it happens, so a script that is later killed on its timeout still leaves its
-    record. Network I/O, reading files and printing are never flagged.
+    record. Reading files and printing are never flagged. Network I/O is flagged
+    only towards VEXDS_POC_DENY_PORTS (the SSRF canary): the canary records any
+    request, so a PoC that fetched it itself would fake the app's SSRF.
     """
     import json, os, runpy, sys
 
@@ -441,6 +445,7 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
     # source to WRITE the script from, and the script must not learn it again.
     ROOT = os.path.realpath(os.environ.get("VEXDS_POC_WORKDIR", os.path.dirname(SCRIPT)))
     EXEMPT = {os.path.realpath(SCRIPT), os.path.realpath(__file__)}
+    DENY_PORTS = {int(p) for p in os.environ.get("VEXDS_POC_DENY_PORTS", "").split(",") if p.strip()}
 
     # Opened BEFORE the hook is installed and written with os.write, which raises
     # no audit event, so the runner's own bookkeeping is never flagged.
@@ -489,6 +494,12 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
                     return
             elif event in _FLAGGED:
                 target = args[0] if args else ""
+            elif event == "socket.connect" and DENY_PORTS:
+                address = args[1] if len(args) > 1 else None
+                if not (isinstance(address, tuple) and len(address) >= 2
+                        and address[1] in DENY_PORTS):
+                    return
+                target = "%s:%s" % (address[0], address[1])
             else:
                 return
             _state["n"] += 1
@@ -545,8 +556,11 @@ def _stage_audit_runner(sandbox: Sandbox) -> Path:
     return runner
 
 
-def _audit_env(sandbox: Sandbox, script: Path) -> dict[str, str]:
-    """Which script the audit runner runs, and where it records. The previous
+def _audit_env(
+    sandbox: Sandbox, script: Path, *, deny_ports: Iterable[int] = ()
+) -> dict[str, str]:
+    """Which script the audit runner runs, where it records, and which ports the
+    script must not connect to (`registry.poc_forbidden_ports`). The previous
     program's trace is removed first: a run that never reached the runner must
     read as UNMEASURED, not inherit the last program's clean record."""
     trace = sandbox.workdir / POC_TRACE_FILE
@@ -558,6 +572,7 @@ def _audit_env(sandbox: Sandbox, script: Path) -> dict[str, str]:
         "VEXDS_POC_SCRIPT": str(script),
         "VEXDS_POC_TRACE": str(trace),
         "VEXDS_POC_WORKDIR": str(sandbox.workdir),
+        "VEXDS_POC_DENY_PORTS": ",".join(str(p) for p in deny_ports),
     }
 
 
@@ -599,7 +614,7 @@ def _run_poc_payload(
                 _stage_audit_runner(sandbox),
                 args=["--benign"] if benign else None,
                 env={
-                    **_audit_env(sandbox, script),
+                    **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed)),
                     "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
                     "VEXDS_POC_PORT_UP": "0",
                     "VEXDS_NONCE": nonce,
@@ -706,7 +721,7 @@ def _run_poc_client(
         if script is None:
             return          # no PoC: nothing runs, no trace, nothing is vouched for
         env = {
-            **_audit_env(sandbox, script),
+            **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed)),
             "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
             "VEXDS_POC_PORT_UP": "1" if port_up else "0",
             # (C) Run-time nonce. A script can embed it in the payload it builds,
@@ -1053,6 +1068,59 @@ def v_dyn(
     )
 
 
+#: The audit records a run writes into the workdir. The benign run writes them
+#: too, so they are set aside around it: on disk, the plain names stay the exploit
+#: run's (the ones its verdict read), and the benign run's get a `.benign` infix.
+_AUDIT_RECORDS = (POC_TRACE_FILE, APP_AUDIT_FILE)
+
+
+def _benign_record_name(name: str) -> str:
+    stem, dot, ext = name.rpartition(".")
+    return f"{stem}.benign{dot}{ext}" if dot else f"{name}.benign"
+
+
+def _set_aside(sandbox: Sandbox, names) -> dict[str, bytes | None]:
+    kept: dict[str, bytes | None] = {}
+    for name in names:
+        try:
+            kept[name] = (sandbox.workdir / name).read_bytes()
+        except OSError:
+            kept[name] = None
+    return kept
+
+
+def _restore(sandbox: Sandbox, kept: dict[str, bytes | None]) -> None:
+    for name, data in kept.items():
+        path = sandbox.workdir / name
+        try:
+            if path.exists():
+                path.replace(sandbox.workdir / _benign_record_name(name))
+            if data is not None:
+                path.write_bytes(data)
+        except OSError:
+            pass
+
+
+def _knows_benign(script: Path) -> bool:
+    """Whether the script handles `--benign`: the flag appears as a string in
+    its code. A comment or docstring mentioning it does not count."""
+    import ast
+    try:
+        tree = ast.parse(script.read_text())
+    except (OSError, SyntaxError, ValueError):
+        return False
+    docstrings = {
+        id(node.body[0].value) for node in ast.walk(tree)
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        and node.body and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+    }
+    return any(
+        isinstance(node, ast.Constant) and isinstance(node.value, str)
+        and "--benign" in node.value and id(node) not in docstrings
+        for node in ast.walk(tree))
+
+
 def _benign_baseline_reading(sandbox: Sandbox, seed: Seed) -> ProbeResult:
     """Run the PoC once more with `--benign` and read whether the effect appeared.
 
@@ -1076,13 +1144,16 @@ def _benign_baseline_reading(sandbox: Sandbox, seed: Seed) -> ProbeResult:
     script = _poc_script(sandbox)
     if script is None:
         return reading(False, False, reason="no poc.py")
-    if "--benign" not in script.read_text():
-        return reading(False, False, reason="poc.py does not mention --benign")
+    if not _knows_benign(script):
+        return reading(False, False, reason="poc.py does not handle --benign")
     t0 = time.monotonic()
+    kept = _set_aside(sandbox, _AUDIT_RECORDS)
     try:
         run = v_dyn(sandbox, seed, expect_reached=False, benign=True)
     except Exception as exc:  # noqa: BLE001 - a baseline must never take the oracle down
         return reading(False, False, reason=f"baseline run failed: {type(exc).__name__}")
+    finally:
+        _restore(sandbox, kept)
     effect = bool(run.side_effect_observed)
     ran = bool(run.runnable)
     measured = ran or effect

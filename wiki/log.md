@@ -142,3 +142,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - Updated decisions/2026-09-29-seed-harvester ("Fixed after review"): aliases only, PyPI-first versions, raw sinks not eligible, resolved module must belong to the package, validate on a missing path, token on redirects, cache out of /tmp. Paper-10 rerun: ply and utcp-cli drop from eligible to rejected_buildable (raw-sink picks); nothing else changes.
 ## [2026-10-01] lint | vexds report rq1 found no samples in lineage-layout datasets | claude
 - `load_samples` globbed `<seed>/*.json`; since the dataset-layout change samples are at `<seed>/<lineage>/sample.json`, so the report counted 0 and crashed (ZeroDivisionError). It now reads both layouts. On copies of the committed datasets: paper10 N=84 d=0%, paper10-direct N=112 d=3.57%, matching the rerun source pages. Regression test: tests/unit/test_rq1_report.py.
+
+## [2026-10-07] fix | synth-targets: fixes from the PR #33 review | claude
+- Decision 21 in decisions/2026-09-30-synth-targets: the PoC audit flags a connection to the SSRF canary (a PoC could fake pyjwt's SSRF); the benign run no longer overwrites the exploit run's audit records; `--benign` read from code; model file names checked; an infra error retries the same pair then stops the seed; `with` for the candidate context; no host paths from `--reuse-app`; PoC rules say "below" (22 golden PoC prompts).
+- Recorded: `poc_client` is decisive (the PR text said recorded-only); RQ1 attempt counts change meaning; the paper10 datasets replay from `05e1120`.
+- Offline suite 641 passed.

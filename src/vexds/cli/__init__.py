@@ -8,7 +8,7 @@ The module-backed commands are registered from vexds.cli.commands.
 `vexds run` does one pass over a seed:
 
 A pass over a seed produces:
-  1. Synth         -> (app.py, poc.body, kappa_0)
+  1. Synth         -> app.py, then poc.py given that app (two calls), kappa_0
   2. Verify        V = V_spec /\ V_stat /\ V_dyn  as `affected`
   3. Emit sample-A (status=affected)
   4. For each mutation in seed.mutations:
