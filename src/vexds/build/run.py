@@ -242,7 +242,9 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
     regenerates only the PoC, which today's single call cannot do (it costs a
     full app regeneration). Each (app, PoC) pair that reaches the verifier is one
     attempt record; a model call that fails to produce a usable response is an
-    attempt too, so the counts stay comparable with the previous single-call runs.
+    attempt too. The counts (`n_attempts`, `retries_to_first_affected`) therefore
+    count pairs plus failed calls, and are NOT comparable with the previous
+    single-call runs (decision 21 of wiki/decisions/2026-09-30-synth-targets.md).
 
     `candidate(app)` is a context manager yielding `(attempt, state)`:
     `attempt(result)` stages the PoC script and verifies the pair, returning a
@@ -341,14 +343,23 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
 
 def _verify_with_one_retry(attempt, pair, a: int, b: int):
     """Verify a pair; on an infrastructure error, try the SAME pair once more.
-    Returns (verdict, None) or (None, error text)."""
+    Returns (verdict, None) or (None, error text).
+
+    An infrastructure error is an exception, or a verdict that carries
+    `infra_error` (the Docker run timed out or printed no verdict: the container
+    code returns that instead of raising)."""
     error = None
     for tries in range(2):
         try:
-            return attempt(pair), None
+            v = attempt(pair)
         except Exception as exc:  # noqa: BLE001
             error = f"verify: {type(exc).__name__}: {exc}"[:200]
-            log.warning("  attempt %d.%d verify errored (try %d): %s", a, b, tries + 1, error)
+        else:
+            infra = getattr(v, "infra_error", None)
+            if not infra:
+                return v, None
+            error = f"verify: infrastructure: {infra}"[:200]
+        log.warning("  attempt %d.%d verify errored (try %d): %s", a, b, tries + 1, error)
     return None, error
 
 
@@ -486,12 +497,20 @@ def _repo_rel(path: Path) -> Path:
         return path
 
 
-def _recorded_path(path: Path) -> str:
-    """A path as written into sample.json or a run record: repo-relative, or only
-    its last part when it lies outside the checkout, so no host path (and user
-    name) is recorded (PR #33 review)."""
+def _recorded_path(path: Path, anchor: Path | None = None) -> str:
+    """A path as written into sample.json or a run record, with no host path (and
+    no user name) in it (PR #33 review). Repo-relative when inside the checkout.
+    Outside it, relative to `anchor`'s parent when `anchor` is given and contains
+    the path (`<dataset>/<seed_id>/synth/code`), else only the last part."""
     rel = _repo_rel(path.resolve())
-    return str(rel if not rel.is_absolute() else Path(rel.name))
+    if not rel.is_absolute():
+        return str(rel)
+    if anchor is not None:
+        try:
+            return str(Path(anchor.name) / path.resolve().relative_to(anchor.resolve()))
+        except ValueError:
+            pass
+    return str(Path(rel.name))
 
 
 def _stage_closure(seed, stage: Path, files: dict, lock_src: Path) -> tuple[Path, Path]:
@@ -613,7 +632,7 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
 
     rec = {"attempt": 0, "ok_synth": True, "admitted": False, "synth_s": 0.0,
            "verify_s": None, "prompt_tokens": 0, "completion_tokens": 0,
-           "poc_kind": synth.poc_kind, "error": None, "reused_from": _recorded_path(src_code)}
+           "poc_kind": synth.poc_kind, "error": None, "reused_from": _recorded_path(src_code, reuse_root)}
 
     def _unstage():
         shutil.rmtree(gen_code.parent, ignore_errors=True)

@@ -275,3 +275,72 @@ def test_the_synth_block_of_a_failed_seed(script):
     block = run._synth_block([], None, 5.0, 25.0)
     assert block["admitted"] is False and block["n_attempts"] == 0
     assert block["retries_to_first_affected"] is None and block["poc_kind"] is None
+
+
+# ---- PR #33 review, round 2: a Docker failure is infrastructure, not the app's -----
+
+
+def _docker_gate_verdict(monkeypatch, tmp_path, container_result):
+    """The real gate.verify on the docker backend, the container call faked."""
+    from vexds.sandbox import docker as dockersandbox
+    from vexds.verify import gate
+    import yaml
+    seed = __import__("vexds.spec.models", fromlist=["Seed"]).Seed.model_validate(yaml.safe_load(
+        (Path(__file__).resolve().parents[2] / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml").read_text()))
+    monkeypatch.setattr(dockersandbox, "run_verify_container", lambda image, wd, **k: container_result)
+    sb = SimpleNamespace(workdir=tmp_path, backend="docker", docker_image="img")
+    return seed, gate.verify(sb, seed, "x = 1\n", expect_affected=True)
+
+
+@pytest.mark.parametrize("result", [
+    {"docker_error": "run timed out"},
+    {"docker_error": "empty output"},
+    {"docker_error": "no JSON verdict on stdout"},
+])
+def test_a_docker_failure_is_marked_as_infrastructure(monkeypatch, tmp_path, result):
+    _, v = _docker_gate_verdict(monkeypatch, tmp_path, result)
+    assert v.admitted is False and v.infra_error and result["docker_error"] in v.infra_error
+
+
+def test_a_memory_kill_stays_the_programs_fault(monkeypatch, tmp_path):
+    _, v = _docker_gate_verdict(monkeypatch, tmp_path, {"docker_error": "empty output", "exit_code": 137})
+    assert v.admitted is False and v.infra_error is None
+
+
+def test_a_docker_timeout_stops_the_seed_without_paying_for_a_new_app(monkeypatch, tmp_path, script):
+    """The reviewer's repro: every container run times out. Before the fix this
+    regenerated the app 5 times (10 model calls) and blamed each on the app."""
+    from vexds.verify import gate
+    s = script([])
+    seed, _ = _docker_gate_verdict(monkeypatch, tmp_path, {"docker_error": "run timed out"})
+    sb = SimpleNamespace(workdir=tmp_path, backend="docker", docker_image="img")
+    launches = []
+
+    @contextmanager
+    def candidate(app):
+        def attempt(pair):
+            launches.append(pair.poc_py)
+            return gate.verify(sb, seed, app.app_py, expect_affected=True)
+        yield attempt, None
+
+    out = run.two_call_loop(seed, 5, 3, candidate=candidate)
+    assert s.calls == ["app", "poc"]            # one app, one PoC: no regeneration
+    assert launches == ["poc1\n", "poc1\n"]     # the same pair, twice
+    assert out["synth"] is None and len(out["attempts"]) == 1
+    assert "infrastructure" in out["attempts"][0]["error"]
+    assert out["attempts"][0].get("blame") is None
+
+
+def test_a_memory_kill_is_blamed_on_the_app_and_regenerates_it(monkeypatch, tmp_path, script):
+    from vexds.verify import gate
+    s = script([])
+    seed, _ = _docker_gate_verdict(monkeypatch, tmp_path,
+                                   {"docker_error": "empty output", "exit_code": 137})
+    sb = SimpleNamespace(workdir=tmp_path, backend="docker", docker_image="img")
+
+    @contextmanager
+    def candidate(app):
+        yield (lambda pair: gate.verify(sb, seed, app.app_py, expect_affected=True)), None
+
+    run.two_call_loop(seed, 2, 3, candidate=candidate)
+    assert s.calls == ["app", "poc", "app", "poc"]   # blamed on the app: the app is redone

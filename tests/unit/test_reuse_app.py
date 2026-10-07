@@ -133,6 +133,12 @@ def test_reuse_stages_copy_and_marks_both_targets_reused(tmp_path, monkeypatch, 
 def test_a_reuse_root_outside_the_checkout_records_only_its_name(tmp_path, monkeypatch):
     monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path / "repo")
     assert run_rq1._recorded_path(tmp_path / "elsewhere" / "paper10") == "paper10"
+    # with the dataset as anchor, the path under it keeps the dataset name
+    root = tmp_path / "elsewhere" / "paper10"
+    code = root / "banks-cve-2026-44209" / "synth" / "code"
+    code.mkdir(parents=True)
+    assert run_rq1._recorded_path(code, root) == "paper10/banks-cve-2026-44209/synth/code"
+    assert run_rq1._recorded_path(root, root) == "paper10"
     assert run_rq1._recorded_path(tmp_path / "repo" / "datasets" / "x") == "datasets/x"
 
 

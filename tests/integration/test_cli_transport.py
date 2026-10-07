@@ -195,6 +195,24 @@ def test_file_argv_transport_fires_side_effect_and_reaches_library():
 
 
 @pytest.mark.slow
+def test_a_previous_programs_poc_trace_is_not_read_as_this_runs():
+    """PR #33 review: the sandbox is reused across programs. After a clean PoC run,
+    a program with NO poc.py must read the PoC trace as unmeasured, not inherit the
+    last program's clean record."""
+    seed = load_seed(SEED_STDIN)
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.py").write_text(_builder(WATCH_MARKER))
+        first = verify(sb, seed, STDIN_APP, expect_affected=True)
+        pc = first.v_dyn.probe("poc_client")
+        assert pc is not None and pc.measured and pc.triggered, pc   # a real, clean trace is there
+        (sb.workdir / "poc.py").unlink()
+        second = verify(sb, seed, STDIN_APP, expect_affected=True)
+    pc = second.v_dyn.probe("poc_client")
+    assert pc is not None and not pc.measured, pc
+    assert not second.admitted
+
+
+@pytest.mark.slow
 def test_stdin_not_affected_mutant_is_admitted():
     """A dead-guard mutant of the stdin app runs (runnable) but does NOT
     exploit -> admissible as not_affected. Confirms the CLI runnable signal

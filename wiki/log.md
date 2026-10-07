@@ -150,3 +150,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-07] fix | synth-targets: one source for the PoC's time limit | claude
 - The client prompt said "stopped after 20 s"; V_dyn stopped clients at min(seed timeout, 20) = 10 s. `spec.models.poc_time_limit` is now read by V_dyn and the PoC prompt; a test pins them together. Decision 21. Offline suite 667 passed.
+
+## [2026-10-07] fix | synth-targets: PR #33 review round 2 | claude
+- Decision 21, round 2: a Docker failure verdict carries `infra_error` and is retried then stops the seed (no app regeneration; OOM stays the app's); the PoC trace is cleared at the start of every `v_dyn` run; `vexds replay` refuses pre-rework programs and names `05e1120`; `paper/README.md` pins it; `reused_from` keeps the dataset name; two text fixes.
+- Open: delivery proof for not_affected verdicts (liveness probe with an arrival signal), not implemented. Offline suite 678 passed.
+

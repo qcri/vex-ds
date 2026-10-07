@@ -796,6 +796,14 @@ def v_dyn(
     runner_path.write_text(_COVERAGE_RUNNER)
 
     is_http = poc_role(seed) == POC_ROLE_CLIENT
+    # The PoC's trace from a previous program in this sandbox must not be read as
+    # this run's (PR #33 review). `_audit_env` removes it, but a client run with no
+    # poc.py returns before reaching it, so the last program's clean trace would
+    # read as `measured` for a script that never ran. Clear it for every run.
+    try:
+        (sandbox.workdir / POC_TRACE_FILE).unlink(missing_ok=True)
+    except OSError:
+        pass
     # Fresh per run, handed to the PoC client in VEXDS_NONCE so a script can
     # embed it in the payload it builds. Nothing reads it back yet; it is the
     # plumbing a probe needs to tell THIS run's effect from a stale marker.
