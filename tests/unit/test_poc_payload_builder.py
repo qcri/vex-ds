@@ -75,6 +75,15 @@ def test_a_slow_builder_times_out(tmp_path):
     assert payload == b"" and status == "timeout"
 
 
+def test_the_builder_is_stopped_at_poc_time_limit(tmp_path, monkeypatch):
+    """V_dyn stops the builder at `poc_time_limit`, the limit the prompt states."""
+    import time
+    monkeypatch.setattr(dyn, "poc_time_limit", lambda seed: 1)
+    t0 = time.monotonic()
+    (payload, status), _ = _build(tmp_path, "import time; time.sleep(5)")
+    assert status == "timeout" and time.monotonic() - t0 < 4
+
+
 def test_a_too_large_payload_is_rejected(tmp_path):
     (payload, status), _ = _build(
         tmp_path, "import sys; sys.stdout.buffer.write(b'x' * (1024*1024 + 1))")

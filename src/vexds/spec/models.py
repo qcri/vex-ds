@@ -432,6 +432,27 @@ def poc_role(seed: "Seed") -> str:
     return POC_ROLE_CLIENT if seed.synth.poc.transport == "http" else POC_ROLE_BUILDER
 
 
+#: Upper bounds on one poc.py run, in seconds. A client may also be held to the
+#: seed's own `v_dyn.timeout_seconds` (see `poc_time_limit`).
+POC_CLIENT_CAP_S = 20
+POC_BUILDER_CAP_S = 10
+
+
+def poc_time_limit(seed: "Seed") -> int:
+    """How long V_dyn lets this seed's `poc.py` run before stopping it, in
+    seconds. Like `poc_role`, it is read on both sides: V_dyn stops the script at
+    this limit and the PoC prompt states it, so the model is never told a limit
+    the harness does not apply (the prompt once said 20 s while V_dyn stopped
+    clients at 10).
+
+      client  -> min(v_dyn.timeout_seconds, POC_CLIENT_CAP_S)
+      builder -> POC_BUILDER_CAP_S
+    """
+    if poc_role(seed) == POC_ROLE_CLIENT:
+        return min(seed.verification.v_dyn.timeout_seconds, POC_CLIENT_CAP_S)
+    return POC_BUILDER_CAP_S
+
+
 def load_seed(path: str | Path) -> Seed:
     import yaml
 

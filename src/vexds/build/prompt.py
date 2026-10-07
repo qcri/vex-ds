@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import textwrap
 
-from vexds.spec.models import POC_ROLE_CLIENT, Seed, poc_role
+from vexds.spec.models import POC_ROLE_CLIENT, Seed, poc_role, poc_time_limit
 from vexds.verify.probes import effect_for
 
 TARGET_APP = "app"
@@ -108,14 +108,11 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "install the app itself -- doing so races the real instance and the exploit "
      "fires untraced."),
     (POC_CLIENT, "contract",
-     "The app may still be starting when the script begins: retry connecting for up "
-     "to about 8 seconds before sending anything."),
+     "The app may still be starting when the script begins: retry connecting a few "
+     "times, briefly, before sending anything."),
     (POC_CLIENT, "contract",
      "Reach the app the way the interface below describes, and use only the standard "
      "library (urllib.request, not requests)."),
-    (POC_CLIENT, "contract",
-     "The whole script must finish within about 15 seconds, including that wait: the "
-     "harness stops it after 20."),
     (POC_BUILDER, "contract",
      "The script runs BEFORE the app exists, and does not talk to it at all: the "
      "app is not reachable yet. It PRINTS the raw payload to stdout and nothing "
@@ -127,9 +124,9 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "argument or an environment variable -- there it must be plain UTF-8 text "
      "with no NUL bytes, because argv and the environment cannot carry arbitrary "
      "bytes."),
-    (POC_BUILDER, "contract",
-     "Must finish within about 8 seconds: the harness stops it after 10 and "
-     "launches the app with no payload, which fails the exploit."),
+    (POC, "contract",
+     "Keep the script fast: short network timeouts (a few seconds) and no long "
+     "sleeps. The TIME LIMIT stated below covers the whole script, waiting included."),
 )
 
 
@@ -313,10 +310,20 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
         f"Vulnerability class: {seed.cve.exploit.kind} -> {seed.cve.exploit.expected_effect}",
         reach,
         "THE EFFECT YOU MUST CAUSE: " + effect_for(seed),
+        _time_limit(seed, client=client),
         "THE APP'S SOURCE (read it to shape your payload):\n\n" + sources,
         'OUTPUT -- strict JSON: {"poc_py": "<contents of poc.py>"}',
     ])
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def _time_limit(seed: Seed, *, client: bool) -> str:
+    """The PoC's time limit, from the same function V_dyn stops the script with
+    (`spec.models.poc_time_limit`), so the prompt cannot state a different one."""
+    line = f"TIME LIMIT: the harness stops the script after {poc_time_limit(seed)} seconds"
+    if client:
+        return line + "."
+    return line + ", then launches the app with no payload, which fails the exploit."
 
 
 def build_messages(

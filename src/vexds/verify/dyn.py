@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
-from vexds.spec.models import POC_ROLE_CLIENT, Seed, VDynSpec, poc_role
+from vexds.spec.models import POC_ROLE_CLIENT, Seed, VDynSpec, poc_role, poc_time_limit
 from vexds.sandbox import Sandbox, wait_for_port, wait_for_port_free
 from vexds.verify.probes import (
     ROLE_ATTRIBUTION,
@@ -395,9 +395,6 @@ POC_STDOUT = "poc.stdout"
 POC_STDERR = "poc.stderr"
 POC_NONCE = "poc.nonce"
 
-#: Upper bound on the client's own run, matching the previous fixture-poc cap.
-_POC_CLIENT_CAP_S = 20
-
 def _delivery_declaration(seed: Seed) -> dict:
     """How the app must be reached, as the PoC client sees it.
 
@@ -580,8 +577,8 @@ def has_poc_script(sandbox: Sandbox) -> bool:
     return _poc_script(sandbox) is not None
 
 
-#: Bounds on the payload builder, as the client has `_POC_CLIENT_CAP_S`.
-_POC_BUILDER_CAP_S = 10
+#: Bound on the payload builder's output. Its time limit, like the client's, is
+#: `spec.models.poc_time_limit`, which the PoC prompt states too.
 _POC_PAYLOAD_MAX_BYTES = 1024 * 1024
 #: What V_dyn keeps of a builder run, beside the client's poc.stderr/poc.nonce.
 POC_PAYLOAD = "poc.payload"
@@ -623,7 +620,7 @@ def _run_poc_payload(
                 text=False,
             )
             try:
-                payload, err = proc.communicate(timeout=_POC_BUILDER_CAP_S)
+                payload, err = proc.communicate(timeout=poc_time_limit(seed))
                 if proc.returncode != 0:
                     status = f"exit {proc.returncode}"
             except subprocess.TimeoutExpired:
@@ -742,7 +739,7 @@ def _run_poc_client(
         return
     try:
         out, err = pocp.communicate(
-            timeout=min(seed.verification.v_dyn.timeout_seconds, _POC_CLIENT_CAP_S))
+            timeout=poc_time_limit(seed))
     except Exception as exc:
         out, err = _as_text(getattr(exc, "stdout", None)), _as_text(
             getattr(exc, "stderr", None))
