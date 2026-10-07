@@ -45,7 +45,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Mapping
 
 from dotenv import load_dotenv
@@ -283,13 +283,13 @@ def read_app_dir(app_dir: Path) -> dict[str, str]:
     sink call, not build inputs. The exploit scripts themselves and the closure
     lock file are skipped, so a PoC is never shown another PoC.
     """
-    from vexds.store.progstore import POC_SCRIPTS, _BUILD_INPUTS
+    from vexds.store.progstore import POC_SCRIPTS, BUILD_INPUTS
 
     app_dir = Path(app_dir)
     out: dict[str, str] = {}
     for p in sorted(app_dir.rglob("*.py")):
         rel = p.relative_to(app_dir)
-        if "__pycache__" in rel.parts or p.name in POC_SCRIPTS or p.name in _BUILD_INPUTS:
+        if "__pycache__" in rel.parts or p.name in POC_SCRIPTS or p.name in BUILD_INPUTS:
             continue
         if p.stat().st_size > _MAX_APP_FILE_BYTES:
             continue
@@ -341,6 +341,18 @@ def _require_python(name: str, source: object) -> str:
     return source
 
 
+def safe_relpath(rel) -> str:
+    """A file name from the model, checked before anything is written with it, so
+    it cannot leave the directory it is written into (PR #33 review). Leading
+    slashes are dropped (models write `/pkg/__init__.py` for "the app's pkg/");
+    `..`, empty parts, backslashes and drive letters raise ValueError."""
+    text = str(rel).lstrip("/")
+    if (not text.strip() or "\\" in text or ":" in text
+            or any(part in ("..", "") for part in text.split("/"))):
+        raise ValueError(f"unsafe file name from the model: {str(rel)!r}")
+    return str(PurePosixPath(text))
+
+
 def parse_app_response(seed: Seed, parsed: dict) -> dict[str, str]:
     """The app's files from a model response. A seed with a wrapper
     (`location.reach_via`) must come back with one."""
@@ -351,7 +363,7 @@ def parse_app_response(seed: Seed, parsed: dict) -> dict[str, str]:
             raise ValueError(
                 f"response missing/empty 'wrapper_files'; got keys {list(parsed)}")
         for rel, content in wrapper.items():
-            rel = str(rel).lstrip("/")
+            rel = safe_relpath(rel)
             if rel == "app.py":
                 raise ValueError("wrapper_files must not redefine app.py")
             files[rel] = (

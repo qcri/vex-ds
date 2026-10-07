@@ -40,7 +40,7 @@ import shutil
 import statistics
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from vexds.paths import REPO_ROOT  # noqa: E402
@@ -52,7 +52,7 @@ from vexds.build.mutate import apply_mutation, apply_mutation_transitive  # noqa
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators  # noqa: E402
 from vexds.sandbox import open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
-from vexds.build.synth import SynthResult, TargetProvenance, synthesize  # noqa: E402
+from vexds.build.synth import SynthResult, TargetProvenance, safe_relpath, synthesize  # noqa: E402
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
@@ -200,6 +200,10 @@ def blame(v) -> str:
     # The effect appeared in the BENIGN run too. The app is never told the watched
     # directory or the canary port, so it cannot produce the effect by accident: the
     # "harmless" input the PoC built was an exploit. The PoC's fault.
+    # Inert while BASELINE_ROLE is `supporting` (PR #33 review): the baseline is
+    # taken only after V_dyn passed, and a supporting reading cannot reject, so a
+    # rejected verdict that carries one failed on V_spec / V_stat, already blamed
+    # on the app above. Kept for when the role becomes `attribution`.
     base = getattr(v.v_dyn, "probe", lambda name: None)("benign_baseline")
     if base is not None and base.measured and not base.triggered:
         return TARGET_POC
@@ -260,9 +264,9 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
         app_s = round(time.monotonic() - t0, 3)
         app_tokens = list(app.tokens(TARGET_APP))
         app_charged = False
+        stack = ExitStack()
         try:
-            ctx = candidate(app)
-            attempt, state = ctx.__enter__()
+            attempt, state = stack.enter_context(candidate(app))
         except Exception as exc:  # noqa: BLE001
             rec.update(synth_s=app_s, app_synth_s=app_s, ok_synth=True,
                        error=f"stage: {type(exc).__name__}: {exc}"[:200],
@@ -271,7 +275,9 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
             attempts.append(rec)
             log.warning("  app attempt %d could not be staged: %s", a, rec["error"])
             continue
-        try:
+        # `with`, so an exception raised in the loop (blame, write_rejected, ...)
+        # reaches the candidate's context and its sandbox cleanup sees it.
+        with stack:
             for b in range(retry_poc):
                 rec = _new_rec(len(attempts), a, b)
                 rec["target"] = TARGET_POC
@@ -298,18 +304,22 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                 pair = app.with_poc(poc)
                 rec["poc_kind"] = pair.poc_kind
                 tv = time.monotonic()
-                try:
-                    v = attempt(pair)
-                except Exception as exc:  # noqa: BLE001
+                v, error = _verify_with_one_retry(attempt, pair, a, b)
+                if v is None:
                     rec["verify_s"] = round(time.monotonic() - tv, 3)
-                    rec["error"] = f"verify: {type(exc).__name__}: {exc}"[:200]
+                    rec["error"] = error
                     attempts.append(rec)
                     if seed_dir is not None:
                         progstore.write_rejected(
                             seed_dir, rec["attempt"], files=app.app_files,
                             poc_py=pair.poc_py, verdict=None, error=rec["error"])
-                    log.warning("  attempt %d.%d verify errored: %s", a, b, rec["error"])
-                    break   # an infrastructure error says nothing about the PoC
+                    # An infrastructure error twice in a row says nothing about the
+                    # app or the PoC, so regenerating either would be a paid call
+                    # for nothing (PR #33 review): stop the seed.
+                    log.error("  attempt %d.%d: verify errored twice, stopping the seed: %s",
+                              a, b, rec["error"])
+                    return {"attempts": attempts, "synth": None, "aff_verdict": None,
+                            "state": None}
                 rec["verify_s"] = round(time.monotonic() - tv, 3)
                 rec["admitted"] = v.admitted
                 rec["baseline"] = baseline_state(v)
@@ -326,9 +336,20 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                         poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v))
                 if rec["blame"] == TARGET_APP:
                     break   # the app is at fault: regenerate it, not the PoC
-        finally:
-            ctx.__exit__(None, None, None)
     return {"attempts": attempts, "synth": None, "aff_verdict": None, "state": None}
+
+
+def _verify_with_one_retry(attempt, pair, a: int, b: int):
+    """Verify a pair; on an infrastructure error, try the SAME pair once more.
+    Returns (verdict, None) or (None, error text)."""
+    error = None
+    for tries in range(2):
+        try:
+            return attempt(pair), None
+        except Exception as exc:  # noqa: BLE001
+            error = f"verify: {type(exc).__name__}: {exc}"[:200]
+            log.warning("  attempt %d.%d verify errored (try %d): %s", a, b, tries + 1, error)
+    return None, error
 
 
 def synth_with_retry(seed, sandbox, retry_app: int, retry_poc: int,
@@ -465,6 +486,14 @@ def _repo_rel(path: Path) -> Path:
         return path
 
 
+def _recorded_path(path: Path) -> str:
+    """A path as written into sample.json or a run record: repo-relative, or only
+    its last part when it lies outside the checkout, so no host path (and user
+    name) is recorded (PR #33 review)."""
+    rel = _repo_rel(path.resolve())
+    return str(rel if not rel.is_absolute() else Path(rel.name))
+
+
 def _stage_closure(seed, stage: Path, files: dict, lock_src: Path) -> tuple[Path, Path]:
     """Write a P->M->L closure (app.py + wrapper package) to `<stage>/code/` and
     its pinned lock file to `<stage>/requirements.lock`; returns both paths.
@@ -477,7 +506,7 @@ def _stage_closure(seed, stage: Path, files: dict, lock_src: Path) -> tuple[Path
     code = stage / progstore.CODE_DIR
     code.mkdir(parents=True)
     for rel, content in files.items():
-        dst = code / rel.lstrip("/")
+        dst = code / safe_relpath(rel)
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(content)
     lock = stage / progstore.LOCK_FILE
@@ -576,7 +605,7 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     tseed = _promote_closure(seed, out_dir, src_code, src_lock)
     gen_code = out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR
     app_py = (gen_code / "app.py").read_text()
-    origin = str(reuse_root)
+    origin = _recorded_path(reuse_root)
     synth = SynthResult(
         app_files={"app.py": app_py}, poc_py=poc_py,
         per_target={TARGET_APP: TargetProvenance.reused(origin),
@@ -584,7 +613,7 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
 
     rec = {"attempt": 0, "ok_synth": True, "admitted": False, "synth_s": 0.0,
            "verify_s": None, "prompt_tokens": 0, "completion_tokens": 0,
-           "poc_kind": synth.poc_kind, "error": None, "reused_from": str(src_code)}
+           "poc_kind": synth.poc_kind, "error": None, "reused_from": _recorded_path(src_code)}
 
     def _unstage():
         shutil.rmtree(gen_code.parent, ignore_errors=True)

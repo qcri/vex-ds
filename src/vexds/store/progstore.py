@@ -260,12 +260,12 @@ REJECTED_DIR = "rejected"
 # (the closure is recorded once as shared/requirements.lock) and the exploit
 # scripts V_dyn runs (kept in shared/, so the code a VEX generator is shown never
 # contains the exploit).
-_BUILD_INPUTS = frozenset({
+BUILD_INPUTS = frozenset({
     "requirements.txt", "requirements.in", LOCK_FILE,
     "pyproject.toml", "poetry.lock", "Pipfile", "Pipfile.lock", "setup.py", "setup.cfg",
 })
 POC_SCRIPTS = frozenset({"poc.py", "gen_payload.py"})
-_NOT_CODE = _BUILD_INPUTS | POC_SCRIPTS | {"__pycache__", ".git"}
+_NOT_CODE = BUILD_INPUTS | POC_SCRIPTS | {"__pycache__", ".git"}
 
 
 def lineage_name(step: str, transform: str | None = None, parent: str | None = None) -> str:
