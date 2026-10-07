@@ -80,3 +80,9 @@ Builds on [[2026-09-30-synth-targets]].
   the OpenAI/Azure path sends its 0.2 (recorded `0.2`). Whether the default should become a
   fixed value for both is still open (#22).
 
+## F2. The PoC's role and transport are in `sample.json` (2026-10-07)
+
+The `poc` block records `role` (`client` / `builder`, from `poc_role`) and `transport` (`http`,
+`stdin`, `argv`, `file`, `env`). Until now `kind` was `"script"` for both roles and the mode
+showed only inside the `runnable` probe's detail.
+
