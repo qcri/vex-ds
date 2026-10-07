@@ -35,6 +35,9 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
 SEED_STDIN = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cli_stdin_cve_2020_14343.yaml"
 SEED_FILE = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cli_file_cve_2020_14343.yaml"
+# F3 of the alignment review: the two transports that had no seed and no Docker test.
+SEED_ARGV = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cli_argv_cve_2020_14343.yaml"
+SEED_ENV = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cli_env_cve_2020_14343.yaml"
 
 # ---- hand-crafted CLI driver apps (what Synth is meant to emit) ------------
 
@@ -66,6 +69,40 @@ def main():
     with open(args.config) as fh:
         body = fh.read()
     # Intentional: unsafe yaml.load on attacker-controlled config file.
+    result = yaml.load(body, Loader=yaml.Loader)
+    print(repr(result))
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+ARGV_APP = '''\
+import argparse
+import yaml
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--yaml", required=True)
+    args = ap.parse_args()
+    # Intentional: unsafe yaml.load on an attacker-controlled argument.
+    result = yaml.load(args.yaml, Loader=yaml.Loader)
+    print(repr(result))
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+ENV_APP = '''\
+import os
+import yaml
+
+
+def main():
+    body = os.environ.get("VEXDS_CONFIG_YAML", "")
+    # Intentional: unsafe yaml.load on an attacker-controlled environment variable.
     result = yaml.load(body, Loader=yaml.Loader)
     print(repr(result))
 
@@ -153,6 +190,12 @@ def test_seeds_load_with_cli_transport():
     assert file_seed.synth.poc.argv_template == ["--config", "{payload_path}"]
 
 
+def test_argv_and_env_seeds_load():
+    argv, env = load_seed(SEED_ARGV), load_seed(SEED_ENV)
+    assert (argv.synth.poc.transport, argv.synth.poc.argv_template) == ("argv", ["--yaml", "{payload}"])
+    assert (env.synth.poc.transport, env.synth.poc.env_var) == ("env", "VEXDS_CONFIG_YAML")
+
+
 def test_http_transport_is_the_default():
     """A seed that declares no transport must resolve to http, so every
     pre-existing seed is unchanged."""
@@ -192,6 +235,42 @@ def test_file_argv_transport_fires_side_effect_and_reaches_library():
     assert res.v_dyn.library_function_reached, res.v_dyn.detail
     assert res.v_dyn.runnable, res.v_dyn.detail
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("seed_path,app", [(SEED_ARGV, ARGV_APP), (SEED_ENV, ENV_APP)],
+                         ids=["argv", "env"])
+def test_argv_and_env_transports_fire_side_effect_and_reach_library(seed_path, app):
+    """F3: the builder's printed payload is placed into sys.argv / the environment
+    and the app's own yaml.load runs it, end to end through the real gate."""
+    seed = load_seed(seed_path)
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.py").write_text(_builder(WATCH_MARKER))
+        res = verify(sb, seed, app, expect_affected=True)
+    assert res.v_dyn.ok, res.v_dyn.detail
+    assert res.v_dyn.side_effect_observed, res.v_dyn.detail
+    assert res.v_dyn.library_function_reached, res.v_dyn.detail
+    assert res.v_dyn.runnable, res.v_dyn.detail
+    pc = res.v_dyn.probe("poc_client")
+    assert pc is not None and pc.measured and pc.triggered, pc
+    assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("seed_path,app", [(SEED_ARGV, ARGV_APP), (SEED_ENV, ENV_APP)],
+                         ids=["argv", "env"])
+def test_argv_and_env_dead_guard_mutant_is_not_affected(seed_path, app):
+    seed = load_seed(seed_path)
+    spec = next(m for m in seed.mutations
+                if m.target_justification == VexJustification.vulnerable_code_not_in_execute_path)
+    mut = apply_mutation(app, spec, seed)
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.py").write_text(_builder(WATCH_MARKER))
+        res = verify(sb, seed, mut.new_source, expect_affected=False,
+                     justification=spec.target_justification)
+    assert res.v_dyn.runnable, res.v_dyn.detail
+    assert not res.v_dyn.side_effect_observed, res.v_dyn.detail
+    assert res.v_dyn.ok, res.v_dyn.detail
 
 
 @pytest.mark.slow

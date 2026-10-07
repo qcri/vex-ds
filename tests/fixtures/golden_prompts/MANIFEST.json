@@ -294,6 +294,34 @@
     "bytes": 2494
   },
   {
+    "seed_file": "tests/fixtures/seeds/pyyaml_cli_argv_cve_2020_14343.yaml",
+    "seed_id": "pyyaml-cli-argv-cve-2020-14343",
+    "target": "app",
+    "snapshot": "pyyaml_cli_argv_cve_2020_14343.app.txt",
+    "bytes": 2053
+  },
+  {
+    "seed_file": "tests/fixtures/seeds/pyyaml_cli_argv_cve_2020_14343.yaml",
+    "seed_id": "pyyaml-cli-argv-cve-2020-14343",
+    "target": "poc",
+    "snapshot": "pyyaml_cli_argv_cve_2020_14343.poc.txt",
+    "bytes": 2577
+  },
+  {
+    "seed_file": "tests/fixtures/seeds/pyyaml_cli_env_cve_2020_14343.yaml",
+    "seed_id": "pyyaml-cli-env-cve-2020-14343",
+    "target": "app",
+    "snapshot": "pyyaml_cli_env_cve_2020_14343.app.txt",
+    "bytes": 2035
+  },
+  {
+    "seed_file": "tests/fixtures/seeds/pyyaml_cli_env_cve_2020_14343.yaml",
+    "seed_id": "pyyaml-cli-env-cve-2020-14343",
+    "target": "poc",
+    "snapshot": "pyyaml_cli_env_cve_2020_14343.poc.txt",
+    "bytes": 2559
+  },
+  {
     "seed_file": "tests/fixtures/seeds/pyyaml_cli_file_cve_2020_14343.yaml",
     "seed_id": "pyyaml-cli-file-cve-2020-14343",
     "target": "app",

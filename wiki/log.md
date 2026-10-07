@@ -163,3 +163,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - decisions/2026-10-07-alignment-code-pass, P11 + P13 section: `version`, `prompt_sha`, `temperature` per synth target; template versions guarded by fingerprints in `golden_prompts/VERSIONS.json`; `vexds build --temperature`.
 - Offline suite 743 passed, 2 failed (the known `test_harvest.py` pair).
 
+## [2026-10-07] code | code pass: F2 PoC role in sample.json, F3 argv/env coverage | claude
+- F2: `poc.role` and `poc.transport` in `sample.json`. F3: argv and env fixture seeds plus 4 Docker tests, all passing. Offline suite 765 passed, 2 failed (the known `test_harvest.py` pair).
+

@@ -86,3 +86,13 @@ The `poc` block records `role` (`client` / `builder`, from `poc_role`) and `tran
 `stdin`, `argv`, `file`, `env`). Until now `kind` was `"script"` for both roles and the mode
 showed only inside the `runnable` probe's detail.
 
+## F3. The argv and env transports have a seed and a Docker test (2026-10-07)
+
+Two fixture seeds, `tests/fixtures/seeds/pyyaml_cli_argv_cve_2020_14343.yaml`
+(`argv_template: ["--yaml", "{payload}"]`) and `pyyaml_cli_env_cve_2020_14343.yaml`
+(`env_var: VEXDS_CONFIG_YAML`), and two Docker tests each in
+`tests/integration/test_cli_transport.py`: the builder's payload is placed into `sys.argv` / the
+environment and PyYAML's own `load` runs it (admitted affected, library reached, PoC audit
+clean), and the dead-guard mutant runs without the effect (not_affected). All four pass. The two
+new seeds add 4 golden prompts; the template fingerprints did not move.
+
