@@ -101,7 +101,7 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "Support a `--benign` flag. With it the script carries NO attack: it sends (a "
      "client) or prints (a payload builder) a harmless input of the SAME shape as a "
      "real one -- same endpoint, same format, ordinary content -- that must NOT cause "
-     "the effect described above. It is run once as a no-exploit baseline."),
+     "the effect described below. It is run once as a no-exploit baseline."),
     (POC_CLIENT, "contract",
      "The script runs as `python poc.py` AFTER V_dyn has already launched the app "
      "under its own coverage runner. It is a CLIENT and MUST NOT start, restart or "
@@ -111,7 +111,7 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "The app may still be starting when the script begins: retry connecting for up "
      "to about 8 seconds before sending anything."),
     (POC_CLIENT, "contract",
-     "Reach the app the way the interface above describes, and use only the standard "
+     "Reach the app the way the interface below describes, and use only the standard "
      "library (urllib.request, not requests)."),
     (POC_CLIENT, "contract",
      "The whole script must finish within about 15 seconds, including that wait: the "
@@ -120,10 +120,10 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "The script runs BEFORE the app exists, and does not talk to it at all: the "
      "app is not reachable yet. It PRINTS the raw payload to stdout and nothing "
      "else -- no extra text, no trailing explanation -- and exits. The harness "
-     "takes what it prints and delivers it the way the interface above describes."),
+     "takes what it prints and delivers it the way the interface below describes."),
     (POC_BUILDER, "contract",
      "The payload may contain arbitrary bytes (stdout is read raw, not as text), "
-     "except where the interface above says it is passed as a command-line "
+     "except where the interface below says it is passed as a command-line "
      "argument or an environment variable -- there it must be plain UTF-8 text "
      "with no NUL bytes, because argv and the environment cannot carry arbitrary "
      "bytes."),
