@@ -995,7 +995,13 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--cost-out", type=float, default=DEFAULT_COST_OUT)
     ap.add_argument("--db", dest="use_db", default=True, action=argparse.BooleanOptionalAction,
                     help="Materialize program bytes + index every sample in <out>/vexds.db (default on; --no-db to skip).")
+    ap.add_argument("--temperature", type=float, default=None,
+                    help="SYNTH sampling temperature for both backends (default: each "
+                         "backend's own; recorded per target in sample.json)")
     args = ap.parse_args(argv)
+    if args.temperature is not None:
+        from vexds.build.synth import TEMPERATURE_ENV
+        os.environ[TEMPERATURE_ENV] = repr(args.temperature)
     if args.reuse_app is not None:
         if args.synthesize:
             ap.error("--reuse-app and --synthesize are mutually exclusive")

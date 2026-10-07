@@ -159,3 +159,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - decisions/2026-10-07-alignment-code-pass, P5 section: SSRF probe's own marker; `side_effect_path` and `canary_port` out of the model; `fs_marker` retired; canary port 9301 for all; `require_library_reach` true by default with a load check, explicit false in 7 seeds; no import-name default for `library_reach_file` (reasons recorded).
 - Offline suite 732 passed, 2 failed (the known `test_harvest.py` pair).
 
+## [2026-10-07] code | code pass phase D: P11 provenance shape, P13 temperature | claude
+- decisions/2026-10-07-alignment-code-pass, P11 + P13 section: `version`, `prompt_sha`, `temperature` per synth target; template versions guarded by fingerprints in `golden_prompts/VERSIONS.json`; `vexds build --temperature`.
+- Offline suite 743 passed, 2 failed (the known `test_harvest.py` pair).
+

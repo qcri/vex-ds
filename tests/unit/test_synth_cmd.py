@@ -31,7 +31,9 @@ def test_app_target_writes_code_and_provenance(tmp_path, canned):
     synth_cmd.main(["--seed", str(SEED), "--target", "app", "--out", str(tmp_path)])
     assert (tmp_path / "code" / "app.py").read_text() == "import yaml\n"
     summary = json.loads((tmp_path / "synth.app.json").read_text())
-    assert summary["provenance"] == {"app": {"prompt_id": "rho_app_v1", "model": "test-model"}}
+    app = summary["provenance"]["app"]
+    assert (app["prompt_id"], app["model"], app["version"]) == ("rho_app_v1", "test-model", 1)
+    assert len(app["prompt_sha"]) == 16 and "temperature" in app
 
 
 def test_poc_target_reads_the_app_and_writes_poc_py(tmp_path, canned):

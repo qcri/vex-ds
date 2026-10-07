@@ -62,3 +62,21 @@ Builds on [[2026-09-30-synth-targets]].
   requires reach must name both the file and the function, checked at load. Revisit when v2's
   `library.import_name` lands (Cathrine's current-format writer already writes all three fields).
 
+## P11 + P13. One provenance record shape; one temperature setting (2026-10-07)
+
+- Each model-written target in `sample.json` (`provenance.synth.{app,poc}`) now records
+  `{prompt_id, version, prompt_sha, model, temperature}`. `prompt_sha` is the recipe shared with
+  the harvester: `sha256(model + "\n" + system + "\n" + user)[:16]`. `staged` / `reused` markers
+  carry none of the call fields.
+- **Version = the template's revision**, per target (`build/synth.PROMPT_VERSIONS`, starting at 1
+  for today's templates; the ids `rho_app_v1` / `rho_poc_v1` stay, to avoid churn).
+  `tests/fixtures/golden_prompts/VERSIONS.json` holds each target's version with a fingerprint
+  of its template, rendered from two fixed fixture seeds (an http client, a stdin builder), so
+  seed edits do not move it but a builder change does. `regenerate.py` refuses, before writing
+  any snapshot, when a fingerprint moved and the version did not; the golden test fails the
+  same way.
+- **Temperature.** `VEXDS_SYNTH_TEMPERATURE` (or `vexds build --temperature`) is sent on both
+  backends. Unset keeps today's behaviour: Foundry sends none (recorded `"backend-default"`),
+  the OpenAI/Azure path sends its 0.2 (recorded `0.2`). Whether the default should become a
+  fixed value for both is still open (#22).
+

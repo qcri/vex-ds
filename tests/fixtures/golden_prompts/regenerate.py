@@ -50,6 +50,7 @@ def seed_files() -> list[str]:
 
 
 def main() -> None:
+    write_versions()   # first: refuse before touching any snapshot
     for old in OUT.glob("*.txt"):
         old.unlink()
     manifest = []
@@ -65,6 +66,39 @@ def main() -> None:
                              "snapshot": fn, "bytes": len(body)})
     (OUT / "MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"wrote {len(manifest)} manifest entries, {len(list(OUT.glob('*.txt')))} snapshot files")
+
+
+# ---- P11: a template change must come with a version bump --------------------
+
+#: Fixed fixture seeds whose rendering stands for each target's TEMPLATE: an http
+#: client and a stdin payload builder (the two PoC roles). Their rendered text
+#: changes when build/prompt.py changes, and not when other seeds are edited.
+FINGERPRINT_SEEDS = ("tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml",
+                     "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml")
+VERSIONS = OUT / "VERSIONS.json"
+
+
+def fingerprint(target: str) -> str:
+    import hashlib
+    text = "\n".join(render(sf, target) for sf in FINGERPRINT_SEEDS)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def write_versions() -> None:
+    """Record each target's version with its template fingerprint. Refuses when
+    a template changed but `PROMPT_VERSIONS` did not: bump it in build/synth.py."""
+    from vexds.build.synth import PROMPT_VERSIONS
+    old = json.loads(VERSIONS.read_text()) if VERSIONS.exists() else {}
+    new = {}
+    for target in (TARGET_APP, TARGET_POC):
+        fp, version = fingerprint(target), PROMPT_VERSIONS[target]
+        prev = old.get(target)
+        if prev and prev["fingerprint"] != fp and prev["version"] == version:
+            raise SystemExit(
+                f"the {target} prompt template changed but PROMPT_VERSIONS[{target!r}] is "
+                f"still {version}: bump it in src/vexds/build/synth.py and run again")
+        new[target] = {"version": version, "fingerprint": fp}
+    VERSIONS.write_text(json.dumps(new, indent=2) + "\n")
 
 
 if __name__ == "__main__":

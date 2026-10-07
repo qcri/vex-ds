@@ -1,0 +1,10 @@
+{
+  "app": {
+    "version": 1,
+    "fingerprint": "99a0bd1d66db3142"
+  },
+  "poc": {
+    "version": 1,
+    "fingerprint": "a9b99cef944dc959"
+  }
+}
