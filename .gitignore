@@ -77,4 +77,3 @@ datasets/*
 results/*
 !results/.gitkeep
 !results/README.md
-.claude/worktrees/

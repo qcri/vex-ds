@@ -431,6 +431,38 @@ said how to call it. Decided by the user in the alignment review with Cathrine's
 the `D20` rule. All 22 golden app prompts regenerated (the rule and the block); no PoC prompt
 changed. 5 new unit tests. Offline suite 583 passed.
 
+## 21. Fixes from the PR #33 review (2026-10-07)
+
+Mohannad's review of PR #33 (https://github.com/qcri/vex-ds/pull/33#issuecomment-6036210453).
+All points were checked against the code before fixing.
+
+- **The PoC could fake the SSRF.** The canary records any request and the PoC is told its URL,
+  but the PoC audit never flagged network I/O, so a `poc.py` that fetched the canary itself was
+  admitted (pyjwt does not set `require_library_reach`). The audit runner now flags a
+  `socket.connect` to the canary port (`VEXDS_POC_DENY_PORTS`, from
+  `registry.poc_forbidden_ports`); other connections, the app's port included, stay allowed. One
+  `canary_port()` helper now gives the port to the probe, the effect line and the audit.
+- **`poc_client` is decisive**, not recorded-only (`ROLE_ATTRIBUTION`, decision 16): any write by
+  the PoC, temp files included, or a missing trace rejects an affected sample.
+- **The benign run kept overwriting the exploit run's audit records.** The trace and app-audit
+  files are set aside around the benign run; the benign run's copies get a `.benign` infix.
+  `--benign` support is read from the script's code (a string constant), not from a comment.
+- **Model file names** (`wrapper_files`) are checked by `synth.safe_relpath`: `..`, empty parts,
+  backslashes and drive letters are rejected; a leading `/` is still dropped.
+- **An infrastructure error during verify** retries the same pair once, then stops the seed. It
+  used to regenerate the app (a paid call that says nothing about the app).
+- `two_call_loop` enters the candidate context with `with`; `--reuse-app` records repo-relative
+  paths, never host paths; the PoC rules say "below" (the interface and effect follow them, in
+  the user message), which changed the 22 golden PoC prompts.
+- **RQ1 metrics change meaning** with two-call synthesis: `n_attempts` and
+  `retries_to_first_affected` count (app, PoC) pairs plus failed model calls, and the default
+  budget is up to 15 verifies per seed (5 apps x 3 PoCs) plus one baseline run per passing pair.
+  Numbers built before this PR (`rq1_metrics.json` of `paper10*`, the paper's tables) are not
+  comparable with numbers built after it.
+- **The committed `paper10*` datasets cannot be replayed** on the new code (decision 13). They
+  replay from `main` before PR #33 (`05e1120`); the 3-seed rebuild after the alignment merges
+  replaces them.
+
 ## Plan and status
 
 | phase | what | needs Docker | state |
