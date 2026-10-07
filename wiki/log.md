@@ -154,3 +154,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-07] code | code pass phase A: P8 two-part fq_call, CodeQL head fix | claude
 - New decisions/2026-10-07-alignment-code-pass. 10 seed files moved to `Head.name` (not 3: the transitive seeds had bare class names too); `VulnLocation` rejects a one-part `fq_call`; `translate_sink` no longer repeats the head (4 seeds had impossible chains such as `yaml.yaml.load`); rule D19 dotted only.
 - Offline suite: 705 passed, 2 failed (`test_harvest.py`, waiting for `claude/v2-align`'s two-part emitter).
+
+## [2026-10-07] code | code pass phase B: P5 marker path, canary port, reach default | claude
+- decisions/2026-10-07-alignment-code-pass, P5 section: SSRF probe's own marker; `side_effect_path` and `canary_port` out of the model; `fs_marker` retired; canary port 9301 for all; `require_library_reach` true by default with a load check, explicit false in 7 seeds; no import-name default for `library_reach_file` (reasons recorded).
+- Offline suite 732 passed, 2 failed (the known `test_harvest.py` pair).
+

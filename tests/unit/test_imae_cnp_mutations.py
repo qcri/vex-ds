@@ -392,7 +392,7 @@ def _seed(tmp_path, category, cwe, fq_call, module, purl, transitive=False):
         "verification": {
             "v_dyn": {"location_filename_substring": "app.py",
                       "location_function_name": "do_POST",
-                      "side_effect_path": "/tmp/x"},
+                      "require_library_reach": False},
             "v_stat": {"bandit_rule": "B602"},
             "v_spec": {"affected_must_contain_call_to": fq_call},
         },

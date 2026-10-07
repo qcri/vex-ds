@@ -40,3 +40,25 @@ Builds on [[2026-09-30-synth-targets]].
 - **Prompt.** Rule D19 states the dotted form only (`Head.name(...)`, `name(...)` after `from
   <module> import name`, or `obj.name(...)` on `obj = Head(...)`). All golden app prompts change
   in that rule; 10 change their Sink line too.
+
+## P5. The seed names no marker path and no canary port; reach required by default (2026-10-07)
+
+- **SSRF marker.** `ssrf_canary_hit` reads its own marker (`marker_path` in the catalogue,
+  `/tmp/vexds_ssrf_canary.hit`); it used to borrow the seed's `side_effect_path`. Only then could
+  `side_effect_path` leave `VDynSpec` and `harness.json` without making pyjwt unadmittable.
+- **`fs_marker` retired.** It read the old named file, which new PoCs never write.
+  `FileExistsProbe` stays as the SSRF probe's base; `witness_supporting` is empty.
+- **Canary port** is one catalogue value, 9301 (was 9302 per seed). `registry.poc_forbidden_ports`
+  refuses an app whose own port is the canary's. The 2 pyjwt PoC prompts now name 9301.
+- **Leftover keys.** Seed files still carrying `side_effect_path` / `canary_port` load: the
+  keys are ignored until the phase-F strip and strict loading.
+- **Defaults.** Entry `app.py` / `do_POST`. `require_library_reach` is `True` by default, written
+  `false` explicitly in the 7 seeds that relied on the old default (pyjwt, pyyaml, utcp-cli and
+  their transitive and fixture twins).
+- **Not done: a default `library_reach_file`.** The review proposed the library's import name.
+  Our model has no import-name field; the module's first part is wrong when the sink lives in
+  another package (utcp-cli: `asyncio`); and a file without a function never reads "reached",
+  so with reach required by default such a seed would always be rejected. Instead, a seed that
+  requires reach must name both the file and the function, checked at load. Revisit when v2's
+  `library.import_name` lands (Cathrine's current-format writer already writes all three fields).
+

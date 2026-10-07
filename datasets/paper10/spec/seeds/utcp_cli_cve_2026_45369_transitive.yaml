@@ -49,6 +49,7 @@ verification:
   v_dyn:
     location_filename_substring: app.py
     location_function_name: do_POST
+    require_library_reach: false   # explicit since the default became true (P5)
     side_effect_path: /tmp/vexds_hit_f7_9
     timeout_seconds: 10
   v_stat:

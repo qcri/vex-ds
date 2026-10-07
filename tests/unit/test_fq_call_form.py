@@ -62,3 +62,31 @@ def test_every_seed_is_two_part_and_its_chain_is_module_then_name(path):
 def test_a_one_part_or_malformed_fq_call_does_not_load(bad):
     with pytest.raises(ValidationError, match="Head.name"):
         VulnLocation(module="m", symbol=bad, fq_call=bad)
+
+
+# ---- P5: library reach is required by default, and must then be measurable ----
+
+def _vdyn(**kw):
+    from vexds.spec.models import VDynSpec
+    return VDynSpec(**kw)
+
+
+def test_reach_is_required_by_default_and_needs_a_file_and_a_function():
+    from pydantic import ValidationError as VE
+    with pytest.raises(VE, match="require_library_reach"):
+        _vdyn()                                            # required, nothing to measure
+    with pytest.raises(VE, match="require_library_reach"):
+        _vdyn(library_reach_file="yaml")                   # a file alone never reads "reached"
+    v = _vdyn(library_reach_file="yaml", library_reach_function="load")
+    assert v.require_library_reach is True
+    assert (v.location_filename_substring, v.location_function_name) == ("app.py", "do_POST")
+    assert _vdyn(require_library_reach=False).require_library_reach is False
+
+
+@pytest.mark.parametrize("path", SEED_FILES, ids=[p.name for p in SEED_FILES])
+def test_every_seed_states_its_reach_choice(path):
+    """No seed relies on the default flip silently: either it opts out, or it
+    names where to look (the 7 opt-outs were written explicitly)."""
+    v = yaml.safe_load(path.read_text())["verification"]["v_dyn"]
+    assert v.get("require_library_reach") is False or (
+        v.get("library_reach_file") and v.get("library_reach_function")), path.name

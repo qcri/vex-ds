@@ -44,6 +44,7 @@ verification:
   v_dyn:
     location_filename_substring: yaml/__init__.py
     location_function_name: load
+    require_library_reach: false   # explicit since the default became true (P5)
     side_effect_path: /tmp/vexds_hit_f7_8
     timeout_seconds: 10
   v_stat:

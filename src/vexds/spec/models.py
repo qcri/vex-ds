@@ -5,7 +5,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class VexStatus(str, Enum):
@@ -216,8 +216,11 @@ class SynthSpec(BaseModel):
 
 
 class VDynSpec(BaseModel):
-    location_filename_substring: str
-    location_function_name: str
+    # Where V_dyn checks the location was reached. Defaults: the generated app's
+    # handler (P5 of the alignment review); seeds that point into the library
+    # (pyyaml: `load` in `yaml/__init__.py`) keep setting them.
+    location_filename_substring: str = "app.py"
+    location_function_name: str = "do_POST"
     timeout_seconds: int = 10
     # Which KIND of effect the exploit has. Where it is looked for is the probe
     # catalogue's (resources/probes.yaml), the same for every seed (P5 of the
@@ -244,9 +247,8 @@ class VDynSpec(BaseModel):
     library_reach_file: str | None = None
     library_reach_function: str | None = None
     # V_dyn admission GATE (paper §2.4 exploitability, faithful construction).
-    # False (the default) => behaviour is EXACTLY as before: the affected verdict
-    # is the canonical side-effect alone, and library_reach_* stay diagnostics.
-    # True => the affected sample is only admitted when the side-effect fired AND
+    # True (the default since P5 of the alignment review) => the affected sample
+    # is only admitted when the side-effect fired AND
     # the run actually drove the CVE'd library's own vulnerable function
     # (library_function_reached), i.e. the vulnerable code lived in the external
     # dependency and reached P transitively -- NOT re-implemented in app.py.
@@ -254,7 +256,20 @@ class VDynSpec(BaseModel):
     # It does NOT affect the not_affected verdict: a not_affected mutant is
     # allowed (indeed expected) to break the library path, so it must not be
     # required to reach the library. See v_dyn() for the gating.
-    require_library_reach: bool = False
+    # False => the affected verdict is the effect alone and library_reach_* stay
+    # diagnostics; a seed opts out explicitly (pyyaml, pyjwt, utcp-cli today).
+    # A seed that requires reach must say where to look, or every affected run
+    # would read "not reached" and be rejected: checked at load.
+    require_library_reach: bool = True
+
+    @model_validator(mode="after")
+    def _reach_is_measurable(self):
+        if self.require_library_reach and not (
+                self.library_reach_file and self.library_reach_function):
+            raise ValueError(
+                "require_library_reach needs library_reach_file and "
+                "library_reach_function; set them, or set require_library_reach: false")
+        return self
 
 
 class VStatSpec(BaseModel):
