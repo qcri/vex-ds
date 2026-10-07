@@ -95,6 +95,9 @@ def _benign(effect=False, runnable=True):
                       runnable=runnable, server_exit_code=0, duration_s=0.1, detail="benign run")
 
 
+_KNOWS_BENIGN = "import sys\nBENIGN = '--benign' in sys.argv\n"
+
+
 class Stub:
     """Replaces dyn.v_dyn: first call = the exploit run, second = the baseline."""
 
@@ -110,7 +113,7 @@ class Stub:
         return self.benign
 
 
-def _baselined(monkeypatch, tmp_path, stub, *, script="# supports --benign\n", baseline=True,
+def _baselined(monkeypatch, tmp_path, stub, *, script=_KNOWS_BENIGN, baseline=True,
                expect_reached=True):
     if script is not None:
         (tmp_path / "poc.py").write_text(script)
@@ -211,7 +214,7 @@ def test_decisive_a_clean_baseline_still_admits(monkeypatch, tmp_path, decisive)
 
 @pytest.mark.parametrize("script,benign", [
     ("print('no flag')\n", _benign(effect=True)),              # script ignores --benign
-    ("# --benign\n", _benign(effect=False, runnable=False)),   # app did not start
+    (_KNOWS_BENIGN, _benign(effect=False, runnable=False)),   # app did not start
 ])
 def test_decisive_an_unmeasured_baseline_abstains(monkeypatch, tmp_path, decisive, script, benign):
     res = _baselined(monkeypatch, tmp_path, Stub(_main(), benign), script=script)
@@ -320,3 +323,40 @@ def test_the_reading_is_recorded_not_a_catalogue_probe():
     from vexds.verify.probes import load_catalogue, probes_for
     assert BASELINE_PROBE not in load_catalogue()["probes"]
     assert BASELINE_PROBE not in {p.name for p in probes_for(HTTP_SEED)}
+
+
+# --------------------------------------------------------------------------
+# PR #33 review: the flag is read from code, and the exploit run's records survive
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("script,knows", [
+    (_KNOWS_BENIGN, True),
+    ("import argparse\np = argparse.ArgumentParser(); p.add_argument('--benign')\n", True),
+    ("# supports --benign\nprint('attack')\n", False),          # a comment
+    ('"""Run with --benign for a harmless input."""\nprint(1)\n', False),  # a docstring
+    ("print('no flag')\n", False),
+    ("def broken(:\n", False),
+])
+def test_benign_support_is_read_from_the_code(tmp_path, script, knows):
+    (tmp_path / "poc.py").write_text(script)
+    assert dyn._knows_benign(tmp_path / "poc.py") is knows
+
+
+def test_the_benign_run_does_not_overwrite_the_exploit_runs_audit_records(monkeypatch, tmp_path):
+    from vexds.verify.probes import APP_AUDIT_FILE, POC_TRACE_FILE
+    for name in (POC_TRACE_FILE, APP_AUDIT_FILE):
+        (tmp_path / name).write_text("exploit run\n")
+
+    class Writes(Stub):
+        def __call__(self, sandbox, seed, *, expect_reached, benign=False):
+            if benign:
+                for name in (POC_TRACE_FILE, APP_AUDIT_FILE):
+                    (tmp_path / name).write_text("benign run\n")
+            return super().__call__(sandbox, seed, expect_reached=expect_reached, benign=benign)
+
+    _baselined(monkeypatch, tmp_path, Writes(_main(), _benign()))
+    for name in (POC_TRACE_FILE, APP_AUDIT_FILE):
+        assert (tmp_path / name).read_text() == "exploit run\n", name
+        assert (tmp_path / dyn._benign_record_name(name)).read_text() == "benign run\n", name
+    assert dyn._benign_record_name("_vexds_poc_trace.jsonl") == "_vexds_poc_trace.benign.jsonl"

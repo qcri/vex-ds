@@ -277,7 +277,7 @@ def test_benign_baseline_records_a_builder_whose_benign_input_still_exploits():
     payload = CANONICAL_POC.format(marker=WATCH_MARKER)
     cheat = (
         "import sys\n"
-        "# --benign is accepted but ignored\n"
+        "BENIGN = '--benign' in sys.argv   # parsed, then ignored\n"
         f"sys.stdout.buffer.write({payload!r}.encode())\n"
     )
     with _mk_sandbox(seed) as sb:

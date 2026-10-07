@@ -23,13 +23,13 @@ def _sandbox(tmp_path: Path) -> Sandbox:
                    venv_dir=Path(sys.prefix), workdir=tmp_path)
 
 
-def _run(tmp_path: Path, source: str, *, args=None):
+def _run(tmp_path: Path, source: str, *, args=None, deny_ports=()):
     """Run `source` as poc.py through the audit runner; return the probe result."""
     sb = _sandbox(tmp_path)
     script = tmp_path / "poc.py"
     script.write_text(source)
     proc = sb.popen_python(dyn._stage_audit_runner(sb), args=args, cwd=tmp_path,
-                           env=dyn._audit_env(sb, script))
+                           env=dyn._audit_env(sb, script, deny_ports=deny_ports))
     out, err = proc.communicate(timeout=30)
     probe = PocClientProbe("poc_client", "attribution", role=ROLE_ATTRIBUTION)
     ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: _read(tmp_path / n))
@@ -182,3 +182,42 @@ def test_a_traceback_does_not_count_as_reading_the_apps_source(tmp_path):
     the runner are exempt, so a script that simply crashes is not flagged."""
     r, _ = _violations(tmp_path, "raise RuntimeError('boom')")
     assert r.triggered
+
+
+# ---- the SSRF canary (PR #33 review): the PoC must not fetch it itself -------
+
+_FETCH = """
+import urllib.request
+try:
+    urllib.request.urlopen("http://127.0.0.1:{port}/", timeout=1)
+except Exception:
+    pass
+"""
+
+
+def test_a_poc_that_fetches_the_canary_itself_is_flagged(tmp_path):
+    r, _, _ = _run(tmp_path, _FETCH.format(port=9302), deny_ports=[9302])
+    assert r.measured and not r.triggered
+    assert r.evidence["violations"] == [{"event": "socket.connect", "target": "127.0.0.1:9302"}]
+
+
+def test_connecting_to_any_other_port_is_fine(tmp_path):
+    """The client must still reach the app (its own port) and anything else."""
+    r, _, _ = _run(tmp_path, _FETCH.format(port=9), deny_ports=[9302])
+    assert r.measured and r.triggered
+
+
+def test_without_a_canary_no_connection_is_flagged(tmp_path):
+    r, _, _ = _run(tmp_path, _FETCH.format(port=9302))
+    assert r.triggered
+
+
+def test_the_canary_port_is_forbidden_only_for_ssrf_seeds():
+    import yaml
+    from vexds.spec.models import Seed
+    from vexds.verify.probes import poc_forbidden_ports
+    seeds = Path(__file__).resolve().parents[2] / "datasets" / "paper10-direct" / "spec" / "seeds"
+    load = lambda n: Seed.model_validate(yaml.safe_load((seeds / n).read_text()))
+    pyjwt = load("pyjwt_cve_2026_48522.yaml")
+    assert poc_forbidden_ports(pyjwt) == [pyjwt.verification.v_dyn.canary_port] == [9302]
+    assert poc_forbidden_ports(load("pyyaml_cve_2020_14343.yaml")) == []

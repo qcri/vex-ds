@@ -251,8 +251,8 @@ def test_canary_port_is_the_seed_field_not_the_payload(tmp_path, monkeypatch):
 
     monkeypatch.setattr("vexds.verify.probes.net.start_ssrf_canary", _fake)
     probe = next(p for p in probes_for(seed) if p.name == "ssrf_canary_hit")
-    # A payload naming a different port must not move the oracle.
-    (tmp_path / "poc.body").write_text("http://127.0.0.1:1234/pwn")
+    # A PoC naming a different port must not move the oracle.
+    (tmp_path / "poc.py").write_text("URL = 'http://127.0.0.1:1234/pwn'\n")
     probe.prepare(_ctx(seed, tmp_path))
     assert seen["port"] == 9302
 
@@ -260,22 +260,6 @@ def test_canary_port_is_the_seed_field_not_the_payload(tmp_path, monkeypatch):
 def test_extract_ssrf_port_is_gone():
     import vexds.verify.dyn as dyn
     assert not hasattr(dyn, "_extract_ssrf_port")
-
-
-def test_committed_ssrf_payloads_agree_with_their_canary_port():
-    """The replacement is only parity-neutral while every stored payload points
-    at the port its seed declares. Assert it rather than assume it."""
-    import re
-    checked = 0
-    for path, seed in _seeds():
-        if seed.verification.v_dyn.witness != "ssrf_canary":
-            continue
-        payload = seed.cve.exploit.canonical_payload or ""
-        for m in re.finditer(r"https?://[^\s'\"]+", payload):
-            port = int(m.group(0).split(":")[2].split("/")[0])
-            assert port == seed.verification.v_dyn.canary_port, path.name
-            checked += 1
-    assert checked, "no ssrf_canary seed found; this test proved nothing"
 
 
 # --------------------------------------------------------------------------

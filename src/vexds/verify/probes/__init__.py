@@ -27,7 +27,7 @@ from vexds.verify.probes.generic import (
     LibraryReachProbe,
     PocClientProbe,
 )
-from vexds.verify.probes.net import CanaryHttpHitProbe, start_ssrf_canary
+from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port, start_ssrf_canary
 from vexds.verify.probes.registry import (
     BASELINE_PROBE,
     BASELINE_ROLE,
@@ -36,6 +36,7 @@ from vexds.verify.probes.registry import (
     describe,
     effect_for,
     load_catalogue,
+    poc_forbidden_ports,
     probes_for,
 )
 
@@ -52,6 +53,7 @@ __all__ = [
     "DirNewFileProbe",
     "CanaryHttpHitProbe",
     "start_ssrf_canary",
+    "canary_port",
     "AppStartedProbe",
     "LibraryReachProbe",
     "PocClientProbe",
@@ -65,5 +67,6 @@ __all__ = [
     "describe",
     "effect_for",
     "load_catalogue",
+    "poc_forbidden_ports",
     "probes_for",
 ]
