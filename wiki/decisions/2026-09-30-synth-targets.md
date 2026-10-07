@@ -459,6 +459,13 @@ All points were checked against the code before fixing.
   budget is up to 15 verifies per seed (5 apps x 3 PoCs) plus one baseline run per passing pair.
   Numbers built before this PR (`rq1_metrics.json` of `paper10*`, the paper's tables) are not
   comparable with numbers built after it.
+- **The PoC's time limit has one source** (found after the review): the prompt told a client "finish
+  within about 15 s, stopped after 20" while V_dyn stopped it at `min(timeout_seconds, 20)` = 10 s
+  for every seed, and the model follows those numbers (40 of 64 live PoCs retried exactly 8 s, 47
+  used a 10 s request timeout). `spec.models.poc_time_limit(seed)`, beside `poc_role`, is now read
+  by V_dyn (both roles) and by the PoC prompt, which states it once ("TIME LIMIT: ... after N
+  seconds") plus a shared rule to keep timeouts short. A test checks the prompt names exactly
+  that number. 22 golden PoC prompts change.
 - **The committed `paper10*` datasets cannot be replayed** on the new code (decision 13). They
   replay from `main` before PR #33 (`05e1120`); the 3-seed rebuild after the alignment merges
   replaces them.

@@ -147,3 +147,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - Decision 21 in decisions/2026-09-30-synth-targets: the PoC audit flags a connection to the SSRF canary (a PoC could fake pyjwt's SSRF); the benign run no longer overwrites the exploit run's audit records; `--benign` read from code; model file names checked; an infra error retries the same pair then stops the seed; `with` for the candidate context; no host paths from `--reuse-app`; PoC rules say "below" (22 golden PoC prompts).
 - Recorded: `poc_client` is decisive (the PR text said recorded-only); RQ1 attempt counts change meaning; the paper10 datasets replay from `05e1120`.
 - Offline suite 641 passed.
+
+## [2026-10-07] fix | synth-targets: one source for the PoC's time limit | claude
+- The client prompt said "stopped after 20 s"; V_dyn stopped clients at min(seed timeout, 20) = 10 s. `spec.models.poc_time_limit` is now read by V_dyn and the PoC prompt; a test pins them together. Decision 21. Offline suite 667 passed.

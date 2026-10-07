@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import re
+
 import pytest
 import yaml
 
@@ -235,9 +237,26 @@ def test_the_safe_alternatives_note_is_given_to_the_app_only():
     assert "note (from the library's fix)" not in _text(build_messages(_with(seed), TARGET_APP))
 
 
-def test_the_poc_is_told_how_long_it_has():
-    _, seed = ALL[0]
-    assert "within about 15 seconds" in _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
+@pytest.mark.parametrize("name,seed", ALL, ids=[n for n, _ in ALL])
+def test_the_poc_is_told_the_limit_v_dyn_applies(name, seed):
+    """The prompt states the limit V_dyn stops the script at, from the same
+    function (it once said 20 s while V_dyn stopped clients at 10)."""
+    from vexds.spec.models import poc_time_limit
+    text = _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
+    limit = poc_time_limit(seed)
+    assert f"stops the script after {limit} seconds" in text
+    assert len(re.findall(r"\d+ seconds", text)) == 1, "a second, hand-typed limit"
+
+
+def test_the_time_limit_follows_the_seed_and_the_role():
+    from vexds.spec.models import POC_BUILDER_CAP_S, POC_CLIENT_CAP_S, poc_time_limit
+    http = next(s for _, s in ALL if s.synth.poc.transport == "http")
+    cli = next(s for _, s in ALL if s.synth.poc.transport != "http")
+    assert poc_time_limit(http) == min(http.verification.v_dyn.timeout_seconds, POC_CLIENT_CAP_S) == 10
+    slow = http.model_copy(deep=True)
+    slow.verification.v_dyn.timeout_seconds = 60
+    assert poc_time_limit(slow) == POC_CLIENT_CAP_S
+    assert poc_time_limit(cli) == POC_BUILDER_CAP_S
 
 
 # --------------------------------------------------------------------------
@@ -266,7 +285,7 @@ def test_a_builder_prompt_states_the_byte_and_time_rules():
     _, seed = _cli_seeds()[0]
     text = _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
     assert "argv" in text and "environment variable" in text and "NUL" in text
-    assert "about 8 seconds" in text
+    assert "launches the app with no payload" in text
 
 
 def test_an_http_seed_gets_a_client_prompt_not_a_builder_prompt():
