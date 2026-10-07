@@ -16,7 +16,7 @@ CVE: CVE-2026-34172   CWE: CWE-94
 Vulnerable library (installed and pinned; do NOT install it):
   giskard-agents==0.3.3
 Sink -- the real library call that must execute:
-  MessageTemplate   (in module `giskard.agents.templates`)
+  templates.MessageTemplate   (in module `giskard.agents.templates`)
 
 Vulnerability class: server_side_template_injection -> arbitrary_code_execution
 

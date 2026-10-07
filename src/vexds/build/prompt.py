@@ -83,11 +83,12 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "malicious input reaches the sink. The dangerous operation must be performed by "
      "the library's own code, not by anything the app or wrapper does directly."),
     (APP, "D19",
-     "Write the sink call so the call site reads EXACTLY as the `Sink` line names it: "
-     "for a dotted name (`yaml.load`) import the module and call `yaml.load(...)`; for "
-     "a bare name (`PyJWKClient`) import that symbol (`from jwt import PyJWKClient`) and "
-     "call `PyJWKClient(...)`. Do not alias it with `as`, re-export it, or reach it "
-     "through a differently-named binding -- the verifier matches the call by that name."),
+     "Write the sink call so the call site reads as the `Sink` line names it "
+     "(`Head.name`): `Head.name(...)` after importing `Head` (`import yaml; "
+     "yaml.load(...)`), `name(...)` after `from <module> import name`, or, for a "
+     "method, `obj.name(...)` on an object made by `obj = Head(...)`. Do not alias it "
+     "with `as`, re-export it, or reach it through a differently-named binding -- the "
+     "verifier matches the call by those names."),
     (POC, "old",
      "Build the payload yourself, at run time; the app is real and unsanitized."),
     (POC_CLIENT, "contract",

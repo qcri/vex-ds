@@ -19,6 +19,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 _none yet_
 
 ## Decisions
+- [2026-10-07-alignment-code-pass](decisions/2026-10-07-alignment-code-pass.md) - our side of the alignment review P1-P18 (step 8): P8 two-part `fq_call` and the CodeQL head fix so far
 - [2026-09-29-seed-harvester](decisions/2026-09-29-seed-harvester.md) - the harvester in `vexds.harvest`, schema v2 in `spec/v2.py`, both seed formats, the disclosure date
 - [2026-09-27-src-layout](decisions/2026-09-27-src-layout.md) - the `src/vexds` layout and single `vexds` CLI, with the v3-to-v4 path map
 - [2026-09-28-dataset-layout](decisions/2026-09-28-dataset-layout.md) - built datasets laid out by program lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`, `shared/`, `rejected/`); `vexds export`, `vexds migrate-layout`

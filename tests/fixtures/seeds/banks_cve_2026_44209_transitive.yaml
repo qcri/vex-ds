@@ -16,8 +16,8 @@ cve:
     # c.loc is the CONSTRUCTOR: attacker taint enters banks here (Prompt(...));
     # banks compiles the template in Prompt.__init__, and .text() renders it, so a
     # method c.loc leaves CodeQL with no tainted arg. See giskard.
-    symbol: Prompt
-    fq_call: Prompt
+    symbol: banks.Prompt
+    fq_call: banks.Prompt
     safe_alternatives:
     - jinja2.sandbox.SandboxedEnvironment
     reach_via:
@@ -60,7 +60,7 @@ verification:
     engine: codeql
     bandit_rule: B701
   v_spec:
-    affected_must_contain_call_to: Prompt
+    affected_must_contain_call_to: banks.Prompt
 mutations:
 - id: vcnp_remove_prompt_text
   target_justification: vulnerable_code_not_present

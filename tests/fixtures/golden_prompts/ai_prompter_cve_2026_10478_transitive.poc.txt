@@ -16,7 +16,7 @@ CVE: CVE-2026-10478   CWE: CWE-94
 Vulnerable library (installed and pinned; do NOT install it):
   ai-prompter==0.3.2
 Sink -- the real library call that must execute:
-  Prompter   (in module `ai_prompter`)
+  ai_prompter.Prompter   (in module `ai_prompter`)
 
 Vulnerability class: server_side_template_injection -> arbitrary_code_execution
 

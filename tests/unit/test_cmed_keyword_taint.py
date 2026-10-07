@@ -31,7 +31,7 @@ def test_keyword_taint_is_constant_ified():
         "    user_input = data.get('message', '')\n"
         "    return MessageTemplate(role='user', content_template=user_input).render()\n"
     )
-    out, n = _apply_constant_arg(src, _loc("MessageTemplate"))
+    out, n = _apply_constant_arg(src, _loc("templates.MessageTemplate"))
     assert n == 1
     assert "content_template=b\"\"" in out       # taint neutralized
     assert "role='user'" in out or 'role="user"' in out  # benign literal kept
@@ -42,7 +42,7 @@ def test_direct_param_keyword_taint():
         "def render(raw_input):\n"
         "    return Prompter(template_text=raw_input).render()\n"
     )
-    out, n = _apply_constant_arg(src, _loc("Prompter"))
+    out, n = _apply_constant_arg(src, _loc("ai_prompter.Prompter"))
     assert n == 1
     assert 'template_text=b""' in out
 

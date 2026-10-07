@@ -13,8 +13,8 @@ cve:
   advisory_uri: https://nvd.nist.gov/vuln/detail/CVE-2025-58757
   location:
     module: monai.auto3dseg.utils
-    symbol: algo_from_pickle
-    fq_call: algo_from_pickle
+    symbol: utils.algo_from_pickle
+    fq_call: utils.algo_from_pickle
     safe_alternatives:
     - json.load
     reach_via:
@@ -59,7 +59,7 @@ verification:
     # V_spec ∧ V_dyn (the real algo_from_pickle executes; side-effect witnessed).
     mode: advisory
   v_spec:
-    affected_must_contain_call_to: algo_from_pickle
+    affected_must_contain_call_to: utils.algo_from_pickle
 mutations:
 - id: vcnp_remove_algo_from_pickle
   target_justification: vulnerable_code_not_present

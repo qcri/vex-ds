@@ -16,7 +16,7 @@ CVE: CVE-2025-61492   CWE: CWE-78
 Vulnerable library (installed and pinned; do NOT install it):
   terminal-controller==0.1.7
 Sink -- the real library call that must execute:
-  execute_command   (in module `terminal_controller`)
+  terminal_controller.execute_command   (in module `terminal_controller`)
 
 Vulnerability class: os_command_injection -> arbitrary_command_execution
 

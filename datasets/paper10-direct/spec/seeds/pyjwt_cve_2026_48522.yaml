@@ -23,10 +23,10 @@ cve:
   advisory_uri: "https://pyjwt.readthedocs.io/en/stable/usage.html#retrieve-rsa-signing-keys-from-a-jwks-endpoint"
   location:
     module: jwt
-    symbol: PyJWKClient
+    symbol: jwt.PyJWKClient
     # The app calls PyJWKClient(uri); the SSRF sink urllib.request.urlopen(self.uri)
     # runs transitively inside jwt/jwks_client.py fetch_data().
-    fq_call: "PyJWKClient"
+    fq_call: "jwt.PyJWKClient"
     safe_alternatives:
       - urllib.parse.urlparse
   exploit:
@@ -62,7 +62,7 @@ verification:
     engine: semgrep
     bandit_rule: B310
   v_spec:
-    affected_must_contain_call_to: "PyJWKClient"
+    affected_must_contain_call_to: "jwt.PyJWKClient"
 mutations:
   - id: vcnp_parse_not_fetch
     target_justification: vulnerable_code_not_present

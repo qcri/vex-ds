@@ -13,8 +13,8 @@ cve:
   advisory_uri: https://pyjwt.readthedocs.io/en/stable/usage.html#retrieve-rsa-signing-keys-from-a-jwks-endpoint
   location:
     module: jwt
-    symbol: PyJWKClient
-    fq_call: PyJWKClient
+    symbol: jwt.PyJWKClient
+    fq_call: jwt.PyJWKClient
     safe_alternatives:
     - urllib.parse.urlparse
     reach_via:
@@ -55,7 +55,7 @@ verification:
     engine: codeql
     bandit_rule: B310
   v_spec:
-    affected_must_contain_call_to: PyJWKClient
+    affected_must_contain_call_to: jwt.PyJWKClient
 mutations:
 - id: vcnp_parse_not_fetch
   target_justification: vulnerable_code_not_present

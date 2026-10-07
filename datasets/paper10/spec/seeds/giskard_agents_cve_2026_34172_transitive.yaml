@@ -13,8 +13,8 @@ cve:
   advisory_uri: https://nvd.nist.gov/vuln/detail/CVE-2026-34172
   location:
     module: giskard.agents.templates
-    symbol: MessageTemplate
-    fq_call: MessageTemplate
+    symbol: templates.MessageTemplate
+    fq_call: templates.MessageTemplate
     safe_alternatives:
     - jinja2.sandbox.SandboxedEnvironment
     reach_via:
@@ -56,7 +56,7 @@ verification:
     engine: codeql
     bandit_rule: B701
   v_spec:
-    affected_must_contain_call_to: MessageTemplate
+    affected_must_contain_call_to: templates.MessageTemplate
 mutations:
 - id: vcnp_remove_render
   target_justification: vulnerable_code_not_present

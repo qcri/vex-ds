@@ -24,9 +24,9 @@ cve:
   advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2025-61492"
   location:
     module: terminal_controller
-    symbol: execute_command
+    symbol: terminal_controller.execute_command
     # After `from terminal_controller import execute_command`.
-    fq_call: "execute_command"
+    fq_call: "terminal_controller.execute_command"
     safe_alternatives:
       - shlex.quote
   exploit:
@@ -76,7 +76,7 @@ verification:
     engine: semgrep
     bandit_rule: B602
   v_spec:
-    affected_must_contain_call_to: "execute_command"
+    affected_must_contain_call_to: "terminal_controller.execute_command"
 mutations:
   - id: vcnp_remove_execute_command
     target_justification: vulnerable_code_not_present

@@ -12,9 +12,9 @@ cve:
   - CWE-78
   advisory_uri: https://nvd.nist.gov/vuln/detail/CVE-2026-45369
   location:
-    module: utcp_cli
-    symbol: call_tool
-    fq_call: call_tool
+    module: utcp_cli.cli_communication_protocol
+    symbol: CliCommunicationProtocol.call_tool
+    fq_call: CliCommunicationProtocol.call_tool
     safe_alternatives:
     - shlex.quote
     reach_via:

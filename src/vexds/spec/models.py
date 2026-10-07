@@ -5,7 +5,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class VexStatus(str, Enum):
@@ -72,6 +72,20 @@ class VulnLocation(BaseModel):
     # the transitive profile (see verify.VerdictBreakdown.admitted). Method-disjoint
     # from reach_via: V_stat stays CodeQL reachability, V_spec stays libcst+alias.
     transitive: bool = False
+
+    @field_validator("fq_call")
+    @classmethod
+    def _fq_call_is_two_part(cls, v: str) -> str:
+        """P8 of the alignment review: `fq_call` is always `Head.name` -- the class
+        for a method (`Prompt.text`), else the module a consumer imports it from
+        (`yaml.load`, `jwt.PyJWKClient`). A bare name matches only one import style
+        in V_spec and the mutators, and none in CodeQL's module chain."""
+        parts = v.split(".")
+        if len(parts) < 2 or not all(p.isidentifier() for p in parts):
+            raise ValueError(
+                f"fq_call {v!r} must be dotted `Head.name` (e.g. `jwt.PyJWKClient`), "
+                "with Head the class of a method or the module it is imported from")
+        return v
 
 
 class ExploitSpec(BaseModel):

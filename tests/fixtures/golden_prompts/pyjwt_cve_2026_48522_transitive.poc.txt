@@ -16,7 +16,7 @@ CVE: CVE-2026-48522   CWE: CWE-918
 Vulnerable library (installed and pinned; do NOT install it):
   pyjwt==2.12.1
 Sink -- the real library call that must execute:
-  PyJWKClient   (in module `jwt`)
+  jwt.PyJWKClient   (in module `jwt`)
 
 Vulnerability class: server_side_request_forgery -> reach_internal_service
 
