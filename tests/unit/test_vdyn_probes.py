@@ -235,18 +235,20 @@ def _ctx(seed, tmp_path) -> ProbeContext:
     )
 
 
-def test_canary_port_is_the_seed_field_not_the_payload(tmp_path, monkeypatch):
+def test_canary_port_is_the_catalogues_not_the_seed_or_the_payload(tmp_path, monkeypatch):
     """`_extract_ssrf_port` used to parse the canary's own listening port out
     of the attacker payload, so the program under test chose where the witness
-    listened. The seed field is authoritative now."""
+    listened; then the seed declared it. Since P5 it is one catalogue value,
+    and a seed file's leftover `canary_port: 9302` is ignored."""
     path = REPO / "datasets" / "paper10-direct" / "spec" / "seeds" / "pyjwt_cve_2026_48522.yaml"
-    seed = Seed.model_validate(yaml.safe_load(path.read_text()))
-    assert seed.verification.v_dyn.canary_port == 9302
+    raw = yaml.safe_load(path.read_text())
+    seed = Seed.model_validate(raw)
+    assert not hasattr(seed.verification.v_dyn, "canary_port")
 
     seen = {}
 
     def _fake(port, marker):
-        seen["port"] = port
+        seen["port"], seen["marker"] = port, marker
         return None
 
     monkeypatch.setattr("vexds.verify.probes.net.start_ssrf_canary", _fake)
@@ -254,7 +256,7 @@ def test_canary_port_is_the_seed_field_not_the_payload(tmp_path, monkeypatch):
     # A PoC naming a different port must not move the oracle.
     (tmp_path / "poc.py").write_text("URL = 'http://127.0.0.1:1234/pwn'\n")
     probe.prepare(_ctx(seed, tmp_path))
-    assert seen["port"] == 9302
+    assert seen["port"] == 9301 and seen["marker"] == "/tmp/vexds_ssrf_canary.hit"
 
 
 def test_extract_ssrf_port_is_gone():

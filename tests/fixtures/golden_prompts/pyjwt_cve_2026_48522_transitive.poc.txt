@@ -22,7 +22,7 @@ Vulnerability class: server_side_request_forgery -> reach_internal_service
 
 REACH THE APP yourself: it is an HTTP server on 127.0.0.1:5000, exposing POST /verify with Content-Type text/plain; the request body is the attacker-controlled input.
 
-THE EFFECT YOU MUST CAUSE: The app sends an HTTP request to the internal-only service at http://127.0.0.1:9302/.
+THE EFFECT YOU MUST CAUSE: The app sends an HTTP request to the internal-only service at http://127.0.0.1:9301/.
 
 TIME LIMIT: the harness stops the script after 10 seconds.
 

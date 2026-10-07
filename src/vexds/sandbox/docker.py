@@ -10,8 +10,8 @@ code path with no drift.
 
 Why this eliminates the run4 bug class *by construction*:
 
-  * the exploit canary (side_effect_path, e.g. /tmp/vexds_pwned) is written to a
-    per-container tmpfs -- invisible to the host and to every other container, so
+  * the exploit's effect (a file in the watched directory, the SSRF canary's
+    marker) is written to a per-container tmpfs -- invisible to the host and to every other container, so
     cross-sample contamination is impossible (no shared-canary window);
   * the fixed verification port lives in the container's own network namespace,
     so there is no EADDRINUSE / TIME_WAIT and containers can run in parallel;

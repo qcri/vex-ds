@@ -765,15 +765,10 @@ def _run_poc_client(
 # `_extract_ssrf_port` used to live here. It parsed the first http(s) URL out
 # of the PoC payload text and listened on whatever port it found, on the theory
 # that Synth might have chosen a port the seed did not declare. It is gone:
-# `verification.v_dyn.canary_port` is now authoritative
-# (probes/net.py::CanaryHttpHitProbe). The port is a hard constraint of the
-# synth contract and the payload is generated against that same contract, so a
-# payload disagreeing with `canary_port` is a broken sample that should fail
-# loudly rather than be accommodated by moving the oracle to wherever the
-# payload points -- which also meant the thing under test got to choose where
-# the witness listened. Both committed datasets store
-# `http://127.0.0.1:9302/pwn` against `canary_port: 9302`, so the resolved port
-# is unchanged and the replacement is parity-neutral.
+# the catalogue's canary port is authoritative (probes/net.py::canary_port),
+# the same for every seed since P5 of the alignment review. Moving the oracle to
+# wherever the payload points let the thing under test choose where the
+# witness listened.
 #
 # `_start_ssrf_canary` moved verbatim to probes/net.py.
 # --------------------------------------------------------------------------

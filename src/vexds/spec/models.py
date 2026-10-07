@@ -218,21 +218,19 @@ class SynthSpec(BaseModel):
 class VDynSpec(BaseModel):
     location_filename_substring: str
     location_function_name: str
-    side_effect_path: str
     timeout_seconds: int = 10
-    # Exploit-witness mode.
-    #   "filesystem"  (default): the PoC's effect is a file at side_effect_path
-    #                 (an RCE `touch`, a deserialization gadget, ...). Verdict =
-    #                 that file exists after the run.
-    #   "ssrf_canary": the PoC's effect is an outbound request to an
-    #                 internal-only URL (CWE-918 SSRF) that leaves NO filesystem
-    #                 trace. V_dyn starts a canary HTTP server on `canary_port`
-    #                 that writes side_effect_path when hit, so "the SSRF reached
-    #                 an internal service" becomes an observable side-effect. The
-    #                 container's isolated netns is what makes the canary a sound
-    #                 internal-only witness (nothing else can reach it).
+    # Which KIND of effect the exploit has. Where it is looked for is the probe
+    # catalogue's (resources/probes.yaml), the same for every seed (P5 of the
+    # alignment review): the seed names no path and no port.
+    #   "filesystem"  (default): a new file in the watched directory (`fs_region`).
+    #   "ssrf_canary": an outbound request to an internal-only service (CWE-918),
+    #                 which leaves no filesystem trace. V_dyn starts a canary HTTP
+    #                 server on the catalogue's port before launch; the container's
+    #                 isolated netns is what makes it a sound internal-only
+    #                 witness (nothing else can reach it).
+    # The old per-seed `side_effect_path` and `canary_port` keys are ignored when
+    # a seed file still carries them.
     witness: Literal["filesystem", "ssrf_canary"] = "filesystem"
-    canary_port: int | None = None
     # measurement-only (library reachability diagnostic): identify the CVE'd
     # package's OWN vulnerable code so V_dyn can report whether the run actually
     # executed it (vs. the app re-implementing the sink locally). Both None (the

@@ -16,7 +16,7 @@
 #   params    optional, passed to the probe instance.
 #   effect    (effect probes only) the one line the synth prompt uses to state
 #             the effect the PoC must cause, in terms of its target. Filled
-#             per seed: {watch_dir} from params, {canary_port} from the seed.
+#             per seed: {watch_dir} from params, {canary_port} from params.
 #             It names the target, never how the check works (decision 8 of
 #             wiki/decisions/2026-09-30-synth-targets.md).
 #
@@ -54,17 +54,6 @@ probes:
       A new file is created inside {watch_dir}/ as a result of the
       vulnerability being exercised.
 
-  fs_marker:
-    family: integrity
-    observes: filesystem
-    check: file_exists
-    description: >
-      The canonical side-effect marker (verification.v_dyn.side_effect_path)
-      exists after the run. The only V_dyn observable until 2026-09-30; now
-      recorded only (supporting) beside fs_region, so old and new readings
-      can be compared on the same runs. Cleared before launch and again after
-      the reading, so a stale marker cannot be miscounted.
-
   ssrf_canary_hit:
     family: access_control
     observes: network
@@ -72,13 +61,15 @@ probes:
     description: >
       Something inside the container fetched an internal-only HTTP service that
       V_dyn stood up before launch. An SSRF has no filesystem effect of its own,
-      so the canary converts the request into the same marker file fs_marker
+      so the canary converts the request into a marker file the probe
       watches. The container's isolated netns is what makes "reached an internal
       service" sound: nothing outside can reach 127.0.0.1 there.
     params:
-      # Used only if a seed sets witness: ssrf_canary with no canary_port.
-      # verification.v_dyn.canary_port is authoritative when present.
-      default_port: 9301
+      # The same for every seed (P5 of the alignment review). The PoC is told
+      # the URL and may not connect to it itself (the PoC audit flags it); an
+      # app's own port must differ (registry.poc_forbidden_ports checks).
+      port: 9301
+      marker_path: /tmp/vexds_ssrf_canary.hit
     effect: >-
       The app sends an HTTP request to the internal-only service at
       http://127.0.0.1:{canary_port}/.
@@ -149,8 +140,7 @@ witness_probes:
   filesystem: fs_region
   ssrf_canary: ssrf_canary_hit
 
-# Recorded-only probes added beside a witness's required probe. fs_marker stays
-# for the filesystem witness for now (decision 5), so the old named-file
-# reading can be compared with the new region reading on the same runs.
-witness_supporting:
-  filesystem: [fs_marker]
+# Recorded-only probes added beside a witness's required probe. None today:
+# fs_marker, kept to compare the old named-file reading with fs_region during the
+# switch (decision 5), is retired (P5 of the alignment review).
+witness_supporting: {}

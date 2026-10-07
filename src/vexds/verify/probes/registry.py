@@ -168,7 +168,7 @@ def effect_for(seed) -> str:
     spec = seed.verification.v_dyn
     values = {
         "watch_dir": str(params.get("watch_dir", "")).rstrip("/"),
-        "canary_port": canary_port(spec, params) if entry.get("check") == "canary_http_hit" else "",
+        "canary_port": canary_port(params) if entry.get("check") == "canary_http_hit" else "",
     }
     return " ".join(str(text).split()).format(**values)
 
@@ -185,7 +185,12 @@ def poc_forbidden_ports(seed) -> list[int]:
     for name, _role in _select(seed):
         entry = cat.get(name) or {}
         if entry.get("check") == "canary_http_hit":
-            ports.append(canary_port(seed.verification.v_dyn, entry.get("params") or {}))
+            port = canary_port(entry.get("params") or {})
+            if seed.synth.expected_port == port:
+                raise ProbeCatalogueError(
+                    f"seed {seed.seed_id!r}: the app's port {port} is the SSRF canary's; "
+                    "the canary could not bind, or the app's own traffic would hit it")
+            ports.append(port)
     return ports
 
 

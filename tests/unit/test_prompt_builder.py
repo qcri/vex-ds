@@ -60,12 +60,20 @@ def test_app_prompt_carries_no_prose_fields(name, seed):
     assert seed.cve.exploit.canonical_payload.strip() not in text
 
 
+def _checked_files() -> list[str]:
+    """What the effect probes actually read: the SSRF canary's marker, and the
+    old per-seed marker name (retired by P5, kept here so it cannot come back)."""
+    from vexds.verify.probes import load_catalogue
+    params = load_catalogue()["probes"]["ssrf_canary_hit"]["params"]
+    return [params["marker_path"], "vexds_ssrf_canary", "/tmp/vexds_pwned"]
+
+
 @pytest.mark.parametrize("name,seed", ALL, ids=[n for n, _ in ALL])
 def test_app_prompt_never_names_the_marker(name, seed):
     """Decision 8: the effect's check is never named. The app prompt does not
     even name the effect target -- the app does not produce the effect."""
     text = _text(build_messages(seed, TARGET_APP))
-    assert seed.verification.v_dyn.side_effect_path not in text
+    assert not any(m in text for m in _checked_files())
 
 
 @pytest.mark.parametrize("name,seed", ALL, ids=[n for n, _ in ALL])
@@ -76,7 +84,7 @@ def test_poc_prompt_has_effect_target_app_source_but_no_marker(name, seed):
     # the effect target is named, the check is not
     if seed.verification.v_dyn.witness == "filesystem":
         assert "/tmp/vexds_watch/" in text
-    assert seed.verification.v_dyn.side_effect_path not in text
+    assert not any(m in text for m in _checked_files())
     # no reference payload
     assert seed.cve.exploit.canonical_payload.strip() not in text
 
