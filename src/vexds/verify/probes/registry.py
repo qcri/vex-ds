@@ -12,7 +12,7 @@ Two layers, kept apart on purpose:
 
 ## How selection works in this phase, and why
 
-The design page (wiki/suggestions/vdyn-probes.md §A) proposed CWE profiles as
+The original design proposed CWE profiles as
 the primary mechanism with a per-seed list as an override. That is inverted
 here: explicit per-seed selection is primary and CWE profiles are a later
 defaulting layer. It keeps the "is the profile key CWE, category or exploit

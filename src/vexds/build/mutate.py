@@ -156,7 +156,7 @@ def _is_shell_location(location: VulnLocation) -> bool:
 # parser tables from a grammar (benign). So `vulnerable_code_not_present` drops
 # the gate keyword and `vulnerable_code_cannot_be_controlled_by_adversary` makes
 # its value constant -- exactly mirroring the shell case (shell=True / command).
-# Keyed on fq_call, like `_SHELL_SINKS`. (verify.py mirrors this map.)
+# Keyed on fq_call, like `_SHELL_SINKS`. (verify/spec.py keeps its own copy of this map.)
 _GATED_SINKS = {"yacc.yacc": "picklefile"}
 
 

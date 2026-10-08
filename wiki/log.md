@@ -173,3 +173,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - New liveness probe `poc_delivered` (decision 21, round 2): http = the accepted-TCP-connection counter rose while the client ran; CLI = the builder printed a payload. Closes the last blocker of the PR #33 round-2 review (a PoC that raised, posted to a dead port or did not exist confirmed every not_affected mutant).
 - Found while testing: reading the connection table after the run misses connections the client resets (urllib closes without reading the body); a counter does not. Offline suite 719 passed.
 
+## [2026-10-08] fix | synth-targets: one definition of "transitive" | claude
+- Decision 21, round 2: `is_transitive(seed)` reads the `location.transitive` flag for the prompt builder, parser, gate and V_spec; `Seed` rejects a seed whose `reach_via`, flag and `app:` block disagree; `run_seed` splits `has_app` from `transitive`. All 25 committed seeds pass. Offline suite 750 passed.
+- Docstrings: dropped the `wiki/suggestions/...` references and fixed stale file names (PR #33 inline comments).
+

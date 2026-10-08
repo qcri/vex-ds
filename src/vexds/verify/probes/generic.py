@@ -28,7 +28,7 @@ class AppStartedProbe(Probe):
               is still a runnable, successful exploit.
 
     It can only become a genuinely transport-agnostic probe once `app.launch`
-    exists (wiki/suggestions/poc-form.md §B), which is blocked on the frozen
+    exists (the seed-file split), which is blocked on the frozen
     seed schema. Moving the rule here without generalising it is the point:
     it is now in one place, with one name, instead of inline in the verdict.
     """

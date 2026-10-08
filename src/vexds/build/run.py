@@ -47,7 +47,7 @@ from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
 from vexds.store import progstore  # noqa: E402
-from vexds.spec.models import VexStatus, load_seed  # noqa: E402
+from vexds.spec.models import VexStatus, is_transitive, load_seed  # noqa: E402
 from vexds.build.mutate import apply_mutation, apply_mutation_transitive  # noqa: E402
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators  # noqa: E402
 from vexds.sandbox import open_sandbox  # noqa: E402
@@ -177,7 +177,7 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None) -> dict:
 def blame(v) -> str:
     """Which target to regenerate after a rejected affected verdict.
 
-    wiki/suggestions/synth-targets.md §E. The PoC is at fault only when the app
+    The PoC is at fault only when the app
     is demonstrably sound -- it calls the sink (V_spec), is statically seen to
     reach it (V_stat, when required), and ran -- yet no effect was observed.
     Anything else is the app's: it never started, it lacks the call, or the effect
@@ -698,7 +698,12 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
     log.info("=== %s | %s | %s | %s ===", seed.seed_id, seed.cve.id,
              ",".join(seed.cve.cwe), seed.category.value)
 
-    transitive = seed.app is not None
+    # Two different questions, which used to share one variable (PR #33 review):
+    # is there a STAGED app (sandbox setup, staging the affected program), and is
+    # the seed TRANSITIVE (generate or reuse a wrapper closure). `Seed` validates
+    # that a transitive seed has an `app:` block; a staged direct app has one too.
+    has_app = seed.app is not None
+    transitive = is_transitive(seed)
 
     # LLM-Synth transitive mode: generate the whole P->M->L closure (app.py +
     # wrapper M + PoC) up front and retarget the seed at it, so the sandbox,
@@ -726,9 +731,9 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
 
     sandbox_kwargs = dict(python_version=seed.library.python_version,
                           extra_reqs=seed.library.extra_reqs)
-    if transitive:
-        # app: mode — stage the pinned P->M->L closure; no synth (the affected
-        # sample IS the staged/synthesized app.py, a faithful transitive fixture).
+    if has_app:
+        # app: mode — stage the pinned closure; no synth (the affected sample IS
+        # the staged/synthesized app.py, a faithful transitive fixture).
         sandbox_kwargs = dict(python_version=seed.library.python_version,
                               app_spec=seed.app)
     with open_sandbox(
@@ -738,7 +743,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
     ) as sandbox:
         if pre_sr is not None:
             sr = pre_sr
-        elif transitive:
+        elif has_app:
             sr = stage_affected(seed, sandbox, seed_dir=out_dir)
         else:
             sr = synth_with_retry(seed, sandbox, retry_app, retry_poc, seed_dir=out_dir)

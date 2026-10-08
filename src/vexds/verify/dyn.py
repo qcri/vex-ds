@@ -401,7 +401,7 @@ def _delivery_declaration(seed: Seed) -> dict:
 
     THE ONE PLACE in V_dyn that reads the seed's delivery fields. The seed
     schema is frozen while the seed YAML is split into app/poc/verifier files;
-    when `app.launch` lands (wiki/suggestions/poc-form.md §B) it replaces the
+    when `app.launch` lands (the seed-file split) it replaces the
     body of this accessor and nothing else in the deliver region changes.
     """
     poc = seed.synth.poc

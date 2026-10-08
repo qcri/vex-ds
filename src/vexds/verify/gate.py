@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from vexds.spec.models import Seed, VexJustification
+from vexds.spec.models import Seed, VexJustification, is_transitive
 from vexds.sandbox import Sandbox
 
 from vexds.verify.dyn import VDynResult, v_dyn_baselined
@@ -227,7 +227,7 @@ def verify(
     reach_via = tuple(location.reach_via)
     stat_source_root = (
         _sandbox_site_packages(sandbox)
-        if location.transitive and seed.verification.v_stat.engine == "codeql"
+        if is_transitive(seed) and seed.verification.v_stat.engine == "codeql"
         else None
     )
     # V_spec source selection. For a transitive not_affected mutant the status
@@ -237,7 +237,7 @@ def verify(
     # cleared), not app.py's preserved wrapper call. Affected samples and
     # direct-dep seeds keep the app.py + reach_via path unchanged.
     spec_source, spec_reach_via = source, reach_via
-    if location.transitive and not expect_affected:
+    if is_transitive(seed) and not expect_affected:
         wrapper = resolve_wrapper_file(seed, sandbox.workdir)
         if wrapper is not None:
             spec_source, spec_reach_via = wrapper[1], ()
