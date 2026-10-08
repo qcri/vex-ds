@@ -488,11 +488,24 @@ All points were checked against the code before fixing.
 - Text: `--reuse-app` no longer mentions `poc.txt`; the `two_call_loop` docstring says the
   attempt counts are not comparable with the old runs; `reused_from` records
   `<dataset>/<seed_id>/synth/code` outside the checkout instead of just `code`.
-- **Open, with the reviewer:** a not_affected verdict does not require that the PoC delivered its
-  input (a crashing PoC, one that posts to a dead port or no `poc.py` all confirm a mutant).
-  Planned as a liveness probe with an arrival signal; not implemented. Builder rules versus the
-  audit (`import numpy` raises `ctypes.dlopen`) are being replaced by the PoC-faithfulness work
-  of the alignment code pass (`wiki/suggestions/poc-faithfulness.md` on `claude/code-pass`).
+- **A not_affected verdict now requires that the attack was delivered** (the `poc_delivered`
+  probe, liveness role). Before, `_probe_verdict` checked only that the app ran and that no
+  required probe fired, so a PoC that raised on its first line, posted to a dead port, or did
+  not exist confirmed every not_affected mutant; on `main` the harness itself delivered the same
+  body to every mutant, so this was new with a model-written PoC. Affected verdicts do not read
+  liveness (the effect proves delivery). Client: the kernel's accepted-connection counter
+  (`PassiveOpens` in `/proc/net/snmp`, per network namespace) rose while the client ran; V_dyn
+  reads it after its own readiness check, which also connects to the app's port. Builder: the
+  payload it printed was non-empty (`poc.build.json`, status `ok`). Not used: a clean exit
+  (against a correct mutant the app may answer 500 and the PoC may rightly exit non-zero); the
+  PoC's own `socket.connect` audit event (it fires before the connection succeeds, so it
+  proves an attempt); the connection table (`/proc/net/tcp`), because a client that closes
+  without reading the response, as `urllib` does, ends the connection with a reset and leaves
+  no entry. Docker tests cover the reviewer's three PoCs (raises on line 1, dead port, no
+  `poc.py`), the builder equivalents, and the working client.
+- **Open, with the reviewer:** builder rules versus the audit (`import numpy` raises
+  `ctypes.dlopen`) are being replaced by the PoC-faithfulness work of the alignment code pass
+  (`wiki/suggestions/poc-faithfulness.md` on `claude/code-pass`).
 
 ## Plan and status
 

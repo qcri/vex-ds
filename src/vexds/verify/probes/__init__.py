@@ -26,6 +26,8 @@ from vexds.verify.probes.generic import (
     AppStartedProbe,
     LibraryReachProbe,
     PocClientProbe,
+    PocDeliveredProbe,
+    tcp_passive_opens,
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port, start_ssrf_canary
 from vexds.verify.probes.registry import (
@@ -57,6 +59,8 @@ __all__ = [
     "AppStartedProbe",
     "LibraryReachProbe",
     "PocClientProbe",
+    "PocDeliveredProbe",
+    "tcp_passive_opens",
     "AppAuditProbe",
     "APP_AUDIT_FILE",
     "POC_TRACE_FILE",
