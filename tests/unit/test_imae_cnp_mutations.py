@@ -398,6 +398,8 @@ def _seed(tmp_path, category, cwe, fq_call, module, purl, transitive=False):
         },
         "mutations": [],
     }
+    if transitive:      # a transitive seed has a staged closure (`Seed` validates it)
+        doc["app"] = {"source": "unit/app/", "lockfile": "unit/requirements.lock"}
     path = tmp_path / "seed.yaml"
     path.write_text(_y.safe_dump(doc))
     return load_seed(path)

@@ -8,7 +8,7 @@ plus a PoC pi that demonstrates exploitability.
 It does so in TWO model calls, one per target (`synthesize(seed, target)`):
 
   app   a function of the seed alone: app.py, plus a wrapper package for a
-        transitive seed (location.reach_via).
+        transitive seed (`is_transitive`).
   poc   a function of the seed AND a concrete app: a `poc.py` client script that
         V_dyn runs against the already-launched app.
 
@@ -52,7 +52,7 @@ from dotenv import load_dotenv
 from openai import AzureOpenAI, OpenAI
 
 from vexds.build.prompt import TARGET_APP, TARGET_POC, TARGETS, build_messages
-from vexds.spec.models import Seed
+from vexds.spec.models import Seed, is_transitive
 
 
 DEFAULT_MODEL = "gpt-4o-mini"
@@ -354,11 +354,11 @@ def safe_relpath(rel) -> str:
 
 
 def parse_app_response(seed: Seed, parsed: dict) -> dict[str, str]:
-    """The app's files from a model response. A seed with a wrapper
-    (`location.reach_via`) must come back with one."""
+    """The app's files from a model response. A transitive seed (`is_transitive`)
+    must come back with a wrapper package."""
     files = {"app.py": _require_python("app_py", parsed.get("app_py"))}
     wrapper = parsed.get("wrapper_files")
-    if seed.cve.location.reach_via:
+    if is_transitive(seed):
         if not isinstance(wrapper, dict) or not wrapper:
             raise ValueError(
                 f"response missing/empty 'wrapper_files'; got keys {list(parsed)}")

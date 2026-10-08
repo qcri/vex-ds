@@ -5,7 +5,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class VexStatus(str, Enum):
@@ -304,6 +304,47 @@ class Seed(BaseModel):
     # default) => single-purl seed on the unchanged sandbox path. Set => the
     # sandbox stands up the app's pinned dependency closure and stages its files.
     app: AppSpec | None = None
+
+    @model_validator(mode="after")
+    def _transitive_signals_agree(self):
+        """`location.transitive` is THE answer to "is this a transitive seed?"
+        (`is_transitive`). The two facts that go with it must agree, or the prompt
+        builder, the build loop and the gate would each decide differently and a
+        seed would fail late and at cost (PR #33 review): a wrapper-package prompt
+        with no staged closure to verify it on, or a CodeQL closure scan of a seed
+        that has no wrapper.
+
+          reach_via set        -> transitive      (the wrapper the app calls)
+          transitive           -> reach_via, app  (a wrapper, and the staged closure)
+
+        An `app:` block alone is allowed: a staged direct app (a real application
+        that uses the library itself) is not transitive."""
+        loc = self.cve.location
+        if loc.reach_via and not loc.transitive:
+            raise ValueError(
+                f"seed {self.seed_id!r}: location.reach_via is set but location.transitive "
+                "is false; a seed with a wrapper is transitive")
+        if loc.transitive and not loc.reach_via:
+            raise ValueError(
+                f"seed {self.seed_id!r}: location.transitive is true but location.reach_via "
+                "is empty; name the wrapper symbol the app calls")
+        if loc.transitive and self.app is None:
+            raise ValueError(
+                f"seed {self.seed_id!r}: location.transitive is true but the seed has no "
+                "`app:` block (the staged closure the wrapper lives in)")
+        return self
+
+
+def is_transitive(seed: "Seed") -> bool:
+    """Whether the sink is reached through a first-party wrapper (P -> M -> L)
+    rather than imported directly by the app (P -> L).
+
+    The one place this is decided, like `poc_role`: the prompt builder, the app
+    parser, the build loop and the gate all call it, so they cannot disagree about
+    a seed. It reads the `location.transitive` flag; `Seed` validates that
+    `reach_via` and `app:` agree with it. (A seed with an `app:` block is not
+    thereby transitive: ask `seed.app is not None` for "is there a staged app".)"""
+    return bool(seed.cve.location.transitive)
 
 
 # ----- Sample output (subset of the §5 schema, enough for the slice) -----

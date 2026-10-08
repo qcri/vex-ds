@@ -503,6 +503,19 @@ All points were checked against the code before fixing.
   without reading the response, as `urllib` does, ends the connection with a reset and leaves
   no entry. Docker tests cover the reviewer's three PoCs (raises on line 1, dead port, no
   `poc.py`), the builder equivalents, and the working client.
+- **"Transitive" had three definitions; the `location.transitive` flag is now the only one.** The
+  prompt builder and the app parser read `location.reach_via`, the build loop read
+  `seed.app is not None`, the gate read the flag. All 25 committed seeds agreed, so nothing broke,
+  but a seed with `reach_via` and no `app:` block (the harvester could write one) got a wrapper
+  prompt and was then verified on the direct path, which stages no wrapper: every attempt fails,
+  each a paid call. `spec.models.is_transitive(seed)`, beside `poc_role`, reads the flag and is
+  used by the prompt builder, the parser, the gate and V_spec's wrapper lookup. `Seed` validates
+  that the other two facts agree: `reach_via` implies the flag, and the flag implies both
+  `reach_via` and an `app:` block. An `app:` block alone stays legal, because a real direct
+  application (P17 of the alignment review) is staged without being transitive; for that reason
+  `run_seed` now asks two questions, `has_app` (sandbox setup, staging the affected program) and
+  `transitive` (generate or reuse a wrapper closure). The relabelers read raw seed dicts and keep
+  their own check, which a valid seed satisfies identically.
 - **Open, with the reviewer:** builder rules versus the audit (`import numpy` raises
   `ctypes.dlopen`) are being replaced by the PoC-faithfulness work of the alignment code pass
   (`wiki/suggestions/poc-faithfulness.md` on `claude/code-pass`).

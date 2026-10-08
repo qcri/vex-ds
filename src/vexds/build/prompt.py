@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import textwrap
 
-from vexds.spec.models import POC_ROLE_CLIENT, Seed, poc_role, poc_time_limit
+from vexds.spec.models import POC_ROLE_CLIENT, Seed, is_transitive, poc_role, poc_time_limit
 from vexds.verify.probes import effect_for
 
 TARGET_APP = "app"
@@ -142,9 +142,10 @@ def _bullets(target: str, *, role: str | None = None) -> str:
 
 
 def _topology_is_transitive(seed: Seed) -> bool:
-    """P->M->L when the sink is reached through a first-party wrapper, i.e. the
-    seed declares `location.reach_via`. Empty => a single-file direct import."""
-    return bool(seed.cve.location.reach_via)
+    """P->M->L when the sink is reached through a first-party wrapper (the seed's
+    `location.transitive` flag, via `is_transitive`). Otherwise a single-file direct
+    import."""
+    return is_transitive(seed)
 
 
 def _interface(seed: Seed) -> str:
