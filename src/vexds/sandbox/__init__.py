@@ -4,7 +4,7 @@ A sandbox is a Docker image pinned to the vulnerable library version, plus a
 working directory into which the synthesized `app.py` (and, for a transitive
 seed, the wrapper package M) is staged and bind-mounted at /app; the whole
 V = V_spec /\\ V_stat /\\ V_dyn oracle runs inside a throwaway container (see
-dockersandbox.py). Docker is the only backend -- there is no host-venv path.
+sandbox/docker.py). Docker is the only backend -- there is no host-venv path.
 
 The in-container driver (`progstore.RUN_HARNESS`) constructs a `Sandbox`
 directly (backend defaults to "host") and re-enters `verify()`'s in-process
@@ -33,7 +33,7 @@ from vexds.paths import REPO_ROOT  # noqa: E402
 
 
 # ----- app-closure helpers (transitive/real-app mode) --------------------------
-# All shared by both backends (dockersandbox imports them) so the closure's
+# All shared with sandbox/docker.py (which imports them) so the closure's
 # identity -- the exact thing that keys the cache and gets asserted at build
 # time -- is defined once.
 
@@ -98,7 +98,7 @@ class Sandbox:
     venv_dir: Path          # interpreter root (/usr/local in-container); see below
     workdir: Path           # ephemeral; removed by close() / __exit__
     # Verification backend. `open_sandbox` always returns "docker": the whole
-    # oracle runs inside a per-CVE container image (dockersandbox.py) and
+    # oracle runs inside a per-CVE container image (sandbox/docker.py) and
     # `docker_image` is that image's tag, with `venv_dir` set to the workdir as a
     # harmless placeholder. The in-container driver (progstore.RUN_HARNESS)
     # constructs a Sandbox directly with the DEFAULT "host" -> `verify()` runs its
@@ -208,7 +208,7 @@ def open_sandbox(
 
     Docker is the only backend: a per-CVE (or per-app-closure) image is built/
     reused and the whole oracle runs inside a throwaway container over the
-    bind-mounted workdir (dockersandbox.py). Raises if Docker is unavailable --
+    bind-mounted workdir (sandbox/docker.py). Raises if Docker is unavailable --
     there is no host-venv fallback.
     """
     from vexds.sandbox import docker as dockersandbox

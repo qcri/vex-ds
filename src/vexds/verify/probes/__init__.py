@@ -3,7 +3,7 @@
 Replaces V_dyn's single hard-coded observable with a catalogue
 (`resources/probes.yaml`) plus a registry that resolves a seed to the probes
 that apply and the role each plays in the verdict. Design and the decisions
-behind it: wiki/suggestions/vdyn-probes.md.
+behind it: wiki/decisions/2026-09-29-vdyn-rework.md.
 """
 
 from __future__ import annotations

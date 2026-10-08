@@ -39,7 +39,7 @@ from vexds.sandbox.docker import effective_pyver, harness_base_tag
 from vexds.spec.models import Seed, VexJustification
 
 
-# In-container driver. Reuses the *actual* verify.py oracle (the base image
+# In-container driver. Reuses the *actual* `vexds.verify` oracle (the base image
 # carries the vexds package + libcst/bandit/coverage), so the replay verdict is
 # the same code path as generation-time V -- no reimplementation, no drift. The
 # only stubbed-out piece at generation time was the LLM; here nothing is stubbed.

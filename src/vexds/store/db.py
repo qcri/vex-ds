@@ -287,7 +287,7 @@ def verdict_evidence(breakdown: VerdictBreakdown) -> dict:
             "detail": breakdown.v_dyn.detail,
             # Which property broke, not just pass/fail. Additive inside the
             # existing JSON blob -- no schema change; per-probe COLUMNS are a
-            # later phase (wiki/suggestions/vdyn-probes.md).
+            # later phase.
             "probes": [p.to_dict() for p in breakdown.v_dyn.probes],
         },
         "v_stat": {

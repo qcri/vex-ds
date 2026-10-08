@@ -20,7 +20,7 @@ being observed is closed before it is read, so no late straggler can land
 between the two and flip a verdict non-deterministically.
 
 A probe must NOT deliver the exploit and must NOT launch the app: that is the
-deliver region, owned by wiki/suggestions/poc-form.md. A probe observes.
+deliver region (`dyn._run_poc_client`, `dyn._run_poc_payload`). A probe observes.
 
 `ctx` is a single mutable ProbeContext. The fields a probe may read at
 `prepare` time are the static ones (seed, spec, sandbox, workdir, nonce); the

@@ -177,7 +177,7 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None) -> dict:
 def blame(v) -> str:
     """Which target to regenerate after a rejected affected verdict.
 
-    wiki/suggestions/synth-targets.md §E. The PoC is at fault only when the app
+    The PoC is at fault only when the app
     is demonstrably sound -- it calls the sink (V_spec), is statically seen to
     reach it (V_stat, when required), and ran -- yet no effect was observed.
     Anything else is the app's: it never started, it lacks the call, or the effect
