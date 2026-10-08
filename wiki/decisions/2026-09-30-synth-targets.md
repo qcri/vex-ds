@@ -221,7 +221,8 @@ Recorded so they can be reviewed and reversed. None changes a decision above.
   writes the input into the app before launch, so a client script cannot deliver it. It raises
   `NotImplementedError` rather than produce a script that cannot work. None of the 20 seeds is
   affected; two test-fixture seeds are.
-- **`--reuse-app`** takes the frozen `shared/poc.py`, or an older dataset's `shared/poc.txt`.
+- **`--reuse-app`** takes the frozen `shared/poc.py`. (It used to accept an older dataset's
+  `shared/poc.txt` too; that path was removed in phase C, see the plan table below.)
   Both targets are recorded as `reused`, naming the dataset.
 - **A synthesized PoC is checked as Python** (`ast.parse`) and a wrapper may not redefine
   `app.py`; an unusable response counts as a failed attempt, not a crash.
@@ -469,6 +470,42 @@ All points were checked against the code before fixing.
 - **The committed `paper10*` datasets cannot be replayed** on the new code (decision 13). They
   replay from `main` before PR #33 (`05e1120`); the 3-seed rebuild after the alignment merges
   replaces them.
+
+### Round 2 of the review (Mohannad, on `a27821e`)
+
+- **A Docker failure is infrastructure, not the app's fault.** `run_verify_container` does not
+  raise on a run timeout, empty output or a missing verdict; it returns `{"docker_error": ...}`,
+  which `_verify_docker` turned into a failed verdict that `blame()` sent to the app, so the loop
+  regenerated the app (his repro: 10 model calls, 5 launches). That verdict now carries
+  `VerdictBreakdown.infra_error`, and the retry helper treats it like a raised error: the same
+  pair once more, then the seed stops. An out-of-memory kill (exit 137) stays the program's
+  fault and is blamed as before.
+- **The PoC's trace is cleared at the start of every `v_dyn` run.** `_audit_env` did it, but a
+  client with no `poc.py` returns before reaching it, so the previous program's clean trace read
+  as `measured` for a script that never ran. A Docker test pins it.
+- **`vexds replay` refuses a program built before the rework** (`shared/poc.txt` and no
+  `shared/poc.py`) and names commit `05e1120`; `paper/README.md` says the same.
+- Text: `--reuse-app` no longer mentions `poc.txt`; the `two_call_loop` docstring says the
+  attempt counts are not comparable with the old runs; `reused_from` records
+  `<dataset>/<seed_id>/synth/code` outside the checkout instead of just `code`.
+- **A not_affected verdict now requires that the attack was delivered** (the `poc_delivered`
+  probe, liveness role). Before, `_probe_verdict` checked only that the app ran and that no
+  required probe fired, so a PoC that raised on its first line, posted to a dead port, or did
+  not exist confirmed every not_affected mutant; on `main` the harness itself delivered the same
+  body to every mutant, so this was new with a model-written PoC. Affected verdicts do not read
+  liveness (the effect proves delivery). Client: the kernel's accepted-connection counter
+  (`PassiveOpens` in `/proc/net/snmp`, per network namespace) rose while the client ran; V_dyn
+  reads it after its own readiness check, which also connects to the app's port. Builder: the
+  payload it printed was non-empty (`poc.build.json`, status `ok`). Not used: a clean exit
+  (against a correct mutant the app may answer 500 and the PoC may rightly exit non-zero); the
+  PoC's own `socket.connect` audit event (it fires before the connection succeeds, so it
+  proves an attempt); the connection table (`/proc/net/tcp`), because a client that closes
+  without reading the response, as `urllib` does, ends the connection with a reset and leaves
+  no entry. Docker tests cover the reviewer's three PoCs (raises on line 1, dead port, no
+  `poc.py`), the builder equivalents, and the working client.
+- **Open, with the reviewer:** builder rules versus the audit (`import numpy` raises
+  `ctypes.dlopen`) are being replaced by the PoC-faithfulness work of the alignment code pass
+  (`wiki/suggestions/poc-faithfulness.md` on `claude/code-pass`).
 
 ## Plan and status
 

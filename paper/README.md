@@ -17,3 +17,13 @@ Rules:
   add `paper/latex/` to `.gitignore`. The previous repo used this pattern under `Paper/`.
 - Paper-related reasoning, reviewer notes and claim-to-evidence mappings go in the wiki
   (`wiki/`), not here.
+
+## Replaying the committed datasets
+
+`datasets/paper10/` and `datasets/paper10-direct/` were built before the V_dyn rework (PR #33):
+each program stores its exploit as `shared/poc.txt`, which the current code no longer reads.
+`vexds replay` refuses them. Until the step-10 rebuild replaces them, **replay them with the
+code at commit `05e1120`** (`git worktree add ../pre-rework 05e1120`), and cite that commit
+for any number taken from these datasets (see decision 21 in
+`wiki/decisions/2026-09-30-synth-targets.md`).
+

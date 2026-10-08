@@ -60,6 +60,7 @@ from vexds.verify.probes.generic import (
     AppStartedProbe,
     LibraryReachProbe,
     PocClientProbe,
+    PocDeliveredProbe,
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port
 
@@ -80,7 +81,7 @@ BASELINE_ROLE = ROLE_SUPPORTING
 CHECKS: dict[str, type[Probe]] = {
     cls.check_key: cls
     for cls in (FileExistsProbe, DirNewFileProbe, CanaryHttpHitProbe, AppStartedProbe,
-                LibraryReachProbe, PocClientProbe, AppAuditProbe)
+                LibraryReachProbe, PocClientProbe, PocDeliveredProbe, AppAuditProbe)
 }
 
 
@@ -145,6 +146,10 @@ def _select(seed) -> list[tuple[str, str]]:
         ROLE_ATTRIBUTION if spec.require_library_reach else ROLE_SUPPORTING,
     ))
     out.append(("runnable", ROLE_LIVENESS))
+    # The attack must have reached the app, or "no effect" on a not_affected
+    # program only says nobody attacked it (PR #33 review). Liveness: the
+    # not_affected verdict needs it; the affected verdict never reads liveness.
+    out.append(("poc_delivered", ROLE_LIVENESS))
     # The PoC must have stayed a client (decision 16). Decisive on the affected
     # direction only. To make it recorded-only instead, change this one role.
     out.append(("poc_client", ROLE_ATTRIBUTION))

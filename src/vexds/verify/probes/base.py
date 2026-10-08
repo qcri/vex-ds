@@ -146,6 +146,10 @@ class ProbeContext:
     server_exit_code: int | None = None
     #: The raw _vexds_trace.json, or {} when the runner never emitted one.
     trace: dict = field(default_factory=dict)
+    #: http only: how many TCP connections a listener accepted while the PoC client
+    #: ran, or None when V_dyn never observed it (a CLI transport, or the counter was
+    #: unreadable). Read by `poc_delivered`.
+    poc_connections: int | None = None
 
     def workdir_text(self, name: str) -> str:
         """Read a file the deliver region left in the workdir (poc.stdout,

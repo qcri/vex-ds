@@ -10,6 +10,7 @@ into `_vexds_trace.json`, so they add no instrumentation.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from vexds.verify.probes.base import Probe, ProbeContext, ProbeResult
 
@@ -176,3 +177,70 @@ class AppAuditProbe(Probe):
             by_event=by_event,
             events=events[:20],
         )
+
+
+# ---------------------------------------------------------------------------
+# poc_delivered: did the PoC's input actually reach the app?
+# ---------------------------------------------------------------------------
+
+#: Where V_dyn records a payload builder's run (`dyn.POC_BUILD_STATUS`).
+_BUILD_STATUS_FILE = "poc.build.json"
+
+
+def tcp_passive_opens(net_dir: str = "/proc/net") -> int | None:
+    """How many TCP connections listeners in this network namespace have accepted
+    so far, from the kernel's own counter (`PassiveOpens` in /proc/net/snmp), or
+    None when it cannot be read.
+
+    V_dyn reads it before and after the PoC client runs; a difference means
+    something reached a listener (in the sandbox, the app's) during that window.
+    It is a counter on purpose. Reading the connection table afterwards is not
+    reliable: a client that closes without reading the response, as urllib does,
+    ends the connection with a reset and leaves no entry behind. A connection
+    that was refused, or that the PoC never opened, does not move the counter.
+    The sandbox container has its own network namespace, so nothing else counts."""
+    try:
+        rows = [ln.split() for ln in (Path(net_dir) / "snmp").read_text().splitlines()
+                if ln.startswith("Tcp:")]
+        return int(dict(zip(rows[0][1:], rows[1][1:]))["PassiveOpens"])
+    except (OSError, IndexError, KeyError, ValueError):
+        return None
+
+
+class PocDeliveredProbe(Probe):
+    """`poc_delivered`: the PoC's input reached the app.
+
+    http: a listener accepted a TCP connection while the PoC client ran
+    (`ctx.poc_connections`, the change in the kernel's accepted-connection counter
+    between V_dyn's readiness check and the end of the client). A connection the
+    PoC merely attempted, to a dead port or before the app listened, does not count.
+    CLI: the payload builder printed a non-empty payload, which V_dyn then placed
+    into the app (V_dyn's `poc.build.json`: status `ok`).
+
+    LIVENESS role, like `runnable`: a not_affected verdict needs it, because "no
+    effect" only means something when the attack was delivered. Before this probe a
+    PoC that crashed on its first line, posted to the wrong port, or did not exist
+    confirmed every not_affected mutant (PR #33 review). The affected verdict does
+    not read liveness: the effect itself proves delivery.
+
+    It does NOT ask whether the script exited cleanly. Against a correct
+    not_affected mutant the app may answer 500 and the PoC may rightly exit 1.
+    `measured=False` when there is nothing to read; that can only reject.
+    """
+
+    check_key = "poc_delivered"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        if ctx.is_http:
+            seen = ctx.poc_connections
+            return self.result(
+                bool(seen), measured=seen is not None, transport="http",
+                accepted_connections=seen)
+        try:
+            info = json.loads(ctx.workdir_text(_BUILD_STATUS_FILE) or "{}")
+        except ValueError:
+            info = {}
+        status, size = info.get("status"), int(info.get("bytes") or 0)
+        return self.result(
+            status == "ok" and size > 0, measured=bool(info), transport="cli",
+            builder_status=status, payload_bytes=size)

@@ -31,6 +31,12 @@ class VerdictBreakdown:
     # a file-mediated sink where static in-process taint is provably blind, so
     # admission rests on V_spec ∧ V_dyn and V_stat is recorded but not gating.
     v_stat_required: bool = True
+    # Set when the verdict is NOT a judgement of the program but a failure of the
+    # machinery that should have judged it (the container timed out, printed no
+    # verdict, or could not run). Such a verdict says nothing about the app or the
+    # PoC, so the retry loop retries the same pair and never regenerates either
+    # (PR #33 review). None for every real verdict.
+    infra_error: str | None = None
 
     @property
     def admitted(self) -> bool:
@@ -119,11 +125,19 @@ def _verify_docker(
                 duration_s=0.0, detail=detail,
             ),
             v_stat_required=(seed.verification.v_stat.mode == "hard"),
+            infra_error=None if _is_oom_kill(v) else detail[:200],
         )
         return fail
 
     return breakdown_from_container(
         v, rule=rule, v_stat_required=(seed.verification.v_stat.mode == "hard"))
+
+
+def _is_oom_kill(v: dict) -> bool:
+    """The container was killed for memory (exit 137 = SIGKILL). That is the
+    program's doing -- an app that eats the container's memory -- so it stays a
+    real, blameable failure instead of an infrastructure error."""
+    return v.get("exit_code") == 137
 
 
 def breakdown_from_container(

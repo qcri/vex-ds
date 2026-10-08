@@ -29,6 +29,7 @@ from vexds.verify.probes import (
     ProbeContext,
     ProbeResult,
     poc_forbidden_ports,
+    tcp_passive_opens,
     probes_for,
 )
 
@@ -791,6 +792,16 @@ def v_dyn(
     runner_path.write_text(_COVERAGE_RUNNER)
 
     is_http = poc_role(seed) == POC_ROLE_CLIENT
+    # The PoC's trace from a previous program in this sandbox must not be read as
+    # this run's (PR #33 review). `_audit_env` removes it, but a client run with no
+    # poc.py returns before reaching it, so the last program's clean trace would
+    # read as `measured` for a script that never ran. Clear it for every run, and
+    # the payload builder's status with it (`poc_delivered` reads that one).
+    for stale in (POC_TRACE_FILE, _capture_name(POC_BUILD_STATUS, benign)):
+        try:
+            (sandbox.workdir / stale).unlink(missing_ok=True)
+        except OSError:
+            pass
     # Fresh per run, handed to the PoC client in VEXDS_NONCE so a script can
     # embed it in the payload it builds. Nothing reads it back yet; it is the
     # plumbing a probe needs to tell THIS run's effect from a stale marker.
@@ -910,7 +921,14 @@ def v_dyn(
         # A CLI payload builder already ran, BEFORE launch, above. Only an http
         # client runs here, after launch (and nothing runs without a script).
         if not builder_ran:
+            # What reached a listener, for `poc_delivered`: connections accepted while
+            # the client ran. The "before" reading comes AFTER V_dyn's own readiness
+            # check above, which also connects to the app's port.
+            before = tcp_passive_opens() if is_http else None
             _run_poc_client(sandbox, seed, port_up=bool(port_up), nonce=nonce, benign=benign)
+            after = tcp_passive_opens() if before is not None else None
+            if before is not None and after is not None:
+                ctx.poc_connections = after - before
 
         # Give the trace a moment to land, then end the run.
         try:

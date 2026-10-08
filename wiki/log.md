@@ -165,4 +165,11 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-07] code | code pass: F2 PoC role in sample.json, F3 argv/env coverage | claude
 - F2: `poc.role` and `poc.transport` in `sample.json`. F3: argv and env fixture seeds plus 4 Docker tests, all passing. Offline suite 765 passed, 2 failed (the known `test_harvest.py` pair).
+## [2026-10-07] fix | synth-targets: PR #33 review round 2 | claude
+- Decision 21, round 2: a Docker failure verdict carries `infra_error` and is retried then stops the seed (no app regeneration; OOM stays the app's); the PoC trace is cleared at the start of every `v_dyn` run; `vexds replay` refuses pre-rework programs and names `05e1120`; `paper/README.md` pins it; `reused_from` keeps the dataset name; two text fixes.
+- Open: delivery proof for not_affected verdicts (liveness probe with an arrival signal), not implemented. Offline suite 678 passed.
+
+## [2026-10-07] fix | synth-targets: not_affected requires delivery (`poc_delivered`) | claude
+- New liveness probe `poc_delivered` (decision 21, round 2): http = the accepted-TCP-connection counter rose while the client ran; CLI = the builder printed a payload. Closes the last blocker of the PR #33 round-2 review (a PoC that raised, posted to a dead port or did not exist confirmed every not_affected mutant).
+- Found while testing: reading the connection table after the run misses connections the client resets (urllib closes without reading the body); a counter does not. Offline suite 719 passed.
 

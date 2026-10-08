@@ -88,6 +88,23 @@ probes:
       transport-agnostic once app.launch exists, which is blocked on the frozen
       seed schema.
 
+  poc_delivered:
+    family: liveness
+    observes: network
+    check: poc_delivered
+    description: >
+      The PoC's input reached the app. A not_affected verdict means "no effect", which
+      says nothing if nobody attacked the program: a PoC that crashed on its first
+      line, posted to a dead port or did not exist used to confirm every mutant.
+      http: a listener accepted a TCP connection while the PoC client ran (the change
+      in the kernel's accepted-connection counter, so it holds whatever the app and
+      the PoC are written with, and a connection the client later resets still
+      counts; an attempt that was refused does not). CLI: the
+      payload builder printed a non-empty payload. Liveness role, like runnable: the
+      not_affected verdict needs it, the affected verdict never reads it (the effect
+      proves delivery). A clean exit is deliberately NOT required: against a correct
+      mutant the app may answer 500 and the PoC may rightly exit non-zero.
+
   library_reach:
     family: attribution
     observes: coverage
