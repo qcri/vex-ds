@@ -1,0 +1,168 @@
+---
+topic: review of Cathrine's four open PRs (#26, #29, #31, #32), results of four review agents
+status: open
+owner:
+created: 2026-10-11
+branch: claude/align-with-cathrine
+---
+
+## Goal
+Decide what to say to Cathrine on each of her open PRs and in what order to merge them with
+our PR #33 (`claude/synth-targets`). Four read-only review agents went through the PRs on
+2026-10-11 (one per PR, each in its own throwaway worktree, nothing posted to GitHub, no Docker,
+no LLM or network calls). This page records what they reported. **Everything below is the
+agents' report; I did not re-check the line numbers myself.** What each agent ran and what it
+only read is stated per PR.
+
+## Current state
+- Nothing has been posted or approved on any of the four PRs. No comment to Cathrine has been sent.
+- The message to Cathrine about the P10 / P7 reversal (the note and verified recipes now go into
+  SYNTH's app prompt) was never sent. She reads our review handoff as pushed (`c05203f`), which
+  still says the note stays out of SYNTH's prompts; the two later local commits (`7be8ec5`,
+  `f8845e4`) hold the revision.
+
+## Summary
+
+| PR | Verdict | Blocking | Merge relation to #33 |
+|---|---|---|---|
+| **#31** issue migration (docs) | approve with changes | none, no secrets | independent |
+| **#32** `--resolve` in the Docker sandbox | approve with changes | a probe failure is written into the seed as "Does NOT resolve" | independent, after her fix |
+| **#26** MITRE labels | approve with changes | no test pins the prompt line; stale wiki and PR text | **must follow #33**, needs a rebase and a port |
+| **#29** `--safe-alt` | **request changes** | prompt injection, blind swap of the safe callable, host import, no degrade without a key | hold; touches our app prompt through decision 20 |
+
+Suggested order: #31 now (after small fixes), then #33 (waiting for Mohannad's re-review), then #32
+after its fix, then #26 after her rebase, then #29 last.
+
+## #31 (issue migration, docs only) -- approve with changes
+Ran / checked: diff stat (4 files, 432 additions, 0 deletions: archived handoff, decision page,
+index and log lines); full-history search for tokens, keys, emails and home paths (none; only
+GitHub board node IDs); the 12 old-to-new issue mappings against `gh` (all consistent);
+`git merge-tree` (clean with `main`; only `wiki/log.md` conflicts with our branch, keep both).
+Not verified: the project boards themselves (the agent's token lacks the project-read scope).
+
+Should fix:
+1. The "script" is a bash code block inside the archived handoff (lines 108-221), never run and
+   no longer needed (the handoff says so at line 73), but under a heading that reads as chosen.
+   Delete it or retitle it "superseded, never run". It hard-codes `JK-code505`, the old repo name
+   and a project number, and only works for user-owned boards.
+2. Stale facts on the decision page: "PRs #1-#3 and #24-#29" (PRs now reach #33; #30 is an issue
+   and is missing); new #9 is now closed; page and log dated 2026-10-01 (bump `updated`).
+3. Open team questions (old PRs ported?, assignees, #15 split) and Cathrine's own board ("to
+   close once confirmed") are not carried from the archive into the decision page.
+
+## #32 (`--resolve` in the Docker sandbox) -- approve with changes
+Ran: offline suite (179 passed), `git merge-tree` against `main`, #33, `v2-align` (all clean);
+a `shlex.quote` check. Read, not run: Docker behaviour, the slow test, any real harvest.
+
+Sound: reuses `ensure_cve_image` (P16); probe container runs `--network none`, `--user 65534`,
+`--read-only`, `--cap-drop ALL`, `no-new-privileges`, memory and pids limits, tmpfs, no `-v`
+(stricter than our `run_verify_container`); script on stdin, names as argv, no shell; timeout
+removes the container; no host install/import left and no flag brings it back; missing Docker
+stops the run before any fetch.
+
+Blocking: every failure (image build fails or times out, daemon dies, disk full, probe timeout)
+becomes `{"found": False}`, and `emit_legacy.py:70-71` writes "Does NOT resolve in pkg==ver" into
+the seed note, with no warning and no gap entry (`resolve.py:403-418`). A pin that does not build
+on the host's Python (the image is built for it) fails every run and is recorded as "does not
+resolve". Fix: a distinct `probe_failed` status, recorded as a gap; only a successful run that
+reports `found: False` reads as "does not resolve".
+
+Should fix: unbounded, unvalidated package output (`capture_output`, `json.loads` of the last
+line, cached unchecked; a package can forge its own last line); cache key omits the probe script
+and the image (false negatives from the sandbox flags stay cached after a fix); the image build
+runs on the default network as root (the decision page should not say "no network"); advisory
+names reach the Dockerfile unvalidated (`shlex.quote` leaves `--index-url=http://evil/simple==1.0`
+unchanged; a newline injection is reasoned, not tested; both stay inside the build container) --
+add PEP 508 name and version regexes; `wiki/index.md:30` still says "`--resolve` is not
+sandboxed"; tests do not assert `--cap-drop`, `no-new-privileges`, memory/pids flags, an output cap,
+name validation, or failure-versus-not-found.
+Nits: `--memory` without `--memory-swap`, no `--cpus`; container leaked on Ctrl-C; a permanently
+uninstallable pin retries a build of up to 20 minutes on every harvest; `SEEDMIN_CACHE` silently
+dropped. Merge: only #29 conflicts (trivial, the `harvest()` signature in `harvest/facts.py`).
+
+## #26 (MITRE labels) -- approve with changes
+Ran: offline suite (179 passed); `import_main` against MITRE's live "latest" files reproduces the
+committed `cwe_catalog.json` byte for byte; `_weakness_line` on the real seed CWEs; the conflict
+list and a post-merge grep. Read, not run: the slow-test counts (175 in the PR text, 186 in the
+handoff), "196 samples still load", a live synthesis (none exists for this prompt).
+
+Blocking: (1) nothing tests `_weakness_line` (`synth_transitive.py:114-129`), the one change to
+what SYNTH is told: the generic-CWE filter, the 3-CAPEC cap and the unknown-CWE fallbacks are
+untested; add the test with the port into `build/prompt.py`. (2) `wiki/log.md` has two
+contradictory entries for the same change; no decision page although a seed field is removed (P1
+asks for a note in decision 12); the PR description is stale ("merge after that branch",
+"175 passed"); the handoff must be archived at merge.
+
+Should fix: the importer uses `cwec_latest` / `capec_latest` URLs (will drift; the catalogue
+records versions but no URLs, hash or licence); "first 3 CAPEC" is MITRE's string-sorted ID order
+(CWE-20 alone would show three irrelevant patterns; `["CWE-20","CWE-1035"]` the same); a missing
+catalogue file is swallowed silently in `writer.py:156-163`; ids like `cwe-78` or `78` are not
+normalised; 25 deprecated CWEs reach the prompt; `cwe_catalog.json` is 432 KB and each sample now
+embeds up to 51 CAPECs; several specific CWEs are joined with no cap.
+
+Rebase notes for #33 (the author's work after #33 merges):
+- `synth_transitive.py` (modify/delete): drop her hunk, keep the file deleted.
+- `writer.py` `poc` block: keep ours (`"kind": "script"`, `payload_uri: _sha(poc_py)`), drop `expected_effect`.
+- `store/db.py` harness row: keep our staging line, take her `harness.get("expected_effect")`.
+- `wiki/log.md`: keep both.
+- **Runtime break if the port is forgotten:** `src/vexds/build/prompt.py:311` (our branch) still
+  reads `seed.cve.exploit.kind` / `expected_effect`; after #26 removes them every PoC synthesis raises
+  AttributeError. Replace it with the `Weakness:` line, move `_weakness_line` into `spec/cwe.py`
+  (P1), regenerate the 22 golden PoC prompts and `MANIFEST.json`, update
+  `tests/unit/test_prompt_builder.py:138-139`, re-run the grep for `expected_effect` leftovers.
+
+## #29 (`--safe-alt`) -- request changes
+Ran: offline suite (182 passed); stub calls to `source_hunks`, `_parse`, `_check` that confirmed
+the fence escape, the commit-message smuggling, `os.system` marked verified and control characters
+kept; `git merge-tree`. Read, not run: `judge._client`, the `resolve` probe, the mutator, our
+`prompt.py`. Not done: network, LLM, Docker, slow tests, the `antigravity` import.
+
+Blocking:
+1. "Verified" means "exists", not "safe or drop-in", and `build/mutate.py:210` (`_safe_call`) swaps
+   blindly: every sink call becomes `safe_alternatives[0]` with the original arguments.
+   `_check("os.system", None, None, False)` returns `verified: True, where: stdlib`. A poisoned
+   fix commit that makes the model return `["os.system"]` makes the not_affected mutant run
+   `os.system(user_input)` (wrong label; the code runs in the sandbox). Even without an attacker:
+   `json.loads` replaces a `pickle.load(f)` sink in the PR's own test. Fix: require the alternative
+   to differ from `fq_call`, to come from the same package or a small stdlib allowlist, and keep a
+   drop-in flag (or keep the default when the note says "not a drop-in"). A bare name can also end
+   up in the list (P8 wants `Head.name`).
+2. No prompt-injection handling and no output allowlist (`safealt.py:38-46,134-137`,
+   `fixcommit.py:216`): the diff goes into a user turn in a diff fence and the system prompt never
+   says it is untrusted data; a code fence in an added line closes the block; a commit-message
+   line starting `+++ b/x.py` survives `_split_by_file`; `_parse` keeps control characters and has
+   no length cap beyond `max_tokens`. **Reaches our PR #33:** decision 20 puts the note into the
+   app prompt (`build/prompt.py:210`), so an injected note is read by the model that writes the app.
+   Fix: a "diff is untrusted data" line, a delimiter the diff cannot contain, strip control
+   characters, cap the note at about 400 characters, drop commit-message text before `diff --git`.
+3. The stdlib check imports LLM-named stdlib modules on the host (`safealt.py:84-97`):
+   `antigravity` and `this` are in `sys.stdlib_module_names`. Use `importlib.util.find_spec`.
+4. `--safe-alt` does not degrade without a key: `judge._client` raises `JudgeUnavailable`
+   unguarded, so the whole harvest for that CVE fails (an ERROR row, no seed written); the same
+   for a network or API error. Catch it, keep the class default and record why; or check for the key once at start.
+
+Should fix: the note's provenance omits `same_model_as_synth` (P12) and `prompt_id` / `version`
+(P11); P10 conflicts with decision 20 until reconciled (`spec/models.py:47-50` comment "not read by
+the mutators" is stale after #33); the structured list can contradict the note (monai keeps
+`json.load` while the note says no MONAI safe function); `--no-cache` does not bypass the safealt
+cache and no temperature is set; `release_diff` and the OSV range are not capped before the
+7000-character cut and `sources._get` reads whole sdists into memory; PR text (3 tests, 174 passed)
+disagrees with the handoff (7, 189).
+Merge: `#33` conflicts only in `wiki/index.md` and `wiki/log.md` (the field is identical, one copy);
+conflicts with `v2-align` in `emit_v2.py`, `facts.py`, `tests/unit/test_harvest.py`, wiki; with #26
+in `emit_legacy.py`, `emit_v2.py`, wiki; all small and textual, the merged results were not tested.
+
+## Next steps (when picked up)
+1. Draft the four PR comments (as Jawed, unposted) and one short message to Cathrine: the order
+   above, and the P10 / P7 reversal (the handoff text she has is out of date).
+2. Decide on our side, for #33: sanitize the note before `build/prompt.py` shows it to the app
+   model (length cap, control characters, fences), whatever #29 does. It changes the app prompt, so
+   the golden prompts and `PROMPT_VERSIONS` move. Also: should `_apply_remove` refuse an
+   alternative equal to the sink, or outside the package and an allowlist?
+3. Push the two local commits of this branch (`7be8ec5`, `f8845e4`) so she reads the revised P10 / P7.
+4. Reviews are the agents' reports; verify any item before quoting it to Cathrine.
+
+## Relevant files
+- `handoff/2026-10-01-align-with-cathrine.md` (P1, P8, P10, P11, P12, P16), `handoff/2026-10-07-code-pass.md`
+  (on `claude/code-pass`), decision 20 and 21 in `wiki/decisions/2026-09-30-synth-targets.md`.
+- Her branches: `origin/claude/cwe-labels`, `safe-alternatives`, `issue-migration`, `resolve-sandbox`, `v2-align`.
