@@ -1,0 +1,218 @@
+"""Load resources/probes.yaml and resolve a seed to the probes that apply.
+
+Two layers, kept apart on purpose:
+
+* **The catalogue** -- `resources/probes.yaml` -- names every probe that
+  exists, its CIAA family, what it observes, and which Python class implements
+  it. It ships versioned with the code because it defines the oracle, exactly
+  like `xi_cwe.yaml` and `cwe_categories.yaml` beside it.
+
+* **The selection** -- `probes_for(seed)` -- decides which of them apply to one
+  seed and in what role.
+
+## How selection works in this phase, and why
+
+The original design proposed CWE profiles as
+the primary mechanism with a per-seed list as an override. That is inverted
+here: explicit per-seed selection is primary and CWE profiles are a later
+defaulting layer. It keeps the "is the profile key CWE, category or exploit
+kind?" question open instead of letting it block, and it makes parity provable
+rather than argued -- every seed states exactly the probe it already had.
+
+But `spec/models.py` is frozen while the seed YAML is split into app/poc/
+verifier files, so there is nowhere to put an explicit list yet. Until then
+the selection is DERIVED from the field that already encodes it:
+
+    verification.v_dyn.witness: filesystem   -> fs_region         (required)
+                                             -> fs_marker         (supporting)
+    verification.v_dyn.witness: ssrf_canary  -> ssrf_canary_hit   (required)
+    verification.v_dyn.require_library_reach -> library_reach     (attribution)
+    always                                   -> runnable          (liveness)
+                                             -> library_reach     (supporting)
+
+The filesystem row changed on 2026-09-30 (wiki/decisions/2026-09-30-synth-
+targets.md, decision 5): the required check is now a dedicated watched
+directory, and the old named marker is recorded only. Programs whose PoC still
+writes the old marker are therefore no longer admitted; that was accepted
+(decision 13). `_select` below is the ONE function the seed-file split has to touch: when
+`verification.v_dyn.probes` lands, read it there and fall back to the witness
+map for seeds that have not been migrated.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Iterable
+
+import yaml
+
+from vexds.paths import RESOURCES
+from vexds.verify.probes.base import (
+    ROLE_ATTRIBUTION,
+    ROLE_LIVENESS,
+    ROLE_REQUIRED,
+    ROLE_SUPPORTING,
+    Probe,
+)
+from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe
+from vexds.verify.probes.generic import (
+    AppAuditProbe,
+    AppStartedProbe,
+    LibraryReachProbe,
+    PocClientProbe,
+    PocDeliveredProbe,
+)
+from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port
+
+CATALOGUE_FILE = "probes.yaml"
+
+#: The benign-baseline reading (decision 18 of wiki/decisions/2026-09-30-synth-targets.md).
+#: Not a probe CLASS: it is derived from a SECOND V_dyn run of the same PoC with
+#: `--benign` (dyn.v_dyn_baselined), so it has no catalogue entry and is not in
+#: `_select`. Its role lives here. RECORDED ONLY to start (`supporting`): flip it to
+#: ROLE_ATTRIBUTION to make it decisive on the affected direction -- `v_dyn_baselined`
+#: recomputes the verdict, so that one line is the whole switch.
+#: The probe that proves the PoC's input reached the app (PR #33 review). A liveness
+#: probe: the not_affected verdict needs it. It is NOT part of `VDynResult.runnable`.
+DELIVERY_PROBE = "poc_delivered"
+BASELINE_PROBE = "benign_baseline"
+BASELINE_ROLE = ROLE_SUPPORTING
+
+#: `check:` in the catalogue -> the class that implements it. A catalogue entry
+#: naming an unknown check is skipped rather than fatal, so a newer data file
+#: does not break an older interpreter.
+CHECKS: dict[str, type[Probe]] = {
+    cls.check_key: cls
+    for cls in (FileExistsProbe, DirNewFileProbe, CanaryHttpHitProbe, AppStartedProbe,
+                LibraryReachProbe, PocClientProbe, PocDeliveredProbe, AppAuditProbe)
+}
+
+
+class ProbeCatalogueError(ValueError):
+    """The catalogue is missing or malformed. Raised only for a seed whose
+    probes cannot be resolved at all -- V_dyn has no oracle then, and failing
+    loudly beats silently verifying nothing."""
+
+
+@lru_cache(maxsize=1)
+def load_catalogue() -> dict:
+    """Parse resources/probes.yaml. Cached; raises if the file is absent,
+    because without it V_dyn has no observable at all."""
+    path = RESOURCES / CATALOGUE_FILE
+    if not path.is_file():
+        raise ProbeCatalogueError(f"probe catalogue not found at {path}")
+    data = yaml.safe_load(path.read_text()) or {}
+    if not isinstance(data, dict) or not data.get("probes"):
+        raise ProbeCatalogueError(f"{path} has no `probes:` section")
+    return data
+
+
+def _build(name: str, role: str) -> Probe | None:
+    entry = (load_catalogue().get("probes") or {}).get(name)
+    if not isinstance(entry, dict):
+        raise ProbeCatalogueError(f"unknown probe {name!r} in {CATALOGUE_FILE}")
+    cls = CHECKS.get(entry.get("check", ""))
+    if cls is None:
+        return None
+    return cls(
+        name=name,
+        family=str(entry.get("family", "")),
+        role=role,
+        params=dict(entry.get("params") or {}),
+        observes=str(entry.get("observes", "")),
+    )
+
+
+def _select(seed) -> list[tuple[str, str]]:
+    """(probe name, role) for one seed, most decisive first.
+
+    THE seam for the seed-file split; see the module docstring. Everything
+    above this line is generic machinery, everything below it is the
+    witness-derived mapping that keeps this phase a pure refactor.
+    """
+    spec = seed.verification.v_dyn
+    witness_map = load_catalogue().get("witness_probes") or {}
+    witness_probe = witness_map.get(spec.witness)
+    if witness_probe is None:
+        raise ProbeCatalogueError(
+            f"no probe mapped for witness {spec.witness!r} in {CATALOGUE_FILE}"
+        )
+
+    out: list[tuple[str, str]] = [(witness_probe, ROLE_REQUIRED)]
+    for name in (load_catalogue().get("witness_supporting") or {}).get(spec.witness, []):
+        out.append((name, ROLE_SUPPORTING))
+    # library_reach is always recorded; it only becomes decisive (and only for
+    # the affected direction) when the seed opts in. A not_affected mutant is
+    # EXPECTED to break the library path, so it must never be required there.
+    out.append((
+        "library_reach",
+        ROLE_ATTRIBUTION if spec.require_library_reach else ROLE_SUPPORTING,
+    ))
+    out.append(("runnable", ROLE_LIVENESS))
+    # The attack must have reached the app, or "no effect" on a not_affected
+    # program only says nobody attacked it (PR #33 review). Liveness: the
+    # not_affected verdict needs it; the affected verdict never reads liveness.
+    out.append((DELIVERY_PROBE, ROLE_LIVENESS))
+    # The PoC must have stayed a client (decision 16). Decisive on the affected
+    # direction only. To make it recorded-only instead, change this one role.
+    out.append(("poc_client", ROLE_ATTRIBUTION))
+    # What the app itself did (spawn, exec, unpickle, connect). Diagnostics only:
+    # supporting probes never decide, so admissions cannot move.
+    out.append(("app_audit", ROLE_SUPPORTING))
+    return out
+
+
+def effect_for(seed) -> str:
+    """The effect line for this seed's required probe, filled in, for the synth
+    prompt. It states the effect's target and never how the check works
+    (decision 8). Raises if the required probe declares no `effect:`, because a
+    prompt with no stated effect cannot be satisfied."""
+    name = next(n for n, role in _select(seed) if role == ROLE_REQUIRED)
+    entry = (load_catalogue().get("probes") or {}).get(name) or {}
+    text = entry.get("effect")
+    if not text:
+        raise ProbeCatalogueError(f"required probe {name!r} declares no `effect:`")
+    params = entry.get("params") or {}
+    spec = seed.verification.v_dyn
+    values = {
+        "watch_dir": str(params.get("watch_dir", "")).rstrip("/"),
+        "canary_port": canary_port(spec, params) if entry.get("check") == "canary_http_hit" else "",
+    }
+    return " ".join(str(text).split()).format(**values)
+
+
+def poc_forbidden_ports(seed) -> list[int]:
+    """Ports the PoC itself must never connect to: the SSRF canary's.
+
+    The canary records ANY request, and the PoC is told its URL (the effect line).
+    A PoC that fetched it directly would satisfy the required probe with no SSRF
+    in the app, so the PoC audit flags a connection to it (PR #33 review). The
+    PoC may still connect anywhere else, the app's own port included."""
+    cat = load_catalogue().get("probes") or {}
+    ports: list[int] = []
+    for name, _role in _select(seed):
+        entry = cat.get(name) or {}
+        if entry.get("check") == "canary_http_hit":
+            ports.append(canary_port(seed.verification.v_dyn, entry.get("params") or {}))
+    return ports
+
+
+def probes_for(seed) -> list[Probe]:
+    """Instantiate this seed's probes. One fresh instance per call: a probe may
+    hold live state between prepare and stop (the canary's server handle), so
+    instances must never be shared across runs."""
+    built = [_build(name, role) for name, role in _select(seed)]
+    probes = [p for p in built if p is not None]
+    if not any(p.role == ROLE_REQUIRED for p in probes):
+        raise ProbeCatalogueError(
+            f"seed {seed.seed_id!r} resolved to no required probe; V_dyn would "
+            f"admit anything"
+        )
+    return probes
+
+
+def describe(names: Iterable[str] | None = None) -> list[dict]:
+    """The catalogue as plain rows, for a future `vexds probes list`."""
+    cat = load_catalogue().get("probes") or {}
+    keys = list(names) if names is not None else list(cat)
+    return [{"name": k, **(cat.get(k) or {})} for k in keys]

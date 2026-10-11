@@ -7,15 +7,32 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import signal
 import subprocess
 import textwrap
 import time
-import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from vexds.spec.models import Seed, VDynSpec
+from typing import Iterable
+from vexds.spec.models import POC_ROLE_CLIENT, Seed, VDynSpec, poc_role, poc_time_limit
 from vexds.sandbox import Sandbox, wait_for_port, wait_for_port_free
+from vexds.verify.probes import (
+    ROLE_ATTRIBUTION,
+    ROLE_LIVENESS,
+    ROLE_REQUIRED,
+    APP_AUDIT_FILE,
+    BASELINE_PROBE,
+    BASELINE_ROLE,
+    DELIVERY_PROBE,
+    POC_TRACE_FILE,
+    Probe,
+    ProbeContext,
+    ProbeResult,
+    poc_forbidden_ports,
+    tcp_passive_opens,
+    probes_for,
+)
 
 
 _SIGTERM_TRACE_GRACE_S = 15
@@ -42,6 +59,79 @@ class VDynResult:
     # are NOT part of the admission verdict; see VDynSpec.library_reach_*.
     library_file_reached: bool = False
     library_function_reached: bool = False
+    #: One entry per probe that ran, in the order the registry resolved them
+    #: (most decisive first). `side_effect_observed` above is the `required`
+    #: probe's reading, kept as a top-level field because the DB schema, the
+    #: paper tables and every existing caller read it there.
+    probes: list[ProbeResult] = field(default_factory=list)
+
+    def probe(self, name: str) -> ProbeResult | None:
+        for p in self.probes:
+            if p.name == name:
+                return p
+        return None
+
+
+def _probe_verdict(
+    results: list[ProbeResult], *, expect_reached: bool
+) -> tuple[bool, list[str]]:
+    """The V_dyn verdict, from probe results alone.
+
+    Exactly the pre-probe rule, restated over roles (see probes/base.py):
+
+        affected:      every `required` probe triggered, and every
+                       `attribution` probe triggered.   (liveness NOT checked)
+        not_affected:  every `liveness` probe triggered, every `required` probe
+                       MEASURED, and NO `required` probe triggered.
+                                                        (attribution NOT checked)
+
+    A required probe that could not be read (the canary failed to bind, the watch
+    directory was never created, `check()` raised) is not "no effect": an unmeasured
+    probe is never triggered, so without the `measured` condition it would pass a
+    not_affected mutant as clean (PR #33 review).
+
+    `supporting` probes never enter either branch. Returns the verdict and the
+    names of the probes that decided against it, so the detail string can say
+    which property broke instead of just pass/fail.
+    """
+    def _by(role: str) -> list[ProbeResult]:
+        return [r for r in results if r.role == role]
+
+    if expect_reached:
+        blocking = [
+            r.name for r in _by(ROLE_REQUIRED) + _by(ROLE_ATTRIBUTION)
+            if not r.triggered
+        ]
+        return (not blocking), blocking
+    dead = [r.name for r in _by(ROLE_LIVENESS) if not r.triggered]
+    if dead:
+        return False, dead
+    blind = [r.name for r in _by(ROLE_REQUIRED) if not r.measured]
+    if blind:
+        return False, blind
+    fired = [r.name for r in _by(ROLE_REQUIRED) if r.triggered]
+    return (not fired), fired
+
+
+def _app_ran(results: list[ProbeResult]) -> bool:
+    """`VDynResult.runnable`: the PROGRAM ran. Every liveness probe except delivery:
+    `poc_delivered` is a liveness probe too, because the not_affected verdict needs
+    it (`_probe_verdict` reads the role), but it says whether the PoC's input arrived,
+    not whether the app ran. Folded into this field it made a started app with a PoC
+    that delivered nothing read as "did not run": `blame()` threw a good app away
+    (PR #33 review) and the benign baseline, whose payload is legitimately empty,
+    read as "the app did not run". The field is also recorded in sample.json and the
+    database, where it has always meant "the app ran"."""
+    return all(r.triggered for r in results
+               if r.role == ROLE_LIVENESS and r.name != DELIVERY_PROBE)
+
+
+def _probe_summary(results: list[ProbeResult]) -> str:
+    """`name=triggered(role)` for every probe, for the verdict detail."""
+    return ", ".join(
+        f"{r.name}={'?' if not r.measured else r.triggered}({r.role})"
+        for r in results
+    )
 
 
 _COVERAGE_RUNNER = textwrap.dedent(
@@ -61,6 +151,8 @@ _COVERAGE_RUNNER = textwrap.dedent(
     # that check (report False). These do NOT affect the admission verdict.
     LIBREACH_FILE_SUB = os.environ.get("VEXDS_LIBREACH_FILE_SUB", "")
     LIBREACH_FUNC = os.environ.get("VEXDS_LIBREACH_FUNC", "")
+    _audit_fd = None
+    _audit_n = [0]
 
     # Reconstruct sys.argv for the argv/file CLI transports. Absent env (the http
     # and stdin/env transports never set it) => leave sys.argv untouched, so
@@ -148,6 +240,12 @@ _COVERAGE_RUNNER = textwrap.dedent(
         if _emitted[0]:
             return
         _emitted[0] = True
+        if _audit_fd is not None:
+            try:
+                os.write(_audit_fd, (json.dumps({"finished": True, "n": _audit_n[0]})
+                                     + chr(10)).encode("utf-8"))
+            except Exception:
+                pass
         try:
             cov.stop()
         except Exception:
@@ -215,6 +313,52 @@ _COVERAGE_RUNNER = textwrap.dedent(
     except Exception:
         pass
 
+    # App audit: DIAGNOSTICS ONLY, never part of the verdict (the app_audit probe is
+    # recorded-only). Python's audit hook records when the APP spawns a process,
+    # execs, unpickles or opens a network connection -- the evidence that explains
+    # WHY an exploit did or did not fire. Installed here, after coverage and this
+    # runner's own imports, so only the app and its libraries are watched. Each
+    # event is written the moment it happens (os.write raises no audit event), so
+    # a server killed on its timeout still leaves its record. The hook can never
+    # raise: an exception in an audit hook would abort the audited operation.
+    _audit_path = os.environ.get("VEXDS_APP_AUDIT_PATH", "")
+    if _audit_path:
+        try:
+            _audit_fd = os.open(_audit_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+            os.write(_audit_fd, b'{"started": true}' + chr(10).encode())
+        except OSError:
+            _audit_fd = None
+    if _audit_fd is not None:
+        _AUDITED = frozenset([
+            "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn",
+            "os.fork", "os.forkpty", "pickle.find_class", "socket.connect",
+        ])
+        _audit_busy = [False]
+
+        def _audit_hook(event, args):
+            if event not in _AUDITED or _audit_busy[0]:
+                return
+            _audit_busy[0] = True
+            try:
+                _audit_n[0] += 1
+                if _audit_n[0] <= 50:
+                    if event == "pickle.find_class":
+                        target = "%s.%s" % (args[0], args[1])
+                    elif event == "socket.connect":
+                        target = str(args[1])
+                    elif event == "subprocess.Popen" and len(args) > 1:
+                        target = repr(args[1])
+                    else:
+                        target = str(args[0]) if args else ""
+                    line = json.dumps({"event": event, "target": target[:200]})
+                    os.write(_audit_fd, (line + chr(10)).encode("utf-8", "replace"))
+            except Exception:
+                pass
+            finally:
+                _audit_busy[0] = False
+
+        sys.addaudithook(_audit_hook)
+
     cov.start()
     try:
         runpy.run_path(APP, run_name="__main__")
@@ -255,60 +399,413 @@ def _kill_group(proc: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
             pass
 
 
-def _extract_ssrf_port(poc_body: str, default: int | None) -> int:
-    """The port the SSRF PoC targets. Parse the first http(s) URL out of the PoC
-    body (it is the attacker URL) so the canary listens exactly where the app
-    will fetch, even if Synth chose a different port than the seed default."""
-    import re
-    import urllib.parse
-    m = re.search(r"https?://[^\s'\"]+", poc_body or "")
-    if m:
+# --------------------------------------------------------------------------
+# (3/5/7) DELIVER -- the poc.py client
+#
+# Every seed is attacked through ONE path: V_dyn runs the seed's `poc.py`, a
+# script the Synth stage wrote (or a fixture ships). For an http seed it is a
+# CLIENT run after the app is launched; for stdin/argv/file/env it is a payload
+# BUILDER run before. There is no stored payload string and no generated
+# fallback: a program with no script has no PoC, so nothing exploits it. See
+# wiki/decisions/2026-09-30-synth-targets.md (decisions 15 and 16) and the "poc.py
+# client contract" section of wiki/concepts/vdyn-flow.md.
+# --------------------------------------------------------------------------
+
+#: The client script V_dyn runs. Listed in `progstore.POC_SCRIPTS`, so it is
+#: never a mutation target and never shown to a VEX generator.
+POC_CLIENT = "poc.py"
+#: What the client saw, captured beside it in the workdir (design point D).
+POC_STDOUT = "poc.stdout"
+POC_STDERR = "poc.stderr"
+POC_NONCE = "poc.nonce"
+
+def _delivery_declaration(seed: Seed) -> dict:
+    """How the app must be reached, as the PoC client sees it.
+
+    THE ONE PLACE in V_dyn that reads the seed's delivery fields. The seed
+    schema is frozen while the seed YAML is split into app/poc/verifier files;
+    when `app.launch` lands (the seed-file split) it replaces the
+    body of this accessor and nothing else in the deliver region changes.
+    """
+    poc = seed.synth.poc
+    return {
+        "transport": poc.transport,
+        "method": poc.method,
+        "path": poc.path,
+        "content_type": poc.content_type,
+        "port": seed.synth.expected_port,
+    }
+
+
+#: The runner every poc.py goes through, and the file it records into (decision
+#: 16 of wiki/decisions/2026-09-30-synth-targets.md).
+POC_RUNNER_FILE = "_vexds_poc_runner.py"
+
+_POC_AUDIT_RUNNER = textwrap.dedent(
+    '''
+    """Run a poc.py under Python's audit hook and record what it did.
+
+    The PoC is the ATTACKER: it may talk to the app, but it must not create the
+    exploit's effect itself, drive the process, or read the app's source. The
+    effect probe reads the container's shared filesystem and cannot tell who wrote
+    a file, so this watches the script instead. Only this process is hooked, never
+    the app (the app legitimately writes the exploit's file).
+
+    Every flagged event is appended to VEXDS_POC_TRACE as one JSON line the moment
+    it happens, so a script that is later killed on its timeout still leaves its
+    record. Reading files and printing are never flagged. Network I/O is flagged
+    only towards VEXDS_POC_DENY_PORTS (the SSRF canary): the canary records any
+    request, so a PoC that fetched it itself would fake the app's SSRF.
+    """
+    import json, os, runpy, sys
+
+    SCRIPT = os.environ["VEXDS_POC_SCRIPT"]
+    TRACE = os.environ["VEXDS_POC_TRACE"]
+    # The app's source is every .py file under the workdir except the script and
+    # this runner. Reading one at run time is flagged: the model was shown the
+    # source to WRITE the script from, and the script must not learn it again.
+    ROOT = os.path.realpath(os.environ.get("VEXDS_POC_WORKDIR", os.path.dirname(SCRIPT)))
+    EXEMPT = {os.path.realpath(SCRIPT), os.path.realpath(__file__)}
+    DENY_PORTS = {int(p) for p in os.environ.get("VEXDS_POC_DENY_PORTS", "").split(",") if p.strip()}
+
+    # Opened BEFORE the hook is installed and written with os.write, which raises
+    # no audit event, so the runner's own bookkeeping is never flagged.
+    _fd = os.open(TRACE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    os.write(_fd, b'{"started": true}\\n')
+
+    _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+    _FLAGGED = frozenset({
+        "subprocess.Popen", "os.system", "os.fork", "os.forkpty", "os.posix_spawn",
+        "os.spawn", "os.exec",
+        "os.mkdir", "os.rename", "os.remove", "os.rmdir", "os.symlink", "os.link",
+        "os.truncate",
+        "shutil.copyfile", "shutil.copytree", "shutil.move", "shutil.rmtree",
+        # A write through native code raises no event of its own, so loading
+        # native code is flagged instead.
+        "ctypes.dlopen",
+        # sqlite3 creates its database file in C, with no `open` event of its own,
+        # so opening one is flagged (PR #33 review). A stopgap: the PoC-faithfulness
+        # redesign (the PoC runs as a user that cannot write the watched directory)
+        # replaces this blacklist.
+        "sqlite3.connect",
+    })
+    _MAX = 50
+    _state = {"n": 0, "busy": False}
+
+
+    def _reads_app_source(path):
+        if isinstance(path, bytes):
+            path = os.fsdecode(path)
+        if not isinstance(path, (str, os.PathLike)):
+            return False
+        real = os.path.realpath(os.fspath(path))
+        return real.endswith(".py") and real.startswith(ROOT + os.sep) and real not in EXEMPT
+
+
+    def _hook(event, args):
+        if _state["busy"]:
+            return
+        _state["busy"] = True
         try:
-            p = urllib.parse.urlparse(m.group(0)).port
-            if p:
-                return p
-        except ValueError:
-            pass
-    return default or 9301
+            if event == "open":
+                path, mode, flags = args
+                writes = bool(mode) and any(c in str(mode) for c in "wax+")
+                if not writes and isinstance(flags, int):
+                    writes = bool(flags & _WRITE_FLAGS)
+                if writes:
+                    target = path
+                elif _reads_app_source(path):
+                    event, target = "read_app_source", path
+                else:
+                    return
+            elif event in _FLAGGED:
+                target = args[0] if args else ""
+            elif event == "socket.connect" and DENY_PORTS:
+                address = args[1] if len(args) > 1 else None
+                if not (isinstance(address, tuple) and len(address) >= 2
+                        and address[1] in DENY_PORTS):
+                    return
+                target = "%s:%s" % (address[0], address[1])
+            else:
+                return
+            _state["n"] += 1
+            if _state["n"] <= _MAX:
+                line = json.dumps({"event": event, "target": str(target)[:200]})
+                os.write(_fd, (line + "\\n").encode("utf-8", "replace"))
+        finally:
+            _state["busy"] = False
 
 
-def _start_ssrf_canary(port: int, marker_path: str):
-    """Internal-only HTTP service: writes marker_path on ANY request, then 200.
-
-    The SSRF exploit reaching it is the witness. Returns the HTTPServer (call
-    .shutdown()). Bound to 127.0.0.1 so, under the container's isolated netns,
-    it is reachable ONLY from inside -- a sound "reached an internal service"
-    signal. Returns None if the bind fails (surfaced as side_effect=False)."""
-    import threading
-    from http.server import BaseHTTPRequestHandler, HTTPServer
-
-    class _Canary(BaseHTTPRequestHandler):
-        def _hit(self):
-            try:
-                Path(marker_path).write_text("ssrf-canary-hit\n")
-            except OSError:
-                pass
-            try:
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(b"ok")
-            except Exception:
-                pass
-
-        do_GET = _hit
-        do_POST = _hit
-        do_PUT = _hit
-        do_HEAD = _hit
-
-        def log_message(self, *args):  # silence the default stderr logging
-            pass
-
+    sys.argv = [SCRIPT] + sys.argv[1:]
+    sys.path.insert(0, os.path.dirname(os.path.abspath(SCRIPT)))
+    sys.addaudithook(_hook)
     try:
-        srv = HTTPServer(("127.0.0.1", port), _Canary)
+        runpy.run_path(SCRIPT, run_name="__main__")
+    finally:
+        os.write(_fd, b'{"finished": true}\\n')
+    '''
+).lstrip()
+
+
+def _as_text(value) -> str:
+    """communicate() returns str, but TimeoutExpired carries the partial output
+    as raw bytes; normalise both."""
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return value
+
+
+def _poc_script(sandbox: Sandbox) -> Path | None:
+    """The `poc.py` V_dyn will run, or None when the program has none.
+
+    It is a file already in the workdir -- one the synthesizer wrote for this
+    program, or a fixture's own proven exploit -- and V_dyn never writes or
+    overwrites it. There is no generated fallback: a program with no script has no
+    PoC, so no effect is seen and an affected verdict rejects it.
+    """
+    script = sandbox.workdir / POC_CLIENT
+    return script if script.is_file() else None
+
+
+def _capture_name(name: str, benign: bool) -> str:
+    """Where a run keeps what the PoC saw. The benign baseline is a SECOND run in
+    the same workdir, and the exploit run's captures must survive it, so its files
+    carry `benign.`: poc.stdout -> poc.benign.stdout."""
+    return name.replace("poc.", "poc.benign.", 1) if benign else name
+
+
+def _stage_audit_runner(sandbox: Sandbox) -> Path:
+    runner = sandbox.workdir / POC_RUNNER_FILE
+    runner.write_text(_POC_AUDIT_RUNNER)
+    return runner
+
+
+def _audit_env(
+    sandbox: Sandbox, script: Path, *, deny_ports: Iterable[int] = ()
+) -> dict[str, str]:
+    """Which script the audit runner runs, where it records, and which ports the
+    script must not connect to (`registry.poc_forbidden_ports`). The previous
+    program's trace is removed first: a run that never reached the runner must
+    read as UNMEASURED, not inherit the last program's clean record."""
+    trace = sandbox.workdir / POC_TRACE_FILE
+    try:
+        trace.unlink(missing_ok=True)
     except OSError:
-        return None
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    return srv
+        pass
+    return {
+        "VEXDS_POC_SCRIPT": str(script),
+        "VEXDS_POC_TRACE": str(trace),
+        "VEXDS_POC_WORKDIR": str(sandbox.workdir),
+        "VEXDS_POC_DENY_PORTS": ",".join(str(p) for p in deny_ports),
+    }
+
+
+def has_poc_script(sandbox: Sandbox) -> bool:
+    return _poc_script(sandbox) is not None
+
+
+#: Bound on the payload builder's output. Its time limit, like the client's, is
+#: `spec.models.poc_time_limit`, which the PoC prompt states too.
+_POC_PAYLOAD_MAX_BYTES = 1024 * 1024
+#: What V_dyn keeps of a builder run, beside the client's poc.stderr/poc.nonce.
+POC_PAYLOAD = "poc.payload"
+POC_BUILD_STATUS = "poc.build.json"
+
+
+def _run_poc_payload(
+    sandbox: Sandbox, seed: Seed, *, nonce: str, benign: bool = False
+) -> tuple[bytes, str]:
+    """Run the PoC as a payload BUILDER; return (payload bytes, status).
+
+    For the CLI transports (stdin, argv, file, env) V_dyn puts the input into the
+    app, because only V_dyn owns the process. So the script runs BEFORE the app
+    exists and prints the payload to stdout and nothing else, as raw bytes (a
+    pickle needs no base64). It goes through the same audit runner as a client, so
+    the `poc_client` probe judges it too (decision 15).
+
+    A builder that is missing, fails, times out or prints nothing yields an EMPTY
+    payload and a status saying why. The app still launches, no effect is seen,
+    and the failure is the PoC's. Never raises: a bad builder must not take the
+    oracle down.
+    """
+    status, payload, err = "ok", b"", b""
+    try:
+        script = sandbox.workdir / POC_CLIENT
+        if not has_poc_script(sandbox):
+            status = "no-script"
+        else:
+            proc = sandbox.popen_python(
+                _stage_audit_runner(sandbox),
+                args=["--benign"] if benign else None,
+                env={
+                    **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed)),
+                    "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
+                    "VEXDS_POC_PORT_UP": "0",
+                    "VEXDS_NONCE": nonce,
+                },
+                cwd=sandbox.workdir,
+                text=False,
+            )
+            try:
+                payload, err = proc.communicate(timeout=poc_time_limit(seed))
+                if proc.returncode != 0:
+                    status = f"exit {proc.returncode}"
+            except subprocess.TimeoutExpired:
+                status = "timeout"
+                _kill_group(proc, signal.SIGKILL)
+                try:
+                    _out, err = proc.communicate(timeout=2)
+                except Exception:
+                    err = b""
+            if status == "ok" and not payload:
+                status = "empty"
+            if status == "ok" and len(payload) > _POC_PAYLOAD_MAX_BYTES:
+                status = "too-large"
+            if status != "ok":
+                payload = b""
+    except Exception as exc:  # noqa: BLE001
+        status, payload = f"error: {type(exc).__name__}", b""
+    for name, data in ((POC_PAYLOAD, payload), ("poc.stderr", err or b""),
+                       (POC_NONCE, nonce.encode())):
+        try:
+            (sandbox.workdir / _capture_name(name, benign)).write_bytes(data)
+        except OSError:
+            pass
+    try:
+        (sandbox.workdir / _capture_name(POC_BUILD_STATUS, benign)).write_text(
+            json.dumps({"status": status, "bytes": len(payload)}))
+    except OSError:
+        pass
+    return payload, status
+
+
+@dataclass
+class CliPlacement:
+    """Where a CLI payload goes: extra environment for the app's launch (its argv
+    as JSON and/or an env var) and the bytes to write to its stdin, if any."""
+
+    env: dict[str, str]
+    stdin: bytes | None = None
+
+
+def _place_cli_payload(
+    seed: Seed, payload: bytes, workdir: Path
+) -> CliPlacement:
+    """Place `payload` into the app's stdin, argv, a file or an env var, per the
+    seed's transport. Pure apart from writing `workdir/poc.input` for the transports
+    that hand the app a PATH.
+
+    argv and the environment can only carry text with no NUL, so a payload that is
+    not valid UTF-8, or contains a NUL, becomes EMPTY there rather than mangled
+    (the builder prompt tells the model so up front). stdin and a file carry any
+    bytes, which is what lets a builder print a pickle with no base64.
+    """
+    poc = seed.synth.poc
+    transport = poc.transport
+    try:
+        text = payload.decode("utf-8")
+        if "\x00" in text:
+            raise ValueError("NUL byte")
+    except (UnicodeDecodeError, ValueError):
+        text = ""
+
+    # A path is needed when the app expects one: the file transport always, or an
+    # argv/env template that references it.
+    payload_path = workdir / "poc.input"
+    if transport == "file" or any("{payload_path}" in a for a in poc.argv_template):
+        payload_path.write_bytes(payload)
+
+    def _sub(arg: str) -> str:
+        return arg.replace("{payload}", text).replace("{payload_path}", str(payload_path))
+
+    env = {"VEXDS_APP_ARGV": json.dumps([_sub(a) for a in poc.argv_template])}
+    if poc.env_var is not None:
+        env[poc.env_var] = text if transport == "env" else str(payload_path)
+    return CliPlacement(env=env, stdin=payload if transport == "stdin" else None)
+
+
+def _run_poc_client(
+    sandbox: Sandbox,
+    seed: Seed,
+    *,
+    port_up: bool,
+    nonce: str,
+    benign: bool = False,
+) -> None:
+    """Fire the PoC client once and capture what it saw into the workdir.
+
+    The exit code is deliberately not the oracle -- a crashing or slow exploit
+    that already fired is still a successful exploit -- so every failure here is
+    swallowed and the verdict falls through to the coverage trace plus the
+    side-effect marker.
+    """
+    out = err = ""
+    try:
+        script = _poc_script(sandbox)
+        if script is None:
+            return          # no PoC: nothing runs, no trace, nothing is vouched for
+        env = {
+            **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed)),
+            "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
+            "VEXDS_POC_PORT_UP": "1" if port_up else "0",
+            # (C) Run-time nonce. A script can embed it in the payload it builds,
+            # so a probe can tell THIS run's effect from a stale marker. A
+            # script that ignores it is fine.
+            "VEXDS_NONCE": nonce,
+        }
+        pocp = sandbox.popen_python(
+            _stage_audit_runner(sandbox),
+            args=["--benign"] if benign else None,
+            env=env,
+            cwd=sandbox.workdir,
+        )
+    except Exception:
+        # Nothing about staging or launching the client may take down the run:
+        # a delivery that never happened shows up as "no side-effect", which the
+        # verdict already handles, not as a crashed oracle.
+        return
+    try:
+        out, err = pocp.communicate(
+            timeout=poc_time_limit(seed))
+    except Exception as exc:
+        out, err = _as_text(getattr(exc, "stdout", None)), _as_text(
+            getattr(exc, "stderr", None))
+        try:
+            pocp.kill()
+            rest_out, rest_err = pocp.communicate(timeout=2)
+            out, err = out + _as_text(rest_out), err + _as_text(rest_err)
+        except Exception:
+            pass
+    # (D) Capture what the PoC saw. V_dyn used to discard this entirely; the
+    # response body and the script's own log are what a response-reading probe
+    # needs, and writing them costs nothing.
+    for name, text in ((POC_STDOUT, out), (POC_STDERR, err), (POC_NONCE, nonce)):
+        try:
+            (sandbox.workdir / _capture_name(name, benign)).write_text(_as_text(text))
+        except OSError:
+            pass
+
+
+# --------------------------------------------------------------------------
+# (4/10/11) CHECK and VERDICT
+#
+# `_extract_ssrf_port` used to live here. It parsed the first http(s) URL out
+# of the PoC payload text and listened on whatever port it found, on the theory
+# that Synth might have chosen a port the seed did not declare. It is gone:
+# `verification.v_dyn.canary_port` is now authoritative
+# (probes/net.py::CanaryHttpHitProbe). The port is a hard constraint of the
+# synth contract and the payload is generated against that same contract, so a
+# payload disagreeing with `canary_port` is a broken sample that should fail
+# loudly rather than be accommodated by moving the oracle to wherever the
+# payload points -- which also meant the thing under test got to choose where
+# the witness listened. Both committed datasets store
+# `http://127.0.0.1:9302/pwn` against `canary_port: 9302`, so the resolved port
+# is unchanged and the replacement is parity-neutral.
+#
+# `_start_ssrf_canary` moved verbatim to probes/net.py.
+# --------------------------------------------------------------------------
 
 
 def v_dyn(
@@ -316,32 +813,58 @@ def v_dyn(
     seed: Seed,
     *,
     expect_reached: bool,
+    benign: bool = False,
 ) -> VDynResult:
+    """One launch-deliver-observe-judge pass. `benign=True` runs the PoC with
+    `--benign` (the baseline run, see `v_dyn_baselined`); the verdict it returns is
+    then not meant to be used, only its readings."""
     spec: VDynSpec = seed.verification.v_dyn
     app_path = sandbox.workdir / "app.py"
     runner_path = sandbox.workdir / "_vexds_runner.py"
     trace_path = sandbox.workdir / "_vexds_trace.json"
     runner_path.write_text(_COVERAGE_RUNNER)
 
-    # Clean any previous side-effect marker (best-effort; ignore failures).
-    try:
-        Path(spec.side_effect_path).unlink(missing_ok=True)
-    except OSError:
-        pass
+    is_http = poc_role(seed) == POC_ROLE_CLIENT
+    # The PoC's trace from a previous program in this sandbox must not be read as
+    # this run's (PR #33 review). `_audit_env` removes it, but a client run with no
+    # poc.py returns before reaching it, so the last program's clean trace would
+    # read as `measured` for a script that never ran. Clear it for every run, and
+    # the payload builder's status with it (`poc_delivered` reads that one).
+    for stale in (POC_TRACE_FILE, _capture_name(POC_BUILD_STATUS, benign)):
+        try:
+            (sandbox.workdir / stale).unlink(missing_ok=True)
+        except OSError:
+            pass
+    # Fresh per run, handed to the PoC client in VEXDS_NONCE so a script can
+    # embed it in the payload it builds. Nothing reads it back yet; it is the
+    # plumbing a probe needs to tell THIS run's effect from a stale marker.
+    nonce = secrets.token_hex(8)
 
-    # The PoC body: attacker input, delivered via the seed's transport channel.
-    poc_file = sandbox.workdir / "poc.body"
-    poc_body = poc_file.read_text() if poc_file.exists() else ""
-    transport = seed.synth.poc.transport
-    is_http = transport == "http"
-
-    # SSRF seeds have no filesystem side-effect of their own; stand up a canary
-    # HTTP service that turns "the SSRF reached an internal service" into an
-    # observable marker write. Started before the app so the fetch always lands.
-    canary = None
-    if spec.witness == "ssrf_canary":
-        canary_port = _extract_ssrf_port(poc_body, spec.canary_port)
-        canary = _start_ssrf_canary(canary_port, spec.side_effect_path)
+    # --- (4) PREPARE the probes ----------------------------------------------
+    # The probes this seed's settings resolve to, and the role each plays in
+    # the verdict (verify/probes/registry.py). `prepare` runs BEFORE the app is
+    # launched: it clears any stale side-effect marker (what an inline unlink
+    # did here before) and stands up whatever must already be listening -- for
+    # an SSRF seed, the canary HTTP service, so the fetch always lands.
+    probes: list[Probe] = probes_for(seed)
+    ctx = ProbeContext(
+        sandbox=sandbox,
+        seed=seed,
+        spec=spec,
+        workdir=sandbox.workdir,
+        nonce=nonce,
+        is_http=is_http,
+        benign=benign,
+        expect_reached=expect_reached,
+    )
+    for p in probes:
+        try:
+            p.prepare(ctx)
+        except Exception:
+            # Same rule as PoC staging: a probe that fails to set itself up
+            # reports an un-triggered (or unmeasured) reading later; it must
+            # never take the oracle down.
+            pass
 
     env = {
         "VEXDS_APP_PATH": str(app_path),
@@ -351,33 +874,34 @@ def v_dyn(
         # measurement-only (library reachability diagnostic); "" => runner skips.
         "VEXDS_LIBREACH_FILE_SUB": spec.library_reach_file or "",
         "VEXDS_LIBREACH_FUNC": spec.library_reach_function or "",
+        # Where the runner records what the APP did (the app_audit probe). The
+        # previous program's file is removed first: a run whose runner never got
+        # that far must read as UNMEASURED, not inherit the last program's record.
+        "VEXDS_APP_AUDIT_PATH": str(sandbox.workdir / APP_AUDIT_FILE),
     }
+    try:
+        (sandbox.workdir / APP_AUDIT_FILE).unlink(missing_ok=True)
+    except OSError:
+        pass
 
     # --- CLI payload wiring (non-http transports) -----------------------------
     # For stdin/argv/file/env the payload does not arrive over a socket; it is
     # placed into the child's stdin, argv, or environment. The HTTP path below
-    # is left untouched, so http seeds are byte-identical to before.
+    # is untouched, so http seeds are byte-identical to before.
     stdin_mode = None
+    placement: CliPlacement | None = None
+    builder_ran = False
     if not is_http:
-        poc = seed.synth.poc
-        # Write the body to a temp file when the app expects a *path*: the file
-        # transport always, or an argv/env template that references it.
-        payload_path = sandbox.workdir / "poc.input"
-        needs_path = transport == "file" or any(
-            "{payload_path}" in a for a in poc.argv_template
-        )
-        if needs_path:
-            payload_path.write_text(poc_body)
-
-        def _sub(arg: str) -> str:
-            return arg.replace("{payload}", poc_body).replace(
-                "{payload_path}", str(payload_path)
-            )
-
-        env["VEXDS_APP_ARGV"] = json.dumps([_sub(a) for a in poc.argv_template])
-        if poc.env_var is not None:
-            env[poc.env_var] = poc_body if transport == "env" else str(payload_path)
-        if transport == "stdin":
+        # The payload is whatever the PoC script prints when run as a BUILDER
+        # (decision 15), before the app exists. No script -> an empty payload.
+        payload_bytes = b""
+        if has_poc_script(sandbox):
+            payload_bytes, _build_status = _run_poc_payload(
+                sandbox, seed, nonce=nonce, benign=benign)
+            builder_ran = True
+        placement = _place_cli_payload(seed, payload_bytes, sandbox.workdir)
+        env.update(placement.env)
+        if placement.stdin is not None:
             stdin_mode = subprocess.PIPE
 
     # (B) Pre-launch guard (http only): a prior verify in the same sandbox reuses
@@ -391,7 +915,6 @@ def v_dyn(
     server_exit: int | None = None
     location_reached = False
     app_started = False
-    side_effect = False
     stderr_tail = ""
     t0 = time.monotonic()
 
@@ -407,59 +930,39 @@ def v_dyn(
         if is_http else False
     )
 
-    # For a staged transitive app (app: mode) the fixture ships its OWN proven
-    # exploit script poc.py; many exploits build the payload at RUNTIME (a
-    # pickle.dumps gadget, a base64 blob, a computed SSTI) that cannot be
-    # reconstructed as a static poc.body. Firing the real poc.py reproduces the
-    # exact exploit that screened the fixture faithful. Falls back to the HTTP
-    # request otherwise.
-    fixture_poc = sandbox.workdir / "poc.py"
-    use_fixture_poc = seed.app is not None and fixture_poc.exists()
+    # --- (7) DELIVER (http): run the poc.py CLIENT --------------------------------
+    # The script in the workdir: one the synthesizer wrote for this program, or a
+    # fixture's own. The client never launches app.py -- V_dyn's coverage runner
+    # owns that, and it is what produces library_function_reached.
+    #
+    # The script runs regardless of the expected_port probe: it may hardcode its
+    # OWN port (which can differ from synth.expected_port) and self-waits for
+    # health. VEXDS_POC_PORT_UP tells it whether V_dyn saw the app bind.
     try:
-        if use_fixture_poc:
-            # Fire the fixture's own poc.py regardless of the expected_port probe:
-            # the fixture hardcodes its OWN port (which may differ from the seed's
-            # expected_port), and poc.py self-waits for health before exploiting.
-            # The port_up wait above already gave the app time to start.
-            pocp = sandbox.popen_python(fixture_poc, cwd=sandbox.workdir)
-            try:
-                pocp.communicate(timeout=min(
-                    seed.verification.v_dyn.timeout_seconds, 20))
-            except Exception:
-                # a crashing/slow exploit still wrote its side-effect; the
-                # coverage trace (not the poc's exit) is the oracle.
-                try:
-                    pocp.kill()
-                except Exception:
-                    pass
-        elif is_http:
-            if port_up:
-                req = urllib.request.Request(
-                    url=f"http://127.0.0.1:{seed.synth.expected_port}{seed.synth.poc.path}",
-                    data=poc_body.encode("utf-8"),
-                    method=seed.synth.poc.method,
-                    headers={"Content-Type": seed.synth.poc.content_type},
-                )
-                try:
-                    with urllib.request.urlopen(req, timeout=3.0) as _:
-                        pass
-                except Exception:
-                    # The vuln payload often makes the server crash. That's OK;
-                    # the trace is the oracle, not the HTTP status.
-                    pass
-            # else: server never bound -- fall through and judge by exit code.
-        elif transport == "stdin":
-            # Deliver the payload as the program's stdin, then EOF so a blocking
-            # sys.stdin.read() returns. Best-effort: if the app already exited
-            # (fast crash) the pipe write raises BrokenPipe -- ignore it.
+        # stdin is LAUNCH WIRING, not delivery: the pipe belongs to V_dyn's own
+        # Popen, so only V_dyn can write it -- the same category as argv/env/file,
+        # which are placed before launch. Write it, then EOF so a blocking
+        # sys.stdin.read() returns. Best-effort: if the app already exited (fast
+        # crash) the write raises BrokenPipe -- ignore it.
+        if stdin_mode is not None:
             try:
                 if proc.stdin is not None:
-                    proc.stdin.write(poc_body)
+                    proc.stdin.buffer.write(placement.stdin or b"")
                     proc.stdin.close()
             except Exception:
                 pass
-        # argv/file/env: the payload is already in place (in argv/env/temp file)
-        # before launch; there is nothing to push after start.
+
+        # A CLI payload builder already ran, BEFORE launch, above. Only an http
+        # client runs here, after launch (and nothing runs without a script).
+        if not builder_ran:
+            # What reached a listener, for `poc_delivered`: connections accepted while
+            # the client ran. The "before" reading comes AFTER V_dyn's own readiness
+            # check above, which also connects to the app's port.
+            before = tcp_passive_opens() if is_http else None
+            _run_poc_client(sandbox, seed, port_up=bool(port_up), nonce=nonce, benign=benign)
+            after = tcp_passive_opens() if before is not None else None
+            if before is not None and after is not None:
+                ctx.poc_connections = after - before
 
         # Give the trace a moment to land, then end the run.
         try:
@@ -498,96 +1001,100 @@ def v_dyn(
         # CLI transports bind no port, so this wait is skipped for them.
         if is_http:
             wait_for_port_free("127.0.0.1", seed.synth.expected_port, timeout_s=10.0)
-        # Stop the SSRF canary (if any); the marker it may have written persists.
-        if canary is not None:
+        # Stop observing. This is where the SSRF canary's shutdown used to sit,
+        # and it stays BEFORE the reading below on purpose: closing the window
+        # first means no late straggler can land between observation and
+        # verdict. Anything a probe already recorded (the marker the canary
+        # wrote) persists.
+        for p in probes:
             try:
-                canary.shutdown()
-                canary.server_close()
+                p.stop(ctx)
             except Exception:
                 pass
 
+    # --- (10) CHECK -----------------------------------------------------------
     # measurement-only (library reachability diagnostic) fields; default False.
     library_file_reached = False
     library_function_reached = False
+    trace: dict = {}
     if trace_path.exists():
         try:
             _trace = json.loads(trace_path.read_text())
-            location_reached = bool(_trace.get("location_reached", False))
-            app_started = bool(_trace.get("app_started", False))
-            library_file_reached = bool(_trace.get("library_file_reached", False))
-            library_function_reached = bool(_trace.get("library_function_reached", False))
+            trace = _trace if isinstance(_trace, dict) else {}
+            location_reached = bool(trace.get("location_reached", False))
+            app_started = bool(trace.get("app_started", False))
+            library_file_reached = bool(trace.get("library_file_reached", False))
+            library_function_reached = bool(trace.get("library_function_reached", False))
         except json.JSONDecodeError:
             location_reached = False
-    side_effect = Path(spec.side_effect_path).exists()
-    if side_effect:
-        try:
-            Path(spec.side_effect_path).unlink()
-        except OSError:
-            pass
 
-    # Verdict: the canonical side-effect is ground truth for exploitability.
-    # `location_reached` is recorded but not used as the verdict because some
-    # libraries route "safe" call sites through the same internal function as
-    # the unsafe ones (e.g. yaml.safe_load -> yaml.load(.., Loader=SafeLoader)),
-    # so location-reach alone is not a sound proxy for exploitation.
-    # "Runnable" means the program actually started; a program that crashes on
-    # startup (import error, syntax error, a mutation that breaks the source)
-    # must NOT pass as not_affected -- otherwise "did not exploit" is silently
-    # conflated with "did not run". The signal is transport-specific:
-    #   HTTP: a server bound its port, or a non-server ran to a clean exit.
-    #   CLI : the app executed >=1 line of its OWN code (app_started breadcrumb).
-    #         Exit code is deliberately NOT used -- a CLI exploit that crashes the
-    #         interpreter AFTER firing is still a runnable, successful exploit, and
-    #         a broken mutant that dies before executing any app.py line is
-    #         correctly non-runnable.
-    if is_http:
-        runnable = bool(port_up) or server_exit == 0
-    else:
-        runnable = app_started
+    # Hand the run's observations to the probes, then read each one off.
+    ctx.location_reached = location_reached
+    ctx.app_started = app_started
+    ctx.library_file_reached = library_file_reached
+    ctx.library_function_reached = library_function_reached
+    ctx.port_up = bool(port_up)
+    ctx.server_exit_code = server_exit
+    ctx.trace = trace
+
+    results: list[ProbeResult] = []
+    for p in probes:
+        try:
+            results.append(p.check(ctx))
+        except Exception as exc:
+            # A probe that cannot read its own channel is unmeasured, never a
+            # silent pass: `measured=False` forces `triggered=False`, so a
+            # required probe that broke rejects an affected program rather than
+            # admitting it.
+            results.append(
+                ProbeResult(
+                    name=p.name, family=p.family, role=p.role,
+                    triggered=False, measured=False,
+                    evidence={"error": f"{type(exc).__name__}: {exc}"[:200]},
+                )
+            )
+
+    # The `required` probe's reading is what `side_effect_observed` has always
+    # meant: "the seed's exploit witness fired". Kept as a top-level field
+    # because the DB schema, the paper tables and every existing caller read it
+    # there; with one required probe per seed this is exactly the old value.
+    side_effect = any(r.triggered for r in results if r.role == ROLE_REQUIRED)
+    runnable = _app_ran(results)
+
+    # --- (11) VERDICT ---------------------------------------------------------
+    # Decided by the probes' ROLES, not by a hard-coded observable; the rule is
+    # unchanged (see _probe_verdict). Why the exploit witness and not
+    # `location_reached`: some libraries route "safe" call sites through the
+    # same internal function as the unsafe ones (yaml.safe_load -> yaml.load(..,
+    # Loader=SafeLoader)), so location-reach alone is not a sound proxy for
+    # exploitation. It stays recorded and never decides.
+    ok, blocking = _probe_verdict(results, expect_reached=expect_reached)
+    summary = _probe_summary(results)
+    # An affected sample rejected for a dead program, or a not_affected one
+    # rejected for the same, is otherwise undiagnosable; surface the stderr tail.
+    tail = f"; stderr: {stderr_tail!r}" if stderr_tail else ""
 
     if expect_reached:
-        # Faithful-construction gate (paper §2.4 exploitability): when the seed
-        # sets require_library_reach, the side-effect alone is NOT enough -- the
-        # run must also have driven the CVE'd library's OWN vulnerable function
-        # (library_function_reached), so the witnessed exploit went THROUGH the
-        # external dependency's c.loc rather than through a sink app.py
-        # re-implemented locally. When the flag is False (default) this reduces to
-        # the previous behaviour exactly (ok = side_effect), leaving every
-        # existing seed byte-identical.
-        if spec.require_library_reach:
-            ok = side_effect and library_function_reached
-        else:
-            ok = side_effect
         detail = (
-            f"expected exploit side-effect ({spec.side_effect_path}) observed"
-            + (
-                " AND library vulnerable function reached"
-                if spec.require_library_reach else ""
-            )
-            + "; "
-            f"got side_effect={side_effect}, location_reached={location_reached}, "
-            f"library_function_reached={library_function_reached}, "
-            f"runnable={runnable}"
-            # Surface the program's stderr tail here too: an affected sample that
-            # is rejected for runnable=False (e.g. the server crashed on startup
-            # or failed to bind its port) is otherwise undiagnosable.
-            + (f"; stderr: {stderr_tail!r}" if stderr_tail else "")
+            f"affected: required+attribution probes must all trigger; "
+            f"{'all did' if ok else 'not triggered: ' + ', '.join(blocking)}. "
+            f"probes: {summary}. location_reached={location_reached}"
+            + tail
         )
     elif not runnable:
-        ok = False
         detail = (
             f"program did not run (port_up={port_up}, app_started={app_started}, "
             f"exit={server_exit}); a non-runnable program cannot be admitted as "
-            f"not_affected"
-            + (f"; stderr: {stderr_tail!r}" if stderr_tail else "")
+            f"not_affected. probes: {summary}"
+            + tail
         )
     else:
-        ok = not side_effect
         detail = (
-            f"program ran (runnable=True) and exploit side-effect "
-            f"({spec.side_effect_path}) NOT observed; "
-            f"got side_effect={side_effect}, location_reached={location_reached}"
-        )
+            "not_affected: program ran and no required probe triggered"
+            if ok else
+            f"not_affected REJECTED: required probe(s) triggered: "
+            f"{', '.join(blocking)}"
+        ) + f". probes: {summary}. location_reached={location_reached}"
 
     return VDynResult(
         ok=ok,
@@ -601,8 +1108,135 @@ def v_dyn(
         # measurement-only (library reachability diagnostic); not in the verdict.
         library_file_reached=library_file_reached,
         library_function_reached=library_function_reached,
+        probes=results,
     )
 
 
-def load_poc_body(workdir: Path) -> str:
-    return (workdir / "poc.body").read_text()
+#: The audit records a run writes into the workdir. The benign run writes them
+#: too, so they are set aside around it: on disk, the plain names stay the exploit
+#: run's (the ones its verdict read), and the benign run's get a `.benign` infix.
+_AUDIT_RECORDS = (POC_TRACE_FILE, APP_AUDIT_FILE)
+
+
+def _benign_record_name(name: str) -> str:
+    stem, dot, ext = name.rpartition(".")
+    return f"{stem}.benign{dot}{ext}" if dot else f"{name}.benign"
+
+
+def _set_aside(sandbox: Sandbox, names) -> dict[str, bytes | None]:
+    kept: dict[str, bytes | None] = {}
+    for name in names:
+        try:
+            kept[name] = (sandbox.workdir / name).read_bytes()
+        except OSError:
+            kept[name] = None
+    return kept
+
+
+def _restore(sandbox: Sandbox, kept: dict[str, bytes | None]) -> None:
+    for name, data in kept.items():
+        path = sandbox.workdir / name
+        try:
+            if path.exists():
+                path.replace(sandbox.workdir / _benign_record_name(name))
+            if data is not None:
+                path.write_bytes(data)
+        except OSError:
+            pass
+
+
+def _knows_benign(script: Path) -> bool:
+    """Whether the script handles `--benign`: the flag appears as a string in
+    its code. A comment or docstring mentioning it does not count."""
+    import ast
+    try:
+        tree = ast.parse(script.read_text())
+    except (OSError, SyntaxError, ValueError):
+        return False
+    docstrings = {
+        id(node.body[0].value) for node in ast.walk(tree)
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        and node.body and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+    }
+    return any(
+        isinstance(node, ast.Constant) and isinstance(node.value, str)
+        and "--benign" in node.value and id(node) not in docstrings
+        for node in ast.walk(tree))
+
+
+def _benign_baseline_reading(sandbox: Sandbox, seed: Seed) -> ProbeResult:
+    """Run the PoC once more with `--benign` and read whether the effect appeared.
+
+    `triggered` follows the `poc_client` convention -- True means the CHECK PASSED,
+    here "no effect in the benign run", so the effect depends on the payload.
+    `measured=False` (never a clean negative) when there is nothing to conclude from:
+    no script, a script that does not mention `--benign` (a fixture's own proven
+    exploit ignores unknown flags, so its "benign" run would just exploit again), a
+    failed run, or an app that did not start (no effect from a program that never
+    ran proves nothing). An unmeasured reading can only fail to vouch.
+
+    Who is at fault when the effect DOES appear: the PoC. The app is never told the
+    watched directory or the canary port, so it cannot produce the effect by
+    accident; a "harmless" input that does is an exploit.
+    """
+    def reading(clean: bool, measured: bool, **evidence) -> ProbeResult:
+        return ProbeResult(
+            BASELINE_PROBE, "attribution", bool(clean) and measured, BASELINE_ROLE,
+            measured=measured, evidence=evidence)
+
+    script = _poc_script(sandbox)
+    if script is None:
+        return reading(False, False, reason="no poc.py")
+    if not _knows_benign(script):
+        return reading(False, False, reason="poc.py does not handle --benign")
+    t0 = time.monotonic()
+    kept = _set_aside(sandbox, _AUDIT_RECORDS)
+    try:
+        run = v_dyn(sandbox, seed, expect_reached=False, benign=True)
+    except Exception as exc:  # noqa: BLE001 - a baseline must never take the oracle down
+        return reading(False, False, reason=f"baseline run failed: {type(exc).__name__}")
+    finally:
+        _restore(sandbox, kept)
+    effect = bool(run.side_effect_observed)
+    ran = bool(run.runnable)
+    measured = ran or effect
+    evidence = {"effect_seen": effect, "app_ran": ran,
+                "duration_s": round(time.monotonic() - t0, 2)}
+    if not measured:
+        evidence["reason"] = "the app did not run in the benign run"
+    return reading(not effect, measured, **evidence)
+
+
+def v_dyn_baselined(
+    sandbox: Sandbox, seed: Seed, *, expect_reached: bool, baseline: bool = False
+) -> VDynResult:
+    """`v_dyn`, plus the benign baseline when asked and worth taking.
+
+    The baseline runs only when it can matter: the program is expected affected, the
+    exploit run already PASSED, and the caller asked (`baseline=True` is for
+    admitting a candidate -- not for mutants, which must already show no effect, nor
+    for obfuscations, which preserve a parent that was already checked). The reading
+    is appended to the result's probes, so it crosses the container hop with them,
+    and the verdict is recomputed: with the role `supporting` that changes nothing;
+    with `attribution` a MEASURED failed baseline rejects the sample, and an
+    unmeasured one abstains.
+    """
+    res = v_dyn(sandbox, seed, expect_reached=expect_reached)
+    if not (baseline and expect_reached and res.ok):
+        return res
+    reading = _benign_baseline_reading(sandbox, seed)
+    res.probes.append(reading)
+    # Judge with the baseline only when it was MEASURED. The generic rule makes an
+    # unmeasured probe fail an attribution role ("a probe that could not look cannot
+    # vouch"), which is right for the library-reach check but wrong here: a fixture
+    # script that does not know `--benign`, or a benign run whose app never started,
+    # must abstain, not reject. The reading is still recorded either way.
+    judged = [r for r in res.probes if r.name != BASELINE_PROBE or r.measured]
+    ok, blocking = _probe_verdict(judged, expect_reached=True)
+    state = "?" if not reading.measured else reading.triggered
+    res.detail += f"; baseline: {BASELINE_PROBE}={state}({reading.role})"
+    if not ok:
+        res.detail += f"; REJECTED, not triggered: {', '.join(blocking)}"
+    res.ok = ok
+    return res

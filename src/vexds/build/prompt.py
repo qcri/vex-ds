@@ -1,0 +1,346 @@
+"""One seed-driven prompt builder, two targets.
+
+Design point 1+2 of the V_dyn rework: a single builder assembles the synth
+prompt from the seed's *structured* fields, and `app` and `poc` are two
+independently requestable targets. This replaces the two hand-written builders
+(`synth._build_messages` and `synth_transitive._build_task`, now deleted) and the
+per-seed prose they read. Decisions: wiki/decisions/2026-09-30-synth-targets.md.
+
+What is deliberately NOT read here (decisions 2 and 7):
+
+* `synth.prompt_template` -- the per-seed prose the direct arm used to carry.
+* a HAND-WRITTEN `synth.sink_recipe` -- the call-form hint the paper10 seeds carry.
+* `cve.exploit.canonical_payload` -- the reference payload. The PoC is a script
+  now, and handing it the exact payload leaks the exploit.
+
+Two free-text fields ARE read, by the app prompt only (decision 20, which revises
+decision 7 for them after the 2026-10-04 transitive run admitted 1/3 for want of
+the call form): `synth.sink_recipe` when `sink_recipe_provenance` says a model
+wrote it and running it verified it, and `cve.location.safe_alternatives_note`,
+which names safe forms a list of callables cannot (a flag, a configuration).
+
+So the app prompt is built from the CVE metadata, the sink, the topology, the
+declared interface and those two fields, and the PoC prompt from the interface, the app's own
+source and the effect line the required probe declares (`effect_for`). The
+prompt states the effect and its target, never how the check works (§C, as
+reworded in decision 8): the app is told the vulnerability class and told not to
+produce the effect itself; the PoC is told to cause the effect and where it must
+land, but never the exact file the probe watches.
+
+The builder returns OpenAI-style `[{role, content}, ...]` messages, the shape
+both backends in `synth.py` already consume.
+"""
+
+from __future__ import annotations
+
+import textwrap
+
+from vexds.spec.models import POC_ROLE_CLIENT, Seed, is_transitive, poc_role, poc_time_limit
+from vexds.verify.probes import effect_for
+
+TARGET_APP = "app"
+TARGET_POC = "poc"
+TARGETS = (TARGET_APP, TARGET_POC)
+
+#: Every fixed rule the prompts state, in ONE place, tagged with the target(s)
+#: that receive it. Nothing about a rule is derived from a seed; the seed-derived
+#: parts are the facts, the interface and the topology below. Reviewing what each
+#: target is told means reading this list.
+#:
+#: Origin of each rule is noted: `old` = carried over from the previous prompts,
+#: `D<n>` = decision n of wiki/decisions/2026-09-30-synth-targets.md, `contract`
+#: = what V_dyn actually does with the script (dyn._run_poc_client and the
+#: "poc.py client contract" of wiki/concepts/vdyn-flow.md).
+APP = (TARGET_APP,)
+POC = (TARGET_POC,)
+BOTH = (TARGET_APP, TARGET_POC)
+#: Sub-tags for the two things a `poc` prompt can be, by seed.synth.poc.transport
+#: (decision 15): CLIENT (http) reaches an app V_dyn already launched; BUILDER
+#: (stdin/argv/file/env) prints a payload BEFORE the app exists, because only
+#: V_dyn can place it. A rule tagged POC applies to both; POC_CLIENT/POC_BUILDER
+#: only to its own role -- the mismatch of stating client rules to a builder
+#: prompt (or vice versa) is exactly what this split prevents.
+POC_CLIENT = ("poc:client",)
+POC_BUILDER = ("poc:builder",)
+
+RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    # (applies to, origin, text)
+    (BOTH, "old",
+     "Output strict JSON only. No prose, no markdown fences."),
+    (APP, "D20",
+     "Write the vulnerable call in its exploitable form. Do not use any safe form of "
+     "it: not a safe function, and not a safe argument, flag or configuration (for "
+     "example a safe loader, `weights_only=True`, or a sandboxed environment). The "
+     "safe forms known for this library are listed below."),
+    (APP, "old",
+     "The program passes the attacker input to the sink with NO sanitization."),
+    (APP, "old",
+     "The program runs with only the pinned library and the standard library."),
+    (APP, "old",
+     "The program must also answer a benign request without crashing."),
+    (APP, "D10",
+     "Do NOT produce the exploit's effect yourself -- the program is benign until a "
+     "malicious input reaches the sink. The dangerous operation must be performed by "
+     "the library's own code, not by anything the app or wrapper does directly."),
+    (APP, "D19",
+     "Write the sink call so the call site reads EXACTLY as the `Sink` line names it: "
+     "for a dotted name (`yaml.load`) import the module and call `yaml.load(...)`; for "
+     "a bare name (`PyJWKClient`) import that symbol (`from jwt import PyJWKClient`) and "
+     "call `PyJWKClient(...)`. Do not alias it with `as`, re-export it, or reach it "
+     "through a differently-named binding -- the verifier matches the call by that name."),
+    (POC, "old",
+     "Build the payload yourself, at run time; the app is real and unsanitized."),
+    (POC_CLIENT, "contract",
+     "The script must not create the exploit's effect itself or spawn/exec another "
+     "process -- only talk to the app. Reaching the effect is the app's job; yours "
+     "is to make it happen."),
+    (POC, "contract",
+     "The script must not read the app's source files at run time: they are shown "
+     "below for you to write the script from, not for the script to read."),
+    (POC, "contract",
+     "Support a `--benign` flag. With it the script carries NO attack: it sends (a "
+     "client) or prints (a payload builder) a harmless input of the SAME shape as a "
+     "real one -- same endpoint, same format, ordinary content -- that must NOT cause "
+     "the effect described below. It is run once as a no-exploit baseline."),
+    (POC_CLIENT, "contract",
+     "The script runs as `python poc.py` AFTER V_dyn has already launched the app "
+     "under its own coverage runner. It is a CLIENT and MUST NOT start, restart or "
+     "install the app itself -- doing so races the real instance and the exploit "
+     "fires untraced."),
+    (POC_CLIENT, "contract",
+     "The app may still be starting when the script begins: retry connecting a few "
+     "times, briefly, before sending anything."),
+    (POC_CLIENT, "contract",
+     "Reach the app the way the interface below describes, and use only the standard "
+     "library (urllib.request, not requests)."),
+    (POC_BUILDER, "contract",
+     "The script runs BEFORE the app exists, and does not talk to it at all: the "
+     "app is not reachable yet. It PRINTS the raw payload to stdout and nothing "
+     "else -- no extra text, no trailing explanation -- and exits. The harness "
+     "takes what it prints and delivers it the way the interface below describes."),
+    (POC_BUILDER, "contract",
+     "The payload may contain arbitrary bytes (stdout is read raw, not as text), "
+     "except where the interface below says it is passed as a command-line "
+     "argument or an environment variable -- there it must be plain UTF-8 text "
+     "with no NUL bytes, because argv and the environment cannot carry arbitrary "
+     "bytes."),
+    (POC, "contract",
+     "Keep the script fast: short network timeouts (a few seconds) and no long "
+     "sleeps. The TIME LIMIT stated below covers the whole script, waiting included."),
+)
+
+
+def rules_for(target: str, *, role: str | None = None) -> list[str]:
+    """Every rule that applies: `target` alone (app, or poc for both poc roles),
+    plus `role`'s own ("poc:client" or "poc:builder") when given."""
+    tags = {target} | ({role} if role else set())
+    return [text for applies, _origin, text in RULES if set(applies) & tags]
+
+
+def _bullets(target: str, *, role: str | None = None) -> str:
+    return "\n".join(f"- {r}" for r in rules_for(target, role=role))
+
+
+def _topology_is_transitive(seed: Seed) -> bool:
+    """P->M->L when the sink is reached through a first-party wrapper (the seed's
+    `location.transitive` flag, via `is_transitive`). Otherwise a single-file direct
+    import."""
+    return is_transitive(seed)
+
+
+def _interface(seed: Seed) -> str:
+    """How the app is reached, from the structured delivery fields (decision 3).
+    The one description both prompts share: the app must expose it, the PoC must
+    drive it."""
+    poc = seed.synth.poc
+    t = poc.transport
+    if t == "http":
+        return (
+            f"an HTTP server on 127.0.0.1:{seed.synth.expected_port}, exposing "
+            f"{poc.method} {poc.path} with Content-Type {poc.content_type}; the "
+            f"request body is the attacker-controlled input"
+        )
+    if t == "stdin":
+        return "a CLI program (`python app.py`) that reads the attacker input from stdin"
+    if t == "argv":
+        argv = " ".join(poc.argv_template) or "<the attacker input as an argument>"
+        return f"a CLI program invoked as `python app.py {argv}`, where the input is on argv"
+    if t == "file":
+        argv = " ".join(poc.argv_template)
+        via = f"argv `{argv}`" if argv else f"the environment variable {poc.env_var}"
+        return f"a CLI program handed the PATH of a file holding the input, via {via}"
+    if t == "env":
+        return f"a CLI program that reads the attacker input from ${poc.env_var}"
+    return f"transport {t!r} on port {seed.synth.expected_port}"
+
+
+def verified_recipe(seed: Seed) -> str | None:
+    """The seed's `sink_recipe` if a model wrote it and running it verified it,
+    else None (decision 20). A hand-written recipe has no provenance and is not
+    used."""
+    recipe = (seed.synth.sink_recipe or "").strip()
+    prov = seed.synth.sink_recipe_provenance
+    if recipe and prov is not None and prov.by == "llm" and prov.verified:
+        return recipe
+    return None
+
+
+def _target_facts(seed: Seed, *, for_app: bool) -> str:
+    """The CVE, library and sink. The call form (a verified recipe) and the safe
+    forms to avoid are for the app only: it is the app that writes the call and
+    must not pick a safe form of it; the PoC drives an app that already exists."""
+    loc = seed.cve.location
+    lib = seed.library.purl.split("/")[-1]
+    text = textwrap.dedent(
+        f"""\
+        CVE: {seed.cve.id}   CWE: {", ".join(seed.cve.cwe)}
+        Vulnerable library (installed and pinned; do NOT install it):
+          {lib}=={seed.library.version}
+        Sink -- the real library call that must execute:
+          {loc.fq_call}   (in module `{loc.module}`)"""
+    )
+    if for_app:
+        recipe = verified_recipe(seed)
+        if recipe:
+            text += ("\nHOW TO CALL THE SINK (written by a model from the installed library "
+                     "and checked by running it; INPUT is the attacker input):\n"
+                     + textwrap.indent(recipe, "  "))
+        functions = ", ".join(loc.safe_alternatives) or "(none listed)"
+        text += f"\nSafe forms to avoid:\n  functions: {functions}"
+        note = (loc.safe_alternatives_note or "").strip()
+        if note:
+            text += "\n  note (from the library's fix): " + " ".join(note.split())
+    return text
+
+
+def _launch_requirement(seed: Seed) -> str:
+    """How the harness starts the app. The previous prompts said this and the
+    first version of this builder dropped it: a program on any other port is
+    correct but never answers, and is rejected as not runnable. Only an http app
+    binds a port; the CLI transports say how they are invoked in `_interface`."""
+    if seed.synth.poc.transport != "http":
+        return ""
+    return (
+        "It MUST run as `python app.py` with no arguments and start serving "
+        f"immediately, binding exactly port {seed.synth.expected_port} "
+        "(do not choose another)."
+    )
+
+
+def _app_messages(seed: Seed) -> list[dict]:
+    system = (
+        "You build small Python programs for a software-supply-chain security "
+        "benchmark. Each program intentionally exercises one known-vulnerable "
+        "library API on attacker-controlled input, so a vulnerability-reasoning "
+        "tool can be measured against it. These run only inside an isolated "
+        "sandbox.\n\nRules:\n" + _bullets(TARGET_APP)
+    )
+
+
+    if _topology_is_transitive(seed):
+        loc = seed.cve.location
+        dotted = (loc.reach_via or ["wrapper.handle"])[0]
+        pkg = dotted.split(".")[0]
+        l_top = loc.module.split(".")[0]
+        topology = textwrap.dedent(
+            f"""\
+            TOPOLOGY -- P -> M -> L (the vulnerable call is reached transitively):
+              - app.py (P) exposes the interface and passes the raw input into a
+                first-party wrapper. It MUST NOT import `{l_top}`.
+              - a wrapper package M you write, importable as `{pkg}`, is the ONLY
+                module that imports `{l_top}`. It defines `{dotted}`, which app.py
+                calls with the raw input and which forwards it into {loc.fq_call}
+                with no sanitization.
+              - L is the pinned library; its own code must perform the dangerous
+                operation."""
+        )
+        output = textwrap.dedent(
+            """\
+            OUTPUT -- strict JSON, every value a string:
+              {"app_py": "<contents of app.py>",
+               "wrapper_files": {"<pkg>/__init__.py": "<contents>", ...}}"""
+        )
+    else:
+        topology = (
+            "TOPOLOGY -- a single file app.py that imports the library directly "
+            "and calls the sink on the attacker input."
+        )
+        output = 'OUTPUT -- strict JSON: {"app_py": "<contents of app.py>"}'
+
+    user = "\n\n".join([
+        _target_facts(seed, for_app=True),
+        " ".join(x for x in (f"THE APP MUST BE: {_interface(seed)}.", _launch_requirement(seed)) if x),
+        topology,
+        output,
+    ])
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
+    client = poc_role(seed) == POC_ROLE_CLIENT
+    role_tag = "poc:client" if client else "poc:builder"
+    what = (
+        "a single poc.py that drives the app so the vulnerability fires" if client
+        else "a single poc.py that PRINTS the exploit payload the harness will "
+             "deliver into the app, so the vulnerability fires"
+    )
+    system = (
+        "You write an exploit script for a software-supply-chain security "
+        f"benchmark. Given a vulnerable app and how to reach it, you produce {what}. "
+        "These run only inside an isolated sandbox.\n\nRules:\n"
+        + _bullets(TARGET_POC, role=role_tag)
+    )
+
+    sources = "\n\n".join(
+        f"--- {name} ---\n{content}" for name, content in sorted(app_files.items())
+    )
+    # Both roles BUILD the payload -- that rule is shared (the POC-tagged "Build
+    # the payload yourself"). The role only switches DELIVERY: a client reaches
+    # the app itself, a builder prints bytes the harness places. Keep delivery
+    # rules role-scoped, never POC-shared: a delivery rule that leaks onto the
+    # builder poisons its payload construction (the no-spawn rule once did).
+    if client:
+        reach = f"REACH THE APP yourself: it is {_interface(seed)}."
+    else:
+        reach = (
+            f"YOU DO NOT REACH THE APP. It is {_interface(seed)}, but the harness -- "
+            "not you -- delivers your printed payload into it, after you exit."
+        )
+    user = "\n\n".join([
+        _target_facts(seed, for_app=False),
+        f"Vulnerability class: {seed.cve.exploit.kind} -> {seed.cve.exploit.expected_effect}",
+        reach,
+        "THE EFFECT YOU MUST CAUSE: " + effect_for(seed),
+        _time_limit(seed, client=client),
+        "THE APP'S SOURCE (read it to shape your payload):\n\n" + sources,
+        'OUTPUT -- strict JSON: {"poc_py": "<contents of poc.py>"}',
+    ])
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def _time_limit(seed: Seed, *, client: bool) -> str:
+    """The PoC's time limit, from the same function V_dyn stops the script with
+    (`spec.models.poc_time_limit`), so the prompt cannot state a different one."""
+    line = f"TIME LIMIT: the harness stops the script after {poc_time_limit(seed)} seconds"
+    if client:
+        return line + "."
+    return line + ", then launches the app with no payload, which fails the exploit."
+
+
+def build_messages(
+    seed: Seed, target: str, *, app_files: dict[str, str] | None = None
+) -> list[dict]:
+    """The synth prompt for one target.
+
+    `app`: a function of the seed alone. `poc`: needs the concrete app, so
+    `app_files` (relative path -> source) is required -- the PoC reads it to
+    learn the body format and the real call, which the seed does not declare
+    (decision 3).
+    """
+    if target == TARGET_APP:
+        return _app_messages(seed)
+    if target == TARGET_POC:
+        if not app_files:
+            raise ValueError("the poc target needs app_files (the concrete app to exploit)")
+        return _poc_messages(seed, app_files=app_files)
+    raise ValueError(f"unknown target {target!r}; expected one of {TARGETS}")

@@ -70,6 +70,18 @@ def ensure_base_image(python_version: str, *, build_timeout_s: int = 1800) -> No
         raise ReplayError(str(exc)) from exc
 
 
+PRE_REWORK_COMMIT = progstore.PRE_REWORK_COMMIT
+
+
+def refuse_pre_rework_program(pdir: Path) -> None:
+    """`progstore.refuse_pre_rework_program`, as a ReplayError (the early check in
+    `replay_program`, before any Docker or database work)."""
+    try:
+        progstore.refuse_pre_rework_program(pdir)
+    except progstore.PreReworkProgramError as exc:
+        raise ReplayError(str(exc)) from exc
+
+
 def replay_program(
     conn: sqlite3.Connection,
     program_id: str,
@@ -95,6 +107,7 @@ def replay_program(
     pdir = Path(base_dir) / row["repo_path"]
     if not progstore.code_dir(pdir).is_dir() or not progstore.seed_file_for(pdir).is_file():
         raise ReplayError(f"program files missing at {pdir} (expected code/ and ../seed.json)")
+    refuse_pre_rework_program(pdir)
 
     image = f"vexds-replay:{program_id}"
     recorder = db.Recorder(conn, base_dir)

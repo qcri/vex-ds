@@ -8,9 +8,8 @@ what they have in common:
         seed.json               the effective seed the build used (interpreter pinned)
         metrics.json            build stats (written by build/run.py)
         shared/
-            poc.txt             the admitted PoC body (absent when there is none)
+            poc.py              the admitted PoC: the script V_dyn runs (client or builder)
             requirements.lock   transitive seeds: the full pinned closure
-            poc.py, ...         transitive fixtures: the exploit script(s) V_dyn runs
         synth/                  one folder per program, named by lineage:
         synth.obf-<obf_id>/       synth, mut-<mutation_id>, <parent>.obf-<obf_id>
         mut-<mutation_id>/
@@ -40,7 +39,7 @@ from vexds.sandbox.docker import effective_pyver, harness_base_tag
 from vexds.spec.models import Seed, VexJustification
 
 
-# In-container driver. Reuses the *actual* verify.py oracle (the base image
+# In-container driver. Reuses the *actual* `vexds.verify` oracle (the base image
 # carries the vexds package + libcst/bandit/coverage), so the replay verdict is
 # the same code path as generation-time V -- no reimplementation, no drift. The
 # only stubbed-out piece at generation time was the LLM; here nothing is stubbed.
@@ -63,10 +62,8 @@ def main():
     seed = Seed.model_validate_json(Path("seed.json").read_text())
     source = Path("app.py").read_text()
 
+    # The PoC script (poc.py) arrived in /app with the rest of the build context.
     workdir = Path("/app")
-    # v_dyn reads the PoC from <workdir>/poc.body (see verify.load_poc_body).
-    poc_txt = Path("poc.txt")
-    (workdir / "poc.body").write_text(poc_txt.read_text() if poc_txt.exists() else "")
 
     # In the container we ARE the pinned environment: the system interpreter at
     # /usr/local/bin/python has the vulnerable library installed, so the Sandbox
@@ -86,6 +83,7 @@ def main():
         sandbox, seed, source,
         expect_affected=expect_affected,
         justification=justification,
+        baseline=bool(spec.get("baseline", False)),
     )
 
     print(json.dumps({
@@ -97,8 +95,18 @@ def main():
         "admitted": bd.admitted,
         "location_reached": bd.v_dyn.location_reached,
         "side_effect_observed": bd.v_dyn.side_effect_observed,
+        # BUG FIX (2026-09-30): library_file_reached was computed in the
+        # container and then dropped here, so every value the host ever
+        # recorded for it was a constant False -- impossible by the runner's own
+        # logic, which sets the file flag before the function flag. It gates
+        # nothing, but the library_reach probe reports it as evidence, so it has
+        # to be real before anyone reads it.
+        "library_file_reached": bd.v_dyn.library_file_reached,
         "library_function_reached": bd.v_dyn.library_function_reached,
         "runnable": bd.v_dyn.runnable,
+        # Per-probe results, so the host can say WHICH property broke rather
+        # than only pass/fail. See vexds/verify/probes/.
+        "probes": [p.to_dict() for p in bd.v_dyn.probes],
         "v_stat_issues": bd.v_stat.issues_for_rule,
         "v_spec_calls_found": bd.v_spec.location_calls_found,
         "v_spec_detail": bd.v_spec.detail,
@@ -192,15 +200,16 @@ def _entry_point_filename(expected_entrypoint: str | None) -> str:
 def build_harness_spec(
     seed: Seed,
     *,
-    has_poc: bool,
     expect_affected: bool,
     justification: VexJustification | None,
+    baseline: bool = False,
 ) -> dict:
     """The replay contract for a program derived from `seed`.
 
     Carries everything the in-container driver needs that is NOT already in
     seed.json: which label to check (expect_affected + justification), the
-    listen port, the PoC request shape, and the pinned requirements.
+    listen port, and the pinned requirements. (It used to carry the PoC request
+    shape too; the PoC is a script now, stored beside the program.)
     """
     pkg = _purl_pkg_name(seed.library.purl)
     # Transitive `app:` seeds replay from the FULL pinned closure (app.lockfile)
@@ -228,16 +237,9 @@ def build_harness_spec(
         "app_closure": closure,
         "expect_affected": expect_affected,
         "justification": justification.value if justification else None,
-        "poc": (
-            {
-                "method": seed.synth.poc.method,
-                "path": seed.synth.poc.path,
-                "content_type": seed.synth.poc.content_type,
-                "body_file": "poc.txt",
-            }
-            if has_poc
-            else None
-        ),
+        # Also take the benign baseline in the container (admitting a candidate
+        # only; a replay re-checks a stored label and leaves it off).
+        "baseline": baseline,
         "side_effect_path": seed.verification.v_dyn.side_effect_path,
         "expected_effect": seed.cve.exploit.expected_effect,
     }
@@ -251,20 +253,19 @@ SEED_FILE = "seed.json"
 SHARED_DIR = "shared"
 CODE_DIR = "code"
 SAMPLE_FILE = "sample.json"
-POC_FILE = "poc.txt"
 LOCK_FILE = "requirements.lock"
 REJECTED_DIR = "rejected"
 
 # Top-level entries of an app source that are not program code: build inputs
-# (the closure is recorded once as shared/requirements.lock), the PoC body
-# (shared/poc.txt) and the exploit scripts V_dyn runs (kept in shared/, so the
-# code a VEX generator is shown never contains the exploit).
-_BUILD_INPUTS = frozenset({
+# (the closure is recorded once as shared/requirements.lock) and the exploit
+# scripts V_dyn runs (kept in shared/, so the code a VEX generator is shown never
+# contains the exploit).
+BUILD_INPUTS = frozenset({
     "requirements.txt", "requirements.in", LOCK_FILE,
     "pyproject.toml", "poetry.lock", "Pipfile", "Pipfile.lock", "setup.py", "setup.cfg",
 })
 POC_SCRIPTS = frozenset({"poc.py", "gen_payload.py"})
-_NOT_CODE = _BUILD_INPUTS | POC_SCRIPTS | {"poc.body", POC_FILE, "__pycache__", ".git"}
+_NOT_CODE = BUILD_INPUTS | POC_SCRIPTS | {"__pycache__", ".git"}
 
 
 def lineage_name(step: str, transform: str | None = None, parent: str | None = None) -> str:
@@ -295,11 +296,13 @@ def _app_source_dir(seed: Seed) -> Path | None:
     return src if src.is_dir() else None
 
 
-def write_shared(seed_dir: Path, seed: Seed, poc_body: str | None) -> Seed:
+def write_shared(seed_dir: Path, seed: Seed, poc_py: str | None = None) -> Seed:
     """Write what every program of a seed shares: `seed.json` (the effective
     seed, with the interpreter the sandbox used pinned so replay picks the same
-    base image), `shared/poc.txt`, and for a transitive seed the closure lock
-    file and the app's exploit scripts (e.g. a fixture's poc.py).
+base image), `shared/poc.py` (the exploit script, when there is one), and for
+    a transitive seed the closure lock file and the app's own exploit scripts (e.g.
+    a fixture's poc.py). A synthesized `poc_py` wins over a fixture script of the
+    same name.
     Returns the seed as written."""
     seed_dir = Path(seed_dir)
     shared = seed_dir / SHARED_DIR
@@ -307,8 +310,6 @@ def write_shared(seed_dir: Path, seed: Seed, poc_body: str | None) -> Seed:
     stored = seed.model_copy(deep=True)
     stored.library.python_version = effective_pyver(seed.library.python_version)
     (seed_dir / SEED_FILE).write_text(stored.model_dump_json(indent=2))
-    if poc_body is not None:
-        (shared / POC_FILE).write_text(poc_body)
     if seed.app is not None:
         from vexds.sandbox import resolve_repo_path
         lock = resolve_repo_path(seed.app.lockfile)
@@ -319,6 +320,8 @@ def write_shared(seed_dir: Path, seed: Seed, poc_body: str | None) -> Seed:
             for name in POC_SCRIPTS:
                 if (src / name).is_file():
                     shutil.copy2(src / name, shared / name)
+    if poc_py is not None:
+        (shared / "poc.py").write_text(poc_py)
     return stored
 
 
@@ -369,13 +372,13 @@ def write_rejected(
     attempt: int,
     *,
     files: dict[str, str],
-    poc_body: str | None,
     verdict: dict | None,
     error: str | None = None,
+    poc_py: str | None = None,
 ) -> Path:
     """Archive a synth attempt that was not admitted under
-    `rejected/attempt-<n>/`: its code, its PoC, and why it was rejected (the
-    per-oracle verdict, or the error)."""
+    `rejected/attempt-<n>/`: its code, its PoC script, and why it was rejected
+    (the per-oracle verdict, or the error)."""
     d = Path(seed_dir) / REJECTED_DIR / f"attempt-{attempt}"
     if d.exists():
         shutil.rmtree(d)
@@ -385,8 +388,8 @@ def write_rejected(
         dst = code / rel.lstrip("/")
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(content)
-    if poc_body is not None:
-        (d / POC_FILE).write_text(poc_body)
+    if poc_py is not None:
+        (d / "poc.py").write_text(poc_py)
     (d / "verdict.json").write_text(json.dumps({"verdict": verdict, "error": error}, indent=2))
     return d
 
@@ -405,6 +408,31 @@ def program_requirements(program_dir: Path, seed: Seed) -> tuple[str, str]:
     return "requirements.txt", f"{pkg}=={seed.library.version}\n"
 
 
+#: The last commit whose code replays programs built before the V_dyn rework (PR #33).
+PRE_REWORK_COMMIT = "05e1120"
+
+
+class PreReworkProgramError(RuntimeError):
+    """The program was built before the V_dyn rework and cannot run on this code."""
+
+
+def refuse_pre_rework_program(program_dir: Path) -> None:
+    """A program built before PR #33 stored its exploit as `shared/poc.txt`; V_dyn
+    now runs only a `shared/poc.py` script. Running one on this code gives
+    misleading verdicts (affected samples are rejected, not_affected ones pass with
+    no attack sent), so every way of running or exporting one refuses and says where
+    to replay it instead. `assemble_context` calls this, which covers `vexds replay`,
+    `vexds export` and the realism metric."""
+    shared = Path(program_dir).parent / SHARED_DIR
+    if (shared / "poc.txt").is_file() and not (shared / "poc.py").is_file():
+        raise PreReworkProgramError(
+            f"{Path(program_dir).parent.name} was built before the V_dyn rework (it stores "
+            f"its exploit as shared/poc.txt, not a poc.py script), so this version cannot "
+            f"run it faithfully. Use the code at commit {PRE_REWORK_COMMIT} "
+            f"(`git worktree add ../pre-rework {PRE_REWORK_COMMIT}`); the step-10 rebuild "
+            f"replaces these datasets.")
+
+
 def assemble_context(
     program_dir: Path,
     dest: Path,
@@ -413,26 +441,24 @@ def assemble_context(
     justification: str | None,
 ) -> Path:
     """Write the program's self-contained Docker build context into `dest`:
-    shared runtime files, code/, poc.txt, seed.json, harness.json,
+    shared runtime files (incl. poc.py), code/, seed.json, harness.json,
     run_harness.py, the dependency manifest and a Dockerfile FROM the same
     per-interpreter harness base the build verified it in. Returns `dest`."""
     program_dir = Path(program_dir)
+    refuse_pre_rework_program(program_dir)
     seed = Seed.model_validate_json(seed_file_for(program_dir).read_text())
     shared = program_dir.parent / SHARED_DIR
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     if shared.is_dir():
         for entry in shared.iterdir():
-            if entry.is_file() and entry.name not in {POC_FILE, LOCK_FILE}:
+            if entry.is_file() and entry.name != LOCK_FILE:
                 shutil.copy2(entry, dest / entry.name)
     shutil.copytree(code_dir(program_dir), dest, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__"))
-    has_poc = (shared / POC_FILE).is_file()
-    if has_poc:
-        shutil.copy2(shared / POC_FILE, dest / POC_FILE)
     just = VexJustification(justification) if justification else None
     harness = build_harness_spec(
-        seed, has_poc=has_poc, expect_affected=expect_affected, justification=just)
+        seed, expect_affected=expect_affected, justification=just)
     (dest / SEED_FILE).write_text(seed.model_dump_json())
     (dest / "harness.json").write_text(json.dumps(harness, indent=2))
     (dest / "run_harness.py").write_text(RUN_HARNESS)

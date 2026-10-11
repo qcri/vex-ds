@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 import libcst as cst
 import yaml
-from vexds.spec.models import VSpecSpec, VexJustification
+from vexds.spec.models import VSpecSpec, VexJustification, is_transitive
 
 
 if TYPE_CHECKING:
@@ -195,7 +195,8 @@ def resolve_wrapper_file(seed: "Seed", root: Path) -> tuple[str, str] | None:
     direct-sink search for wrappers whose entry symbol isn't a plain `def`.
     """
     loc = seed.cve.location
-    if seed.app is None or not loc.transitive or not loc.reach_via:
+    # `Seed` validates these agree; the guards stay because a copied seed is not re-validated.
+    if seed.app is None or not is_transitive(seed) or not loc.reach_via:
         return None
     parts = loc.reach_via[0].split(".")
     pkg, leaf = parts[0], parts[-1]

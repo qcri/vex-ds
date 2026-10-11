@@ -5,7 +5,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class VexStatus(str, Enum):
@@ -44,6 +44,11 @@ class VulnLocation(BaseModel):
     symbol: str
     fq_call: str
     safe_alternatives: list[str] = Field(default_factory=list)
+    # Free text on what is safe to use instead (issue #18): whether the package
+    # offers a safe variant or flag, a stdlib default, whether it is a drop-in.
+    # LLM-written from the seed's fix (`vexds seed harvest --safe-alt`); for people,
+    # not read by the mutators, which use the structured list above.
+    safe_alternatives_note: str | None = None
     # Transitive-dependency support (wiki/raw/v3-docs/HANDOFF-vstat-vspec-transitive.md).
     # Both DEFAULTED so every existing direct-dep (1=2) seed is byte-identical:
     # empty `reach_via` + transitive=False reproduce the pre-transitive code path
@@ -144,13 +149,13 @@ class PocSpec(BaseModel):
     # behaviour (one HTTP request at synth.expected_port).
     #   "http" (default): POST/GET the body to method/path on expected_port.
     #                     method/path/content_type below are used iff http.
-    #   "stdin": write poc.body to the app's stdin, then EOF.
+    #   "stdin": the PoC builder's output is written to the app's stdin, then EOF.
     #   "argv" : render argv_template into the app's sys.argv. Each entry may
     #            contain the placeholders {payload} (the literal body) and
     #            {payload_path} (a temp file V_dyn writes with the body).
-    #   "file" : write poc.body to a temp file and hand its PATH to the app via
+    #   "file" : the builder's output is written to a temp file and its PATH handed to the app via
     #            argv_template ({payload_path}) and/or env_var.
-    #   "env"  : set env_var to poc.body in the child's environment.
+    #   "env"  : env_var is set to the builder's output in the child's environment.
     # Future channels (socket/queue/grpc, multi-request stateful exploits) slot
     # in as new enum values without another schema break.
     transport: Literal["http", "stdin", "argv", "file", "env"] = "http"
@@ -165,26 +170,35 @@ class PocSpec(BaseModel):
     env_var: str | None = None
 
 
+class RecipeProvenance(BaseModel):
+    """How a seed's `sink_recipe` was written (decision 20 of
+    wiki/decisions/2026-09-30-synth-targets.md). The synth prompt uses a recipe
+    only when it was written by a model AND checked by running it; a hand-written
+    recipe (the paper10 seeds, which carry no provenance) is never used."""
+
+    by: Literal["llm", "human"]
+    model: str | None = None
+    prompt_sha: str | None = None
+    verified: bool = False
+
+
 class SynthSpec(BaseModel):
-    # The DIRECT-import Synth prompt (synth.py). None for `app:`-mode seeds: the
-    # transitive synthesizer (synth_transitive.py) builds its own prompt from
-    # `sink_recipe` + the CVE metadata and NEVER reads this field, so carrying a
-    # prompt there is dead weight that falsely reads as "this is what generated
-    # the app". synth.py fails loudly if a direct seed omits it.
+    # NO LONGER READ. The synth prompt is built from the structured fields of the
+    # seed (build/prompt.py); per-seed prose is not part of it (decision 7 of
+    # wiki/decisions/2026-09-30-synth-targets.md). The field stays only because the
+    # existing seed YAMLs still carry it; the seed-file split removes it.
     prompt_template: str | None = None
     expected_entrypoint: str
     expected_port: int
     poc: PocSpec
-    # Library-call recipe for the transitive LLM synthesizer (synth_transitive).
-    # The one fact the structured CVE metadata cannot convey: the *exact real
-    # call form* that drives the sink `c.loc` inside L (constructor/keyword
-    # shape, sync-vs-async, file-mediated deser, etc.). This is public library
-    # API knowledge -- equivalent to what a developer reads from the library's
-    # source/docs -- extracted from L, NOT tuned against our verifier. Absent
-    # (None) => the synthesizer runs metadata-only (the 3/10 baseline). See the
-    # RQ1 limitation note (wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md): deriving
-    # this automatically (a grounded recon agent reading L) is future work.
+    # The exact real call form of the sink (constructor keywords, sync vs async,
+    # file-mediated input). Read by the APP prompt only when `sink_recipe_provenance`
+    # says a model wrote it and running it verified it (decision 20); the hand-written
+    # recipes the paper10 seeds carry have no provenance and are not read. Without a
+    # usable recipe, transitive admission drops (1/3 in the 2026-10-04 live run; see
+    # wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md).
     sink_recipe: str | None = None
+    sink_recipe_provenance: RecipeProvenance | None = None
 
 
 class VDynSpec(BaseModel):
@@ -291,6 +305,47 @@ class Seed(BaseModel):
     # sandbox stands up the app's pinned dependency closure and stages its files.
     app: AppSpec | None = None
 
+    @model_validator(mode="after")
+    def _transitive_signals_agree(self):
+        """`location.transitive` is THE answer to "is this a transitive seed?"
+        (`is_transitive`). The two facts that go with it must agree, or the prompt
+        builder, the build loop and the gate would each decide differently and a
+        seed would fail late and at cost (PR #33 review): a wrapper-package prompt
+        with no staged closure to verify it on, or a CodeQL closure scan of a seed
+        that has no wrapper.
+
+          reach_via set        -> transitive      (the wrapper the app calls)
+          transitive           -> reach_via, app  (a wrapper, and the staged closure)
+
+        An `app:` block alone is allowed: a staged direct app (a real application
+        that uses the library itself) is not transitive."""
+        loc = self.cve.location
+        if loc.reach_via and not loc.transitive:
+            raise ValueError(
+                f"seed {self.seed_id!r}: location.reach_via is set but location.transitive "
+                "is false; a seed with a wrapper is transitive")
+        if loc.transitive and not loc.reach_via:
+            raise ValueError(
+                f"seed {self.seed_id!r}: location.transitive is true but location.reach_via "
+                "is empty; name the wrapper symbol the app calls")
+        if loc.transitive and self.app is None:
+            raise ValueError(
+                f"seed {self.seed_id!r}: location.transitive is true but the seed has no "
+                "`app:` block (the staged closure the wrapper lives in)")
+        return self
+
+
+def is_transitive(seed: "Seed") -> bool:
+    """Whether the sink is reached through a first-party wrapper (P -> M -> L)
+    rather than imported directly by the app (P -> L).
+
+    The one place this is decided, like `poc_role`: the prompt builder, the app
+    parser, the build loop and the gate all call it, so they cannot disagree about
+    a seed. It reads the `location.transitive` flag; `Seed` validates that
+    `reach_via` and `app:` agree with it. (A seed with an `app:` block is not
+    thereby transitive: ask `seed.app is not None` for "is there a staged app".)"""
+    return bool(seed.cve.location.transitive)
+
 
 # ----- Sample output (subset of the §5 schema, enough for the slice) -----
 # `writer.py` constructs OpenVEX statements as dicts inline (the OpenVEX
@@ -344,8 +399,17 @@ class Provenance(BaseModel):
     # "fixture" (a committed hand-written app staged as-is), "mutation" or
     # "obfuscation" (a transform of its parent, named in `mutation`/`obfuscation`).
     origin: str | None = None
-    synth_prompt_id: str
-    synth_model: str
+    # Who wrote each target of this program (wiki/decisions/2026-09-30-synth-
+    # targets.md, decision 4). One entry per target, `app` and `poc`:
+    #   {"app": {"prompt_id": "rho_app_v1", "model": "claude-opus-4-6"},
+    #    "poc": {"prompt_id": "rho_poc_v1", "model": "claude-opus-4-6"}}
+    # A target no model wrote in this run is a marker, never a fake model call:
+    # {"prompt_id": "staged", "model": None} for a committed fixture, and
+    # {"prompt_id": "reused", "model": None, "from": <dataset>} for one copied
+    # from an older dataset. Replaces the flat synth_prompt_id / synth_model that
+    # the 586 samples of datasets/paper10* still carry; readers accept both
+    # (evaluate/metrics/rq1.py).
+    synth: dict[str, dict]
     synth_seed: int | None = None
     mutation: dict | None = None
     # Obfuscation provenance: set when this sample is a held-out
@@ -374,6 +438,60 @@ class Sample(BaseModel):
     meta: dict = Field(default_factory=dict)
     provenance: Provenance
     created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+POC_ROLE_CLIENT = "client"
+POC_ROLE_BUILDER = "builder"
+
+
+def poc_role(seed: "Seed") -> str:
+    """The seed's `poc.py` DELIVERY mode, from the one field that decides it on
+    both sides of the Synth/V_dyn split (decision 15 of
+    wiki/decisions/2026-09-30-synth-targets.md).
+
+    BOTH roles build the payload at run time; the "builder" name is only that --
+    a name. What this decides is delivery: whether the script can reach the app
+    itself.
+
+      http                     -> client:  the app is a live server, so V_dyn
+                                  launches it and THEN the script connects and
+                                  sends the payload itself (self-delivered).
+      stdin, argv, file, env   -> builder: the app is a one-shot CLI that does
+                                  not exist yet when poc.py runs, launched with
+                                  the payload already in place. The script can
+                                  only print the bytes; V_dyn places them into
+                                  the app's stdin/argv/env/a file (harness-
+                                  placed). "Build the payload, then POST it over
+                                  http" is not a separate role -- that IS the
+                                  client, because an http endpoint means a live
+                                  server to connect to.
+
+    The synth prompt builder (build/prompt.py) and V_dyn (verify/dyn.py) both
+    call this rather than each re-reading `synth.poc.transport`, so the two
+    sides cannot independently drift into disagreeing about a seed's role.
+    """
+    return POC_ROLE_CLIENT if seed.synth.poc.transport == "http" else POC_ROLE_BUILDER
+
+
+#: Upper bounds on one poc.py run, in seconds. A client may also be held to the
+#: seed's own `v_dyn.timeout_seconds` (see `poc_time_limit`).
+POC_CLIENT_CAP_S = 20
+POC_BUILDER_CAP_S = 10
+
+
+def poc_time_limit(seed: "Seed") -> int:
+    """How long V_dyn lets this seed's `poc.py` run before stopping it, in
+    seconds. Like `poc_role`, it is read on both sides: V_dyn stops the script at
+    this limit and the PoC prompt states it, so the model is never told a limit
+    the harness does not apply (the prompt once said 20 s while V_dyn stopped
+    clients at 10).
+
+      client  -> min(v_dyn.timeout_seconds, POC_CLIENT_CAP_S)
+      builder -> POC_BUILDER_CAP_S
+    """
+    if poc_role(seed) == POC_ROLE_CLIENT:
+        return min(seed.verification.v_dyn.timeout_seconds, POC_CLIENT_CAP_S)
+    return POC_BUILDER_CAP_S
 
 
 def load_seed(path: str | Path) -> Seed:

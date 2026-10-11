@@ -37,22 +37,22 @@ import json
 import logging
 import os
 import shutil
-import sqlite3
 import statistics
 import tempfile
 import time
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
 from vexds.store import progstore  # noqa: E402
-from vexds.spec.models import VexStatus, load_seed  # noqa: E402
+from vexds.spec.models import VexStatus, is_transitive, load_seed  # noqa: E402
 from vexds.build.mutate import apply_mutation, apply_mutation_transitive  # noqa: E402
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators  # noqa: E402
 from vexds.sandbox import open_sandbox  # noqa: E402
-from vexds.build.synth import PocBuilderError, run_synth  # noqa: E402
-from vexds.build.synth_transitive import run_synth_transitive  # noqa: E402
+from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
+from vexds.build.synth import SynthResult, TargetProvenance, safe_relpath, synthesize  # noqa: E402
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
@@ -124,7 +124,7 @@ def _cost(prompt_tokens, completion_tokens, cost_in, cost_out) -> float | None:
 
 
 def _archive_program(recorder, run_id, step, program_dir: Path, *, seed, source,
-                     poc_body, expect_affected, justification=None,
+                     poc_py, expect_affected, justification=None,
                      parent_program_id=None, transform=None,
                      extra_file_overrides=None) -> str | None:
     """Write a program's code into its lineage folder and, with a DB, index it.
@@ -132,7 +132,7 @@ def _archive_program(recorder, run_id, step, program_dir: Path, *, seed, source,
     if recorder is not None:
         return recorder.record_program(
             run_id, step, seed=seed, source=source, program_dir=program_dir,
-            poc_body=poc_body, expect_affected=expect_affected,
+            poc_py=poc_py, expect_affected=expect_affected,
             justification=justification, parent_program_id=parent_program_id,
             transform=transform, extra_file_overrides=extra_file_overrides)
     progstore.materialize(program_dir, source=source, seed=seed,
@@ -142,78 +142,285 @@ def _archive_program(recorder, run_id, step, program_dir: Path, *, seed, source,
 
 def stage_affected(seed, sandbox, seed_dir: Path | None = None) -> dict:
     """app: (transitive) mode — the affected sample is the STAGED app.py (a faithful
-    P->M->L fixture); no Synth. Read it, fire the seed's PoC, verify affected.
-    Returns the same shape as synth_with_retry with a staged 'synth' stand-in."""
-    from types import SimpleNamespace
+    P->M->L fixture); no Synth. Read it, run the fixture's own poc.py, verify affected.
+    Returns the same shape as synth_with_retry with a staged 'synth' stand-in.
+
+    The PoC is the script the fixture ships (staged into the workdir with the app).
+    A fixture without one has no PoC: `canonical_payload` is no longer read
+    (decision 2 of wiki/decisions/2026-09-30-synth-targets.md), so generate one
+    with `vexds synth --target poc --app-from <dir>`."""
     app_py = (sandbox.workdir / "app.py").read_text()
-    poc_body = seed.cve.exploit.canonical_payload or ""
-    (sandbox.workdir / "poc.body").write_text(poc_body)
-    synth = SimpleNamespace(
-        app_py=app_py, poc_body=poc_body, model="staged-transitive",
-        prompt_id="app-mode", backend="staged", poc_kind="http",
-        prompt_tokens=0, completion_tokens=0)
+    script = sandbox.workdir / "poc.py"
+    poc_py = script.read_text() if script.is_file() else None
+    if poc_py is None:
+        log.warning("  staged app ships no poc.py: nothing will exploit it "
+                    "(vexds synth --target poc --app-from <dir>)")
+    synth = SynthResult(
+        app_files={"app.py": app_py}, poc_py=poc_py,
+        per_target={TARGET_APP: TargetProvenance.staged(),
+                    TARGET_POC: TargetProvenance.staged()})
     t = time.monotonic()
-    v = verify(sandbox, seed, app_py, expect_affected=True)
+    v = verify(sandbox, seed, app_py, expect_affected=True, baseline=True)
     if not v.admitted and seed_dir is not None:
-        progstore.write_rejected(seed_dir, 0, files={"app.py": app_py}, poc_body=poc_body,
-                                 verdict=dbmod.verdict_summary(v))
+        progstore.write_rejected(seed_dir, 0, files={"app.py": app_py},
+                                 poc_py=poc_py, verdict=dbmod.verdict_summary(v))
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
-           "completion_tokens": 0, "error": None, "poc_kind": "http"}
-    log.info("  staged affected: admitted=%s (V %.1fs)", v.admitted, rec["verify_s"])
+           "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
+           "baseline": baseline_state(v)}
+    log.info("  staged affected: admitted=%s baseline=%s (V %.1fs)",
+             v.admitted, rec["baseline"], rec["verify_s"])
     return {"attempts": [rec], "synth": synth if v.admitted else None,
             "aff_verdict": v if v.admitted else None}
 
 
-def synth_with_retry(seed, sandbox, budget: int, cost_in, cost_out,
-                     seed_dir: Path | None = None) -> dict:
-    """Loop Synth + affected-V until admitted or the budget is spent.
+def blame(v) -> str:
+    """Which target to regenerate after a rejected affected verdict.
 
-    Returns a dict with the winning SynthOutput (or None), the affected
-    verdict, and per-attempt instrumentation. Each attempt is a fresh LLM
-    call (a candidate whose PoC does not fire is dropped, per Algorithm 1);
-    a dropped candidate is archived under <seed_dir>/rejected/ when given.
+    The PoC is at fault only when the app
+    is demonstrably sound -- it calls the sink (V_spec), is statically seen to
+    reach it (V_stat, when required), and ran -- yet no effect was observed.
+    Anything else is the app's: it never started, it lacks the call, or the effect
+    appeared without the library's own vulnerable function running (the app
+    produced it itself).
     """
-    attempts = []
-    winner = None
-    aff_verdict = None
-    for i in range(budget):
+    if not v.v_spec.ok:
+        return TARGET_APP
+    if v.v_stat_required and not v.v_stat.ok:
+        return TARGET_APP
+    if not v.v_dyn.runnable:        # the APP never ran (`poc_delivered` is not part of it)
+        return TARGET_APP
+    # A script that wrote the effect itself or drove a process is the PoC's fault
+    # whatever else was observed: an effect seen beside it proves nothing about
+    # the app. (A stub without the probe lookup, or a verdict from before this
+    # probe existed, simply has no reading.)
+    probe = getattr(v.v_dyn, "probe", lambda name: None)("poc_client")
+    if probe is not None and probe.measured and not probe.triggered:
+        return TARGET_POC
+    # The effect appeared in the BENIGN run too. The app is never told the watched
+    # directory or the canary port, so it cannot produce the effect by accident: the
+    # "harmless" input the PoC built was an exploit. The PoC's fault.
+    # Inert while BASELINE_ROLE is `supporting` (PR #33 review): the baseline is
+    # taken only after V_dyn passed, and a supporting reading cannot reject, so a
+    # rejected verdict that carries one failed on V_spec / V_stat, already blamed
+    # on the app above. Kept for when the role becomes `attribution`.
+    base = getattr(v.v_dyn, "probe", lambda name: None)("benign_baseline")
+    if base is not None and base.measured and not base.triggered:
+        return TARGET_POC
+    if v.v_dyn.side_effect_observed:
+        return TARGET_APP
+    return TARGET_POC
+
+
+def baseline_state(v) -> str | None:
+    """The benign-baseline reading of a verdict, for the attempt record and the
+    metrics: "clean" (no effect in the benign run), "effect" (the effect appeared),
+    "unmeasured" (no reading to conclude from), or None when no baseline was taken."""
+    probe = getattr(getattr(v, "v_dyn", None), "probe", lambda name: None)("benign_baseline")
+    if probe is None:
+        return None
+    if not probe.measured:
+        return "unmeasured"
+    return "clean" if probe.triggered else "effect"
+
+
+def _new_rec(i: int, app_try: int, poc_try: int | None) -> dict:
+    return {"attempt": i, "app_try": app_try, "poc_try": poc_try, "target": None,
+            "ok_synth": False, "admitted": False, "synth_s": None, "verify_s": None,
+            "prompt_tokens": 0, "completion_tokens": 0,
+            "app_tokens": [0, 0], "poc_tokens": [0, 0], "app_synth_s": None,
+            "poc_synth_s": None, "poc_kind": None, "blame": None, "baseline": None,
+            "error": None}
+
+
+def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
+                  seed_dir: Path | None = None) -> dict:
+    """Generate the app, then the PoC given that app, until a pair is admitted.
+
+    `retry_app` bounds app generations and `retry_poc` bounds PoC generations
+    PER APP. A rejection is blamed on one target (`blame`): a PoC-side failure
+    regenerates only the PoC, which today's single call cannot do (it costs a
+    full app regeneration). Each (app, PoC) pair that reaches the verifier is one
+    attempt record; a model call that fails to produce a usable response is an
+    attempt too. The counts (`n_attempts`, `retries_to_first_affected`) therefore
+    count pairs plus failed calls, and are NOT comparable with the previous
+    single-call runs (decision 21 of wiki/decisions/2026-09-30-synth-targets.md).
+
+    `candidate(app)` is a context manager yielding `(attempt, state)`:
+    `attempt(result)` stages the PoC script and verifies the pair, returning a
+    VerdictBreakdown; `state` is whatever the caller needs back for the winner.
+    """
+    attempts: list[dict] = []
+    for a in range(retry_app):
+        rec = _new_rec(len(attempts), a, None)
+        rec["target"] = TARGET_APP
         t0 = time.monotonic()
-        rec = {"attempt": i, "ok_synth": False, "admitted": False,
-               "synth_s": None, "verify_s": None,
-               "prompt_tokens": None, "completion_tokens": None, "error": None}
         try:
-            synth = run_synth(seed)
-            rec["synth_s"] = round(time.monotonic() - t0, 3)
-            rec["ok_synth"] = True
-            rec["prompt_tokens"] = synth.prompt_tokens
-            rec["completion_tokens"] = synth.completion_tokens
-            rec["poc_kind"] = synth.poc_kind
-        except (ValueError, PocBuilderError, RuntimeError) as exc:
-            rec["synth_s"] = round(time.monotonic() - t0, 3)
-            rec["error"] = f"{type(exc).__name__}: {exc}"[:200]
+            app = synthesize(seed, TARGET_APP)
+        except (ValueError, RuntimeError) as exc:
+            rec["synth_s"] = rec["app_synth_s"] = round(time.monotonic() - t0, 3)
+            rec["error"] = f"app: {type(exc).__name__}: {exc}"[:200]
             attempts.append(rec)
-            log.warning("  synth attempt %d failed: %s", i, rec["error"])
+            log.warning("  app attempt %d failed: %s", a, rec["error"])
             continue
-        (sandbox.workdir / "poc.body").write_text(synth.poc_body)
-        tv = time.monotonic()
-        v = verify(sandbox, seed, synth.app_py, expect_affected=True)
-        rec["verify_s"] = round(time.monotonic() - tv, 3)
-        rec["admitted"] = v.admitted
-        attempts.append(rec)
-        log.info("  synth attempt %d: admitted=%s (synth %.1fs, V %.1fs)",
-                 i, v.admitted, rec["synth_s"], rec["verify_s"])
-        if not v.admitted and seed_dir is not None:
-            progstore.write_rejected(seed_dir, i, files={"app.py": synth.app_py},
-                                     poc_body=synth.poc_body,
-                                     verdict=dbmod.verdict_summary(v))
-        if v.admitted:
-            winner, aff_verdict = synth, v
-            break
-    return {"attempts": attempts, "synth": winner, "aff_verdict": aff_verdict}
+        app_s = round(time.monotonic() - t0, 3)
+        app_tokens = list(app.tokens(TARGET_APP))
+        app_charged = False
+        stack = ExitStack()
+        try:
+            attempt, state = stack.enter_context(candidate(app))
+        except Exception as exc:  # noqa: BLE001
+            rec.update(synth_s=app_s, app_synth_s=app_s, ok_synth=True,
+                       error=f"stage: {type(exc).__name__}: {exc}"[:200],
+                       app_tokens=app_tokens, prompt_tokens=app_tokens[0],
+                       completion_tokens=app_tokens[1])
+            attempts.append(rec)
+            log.warning("  app attempt %d could not be staged: %s", a, rec["error"])
+            continue
+        # `with`, so an exception raised in the loop (blame, write_rejected, ...)
+        # reaches the candidate's context and its sandbox cleanup sees it.
+        with stack:
+            for b in range(retry_poc):
+                rec = _new_rec(len(attempts), a, b)
+                rec["target"] = TARGET_POC
+                if not app_charged:
+                    rec["app_tokens"], rec["app_synth_s"] = app_tokens, app_s
+                    app_charged = True
+                t1 = time.monotonic()
+                try:
+                    poc = synthesize(seed, TARGET_POC, given=app)
+                except (ValueError, RuntimeError) as exc:
+                    rec["poc_synth_s"] = round(time.monotonic() - t1, 3)
+                    rec["error"] = f"poc: {type(exc).__name__}: {exc}"[:200]
+                    rec["synth_s"] = round((rec["app_synth_s"] or 0) + rec["poc_synth_s"], 3)
+                    rec["prompt_tokens"], rec["completion_tokens"] = rec["app_tokens"]
+                    attempts.append(rec)
+                    log.warning("  poc attempt %d.%d failed: %s", a, b, rec["error"])
+                    continue
+                rec["poc_synth_s"] = round(time.monotonic() - t1, 3)
+                rec["synth_s"] = round((rec["app_synth_s"] or 0) + rec["poc_synth_s"], 3)
+                rec["ok_synth"] = True
+                rec["poc_tokens"] = list(poc.tokens(TARGET_POC))
+                rec["prompt_tokens"] = rec["app_tokens"][0] + rec["poc_tokens"][0]
+                rec["completion_tokens"] = rec["app_tokens"][1] + rec["poc_tokens"][1]
+                pair = app.with_poc(poc)
+                rec["poc_kind"] = pair.poc_kind
+                tv = time.monotonic()
+                v, error = _verify_with_one_retry(attempt, pair, a, b)
+                if v is None:
+                    rec["verify_s"] = round(time.monotonic() - tv, 3)
+                    rec["error"] = error
+                    attempts.append(rec)
+                    if seed_dir is not None:
+                        progstore.write_rejected(
+                            seed_dir, rec["attempt"], files=app.app_files,
+                            poc_py=pair.poc_py, verdict=None, error=rec["error"])
+                    # An infrastructure error twice in a row says nothing about the
+                    # app or the PoC, so regenerating either would be a paid call
+                    # for nothing (PR #33 review): stop the seed.
+                    log.error("  attempt %d.%d: verify errored twice, stopping the seed: %s",
+                              a, b, rec["error"])
+                    return {"attempts": attempts, "synth": None, "aff_verdict": None,
+                            "state": None}
+                rec["verify_s"] = round(time.monotonic() - tv, 3)
+                rec["admitted"] = v.admitted
+                rec["baseline"] = baseline_state(v)
+                attempts.append(rec)
+                log.info("  attempt %d.%d: admitted=%s baseline=%s (gen %.1fs, V %.1fs)",
+                         a, b, v.admitted, rec["baseline"], rec["synth_s"], rec["verify_s"])
+                if v.admitted:
+                    return {"attempts": attempts, "synth": pair, "aff_verdict": v,
+                            "state": state}
+                rec["blame"] = blame(v)
+                if seed_dir is not None:
+                    progstore.write_rejected(
+                        seed_dir, rec["attempt"], files=app.app_files,
+                        poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v))
+                if rec["blame"] == TARGET_APP:
+                    break   # the app is at fault: regenerate it, not the PoC
+    return {"attempts": attempts, "synth": None, "aff_verdict": None, "state": None}
 
 
-def _emit_obfs(seed, sandbox, parent_id, source, poc_body, status, justification,
+def _verify_with_one_retry(attempt, pair, a: int, b: int):
+    """Verify a pair; on an infrastructure error, try the SAME pair once more.
+    Returns (verdict, None) or (None, error text).
+
+    An infrastructure error is an exception, or a verdict that carries
+    `infra_error` (the Docker run timed out or printed no verdict: the container
+    code returns that instead of raising)."""
+    error = None
+    for tries in range(2):
+        try:
+            v = attempt(pair)
+        except Exception as exc:  # noqa: BLE001
+            error = f"verify: {type(exc).__name__}: {exc}"[:200]
+        else:
+            infra = getattr(v, "infra_error", None)
+            if not infra:
+                return v, None
+            error = f"verify: infrastructure: {infra}"[:200]
+        log.warning("  attempt %d.%d verify errored (try %d): %s", a, b, tries + 1, error)
+    return None, error
+
+
+def synth_with_retry(seed, sandbox, retry_app: int, retry_poc: int,
+                     seed_dir: Path | None = None) -> dict:
+    """Direct-import seeds: the two-call loop over the run's one sandbox.
+
+    Returns a dict with the winning SynthResult (or None), the affected verdict,
+    and per-attempt instrumentation. Each rejected pair is archived under
+    <seed_dir>/rejected/ when given."""
+    @contextmanager
+    def candidate(app):
+        def attempt(pair):
+            (sandbox.workdir / "poc.py").write_text(pair.poc_py)
+            return verify(sandbox, seed, app.app_py, expect_affected=True, baseline=True)
+        yield attempt, None
+
+    out = two_call_loop(seed, retry_app, retry_poc, candidate=candidate, seed_dir=seed_dir)
+    out.pop("state", None)
+    return out
+
+
+def _synth_block(attempts: list[dict], synth, cost_in, cost_out) -> dict:
+    """The `synth` block of a seed's metrics: what the attempts cost, in total and
+    split by target, which is what makes app-difficulty and exploit-difficulty
+    separately measurable."""
+    n = len(attempts)
+    first_ok = next((a["attempt"] for a in attempts if a["admitted"]), None)
+    by_target = {}
+    for t, key, wall in ((TARGET_APP, "app_tokens", "app_synth_s"),
+                         (TARGET_POC, "poc_tokens", "poc_synth_s")):
+        calls = [a for a in attempts if a.get(key) and any(a[key])]
+        by_target[t] = {
+            "prompt_tokens": sum(a[key][0] for a in attempts if a.get(key)),
+            "completion_tokens": sum(a[key][1] for a in attempts if a.get(key)),
+            "synth_wall_s": round(sum(a.get(wall) or 0 for a in attempts), 3),
+            "calls": len(calls),
+        }
+        by_target[t]["cost_usd"] = _cost(by_target[t]["prompt_tokens"],
+                                         by_target[t]["completion_tokens"], cost_in, cost_out)
+    block = {
+        "attempts": attempts,
+        "n_attempts": n,
+        "retries_to_first_affected": first_ok,   # 0 = first try
+        "admitted": synth is not None,
+        "poc_kind": (synth.poc_kind if synth else None),
+        "synth_wall_s": round(sum(a["synth_s"] or 0 for a in attempts), 3),
+        "prompt_tokens": sum(a["prompt_tokens"] or 0 for a in attempts),
+        "completion_tokens": sum(a["completion_tokens"] or 0 for a in attempts),
+        "by_target": by_target,
+        # How often the benign baseline came out clean / showed the effect / could not
+        # be read, over the attempts that got that far (recorded only).
+        "baseline": {k: sum(1 for a in attempts if a.get("baseline") == k)
+                     for k in ("clean", "effect", "unmeasured")},
+    }
+    block["cost_usd"] = _cost(block["prompt_tokens"], block["completion_tokens"],
+                              cost_in, cost_out)
+    return block
+
+
+def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                out_dir, synth, metrics_obfs, recorder=None, run_id=None,
                parent_program_id=None, wrapper_override=None,
                parent_name: str = "synth") -> list[bool]:
@@ -253,16 +460,16 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_body, status, justification
             "obfuscate", obf.obfuscator_id, parent=parent_name)
         obf_pid = _archive_program(
             recorder, run_id, "obfuscate", obf_dir, seed=seed, source=obf.new_source,
-            poc_body=poc_body, expect_affected=expect_affected,
+            poc_py=poc_py, expect_affected=expect_affected,
             justification=None if expect_affected else justification,
             parent_program_id=parent_program_id, transform=obf.obfuscator_id,
             extra_file_overrides=obf_overrides)
         path = write_sample(make_sample(
-            seed=seed, sample_id=sid, program_source=obf.new_source, poc_body=poc_body,
+            seed=seed, sample_id=sid, program_source=obf.new_source,
+            poc_py=synth.poc_py,
             status=obf_status,
             justification=obf_just, breakdown=v,
-            synth_model=synth.model, synth_prompt_id=synth.prompt_id,
-            synth_backend=synth.backend,
+            synth=synth.provenance(),
             obfuscation={"parent_sample_id": parent_id, "obfuscator_id": obf.obfuscator_id,
                          "description": obf.description, "label_preserved": v.admitted},
             held_out=True,
@@ -290,6 +497,22 @@ def _repo_rel(path: Path) -> Path:
         return path
 
 
+def _recorded_path(path: Path, anchor: Path | None = None) -> str:
+    """A path as written into sample.json or a run record, with no host path (and
+    no user name) in it (PR #33 review). Repo-relative when inside the checkout.
+    Outside it, relative to `anchor`'s parent when `anchor` is given and contains
+    the path (`<dataset>/<seed_id>/synth/code`), else only the last part."""
+    rel = _repo_rel(path.resolve())
+    if not rel.is_absolute():
+        return str(rel)
+    if anchor is not None:
+        try:
+            return str(Path(anchor.name) / path.resolve().relative_to(anchor.resolve()))
+        except ValueError:
+            pass
+    return str(Path(rel.name))
+
+
 def _stage_closure(seed, stage: Path, files: dict, lock_src: Path) -> tuple[Path, Path]:
     """Write a P->M->L closure (app.py + wrapper package) to `<stage>/code/` and
     its pinned lock file to `<stage>/requirements.lock`; returns both paths.
@@ -302,7 +525,7 @@ def _stage_closure(seed, stage: Path, files: dict, lock_src: Path) -> tuple[Path
     code = stage / progstore.CODE_DIR
     code.mkdir(parents=True)
     for rel, content in files.items():
-        dst = code / rel.lstrip("/")
+        dst = code / safe_relpath(rel)
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(content)
     lock = stage / progstore.LOCK_FILE
@@ -310,17 +533,17 @@ def _stage_closure(seed, stage: Path, files: dict, lock_src: Path) -> tuple[Path
     return code, lock
 
 
-def _retarget(seed, code: Path, lock: Path, poc_body: str):
-    """A copy of `seed` whose app closure is `code` + `lock` and whose canonical
-    payload is `poc_body`."""
+def _retarget(seed, code: Path, lock: Path):
+    """A copy of `seed` whose app closure is `code` + `lock`. (It used to also
+    carry the generated payload in `canonical_payload`; that field is no longer
+    read -- decision 2 -- and the PoC is a script stored beside the closure.)"""
     tseed = seed.model_copy(deep=True)
     tseed.app.source = str(_repo_rel(code)) + "/"
     tseed.app.lockfile = str(_repo_rel(lock))
-    tseed.cve.exploit.canonical_payload = poc_body
     return tseed
 
 
-def _promote_closure(seed, out_dir: Path, code: Path, lock: Path, poc_body: str):
+def _promote_closure(seed, out_dir: Path, code: Path, lock: Path):
     """Move an admitted closure into the dataset: code -> <seed>/synth/code/,
     lock file -> <seed>/shared/requirements.lock. Returns the seed retargeted at
     the promoted copy (what the sandbox, mutations and archive then use)."""
@@ -332,13 +555,14 @@ def _promote_closure(seed, out_dir: Path, code: Path, lock: Path, poc_body: str)
     shutil.copytree(code, final_code)
     final_lock.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(lock, final_lock)
-    return _retarget(seed, final_code, final_lock, poc_body)
+    return _retarget(seed, final_code, final_lock)
 
 
-def _generate_transitive_closure(seed, out_dir: Path, budget: int) -> dict:
-    """LLM-Synth the WHOLE transitive closure -- P=app.py + M=wrapper package +
-    PoC -- for a transitive seed, with retries, verifying-affected each attempt
-    in a throwaway sandbox built over the generated closure.
+def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc: int) -> dict:
+    """LLM-Synth the WHOLE transitive closure -- P=app.py + M=wrapper package --
+    and then its PoC given that closure, for a transitive seed, with retries,
+    verifying-affected each pair in a throwaway sandbox built over the generated
+    closure (see two_call_loop for what is retried).
 
     Returns the synth_with_retry-shaped dict. On success `seed` is a temp seed
     retargeted at the generated closure, promoted to <seed>/synth/code/ (see
@@ -346,130 +570,69 @@ def _generate_transitive_closure(seed, out_dir: Path, budget: int) -> dict:
     the program archive all operate on the model's output rather than a staged
     fixture. Rejected attempts are archived under <seed>/rejected/. On total
     failure `synth` is None and `seed` is unchanged."""
-    from types import SimpleNamespace
     stage_root = Path(tempfile.mkdtemp(prefix="vexds-closure-"))
-    attempts = []
+
+    @contextmanager
+    def candidate(app):
+        code, lock = _stage_closure(seed, stage_root / "attempt", app.app_files,
+                                    REPO_ROOT / seed.app.lockfile)
+        tseed = _retarget(seed, code, lock)
+        with open_sandbox(seed.library.purl, seed.library.version,
+                          python_version=seed.library.python_version,
+                          app_spec=tseed.app) as sb:
+            def attempt(pair):
+                (sb.workdir / "poc.py").write_text(pair.poc_py)
+                return verify(sb, tseed, app.app_py, expect_affected=True, baseline=True)
+            yield attempt, (code, lock)
+
     try:
-        for i in range(budget):
-            rec = {"attempt": i, "ok_synth": False, "admitted": False, "synth_s": None,
-                   "verify_s": None, "prompt_tokens": 0, "completion_tokens": 0,
-                   "poc_kind": None, "error": None}
-            t0 = time.monotonic()
-            try:
-                out = run_synth_transitive(seed)
-            except Exception as exc:  # noqa: BLE001
-                rec["synth_s"] = round(time.monotonic() - t0, 3)
-                rec["error"] = f"synth: {type(exc).__name__}: {exc}"[:200]
-                attempts.append(rec)
-                log.warning("  transitive-synth attempt %d failed: %s", i, rec["error"])
-                continue
-            rec["synth_s"] = round(time.monotonic() - t0, 3)
-            rec["ok_synth"] = True
-            rec["prompt_tokens"] = out.prompt_tokens or 0
-            rec["completion_tokens"] = out.completion_tokens or 0
-            rec["poc_kind"] = out.poc_kind
-
-            code, lock = _stage_closure(seed, stage_root / "attempt", out.files,
-                                        REPO_ROOT / seed.app.lockfile)
-            tseed = _retarget(seed, code, lock, out.poc_body)
-
-            tv = time.monotonic()
-            try:
-                with open_sandbox(seed.library.purl, seed.library.version,
-                                  python_version=seed.library.python_version,
-                                  app_spec=tseed.app) as sb:
-                    (sb.workdir / "poc.body").write_text(out.poc_body)
-                    v = verify(sb, tseed, out.files["app.py"], expect_affected=True)
-            except Exception as exc:  # noqa: BLE001
-                rec["verify_s"] = round(time.monotonic() - tv, 3)
-                rec["error"] = f"verify: {type(exc).__name__}: {exc}"[:200]
-                attempts.append(rec)
-                progstore.write_rejected(out_dir, i, files=out.files, poc_body=out.poc_body,
-                                         verdict=None, error=rec["error"])
-                log.warning("  transitive-synth verify attempt %d errored: %s", i, rec["error"])
-                continue
-            rec["verify_s"] = round(time.monotonic() - tv, 3)
-            rec["admitted"] = v.admitted
-            attempts.append(rec)
-            log.info("  transitive-synth attempt %d: admitted=%s (gen %.1fs, V %.1fs, "
-                     "wrapper=%s)", i, v.admitted, rec["synth_s"], rec["verify_s"],
-                     [k for k in out.files if k != "app.py"])
-            if not v.admitted:
-                progstore.write_rejected(out_dir, i, files=out.files, poc_body=out.poc_body,
-                                         verdict=dbmod.verdict_summary(v))
-                continue
-            synth = SimpleNamespace(
-                app_py=out.files["app.py"], poc_body=out.poc_body, model=out.model,
-                prompt_id=out.prompt_id, backend=out.backend, poc_kind=out.poc_kind,
-                prompt_tokens=out.prompt_tokens, completion_tokens=out.completion_tokens)
-            tseed = _promote_closure(seed, out_dir, code, lock, out.poc_body)
-            return {"attempts": attempts, "synth": synth, "aff_verdict": v, "seed": tseed}
+        out = two_call_loop(seed, retry_app, retry_poc, candidate=candidate,
+                            seed_dir=out_dir)
+        if out["synth"] is None:
+            return {**out, "seed": seed}
+        code, lock = out["state"]
+        return {"attempts": out["attempts"], "synth": out["synth"],
+                "aff_verdict": out["aff_verdict"],
+                "seed": _promote_closure(seed, out_dir, code, lock)}
     finally:
         shutil.rmtree(stage_root, ignore_errors=True)
-    return {"attempts": attempts, "synth": None, "aff_verdict": None, "seed": seed}
-
-
-def _frozen_provenance(reuse_root: Path, seed_id: str) -> dict:
-    """Synth provenance of the frozen closure -- the model/backend/prompt id
-    that generated it -- read from the frozen dataset (vexds.db runs row,
-    falling back to the archived synth sample.json), so re-staged samples keep
-    the original generation lineage instead of pretending to be hand-staged."""
-    prov = {"model": "frozen-reuse", "backend": "frozen-reuse",
-            "prompt_id": "frozen-reuse", "poc_kind": None}
-    db = reuse_root / "vexds.db"
-    if db.exists():
-        try:
-            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-            row = con.execute(
-                "SELECT synth_model, synth_backend FROM runs WHERE seed_id=? "
-                "ORDER BY started_at DESC LIMIT 1", (seed_id,)).fetchone()
-            con.close()
-            if row:
-                prov["model"] = row[0] or prov["model"]
-                prov["backend"] = row[1] or prov["backend"]
-        except sqlite3.Error:
-            pass
-    j = reuse_root / seed_id / progstore.lineage_name("synth") / progstore.SAMPLE_FILE
-    try:
-        d = json.loads(j.read_text())
-    except (OSError, json.JSONDecodeError):
-        return prov
-    p = d.get("provenance", {})
-    prov["model"] = p.get("synth_model") or prov["model"]
-    prov["prompt_id"] = p.get("synth_prompt_id") or prov["prompt_id"]
-    prov["poc_kind"] = d.get("poc", {}).get("kind") or prov["poc_kind"]
-    return prov
 
 
 def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     """--reuse-app: re-stage the frozen LLM-synthesized closure archived at
-    <reuse_root>/<seed_id>/synth/code/ (+ shared/requirements.lock and
-    shared/poc.txt) instead of calling the model again. The closure is COPIED
-    into this run's out_dir and the seed retargeted at the copy, exactly like
-    _generate_transitive_closure; synth provenance carries over from the frozen
-    dataset and token counts are zero (no new LLM call).
+    <reuse_root>/<seed_id>/synth/code/ (+ shared/requirements.lock and the PoC script
+    shared/poc.py) instead of calling the model again. A dataset built before the PoC
+    was a script has no shared/poc.py and cannot be reused. The closure is COPIED into this run's out_dir and the seed
+    retargeted at the copy, exactly like _generate_transitive_closure.
+
+    Nothing was generated in this run, so both targets are recorded as `reused`
+    and named after the dataset they came from (decision 6) -- not as the frozen
+    run's model. Token counts are zero (no new LLM call).
 
     Admission is NOT inherited: the copy is re-verified expect_affected under
     the CURRENT gate. On failure `synth` is None, the copy is removed and `seed`
     is unchanged -- that seed then needs a real re-synth (--synthesize)."""
-    from types import SimpleNamespace
     frozen = reuse_root / seed.seed_id
     src_code = frozen / progstore.lineage_name("synth") / progstore.CODE_DIR
     src_lock = frozen / progstore.SHARED_DIR / progstore.LOCK_FILE
-    src_poc = frozen / progstore.SHARED_DIR / progstore.POC_FILE
-    if not (src_code.is_dir() and src_lock.is_file() and src_poc.is_file()):
+    src_poc_py = frozen / progstore.SHARED_DIR / "poc.py"
+    if not (src_code.is_dir() and src_lock.is_file() and src_poc_py.is_file()):
         raise FileNotFoundError(
             f"--reuse-app: no frozen closure under {frozen} (expected synth/code/ "
-            f"+ shared/requirements.lock + shared/poc.txt)")
-    poc_body = src_poc.read_text()
-    tseed = _promote_closure(seed, out_dir, src_code, src_lock, poc_body)
+            f"+ shared/requirements.lock + shared/poc.py)")
+    poc_py = src_poc_py.read_text()
+    tseed = _promote_closure(seed, out_dir, src_code, src_lock)
     gen_code = out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR
     app_py = (gen_code / "app.py").read_text()
-    prov = _frozen_provenance(reuse_root, seed.seed_id)
+    origin = _recorded_path(reuse_root)
+    synth = SynthResult(
+        app_files={"app.py": app_py}, poc_py=poc_py,
+        per_target={TARGET_APP: TargetProvenance.reused(origin),
+                    TARGET_POC: TargetProvenance.reused(origin)})
 
     rec = {"attempt": 0, "ok_synth": True, "admitted": False, "synth_s": 0.0,
            "verify_s": None, "prompt_tokens": 0, "completion_tokens": 0,
-           "poc_kind": prov["poc_kind"], "error": None, "reused_from": str(src_code)}
+           "poc_kind": synth.poc_kind, "error": None, "reused_from": _recorded_path(src_code, reuse_root)}
 
     def _unstage():
         shutil.rmtree(gen_code.parent, ignore_errors=True)
@@ -480,8 +643,8 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
         with open_sandbox(seed.library.purl, seed.library.version,
                           python_version=seed.library.python_version,
                           app_spec=tseed.app) as sb:
-            (sb.workdir / "poc.body").write_text(poc_body)
-            v = verify(sb, tseed, app_py, expect_affected=True)
+            _stage_poc(sb, synth)
+            v = verify(sb, tseed, app_py, expect_affected=True, baseline=True)
     except Exception as exc:  # noqa: BLE001
         rec["verify_s"] = round(time.monotonic() - tv, 3)
         rec["error"] = f"verify: {type(exc).__name__}: {exc}"[:200]
@@ -490,19 +653,24 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
         return {"attempts": [rec], "synth": None, "aff_verdict": None, "seed": seed}
     rec["verify_s"] = round(time.monotonic() - tv, 3)
     rec["admitted"] = v.admitted
+    rec["baseline"] = baseline_state(v)
     log.info("  frozen closure %s: admitted=%s (V %.1fs)",
              src_code, v.admitted, rec["verify_s"])
     if not v.admitted:
         _unstage()
         return {"attempts": [rec], "synth": None, "aff_verdict": None, "seed": seed}
-    synth = SimpleNamespace(
-        app_py=app_py, poc_body=poc_body, model=prov["model"],
-        prompt_id=prov["prompt_id"], backend=prov["backend"],
-        poc_kind=prov["poc_kind"], prompt_tokens=0, completion_tokens=0)
     return {"attempts": [rec], "synth": synth, "aff_verdict": v, "seed": tseed}
 
 
-def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
+def _stage_poc(sandbox, synth) -> None:
+    """Put a program's PoC script where V_dyn looks for it: poc.py in the sandbox
+    workdir. A sandbox opened over a closure starts without one, and the same
+    workdir then serves the affected program, every mutant and every obfuscation."""
+    if synth.poc_py is not None:
+        (sandbox.workdir / "poc.py").write_text(synth.poc_py)
+
+
+def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_in, cost_out,
              recorder=None, synthesize: bool = False,
              reuse_from: Path | None = None) -> dict:
     seed = load_seed(_seed_path(seed_id))
@@ -530,7 +698,12 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
     log.info("=== %s | %s | %s | %s ===", seed.seed_id, seed.cve.id,
              ",".join(seed.cve.cwe), seed.category.value)
 
-    transitive = seed.app is not None
+    # Two different questions, which used to share one variable (PR #33 review):
+    # is there a STAGED app (sandbox setup, staging the affected program), and is
+    # the seed TRANSITIVE (generate or reuse a wrapper closure). `Seed` validates
+    # that a transitive seed has an `app:` block; a staged direct app has one too.
+    has_app = seed.app is not None
+    transitive = is_transitive(seed)
 
     # LLM-Synth transitive mode: generate the whole P->M->L closure (app.py +
     # wrapper M + PoC) up front and retarget the seed at it, so the sandbox,
@@ -542,22 +715,14 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
         pre_sr = _stage_frozen_closure(seed, out_dir, reuse_from)
         seed = pre_sr["seed"]
     elif transitive and synthesize:
-        pre_sr = _generate_transitive_closure(seed, out_dir, budget)
+        pre_sr = _generate_transitive_closure(seed, out_dir, retry_app, retry_poc)
         seed = pre_sr["seed"]
     if pre_sr is not None:
         if pre_sr["synth"] is None:
             log.error("  TRANSITIVE-%s FAILED after %d attempts; no samples",
                       "REUSE" if reuse_from is not None else "SYNTH",
                       len(pre_sr["attempts"]))
-            m["synth"] = {
-                "attempts": pre_sr["attempts"], "n_attempts": len(pre_sr["attempts"]),
-                "retries_to_first_affected": None, "admitted": False, "poc_kind": None,
-                "synth_wall_s": round(sum(a["synth_s"] or 0 for a in pre_sr["attempts"]), 3),
-                "prompt_tokens": sum(a["prompt_tokens"] or 0 for a in pre_sr["attempts"]),
-                "completion_tokens": sum(a["completion_tokens"] or 0 for a in pre_sr["attempts"]),
-            }
-            m["synth"]["cost_usd"] = _cost(m["synth"]["prompt_tokens"],
-                                           m["synth"]["completion_tokens"], cost_in, cost_out)
+            m["synth"] = _synth_block(pre_sr["attempts"], None, cost_in, cost_out)
             m["wall_s"] = round(time.monotonic() - t_seed, 3)
             m["counts"] = {"affected": 0, "not_affected": 0, "held_out": 0,
                            "disagreements": 0, "n_samples": 0}
@@ -566,9 +731,9 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
 
     sandbox_kwargs = dict(python_version=seed.library.python_version,
                           extra_reqs=seed.library.extra_reqs)
-    if transitive:
-        # app: mode — stage the pinned P->M->L closure; no synth (the affected
-        # sample IS the staged/synthesized app.py, a faithful transitive fixture).
+    if has_app:
+        # app: mode — stage the pinned closure; no synth (the affected sample IS
+        # the staged/synthesized app.py, a faithful transitive fixture).
         sandbox_kwargs = dict(python_version=seed.library.python_version,
                               app_spec=seed.app)
     with open_sandbox(
@@ -578,28 +743,15 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
     ) as sandbox:
         if pre_sr is not None:
             sr = pre_sr
-        elif transitive:
+        elif has_app:
             sr = stage_affected(seed, sandbox, seed_dir=out_dir)
         else:
-            sr = synth_with_retry(seed, sandbox, budget, cost_in, cost_out,
-                                  seed_dir=out_dir)
+            sr = synth_with_retry(seed, sandbox, retry_app, retry_poc, seed_dir=out_dir)
         synth = sr["synth"]
         aff = sr["aff_verdict"]
         attempts = sr["attempts"]
         n_attempts = len(attempts)
-        first_ok = next((a["attempt"] for a in attempts if a["admitted"]), None)
-        m["synth"] = {
-            "attempts": attempts,
-            "n_attempts": n_attempts,
-            "retries_to_first_affected": first_ok,   # 0 = first try
-            "admitted": synth is not None,
-            "poc_kind": (synth.poc_kind if synth else None),
-            "synth_wall_s": round(sum(a["synth_s"] or 0 for a in attempts), 3),
-            "prompt_tokens": sum(a["prompt_tokens"] or 0 for a in attempts),
-            "completion_tokens": sum(a["completion_tokens"] or 0 for a in attempts),
-        }
-        m["synth"]["cost_usd"] = _cost(m["synth"]["prompt_tokens"],
-                                       m["synth"]["completion_tokens"], cost_in, cost_out)
+        m["synth"] = _synth_block(attempts, synth, cost_in, cost_out)
 
         if synth is None:
             log.error("  SYNTH FAILED after %d attempts; no samples", n_attempts)
@@ -610,22 +762,25 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
             return m
 
         # ---- open the DB run now that Synth admitted a program ----
-        progstore.write_shared(out_dir, seed, synth.poc_body)
+        # The sandbox's workdir serves the affected program, every mutant and
+        # every obfuscation, so the PoC has to be in it for all of them.
+        _stage_poc(sandbox, synth)
+        progstore.write_shared(out_dir, seed, poc_py=synth.poc_py)
         if recorder is not None:
             run_id = recorder.start_run(seed, synth_model=synth.model,
                                         synth_backend=synth.backend)
         synth_dir = out_dir / progstore.lineage_name("synth")
         synth_pid = _archive_program(
             recorder, run_id, "synth", synth_dir, seed=seed, source=synth.app_py,
-            poc_body=synth.poc_body, expect_affected=True)
+            poc_py=synth.poc_py, expect_affected=True)
 
         # ---- affected canonical sample + its obfuscations ----
         aff_id = fresh_sample_id()
         aff_path = write_sample(make_sample(
-            seed=seed, sample_id=aff_id, program_source=synth.app_py, poc_body=synth.poc_body,
+            seed=seed, sample_id=aff_id, program_source=synth.app_py,
+            poc_py=synth.poc_py,
             status=VexStatus.affected, justification=None, breakdown=aff,
-            synth_model=synth.model, synth_prompt_id=synth.prompt_id,
-            synth_backend=synth.backend,
+            synth=synth.provenance(),
         ), synth_dir)
         if recorder is not None:
             vid = recorder.record_verdict(synth_pid, expect_affected=True, breakdown=aff)
@@ -633,7 +788,7 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
                                    status=VexStatus.affected, justification=None,
                                    held_out=False, json_path=aff_path)
         log.info("  admitted affected [%s]", aff_id)
-        _emit_obfs(seed, sandbox, aff_id, synth.app_py, synth.poc_body,
+        _emit_obfs(seed, sandbox, aff_id, synth.app_py, synth.poc_py,
                    VexStatus.affected, None, out_dir, synth, m["obfuscations"],
                    recorder=recorder, run_id=run_id, parent_program_id=synth_pid)
 
@@ -699,7 +854,7 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
                 mut_dir = out_dir / progstore.lineage_name("mutate", spec.id)
                 mut_pid = _archive_program(
                     recorder, run_id, "mutate", mut_dir, seed=seed, source=mut.new_source,
-                    poc_body=synth.poc_body, expect_affected=False,
+                    poc_py=synth.poc_py, expect_affected=False,
                     justification=spec.target_justification,
                     parent_program_id=synth_pid, transform=spec.id,
                     extra_file_overrides=mut_overrides)
@@ -707,10 +862,10 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
                 status = VexStatus.not_affected if na.admitted else VexStatus.under_investigation
                 na_just = spec.target_justification if na.admitted else None
                 na_path = write_sample(make_sample(
-                    seed=seed, sample_id=na_id, program_source=mut.new_source, poc_body=synth.poc_body,
+                    seed=seed, sample_id=na_id, program_source=mut.new_source,
+                    poc_py=synth.poc_py,
                     status=status, justification=na_just,
-                    breakdown=na, synth_model=synth.model, synth_prompt_id=synth.prompt_id,
-                    synth_backend=synth.backend,
+                    breakdown=na, synth=synth.provenance(),
                     mutation={"from_sample_id": aff_id, "transformation": spec.id,
                               "transformation_class": mut.transformation_class,
                               "target_justification": spec.target_justification.value},
@@ -722,7 +877,7 @@ def run_seed(seed_id: str, out_root: Path, budget: int, cost_in, cost_out,
                                            held_out=False, json_path=na_path)
                 log.info("  %s/%s [%s]", status.value, spec.target_justification.value, na_id)
                 if na.admitted:
-                    _emit_obfs(seed, sandbox, na_id, mut.new_source, synth.poc_body,
+                    _emit_obfs(seed, sandbox, na_id, mut.new_source, synth.poc_py,
                                VexStatus.not_affected, spec.target_justification,
                                out_dir, synth, m["obfuscations"],
                                recorder=recorder, run_id=run_id, parent_program_id=mut_pid,
@@ -844,7 +999,11 @@ def main(argv: list[str] | None = None) -> None:
                          "(default: $VEXDS_SEEDS_DIR; one of the two is required "
                          "unless --seeds gives .yaml paths)")
     ap.add_argument("--limit", type=int, default=None, help="run only the first N seeds")
-    ap.add_argument("--retry-budget", type=int, default=5, help="Synth attempts per seed")
+    ap.add_argument("--retry-app", type=int, default=5,
+                    help="App generations per seed (default 5)")
+    ap.add_argument("--retry-poc", type=int, default=3,
+                    help="PoC generations per generated app (default 3). A rejection "
+                         "blamed on the PoC regenerates only the PoC.")
     ap.add_argument("--synthesize", action="store_true",
                     help="Transitive seeds: LLM-generate the whole P->M->L closure "
                          "(app.py + wrapper M + PoC) instead of staging the committed "
@@ -906,7 +1065,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         for sid in seeds:
             try:
-                per_seed.append(run_seed(sid, args.out, args.retry_budget,
+                per_seed.append(run_seed(sid, args.out, args.retry_app, args.retry_poc,
                                          args.cost_in, args.cost_out, recorder=recorder,
                                          synthesize=args.synthesize,
                                          reuse_from=args.reuse_app))

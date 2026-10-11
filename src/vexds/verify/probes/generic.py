@@ -1,0 +1,247 @@
+"""The two probes evaluated for every seed, whatever its CWE.
+
+Neither observes an exploit. `runnable` says the program was alive enough for
+"it did not exploit" to mean anything; `library_reach` says the exploit that
+did fire went through the real dependency rather than a sink the app
+re-implemented locally. Both read signals the coverage runner already emits
+into `_vexds_trace.json`, so they add no instrumentation.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from vexds.verify.probes.base import Probe, ProbeContext, ProbeResult
+
+
+class AppStartedProbe(Probe):
+    """`runnable`: the program actually ran.
+
+    STILL TRANSPORT-SPECIFIC, on purpose. The rule is unchanged from the
+    pre-probe verdict block:
+
+        http: the server bound its port, or a non-server ran to a clean exit
+        CLI : the app executed >=1 line of its OWN code (the app_started
+              coverage breadcrumb); the exit code is deliberately ignored,
+              because a CLI exploit that crashes the interpreter AFTER firing
+              is still a runnable, successful exploit.
+
+    It can only become a genuinely transport-agnostic probe once `app.launch`
+    exists (the seed-file split), which is blocked on the frozen
+    seed schema. Moving the rule here without generalising it is the point:
+    it is now in one place, with one name, instead of inline in the verdict.
+    """
+
+    check_key = "app_started"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        if ctx.is_http:
+            started = bool(ctx.port_up) or ctx.server_exit_code == 0
+        else:
+            started = bool(ctx.app_started)
+        return self.result(
+            started,
+            transport="http" if ctx.is_http else "cli",
+            port_up=bool(ctx.port_up),
+            app_started=bool(ctx.app_started),
+            server_exit_code=ctx.server_exit_code,
+        )
+
+
+class LibraryReachProbe(Probe):
+    """`library_reach`: the CVE'd library's own vulnerable function executed.
+
+    `triggered` is `library_function_reached` -- the signal that gates the
+    affected verdict when the seed sets `require_library_reach`.
+    `library_file_reached` (any line of the package ran) is the weaker
+    companion and rides along as evidence.
+
+    `measured=False` when the seed declares no `library_reach_file`: the
+    coverage runner then skips the whole computation and reports False, which
+    means "not measured", NOT "not reached". Conflating the two is exactly the
+    reading error wiki/concepts/vdyn-flow.md warns about for the pyyaml
+    transitive seed.
+    """
+
+    check_key = "library_function_reached"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        measured = bool(ctx.spec.library_reach_file)
+        return self.result(
+            bool(ctx.library_function_reached),
+            measured=measured,
+            library_file_reached=bool(ctx.library_file_reached),
+            library_reach_file=ctx.spec.library_reach_file,
+            library_reach_function=ctx.spec.library_reach_function,
+            files_covered=list(ctx.trace.get("library_files_covered") or [])[:8],
+        )
+
+
+#: The file the PoC audit runner (verify/dyn.py::_POC_AUDIT_RUNNER) records into.
+POC_TRACE_FILE = "_vexds_poc_trace.jsonl"
+
+
+class PocClientProbe(Probe):
+    """`poc_client`: the PoC stayed a client.
+
+    The PoC is the attacker. It may talk to the app, but it must not create the
+    exploit's effect itself (write a file) or drive a process (spawn, exec, load
+    native code): the effect probe reads a filesystem the script and the app
+    share, so it cannot tell who wrote a file. The PoC runs under an audit hook
+    (decision 16 of wiki/decisions/2026-09-30-synth-targets.md) that appends each
+    flagged event to a trace; this probe reads it.
+
+    `triggered` means the property HOLDS -- no violation. It carries the
+    `attribution` role, which is decisive on the AFFECTED direction only: a
+    not_affected verdict judges the app, not the script.
+
+    `measured=False` when the runner left no trace (it never started), which can
+    only reject: a script that could not be watched is not vouched for.
+    """
+
+    check_key = "poc_client"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        raw = ctx.workdir_text(POC_TRACE_FILE)
+        started = finished = False
+        violations: list[dict] = []
+        for line in raw.splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            started = started or bool(rec.get("started"))
+            finished = finished or bool(rec.get("finished"))
+            if "event" in rec:
+                violations.append({"event": rec["event"], "target": rec.get("target", "")})
+        return self.result(
+            started and not violations,
+            measured=started,
+            finished=finished,
+            n_violations=len(violations),
+            violations=violations[:20],
+        )
+
+
+#: The file the coverage runner (verify/dyn.py::_COVERAGE_RUNNER) records the APP's
+#: audited events into.
+APP_AUDIT_FILE = "_vexds_app_audit.jsonl"
+
+
+class AppAuditProbe(Probe):
+    """`app_audit`: what the APP did that is worth knowing -- spawned a process,
+    exec'd, unpickled, or opened a network connection.
+
+    DIAGNOSTIC ONLY: the registry gives it the `supporting` role, so it is
+    recorded and never decides. It cannot decide: a correct
+    `vulnerable_code_cannot_be_controlled_by_adversary` mutant still calls
+    subprocess, so requiring it would reject a legitimately not_affected program
+    (decision 3 of wiki/decisions/2026-09-29-vdyn-rework.md). Its value is to
+    explain a failure -- did the exploit reach `pickle.find_class`, did the sink
+    spawn the shell, did the SSRF connect -- after a run has produced data.
+
+    `triggered` means the app did at least one audited thing. `measured=False`
+    when the runner left no record, which can only mean "no reading".
+    """
+
+    check_key = "app_audit"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        raw = ctx.workdir_text(APP_AUDIT_FILE)
+        started = finished = False
+        total = 0
+        events: list[dict] = []
+        by_event: dict[str, int] = {}
+        for line in raw.splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            started = started or bool(rec.get("started"))
+            if rec.get("finished"):
+                finished = True
+                total = int(rec.get("n") or 0)
+            if "event" in rec:
+                events.append({"event": rec["event"], "target": rec.get("target", "")})
+                by_event[rec["event"]] = by_event.get(rec["event"], 0) + 1
+        return self.result(
+            bool(events),
+            measured=started,
+            finished=finished,
+            n_events=max(total, len(events)),
+            by_event=by_event,
+            events=events[:20],
+        )
+
+
+# ---------------------------------------------------------------------------
+# poc_delivered: did the PoC's input actually reach the app?
+# ---------------------------------------------------------------------------
+
+#: Where V_dyn records a payload builder's run (`dyn.POC_BUILD_STATUS`).
+_BUILD_STATUS_FILE = "poc.build.json"
+
+
+def tcp_passive_opens(net_dir: str = "/proc/net") -> int | None:
+    """How many TCP connections listeners in this network namespace have accepted
+    so far, from the kernel's own counter (`PassiveOpens` in /proc/net/snmp), or
+    None when it cannot be read.
+
+    V_dyn reads it before and after the PoC client runs; a difference means
+    something reached a listener (in the sandbox, the app's) during that window.
+    It is a counter on purpose. Reading the connection table afterwards is not
+    reliable: a client that closes without reading the response, as urllib does,
+    ends the connection with a reset and leaves no entry behind. A connection
+    that was refused, or that the PoC never opened, does not move the counter.
+    The sandbox container has its own network namespace, so nothing else counts."""
+    try:
+        rows = [ln.split() for ln in (Path(net_dir) / "snmp").read_text().splitlines()
+                if ln.startswith("Tcp:")]
+        return int(dict(zip(rows[0][1:], rows[1][1:]))["PassiveOpens"])
+    except (OSError, IndexError, KeyError, ValueError):
+        return None
+
+
+class PocDeliveredProbe(Probe):
+    """`poc_delivered`: the PoC's input reached the app.
+
+    http: a listener accepted a TCP connection while the PoC client ran
+    (`ctx.poc_connections`, the change in the kernel's accepted-connection counter
+    between V_dyn's readiness check and the end of the client). A connection the
+    PoC merely attempted, to a dead port or before the app listened, does not count.
+    CLI: the payload builder printed a non-empty payload, which V_dyn then placed
+    into the app (V_dyn's `poc.build.json`: status `ok`).
+
+    LIVENESS role, like `runnable`: a not_affected verdict needs it, because "no
+    effect" only means something when the attack was delivered. Before this probe a
+    PoC that crashed on its first line, posted to the wrong port, or did not exist
+    confirmed every not_affected mutant (PR #33 review). The affected verdict does
+    not read liveness: the effect itself proves delivery.
+
+    It does NOT ask whether the script exited cleanly. Against a correct
+    not_affected mutant the app may answer 500 and the PoC may rightly exit 1.
+    `measured=False` when there is nothing to read; that can only reject.
+    """
+
+    check_key = "poc_delivered"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        if ctx.is_http:
+            seen = ctx.poc_connections
+            return self.result(
+                bool(seen), measured=seen is not None, transport="http",
+                accepted_connections=seen)
+        name = _BUILD_STATUS_FILE.replace("poc.", "poc.benign.", 1) if ctx.benign else _BUILD_STATUS_FILE
+        try:
+            info = json.loads(ctx.workdir_text(name) or "{}")
+        except ValueError:
+            info = {}
+        status, size = info.get("status"), int(info.get("bytes") or 0)
+        return self.result(
+            status == "ok" and size > 0, measured=bool(info), transport="cli",
+            builder_status=status, payload_bytes=size)

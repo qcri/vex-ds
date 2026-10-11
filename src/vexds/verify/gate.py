@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from vexds.spec.models import Seed, VexJustification
+from vexds.spec.models import Seed, VexJustification, is_transitive
 from vexds.sandbox import Sandbox
 
-from vexds.verify.dyn import VDynResult, v_dyn
+from vexds.verify.dyn import VDynResult, v_dyn_baselined
+from vexds.verify.probes import ProbeResult
 from vexds.verify.spec import VSpecResult, _purl_project, resolve_wrapper_file, v_spec
 from vexds.verify.stat import VStatResult, _sandbox_site_packages, v_stat
 
@@ -30,6 +31,12 @@ class VerdictBreakdown:
     # a file-mediated sink where static in-process taint is provably blind, so
     # admission rests on V_spec ∧ V_dyn and V_stat is recorded but not gating.
     v_stat_required: bool = True
+    # Set when the verdict is NOT a judgement of the program but a failure of the
+    # machinery that should have judged it (the container timed out, printed no
+    # verdict, or could not run). Such a verdict says nothing about the app or the
+    # PoC, so the retry loop retries the same pair and never regenerates either
+    # (PR #33 review). None for every real verdict.
+    infra_error: str | None = None
 
     @property
     def admitted(self) -> bool:
@@ -58,6 +65,7 @@ def _verify_docker(
     *,
     expect_affected: bool,
     justification: VexJustification | None,
+    baseline: bool = False,
 ) -> VerdictBreakdown:
     """Docker backend: stage the candidate and run the *whole* oracle inside a
     throwaway per-CVE container via run_harness.py (the exact driver replay.py
@@ -72,19 +80,17 @@ def _verify_docker(
     from vexds.store.progstore import RUN_HARNESS, build_harness_spec
 
     wd = sandbox.workdir
-    poc_file = wd / "poc.body"
-    poc_body = poc_file.read_text() if poc_file.exists() else ""
-    has_poc = bool(poc_body)
 
+    # The PoC script (poc.py) is already in the workdir, which the container mounts
+    # as /app; nothing about it needs staging here.
     (wd / "app.py").write_text(source)
-    (wd / "poc.txt").write_text(poc_body)
     (wd / "seed.json").write_text(seed.model_dump_json())
     (wd / "run_harness.py").write_text(RUN_HARNESS)
     harness = build_harness_spec(
         seed,
-        has_poc=has_poc,
         expect_affected=expect_affected,
         justification=None if expect_affected else justification,
+        baseline=baseline,
     )
     (wd / "harness.json").write_text(json.dumps(harness, indent=2))
 
@@ -97,7 +103,10 @@ def _verify_docker(
     v = dockersandbox.run_verify_container(
         sandbox.docker_image or "",
         wd,
-        run_timeout_s=seed.verification.v_dyn.timeout_seconds + (600 if is_codeql else 60),
+        # The baseline is a second launch of the app inside the same container.
+        run_timeout_s=(seed.verification.v_dyn.timeout_seconds
+                       + (600 if is_codeql else 60)
+                       + (seed.verification.v_dyn.timeout_seconds + 30 if baseline else 0)),
         memory="6g" if is_codeql else "2g",
         tmpfs_size="4g" if is_codeql else "128m",
     )
@@ -116,9 +125,33 @@ def _verify_docker(
                 duration_s=0.0, detail=detail,
             ),
             v_stat_required=(seed.verification.v_stat.mode == "hard"),
+            infra_error=None if _is_oom_kill(v) else detail[:200],
         )
         return fail
 
+    return breakdown_from_container(
+        v, rule=rule, v_stat_required=(seed.verification.v_stat.mode == "hard"))
+
+
+def _is_oom_kill(v: dict) -> bool:
+    """The container was killed for memory (exit 137 = SIGKILL). That is the
+    program's doing -- an app that eats the container's memory -- so it stays a
+    real, blameable failure instead of an infrastructure error."""
+    return v.get("exit_code") == 137
+
+
+def breakdown_from_container(
+    v: dict, *, rule: str, v_stat_required: bool
+) -> VerdictBreakdown:
+    """Rebuild a VerdictBreakdown from run_harness.py's one JSON line.
+
+    THE receiving half of the container hop; `store/progstore.RUN_HARNESS` is
+    the sending half. Anything the two disagree about is silently lost, which
+    is exactly how `library_file_reached` came to be a constant False on the
+    only backend there is: the runner computed it, the sender never wrote it,
+    and this reader never asked. Extracted from `_verify_docker` so the hop can
+    be tested without Docker -- see tests/unit/test_vdyn_probes.py.
+    """
     return VerdictBreakdown(
         v_spec=VSpecResult(
             ok=bool(v.get("v_spec_ok")),
@@ -142,8 +175,14 @@ def _verify_docker(
             detail=v.get("v_dyn_detail", ""),
             # Needed by the transitive admission profile; container emits it.
             library_function_reached=bool(v.get("library_function_reached")),
+            # Was silently dropped here (and not serialised the other side), so
+            # every recorded value on the Docker path -- the only backend -- was
+            # a constant False. Measurement-only, but the library_reach probe
+            # reports it, so it has to survive the hop.
+            library_file_reached=bool(v.get("library_file_reached")),
+            probes=[ProbeResult.from_dict(p) for p in (v.get("probes") or [])],
         ),
-        v_stat_required=(seed.verification.v_stat.mode == "hard"),
+        v_stat_required=v_stat_required,
     )
 
 
@@ -154,8 +193,14 @@ def verify(
     *,
     expect_affected: bool,
     justification: VexJustification | None = None,
+    baseline: bool = False,
 ) -> VerdictBreakdown:
     """Run V_spec, V_stat, V_dyn and return the conjunction.
+
+    `baseline=True` is for ADMITTING a candidate affected program: V_dyn then also
+    fires the PoC once with `--benign` and records whether the effect appeared (the
+    `benign_baseline` reading, recorded-only unless its role is changed). Leave it
+    off for mutants and obfuscations.
 
     `justification` parameterizes V_spec (and V_stat's expected polarity)
     when the proposed label is not_affected; it is ignored when
@@ -169,6 +214,7 @@ def verify(
         return _verify_docker(
             sandbox, seed, source,
             expect_affected=expect_affected, justification=justification,
+            baseline=baseline,
         )
     src_path = sandbox.workdir / "app.py"
     src_path.write_text(source)
@@ -181,7 +227,7 @@ def verify(
     reach_via = tuple(location.reach_via)
     stat_source_root = (
         _sandbox_site_packages(sandbox)
-        if location.transitive and seed.verification.v_stat.engine == "codeql"
+        if is_transitive(seed) and seed.verification.v_stat.engine == "codeql"
         else None
     )
     # V_spec source selection. For a transitive not_affected mutant the status
@@ -191,7 +237,7 @@ def verify(
     # cleared), not app.py's preserved wrapper call. Affected samples and
     # direct-dep seeds keep the app.py + reach_via path unchanged.
     spec_source, spec_reach_via = source, reach_via
-    if location.transitive and not expect_affected:
+    if is_transitive(seed) and not expect_affected:
         wrapper = resolve_wrapper_file(seed, sandbox.workdir)
         if wrapper is not None:
             spec_source, spec_reach_via = wrapper[1], ()
@@ -220,7 +266,8 @@ def verify(
         module=seed.cve.location.module,
         cwe=seed.cve.cwe,
     )
-    dyn_res = v_dyn(sandbox, seed, expect_reached=expect_affected)
+    dyn_res = v_dyn_baselined(
+        sandbox, seed, expect_reached=expect_affected, baseline=baseline)
     return VerdictBreakdown(
         v_spec=spec_res, v_stat=stat_res, v_dyn=dyn_res,
         v_stat_required=(seed.verification.v_stat.mode == "hard"),

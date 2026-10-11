@@ -1,0 +1,173 @@
+# V_dyn probe catalogue.
+#
+# Each entry is ONE named check of ONE security property. The catalogue defines
+# the oracle, so it ships versioned with the code, beside xi_cwe.yaml and
+# cwe_categories.yaml -- not in configs/, which holds run settings.
+#
+# Loaded by src/vexds/verify/probes/registry.py. Design, and the decisions that
+# shaped it: wiki/suggestions/vdyn-probes.md.
+#
+# Fields
+#   family    CIAA-style grouping, for reporting. Free text; nothing branches on it.
+#   observes  the channel the probe watches (filesystem / network / process / coverage).
+#   check     the Python class that implements it (Probe.check_key). An entry
+#             naming a check this interpreter does not know is SKIPPED, not
+#             fatal, so a newer data file still loads on older code.
+#   params    optional, passed to the probe instance.
+#   effect    (effect probes only) the one line the synth prompt uses to state
+#             the effect the PoC must cause, in terms of its target. Filled
+#             per seed: {watch_dir} from params, {canary_port} from the seed.
+#             It names the target, never how the check works (decision 8 of
+#             wiki/decisions/2026-09-30-synth-targets.md).
+#
+# Roles are NOT declared here. The same check is decisive for one seed and
+# informational for another, so the role is assigned per seed by the registry
+# (required / attribution / liveness / supporting -- see probes/base.py).
+#
+# DELIBERATELY SMALL. The speculative catalogue the design page sketched
+# (secret_leak, record_modified, the audit_* family, CWE-22 / CWE-89 profiles)
+# is NOT here: it waits until a seed needs it. The audit_* probes would in any
+# case be supporting-only -- a correct
+# vulnerable_code_cannot_be_controlled_by_adversary mutant still calls
+# subprocess, so requiring one would falsely reject a legitimately
+# not_affected program.
+
+version: 1
+
+probes:
+
+  # -- exploit witnesses ----------------------------------------------------
+
+  fs_region:
+    family: integrity
+    observes: filesystem
+    check: dir_new_file
+    description: >
+      A new file appeared in a dedicated watched directory that V_dyn creates
+      empty before the run. The required filesystem witness since 2026-09-30:
+      the prompt names the directory, never a file name. Dedicated rather than
+      all of /tmp, because an app may legitimately write its input to a temp
+      file, and does so on a correctly not_affected mutant too.
+    params:
+      watch_dir: /tmp/vexds_watch
+    effect: >-
+      A new file is created inside {watch_dir}/ as a result of the
+      vulnerability being exercised.
+
+  fs_marker:
+    family: integrity
+    observes: filesystem
+    check: file_exists
+    description: >
+      The canonical side-effect marker (verification.v_dyn.side_effect_path)
+      exists after the run. The only V_dyn observable until 2026-09-30; now
+      recorded only (supporting) beside fs_region, so old and new readings
+      can be compared on the same runs. Cleared before launch and again after
+      the reading, so a stale marker cannot be miscounted.
+
+  ssrf_canary_hit:
+    family: access_control
+    observes: network
+    check: canary_http_hit
+    description: >
+      Something inside the container fetched an internal-only HTTP service that
+      V_dyn stood up before launch. An SSRF has no filesystem effect of its own,
+      so the canary converts the request into the same marker file fs_marker
+      watches. The container's isolated netns is what makes "reached an internal
+      service" sound: nothing outside can reach 127.0.0.1 there.
+    params:
+      # Used only if a seed sets witness: ssrf_canary with no canary_port.
+      # verification.v_dyn.canary_port is authoritative when present.
+      default_port: 9301
+    effect: >-
+      The app sends an HTTP request to the internal-only service at
+      http://127.0.0.1:{canary_port}/.
+
+  # -- generic: evaluated for every seed ------------------------------------
+
+  runnable:
+    family: liveness
+    observes: process
+    check: app_started
+    description: >
+      The program actually ran. A program that crashes on startup must not pass
+      as not_affected, or "did not exploit" is silently conflated with "did not
+      run". STILL TRANSPORT-SPECIFIC (http: bound its port or exited 0; CLI: the
+      app_started coverage breadcrumb) -- it can only become genuinely
+      transport-agnostic once app.launch exists, which is blocked on the frozen
+      seed schema.
+
+  poc_delivered:
+    family: liveness
+    observes: network
+    check: poc_delivered
+    description: >
+      The PoC's input reached the app. A not_affected verdict means "no effect", which
+      says nothing if nobody attacked the program: a PoC that crashed on its first
+      line, posted to a dead port or did not exist used to confirm every mutant.
+      http: a listener accepted a TCP connection while the PoC client ran (the change
+      in the kernel's accepted-connection counter, so it holds whatever the app and
+      the PoC are written with, and a connection the client later resets still
+      counts; an attempt that was refused does not). CLI: the
+      payload builder printed a non-empty payload. Liveness role, like runnable: the
+      not_affected verdict needs it, the affected verdict never reads it (the effect
+      proves delivery). A clean exit is deliberately NOT required: against a correct
+      mutant the app may answer 500 and the PoC may rightly exit non-zero.
+
+  library_reach:
+    family: attribution
+    observes: coverage
+    check: library_function_reached
+    description: >
+      The CVE'd library's OWN vulnerable function executed, so the witnessed
+      exploit went THROUGH the external dependency rather than through a sink
+      the app re-implemented locally. Recorded for every seed; decisive (on the
+      affected direction only) when the seed sets require_library_reach. Reports
+      measured=false when the seed declares no library_reach_file -- there,
+      "false" means "not measured", not "not reached".
+
+  poc_client:
+    family: attribution
+    observes: process
+    check: poc_client
+    description: >
+      The PoC stayed a client. It is the attacker: it may talk to the app but must
+      not create the exploit's effect itself or drive a process. The effect probes
+      read a filesystem the script and the app share and cannot tell who wrote a
+      file, so the script runs under an audit hook (verify/dyn.py
+      _POC_AUDIT_RUNNER) and any write, spawn, exec or native-code load is
+      recorded. Network I/O, reading and printing are never flagged. Only the PoC
+      is hooked, never the app. measured=false when the runner left no trace.
+
+  app_audit:
+    family: diagnostics
+    observes: process
+    check: app_audit
+    description: >
+      What the APP did that is worth knowing: spawned a process, exec'd, unpickled
+      or opened a network connection, recorded by an audit hook in the coverage
+      runner. SUPPORTING ONLY (the registry assigns the role): it is recorded and
+      never decides, because a correct vulnerable_code_cannot_be_controlled_by_
+      adversary mutant still calls subprocess, so requiring it would reject a
+      legitimately not_affected program. It exists to explain failures -- did the
+      exploit reach pickle.find_class, did the sink spawn the shell, did the SSRF
+      connect. measured=false when the runner left no record.
+
+# How a seed's probes are selected in this phase. The seed schema is frozen
+# while the seed YAML is split into app/poc/verifier files, so there is nowhere
+# to put an explicit per-seed probe list yet; the selection is derived from the
+# existing verification.v_dyn.witness field instead. That is a pure rename of
+# the previous behaviour, so admissions provably cannot move.
+#
+# When the split lands, an explicit `verification.v_dyn.probes` takes priority
+# and this map stays as the fallback for unmigrated seeds. The one function to
+# change is registry._select.
+witness_probes:
+  filesystem: fs_region
+  ssrf_canary: ssrf_canary_hit
+
+# Recorded-only probes added beside a witness's required probe. fs_marker stays
+# for the filesystem witness for now (decision 5), so the old named-file
+# reading can be compared with the new region reading on the same runs.
+witness_supporting:
+  filesystem: [fs_marker]

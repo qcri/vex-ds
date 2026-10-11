@@ -1,8 +1,6 @@
 """Docker-backed construction sandbox.
 
-This is the container analog of the host venv path in `sandbox.py`. Where
-`ensure_venv` builds a per-CVE venv under `.venvs/` and `verify.py` then runs the
-app as a *host* subprocess, this module builds a per-CVE Docker *image* and runs
+This module builds a per-CVE Docker *image* and runs
 each candidate's full oracle V = V_spec /\\ V_stat /\\ V_dyn inside a throwaway
 container -- reusing the exact same `run_harness.py` driver that `replay.py`
 already runs post-hoc (progstore.RUN_HARNESS), so the verdict is the identical
@@ -316,7 +314,7 @@ def run_verify_container(
 ) -> dict:
     """Run run_harness.py inside a fresh container over the staged candidate.
 
-    `staging_dir` holds app.py / poc.txt / seed.json / harness.json /
+    `staging_dir` holds app.py / poc.py / seed.json / harness.json /
     run_harness.py (written by verify._verify_docker). It is bind-mounted
     read-write at /app (the app rewrites app.py + emits its coverage trace
     there); the security-sensitive canary lands in the container-private tmpfs

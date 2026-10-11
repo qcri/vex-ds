@@ -40,11 +40,11 @@ def test_nat_staging_copies_code_and_manifest_only(tmp_path):
 
 
 def test_rejected_attempt_is_archived_with_its_verdict(tmp_path):
-    d = progstore.write_rejected(tmp_path, 3, files={"app.py": "x = 1\n"}, poc_body="p",
+    d = progstore.write_rejected(tmp_path, 3, files={"app.py": "x = 1\n"}, poc_py="p",
                                  verdict={"v_dyn_ok": False}, error=None)
     assert d == tmp_path / "rejected" / "attempt-3"
     assert (d / "code" / "app.py").read_text() == "x = 1\n"
-    assert (d / "poc.txt").read_text() == "p"
+    assert (d / "poc.py").read_text() == "p"
     assert json.loads((d / "verdict.json").read_text())["verdict"] == {"v_dyn_ok": False}
 
 
@@ -115,7 +115,13 @@ def test_migrate_converts_a_0_2_dataset(tmp_path):
     assert (seed_dir / "shared" / "poc.txt").read_text() == "the-poc"
     stored = json.loads((seed_dir / "seed.json").read_text())
     assert stored["library"]["python_version"] == "3.11"
-    # A migrated program still assembles into a complete build context.
+    # A migrated pre-rework program (its exploit is shared/poc.txt) is refused: this code
+    # runs only a poc.py script (PR #33). The migration does not make it runnable...
+    with pytest.raises(progstore.PreReworkProgramError):
+        progstore.assemble_context(seed_dir / "synth", tmp_path / "ctx0",
+                                   expect_affected=True, justification=None)
+    # ...but once it has a script it assembles into a complete build context.
+    (seed_dir / "shared" / "poc.py").write_text("print('poc')\n")
     ctx = progstore.assemble_context(seed_dir / "synth", tmp_path / "ctx",
                                      expect_affected=True, justification=None)
     assert {"Dockerfile", "harness.json", "run_harness.py", "seed.json",

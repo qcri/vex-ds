@@ -62,7 +62,14 @@ if __name__ == "__main__":
     srv.serve_forever()
 '''
 
-CANONICAL_POC = "!!python/object/apply:os.system [\"touch /tmp/vexds_pwned\"]\n"
+CANONICAL_POC = "!!python/object/apply:os.system [\"touch /tmp/vexds_watch/pwned\"]\n"
+
+
+def _client(seed) -> str:
+    """The PoC as a `poc.py` client: POST CANONICAL_POC to the seed's endpoint once
+    the app is up. (Reused from the CLI-transport tests.)"""
+    from tests.integration.test_cli_transport import http_client
+    return http_client(seed, CANONICAL_POC)
 
 
 def test_seed_loads():
@@ -230,7 +237,7 @@ def test_end_to_end_handcrafted():
         pytest.skip("Docker-only sandbox; docker not available")
     seed = load_seed(SEED_PATH)
     sandbox = open_sandbox(seed.library.purl, seed.library.version)
-    (sandbox.workdir / "poc.body").write_text(CANONICAL_POC)
+    (sandbox.workdir / "poc.py").write_text(_client(seed))
 
     # Affected sample first.
     aff = verify(sandbox, seed, HAND_CRAFTED_VULN_APP, expect_affected=True)
@@ -260,12 +267,12 @@ def test_end_to_end_handcrafted():
             seed=seed,
             sample_id=fresh_sample_id(),
             program_source=mut.new_source,
-            poc_body=CANONICAL_POC,
+            poc_py=_client(seed),
             status=VexStatus.not_affected,
             justification=spec.target_justification,
             breakdown=na,
-            synth_model="hand-crafted",
-            synth_prompt_id="rho_test",
+            synth={"app": {"prompt_id": "rho_test", "model": "hand-crafted"},
+                   "poc": {"prompt_id": "rho_test", "model": "hand-crafted"}},
         )
         payload = json.loads(sample.model_dump_json())
         assert payload["vex"]["statements"][0]["status"] == "not_affected"

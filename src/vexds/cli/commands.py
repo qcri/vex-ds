@@ -18,6 +18,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
     None: [
         ("build", "vexds.build.run:main",
          "Build a dataset: synthesize, verify, mutate and obfuscate every seed."),
+        ("synth", "vexds.build.synth_cmd:main",
+         "Run one synthesis target (app or poc) for one seed."),
         ("reaggregate", "vexds.build.reaggregate:main",
          "Recompute a dataset's build metrics from its per-seed metrics.json."),
         ("score", "vexds.evaluate.score:main",

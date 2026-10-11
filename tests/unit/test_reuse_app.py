@@ -6,8 +6,10 @@ the default `make test`. They cover:
 
   * the frozen closure is copied into the new run's out_dir and the seed is
     retargeted at the COPY (never at the frozen dataset);
-  * synth provenance (model / prompt id) carries over from the frozen dataset,
-    with zero token counts (no new LLM call);
+  * both targets are recorded as `reused`, naming the dataset they came from,
+    never as the frozen run's model (decision 6 of wiki/decisions/2026-09-30-
+    synth-targets.md), with zero token counts (no new LLM call);
+  * the PoC is the frozen shared/poc.py (a dataset without one cannot be reused);
   * admission is NOT inherited -- a closure that fails the current gate yields
     synth=None and leaves the seed unchanged;
   * a missing frozen closure fails loudly;
@@ -34,9 +36,12 @@ run_rq1.SEEDS_DIR = HERE.parent / "fixtures" / "seeds"
 SEED_ID = "pyyaml-cve-2020-14343-transitive"
 
 
-def _make_frozen(root: Path, seed_id: str = SEED_ID) -> Path:
+FROZEN_POC = "print('frozen exploit')\n"
+
+
+def _make_frozen(root: Path, seed_id: str = SEED_ID, poc_py: str | None = FROZEN_POC) -> Path:
     """Lay out a minimal frozen dataset: <root>/<seed>/synth/{code/, sample.json}
-    + shared/{poc.txt, requirements.lock}."""
+    + shared/{poc.py, requirements.lock}."""
     code = root / seed_id / "synth" / "code"
     (code / "config_ingest").mkdir(parents=True)
     (code / "app.py").write_text("import config_ingest\n")
@@ -45,7 +50,8 @@ def _make_frozen(root: Path, seed_id: str = SEED_ID) -> Path:
         "    return yaml.load(raw, Loader=yaml.Loader)\n")
     shared = root / seed_id / "shared"
     shared.mkdir()
-    (shared / "poc.txt").write_text("frozen-poc-payload")
+    if poc_py is not None:
+        (shared / "poc.py").write_text(poc_py)
     (shared / "requirements.lock").write_text("pyyaml==5.3.1\n")
     (root / seed_id / "synth" / "sample.json").write_text(json.dumps({
         "sample_id": "vexds-20260712-aaaaaa",
@@ -66,9 +72,10 @@ def _stub_sandbox_and_verify(monkeypatch, tmp_path: Path, admitted: bool):
         calls["app_spec"] = kwargs.get("app_spec")
         yield SimpleNamespace(workdir=wd)
 
-    def fake_verify(sandbox, seed, app_py, expect_affected):
+    def fake_verify(sandbox, seed, app_py, expect_affected, baseline=False):
         calls["verified_seed"] = seed
         calls["expect_affected"] = expect_affected
+        calls["baseline"] = baseline
         return SimpleNamespace(admitted=admitted)
 
     monkeypatch.setattr(run_rq1, "open_sandbox", fake_open_sandbox)
@@ -81,7 +88,7 @@ def seed():
     return run_rq1.load_seed(run_rq1._seed_path(SEED_ID))
 
 
-def test_reuse_stages_copy_and_threads_provenance(tmp_path, monkeypatch, seed):
+def test_reuse_stages_copy_and_marks_both_targets_reused(tmp_path, monkeypatch, seed):
     monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
     frozen_root = tmp_path / "frozen"
     _make_frozen(frozen_root)
@@ -104,19 +111,62 @@ def test_reuse_stages_copy_and_threads_provenance(tmp_path, monkeypatch, seed):
     assert tseed.app.lockfile == str(
         (out_dir / "shared" / "requirements.lock").resolve().relative_to(tmp_path))
     assert "frozen" not in tseed.app.source
-    assert tseed.cve.exploit.canonical_payload == "frozen-poc-payload"
-    # provenance carries over from the frozen dataset; no new tokens
-    assert sr["synth"].model == "claude-opus-4-6"
-    assert sr["synth"].prompt_id == "rho_syn_transitive_v1"
-    assert sr["synth"].poc_kind == "http_request"
-    assert sr["synth"].prompt_tokens == 0
-    assert sr["synth"].completion_tokens == 0
+    # the frozen PoC script came with it
+    assert sr["synth"].poc_py == FROZEN_POC and sr["synth"].poc_kind == "script"
+    # nothing was generated in this run: markers naming the origin, not the old model
+    origin = "frozen"           # repo-relative (REPO_ROOT is tmp_path here), never a host path
+    assert sr["synth"].provenance() == {
+        "app": {"prompt_id": "reused", "model": None, "from": origin},
+        "poc": {"prompt_id": "reused", "model": None, "from": origin},
+    }
+    assert sr["synth"].tokens("app") == (0, 0) and sr["synth"].tokens("poc") == (0, 0)
     # the re-verify ran against the retargeted seed under the current gate
     assert calls["expect_affected"] is True
+    # admitting a candidate takes the benign baseline (recorded-only)
+    assert calls["baseline"] is True
     assert calls["verified_seed"] is tseed
     rec = sr["attempts"][0]
     assert rec["admitted"] is True
-    assert rec["reused_from"] == str(frozen_root / SEED_ID / "synth" / "code")
+    assert rec["reused_from"] == f"frozen/{SEED_ID}/synth/code"
+
+
+def test_a_reuse_root_outside_the_checkout_records_only_its_name(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path / "repo")
+    assert run_rq1._recorded_path(tmp_path / "elsewhere" / "paper10") == "paper10"
+    # with the dataset as anchor, the path under it keeps the dataset name
+    root = tmp_path / "elsewhere" / "paper10"
+    code = root / "banks-cve-2026-44209" / "synth" / "code"
+    code.mkdir(parents=True)
+    assert run_rq1._recorded_path(code, root) == "paper10/banks-cve-2026-44209/synth/code"
+    assert run_rq1._recorded_path(root, root) == "paper10"
+    assert run_rq1._recorded_path(tmp_path / "repo" / "datasets" / "x") == "datasets/x"
+
+
+def test_reuse_stages_the_frozen_script_where_v_dyn_looks(tmp_path, monkeypatch, seed):
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    frozen_root = tmp_path / "frozen"
+    _make_frozen(frozen_root)
+    out_dir = tmp_path / "v3" / SEED_ID
+    out_dir.mkdir(parents=True)
+    _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=True)
+
+    run_rq1._stage_frozen_closure(seed, out_dir, frozen_root)
+
+    # staged into the sandbox workdir for the re-verify
+    assert (tmp_path / "sandbox-workdir" / "poc.py").read_text() == FROZEN_POC
+
+
+def test_a_dataset_without_a_poc_script_cannot_be_reused(tmp_path, monkeypatch, seed):
+    """A dataset built before the PoC was a script has only a payload string
+    (shared/poc.txt): it has no PoC to re-fire, so it is refused loudly."""
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    frozen_root = tmp_path / "frozen"
+    _make_frozen(frozen_root, poc_py=None)
+    (frozen_root / SEED_ID / "shared" / "poc.txt").write_text("an old payload string")
+    out_dir = tmp_path / "v3" / SEED_ID
+    out_dir.mkdir(parents=True)
+    with pytest.raises(FileNotFoundError, match="shared/poc.py"):
+        run_rq1._stage_frozen_closure(seed, out_dir, frozen_root)
 
 
 def test_reuse_does_not_inherit_admission(tmp_path, monkeypatch, seed):
@@ -149,13 +199,5 @@ def test_run_seed_refuses_in_place_reuse(tmp_path):
     frozen_root = tmp_path / "frozen"
     _make_frozen(frozen_root)
     with pytest.raises(ValueError, match="same dataset"):
-        run_rq1.run_seed(SEED_ID, frozen_root, budget=1, cost_in=0, cost_out=0,
-                         reuse_from=frozen_root)
-
-
-def test_frozen_provenance_falls_back_to_placeholders(tmp_path):
-    (tmp_path / SEED_ID).mkdir()
-    prov = run_rq1._frozen_provenance(tmp_path, SEED_ID)
-    assert prov["model"] == "frozen-reuse"
-    assert prov["prompt_id"] == "frozen-reuse"
-    assert prov["poc_kind"] is None
+        run_rq1.run_seed(SEED_ID, frozen_root, retry_app=1, retry_poc=1, cost_in=0,
+                         cost_out=0, reuse_from=frozen_root)

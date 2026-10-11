@@ -53,7 +53,6 @@ from vexds.verify.stat import (
 )
 from vexds.verify.dyn import (
     VDynResult,
-    load_poc_body,
     v_dyn,
 )
 from vexds.verify.gate import (
@@ -73,7 +72,6 @@ __all__ = [
     "VStatResult",
     "v_stat",
     "VDynResult",
-    "load_poc_body",
     "v_dyn",
     "VerdictBreakdown",
     "verify",

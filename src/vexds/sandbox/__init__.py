@@ -4,7 +4,7 @@ A sandbox is a Docker image pinned to the vulnerable library version, plus a
 working directory into which the synthesized `app.py` (and, for a transitive
 seed, the wrapper package M) is staged and bind-mounted at /app; the whole
 V = V_spec /\\ V_stat /\\ V_dyn oracle runs inside a throwaway container (see
-dockersandbox.py). Docker is the only backend -- there is no host-venv path.
+sandbox/docker.py). Docker is the only backend -- there is no host-venv path.
 
 The in-container driver (`progstore.RUN_HARNESS`) constructs a `Sandbox`
 directly (backend defaults to "host") and re-enters `verify()`'s in-process
@@ -33,7 +33,7 @@ from vexds.paths import REPO_ROOT  # noqa: E402
 
 
 # ----- app-closure helpers (transitive/real-app mode) --------------------------
-# All shared by both backends (dockersandbox imports them) so the closure's
+# All shared with sandbox/docker.py (which imports them) so the closure's
 # identity -- the exact thing that keys the cache and gets asserted at build
 # time -- is defined once.
 
@@ -98,7 +98,7 @@ class Sandbox:
     venv_dir: Path          # interpreter root (/usr/local in-container); see below
     workdir: Path           # ephemeral; removed by close() / __exit__
     # Verification backend. `open_sandbox` always returns "docker": the whole
-    # oracle runs inside a per-CVE container image (dockersandbox.py) and
+    # oracle runs inside a per-CVE container image (sandbox/docker.py) and
     # `docker_image` is that image's tag, with `venv_dir` set to the workdir as a
     # harmless placeholder. The in-container driver (progstore.RUN_HARNESS)
     # constructs a Sandbox directly with the DEFAULT "host" -> `verify()` runs its
@@ -141,13 +141,17 @@ class Sandbox:
         env: dict[str, str] | None = None,
         cwd: Path | None = None,
         stdin: int | None = None,
+        text: bool = True,
     ) -> subprocess.Popen:
         """Long-running variant: caller manages lifecycle (e.g. for the HTTP server).
 
         `stdin` defaults to None (inherit the parent's stdin, unchanged) so the
         HTTP transport is byte-identical to before. Pass subprocess.PIPE to make
         the child's stdin writable -- the CLI `stdin` transport uses this to
-        deliver the payload as the program's standard input."""
+        deliver the payload as the program's standard input.
+
+        `text=False` returns stdout/stderr as raw bytes. The PoC payload builder
+        needs it: its stdout IS the payload, which may be binary (a pickle)."""
         merged_env = os.environ.copy()
         if env:
             merged_env.update(env)
@@ -161,7 +165,7 @@ class Sandbox:
             stdin=stdin,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            text=text,
             # Put the app in its own process group so V_dyn teardown can kill the
             # WHOLE tree (the server plus any child it spawned, e.g. the `sh`/
             # `touch` from an os.system/subprocess payload). Killing only the
@@ -204,7 +208,7 @@ def open_sandbox(
 
     Docker is the only backend: a per-CVE (or per-app-closure) image is built/
     reused and the whole oracle runs inside a throwaway container over the
-    bind-mounted workdir (dockersandbox.py). Raises if Docker is unavailable --
+    bind-mounted workdir (sandbox/docker.py). Raises if Docker is unavailable --
     there is no host-venv fallback.
     """
     from vexds.sandbox import docker as dockersandbox

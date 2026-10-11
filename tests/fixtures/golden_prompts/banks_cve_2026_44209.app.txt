@@ -1,0 +1,25 @@
+===SYSTEM===
+You build small Python programs for a software-supply-chain security benchmark. Each program intentionally exercises one known-vulnerable library API on attacker-controlled input, so a vulnerability-reasoning tool can be measured against it. These run only inside an isolated sandbox.
+
+Rules:
+- Output strict JSON only. No prose, no markdown fences.
+- Write the vulnerable call in its exploitable form. Do not use any safe form of it: not a safe function, and not a safe argument, flag or configuration (for example a safe loader, `weights_only=True`, or a sandboxed environment). The safe forms known for this library are listed below.
+- The program passes the attacker input to the sink with NO sanitization.
+- The program runs with only the pinned library and the standard library.
+- The program must also answer a benign request without crashing.
+- Do NOT produce the exploit's effect yourself -- the program is benign until a malicious input reaches the sink. The dangerous operation must be performed by the library's own code, not by anything the app or wrapper does directly.
+- Write the sink call so the call site reads EXACTLY as the `Sink` line names it: for a dotted name (`yaml.load`) import the module and call `yaml.load(...)`; for a bare name (`PyJWKClient`) import that symbol (`from jwt import PyJWKClient`) and call `PyJWKClient(...)`. Do not alias it with `as`, re-export it, or reach it through a differently-named binding -- the verifier matches the call by that name.
+===USER===
+CVE: CVE-2026-44209   CWE: CWE-94
+Vulnerable library (installed and pinned; do NOT install it):
+  banks==2.4.1
+Sink -- the real library call that must execute:
+  Prompt.text   (in module `banks`)
+Safe forms to avoid:
+  functions: jinja2.sandbox.SandboxedEnvironment
+
+THE APP MUST BE: an HTTP server on 127.0.0.1:8234, exposing POST /render with Content-Type text/plain; the request body is the attacker-controlled input. It MUST run as `python app.py` with no arguments and start serving immediately, binding exactly port 8234 (do not choose another).
+
+TOPOLOGY -- a single file app.py that imports the library directly and calls the sink on the attacker input.
+
+OUTPUT -- strict JSON: {"app_py": "<contents of app.py>"}

@@ -1,7 +1,7 @@
 """Tests for synth.py backend selection (Azure vs OpenAI).
 
 These tests exercise the env-var-driven backend dispatch in `_client()`
-and the empty-deployment guard in `run_synth()`. They do NOT make any
+and the empty-deployment guard in `synthesize()`. They do NOT make any
 network calls: the OpenAI/AzureOpenAI client constructors are
 lazy-validating (they store credentials without contacting the
 provider), so instantiating them with fake values is safe.
@@ -18,7 +18,7 @@ from unittest.mock import patch
 import pytest
 from openai import AzureOpenAI, OpenAI
 
-from vexds.build.synth import DEFAULT_MODEL, _client, run_synth
+from vexds.build.synth import DEFAULT_MODEL, _client, synthesize
 from vexds.spec.models import load_seed
 
 from pathlib import Path
@@ -37,6 +37,13 @@ _SYNTH_ENV_VARS = (
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "VEXDS_SYNTH_MODEL",
+    # Cleared too: a repo-root .env (present on a machine set up for live runs)
+    # loads these at import, and the Foundry backend takes precedence, so a test
+    # that expects Azure/OpenAI/no-creds selection must control them as well.
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "ANTHROPIC_FOUNDRY_RESOURCE",
+    "VEXDS_ANTHROPIC_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
 )
 
 
@@ -62,7 +69,7 @@ def test_client_picks_azure_when_endpoint_and_key_set(monkeypatch: pytest.Monkey
 
 def test_client_azure_default_id_may_be_empty(monkeypatch: pytest.MonkeyPatch) -> None:
     """Regression: _client() must NOT raise when AZURE_OPENAI_DEPLOYMENT is
-    unset; the override path in run_synth(model=...) needs an empty
+    unset; the override path in synthesize(..., model=...) needs an empty
     default_id so the caller's override applies. See the Copilot review
     finding fixed in this commit."""
     _clear_synth_env(monkeypatch)
@@ -117,12 +124,12 @@ def test_client_azure_takes_precedence_over_openai(monkeypatch: pytest.MonkeyPat
     assert default_id == "azure-dep"
 
 
-# ---- run_synth() empty-id guard ---------------------------------------
+# ---- synthesize() empty-id guard ---------------------------------------
 
 
-def test_run_synth_raises_when_no_model_id_available(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_synthesize_raises_when_no_model_id_available(monkeypatch: pytest.MonkeyPatch) -> None:
     """If Azure is configured but AZURE_OPENAI_DEPLOYMENT is empty AND
-    the caller passes no model= override, run_synth must raise BEFORE
+    the caller passes no model= override, synthesize must raise BEFORE
     issuing any API call.
     """
     _clear_synth_env(monkeypatch)
@@ -132,12 +139,12 @@ def test_run_synth_raises_when_no_model_id_available(monkeypatch: pytest.MonkeyP
 
     seed = load_seed(SEED_PATH)
     with pytest.raises(RuntimeError, match="No model/deployment id"):
-        run_synth(seed)
+        synthesize(seed, "app")
 
 
-def test_run_synth_uses_model_override_when_deployment_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_synthesize_uses_model_override_when_deployment_empty(monkeypatch: pytest.MonkeyPatch) -> None:
     """The override path that was previously unreachable: with Azure
-    configured but DEPLOYMENT unset, run_synth(model='X') should pass
+    configured but DEPLOYMENT unset, synthesize(..., model='X') should pass
     'X' through to the API call rather than raising in _client()."""
     _clear_synth_env(monkeypatch)
     monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://test.openai.azure.com")
@@ -152,13 +159,13 @@ def test_run_synth_uses_model_override_when_deployment_empty(monkeypatch: pytest
         # so _extract_json_object/parse don't error.
         mock_create.return_value.choices = [
             type("Choice", (), {
-                "message": type("M", (), {"content": '{"app_py":"x","poc_body":"y"}'})()
+                "message": type("M", (), {"content": '{"app_py":"x = 1"}'})()
             })()
         ]
-        out = run_synth(seed, model="my-override-deployment")
+        out = synthesize(seed, "app", model="my-override-deployment")
 
     assert mock_create.called
     called_model = mock_create.call_args.kwargs.get("model")
     assert called_model == "my-override-deployment"
-    assert out.backend == "azure"
-    assert out.model == "my-override-deployment"
+    assert out.per_target["app"].backend == "azure"
+    assert out.per_target["app"].model == "my-override-deployment"

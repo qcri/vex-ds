@@ -3,8 +3,8 @@
 The transitive V_stat proves reachability to the library's KNOWN-VULNERABLE ENTRY
 API (`c.loc`) rather than a raw primitive buried deep in L. This is the query that
 made all 10 transitive seeds pass V_stat (SSRF/cmd-inj/SSTI/deser); VstatTaint.ql's
-narrower sink missed the deserialization class. Both verify.py (in-container V_stat)
-and experiments/vstat_templates.py build queries from here so they stay identical.
+narrower sink missed the deserialization class. `verify/stat.py` (the V_stat that runs in the container)
+builds its queries from here.
 
 `boundary_query(fq_call, module, cwe)` returns a complete .ql. The sink is matched
 ARG-AGNOSTICALLY (any positional or keyword argument of the c.loc call), so it needs

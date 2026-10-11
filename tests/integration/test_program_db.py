@@ -19,7 +19,7 @@ from vexds.store import progstore as progstore
 from vexds.sandbox.docker import docker_available
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.sandbox import open_sandbox
-from vexds.build.synth import SynthOutput
+from vexds.build.synth import SynthResult, TargetProvenance
 from vexds.verify import (
     VDynResult,
     VSpecResult,
@@ -32,7 +32,8 @@ HERE = Path(__file__).resolve().parent
 SEED_PATH = HERE.parent / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
 
 APP = "import yaml\nyaml.load(open('x').read(), Loader=yaml.Loader)\n"
-POC = "!!python/object/apply:os.system [\"touch /tmp/m\"]\n"
+#: The PoC is a script V_dyn runs, stored beside the program as shared/poc.py.
+POC = "print('an exploit client')\n"
 
 
 def _breakdown(admitted: bool) -> VerdictBreakdown:
@@ -55,7 +56,7 @@ def test_schema_and_recording(tmp_path):
     run_id = rec.start_run(seed, synth_model="hand-crafted", synth_backend=None)
     seed_dir = tmp_path / seed.seed_id
     synth_pid = rec.record_program(
-        run_id, "synth", seed=seed, source=APP, poc_body=POC, expect_affected=True,
+        run_id, "synth", seed=seed, source=APP, poc_py=POC, expect_affected=True,
         program_dir=seed_dir / progstore.lineage_name("synth"),
     )
     vid = rec.record_verdict(synth_pid, expect_affected=True, breakdown=_breakdown(True))
@@ -67,7 +68,7 @@ def test_schema_and_recording(tmp_path):
     # A child (mutation) program, linked back to synth.
     mut_pid = rec.record_program(
         run_id, "mutate", seed=seed, source=APP.replace("load", "safe_load"),
-        poc_body=POC, expect_affected=False,
+        poc_py=POC, expect_affected=False,
         justification=VexJustification.vulnerable_code_not_present,
         parent_program_id=synth_pid, transform="remove_call",
         program_dir=seed_dir / progstore.lineage_name("mutate", "remove_call"),
@@ -99,14 +100,14 @@ def test_lineage_names():
         == "mut-vcnp_x.obf-rename_locals"
 
 
-def _record_synth(tmp_path, seed, poc_body):
+def _record_synth(tmp_path, seed, poc_py):
     conn = dbmod.connect(tmp_path / "vexds.db")
     rec = dbmod.Recorder(conn, tmp_path)
     run_id = rec.start_run(seed, synth_model="hand-crafted", synth_backend=None)
     seed_dir = tmp_path / seed.seed_id
-    progstore.write_shared(seed_dir, seed, poc_body)
+    progstore.write_shared(seed_dir, seed, poc_py=poc_py)
     pid = rec.record_program(
-        run_id, "synth", seed=seed, source=APP, poc_body=poc_body, expect_affected=True,
+        run_id, "synth", seed=seed, source=APP, poc_py=poc_py, expect_affected=True,
         program_dir=seed_dir / "synth",
     )
     return dbmod.get_program(conn, pid)
@@ -120,9 +121,9 @@ def test_program_folder_holds_only_the_program(tmp_path):
     assert sorted(p.name for p in (pdir / "code").iterdir()) == ["app.py"]
     assert (pdir / "code" / "app.py").read_text() == APP
     # What the seed's programs share is stored once, beside them.
-    assert (pdir.parent / "shared" / "poc.txt").read_text() == POC
+    assert (pdir.parent / "shared" / "poc.py").read_text() == POC
     assert json.loads((pdir.parent / "seed.json").read_text())["cve"]["id"] == seed.cve.id
-    assert row["poc_path"] == f"{seed.seed_id}/shared/poc.txt"
+    assert row["poc_path"] == f"{seed.seed_id}/shared/poc.py"
     assert row["source_sha"] == progstore.content_sha(APP)
 
 
@@ -132,7 +133,7 @@ def test_assembled_context_is_a_buildable_docker_context(tmp_path):
     ctx = progstore.assemble_context(
         tmp_path / row["repo_path"], tmp_path / "ctx",
         expect_affected=True, justification=None)
-    for name in ("app.py", "poc.txt", "seed.json", "requirements.txt",
+    for name in ("app.py", "poc.py", "seed.json", "requirements.txt",
                  "harness.json", "run_harness.py", "Dockerfile"):
         assert (ctx / name).exists(), f"missing {name}"
 
@@ -147,7 +148,7 @@ def test_assembled_context_is_a_buildable_docker_context(tmp_path):
 
     harness = json.loads((ctx / "harness.json").read_text())
     assert harness["exposed_port"] == seed.synth.expected_port
-    assert harness["poc"]["body_file"] == "poc.txt"
+    assert "poc" not in harness     # the PoC is a script beside the program, not in the spec
     assert harness["side_effect_path"] == seed.verification.v_dyn.side_effect_path
     assert harness["expect_affected"] is True
     assert harness["justification"] is None
@@ -158,13 +159,11 @@ def test_no_poc_omits_poc_file(tmp_path):
     seed = load_seed(SEED_PATH)
     row = _record_synth(tmp_path, seed, None)
     pdir = tmp_path / row["repo_path"]
-    assert not (pdir.parent / "shared" / "poc.txt").exists()
+    assert not (pdir.parent / "shared" / "poc.py").exists()
     assert row["poc_path"] is None
     ctx = progstore.assemble_context(pdir, tmp_path / "ctx",
                                      expect_affected=True, justification=None)
-    assert not (ctx / "poc.txt").exists()
-    harness = json.loads((ctx / "harness.json").read_text())
-    assert harness["poc"] is None
+    assert not (ctx / "poc.py").exists()
 
 
 # Drive the real CLI mutate path so a regression in how `transform` is recorded
@@ -185,18 +184,38 @@ def test_cli_mutate_records_specific_transform_id(tmp_path, monkeypatch):
     app_py = (EXAMPLE / "app.py").read_text()
     poc_body = (EXAMPLE / "poc.body").read_text()
 
-    monkeypatch.setattr(
-        climod,
-        "run_synth",
-        lambda s: SynthOutput(
-            app_py=app_py,
-            poc_body=poc_body,
-            model="hand-crafted",
-            prompt_id="rho_syn_v1",
-            raw_response="",
-            backend=None,
-        ),
+    # The PoC is a script V_dyn runs as a client (poc-form). This one delivers the
+    # hand-crafted payload to the seed's endpoint, waiting for the app to bind.
+    poc_py = (
+        "import sys, time, urllib.error, urllib.request\n"
+        f"URL = 'http://127.0.0.1:{seed.synth.expected_port}{seed.synth.poc.path}'\n"
+        f"PAYLOAD = {poc_body!r}\n"
+        "data = b'' if '--benign' in sys.argv else PAYLOAD.encode()\n"
+        "deadline = time.time() + 8\n"
+        "while True:\n"
+        "    try:\n"
+        "        req = urllib.request.Request(URL, data=data, method='POST',\n"
+        f"            headers={{'Content-Type': {seed.synth.poc.content_type!r}}})\n"
+        "        urllib.request.urlopen(req, timeout=3).read()\n"
+        "        break\n"
+        "    except urllib.error.HTTPError:\n"
+        "        break\n"
+        "    except Exception:\n"
+        "        if time.time() > deadline:\n"
+        "            break\n"
+        "        time.sleep(0.3)\n"
     )
+
+    def fake_synthesize(seed, target, given=None, **_):
+        if target == "app":
+            return SynthResult(
+                app_files={"app.py": app_py},
+                per_target={"app": TargetProvenance("rho_app_v1", "hand-crafted")})
+        return SynthResult(
+            poc_py=poc_py,
+            per_target={"poc": TargetProvenance("rho_poc_v1", "hand-crafted")})
+
+    monkeypatch.setattr(climod, "synthesize", fake_synthesize)
 
     conn = dbmod.connect(tmp_path / "vexds.db")
     recorder = dbmod.Recorder(conn, tmp_path)

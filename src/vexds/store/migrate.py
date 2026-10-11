@@ -44,6 +44,12 @@ _OLD_SCAFFOLDING = frozenset({
 })
 
 
+
+#: The payload-string file of a v0.2 dataset. The framework no longer reads or
+#: writes it (the PoC is a `poc.py` script now); this tool carries it through
+#: verbatim so an old dataset's data is not lost by the layout migration.
+_LEGACY_POC_FILE = "poc.txt"
+
 def _repo_rel(path: Path) -> str:
     try:
         return path.resolve().relative_to(REPO_ROOT).as_posix()
@@ -146,7 +152,7 @@ def _migrate_seed(ds: Path, conn, run: dict, default_pyver: str, dry: bool) -> d
     shared.mkdir(parents=True, exist_ok=True)
     (seed_dir / ps.SEED_FILE).write_text(seed.model_dump_json(indent=2))
     if (old_synth / "poc.txt").is_file():
-        shutil.copy2(old_synth / "poc.txt", shared / ps.POC_FILE)
+        shutil.copy2(old_synth / "poc.txt", shared / _LEGACY_POC_FILE)
     shared_lock = None
     if seed.app is not None and (old_synth / ps.LOCK_FILE).is_file():
         shared_lock = shared / ps.LOCK_FILE
@@ -191,9 +197,11 @@ def _migrate_failed_seed(seed_dir: Path, dry: bool) -> str | None:
         if f.is_file() and rel.parts[0] not in ("poc.body", ps.LOCK_FILE, "__pycache__"):
             files[rel.as_posix()] = f.read_text()
     poc = app_dir / "poc.body"
-    ps.write_rejected(
-        seed_dir, n - 1, files=files, poc_body=poc.read_text() if poc.is_file() else None,
+    rejected = ps.write_rejected(
+        seed_dir, n - 1, files=files,
         verdict=None, error="migrated from _app/ (the last attempt); verdict not recorded")
+    if poc.is_file():
+        (rejected / _LEGACY_POC_FILE).write_text(poc.read_text())
     shutil.rmtree(app_dir)
     return f"{seed_dir.name}: _app/ -> rejected/attempt-{n - 1}/"
 
@@ -236,7 +244,7 @@ def main(argv: list[str] | None = None) -> None:
                 rel = new_dir.relative_to(ds).as_posix()
                 row = conn.execute("SELECT poc_path FROM programs WHERE program_id = ?",
                                    (pid,)).fetchone()
-                poc = (f"{res['seed']}/{ps.SHARED_DIR}/{ps.POC_FILE}"
+                poc = (f"{res['seed']}/{ps.SHARED_DIR}/{_LEGACY_POC_FILE}"
                        if row["poc_path"] else None)
                 conn.execute("UPDATE programs SET repo_path = ?, runtime = ?, poc_path = ? "
                              "WHERE program_id = ?", (rel, runtime, poc, pid))
