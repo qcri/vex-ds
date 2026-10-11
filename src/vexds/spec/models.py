@@ -299,6 +299,10 @@ class Seed(BaseModel):
     seed_id: str
     language: Literal["python"]
     category: VulnCategory
+    # The mutation profile (resources/mutation_profiles.yaml), when the seed's CWEs
+    # do not decide it on their own (CWE-77, -91, -94, -918: `per_seed`). Left out,
+    # the profile comes from the CWEs, then from `category` (issue #16).
+    mutation_profile: str | None = None
     library: Library
     cve: CveRecord
     synth: SynthSpec

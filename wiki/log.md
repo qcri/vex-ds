@@ -200,3 +200,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-05] ingest | fixed-version check of the paper10-direct affected samples | claude
 - Added raw/2026-10-05-fixed-version-check and sources/2026-10-05-fixed-version-check: 3 samples stop firing on the fixed release (banks, giskard-agents, ai-prompter), 3 still fire (PyYAML: unsafe Loader; utcp-cli: the app re-implements the sink; PyJWT: to examine), terminal-controller has no known fix, ply and snorkel have no later release, monai pending.
+
+## [2026-10-11] decision | justification definitions; mutation profile mapping from #16 | claude
+- Added decisions/2026-10-11-justification-definitions (agreed on #16). Updated decisions/2026-10-05-mutation-profiles: Mohannad's CWE mapping, `per_seed` CWEs and the seed's `mutation_profile` field; no built sample changes yet. The relabel itself is not implemented.

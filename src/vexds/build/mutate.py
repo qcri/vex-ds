@@ -1020,9 +1020,9 @@ def _fn_for(transformer: str) -> _ApplyFn:
 
 
 def profile_for(seed: Seed) -> str:
-    """The seed's mutation profile, from its CWEs (its `category` only when the
-    CWEs give none)."""
-    return _profiles().profile_of(seed.cve.cwe, seed.category.value)
+    """The seed's mutation profile: its own `mutation_profile`, else from its
+    CWEs, else (until `category` leaves the seed format) from its category."""
+    return _profiles().profile_of(seed.cve.cwe, seed.category.value, seed.mutation_profile)
 
 
 def _category_registry() -> dict[VulnCategory, dict[VexJustification, _ApplyFn | None]]:

@@ -64,12 +64,38 @@ def test_the_category_keyed_registry_is_unchanged():
     assert got == OLD
 
 
+# Where the agreed mapping (#16, 2026-10-11) departs from cwe_categories.yaml.
+DEPARTS = {"CWE-915": "sanitizable_input", "CWE-94": "per_seed", "CWE-918": "per_seed",
+           "CWE-91": "per_seed"}
+
+
 def test_profiles_cover_the_old_cwe_categories_file():
     old = yaml.safe_load((RESOURCES / "cwe_categories.yaml").read_text())
     table = load()
     for category, cwes in old.items():
         for c in cwes:
-            assert table.cwe[c] == table.legacy_category[category], c
+            assert table.cwe[c] == DEPARTS.get(c, table.legacy_category[category]), c
+
+
+def test_a_seed_can_name_its_profile():
+    table = load()
+    assert table.profile_of(["CWE-94"], "taint_style", "unsafe_parser") == "unsafe_parser"
+    assert table.profile_of(["CWE-94"], "taint_style") == "sanitizable_input"     # category, until stage 2
+    assert table.profile_of(["CWE-1336"]) == "unsafe_parser"
+    with pytest.raises(ProfileError, match="set the seed's `mutation_profile`"):
+        table.profile_of(["CWE-918"])
+    with pytest.raises(ProfileError, match="not a profile"):
+        table.profile_of(["CWE-502"], None, "nope")
+
+
+def test_the_seed_field_reaches_the_dispatch(tmp_path):
+    doc = yaml.safe_load((REPO_ROOT / "tests/fixtures/seeds/banks_cve_2026_44209_transitive.yaml").read_text())
+    j = VexJustification.inline_mitigations_already_exist
+    spec = MutationSpec(id="t", description="t", target_justification=j)
+    assert mutate._lookup_transform(Seed.model_validate(doc), spec).__name__ == "_apply_sanitize"
+    doc["mutation_profile"] = "unsafe_parser"        # template injection, as agreed on #16
+    with pytest.raises(NotImplementedError, match="unsafe_parser"):
+        mutate._lookup_transform(Seed.model_validate(doc), spec)
 
 
 def test_every_named_transformer_exists_in_code():
@@ -82,7 +108,8 @@ def test_every_named_transformer_exists_in_code():
     (["CWE-20", "CWE-502"], None, "unsafe_parser"),          # the generic CWE is ignored
     (["CWE-78", "CWE-77"], None, "sanitizable_input"),       # two CWEs, one profile
     (["CWE-20"], "deserialization", "unsafe_parser"),        # only the old category says
-    (["CWE-1336"], "taint_style", "sanitizable_input"),
+    (["CWE-1336"], "taint_style", "unsafe_parser"),          # mapped now (#16)
+    (["CWE-918"], "taint_style", "sanitizable_input"),       # per_seed, the category decides
 ])
 def test_profile_of(cwes, category, want):
     assert load().profile_of(cwes, category) == want
@@ -91,7 +118,7 @@ def test_profile_of(cwes, category, want):
 @pytest.mark.parametrize("cwes, category, message", [
     (["CWE-502", "CWE-78"], "taint_style", "more than one mutation profile"),
     (["CWE-20"], None, "no mutation profile"),
-    (["CWE-1336"], None, "no mutation profile"),
+    (["CWE-918"], None, "set the seed's `mutation_profile`"),
 ])
 def test_profile_of_refuses_none_or_several(cwes, category, message):
     with pytest.raises(ProfileError, match=message):

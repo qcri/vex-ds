@@ -92,3 +92,18 @@ synth-targets PR; his PR #24 (now conflicting with `main`); a meeting on P15's o
 - Issue #16 and its comments; `handoff/2026-10-01-align-with-cathrine.md` P15 (branch
   `claude/align-with-cathrine`).
 - `src/vexds/build/mutate.py`, `src/vexds/resources/cwe_categories.yaml`, `xi_cwe.yaml`
+
+## Update, 2026-10-11
+
+- Rebased onto `main` after #33 (backup, local only: `backup/mutation-profiles-before-rebase`).
+- Agreed on #16 today: the justification definitions (Jawed's table; IMAE none for
+  `unsafe_parser`, Jawed looking for a bypass-proof check) and Mohannad's CWE mapping.
+- Done here: `wiki/decisions/2026-10-11-justification-definitions.md`; the mapping in
+  `mutation_profiles.yaml` (1336 and 502 -> unsafe_parser; 915, 23, 35, 79, 90 ->
+  sanitizable_input; 77, 91, 94, 918 -> per_seed); `Seed.mutation_profile` (optional) used by the
+  dispatch. No built sample changes: per-seed CWEs fall back to `category` until stage 2.
+- **Not done, needs the team:** the relabel (safe-API swap -> VCNIEP) touches V_spec, the writer's
+  witness rule, the re-labelers and the seed files; and the VCNP strip transformer. Proposed as an
+  issue (draft shown to Cathrine 2026-10-11).
+- Waiting on Mohannad: CWE-94 vs CWE-1336 for the three template-injection seeds (#16, #10). If the
+  seeds switch to 1336, they need no `mutation_profile`.

@@ -3,7 +3,7 @@ title: Mutation profiles replace the category in the mutation registry (stage 1)
 type: decision
 status: stable
 sources: [../../src/vexds/resources/mutation_profiles.yaml, ../../src/vexds/spec/profiles.py, ../../src/vexds/build/mutate.py, ../../tests/unit/test_mutation_profiles.py]
-updated: 2026-10-05
+updated: 2026-10-11
 updated_by: claude
 ---
 
@@ -39,6 +39,17 @@ Remove `category` from the seed models, the seed files, `build/run.py` metrics,
 `verify/boundary.py` (`CATEGORY_BY_CWE`), the RQ1 report's grouping, schema v2 and the harvester;
 delete `resources/cwe_categories.yaml`. Waits for `claude/synth-targets` and the #13 split of
 `build/mutate.py`. Guard: SYNTH's prompts do not change.
+
+## Mapping agreed on #16 (2026-10-11)
+
+Mohannad's mapping, checked against the Potential Mitigations of each MITRE CWE page:
+CWE-1336 (template injection) is `unsafe_parser`; CWE-915 is `sanitizable_input`; CWE-23 and
+CWE-35 join CWE-22; CWE-79 and CWE-90 are added. For CWE-77, -91, -94 and -918 the CWE alone does
+not decide: they are `per_seed`, and a seed names its profile in the new `mutation_profile` field
+(#8). Until `category` leaves the seed format, a seed that names none falls back to the profile its
+category stands for, so no built sample changes yet: no seed declares an IMAE mutation, and the
+three CWE-94 seeds had no sanitizer in `xi_cwe.yaml` anyway. What each justification means is
+[[2026-10-11-justification-definitions]].
 
 ## Open
 

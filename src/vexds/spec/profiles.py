@@ -17,6 +17,7 @@ import yaml
 from ..paths import RESOURCES
 
 PROFILES_FILE = RESOURCES / "mutation_profiles.yaml"
+PER_SEED = "per_seed"     # a CWE whose profile the seed chooses (`mutation_profile`)
 
 
 class ProfileError(ValueError):
@@ -35,24 +36,30 @@ class Profiles:
     justifications: tuple[str, ...]
     transformers: dict[str, dict]            # name -> {fn, needs}
     profiles: dict[str, dict[str, Cell]]     # profile -> justification -> Cell
-    cwe: dict[str, str]                      # CWE id -> profile
+    cwe: dict[str, str]                      # CWE id -> profile, or PER_SEED
     generic: frozenset[str]
     legacy_category: dict[str, str]          # old category -> profile
 
     def of(self, cwes: list[str] | tuple[str, ...]) -> list[str]:
-        """The profiles the CWEs give, in file order of the CWEs; generic and
-        unknown CWEs give none."""
+        """The profiles the CWEs give, in file order of the CWEs; generic,
+        unknown and per-seed CWEs give none."""
         out: list[str] = []
         for c in cwes:
             p = self.cwe.get(c)
-            if p and p not in out:
+            if p and p != PER_SEED and p not in out:
                 out.append(p)
         return out
 
-    def profile_of(self, cwes: list[str] | tuple[str, ...], legacy_category: str | None = None) -> str:
-        """The one profile for these CWEs. Falls back to the profile an old
-        `category` stands for when the CWEs give none. Raises ProfileError when
-        there is no profile, or more than one."""
+    def profile_of(self, cwes: list[str] | tuple[str, ...], legacy_category: str | None = None,
+                   chosen: str | None = None) -> str:
+        """The one profile for these CWEs. `chosen` is the seed's own
+        `mutation_profile`, which wins; then the CWE map; then, until `category`
+        leaves the seed format, the profile the old category stands for. Raises
+        ProfileError when there is no profile, or more than one."""
+        if chosen is not None:
+            if chosen not in self.profiles:
+                raise ProfileError(f"mutation_profile {chosen!r} is not a profile in {PROFILES_FILE.name}")
+            return chosen
         found = self.of(cwes)
         if len(found) == 1:
             return found[0]
@@ -60,6 +67,10 @@ class Profiles:
             raise ProfileError(f"CWEs {list(cwes)} give more than one mutation profile: {found}")
         if legacy_category and legacy_category in self.legacy_category:
             return self.legacy_category[legacy_category]
+        per_seed = [c for c in cwes if self.cwe.get(c) == PER_SEED]
+        if per_seed:
+            raise ProfileError(f"{per_seed} do not decide a mutation profile on their own: "
+                               "set the seed's `mutation_profile`")
         raise ProfileError(f"no mutation profile for CWEs {list(cwes)} "
                            f"(add one to {PROFILES_FILE.name})")
 
@@ -107,7 +118,7 @@ def parse(raw: dict) -> Profiles:
     legacy = dict(raw.get("legacy_category") or {})
     for kind, table in (("cwe", cwe), ("legacy_category", legacy)):
         for k, p in table.items():
-            if p not in profiles:
+            if p not in profiles and not (kind == "cwe" and p == PER_SEED):
                 raise ProfileError(f"{kind} {k}: unknown profile {p!r}")
     generic = frozenset(raw.get("generic") or ())
     both = generic & set(cwe)
