@@ -32,7 +32,20 @@ https://github.com/qcri/vex-ds/issues/16#issuecomment-6108702825
 | Profile | CNP | VCNP | VCNIEP | VCCA | IMAE |
 |---|---|---|---|---|---|
 | `sanitizable_input` | library removed from the manifest and the environment; the app guards its import | the vulnerable function stripped from the installed library; the app unchanged | the app calls the safe API instead, or a dead guard, or a module never imported | constants, or a file shipped with the app | a sound sanitizer on every path (`xi_cwe.yaml`) |
-| `unsafe_parser` | same | same | the safe parser instead (`yaml.safe_load`), or a dead guard | same | a strict validator rejecting the dangerous constructs when the format allows it (YAML tags); none for formats that cannot be validated (pickle) |
+| `unsafe_parser` | same | same | the safe parser instead (`yaml.safe_load`, the sandboxed Jinja environment), or a dead guard | same | **none** (corrected 2026-10-11, below) |
+
+Corrected and re-posted with the seeds per profile, plus a per-seed IMAE table:
+https://github.com/qcri/vex-ds/issues/16#issuecomment-6109247282 and
+https://github.com/qcri/vex-ds/issues/16#issuecomment-6109247479. Cathrine's correction (#16,
+2026-10-11 12:31): a filter on YAML `!!python/` tags can be bypassed (verbose tags
+`!<tag:yaml.org,2002:python/...>`, `%TAG` directives), so it is not "cannot be subverted"; the only
+sound YAML check is the safe loader, which is VCNIEP. IMAE for `unsafe_parser` is none.
+
+Seeds per profile (paper10): `sanitizable_input` = terminal-controller, utcp-cli (CWE-78), pyjwt
+(CWE-918, chosen per seed: a JWKS client's issuer is a fixed set, so a host allowlist is sound);
+`unsafe_parser` = banks, giskard-agents, ai-prompter (CWE-1336), monai, ply, snorkel, pyyaml
+(CWE-502). IMAE is possible for 3 of the 10 seeds; the other 7 are "none, reason recorded". No
+current sample is lost: today no paper seed declares IMAE or CNP.
 
 ## Current state: today's code against the definitions (checked 2026-10-11 on `main`)
 
@@ -61,7 +74,7 @@ the import).
 | 6 | Each profile cell carries the transformer AND the evidence the verifier must check | **Cathrine** (the file), with us for the verifier side |
 | 2 | Literal VCNP: a transformer that strips the vulnerable function from the installed library in the mutant's image, app unchanged; the seed names what to strip, or VCNP is skipped with a reason | **us** (image and V_dyn work), building on her experiment |
 | 3 | CNP verifiable: the mutant runs in an image without the library (an uninstall layer on the per-CVE image); CNP skipped until then | **us** |
-| 5 | IMAE for `unsafe_parser`: per-format validator entries (YAML tags); pickle stays "none", reason recorded | **us** (transformer and `xi_cwe.yaml`), Cathrine reviews |
+| 5 | ~~IMAE for `unsafe_parser`: per-format validators~~ dropped: none for `unsafe_parser` (Cathrine's correction). IMAE work is only more `xi_cwe.yaml` entries for `sanitizable_input` seeds (shell quoting, the pyjwt host allowlist) | **us**, Cathrine reviews |
 | 4 | VCCA "shipped file" form (optional) | **us**, later |
 
 Why this split: Cathrine owns the profile file and the CWE mapping and is changing them now, so the
@@ -79,12 +92,17 @@ the unsplit file, so let her PR land first, then split, then add the new transfo
    point for these seeds is settled. Work: the 6 seed files (`paper10`, `paper10-direct`), and the
    1336 entries wherever code maps CWEs (e.g. `verify/boundary.py` `CATEGORY_BY_CWE`, the profile
    file). Answer Cathrine on #16.
-2. Accept the 3 / 7 split (the template-injection seeds move to `unsafe_parser` and lose their IMAE
-   samples) and its effect on the paper's seed table and per-class RQ1 breakdown?
+2. **Posted on #16 (2026-10-11):** 3 `sanitizable_input` / 7 `unsafe_parser`, pyjwt set per seed.
+   Open: the paper's class names and per-class RQ1 breakdown follow it in the step-10 rebuild; confirm
+   with Mohannad that the regrouping is fine.
 3. Literal VCNP: which strip rule (only the function the fix changes, plus its registration; or the
    whole fix hunk, accepting that some libraries then fail to import and VCNP is skipped)?
 4. CNP until the image work lands: skip it in scored datasets, or ship it with the limitation stated (#11 asks to decide)?
-5. IMAE validators for `unsafe_parser`: which formats qualify (YAML tags yes, pickle no; Jinja templates?)
+5. ~~IMAE validators for `unsafe_parser`~~ **Settled 2026-10-11: none** (tag filters bypassable;
+   templates and pickle have no sound filter). Cathrine: a format with a sound validator would belong
+   in `sanitizable_input` anyway.
+6. VCNP after the relabel: no VCNP samples until the strip transformer exists (Cathrine's note). Accept
+   the gap for the rebuild, or block the relabel until the transformer lands?
 
 ## Gotchas / do not repeat
 - P15 guard: none of this changes SYNTH's prompts or the golden prompts.
