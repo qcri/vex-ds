@@ -68,3 +68,14 @@ Passing the note to SYNTH's prompt (#18 last task), the critic (#17).
   may need one more rebase then (P10: the note stays out of SYNTH's prompt, the field is kept).
 - `--safe-alt` has not been run on the harvester's own Sonnet deployment yet
   (`VEXDS_RECON_FOUNDRY_*`, added on `claude/v2-align`).
+
+## Update, 2026-10-11
+
+- PR #33 (Jawed's SYNTH/V_dyn rework) was merged into `main` (016fb31). This branch is rebased
+  onto it. Its `VulnLocation.safe_alternatives_note` is identical to this PR's, so `spec/models.py`
+  no longer appears in this PR's diff; only the field comment was updated, as Jawed asked.
+- **#18's last task is done by #33, not here:** decision 20 shows the note in the app prompt,
+  next to the structured safe functions (this replaces the P10 line above, "the note stays out of
+  SYNTH's prompt"). Nothing left to do in this PR for it.
+- Still to do: `--safe-alt` in the CLI's up-front `require_docker()` check once PR #32 is merged;
+  run `--safe-alt` on the harvester's own Sonnet deployment (code on `claude/v2-align`).
