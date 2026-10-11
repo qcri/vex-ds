@@ -74,9 +74,11 @@ Order with the #13 split of `build/mutate.py` (P15 left it open): her stage 1 is
 the unsplit file, so let her PR land first, then split, then add the new transformers (2, 3, 5).
 
 ## Open questions (to settle with Jawed, one by one)
-1. The three template-injection seeds (banks, giskard-agents, ai-prompter): switch their CWE from
-   94 to 1336 (what the advisories say; also settles #10), or keep 94 and set the profile per seed?
-   Cathrine asked this on #16.
+1. ~~94 or 1336 for the three template-injection seeds?~~ **Decided 2026-10-11 (Jawed): switch to
+   CWE-1336**, what the advisories say. The profile follows (1336 -> `unsafe_parser`) and #10's CWE
+   point for these seeds is settled. Work: the 6 seed files (`paper10`, `paper10-direct`), and the
+   1336 entries wherever code maps CWEs (e.g. `verify/boundary.py` `CATEGORY_BY_CWE`, the profile
+   file). Answer Cathrine on #16.
 2. Accept the 3 / 7 split (the template-injection seeds move to `unsafe_parser` and lose their IMAE
    samples) and its effect on the paper's seed table and per-class RQ1 breakdown?
 3. Literal VCNP: which strip rule (only the function the fix changes, plus its registration; or the
