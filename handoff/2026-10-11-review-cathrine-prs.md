@@ -16,10 +16,9 @@ only read is stated per PR.
 
 ## Current state
 - Nothing has been posted or approved on any of the four PRs. No comment to Cathrine has been sent.
-- The message to Cathrine about the P10 / P7 reversal (the note and verified recipes now go into
-  SYNTH's app prompt) was never sent. She reads our review handoff as pushed (`c05203f`), which
-  still says the note stays out of SYNTH's prompts; the two later local commits (`7be8ec5`,
-  `f8845e4`) hold the revision.
+- PR #33 merged into `main` on 2026-10-11 (`016fb31`).
+- Jawed told Cathrine about the P10 / P7 reversal himself (2026-10-11). The revised review handoff
+  (`7be8ec5`, `f8845e4`) is pushed with this file.
 
 ## Summary
 
@@ -159,7 +158,6 @@ in `emit_legacy.py`, `emit_v2.py`, wiki; all small and textual, the merged resul
    model (length cap, control characters, fences), whatever #29 does. It changes the app prompt, so
    the golden prompts and `PROMPT_VERSIONS` move. Also: should `_apply_remove` refuse an
    alternative equal to the sink, or outside the package and an allowlist?
-3. Push the two local commits of this branch (`7be8ec5`, `f8845e4`) so she reads the revised P10 / P7.
 4. Reviews are the agents' reports; verify any item before quoting it to Cathrine.
 
 ## Relevant files
