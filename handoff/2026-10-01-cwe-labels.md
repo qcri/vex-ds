@@ -56,3 +56,17 @@ validate labels nothing reads.
   synth-targets PR**: that branch deletes `build/synth_transitive.py`, so the weakness line moves
   into his `build/prompt.py`, and the golden prompts are regenerated.
 - The overview of every open branch and PR is in `handoff/2026-10-05-mutation-profiles.md` on `claude/mutation-profiles`.
+
+## Update, 2026-10-11
+
+- PR #33 was merged into `main` (016fb31). This branch is rebased onto it (backup of the previous
+  state, local only: `backup/cwe-labels-before-rebase-2`).
+- `build/synth_transitive.py` is gone; its weakness line now lives in `build/prompt.py`
+  (`weakness_line`). In the new builder the hand-written class was only in the **PoC** prompt
+  ("Vulnerability class: <kind> -> <effect>"), so "Weakness: <MITRE name>; attack patterns: <up to
+  3 CAPEC>" replaces it there. The app prompt is unchanged (it already shows the CWE ids).
+- Golden prompts regenerated: the 22 PoC snapshots change on that one line; no app snapshot
+  changes. `tests/unit/test_prompt_builder.py`: the "effect class is a PoC concern only" test now
+  checks the Weakness line.
+- `build/writer.py` and `store/db.py`: kept #33's `poc.py` script record and dropped
+  `expected_effect`, as before.
