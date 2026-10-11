@@ -3,7 +3,7 @@ title: The seed harvester lives in vexds.harvest and writes both seed formats
 type: decision
 status: stable
 sources: [../../src/vexds/harvest/, ../../src/vexds/spec/v2.py, ../../tests/unit/test_harvest.py, ../../handoff/2026-09-29-seed-harvester.md]
-updated: 2026-10-05
+updated: 2026-10-11
 updated_by: claude
 ---
 
@@ -48,6 +48,14 @@ repeated harvest starts no container. Without Docker the command stops with a me
 no host fallback, and the venv code (`venv_for`) is gone. The old tools' venv cache
 (`~/.cache/vexds-seedmin`, 149 GB) is no longer read. `resolved.file` is now a path inside the
 image. The image is built for the host's Python version, as the venv was.
+
+A probe that could not run (the image did not build, a timeout, no output, output too large or of
+the wrong shape) is not an answer: `resolve` returns `probe_failed`, `public_api` returns None,
+the harvest records a gap ("not checked in the installed library"), and the drafts say "could not
+be checked" rather than "does not resolve" (PR #32 review, 2026-10-11). The probe script is part of
+the cache key, and a package name or version that is not a valid PyPI name never reaches
+`docker build`. Building the image needs the network once per library and version, to install
+the package; the probes run without it.
 
 ## Behaviour
 

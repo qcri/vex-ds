@@ -53,3 +53,15 @@ signature) in a container built from the per-CVE image V_dyn uses. Issue #28.
 - PR #27 was merged, so PR #32 now targets `main` and is mergeable. Nothing else changed here.
   Waiting for Jawed's review.
 - The overview of every open branch and PR is in `handoff/2026-10-05-mutation-profiles.md` on `claude/mutation-profiles`.
+
+## Update, 2026-10-11
+
+- Rebased onto `main` after #33 (backup, local only: `backup/resolve-sandbox-before-rebase`).
+- Jawed's review of #32 (2026-10-11): sandbox confirmed. Fixed here: a failed probe is reported as
+  `probe_failed` / None and becomes a gap, never "does NOT resolve"; the probe script is in the
+  cache key; output is capped and its JSON shape checked; package names and versions are
+  validated before `docker build`; the docs say the image build uses the network; the stale
+  `wiki/index.md` line is gone. Tests for each in `tests/unit/test_resolve_sandbox.py`. Live:
+  `vexds seed harvest CVE-2020-14343 CVE-2026-48522 --resolve` still resolves both.
+- PR #29's `safealt.py` also calls `resolve()`; once both are merged it should treat
+  `probe_failed` the same way.

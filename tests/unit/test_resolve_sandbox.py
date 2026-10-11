@@ -59,8 +59,9 @@ def test_a_failed_probe_is_reported_and_not_cached(fake, monkeypatch):
     def boom(image, script, args, timeout):
         raise subprocess.TimeoutExpired("docker", timeout)
     monkeypatch.setattr(R, "_run_in_container", boom)
-    assert R.resolve(PURL, VERSION, "yaml.load")["found"] is False
-    assert R.public_api(PURL, VERSION) == []
+    got = R.resolve(PURL, VERSION, "yaml.load")
+    assert got["found"] is False and got["probe_failed"] is True    # not "the name is absent"
+    assert R.public_api(PURL, VERSION) is None                       # not "the API is empty"
     assert not list(R.CACHE.rglob("*.json"))
 
 
@@ -129,8 +130,9 @@ def test_a_failed_image_build_is_not_retried(monkeypatch, tmp_path):
     monkeypatch.setattr(R, "_docker_ok", True)
     monkeypatch.setattr(R, "_images", {})
     monkeypatch.setattr(R, "ensure_cve_image", build)
-    assert "image for pyyaml==5.3.1 failed" in R.resolve(PURL, VERSION, "yaml.load")["error"]
-    assert R.public_api(PURL, VERSION) == []
+    got = R.resolve(PURL, VERSION, "yaml.load")
+    assert got["probe_failed"] and "image for pyyaml==5.3.1 failed" in got["error"]
+    assert R.public_api(PURL, VERSION) is None
     assert len(builds) == 1
 
 
@@ -144,3 +146,74 @@ def test_resolves_a_real_symbol_in_the_container(monkeypatch, tmp_path):
     assert info["file"].startswith("/usr/")              # a container path, not a host venv
     assert "load" in R.public_api(PURL, VERSION)
     assert R.signature(PURL, VERSION, "yaml.load") == "load(stream)"
+
+
+# ------------------------------------------------------------------ PR #32 review (Jawed)
+
+def test_a_probe_that_ran_and_found_nothing_is_not_a_failure(fake, monkeypatch):
+    monkeypatch.setattr(R, "_run_in_container",
+                        lambda image, script, args, timeout: '{"found": false, "roots": ["yaml"]}\n')
+    got = R.resolve(PURL, VERSION, "yaml.nope")
+    assert got["found"] is False and "probe_failed" not in got
+
+
+@pytest.mark.parametrize("reply, probe", [("[1, 2]", "resolve"), ('{"a": 1}', "public_api"), ("42", "resolve")])
+def test_a_reply_of_the_wrong_shape_is_a_failed_probe(fake, monkeypatch, reply, probe):
+    monkeypatch.setattr(R, "_run_in_container", lambda image, script, args, timeout: reply + "\n")
+    if probe == "resolve":
+        assert R.resolve(PURL, VERSION, "yaml.load")["probe_failed"] is True
+    else:
+        assert R.public_api(PURL, VERSION) is None
+    assert not list(R.CACHE.rglob("*.json"))
+
+
+def test_oversized_output_is_refused(monkeypatch):
+    big = "x" * (R.MAX_OUTPUT + 1)
+    monkeypatch.setattr(R.subprocess, "run",
+                        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=big, stderr=""))
+    with pytest.raises(R.ResolveError, match="too large"):
+        R._run_in_container("img:test", "", (), 5)
+
+
+def test_changing_a_probe_script_changes_its_cache_entry():
+    a = R._cache_file(PURL, VERSION, "resolve", "print(1)", ("yaml.load",))
+    b = R._cache_file(PURL, VERSION, "resolve", "print(2)", ("yaml.load",))
+    assert a != b and a.parent == b.parent
+
+
+@pytest.mark.parametrize("purl, version", [
+    ("pkg:pypi/--index-url=http://evil", "1.0"),
+    ("pkg:pypi/--index-url=evil.example", "1.0"),
+    ("npm/pyyaml", "1.0"),
+    ("pkg:pypi/pyyaml", "5.3.1 --index-url=http://evil"),
+    ("pkg:pypi/py yaml", "1.0"),
+])
+def test_names_from_advisories_are_validated_before_a_build(monkeypatch, tmp_path, purl, version):
+    monkeypatch.setattr(R, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(R, "_docker_ok", True)
+    monkeypatch.setattr(R, "ensure_cve_image", lambda *a, **k: pytest.fail("built an image"))
+    got = R.resolve(purl, version, "x.y")
+    assert got["probe_failed"] and "refusing to build" in got["error"]
+
+
+def test_a_failed_probe_is_a_gap_in_the_harvest_not_a_fact(monkeypatch, tmp_path):
+    """The legacy draft must not say "Does NOT resolve" when the check never ran."""
+    from test_harvest import CVE, RESPONSES  # noqa: F401  (the offline advisory fixture)
+
+    from vexds.harvest import emit_legacy, fixcommit, sources
+    from vexds.harvest.facts import harvest
+    import test_harvest as th
+    monkeypatch.setattr(sources, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: th.RESPONSES.get(url))
+    monkeypatch.setattr(sources, "_get", lambda url, headers=None: (404, None))
+    monkeypatch.setattr(fixcommit, "_fetch_text",
+                        lambda url: th.PATCH if url.endswith("abcdef1234567.patch") else None)
+    monkeypatch.setattr(R, "public_api", lambda purl, version: None)
+    monkeypatch.setattr(R, "resolve", lambda purl, version, name: {
+        "found": False, "probe_failed": True, "error": "image for demolib==1.1.0 failed"})
+    h = harvest(th.CVE, use_cache=False, resolve=True)
+    assert any("resolver probe failed" in g for g in h.gaps)
+    assert len(h.resolve_failed) == 2
+    path, ok, detail, flags = emit_legacy.write(h, tmp_path / "legacy")
+    text = path.read_text()
+    assert "Could NOT be checked" in text and "Does NOT resolve" not in text

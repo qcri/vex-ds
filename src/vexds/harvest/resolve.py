@@ -19,9 +19,15 @@ importing it runs its module code. So nothing is installed or imported on the
 host: each probe runs in a throwaway container of the per-CVE image V_dyn uses
 (`sandbox.docker.ensure_cve_image`, which installs the pin at image build), with
 no network, no host mount (the script goes in on stdin), a non-root user, a
-read-only root filesystem and a time limit. Results are cached under
-$VEXDS_RESOLVE_CACHE (default ~/.cache/vexds-resolve), so a repeated harvest
-starts no container.
+read-only root filesystem and a time limit. Building that image does use the
+network, once per library and version, to install the package from PyPI; the
+probes themselves never do. Results are cached under $VEXDS_RESOLVE_CACHE
+(default ~/.cache/vexds-resolve), so a repeated harvest starts no container.
+
+A probe that could not run (the image did not build, a timeout, no or malformed
+output) is not an answer: `resolve` marks it `probe_failed` and `public_api`
+returns None, so a seed never states "does not resolve" for a check that did
+not happen.
 """
 
 from __future__ import annotations
@@ -29,6 +35,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import uuid
 from pathlib import Path
@@ -38,6 +45,12 @@ from vexds.sandbox.docker import docker_available, effective_pyver, ensure_cve_i
 
 CACHE = Path(os.environ.get("VEXDS_RESOLVE_CACHE") or Path.home() / ".cache" / "vexds-resolve")
 PROBE_USER = "65534:65534"  # nobody: the probes only read site-packages
+MAX_OUTPUT = 4_000_000       # bytes of probe output read back; more is an error
+
+# PEP 508 project names, and version strings as PyPI writes them. Advisory data
+# is attacker-influenced; anything else is refused before it reaches `docker build`.
+_DIST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$")
+_VERSION_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.+!_-]*[A-Za-z0-9])?$")
 
 _HELPERS = r'''
 import importlib, inspect, json, sys
@@ -342,6 +355,12 @@ def require_docker() -> None:
 def _image(purl: str, version: str) -> str:
     """The per-CVE image (built once; a failed build is not retried in this run)."""
     require_docker()
+    # The whole name after `pkg:pypi/` is what reaches `pip install`, not only the
+    # last path segment.
+    name = purl[len("pkg:pypi/"):] if purl.startswith("pkg:pypi/") else ""
+    if not _DIST_RE.match(name) or not _VERSION_RE.match(version or ""):
+        raise ResolveError(f"refusing to build an image for {name or purl!r}=={version!r}: "
+                           "not a valid package name and version")
     key = (purl, version)
     if key not in _images:
         try:
@@ -373,18 +392,23 @@ def _run_in_container(image: str, script: str, args: tuple[str, ...], timeout: i
         raise
     if not r.stdout.strip():
         raise ResolveError(f"probe produced no output: {r.stderr.strip()[-200:]}")
+    if len(r.stdout) > MAX_OUTPUT:
+        raise ResolveError(f"probe output too large ({len(r.stdout)} bytes)")
     return r.stdout
 
 
-def _cache_file(purl: str, version: str, probe: str, args: tuple[str, ...]) -> Path:
+def _cache_file(purl: str, version: str, probe: str, script: str, args: tuple[str, ...]) -> Path:
     env = f"{_dist(purl).lower()}-{version}-py{effective_pyver(None)}".replace("/", "_")
-    key = hashlib.sha256("\0".join(args).encode()).hexdigest()[:16]
+    # The probe script is part of the key: fixing a probe must not keep old answers.
+    key = hashlib.sha256("\0".join((script, *args)).encode()).hexdigest()[:16]
     return CACHE / IMAGE_VERSION / env / f"{probe}-{key}.json"
 
 
-def _probe(purl: str, version: str, probe: str, script: str, *args: str, timeout: int = 180):
-    """One probe's JSON result, from the cache or a container run (then cached)."""
-    cf = _cache_file(purl, version, probe, args)
+def _probe(purl: str, version: str, probe: str, script: str, *args: str, timeout: int = 180,
+           shape: type = dict):
+    """One probe's JSON result, from the cache or a container run (then cached).
+    A result that is not of the expected `shape` (dict, or list) is an error."""
+    cf = _cache_file(purl, version, probe, script, args)
     if cf.exists():
         try:
             return json.loads(cf.read_text())
@@ -392,6 +416,8 @@ def _probe(purl: str, version: str, probe: str, script: str, *args: str, timeout
             pass
     out = _run_in_container(_image(purl, version), script, args, timeout)
     result = json.loads(out.strip().splitlines()[-1])
+    if not isinstance(result, shape):
+        raise ResolveError(f"probe {probe} returned a {type(result).__name__}, not a {shape.__name__}")
     try:
         cf.parent.mkdir(parents=True, exist_ok=True)
         cf.write_text(json.dumps(result))
@@ -401,22 +427,26 @@ def _probe(purl: str, version: str, probe: str, script: str, *args: str, timeout
 
 
 def resolve(purl: str, version: str, name: str) -> dict:
-    """{found, module, defining_module, qualname, file, roots} or {found: False, error}."""
+    """{found, module, defining_module, qualname, file, roots} when the probe ran;
+    {found: False, roots} when it ran and the name is not there; {found: False,
+    probe_failed: True, error} when it could not run, which says nothing about the
+    name."""
     try:
         return _probe(purl, version, "resolve", _RESOLVE, name, _dist(purl))
     except SandboxUnavailable:
         raise
     except (ResolveError, subprocess.TimeoutExpired, ValueError) as e:
-        return {"found": False, "error": str(e)[:300]}
+        return {"found": False, "probe_failed": True, "error": str(e)[:300]}
 
 
-def public_api(purl: str, version: str) -> list[str]:
+def public_api(purl: str, version: str) -> list[str] | None:
+    """The package's public callables; None when the probe could not run."""
     try:
-        return _probe(purl, version, "public_api", _PUBLIC_API, _dist(purl), timeout=240)
+        return _probe(purl, version, "public_api", _PUBLIC_API, _dist(purl), timeout=240, shape=list)
     except SandboxUnavailable:
         raise
     except (ResolveError, subprocess.TimeoutExpired, ValueError):
-        return []
+        return None
 
 
 def signature(purl: str, version: str, name: str) -> str | None:
