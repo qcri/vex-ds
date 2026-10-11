@@ -72,6 +72,9 @@ CATALOGUE_FILE = "probes.yaml"
 #: `_select`. Its role lives here. RECORDED ONLY to start (`supporting`): flip it to
 #: ROLE_ATTRIBUTION to make it decisive on the affected direction -- `v_dyn_baselined`
 #: recomputes the verdict, so that one line is the whole switch.
+#: The probe that proves the PoC's input reached the app (PR #33 review). A liveness
+#: probe: the not_affected verdict needs it. It is NOT part of `VDynResult.runnable`.
+DELIVERY_PROBE = "poc_delivered"
 BASELINE_PROBE = "benign_baseline"
 BASELINE_ROLE = ROLE_SUPPORTING
 
@@ -149,7 +152,7 @@ def _select(seed) -> list[tuple[str, str]]:
     # The attack must have reached the app, or "no effect" on a not_affected
     # program only says nobody attacked it (PR #33 review). Liveness: the
     # not_affected verdict needs it; the affected verdict never reads liveness.
-    out.append(("poc_delivered", ROLE_LIVENESS))
+    out.append((DELIVERY_PROBE, ROLE_LIVENESS))
     # The PoC must have stayed a client (decision 16). Decisive on the affected
     # direction only. To make it recorded-only instead, change this one role.
     out.append(("poc_client", ROLE_ATTRIBUTION))

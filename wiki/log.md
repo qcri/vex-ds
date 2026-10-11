@@ -163,3 +163,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - Decision 21, round 2: `is_transitive(seed)` reads the `location.transitive` flag for the prompt builder, parser, gate and V_spec; `Seed` rejects a seed whose `reach_via`, flag and `app:` block disagree; `run_seed` splits `has_app` from `transitive`. All 25 committed seeds pass. Offline suite 750 passed.
 - Docstrings: dropped the `wiki/suggestions/...` references and fixed stale file names (PR #33 inline comments).
 
+## [2026-10-11] fix | synth-targets: PR #33 review round 3 (Cathrine) | claude
+- Decision 21, round 3: `runnable` is the app's liveness again, not including `poc_delivered` (a regression: it threw a running app away in `blame()` and changed the recorded field); a not_affected verdict requires the required probes to be measured; the PoC audit flags `sqlite3.connect` (stopgap); the pre-rework refusal is in `assemble_context` (export and realism too); the benign run reads its own builder status. Offline suite 758 passed.
+

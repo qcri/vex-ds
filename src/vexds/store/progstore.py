@@ -408,6 +408,31 @@ def program_requirements(program_dir: Path, seed: Seed) -> tuple[str, str]:
     return "requirements.txt", f"{pkg}=={seed.library.version}\n"
 
 
+#: The last commit whose code replays programs built before the V_dyn rework (PR #33).
+PRE_REWORK_COMMIT = "05e1120"
+
+
+class PreReworkProgramError(RuntimeError):
+    """The program was built before the V_dyn rework and cannot run on this code."""
+
+
+def refuse_pre_rework_program(program_dir: Path) -> None:
+    """A program built before PR #33 stored its exploit as `shared/poc.txt`; V_dyn
+    now runs only a `shared/poc.py` script. Running one on this code gives
+    misleading verdicts (affected samples are rejected, not_affected ones pass with
+    no attack sent), so every way of running or exporting one refuses and says where
+    to replay it instead. `assemble_context` calls this, which covers `vexds replay`,
+    `vexds export` and the realism metric."""
+    shared = Path(program_dir).parent / SHARED_DIR
+    if (shared / "poc.txt").is_file() and not (shared / "poc.py").is_file():
+        raise PreReworkProgramError(
+            f"{Path(program_dir).parent.name} was built before the V_dyn rework (it stores "
+            f"its exploit as shared/poc.txt, not a poc.py script), so this version cannot "
+            f"run it faithfully. Use the code at commit {PRE_REWORK_COMMIT} "
+            f"(`git worktree add ../pre-rework {PRE_REWORK_COMMIT}`); the step-10 rebuild "
+            f"replaces these datasets.")
+
+
 def assemble_context(
     program_dir: Path,
     dest: Path,
@@ -420,6 +445,7 @@ def assemble_context(
     run_harness.py, the dependency manifest and a Dockerfile FROM the same
     per-interpreter harness base the build verified it in. Returns `dest`."""
     program_dir = Path(program_dir)
+    refuse_pre_rework_program(program_dir)
     seed = Seed.model_validate_json(seed_file_for(program_dir).read_text())
     shared = program_dir.parent / SHARED_DIR
     dest = Path(dest)

@@ -334,8 +334,11 @@ def synthetic_programs(dataset: Path, workdir: Path) -> list[tuple[Path, str]]:
         synth = seed_dir / progstore.lineage_name("synth")
         if not progstore.code_dir(synth).is_dir():
             continue
-        ctx = progstore.assemble_context(synth, workdir / seed_dir.name,
-                                         expect_affected=True, justification=None)
+        try:
+            ctx = progstore.assemble_context(synth, workdir / seed_dir.name,
+                                             expect_affected=True, justification=None)
+        except progstore.PreReworkProgramError as exc:
+            raise SystemExit(str(exc))      # built before the rework: a clear refusal, no traceback
         out.append((ctx, f"{dataset.name}/{seed_dir.name}/{synth.name}"))
     return out
 

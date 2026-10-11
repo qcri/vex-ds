@@ -236,8 +236,9 @@ class PocDeliveredProbe(Probe):
             return self.result(
                 bool(seen), measured=seen is not None, transport="http",
                 accepted_connections=seen)
+        name = _BUILD_STATUS_FILE.replace("poc.", "poc.benign.", 1) if ctx.benign else _BUILD_STATUS_FILE
         try:
-            info = json.loads(ctx.workdir_text(_BUILD_STATUS_FILE) or "{}")
+            info = json.loads(ctx.workdir_text(name) or "{}")
         except ValueError:
             info = {}
         status, size = info.get("status"), int(info.get("bytes") or 0)

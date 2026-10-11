@@ -132,6 +132,9 @@ class ProbeContext:
     nonce: str = ""
     #: True for the http transport; the CLI transports bind no port.
     is_http: bool = False
+    #: True for the benign baseline run (`--benign`), whose captures carry a
+    #: `benign` infix (`poc.benign.build.json`).
+    benign: bool = False
     #: True when the program is expected to be exploitable. A probe should not
     #: normally branch on this -- the verdict does -- but a diagnostic probe
     #: may want it in its evidence.

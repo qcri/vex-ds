@@ -77,6 +77,7 @@ def test_arguments_and_exit_code_pass_through(tmp_path):
     ("rename", "import os; open('{d}/a','w').close(); os.rename('{d}/a','{d}/b')", "os.rename"),
     ("remove", "import os; open('{d}/a','w').close(); os.remove('{d}/a')", "os.remove"),
     ("ctypes", "import ctypes; ctypes.CDLL(None)", "ctypes.dlopen"),
+    ("sqlite3", "import sqlite3; sqlite3.connect('{d}/x.db').close()", "sqlite3.connect"),
     ("hidden", "exec('imp' + 'ort os; f = o' + 'pen(\"{d}/h\", \"w\")')", "open"),
 ])
 def test_what_a_client_must_not_do_is_flagged(tmp_path, name, source, event):

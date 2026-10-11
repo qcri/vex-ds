@@ -58,6 +58,16 @@ def test_blame(kwargs, expected):
     assert run.blame(_breakdown(**kwargs)) == expected
 
 
+def test_a_pocs_failure_to_deliver_does_not_blame_a_running_app():
+    """PR #33 review: the app started (`runnable` is the APP's liveness, `poc_delivered`
+    is not part of it) and the PoC delivered nothing, so no effect: the PoC's fault, and
+    the app is kept while only the PoC is regenerated."""
+    v = _breakdown(runnable=True)
+    v.v_dyn.probe = lambda name: (SimpleNamespace(measured=True, triggered=False)
+                                  if name == "poc_delivered" else None)
+    assert run.blame(v) == "poc"
+
+
 # --------------------------------------------------------------------------
 # the loop
 # --------------------------------------------------------------------------

@@ -453,6 +453,21 @@ def test_a_builder_that_printed_no_payload_does_not_confirm_a_not_affected_mutan
 
 
 @pytest.mark.slow
+def test_a_poc_that_delivered_nothing_is_blamed_not_the_running_app():
+    """PR #33 review, through the real verdict: the app starts, the builder prints
+    nothing. `runnable` stays True (the app ran) and the PoC is at fault."""
+    from vexds.build import run
+    seed = load_seed(SEED_STDIN)
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.py").write_text("import sys\n")
+        res = verify(sb, seed, STDIN_APP, expect_affected=True)
+    assert res.v_dyn.probe("runnable").triggered
+    assert not res.v_dyn.probe("poc_delivered").triggered
+    assert res.v_dyn.runnable is True               # the APP ran; delivery is not part of it
+    assert run.blame(res) == "poc"
+
+
+@pytest.mark.slow
 def test_a_builder_that_printed_a_payload_confirms_a_not_affected_mutant():
     seed = load_seed(SEED_STDIN)
     spec = next(m for m in seed.mutations
