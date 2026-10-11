@@ -3,7 +3,7 @@ title: Issues and the board live on qcri/vex-ds and qcri project 35
 type: decision
 status: stable
 sources: [../../handoff/archive/2026-09-28-issue-migration.md]
-updated: 2026-10-01
+updated: 2026-10-11
 updated_by: claude
 ---
 
@@ -36,7 +36,11 @@ wrong.
 
 New since: #16–#23 from the schema review feedback (2026-09-30: mutation profiles, critic,
 safe-alternative note, MITRE labels, PoC as a script, prompt bank, temperature experiment, one-hop
-transitive examples), #28 (sandbox `--resolve`). PRs #1–#3 and #24–#29 share the numbering.
+transitive examples), #28 (sandbox `--resolve`).
+
+State as of 2026-10-11: issues #4–#23, #28, #30 and #34–#36, of which #6 (not planned) and #9 are
+closed; PRs #1–#3, #24–#27, #29 and #31–#33, of which #1–#3, #25, #27 and #33 are merged. Issues
+and PRs share one numbering.
 
 ## Conventions
 

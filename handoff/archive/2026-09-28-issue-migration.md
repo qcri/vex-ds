@@ -105,7 +105,7 @@ Status field `PVTSSF_lAHOCiHtvs4BlCoSzhjw-kw` (Todo `f75ad846`, In Progress `47f
 Every redraft ends with a **Gaps** list: what could not be verified or decided. Anything that would
 make the issue wrong is resolved before creation. The rest is added to the team questions.
 
-### Board on the repo (option 1, chosen by Cathrine on 2026-09-29)
+### Board on the repo (option 1, superseded, never run)
 
 GitHub refuses to link a project to a repo with a different owner (`gh project link` says
 "'JK-code505/VEXDS' has different owner from 'CathrineShalby'"). So JK runs the script below as
@@ -115,110 +115,9 @@ adds #4-#15 with their Status and Sprint. Dry-run tested on 2026-09-29 against C
 After it runs, two boards exist. Decide which one is live (the repo-linked one, by default) and
 close the other, or they will drift. Redo the setup after the qcri move.
 
-```bash
-#!/usr/bin/env bash
-# Put the "VEX-DS ArXiv" board on JK-code505/VEXDS.
-#
-# GitHub only links a project to repos with the same owner, so the board must be
-# owned by JK-code505. This script:
-#   1. copies the fields, sprints and view of qcri project 34 into JK-code505's
-#      account (no items), unless a project with this title already exists there;
-#   2. links it to JK-code505/VEXDS;
-#   3. adds issues #4-#15 with the Status and Sprint they had on 2026-09-29.
-# Safe to re-run: it reuses the project and GitHub does not add an issue twice.
-#
-# Needs: gh logged in as JK-code505 with the project scope
-#   gh auth refresh -s project
-# and python3.
-#
-# Try it first without changing anything:  DRY_RUN=1 bash jk_project_setup.sh
-set -euo pipefail
-
-OWNER=${OWNER:-JK-code505}
-REPO=${REPO:-JK-code505/VEXDS}
-TITLE=${TITLE:-"VEX-DS ArXiv"}
-SOURCE_OWNER=${SOURCE_OWNER:-qcri}
-SOURCE_NUMBER=${SOURCE_NUMBER:-34}
-DRY_RUN=${DRY_RUN:-0}
-
-# issue number | Status | Sprint (empty: no sprint)
-ITEMS=(
-  "4|Todo|"
-  "5|In Progress|Sprint 2"
-  "6|Done|Sprint 1"
-  "7|In Progress|Sprint 2"
-  "8|In Progress|"
-  "9|In Progress|Sprint 2"
-  "10|Todo|"
-  "11|In Progress|Sprint 2"
-  "12|In Progress|"
-  "13|In Progress|Sprint 2"
-  "14|Todo|"
-  "15|Todo|"
-)
-
-run() { if [ "$DRY_RUN" = 1 ]; then echo "  [dry run] $*"; else "$@"; fi; }
-
-# 1. Find or create the project.
-NUM=$(gh project list --owner "$OWNER" --format json --limit 100 \
-      --jq ".projects[] | select(.title == \"$TITLE\") | .number" | head -n1)
-if [ -z "$NUM" ]; then
-  if [ "$DRY_RUN" = 1 ]; then
-    echo "[dry run] would copy $SOURCE_OWNER project $SOURCE_NUMBER to $OWNER as \"$TITLE\"; stopping here."
-    exit 0
-  fi
-  NUM=$(gh project copy "$SOURCE_NUMBER" --source-owner "$SOURCE_OWNER" \
-        --target-owner "$OWNER" --title "$TITLE" --format json --jq .number)
-  echo "Created project $NUM: https://github.com/users/$OWNER/projects/$NUM"
-else
-  echo "Using existing project $NUM: https://github.com/users/$OWNER/projects/$NUM"
-fi
-PID=$(gh project view "$NUM" --owner "$OWNER" --format json --jq .id)
-
-# 2. Link it to the repo (fails harmlessly if already linked).
-run gh project link "$NUM" --owner "$OWNER" --repo "$REPO" || echo "  (link skipped: already linked?)"
-
-# 3. Look up the Status and Sprint field ids in this project.
-FIELDS=$(gh api graphql -F n="$NUM" -f login="$OWNER" -f query='
-  query($login: String!, $n: Int!) { user(login: $login) { projectV2(number: $n) {
-    status: field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } }
-    sprint: field(name: "Sprint") { ... on ProjectV2IterationField { id configuration {
-      iterations { id title } completedIterations { id title } } } } } } }')
-lookup() {  # lookup status_field | sprint_field | status <name> | sprint <title>
-  python3 -c '
-import json, sys
-p = json.loads(sys.argv[1])["data"]["user"]["projectV2"]
-kind, name = sys.argv[2], (sys.argv[3] if len(sys.argv) > 3 else "")
-if kind == "status_field": print(p["status"]["id"])
-elif kind == "sprint_field": print(p["sprint"]["id"])
-elif kind == "status": print(next(o["id"] for o in p["status"]["options"] if o["name"] == name))
-elif kind == "sprint":
-    c = p["sprint"]["configuration"]
-    print(next(i["id"] for i in c["iterations"] + c["completedIterations"] if i["title"] == name))
-' "$FIELDS" "$@"
-}
-STATUS_FIELD=$(lookup status_field)
-SPRINT_FIELD=$(lookup sprint_field)
-
-# 4. Add the issues and set their fields.
-for entry in "${ITEMS[@]}"; do
-  IFS='|' read -r n status sprint <<< "$entry"
-  echo "#$n: $status${sprint:+, $sprint}"
-  if [ "$DRY_RUN" = 1 ]; then
-    echo "  [dry run] add https://github.com/$REPO/issues/$n; Status option $(lookup status "$status")${sprint:+; Sprint iteration $(lookup sprint "$sprint")}"
-    continue
-  fi
-  ITEM=$(gh project item-add "$NUM" --owner "$OWNER" --url "https://github.com/$REPO/issues/$n" \
-         --format json --jq .id)
-  gh project item-edit --id "$ITEM" --project-id "$PID" --field-id "$STATUS_FIELD" \
-     --single-select-option-id "$(lookup status "$status")" > /dev/null
-  if [ -n "$sprint" ]; then
-    gh project item-edit --id "$ITEM" --project-id "$PID" --field-id "$SPRINT_FIELD" \
-       --iteration-id "$(lookup sprint "$sprint")" > /dev/null
-  fi
-done
-echo "Done: https://github.com/$REPO/projects (and https://github.com/users/$OWNER/projects/$NUM)"
-```
+The setup script that was here was never run and is not needed: the board became qcri project 35,
+linked to qcri/vex-ds after the repo moved (see `wiki/decisions/2026-10-01-issue-tracking.md`).
+It was removed from this archived copy on 2026-10-11 (PR #31 review).
 
 ### Common format for every redrafted issue
 
