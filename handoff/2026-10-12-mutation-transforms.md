@@ -47,31 +47,82 @@ Running example: the PyYAML app, `data = yaml.load(body, Loader=yaml.Loader)` in
 | **VCCA-file** | the argument comes from a file shipped with the app | `yaml.load(open(HERE / "defaults.yaml"), Loader=yaml.Loader)` + `defaults.yaml` with benign content | the argument's only source is a read of a file inside the app dir, which no input writes | new |
 | **IMAE** | a sound sanitizer on every path before the call | (no PyYAML form: none for `unsafe_parser`) terminal-controller: `if cmd not in ALLOWED: return 400` or `shlex.quote` on the attacker fragment | every taint path crosses a `xi_cwe.yaml` symbol; the check cannot be switched off by config | exists, data-gated |
 
-## Part 1b: feasibility per CVE (assessment from the seeds, `xi_cwe.yaml` and Cathrine's notes; NOT run)
-✓ feasible, ✗ not sound or not possible, ? to check on the library's code.
+## Part 1b: feasibility per CVE, VERIFIED 2026-10-12
+Sources: (1) the existing `paper10-direct` mutants (diffed, and an AST check of every dead-guard
+mutant); (2) three read-only agents that downloaded the vulnerable, fixed and earliest releases of
+the 10 libraries, diffed them against the fix commits/PRs and the advisories, and evaluated six VCNP
+techniques (nothing installed or run; working files under the session scratchpad `vcnp-502/`,
+`vcnp-ssti/`, `vcnp-ssrf-shell/`, not kept). "(a)" = the CVE's own exploit path, "(b)" = the
+exploit the paper app actually uses.
 
-| Seed (CWE, sink) | CNP | VCNP-strip | VCNIEP-swap | VCNIEP-guard | VCNIEP-unimported | VCCA-const | VCCA-file | IMAE |
-|---|---|---|---|---|---|---|---|---|
-| pyyaml (502, `yaml.load`) | ✓ | ✓ experiment | ✓ `yaml.safe_load` | ✓ | ✓ | ✓ | ✓ yaml file | ✗ |
-| ply (502, `yacc.yacc(picklefile=)`) | ✓ | ? strip the pickle-table read, yacc still builds from the grammar | ✓ drop `picklefile=` (a keyword drop, not a callable swap) | ✓ | ✓ | ✓ | ✓ shipped table | ✗ |
-| monai (502, `algo_from_pickle`) | ✓ | ✗ fix is inside the function: stripping it = the fix (`fixed`, not VCNP) | ✗ `json.load` is not a drop-in | ✓ | ✓ | ✓ | ✓ shipped file | ✗ |
-| snorkel (502, `LabelModel.load`) | ✓ | ? the sink is the whole method; stripping it breaks the app's call | ✗ `json.loads` not a drop-in | ✓ | ✓ | ✓ | ✓ shipped model | ✗ |
-| banks (1336, `Prompt.text`) | ✓ | ✗ fix inside the function (Cathrine) | ✗ `SandboxedEnvironment` is a class, not a replacement call; needs an app-specific rewrite | ✓ | ✓ | ✓ | ✓ shipped template | ✗ |
-| giskard-agents (1336, `ChatWorkflow.chat`) | ✓ | ✗ same | ✗ same | ✓ | ✓ | ✓ | ✓ | ✗ |
-| ai-prompter (1336, `Prompter.render`) | ✓ | ? likely ✗ (same fix shape) | ✗ same | ✓ | ✓ | ✓ | ✓ | ✗ |
-| pyjwt (918, `PyJWKClient`) | ✓ | ✗ fetching is the function's purpose | ✗ `urlparse` does not fetch (it is a check: IMAE) | ✓ | ✓ | ✓ | ✓ URL from shipped config | ✓ host allowlist; needs a CWE-918 `xi_cwe` entry |
-| terminal-controller (78, `execute_command`) | ✓ | ✗ the sink is the vulnerable function itself | ✗ `shlex.quote` is a sanitizer (IMAE) | ✓ | ✓ | ✓ | ✓ command from shipped config | ✓ (`xi_cwe` CWE-78 exists); allowlist vs quoting depends on the app's shape |
-| utcp-cli (78, `asyncio.create_subprocess_exec`) | ✗ as encoded: the sink is stdlib and the app does not use utcp-cli (Cathrine's fixed-version check) | ✗ stdlib | ✗ same as above | ✓ | ✓ | ✓ | ✓ | ✓ as terminal-controller, but the affected sample itself is in question |
+### VCNIEP as implemented today: broken on most seeds
+- **Swap** (labelled VCNP today) gives a working program for 2 of 10. Real diffs:
+  `yaml.load(body, Loader=yaml.Loader)` -> `yaml.safe_load(body)` OK; ply `picklefile=` dropped OK;
+  `algo_from_pickle(tmp_path)` -> `json.load(tmp_path)` (path, not a file: crash);
+  `model.load(tmp_path)` -> `json.loads(tmp_path)` (crash); `asyncio.run(execute_command(body))` ->
+  `asyncio.run(shlex.quote(body))` (not a coroutine: crash); `await create_subprocess_exec(...)` ->
+  `await shlex.quote(...)` (crash); `PyJWKClient(uri)` -> `urlparse(uri)` (next line uses it as a
+  client); banks / ai-prompter / giskard -> `jinja2.sandbox.SandboxedEnvironment()` (renders nothing).
+  They were admitted because V_spec checks "call absent" and V_dyn "no effect", both true of a crash.
+- **Dead guard** crashes on every request for 7 of 10 (ai-prompter, banks, giskard-agents, pyjwt,
+  pyyaml, terminal-controller, utcp-cli): the guarded line assigns a name used later
+  (`if False: result = yaml.load(...)` then `str(result)` -> NameError). OK: monai, ply, snorkel.
+- Fix: swap only for a declared drop-in; dead guard adds `else: <targets> = None` (or guards the
+  whole route); every mutant must answer a benign request (liveness today = "server up" only).
 
-Totals: forms that exist and apply to all 10 today: VCNIEP-guard, VCCA-const. New forms that apply to
-all 10: VCNIEP-unimported, VCCA-file. CNP: 9 of 10 once the image exists. VCNP-strip: 1 sure
-(pyyaml), 2-3 to check (ply, snorkel, ai-prompter). VCNIEP-swap as a true drop-in: 2 (pyyaml, ply).
-IMAE: 3. **Today's 10 "VCNP" swap samples: only pyyaml and ply are drop-ins; the other 8 replace the
-app's feature with a different call** (they pass V because V_spec checks "call absent" and V_dyn sees
-no effect).
+### VCNP (literal: the vulnerable code absent from the installed library, app unchanged)
+Techniques: T1 strip defs + refs (Cathrine); T2 registration only; T3 submodule absent; T4 optional
+extra not installed; T5 build variant / flag; T6 an in-range release that predates the code.
 
-Transitive seeds (`paper10`, P -> M -> L): same table, except CNP removes L, so M's import fails and the
-guard has to sit around P's import of M; VCNIEP-unimported moves P's code that calls M.
+| Seed | Vulnerable unit (installed version) | Fix | Verdict | Why |
+|---|---|---|---|---|
+| pyyaml 5.3.1 | 3 `FullConstructor.add_multi_constructor` registrations (`constructor.py` 713-723) | 5.4 `a001f278` moves them to `UnsafeConstructor`, no body change | **strip = the fix** | the registrations ARE the vulnerable code; the app (`Loader` + `object/apply`) is not the CVE path and fires on any strip and on 6.0.1 |
+| ply 3.11 | `LRTable.read_pickle` (`yacc.py` 2000-2025) + the `picklefile` dispatch (3290-3293) | no release; unreleased master `1fac9fed64` drops all table caching | **feasible** | strip both: PoC stops, library imports, `yacc()` rebuilds from the grammar. Realism: a patched/vendored copy, which a distro would call `fixed` |
+| monai 1.4.0 | `data/utils.py` `pickle_operations` (425-445) | 1.5.1 PR #8566 deletes it | **strip = the fix**; seed targets the wrong function | the app's `algo_from_pickle` is a different function, byte-identical in 1.5.1 |
+| snorkel 0.10.0 | `BaseLabeler.load` (`pickle.load` at 144) | none | **removes the feature** | the public method the app calls; nothing smaller, no registration/extra/flag |
+| banks 2.4.1 | `env.py` module-global `Environment(...)` | 2.4.2: `SandboxedEnvironment as Environment` | **strip = the fix** | every `Prompt` renders through it; deleting breaks import |
+| giskard-agents 0.3.3 | `templates/environment.py` `_inline_env = Environment(...)` | 0.3.4: `SandboxedEnvironment` (1.0.x also: `chat(str)` literal) | **strip = the fix** | the other strippable unit (string->template coercion) is the 1.0.x fix |
+| ai-prompter 0.3.2 | `__init__.py` L131 `Environment(...)` in `_setup_template` | 0.4.0 `7e0cbaf`: `SandboxedEnvironment` | **strip = the fix** | single file; deleting breaks benign rendering. No CVE record exists (Aikido `AIKIDO-2026-10478`) |
+| pyjwt 2.12.1 | `PyJWKClient`: no scheme check before `urlopen` | 2.13.0: allow only http/https | **strip = the fix** (a); **removes the feature** (b) | the fetch is the class's purpose |
+| terminal-controller 0.1.7 | `execute_command` -> `run_command` (`shell=True`) | none | **removes the feature** | running commands is the tool; single module. T2 (drop `@mcp.tool()`) stops MCP access only: VCNIEP, not VCNP |
+| utcp-cli 1.1.1 | `_substitute_utcp_args` L274 -> `create_subprocess_exec` L363 (via `call_tool`) | 1.1.2: `shlex.quote` on every placeholder | **n/a as seeded** | the app never calls the library. T6: 1.0.0-1.0.2 are in range and have no shell path (a true VCNP), but a different API |
+
+Other techniques: T2 equals the fix (pyyaml) or leaves dead code = VCNIEP (ply, terminal-controller);
+T3 breaks the import in every library checked; T4 no library keeps the vulnerable code in an extra;
+T5 none (libyaml's C extension has no constructor code; monai's `USE_META_DICT` is a runtime flag,
+VCNIEP at best). Patching jinja2 (remove `cycler`) stops the paper PoC but not the CVE and is not VCNP
+for these components (the vulnerable code is their unsandboxed environment).
+
+**VCNP result: 1 of 10 by strip (ply), plus version-based edge cases (utcp-cli 1.0.x; monai 0.9.0 lacks
+`pickle_operations` but also the app's `auto3dseg`).** For a fix that changes the code in place, the
+literal VCNP sample is the fixed library: the `fixed` status, not a `not_affected` justification.
+
+### The affected samples themselves: 4 of 10 do not exercise their CVE
+This explains all four "still fires on the fixed release" results of Cathrine's fixed-version check:
+- **pyyaml:** the app uses `Loader=yaml.Loader` + `object/apply` (the documented unsafe loader); the
+  CVE is FullLoader + `object/new`.
+- **pyjwt:** the PoC is `http://`; the CVE is only `file://`, `ftp://`, `data:` (2.13.0 still allows
+  http). The app also starts the 9302 "internal service" that writes the marker itself.
+- **monai:** the app calls `algo_from_pickle`; the CVE is `pickle_operations` in `data/utils.py`.
+- **utcp-cli:** the app builds its own bash command and never calls the library; the right sink is
+  `CliCommunicationProtocol.call_tool`.
+Also: ai-prompter's "CVE-2026-10478" has no CVE record; terminal-controller's PoC (`touch`) bypasses
+nothing (the CVE is a denylist bypass); the monai seed's `MONAI_ALLOW_PICKLE` env gate does not exist.
+
+### IMAE, concretely (the 3 `sanitizable_input` seeds)
+- pyjwt: an exact-URI allowlist before `PyJWKClient(...)`; needs a CWE-918 `xi_cwe.yaml` entry and a
+  local allowlisted JWKS server for the benign run.
+- terminal-controller: `shlex.quote(body)` is NOT sound (attacker still picks the program, e.g.
+  `reboot`) and breaks benign commands; sound = a full-command allowlist (or program allowlist +
+  `shlex.join` of the tokens).
+- utcp-cli: quoting inside the existing double quotes is unsound (`$()` still expands); sound =
+  `'echo "...:" ' + shlex.quote(arg)` or passing it as `$1`. The current IMAE transformer cannot
+  produce either (the value is inside an f-string).
+
+### Still assessed, not verified: CNP, VCNIEP-unimported, VCCA-file
+CNP: 9 of 10 once the image exists (utcp-cli as seeded: the library is unused). VCNIEP-unimported and
+VCCA-file: all 10 in principle. Transitive seeds (`paper10`, P -> M -> L): CNP removes L, so M's import
+fails and the guard sits around P's import of M.
 
 ## Part 1c: the selection rule (to decide, then answer Mohannad)
 - **A. One form per cell.** The profile file names one; the other forms are "valid, not generated".
