@@ -56,29 +56,52 @@ proposal there (2026-10-01). Jawed asked Cathrine to start this on a new branch 
   through `vexds seed harvest` and report how many are PyPI, their profile, and how many are
   eligible. Not started.
 
-## All of Cathrine's open work on 2026-10-05
+## All of Cathrine's open work (state on 2026-10-12)
 
-| Branch | PR | State | Handoff (on that branch) |
+Open PRs, all rebased on `main` (016fb31, after #33), tested with `make test-slow` on fresh images,
+each with a comment listing what was fixed. All wait for Jawed's review:
+
+| PR | Branch | What | Handoff (on that branch) |
 |---|---|---|---|
-| `claude/seed-harvester` | #27 **merged** 2026-10-05 | done; follow-ups are issue #30 | `2026-09-29-seed-harvester.md` (on `main`; archive once #30 and the recipe work have their own handoffs) |
-| `claude/resolve-sandbox` | #32, base `main`, mergeable | #28 done; waits for review | `2026-10-04-resolve-sandbox.md` |
-| `claude/issue-migration` | #31, base `main`, mergeable | docs only; waits for review | archived in the PR |
-| `claude/cwe-labels` | #26, base `main`, mergeable | rebased 2026-10-05; needs one more rebase after Jawed's synth PR (the prompt line moves to his `build/prompt.py`) | `2026-10-01-cwe-labels.md` |
-| `claude/safe-alternatives` | #29, base `main`, mergeable | rebased 2026-10-05; merges after Jawed's synth PR | `2026-10-01-safe-alternatives.md` |
-| `claude/v2-align` | none (held) | schema v2 alignment (P4, P5, P7, P8) and the harvester's own Sonnet deployment (P12); rebased on `main`; PR after Jawed's synth PR | `2026-10-05-v2-align.md`, which also has the P1-P18 table and Jawed's merge flow |
-| `claude/mutation-profiles` | none yet | this file | this file |
+| #26 | `claude/cwe-labels` | MITRE CWE/CAPEC labels (#19); the Weakness line now in `build/prompt.py`; Jawed's review notes fixed | `2026-10-01-cwe-labels.md` |
+| #29 | `claude/safe-alternatives` | `--safe-alt` (#18); Jawed's four blockers fixed (alternative policy, prompt injection, host imports, no key) | `2026-10-01-safe-alternatives.md` |
+| #31 | `claude/issue-migration` | docs only; Jawed's review fixed | archived in the PR |
+| #32 | `claude/resolve-sandbox` | `--resolve` in Docker (#28); failed probe = gap, not fact | `2026-10-04-resolve-sandbox.md` |
+| #39 | `claude/v2-align` | schema v2, 4 files (P4, P5, P7, P8) + the harvester's own Sonnet deployment (P12); step 5 of Jawed's flow | `2026-10-05-v2-align.md` |
+| #40 | `claude/harvester-followups` | #30: failed fetches not cached, GHSA ids take CVE dates, CPE names checked | `2026-10-12-harvester-followups.md` |
 
-Local only: `backup/cwe-labels-before-rebase`, `backup/safe-alternatives-before-rebase`,
-`backup/v2-align-before-rebase` (pre-rebase states; delete once the PRs are checked), and
-`claude/exploit-kinds` (abandoned; delete after #26 merges).
+Overlaps: #40 conflicts in small places with #29 (tests, wiki log) and #32 (`facts.py`, wiki log);
+rebase whichever merges second. #29 and #32 also overlap (the `harvest()` signature).
 
-`.env` (git-ignored) now has the harvester's own deployment: `VEXDS_RECON_FOUNDRY_RESOURCE`,
-`VEXDS_RECON_FOUNDRY_API_KEY`, `VEXDS_RECON_MODEL=claude-sonnet-4-6-cyberxpert`. The code that
-reads them is only on `claude/v2-align`.
+Branches without a PR:
+- `claude/mutation-profiles` (this one): profiles stage 1, the agreed CWE mapping and per-seed
+  `mutation_profile`, the definitions page, the stripped-library experiment and the fixed-version
+  check. **Needs updating to Jawed's target table** (#16, 2026-10-12): the safe-API swap is
+  retired; VCNIEP = dead guard or dead function; VCNP = strip (not built); IMAE none for
+  `unsafe_parser`. Whether Jawed's `claude/mutation-transforms` builds on this branch, or this PR
+  goes first, was asked on #16 (2026-10-12) and is unanswered.
 
-Waiting on Jawed: review of #26, #29, #31, #32; his transitive live run (3 seeds); his
-synth-targets PR; his PR #24 (now conflicting with `main`); a meeting on P15's order with the
-#13 split. Waiting on Mohannad: the template-injection profile on #16.
+Issues opened or rewritten 2026-10-11/12: #34 (paper samples that fire on the fixed version; all
+four causes explained, a gate before the rebuild), #37 (transitive `app:` block; Jawed's three
+questions unanswered), #38 (rewritten 2026-10-12: retire the swap, build the strip transformer).
+Issue texts #12, #5, #22 updated on 2026-10-12 to match #33 and the alignment.
+
+Waiting on others:
+- Jawed: reviews of the six PRs; #37 questions; #16: where the benign values for the new seed
+  fields `vcca_constant` / `imae_allowlist` come from (Cathrine proposed: from SYNTH's app at build
+  time); the mutation fixes on `claude/mutation-transforms`.
+- Mohannad: CWE-94 vs 1336 for the three template-injection seeds; whether the YAML
+  "safe-load check, then load" counts as IMAE (Jawed will test it).
+- Nobody owns yet: the v2 loader for `vexds build` (blocker for using schema v2; after Jawed's code
+  pass). Cathrine could offer to take it.
+
+Jawed's flow status: `handoff/2026-10-01-align-with-cathrine.md` on `claude/align-with-cathrine`.
+
+`.env` (git-ignored) has the harvester's own deployment (`VEXDS_RECON_FOUNDRY_*`,
+`VEXDS_RECON_MODEL=claude-sonnet-4-6-cyberxpert`); the code that reads it is in #39.
+
+Local pre-rebase backup labels were deleted on 2026-10-12 (every rebased branch is on GitHub and
+tested): `backup/cwe-labels-before-rebase c07b6b4`; `backup/cwe-labels-before-rebase-2 a18e829`; `backup/mutation-profiles-before-rebase 404623b`; `backup/resolve-sandbox-before-rebase 1d76d8e`; `backup/safe-alternatives-before-rebase b57140d`; `backup/safe-alternatives-before-rebase-2 eca59a8`; `backup/v2-align-before-rebase dad232c`; `backup/v2-align-before-rebase-2 9bf581e`. `git reflog` can still recover them for a while.
 
 ## Gotchas / do not repeat
 - Guard from the alignment review (P15): **no change to SYNTH's prompts.** Do not touch
