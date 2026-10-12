@@ -13,10 +13,20 @@ a version in the cache keys; (2) a GHSA id pulls its CVE alias's CVE.org and NVD
 project's repository matches the advisory.
 
 ## Current state (what is done, what is verified)
-- Branch created from `main` at 016fb31 (after #33).
+- Branch from `main` at 016fb31.
+- Done: failed fetches (no network, timeout, 429/5xx, GitHub 403) are recorded in
+  `MultiAdvisory.fetch_failures` and as a gap, and not cached; `CACHE_VERSION` in the cache key;
+  `--no-cache` bypasses the judge and patch caches (`fixcommit.BYPASS_CACHE`, set for one harvest);
+  empty judge replies are not cached; a GHSA id pulls its CVE alias's CVE.org and NVD dates; the
+  CPE product is accepted only on a repository match or, with no linked repository, a vendor match
+  (`pypi_name_from` records which). Tests in `tests/unit/test_harvest.py`.
+- Verified live: `GHSA-8q59-q68h-6hv4` now gets `cve.org:CVE-2020-14343` and the same `disclosed`
+  as the CVE id; the 10 paper CVEs give the same versions and dates as before (ply via the vendor
+  match: its PyPI page links only dabeaz.com).
 
 ## Next steps
-- Read `harvest/sources.py`, the judge and patch caches; fix; offline tests; `make test-slow`.
+- `make test-slow`, push, open the PR (closes #30). PRs #29 and #32 touch the same files; rebase
+  whichever merges second.
 
 ## Gotchas / do not repeat
 - PR #29 (`claude/safe-alternatives`) and PR #32 (`claude/resolve-sandbox`) also touch

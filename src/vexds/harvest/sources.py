@@ -45,6 +45,15 @@ GEMNASIUM_BLANKET_CWES = {"CWE-937", "CWE-1035"}
 # The user's own cache, not a shared /tmp another user could plant records in.
 CACHE_DIR = Path(os.environ.get("VEXDS_HARVEST_CACHE")
                  or Path.home() / ".cache" / "vexds-harvest")
+# Part of every cache key: bump it when what is cached changes meaning, so old
+# entries (e.g. ones written after a failed fetch, before #30) are not read.
+CACHE_VERSION = 2
+
+# Fetches that failed for a reason other than "not there" (no network, a
+# timeout, rate limiting, a server error) during the current `aggregate()`.
+# A record built with any of these is not cached: it would say "not found"
+# for good about something that was only unreachable.
+_failures: list[str] | None = None
 
 
 GITHUB_HOSTS = {"github.com", "api.github.com"}
@@ -73,9 +82,18 @@ def _get(url: str, headers: dict | None = None) -> tuple[int, bytes | None]:
         with urllib.request.urlopen(req, timeout=_TIMEOUT) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+        if e.code == 429 or e.code >= 500 or (e.code == 403 and host == "api.github.com"):
+            _note_failure(url, str(e.code))             # rate limit or server error
         return e.code, None
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        _note_failure(url, type(e).__name__)
         return 0, None
+
+
+def _note_failure(url: str, why: str):
+    if _failures is not None:
+        _failures.append(f"{urllib.parse.urlsplit(url).hostname}: {why}")
 
 
 def _get_json(url: str, headers: dict | None = None):
@@ -116,7 +134,10 @@ class MultiAdvisory:
     withdrawn: bool = False     # OSV withdrew the advisory
     cwe_ids: list[str] = field(default_factory=list)
     pypi_name: str | None = None
-    cpe_product: str | None = None   # NVD CPE product: a last-resort package name
+    pypi_name_from: str | None = None   # where pypi_name came from, when not an advisory's own field
+    cpe_product: str | None = None   # NVD CPE product: a last-resort package name, checked
+    cpe_vendor: str | None = None
+    fetch_failures: list[str] = field(default_factory=list)   # sources that could not be reached
     introduced: str | None = None
     fixed: str | None = None
     last_affected: str | None = None
@@ -193,36 +214,43 @@ class MultiAdvisory:
 
 # ------------------------------------------------------------------ pullers
 
-def _pull_cve_state(m: MultiAdvisory):
-    if not m.vuln_id.startswith("CVE-"):
+def _pull_cve_state(m: MultiAdvisory, cve_id: str | None = None):
+    """CVE.org's record of the advisory's own CVE id or, for a GHSA id, of its CVE
+    alias (its date only: the state is about the id being harvested)."""
+    own = cve_id is None
+    cve_id = cve_id or m.vuln_id
+    if not cve_id.startswith("CVE-"):
         return
-    d = _get_json(CVE_STATE.format(cve=m.vuln_id))
+    d = _get_json(CVE_STATE.format(cve=cve_id))
     if d:
         meta = d.get("cveMetadata") or {}
-        m.state = (meta.get("state") or "").upper()
-        m._add_date("cve.org", m.vuln_id, meta.get("datePublished"))
+        if own:
+            m.state = (meta.get("state") or "").upper()
+        m._add_date("cve.org", cve_id, meta.get("datePublished"))
 
 
-def _pull_nvd(m: MultiAdvisory):
-    if not m.vuln_id.startswith("CVE-"):
+def _pull_nvd(m: MultiAdvisory, cve_id: str | None = None):
+    cve_id = cve_id or m.vuln_id
+    if not cve_id.startswith("CVE-"):
         return
-    d = _get_json(NVD.format(cve=m.vuln_id))
+    d = _get_json(NVD.format(cve=cve_id))
     if not d or not d.get("vulnerabilities"):
         return
     cve = d["vulnerabilities"][0].get("cve", {})
     for x in cve.get("descriptions", []):
         if x.get("lang") == "en":
-            m.descriptions["nvd"] = x.get("value", "")
+            m.descriptions.setdefault("nvd", x.get("value", ""))
     for w in cve.get("weaknesses", []):
         for desc in w.get("description", []):
             m._add_cwe(desc.get("value", ""))
     for r in cve.get("references", []):
         m._add_ref(r.get("url"))
-    m._add_date("nvd", m.vuln_id, cve.get("published"))
-    m.sources.append("nvd")
+    m._add_date("nvd", cve_id, cve.get("published"))
+    if "nvd" not in m.sources:
+        m.sources.append("nvd")
 
 
-_CPE_RE = re.compile(r"cpe:2\.3:a:[^:]+:([^:]+):")
+_CPE_RE = re.compile(r"cpe:2\.3:a:([^:]+):([^:]+):")
 
 
 def _parse_osv(m: MultiAdvisory, rec: dict):
@@ -249,7 +277,7 @@ def _parse_osv(m: MultiAdvisory, rec: dict):
             ds = rng.get("database_specific") or {}
             cpe = _CPE_RE.search(ds.get("cpe", "") or "")
             if cpe and not m.cpe_product:
-                m.cpe_product = cpe.group(1)
+                m.cpe_vendor, m.cpe_product = cpe.group(1), cpe.group(2)
             if rng.get("type") == "GIT" and rng.get("repo"):
                 intro = next((e["introduced"] for e in rng.get("events", []) if "introduced" in e), None)
                 fixed = next((e["fixed"] for e in rng.get("events", []) if "fixed" in e), None)
@@ -336,6 +364,46 @@ def _pypi_json(name: str):
     return _get_json(PYPI.format(name=name))
 
 
+_GH_REPO = re.compile(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)", re.I)
+
+
+def _github_repos(urls) -> set[str]:
+    out = set()
+    for u in urls:
+        for owner, repo in _GH_REPO.findall(u or ""):
+            out.add(f"{owner}/{repo.removesuffix('.git')}".lower())
+    return out
+
+
+def _accept_cpe_product(m: MultiAdvisory):
+    """Use NVD's CPE product as the PyPI name only when PyPI has a project of
+    that name whose repository is one the advisory points to. The CPE product is
+    vendor/product naming: on its own it can name a non-Python product, and
+    `--resolve` would then build an unrelated PyPI package of that name."""
+    info = (_pypi_json(m.cpe_product) or {}).get("info") or {}
+    if not info:
+        return
+    urls = [*(info.get("project_urls") or {}).values(), info.get("home_page"), info.get("download_url")]
+    project = _github_repos(urls)
+    advisory = _github_repos([*m.references, *m.fix_commits, *(r.split("|")[0] for r in m.git_repos)])
+    name = info.get("name") or m.cpe_product
+    if project & advisory:
+        m.pypi_name = name
+        m.pypi_name_from = (f"NVD CPE product; the PyPI project's repository "
+                            f"{sorted(project & advisory)[0]} is the advisory's")
+        return
+    # A PyPI project that links no GitHub repository (ply: only dabeaz.com/ply):
+    # accept it when the advisory points to <cpe vendor>/<product> on GitHub and
+    # the project's own pages are the vendor's.
+    vendor = (m.cpe_vendor or "").lower()
+    own_pages = " ".join(u for u in urls if u).lower()
+    if (not project and vendor and f"{vendor}/{m.cpe_product.lower()}" in advisory
+            and vendor in own_pages):
+        m.pypi_name = name
+        m.pypi_name_from = (f"NVD CPE {vendor}:{m.cpe_product}; the advisory's repository is "
+                            f"{vendor}/{m.cpe_product} and the PyPI project's pages are the vendor's")
+
+
 def _pull_gemnasium(m: MultiAdvisory):
     if not m.pypi_name or not m.vuln_id.startswith("CVE-"):
         return
@@ -401,7 +469,7 @@ def _resolve_pin(m: MultiAdvisory):
 # ------------------------------------------------------------------ entry
 
 def _cache_file(vuln_id: str) -> Path:
-    return CACHE_DIR / f"{vuln_id}.json"
+    return CACHE_DIR / f"{vuln_id}.v{CACHE_VERSION}.json"
 
 
 def aggregate(vuln_id: str, use_cache: bool = True) -> MultiAdvisory:
@@ -414,19 +482,32 @@ def aggregate(vuln_id: str, use_cache: bool = True) -> MultiAdvisory:
             return MultiAdvisory(**json.loads(f.read_text()))
         except (ValueError, TypeError):
             pass
-    m = MultiAdvisory(vuln_id=vuln_id)
-    _pull_cve_state(m)
-    _pull_nvd(m)
-    _pull_osv(m)
-    _pull_ghsa(m)
-    _follow_osv_aliases(m)
-    if m.pypi_name is None and m.cpe_product:
-        m.pypi_name = m.cpe_product   # vendor/product naming; often not the PyPI name
-    _pull_gemnasium(m)
-    _resolve_pin(m)
+    global _failures
+    _failures = []
     try:
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(asdict(m)))
-    except OSError:
-        pass
+        m = MultiAdvisory(vuln_id=vuln_id)
+        _pull_cve_state(m)
+        _pull_nvd(m)
+        _pull_osv(m)
+        _pull_ghsa(m)
+        _follow_osv_aliases(m)
+        if not vuln_id.startswith("CVE-"):
+            # A GHSA (or PYSEC) id: its CVE alias's CVE.org and NVD records carry
+            # dates of their own, and `disclosed` must be the earliest of all.
+            for a in [x for x in m.aliases if x.startswith("CVE-")]:
+                _pull_cve_state(m, a)
+                _pull_nvd(m, a)
+        if m.pypi_name is None and m.cpe_product:
+            _accept_cpe_product(m)
+        _pull_gemnasium(m)
+        _resolve_pin(m)
+        m.fetch_failures = sorted(set(_failures))
+    finally:
+        _failures = None
+    if not m.fetch_failures:
+        try:
+            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(asdict(m)))
+        except OSError:
+            pass
     return m

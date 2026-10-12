@@ -105,8 +105,15 @@ failed probe too (PR #32 review, 2026-10-13).
   marked `resolved.outside_package` and does not set `import_name` / the reach module.
 - `vexds seed validate <missing path>` fails; `GITHUB_TOKEN` is not re-sent on a redirect; the
   advisory cache is `~/.cache/vexds-harvest` (was shared `/tmp`).
-- Open, tracked as follow-ups: failed fetches are cached; a GHSA id does not pull its CVE alias's
-  NVD / CVE.org dates; the CPE fallback can name a non-Python product.
+- Done in #30 (2026-10-12): a fetch that failed for a reason other than "not there" (no network,
+  a timeout, HTTP 429 or 5xx, a GitHub 403 rate limit) is recorded in `fetch_failures` and as a
+  gap, and the record is not cached; the cache key carries `CACHE_VERSION` (2), so records cached
+  before this are not read. `--no-cache` also bypasses the judge and fix-patch caches, and a judge
+  reply with no usable ranking is not cached. A GHSA id pulls its CVE alias's CVE.org and NVD
+  records, so `disclosed` is the earliest date across all of them. NVD's CPE product becomes the
+  PyPI name only when the PyPI project's GitHub repository is one the advisory points to, or, for
+  a project that links none (ply), when the advisory points to `<cpe vendor>/<product>` and the
+  project's pages are the vendor's; the drafts say where the name came from.
 
 ## See also
 - [[2026-09-29-paper10-harvest]] - the first run, on the 10 paper CVEs

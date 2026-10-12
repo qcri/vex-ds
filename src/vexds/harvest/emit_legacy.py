@@ -109,7 +109,8 @@ def build(h: Harvest) -> dict:
         "language": "python",
         "category": category,
         "library": {
-            "purl": (f"pkg:pypi/{h.pypi_name}" if h.pypi_name
+            "purl": (_auto(h.pypi_name_from, f"pkg:pypi/{h.pypi_name}") if h.pypi_name and h.pypi_name_from
+                     else f"pkg:pypi/{h.pypi_name}" if h.pypi_name
                      else NeedsHuman("no PyPI package resolved from the advisories", "pkg:pypi/REPLACE_ME")),
             "version": version,
             "python_version": DEFAULT_PYTHON,

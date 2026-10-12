@@ -88,6 +88,7 @@ class Harvest:
     gaps: list[str]
     sources: list[str]
     fix_commits: list[str] = field(default_factory=list)
+    pypi_name_from: str | None = None   # set when the name came from NVD's CPE product
     # --resolve: the pick checked against the installed library
     resolved: dict | None = None       # {found, module, qualname, file} for capi[0]
     resolve_failed: list[str] = field(default_factory=list)   # probes that could not run
@@ -158,7 +159,8 @@ def _visibility(c: Cand) -> str:
     return "unknown"
 
 
-def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | None):
+def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | None,
+           use_cache: bool = True):
     """Rich candidate records -> the LLM judge -> the re-ranked list and its verdict."""
     from . import judge, resolve
     tokens = set(m.merged_text.replace("(", " ").replace(")", " ").split())
@@ -173,7 +175,8 @@ def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | Non
         records.append(rec)
     if len(records) <= 1:
         return ranked, None
-    v = judge.rank(m.vuln_id, category, judge.dedup_advisory(m.descriptions), records)
+    v = judge.rank(m.vuln_id, category, judge.dedup_advisory(m.descriptions), records,
+                   use_cache=use_cache)
     by_name = {c.name: c for c in ranked}
     order = [by_name[n] for n in v.ranking if n in by_name]
     order += [c for c in ranked if c.name not in set(v.ranking)]
@@ -187,6 +190,15 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
     judge to re-rank them. Both are off by default: they are slow and, for the
     judge, need credentials."""
     resolve = resolve or judge
+    from . import fixcommit
+    fixcommit.BYPASS_CACHE = not use_cache
+    try:
+        return _harvest(vuln_id, use_cache, resolve, judge)
+    finally:
+        fixcommit.BYPASS_CACHE = False
+
+
+def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool) -> Harvest:
     m = aggregate(vuln_id, use_cache=use_cache)
     patches = gather_patches(m)
     fix = extract(patches)
@@ -206,7 +218,7 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
         ranked = ground(ranked, api or [], m.merged_text + "\n" + "\n".join(patches), own)
     ranked = reanchor(ranked, fix, own)
     if judge:
-        ranked, verdict = _judge(m, category, ranked, purl, version)
+        ranked, verdict = _judge(m, category, ranked, purl, version, use_cache)
     top = ranked[0] if ranked else None
     import_name = own[0] if own else None
     module = _module_of(top.name, import_name) if top else import_name
@@ -240,12 +252,16 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
     disposition, gaps = _disposition(m, category, top, excluded, judged=judged, own=own)
     gaps += [f"not checked in the installed library (the resolver probe failed): {f}"
              for f in resolve_failed]
+    if m.fetch_failures:
+        gaps.append("some sources could not be reached, so this result is not cached; harvest "
+                    f"again later: {', '.join(m.fetch_failures)}")
     disclosed, disclosed_by = m.disclosed()
 
     return Harvest(
         vuln_id=m.vuln_id,
         seed_id=f"{(m.pypi_name or 'pkg').lower()}-{m.vuln_id.lower()}",
         pypi_name=m.pypi_name,
+        pypi_name_from=m.pypi_name_from,
         import_name=import_name,
         affected_version=m.last_affected,
         version_source=m.version_source,
