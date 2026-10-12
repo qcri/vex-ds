@@ -135,6 +135,31 @@ fails and the guard sits around P's import of M.
   cell), more samples per seed, longer rebuild.
 Either way, every skipped (seed, form) is recorded with its reason (the table above, per seed).
 
+## Posted on #16 (2026-10-12), and what it commits us to
+Six comments answering Mohannad's 07:43 review, one per justification plus the two tables:
+CNP https://github.com/qcri/vex-ds/issues/16#issuecomment-6121510231 ·
+VCNP ...6121510741 · VCNIEP ...6121511247 · VCCA ...6121511725 · IMAE ...6121512132 ·
+tables ...6121512520.
+- **Order accepted (Mohannad's):** 1 fix the transformers (swap only for drop-ins of the app's call,
+  dead guard binds names in `else`, type-correct constants that still run the code), 2 benign-response
+  check decisive for not_affected, 3 fixed-version gate #34 (rebuild pyyaml / pyjwt / utcp-cli; monai
+  re-keyed or its sink changed), 4 relabel (#38) and strip. This replaces the order in "Next steps"
+  below (images first).
+- **VCNP rule (Jawed):** `fixed` is decided by the version, so an affected version with the
+  vulnerable code removed from the installed copy is VCNP. Removal works: ply now; pyyaml once its
+  parent uses FullLoader; monai if its sink moves to `pickle_operations`. **Open:** does a backport
+  (the fix diff applied, version unchanged) count too (+ banks, giskard-agents, ai-prompter, pyjwt,
+  utcp-cli)?
+- **Several forms per justification:** every applicable form is its own sample; the label is the
+  first "no" in CISA's order.
+- **IMAE as a CWE profile:** `xi_cwe.yaml` gets a `pattern` per CWE (wrap / check before the call /
+  parameterise / none); the allowed value comes from the seed's benign request. Open: Mohannad's
+  "SafeLoader pre-check then load" for YAML, to test against the tag bypasses.
+- **Functionality:** every not_affected mutant must answer a benign request without error; swap and
+  IMAE must also give the parent's answer.
+- Watch: #29 now marks `SandboxedEnvironment` as banks' drop-in (true inside the library, not for the
+  app's `Prompt(body).text()`); the mutator must not swap to it.
+
 ## Next steps
 | # | Step | Touches | Depends on |
 |---|---|---|---|
