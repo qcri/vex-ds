@@ -15,9 +15,9 @@ agents' report; I did not re-check the line numbers myself.** What each agent ra
 only read is stated per PR.
 
 ## Current state
-- Comments posted on #31 and #32 (she pushed fixes 2026-10-11, not re-checked). **Nothing posted on
-  #26 or #29 yet**; second review results and the who-fixes-what table are below. Next: draft the
-  #26 and #29 comments (her "before merge" rows only), show Jawed, then post.
+- **2026-10-12:** #31 approved; comments posted on #26 and #39 (section "Third round"). #32, #40,
+  #29 not yet re-checked. Earlier: comments posted on #31 and #32 (2026-10-11); nothing was ever
+  posted from rounds 1-2 on #26 / #29 (she worked from this file).
 - PR #33 merged into `main` on 2026-10-11 (`016fb31`).
 - Jawed told Cathrine about the P10 / P7 reversal himself (2026-10-11). The revised review handoff
   (`7be8ec5`, `f8845e4`) is pushed with this file.
@@ -198,7 +198,39 @@ unchecked version string.
 | seeds | CWE-94 -> 1336 for banks, giskard-agents, ai-prompter | **open** (proposed: us = 6 seed files, fixture, `boundary.py`, `cwe_categories.yaml`, `run.py`, 12 goldens, after #26; her = `classify.py`, profile file) | — |
 | mutations | Q3 strip rule, Q4 CNP, Q6 VCNP gap (mutation handoff) | **open** (Jawed) | — |
 
+## Third round (2026-10-12): #31, #39, #26
+Merge order proposed by Cathrine and accepted: **#31 -> #39 -> #26 -> #32 -> #40 -> #29** (she
+rebases each; re-check every rebase with `git range-diff`). Three read-only agents (nothing posted,
+no Docker, no LLM). Comments below were shown to Jawed and posted as him.
+
+- **#31 (`b3eedf9`): approved** (review posted 2026-10-12). Both posted findings fixed; nits: the
+  archive still mentions "the script below" (lines 73, 110), log entry order. Only `wiki/log.md`
+  conflicts with the later PRs (keep both). Merge not pressed yet (who merges: Jawed to say).
+- **#26 (`26af4e3`): comment posted**
+  (https://github.com/qcri/vex-ds/pull/26#issuecomment-6125721645). Fixed: `weakness_line` tests,
+  one log entry + decision page, ids normalised, deprecated skipped, pinned MITRE versions, missing
+  catalogue raises. Before merge: (1) v2 seeds with `exploit:` fail (`extra="forbid"`); #39's ply
+  example `seed.yaml` has that block, so 3 tests in `test_seed_v2_example.py` fail after the rebase
+  (785 passed once removed); her decision page and log claim v2 seeds still load; (2) no note in
+  decision 12 (`synth-targets.md:186-189` still says `expected_effect` stays). Nits: `weakness_line([])`
+  -> bare `Weakness: `; `--help` says "latest"; new `status` field in samples not in the PR text.
+  Offline 767 passed. Follow-up issue: CAPEC ranking, catalogue size, dead `effect=` in `classify.py`.
+- **#39 (`96ac3df`): comment posted**
+  (https://github.com/qcri/vex-ds/pull/39#issuecomment-6125754011). Offline 776 passed; clean into
+  main. (1) `spec/v2.py:285-288` checks `verified` but not `by: llm` (decision 20); comment at 270
+  stale. (2) `harvest/facts.py:37-41` `fq_call_form`: with `--resolve` the qualname replaces the
+  called name (`jwt.decode` -> `PyJWT.decode`; checked: `verify/spec.py` `_call_matches_symbol`
+  then misses `jwt.decode(...)`); asked to put the qualname in `v_dyn.library_reach_function`.
+  (3) one-part fallbacks `emit_legacy.py:62`. (4) v2-align handoff stale (P10, counts). Nits:
+  `unverified` typos not checked against `LLM_FIELDS`; raw pydantic errors on old v2 drafts; P11 not
+  in v2 Provenance (acknowledged); `judge.py:84-86` silent fallback. P4/P5/P8 match the decisions
+  (P8 exactly two parts; our code-pass is the lenient one, noted in the code-pass handoff).
+- **Ours, from the trial merges:** recorded in `handoff/2026-10-07-code-pass.md` (on
+  `claude/code-pass`), "Merge notes from the trial merges".
+
 ## Next steps (when picked up)
+0. (2026-10-12) Wait for her fixes on #26 / #39, re-check with `git range-diff`, approve. Then #32
+   re-check, #40 review, #29 re-check (four blockers fixed in `a5e0a5f`).
 1. Draft the four PR comments (as Jawed, unposted) and one short message to Cathrine: the order
    above, and the P10 / P7 reversal (the handoff text she has is out of date).
 2. Decide on our side, for #33: sanitize the note before `build/prompt.py` shows it to the app
