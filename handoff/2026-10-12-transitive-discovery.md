@@ -1,0 +1,67 @@
+---
+topic: finding real one-hop transitive cases (app -> M -> vulnerable L) with dependency trees, deps.dev and Syft SBOMs (#23)
+status: in-progress
+owner: claude (with Cathrine)
+created: 2026-10-12
+branch: claude/transitive-discovery
+---
+
+## Goal
+Issue #23 (and the transitive side of #5): a systematic way to find real applications that reach
+a vulnerable library L through exactly one intermediate package M. Jawed's discovery for #5
+(`wiki/raw/py-reach/s3a-2026-09-30/` on `claude/real-app-poc`: bump-first commit search, clone,
+grep, py-reach) found 5 apps, all with L as a DIRECT dependency; bump-first cannot see transitive
+cases because the app's manifest never names L.
+
+## Proposed method (agreed to try, not yet posted)
+1. L: eligible CVEs with sink and affected range (the harvester).
+2. M: packages depending on a vulnerable L version (deps.dev: `:dependents` gives counts only;
+   `:dependencies` gives the resolved tree with DIRECT/INDIRECT per node) whose OWN code calls
+   L's sink (GitHub code search for the sink, then read the call).
+3. P: projects depending on M that do not import L (GitHub code search in requirements /
+   pyproject; deps.dev for apps on PyPI).
+4. The vulnerable moment: the commit where P's lock resolves L to a vulnerable version.
+5. SBOM with Syft on an INSTALLED environment (not the manifest), cross-checked with deps.dev;
+   Grype or OSV to match the CVE.
+6. Reachability through M: py-reach.
+7. Record each case; it becomes a v2 seed (`consumer: provided`, `transitive: true`, `reach_via`).
+
+## Current state: pilot on ply (CVE-2025-56005), 2026-10-12
+- deps.dev dependents of the vulnerable versions: ply 3.11: 2054 (519 direct, 1556 indirect);
+  PyYAML 5.3.1: 798 (650/149); torch 2.3.0: 115 (105/12); gitpython 3.1.24: 30 (25/5).
+- Step 2: GitHub code search `picklefile yacc` -> 110 repos; ~half are vendored copies of ply's
+  `yacc.py` or Firefox's WebIDL parser; 8 real packages call `yacc.yacc(picklefile=...)`
+  (`candidates_M.json`). On deps.dev: **abjad 3.31.0 -> DIRECT ply 3.11**, 7 direct + 1 indirect
+  dependents; prancer-basic -> ply 3.10 (0 dependents); ieml, tm, mappa have no ply; babybib and
+  prancer's HCL parser vendor ply. In every case `picklefile` is the package's own cache file.
+- Step 3: 83 GitHub projects declare abjad (`abjad_dependents.json`). Cloned 7; none imports ply.
+- **Case found: `mmilunicmobile/peddie-hacks-2024` @ 1a99e9f** (FastAPI backend):
+  `requirements.txt` (a pip freeze) pins abjad==3.19 and ply==3.11; `GET /api/set/image/?q=`
+  builds a rhythm string and calls `abjad.Voice(rhythmString)` (backend/app.py:185); abjad 3.19's
+  parser calls `ply.yacc.yacc(..., picklefile=self.pickle_path)` (abjad/parsers/base.py:71),
+  a `.pkl` in abjad's configuration directory. The app imports ply nowhere.
+- Syft (anchore/syft:latest, Docker): on the installed packages it records `ply -> dependency-of
+  -> abjad`, and only abjad depends on ply (`sbom-peddie-hacks-installed.summary.json`). On the
+  source (the freeze file) it cannot tell that ply is transitive.
+- Likely label: `vulnerable_code_cannot_be_controlled_by_adversary` (the request controls the
+  music string, not the pickle file); `affected` only for a local attacker who can write the
+  user's abjad config directory.
+- **Not done:** py-reach, running the app or an exploit; the other 82 abjad dependents; a second
+  library (PyYAML 5.3.1: 149 indirect dependents); the wiki page and the #23 comment (Cathrine:
+  "wait, work on it tomorrow").
+
+## Next steps
+- Draft the wiki proposal page (method + pilot) and a #23 comment; show Cathrine before posting.
+- Run py-reach on peddie-hacks-2024 (entry: the FastAPI route) through abjad to ply.
+- Repeat steps 2-3 for PyYAML 5.3.1, looking for an `affected` transitive case.
+- Findings to keep: a pip-freeze lock hides direct vs transitive (SBOM must come from installed
+  metadata); vendored copies of L are invisible to SBOMs.
+
+## Gotchas / do not repeat
+- GitHub code search is rate limited (about 10 queries a minute): sleep between queries.
+- deps.dev `:dependents` returns counts, not names; the list needs another source.
+- Install untrusted apps only in a container (`--no-deps -r requirements.txt --target`).
+
+## Relevant wiki pages and files
+- `wiki/raw/2026-10-12-transitive-pilot-ply/` (this branch); issue #23, #5
+- Jawed: `handoff/2026-10-01-real-app-poc-step.md`, `wiki/raw/py-reach/s3a-2026-09-30/` on `claude/real-app-poc`
