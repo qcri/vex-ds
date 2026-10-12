@@ -159,11 +159,12 @@ def _purl_pkg_name(purl: str) -> str:
 
 def _weakness_labels(cwes: list[str]) -> dict:
     """{"weaknesses": [...], "weakness_catalog": {...}} for the sample's cve block.
-    Empty if the catalogue file is missing, so an old checkout still writes samples."""
+    The catalogue ships with the package; a missing one is a broken install, so
+    it raises instead of writing samples without labels."""
     try:
         lab = cwe_labels(cwes)
-    except FileNotFoundError:
-        return {}
+    except FileNotFoundError as e:
+        raise RuntimeError(f"{e.filename} is missing: rebuild it with `vexds seed import-cwe`") from e
     return {"weaknesses": lab["weaknesses"], "weakness_catalog": lab["catalog"]}
 
 

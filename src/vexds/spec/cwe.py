@@ -26,8 +26,10 @@ from pathlib import Path
 from ..paths import RESOURCES
 
 CATALOG = RESOURCES / "cwe_catalog.json"
-CWE_URL = "https://cwe.mitre.org/data/xml/cwec_latest.xml.zip"
-CAPEC_URL = "https://capec.mitre.org/data/xml/capec_latest.xml"
+# Versioned releases, so a rebuild reproduces the committed catalogue; pass the
+# `_latest` URLs (or newer versions) explicitly to move to a new release.
+CWE_URL = "https://cwe.mitre.org/data/xml/cwec_v4.20.xml.zip"
+CAPEC_URL = "https://capec.mitre.org/data/xml/capec_v3.9.xml"
 _CWE_NS = "{http://cwe.mitre.org/cwe-7}"
 _CAPEC_NS = "{http://capec.mitre.org/capec-3}"
 
@@ -84,6 +86,13 @@ def catalog() -> dict:
     return json.loads(CATALOG.read_text())
 
 
+def normalize(cwe: str) -> str:
+    """'cwe-78', '78', ' CWE-78 ' -> 'CWE-78'; anything else is returned stripped."""
+    c = cwe.strip()
+    num = c[4:] if c[:4].upper() == "CWE-" else c
+    return f"CWE-{int(num)}" if num.isdigit() else c
+
+
 def labels(cwes: list[str]) -> dict:
     """The MITRE labels for a seed's CWEs, as written into samples.
 
@@ -94,9 +103,9 @@ def labels(cwes: list[str]) -> dict:
     """
     cat = catalog()
     out = []
-    for c in cwes:
+    for c in (normalize(c) for c in cwes):
         e = cat["cwe"].get(c)
-        out.append({"id": c, **({k: e[k] for k in ("name", "consequences", "capec")} if e else {})})
+        out.append({"id": c, **({k: e[k] for k in ("name", "status", "consequences", "capec")} if e else {})})
     src = cat["source"]
     return {"catalog": {"cwe": src["cwe"]["version"], "capec": src["capec"]["version"]},
             "weaknesses": out}

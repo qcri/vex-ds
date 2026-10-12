@@ -190,15 +190,18 @@ def weakness_line(cwes: list[str]) -> str:
     'CWE-918 Server-Side Request Forgery (SSRF); attack patterns: CAPEC-664 Server
     Side Request Forgery'. Replaces the hand-written exploit kind/effect (#19)."""
     from vexds.harvest.classify import GENERIC_CWES
-    from vexds.spec.cwe import labels
+    from vexds.spec.cwe import labels, normalize
+    cwes = [normalize(c) for c in cwes]
     # A catch-all CWE (CWE-20 lists 51 attack patterns, from buffer overflows to
-    # SSI injection) only misleads when a specific one is also given.
+    # SSI injection) only misleads when a specific one is also given; alone, it is
+    # named without attack patterns, since its first three are arbitrary.
     specific = [c for c in cwes if c not in GENERIC_CWES]
     parts = []
     for w in labels(specific or cwes)["weaknesses"]:
-        if "name" not in w:
-            continue                                   # a CWE category, not a weakness
-        caps = ", ".join(f"{c['id']} {c['name']}" for c in w["capec"][:3])
+        if "name" not in w or w.get("status") == "Deprecated":
+            continue                    # a CWE category, or a retired entry
+        caps = "" if w["id"] in GENERIC_CWES else ", ".join(
+            f"{c['id']} {c['name']}" for c in w["capec"][:3])
         parts.append(f"{w['id']} {w['name']}" + (f"; attack patterns: {caps}" if caps else ""))
     return " | ".join(parts) or ", ".join(cwes)
 

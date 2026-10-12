@@ -70,3 +70,16 @@ validate labels nothing reads.
   checks the Weakness line.
 - `build/writer.py` and `store/db.py`: kept #33's `poc.py` script record and dropped
   `expected_effect`, as before.
+
+## Update, 2026-10-12: Jawed's review notes on #26 (`handoff/2026-10-11-review-cathrine-prs.md`)
+
+- Blocking, done: unit tests for `weakness_line` (catch-all filter, 3-CAPEC cap, unknown and
+  category CWEs, deprecated entries, id normalisation); the two contradictory `wiki/log.md`
+  entries merged into one; a decision page (`wiki/decisions/2026-10-01-mitre-weakness-labels.md`);
+  the PR description updated (2026-10-11).
+- Should-fix, done: versioned MITRE URLs as defaults; CWE ids normalised; deprecated entries and
+  categories skipped in the prompt; a catch-all CWE alone gets no attack patterns; a missing
+  catalogue raises; `status` added to the sample's weakness entries.
+- Not done: ranking CAPEC patterns by relevance; the catalogue size (432 KB) and up to 51 CAPECs
+  per weakness in a sample.
+- At merge: archive this handoff.

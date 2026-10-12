@@ -55,3 +55,51 @@ def test_labels_carry_the_catalogue_version_and_keep_unknown_ids():
 def test_samples_get_the_labels_next_to_the_cwe_list():
     out = _weakness_labels(["CWE-502"])
     assert out["weaknesses"][0]["id"] == "CWE-502" and "weakness_catalog" in out
+
+
+# ------------------------------------------------------------------ the Weakness line (#26 review)
+
+def test_weakness_line_names_the_cwe_and_up_to_three_attack_patterns():
+    from vexds.build.prompt import weakness_line
+    line = weakness_line(["CWE-78"])
+    assert line.startswith("CWE-78 Improper Neutralization of Special Elements used in an OS Command")
+    assert line.count("CAPEC-") == 3
+
+
+def test_weakness_line_drops_a_catch_all_when_a_specific_cwe_is_given():
+    from vexds.build.prompt import weakness_line
+    assert weakness_line(["CWE-20", "CWE-502"]) == weakness_line(["CWE-502"])
+    alone = weakness_line(["CWE-20"])                  # alone: named, no arbitrary attack patterns
+    assert alone == "CWE-20 Improper Input Validation"
+
+
+def test_weakness_line_falls_back_to_the_ids_and_skips_categories_and_retired_entries():
+    from vexds.build.prompt import weakness_line
+    from vexds.spec.cwe import catalog
+    assert weakness_line(["CWE-99999"]) == "CWE-99999"            # not in the catalogue
+    assert weakness_line(["CWE-1035"]) == "CWE-1035"              # a category, not a weakness
+    retired = next(k for k, v in catalog()["cwe"].items() if v["status"] == "Deprecated")
+    assert weakness_line([retired]) == retired
+
+
+def test_cwe_ids_are_normalised():
+    from vexds.build.prompt import weakness_line
+    from vexds.spec.cwe import labels, normalize
+    assert [normalize(c) for c in ("cwe-78", "78", " CWE-78 ", "NVD-CWE-Other")] == \
+        ["CWE-78", "CWE-78", "CWE-78", "NVD-CWE-Other"]
+    assert weakness_line(["cwe-78"]) == weakness_line(["CWE-78"])
+    assert labels(["78"])["weaknesses"][0]["name"].startswith("Improper Neutralization")
+
+
+def test_a_missing_catalogue_fails_loudly(monkeypatch, tmp_path):
+    import pytest
+    from vexds.build import writer
+    from vexds.spec import cwe
+
+    cwe.catalog.cache_clear()
+    monkeypatch.setattr(cwe, "CATALOG", tmp_path / "nope.json")
+    try:
+        with pytest.raises(RuntimeError, match="vexds seed import-cwe"):
+            writer._weakness_labels(["CWE-78"])
+    finally:
+        cwe.catalog.cache_clear()
