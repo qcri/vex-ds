@@ -138,7 +138,9 @@ def build(h: Harvest) -> dict:
                 "fq_call": fq,
                 "safe_alternatives": safe,
                 **({"safe_alternatives_note": _auto(
-                    f"LLM ({h.safe_alt['model']}) from the fix ({', '.join(h.safe_alt['fix_sources'])})",
+                    f"LLM ({h.safe_alt['model']}"
+                    + (", same model as SYNTH" if h.safe_alt.get("same_model_as_synth") else "")
+                    + f") from the fix ({', '.join(h.safe_alt['fix_sources'])})",
                     sa_note)} if sa_note else {}),
             },
             "exploit": {

@@ -65,8 +65,14 @@ class Changed:
 
 
 def _split_by_file(patch: str) -> list[tuple[str, str]]:
+    """(path, text) per file. In a commit's `.patch`, the text before the first
+    `diff --git` is the mail header and the commit message: authored by whoever
+    wrote the commit, never code, so it is dropped (a message line `+++ b/x.py`
+    would otherwise pass as a file). A release diff has no `diff --git` lines and
+    is kept whole."""
     out = []
-    for part in re.split(r"(?m)^diff --git .*$", patch):
+    parts = re.split(r"(?m)^diff --git .*$", patch)
+    for part in (parts[1:] if len(parts) > 1 else parts):
         fm = _FILE.search(part)
         if fm:
             out.append((fm.group(1), part))

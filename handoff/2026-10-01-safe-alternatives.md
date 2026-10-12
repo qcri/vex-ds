@@ -79,3 +79,25 @@ Passing the note to SYNTH's prompt (#18 last task), the critic (#17).
   SYNTH's prompt"). Nothing left to do in this PR for it.
 - Still to do: `--safe-alt` in the CLI's up-front `require_docker()` check once PR #32 is merged;
   run `--safe-alt` on the harvester's own Sonnet deployment (code on `claude/v2-align`).
+
+## Update, 2026-10-12: Jawed's review of #29 (his agents' notes, `handoff/2026-10-11-review-cathrine-prs.md` on `claude/align-with-cathrine`)
+
+All four blockers were reproduced on this branch before fixing:
+1. **"Verified" meant "exists".** `_check("os.system")` and `subprocess.call` came back verified.
+   Now: refused if it is the c.api itself or a known dangerous call (`DANGEROUS`); stdlib names only
+   from `STDLIB_ALLOWED`; package names only with `--resolve` and inside the package. The model says
+   `drop_in` per alternative, and only checked drop-ins replace the class default (the mutator swaps
+   the call's name and keeps its arguments).
+2. **Prompt injection.** The commit message reached the prompt and a fence line survived. Now:
+   `fixcommit._split_by_file` drops the text before the first `diff --git`; each diff is fenced with
+   a tag derived from its own hash; the system prompt says the diff is untrusted data; the note is
+   stripped of control and format characters and capped at 400 characters.
+3. **Host imports.** `_stdlib_callable("this.s")` imported `this`. Now only allowlisted modules are
+   imported; other stdlib names are refused unimported.
+4. **No key.** A missing key or an API error no longer stops the harvest: `safe_alt.error` and a gap
+   are recorded, the class default stays.
+
+Also: `--no-cache` bypasses the safe-alt cache; the note's provenance records `prompt_id`/`version`
+and `same_model_as_synth`. Not done: temperature (P13), size caps in `release_diff` and `sources._get`.
+Live (2026-10-12, shared Opus): PyYAML -> `yaml.safe_load` (drop-in), monai -> `torch.load` refused as
+dangerous, banks -> `SandboxedEnvironment` (drop-in); unchecked without `--resolve`, default kept.

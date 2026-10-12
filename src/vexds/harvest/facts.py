@@ -277,8 +277,14 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         fixed = m.fixed or (m.fixed_versions[0] if m.fixed_versions else None)
         sa = suggest(vuln_id=m.vuln_id, library=m.pypi_name, version=m.last_affected,
                      fixed_version=fixed, c_api=top.name if top else None, cwe=m.cwe_ids,
-                     fixes=gather_fix(m, m.last_affected, fixed), resolve=resolve)
-        checked = [a["name"] for a in (sa or {}).get("alternatives", []) if a["verified"]]
+                     fixes=gather_fix(m, m.last_affected, fixed), resolve=resolve,
+                     use_cache=use_cache)
+        if sa and sa.get("error"):
+            gaps.append(f"--safe-alt did not run: {sa['error']}")
+        # The mutator swaps the call's name and keeps its arguments, so only a
+        # checked drop-in may replace the class default.
+        checked = [a["name"] for a in (sa or {}).get("alternatives", [])
+                   if a["verified"] is True and a.get("drop_in") is True]
         if checked:
             safe, safe_from = checked, f"LLM, from the fix ({', '.join(sa['fix_sources'])})"
 
