@@ -27,6 +27,13 @@ a payload and a canary path described a pipeline that no longer exists.
 
 A seed directory that still has a `poc.yaml` fails to load, with a message.
 
+**An annotated example** of a complete, buildable v2 seed is `tests/fixtures/seeds_v2/ply-cve-2025-56005/`
+(four commented files; copy it to write a seed by hand). `tests/unit/test_seed_v2_example.py`
+keeps it valid and checks it against the paper seed its sink and verifier settings come from.
+Writing it found one gap: an `[llm]` list that is correctly empty (ply has no safe callable) could
+never count as checked. An empty list now counts as set when its provenance says `verified: true`;
+`None` and `""` still count as unset.
+
 ## In the harvester
 
 - `emit_v2` writes four files, with `app.launch` set to the default (HTTP, port 8000) and no

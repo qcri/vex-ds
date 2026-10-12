@@ -180,3 +180,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-05] decision | schema v2 aligned with the SYNTH and V_dyn rework | claude
 - Added decisions/2026-10-05-schema-v2-alignment (P4 no poc.yaml and `app.launch`, P5 no canary, P7 optional `sink_recipe`, P8 two-part `fq_call`); updated index.
+
+## [2026-10-12] decision | an annotated example v2 seed (ply) | claude
+- Added tests/fixtures/seeds_v2/ply-cve-2025-56005 (four commented files, buildable) and its test; schema v2 now accepts a checked empty `[llm]` list. Updated decisions/2026-10-05-schema-v2-alignment.

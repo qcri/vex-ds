@@ -105,12 +105,15 @@ class _File(_Strict):
 
     @model_validator(mode="after")
     def _llm_fields_accounted(self):
-        # An [llm] field that is empty, or present but not execution-verified,
-        # must be declared in `unverified`; a verified one must not be.
+        # An [llm] field that is unset, or present but not execution-verified,
+        # must be declared in `unverified`; a verified one must not be. An empty
+        # list counts as set when its provenance says it was checked: "there is
+        # none" is an answer (ply has no safe callable).
         for f in self.LLM_FIELDS:
             val = self.field_value(f)
             p = self.provenance.get(f)
-            ok = val not in (None, "", []) and p is not None and p.verified
+            verified = p is not None and p.verified
+            ok = verified and val not in (None, "")
             if not ok and f not in self.unverified:
                 raise ValueError(f"[llm] field {f!r} is unset or unverified but not listed in `unverified`")
             if ok and f in self.unverified:
