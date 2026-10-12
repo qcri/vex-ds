@@ -27,9 +27,14 @@ a payload and a canary path described a pipeline that no longer exists.
 
 A seed directory that still has a `poc.yaml` fails to load, with a message.
 
-**An annotated example** of a complete, buildable v2 seed is `tests/fixtures/seeds_v2/ply-cve-2025-56005/`
-(four commented files; copy it to write a seed by hand). `tests/unit/test_seed_v2_example.py`
-keeps it valid and checks it against the paper seed its sink and verifier settings come from.
+**A reference seed:** `tests/fixtures/seeds_v2/ply-cve-2025-56005/` is a complete, buildable v2
+seed, every field commented: what the harvester should produce for that CVE once every field is
+right. Seeds are made by the harvester (Cathrine, 2026-10-12), so this is the target its output
+is measured against, not a template to fill in. `tests/unit/test_seed_v2_example.py` keeps it
+valid, checks its sink and verifier settings against the paper seed they come from, and (a `slow`
+test) compares it with the harvester's live draft: the facts must match; the 8 fields where the
+draft still differs (the function pick, the verifier engine and mode, the port and path) are listed
+as `KNOWN_GAPS`, and the test fails when one of them gets fixed, so the list stays honest.
 Writing it found one gap: an `[llm]` list that is correctly empty (ply has no safe callable) could
 never count as checked. An empty list now counts as set when its provenance says `verified: true`;
 `None` and `""` still count as unset.

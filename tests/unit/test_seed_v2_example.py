@@ -51,3 +51,52 @@ def test_an_empty_list_counts_as_set_only_when_checked():
         SeedFile(**doc)
     doc["unverified"] = ["sink.safe_alternatives"]
     SeedFile(**doc)                                            # unchecked and declared so
+
+
+# ------------------------------------------------------------------ the harvester against the reference
+
+# Fields where the harvester's draft for ply does not match the reference yet, and why.
+# When the harvester gets one right, the test fails and asks for it to be removed here.
+KNOWN_GAPS = {
+    ("seed", "sink.fq_call"): "the ranker picks the raw sink pickle.loads, not the library's yacc.yacc",
+    ("seed", "sink.module"): "follows from the fq_call pick",
+    ("seed", "sink.safe_alternatives"): "class default (json.loads, yaml.safe_load); ply has none",
+    ("verification", "v_dyn.library_reach_function"): "follows from the fq_call pick",
+    ("verification", "v_stat.engine"): "harvester default codeql; the paper seed ran semgrep",
+    ("verification", "v_stat.mode"): "harvester sets advisory for deserialization; the paper seed ran hard",
+    ("synth", "app.launch.http.port"): "harvester default 8000; ports are assigned per seed (P4, open)",
+    ("synth", "app.launch.http.path"): "harvester default /; the paper app serves /load",
+}
+# Fields that must match exactly.
+MUST_MATCH = [
+    ("seed", "library.purl"), ("seed", "library.affected_version"), ("seed", "advisory.id"),
+    ("seed", "advisory.cwe"), ("seed", "advisory.disclosed"), ("seed", "advisory.disclosed_by"),
+    ("seed", "category"), ("synth", "transitive"), ("synth", "consumer"),
+    ("synth", "app.launch.transport"), ("verification", "v_dyn.witness"),
+]
+
+
+def _get(doc, dotted):
+    for part in dotted.split("."):
+        doc = doc.get(part) if isinstance(doc, dict) else None
+    return doc
+
+
+@pytest.mark.slow
+def test_the_harvester_draft_against_the_reference():
+    """Live: harvest CVE-2025-56005 (advisories over the network) and compare."""
+    from vexds.harvest import emit_v2
+    from vexds.harvest.facts import harvest
+
+    h = harvest("CVE-2025-56005")
+    if h.disposition == "not_buildable" or any("could not be reached" in g for g in h.gaps):
+        pytest.skip(f"advisory sources unavailable: {h.gaps}")
+    draft = {k: yaml.safe_load(yaml.safe_dump(v)) for k, v in emit_v2.build(h).items()}
+    ref = {n: yaml.safe_load((EXAMPLE / f"{n}.yaml").read_text()) for n in FILES}
+
+    for f, field in MUST_MATCH:
+        assert _get(draft[f], field) == _get(ref[f], field), f"{f}.yaml {field}"
+    assert set(ref["seed"]["advisory"]["dates"]) <= set(draft["seed"]["advisory"]["dates"])
+    fixed = [f"{f}.yaml {field}" for (f, field) in KNOWN_GAPS
+             if _get(draft[f], field) == _get(ref[f], field)]
+    assert not fixed, f"the harvester now gets these right; remove them from KNOWN_GAPS: {fixed}"
