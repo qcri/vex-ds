@@ -51,17 +51,23 @@ today's transformers (`build/mutate.py` `_apply_*`); the discussion is on #16 (s
   checks in V_spec / V_dyn, the strip-target search for VCNP.
 - `build/mutate.py`'s registry and the profile file are Cathrine's until her profiles PR merges.
 
-## Table 0: the mutation per profile (the #16 table, with the forms chosen 2026-10-12)
+## Table 0: the mutation per profile (forms chosen 2026-10-12)
 
-| Profile | Paper seeds | CNP: is the package installed? | VCNP: is the vulnerable code installed? | VCNIEP: can the app reach it? | VCCA: does attacker data reach it? | IMAE: is the data neutralised first? |
+| Profile | Paper seeds | CNP | VCNP | VCNIEP | VCCA | IMAE |
 |---|---|---|---|---|---|---|
-| `sanitizable_input` | terminal-controller, utcp-cli (CWE-78); pyjwt (CWE-918, chosen per seed) | library kept in the manifest and lock, uninstalled from the image; the app guards its import | T1 strip of the vulnerable code from the installed library, version unchanged; target from the PoC's call stack / the fix diff; none when the fix only adds or replaces code (all 3 today) | dead guard (names bound in `else`) or dead function (never called; the route uses a stub) | a benign literal from the seed field `vcca_constant` (harvester LLM) | a check per CWE pattern (command allowlist, URL allowlist, quoting outside the string), values from the seed field `imae_allowlist` (harvester LLM); SYNTH told the allowlist |
-| `unsafe_parser` | banks, giskard-agents, ai-prompter (CWE-1336); monai, ply, snorkel, pyyaml (CWE-502) | same | same: ply now; pyyaml and monai after #34; banks, giskard-agents, ai-prompter, snorkel none | same | a literal; for sinks that take a file path (ply, monai, snorkel), a benign file shipped with the app, built at build time | none: no sound input filter (YAML `SafeLoader` pre-check: to test) |
+| `sanitizable_input` | terminal-controller, utcp-cli, pyjwt | uninstall from the image, keep in the manifest | strip | dead guard or dead function | constant from the seed | allowlist check from the seed |
+| `unsafe_parser` | banks, giskard-agents, ai-prompter, monai, ply, snorkel, pyyaml | uninstall from the image, keep in the manifest | strip | dead guard or dead function | constant or shipped file from the seed | none for now |
 
-The two profiles now differ in two cells only (VCCA's shipped file, which follows the sink's shape;
-IMAE). Changes from the table posted on #16 on 2026-10-11: CNP keeps the manifest; VCNP is T1 with an
-automatic target; VCNIEP loses the safe-API swap and the unimported module; VCCA and IMAE values come
-from seed fields.
+- **CNP:** the library stays in `requirements.txt` and the lock, is removed from the image; the app
+  guards its import ([[mutation-cnp]]).
+- **VCNP:** the vulnerable code is stripped from the installed library, version unchanged
+  ([[mutation-vcnp]]).
+- **VCNIEP:** the call sits under `if False:` (names bound in `else`), or in a function nothing calls
+  ([[mutation-vcniep]]).
+- **VCCA:** a benign value from the seed field `vcca_constant`; a shipped file when the sink takes a
+  path ([[mutation-vcca]]).
+- **IMAE:** a check before the call, its pattern from the CWE, its values from the seed field
+  `imae_allowlist` ([[mutation-imae]]).
 
 ## Table 1: which form works for which paper seed
 ✓ expected to work · ◐ after the parent is fixed (#34) · ✗ not possible (reason on the page) ·
