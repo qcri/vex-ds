@@ -1314,7 +1314,89 @@ async `execute_command` was entered only to create a coroutine. It is decisive b
 so a stronger signal is worth designing (e.g. coverage of the dangerous line, or the app audit
 seeing the expected primitive: a spawn, an unpickle, a template render of attacker data).
 
-## Merge order and status (updated 2026-10-05 after Cathrine's reply)
+## Flow and status (updated 2026-10-12)
+Replaces the 10-05 merge order below (kept for history). Built from GitHub, every handoff (pushed
+and local) and the branches. ✓ done · ◐ in progress · ○ not started · ⛔ blocked.
+
+```
+STEP 1  ✓ PR #25 rq1 fix ........................... hers · merged 10-04 (e578418)
+   │
+STEP 2  ✓ PR #27 harvester ......................... hers · merged 10-05 (05e1120); review points 5-7 -> issue #30 (open)
+   │
+STEP 3  ✓ transitive live run, 3 seeds ............. ours · 10-04, 1/3 admitted
+   └─ low -> P7 + P10 revised 10-04; code = decision 20, shipped in #33
+   │
+STEP 4  ✓ #33 synth-targets ........................ ours · merged 10-11 (016fb31), Mohannad approved 10-11
+   ├─ 4a ○ #35 re-lock the banks fixture without litellm, un-skip its Docker test ... ours
+   │       (checked 10-12: the CVE is banks' unsandboxed jinja2 Environment, litellm is only
+   │        banks' optional [all] extra and never on the exploit path; prove it after re-lock:
+   │        fires on banks 2.4.1, does not fire on 2.4.2)
+   ├─ 4b ○ #36 Ni et al. oracles page ............... ours (Jawed)
+   └─ 4c ○ real-app-poc rebase on main (36 behind, 2 commits unpushed) ... ours
+   │
+STEP 5  ◐ her schema PR = claude/v2-align (P4/P5/P7/P8) ... hers · held since 10-05, 72 behind main
+   │
+STEP 6  #26 / #29 ................................... hers
+   ├─ 6a ✓ #26 rebased on main, MITRE line ported into prompt.py (22 PoC goldens, 1 line each)
+   ├─ 6b ✓ #29 rebased on main; only the spec/models.py comment changed
+   ├─ 6c ✓ our review, 2 rounds (read-only agents, 10-11 / 10-12): #26 approve with changes, #29 request changes
+   ├─ 6d ○ POST the #26 / #29 comments ............ ours · not drafted; she has never received the findings
+   ├─ 6e ⛔ her before-merge fixes ................. blocked by 6d (list: handoff/2026-10-11-review-cathrine-prs.md)
+   └─ 6f ○ merge #26, then #29 last
+   │
+STEP 6' #31 / #32 .................................. hers
+   ├─ ✓ our comments 10-11 · ✓ her fixes pushed 10-11
+   └─ ○ our re-check, then merge (#31 now; #32 before #26)
+   │
+STEP 7  ○ our #24 (issue 9) + P14 (her date fields) ... ours · conflicts with main, untouched since 10-04
+   │
+STEP 8  ◐ our code pass, claude/code-pass .......... ours · LOCAL ONLY, paused 10-07, 16 ahead / 2 behind main
+   ├─ ✓ A P8 + CodeQL head fix · B P5 · D P11 + P13 · F2 · F3
+   ├─ ○ C fixed-version check (#34) ............... now a GATE before any rebuild: 4 affected parents
+   │       do not test their CVE (pyyaml: yaml.Loader not FullLoader; pyjwt: http PoC, CVE is
+   │       file/ftp/data; monai: algo_from_pickle belongs to another advisory; utcp-cli: app never
+   │       calls the library). Rebuild pyyaml, pyjwt, utcp-cli; re-key monai.
+   ├─ ◐ PoC faithfulness (replaces F1): wiki/suggestions/poc-faithfulness.md partial; enforcement undecided
+   ├─ ⛔ F: P1 rest, P9, strict loading ............ after #26 merges
+   ├─ ○ clean safe_alternatives_note in build/prompt.py (cap, control chars, framed as data)
+   └─ ○ merge main, make test-slow on fresh images + live seeds, push, open the PR
+   │
+STEP 9  mutation rework (replaces "#13 split -> #16 profiles -> F08")
+   ├─ 9a ✓ CISA justification definitions agreed on #16 (10-11); page written by Cathrine
+   │       (wiki/decisions/2026-10-11-justification-definitions.md on claude/mutation-profiles)
+   ├─ 9b ✓ CWE-1336 for banks / giskard-agents / ai-prompter; IMAE none for unsafe_parser
+   │       (Mohannad 10-12: a SafeLoader pre-check then load might be IMAE; to test)
+   ├─ 9c ◐ her profiles branch claude/mutation-profiles (8a3fe17) ... hers · no PR yet
+   ├─ 9d ○ CWE-1336 switch in seeds / code ........ who does what still open
+   ├─ 9e ○ ANSWER MOHANNAD on #16 (10-12 07:43) ... ours. His order:
+   │       1 fix swap / dead guard / constant  2 benign-response check decisive for not_affected
+   │       3 fixed-version gate (#34)  4 then relabel (#38) and strip where a whole unit can go
+   ├─ 9f ◐ claude/mutation-transforms (LOCAL) ...... ours · verified feasibility per seed (10-12):
+   │       swap works 2/10, dead guard crashes 7/10, VCNP strip 1/10 (ply; others = the fix or
+   │       remove the feature); decision A/B (one form per cell vs every applicable form) open
+   ├─ 9g ○ relabel the swap as VCNIEP (#38 part 1) ... hers
+   ├─ 9h ○ mutant images -> CNP image (#11), VCNP strip (#38 part 2) ... ours
+   ├─ 9i ○ new forms (VCNIEP never imported, VCCA shipped file), CWE-918 allowlist ... ours, after her PR
+   └─ 9j ○ #13 split (after her PR) · 9k ○ F08
+   │
+STEP 10 ⛔ 3-seed rebuild -> sample.json format page -> paper numbers
+          blocked by 6f, step 8 (incl. #34), 9d / 9e, and the seed fixes (#10: ai-prompter has
+          no CVE record, AIKIDO-2026-10478; monai re-key)
+```
+
+**Where each part is written**
+
+| What | File | Pushed? |
+|---|---|---|
+| This flow, P1-P18 | `handoff/2026-10-01-align-with-cathrine.md` (this file) | yes |
+| Review of #26 / #29 / #31 / #32, who fixes what | `handoff/2026-10-11-review-cathrine-prs.md` | yes |
+| Mutation definitions, gaps, Q1-Q6 | `handoff/2026-10-11-mutation-justifications.md` | yes |
+| Code pass phases A-F | `handoff/2026-10-07-code-pass.md` on `claude/code-pass` | no (local) |
+| New transforms, verified feasibility per seed | `handoff/2026-10-12-mutation-transforms.md` on `claude/mutation-transforms` | no (local) |
+| Her profiles, definitions page, fixed-version check, VCNP experiment | `handoff/2026-10-05-mutation-profiles.md` and wiki pages on `claude/mutation-profiles` | yes (hers) |
+| Live decisions | GitHub #16, #34, #38 and the PR threads | yes |
+
+## Merge order and status (2026-10-05, superseded by the flow above)
 
 **Cathrine's reply (2026-10-04, team chat).** Agreed: P4, P5, P7 (optional now; generating and
 run-checking recipes after #28), P8 (refined: the head is the module people import from, e.g.
