@@ -15,7 +15,9 @@ agents' report; I did not re-check the line numbers myself.** What each agent ra
 only read is stated per PR.
 
 ## Current state
-- Nothing has been posted or approved on any of the four PRs. No comment to Cathrine has been sent.
+- Comments posted on #31 and #32 (she pushed fixes 2026-10-11, not re-checked). **Nothing posted on
+  #26 or #29 yet**; second review results and the who-fixes-what table are below. Next: draft the
+  #26 and #29 comments (her "before merge" rows only), show Jawed, then post.
 - PR #33 merged into `main` on 2026-10-11 (`016fb31`).
 - Jawed told Cathrine about the P10 / P7 reversal himself (2026-10-11). The revised review handoff
   (`7be8ec5`, `f8845e4`) is pushed with this file.
@@ -150,6 +152,51 @@ disagrees with the handoff (7, 189).
 Merge: `#33` conflicts only in `wiki/index.md` and `wiki/log.md` (the field is identical, one copy);
 conflicts with `v2-align` in `emit_v2.py`, `facts.py`, `tests/unit/test_harvest.py`, wiki; with #26
 in `emit_legacy.py`, `emit_v2.py`, wiki; all small and textual, the merged results were not tested.
+
+## Second review of #26 and #29 (2026-10-11, after Cathrine's rebase on `016fb31`)
+Two read-only agents again (same limits: nothing posted, no Docker, no LLM). Heads: #26 `ecc3f26`,
+#29 `dc98051`. **None of the first-round findings for #26 or #29 had been posted on GitHub** (only
+Copilot's review and her replies are there), so "not fixed" below mostly means "never received".
+Offline suite: #26 762 passed, #29 765 passed (24 deselected each). `make test-slow`: her claim, not
+re-run.
+
+**#26: approve with changes.** Rebase onto #33 correct (R1-R5 done; nothing in `verify/`, probes,
+`poc_time_limit`, `is_transitive` touched). Her claim verified: 22 PoC goldens change one line each
+(`Vulnerability class: ...` -> `Weakness: CWE-...`), no app golden changes. B1 partly (goldens pin the
+CWE-20 filter and the 3-CAPEC cap; fallbacks untested; empty `cwe` renders a bare `Weakness: `). B2
+partly (PR text current; two contradictory log entries, no note in decision 12, handoff stale). S1-S6
+untouched. New: old v2 seeds with `exploit:` fail strict validation (`spec/v2.py`, `extra="forbid"`)
+although the PR says old seeds load; conflicts with #29 in `emit_legacy.py`, `emit_v2.py`, log
+(the second to merge must delete #29's `exploit` lines in `emit_v2.py`).
+
+**#29: request changes.** Only the `spec/models.py` comment changed (S2 fixed, accurate against
+`build/prompt.py:207-211`). Probes as before: `_check` verifies `os.system`, `eval`,
+`subprocess.getoutput` and the sink itself; `_apply_remove` turned `pickle.loads(data)` into
+`os.system(data)` and `torch.load(p, map_location=...)` into `json.load(...)`; fence escape and
+`+++ b/` commit-message lines survive; a 5050-char note with ESC/RLO kept; `antigravity`,
+`idlelib.idle` would be imported; no key still fails the CVE. S1 partly (`same_model_as_synth` on the
+list, not the note). New: N1 B1+B2 now feed our app prompt and mutants via #33; N3 with `--resolve`
+an alternative can come from any dependency (`torch.load` for monai); N2 conflicts with #26 and
+#32 (`facts.py`; #32's `probe_failed` must not read as "does not exist"); N5 cache filename from an
+unchecked version string.
+
+### Who fixes what (agreed with Jawed 2026-10-11)
+| Where | Item | Who | When |
+|---|---|---|---|
+| #26 | `weakness_line` fallback test (unknown, noinfo, empty list) | Cathrine | before merge |
+| #26 | wiki: one log entry, note in decision 12, archive handoff | Cathrine | before merge |
+| #26 | v2 seeds with `exploit:`: ignore the key or fix the PR text | Cathrine | before merge |
+| #26 | S1 pinned URLs/hash, S3 warn on missing catalogue, S4 normalise ids, S5 deprecated CWEs, S6 cap CAPECs, dead `effect=` | Cathrine | follow-up issue |
+| #26 | CAPEC order (CAPEC-108 first for CWE-78) | **settled: keep** (P1 a, 10-03); only a note in the follow-up issue. The SSTI lines clean up with the 1336 move | — |
+| #26 | two V_dyn wiki pages use `cve.exploit.kind` as a probe selector | us | after merge |
+| #29 | B1 + N3 in `_check`: alt != sink, no bare name, same package roots or small stdlib allowlist, drop-in flag | Cathrine | before merge |
+| #29 | B2 untrusted framing, delimiter, drop commit message, strip control chars, cap ~400; B3 `find_spec`; B4 degrade without key | Cathrine | before merge |
+| #29 | S1, S3, S4, S5, S6, N5; rebase over #26 / #32 | Cathrine | before merge |
+| main | clean the note in `build/prompt.py` (cap, control chars, framed as data) | us | now, whatever #29 does |
+| `mutate.py` | guard in `_apply_remove` | **settled: not now**; the #16 rework rewrites the swap (to VCNIEP) and carries the requirement (mutation handoff gotcha); #29's `_check` is the gate | — |
+| #31, #32 | she pushed fixes on 2026-10-11 | us: re-check | next |
+| seeds | CWE-94 -> 1336 for banks, giskard-agents, ai-prompter | **open** (proposed: us = 6 seed files, fixture, `boundary.py`, `cwe_categories.yaml`, `run.py`, 12 goldens, after #26; her = `classify.py`, profile file) | — |
+| mutations | Q3 strip rule, Q4 CNP, Q6 VCNP gap (mutation handoff) | **open** (Jawed) | — |
 
 ## Next steps (when picked up)
 1. Draft the four PR comments (as Jawed, unposted) and one short message to Cathrine: the order
