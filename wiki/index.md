@@ -13,6 +13,12 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [2026-09-27-paper10-synth-rerun](sources/2026-09-27-paper10-synth-rerun.md) - first v4 build of the 10 paper seeds with Opus 4.6 synthesis: 84 of 117 samples, causes of the gaps
 
 ## Concepts
+- [mutations](concepts/mutations.md) - how each not_affected sample is made: shared rules (parent must test its CVE, mutant must still work, one label in CISA order), the order of the work, who does what, the per-seed and VCNP-technique tables (design 2026-10-12, not built)
+- [mutation-cnp](concepts/mutation-cnp.md) - CNP: the library stays declared in the manifest but is uninstalled from the image; the app guards its import
+- [mutation-vcnp](concepts/mutation-vcnp.md) - VCNP: T1 strip of the vulnerable code from the installed library, version unchanged; strip target from the PoC's call stack / the fix diff; ply now, pyyaml and monai after #34
+- [mutation-vcniep](concepts/mutation-vcniep.md) - VCNIEP: dead guard with the names bound in `else`, or a dead (never called) function; the safe-API swap is retired
+- [mutation-vcca](concepts/mutation-vcca.md) - VCCA: a benign literal from a harvester LLM field `vcca_constant` (a shipped file for path sinks); the vulnerable code must still run
+- [mutation-imae](concepts/mutation-imae.md) - IMAE: a check per CWE pattern, values from a harvester LLM field `imae_allowlist`; 3 of 10 seeds, none for CWE-502/1336
 - [vdyn-flow](concepts/vdyn-flow.md) - how V_dyn and the PoC work today: where the PoC comes from, the Docker hop, v_dyn() step by step, the verdict, the probe registry (§6), every config that shapes it
 
 ## Entities
