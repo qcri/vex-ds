@@ -154,8 +154,8 @@ and `uninstall_from_image`.
 State:
 - **#39 merged** (`b717b05`).
 - **#40** rebased onto main with #39 (`9eea637`), offline 828 passed, pushed. The `make test-slow`
-  run on fresh images was still going when paused (log: scratchpad `slow-40b.log`); rerun it,
-  then merge.
+  run on fresh images finished after the pause: 853 passed, 1 skipped. Ready to merge;
+  merge it first next session.
 - **#29** rebased onto the rebased #40, **local only** (branch `claude/safe-alternatives`,
   `79a5867`, worktree in the scratchpad `rb2`; remote still has the pre-rebase `975fc50`).
   Done: `safe_alt` threaded through `harvest` -> `_harvest`; the v2 `[llm]` check keeps #39's
