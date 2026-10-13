@@ -3,7 +3,7 @@ title: Exploit labels come from MITRE's CWE and CAPEC catalogues, not a hand-wri
 type: decision
 status: stable
 sources: [../../src/vexds/spec/cwe.py, ../../src/vexds/resources/cwe_catalog.json, ../../src/vexds/build/prompt.py, ../../src/vexds/build/writer.py, ../../tests/unit/test_cwe_labels.py]
-updated: 2026-10-12
+updated: 2026-10-13
 updated_by: claude
 ---
 
@@ -30,8 +30,11 @@ versioned. What a given run demonstrated is the V_dyn witness, not a label.
   `weakness_line`). CWE ids are normalised (`cwe-78`, `78` -> `CWE-78`). A catch-all CWE
   (CWE-20) is left out when a specific one is given, and named without attack patterns when it is
   alone; categories (CWE-1035) and deprecated entries are skipped.
-- Schema v2 and the harvester: the `exploit` block is gone. Old seed files still load (unknown
-  keys are ignored).
+- Schema v2 and the harvester: the `exploit` block is gone. Current-format (v1) seed files that
+  still carry `cve.exploit.kind` / `expected_effect` load as before (the model ignores unknown
+  keys). **v2 seeds do not:** v2 refuses unknown keys, so a v2 `seed.yaml` with an `exploit:` block
+  fails to load and must drop it (the reference seed in `tests/fixtures/seeds_v2/` loses it when
+  #26 and #39 are both merged).
 
 ## Limits
 

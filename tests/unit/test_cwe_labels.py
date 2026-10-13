@@ -103,3 +103,8 @@ def test_a_missing_catalogue_fails_loudly(monkeypatch, tmp_path):
             writer._weakness_labels(["CWE-78"])
     finally:
         cwe.catalog.cache_clear()
+
+
+def test_a_seed_without_cwes_gets_no_weakness_line():
+    from vexds.build.prompt import weakness_line
+    assert weakness_line([]) == ""

@@ -115,7 +115,8 @@ def import_main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="vexds seed import-cwe",
         description="Rebuild resources/cwe_catalog.json from MITRE's CWE and CAPEC catalogues "
-                    "(the latest releases by default, or local copies).")
+                    "(the versioned releases the committed file was built from by default, "
+                    "CWE 4.20 and CAPEC 3.9; pass newer URLs or local copies to update).")
     ap.add_argument("--cwe", default=CWE_URL, help=f"CWE XML or .zip, path or URL (default {CWE_URL})")
     ap.add_argument("--capec", default=CAPEC_URL, help=f"CAPEC XML, path or URL (default {CAPEC_URL})")
     ap.add_argument("--out", type=Path, default=CATALOG)

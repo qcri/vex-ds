@@ -187,6 +187,9 @@ them. They exist so a prompt change can be reviewed as a plain-text diff.
 
 - `cve.exploit.expected_effect` **stays in the prompt** as a description of the vulnerability
   class (e.g. `arbitrary_code_execution`), next to the probe's effect line (decision 9).
+  *Superseded by PR #26 (issue #19): the hand-written kind and effect are gone; the PoC prompt's
+  "Weakness:" line names the CWE from MITRE with up to three CAPEC attack patterns. See
+  [[2026-10-01-mitre-weakness-labels]].*
 - The region probe's watched directory is **`/tmp/vexds_watch/`**. The container's `/tmp` is a
   private tmpfs per run, so nothing outside the run can write there.
 

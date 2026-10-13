@@ -20,7 +20,7 @@ validate labels nothing reads.
   description was rewritten to match (two tasks still open, below).
 - Done: `vexds seed import-cwe` -> `resources/cwe_catalog.json` (CWE 4.20, CAPEC 3.9, 969
   weaknesses); samples carry `seed.cve.weaknesses` and `weakness_catalog`; `kind`/`expected_effect`
-  dropped from the seed model, samples, harness.json and the run DB (old seed files still load; the
+  dropped from the seed model, samples, harness.json and the run DB (current-format seed files still load, v2 seeds with `exploit:` do not; the
   DB column stays, NULL); the transitive SYNTH prompt names the weakness from MITRE (catch-all CWEs
   such as CWE-20 left out when a specific one is present); schema v2 drops `exploit`.
 - Copilot's 2 findings on #26 fixed (README command, log entry type). Offline suite passes;
@@ -83,3 +83,14 @@ validate labels nothing reads.
 - Not done: ranking CAPEC patterns by relevance; the catalogue size (432 KB) and up to 51 CAPECs
   per weakness in a sample.
 - At merge: archive this handoff.
+
+## Update, 2026-10-13: Jawed's review of #26
+
+Rebased onto `main` after #31 (backup, local only: `backup/cwe-labels-before-rebase-3`).
+- The decision page, log and this handoff now say: current-format seeds with `exploit` still load;
+  v2 seeds with an `exploit:` block do not (v2 refuses unknown keys). The reference seed on #39 drops
+  its block when both are merged: if #39 merges first, this PR's rebase removes it.
+- Decision 12 in `wiki/decisions/2026-09-30-synth-targets.md` carries a superseded note pointing to
+  `2026-10-01-mitre-weakness-labels`.
+- `weakness_line([])` gives "" and the PoC prompt then has no Weakness line; the `import-cwe --help`
+  text names the versioned defaults.
