@@ -100,4 +100,24 @@ All four blockers were reproduced on this branch before fixing:
 Also: `--no-cache` bypasses the safe-alt cache; the note's provenance records `prompt_id`/`version`
 and `same_model_as_synth`. Not done: temperature (P13), size caps in `release_diff` and `sources._get`.
 Live (2026-10-12, shared Opus): PyYAML -> `yaml.safe_load` (drop-in), monai -> `torch.load` refused as
-dangerous, banks -> `SandboxedEnvironment` (drop-in); unchecked without `--resolve`, default kept.
+dangerous, banks -> `SandboxedEnvironment` (marked drop-in by the model, but it is the drop-in *inside* banks, the 2.4.2 fix, not for the app's `Prompt(body).text()`); unchecked without `--resolve`, default kept.
+
+## Update, 2026-10-13: Jawed's second review of #29
+
+Rebased onto `main` after #31 (backup, local only: `backup/safe-alternatives-before-rebase-3`).
+- **Blocker fixed:** an alternative is judged by where its function is DEFINED (`defining_module`
+  and `qualname` from the resolver), not by the public module it was reached through:
+  `rich.console.os.system` (defined in `posix`) is refused as dangerous, `yaml.reader.codecs.decode`
+  as defined outside the package.
+- Should-fix done: the sink-itself check compares dotted suffixes (`Prompt.text` / `banks.Prompt.text`,
+  `decode` / `jwt.decode`) and, with `--resolve`, the resolved identity; every commit message of a
+  `format-patch` text is dropped (each mail's text up to its `---` line), so a message line
+  `diff --git` or `+++ b/x.py` cannot pass, in any commit of a multi-commit PR; the v2 provenance
+  lists refused names with their reason and unchecked ones separately, cleaned; the release-diff
+  cache name is sanitized (an advisory version `../../x` cannot leave the cache).
+- My earlier "banks -> SandboxedEnvironment (drop-in)" was wrong: it is the drop-in inside the
+  library (the 2.4.2 fix), not for the app's call (corrected above).
+- Still for a follow-up: whole sdists read into memory; once #38 retires the swap, revisit the
+  drop-in-only filter (the list then only means "safe forms to avoid" for SYNTH).
+- **When rebasing after #40:** #40 splits `harvest()` into `harvest` / `_harvest`; `safe_alt` has to
+  be passed through both, or every harvest raises NameError.

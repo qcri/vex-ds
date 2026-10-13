@@ -64,12 +64,33 @@ class Changed:
         return s
 
 
+_MAIL_START = re.compile(r"(?m)^From [0-9a-f]{40} ")
+
+
+def _without_messages(patch: str) -> str:
+    """A `git format-patch` text (a commit's or a pull request's `.patch`) without
+    its mail headers and commit messages. Each commit is a mail starting
+    `From <sha> `; its message ends at the first line that is exactly `---`, and
+    only what follows (the diffstat and the diffs) is code. Text that is not in
+    that form (a release diff) is returned unchanged."""
+    starts = [m.start() for m in _MAIL_START.finditer(patch)]
+    if not starts:
+        return patch
+    kept = []
+    for i, s in enumerate(starts):
+        mail = patch[s:starts[i + 1] if i + 1 < len(starts) else len(patch)]
+        sep = re.search(r"(?m)^---$", mail)
+        if sep:
+            kept.append(mail[sep.end():])
+    return "\n".join(kept)
+
+
 def _split_by_file(patch: str) -> list[tuple[str, str]]:
-    """(path, text) per file. In a commit's `.patch`, the text before the first
-    `diff --git` is the mail header and the commit message: authored by whoever
-    wrote the commit, never code, so it is dropped (a message line `+++ b/x.py`
-    would otherwise pass as a file). A release diff has no `diff --git` lines and
-    is kept whole."""
+    """(path, text) per file. Commit messages are authored by whoever wrote the
+    commit, never code: they are dropped first (`_without_messages`), so a message
+    line `diff --git ...` or `+++ b/x.py` cannot pass as a file, in any commit of a
+    multi-commit pull request. A release diff is kept whole."""
+    patch = _without_messages(patch)
     out = []
     parts = re.split(r"(?m)^diff --git .*$", patch)
     for part in (parts[1:] if len(parts) > 1 else parts):
@@ -174,7 +195,8 @@ def _release_py_files(name: str, version: str) -> dict[str, str]:
 def release_diff(name: str, old: str, new: str) -> str | None:
     """Unified diff of the non-test .py files between two PyPI releases (cached)."""
     import difflib
-    cf = _PATCH_CACHE / f"release-{name}-{old}-{new}.diff"
+    safe = lambda s: re.sub(r"[^A-Za-z0-9._+-]", "_", s).lstrip(".")  # noqa: E731 (names from advisories)
+    cf = _PATCH_CACHE / f"release-{safe(name)}-{safe(old)}-{safe(new)}.diff"
     if cf.exists():
         return cf.read_text(errors="replace") or None
     a, b = _release_py_files(name, old), _release_py_files(name, new)

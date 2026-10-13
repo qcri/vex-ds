@@ -161,13 +161,27 @@ def _is_dangerous(name: str) -> bool:
     return any(name == d or name.startswith(d) or bare == d for d in DANGEROUS)
 
 
+# Where `os.system` and friends really live: a name that walks through a module the
+# package happens to import (`rich.console.os.system`) resolves to one of these.
+_DANGEROUS_HOMES = ("posix", "nt", "os", "subprocess", "builtins", "pickle", "_pickle",
+                    "marshal", "shelve", "pty", "runpy", "importlib", "ctypes")
+
+
+def _same_call(a: str, b: str) -> bool:
+    """`a` and `b` name the same call written differently: one is a dotted suffix
+    of the other (`banks.Prompt.text` / `Prompt.text`, `jwt.decode` / `decode`).
+    `json.load` and `yaml.load` share only the name, so they differ."""
+    pa, pb = a.split("."), b.split(".")
+    n = min(len(pa), len(pb))
+    return pa[-n:] == pb[-n:]
+
+
 def _check(alt: dict, c_api: str | None, purl: str | None, version: str | None, resolve: bool) -> dict:
     """{name, drop_in, verified, where, reason}. `verified` is True only for a
     callable that exists and passed the policy; False when refused; None when
     it could not be checked (no `--resolve`)."""
     name, out = alt["name"], {"name": alt["name"], "drop_in": alt.get("drop_in")}
-    if c_api and (name == c_api or name.split(".")[-1] == c_api.split(".")[-1] and
-                  name.split(".")[0] == c_api.split(".")[0]):
+    if c_api and _same_call(name, c_api):
         return {**out, "verified": False, "where": None, "reason": "the vulnerable call itself"}
     if _is_dangerous(name):
         return {**out, "verified": False, "where": None, "reason": "a known dangerous call"}
@@ -183,10 +197,26 @@ def _check(alt: dict, c_api: str | None, purl: str | None, version: str | None, 
         if r.get("probe_failed"):
             return {**out, "verified": None, "where": None, "reason": "resolver probe failed"}
         roots = {x.lower() for x in r.get("roots") or []}
-        if r.get("found") and (r.get("module") or "").split(".")[0].lower() in roots:
-            return {**out, "verified": True, "where": r.get("module"), "reason": None}
-        return {**out, "verified": False, "where": None,
-                "reason": "not found in the package" if not r.get("found") else "outside the package"}
+        if not r.get("found"):
+            return {**out, "verified": False, "where": None, "reason": "not found in the package"}
+        # Judge the function by where it is DEFINED, not by the public module the
+        # name was reached through: `rich.console.os.system` resolves through
+        # `rich`, but its function lives in `posix`.
+        defining = str(r.get("defining_module") or r.get("module") or "")
+        qual = str(r.get("qualname") or "")
+        home = defining.split(".")[0].lower()
+        if home in _DANGEROUS_HOMES or _is_dangerous(f"{defining}.{qual}"):
+            return {**out, "verified": False, "where": None,
+                    "reason": f"a known dangerous call (defined in {defining})"}
+        if home not in roots:
+            return {**out, "verified": False, "where": None,
+                    "reason": f"defined outside the package (in {defining})"}
+        if c_api:
+            sink = R.resolve(purl, version, c_api)
+            if (sink.get("found") and sink.get("defining_module") == r.get("defining_module")
+                    and sink.get("qualname") == r.get("qualname")):
+                return {**out, "verified": False, "where": None, "reason": "the vulnerable call itself"}
+        return {**out, "verified": True, "where": r.get("module"), "reason": None}
     return {**out, "verified": None, "where": None, "reason": "not checked (no --resolve)"}
 
 

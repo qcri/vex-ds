@@ -80,17 +80,20 @@ def _capi_provenance(h: Harvest) -> dict:
 
 
 def _safe_provenance(h: Harvest) -> dict:
+    from .safealt import _clean as clean_text
     sa = h.safe_alt
-    unchecked = [a["name"] for a in (sa or {}).get("alternatives", []) if not a["verified"]]
+    alts = (sa or {}).get("alternatives", [])
+    refused = [f"{clean_text(a['name'])[:80]} ({clean_text(a.get('reason') or '')[:80]})"
+               for a in alts if a["verified"] is False]
+    unchecked = [clean_text(a["name"])[:80] for a in alts if a["verified"] is None]
+    named = "".join([f"; refused: {refused}" if refused else "",
+                     f"; not checked (no --resolve): {unchecked}" if unchecked else ""])
     if not sa or h.safe_alternatives_from == "class default":
         src = f"class default for {h.category}"
         if sa:
-            src += ("; the LLM read the fix but named no callable that could be checked"
-                    + (f" (unchecked: {unchecked})" if unchecked else ""))
+            src += "; the LLM read the fix but named no checked drop-in" + named
         return {"by": "auto", "source": src}
-    note = f"{h.safe_alternatives_from}; LLM read the seed's fix diff"
-    if unchecked:
-        note += f"; not confirmed to exist, so not used: {unchecked}"
+    note = f"{h.safe_alternatives_from}; LLM read the seed's fix diff" + named
     if sa.get("same_model_as_synth"):
         note += "; SAME model as SYNTH: schema v2 model separation not met"
     return {"by": "llm", "model": sa["model"], "prompt_sha": sa["prompt_sha"], "source": note}
