@@ -14,6 +14,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [2026-09-27-paper10-synth-rerun](sources/2026-09-27-paper10-synth-rerun.md) - first v4 build of the 10 paper seeds with Opus 4.6 synthesis: 84 of 117 samples, causes of the gaps
 
 ## Concepts
+- [real-app-method](concepts/real-app-method.md) - real apps from discovery to an admitted sample: bump discovery, screening, live-process py-reach, staging, build; the traps at each step and the lessons for labels (one entry point for #5 and #23)
 - [vdyn-flow](concepts/vdyn-flow.md) - how V_dyn and the PoC work today: where the PoC comes from, the Docker hop, v_dyn() step by step, the verdict, the probe registry (§6), every config that shapes it
 
 ## Entities
