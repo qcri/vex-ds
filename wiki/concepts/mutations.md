@@ -3,7 +3,7 @@ title: Mutations: how a not_affected sample is made for each VEX justification
 type: concept
 status: draft
 sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/]
-updated: 2026-10-12
+updated: 2026-10-13
 updated_by: claude
 ---
 
@@ -45,8 +45,11 @@ today's transformers (`build/mutate.py` `_apply_*`); the discussion is on #16 (s
 4. Relabel and add the library-level forms (VCNP strip, CNP image).
 
 ## Who does what
-- **Cathrine (harvester, profile file):** the LLM-written seed fields `vcca_constant` and
-  `imae_allowlist`; the CWE -> profile mapping in `resources/mutation_profiles.yaml`.
+- **Cathrine (profile file):** the CWE -> profile mapping in `resources/mutation_profiles.yaml`,
+  updated to Table 0; her profiles PR goes first and the transformers are built on main after it
+  (agreed on #16, 2026-10-13).
+- **Benign values (VCCA constant, IMAE allowlist):** taken at build time from the parent's benign
+  request, not from seed fields (agreed on #16, 2026-10-13).
 - **Us (mutator, images, verifier):** the transformers, the per-mutant images (CNP, VCNP), the
   checks in V_spec / V_dyn, the strip-target search for VCNP.
 - `build/mutate.py`'s registry and the profile file are Cathrine's until her profiles PR merges.
@@ -55,8 +58,8 @@ today's transformers (`build/mutate.py` `_apply_*`); the discussion is on #16 (s
 
 | Profile | Paper seeds | CNP | VCNP | VCNIEP | VCCA | IMAE |
 |---|---|---|---|---|---|---|
-| `sanitizable_input` | terminal-controller, utcp-cli, pyjwt | uninstall from the image, keep in the manifest | strip | dead guard or dead function | constant from the seed | allowlist check from the seed |
-| `unsafe_parser` | banks, giskard-agents, ai-prompter, monai, ply, snorkel, pyyaml | uninstall from the image, keep in the manifest | strip | dead guard or dead function | constant or shipped file from the seed | none for now |
+| `sanitizable_input` | terminal-controller, utcp-cli, pyjwt | uninstall from the image, keep in the manifest | strip | dead guard or dead function | constant from the benign request | allowlist check from the benign request |
+| `unsafe_parser` | banks, giskard-agents, ai-prompter, monai, ply, snorkel, pyyaml | uninstall from the image, keep in the manifest | strip | dead guard or dead function | constant from the benign request, or a shipped file | none for now |
 
 - **CNP:** the library stays in `requirements.txt` and the lock, is removed from the image; the app
   guards its import ([[mutation-cnp]]).
@@ -64,10 +67,10 @@ today's transformers (`build/mutate.py` `_apply_*`); the discussion is on #16 (s
   ([[mutation-vcnp]]).
 - **VCNIEP:** the call sits under `if False:` (names bound in `else`), or in a function nothing calls
   ([[mutation-vcniep]]).
-- **VCCA:** a benign value from the seed field `vcca_constant`; a shipped file when the sink takes a
+- **VCCA:** the value of the parent's benign request, as a literal; a shipped file when the sink takes a
   path ([[mutation-vcca]]).
-- **IMAE:** a check before the call, its pattern from the CWE, its values from the seed field
-  `imae_allowlist` ([[mutation-imae]]).
+- **IMAE:** a check before the call, its pattern from the CWE, its values from the parent's benign
+  request ([[mutation-imae]]).
 
 ## Table 1: which form works for which paper seed
 ✓ expected to work · ◐ after the parent is fixed (#34) · ✗ not possible (reason on the page) ·

@@ -160,6 +160,15 @@ tables ...6121512520.
 - Watch: #29 now marks `SandboxedEnvironment` as banks' drop-in (true inside the library, not for the
   app's `Prompt(body).text()`); the mutator must not swap to it.
 
+## Decided on #16, 2026-10-13 (Jawed, reply to Cathrine https://github.com/qcri/vex-ds/issues/16#issuecomment-6140017351)
+- **Benign values:** the VCCA constant and the IMAE allowlist are taken at build time from the
+  parent's benign request (`poc.py --benign`), option (b) of Cathrine's 2026-10-12 comment. No seed
+  fields `vcca_constant` / `imae_allowlist`; SYNTH is told nothing new. Wiki pages updated
+  (`mutation-vcca`, `mutation-imae`, `mutations`). Open: capture by a probe on the benign run, or read
+  from the PoC's request.
+- **`mutation_profiles.yaml`:** Cathrine updates her branch to Table 0 and opens her profiles PR
+  first; we build the transformers on main after it merges.
+
 ## Next steps
 | # | Step | Touches | Depends on |
 |---|---|---|---|

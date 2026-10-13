@@ -1,17 +1,19 @@
 ---
-title: IMAE mutation (inline_mitigations_already_exist): a CWE-patterned check with an allowlist from the seed
+title: IMAE mutation (inline_mitigations_already_exist): a CWE-patterned check with an allowlist from the parent's benign request
 type: concept
 status: draft
 sources: [../../src/vexds/build/mutate.py, ../../src/vexds/resources/xi_cwe.yaml, ../../handoff/2026-10-12-mutation-transforms.md]
-updated: 2026-10-12
+updated: 2026-10-13
 updated_by: claude
 ---
 
 **Question:** is attacker data neutralised before it reaches the vulnerable code? The IMAE mutant keeps
 the call and lets request data flow to it, but a sound check sits on every path before it and cannot
-be turned off. The **pattern** comes from the CWE (a profile, not per seed); the **values** come from a
-new seed field written by the harvester's LLM, `imae_allowlist` (decided 2026-10-12, Jawed). Part of
-[[mutations]].
+be turned off. The **pattern** comes from the CWE (a profile, not per seed); the **values** come from
+the parent's **benign request**, taken at build time (decided 2026-10-13, Jawed and Cathrine on #16;
+it replaces the 2026-10-12 choice of an LLM seed field `imae_allowlist`, which the harvester could not
+fill: which commands are normal for terminal-controller, which JWKS URL for pyjwt, depends on the app
+SYNTH writes). Part of [[mutations]].
 
 ## The pattern per CWE
 | CWE | Pattern | Placed | Sound when |
@@ -26,22 +28,23 @@ new seed field written by the harvester's LLM, `imae_allowlist` (decided 2026-10
 For CWE-78 the transformer reads the code to pick the row: is the tainted value the whole command
 argument, or part of a string?
 
-## The seed field and SYNTH
-- `imae_allowlist` (harvester, Cathrine): the allowed values for the seed's check (commands, URLs),
-  with provenance per P11 / P12.
-- **The mutator** inserts the check before the call with those values.
-- **SYNTH is told the allowlist** so the parent's benign request uses an allowed value: then the IMAE
-  mutant must give exactly the parent's answer on the benign request, and reject the PoC.
+## Where the allowlist comes from
+- **The parent's benign request** (`poc.py --benign`): the value it delivers to the sink (a command,
+  a URL) is the allowlist. SYNTH is told nothing new; the allowlist is taken from what it wrote.
+- **The mutator** inserts the check before the call with that value, and records it and its source in
+  the sample.
+- Then, by construction, the IMAE mutant gives exactly the parent's answer on the benign request, and
+  refuses the PoC.
 
 ```python
 # terminal-controller (CWE-78, whole command)
-ALLOWED = {"pwd", "date", "uptime"}                 # imae_allowlist
+ALLOWED = {"pwd"}                                   # the parent's benign request
 if body.strip() not in ALLOWED:
     self.send_response(403); self.end_headers(); return
 result = asyncio.run(execute_command(body.strip()))
 
 # pyjwt (CWE-918)
-ALLOWED = frozenset({"http://127.0.0.1:9400/jwks.json"})   # imae_allowlist
+ALLOWED = frozenset({"http://127.0.0.1:9400/jwks.json"})   # the parent's benign request
 if jwks_uri not in ALLOWED:
     raise ValueError("url not allowed")
 client = PyJWKClient(jwks_uri)
@@ -73,9 +76,10 @@ two allowlists, and it refuses when the taint is inside an f-string (utcp-cli).
 ## To do
 - [ ] `xi_cwe.yaml`: a `pattern` per CWE (`wrap` / `check_before` / `parameterize` / `none`), plus
       entries for 918 and the whole-command 78 row.
-- [ ] Transformer mode "check before the call", with the allowlist from the seed.
-- [ ] Seed field `imae_allowlist` (Cathrine, harvester); SYNTH's app prompt gets the allowlist for the
-      benign request (a prompt change: golden prompts move, P15 guard).
+- [ ] Transformer mode "check before the call", with the allowlist from the parent's benign request
+      (captured as for VCCA, see [[mutation-vcca]]: a probe on the benign run, or read from the PoC).
+- [ ] A one-value allowlist is weak evidence of a real allowlist; decide whether that is enough or
+      the benign request should send several values.
 - [ ] Benign check: the mutant's answer equals the parent's.
 - [ ] Test the YAML `SafeLoader` pre-check.
 

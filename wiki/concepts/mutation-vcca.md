@@ -1,33 +1,41 @@
 ---
-title: VCCA mutation (vulnerable_code_cannot_be_controlled_by_adversary): a benign constant from the seed
+title: VCCA mutation (vulnerable_code_cannot_be_controlled_by_adversary): a benign constant from the parent's benign request
 type: concept
 status: draft
 sources: [../../src/vexds/build/mutate.py, ../../handoff/2026-10-12-mutation-transforms.md]
-updated: 2026-10-12
+updated: 2026-10-13
 updated_by: claude
 ---
 
 **Question:** does attacker data reach the vulnerable code? The VCCA mutant keeps the call **and keeps
-it running**, but its argument is a benign constant instead of the request's data. The constant comes
-from a new seed field written by the harvester's LLM (decided 2026-10-12, Jawed). Part of [[mutations]].
+it running**, but its argument is a benign constant instead of the request's data. The constant is
+the value the parent's **benign request** puts into the sink's argument, taken at build time
+(decided 2026-10-13, Jawed and Cathrine on #16; it replaces the 2026-10-12 choice of an LLM seed
+field `vcca_constant`, which the harvester could not fill: it knows the library, not how a given app
+uses it). Part of [[mutations]].
 
 ## The transformation
-The seed carries `vcca_constant` (harvester, Cathrine): for the sink's attacker-controlled argument, a
-type-correct benign value. The mutator replaces the argument with it:
+SYNTH's PoC already has a benign mode (`poc.py --benign`, `build/prompt.py`; V_dyn runs it as a
+second run, `verify/dyn.py`). The value that run delivers to the sink's attacker-controlled argument
+fits the app SYNTH actually wrote and is type-correct by construction. The mutator replaces the
+argument with it, as a literal:
 ```python
 yaml.load("a: 1", Loader=yaml.Loader)                       # pyyaml
 rendered = Prompt("Hello {{ name }}").text()                # banks
 result = asyncio.run(execute_command("pwd"))                # terminal-controller
 client = PyJWKClient("http://127.0.0.1:9400/jwks.json")     # pyjwt: a local, fixed URL
 ```
-Rules for the field:
+Rules for the value:
 - **a plain literal only**, checked with `ast.literal_eval` before use: it is pasted into the app, so an
   expression is refused;
-- provenance per P11 / P12 (prompt id and version, prompt hash, model, whether it is SYNTH's model).
+- recorded in the sample with where it came from (the parent's benign run, its id), so the mutant can
+  be rebuilt;
+- no new seed field and no extra LLM call: the value comes from SYNTH's own output, already checked by
+  the parent's benign run.
 
 **Sinks that take a file path** (ply `picklefile=`, monai `algo_from_pickle(path)`, snorkel
 `model.load(path)`): a constant path to nothing never unpickles anything, so the vulnerable code does
-not run and the honest label would be VCNIEP. For these the field describes a benign file that ships
+not run and the honest label would be VCNIEP. For these the mutant ships a benign file
 with the app, built at build time (e.g. ply's own `pickle_table` output for the app's grammar), and the
 constant is its path:
 ```python
@@ -55,9 +63,11 @@ utcp-cli; a shipped file for ply, monai, snorkel. pyjwt's constant URL needs a J
 sandbox (`--network none`).
 
 ## To do
-- [ ] Field format in the seed (v1 and v2): which argument, the literal, or the file to build (Cathrine,
-      harvester).
-- [ ] Mutator: replace the argument with the field's value; build and ship the file for path sinks.
+- [ ] Capture the benign value at build time. To decide: record the sink's argument during the
+      parent's benign run (a probe next to the library-reach probe), or read it from the PoC's
+      benign request (simpler, but the app may transform the input before the call).
+- [ ] Mutator: replace the argument with that value (literal check); build and ship the file for path
+      sinks; record the value and its source in the sample.
 - [ ] V_dyn: make "library function reached" required for VCCA; reject otherwise.
 - [ ] pyjwt: a local JWKS server for the constant URL.
 
