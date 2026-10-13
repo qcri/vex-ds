@@ -59,7 +59,7 @@ def _mutations(call: str, safe: list[str]) -> list[dict]:
 def build(h: Harvest) -> dict:
     """The draft as a nested dict, with NeedsHuman where a person must check."""
     top = h.top
-    call = top.name if top else "REPLACE_ME"
+    call = h.fq_call if top and h.fq_call else "REPLACE_ME.REPLACE_ME"
     alts = [c.name for c in h.capi[1:5]]
     judged = ""
     if h.judge:
@@ -73,11 +73,16 @@ def build(h: Harvest) -> dict:
                     if h.resolved.get("probe_failed")
                     else f" Does NOT resolve in {h.pypi_name}=={h.affected_version}.")
     capi_note = (f"c.api candidate '{call}' [{top.why}], confidence={top.confidence}.{judged}{resolved} "
-                 f"alternatives={alts or 'none'}. Check it is the PUBLIC entry point a consumer calls"
+                 f"alternatives={alts or 'none'}. Written as Head.name, head = {h.fq_call_head_from or 'UNKNOWN'}. "
+                 "Check it is the PUBLIC entry point a consumer calls"
                  if top else None)
-    fq = _auto(capi_note, call) if top else NeedsHuman(
-        "no c.api candidate: advisory names no callable and no Python fix commit was found; "
-        "open the library and pick the public entry point", "REPLACE_ME")
+    if top and h.fq_call:
+        fq = _auto(capi_note, call)
+    elif top:
+        fq = NeedsHuman(f"could not write '{top.name}' as Head.name (no module known): {capi_note}", call)
+    else:
+        fq = NeedsHuman("no c.api candidate: advisory names no callable and no Python fix commit was "
+                        "found; open the library and pick the public entry point", call)
 
     if h.category:
         category = _auto(f"class '{h.category}' from {h.category_from} "

@@ -10,7 +10,9 @@ Measured at 52.6% top-1 on 38 seeds (issue #7), against 31.6% for the heuristic.
 Ported from qcri/vex-ds `tools/enrich/capi_llm2.py`.
 
 Model: $VEXDS_RECON_MODEL (default claude-sonnet-4-6) on Azure AI Foundry
-($ANTHROPIC_FOUNDRY_RESOURCE with $ANTHROPIC_FOUNDRY_API_KEY, or an Entra ID
+(its own deployment when $VEXDS_RECON_FOUNDRY_API_KEY is set with
+$VEXDS_RECON_FOUNDRY_RESOURCE or $VEXDS_RECON_FOUNDRY_BASE_URL; otherwise SYNTH's:
+$ANTHROPIC_FOUNDRY_RESOURCE with $ANTHROPIC_FOUNDRY_API_KEY, or an Entra ID
 access token in $ANTHROPIC_FOUNDRY_AD_TOKEN; the model is the deployment name)
 or the Anthropic API ($ANTHROPIC_API_KEY), read from the repo's .env. Schema v2 requires this model to differ from SYNTH's
 ($VEXDS_ANTHROPIC_MODEL) and from any generator under evaluation; when it does
@@ -74,19 +76,28 @@ def _load_env() -> None:
 
 def _client():
     _load_env()
-    model = os.environ.get("VEXDS_RECON_MODEL") or DEFAULT_MODEL
-    resource = os.environ.get("ANTHROPIC_FOUNDRY_RESOURCE")
-    if os.environ.get("ANTHROPIC_FOUNDRY_API_KEY") and resource:
+    env = os.environ.get
+    model = env("VEXDS_RECON_MODEL") or DEFAULT_MODEL
+    # The harvester's own deployment, when it has one: schema v2 asks for a model
+    # other than SYNTH's, and that model may live on another Foundry resource.
+    key = env("VEXDS_RECON_FOUNDRY_API_KEY")
+    where = {"base_url": env("VEXDS_RECON_FOUNDRY_BASE_URL")} if env("VEXDS_RECON_FOUNDRY_BASE_URL") \
+        else {"resource": env("VEXDS_RECON_FOUNDRY_RESOURCE")}
+    if key and any(where.values()):
+        from anthropic import AnthropicFoundry
+        return AnthropicFoundry(api_key=key, **where), model
+    resource = env("ANTHROPIC_FOUNDRY_RESOURCE")
+    if env("ANTHROPIC_FOUNDRY_API_KEY") and resource:
         # The permanent key wins over a token: a stale or wrong token in .env
         # must not shadow a working key.
         from anthropic import AnthropicFoundry
-        return AnthropicFoundry(api_key=os.environ["ANTHROPIC_FOUNDRY_API_KEY"], resource=resource), model
-    token = os.environ.get("ANTHROPIC_FOUNDRY_AD_TOKEN")
+        return AnthropicFoundry(api_key=env("ANTHROPIC_FOUNDRY_API_KEY"), resource=resource), model
+    token = env("ANTHROPIC_FOUNDRY_AD_TOKEN")
     if token and resource:
         # A Microsoft Entra ID access token (short-lived, ~1 h), when there is no key.
         from anthropic import AnthropicFoundry
         return AnthropicFoundry(resource=resource, azure_ad_token_provider=lambda: token), model
-    if os.environ.get("ANTHROPIC_API_KEY"):
+    if env("ANTHROPIC_API_KEY"):
         import anthropic
         return anthropic.Anthropic(), model
     raise JudgeUnavailable("no LLM backend: set ANTHROPIC_FOUNDRY_API_KEY + ANTHROPIC_FOUNDRY_RESOURCE "

@@ -131,9 +131,10 @@ def test_legacy_draft_validates_and_flags_every_harvested_value(offline):
     assert ok, detail
     text = path.read_text()
     d = yaml.safe_load(text)
-    assert d["cve"]["location"]["fq_call"] == "load_config"
+    assert d["cve"]["location"]["fq_call"] == "demolib.load_config"      # Head.name
     assert d["cve"]["disclosed"] == "2099-01-05"
-    assert "fq_call: load_config  # NEEDS_HUMAN: AUTO-FILLED(harvest)" in text
+    assert "fq_call: demolib.load_config  # NEEDS_HUMAN: AUTO-FILLED(harvest)" in text
+    assert "head = the module, guessed from the package (not resolved)" in text
     assert "prompt_template: 'TODO: synth prompt'  # NEEDS_HUMAN" in text
     assert flags == text.count("  # NEEDS_HUMAN:")         # one per flagged line, header excluded
     assert validate_main([str(path)]) == 0
@@ -145,11 +146,15 @@ def test_v2_draft_is_valid_but_not_buildable(offline):
     assert res["valid"], res["errors"]
     assert not res["buildable"]
     assert set(res["unverified"]) == {"seed.sink.module", "seed.sink.fq_call", "seed.sink.safe_alternatives",
-                                      "synth.sink_recipe", "poc.payload",
                                       "verification.v_dyn.library_reach_function"}
+    assert sorted(f.name for f in seed_dir.iterdir()) == [
+        "mutation.yaml", "seed.yaml", "synth.yaml", "verification.yaml"]       # no poc.yaml
     b = SeedBundle.load(seed_dir)
     assert b.seed.advisory.disclosed == date(2099, 1, 5)
-    assert b.seed.sink.fq_call == "load_config"
+    assert b.seed.sink.fq_call == "demolib.load_config"
+    assert b.synth.sink_recipe is None and b.synth.app.launch.http.port == 8000
+    assert b.verification.v_dyn.witness == "filesystem"
+    assert "vexds_pwned" not in (seed_dir / "verification.yaml").read_text()   # no canary path
     assert "component_not_present" in b.mutation.skip           # V_dyn cannot see absence yet
     assert "component_not_present" not in b.justifications
     assert b.seed.provenance["sink.fq_call"].candidates[0] == "load_config"
@@ -241,8 +246,8 @@ def test_osv_versions_come_only_from_the_target_pypi_package():
     ("file", {"env_var": "INPUT"}, True),
 ])
 def test_v2_cli_transports_must_deliver_the_payload(transport, extra, ok):
-    from vexds.spec.v2 import PocFile
-    make = lambda: PocFile(seed_id="s", transport=transport, unverified=["payload"], **extra)  # noqa: E731
+    from vexds.spec.v2 import Launch
+    make = lambda: Launch(transport=transport, **extra)  # noqa: E731
     if ok:
         make()
     else:
@@ -351,3 +356,118 @@ def test_the_github_token_is_not_resent_on_a_redirect(monkeypatch):
     monkeypatch.setattr(sources.urllib.request, "urlopen", urlopen)
     sources._get("https://api.github.com/advisories")
     assert "Authorization" not in seen["plain"] and seen["unredirected"]["Authorization"] == "Bearer t0ken"
+
+
+# ------------------------------------------------------------------ alignment with the SYNTH rework (P4-P8)
+
+@pytest.mark.parametrize("name, module, qualname, want", [
+    ("yaml.load", "yaml", None, "yaml.load"),
+    ("PyJWKClient", "jwt", "PyJWKClient", "jwt.PyJWKClient"),          # public path, not jwt.jwks_client
+    ("PyJWS.decode", "jwt", "PyJWS.decode", "PyJWS.decode"),           # a method keeps its class
+    ("CliCallTemplate.json", "utcp_cli", "BaseModel.json", "CliCallTemplate.json"),   # not the base class
+    ("decode", "jwt", "PyJWS.decode", "PyJWS.decode"),                 # a bare method name, resolved
+    ("jwt.decode", "jwt", "PyJWS.decode", "jwt.decode"),               # the app's spelling wins (#39 review)
+    ("demolib.loader.load_config", None, None, "loader.load_config"),  # no module known: its own head
+    ("execute_command", "terminal_controller", None, "terminal_controller.execute_command"),
+    ("algo_from_pickle", "monai.auto3dseg.utils", "algo_from_pickle", "utils.algo_from_pickle"),
+    ("load_config", None, None, None),                                 # no module known
+])
+def test_fq_call_is_written_as_head_dot_name(name, module, qualname, want):
+    from vexds.harvest.facts import fq_call_form
+    assert fq_call_form(name, module, qualname) == want
+
+
+@pytest.mark.parametrize("fq_call, ok", [("yaml.load", True), ("PyJWKClient", False),
+                                         ("monai.auto3dseg.utils.algo_from_pickle", False)])
+def test_v2_fq_call_must_be_two_parts(fq_call, ok):
+    from vexds.spec.v2 import Sink
+    if ok:
+        Sink(fq_call=fq_call)
+    else:
+        with pytest.raises(ValidationError, match="two parts"):
+            Sink(fq_call=fq_call)
+
+
+def test_v2_witness_comes_from_the_cwes(offline):
+    h = harvest(CVE, use_cache=False)
+    assert h.witness == "filesystem"
+    h.cwe = ["CWE-918"]
+    assert h.witness == "ssrf_canary"
+
+
+def test_v2_sink_recipe_is_optional_but_only_kept_verified():
+    from vexds.spec.v2 import SynthFile
+    base = dict(seed_id="s", transitive=False, consumer="synthesized",
+                app={"launch": {"http": {"port": 8000}}})
+    assert SynthFile(**base).unverified == []                          # builds without a recipe
+    with pytest.raises(ValidationError, match="running it confirmed it"):
+        SynthFile(**base, sink_recipe="yaml.load(INPUT)")
+    with pytest.raises(ValidationError, match="by: llm, verified: true"):    # decision 20: model-written only
+        SynthFile(**base, sink_recipe="yaml.load(INPUT)",
+                  provenance={"sink_recipe": {"by": "human", "verified": True}})
+    SynthFile(**base, sink_recipe="yaml.load(INPUT)",
+              provenance={"sink_recipe": {"by": "llm", "verified": True}})
+
+
+def test_v2_refuses_a_seed_that_still_has_poc_yaml(offline):
+    h = harvest(CVE, use_cache=False)
+    seed_dir, _ = emit_v2.write(h, offline / "v2")
+    (seed_dir / "poc.yaml").write_text("seed_id: x\n")
+    res = emit_v2.check(seed_dir)
+    assert not res["valid"] and "poc.yaml is no longer part of schema v2" in res["errors"][0]
+
+
+def test_the_judge_prefers_its_own_deployment(monkeypatch):
+    """P12: the harvester's model must differ from SYNTH's, and may be on another resource."""
+    import anthropic
+
+    from vexds.harvest import judge
+    made = []
+    monkeypatch.setattr(anthropic, "AnthropicFoundry", lambda **kw: made.append(kw) or "client")
+    monkeypatch.setattr(judge, "_load_env", lambda: None)
+    for k in ("VEXDS_RECON_FOUNDRY_API_KEY", "VEXDS_RECON_FOUNDRY_RESOURCE", "VEXDS_RECON_FOUNDRY_BASE_URL",
+              "ANTHROPIC_FOUNDRY_AD_TOKEN", "ANTHROPIC_API_KEY", "VEXDS_RECON_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("ANTHROPIC_FOUNDRY_API_KEY", "synth-key")
+    monkeypatch.setenv("ANTHROPIC_FOUNDRY_RESOURCE", "synth-res")
+    assert judge._client() == ("client", judge.DEFAULT_MODEL)
+    assert made[-1] == {"api_key": "synth-key", "resource": "synth-res"}       # the shared one
+    monkeypatch.setenv("VEXDS_RECON_FOUNDRY_API_KEY", "recon-key")
+    monkeypatch.setenv("VEXDS_RECON_FOUNDRY_RESOURCE", "recon-res")
+    judge._client()
+    assert made[-1] == {"api_key": "recon-key", "resource": "recon-res"}
+    monkeypatch.setenv("VEXDS_RECON_FOUNDRY_BASE_URL", "https://x.example/anthropic")
+    judge._client()
+    assert made[-1] == {"api_key": "recon-key", "base_url": "https://x.example/anthropic"}
+
+
+# ------------------------------------------------------------------ PR #39 review (Jawed, 2026-10-12)
+
+def test_v2_unverified_must_name_real_llm_fields():
+    from vexds.spec.v2 import SeedFile
+    import yaml as _y
+    from vexds.paths import REPO_ROOT
+    doc = _y.safe_load((REPO_ROOT / "tests/fixtures/seeds_v2/ply-cve-2025-56005/seed.yaml").read_text())
+    doc["unverified"] = ["sink.fqcall"]
+    with pytest.raises(ValidationError, match="not \\[llm\\] fields of this file"):
+        SeedFile(**doc)
+
+
+def test_v2_an_old_draft_gets_a_migration_hint(tmp_path):
+    import shutil
+    from vexds.paths import REPO_ROOT
+    d = tmp_path / "old"
+    shutil.copytree(REPO_ROOT / "tests/fixtures/seeds_v2/ply-cve-2025-56005", d)
+    ver = yaml.safe_load((d / "verification.yaml").read_text())
+    ver["v_dyn"]["canary"] = "/tmp/vexds_pwned"
+    (d / "verification.yaml").write_text(yaml.safe_dump(ver))
+    res = emit_v2.check(d)
+    assert not res["valid"] and any("predates the alignment" in e for e in res["errors"])
+
+
+def test_legacy_never_writes_a_one_part_fq_call(offline):
+    h = harvest(CVE, use_cache=False)
+    h.fq_call = None                                     # no module known
+    path, ok, detail, _ = emit_legacy.write(h, offline / "legacy")
+    fq = yaml.safe_load(path.read_text())["cve"]["location"]["fq_call"]
+    assert "." in fq and "could not write" in path.read_text()
