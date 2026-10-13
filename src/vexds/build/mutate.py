@@ -397,6 +397,13 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
     We operate at the statement level: a SimpleStatementLine that contains
     the location call gets wrapped in `if False: <stmt>`. This is sufficient
     for synthetic apps where the location is invoked at a top-level statement.
+
+    The names the statement assigns are bound to `None` in an `else:`
+    (`if False: result = yaml.load(body)` / `else: result = None`), so the lines
+    after it do not raise NameError on every request (7 of 10 paper10-direct
+    dead-guard mutants did, 2026-10-12). A later line that USES the value
+    (`result.encode()`) can still fail; the benign run then rejects the mutant.
+    Guarding those lines too is option (b) on wiki/concepts/mutation-vcniep.md.
     """
 
     def __init__(self, location: VulnLocation,
@@ -433,12 +440,58 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
         if not self._contains_location(updated_node):
             return updated_node
         self.guards_inserted += 1
-        # Wrap the statement in `if False:` block.
-        guarded = cst.If(
+        # Wrap the statement in `if False:` block; the names it binds get None in
+        # an `else:` so the code after it still runs.
+        names = _bound_targets(updated_node)
+        orelse = None
+        if names:
+            orelse = cst.Else(body=cst.IndentedBlock(body=[
+                cst.SimpleStatementLine(body=[cst.Assign(
+                    targets=[cst.AssignTarget(target=t)], value=cst.Name("None"))])
+                for t in names
+            ]))
+        return cst.If(
             test=cst.Name("False"),
             body=cst.IndentedBlock(body=[updated_node]),
+            orelse=orelse,
         )
-        return guarded
+
+
+def _bound_targets(line: cst.SimpleStatementLine) -> list[cst.BaseAssignTargetExpression]:
+    """The plain names and attributes a statement line binds (`x = ...`,
+    `a, b = ...`, `self.x: T = ...`, `(y := ...)`), in order, each once.
+    Subscript targets (`d[k] = ...`) bind no new name and are left out."""
+    found: list[cst.BaseAssignTargetExpression] = []
+    seen: set[str] = set()
+
+    def add(target: cst.BaseExpression) -> None:
+        if isinstance(target, (cst.Tuple, cst.List)):
+            for el in target.elements:
+                add(el.value)
+        elif isinstance(target, cst.StarredElement):
+            add(target.value)
+        elif isinstance(target, (cst.Name, cst.Attribute)):
+            key = cst.Module(body=[]).code_for_node(target)
+            if key not in seen:
+                seen.add(key)
+                found.append(target.deep_clone())
+
+    class _Targets(cst.CSTVisitor):
+        def visit_Assign(self, node: cst.Assign) -> None:
+            for t in node.targets:
+                add(t.target)
+
+        def visit_AnnAssign(self, node: cst.AnnAssign) -> None:
+            add(node.target)
+
+        def visit_NamedExpr(self, node: cst.NamedExpr) -> None:
+            add(node.target)
+
+        def visit_Lambda(self, node: cst.Lambda) -> bool:
+            return False                      # a lambda's own names stay inside it
+
+    line.visit(_Targets())
+    return found
 
 
 def _apply_dead_guard(source: str, location: VulnLocation) -> tuple[str, int]:

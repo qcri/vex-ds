@@ -3,7 +3,7 @@ title: VCNIEP mutation (vulnerable_code_not_in_execute_path): a dead guard or a 
 type: concept
 status: draft
 sources: [../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/pyyaml-cve-2020-14343/]
-updated: 2026-10-12
+updated: 2026-10-13
 updated_by: claude
 ---
 
@@ -26,6 +26,38 @@ pyyaml, terminal-controller, utcp-cli; checked 2026-10-12 with an AST scan of th
 
 Evidence: every call to the sink is dominated by a constant-false predicate (V_spec today,
 `verify/spec.py` VCNIEP branch).
+
+**Built 2026-10-13 (option a, Jawed):** `_GuardLocationWithFalse` binds every plain name or attribute
+the guarded line assigns (`x = ...`, `a, b = ...`, `self.x: T = ...`, `(y := ...)`) to `None` in the
+`else`; a line that binds nothing (`model.load(p)`, `d[k] = ...`) gets no `else`. On the 10 paper
+apps this removes the NameError everywhere, but the app keeps **running** only where the next lines
+do not use the value:
+
+| Works on a benign request | Still fails (the value is used on the next line) |
+|---|---|
+| pyyaml (`str(None)`), terminal-controller (`if result is not None`), monai, snorkel, ply | banks, ai-prompter (`rendered.encode()`), giskard (`wf._render_messages()`), pyjwt (`client.get_signing_key_from_jwt()`), utcp-cli (`await proc.communicate()`) |
+
+The benign run (decision 22, `benign_handled`) rejects the failing ones **only when the error
+escapes the app**. ai-prompter, giskard and pyjwt catch every exception themselves and answer 500 or
+200 "Error: ...", so they pass `benign_handled`; only `benign_answer` (recorded) shows the
+difference. See the to-do list.
+
+**Option (b), for later: guard the dependent lines too.** Put under `if False:` the sink's line and
+every later line of the same block that reads a name it (transitively) binds; give a neutral value
+in the `else` only to the names still read after that block, chosen from how they are read
+(`.encode()`/`str()` -> `""`, `len()`/`.write()` -> `b""`, an `is not None` test -> `None`), and
+refuse the mutant, with the reason, when the use does not say. pyjwt:
+```python
+if False:
+    client = PyJWKClient(jwks_uri)                                   # the sink
+    signing_key = client.get_signing_key_from_jwt(DUMMY_TOKEN)        # reads client
+    response_body = b'Key fetched: ' + str(signing_key).encode()      # reads signing_key
+else:
+    response_body = b''                     # still read after the block: len(), wfile.write()
+self.send_response(200)                     # reads none of them: stays outside
+```
+The feature is off and the app answers normally. Not built: it guesses a type for the neutral value,
+so it needs the refusal rule and tests on all 10 apps first.
 
 ## Form 2: dead function (the "dummy function")
 The vulnerable call moves into a function defined in `app.py` that nothing calls; the route uses a
@@ -52,7 +84,8 @@ so they satisfy either reading.
 
 ## Paper seeds
 Both forms apply to all 10 (the sink call is a statement inside a request handler in every paper app).
-Form 1 needs the `else` fix; form 2 is not built.
+Form 1 has the `else` (option a): 5 of 10 mutants run on a benign request, 5 need option (b) or form 2;
+form 2 is not built.
 
 ## Dropped (2026-10-12)
 - **Safe-API swap** (today's `_apply_remove`, labelled VCNP): a drop-in for the app's call exists for
@@ -63,8 +96,14 @@ Form 1 needs the `else` fix; form 2 is not built.
 - **Module never imported:** same evidence as the dead function, but needs multi-file apps.
 
 ## To do
-- [ ] `_apply_dead_guard`: bind the guarded statement's targets in an `else` (`None`, or a
-      type-appropriate empty value), including tuple targets and `with ... as x`.
+- [x] `_apply_dead_guard`: bind the guarded statement's targets to `None` in an `else` (option a,
+      2026-10-13; `tests/unit/test_dead_guard.py`). Not covered: a sink inside a compound statement's
+      header (`if (y := yaml.load(b)):`, `with ... as x`) is not guarded at all (unchanged).
+- [ ] Option (b): guard the dependent lines, neutral value by use, refuse otherwise (5 of 10 paper
+      apps need it: banks, ai-prompter, giskard, pyjwt, utcp-cli).
+- [ ] Errors the app catches itself (ai-prompter, giskard, pyjwt answer 500 / "Error: ...") pass
+      `benign_handled`. Make `benign_answer` decisive for VCNIEP mutants, or reject an answer that
+      carries a Python error the parent's does not (`name '...' is not defined`, `has no attribute`).
 - [ ] New transformer: the dead function (extract the statement into a module-level function, replace
       it with a stub assignment of the same names).
 - [ ] V_spec for form 2: no reachable caller in the app's call graph.

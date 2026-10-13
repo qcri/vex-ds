@@ -189,3 +189,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-13] decision | mutations: VCCA and IMAE values come from the parent's benign request | claude
 - `mutation-vcca`, `mutation-imae`, `mutations` updated: the VCCA constant and the IMAE allowlist are taken at build time from the value the parent's benign request (`poc.py --benign`) delivers to the sink, not from LLM seed fields `vcca_constant` / `imae_allowlist` (decided by Jawed with Cathrine on #16, 2026-10-13: the harvester knows the library, not how a given app uses it). Cathrine's profiles PR goes first; the transformers are built on main after it. Open: how the value is captured (probe on the benign run, or read from the PoC).
+
+## [2026-10-13] change | VCNIEP dead guard binds the guarded names to None (option a) | claude
+- `build/mutate.py` `_GuardLocationWithFalse`: `else: <name> = None` for every name or attribute the guarded line binds. On the 10 paper apps: no more NameError; 5 mutants run on a benign request (pyyaml, terminal-controller, monai, snorkel, ply), 5 still fail where the next line uses the value. `mutation-vcniep` records option (b) (guard the dependent lines, neutral value by use) for later, and the gap that errors caught by the app pass `benign_handled`. Tests: `tests/unit/test_dead_guard.py`.
