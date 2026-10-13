@@ -293,6 +293,10 @@ class MutationSpec(BaseModel):
     id: str
     target_justification: VexJustification
     description: str
+    # Which form of the justification to apply (resources/mutation_profiles.yaml)
+    # when it has several, e.g. VCNIEP's dead_guard or dead_function. Left out:
+    # the first form in use.
+    form: str | None = None
 
 
 class Seed(BaseModel):

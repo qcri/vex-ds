@@ -998,11 +998,11 @@ _ApplyFn = Callable[..., tuple[str, int]]
 
 # T_Delta : Profile x Justification ⇀ Transformer, read from
 # resources/mutation_profiles.yaml (vexds.spec.profiles). A CWE maps to a named
-# profile, and the profile gives, for each justification, a transformer or
-# `none` with the reason no sound sample exists (e.g. for an unsafe parser the
-# inline mitigation is the safe alternative itself, so it collapses into
-# vulnerable_code_not_present). The file names transformers; this table binds
-# those names to the functions above.
+# profile, and the profile gives, for each justification, its forms in order of
+# preference or `none` with the reason no sound sample exists (e.g. for an unsafe
+# parser no check before the call makes the input safe). Each form is built,
+# planned (no function yet) or retiring (used until a replacement is built). The
+# file names forms; this table binds their `fn` to the functions above.
 _TRANSFORMER_FNS: dict[str, _ApplyFn] = {f.__name__: f for f in (
     _apply_remove, _apply_dead_guard, _apply_constant_arg, _apply_sanitize,
     _apply_component_absent,
@@ -1011,6 +1011,8 @@ _TRANSFORMER_FNS: dict[str, _ApplyFn] = {f.__name__: f for f in (
 
 def _fn_for(transformer: str) -> _ApplyFn:
     fn_name = _profiles().transformers[transformer]["fn"]
+    if not fn_name:
+        raise NotImplementedError(f"mutation form {transformer!r} is planned, not built yet")
     try:
         return _TRANSFORMER_FNS[fn_name]
     except KeyError:
@@ -1026,14 +1028,19 @@ def profile_for(seed: Seed) -> str:
 
 
 def _category_registry() -> dict[VulnCategory, dict[VexJustification, _ApplyFn | None]]:
-    """The profile table keyed by the old category, for the readers that still
+    """The profile table keyed by the old category (the form each justification
+    uses by default), for the readers that still
     use it (schema v2's `registered`) until `category` leaves the seed format."""
     table = _profiles()
     out = {}
     for cat, profile in table.legacy_category.items():
-        out[VulnCategory(cat)] = {
-            VexJustification(j): (_fn_for(c.transformer) if c.transformer else None)
-            for j, c in table.profiles[profile].items()}
+        cells = {}
+        for j in table.justifications:
+            try:
+                cells[VexJustification(j)] = _fn_for(table.form_for(profile, j))
+            except ProfileError:
+                cells[VexJustification(j)] = None
+        out[VulnCategory(cat)] = cells
     return out
 
 
@@ -1041,23 +1048,19 @@ _REGISTRY: dict[VulnCategory, dict[VexJustification, _ApplyFn | None]] = _catego
 
 
 def _lookup_transform(seed: Seed, spec: MutationSpec):
-    """Resolve the (profile, justification) transformer, or raise.
+    """Resolve the (profile, justification, form) transformer, or raise.
 
-    Raises NotImplementedError when the seed's CWEs give no single profile, or
-    the profile declares no transformer for the justification (with its
-    reason). Shared by the direct and transitive entrypoints so both dispatch
-    identically.
+    The form is the one the mutation names (`MutationSpec.form`), else the first
+    form in use for the justification. Raises NotImplementedError, with the
+    reason, when the seed's CWEs give no single profile, the profile has no form
+    for the justification, or its forms are only planned or retired. Shared by
+    the direct and transitive entrypoints so both dispatch identically.
     """
     try:
-        profile = profile_for(seed)
+        form = _profiles().form_for(profile_for(seed), spec.target_justification.value, spec.form)
     except ProfileError as e:
         raise NotImplementedError(str(e)) from None
-    j = spec.target_justification.value
-    cell = _profiles().cell(profile, j)
-    if cell.transformer is None:
-        raise NotImplementedError(
-            f"no {j} sample for mutation profile {profile}: {cell.reason}")
-    return _fn_for(cell.transformer)
+    return _fn_for(form)
 
 
 def apply_mutation(source: str, spec: MutationSpec, seed: Seed,

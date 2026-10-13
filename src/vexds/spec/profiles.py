@@ -1,4 +1,4 @@
-"""Mutation profiles: CWE -> profile -> the transformer for each justification.
+"""Mutation profiles: CWE -> profile -> the forms of each justification.
 
 The data is `resources/mutation_profiles.yaml`; this module loads it, checks
 that it is complete, and answers the questions the pipeline asks: which profile
@@ -24,17 +24,21 @@ class ProfileError(ValueError):
     """The profile file is inconsistent, or CWEs do not give one profile."""
 
 
+STATUSES = ("built", "planned", "retiring")
+
+
 @dataclass(frozen=True)
 class Cell:
-    """What a profile says for one justification."""
-    transformer: str | None     # a name from `transformers`, or None
+    """What a profile says for one justification: its forms in order of
+    preference, or none with the reason."""
+    forms: tuple[str, ...]      # names from `transformers`; empty when there is none
     reason: str | None          # why there is none
 
 
 @dataclass(frozen=True)
 class Profiles:
     justifications: tuple[str, ...]
-    transformers: dict[str, dict]            # name -> {fn, needs}
+    transformers: dict[str, dict]            # name -> {fn, status, replaced_by, ...}
     profiles: dict[str, dict[str, Cell]]     # profile -> justification -> Cell
     cwe: dict[str, str]                      # CWE id -> profile, or PER_SEED
     generic: frozenset[str]
@@ -80,9 +84,38 @@ class Profiles:
         except KeyError:
             raise ProfileError(f"no profile {profile!r} or no entry for {justification!r}") from None
 
+    def in_use(self, form: str) -> bool:
+        """A built form, or a retiring one while none of its replacements is built."""
+        t = self.transformers[form]
+        if t["status"] == "built":
+            return True
+        if t["status"] == "retiring":
+            return not any(self.transformers[r]["status"] == "built" for r in t["replaced_by"])
+        return False
+
+    def form_for(self, profile: str, justification: str, form: str | None = None) -> str:
+        """The form to apply: `form` when the seed names one, else the first in
+        use. Raises ProfileError with the reason when there is none to apply."""
+        cell = self.cell(profile, justification)
+        if not cell.forms:
+            raise ProfileError(f"no {justification} sample for mutation profile {profile}: {cell.reason}")
+        if form is not None and form not in cell.forms:
+            raise ProfileError(f"form {form!r} is not one of the {justification} forms of "
+                               f"{profile}: {list(cell.forms)}")
+        candidates = [form] if form is not None else list(cell.forms)
+        for f in candidates:
+            if self.in_use(f):
+                return f
+        why = "; ".join(
+            f"{f} is planned, not built yet" if self.transformers[f]["status"] == "planned"
+            else f"{f} is retired, replaced by {', '.join(self.transformers[f]['replaced_by'])}"
+            for f in candidates)
+        raise ProfileError(f"no {justification} form to apply for {profile}: {why}")
+
     def valid(self, profile: str) -> list[str]:
-        """The justifications this profile has a transformer for."""
-        return [j for j in self.justifications if self.profiles[profile][j].transformer]
+        """The justifications this profile has a form in use for."""
+        return [j for j in self.justifications
+                if any(self.in_use(f) for f in self.profiles[profile][j].forms)]
 
 
 def parse(raw: dict) -> Profiles:
@@ -93,8 +126,21 @@ def parse(raw: dict) -> Profiles:
     if not js or not transformers:
         raise ProfileError("`justifications` and `transformers` are required")
     for name, t in transformers.items():
-        if not isinstance(t, dict) or not t.get("fn"):
+        if not isinstance(t, dict):
+            raise ProfileError(f"transformer {name!r} must be a mapping")
+        t = transformers[name] = {"status": "built", "replaced_by": [], **t}
+        if t["status"] not in STATUSES:
+            raise ProfileError(f"transformer {name!r}: status must be one of {list(STATUSES)}")
+        if t["status"] == "planned" and t.get("fn"):
+            raise ProfileError(f"transformer {name!r} is planned but names `fn`")
+        if t["status"] != "planned" and not t.get("fn"):
             raise ProfileError(f"transformer {name!r} needs `fn`")
+        if t["status"] == "retiring" and not t["replaced_by"]:
+            raise ProfileError(f"retiring transformer {name!r} needs `replaced_by`")
+    for name, t in transformers.items():
+        unknown = [r for r in t["replaced_by"] if r not in transformers]
+        if unknown:
+            raise ProfileError(f"transformer {name!r}: replaced_by names unknown forms {unknown}")
     profiles: dict[str, dict[str, Cell]] = {}
     for pname, cells in (raw.get("profiles") or {}).items():
         if set(cells) != set(js):
@@ -103,13 +149,16 @@ def parse(raw: dict) -> Profiles:
         out = {}
         for j, v in cells.items():
             if isinstance(v, str):
-                if v not in transformers:
-                    raise ProfileError(f"profile {pname!r}, {j}: unknown transformer {v!r}")
-                out[j] = Cell(v, None)
+                v = [v]
+            if isinstance(v, list) and v and all(isinstance(x, str) for x in v):
+                unknown = [x for x in v if x not in transformers]
+                if unknown:
+                    raise ProfileError(f"profile {pname!r}, {j}: unknown transformer {unknown[0]!r}")
+                out[j] = Cell(tuple(v), None)
             elif isinstance(v, dict) and set(v) == {"none"} and str(v["none"]).strip():
-                out[j] = Cell(None, str(v["none"]).strip())
+                out[j] = Cell((), str(v["none"]).strip())
             else:
-                raise ProfileError(f"profile {pname!r}, {j}: give a transformer name, or "
+                raise ProfileError(f"profile {pname!r}, {j}: give a list of forms, or "
                                    "`none: <reason>`")
         profiles[pname] = out
     if not profiles:

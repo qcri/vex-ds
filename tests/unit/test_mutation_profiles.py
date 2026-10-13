@@ -1,4 +1,4 @@
-"""Mutation profiles (issue #16): CWE -> profile -> transformer per justification."""
+"""Mutation profiles (issue #16): CWE -> profile -> the forms of each justification."""
 
 from __future__ import annotations
 
@@ -98,9 +98,47 @@ def test_the_seed_field_reaches_the_dispatch(tmp_path):
         mutate._lookup_transform(Seed.model_validate(doc), spec)
 
 
-def test_every_named_transformer_exists_in_code():
-    for name in load().transformers:
-        assert callable(mutate._fn_for(name))
+def test_every_built_or_retiring_form_exists_in_code():
+    for name, t in load().transformers.items():
+        if t["status"] == "planned":
+            with pytest.raises(NotImplementedError, match="planned"):
+                mutate._fn_for(name)
+        else:
+            assert callable(mutate._fn_for(name))
+
+
+def _seed():
+    doc = yaml.safe_load((REPO_ROOT / "tests/fixtures/seeds/banks_cve_2026_44209_transitive.yaml").read_text())
+    return Seed.model_validate(doc)
+
+
+@pytest.mark.parametrize("j, form, want", [
+    ("vulnerable_code_not_in_execute_path", "dead_guard", "_apply_dead_guard"),
+    ("vulnerable_code_not_in_execute_path", "dead_function", "planned"),
+    ("vulnerable_code_not_present", "swap_safe_callable", "_apply_remove"),   # until strip is built
+    ("vulnerable_code_not_present", "strip", "planned"),
+    ("component_not_present", "uninstall_from_image", "planned"),
+    ("vulnerable_code_not_present", "dead_guard", "not one of"),
+])
+def test_a_mutation_can_name_its_form(j, form, want):
+    spec = MutationSpec(id="t", description="t", target_justification=VexJustification(j), form=form)
+    if want.startswith("_apply"):
+        assert mutate._lookup_transform(_seed(), spec).__name__ == want
+    else:
+        with pytest.raises(NotImplementedError, match=want):
+            mutate._lookup_transform(_seed(), spec)
+
+
+def test_a_built_replacement_retires_the_old_form():
+    def build_strip(r):
+        r["transformers"]["strip"].update(status="built", fn="_apply_remove")
+    table = parse(_broken(build_strip))
+    vcnp = "vulnerable_code_not_present"
+    assert table.form_for("sanitizable_input", vcnp) == "strip"
+    with pytest.raises(ProfileError, match="retired, replaced by strip"):
+        table.form_for("sanitizable_input", vcnp, "swap_safe_callable")
+    # Today strip is planned, so the retiring swap stays the default.
+    assert load().form_for("sanitizable_input", vcnp) == "swap_safe_callable"
 
 
 @pytest.mark.parametrize("cwes, category, want", [
@@ -147,6 +185,13 @@ def _broken(edit):
     (lambda r: r["cwe"].update({"CWE-1": "nope"}), "unknown profile"),
     (lambda r: r["generic"].append("CWE-502"), "generic and mapped"),
     (lambda r: r["transformers"]["dead_guard"].pop("fn"), "needs `fn`"),
+    (lambda r: r["transformers"]["dead_guard"].update(status="done"), "status must be one of"),
+    (lambda r: r["transformers"]["strip"].update(fn="_apply_remove"), "planned but names `fn`"),
+    (lambda r: r["transformers"]["swap_safe_callable"].update(replaced_by=[]), "needs `replaced_by`"),
+    (lambda r: r["transformers"]["swap_safe_callable"].update(replaced_by=["nope"]), "unknown forms"),
+    (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present=[]), "none: <reason>"),
+    (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present=["strip", "nope"]),
+     "unknown transformer"),
 ])
 def test_an_inconsistent_file_is_refused(edit, message):
     with pytest.raises(ProfileError, match=message):

@@ -130,3 +130,16 @@ tested): `backup/cwe-labels-before-rebase c07b6b4`; `backup/cwe-labels-before-re
   issue (draft shown to Cathrine 2026-10-11).
 - Waiting on Mohannad: CWE-94 vs CWE-1336 for the three template-injection seeds (#16, #10). If the
   seeds switch to 1336, they need no `mutation_profile`.
+
+## Update, 2026-10-13
+
+- Rebased onto `main` after #31 and #32 (backup, local only: `backup/mutation-profiles-before-rebase-2`).
+- Jawed (#16, 06:51): benign values come from SYNTH's app at build time (no `vcca_constant` /
+  `imae_allowlist`); asked for this branch to carry the target table and open the profiles PR first,
+  he builds the transformers on main after it merges.
+- Done: `mutation_profiles.yaml` lists the forms of each justification with a status (built /
+  planned / retiring, `replaced_by`); `spec/profiles.py` checks them and picks the form
+  (`form_for`); `MutationSpec.form` lets a mutation name its form; `build/mutate.py` dispatches
+  through it. Defaults are today's transformers, so no built sample changes (test).
+  Wiki: the decision page's "Forms per justification" section.
+- Next: open the PR (show Cathrine the description first), Jawed as reviewer.

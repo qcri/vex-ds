@@ -20,46 +20,79 @@ justifications:
   - inline_mitigations_already_exist
   - component_not_present
 
-# The transformers that exist in code (vexds.build.mutate): what each does, and
-# what the seed or the resources must provide for it to apply.
+# The forms a not_affected sample can take (wiki/concepts/mutations.md, agreed on #16,
+# 2026-10-12). `status`:
+#   built     the transformer exists (`fn` in vexds.build.mutate)
+#   planned   agreed, not built yet: a justification whose only forms are planned
+#             yields no sample, with the reason
+#   retiring  today's form, used only while none of its `replaced_by` forms is
+#             built; it is deleted when they are (Jawed's transformer work)
+# `needs`: what the seed or the resources must provide for the form to apply.
 transformers:
-  swap_safe_callable:   # the vulnerable call -> the seed's first safe alternative
-    fn: _apply_remove
-    needs: [safe_alternatives]
-  dead_guard:           # the call is wrapped in a statically false condition
-    fn: _apply_dead_guard
-    needs: []
-  constant_arg:         # the attacker-controlled arguments -> constants
-    fn: _apply_constant_arg
-    needs: []
-  insert_sanitizer:     # a sanitizer from xi_cwe.yaml on every path to the call
-    fn: _apply_sanitize
-    needs: [xi_cwe]
-  drop_component:       # the library leaves the manifest; its import is guarded
+  uninstall_from_image:   # CNP: the library stays in the manifest, leaves the image; the app guards its import
+    fn: null
+    status: planned
+    needs: [per_mutant_image]
+  drop_component:         # CNP today: the library leaves the manifest; its import is guarded
     fn: _apply_component_absent
-    needs: []
+    status: retiring
+    replaced_by: [uninstall_from_image]
+    why: a manifest-based SBOM would never list the library, so no VEX statement would be needed
+  strip:                  # VCNP: the vulnerable code is stripped from the installed library, version unchanged
+    fn: null
+    status: planned
+    needs: [per_mutant_image, strip_target]
+  swap_safe_callable:     # VCNP today: the vulnerable call -> the seed's first safe alternative
+    fn: _apply_remove
+    status: retiring
+    replaced_by: [strip]
+    why: a true drop-in exists for 2 of the 10 paper seeds; the other swaps crash (#38)
+  dead_guard:             # VCNIEP: the call under `if False:` (names to be bound in an `else`)
+    fn: _apply_dead_guard
+    status: built
+  dead_function:          # VCNIEP: the call moved into a function nothing calls
+    fn: null
+    status: planned
+  constant_arg:           # VCCA: the attacker-controlled arguments -> constants (from the benign request)
+    fn: _apply_constant_arg
+    status: built
+  shipped_file:           # VCCA: a sink that takes a path reads a file shipped with the app
+    fn: null
+    status: planned
+  check_before_call:      # IMAE: a check before the call, pattern from the CWE, values from the benign request
+    fn: null
+    status: planned
+    needs: [xi_cwe_pattern]
+  insert_sanitizer:       # IMAE: a sanitizer from xi_cwe.yaml wraps the argument
+    fn: _apply_sanitize
+    status: built
+    needs: [xi_cwe]
 
+# A profile gives each of the five justifications its forms, in order of
+# preference (every form that applies becomes its own sample: rule 3 on
+# wiki/concepts/mutations.md), or `none` with the reason no sound sample exists.
 profiles:
   # The fix sanitizes or escapes the input, so an inline mitigation exists.
   sanitizable_input:
-    vulnerable_code_not_present: swap_safe_callable
-    vulnerable_code_not_in_execute_path: dead_guard
-    vulnerable_code_cannot_be_controlled_by_adversary: constant_arg
-    inline_mitigations_already_exist: insert_sanitizer
-    component_not_present: drop_component
+    component_not_present: [uninstall_from_image, drop_component]
+    vulnerable_code_not_present: [strip, swap_safe_callable]
+    vulnerable_code_not_in_execute_path: [dead_guard, dead_function]
+    vulnerable_code_cannot_be_controlled_by_adversary: [constant_arg]
+    inline_mitigations_already_exist: [check_before_call, insert_sanitizer]
 
   # The only fix is a safer parser, so the inline mitigation is the safe
   # alternative itself.
   unsafe_parser:
-    vulnerable_code_not_present: swap_safe_callable
-    vulnerable_code_not_in_execute_path: dead_guard
-    vulnerable_code_cannot_be_controlled_by_adversary: constant_arg
+    component_not_present: [uninstall_from_image, drop_component]
+    vulnerable_code_not_present: [strip, swap_safe_callable]
+    vulnerable_code_not_in_execute_path: [dead_guard, dead_function]
+    vulnerable_code_cannot_be_controlled_by_adversary: [constant_arg, shipped_file]
     # Agreed on #16 (2026-10-11): a validator that rejects dangerous tags can be
     # bypassed (YAML's `!<tag:...>` form, %TAG directives), so it is not an
-    # inline mitigation in CISA's sense. Revisit if a bypass-proof check exists.
+    # inline mitigation in CISA's sense. Mohannad's YAML pre-check (safe_load
+    # first, then load) is to be tested before it counts (#16, 2026-10-12).
     inline_mitigations_already_exist:
       none: a safer parser is the mitigation, so the sample would be the same as vulnerable_code_not_present
-    component_not_present: drop_component
 
 # CWE -> profile, checked against the Potential Mitigations of each MITRE CWE
 # page (Mohannad, #16, 2026-10-06): `sanitizable_input` when a mitigated program
