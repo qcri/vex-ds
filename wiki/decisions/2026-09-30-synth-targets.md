@@ -552,3 +552,36 @@ All points were checked against the code before fixing.
 - [[2026-09-29-vdyn-rework]] - the earlier decisions this builds on (two calls; interface from seed + app)
 - [[poc-form]] - the `poc.py` artifact the PoC target emits
 - [[vdyn-probes]] - owns `build/writer.py` until it closes
+
+## 22. The benign run decides for not_affected, and the probe menu has three runs (2026-10-13)
+
+**Trigger.** A not_affected mutant only had to start and show no effect, so a mutant that crashes
+on every request passed: 7 of 10 dead-guard mutants (`NameError`) and 8 of 10 safe-swap mutants in
+`paper10-direct` (mutation-transforms handoff, #16). Step 2 of the mutation order agreed with
+Mohannad on #16: make the benign response decisive for not_affected.
+
+**Decision (Jawed).**
+- The benign run (decision 18) now runs for **not_affected mutants too**, after their exploit run
+  passed, and reads three probes, all catalogue entries (`resources/probes.yaml`, `benign_run`):
+  - `benign_no_effect` (was `benign_baseline`): recorded only, as before.
+  - `benign_handled`: the app handled the harmless input without an unhandled error.
+    **Decisive both ways**: a parent or a mutant that crashes on it is rejected (`attribution` for
+    the parent, `liveness` for a mutant). The coverage runner records exceptions that reach
+    `socketserver.BaseServer.handle_error` (every http.server app) or escape the app's module;
+    a CLI app must also exit 0. Blame: the app.
+  - `benign_answer`: the answer (http: the PoC's last printed line; CLI: the app's stdout). On a
+    mutant it is compared with the parent's. Recorded only: a dead guard or dead function rightly
+    answers differently; it becomes decisive for IMAE. The PoC prompt gains one client rule (print
+    the response as the last line): `PROMPT_VERSIONS[poc]` 1 -> 2, the 20 http PoC goldens move.
+  - A reading that cannot measure abstains (no script, no `--benign`, input never delivered).
+- **Three runs in the menu**: exploit, benign, fixed (`fixed_run: [fixed_no_effect]`, the
+  fixed-version check of #34, listed now and wired in code-pass phase C; it reuses the
+  `no_effect` check). Roles per direction live in `registry.BENIGN_ROLES`.
+- Also fixed: the trace file is removed before each run, so a runner that dies before writing
+  never hands on the previous run's readings.
+
+**Code.** `probes/rerun.py` (three classes), `probes/registry.py` (`benign_probes_for`,
+`BENIGN_ROLES`), `verify/dyn.py` (runner `unhandled_errors`, `_benign_run`, `v_dyn_baselined` both
+directions, `followup` probes, `app.stdout` capture), `verify/gate.py` + `store/progstore.py`
+(`expected_answer` through the container), `build/run.py` (mutants verified with the benign run
+and the parent's answer; blame). Tests: `tests/unit/test_benign_run.py` (80).

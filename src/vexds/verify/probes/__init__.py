@@ -30,14 +30,19 @@ from vexds.verify.probes.generic import (
     tcp_passive_opens,
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port, start_ssrf_canary
+from vexds.verify.probes.rerun import NoEffectProbe, RequestHandledProbe, SameAnswerProbe
 from vexds.verify.probes.registry import (
+    ANSWER_PROBE,
     BASELINE_PROBE,
-    BASELINE_ROLE,
+    BENIGN_ROLES,
     CHECKS,
+    HANDLED_PROBE,
+    LEGACY_BASELINE_PROBE,
     ProbeCatalogueError,
     describe,
     effect_for,
     load_catalogue,
+    benign_probes_for,
     poc_forbidden_ports,
     probes_for,
 )
@@ -64,8 +69,15 @@ __all__ = [
     "AppAuditProbe",
     "APP_AUDIT_FILE",
     "POC_TRACE_FILE",
+    "NoEffectProbe",
+    "RequestHandledProbe",
+    "SameAnswerProbe",
+    "ANSWER_PROBE",
     "BASELINE_PROBE",
-    "BASELINE_ROLE",
+    "BENIGN_ROLES",
+    "HANDLED_PROBE",
+    "LEGACY_BASELINE_PROBE",
+    "benign_probes_for",
     "CHECKS",
     "ProbeCatalogueError",
     "describe",

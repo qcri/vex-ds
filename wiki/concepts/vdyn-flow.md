@@ -128,11 +128,13 @@ container-private.
        env: VEXDS_POC_SPEC (transport/method/path/content_type/port),
             VEXDS_POC_PORT_UP, VEXDS_NONCE
        capture → workdir/poc.stdout, poc.stderr, poc.nonce
- (7b) BASELINE (candidate admission only, after the exploit run PASSED, recorded-only): run
-     steps (1)-(11) once more with benign=True -- the PoC gets --benign, captures go to
-     poc.benign.* -- and read only whether the required effect probe fired. The result is
-     appended to the exploit run's probes as `benign_baseline` (decision 18). Skipped for
-     mutants, obfuscations and when the exploit run failed.
+ (7b) BENIGN RUN (an affected parent being admitted, or a not_affected mutant; after the
+     exploit run PASSED): run steps (1)-(11) once more with benign=True -- the PoC gets
+     --benign, captures go to poc.benign.* / app.benign.stdout -- and read the catalogue's
+     `benign_run` probes: `benign_no_effect` (recorded), `benign_handled` (decisive both
+     ways), `benign_answer` (recorded; a mutant's vs the parent's). Appended to the exploit
+     run's probes (decisions 18 and 22). Skipped for obfuscations and when the exploit run
+     failed.
  (8) wait timeout_seconds (10) → SIGTERM group → 15 s grace → SIGKILL
  (9) drain stderr tail; wait port free; probe.stop() each (this is where the canary
      shutdown lives) -- BEFORE the reading, so no late straggler lands between the two
@@ -220,6 +222,15 @@ seed from a catalogue. Design point 4 of 5; design page [[vdyn-probes]], decisio
 **Update 2026-10-01, branch `claude/synth-targets`: a benign baseline.** `benign_baseline` is a
 *derived reading*, not a probe class: it comes from a second run of the same PoC with `--benign`
 (step 7b) and is recorded-only (`registry.BASELINE_ROLE`). Decision 18 of [[2026-09-30-synth-targets]].
+
+**Update 2026-10-13, branch `claude/code-pass`: the benign run is in the menu.** The catalogue has
+three runs of the same PoC (exploit, benign, fixed). The benign run's probes are catalogue entries
+with classes (`probes/rerun.py`): `benign_no_effect` (was `benign_baseline`, still recorded),
+`benign_handled` (no unhandled error on the harmless input, from the runner's new
+`unhandled_errors` trace key; `attribution` for a parent, `liveness` for a mutant, so a crash
+rejects either), `benign_answer` (recorded). Roles per direction in `registry.BENIGN_ROLES`.
+`fixed_no_effect` is listed for the fixed-version check (#34), not wired yet. Decision 22 of
+[[2026-09-30-synth-targets]].
 
 **Update 2026-10-01, branch `claude/synth-targets`: the app is audited too.** A seventh probe,
 `app_audit` (`probes/generic.py::AppAuditProbe`, family diagnostics), is `supporting` for every

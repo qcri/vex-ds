@@ -104,6 +104,9 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "real one -- same endpoint, same format, ordinary content -- that must NOT cause "
      "the effect described below. It is run once as a no-exploit baseline."),
     (POC_CLIENT, "contract",
+     "With `--benign`, print the app's response (its status code and body, on one "
+     "line) as the LAST line the script prints."),
+    (POC_CLIENT, "contract",
      "The script runs as `python poc.py` AFTER V_dyn has already launched the app "
      "under its own coverage runner. It is a CLIENT and MUST NOT start, restart or "
      "install the app itself -- doing so races the real instance and the exploit "

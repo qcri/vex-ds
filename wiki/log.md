@@ -177,3 +177,5 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - Decision 21, round 2: `is_transitive(seed)` reads the `location.transitive` flag for the prompt builder, parser, gate and V_spec; `Seed` rejects a seed whose `reach_via`, flag and `app:` block disagree; `run_seed` splits `has_app` from `transitive`. All 25 committed seeds pass. Offline suite 750 passed.
 - Docstrings: dropped the `wiki/suggestions/...` references and fixed stale file names (PR #33 inline comments).
 
+## [2026-10-13] decision | the benign run decides for not_affected; three runs in the probe menu | claude
+- Decision 22 in `2026-09-30-synth-targets`: the benign run now also runs for not_affected mutants; probes `benign_no_effect` (renamed from `benign_baseline`, recorded), `benign_handled` (decisive both ways: a parent or mutant that crashes on the harmless input is rejected), `benign_answer` (recorded; mutant vs parent, decisive for IMAE later). The catalogue lists three runs (exploit, benign, fixed); `fixed_no_effect` waits for phase C (#34). `vdyn-flow` step 7b and the probe registry section updated. PoC prompt version 2 (client prints its benign response).

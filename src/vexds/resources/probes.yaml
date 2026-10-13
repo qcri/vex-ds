@@ -24,6 +24,18 @@
 # informational for another, so the role is assigned per seed by the registry
 # (required / attribution / liveness / supporting -- see probes/base.py).
 #
+# Three RUNS of the same PoC against the same app, each changing one thing:
+#
+#   exploit run   poc.py as written           the probes selected per seed
+#   benign run    poc.py --benign              `benign_run` below
+#   fixed run     poc.py, library at the       `fixed_run` below (the
+#                 seed's fixed version         fixed-version check, #34;
+#                                              listed, not wired yet)
+#
+# The probes of the benign and fixed runs read what that run observed, so the
+# effect witness and liveness probes of the exploit run are evaluated there too
+# and feed them (ProbeContext.effect_seen, .app_ran).
+#
 # DELIBERATELY SMALL. The speculative catalogue the design page sketched
 # (secret_leak, record_modified, the audit_* family, CWE-22 / CWE-89 profiles)
 # is NOT here: it waits until a seed needs it. The audit_* probes would in any
@@ -144,6 +156,58 @@ probes:
       exploit reach pickle.find_class, did the sink spawn the shell, did the SSRF
       connect. measured=false when the runner left no record.
 
+  # -- benign run: poc.py --benign, same app --------------------------------
+
+  benign_no_effect:
+    family: attribution
+    observes: filesystem / network
+    check: no_effect
+    description: >
+      The effect did NOT appear when the PoC sent a harmless input of the same
+      shape, so the effect depends on the payload, not on the app or the PoC
+      alone (decision 18 of wiki/decisions/2026-09-30-synth-targets.md; called
+      `benign_baseline` before 2026-10-13). measured=false when the app did not
+      run in that run: no effect from a program that never ran proves nothing.
+
+  benign_handled:
+    family: availability
+    observes: process
+    check: request_handled
+    description: >
+      The app handled the harmless input without an unhandled error. A
+      not_affected mutant that crashes on every request (a dead guard leaving a
+      name unbound, a swap with the wrong arguments) used to pass, since a crash
+      also shows no effect; a parent that crashes on it is equally broken. The
+      coverage runner records exceptions that reach `socketserver`'s
+      `handle_error` (every http.server app) or escape the app's module; for a
+      CLI app a nonzero exit counts too. measured=false when the input never
+      reached the app or the runner left no trace.
+
+  benign_answer:
+    family: availability
+    observes: process
+    check: same_answer
+    description: >
+      What the app answered to the harmless input: the last line the PoC
+      client printed (http; the PoC prompt asks it to print the response) or
+      the app's own stdout (CLI). On the parent it records the answer; on a
+      mutant it compares with the parent's. Recorded only for now: a dead guard
+      or dead function rightly answers differently; decisive for IMAE later.
+      measured=false when there is no answer to compare.
+
+  # -- fixed run: poc.py, library at the seed's fixed version ----------------
+
+  fixed_no_effect:
+    family: attribution
+    observes: filesystem / network
+    check: no_effect
+    description: >
+      The effect did NOT appear with the library at its fixed version, so the
+      sample tests its CVE and not something every version does (#34, phase C
+      of the code pass). NOT WIRED YET: listed so the menu is complete; the run
+      needs a second image with the fixed pin (verify/gate.py). Parent only;
+      measured=false when no fixed version is installable (ply, snorkel).
+
 # How a seed's probes are selected in this phase. The seed schema is frozen
 # while the seed YAML is split into app/poc/verifier files, so there is nowhere
 # to put an explicit per-seed probe list yet; the selection is derived from the
@@ -161,3 +225,8 @@ witness_probes:
 # fs_marker, kept to compare the old named-file reading with fs_region during the
 # switch (decision 5), is retired (P5 of the alignment review).
 witness_supporting: {}
+
+# The probes of the two follow-up runs, in order. Their roles are set by the
+# registry per direction (registry.benign_probes_for).
+benign_run: [benign_no_effect, benign_handled, benign_answer]
+fixed_run: [fixed_no_effect]

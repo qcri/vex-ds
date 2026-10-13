@@ -136,6 +136,11 @@ class ProbeContext:
     #: normally branch on this -- the verdict does -- but a diagnostic probe
     #: may want it in its evidence.
     expect_reached: bool = False
+    #: True in the benign run (`poc.py --benign`); its captures carry `.benign`.
+    benign: bool = False
+    #: The parent's answer to the benign input, when this run checks a mutant
+    #: against it (`benign_answer`). None on the parent itself.
+    expected_answer: str | None = None
 
     # --- observation: written by V_dyn between the run and check() -----------
     location_reached: bool = False
@@ -150,6 +155,10 @@ class ProbeContext:
     #: ran, or None when V_dyn never observed it (a CLI transport, or the counter was
     #: unreadable). Read by `poc_delivered`.
     poc_connections: int | None = None
+    #: Read off this run's own probes before the follow-up probes are checked:
+    #: whether a `required` witness fired, and whether `runnable` held.
+    effect_seen: bool = False
+    app_ran: bool = False
 
     def workdir_text(self, name: str) -> str:
         """Read a file the deliver region left in the workdir (poc.stdout,

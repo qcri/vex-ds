@@ -54,6 +54,8 @@ from vexds.sandbox import open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
 from vexds.build.synth import SynthResult, TargetProvenance, safe_relpath, synthesize  # noqa: E402
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
+from vexds.verify.probes import (  # noqa: E402
+    ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE)
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
 log = logging.getLogger("rq1")
@@ -200,23 +202,45 @@ def blame(v) -> str:
     # The effect appeared in the BENIGN run too. The app is never told the watched
     # directory or the canary port, so it cannot produce the effect by accident: the
     # "harmless" input the PoC built was an exploit. The PoC's fault.
-    # Inert while BASELINE_ROLE is `supporting` (PR #33 review): the baseline is
-    # taken only after V_dyn passed, and a supporting reading cannot reject, so a
-    # rejected verdict that carries one failed on V_spec / V_stat, already blamed
-    # on the app above. Kept for when the role becomes `attribution`.
-    base = getattr(v.v_dyn, "probe", lambda name: None)("benign_baseline")
+    # Inert while `benign_no_effect` is recorded only (registry.BENIGN_ROLES): a
+    # verdict rejected for another reason may still carry a failed reading.
+    base = _benign_reading(v, BASELINE_PROBE)
     if base is not None and base.measured and not base.triggered:
         return TARGET_POC
+    # The app crashed on the harmless input: the app's fault. The PoC only sent
+    # an ordinary input of the shape the app was asked to accept.
+    handled = _benign_reading(v, HANDLED_PROBE)
+    if handled is not None and handled.measured and not handled.triggered:
+        return TARGET_APP
     if v.v_dyn.side_effect_observed:
         return TARGET_APP
     return TARGET_POC
+
+
+def _benign_reading(v, name: str):
+    """One benign-run reading of a verdict, or None. The no-effect reading is also
+    found under its name before 2026-10-13 (`benign_baseline`)."""
+    probe = getattr(getattr(v, "v_dyn", None), "probe", lambda n: None)
+    found = probe(name)
+    if found is None and name == BASELINE_PROBE:
+        found = probe(LEGACY_BASELINE_PROBE)
+    return found
+
+
+def parent_answer(v) -> str | None:
+    """The admitted parent's answer to the benign input, which each mutant's is
+    compared with (`benign_answer`). None when it gave none."""
+    reading = _benign_reading(v, ANSWER_PROBE)
+    if reading is None or not reading.measured:
+        return None
+    return reading.evidence.get("answer") or None
 
 
 def baseline_state(v) -> str | None:
     """The benign-baseline reading of a verdict, for the attempt record and the
     metrics: "clean" (no effect in the benign run), "effect" (the effect appeared),
     "unmeasured" (no reading to conclude from), or None when no baseline was taken."""
-    probe = getattr(getattr(v, "v_dyn", None), "probe", lambda name: None)("benign_baseline")
+    probe = _benign_reading(v, BASELINE_PROBE)
     if probe is None:
         return None
     if not probe.measured:
@@ -847,7 +871,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             try:
                 tv = time.monotonic()
                 na = verify(sandbox, seed, mut.new_source, expect_affected=False,
-                            justification=spec.target_justification)
+                            justification=spec.target_justification,
+                            baseline=True, expected_answer=parent_answer(aff))
                 entry["verify_s"] = round(time.monotonic() - tv, 3)
                 entry["admitted"] = na.admitted
                 m["mutants"].append(entry)

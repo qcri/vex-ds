@@ -162,7 +162,7 @@ def test_transitive_pyyaml_fixture_is_admitted_through_the_real_gate():
     assert pc is not None and pc.measured and pc.triggered, pc
     # The fixture's script does not know `--benign`, so its "benign" run would just
     # exploit again: the baseline must ABSTAIN (unmeasured), never fail it.
-    base = res.v_dyn.probe("benign_baseline")
+    base = res.v_dyn.probe("benign_no_effect")
     assert base is not None and not base.measured, base
     assert res.v_dyn.location_reached, res.v_dyn.detail
     assert res.v_dyn.ok, res.v_dyn.detail

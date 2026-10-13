@@ -66,6 +66,7 @@ def _verify_docker(
     expect_affected: bool,
     justification: VexJustification | None,
     baseline: bool = False,
+    expected_answer: str | None = None,
 ) -> VerdictBreakdown:
     """Docker backend: stage the candidate and run the *whole* oracle inside a
     throwaway per-CVE container via run_harness.py (the exact driver replay.py
@@ -91,6 +92,7 @@ def _verify_docker(
         expect_affected=expect_affected,
         justification=None if expect_affected else justification,
         baseline=baseline,
+        expected_answer=expected_answer,
     )
     (wd / "harness.json").write_text(json.dumps(harness, indent=2))
 
@@ -194,13 +196,15 @@ def verify(
     expect_affected: bool,
     justification: VexJustification | None = None,
     baseline: bool = False,
+    expected_answer: str | None = None,
 ) -> VerdictBreakdown:
     """Run V_spec, V_stat, V_dyn and return the conjunction.
 
-    `baseline=True` is for ADMITTING a candidate affected program: V_dyn then also
-    fires the PoC once with `--benign` and records whether the effect appeared (the
-    `benign_baseline` reading, recorded-only unless its role is changed). Leave it
-    off for mutants and obfuscations.
+    `baseline=True` adds the benign run (V_dyn fires the PoC once more with
+    `--benign`; probes `benign_no_effect`, `benign_handled`, `benign_answer`):
+    for an affected parent being admitted, and for a not_affected mutant, with
+    `expected_answer` = the parent's answer to the same benign input. Leave it off
+    for obfuscations, which preserve a parent that was already checked.
 
     `justification` parameterizes V_spec (and V_stat's expected polarity)
     when the proposed label is not_affected; it is ignored when
@@ -214,7 +218,7 @@ def verify(
         return _verify_docker(
             sandbox, seed, source,
             expect_affected=expect_affected, justification=justification,
-            baseline=baseline,
+            baseline=baseline, expected_answer=expected_answer,
         )
     src_path = sandbox.workdir / "app.py"
     src_path.write_text(source)
@@ -267,7 +271,8 @@ def verify(
         cwe=seed.cve.cwe,
     )
     dyn_res = v_dyn_baselined(
-        sandbox, seed, expect_reached=expect_affected, baseline=baseline)
+        sandbox, seed, expect_reached=expect_affected, baseline=baseline,
+        expected_answer=expected_answer)
     return VerdictBreakdown(
         v_spec=spec_res, v_stat=stat_res, v_dyn=dyn_res,
         v_stat_required=(seed.verification.v_stat.mode == "hard"),

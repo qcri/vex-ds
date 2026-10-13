@@ -359,7 +359,7 @@ def test_benign_baseline_is_clean_for_a_well_behaved_builder():
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.py").write_text(_builder(WATCH_MARKER))
         res = verify(sb, seed, STDIN_APP, expect_affected=True, baseline=True)
-    base = res.v_dyn.probe("benign_baseline")
+    base = res.v_dyn.probe("benign_no_effect")
     assert base is not None and base.measured and base.triggered, base
     assert base.evidence["effect_seen"] is False and base.evidence["app_ran"] is True
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
@@ -380,7 +380,7 @@ def test_benign_baseline_records_a_builder_whose_benign_input_still_exploits():
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.py").write_text(cheat)
         res = verify(sb, seed, STDIN_APP, expect_affected=True, baseline=True)
-    base = res.v_dyn.probe("benign_baseline")
+    base = res.v_dyn.probe("benign_no_effect")
     assert base is not None and base.measured and not base.triggered, base
     assert base.evidence["effect_seen"] is True
     assert res.admitted, "recorded-only: a failed baseline must not change admission"
@@ -395,7 +395,7 @@ def test_benign_baseline_for_an_http_client():
         benign_out = (sb.workdir / "poc.benign.stdout").read_text()
         exploit_out = (sb.workdir / "poc.stdout").read_text()
     assert "response" in benign_out and "response" in exploit_out    # both runs happened, kept apart
-    base = res.v_dyn.probe("benign_baseline")
+    base = res.v_dyn.probe("benign_no_effect")
     assert base is not None and base.measured and base.triggered, base
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
 
