@@ -21,6 +21,8 @@ category: deserialization
 library:
   purl: "pkg:pypi/snorkel"
   version: "0.10.0"
+  # Fixed-version check (#34): no release after 0.10.0: the fixed run is unavailable.
+  fixed_version: null
   python_version: "3.11"
 cve:
   id: CVE-2026-31223

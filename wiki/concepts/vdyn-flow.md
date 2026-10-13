@@ -232,6 +232,12 @@ rejects either), `benign_answer` (recorded). Roles per direction in `registry.BE
 `fixed_no_effect` is listed for the fixed-version check (#34), not wired yet. Decision 22 of
 [[2026-09-30-synth-targets]].
 
+**Update 2026-10-13, branch `claude/code-pass`: the fixed run is wired.** After the SYNTH loop the
+final admitted parent's PoC is fired once more, in a second container whose image pins
+`library.fixed_version` (`verify/gate.py::fixed_run`, V_dyn only). `fixed_no_effect` is decisive:
+a parent that still fires is rejected with its lineage, no retry. Unavailable when there is no
+fixed version (ply, snorkel). Decision 23 of [[2026-09-30-synth-targets]].
+
 **Update 2026-10-01, branch `claude/synth-targets`: the app is audited too.** A seventh probe,
 `app_audit` (`probes/generic.py::AppAuditProbe`, family diagnostics), is `supporting` for every
 seed: recorded, never deciding. An audit hook in `_COVERAGE_RUNNER` records the APP spawning a

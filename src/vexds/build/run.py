@@ -54,6 +54,7 @@ from vexds.sandbox import open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
 from vexds.build.synth import SynthResult, TargetProvenance, safe_relpath, synthesize  # noqa: E402
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
+from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
 from vexds.verify.probes import (  # noqa: E402
     ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE)
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
@@ -234,6 +235,14 @@ def parent_answer(v) -> str | None:
     if reading is None or not reading.measured:
         return None
     return reading.evidence.get("answer") or None
+
+
+def fixed_state(reading) -> str:
+    """The fixed run's reading for the metrics: "clean" (no effect on the fixed
+    version), "fires" (the parent is rejected), or "unavailable" (no reading)."""
+    if not reading.measured:
+        return "unavailable"
+    return "clean" if reading.triggered else "fires"
 
 
 def baseline_state(v) -> str | None:
@@ -777,8 +786,26 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         n_attempts = len(attempts)
         m["synth"] = _synth_block(attempts, synth, cost_in, cost_out)
 
+        # The fixed run (#34): the admitted parent must not fire with the library at
+        # its fixed version. Checked once, on the final parent; a parent that still
+        # fires is rejected with its whole lineage (no mutants, no obfuscations)
+        # and no new SYNTH attempt is made (Jawed, 2026-10-13).
+        if synth is not None:
+            reading = fixed_run(sandbox, seed)
+            m["fixed_run"] = fixed_state(reading)
+            log.info("  fixed run: %s", m["fixed_run"])
+            if not apply_fixed_reading(aff, reading):
+                progstore.write_rejected(
+                    out_dir, attempts[-1]["attempt"] if attempts else 0,
+                    files={"app.py": synth.app_py}, poc_py=synth.poc_py,
+                    verdict=dbmod.verdict_summary(aff))
+                log.error("  REJECTED by the fixed run: the effect also fires on %s; "
+                          "no samples", seed.library.fixed_version)
+                synth = None
+
         if synth is None:
-            log.error("  SYNTH FAILED after %d attempts; no samples", n_attempts)
+            if m.get("fixed_run") != "fires":
+                log.error("  SYNTH FAILED after %d attempts; no samples", n_attempts)
             m["wall_s"] = round(time.monotonic() - t_seed, 3)
             m["counts"] = {"affected": 0, "not_affected": 0, "held_out": 0,
                            "disagreements": 0, "n_samples": 0}

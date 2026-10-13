@@ -585,3 +585,29 @@ Mohannad on #16: make the benign response decisive for not_affected.
 directions, `followup` probes, `app.stdout` capture), `verify/gate.py` + `store/progstore.py`
 (`expected_answer` through the container), `build/run.py` (mutants verified with the benign run
 and the parent's answer; blame). Tests: `tests/unit/test_benign_run.py` (80).
+
+## 23. The fixed run: an affected parent must not fire on the fixed version (2026-10-13)
+
+**Trigger.** Cathrine's 2026-10-05 check (`wiki/sources/2026-10-05-fixed-version-check.md` on
+`claude/mutation-profiles`, #34): 4 of the 10 `paper10-direct` affected samples still fire with the
+library at its fixed release (PyYAML, utcp-cli, PyJWT, monai), so they do not test their CVE.
+P6 of the alignment review; Q2 (2026-10-07): reject the program and its whole lineage.
+
+**Decision (Jawed).**
+- `library.fixed_version` (optional) in the seed model. The value: the advisory's first patched
+  version; when it does not install, or no advisory names one, the next (or latest) release that
+  does, said in a comment (Cathrine's rule). `null` = no later release (ply, snorkel): the check is
+  **unavailable**, recorded, not blocking. Values set in `datasets/paper10-direct/spec/seeds` only.
+- The **fixed run** is the third run of the probe menu (decision 22): the same app and PoC, the
+  library at `fixed_version`, in a second container (`verify/gate.py::fixed_run`, driver
+  `run_fixed.py`: V_dyn only, since V_spec and V_stat read code that does not change with the
+  version). Probe `fixed_no_effect` (check `no_effect`), role `attribution`.
+- **When:** once, on the final admitted parent, before anything is archived or mutated. **No
+  retry:** a parent that fires is archived under `rejected/` with its verdict, the seed ends with no
+  samples, and no new SYNTH attempt is made. `metrics.json` records `fixed_run`: `clean`, `fires`
+  or `unavailable`. The reading is stored with the parent's other probes (sample.json, DB).
+- Unmeasured (never a rejection): no fixed version, not Docker, the fixed image does not build,
+  or the container gives no reading.
+
+**Not done.** A `vexds` subcommand that runs the check over an existing dataset; a live build of
+the 10 paper seeds with it.

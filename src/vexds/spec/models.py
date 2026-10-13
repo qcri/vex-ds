@@ -110,6 +110,12 @@ class Library(BaseModel):
     # avoid a pandas 1.5.3 numpy-ABI mismatch, and PyYAML which it imports but
     # does not declare).
     extra_reqs: list[str] = Field(default_factory=list)
+    # The release the affected parent is checked against (#34, the fixed run): the
+    # PoC must NOT cause the effect with this version installed. The advisory's
+    # first patched version; when it does not install, or no advisory names one,
+    # the next (or latest) release that does, said in a comment beside it. None =
+    # no later release exists: the check is recorded as unavailable.
+    fixed_version: str | None = None
 
 
 class AppSpec(BaseModel):

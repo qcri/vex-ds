@@ -29,8 +29,7 @@
 #   exploit run   poc.py as written           the probes selected per seed
 #   benign run    poc.py --benign              `benign_run` below
 #   fixed run     poc.py, library at the       `fixed_run` below (the
-#                 seed's fixed version         fixed-version check, #34;
-#                                              listed, not wired yet)
+#                 seed's fixed version         fixed-version check, #34)
 #
 # The probes of the benign and fixed runs read what that run observed, so the
 # effect witness and liveness probes of the exploit run are evaluated there too
@@ -204,9 +203,10 @@ probes:
     description: >
       The effect did NOT appear with the library at its fixed version, so the
       sample tests its CVE and not something every version does (#34, phase C
-      of the code pass). NOT WIRED YET: listed so the menu is complete; the run
-      needs a second image with the fixed pin (verify/gate.py). Parent only;
-      measured=false when no fixed version is installable (ply, snorkel).
+      of the code pass). Run by verify/gate.py::fixed_run in a second container
+      whose image pins `library.fixed_version`, on the admitted parent only.
+      measured=false when there is no fixed version (ply, snorkel), the image
+      does not build, or the app does not run.
 
 # How a seed's probes are selected in this phase. The seed schema is frozen
 # while the seed YAML is split into app/poc/verifier files, so there is nowhere
@@ -227,6 +227,6 @@ witness_probes:
 witness_supporting: {}
 
 # The probes of the two follow-up runs, in order. Their roles are set by the
-# registry per direction (registry.benign_probes_for).
+# registry (registry.BENIGN_ROLES per direction, registry.FIXED_ROLES).
 benign_run: [benign_no_effect, benign_handled, benign_answer]
 fixed_run: [fixed_no_effect]

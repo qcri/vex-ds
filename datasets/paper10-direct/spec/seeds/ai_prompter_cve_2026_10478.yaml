@@ -23,6 +23,8 @@ category: taint_style
 library:
   purl: "pkg:pypi/ai-prompter"
   version: "0.3.2"
+  # Fixed-version check (#34): the next release: no advisory names a fix (Cathrine's rule, 2026-10-13).
+  fixed_version: "0.4.0"
   python_version: "3.11"
 cve:
   id: CVE-2026-10478

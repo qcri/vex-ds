@@ -1,0 +1,199 @@
+"""The fixed run (#34, phase C of the code pass).
+
+After the SYNTH loop admits a parent, its PoC is fired once more at the same app
+with the library at `library.fixed_version`, in a second container. If the effect
+still fires, the parent does not test its CVE: it is rejected with its whole
+lineage (Jawed, 2026-10-07 Q2) and no new SYNTH attempt is made (2026-10-13).
+Docker is stubbed here; tests/integration/test_fixed_run_docker.py runs it for real.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from vexds.build import run
+from vexds.sandbox import docker as dockersandbox
+from vexds.spec.models import AppSpec, Seed
+from vexds.verify import gate
+from vexds.verify.dyn import VDynResult
+from vexds.verify.probes import (
+    FIXED_PROBE, ROLE_ATTRIBUTION, ProbeResult, fixed_probes_for, load_catalogue)
+
+REPO = Path(__file__).resolve().parents[2]
+SEED = Seed.model_validate(yaml.safe_load(
+    (REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml").read_text()))
+
+
+def _seed(fixed="6.0.1", app=None) -> Seed:
+    library = SEED.library.model_copy(update={"fixed_version": fixed})
+    return SEED.model_copy(update={"library": library, "app": app})
+
+
+# --------------------------------------------------------------------------
+# The model, the menu, the paper seeds
+# --------------------------------------------------------------------------
+
+
+def test_fixed_version_is_optional():
+    assert SEED.library.fixed_version is None
+
+
+def test_the_fixed_run_probe_is_decisive_and_reuses_no_effect():
+    (probe,) = fixed_probes_for()
+    assert (probe.name, probe.role) == (FIXED_PROBE, ROLE_ATTRIBUTION)
+    assert load_catalogue()["probes"][FIXED_PROBE]["check"] == "no_effect"
+
+
+PAPER = {
+    "ai-prompter-cve-2026-10478": "0.4.0", "banks-cve-2026-44209": "2.4.2",
+    "giskard-agents-cve-2026-34172": "0.3.4", "monai-cve-2025-58757": "1.5.1",
+    "ply-cve-2025-56005": None, "pyjwt-cve-2026-48522": "2.13.0",
+    "pyyaml-cve-2020-14343": "6.0.1", "snorkel-cve-2026-31223": None,
+    "terminal-controller-cve-2025-61492": "0.1.9", "utcp-cli-cve-2026-45369": "1.1.2",
+}
+
+
+def test_the_paper10_direct_seeds_carry_their_fixed_version():
+    got = {}
+    for p in sorted((REPO / "datasets/paper10-direct/spec/seeds").glob("*.yaml")):
+        s = Seed.model_validate(yaml.safe_load(p.read_text()))
+        got[s.seed_id] = s.library.fixed_version
+    assert got == PAPER
+
+
+# --------------------------------------------------------------------------
+# fixed_run: when it cannot measure
+# --------------------------------------------------------------------------
+
+
+def _sandbox(tmp_path, backend="docker"):
+    wd = tmp_path / "wd"
+    wd.mkdir()
+    (wd / "app.py").write_text("print('app')\n")
+    (wd / "poc.py").write_text("print('poc')\n")
+    (wd / "poc.stdout").write_text("the parent's own capture\n")
+    return SimpleNamespace(workdir=wd, backend=backend)
+
+
+@pytest.mark.parametrize("seed,backend,reason", [
+    (_seed(fixed=None), "docker", "no fixed version"),
+    (_seed(), "host", "docker backend"),
+])
+def test_unavailable_without_a_version_or_docker(tmp_path, seed, backend, reason):
+    r = gate.fixed_run(_sandbox(tmp_path, backend), seed)
+    assert not r.measured and not r.triggered and reason in r.evidence["reason"]
+
+
+def test_unavailable_when_the_fixed_image_does_not_build(tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("pip failed")
+    monkeypatch.setattr(dockersandbox, "ensure_cve_image", boom)
+    r = gate.fixed_run(_sandbox(tmp_path), _seed())
+    assert not r.measured and "did not build" in r.evidence["reason"]
+
+
+def test_unavailable_when_the_container_gives_no_reading(tmp_path, monkeypatch):
+    monkeypatch.setattr(dockersandbox, "ensure_cve_image", lambda *a, **k: "img")
+    monkeypatch.setattr(dockersandbox, "run_verify_container",
+                        lambda *a, **k: {"docker_error": "run timed out"})
+    r = gate.fixed_run(_sandbox(tmp_path), _seed())
+    assert not r.measured and "no reading" in r.evidence["reason"]
+    assert "timed out" in r.evidence["error"]
+
+
+# --------------------------------------------------------------------------
+# fixed_run: the second container
+# --------------------------------------------------------------------------
+
+
+def _reading(fires: bool) -> dict:
+    return ProbeResult(FIXED_PROBE, "attribution", not fires, ROLE_ATTRIBUTION,
+                       evidence={"effect_seen": fires, "app_ran": True}).to_dict()
+
+
+def test_the_fixed_image_and_a_copy_of_the_workdir(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(dockersandbox, "ensure_cve_image",
+                        lambda purl, version, **k: seen.update(version=version) or "img-fixed")
+
+    def container(image, wd, **k):
+        seen.update(image=image, driver=k["driver"],
+                    seed=json.loads((wd / "seed.json").read_text()),
+                    files=sorted(p.name for p in wd.iterdir()))
+        (wd / "poc.stdout").write_text("overwritten in the copy\n")
+        return {"fixed": _reading(fires=True)}
+
+    monkeypatch.setattr(dockersandbox, "run_verify_container", container)
+    sb = _sandbox(tmp_path)
+    r = gate.fixed_run(sb, _seed())
+    assert seen["version"] == "6.0.1" and seen["image"] == "img-fixed"
+    assert seen["driver"] == gate.FIXED_DRIVER_FILE
+    assert seen["seed"]["library"]["version"] == "6.0.1"
+    assert {"app.py", "poc.py", gate.FIXED_DRIVER_FILE} <= set(seen["files"])
+    assert (sb.workdir / "poc.stdout").read_text() == "the parent's own capture\n"
+    assert r.measured and not r.triggered and r.evidence["fixed_version"] == "6.0.1"
+
+
+def test_a_staged_app_closure_gets_the_library_pin_flipped(tmp_path, monkeypatch):
+    app = AppSpec(source="apps/x", lockfile="apps/x/requirements.lock",
+                  library_pin="pyyaml==5.3.1")
+    pins = []
+    monkeypatch.setattr(dockersandbox, "ensure_app_image",
+                        lambda spec, **k: pins.append(spec.library_pin) or "img-app")
+    monkeypatch.setattr(dockersandbox, "run_verify_container",
+                        lambda *a, **k: {"fixed": _reading(fires=False)})
+    r = gate.fixed_run(_sandbox(tmp_path), _seed(app=app))
+    assert pins == ["pyyaml==6.0.1"] and r.measured and r.triggered
+
+
+def test_the_driver_runs_only_vdyn_with_the_fixed_probe():
+    compile(gate.FIXED_DRIVER, gate.FIXED_DRIVER_FILE, "exec")
+    assert "v_dyn(" in gate.FIXED_DRIVER and "fixed_probes_for()" in gate.FIXED_DRIVER
+    assert "verify(" not in gate.FIXED_DRIVER.replace("v_dyn(", "")
+
+
+def test_the_container_runner_takes_another_driver(monkeypatch, tmp_path):
+    cmds = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: cmds.append(cmd) or SimpleNamespace(
+        stdout='{"fixed": {}}', stderr="", returncode=0))
+    dockersandbox.run_verify_container("img", tmp_path, driver="run_fixed.py")
+    dockersandbox.run_verify_container("img", tmp_path)
+    assert cmds[0][-2:] == ["python", "run_fixed.py"]
+    assert cmds[1][-2:] == ["python", "run_harness.py"]
+
+
+# --------------------------------------------------------------------------
+# The verdict and the metrics
+# --------------------------------------------------------------------------
+
+
+class _Breakdown:
+    def __init__(self):
+        self.v_dyn = VDynResult(ok=True, location_reached=True, side_effect_observed=True,
+                                runnable=True, server_exit_code=0, duration_s=0.1,
+                                detail="exploit run")
+
+    @property
+    def admitted(self):
+        return self.v_dyn.ok
+
+
+@pytest.mark.parametrize("fires,measured,admitted,state", [
+    (True, True, False, "fires"),
+    (False, True, True, "clean"),
+    (False, False, True, "unavailable"),
+])
+def test_apply_and_state(fires, measured, admitted, state):
+    reading = ProbeResult(FIXED_PROBE, "attribution", not fires, ROLE_ATTRIBUTION,
+                          measured=measured, evidence={"fixed_version": "6.0.1"})
+    v = _Breakdown()
+    assert gate.apply_fixed_reading(v, reading) is admitted
+    assert v.v_dyn.probe(FIXED_PROBE) is reading
+    assert run.fixed_state(reading) == state
+    assert ("does not test its CVE" in v.v_dyn.detail) is (not admitted)

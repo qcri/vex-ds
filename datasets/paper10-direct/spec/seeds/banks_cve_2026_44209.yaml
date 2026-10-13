@@ -19,6 +19,8 @@ category: taint_style
 library:
   purl: "pkg:pypi/banks"
   version: "2.4.1"
+  # Fixed-version check (#34): the advisory's fix.
+  fixed_version: "2.4.2"
   python_version: "3.11"
 cve:
   id: CVE-2026-44209

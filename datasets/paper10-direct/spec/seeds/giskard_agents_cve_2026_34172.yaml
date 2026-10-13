@@ -22,6 +22,8 @@ category: taint_style
 library:
   purl: "pkg:pypi/giskard-agents"
   version: "0.3.3"
+  # Fixed-version check (#34): the advisory's fix.
+  fixed_version: "0.3.4"
   python_version: "3.11"
 cve:
   id: CVE-2026-34172

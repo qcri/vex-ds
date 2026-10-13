@@ -17,6 +17,8 @@ category: taint_style
 library:
   purl: "pkg:pypi/terminal-controller"
   version: "0.1.7"
+  # Fixed-version check (#34): the latest release: no advisory names a fix (Cathrine's rule, 2026-10-13).
+  fixed_version: "0.1.9"
   python_version: "3.11"
 cve:
   id: CVE-2025-61492

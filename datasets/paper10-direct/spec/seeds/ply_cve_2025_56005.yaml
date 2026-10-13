@@ -20,6 +20,8 @@ category: deserialization
 library:
   purl: "pkg:pypi/ply"
   version: "3.11"
+  # Fixed-version check (#34): no release after 3.11: the fixed run is unavailable.
+  fixed_version: null
   python_version: "3.11"
 cve:
   id: CVE-2025-56005

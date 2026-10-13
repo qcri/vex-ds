@@ -87,6 +87,12 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
     ANSWER_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
 }
 
+#: The fixed run's probe (#34): the effect must not appear with the library at its
+#: fixed version. Decisive for the parent (Jawed, 2026-10-07 Q2: a parent that
+#: still fires is rejected with its whole lineage); unmeasured = recorded only.
+FIXED_PROBE = "fixed_no_effect"
+FIXED_ROLES: dict[str, str] = {FIXED_PROBE: ROLE_ATTRIBUTION}
+
 #: `check:` in the catalogue -> the class that implements it. A catalogue entry
 #: naming an unknown check is skipped rather than fatal, so a newer data file
 #: does not break an older interpreter.
@@ -234,6 +240,17 @@ def benign_probes_for(*, expect_affected: bool) -> list[Probe]:
     if unknown:
         raise ProbeCatalogueError(f"benign_run lists probes with no role: {unknown}")
     built = [_build(n, BENIGN_ROLES[n][0 if expect_affected else 1]) for n in names]
+    return [p for p in built if p is not None]
+
+
+def fixed_probes_for() -> list[Probe]:
+    """The fixed run's probes (the catalogue's `fixed_run`), in their roles. The
+    fixed run checks an affected parent only."""
+    names = load_catalogue().get("fixed_run") or []
+    unknown = [n for n in names if n not in FIXED_ROLES]
+    if unknown:
+        raise ProbeCatalogueError(f"fixed_run lists probes with no role: {unknown}")
+    built = [_build(n, FIXED_ROLES[n]) for n in names]
     return [p for p in built if p is not None]
 
 

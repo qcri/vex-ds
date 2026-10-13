@@ -311,8 +311,10 @@ def run_verify_container(
     network: str = "none",
     memory: str = "2g",
     tmpfs_size: str = "128m",
+    driver: str = "run_harness.py",
 ) -> dict:
-    """Run run_harness.py inside a fresh container over the staged candidate.
+    """Run run_harness.py (or another staged `driver`, e.g. the fixed run's)
+    inside a fresh container over the staged candidate.
 
     `staging_dir` holds app.py / poc.py / seed.json / harness.json /
     run_harness.py (written by verify._verify_docker). It is bind-mounted
@@ -331,7 +333,7 @@ def run_verify_container(
         "--env", "HOME=/tmp",
         "--env", "PYTHONDONTWRITEBYTECODE=1",
         "-v", f"{staging_dir}:/app", "-w", "/app",
-        image, "python", "run_harness.py",
+        image, "python", driver,
     ]
     try:
         run = subprocess.run(cmd, capture_output=True, text=True, timeout=run_timeout_s)
