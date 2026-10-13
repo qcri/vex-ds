@@ -56,6 +56,8 @@ be checked" rather than "does not resolve" (PR #32 review, 2026-10-11). The prob
 the cache key, and a package name or version that is not a valid PyPI name never reaches
 `docker build`. Building the image needs the network once per library and version, to install
 the package; the probes run without it.
+A probe that exits nonzero, or whose result does not have the expected fields and types, is a
+failed probe too (PR #32 review, 2026-10-13).
 
 ## Behaviour
 

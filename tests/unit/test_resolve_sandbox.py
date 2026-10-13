@@ -77,6 +77,9 @@ def test_the_container_is_locked_down(monkeypatch):
     cmd = seen["cmd"]
     assert cmd[cmd.index("--network") + 1] == "none"
     assert cmd[cmd.index("--user") + 1] == R.PROBE_USER
+    assert cmd[cmd.index("--cap-drop") + 1] == "ALL"
+    assert cmd[cmd.index("--security-opt") + 1] == "no-new-privileges"
+    assert cmd[cmd.index("--memory") + 1] == "2g" and cmd[cmd.index("--pids-limit") + 1] == "256"
     assert "--read-only" in cmd and "-v" not in cmd and "--volume" not in cmd
     assert cmd[-4:] == ["img:test", "python", "-", "a"]   # the script goes in on stdin
     assert seen["input"] == "print('{}')"
@@ -187,6 +190,8 @@ def test_changing_a_probe_script_changes_its_cache_entry():
     ("npm/pyyaml", "1.0"),
     ("pkg:pypi/pyyaml", "5.3.1 --index-url=http://evil"),
     ("pkg:pypi/py yaml", "1.0"),
+    ("pkg:pypi/pyyaml", "5.3.1\n"),                     # fullmatch: no trailing newline
+    ("pkg:pypi/pyyaml\n", "5.3.1"),
 ])
 def test_names_from_advisories_are_validated_before_a_build(monkeypatch, tmp_path, purl, version):
     monkeypatch.setattr(R, "CACHE", tmp_path / "cache")
@@ -217,3 +222,38 @@ def test_a_failed_probe_is_a_gap_in_the_harvest_not_a_fact(monkeypatch, tmp_path
     path, ok, detail, flags = emit_legacy.write(h, tmp_path / "legacy")
     text = path.read_text()
     assert "Could NOT be checked" in text and "Does NOT resolve" not in text
+
+
+# ------------------------------------------------------------------ PR #32 review (Jawed, 2026-10-13)
+
+def test_a_crashed_probe_is_a_failure_even_with_output(monkeypatch):
+    def oom(cmd, **kw):
+        return subprocess.CompletedProcess(cmd, 137, stdout="{}\n", stderr="Killed")
+    monkeypatch.setattr(R.subprocess, "run", oom)
+    with pytest.raises(R.ResolveError, match="exited 137"):
+        R._run_in_container("img:test", "", (), 5)
+
+
+@pytest.mark.parametrize("probe, reply", [
+    ("resolve", '{"found": "yes"}'),
+    ("resolve", '{"found": true, "module": 5, "qualname": "load"}'),
+    ("resolve", '{"found": true, "module": "yaml\\nx", "qualname": "load"}'),
+    ("public_api", '["load", 3]'),
+    ("public_api", '["a b"]'),
+])
+def test_a_reply_with_unexpected_fields_is_a_failed_probe(fake, monkeypatch, probe, reply):
+    monkeypatch.setattr(R, "_run_in_container", lambda image, script, args, timeout: reply + "\n")
+    if probe == "resolve":
+        got = R.resolve(PURL, VERSION, "yaml.load")
+        assert got["probe_failed"] and "unexpected shape" in got["error"]
+    else:
+        assert R.public_api(PURL, VERSION) is None
+    assert not list(R.CACHE.rglob("*.json"))
+
+
+def test_a_malformed_cached_result_is_run_again(fake):
+    cf = R._cache_file(PURL, VERSION, "resolve", R._RESOLVE, ("yaml.load", "pyyaml"))
+    cf.parent.mkdir(parents=True, exist_ok=True)
+    cf.write_text('{"found": true, "module": 5}')
+    assert R.resolve(PURL, VERSION, "yaml.load")["module"] == "yaml"      # the fake container's answer
+    assert ("img:test", "resolve", ("yaml.load", "pyyaml")) in fake

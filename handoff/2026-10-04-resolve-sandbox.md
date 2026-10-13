@@ -65,3 +65,19 @@ signature) in a container built from the per-CVE image V_dyn uses. Issue #28.
   `vexds seed harvest CVE-2020-14343 CVE-2026-48522 --resolve` still resolves both.
 - PR #29's `safealt.py` also calls `resolve()`; once both are merged it should treat
   `probe_failed` the same way.
+
+## Update, 2026-10-13: Jawed approved #32, with two points
+
+Rebased onto `main` after #31 (backup, local only: `backup/resolve-sandbox-before-rebase-2`).
+- A probe that exits nonzero (137: out of memory) is a failed probe, even if it printed a partial
+  answer first.
+- `_check_shape`: every probe result (fresh or cached) must have the fields the harvest reads, of
+  the right type (`found` a boolean; `module`, `defining_module`, `qualname` dotted identifiers;
+  `public_api` a list of dotted names; `shape` parameters well formed); anything else is a failed
+  probe, so a gap, never a seed value. A malformed cache entry is run again.
+- Nits: names and versions use `fullmatch`; an `OSError` from the image build is caught; stderr is
+  capped; the docker-flag test checks `--cap-drop`, `no-new-privileges`, memory and pids.
+- Left for after #40 merges: `--no-cache` should also bypass the resolve cache (one line in
+  `_harvest`, next to `fixcommit.BYPASS_CACHE`). Reading stdout fully before the size check is
+  bounded by the container's memory limit; not changed.
+- Live: `yaml.load` and `PyJWKClient` resolve in the containers with the new checks.

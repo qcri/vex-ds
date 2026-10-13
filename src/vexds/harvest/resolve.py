@@ -358,14 +358,14 @@ def _image(purl: str, version: str) -> str:
     # The whole name after `pkg:pypi/` is what reaches `pip install`, not only the
     # last path segment.
     name = purl[len("pkg:pypi/"):] if purl.startswith("pkg:pypi/") else ""
-    if not _DIST_RE.match(name) or not _VERSION_RE.match(version or ""):
+    if not _DIST_RE.fullmatch(name) or not _VERSION_RE.fullmatch(version or ""):
         raise ResolveError(f"refusing to build an image for {name or purl!r}=={version!r}: "
                            "not a valid package name and version")
     key = (purl, version)
     if key not in _images:
         try:
             _images[key] = ensure_cve_image(purl, version)
-        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+        except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as e:
             _images[key] = ResolveError(f"image for {_dist(purl)}=={version} failed: {str(e)[-300:]}")
     got = _images[key]
     if isinstance(got, ResolveError):
@@ -390,11 +390,49 @@ def _run_in_container(image: str, script: str, args: tuple[str, ...], timeout: i
     except subprocess.TimeoutExpired:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         raise
+    err = (r.stderr or "")[-2000:].strip()
+    if r.returncode != 0:
+        # A probe that crashed (exit 137: out of memory) may have printed a partial
+        # answer first; it is not an answer.
+        raise ResolveError(f"probe exited {r.returncode}: {err[-200:]}")
     if not r.stdout.strip():
-        raise ResolveError(f"probe produced no output: {r.stderr.strip()[-200:]}")
+        raise ResolveError(f"probe produced no output: {err[-200:]}")
     if len(r.stdout) > MAX_OUTPUT:
         raise ResolveError(f"probe output too large ({len(r.stdout)} bytes)")
     return r.stdout
+
+
+_DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
+
+
+def _dotted(v) -> bool:
+    return isinstance(v, str) and _DOTTED.fullmatch(v) is not None
+
+
+def _check_shape(probe: str, result) -> None:
+    """The fields the harvest reads, of the types it expects. Anything else
+    (`{"found": true, "module": 5}`, a name with a newline) is a failed probe, so
+    it becomes a gap and never reaches a seed."""
+    def bad(why):
+        raise ResolveError(f"probe {probe} returned an unexpected shape: {why}")
+    if probe == "resolve":
+        if not isinstance(result, dict) or not isinstance(result.get("found"), bool):
+            bad("`found` is not a boolean")
+        if not all(_dotted(x) for x in result.get("roots") or []):
+            bad("`roots` holds a non-identifier")
+        if result["found"]:
+            for k in ("module", "defining_module", "qualname"):
+                if result.get(k) is not None and not _dotted(result[k]):
+                    bad(f"`{k}` is not a dotted name")
+    elif probe == "public_api":
+        if not isinstance(result, list) or not all(_dotted(x) for x in result):
+            bad("not a list of dotted names")
+    elif probe == "shape":
+        if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
+            bad("`ok` is not a boolean")
+        for prm in result.get("params") or []:
+            if not (isinstance(prm, dict) and _dotted(prm.get("name")) and isinstance(prm.get("required"), bool)):
+                bad("a parameter is malformed")
 
 
 def _cache_file(purl: str, version: str, probe: str, script: str, args: tuple[str, ...]) -> Path:
@@ -411,13 +449,16 @@ def _probe(purl: str, version: str, probe: str, script: str, *args: str, timeout
     cf = _cache_file(purl, version, probe, script, args)
     if cf.exists():
         try:
-            return json.loads(cf.read_text())
-        except ValueError:
-            pass
+            cached = json.loads(cf.read_text())
+            _check_shape(probe, cached)
+            return cached
+        except (ValueError, ResolveError):
+            pass                                     # unreadable or malformed: run again
     out = _run_in_container(_image(purl, version), script, args, timeout)
     result = json.loads(out.strip().splitlines()[-1])
     if not isinstance(result, shape):
         raise ResolveError(f"probe {probe} returned a {type(result).__name__}, not a {shape.__name__}")
+    _check_shape(probe, result)
     try:
         cf.parent.mkdir(parents=True, exist_ok=True)
         cf.write_text(json.dumps(result))
