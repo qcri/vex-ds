@@ -1,9 +1,11 @@
-"""Harvest -> a draft seed in schema v2 (five files, `vexds.spec.v2`).
+"""Harvest -> a draft seed in schema v2 (four files, `vexds.spec.v2`).
 
 Everything the harvester filled in is recorded in `provenance` (source,
 confidence, the ranked c.api candidates for a judge). The [llm] fields are all
 listed in `unverified`: a harvested value is a proposal until running it passes
-the gate, so no harvested seed is buildable as written.
+the gate, so no harvested seed is buildable as written. No exploit is written:
+SYNTH writes the PoC per program, and `sink_recipe` is left out until the
+harvester can generate one and confirm it by running it.
 
 Unlike the legacy writer, v2 has no placeholder mechanism for plain facts. When
 the harvester cannot find one the schema requires (the affected version, a CWE,
@@ -20,12 +22,15 @@ import yaml
 from pydantic import ValidationError
 
 from ..spec.v2 import FILES, SeedBundle, derive_category, registered
-from .facts import DEFAULT_CANARY, DEFAULT_PYTHON, Harvest
+from .facts import DEFAULT_PYTHON, Harvest
+
+# Keys of the first v2 proposal that the aligned schema no longer has.
+OLD_V2_KEYS = {"canary", "payload", "exploit", "entrypoint"}
 
 HEADER = """\
 # Seed schema v2: {name}.yaml   (vexds.spec.v2)
 # DRAFT harvested from {vuln} by `vexds seed harvest`.
-# Not buildable until `unverified` is empty in all five files.
+# Not buildable until `unverified` is empty in all four files.
 """
 
 
@@ -51,6 +56,9 @@ def _resolved_note(h: Harvest, call: str | None) -> str:
     r = h.resolved or {}
     if r.get("found"):
         return f"resolved in {h.pypi_name}=={h.affected_version}: consumers import it from {r.get('module')}"
+    if r.get("probe_failed"):
+        return (f"NOT checked in {h.pypi_name}=={h.affected_version}: the resolver probe failed "
+                f"({r.get('error', 'no detail')}); module guessed from the package")
     if h.resolved is not None:
         return f"NOT resolved in {h.pypi_name}=={h.affected_version}: {r.get('error', 'symbol not found')}"
     return f"module of '{call}', guessed from the package (not resolved)"
@@ -61,13 +69,14 @@ def _capi_provenance(h: Harvest) -> dict:
     if top is None:
         return {"by": "auto", "source": "no candidate found"}
     p = {"confidence": top.confidence, "candidates": [c.name for c in h.capi]}
+    form = f"; written as Head.name, head = {h.fq_call_head_from}" if h.fq_call else ""
     j = h.judge
     if j:
         note = f"LLM judge re-rank of the harvest candidates: {j.get('why') or 'no reason given'}"
         if j.get("same_model_as_synth"):
             note += "; SAME model as SYNTH: schema v2 model separation not met"
-        return {"by": "llm", "model": j["model"], "prompt_sha": j["prompt_sha"], "source": note, **p}
-    return {"by": "auto", "source": f"harvest c.api ranker [{top.why}]", **p}
+        return {"by": "llm", "model": j["model"], "prompt_sha": j["prompt_sha"], "source": note + form, **p}
+    return {"by": "auto", "source": f"harvest c.api ranker [{top.why}]{form}", **p}
 
 
 def _clean(prov: dict) -> dict:
@@ -123,27 +132,25 @@ def build(h: Harvest) -> dict[str, dict]:
     seed = {
         **hdr, "language": "python", "library": library, "advisory": advisory,
         "category": derived or h.category,
-        "sink": {"module": h.module, "fq_call": call, "safe_alternatives": list(h.safe_alternatives)},
+        "sink": {"module": h.module, "fq_call": h.fq_call, "safe_alternatives": list(h.safe_alternatives)},
         "exploit": {"kind": h.kind, "effect": h.effect},
         "provenance": _clean(seed_prov),
         "unverified": ["sink.module", "sink.fq_call", "sink.safe_alternatives"],
     }
-    synth = {**hdr, "transitive": False, "consumer": "synthesized", "sink_recipe": None,
-             "unverified": ["sink_recipe"]}
-    poc = {**hdr, "payload": None, "transport": "http",
-           "http": {"port": 8000, "method": "POST", "path": "/", "content_type": "text/plain"},
-           "provenance": {"payload": {"by": "auto", "source": "PoC not reproduced; to be generated "
-                                                              f"({h.kind}), writing {{canary}}"}},
-           "unverified": ["payload"]}
+    synth = {**hdr, "transitive": False, "consumer": "synthesized",
+             "app": {"launch": {
+                 "entrypoint": "python app.py", "transport": "http",
+                 "http": {"port": 8000, "method": "POST", "path": "/", "content_type": "text/plain"}}},
+             "provenance": {"app.launch": {"by": "auto", "source": "default: an HTTP app on port 8000"}}}
     v_stat = {"engine": h.vstat_engine, "mode": h.vstat_mode}
     if h.vstat_engine == "bandit":
         v_stat["rule"] = "B000"
     verification = {
         **hdr,
-        "v_dyn": {"canary": DEFAULT_CANARY, "witness": h.witness,
-                  "library_reach_function": h.library_reach_function},
+        "v_dyn": {"witness": h.witness, "library_reach_function": h.library_reach_function},
         "v_stat": v_stat,
-        "provenance": {"v_dyn.library_reach_function": {"by": "auto", "source": (
+        "provenance": {"v_dyn.witness": {"by": "derived", "source": "CWE-918 -> ssrf_canary, else filesystem"},
+                       "v_dyn.library_reach_function": {"by": "auto", "source": (
             f"qualname of '{call}' in the installed library" if (h.resolved or {}).get("found")
             else f"last segment of the c.api pick '{call}'")}},
         "unverified": ["v_dyn.library_reach_function"],
@@ -152,7 +159,7 @@ def build(h: Harvest) -> dict[str, dict]:
     skip = _skips(h)
     if skip:
         mutation["skip"] = skip
-    return {"seed": seed, "synth": synth, "poc": poc, "verification": verification, "mutation": mutation}
+    return {"seed": seed, "synth": synth, "verification": verification, "mutation": mutation}
 
 
 def write(h: Harvest, out_dir: Path) -> tuple[Path, dict]:
@@ -172,8 +179,13 @@ def check(seed_dir: Path) -> dict:
     try:
         b = SeedBundle.load(seed_dir)
     except ValidationError as e:
-        return {"valid": False, "buildable": False,
-                "errors": [f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()]}
+        errors = [f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()]
+        if any(x.get("type") == "extra_forbidden" and str(x["loc"][-1]) in OLD_V2_KEYS
+               for x in e.errors()):
+            errors.append("hint: this seed predates the alignment of schema v2 with the SYNTH "
+                          "rework (#39: no poc.yaml, no canary, no exploit); re-harvest it, or "
+                          "see tests/fixtures/seeds_v2/ for the current form")
+        return {"valid": False, "buildable": False, "errors": errors}
     except (FileNotFoundError, ValueError, yaml.YAMLError) as e:
         return {"valid": False, "buildable": False, "errors": [str(e)]}
     return {"valid": True, "buildable": b.buildable, "unverified": b.unverified, "errors": []}

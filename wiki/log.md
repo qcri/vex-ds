@@ -166,6 +166,23 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-11] fix | synth-targets: PR #33 review round 3 (Cathrine) | claude
 - Decision 21, round 3: `runnable` is the app's liveness again, not including `poc_delivered` (a regression: it threw a running app away in `blame()` and changed the recorded field); a not_affected verdict requires the required probes to be measured; the PoC audit flags `sqlite3.connect` (stopgap); the pre-rework refusal is in `assemble_context` (export and realism too); the benign run reads its own builder status. Offline suite 758 passed.
 
+## [2026-10-01] decision | issues and board on qcri/vex-ds and qcri project 35 | claude
+- Added decisions/2026-10-01-issue-tracking (old-to-new map, conventions, leftovers); archived handoff/2026-09-28-issue-migration.
+
+## [2026-10-04] decision | harvester --resolve runs in the Docker sandbox (#28) | claude
+- Updated decisions/2026-09-29-seed-harvester: the three resolver probes run in a container of the per-CVE image (no network, no host mount, non-root, read-only, time limit); every result is cached; no Docker means a clear error, with no host fallback; the venv code is removed.
+
+## [2026-10-05] decision | harvester fixes from the PR #27 review | claude
+- Updated decisions/2026-09-29-seed-harvester ("Fixed after review"): aliases only, PyPI-first versions, raw sinks not eligible, resolved module must belong to the package, validate on a missing path, token on redirects, cache out of /tmp. Paper-10 rerun: ply and utcp-cli drop from eligible to rejected_buildable (raw-sink picks); nothing else changes.
+
+## [2026-10-11] decision | a failed resolver probe is a gap, not a fact (PR #32 review) | claude
+- Updated decisions/2026-09-29-seed-harvester: `probe_failed` status, script hash in the cache key, output cap and shape check, package names validated before the image build; index no longer says `--resolve` is unsandboxed.
+
+## [2026-10-05] decision | schema v2 aligned with the SYNTH and V_dyn rework | claude
+- Added decisions/2026-10-05-schema-v2-alignment (P4 no poc.yaml and `app.launch`, P5 no canary, P7 optional `sink_recipe`, P8 two-part `fq_call`); updated index.
+
+## [2026-10-12] decision | an annotated example v2 seed (ply) | claude
+- Added tests/fixtures/seeds_v2/ply-cve-2025-56005, the reference seed the harvester's output is measured against (four commented files, buildable), and its tests, including a comparison with the harvester's live draft (8 known gaps); schema v2 now accepts a checked empty `[llm]` list. Updated decisions/2026-10-05-schema-v2-alignment.
 
 ## [2026-10-12] query | mutations: one page per justification, the chosen forms | claude
 - New concept pages `mutations` (shared rules, order, ownership, Table 1 per seed, Table 2 VCNP techniques) and `mutation-cnp`, `-vcnp`, `-vcniep`, `-vcca`, `-imae`. Decisions by Jawed 2026-10-12: CNP keeps the library in the manifest and removes it from the image; VCNP = T1 strip (version unchanged, so not `fixed`; backports not counted), strip target from the PoC's call stack and the fix diff, not `fq_call`; VCNIEP = dead guard (names bound in `else`) or dead function, the swap and the unimported module dropped; VCCA = a literal from a harvester LLM field; IMAE = CWE pattern + an LLM allowlist, SYNTH told the allowlist. Evidence: the 2026-10-12 read of the paper apps and of the 10 libraries' releases (mutation-transforms handoff); nothing built or run.

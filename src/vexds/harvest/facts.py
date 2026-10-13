@@ -23,7 +23,31 @@ from .fixcommit import extract, gather_patches
 from .sources import aggregate
 
 DEFAULT_PYTHON = "3.11"
-DEFAULT_CANARY = "/tmp/vexds_pwned"
+DEFAULT_CANARY = "/tmp/vexds_pwned"   # current format only; schema v2 has no canary
+
+
+def fq_call_form(name: str, module: str | None = None, qualname: str | None = None) -> str | None:
+    """The c.api in the form V_spec, the mutations and V_stat match: two parts,
+    `Head.name`. A method keeps its class (`PyJWS.decode`); a function or class
+    takes the last segment of the module a consumer imports it from
+    (`yaml.load`, `jwt.PyJWKClient`, `utils.algo_from_pickle`). None when no
+    module is known."""
+    # The name the app writes comes first. A dotted pick keeps its own form: a
+    # method its class (an inherited method would otherwise resolve to its base
+    # class, CliCallTemplate.json -> BaseModel.json), a function its module
+    # (`jwt.decode`, not the resolved `PyJWS.decode`, which V_spec would not find
+    # in the app). The resolved qualname only places a bare name in its class.
+    parts = name.split(".")
+    if len(parts) >= 2:
+        if parts[-2][:1].isupper():
+            return ".".join(parts[-2:])
+        head = (module or "").split(".")[-1] or parts[-2]
+        return f"{head}.{parts[-1]}"
+    q = (qualname or name).split(".")
+    if len(q) >= 2 and q[-2][:1].isupper():
+        return ".".join(q[-2:])
+    head = (module or "").split(".")[-1]
+    return f"{head}.{name}" if head else None
 
 
 @dataclass
@@ -66,6 +90,9 @@ class Harvest:
     fix_commits: list[str] = field(default_factory=list)
     # --resolve: the pick checked against the installed library
     resolved: dict | None = None       # {found, module, qualname, file} for capi[0]
+    resolve_failed: list[str] = field(default_factory=list)   # probes that could not run
+    fq_call: str | None = None         # capi[0] as `Head.name` (see fq_call_form)
+    fq_call_head_from: str | None = None   # where the head came from
     library_reach_function: str | None = None
     # --judge: the LLM re-rank
     judge: dict | None = None          # {model, prompt_sha, same_model_as_synth, why, ...}
@@ -76,7 +103,9 @@ class Harvest:
 
     @property
     def witness(self) -> str:
-        return "ssrf_canary" if self.kind == "server_side_request_forgery" else "filesystem"
+        # From the CWEs, not the class default: SSRF is observed on the canary
+        # service, everything else as a new file in the watched directory.
+        return "ssrf_canary" if "CWE-918" in self.cwe else "filesystem"
 
     @property
     def vstat_mode(self) -> str:
@@ -153,7 +182,7 @@ def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | Non
 
 def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
             judge: bool = False) -> Harvest:
-    """`resolve` installs the pinned library (cached venvs) to ground the c.api
+    """`resolve` reads the pinned library in the Docker sandbox to ground the c.api
     candidates in its real public API; `judge` (implies resolve) asks the LLM
     judge to re-rank them. Both are off by default: they are slow and, for the
     judge, need credentials."""
@@ -168,9 +197,13 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
     purl = f"pkg:pypi/{m.pypi_name}" if m.pypi_name else None
     version = m.last_affected
     verdict = resolved = None
+    resolve_failed: list[str] = []
     if resolve and purl and version:
         from . import resolve as R
-        ranked = ground(ranked, R.public_api(purl, version), m.merged_text + "\n" + "\n".join(patches), own)
+        api = R.public_api(purl, version)
+        if api is None:
+            resolve_failed.append(f"public API of {m.pypi_name}=={version}")
+        ranked = ground(ranked, api or [], m.merged_text + "\n" + "\n".join(patches), own)
     ranked = reanchor(ranked, fix, own)
     if judge:
         ranked, verdict = _judge(m, category, ranked, purl, version)
@@ -181,6 +214,8 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
     if resolve and purl and version and top:
         from . import resolve as R
         resolved = R.resolve(purl, version, top.name)
+        if resolved.get("probe_failed"):
+            resolve_failed.append(f"'{top.name}' in {m.pypi_name}=={version}: {resolved.get('error', '')[:120]}")
         roots = {r.lower() for r in (resolved.get("roots") or []) + own}
         if resolved.get("found") and (resolved.get("module") or "").split(".")[0].lower() not in roots:
             # pickle.loads resolves to the stdlib's _pickle: not this package, so
@@ -190,12 +225,21 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
             module = resolved.get("module") or module
             import_name = (module or "").split(".")[0] or import_name
             reach_fn = (resolved.get("qualname") or top.name).split(".")[-1]
+    found = bool(resolved and resolved.get("found") and not resolved.get("outside_package"))
+    fq_call = fq_call_form(top.name, module, resolved.get("qualname") if found else None) if top else None
+    head_from = None
+    if fq_call:
+        head_from = ("the class" if fq_call.split(".")[0][:1].isupper()
+                     else "the public import path, resolved in the installed library" if found
+                     else "the module, guessed from the package (not resolved)")
     prof = profile_for(category, cls["inferred_cwe"], m.cwe_ids)
     excluded = m.excluded_reason
     # Judged only when the judge returned a ranking with the pick first; an
     # unparseable reply leaves the heuristic order and must not upgrade it.
     judged = bool(verdict and verdict.ranking and top and verdict.ranking[0] == top.name)
     disposition, gaps = _disposition(m, category, top, excluded, judged=judged, own=own)
+    gaps += [f"not checked in the installed library (the resolver probe failed): {f}"
+             for f in resolve_failed]
     disclosed, disclosed_by = m.disclosed()
 
     return Harvest(
@@ -229,6 +273,9 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
         sources=list(m.sources),
         fix_commits=list(m.fix_commits),
         resolved=resolved,
+        resolve_failed=resolve_failed,
+        fq_call=fq_call,
+        fq_call_head_from=head_from,
         library_reach_function=reach_fn,
         judge=None if verdict is None else {
             "applied": judged,   # False if the reply had no usable ranking
