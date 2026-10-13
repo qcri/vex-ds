@@ -585,3 +585,88 @@ def test_the_cpe_product_without_a_linked_repository_needs_the_vendor(monkeypatc
                                     references=["https://example.org/writeup"])
     sources._accept_cpe_product(no_repo)
     assert no_repo.pypi_name is None
+
+
+# ------------------------------------------------------------------ PR #40 review (Jawed, 2026-10-13)
+
+def test_nvd_rate_limiting_counts_as_unreachable(monkeypatch):
+    import urllib.error
+
+    def boom(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 403, "rate limited", {}, None)
+    monkeypatch.setattr(sources.urllib.request, "urlopen", boom)
+    with sources.tracking_failures() as failures:
+        sources._get(sources.NVD.format(cve=CVE))
+        sources._get("https://example.org/forbidden")              # a plain 403 elsewhere is not
+    assert failures == ["services.nvd.nist.gov: 403"]
+
+
+def test_a_partial_harvest_is_never_eligible(offline, monkeypatch):
+    from vexds.harvest import cli
+    real = dict(RESPONSES)
+
+    def flaky(url, headers=None):
+        if url.startswith("https://services.nvd.nist.gov"):
+            sources._note_failure(url, "TimeoutError")
+            return None
+        return real.get(url)
+    monkeypatch.setattr(sources, "_get_json", flaky)
+    h = harvest(CVE)
+    assert h.disposition == "incomplete" and "could not be reached" in h.gaps[0]
+    out = offline / "out"
+    cli.harvest_main([CVE, "--out", str(out), "--eligible-only", "--format", "legacy"])
+    assert not (out / "legacy").exists() or not list((out / "legacy").iterdir())
+    path, *_ = emit_legacy.write(h, offline / "legacy")
+    assert "some could not be reached" in path.read_text()             # disclosed flagged for review
+
+
+def test_a_failed_fix_patch_fetch_is_a_gap(offline, monkeypatch):
+    def timeout(url):
+        sources._note_failure(url, "TimeoutError")
+        return None
+    monkeypatch.setattr(fixcommit, "_fetch_text", timeout)
+    h = harvest(CVE)
+    assert h.disposition == "incomplete" and "fix patch" in h.gaps[0]
+
+
+def test_a_record_with_no_package_is_not_cached(offline, monkeypatch):
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: None)   # nothing ingested yet
+    m = sources.aggregate("CVE-2099-0002")
+    assert m.pypi_name is None and not sources._cache_file("CVE-2099-0002").exists()
+
+
+def test_the_judge_cache_key_has_the_version(monkeypatch, tmp_path):
+    from vexds.harvest import judge
+    monkeypatch.setattr(judge, "CACHE_DIR", tmp_path)
+    old = tmp_path / "judge" / "CVE-1.x.json"                 # an entry from before the version
+    old.parent.mkdir(parents=True)
+    old.write_text('{"ranking": [], "why": ""}')
+
+    class C:
+        class messages:
+            @staticmethod
+            def create(**kw):
+                return type("R", (), {"content": [type("B", (), {"type": "text",
+                                     "text": '{"ranking": ["a", "b"], "why": "w"}'})()], "usage": None})()
+    monkeypatch.setattr(judge, "_client", lambda: (C, "m"))
+    monkeypatch.setattr(judge, "_load_env", lambda: None)
+    v = judge.rank("CVE-1", None, "x", [{"name": "a"}, {"name": "b"}])
+    assert v.ranking == ["a", "b"] and list((tmp_path / "judge" / f"v{sources.CACHE_VERSION}").glob("*.json"))
+
+
+def test_the_github_repo_pattern_needs_the_host_itself():
+    assert sources._github_repos(["https://github.com/demo/demolib"]) == {"demo/demolib"}
+    assert sources._github_repos(["https://notgithub.com/o/r", "https://api.github.com/repos/o/r"]) == set()
+
+
+def test_the_vendor_must_be_a_whole_label_of_the_project_pages(monkeypatch):
+    pypi = {"info": {"name": "foo", "home_page": "https://foo.io/docs"}}
+    monkeypatch.setattr(sources, "_pypi_json", lambda name: pypi)
+    m = sources.MultiAdvisory(vuln_id=CVE, cpe_vendor="io", cpe_product="foo",
+                              git_repos=["https://github.com/io/foo|a|None"])
+    sources._accept_cpe_product(m)
+    assert m.pypi_name == "foo"                                 # `io` is a host label of foo.io
+    other = sources.MultiAdvisory(vuln_id=CVE, cpe_vendor="i", cpe_product="foo",
+                                  git_repos=["https://github.com/i/foo|a|None"])
+    sources._accept_cpe_product(other)
+    assert other.pypi_name is None                              # `i` is only a substring

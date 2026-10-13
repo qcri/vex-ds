@@ -116,6 +116,8 @@ def build(h: Harvest) -> dict[str, dict]:
                                      f"harvest {h.category_from or 'found no class'}: {h.category}"},
         "library.import_name": {"by": "auto", "source": "top-level package in the fix commit's paths, "
                                                          "else the dist name without a py/python- prefix"},
+        "library.purl": {"by": "auto", "source": getattr(h, "pypi_name_from", None)
+                         or "the package named by the advisories (OSV / GHSA)"},
         "library.affected_version": {"by": "auto", "source": h.version_source
                                      or "UNRESOLVED: pin the last affected release by hand"},
         "sink.module": {"by": "auto", "source": _resolved_note(h, call)},

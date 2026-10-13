@@ -119,7 +119,10 @@ def build(h: Harvest) -> dict:
             "id": h.vuln_id,
             "cwe": h.cwe or NeedsHuman("no CWE reported; take it from the advisory text", ["CWE-000"]),
             "advisory_uri": h.advisory_uri,
-            "disclosed": (str(h.disclosed) if h.disclosed
+            "disclosed": (NeedsHuman("earliest of the sources that answered; some could not be "
+                                     "reached, so an earlier date may be missing", str(h.disclosed))
+                          if h.disclosed and h.disposition == "incomplete"
+                          else str(h.disclosed) if h.disclosed
                           else NeedsHuman("no publication date found in any source", None)),
             "disclosed_by": h.disclosed_by,
             "dates": dict(h.dates),

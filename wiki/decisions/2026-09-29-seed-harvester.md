@@ -3,7 +3,7 @@ title: The seed harvester lives in vexds.harvest and writes both seed formats
 type: decision
 status: stable
 sources: [../../src/vexds/harvest/, ../../src/vexds/spec/v2.py, ../../tests/unit/test_harvest.py, ../../handoff/2026-09-29-seed-harvester.md]
-updated: 2026-10-11
+updated: 2026-10-13
 updated_by: claude
 ---
 
@@ -114,6 +114,12 @@ failed probe too (PR #32 review, 2026-10-13).
   PyPI name only when the PyPI project's GitHub repository is one the advisory points to, or, for
   a project that links none (ply), when the advisory points to `<cpe vendor>/<product>` and the
   project's pages are the vendor's; the drafts say where the name came from.
+- Round 2 of the #40 review (2026-10-13): NVD's 403 rate limit counts as a failure; a harvest
+  with any failed fetch, the fix patches included, is `incomplete` (never `eligible`, so
+  `--eligible-only` does not write it) and its legacy `disclosed` is flagged for review; a record
+  with no PyPI package is not cached (a fresh CVE OSV or GitHub has not ingested yet); the judge
+  cache key has the version; the GitHub-repo pattern needs the host itself and the CPE vendor must
+  be a whole host label or path segment; the v2 draft records where `library.purl` came from.
 
 ## See also
 - [[2026-09-29-paper10-harvest]] - the first run, on the 10 paper CVEs

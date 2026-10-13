@@ -134,7 +134,8 @@ def rank(vuln_id: str, category: str | None, advisory: str, records: list[dict],
                        "candidates": records}, indent=2)
     sha = hashlib.sha256((model + "\n" + SYSTEM + "\n" + user).encode()).hexdigest()[:16]
     names = [r["name"] for r in records]
-    cf = CACHE_DIR / "judge" / f"{vuln_id}.{sha}.json"
+    from .sources import CACHE_VERSION
+    cf = CACHE_DIR / "judge" / f"v{CACHE_VERSION}" / f"{vuln_id}.{sha}.json"   # older entries not read
     if use_cache and cf.exists():
         try:
             d = json.loads(cf.read_text())

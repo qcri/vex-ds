@@ -11,6 +11,7 @@ drop anything. Each vulnerability lands in one pile:
   rejected_buildable  a PyPI target with a class or a c.api, but not both
   not_buildable       not a PyPI target, or nothing to anchor on
   excluded_status     reserved, rejected, withdrawn or disputed: never built
+  incomplete          a source or a fix patch could not be fetched: harvest again
 """
 
 from __future__ import annotations
@@ -126,6 +127,11 @@ def _disposition(m, category, top, excluded, judged: bool = False,
                  own: list[str] | None = None) -> tuple[str, list[str]]:
     if excluded:
         return "excluded_status", [excluded]
+    if m.fetch_failures:
+        # A partial harvest is never eligible (`--eligible-only` must not write it):
+        # the missing source may hold the fix commit, a CWE or an earlier date.
+        return "incomplete", ["some sources could not be reached, so this result is not cached "
+                              f"and not eligible; harvest again later: {', '.join(m.fetch_failures)}"]
     if not m.pypi_name:
         return "not_buildable", ["not a Python/PyPI target"]
     c1 = category is not None
@@ -199,8 +205,11 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
 
 
 def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool) -> Harvest:
+    from .sources import tracking_failures
     m = aggregate(vuln_id, use_cache=use_cache)
-    patches = gather_patches(m)
+    with tracking_failures() as failures:
+        patches = gather_patches(m)
+    m.fetch_failures = sorted(set(m.fetch_failures) | {f"fix patch, {x}" for x in failures})
     fix = extract(patches)
     cls = infer(m.merged_text, m.cwe_ids)
     category = cls["category"]
@@ -252,9 +261,6 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool) -> Harve
     disposition, gaps = _disposition(m, category, top, excluded, judged=judged, own=own)
     gaps += [f"not checked in the installed library (the resolver probe failed): {f}"
              for f in resolve_failed]
-    if m.fetch_failures:
-        gaps.append("some sources could not be reached, so this result is not cached; harvest "
-                    f"again later: {', '.join(m.fetch_failures)}")
     disclosed, disclosed_by = m.disclosed()
 
     return Harvest(

@@ -54,6 +54,23 @@ CACHE_VERSION = 2
 # A record built with any of these is not cached: it would say "not found"
 # for good about something that was only unreachable.
 _failures: list[str] | None = None
+RATE_LIMIT_403_HOSTS = {"api.github.com", "services.nvd.nist.gov"}
+
+
+class tracking_failures:
+    """Record the fetch failures of a block (`with tracking_failures() as f:`).
+    `aggregate()` uses it; so does the harvest for the fix patches it fetches
+    afterwards, so a timed-out patch is a gap and not a silent "no fix"."""
+
+    def __enter__(self) -> list[str]:
+        global _failures
+        self._outer, _failures = _failures, []
+        return _failures
+
+    def __exit__(self, *exc):
+        global _failures
+        _failures = self._outer
+        return False
 
 
 GITHUB_HOSTS = {"github.com", "api.github.com"}
@@ -83,7 +100,8 @@ def _get(url: str, headers: dict | None = None) -> tuple[int, bytes | None]:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         host = (urllib.parse.urlsplit(url).hostname or "").lower()
-        if e.code == 429 or e.code >= 500 or (e.code == 403 and host == "api.github.com"):
+        # 429 and 5xx anywhere; 403 is how GitHub's and NVD's APIs rate-limit.
+        if e.code == 429 or e.code >= 500 or (e.code == 403 and host in RATE_LIMIT_403_HOSTS):
             _note_failure(url, str(e.code))             # rate limit or server error
         return e.code, None
     except (urllib.error.URLError, TimeoutError, OSError) as e:
@@ -364,7 +382,8 @@ def _pypi_json(name: str):
     return _get_json(PYPI.format(name=name))
 
 
-_GH_REPO = re.compile(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)", re.I)
+# The host must be github.com itself (not `notgithub.com`).
+_GH_REPO = re.compile(r"(?<![\w.-])(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)", re.I)
 
 
 def _github_repos(urls) -> set[str]:
@@ -396,7 +415,14 @@ def _accept_cpe_product(m: MultiAdvisory):
     # accept it when the advisory points to <cpe vendor>/<product> on GitHub and
     # the project's own pages are the vendor's.
     vendor = (m.cpe_vendor or "").lower()
-    own_pages = " ".join(u for u in urls if u).lower()
+    # The vendor must be a whole host label or path segment of the project's pages
+    # (`dabeaz.com/ply`), not a substring: vendor `io` must not match any `.io` site.
+    own_pages = set()
+    for u in urls:
+        if u:
+            parts = urllib.parse.urlsplit(u)
+            own_pages |= set((parts.hostname or "").lower().split("."))
+            own_pages |= {seg.lower() for seg in parts.path.split("/") if seg}
     if (not project and vendor and f"{vendor}/{m.cpe_product.lower()}" in advisory
             and vendor in own_pages):
         m.pypi_name = name
@@ -482,9 +508,7 @@ def aggregate(vuln_id: str, use_cache: bool = True) -> MultiAdvisory:
             return MultiAdvisory(**json.loads(f.read_text()))
         except (ValueError, TypeError):
             pass
-    global _failures
-    _failures = []
-    try:
+    with tracking_failures() as failures:
         m = MultiAdvisory(vuln_id=vuln_id)
         _pull_cve_state(m)
         _pull_nvd(m)
@@ -501,10 +525,11 @@ def aggregate(vuln_id: str, use_cache: bool = True) -> MultiAdvisory:
             _accept_cpe_product(m)
         _pull_gemnasium(m)
         _resolve_pin(m)
-        m.fetch_failures = sorted(set(_failures))
-    finally:
-        _failures = None
-    if not m.fetch_failures:
+        m.fetch_failures = sorted(set(failures))
+    # Not cached: a record built with a failed fetch, and one that found no PyPI
+    # package (an advisory OSV or GitHub has not ingested yet answers 404, and the
+    # post-cutoff CVEs issue 9 needs are exactly those). Both are cheap to refetch.
+    if not m.fetch_failures and m.pypi_name:
         try:
             CACHE_DIR.mkdir(parents=True, exist_ok=True)
             f.write_text(json.dumps(asdict(m)))

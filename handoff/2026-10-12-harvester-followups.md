@@ -35,3 +35,12 @@ project's repository matches the advisory.
 
 ## Relevant wiki pages and files
 - `wiki/decisions/2026-09-29-seed-harvester.md`; issue #30; Jawed's review on PR #27.
+
+## Update, 2026-10-13: Jawed's review of #40
+
+Rebased onto `main` after #31 (backup, local only: `backup/harvester-followups-before-rebase`).
+Fixed: NVD 403 is a failure; any failed fetch (fix patches included, via
+`sources.tracking_failures`) makes the harvest `incomplete`, never eligible, with `disclosed`
+flagged; records with no PyPI package are not cached; judge cache under `judge/v<CACHE_VERSION>/`;
+repo regex and vendor check tightened; `library.purl` provenance in v2. Status stays in-progress
+until #40 merges.
