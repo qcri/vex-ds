@@ -730,6 +730,17 @@ def test_safe_alt_without_a_fix_keeps_the_class_default(offline, monkeypatch):
     assert h.safe_alt is None and h.safe_alternatives_from == "class default"
 
 
+def test_a_failed_safe_alt_fix_fetch_is_a_gap(offline, monkeypatch):
+    """#29 review: gather_fix runs before the disposition, inside tracking_failures."""
+    def timeout(m, affected=None, fixed=None):
+        sources._note_failure("https://github.com/demo/demolib/pull/1.patch", "TimeoutError")
+        return []
+    monkeypatch.setattr(fixcommit, "gather_fix", timeout)
+    h = harvest(CVE, use_cache=False, safe_alt=True)
+    assert h.disposition == "incomplete"
+    assert any("fix for --safe-alt" in g for g in h.gaps)
+
+
 # ------------------------------------------------------------------ PR #29 review fixes
 
 def test_safe_alt_parse_survives_malformed_replies_and_flattens_the_note():

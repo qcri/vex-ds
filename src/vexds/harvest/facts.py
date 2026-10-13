@@ -263,6 +263,14 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
     # Judged only when the judge returned a ranking with the pick first; an
     # unparseable reply leaves the heuristic order and must not upgrade it.
     judged = bool(verdict and verdict.ranking and top and verdict.ranking[0] == top.name)
+    fixed = m.fixed or (m.fixed_versions[0] if m.fixed_versions else None)
+    fixes = None
+    if safe_alt:
+        # Fetched before the disposition, so a timeout here is a gap too.
+        from .fixcommit import gather_fix
+        with tracking_failures() as failures:
+            fixes = gather_fix(m, m.last_affected, fixed)
+        m.fetch_failures = sorted(set(m.fetch_failures) | {f"fix for --safe-alt, {x}" for x in failures})
     disposition, gaps = _disposition(m, category, top, excluded, judged=judged, own=own)
     gaps += [f"not checked in the installed library (the resolver probe failed): {f}"
              for f in resolve_failed]
@@ -272,12 +280,10 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
     safe_from = "class default"
     sa = None
     if safe_alt:
-        from .fixcommit import gather_fix
         from .safealt import suggest
-        fixed = m.fixed or (m.fixed_versions[0] if m.fixed_versions else None)
         sa = suggest(vuln_id=m.vuln_id, library=m.pypi_name, version=m.last_affected,
                      fixed_version=fixed, c_api=top.name if top else None, cwe=m.cwe_ids,
-                     fixes=gather_fix(m, m.last_affected, fixed), resolve=resolve,
+                     fixes=fixes, resolve=resolve,
                      use_cache=use_cache)
         if sa and sa.get("error"):
             gaps.append(f"--safe-alt did not run: {sa['error']}")
