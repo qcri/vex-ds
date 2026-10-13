@@ -15,8 +15,8 @@ agents' report; I did not re-check the line numbers myself.** What each agent ra
 only read is stated per PR.
 
 ## Current state
-- **2026-10-12:** #31 approved; comments posted on #26 and #39 (section "Third round"). #32, #40,
-  #29 not yet re-checked. Earlier: comments posted on #31 and #32 (2026-10-11); nothing was ever
+- **2026-10-13:** #31 and #32 approved; comments posted on #26, #39 (10-12), #40, #29 (10-13); section "Third round". #37 left aside (Jawed).
+  Earlier: comments posted on #31 and #32 (2026-10-11); nothing was ever
   posted from rounds 1-2 on #26 / #29 (she worked from this file).
 - PR #33 merged into `main` on 2026-10-11 (`016fb31`).
 - Jawed told Cathrine about the P10 / P7 reversal himself (2026-10-11). The revised review handoff
@@ -198,7 +198,7 @@ unchecked version string.
 | seeds | CWE-94 -> 1336 for banks, giskard-agents, ai-prompter | **open** (proposed: us = 6 seed files, fixture, `boundary.py`, `cwe_categories.yaml`, `run.py`, 12 goldens, after #26; her = `classify.py`, profile file) | — |
 | mutations | Q3 strip rule, Q4 CNP, Q6 VCNP gap (mutation handoff) | **open** (Jawed) | — |
 
-## Third round (2026-10-12): #31, #39, #26
+## Third round (2026-10-12/13): all six PRs
 Merge order proposed by Cathrine and accepted: **#31 -> #39 -> #26 -> #32 -> #40 -> #29** (she
 rebases each; re-check every rebase with `git range-diff`). Three read-only agents (nothing posted,
 no Docker, no LLM). Comments below were shown to Jawed and posted as him.
@@ -225,6 +225,23 @@ no Docker, no LLM). Comments below were shown to Jawed and posted as him.
   `unverified` typos not checked against `LLM_FIELDS`; raw pydantic errors on old v2 drafts; P11 not
   in v2 Provenance (acknowledged); `judge.py:84-86` silent fallback. P4/P5/P8 match the decisions
   (P8 exactly two parts; our code-pass is the lenient one, noted in the code-pass handoff).
+- **#32 (`418e4c3`): approved 2026-10-13**, with two fixes for here or a follow-up: a crashed
+  probe (nonzero exit) is cached as a fact (`resolve.py:388-426`); no shape check of the container
+  reply (`facts.py:191-192`, `resolve.py:467`). Both patterns date from #27; #32's cache makes them
+  stick. Sandbox sound on reading (no network, `nobody`, read-only, caps dropped, limits, no mounts).
+- **#40 (`c6d74a9`): comment posted 2026-10-13**
+  (https://github.com/qcri/vex-ds/pull/40#issuecomment-6139968324); approve after S1-S5: NVD 403
+  cached; partial harvest still eligible, `disclosed` plain; failed `.patch` fetch no gap; not-found
+  cached (hides post-cutoff CVEs for issue 9); old empty judge entries read. Matters for #24 (P14
+  dates). S6 (`library.purl` provenance in v2) is from #27: follow-up.
+- **#29 (`a5e0a5f`): comment posted 2026-10-13**
+  (https://github.com/qcri/vex-ds/pull/29#issuecomment-6139968682); blocks on the package-root
+  bypass (`safealt.py:186`: `rich.console.os.system` verified via public `module`), while
+  `_apply_remove` exists. Should fix: sink-itself spelling check, commit messages in the prompt,
+  v2 provenance wording, banks "drop-in" wording. Follow-up: N5 cache name, S5 sdists in memory.
+  B2, B3, B4 fixed. N1 (`build/prompt.py:210` note not capped/cleaned) is **ours** (from #33).
+- **Ownership check (2026-10-13, blame):** every finding is in Cathrine's code (new in the PR or
+  from her #27) except N1.
 - **Ours, from the trial merges:** recorded in `handoff/2026-10-07-code-pass.md` (on
   `claude/code-pass`), "Merge notes from the trial merges".
 
