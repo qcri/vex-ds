@@ -66,6 +66,7 @@ class Harvest:
     fix_commits: list[str] = field(default_factory=list)
     # --resolve: the pick checked against the installed library
     resolved: dict | None = None       # {found, module, qualname, file} for capi[0]
+    resolve_failed: list[str] = field(default_factory=list)   # probes that could not run
     library_reach_function: str | None = None
     # --judge: the LLM re-rank
     judge: dict | None = None          # {model, prompt_sha, same_model_as_synth, why, ...}
@@ -153,7 +154,7 @@ def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | Non
 
 def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
             judge: bool = False) -> Harvest:
-    """`resolve` installs the pinned library (cached venvs) to ground the c.api
+    """`resolve` reads the pinned library in the Docker sandbox to ground the c.api
     candidates in its real public API; `judge` (implies resolve) asks the LLM
     judge to re-rank them. Both are off by default: they are slow and, for the
     judge, need credentials."""
@@ -168,9 +169,13 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
     purl = f"pkg:pypi/{m.pypi_name}" if m.pypi_name else None
     version = m.last_affected
     verdict = resolved = None
+    resolve_failed: list[str] = []
     if resolve and purl and version:
         from . import resolve as R
-        ranked = ground(ranked, R.public_api(purl, version), m.merged_text + "\n" + "\n".join(patches), own)
+        api = R.public_api(purl, version)
+        if api is None:
+            resolve_failed.append(f"public API of {m.pypi_name}=={version}")
+        ranked = ground(ranked, api or [], m.merged_text + "\n" + "\n".join(patches), own)
     ranked = reanchor(ranked, fix, own)
     if judge:
         ranked, verdict = _judge(m, category, ranked, purl, version)
@@ -181,6 +186,8 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
     if resolve and purl and version and top:
         from . import resolve as R
         resolved = R.resolve(purl, version, top.name)
+        if resolved.get("probe_failed"):
+            resolve_failed.append(f"'{top.name}' in {m.pypi_name}=={version}: {resolved.get('error', '')[:120]}")
         roots = {r.lower() for r in (resolved.get("roots") or []) + own}
         if resolved.get("found") and (resolved.get("module") or "").split(".")[0].lower() not in roots:
             # pickle.loads resolves to the stdlib's _pickle: not this package, so
@@ -196,6 +203,8 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
     # unparseable reply leaves the heuristic order and must not upgrade it.
     judged = bool(verdict and verdict.ranking and top and verdict.ranking[0] == top.name)
     disposition, gaps = _disposition(m, category, top, excluded, judged=judged, own=own)
+    gaps += [f"not checked in the installed library (the resolver probe failed): {f}"
+             for f in resolve_failed]
     disclosed, disclosed_by = m.disclosed()
 
     return Harvest(
@@ -229,6 +238,7 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
         sources=list(m.sources),
         fix_commits=list(m.fix_commits),
         resolved=resolved,
+        resolve_failed=resolve_failed,
         library_reach_function=reach_fn,
         judge=None if verdict is None else {
             "applied": judged,   # False if the reply had no usable ranking

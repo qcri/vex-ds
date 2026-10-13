@@ -68,7 +68,10 @@ def build(h: Harvest) -> dict:
     resolved = ""
     if h.resolved is not None:
         resolved = (f" Resolves in {h.pypi_name}=={h.affected_version}."
-                    if h.resolved.get("found") else f" Does NOT resolve in {h.pypi_name}=={h.affected_version}.")
+                    if h.resolved.get("found")
+                    else f" Could NOT be checked in {h.pypi_name}=={h.affected_version}: the resolver probe failed."
+                    if h.resolved.get("probe_failed")
+                    else f" Does NOT resolve in {h.pypi_name}=={h.affected_version}.")
     capi_note = (f"c.api candidate '{call}' [{top.why}], confidence={top.confidence}.{judged}{resolved} "
                  f"alternatives={alts or 'none'}. Check it is the PUBLIC entry point a consumer calls"
                  if top else None)

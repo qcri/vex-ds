@@ -51,6 +51,9 @@ def _resolved_note(h: Harvest, call: str | None) -> str:
     r = h.resolved or {}
     if r.get("found"):
         return f"resolved in {h.pypi_name}=={h.affected_version}: consumers import it from {r.get('module')}"
+    if r.get("probe_failed"):
+        return (f"NOT checked in {h.pypi_name}=={h.affected_version}: the resolver probe failed "
+                f"({r.get('error', 'no detail')}); module guessed from the package")
     if h.resolved is not None:
         return f"NOT resolved in {h.pypi_name}=={h.affected_version}: {r.get('error', 'symbol not found')}"
     return f"module of '{call}', guessed from the package (not resolved)"
