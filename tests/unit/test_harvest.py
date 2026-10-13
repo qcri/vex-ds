@@ -366,6 +366,8 @@ def test_the_github_token_is_not_resent_on_a_redirect(monkeypatch):
     ("PyJWS.decode", "jwt", "PyJWS.decode", "PyJWS.decode"),           # a method keeps its class
     ("CliCallTemplate.json", "utcp_cli", "BaseModel.json", "CliCallTemplate.json"),   # not the base class
     ("decode", "jwt", "PyJWS.decode", "PyJWS.decode"),                 # a bare method name, resolved
+    ("jwt.decode", "jwt", "PyJWS.decode", "jwt.decode"),               # the app's spelling wins (#39 review)
+    ("demolib.loader.load_config", None, None, "loader.load_config"),  # no module known: its own head
     ("execute_command", "terminal_controller", None, "terminal_controller.execute_command"),
     ("algo_from_pickle", "monai.auto3dseg.utils", "algo_from_pickle", "utils.algo_from_pickle"),
     ("load_config", None, None, None),                                 # no module known
@@ -398,8 +400,11 @@ def test_v2_sink_recipe_is_optional_but_only_kept_verified():
     base = dict(seed_id="s", transitive=False, consumer="synthesized",
                 app={"launch": {"http": {"port": 8000}}})
     assert SynthFile(**base).unverified == []                          # builds without a recipe
-    with pytest.raises(ValidationError, match="kept only when running it confirmed it"):
+    with pytest.raises(ValidationError, match="running it confirmed it"):
         SynthFile(**base, sink_recipe="yaml.load(INPUT)")
+    with pytest.raises(ValidationError, match="by: llm, verified: true"):    # decision 20: model-written only
+        SynthFile(**base, sink_recipe="yaml.load(INPUT)",
+                  provenance={"sink_recipe": {"by": "human", "verified": True}})
     SynthFile(**base, sink_recipe="yaml.load(INPUT)",
               provenance={"sink_recipe": {"by": "llm", "verified": True}})
 
@@ -434,3 +439,35 @@ def test_the_judge_prefers_its_own_deployment(monkeypatch):
     monkeypatch.setenv("VEXDS_RECON_FOUNDRY_BASE_URL", "https://x.example/anthropic")
     judge._client()
     assert made[-1] == {"api_key": "recon-key", "base_url": "https://x.example/anthropic"}
+
+
+# ------------------------------------------------------------------ PR #39 review (Jawed, 2026-10-12)
+
+def test_v2_unverified_must_name_real_llm_fields():
+    from vexds.spec.v2 import SeedFile
+    import yaml as _y
+    from vexds.paths import REPO_ROOT
+    doc = _y.safe_load((REPO_ROOT / "tests/fixtures/seeds_v2/ply-cve-2025-56005/seed.yaml").read_text())
+    doc["unverified"] = ["sink.fqcall"]
+    with pytest.raises(ValidationError, match="not \\[llm\\] fields of this file"):
+        SeedFile(**doc)
+
+
+def test_v2_an_old_draft_gets_a_migration_hint(tmp_path):
+    import shutil
+    from vexds.paths import REPO_ROOT
+    d = tmp_path / "old"
+    shutil.copytree(REPO_ROOT / "tests/fixtures/seeds_v2/ply-cve-2025-56005", d)
+    ver = yaml.safe_load((d / "verification.yaml").read_text())
+    ver["v_dyn"]["canary"] = "/tmp/vexds_pwned"
+    (d / "verification.yaml").write_text(yaml.safe_dump(ver))
+    res = emit_v2.check(d)
+    assert not res["valid"] and any("predates the alignment" in e for e in res["errors"])
+
+
+def test_legacy_never_writes_a_one_part_fq_call(offline):
+    h = harvest(CVE, use_cache=False)
+    h.fq_call = None                                     # no module known
+    path, ok, detail, _ = emit_legacy.write(h, offline / "legacy")
+    fq = yaml.safe_load(path.read_text())["cve"]["location"]["fq_call"]
+    assert "." in fq and "could not write" in path.read_text()

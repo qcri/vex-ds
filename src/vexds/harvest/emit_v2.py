@@ -24,6 +24,9 @@ from pydantic import ValidationError
 from ..spec.v2 import FILES, SeedBundle, derive_category, registered
 from .facts import DEFAULT_PYTHON, Harvest
 
+# Keys of the first v2 proposal that the aligned schema no longer has.
+OLD_V2_KEYS = {"canary", "payload", "exploit", "entrypoint"}
+
 HEADER = """\
 # Seed schema v2: {name}.yaml   (vexds.spec.v2)
 # DRAFT harvested from {vuln} by `vexds seed harvest`.
@@ -176,8 +179,13 @@ def check(seed_dir: Path) -> dict:
     try:
         b = SeedBundle.load(seed_dir)
     except ValidationError as e:
-        return {"valid": False, "buildable": False,
-                "errors": [f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()]}
+        errors = [f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()]
+        if any(x.get("type") == "extra_forbidden" and str(x["loc"][-1]) in OLD_V2_KEYS
+               for x in e.errors()):
+            errors.append("hint: this seed predates the alignment of schema v2 with the SYNTH "
+                          "rework (#39: no poc.yaml, no canary, no exploit); re-harvest it, or "
+                          "see tests/fixtures/seeds_v2/ for the current form")
+        return {"valid": False, "buildable": False, "errors": errors}
     except (FileNotFoundError, ValueError, yaml.YAMLError) as e:
         return {"valid": False, "buildable": False, "errors": [str(e)]}
     return {"valid": True, "buildable": b.buildable, "unverified": b.unverified, "errors": []}

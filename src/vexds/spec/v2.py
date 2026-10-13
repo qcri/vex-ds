@@ -104,6 +104,16 @@ class _File(_Strict):
         return o
 
     @model_validator(mode="after")
+    def _unverified_names_fields(self):
+        # A typo in `unverified` (`sink.fqcall`) would leave a seed a draft for a
+        # field that does not exist, while validation passed.
+        unknown = [f for f in self.unverified if f not in self.LLM_FIELDS]
+        if unknown:
+            raise ValueError(f"unverified lists {unknown}, which are not [llm] fields of this file "
+                             f"(those are {list(self.LLM_FIELDS) or 'none'})")
+        return self
+
+    @model_validator(mode="after")
     def _llm_fields_accounted(self):
         # An [llm] field that is unset, or present but not execution-verified,
         # must be declared in `unverified`; a verified one must not be. An empty
@@ -266,8 +276,9 @@ class SynthFile(_File):
     transitive: bool
     consumer: Literal["synthesized", "provided"]
     # Optional: an executable call form (INPUT marks the attacker slot), written
-    # by the harvester and kept only when running it fired the effect and reached
-    # the library function. SYNTH does not read it. A seed builds without one.
+    # by a model and kept only when running it fired the effect and reached the
+    # library function. Since decision 20 (#33) SYNTH's app prompt shows it, and
+    # only when its provenance says `by: llm` and verified. A seed builds without one.
     sink_recipe: str | None = None
     reach_via: list[str] = Field(default_factory=list)  # [synth] or fact of a provided app
     app: App
@@ -285,9 +296,10 @@ class SynthFile(_File):
     def _recipe_is_verified(self):
         if self.sink_recipe is not None:
             p = self.provenance.get("sink_recipe")
-            if p is None or not p.verified:
-                raise ValueError("sink_recipe is kept only when running it confirmed it "
-                                 "(provenance.sink_recipe.verified); otherwise leave it out")
+            if p is None or p.by != "llm" or not p.verified:
+                raise ValueError("sink_recipe is kept only when a model wrote it and running it "
+                                 "confirmed it (provenance.sink_recipe: by: llm, verified: true), "
+                                 "as SYNTH reads it (decision 20); otherwise leave it out")
         return self
 
 

@@ -32,13 +32,22 @@ def fq_call_form(name: str, module: str | None = None, qualname: str | None = No
     takes the last segment of the module a consumer imports it from
     (`yaml.load`, `jwt.PyJWKClient`, `utils.algo_from_pickle`). None when no
     module is known."""
-    # The pick's own class first: an inherited method resolves to its base
-    # class's qualname (CliCallTemplate.json -> BaseModel.json), which no consumer writes.
-    for parts in (name.split("."), (qualname or name).split(".")):
-        if len(parts) >= 2 and parts[-2][:1].isupper():
+    # The name the app writes comes first. A dotted pick keeps its own form: a
+    # method its class (an inherited method would otherwise resolve to its base
+    # class, CliCallTemplate.json -> BaseModel.json), a function its module
+    # (`jwt.decode`, not the resolved `PyJWS.decode`, which V_spec would not find
+    # in the app). The resolved qualname only places a bare name in its class.
+    parts = name.split(".")
+    if len(parts) >= 2:
+        if parts[-2][:1].isupper():
             return ".".join(parts[-2:])
+        head = (module or "").split(".")[-1] or parts[-2]
+        return f"{head}.{parts[-1]}"
+    q = (qualname or name).split(".")
+    if len(q) >= 2 and q[-2][:1].isupper():
+        return ".".join(q[-2:])
     head = (module or "").split(".")[-1]
-    return f"{head}.{parts[-1]}" if head else None
+    return f"{head}.{name}" if head else None
 
 
 @dataclass
