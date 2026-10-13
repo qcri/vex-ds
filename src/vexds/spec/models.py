@@ -79,12 +79,15 @@ class VulnLocation(BaseModel):
         """P8 of the alignment review: `fq_call` is always `Head.name` -- the class
         for a method (`Prompt.text`), else the module a consumer imports it from
         (`yaml.load`, `jwt.PyJWKClient`). A bare name matches only one import style
-        in V_spec and the mutators, and none in CodeQL's module chain."""
+        in V_spec and the mutators, and none in CodeQL's module chain. Exactly two
+        parts, as decided (2026-10-04) and as schema v2 enforces: a longer path
+        (`yaml.constructor.FullConstructor.construct`) is not what a consumer writes."""
         parts = v.split(".")
-        if len(parts) < 2 or not all(p.isidentifier() for p in parts):
+        if len(parts) != 2 or not all(p.isidentifier() for p in parts):
             raise ValueError(
-                f"fq_call {v!r} must be dotted `Head.name` (e.g. `jwt.PyJWKClient`), "
-                "with Head the class of a method or the module it is imported from")
+                f"fq_call {v!r} must be exactly two parts, `Head.name` (e.g. "
+                "`jwt.PyJWKClient`), with Head the class of a method or the module it "
+                "is imported from")
         return v
 
 

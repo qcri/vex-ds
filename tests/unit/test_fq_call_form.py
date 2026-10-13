@@ -58,8 +58,10 @@ def test_every_seed_is_two_part_and_its_chain_is_module_then_name(path):
     assert _chain(loc["module"], loc["fq_call"]) == f'{loc["module"]}.{rest}'
 
 
-@pytest.mark.parametrize("bad", ["PyJWKClient", "", ".load", "yaml.", "a..b", "yaml.load()"])
-def test_a_one_part_or_malformed_fq_call_does_not_load(bad):
+@pytest.mark.parametrize("bad", ["PyJWKClient", "", ".load", "yaml.", "a..b", "yaml.load()",
+                                 "yaml.constructor.FullConstructor",      # three parts
+                                 "jwt.api_jwt.PyJWT.decode"])             # four parts
+def test_a_one_part_longer_or_malformed_fq_call_does_not_load(bad):
     with pytest.raises(ValidationError, match="Head.name"):
         VulnLocation(module="m", symbol=bad, fq_call=bad)
 

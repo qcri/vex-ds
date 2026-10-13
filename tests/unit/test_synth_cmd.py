@@ -32,7 +32,9 @@ def test_app_target_writes_code_and_provenance(tmp_path, canned):
     assert (tmp_path / "code" / "app.py").read_text() == "import yaml\n"
     summary = json.loads((tmp_path / "synth.app.json").read_text())
     app = summary["provenance"]["app"]
-    assert (app["prompt_id"], app["model"], app["version"]) == ("rho_app_v1", "test-model", 1)
+    from vexds.build.synth import PROMPT_VERSIONS, TARGET_APP
+    assert (app["prompt_id"], app["model"], app["version"]) == (
+        "rho_app_v1", "test-model", PROMPT_VERSIONS[TARGET_APP])
     assert len(app["prompt_sha"]) == 16 and "temperature" in app
 
 
