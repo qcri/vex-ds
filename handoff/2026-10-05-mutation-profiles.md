@@ -143,3 +143,46 @@ tested): `backup/cwe-labels-before-rebase c07b6b4`; `backup/cwe-labels-before-re
   through it. Defaults are today's transformers, so no built sample changes (test).
   Wiki: the decision page's "Forms per justification" section.
 - PR #41 opened 2026-10-13, Jawed reviewing. Next: answer his review; after it merges he builds the planned forms on main.
+
+## Update, 2026-10-13 afternoon (paused mid-merge)
+
+Jawed reviewed at 11:05: approved #39, #40, #29; one blocker left on #26; six points on #41.
+Cathrine agreed with Jawed on #41 point 1: retire the swap and `drop_component` now (refused with
+the reason, no fallback), even though that leaves no VCNP/CNP samples until Jawed builds `strip`
+and `uninstall_from_image`.
+
+State:
+- **#39 merged** (`b717b05`).
+- **#40** rebased onto main with #39 (`9eea637`), offline 828 passed, pushed. The `make test-slow`
+  run on fresh images was still going when paused (log: scratchpad `slow-40b.log`); rerun it,
+  then merge.
+- **#29** rebased onto the rebased #40, **local only** (branch `claude/safe-alternatives`,
+  `79a5867`, worktree in the scratchpad `rb2`; remote still has the pre-rebase `975fc50`).
+  Done: `safe_alt` threaded through `harvest` -> `_harvest`; the v2 `[llm]` check keeps #39's
+  rule (a checked empty list counts as set) plus #29's optional-field skip; `gather_fix` runs
+  inside `tracking_failures()` before `_disposition` (new test
+  `test_a_failed_safe_alt_fix_fetch_is_a_gap`). Offline 862 passed. After #40 merges: rebase onto
+  main (should be trivial), `make test-slow`, force-push, merge.
+- Backups (local): `backup/<branch>-before-rebase-1013` (before this morning's rebase) and
+  `backup/{harvester-followups,safe-alternatives}-before-rebase-1013b` (before this one).
+
+Next:
+1. **#26:** remove the log entry the rebase brought back (`wiki/log.md`, "MITRE CWE/CAPEC labels in
+   samples ... SYNTH's prompt is unchanged"; `26af4e3` had removed it). Small: empty paragraph in
+   the PoC prompt with `cwe=[]` (`prompt.py:331`), decision 2 in `synth-targets.md:31-32` still
+   says `expected_effect`, PR text "#33" -> "#32" and test count. Then the ply v2 seed's `exploit:`
+   block once #39 is in (it is now).
+2. **#41:** swap and `drop_component` -> `retired` (refused, no fallback); IMAE `none` reason =
+   no sound input filter exists (yaml `:83-95`, decision page); `mutation_profile: unsafe_parser`
+   on banks, giskard-agents, ai-prompter seeds; definitions page aligned with
+   `claude/mutation-transforms`; parser refuses `none: null`, a form under the wrong
+   justification, duplicate forms, `replaced_by` on a built form; check `form` and
+   `mutation_profile` at seed load; stale comments (`apply_mutation` docstring, `constant_arg`,
+   unused `needs:`).
+3. Follow-ups from the approvals (not blocking): #39 bare name -> class with `--resolve`
+   (`facts.py:46-48`); #40 stale `rejected_buildable` cache and v2 `disclosed` for `incomplete`
+   (matter for #24); #29 stdlib path walk (`pathlib.os.system`), `---` message line,
+   probe-failed label in `emit_v2.py:84`.
+
+Gotcha: when resolving rebase conflicts, do not keep both sides blindly. Today that duplicated a
+gap block and a `def` line and restored a removed log entry. Check each block.
