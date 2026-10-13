@@ -142,4 +142,4 @@ tested): `backup/cwe-labels-before-rebase c07b6b4`; `backup/cwe-labels-before-re
   (`form_for`); `MutationSpec.form` lets a mutation name its form; `build/mutate.py` dispatches
   through it. Defaults are today's transformers, so no built sample changes (test).
   Wiki: the decision page's "Forms per justification" section.
-- Next: open the PR (show Cathrine the description first), Jawed as reviewer.
+- PR #41 opened 2026-10-13, Jawed reviewing. Next: answer his review; after it merges he builds the planned forms on main.
