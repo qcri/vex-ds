@@ -3,7 +3,7 @@ title: Mutations: how a not_affected sample is made for each VEX justification
 type: concept
 status: draft
 sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/]
-updated: 2026-10-13
+updated: 2026-10-14
 updated_by: claude
 ---
 
@@ -124,6 +124,24 @@ Does the app still run, and does the PoC stop? ✓ runs · ◐ starts, feature b
 - **CNP removing the library from the manifest:** a manifest-based SBOM would then never list it and no
   VEX statement would be needed; see [[mutation-cnp]].
 - **VCNP backport** (the fix diff applied to the affected version): not counted as VCNP.
+
+## Open decisions (asked 2026-10-13, not yet answered)
+Recommendation in **bold**; Jawed decides. Each moves to its form's page once answered.
+
+| # | Form | Question | Options | Recommended |
+|---|---|---|---|---|
+| D1 | VCNIEP dead function | What replaces the sink's line on the route? | (a) `name = None`, as the dead guard · (b) turn the whole route off ("feature disabled") | **(a)**: same 5 seeds fail as with the dead guard; they need (b) later |
+| D2 | VCNIEP dead function | How V_spec proves it (today's check wants an `if False:`) | a new check: the sink appears only in functions nothing in the app calls by name | **build it now**, in `verify/spec.py`, with the transformer |
+| D3 | VCNIEP dead function | Which seeds get it | add `vcniep_dead_function` to the mutations of the 10 `paper10-direct` seeds | **all 10** (every form is its own sample) |
+| D4 | VCNIEP (both forms) | ai-prompter, giskard, pyjwt catch their own errors and answer "Error: ...", so they pass `benign_handled` | (a) `benign_answer` decisive for VCNIEP (= the parent's) · (b) reject an answer carrying a Python error the parent's does not (`name '...' is not defined`, `has no attribute`) | **(b)**: a disabled feature rightly answers differently, so (a) would reject correct mutants |
+| D5 | VCCA | How the benign value reaching the sink is captured | (a) read it from the PoC's benign request · (b) record the sink's argument during the parent's benign run (next to the library-reach probe) | **(b)**: the app may transform the input (base64, JSON) before the call |
+| D6 | VCCA | Sinks that take a file path (ply, monai, snorkel) | ship a benign file built at build time · skip VCCA for them | **skip for now**; the 7 other seeds first |
+| D7 | IMAE | Is a one-value allowlist (from the single benign request) enough? | (a) one value · (b) the PoC sends 2-3 benign requests | **(a) for now**: exact for pyjwt, terminal-controller, utcp-cli |
+| D8 | CNP, VCNP | Which branch builds the per-mutant image (like the fixed run) | (a) `claude/code-pass` (where `gate.fixed_run` is) · (b) this branch | **(a)**, after main is merged into the code pass |
+| D9 | VCNP strip | Who says what to remove | (a) a hand-written strip spec per seed (file + defs), ply first · (b) derived from the fix diff and the PoC call stack | **(a) for now**: only ply works today; (b) later |
+
+Still open from 2026-10-12: does a backport count as VCNP? · YAML "SafeLoader check, then load" as
+IMAE (to test) · who does the CWE-94 -> 1336 switch (banks, giskard-agents, ai-prompter).
 
 ## See also
 - [[vdyn-flow]] - how V_dyn runs the PoC and the benign request
