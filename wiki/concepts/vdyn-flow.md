@@ -252,6 +252,13 @@ fixtures) name `yaml/__init__.py` / `load` like the CLI fixtures; the 2 utcp-cli
 first exceptions (the command runs in `asyncio`, outside `utcp_cli`; #34). Cathrine's schema v2
 (`spec/v2.py`) still has the flag; changing it is hers.
 
+**Update 2026-10-14, branch `claude/code-pass`: `benign_handled` reads the mutant's answer (C1).**
+On the not_affected direction the probe also fails when the benign answer shows a misused
+`object()` sentinel (`rerun.SENTINEL_ERRORS`: `'object' object`, `type 'object'`) and the parent's
+answer does not. The dead-guard mutation binds the guarded names to such a sentinel; an app that
+catches the resulting TypeError and answers with its message raised nothing the runner sees, so
+the unhandled-error check alone passed it.
+
 **Update 2026-10-01, branch `claude/synth-targets`: the app is audited too.** A seventh probe,
 `app_audit` (`probes/generic.py::AppAuditProbe`, family diagnostics), is `supporting` for every
 seed: recorded, never deciding. An audit hook in `_COVERAGE_RUNNER` records the APP spawning a

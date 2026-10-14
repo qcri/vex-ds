@@ -38,6 +38,7 @@ from vexds.verify.probes import (
     ROLE_ATTRIBUTION, ROLE_LIVENESS, ROLE_SUPPORTING, NoEffectProbe, ProbeContext,
     ProbeResult, RequestHandledProbe, SameAnswerProbe, benign_probes_for, load_catalogue,
     probes_for)
+from vexds.verify.probes.rerun import APP_BENIGN_STDOUT, POC_BENIGN_STDOUT
 
 REPO = Path(__file__).resolve().parents[2]
 HTTP_SEED = Seed.model_validate(yaml.safe_load(
@@ -88,10 +89,11 @@ def test_roles_per_direction(expect_affected, roles):
 
 
 def _ctx(tmp_path, *, is_http=True, trace=None, connections=1, app_started=True,
-         exit_code=None, effect=False, ran=True, expected=None):
+         exit_code=None, effect=False, ran=True, expected=None, reached=False):
     return ProbeContext(
         sandbox=SimpleNamespace(), seed=HTTP_SEED, spec=HTTP_SEED.verification.v_dyn,
         workdir=tmp_path, is_http=is_http, benign=True, expected_answer=expected,
+        expect_reached=reached,
         trace={"unhandled_errors": []} if trace is None else trace,
         poc_connections=connections, app_started=app_started, server_exit_code=exit_code,
         effect_seen=effect, app_ran=ran)
@@ -132,6 +134,29 @@ def test_handled_cli(tmp_path, errors, exit_code, ok):
 def test_handled_cli_app_that_did_not_start_is_unmeasured(tmp_path):
     r = _handled(_ctx(tmp_path, is_http=False, app_started=False, exit_code=1))
     assert not r.measured
+
+
+# C1: a dead-guard mutant whose app catches the sentinel's TypeError and answers
+# with its message raised nothing the runner could see.
+SENTINEL_ANSWER = "error: 'object' object is not subscriptable"
+
+
+@pytest.mark.parametrize("is_http,stdout", [(True, POC_BENIGN_STDOUT), (False, APP_BENIGN_STDOUT)])
+def test_handled_fails_a_mutant_that_answers_with_a_misused_sentinel(tmp_path, is_http, stdout):
+    (tmp_path / stdout).write_text(SENTINEL_ANSWER + "\n")
+    r = _handled(_ctx(tmp_path, is_http=is_http, exit_code=0, expected="ok"))
+    assert r.measured and not r.triggered and "sentinel" in r.evidence["reason"]
+
+
+def test_handled_ignores_the_sentinel_text_when_the_parent_says_it_too(tmp_path):
+    (tmp_path / POC_BENIGN_STDOUT).write_text("schema: type 'object'\n")
+    r = _handled(_ctx(tmp_path, expected="schema: type 'object'"))
+    assert r.measured and r.triggered
+
+
+def test_handled_does_not_read_the_answer_on_the_affected_direction(tmp_path):
+    (tmp_path / POC_BENIGN_STDOUT).write_text(SENTINEL_ANSWER + "\n")
+    assert _handled(_ctx(tmp_path, reached=True)).triggered
 
 
 def _answer(ctx) -> ProbeResult:

@@ -139,8 +139,6 @@ class ProbeContext:
     #: normally branch on this -- the verdict does -- but a diagnostic probe
     #: may want it in its evidence.
     expect_reached: bool = False
-    #: True in the benign run (`poc.py --benign`); its captures carry `.benign`.
-    benign: bool = False
     #: The parent's answer to the benign input, when this run checks a mutant
     #: against it (`benign_answer`). None on the parent itself.
     expected_answer: str | None = None

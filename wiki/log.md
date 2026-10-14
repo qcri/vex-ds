@@ -212,3 +212,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-14] decision | library_reach is decided by the probe menu, not by the seed | claude
 - Jawed's decision. The seed flag `require_library_reach` is removed from the seed model (ignored with a warning) and from every seed we own; `library_reach` is attribution for every seed except the hand-picked `exceptions: library_reach:` in `resources/probes.yaml` (the 2 utcp-cli seeds, #34). pyjwt (direct) and the 4 pyyaml seeds now name their reach file and function. A seed without them still loads, but `vexds build` refuses it (fixes `test_unknown_advisory_is_not_buildable`). Schema v2 keeps its flag for now (Cathrine's). Updated concepts/vdyn-flow (§4, §5, §6, gotchas).
+
+## [2026-10-14] decision | benign_handled fails a mutant that answers with a misused sentinel (C1) | claude
+- `verify/probes/rerun.py`: on the not_affected direction, `benign_handled` fails when the benign answer contains `'object' object` / `type 'object'` and the parent's does not (the dead guard's `_UNSET = object()`, caught by the app and sent back). `SENTINEL_ERRORS` lives here; `build/mutate.py` on `claude/mutation-transforms` should import it after the merge. Also removed a duplicate `benign` field in `ProbeContext` left by the main merge. Updated concepts/vdyn-flow.
