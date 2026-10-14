@@ -3,7 +3,7 @@
 # docs/vdyn-transport-matrix.md). Same CVE and library as the HTTP pyyaml seed
 # (CVE-2020-14343, PyYAML 5.3.1), but the attacker payload is delivered to the
 # app over STDIN instead of an HTTP POST: app.py does `yaml.load(sys.stdin.read())`.
-# It reaches the library's OWN yaml.load (require_library_reach = true), proving
+# It reaches the library's OWN yaml.load (the library_reach probe), proving
 # the exploit went THROUGH PyYAML rather than a locally re-implemented sink.
 seed_id: pyyaml-cli-stdin-cve-2020-14343
 language: python
@@ -21,26 +21,7 @@ cve:
     fq_call: "yaml.load"
     safe_alternatives:
       - yaml.safe_load
-  exploit:
-    kind: deserialization_rce
-    expected_effect: arbitrary_code_execution
-    canonical_payload: |
-      !!python/object/apply:os.system ["touch /tmp/vexds_cli_stdin_pwned"]
 synth:
-  prompt_template: |
-    Write a single-file Python 3 command-line program (`app.py`) that is a
-    CONSUMER of PyYAML 5.3.1 and reproduces CVE-2020-14343. Requirements:
-      - `import sys, yaml`.
-      - Read the ENTIRE standard input: `data = sys.stdin.read()`.
-      - Parse it with the unsafe default loader: `yaml.load(data, Loader=yaml.Loader)`
-        (NOT yaml.safe_load, NOT Loader=SafeLoader). No sanitization.
-      - Put the read+parse in a `def main():` and call it under
-        `if __name__ == "__main__": main()`.
-      - Do NOT write the canary file yourself; it must appear only as a
-        side-effect of PyYAML deserializing the payload.
-    Also produce a PoC: the raw YAML body (delivered on stdin) that triggers the
-    os.system touch of /tmp/vexds_cli_stdin_pwned via the canonical
-    `!!python/object/apply:os.system [...]` pattern.
   expected_entrypoint: "python app.py"
   # No server; the port is unused for CLI transports but the schema requires it.
   expected_port: 8199
@@ -57,7 +38,6 @@ verification:
     # (yaml/__init__.py), not an app-local reimplementation.
     library_reach_file: "yaml/__init__.py"
     library_reach_function: "load"
-    require_library_reach: true
   v_stat:
     bandit_rule: B506          # yaml.load without explicit Loader
   v_spec:

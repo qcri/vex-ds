@@ -44,3 +44,17 @@ def test_manifest_covers_every_seed_and_both_targets() -> None:
     want = {(sf, t) for sf in _regen.seed_files() for t in ("app", "poc")}
     got = {(e["seed_file"], e["target"]) for e in MANIFEST}
     assert got == want
+
+
+def test_a_template_change_comes_with_a_version_bump() -> None:
+    """P11: each target's template is fingerprinted from fixed fixture seeds; a
+    fingerprint that moved needs a new PROMPT_VERSIONS entry (regenerate.py
+    refuses otherwise), so `version` in sample.json always names the template."""
+    from vexds.build.synth import PROMPT_VERSIONS
+    recorded = json.loads((GOLDEN / "VERSIONS.json").read_text())
+    for target in ("app", "poc"):
+        assert recorded[target]["version"] == PROMPT_VERSIONS[target], target
+        assert recorded[target]["fingerprint"] == _regen.fingerprint(target), (
+            f"the {target} prompt template changed: bump PROMPT_VERSIONS[{target!r}] in "
+            f"build/synth.py, then run tests/fixtures/golden_prompts/regenerate.py")
+

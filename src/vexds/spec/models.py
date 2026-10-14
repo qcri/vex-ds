@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import warnings
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class VexStatus(str, Enum):
@@ -46,8 +47,10 @@ class VulnLocation(BaseModel):
     safe_alternatives: list[str] = Field(default_factory=list)
     # Free text on what is safe to use instead (issue #18): whether the package
     # offers a safe variant or flag, a stdlib default, whether it is a drop-in.
-    # LLM-written from the seed's fix (`vexds seed harvest --safe-alt`); for people,
-    # not read by the mutators, which use the structured list above.
+    # LLM-written from the seed's fix (`vexds seed harvest --safe-alt`). The app
+    # prompt shows it next to the structured list, so the app avoids a safe flag or
+    # setting as well as a safe function (decision 20 of
+    # wiki/decisions/2026-09-30-synth-targets.md); the mutators use only the list.
     safe_alternatives_note: str | None = None
     # Transitive-dependency support (wiki/raw/v3-docs/HANDOFF-vstat-vspec-transitive.md).
     # Both DEFAULTED so every existing direct-dep (1=2) seed is byte-identical:
@@ -73,11 +76,22 @@ class VulnLocation(BaseModel):
     # from reach_via: V_stat stays CodeQL reachability, V_spec stays libcst+alias.
     transitive: bool = False
 
-
-class ExploitSpec(BaseModel):
-    kind: str
-    expected_effect: str
-    canonical_payload: str
+    @field_validator("fq_call")
+    @classmethod
+    def _fq_call_is_two_part(cls, v: str) -> str:
+        """P8 of the alignment review: `fq_call` is always `Head.name` -- the class
+        for a method (`Prompt.text`), else the module a consumer imports it from
+        (`yaml.load`, `jwt.PyJWKClient`). A bare name matches only one import style
+        in V_spec and the mutators, and none in CodeQL's module chain. Exactly two
+        parts, as decided (2026-10-04) and as schema v2 enforces: a longer path
+        (`yaml.constructor.FullConstructor.construct`) is not what a consumer writes."""
+        parts = v.split(".")
+        if len(parts) != 2 or not all(p.isidentifier() for p in parts):
+            raise ValueError(
+                f"fq_call {v!r} must be exactly two parts, `Head.name` (e.g. "
+                "`jwt.PyJWKClient`), with Head the class of a method or the module it "
+                "is imported from")
+        return v
 
 
 class Library(BaseModel):
@@ -96,6 +110,12 @@ class Library(BaseModel):
     # avoid a pandas 1.5.3 numpy-ABI mismatch, and PyYAML which it imports but
     # does not declare).
     extra_reqs: list[str] = Field(default_factory=list)
+    # The release the affected parent is checked against (#34, the fixed run): the
+    # PoC must NOT cause the effect with this version installed. The advisory's
+    # first patched version; when it does not install, or no advisory names one,
+    # the next (or latest) release that does, said in a comment beside it. None =
+    # no later release exists: the check is recorded as unavailable.
+    fixed_version: str | None = None
 
 
 class AppSpec(BaseModel):
@@ -140,7 +160,11 @@ class CveRecord(BaseModel):
     cwe: list[str]
     advisory_uri: str
     location: VulnLocation
-    exploit: ExploitSpec
+    # No `exploit` block: the hand-written `kind` / `expected_effect` went with
+    # #19 (labels come from MITRE's catalogues, vexds.spec.cwe) and the reference
+    # `canonical_payload` with the script PoC (decision 7 of
+    # wiki/decisions/2026-09-30-synth-targets.md). Old seed files that still
+    # carry it load; the block is ignored.
 
 
 class PocSpec(BaseModel):
@@ -183,11 +207,9 @@ class RecipeProvenance(BaseModel):
 
 
 class SynthSpec(BaseModel):
-    # NO LONGER READ. The synth prompt is built from the structured fields of the
-    # seed (build/prompt.py); per-seed prose is not part of it (decision 7 of
-    # wiki/decisions/2026-09-30-synth-targets.md). The field stays only because the
-    # existing seed YAMLs still carry it; the seed-file split removes it.
-    prompt_template: str | None = None
+    # No `prompt_template`: the synth prompt is built from the structured fields
+    # of the seed (build/prompt.py), never from per-seed prose (decision 7). Old
+    # seed files that still carry it load; the key is ignored.
     expected_entrypoint: str
     expected_port: int
     poc: PocSpec
@@ -202,47 +224,53 @@ class SynthSpec(BaseModel):
 
 
 class VDynSpec(BaseModel):
-    location_filename_substring: str
-    location_function_name: str
-    side_effect_path: str
+    # Where V_dyn checks the location was reached. Defaults: the generated app's
+    # handler (P5 of the alignment review); seeds that point into the library
+    # (pyyaml: `load` in `yaml/__init__.py`) keep setting them.
+    location_filename_substring: str = "app.py"
+    location_function_name: str = "do_POST"
     timeout_seconds: int = 10
-    # Exploit-witness mode.
-    #   "filesystem"  (default): the PoC's effect is a file at side_effect_path
-    #                 (an RCE `touch`, a deserialization gadget, ...). Verdict =
-    #                 that file exists after the run.
-    #   "ssrf_canary": the PoC's effect is an outbound request to an
-    #                 internal-only URL (CWE-918 SSRF) that leaves NO filesystem
-    #                 trace. V_dyn starts a canary HTTP server on `canary_port`
-    #                 that writes side_effect_path when hit, so "the SSRF reached
-    #                 an internal service" becomes an observable side-effect. The
-    #                 container's isolated netns is what makes the canary a sound
-    #                 internal-only witness (nothing else can reach it).
+    # Which KIND of effect the exploit has. Where it is looked for is the probe
+    # catalogue's (resources/probes.yaml), the same for every seed (P5 of the
+    # alignment review): the seed names no path and no port.
+    #   "filesystem"  (default): a new file in the watched directory (`fs_region`).
+    #   "ssrf_canary": an outbound request to an internal-only service (CWE-918),
+    #                 which leaves no filesystem trace. V_dyn starts a canary HTTP
+    #                 server on the catalogue's port before launch; the container's
+    #                 isolated netns is what makes it a sound internal-only
+    #                 witness (nothing else can reach it).
+    # The old per-seed `side_effect_path` and `canary_port` keys are ignored when
+    # a seed file still carries them.
     witness: Literal["filesystem", "ssrf_canary"] = "filesystem"
-    canary_port: int | None = None
-    # measurement-only (library reachability diagnostic): identify the CVE'd
-    # package's OWN vulnerable code so V_dyn can report whether the run actually
-    # executed it (vs. the app re-implementing the sink locally). Both None (the
-    # default) => the runner skips the checks and reports
-    # library_file_reached / library_function_reached = False. These fields DO
-    # NOT influence the admission verdict; they are diagnostics only.
+    # Where the CVE'd package's OWN vulnerable code is, so V_dyn can tell whether
+    # the run executed it (vs. the app re-implementing the sink locally): the
+    # `library_reach` probe. That probe is decisive for the affected direction of
+    # every seed except those the probe catalogue lists under
+    # `exceptions: library_reach:` (resources/probes.yaml), which keep it recorded
+    # only. The probe menu decides, not the seed (Jawed, 2026-10-14).
     #   library_reach_file:     path substring identifying the package source
-    #                           (e.g. "docling_core", "yaml", "utcp_cli").
+    #                           (e.g. "docling_core", "yaml/__init__.py").
     #   library_reach_function: the real in-library vulnerable function name
     #                           inside that file (e.g. "load_from_yaml").
+    # A seed may load without them (a harvester draft must load), but
+    # `vexds build` refuses a seed that needs them and names neither
+    # (`registry.library_reach_missing`): every affected run would read "not
+    # reached" and be rejected.
     library_reach_file: str | None = None
     library_reach_function: str | None = None
-    # V_dyn admission GATE (paper §2.4 exploitability, faithful construction).
-    # False (the default) => behaviour is EXACTLY as before: the affected verdict
-    # is the canonical side-effect alone, and library_reach_* stay diagnostics.
-    # True => the affected sample is only admitted when the side-effect fired AND
-    # the run actually drove the CVE'd library's own vulnerable function
-    # (library_function_reached), i.e. the vulnerable code lived in the external
-    # dependency and reached P transitively -- NOT re-implemented in app.py.
-    # This is what turns a "mirror app" measurement into a paper-faithful witness.
-    # It does NOT affect the not_affected verdict: a not_affected mutant is
-    # allowed (indeed expected) to break the library path, so it must not be
-    # required to reach the library. See v_dyn() for the gating.
-    require_library_reach: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_reach_flag(cls, data):
+        # The per-seed `require_library_reach` flag is gone: old seed files and
+        # recorded seed.json files that still carry it load, the flag ignored.
+        if isinstance(data, dict) and "require_library_reach" in data:
+            data = {k: v for k, v in data.items() if k != "require_library_reach"}
+            warnings.warn(
+                "verification.v_dyn.require_library_reach is ignored: the probe "
+                "catalogue decides (resources/probes.yaml `exceptions:`)",
+                FutureWarning, stacklevel=2)
+        return data
 
 
 class VStatSpec(BaseModel):

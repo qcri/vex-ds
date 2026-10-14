@@ -79,6 +79,26 @@ def _capi_provenance(h: Harvest) -> dict:
     return {"by": "auto", "source": f"harvest c.api ranker [{top.why}]{form}", **p}
 
 
+def _safe_provenance(h: Harvest) -> dict:
+    from .safealt import _clean as clean_text
+    sa = h.safe_alt
+    alts = (sa or {}).get("alternatives", [])
+    refused = [f"{clean_text(a['name'])[:80]} ({clean_text(a.get('reason') or '')[:80]})"
+               for a in alts if a["verified"] is False]
+    unchecked = [clean_text(a["name"])[:80] for a in alts if a["verified"] is None]
+    named = "".join([f"; refused: {refused}" if refused else "",
+                     f"; not checked (no --resolve): {unchecked}" if unchecked else ""])
+    if not sa or h.safe_alternatives_from == "class default":
+        src = f"class default for {h.category}"
+        if sa:
+            src += "; the LLM read the fix but named no checked drop-in" + named
+        return {"by": "auto", "source": src}
+    note = f"{h.safe_alternatives_from}; LLM read the seed's fix diff" + named
+    if sa.get("same_model_as_synth"):
+        note += "; SAME model as SYNTH: schema v2 model separation not met"
+    return {"by": "llm", "model": sa["model"], "prompt_sha": sa["prompt_sha"], "source": note}
+
+
 def _clean(prov: dict) -> dict:
     return {f: {k: v for k, v in p.items() if v not in (None, [], "")} for f, p in prov.items()}
 
@@ -116,14 +136,21 @@ def build(h: Harvest) -> dict[str, dict]:
                                      f"harvest {h.category_from or 'found no class'}: {h.category}"},
         "library.import_name": {"by": "auto", "source": "top-level package in the fix commit's paths, "
                                                          "else the dist name without a py/python- prefix"},
+        "library.purl": {"by": "auto", "source": getattr(h, "pypi_name_from", None)
+                         or "the package named by the advisories (OSV / GHSA)"},
         "library.affected_version": {"by": "auto", "source": h.version_source
                                      or "UNRESOLVED: pin the last affected release by hand"},
         "sink.module": {"by": "auto", "source": _resolved_note(h, call)},
         "sink.fq_call": _capi_provenance(h),
-        "sink.safe_alternatives": {"by": "auto", "source": f"class default for {h.category}"},
-        "exploit.kind": {"by": "auto", "source": f"class default for {h.category}"},
-        "exploit.effect": {"by": "auto", "source": f"class default for {h.category}"},
+        "sink.safe_alternatives": _safe_provenance(h),
     }
+    if h.safe_alt and h.safe_alt.get("note"):
+        seed_prov["sink.safe_alternatives_note"] = {
+            "by": "llm", "model": h.safe_alt["model"], "prompt_sha": h.safe_alt["prompt_sha"],
+            "source": (f"from the fix ({', '.join(h.safe_alt['fix_sources'])}); free text, not executed; "
+                       f"prompt {h.safe_alt.get('prompt_id', 'safealt')} v{h.safe_alt.get('prompt_version', 1)}"
+                       + ("; SAME model as SYNTH: schema v2 model separation not met"
+                          if h.safe_alt.get("same_model_as_synth") else ""))}
     if h.fixed_version:
         seed_prov["library.fixed_version"] = {"by": "auto", "source": "advisory fix boundary"}
     if h.excluded_reason:
@@ -132,10 +159,11 @@ def build(h: Harvest) -> dict[str, dict]:
     seed = {
         **hdr, "language": "python", "library": library, "advisory": advisory,
         "category": derived or h.category,
-        "sink": {"module": h.module, "fq_call": h.fq_call, "safe_alternatives": list(h.safe_alternatives)},
-        "exploit": {"kind": h.kind, "effect": h.effect},
+        "sink": {"module": h.module, "fq_call": h.fq_call, "safe_alternatives": list(h.safe_alternatives),
+                 **({"safe_alternatives_note": h.safe_alt["note"]} if h.safe_alt and h.safe_alt.get("note") else {})},
         "provenance": _clean(seed_prov),
-        "unverified": ["sink.module", "sink.fq_call", "sink.safe_alternatives"],
+        "unverified": ["sink.module", "sink.fq_call", "sink.safe_alternatives"]
+                      + (["sink.safe_alternatives_note"] if h.safe_alt and h.safe_alt.get("note") else []),
     }
     synth = {**hdr, "transitive": False, "consumer": "synthesized",
              "app": {"launch": {

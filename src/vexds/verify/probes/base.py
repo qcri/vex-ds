@@ -52,7 +52,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #:                must have gone through the real library, not a locally
 #:                re-implemented sink. Deliberately NOT applied to
 #:                `not_affected`, where a mutant is expected to break the
-#:                library path (see VDynSpec.require_library_reach).
+#:                library path (see the `library_reach` probe in probes.yaml).
 #:   liveness     A precondition on the NOT_AFFECTED direction only: a program
 #:                that never ran must not pass as not_affected, or "did not
 #:                exploit" is silently conflated with "did not run".
@@ -139,6 +139,9 @@ class ProbeContext:
     #: normally branch on this -- the verdict does -- but a diagnostic probe
     #: may want it in its evidence.
     expect_reached: bool = False
+    #: The parent's answer to the benign input, when this run checks a mutant
+    #: against it (`benign_answer`). None on the parent itself.
+    expected_answer: str | None = None
 
     # --- observation: written by V_dyn between the run and check() -----------
     location_reached: bool = False
@@ -153,6 +156,10 @@ class ProbeContext:
     #: ran, or None when V_dyn never observed it (a CLI transport, or the counter was
     #: unreadable). Read by `poc_delivered`.
     poc_connections: int | None = None
+    #: Read off this run's own probes before the follow-up probes are checked:
+    #: whether a `required` witness fired, and whether `runnable` held.
+    effect_seen: bool = False
+    app_ran: bool = False
 
     def workdir_text(self, name: str) -> str:
         """Read a file the deliver region left in the workdir (poc.stdout,

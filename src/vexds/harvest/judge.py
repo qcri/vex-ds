@@ -122,8 +122,10 @@ def _parse(text: str, names: list[str]) -> tuple[list[str], str]:
     return [n for n in out.get("ranking", []) if n in names], str(out.get("why", ""))[:300]
 
 
-def rank(vuln_id: str, category: str | None, advisory: str, records: list[dict]) -> Verdict:
-    """Ask the model to order `records` (dicts with at least `name`)."""
+def rank(vuln_id: str, category: str | None, advisory: str, records: list[dict],
+         use_cache: bool = True) -> Verdict:
+    """Ask the model to order `records` (dicts with at least `name`). A reply
+    with no usable ranking is not cached, so the next run asks again."""
     _load_env()
     model = os.environ.get("VEXDS_RECON_MODEL") or DEFAULT_MODEL
     synth = os.environ.get("VEXDS_ANTHROPIC_MODEL") or os.environ.get("ANTHROPIC_DEFAULT_OPUS_MODEL") \
@@ -132,8 +134,9 @@ def rank(vuln_id: str, category: str | None, advisory: str, records: list[dict])
                        "candidates": records}, indent=2)
     sha = hashlib.sha256((model + "\n" + SYSTEM + "\n" + user).encode()).hexdigest()[:16]
     names = [r["name"] for r in records]
-    cf = CACHE_DIR / "judge" / f"{vuln_id}.{sha}.json"
-    if cf.exists():
+    from .sources import CACHE_VERSION
+    cf = CACHE_DIR / "judge" / f"v{CACHE_VERSION}" / f"{vuln_id}.{sha}.json"   # older entries not read
+    if use_cache and cf.exists():
         try:
             d = json.loads(cf.read_text())
             return Verdict(d["ranking"], d.get("why", ""), model, sha, model == synth,
@@ -151,10 +154,11 @@ def rank(vuln_id: str, category: str | None, advisory: str, records: list[dict])
     ranking, why = _parse(text, names)
     u = getattr(resp, "usage", None)
     t_in, t_out = (getattr(u, "input_tokens", 0) or 0, getattr(u, "output_tokens", 0) or 0) if u else (0, 0)
-    try:
-        cf.parent.mkdir(parents=True, exist_ok=True)
-        cf.write_text(json.dumps({"ranking": ranking, "why": why, "in": t_in, "out": t_out,
-                                  "raw": text[:500]}))
-    except OSError:
-        pass
+    if ranking:
+        try:
+            cf.parent.mkdir(parents=True, exist_ok=True)
+            cf.write_text(json.dumps({"ranking": ranking, "why": why, "in": t_in, "out": t_out,
+                                      "raw": text[:500]}))
+        except OSError:
+            pass
     return Verdict(ranking, why, model, sha, model == synth, t_in, t_out, records=records)

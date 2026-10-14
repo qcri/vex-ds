@@ -21,7 +21,9 @@ from vexds.spec.models import (
     VexJustification,
     VexStatus,
     Witness,
+    poc_role,
 )
+from vexds.spec.cwe import labels as cwe_labels
 from vexds.verify import VerdictBreakdown
 
 
@@ -156,6 +158,17 @@ def _purl_pkg_name(purl: str) -> str:
     return purl
 
 
+def _weakness_labels(cwes: list[str]) -> dict:
+    """{"weaknesses": [...], "weakness_catalog": {...}} for the sample's cve block.
+    The catalogue ships with the package; a missing one is a broken install, so
+    it raises instead of writing samples without labels."""
+    try:
+        lab = cwe_labels(cwes)
+    except FileNotFoundError as e:
+        raise RuntimeError(f"{e.filename} is missing: rebuild it with `vexds seed import-cwe`") from e
+    return {"weaknesses": lab["weaknesses"], "weakness_catalog": lab["catalog"]}
+
+
 def make_sample(
     *,
     seed: Seed,
@@ -197,8 +210,13 @@ def make_sample(
     poc = (
         {
             "kind": "script",
+            # F2 of the alignment review: how the script was used. `client`
+            # reaches the app itself (http); `builder` prints a payload V_dyn
+            # places into stdin/argv/file/env (decision 15).
+            "role": poc_role(seed),
+            "transport": seed.synth.poc.transport,
+
             "payload_uri": _sha(poc_py),
-            "expected_effect": seed.cve.exploit.expected_effect,
         }
         if poc_py is not None
         else None
@@ -270,6 +288,10 @@ def make_sample(
             "cve": {
                 "id": seed.cve.id,
                 "cwe": seed.cve.cwe,
+                # MITRE's name, Common Consequences and CAPEC patterns for each
+                # CWE, with the catalogue versions (resources/cwe_catalog.json,
+                # issue #19). What this run demonstrated is the witness below.
+                **_weakness_labels(seed.cve.cwe),
                 "location": seed.cve.location.model_dump(),
                 "advisory_uri": seed.cve.advisory_uri,
             },

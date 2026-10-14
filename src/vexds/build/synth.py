@@ -41,6 +41,7 @@ root) is auto-loaded if present.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -171,6 +172,34 @@ def _extract_json_object(text: str) -> dict:
 
 
 PROMPT_IDS = {TARGET_APP: "rho_app_v1", TARGET_POC: "rho_poc_v1"}
+#: The revision of each target's prompt TEMPLATE (P11 of the alignment review):
+#: bump it whenever build/prompt.py changes what a target is asked. The golden
+#: test fingerprints each template and fails until the version moves with it
+#: (tests/fixtures/golden_prompts/VERSIONS.json). Seed data edits do not count.
+PROMPT_VERSIONS = {TARGET_APP: 2, TARGET_POC: 3}
+
+#: SYNTH's sampling temperature (P13 of the alignment review). Unset = each
+#: backend's own default: Foundry sends none, the OpenAI/Azure path keeps the
+#: 0.2 it always sent. `vexds build --temperature` sets it for a run.
+TEMPERATURE_ENV = "VEXDS_SYNTH_TEMPERATURE"
+_OPENAI_DEFAULT_TEMPERATURE = 0.2
+
+
+def synth_temperature(backend: str | None) -> float | None:
+    """The temperature a call on `backend` sends, None for "not sent" (the
+    backend's own default). One function for the call and its provenance."""
+    raw = os.environ.get(TEMPERATURE_ENV, "").strip()
+    if raw:
+        return float(raw)
+    return None if backend == "anthropic_foundry" else _OPENAI_DEFAULT_TEMPERATURE
+
+
+def prompt_sha(model: str | None, messages: list[dict]) -> str:
+    """The hash of the exact prompt sent, the recipe shared with the harvester
+    (P11): sha256(model + "\n" + system + "\n" + user)[:16]."""
+    system = next((m["content"] for m in messages if m["role"] == "system"), "")
+    user = next((m["content"] for m in messages if m["role"] == "user"), "")
+    return hashlib.sha256(f"{model or ''}\n{system}\n{user}".encode()).hexdigest()[:16]
 
 #: Largest app file sent to the PoC prompt, in bytes. A larger file is almost
 #: certainly not source the exploit needs to read.
@@ -181,8 +210,10 @@ _MAX_APP_FILE_BYTES = 64 * 1024
 class TargetProvenance:
     """How ONE target of a sample was produced.
 
-    `prompt_id` and `model` are what `sample.json` records (decision 6). A target
-    that no model wrote in this run is a plain marker, never a fake model call:
+    `prompt_id`, `version`, `prompt_sha`, `model` and `temperature` are what
+    `sample.json` records (decision 6; P11 and P13 of the alignment review: one
+    record shape, shared with the harvester). A target that no model wrote in
+    this run is a plain marker, never a fake model call:
     `staged` (a committed fixture) or `reused` (copied from an older dataset,
     named in `origin`). `backend` and the token counts are for the build's own
     metrics and the DB run row; they are not written to the sample.
@@ -194,6 +225,10 @@ class TargetProvenance:
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     origin: str | None = None
+    version: int | None = None
+    prompt_sha: str | None = None
+    #: Sent temperature; None = not sent (the backend's default), recorded as such.
+    temperature: float | None = None
 
     @classmethod
     def staged(cls) -> "TargetProvenance":
@@ -205,6 +240,11 @@ class TargetProvenance:
 
     def to_sample(self) -> dict:
         d: dict = {"prompt_id": self.prompt_id, "model": self.model}
+        if self.version is not None:          # a model call; markers carry none of these
+            d["version"] = self.version
+            d["prompt_sha"] = self.prompt_sha
+            d["temperature"] = (self.temperature if self.temperature is not None
+                                else "backend-default")
         if self.origin:
             d["from"] = self.origin
         return d
@@ -316,15 +356,18 @@ def _chat(messages: list[dict], model: str | None) -> tuple[str, str, str, int |
     if backend == "anthropic_foundry":
         system = next(m["content"] for m in messages if m["role"] == "system")
         user = next(m["content"] for m in messages if m["role"] == "user")
+        temperature = synth_temperature(backend)
         resp = client.messages.create(
             model=target_id, max_tokens=8000, system=system,
             messages=[{"role": "user", "content": user}],
+            **({"temperature": temperature} if temperature is not None else {}),
         )
         raw = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
         usage = getattr(resp, "usage", None)
         return (raw, backend, target_id,
                 getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None))
-    resp = client.chat.completions.create(model=target_id, messages=messages, temperature=0.2)
+    resp = client.chat.completions.create(
+        model=target_id, messages=messages, temperature=synth_temperature(backend))
     raw = resp.choices[0].message.content or ""
     usage = getattr(resp, "usage", None)
     return (raw, backend, target_id,
@@ -412,7 +455,9 @@ def synthesize(
     parsed = _extract_json_object(raw)
     prov = TargetProvenance(
         prompt_id=pid, model=model_id, backend=backend,
-        prompt_tokens=ptok, completion_tokens=ctok)
+        prompt_tokens=ptok, completion_tokens=ctok,
+        version=PROMPT_VERSIONS[target], prompt_sha=prompt_sha(model_id, messages),
+        temperature=synth_temperature(backend))
 
     if target == TARGET_APP:
         return SynthResult(

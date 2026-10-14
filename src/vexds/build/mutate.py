@@ -50,6 +50,7 @@ from vexds.verify.spec import (
     _purl_project,
 )
 from vexds.verify import dotted_expr, manifest_mentions, sanitizers_for
+from vexds.verify.probes.rerun import SENTINEL_ERRORS  # noqa: F401  (re-exported)
 
 
 @dataclass
@@ -504,11 +505,9 @@ def _bound_targets(line: cst.SimpleStatementLine) -> list[cst.BaseAssignTargetEx
 
 #: The dead guard's stand-in for a value the guarded line would have produced.
 #: `object()` sentinels under this name are common Python, so it marks nothing to a
-#: reader; misusing one fails with "'object' object ..." (SENTINEL_ERRORS).
+#: reader; misusing one fails with "'object' object ..." (SENTINEL_ERRORS, which
+#: the benign run's `benign_handled` probe reads, so it lives with that probe).
 SENTINEL_NAME = "_UNSET"
-
-#: What Python says when an `object()` sentinel is used as a value it is not.
-SENTINEL_ERRORS = ("'object' object", "type 'object'")
 
 
 def _apply_dead_guard(source: str, location: VulnLocation) -> tuple[str, int]:

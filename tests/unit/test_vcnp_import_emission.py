@@ -76,7 +76,7 @@ def load_algo(pkl_path):
 
 
 def test_callable_swap_emits_the_missing_import():
-    out, n = _apply_remove(MONAI, _loc("algo_from_pickle",
+    out, n = _apply_remove(MONAI, _loc("utils.algo_from_pickle",
                                        "monai.auto3dseg.utils", ["json.load"]))
     assert n == 1
     assert "import json" in out
@@ -88,7 +88,7 @@ def test_emits_the_module_prefix_not_the_first_segment():
     would leave the mutant just as broken, in a way `_unbound` would not catch."""
     src = ("from ai_prompter import Prompter\n\n"
            "def render(t):\n    return Prompter(t).render()\n")
-    out, _ = _apply_remove(src, _loc("Prompter", "ai_prompter",
+    out, _ = _apply_remove(src, _loc("ai_prompter.Prompter", "ai_prompter",
                                      ["jinja2.sandbox.SandboxedEnvironment"]))
     assert "import jinja2.sandbox" in out
     assert "import jinja2\n" not in out
@@ -97,7 +97,7 @@ def test_emits_the_module_prefix_not_the_first_segment():
 def test_emits_a_two_level_stdlib_prefix():
     src = ("from jwt import PyJWKClient\n\n"
            "def verify(u):\n    return PyJWKClient(u)\n")
-    out, _ = _apply_remove(src, _loc("PyJWKClient", "jwt",
+    out, _ = _apply_remove(src, _loc("jwt.PyJWKClient", "jwt",
                                      ["urllib.parse.urlparse"]))
     assert "import urllib.parse" in out
 
@@ -114,7 +114,7 @@ def test_no_duplicate_when_the_module_is_already_bound():
 def test_import_goes_after_a_module_docstring():
     src = ('"""Wrapper."""\nfrom monai.auto3dseg.utils import algo_from_pickle\n\n'
            "def load(p):\n    return algo_from_pickle(p)\n")
-    out, _ = _apply_remove(src, _loc("algo_from_pickle",
+    out, _ = _apply_remove(src, _loc("utils.algo_from_pickle",
                                      "monai.auto3dseg.utils", ["json.load"]))
     tree = ast.parse(out)
     assert ast.get_docstring(tree) == "Wrapper."      # still the docstring
@@ -125,7 +125,7 @@ def test_import_goes_after_a_future_import():
     src = ("from __future__ import annotations\n"
            "from monai.auto3dseg.utils import algo_from_pickle\n\n"
            "def load(p):\n    return algo_from_pickle(p)\n")
-    out, _ = _apply_remove(src, _loc("algo_from_pickle",
+    out, _ = _apply_remove(src, _loc("utils.algo_from_pickle",
                                      "monai.auto3dseg.utils", ["json.load"]))
     compile(out, "<m>", "exec")       # SyntaxError if it landed before __future__
 

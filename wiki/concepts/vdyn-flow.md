@@ -3,7 +3,7 @@ title: V_dyn and the PoC - how the dynamic oracle works today
 type: concept
 status: draft
 sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/, ../../src/vexds/resources/probes.yaml, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/prompt.py, ../../src/vexds/spec/models.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/store/progstore.py, ../../src/vexds/store/replay.py, ../../tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py, ../../tests/fixtures/apps/transitive/banks-cve-2026-44209/poc.py, ../../tests/integration/test_poc_client.py]
-updated: 2026-09-30
+updated: 2026-10-14
 updated_by: claude
 ---
 
@@ -66,7 +66,7 @@ address) and never a file name or how the check works (§C, decision 8). Fixed r
 tagged list, `prompt.RULES`; `tests/fixtures/golden_prompts/` holds every seed's rendered
 prompts for review (regenerate with `tests/fixtures/golden_prompts/regenerate.py`).
 
-`prompt_template`, `sink_recipe` and `canonical_payload` are **no longer read** by the pipeline.
+`prompt_template` and `canonical_payload` are **gone from the seed** (2026-10-14; old files load, the keys ignored), and a hand-written `sink_recipe` is not read.
 A staged fixture that ships no `poc.py` has no PoC; produce one with
 `vexds synth --target poc --app-from <dir>`.
 
@@ -128,11 +128,13 @@ container-private.
        env: VEXDS_POC_SPEC (transport/method/path/content_type/port),
             VEXDS_POC_PORT_UP, VEXDS_NONCE
        capture → workdir/poc.stdout, poc.stderr, poc.nonce
- (7b) BASELINE (candidate admission only, after the exploit run PASSED, recorded-only): run
-     steps (1)-(11) once more with benign=True -- the PoC gets --benign, captures go to
-     poc.benign.* -- and read only whether the required effect probe fired. The result is
-     appended to the exploit run's probes as `benign_baseline` (decision 18). Skipped for
-     mutants, obfuscations and when the exploit run failed.
+ (7b) BENIGN RUN (an affected parent being admitted, or a not_affected mutant; after the
+     exploit run PASSED): run steps (1)-(11) once more with benign=True -- the PoC gets
+     --benign, captures go to poc.benign.* / app.benign.stdout -- and read the catalogue's
+     `benign_run` probes: `benign_no_effect` (recorded), `benign_handled` (decisive both
+     ways), `benign_answer` (recorded; a mutant's vs the parent's). Appended to the exploit
+     run's probes (decisions 18 and 22). Skipped for obfuscations and when the exploit run
+     failed.
  (8) wait timeout_seconds (10) → SIGTERM group → 15 s grace → SIGKILL
  (9) drain stderr tail; wait port free; probe.stop() each (this is where the canary
      shutdown lives) -- BEFORE the reading, so no late straggler lands between the two
@@ -151,13 +153,14 @@ container-private.
 ```
 
 With one required probe per seed (`fs_marker` or `ssrf_canary_hit`), `library_reach`
-attribution iff `require_library_reach`, and `runnable` as the only liveness probe, this is
+attribution (at the time: iff the seed set `require_library_reach`; since 2026-10-14 for every
+seed the catalogue does not except, §6), and `runnable` as the only liveness probe, this is
 the rule it replaced, restated:
 
 | role | probe | old expression |
 |---|---|---|
 | required | `fs_marker` / `ssrf_canary_hit` | `side_effect` |
-| attribution | `library_reach` (iff `require_library_reach`) | `library_function_reached` |
+| attribution | `library_reach` (unless excepted, §6) | `library_function_reached` |
 | liveness | `runnable` | http: `port_up or exit==0`; CLI: `app_started` |
 
 `tests/unit/test_vdyn_probes.py` checks the two forms against each other over the whole
@@ -174,13 +177,13 @@ the not_affected side: a not_affected mutant is *expected* to break the library 
 
 | # | Where | Controls |
 |---|---|---|
-| C1 | seed YAML | `verification.v_dyn.*` (location, side_effect_path, witness, canary_port, timeout_seconds, library_reach_*, require_library_reach); `synth.poc.*` (transport, method, path, content_type, argv_template, env_var); `synth.expected_port`, `prompt_template`, `sink_recipe`; `cve.exploit.canonical_payload`; `category` (body vs builder); `app.*` |
+| C1 | seed YAML | `verification.v_dyn.*` (location, side_effect_path, witness, canary_port, timeout_seconds, library_reach_*); `synth.poc.*` (transport, method, path, content_type, argv_template, env_var); `synth.expected_port`, `sink_recipe`; `category` (body vs builder); `app.*` |
 | C2 | fixture dir `tests/fixtures/apps/transitive/<id>/` | app.py, wrapper M, poc.py, requirements.lock |
 | C3 | repo-root `.env` | synth LLM backend and model |
 | C4 | `VEXDS_SEEDS_DIR` / `--seeds-dir` | which seeds `vexds build` reads |
 | C5 | `resources/cwe_categories.yaml` | CWE → category for the coverage matrix only; V_dyn and synth read `seed.category` |
 | C6 | `resources/xi_cwe.yaml`, `resources/rules/` | V_spec / V_stat, not V_dyn (same per-CWE data-file pattern) |
-| C6b | `resources/probes.yaml` | the V_dyn probe catalogue: family, observed channel, implementing class, and the `witness_probes` map that selects a seed's probes (§6) |
+| C6b | `resources/probes.yaml` | the V_dyn probe catalogue: family, observed channel, implementing class, the `witness_probes` map that selects a seed's probes, and the hand-picked `exceptions:` (§6) |
 | C7 | `src/vexds/__init__.py::IMAGE_VERSION` | image tags; stale image = stale in-container V_dyn |
 | C8 | code constants | 8 s port wait, 20 s poc.py cap (`_POC_CLIENT_CAP_S`), 15 s grace, +60 s budget, container limits, the coverage runner, the PoC audit runner (`_POC_AUDIT_RUNNER`), the builder caps (`_POC_BUILDER_CAP_S` 10 s, 1 MiB), the prompt rules (`build/prompt.py::RULES`) |
 | C9 | per-run files | harness.json, seed.json, poc.py, run_harness.py (the replay contract) |
@@ -220,6 +223,42 @@ seed from a catalogue. Design point 4 of 5; design page [[vdyn-probes]], decisio
 **Update 2026-10-01, branch `claude/synth-targets`: a benign baseline.** `benign_baseline` is a
 *derived reading*, not a probe class: it comes from a second run of the same PoC with `--benign`
 (step 7b) and is recorded-only (`registry.BASELINE_ROLE`). Decision 18 of [[2026-09-30-synth-targets]].
+
+**Update 2026-10-13, branch `claude/code-pass`: the benign run is in the menu.** The catalogue has
+three runs of the same PoC (exploit, benign, fixed). The benign run's probes are catalogue entries
+with classes (`probes/rerun.py`): `benign_no_effect` (was `benign_baseline`, still recorded),
+`benign_handled` (no unhandled error on the harmless input, from the runner's new
+`unhandled_errors` trace key; `attribution` for a parent, `liveness` for a mutant, so a crash
+rejects either), `benign_answer` (recorded). Roles per direction in `registry.BENIGN_ROLES`.
+`fixed_no_effect` is listed for the fixed-version check (#34), not wired yet. Decision 22 of
+[[2026-09-30-synth-targets]].
+
+**Update 2026-10-13, branch `claude/code-pass`: the fixed run is wired.** After the SYNTH loop the
+final admitted parent's PoC is fired once more, in a second container whose image pins
+`library.fixed_version` (`verify/gate.py::fixed_run`, V_dyn only). `fixed_no_effect` is decisive:
+a parent that still fires is rejected with its lineage, no retry. Unavailable when there is no
+fixed version (ply, snorkel). Decision 23 of [[2026-09-30-synth-targets]].
+
+**Update 2026-10-14, branch `claude/code-pass`: the probe menu decides `library_reach`, not the
+seed (Jawed).** The per-seed flag `verification.v_dyn.require_library_reach` is gone: the loader
+ignores it with a `FutureWarning`. `library_reach` is `attribution` for every seed, except those
+listed by hand under `exceptions: library_reach:` in `resources/probes.yaml` (seed id -> reason),
+where it is `supporting` (recorded only). The seed only says where to look
+(`library_reach_file`, `library_reach_function`). A seed that names neither and is not excepted
+still loads (a harvester draft must), but `vexds build` refuses to start and names the missing
+fields (`registry.library_reach_missing`). The 7 seeds that had opted out: pyjwt (direct) now
+names `jwt` / `fetch_data` like its transitive twin; the 4 pyyaml seeds (both datasets, both
+fixtures) name `yaml/__init__.py` / `load` like the CLI fixtures; the 2 utcp-cli seeds are the
+first exceptions (the command runs in `asyncio`, outside `utcp_cli`; #34). Schema v2 (`spec/v2.py`)
+drops the flag too (Cathrine on #12: in our PR); a v2 seed without `library_reach_function` lists
+it in `unverified`, so it loads but is not buildable.
+
+**Update 2026-10-14, branch `claude/code-pass`: `benign_handled` reads the mutant's answer (C1).**
+On the not_affected direction the probe also fails when the benign answer shows a misused
+`object()` sentinel (`rerun.SENTINEL_ERRORS`: `'object' object`, `type 'object'`) and the parent's
+answer does not. The dead-guard mutation binds the guarded names to such a sentinel; an app that
+catches the resulting TypeError and answers with its message raised nothing the runner sees, so
+the unhandled-error check alone passed it.
 
 **Update 2026-10-01, branch `claude/synth-targets`: the app is audited too.** A seventh probe,
 `app_audit` (`probes/generic.py::AppAuditProbe`, family diagnostics), is `supporting` for every
@@ -348,8 +387,8 @@ Since 2026-09-30 **every** seed is delivered by a `poc.py` client, not just `app
 under `_COVERAGE_RUNNER`. So `poc.py` must:
 
 - **Not start `app.py`.** The coverage-traced process is what produces
-  `library_function_reached`, which is half the affected verdict when
-  `require_library_reach` is set (`dyn.py:553-558`). A second instance races the port bind;
+  `library_function_reached`, which is half the affected verdict wherever the
+  `library_reach` probe is decisive (§6). A second instance races the port bind;
   if the fixture's copy ever won, the exploit would fire untraced,
   `library_function_reached` would come back False, and a correct sample would be rejected
   with a misleading reason. Do not "fix" that by making V_dyn skip its launch — the tracer
@@ -454,9 +493,10 @@ parity set even though it was not modified.
   "1.51.1"` in the build so a silently re-resolved closure fails loudly. Feeding it a
   `git archive <commit> src pyproject.toml` tree gives the same image for any commit, which
   is what makes a before/after comparison on that fixture possible at all.
-- The pyyaml transitive seed sets no `library_reach_file` / `library_reach_function`, so its
-  `library_function_reached` is **not measured** and reports False. False there means "not
-  measured", not "not reached".
+- A seed that sets no `library_reach_file` / `library_reach_function` (the two utcp-cli seeds,
+  excepted in the catalogue) has its `library_function_reached` **not measured**, reported as
+  False. False there means "not measured", not "not reached". The pyyaml transitive seed was
+  one until 2026-10-14; it now names `yaml/__init__.py` / `load`.
 
 ## See also
 - [[vdyn-probes]] - the design behind §6, and the answers to its open questions

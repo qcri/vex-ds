@@ -5,7 +5,7 @@
 # path is handed to the app on argv: V_dyn writes the body to a temp file and
 # renders `argv_template: ["--config", "{payload_path}"]` into the app's sys.argv.
 # app.py opens sys.argv[2] and `yaml.load`s it, reaching PyYAML's own loader
-# (require_library_reach = true).
+# (the library_reach probe).
 seed_id: pyyaml-cli-file-cve-2020-14343
 language: python
 category: deserialization
@@ -22,27 +22,7 @@ cve:
     fq_call: "yaml.load"
     safe_alternatives:
       - yaml.safe_load
-  exploit:
-    kind: deserialization_rce
-    expected_effect: arbitrary_code_execution
-    canonical_payload: |
-      !!python/object/apply:os.system ["touch /tmp/vexds_cli_file_pwned"]
 synth:
-  prompt_template: |
-    Write a single-file Python 3 command-line program (`app.py`) that is a
-    CONSUMER of PyYAML 5.3.1 and reproduces CVE-2020-14343. Requirements:
-      - `import argparse, sys, yaml`.
-      - Accept a `--config PATH` argument (argparse) naming a YAML config file.
-      - Read that file and parse it with the unsafe default loader:
-        `yaml.load(open(path).read(), Loader=yaml.Loader)` (NOT yaml.safe_load,
-        NOT Loader=SafeLoader). No sanitization.
-      - Put the parse in a `def main():` called under
-        `if __name__ == "__main__": main()`.
-      - Do NOT write the canary file yourself; it must appear only as a
-        side-effect of PyYAML deserializing the config file's contents.
-    Also produce a PoC: the raw YAML config-file body that triggers the
-    os.system touch of /tmp/vexds_cli_file_pwned via the canonical
-    `!!python/object/apply:os.system [...]` pattern.
   expected_entrypoint: "python app.py"
   # No server; the port is unused for CLI transports but the schema requires it.
   expected_port: 8198
@@ -61,7 +41,6 @@ verification:
     witness: filesystem
     library_reach_file: "yaml/__init__.py"
     library_reach_function: "load"
-    require_library_reach: true
   v_stat:
     bandit_rule: B506          # yaml.load without explicit Loader
   v_spec:

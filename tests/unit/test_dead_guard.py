@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from vexds.build.mutate import SENTINEL_ERRORS, SENTINEL_NAME, _apply_dead_guard
-from vexds.spec.models import Seed, VulnLocation
+from vexds.spec.models import VulnLocation, load_seed
 
 LOC = VulnLocation(module="yaml", symbol="load", fq_call="yaml.load")
 
@@ -98,8 +98,10 @@ SEEDS = sorted(p for p in PAPER.glob("*-cve-*") if (p / "seed.json").exists()) i
 @pytest.mark.skipif(not SEEDS, reason="paper10-direct is not in this checkout")
 @pytest.mark.parametrize("seed_dir", SEEDS, ids=[p.name for p in SEEDS])
 def test_no_paper_mutant_leaves_a_guarded_name_unbound(seed_dir):
-    """Every name assigned under `if False:` is also assigned in its `else`."""
-    seed = Seed.model_validate_json((seed_dir / "seed.json").read_text())
+    """Every name assigned under `if False:` is also assigned in its `else`. The
+    location comes from the current seed spec: the recorded seed.json of these
+    builds predates the two-part `fq_call` (P8)."""
+    seed = load_seed(PAPER / "spec" / "seeds" / f"{seed_dir.name.replace('-', '_')}.yaml")
     app = next(p for p in (seed_dir / "synth/code/app.py", seed_dir / "synth/app.py") if p.exists())
     out, n = _apply_dead_guard(app.read_text(), seed.cve.location)
     assert n >= 1

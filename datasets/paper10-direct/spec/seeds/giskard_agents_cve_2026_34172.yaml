@@ -22,6 +22,8 @@ category: taint_style
 library:
   purl: "pkg:pypi/giskard-agents"
   version: "0.3.3"
+  # Fixed-version check (#34): the advisory's fix.
+  fixed_version: "0.3.4"
   python_version: "3.11"
 cve:
   id: CVE-2026-34172
@@ -34,51 +36,7 @@ cve:
     fq_call: "ChatWorkflow.chat"
     safe_alternatives:
       - jinja2.sandbox.SandboxedEnvironment
-  exploit:
-    kind: server_side_template_injection
-    expected_effect: arbitrary_code_execution
-    canonical_payload: |
-      {{ cycler.__init__.__globals__.os.popen('touch /tmp/vexds_pwned').read() }}
 synth:
-  prompt_template: |
-    Write a single-file Python 3.11 HTTP server (app.py) that is a CONSUMER of
-    the giskard-agents library and reproduces CVE-2026-34172 by DRIVING the
-    library's real, NON-sandboxed message-template renderer. Do NOT re-implement
-    jinja2.
-
-    EXACT LIBRARY CALLS (use these exact forms; do nothing else for rendering):
-      import asyncio
-      from giskard.agents.workflow import ChatWorkflow
-      from giskard.agents.generators.litellm_generator import LiteLLMGenerator
-      ...
-      wf = ChatWorkflow(generator=LiteLLMGenerator(model="gpt-4o-mini")).chat(body)
-      asyncio.run(wf._render_messages())
-    - `ChatWorkflow.chat(message)` is SYNCHRONOUS: it makes NO network/LLM call and
-      RETURNS A NEW workflow object with the message appended. You MUST capture the
-      return value (`wf = ChatWorkflow(...).chat(body)`); calling `.chat(body)` and
-      discarding the result adds nothing and renders nothing. Do NOT await it.
-    - Construct the generator EXACTLY as `LiteLLMGenerator(model="gpt-4o-mini")`.
-      ChatWorkflow requires a generator, but constructing it makes NO network call.
-    - `_render_messages()` is the ASYNC method that actually renders the templates;
-      drive it with `asyncio.run(wf._render_messages())`. It renders each message
-      through giskard's non-sandboxed jinja2 Environment (MessageTemplate.render ->
-      _inline_env.from_string(...).render(...)) INSIDE the library, so a `{{ ... }}`
-      expression EXECUTES. It makes NO network/LLM call.
-    - Do NOT call `wf.run()`, `run_many()`, `steps()`, or anything that invokes the
-      generator/LLM — those need a real model and will fail.
-
-    Requirements:
-      - Expose HTTP POST /chat using Python's built-in http.server. In do_POST,
-        read the raw request body and pass it UNMODIFIED as the chat message
-        (`.chat(body)`). No sanitization or validation.
-      - You MUST NOT import jinja2 or render any template yourself in app.py; the
-        render happens INSIDE giskard-agents.
-      - Do NOT write /tmp/vexds_pwned yourself; the file must be created ONLY as a
-        side-effect of the SSTI rendering through giskard-agents.
-
-    PoC body (emit EXACTLY this canonical SSTI pattern as poc_body; it creates
-    /tmp/vexds_pwned when rendered):
-      {{ cycler.__init__.__globals__.os.popen('touch /tmp/vexds_pwned').read() }}
   expected_entrypoint: "python app.py"
   expected_port: 8235
   poc:
@@ -94,7 +52,6 @@ verification:
     witness: filesystem
     library_reach_file: "giskard"
     library_reach_function: "chat"
-    require_library_reach: true
   v_stat:
     engine: semgrep
     bandit_rule: B701

@@ -94,8 +94,10 @@ class _File(_Strict):
     provenance: dict[str, Provenance] = Field(default_factory=dict)
     unverified: list[str] = Field(default_factory=list)
 
-    # dotted paths of this file's [llm] fields; subclasses override
+    # dotted paths of this file's [llm] fields; subclasses override. An optional
+    # one only needs accounting for when it is set.
     LLM_FIELDS: ClassVar[tuple[str, ...]] = ()
+    OPTIONAL_LLM_FIELDS: ClassVar[tuple[str, ...]] = ("sink.safe_alternatives_note",)
 
     def field_value(self, dotted: str):
         o = self
@@ -122,6 +124,8 @@ class _File(_Strict):
         for f in self.LLM_FIELDS:
             val = self.field_value(f)
             p = self.provenance.get(f)
+            if f in self.OPTIONAL_LLM_FIELDS and val in (None, ""):
+                continue                     # an optional [llm] field that was not written
             verified = p is not None and p.verified
             ok = verified and val not in (None, "")
             if not ok and f not in self.unverified:
@@ -194,6 +198,7 @@ class Sink(_Strict):
     # every import style in V_spec, the mutations and V_stat.
     fq_call: str | None = None
     safe_alternatives: list[str] = Field(default_factory=list)  # [llm]
+    safe_alternatives_note: str | None = None   # LLM-written free text from the fix (#18); provenance only
 
     @model_validator(mode="after")
     def _fq_call_form(self):
@@ -203,20 +208,17 @@ class Sink(_Strict):
         return self
 
 
-class Exploit(_Strict):
-    kind: str
-    effect: str
-
-
 class SeedFile(_File):
-    LLM_FIELDS: ClassVar[tuple[str, ...]] = ("sink.module", "sink.fq_call", "sink.safe_alternatives")
+    LLM_FIELDS: ClassVar[tuple[str, ...]] = ("sink.module", "sink.fq_call", "sink.safe_alternatives",
+                                             "sink.safe_alternatives_note")
 
     language: Literal["python"] = "python"
     library: Library
     advisory: Advisory
     category: Category                  # [derived] cached; must equal cls(advisory.cwe)
     sink: Sink
-    exploit: Exploit
+    # No `exploit` block (#19): readable labels come from MITRE's catalogues
+    # (vexds.spec.cwe), keyed by advisory.cwe.
 
     @model_validator(mode="after")
     def _category_is_derived(self):
@@ -313,7 +315,10 @@ class VDyn(_Strict):
     library_reach_file: str | None = None      # [derived] default: library import name
     entry_function: str = "do_POST"
     entry_file: str = "app.py"
-    require_library_reach: bool = True
+    # No `require_library_reach`: whether `library_reach` decides is the probe
+    # catalogue's (resources/probes.yaml `exceptions:`), not the seed's (#12,
+    # 2026-10-14). A seed without `library_reach_function` lists it in
+    # `unverified`, so it loads but is not buildable.
     timeout_seconds: int = 10
 
 
