@@ -115,7 +115,13 @@ def test_migrate_converts_a_0_2_dataset(tmp_path):
     assert (seed_dir / "shared" / "poc.txt").read_text() == "the-poc"
     stored = json.loads((seed_dir / "seed.json").read_text())
     assert stored["library"]["python_version"] == "3.11"
-    # A migrated program still assembles into a complete build context.
+    # A migrated pre-rework program (its exploit is shared/poc.txt) is refused: this code
+    # runs only a poc.py script (PR #33). The migration does not make it runnable...
+    with pytest.raises(progstore.PreReworkProgramError):
+        progstore.assemble_context(seed_dir / "synth", tmp_path / "ctx0",
+                                   expect_affected=True, justification=None)
+    # ...but once it has a script it assembles into a complete build context.
+    (seed_dir / "shared" / "poc.py").write_text("print('poc')\n")
     ctx = progstore.assemble_context(seed_dir / "synth", tmp_path / "ctx",
                                      expect_affected=True, justification=None)
     assert {"Dockerfile", "harness.json", "run_harness.py", "seed.json",

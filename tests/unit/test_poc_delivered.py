@@ -105,13 +105,15 @@ def _probe() -> PocDeliveredProbe:
     return PocDeliveredProbe("poc_delivered", "liveness", role=ROLE_LIVENESS)
 
 
-def _ctx(tmp_path: Path, *, http: bool, connections: int | None = None) -> SimpleNamespace:
+def _ctx(tmp_path: Path, *, http: bool, connections: int | None = None,
+         benign: bool = False) -> SimpleNamespace:
     def text(name):
         try:
             return (tmp_path / name).read_text()
         except OSError:
             return ""
-    return SimpleNamespace(is_http=http, poc_connections=connections, workdir_text=text)
+    return SimpleNamespace(is_http=http, poc_connections=connections, benign=benign,
+                           workdir_text=text)
 
 
 def test_a_client_that_connected_delivered(tmp_path):
@@ -144,6 +146,15 @@ def test_a_builder_delivered_when_it_printed_a_payload(tmp_path, status, size, d
     assert r.measured and r.triggered is delivered
 
 
+def test_the_benign_run_reads_its_own_builder_status(tmp_path):
+    """PR #33 review: the baseline run's builder writes `poc.benign.build.json`; reading
+    the exploit run's file would report the wrong run."""
+    (tmp_path / "poc.build.json").write_text(json.dumps({"status": "ok", "bytes": 9}))
+    (tmp_path / "poc.benign.build.json").write_text(json.dumps({"status": "empty", "bytes": 0}))
+    assert _probe().check(_ctx(tmp_path, http=False, benign=True)).triggered is False
+    assert _probe().check(_ctx(tmp_path, http=False, benign=False)).triggered is True
+
+
 def test_a_builder_with_no_status_file_is_unmeasured(tmp_path):
     r = _probe().check(_ctx(tmp_path, http=False))
     assert not r.measured and not r.triggered
@@ -171,6 +182,33 @@ def test_not_affected_needs_the_attack_to_have_been_delivered():
     assert _verdict([effect_absent, alive, _res("poc_delivered", ROLE_LIVENESS, True)], reached=False)[0]
     ok, blocking = _verdict([effect_absent, alive, _res("poc_delivered", ROLE_LIVENESS, False)], reached=False)
     assert not ok and blocking == ["poc_delivered"]
+
+
+def test_runnable_is_the_apps_liveness_not_delivery():
+    """`VDynResult.runnable` is recorded in sample.json and the database and has always
+    meant "the app ran". `poc_delivered` is a liveness probe for the VERDICT but not part
+    of that field (PR #33 review: blame() threw a running app away, and the benign
+    baseline, whose payload is legitimately empty, read "the app did not run")."""
+    started = _res("runnable", ROLE_LIVENESS, True)
+    nothing_sent = _res("poc_delivered", ROLE_LIVENESS, False)
+    assert dyn._app_ran([started, nothing_sent]) is True
+    assert dyn._app_ran([_res("runnable", ROLE_LIVENESS, False), _res("poc_delivered", ROLE_LIVENESS, True)]) is False
+    # ...while the not_affected verdict still needs the delivery
+    effect_absent = _res("fs_region", ROLE_REQUIRED, False)
+    ok, blocking = _verdict([effect_absent, started, nothing_sent], reached=False)
+    assert not ok and blocking == ["poc_delivered"]
+
+
+def test_an_unreadable_required_probe_does_not_pass_a_not_affected_mutant():
+    """PR #33 review: with the canary unbound or the check raising, the required
+    probe is unmeasured (never triggered). "No effect" was then read off a probe
+    that could not look."""
+    alive = [_res("runnable", ROLE_LIVENESS, True), _res("poc_delivered", ROLE_LIVENESS, True)]
+    blind = ProbeResult("fs_region", "integrity", False, ROLE_REQUIRED, measured=False)
+    ok, blocking = _verdict([blind] + alive, reached=False)
+    assert not ok and blocking == ["fs_region"]
+    seen_nothing = ProbeResult("fs_region", "integrity", False, ROLE_REQUIRED, measured=True)
+    assert _verdict([seen_nothing] + alive, reached=False)[0]       # a real "no effect" still passes
 
 
 def test_affected_does_not_read_delivery():

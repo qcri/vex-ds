@@ -22,6 +22,7 @@ from vexds.verify.probes import (
     ROLE_LIVENESS,
     ROLE_REQUIRED,
     APP_AUDIT_FILE,
+    DELIVERY_PROBE,
     POC_TRACE_FILE,
     Probe,
     ProbeContext,
@@ -81,8 +82,14 @@ def _probe_verdict(
 
         affected:      every `required` probe triggered, and every
                        `attribution` probe triggered.   (liveness NOT checked)
-        not_affected:  every `liveness` probe triggered, and NO `required`
-                       probe triggered.                 (attribution NOT checked)
+        not_affected:  every `liveness` probe triggered, every `required` probe
+                       MEASURED, and NO `required` probe triggered.
+                                                        (attribution NOT checked)
+
+    A required probe that could not be read (the canary failed to bind, the watch
+    directory was never created, `check()` raised) is not "no effect": an unmeasured
+    probe is never triggered, so without the `measured` condition it would pass a
+    not_affected mutant as clean (PR #33 review).
 
     `supporting` probes never enter either branch. Returns the verdict and the
     names of the probes that decided against it, so the detail string can say
@@ -100,6 +107,9 @@ def _probe_verdict(
     dead = [r.name for r in _by(ROLE_LIVENESS) if not r.triggered]
     if dead:
         return False, dead
+    blind = [r.name for r in _by(ROLE_REQUIRED) if not r.measured]
+    if blind:
+        return False, blind
     fired = [r.name for r in _by(ROLE_REQUIRED) if r.triggered]
     return (not fired), fired
 
@@ -121,6 +131,19 @@ def _check_all(probes: Iterable[Probe], ctx: ProbeContext) -> list[ProbeResult]:
                 )
             )
     return results
+
+
+def _app_ran(results: list[ProbeResult]) -> bool:
+    """`VDynResult.runnable`: the PROGRAM ran. Every liveness probe except delivery:
+    `poc_delivered` is a liveness probe too, because the not_affected verdict needs
+    it (`_probe_verdict` reads the role), but it says whether the PoC's input arrived,
+    not whether the app ran. Folded into this field it made a started app with a PoC
+    that delivered nothing read as "did not run": `blame()` threw a good app away
+    (PR #33 review) and the benign baseline, whose payload is legitimately empty,
+    read as "the app did not run". The field is also recorded in sample.json and the
+    database, where it has always meant "the app ran"."""
+    return all(r.triggered for r in results
+               if r.role == ROLE_LIVENESS and r.name != DELIVERY_PROBE)
 
 
 def _probe_summary(results: list[ProbeResult]) -> str:
@@ -505,6 +528,11 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
         # A write through native code raises no event of its own, so loading
         # native code is flagged instead.
         "ctypes.dlopen",
+        # sqlite3 creates its database file in C, with no `open` event of its own,
+        # so opening one is flagged (PR #33 review). A stopgap: the PoC-faithfulness
+        # redesign (the PoC runs as a user that cannot write the watched directory)
+        # replaces this blacklist.
+        "sqlite3.connect",
     })
     _MAX = 50
     _state = {"n": 0, "busy": False}
@@ -878,8 +906,8 @@ def v_dyn(
         workdir=sandbox.workdir,
         nonce=nonce,
         is_http=is_http,
-        expect_reached=expect_reached,
         benign=benign,
+        expect_reached=expect_reached,
         expected_answer=expected_answer,
     )
     for p in probes:
@@ -1075,7 +1103,7 @@ def v_dyn(
     # because the DB schema, the paper tables and every existing caller read it
     # there; with one required probe per seed this is exactly the old value.
     side_effect = any(r.triggered for r in results if r.role == ROLE_REQUIRED)
-    runnable = all(r.triggered for r in results if r.role == ROLE_LIVENESS)
+    runnable = _app_ran(results)
 
     # The follow-up probes read this run's observations, two of them off the
     # probes just checked.

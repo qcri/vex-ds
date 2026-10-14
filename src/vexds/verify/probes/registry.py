@@ -93,6 +93,10 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
 FIXED_PROBE = "fixed_no_effect"
 FIXED_ROLES: dict[str, str] = {FIXED_PROBE: ROLE_ATTRIBUTION}
 
+#: The probe that proves the PoC's input reached the app (PR #33 review). A liveness
+#: probe: the not_affected verdict needs it. It is NOT part of `VDynResult.runnable`.
+DELIVERY_PROBE = "poc_delivered"
+
 #: `check:` in the catalogue -> the class that implements it. A catalogue entry
 #: naming an unknown check is skipped rather than fatal, so a newer data file
 #: does not break an older interpreter.
@@ -168,7 +172,7 @@ def _select(seed) -> list[tuple[str, str]]:
     # The attack must have reached the app, or "no effect" on a not_affected
     # program only says nobody attacked it (PR #33 review). Liveness: the
     # not_affected verdict needs it; the affected verdict never reads liveness.
-    out.append(("poc_delivered", ROLE_LIVENESS))
+    out.append((DELIVERY_PROBE, ROLE_LIVENESS))
     # The PoC must have stayed a client (decision 16). Decisive on the affected
     # direction only. To make it recorded-only instead, change this one role.
     out.append(("poc_client", ROLE_ATTRIBUTION))

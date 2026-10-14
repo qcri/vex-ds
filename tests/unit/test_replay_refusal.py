@@ -44,3 +44,30 @@ def test_the_committed_paper_datasets_are_refused():
         pytest.skip("paper10-direct not checked out")
     with pytest.raises(replay.ReplayError):
         replay.refuse_pre_rework_program(pdir)
+
+
+# ---- every way of running or exporting a program (PR #33 review) ----------------
+
+
+def test_assemble_context_refuses_a_pre_rework_program_so_export_and_realism_do_too(tmp_path):
+    from vexds.store import progstore
+    pdir = _program(tmp_path, ["poc.txt"])
+    with pytest.raises(progstore.PreReworkProgramError, match="05e1120"):
+        progstore.assemble_context(pdir, tmp_path / "ctx", expect_affected=True, justification=None)
+    assert not (tmp_path / "ctx").exists()          # refused before anything is written
+
+
+def test_the_replay_names_still_work():
+    assert replay.PRE_REWORK_COMMIT == "05e1120"
+
+
+def test_the_realism_metric_exits_with_the_message(tmp_path):
+    from vexds.evaluate.metrics import realism
+    seed_dir = tmp_path / "pyyaml-cve-2020-14343"
+    (seed_dir / "synth" / "code").mkdir(parents=True)
+    (seed_dir / "shared").mkdir()
+    (seed_dir / "shared" / "poc.txt").write_text("x\n")
+    (seed_dir / "seed.json").write_text("{}")
+    with pytest.raises(SystemExit, match="05e1120"):
+        realism.synthetic_programs(tmp_path, tmp_path / "work")
+

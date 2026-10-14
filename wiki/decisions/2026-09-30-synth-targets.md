@@ -516,6 +516,35 @@ All points were checked against the code before fixing.
   `run_seed` now asks two questions, `has_app` (sandbox setup, staging the affected program) and
   `transitive` (generate or reuse a wrapper closure). The relabelers read raw seed dicts and keep
   their own check, which a valid seed satisfies identically.
+### Round 3 of the review (Cathrine, on `c6a0550`)
+
+- **`runnable` had been redefined by the `poc_delivered` probe** (a regression of that probe).
+  `VDynResult.runnable` was "every liveness probe", so once `poc_delivered` was one, a started app
+  with a crashing or mis-targeted PoC read as not runnable: `blame()` threw a good app away, the
+  recorded `runnable` in `sample.json` and the database changed meaning, and the benign baseline
+  (whose payload is legitimately empty) read "the app did not run" (the Docker suite caught that
+  one). `runnable` is the app's liveness again (`dyn._app_ran`: every liveness probe except
+  `poc_delivered`); delivery still decides the not_affected verdict through its role. Tests: the
+  aggregation, `blame()`, and a Docker test through the real verdict.
+- **An unreadable required probe no longer passes a not_affected mutant.** The not_affected branch
+  of `_probe_verdict` only checked `triggered`, and an unmeasured probe (canary unbound, watch
+  directory missing, `check()` raised) is never triggered. It now also requires the required probes
+  to be measured, as the affected side always did. Predates the rework.
+- **The PoC audit flags `sqlite3.connect`** (sqlite3 creates its file in C, with no `open` event).
+  A one-line stopgap in the blacklist; the PoC-faithfulness redesign replaces the blacklist.
+- **The pre-rework refusal moved into `assemble_context`**, so `vexds export` and the realism metric
+  refuse too, not only `vexds replay`. `vexds migrate-layout` still migrates an old dataset, but
+  the migrated program does not assemble until it has a `poc.py`.
+- **The benign run's `poc_delivered` reads `poc.benign.build.json`** (the probe context carries `benign`).
+- Not changed on purpose: the `safe_alternatives_note` comment in `spec/models.py` is still the
+  line her PR #29 carries, so the two hunks stay identical; she updates it when she rebases #29.
+- Follow-ups from her review, not done here: `poc_delivered` for http counts any accepted
+  connection, not bytes the app received; for CLI seeds a payload dropped by placement (NUL,
+  invalid UTF-8, an `argv_template` without `{payload}`) still reads as delivered; "no JSON
+  verdict" is always an infrastructure error; failed model replies are recorded with 0 tokens;
+  outside `two_call_loop` an `infra_error` verdict is still a rejection; `RecipeProvenance` takes
+  `prompt_id` / `version` (P11).
+
 - **Open, with the reviewer:** builder rules versus the audit (`import numpy` raises
   `ctypes.dlopen`) are being replaced by the PoC-faithfulness work of the alignment code pass
   (`wiki/suggestions/poc-faithfulness.md` on `claude/code-pass`).

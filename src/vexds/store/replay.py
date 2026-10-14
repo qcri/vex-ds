@@ -70,23 +70,16 @@ def ensure_base_image(python_version: str, *, build_timeout_s: int = 1800) -> No
         raise ReplayError(str(exc)) from exc
 
 
-#: The last commit whose code replays programs built before the V_dyn rework (PR #33).
-PRE_REWORK_COMMIT = "05e1120"
+PRE_REWORK_COMMIT = progstore.PRE_REWORK_COMMIT
 
 
 def refuse_pre_rework_program(pdir: Path) -> None:
-    """A program built before PR #33 stored its exploit as `shared/poc.txt`; V_dyn
-    now runs only a `shared/poc.py` script. Replaying it on this code gives
-    misleading verdicts (affected samples are rejected, not_affected ones pass
-    with no attack sent), so refuse and say where to replay it instead."""
-    shared = Path(pdir).parent / progstore.SHARED_DIR
-    if (shared / "poc.txt").is_file() and not (shared / "poc.py").is_file():
-        raise ReplayError(
-            f"{Path(pdir).parent.name} was built before the V_dyn rework (it stores its "
-            f"exploit as shared/poc.txt, not a poc.py script), so this version cannot "
-            f"replay it faithfully. Replay it with the code at commit {PRE_REWORK_COMMIT} "
-            f"(`git worktree add ../pre-rework {PRE_REWORK_COMMIT}`); the step-10 rebuild "
-            f"replaces these datasets.")
+    """`progstore.refuse_pre_rework_program`, as a ReplayError (the early check in
+    `replay_program`, before any Docker or database work)."""
+    try:
+        progstore.refuse_pre_rework_program(pdir)
+    except progstore.PreReworkProgramError as exc:
+        raise ReplayError(str(exc)) from exc
 
 
 def replay_program(

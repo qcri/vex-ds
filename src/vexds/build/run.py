@@ -191,7 +191,7 @@ def blame(v) -> str:
         return TARGET_APP
     if v.v_stat_required and not v.v_stat.ok:
         return TARGET_APP
-    if not v.v_dyn.runnable:
+    if not v.v_dyn.runnable:        # the APP never ran (`poc_delivered` is not part of it)
         return TARGET_APP
     # A script that wrote the effect itself or drove a process is the PoC's fault
     # whatever else was observed: an effect seen beside it proves nothing about

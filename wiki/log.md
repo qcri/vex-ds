@@ -177,6 +177,33 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - Decision 21, round 2: `is_transitive(seed)` reads the `location.transitive` flag for the prompt builder, parser, gate and V_spec; `Seed` rejects a seed whose `reach_via`, flag and `app:` block disagree; `run_seed` splits `has_app` from `transitive`. All 25 committed seeds pass. Offline suite 750 passed.
 - Docstrings: dropped the `wiki/suggestions/...` references and fixed stale file names (PR #33 inline comments).
 
+## [2026-10-11] fix | synth-targets: PR #33 review round 3 (Cathrine) | claude
+- Decision 21, round 3: `runnable` is the app's liveness again, not including `poc_delivered` (a regression: it threw a running app away in `blame()` and changed the recorded field); a not_affected verdict requires the required probes to be measured; the PoC audit flags `sqlite3.connect` (stopgap); the pre-rework refusal is in `assemble_context` (export and realism too); the benign run reads its own builder status. Offline suite 758 passed.
+
+## [2026-10-01] decision | issues and board on qcri/vex-ds and qcri project 35 | claude
+- Added decisions/2026-10-01-issue-tracking (old-to-new map, conventions, leftovers); archived handoff/2026-09-28-issue-migration.
+
+## [2026-10-04] decision | harvester --resolve runs in the Docker sandbox (#28) | claude
+- Updated decisions/2026-09-29-seed-harvester: the three resolver probes run in a container of the per-CVE image (no network, no host mount, non-root, read-only, time limit); every result is cached; no Docker means a clear error, with no host fallback; the venv code is removed.
+
+## [2026-10-05] decision | harvester fixes from the PR #27 review | claude
+- Updated decisions/2026-09-29-seed-harvester ("Fixed after review"): aliases only, PyPI-first versions, raw sinks not eligible, resolved module must belong to the package, validate on a missing path, token on redirects, cache out of /tmp. Paper-10 rerun: ply and utcp-cli drop from eligible to rejected_buildable (raw-sink picks); nothing else changes.
+
+## [2026-10-11] decision | a failed resolver probe is a gap, not a fact (PR #32 review) | claude
+- Updated decisions/2026-09-29-seed-harvester: `probe_failed` status, script hash in the cache key, output cap and shape check, package names validated before the image build; index no longer says `--resolve` is unsandboxed.
+
+## [2026-10-05] decision | schema v2 aligned with the SYNTH and V_dyn rework | claude
+- Added decisions/2026-10-05-schema-v2-alignment (P4 no poc.yaml and `app.launch`, P5 no canary, P7 optional `sink_recipe`, P8 two-part `fq_call`); updated index.
+
+## [2026-10-12] decision | an annotated example v2 seed (ply) | claude
+- Added tests/fixtures/seeds_v2/ply-cve-2025-56005, the reference seed the harvester's output is measured against (four commented files, buildable), and its tests, including a comparison with the harvester's live draft (8 known gaps); schema v2 now accepts a checked empty `[llm]` list. Updated decisions/2026-10-05-schema-v2-alignment.
+
+## [2026-10-12] decision | harvester: failed fetches not cached, GHSA ids take their CVE dates, CPE names checked (#30) | claude
+- Updated decisions/2026-09-29-seed-harvester. Paper-10 rerun: versions and disclosure dates unchanged; ply's PyPI name now comes from the CPE vendor match.
+
+## [2026-10-01] ingest | safe alternatives from each seed's fix (RESCUE experiment and --safe-alt, issue #18) | claude
+- Added sources/2026-10-01-safe-alternatives-run: per-CWE (RESCUE) vs per-seed extraction on the 10 paper CVEs; 4 of 5 real fixes have no drop-in function (upgrade is the safe alternative); the note caught monai's wrong c.api. Updated the harvester decision page and index.
+
 ## [2026-10-13] decision | the benign run decides for not_affected; three runs in the probe menu | claude
 - Decision 22 in `2026-09-30-synth-targets`: the benign run now also runs for not_affected mutants; probes `benign_no_effect` (renamed from `benign_baseline`, recorded), `benign_handled` (decisive both ways: a parent or mutant that crashes on the harmless input is rejected), `benign_answer` (recorded; mutant vs parent, decisive for IMAE later). The catalogue lists three runs (exploit, benign, fixed); `fixed_no_effect` waits for phase C (#34). `vdyn-flow` step 7b and the probe registry section updated. PoC prompt version 2 (client prints its benign response).
 

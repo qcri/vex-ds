@@ -7,6 +7,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 
 ## Sources
 - [2026-09-29-mobilecybench-probes](sources/2026-09-29-mobilecybench-probes.md) - arXiv 2609.23980: executable probes (one property each, trusted state vs seeded baseline, CIAA families); inspiration for the V_dyn probe rework
+- [2026-10-01-safe-alternatives-run](sources/2026-10-01-safe-alternatives-run.md) - safe alternatives from each seed's own fix (RESCUE experiment, then `--safe-alt`): most real fixes have no drop-in function
 - [2026-09-29-paper10-harvest](sources/2026-09-29-paper10-harvest.md) - `vexds seed harvest` on the 10 paper CVEs vs their seeds: facts mostly right, c.api 3/10 exact
 - [2026-09-28-real-app-triage](sources/2026-09-28-real-app-triage.md) - which py-reach real apps fit a no-synthesis build: VEX-Bench set aside (no DoS witness), kubectl's two entry points give two labels
 - [2026-09-28-paper10-direct-rerun](sources/2026-09-28-paper10-direct-rerun.md) - v4 build of the 10 paper CVEs from their direct seeds: 112 samples, clean; pyjwt alias_imports disagreements
@@ -20,7 +21,9 @@ _none yet_
 
 ## Decisions
 - [2026-10-07-alignment-code-pass](decisions/2026-10-07-alignment-code-pass.md) - our side of the alignment review P1-P18 (step 8): P8 two-part `fq_call` and the CodeQL head fix so far
+- [2026-10-05-schema-v2-alignment](decisions/2026-10-05-schema-v2-alignment.md) - schema v2 after the SYNTH/V_dyn rework: four files (no `poc.yaml`), `app.launch`, no canary, optional `sink_recipe`, two-part `fq_call`
 - [2026-09-29-seed-harvester](decisions/2026-09-29-seed-harvester.md) - the harvester in `vexds.harvest`, schema v2 in `spec/v2.py`, both seed formats, the disclosure date
+- [2026-10-01-issue-tracking](decisions/2026-10-01-issue-tracking.md) - issues on qcri/vex-ds and board 35; old-to-new issue map; conventions
 - [2026-09-27-src-layout](decisions/2026-09-27-src-layout.md) - the `src/vexds` layout and single `vexds` CLI, with the v3-to-v4 path map
 - [2026-09-28-dataset-layout](decisions/2026-09-28-dataset-layout.md) - built datasets laid out by program lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`, `shared/`, `rejected/`); `vexds export`, `vexds migrate-layout`
 - [2026-09-29-vdyn-rework](decisions/2026-09-29-vdyn-rework.md) - two-call synthesis (app then PoC), the app interface from seed + app analysis, probes as a menu with per-seed expectations, and no patched-library differential
@@ -35,7 +38,7 @@ _none yet_
 - [synth-targets](suggestions/synth-targets.md) - one seed-driven synthesizer, `app` and `poc` as separate targets, prompt states the effect and never the check (draft, awaiting review)
 
 ## Open issues
-- **Harvester c.api accuracy** (3/10 exact on the paper CVEs; with `--judge`, 2/10 exact but mostly the right function or class in another form). Settle what counts as a match (class vs method, alias vs full path) and re-measure; `--resolve` and `--judge` still need offline tests; `--resolve` is not sandboxed. See the paper10-harvest source page.
+- **Harvester c.api accuracy** (3/10 exact on the paper CVEs; with `--judge`, 2/10 exact but mostly the right function or class in another form). Settle what counts as a match (class vs method, alias vs full path) and re-measure; `--judge` still needs offline tests. `--resolve` runs in the Docker sandbox (#28, PR #32). See the paper10-harvest source page.
 - **Paper-10 rerun gaps** (see the rerun source page): banks' `litellm==1.51.1` is gone from PyPI; ply rejected 5/5 (role not diagnosed); utcp-cli wrapper shape unmatched by mutators; terminal-controller *transitive* seed lacks `safe_alternatives` for VCNP (the direct seed has it). pyjwt direct: 4 `alias_imports` variants fail V_dyn.
 - **v3's Docker verify runs stale code.** In the vex-ds-v3 checkout, the cached `vexds-harness:base-py3.11` image (about two months old) predates the current seed model. Verifying the pyyaml transitive fixture fails in-container with `Seed synth.prompt_template: Input should be a valid string`. Fix in v3: `docker rmi vexds-harness:base-py3.11` and its `vexds-cve:*_py3_11` images, then rebuild. v4 is unaffected because its tags are versioned.
 - Not split yet: `build/mutate.py` and `store/db.py`. No dataset `MANIFEST.json` yet. See the src-layout decision.

@@ -46,8 +46,10 @@ class VulnLocation(BaseModel):
     safe_alternatives: list[str] = Field(default_factory=list)
     # Free text on what is safe to use instead (issue #18): whether the package
     # offers a safe variant or flag, a stdlib default, whether it is a drop-in.
-    # LLM-written from the seed's fix (`vexds seed harvest --safe-alt`); for people,
-    # not read by the mutators, which use the structured list above.
+    # LLM-written from the seed's fix (`vexds seed harvest --safe-alt`). The app
+    # prompt shows it next to the structured list, so the app avoids a safe flag or
+    # setting as well as a safe function (decision 20 of
+    # wiki/decisions/2026-09-30-synth-targets.md); the mutators use only the list.
     safe_alternatives_note: str | None = None
     # Transitive-dependency support (wiki/raw/v3-docs/HANDOFF-vstat-vspec-transitive.md).
     # Both DEFAULTED so every existing direct-dep (1=2) seed is byte-identical:

@@ -456,9 +456,12 @@ def export(out_dir: Path, dest: Path, program_or_sample_id: str) -> None:
         raise click.ClickException(f"unknown program or sample id: {program_or_sample_id}")
     if dest.exists():
         raise click.ClickException(f"{dest} already exists")
-    progstore.assemble_context(
-        Path(out_dir) / row["repo_path"], dest,
-        expect_affected=bool(row["expect_affected"]), justification=row["justification"])
+    try:
+        progstore.assemble_context(
+            Path(out_dir) / row["repo_path"], dest,
+            expect_affected=bool(row["expect_affected"]), justification=row["justification"])
+    except progstore.PreReworkProgramError as exc:
+        raise click.ClickException(str(exc))
     click.echo(f"wrote the build context of {pid} ({row['repo_path']}) to {dest}")
 
 
