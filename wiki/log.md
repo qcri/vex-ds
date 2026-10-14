@@ -195,3 +195,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-14] query | mutations: the open decisions for the next forms | claude
 - `mutations` gains "Open decisions": D1-D9 (dead function stub, its V_spec check and seeds; app-caught errors in the benign answer; VCCA value capture and path sinks; one-value IMAE allowlist; branch for the CNP/VCNP images; hand-written strip spec), each with options and a recommendation, plus the three still open from 2026-10-12. Not answered yet.
+
+## [2026-10-14] decision | VCNIEP: the dead function is deferred | claude
+- Jawed: only the dead guard for now. `mutation-vcniep` form 2 records why (today's V_spec wants `if False:` and would reject a correct dead-function mutant; it needs a "no caller" check, conservative about dicts, callbacks, decorators, `self.`) and that it is still a good idea, to revisit only if needed. D1-D3 on `mutations` marked deferred.

@@ -3,7 +3,7 @@ title: VCNIEP mutation (vulnerable_code_not_in_execute_path): a dead guard or a 
 type: concept
 status: draft
 sources: [../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/pyyaml-cve-2020-14343/]
-updated: 2026-10-13
+updated: 2026-10-14
 updated_by: claude
 ---
 
@@ -76,6 +76,17 @@ Evidence: no call path from any entry point (the HTTP handler, `main`, module to
 function in the app's call graph; the sink call exists only inside it. A different kind of evidence
 from form 1 (call graph vs constant condition), so a tool cannot pass with one pattern.
 
+**Deferred (Jawed, 2026-10-14): only the dead guard is built for now.** The dead function is still a
+good idea (a second kind of evidence, and the natural fix for the 5 seeds whose next line uses the
+value), but it needs **a new V_spec check**: today's VCNIEP branch in `verify/spec.py` wants every
+sink call under `if False:`, so it would reject this mutant even though it is correct. The check it
+needs: find each sink call, find the function that contains it, and require that nothing else in the
+app names that function (no call, no use as a value). Conservative: a mention in a dict
+(`{"parse": _legacy_parse}`), a callback (`Thread(target=_legacy_parse)`), a decorator
+(`@app.route`) or `self._legacy_parse(...)` counts as "could be called" and the mutant is refused.
+About 40 lines with the AST plus tests. **Revisit only if needed**, e.g. if option (b) of form 1 is
+not enough for those 5 seeds.
+
 ## What "the vulnerable code" means
 The part the CVE's fix changes, recorded per seed, not the API name (Mohannad on #16): `yaml.safe_load`
 calls `yaml.load` internally, so "the app never calls `yaml.load`" is not the criterion; "the app
@@ -104,9 +115,9 @@ form 2 is not built.
 - [ ] Errors the app catches itself (ai-prompter, giskard, pyjwt answer 500 / "Error: ...") pass
       `benign_handled`. Make `benign_answer` decisive for VCNIEP mutants, or reject an answer that
       carries a Python error the parent's does not (`name '...' is not defined`, `has no attribute`).
-- [ ] New transformer: the dead function (extract the statement into a module-level function, replace
-      it with a stub assignment of the same names).
-- [ ] V_spec for form 2: no reachable caller in the app's call graph.
+- [ ] (Deferred 2026-10-14, revisit only if needed) New transformer: the dead function (extract the
+      statement into a module-level function, replace it with a stub assignment of the same names).
+- [ ] (Deferred with it) V_spec for form 2: the sink only inside functions nothing in the app names.
 - [ ] Benign-response check on both forms.
 - [ ] Retire `_apply_remove` and its `vcnp_*` seed entries with Cathrine (#38).
 
