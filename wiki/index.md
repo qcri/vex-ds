@@ -6,6 +6,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
+- [2026-10-14-transitive-pilot-ply](sources/2026-10-14-transitive-pilot-ply.md) - first real one-hop transitive case (#23): peddie-hacks-2024 -> abjad -> ply's `pickle.load`, runtime-traced, VCCA; CVE-2025-56005 unreviewed, no fixed version, disputed
 - [2026-09-29-mobilecybench-probes](sources/2026-09-29-mobilecybench-probes.md) - arXiv 2609.23980: executable probes (one property each, trusted state vs seeded baseline, CIAA families); inspiration for the V_dyn probe rework
 - [2026-10-01-safe-alternatives-run](sources/2026-10-01-safe-alternatives-run.md) - safe alternatives from each seed's own fix (RESCUE experiment, then `--safe-alt`): most real fixes have no drop-in function
 
@@ -40,6 +41,7 @@ _none yet_
 - [vdyn-probes](suggestions/vdyn-probes.md) - V_dyn as a per-CWE probe catalogue in `resources/probes.yaml` (**phase 3 implemented and verified 2026-09-30**: parity identical on paper10-direct; full review added, every question answered; phases 4-6 held until a seed needs them)
 - [poc-form](suggestions/poc-form.md) - the PoC becomes an executable `poc.py` client that builds its own payload; `PocSpec.transport` splits into `app.launch` + the script (draft, awaiting review)
 - [synth-targets](suggestions/synth-targets.md) - one seed-driven synthesizer, `app` and `poc` as separate targets, prompt states the effect and never the check (draft, awaiting review)
+- [transitive-discovery](suggestions/transitive-discovery.md) - finding real P -> M -> L apps: L from the harvester, M by deps.dev + code search for the sink, P by code search, SBOM from installed metadata, py-reach (draft, piloted on ply)
 
 ## Open issues
 - **Harvester c.api accuracy** (3/10 exact on the paper CVEs; with `--judge`, 2/10 exact but mostly the right function or class in another form). Settle what counts as a match (class vs method, alias vs full path) and re-measure; `--judge` still needs offline tests. `--resolve` runs in the Docker sandbox (#28, PR #32). See the paper10-harvest source page.
