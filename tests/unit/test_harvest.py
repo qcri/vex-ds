@@ -635,6 +635,57 @@ def test_a_record_with_no_package_is_not_cached(offline, monkeypatch):
     assert m.pypi_name is None and not sources._cache_file("CVE-2099-0002").exists()
 
 
+def test_the_v2_draft_of_an_incomplete_harvest_flags_its_date(offline, monkeypatch):
+    """#40 review: `disclosed` is flagged in the legacy draft; v2 must say it too."""
+    real = dict(RESPONSES)
+
+    def flaky(url, headers=None):
+        if url.startswith("https://services.nvd.nist.gov"):
+            sources._note_failure(url, "TimeoutError")
+            return None
+        return real.get(url)
+    monkeypatch.setattr(sources, "_get_json", flaky)
+    h = harvest(CVE, use_cache=False)
+    assert h.disposition == "incomplete"
+    seed_dir, res = emit_v2.write(h, offline / "v2")
+    assert res["valid"], res["errors"]
+    assert "INCOMPLETE" in (seed_dir / "seed.yaml").read_text().split("schema_version")[0]
+    b = SeedBundle.load(seed_dir)
+    assert "INCOMPLETE harvest" in b.seed.provenance["advisory.disclosed"].source
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: real.get(url))
+    h3 = harvest(CVE, use_cache=False)
+    d3, _ = emit_v2.write(h3, offline / "v2-ok")
+    assert "INCOMPLETE" not in (d3 / "seed.yaml").read_text()
+
+
+def test_an_unsettled_record_is_refetched_after_a_day(offline, monkeypatch):
+    """#40 review: a package found but OSV not ingested yet (404, not a failure)
+    must not stay cached for good."""
+    import os
+    import time
+    assert sources.settled(sources.aggregate(CVE))                 # the fixture: all three answer
+    f = sources._cache_file(CVE)
+    f.unlink()
+    no_osv = {u: r for u, r in RESPONSES.items() if "osv.dev" not in u}
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: no_osv.get(url))
+    m = sources.aggregate(CVE)
+    assert m.pypi_name and "osv" not in m.sources and not sources.settled(m) and f.exists()
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: RESPONSES.get(url))
+    assert "osv" not in sources.aggregate(CVE).sources               # within the day: reused
+    old = time.time() - sources.UNSETTLED_TTL_S - 60
+    os.utime(f, (old, old))
+    assert "osv" in sources.aggregate(CVE).sources                   # after it: fetched again
+
+
+def test_a_settled_record_is_reused_however_old(offline, monkeypatch):
+    import os
+    sources.aggregate(CVE)
+    f = sources._cache_file(CVE)
+    os.utime(f, (0, 0))
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: pytest.fail("refetched"))
+    assert sources.aggregate(CVE).pypi_name == "demolib"
+
+
 def test_the_judge_cache_key_has_the_version(monkeypatch, tmp_path):
     from vexds.harvest import judge
     monkeypatch.setattr(judge, "CACHE_DIR", tmp_path)

@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -48,6 +49,11 @@ CACHE_DIR = Path(os.environ.get("VEXDS_HARVEST_CACHE")
 # Part of every cache key: bump it when what is cached changes meaning, so old
 # entries (e.g. ones written after a failed fetch, before #30) are not read.
 CACHE_VERSION = 2
+# A record not settled yet (some advisory database has not ingested the CVE, or
+# no CWE is assigned yet) is reused for this long, then fetched again: a fresh
+# CVE must not stay `rejected_buildable` until someone passes --no-cache (#40).
+UNSETTLED_TTL_S = 24 * 3600
+SETTLED_SOURCES = frozenset({"nvd", "osv", "ghsa"})
 
 # Fetches that failed for a reason other than "not there" (no network, a
 # timeout, rate limiting, a server error) during the current `aggregate()`.
@@ -498,6 +504,12 @@ def _cache_file(vuln_id: str) -> Path:
     return CACHE_DIR / f"{vuln_id}.v{CACHE_VERSION}.json"
 
 
+def settled(m: MultiAdvisory) -> bool:
+    """NVD, OSV and GitHub have all answered and a CWE is assigned: refetching
+    would not change the record. Anything else may still fill in."""
+    return bool(m.cwe_ids) and SETTLED_SOURCES <= set(m.sources)
+
+
 def aggregate(vuln_id: str, use_cache: bool = True) -> MultiAdvisory:
     vuln_id = vuln_id.strip().upper()
     if vuln_id.startswith("GHSA-"):
@@ -505,8 +517,10 @@ def aggregate(vuln_id: str, use_cache: bool = True) -> MultiAdvisory:
     f = _cache_file(vuln_id)
     if use_cache and f.exists():
         try:
-            return MultiAdvisory(**json.loads(f.read_text()))
-        except (ValueError, TypeError):
+            cached = MultiAdvisory(**json.loads(f.read_text()))
+            if settled(cached) or time.time() - f.stat().st_mtime < UNSETTLED_TTL_S:
+                return cached
+        except (ValueError, TypeError, OSError):
             pass
     with tracking_failures() as failures:
         m = MultiAdvisory(vuln_id=vuln_id)
@@ -529,6 +543,8 @@ def aggregate(vuln_id: str, use_cache: bool = True) -> MultiAdvisory:
     # Not cached: a record built with a failed fetch, and one that found no PyPI
     # package (an advisory OSV or GitHub has not ingested yet answers 404, and the
     # post-cutoff CVEs issue 9 needs are exactly those). Both are cheap to refetch.
+    # A record with a package that is not `settled` is cached, but reused only for
+    # UNSETTLED_TTL_S.
     if not m.fetch_failures and m.pypi_name:
         try:
             CACHE_DIR.mkdir(parents=True, exist_ok=True)

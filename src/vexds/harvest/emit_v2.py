@@ -127,7 +127,9 @@ def build(h: Harvest) -> dict[str, dict]:
     seed_prov = {
         "advisory.cwe": {"by": "auto", "source": f"as listed by {', '.join(h.sources) or 'no source'}"},
         "advisory.dates": {"by": "auto", "source": "publication date of each advisory record"},
-        "advisory.disclosed": {"by": "derived", "source": "earliest of advisory.dates"},
+        "advisory.disclosed": {"by": "derived", "source": "earliest of advisory.dates" + (
+            "; INCOMPLETE harvest: some sources could not be reached, so an earlier date may be "
+            "missing; harvest again before using this date" if h.disposition == "incomplete" else "")},
         "category": {"by": "derived", "source": "cls(advisory.cwe) via resources/cwe_categories.yaml"
                      if derived else f"UNDEFINED: cls({h.cwe}) maps to no single category; "
                                      f"harvest {h.category_from or 'found no class'}: {h.category}"},
@@ -195,6 +197,9 @@ def write(h: Harvest, out_dir: Path) -> tuple[Path, dict]:
         note = ("# `justifications` omitted = every transformer registered for the category,\n"
                 "# minus `skip`.\n" if name == "mutation" else "")
         body = yaml.safe_dump(docs[name], sort_keys=False, allow_unicode=True, width=100)
+        if name == "seed" and h.disposition == "incomplete":
+            note = ("# INCOMPLETE: some sources could not be reached; the dates and CWEs may be\n"
+                    "# missing an entry. Harvest again before building or dating this CVE.\n")
         (d / f"{name}.yaml").write_text(HEADER.format(name=name, vuln=h.vuln_id) + note + body)
     return d, check(d)
 
