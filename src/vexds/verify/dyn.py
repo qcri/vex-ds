@@ -217,7 +217,10 @@ _COVERAGE_RUNNER = textwrap.dedent(
     def _func_executed_in(fname, funcname, executed):
         # coverage.py CoverageData exposes only line-level info; map lines back
         # to function names via the source file. True iff a def/async-def named
-        # `funcname` in `fname` has >=1 executed line.
+        # `funcname` in `fname` has >=1 executed BODY line. The `def` line (and a
+        # decorator) runs when the module is imported, and a docstring is never
+        # executed, so neither counts: importing the library is not reaching its
+        # function (#42 review).
         try:
             with open(fname) as fh:
                 src = fh.read()
@@ -229,7 +232,12 @@ _COVERAGE_RUNNER = textwrap.dedent(
             return False
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == funcname:
-                lo = node.lineno
+                body = node.body
+                if (len(body) > 1 and isinstance(body[0], ast.Expr)
+                        and isinstance(getattr(body[0], "value", None), ast.Constant)
+                        and isinstance(body[0].value.value, str)):
+                    body = body[1:]
+                lo = body[0].lineno
                 hi = getattr(node, "end_lineno", lo)
                 if any(lo <= ln <= hi for ln in executed):
                     return True
