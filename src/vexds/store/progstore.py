@@ -132,9 +132,11 @@ def _direct_dockerfile(base_image: str) -> str:
         f"FROM {base_image}\n"
         "WORKDIR /app\n"
         "COPY requirements.txt .\n"
-        "RUN pip install --no-cache-dir -r requirements.txt\n"
+        # coverage for the app's interpreter: the coverage runner runs there,
+        # apart from the pipeline's venv (docker/harness.Dockerfile).
+        "RUN pip install --no-cache-dir -r requirements.txt 'coverage>=7.4'\n"
         "COPY . .\n"
-        'CMD ["python", "run_harness.py"]\n'
+        'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]\n'
     )
 
 
@@ -169,7 +171,7 @@ def _transitive_dockerfile(
             "RUN pip install --no-cache-dir --disable-pip-version-check "
             f"{shlex.quote(library_pin)}"
         )
-    lines += ["COPY . .", 'CMD ["python", "run_harness.py"]']
+    lines += ["COPY . .", 'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]']
     return "\n".join(lines) + "\n"
 
 

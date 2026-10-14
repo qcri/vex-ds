@@ -164,8 +164,8 @@ def test_the_container_runner_takes_another_driver(monkeypatch, tmp_path):
         stdout='{"fixed": {}}', stderr="", returncode=0))
     dockersandbox.run_verify_container("img", tmp_path, driver="run_fixed.py")
     dockersandbox.run_verify_container("img", tmp_path)
-    assert cmds[0][-2:] == ["python", "run_fixed.py"]
-    assert cmds[1][-2:] == ["python", "run_harness.py"]
+    assert cmds[0][-2:] == [dockersandbox.HARNESS_PYTHON, "run_fixed.py"]
+    assert cmds[1][-2:] == [dockersandbox.HARNESS_PYTHON, "run_harness.py"]
 
 
 # --------------------------------------------------------------------------

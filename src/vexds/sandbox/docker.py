@@ -88,6 +88,12 @@ def harness_base_tag(pyver: str) -> str:
     return f"{BASE_REPO}:base-py{pyver}-{IMAGE_VERSION}"
 
 
+#: The pipeline's own interpreter inside every image (docker/harness.Dockerfile):
+#: a venv apart from the system Python the app and its library use, so a mutant
+#: image can uninstall the library without breaking the oracle.
+HARNESS_PYTHON = "/opt/vexds-venv/bin/python"
+
+
 def ensure_harness_base(pyver: str, *, build_timeout_s: int = 1800) -> str:
     """Build vexds-harness:base-py<pyver> (pipeline + analyzers on python:<pyver>)
     if it is not already present. Idempotent; returns the tag."""
@@ -333,7 +339,7 @@ def run_verify_container(
         "--env", "HOME=/tmp",
         "--env", "PYTHONDONTWRITEBYTECODE=1",
         "-v", f"{staging_dir}:/app", "-w", "/app",
-        image, "python", driver,
+        image, HARNESS_PYTHON, driver,
     ]
     try:
         run = subprocess.run(cmd, capture_output=True, text=True, timeout=run_timeout_s)
