@@ -78,7 +78,7 @@ def test_seed_loads():
     assert seed.library.version == "5.3.1"
 
 
-def test_mutator_removes_yaml_load():
+def test_mutator_removes_yaml_load(retired_forms_built):
     seed = load_seed(SEED_PATH)
     spec = next(m for m in seed.mutations if m.target_justification == VexJustification.vulnerable_code_not_present)
     result = apply_mutation(HAND_CRAFTED_VULN_APP, spec, seed)

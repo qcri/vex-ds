@@ -415,7 +415,7 @@ def test_apply_mutation_end_to_end_imae(tmp_path):
     assert mut.file_overrides == {}          # IMAE touches no manifest
 
 
-def test_apply_mutation_end_to_end_cnp_emits_both_halves(tmp_path):
+def test_apply_mutation_end_to_end_cnp_emits_both_halves(tmp_path, retired_forms_built):
     seed = _seed(tmp_path, "taint_style", "CWE-94", "Prompt", "banks",
                  "pkg:pypi/banks")
     spec = MutationSpec(id="cnp_drop_banks", description="drop banks",
@@ -426,7 +426,7 @@ def test_apply_mutation_end_to_end_cnp_emits_both_halves(tmp_path):
     assert not manifest_mentions(mut.file_overrides["requirements.lock"], "banks")
 
 
-def test_cnp_without_a_manifest_refuses_rather_than_half_mutating(tmp_path):
+def test_cnp_without_a_manifest_refuses_rather_than_half_mutating(tmp_path, retired_forms_built):
     seed = _seed(tmp_path, "taint_style", "CWE-94", "Prompt", "banks",
                  "pkg:pypi/banks")
     spec = MutationSpec(id="cnp_drop_banks", description="drop banks",
@@ -435,7 +435,7 @@ def test_cnp_without_a_manifest_refuses_rather_than_half_mutating(tmp_path):
         apply_mutation(BANKS_WRAPPER, spec, seed)
 
 
-def test_cnp_transitive_carries_wrapper_and_manifest(tmp_path):
+def test_cnp_transitive_carries_wrapper_and_manifest(tmp_path, retired_forms_built):
     seed = _seed(tmp_path, "taint_style", "CWE-94", "Prompt", "banks",
                  "pkg:pypi/banks", transitive=True)
     spec = MutationSpec(id="cnp_drop_banks", description="drop banks",
@@ -454,7 +454,7 @@ def test_deserialization_imae_cell_stays_collapsed(tmp_path):
                  "pkg:pypi/pyyaml")
     spec = MutationSpec(id="imae", description="x",
                         target_justification=VexJustification.inline_mitigations_already_exist)
-    with pytest.raises(NotImplementedError, match="unsafe_parser: a safer parser is the mitigation"):
+    with pytest.raises(NotImplementedError, match="unsafe_parser: no sound input filter exists"):
         apply_mutation(YAML_WRAPPER, spec, seed)
 
 

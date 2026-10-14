@@ -206,3 +206,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-13] decision | mutation forms per justification, with a status | claude
 - Updated decisions/2026-10-05-mutation-profiles: Jawed's target table as forms per justification (built / planned / retiring); a mutation may name its form; defaults keep today's transformers.
+
+## [2026-10-14] decision | swap and drop_component retired; IMAE reason; template-injection seeds on unsafe_parser (PR #41 review) | claude
+- Updated decisions/2026-10-05-mutation-profiles and decisions/2026-10-11-justification-definitions (CNP keeps the manifest, swap retired, dead function, monai): retired forms are refused with the reason, so no VCNP or CNP samples until strip and the image transformer exist; stricter file checks; `form` and `mutation_profile` checked at seed load.

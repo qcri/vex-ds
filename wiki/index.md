@@ -24,7 +24,7 @@ _none yet_
 ## Decisions
 - [2026-10-05-schema-v2-alignment](decisions/2026-10-05-schema-v2-alignment.md) - schema v2 after the SYNTH/V_dyn rework: four files (no `poc.yaml`), `app.launch`, no canary, optional `sink_recipe`, two-part `fq_call`
 - [2026-10-01-mitre-weakness-labels](decisions/2026-10-01-mitre-weakness-labels.md) - exploit labels from MITRE CWE/CAPEC (`vexds seed import-cwe`, `cwe_catalog.json`), the Weakness line in the PoC prompt (#19, PR #26)
-- [2026-10-11-justification-definitions](decisions/2026-10-11-justification-definitions.md) - each VEX justification as one question with its own evidence (CISA's reading); the safe-API swap is VCNIEP, VCNP is code absent from the installed package, IMAE none for `unsafe_parser`
+- [2026-10-11-justification-definitions](decisions/2026-10-11-justification-definitions.md) - each VEX justification as one question with its own evidence (CISA's reading); VCNP is code absent from the installed package, CNP keeps the manifest, the safe-API swap is retired, IMAE none for `unsafe_parser`
 - [2026-10-05-mutation-profiles](decisions/2026-10-05-mutation-profiles.md) - CWE -> profile -> transformer per justification, in `resources/mutation_profiles.yaml` (#16, stage 1)
 - [2026-09-29-seed-harvester](decisions/2026-09-29-seed-harvester.md) - the harvester in `vexds.harvest`, schema v2 in `spec/v2.py`, both seed formats, the disclosure date
 - [2026-10-01-issue-tracking](decisions/2026-10-01-issue-tracking.md) - issues on qcri/vex-ds and board 35; old-to-new issue map; conventions

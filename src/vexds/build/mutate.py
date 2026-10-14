@@ -710,15 +710,14 @@ def _apply_sanitize(source: str, location: VulnLocation,
     cwes = list(ctx.cwes) if ctx is not None else []
     sanitizers = sanitizers_for(cwes)
     if not sanitizers:
-        # REFUSE rather than invent a mitigation. An IMAE sample whose "sanitizer"
-        # is really just a safer callable collapses into vulnerable_code_not_present
-        # (this is why the deserialization cell is an explicit None), so the only
-        # honest response to a CWE with no curated entry is not to build the sample.
+        # REFUSE rather than invent a mitigation. A "sanitizer" that is really a
+        # safer callable replaces the call instead of checking its input, so it is
+        # not an inline mitigation; the only honest response to a CWE with no
+        # curated entry is not to build the sample.
         raise NotImplementedError(
             f"inline_mitigations_already_exist has no Xi_cwe sanitizer for "
             f"{cwes or '<no cwe declared>'}; add one to resources/xi_cwe.yaml only if "
-            f"it is genuinely distinct from the seed's safe_alternatives, else this "
-            f"justification collapses into vulnerable_code_not_present"
+            f"it checks the input before the call and cannot be bypassed"
         )
     sanitizer = sanitizers[0]
     tree = cst.parse_module(source)
@@ -1001,7 +1000,7 @@ _ApplyFn = Callable[..., tuple[str, int]]
 # profile, and the profile gives, for each justification, its forms in order of
 # preference or `none` with the reason no sound sample exists (e.g. for an unsafe
 # parser no check before the call makes the input safe). Each form is built,
-# planned (no function yet) or retiring (used until a replacement is built). The
+# planned (no function yet) or retired (refused with the reason, no fallback). The
 # file names forms; this table binds their `fn` to the functions above.
 _TRANSFORMER_FNS: dict[str, _ApplyFn] = {f.__name__: f for f in (
     _apply_remove, _apply_dead_guard, _apply_constant_arg, _apply_sanitize,
@@ -1065,12 +1064,13 @@ def _lookup_transform(seed: Seed, spec: MutationSpec):
 
 def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
                    manifest: str | None = None) -> MutationResult:
-    """Apply a status-changing transformation, dispatched by (category, j).
+    """Apply a status-changing transformation, dispatched by (profile,
+    justification, form) through resources/mutation_profiles.yaml.
 
-    Raises ValueError if the cell is implemented but the source does not
-    contain a location call. Raises NotImplementedError if the cell is
-    explicitly None (the transformation collapses for this category) or
-    missing (the transformer has not been written yet).
+    Raises ValueError if the form is built but the source does not contain a
+    location call. Raises NotImplementedError, with the reason, when the
+    profile gives `none` for the justification or its forms are only planned
+    or retired.
 
     `manifest` is the pinned-requirements text, needed only by
     `component_not_present`, which must drop L's pin as well as guard the import.

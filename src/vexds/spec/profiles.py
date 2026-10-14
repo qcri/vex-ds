@@ -24,7 +24,7 @@ class ProfileError(ValueError):
     """The profile file is inconsistent, or CWEs do not give one profile."""
 
 
-STATUSES = ("built", "planned", "retiring")
+STATUSES = ("built", "planned", "retired")
 
 
 @dataclass(frozen=True)
@@ -85,13 +85,14 @@ class Profiles:
             raise ProfileError(f"no profile {profile!r} or no entry for {justification!r}") from None
 
     def in_use(self, form: str) -> bool:
-        """A built form, or a retiring one while none of its replacements is built."""
+        """Only a built form is applied; planned and retired forms are refused."""
+        return self.transformers[form]["status"] == "built"
+
+    def why_not(self, form: str) -> str:
         t = self.transformers[form]
-        if t["status"] == "built":
-            return True
-        if t["status"] == "retiring":
-            return not any(self.transformers[r]["status"] == "built" for r in t["replaced_by"])
-        return False
+        if t["status"] == "planned":
+            return f"{form} is planned, not built yet"
+        return f"{form} is retired ({t['why']}), replaced by {', '.join(t['replaced_by'])}"
 
     def form_for(self, profile: str, justification: str, form: str | None = None) -> str:
         """The form to apply: `form` when the seed names one, else the first in
@@ -106,10 +107,7 @@ class Profiles:
         for f in candidates:
             if self.in_use(f):
                 return f
-        why = "; ".join(
-            f"{f} is planned, not built yet" if self.transformers[f]["status"] == "planned"
-            else f"{f} is retired, replaced by {', '.join(self.transformers[f]['replaced_by'])}"
-            for f in candidates)
+        why = "; ".join(self.why_not(f) for f in candidates)
         raise ProfileError(f"no {justification} form to apply for {profile}: {why}")
 
     def valid(self, profile: str) -> list[str]:
@@ -120,7 +118,7 @@ class Profiles:
 
 def parse(raw: dict) -> Profiles:
     """Build and check the profile table. Every profile must give all the
-    justifications, each as a known transformer or `none` with a reason."""
+    justifications, each as a list of its own forms or `none` with a reason."""
     js = tuple(raw.get("justifications") or ())
     transformers = dict(raw.get("transformers") or {})
     if not js or not transformers:
@@ -131,12 +129,16 @@ def parse(raw: dict) -> Profiles:
         t = transformers[name] = {"status": "built", "replaced_by": [], **t}
         if t["status"] not in STATUSES:
             raise ProfileError(f"transformer {name!r}: status must be one of {list(STATUSES)}")
+        if t.get("justification") not in js:
+            raise ProfileError(f"transformer {name!r}: `justification` must be one of {list(js)}")
         if t["status"] == "planned" and t.get("fn"):
             raise ProfileError(f"transformer {name!r} is planned but names `fn`")
         if t["status"] != "planned" and not t.get("fn"):
             raise ProfileError(f"transformer {name!r} needs `fn`")
-        if t["status"] == "retiring" and not t["replaced_by"]:
-            raise ProfileError(f"retiring transformer {name!r} needs `replaced_by`")
+        if t["status"] == "retired" and not (t["replaced_by"] and str(t.get("why") or "").strip()):
+            raise ProfileError(f"retired transformer {name!r} needs `replaced_by` and `why`")
+        if t["status"] != "retired" and t["replaced_by"]:
+            raise ProfileError(f"transformer {name!r} is {t['status']} but has `replaced_by`")
     for name, t in transformers.items():
         unknown = [r for r in t["replaced_by"] if r not in transformers]
         if unknown:
@@ -154,8 +156,15 @@ def parse(raw: dict) -> Profiles:
                 unknown = [x for x in v if x not in transformers]
                 if unknown:
                     raise ProfileError(f"profile {pname!r}, {j}: unknown transformer {unknown[0]!r}")
+                if len(set(v)) != len(v):
+                    raise ProfileError(f"profile {pname!r}, {j}: a form is listed twice")
+                wrong = [x for x in v if transformers[x]["justification"] != j]
+                if wrong:
+                    raise ProfileError(f"profile {pname!r}, {j}: {wrong[0]!r} makes "
+                                       f"{transformers[wrong[0]]['justification']} samples")
                 out[j] = Cell(tuple(v), None)
-            elif isinstance(v, dict) and set(v) == {"none"} and str(v["none"]).strip():
+            elif (isinstance(v, dict) and set(v) == {"none"} and isinstance(v["none"], str)
+                  and v["none"].strip()):
                 out[j] = Cell((), str(v["none"]).strip())
             else:
                 raise ProfileError(f"profile {pname!r}, {j}: give a list of forms, or "

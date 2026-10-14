@@ -13,23 +13,29 @@ from vexds.paths import REPO_ROOT, RESOURCES
 from vexds.spec.models import MutationSpec, Seed, VexJustification
 from vexds.spec.profiles import PROFILES_FILE, ProfileError, load, parse
 
-# What the registry dispatched before profiles, by the seed's `category`.
-OLD = {
-    "deserialization": {
-        "vulnerable_code_not_present": "_apply_remove",
+# What each profile dispatches today. Before profiles, both categories also gave
+# VCNP (the swap, `_apply_remove`) and CNP (`_apply_component_absent`); those
+# forms are retired (PR #41) until strip and the image transformer are built.
+NOW = {
+    "unsafe_parser": {
+        "vulnerable_code_not_present": None,
         "vulnerable_code_not_in_execute_path": "_apply_dead_guard",
         "vulnerable_code_cannot_be_controlled_by_adversary": "_apply_constant_arg",
         "inline_mitigations_already_exist": None,
-        "component_not_present": "_apply_component_absent",
+        "component_not_present": None,
     },
-    "taint_style": {
-        "vulnerable_code_not_present": "_apply_remove",
+    "sanitizable_input": {
+        "vulnerable_code_not_present": None,
         "vulnerable_code_not_in_execute_path": "_apply_dead_guard",
         "vulnerable_code_cannot_be_controlled_by_adversary": "_apply_constant_arg",
         "inline_mitigations_already_exist": "_apply_sanitize",
-        "component_not_present": "_apply_component_absent",
+        "component_not_present": None,
     },
 }
+# The profile each old category stands for (the category-keyed registry).
+CATEGORY = {"deserialization": "unsafe_parser", "taint_style": "sanitizable_input"}
+# Template injection (CWE-94 in the advisories): unsafe_parser by the seed's own field.
+TEMPLATE_INJECTION = ("banks", "giskard_agents", "ai_prompter")
 
 SEED_FILES = sorted(
     p for d in ("datasets/paper10/spec/seeds", "datasets/paper10-direct/spec/seeds", "tests/fixtures/seeds")
@@ -45,11 +51,16 @@ def test_there_are_seed_files_to_check():
 
 
 @pytest.mark.parametrize("path", SEED_FILES, ids=lambda p: f"{p.parent.parent.parent.name}/{p.stem}")
-def test_every_seed_gets_the_transformers_its_category_gave(path: Path):
+def test_every_seed_gets_the_built_forms_of_its_profile(path: Path):
     doc = yaml.safe_load(path.read_text())
     seed = Seed.model_validate(doc)
+    profile = mutate.profile_for(seed)
+    if path.stem.startswith(TEMPLATE_INJECTION):
+        assert profile == "unsafe_parser"                       # Table 0 on #16
+    else:
+        assert profile == CATEGORY[doc["category"]]
     for j in VexJustification:
-        want = OLD[doc["category"]][j.value]
+        want = NOW[profile][j.value]
         spec = MutationSpec(id="t", description="t", target_justification=j)
         if want is None:
             with pytest.raises(NotImplementedError):
@@ -58,10 +69,10 @@ def test_every_seed_gets_the_transformers_its_category_gave(path: Path):
             assert mutate._lookup_transform(seed, spec).__name__ == want
 
 
-def test_the_category_keyed_registry_is_unchanged():
+def test_the_category_keyed_registry_follows_the_profiles():
     got = {c.value: {j.value: (f.__name__ if f else None) for j, f in cells.items()}
            for c, cells in mutate._REGISTRY.items()}
-    assert got == OLD
+    assert got == {c: NOW[p] for c, p in CATEGORY.items()}
 
 
 # Where the agreed mapping (#16, 2026-10-11) departs from cwe_categories.yaml.
@@ -92,13 +103,27 @@ def test_the_seed_field_reaches_the_dispatch(tmp_path):
     doc = yaml.safe_load((REPO_ROOT / "tests/fixtures/seeds/banks_cve_2026_44209_transitive.yaml").read_text())
     j = VexJustification.inline_mitigations_already_exist
     spec = MutationSpec(id="t", description="t", target_justification=j)
-    assert mutate._lookup_transform(Seed.model_validate(doc), spec).__name__ == "_apply_sanitize"
-    doc["mutation_profile"] = "unsafe_parser"        # template injection, as agreed on #16
-    with pytest.raises(NotImplementedError, match="unsafe_parser"):
+    with pytest.raises(NotImplementedError, match="unsafe_parser"):     # the seed says unsafe_parser
         mutate._lookup_transform(Seed.model_validate(doc), spec)
+    del doc["mutation_profile"]                      # CWE-94 is per_seed: the category decides
+    assert mutate._lookup_transform(Seed.model_validate(doc), spec).__name__ == "_apply_sanitize"
 
 
-def test_every_built_or_retiring_form_exists_in_code():
+@pytest.mark.parametrize("edit, message", [
+    (lambda d: d.update(mutation_profile="unsafe_parsr"), "is not one of"),
+    (lambda d: d["mutations"][0].update(form="dead_gaurd"), "unknown form"),
+    (lambda d: d["mutations"][0].update(form="constant_arg"), "makes vulnerable_code_cannot_be"),
+])
+def test_a_seed_with_a_misspelt_profile_or_form_does_not_load(edit, message):
+    from pydantic import ValidationError
+    doc = yaml.safe_load((REPO_ROOT / "tests/fixtures/seeds/banks_cve_2026_44209_transitive.yaml").read_text())
+    assert doc["mutations"][0]["target_justification"] != "vulnerable_code_cannot_be_controlled_by_adversary"
+    edit(doc)
+    with pytest.raises(ValidationError, match=message):
+        Seed.model_validate(doc)
+
+
+def test_every_built_or_retired_form_exists_in_code():
     for name, t in load().transformers.items():
         if t["status"] == "planned":
             with pytest.raises(NotImplementedError, match="planned"):
@@ -115,7 +140,8 @@ def _seed():
 @pytest.mark.parametrize("j, form, want", [
     ("vulnerable_code_not_in_execute_path", "dead_guard", "_apply_dead_guard"),
     ("vulnerable_code_not_in_execute_path", "dead_function", "planned"),
-    ("vulnerable_code_not_present", "swap_safe_callable", "_apply_remove"),   # until strip is built
+    ("vulnerable_code_not_present", "swap_safe_callable", "retired"),          # no fallback (#41)
+    ("component_not_present", "drop_component", "retired"),
     ("vulnerable_code_not_present", "strip", "planned"),
     ("component_not_present", "uninstall_from_image", "planned"),
     ("vulnerable_code_not_present", "dead_guard", "not one of"),
@@ -129,16 +155,16 @@ def test_a_mutation_can_name_its_form(j, form, want):
             mutate._lookup_transform(_seed(), spec)
 
 
-def test_a_built_replacement_retires_the_old_form():
+def test_a_retired_form_is_refused_with_its_reason_and_no_fallback():
+    vcnp = "vulnerable_code_not_present"
+    with pytest.raises(ProfileError, match="swap_safe_callable is retired .*not VCNP.*replaced by strip"):
+        load().form_for("sanitizable_input", vcnp)
     def build_strip(r):
         r["transformers"]["strip"].update(status="built", fn="_apply_remove")
     table = parse(_broken(build_strip))
-    vcnp = "vulnerable_code_not_present"
-    assert table.form_for("sanitizable_input", vcnp) == "strip"
-    with pytest.raises(ProfileError, match="retired, replaced by strip"):
+    assert table.form_for("sanitizable_input", vcnp) == "strip"            # once strip is built
+    with pytest.raises(ProfileError, match="retired"):
         table.form_for("sanitizable_input", vcnp, "swap_safe_callable")
-    # Today strip is planned, so the retiring swap stays the default.
-    assert load().form_for("sanitizable_input", vcnp) == "swap_safe_callable"
 
 
 @pytest.mark.parametrize("cwes, category, want", [
@@ -165,9 +191,12 @@ def test_profile_of_refuses_none_or_several(cwes, category, message):
 
 def test_valid_justifications_and_the_stated_reason():
     table = load()
-    assert len(table.valid("sanitizable_input")) == 5
-    assert "inline_mitigations_already_exist" not in table.valid("unsafe_parser")
-    assert "safer parser" in table.cell("unsafe_parser", "inline_mitigations_already_exist").reason
+    assert table.valid("sanitizable_input") == [
+        "vulnerable_code_not_in_execute_path", "vulnerable_code_cannot_be_controlled_by_adversary",
+        "inline_mitigations_already_exist"]
+    assert table.valid("unsafe_parser") == [
+        "vulnerable_code_not_in_execute_path", "vulnerable_code_cannot_be_controlled_by_adversary"]
+    assert "no sound input filter" in table.cell("unsafe_parser", "inline_mitigations_already_exist").reason
 
 
 def _broken(edit):
@@ -187,7 +216,15 @@ def _broken(edit):
     (lambda r: r["transformers"]["dead_guard"].pop("fn"), "needs `fn`"),
     (lambda r: r["transformers"]["dead_guard"].update(status="done"), "status must be one of"),
     (lambda r: r["transformers"]["strip"].update(fn="_apply_remove"), "planned but names `fn`"),
-    (lambda r: r["transformers"]["swap_safe_callable"].update(replaced_by=[]), "needs `replaced_by`"),
+    (lambda r: r["transformers"]["swap_safe_callable"].update(replaced_by=[]), "needs `replaced_by` and `why`"),
+    (lambda r: r["transformers"]["swap_safe_callable"].pop("why"), "needs `replaced_by` and `why`"),
+    (lambda r: r["transformers"]["dead_guard"].update(replaced_by=["dead_function"]), "built but has `replaced_by`"),
+    (lambda r: r["transformers"]["dead_guard"].pop("justification"), "`justification` must be one of"),
+    (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present={"none": None}), "none: <reason>"),
+    (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present=["dead_guard"]),
+     "'dead_guard' makes vulnerable_code_not_in_execute_path samples"),
+    (lambda r: r["profiles"]["unsafe_parser"].update(
+        vulnerable_code_not_in_execute_path=["dead_guard", "dead_guard"]), "listed twice"),
     (lambda r: r["transformers"]["swap_safe_callable"].update(replaced_by=["nope"]), "unknown forms"),
     (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present=[]), "none: <reason>"),
     (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present=["strip", "nope"]),

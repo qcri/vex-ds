@@ -319,7 +319,7 @@ def test_resolve_wrapper_file_finds_wrapper_after_sink_removed(tmp_path):
     assert "yaml.load(" not in content and "yaml.safe_load" in content
 
 
-def test_apply_mutation_transitive_rewrites_wrapper_leaves_app_identical():
+def test_apply_mutation_transitive_rewrites_wrapper_leaves_app_identical(retired_forms_built):
     seed = load_seed(PYYAML_TRANSITIVE)
     spec = _vcnp_spec(seed)
     mut = apply_mutation_transitive(seed, spec, APP_P, WRAPPER_M, "config_ingest/__init__.py")
@@ -330,7 +330,7 @@ def test_apply_mutation_transitive_rewrites_wrapper_leaves_app_identical():
     assert "yaml.load(" not in mut.wrapper_new_source
 
 
-def test_transitive_vcnp_vspec_checks_wrapper_not_app():
+def test_transitive_vcnp_vspec_checks_wrapper_not_app(retired_forms_built):
     """The wrapper-aware V_spec: the postcondition (`yaml.load` absent) holds on
     the MUTATED wrapper with reach_via cleared, whereas checking app.py with
     reach_via would WRONGLY reject it (app.py keeps the preserved wrapper call).

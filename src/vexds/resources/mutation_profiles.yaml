@@ -2,8 +2,8 @@
 #
 # A CWE maps to one profile. A profile is named after the property of the
 # vulnerability that decides which mutations are sound, and gives, for each of
-# the five VEX justifications, the transformer that produces the sample, or
-# `none` with the reason no sound sample exists. This replaces the
+# the five VEX justifications, the forms that produce the sample, or `none`
+# with the reason no sound sample exists. This replaces the
 # `taint_style` / `deserialization` category and the per-category columns of
 # the mutation registry (issue #16).
 #
@@ -21,49 +21,60 @@ justifications:
   - component_not_present
 
 # The forms a not_affected sample can take (wiki/concepts/mutations.md, agreed on #16,
-# 2026-10-12). `status`:
+# 2026-10-12). Each form makes samples for one `justification`. `status`:
 #   built     the transformer exists (`fn` in vexds.build.mutate)
-#   planned   agreed, not built yet: a justification whose only forms are planned
-#             yields no sample, with the reason
-#   retiring  today's form, used only while none of its `replaced_by` forms is
-#             built; it is deleted when they are (Jawed's transformer work)
-# `needs`: what the seed or the resources must provide for the form to apply.
+#   planned   agreed, not built yet (`fn: null`)
+#   retired   an old form, refused with its `why` (no fallback): its samples had
+#             the wrong label. `replaced_by` names what replaces it.
+# A justification whose forms are all planned or retired yields no sample, with
+# the reason. `needs` documents what a form will need from the seed or the
+# resources; the dispatch does not read it.
 transformers:
   uninstall_from_image:   # CNP: the library stays in the manifest, leaves the image; the app guards its import
+    justification: component_not_present
     fn: null
     status: planned
     needs: [per_mutant_image]
   drop_component:         # CNP today: the library leaves the manifest; its import is guarded
+    justification: component_not_present
     fn: _apply_component_absent
-    status: retiring
+    status: retired
     replaced_by: [uninstall_from_image]
-    why: a manifest-based SBOM would never list the library, so no VEX statement would be needed
+    why: a manifest-based SBOM would never list the library, so no VEX statement would be needed; no CNP sample until uninstall_from_image is built
   strip:                  # VCNP: the vulnerable code is stripped from the installed library, version unchanged
+    justification: vulnerable_code_not_present
     fn: null
     status: planned
     needs: [per_mutant_image, strip_target]
   swap_safe_callable:     # VCNP today: the vulnerable call -> the seed's first safe alternative
+    justification: vulnerable_code_not_present
     fn: _apply_remove
-    status: retiring
+    status: retired
     replaced_by: [strip]
-    why: a true drop-in exists for 2 of the 10 paper seeds; the other swaps crash (#38)
+    why: the app no longer calls the vulnerable code but it is still installed, so it is not VCNP, and a true drop-in exists for 2 of the 10 paper seeds (#38); no VCNP sample until strip is built
   dead_guard:             # VCNIEP: the call under `if False:` (names to be bound in an `else`)
+    justification: vulnerable_code_not_in_execute_path
     fn: _apply_dead_guard
     status: built
   dead_function:          # VCNIEP: the call moved into a function nothing calls
+    justification: vulnerable_code_not_in_execute_path
     fn: null
     status: planned
-  constant_arg:           # VCCA: the attacker-controlled arguments -> constants (from the benign request)
+  constant_arg:           # VCCA: the attacker-controlled arguments -> constants (b"" today; the benign request's value once Jawed's version is built)
+    justification: vulnerable_code_cannot_be_controlled_by_adversary
     fn: _apply_constant_arg
     status: built
   shipped_file:           # VCCA: a sink that takes a path reads a file shipped with the app
+    justification: vulnerable_code_cannot_be_controlled_by_adversary
     fn: null
     status: planned
   check_before_call:      # IMAE: a check before the call, pattern from the CWE, values from the benign request
+    justification: inline_mitigations_already_exist
     fn: null
     status: planned
     needs: [xi_cwe_pattern]
   insert_sanitizer:       # IMAE: a sanitizer from xi_cwe.yaml wraps the argument
+    justification: inline_mitigations_already_exist
     fn: _apply_sanitize
     status: built
     needs: [xi_cwe]
@@ -80,8 +91,8 @@ profiles:
     vulnerable_code_cannot_be_controlled_by_adversary: [constant_arg]
     inline_mitigations_already_exist: [check_before_call, insert_sanitizer]
 
-  # The only fix is a safer parser, so the inline mitigation is the safe
-  # alternative itself.
+  # The only fix is a safer parser: no check before the call makes the input
+  # safe, so there is no inline mitigation.
   unsafe_parser:
     component_not_present: [uninstall_from_image, drop_component]
     vulnerable_code_not_present: [strip, swap_safe_callable]
@@ -92,7 +103,7 @@ profiles:
     # inline mitigation in CISA's sense. Mohannad's YAML pre-check (safe_load
     # first, then load) is to be tested before it counts (#16, 2026-10-12).
     inline_mitigations_already_exist:
-      none: a safer parser is the mitigation, so the sample would be the same as vulnerable_code_not_present
+      none: no sound input filter exists for an unsafe parser (a tag or template filter can be bypassed), so there is no inline mitigation in CISA's sense
 
 # CWE -> profile, checked against the Potential Mitigations of each MITRE CWE
 # page (Mohannad, #16, 2026-10-06): `sanitizable_input` when a mitigated program
