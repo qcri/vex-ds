@@ -21,11 +21,15 @@ _ADDED_CLASS = re.compile(r"^\+\s*class\s+([A-Za-z_]\w*)", re.M)
 _FILE = re.compile(r"^\+\+\+ b/(.+)$", re.M)
 
 _PATCH_CACHE = CACHE_DIR / "patches"
+# Set by `harvest(use_cache=False)` for the duration of one harvest, so
+# `--no-cache` also refetches fix patches.
+BYPASS_CACHE = False
 
 
 def _fetch_text(url: str) -> str | None:
+    """A fix commit's patch. Only a successful fetch is cached."""
     cf = _PATCH_CACHE / hashlib.sha1(url.encode()).hexdigest()
-    if cf.exists():
+    if not BYPASS_CACHE and cf.exists():
         return cf.read_text(errors="replace")
     status, body = _get(url)
     if status != 200 or body is None:

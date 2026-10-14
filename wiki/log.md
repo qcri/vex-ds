@@ -183,3 +183,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-12] decision | an annotated example v2 seed (ply) | claude
 - Added tests/fixtures/seeds_v2/ply-cve-2025-56005, the reference seed the harvester's output is measured against (four commented files, buildable), and its tests, including a comparison with the harvester's live draft (8 known gaps); schema v2 now accepts a checked empty `[llm]` list. Updated decisions/2026-10-05-schema-v2-alignment.
+
+## [2026-10-12] decision | harvester: failed fetches not cached, GHSA ids take their CVE dates, CPE names checked (#30) | claude
+- Updated decisions/2026-09-29-seed-harvester. Paper-10 rerun: versions and disclosure dates unchanged; ply's PyPI name now comes from the CPE vendor match.
