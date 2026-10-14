@@ -1,6 +1,6 @@
 ---
 topic: port the seed harvester (CVE -> seed) into vexds, emitting the legacy format and schema v2
-status: in-progress
+status: done
 owner: claude (for CathrineShalby)
 created: 2026-09-29
 branch: claude/seed-harvester
@@ -106,3 +106,6 @@ seedmin's resolver), crawl/scale/slurm scripts, `vexds build` reading v2 seeds (
 - Waiting on Jawed to merge. Built on this branch: `claude/resolve-sandbox` (PR #32, #28) and
   `claude/v2-align` (schema v2 alignment, PR held; see `handoff/2026-10-05-v2-align.md` there
   for where the whole alignment with Jawed stands).
+
+## Closed (2026-10-14)
+PR #27 merged. What was still open moved to `handoff/2026-10-14-cathrine-open-work.md`.
