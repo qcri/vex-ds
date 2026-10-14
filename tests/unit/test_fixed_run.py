@@ -216,3 +216,28 @@ def test_a_parent_rejected_by_the_fixed_run_is_not_counted_as_admitted():
     out = aggregate([rejected], None, None)
     assert out["n_seeds_synth_admitted"] == 0 and out["N_total_samples"] == 0
     assert aggregate([seed_metrics(True)], None, None)["n_seeds_synth_admitted"] == 1
+
+
+def test_a_rejected_transitive_parent_leaves_no_promoted_closure(tmp_path):
+    """#42 review point 7: the closure is promoted when the parent is admitted."""
+    from vexds.build.run import drop_promoted_closure
+    from vexds.store import progstore
+    code = tmp_path / progstore.lineage_name("synth") / progstore.CODE_DIR
+    code.mkdir(parents=True)
+    (code / "app.py").write_text("x = 1\n")
+    lock = tmp_path / progstore.SHARED_DIR / progstore.LOCK_FILE
+    lock.parent.mkdir(parents=True)
+    lock.write_text("banks==2.4.1\n")
+    (tmp_path / "rejected").mkdir()
+    drop_promoted_closure(tmp_path)
+    assert not (tmp_path / progstore.lineage_name("synth")).exists() and not lock.exists()
+    assert (tmp_path / "rejected").is_dir()
+    drop_promoted_closure(tmp_path)                     # a direct seed: nothing there, no error
+
+
+def test_the_poc_is_staged_before_the_fixed_run():
+    """#42 review point 7: a closure sandbox starts without poc.py."""
+    import inspect
+    from vexds.build import run
+    src = inspect.getsource(run.run_seed)
+    assert src.index("_stage_poc(sandbox, synth)") < src.index("fixed_run(sandbox, seed)")
