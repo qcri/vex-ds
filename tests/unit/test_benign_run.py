@@ -667,3 +667,12 @@ def test_ordinary_answers_are_not_sentinel_errors():
     for text in ("200 ok", "{'a': 1}", "rendered: Hello world", "Error: file not found",
                  "TypeError: unsupported operand type(s) for +: 'int' and 'str'"):
         assert not shows_sentinel_error(text), text
+
+
+def test_the_sentinel_check_reads_the_whole_capture_not_only_the_last_line(tmp_path):
+    """#42 review (small): send_error's HTML page puts the message above the last line."""
+    page = ("<html><body><h1>Error response</h1><p>Message: 'object' object is not "
+            "subscriptable</p>\n</body></html>\n")
+    (tmp_path / POC_BENIGN_STDOUT).write_text(page)
+    r = _handled(_ctx(tmp_path, expected="200 ok", mutant=True))
+    assert not r.triggered and "sentinel" in r.evidence["reason"]

@@ -92,8 +92,16 @@ class RequestHandledProbe(Probe):
 
     @staticmethod
     def _sentinel_answer(ctx: ProbeContext) -> bool:
-        return (ctx.checks_mutant and shows_sentinel_error(benign_answer(ctx))
+        return (ctx.checks_mutant and shows_sentinel_error(benign_output(ctx))
                 and not shows_sentinel_error(ctx.expected_answer))
+
+
+def benign_output(ctx: ProbeContext) -> str:
+    """Everything the benign run printed (the PoC client's capture for http, the
+    app's stdout for a CLI), capped. The sentinel check reads all of it: an
+    error page (`send_error`) puts the message above the last line (#42 review)."""
+    name = POC_BENIGN_STDOUT if ctx.is_http else APP_BENIGN_STDOUT
+    return ctx.workdir_text(name).strip()[:4 * ANSWER_CAP]
 
 
 def benign_answer(ctx: ProbeContext) -> str:

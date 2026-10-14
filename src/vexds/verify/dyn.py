@@ -187,8 +187,13 @@ _COVERAGE_RUNNER = textwrap.dedent(
     import socketserver
     _handle_error = socketserver.BaseServer.handle_error
 
+    # The client hanging up is not the app failing (#42 review).
+    _CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+
     def _recording_handle_error(self, request, client_address):
-        _note_error(sys.exc_info()[0])
+        exc_type = sys.exc_info()[0]
+        if not (isinstance(exc_type, type) and issubclass(exc_type, _CLIENT_GONE)):
+            _note_error(exc_type)
         return _handle_error(self, request, client_address)
 
     socketserver.BaseServer.handle_error = _recording_handle_error

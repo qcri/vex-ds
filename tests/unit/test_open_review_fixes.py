@@ -324,3 +324,18 @@ def test_direct_seed_keeps_single_purl_replay(tmp_path):
     assert not (ctx / "requirements.lock").exists()
     dockerfile = (ctx / "Dockerfile").read_text()
     assert "COPY requirements.txt" in dockerfile
+
+
+def test_a_client_hanging_up_is_not_an_unhandled_error(tmp_path):
+    """#42 review (small): BrokenPipeError / ConnectionResetError reach
+    socketserver's handle_error when the client hangs up; the app did not fail."""
+    app = ("import socketserver\n"
+           "class S(socketserver.BaseServer):\n"
+           "    def __init__(self):\n        pass\n"
+           "def main():\n"
+           "    for exc in (BrokenPipeError(), ConnectionResetError(), ValueError()):\n"
+           "        try:\n            raise exc\n"
+           "        except Exception:\n            S().handle_error(None, ('x', 0))\n"
+           "main()\n")
+    tr = _run_coverage_runner(tmp_path, app)
+    assert tr["unhandled_errors"] == ["ValueError"]
