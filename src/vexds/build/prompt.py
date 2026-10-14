@@ -336,7 +336,7 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
         _time_limit(seed, client=client),
         "THE APP'S SOURCE (read it to shape your payload):\n\n" + sources,
         'OUTPUT -- strict JSON: {"poc_py": "<contents of poc.py>"}',
-    ])
+    ] if part)
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 

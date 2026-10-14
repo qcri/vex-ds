@@ -3,7 +3,7 @@ title: Synth targets - PoC view, no reference payload, prompt from seed fields, 
 type: decision
 status: stable
 sources: [../suggestions/synth-targets.md, ../../src/vexds/build/synth.py, ../../src/vexds/build/synth_transitive.py, ../../src/vexds/build/run.py, ../../src/vexds/build/writer.py, ../../src/vexds/spec/models.py, ../../src/vexds/evaluate/metrics/rq1.py, ../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/registry.py, ../../src/vexds/resources/probes.yaml, ../../datasets/paper10/spec/seeds, ../../datasets/paper10-direct/spec/seeds]
-updated: 2026-09-30
+updated: 2026-10-14
 updated_by: claude
 ---
 
@@ -28,8 +28,8 @@ target, decision 7).
 The PoC is a `poc.py` script ([[poc-form]]), so `cve.exploit.canonical_payload` is no longer
 carried. The "payload shape" section leaves the prompt catalogue (§B of [[synth-targets]]). The
 PoC prompt is built from the declared interface (decision 3), the app's source (decision 1)
-and the effect line of the seed's required probe (decision 9), plus
-`cve.exploit.expected_effect` as the vulnerability class (decision 12).
+and the effect line of the seed's required probe (decision 9), plus the Weakness line from MITRE's
+CWE and CAPEC catalogues as the vulnerability class (decision 12).
 
 **Supporting evidence.** The payloads named the observable the verifier checks, which §C
 forbids. 13 of the 20 seeds carry their own `side_effect_path` and both pyjwt seeds the canary

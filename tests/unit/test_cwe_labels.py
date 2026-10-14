@@ -108,3 +108,15 @@ def test_a_missing_catalogue_fails_loudly(monkeypatch, tmp_path):
 def test_a_seed_without_cwes_gets_no_weakness_line():
     from vexds.build.prompt import weakness_line
     assert weakness_line([]) == ""
+
+
+def test_a_seed_with_no_cwe_leaves_no_empty_paragraph_in_the_poc_prompt():
+    import yaml
+    from vexds.build.prompt import _poc_messages
+    from vexds.paths import REPO_ROOT
+    from vexds.spec.models import Seed
+    path = sorted((REPO_ROOT / "tests/fixtures/seeds").glob("*.yaml"))[0]
+    seed = Seed.model_validate(yaml.safe_load(path.read_text()))
+    seed.cve.cwe = []
+    user = _poc_messages(seed, app_files={"app.py": "print('hi')\n"})[1]["content"]
+    assert "Weakness:" not in user and "\n\n\n\n" not in user
