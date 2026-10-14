@@ -217,3 +217,23 @@ def test_http_client_script_runs_after_launch_and_its_output_is_captured():
     pc = res.v_dyn.probe("poc_client")
     assert pc is not None and pc.measured and pc.triggered, pc
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
+
+
+@pytest.mark.slow
+def test_the_benign_run_records_the_sink_value_in_a_threaded_http_server():
+    """D5 on the http path: a ThreadingHTTPServer handles the harmless request in
+    a new thread, and the runner still records what `yaml.load` received (the
+    client sends an empty body with --benign)."""
+    _skip_without_docker()
+    from tests.integration.test_cli_transport import HTTP_POC, HTTP_VULN_APP, http_client
+
+    app = HTTP_VULN_APP.replace("HTTPServer", "ThreadingHTTPServer")
+    assert "ThreadingHTTPServer(" in app
+    seed = load_seed(SEED_PYYAML_HTTP)
+    with open_sandbox(seed.library.purl, seed.library.version) as sb:
+        (sb.workdir / "poc.py").write_text(http_client(seed, HTTP_POC))
+        res = verify(sb, seed, app, expect_affected=True, baseline=True)
+    sink = res.v_dyn.probe("benign_sink_args")
+    assert sink is not None and sink.measured and sink.triggered, sink
+    stream = sink.evidence["calls"][0]["args"][0]
+    assert stream == {"name": "stream", "repr": "''", "literal": True}, sink.evidence

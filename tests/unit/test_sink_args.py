@@ -1,0 +1,134 @@
+"""D5: the benign run records the arguments the library's sink received.
+
+The coverage runner's profile hook records them (`sink_calls` in the trace) and
+the `benign_sink_args` probe reads them. Run against the real runner with a
+small library under a `site-packages` folder, no Docker needed.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from vexds.spec.models import load_seed
+from vexds.verify import dyn
+from vexds.verify.probes import ROLE_SUPPORTING, ProbeContext, SinkArgsProbe
+
+REPO = Path(__file__).resolve().parents[2]
+
+FAKELIB = '''
+class Client:
+    def __init__(self, url, timeout=5):
+        self.url = url
+
+class Prompt:
+    def __init__(self, text):
+        self.t = text
+    def text(self, data):
+        return self.t + str(data)
+
+def load(stream, Loader=None):
+    return stream
+'''
+
+
+def _run(tmp_path: Path, app_src: str, quals: str, pkg: str = "fakelib") -> dict:
+    site = tmp_path / "site-packages" / "fakelib"
+    site.mkdir(parents=True, exist_ok=True)
+    (site / "__init__.py").write_text(FAKELIB)
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    (work / "app.py").write_text(app_src)
+    (work / "_runner.py").write_text(dyn._COVERAGE_RUNNER)
+    trace = work / "trace.json"
+    env = dict(os.environ)
+    env.update({
+        "VEXDS_APP_PATH": str(work / "app.py"), "VEXDS_TRACE_PATH": str(trace),
+        "VEXDS_LOCATION_FILE_SUB": "app.py", "VEXDS_LOCATION_FUNC": "main",
+        "PYTHONPATH": str(tmp_path / "site-packages"),
+    })
+    if quals:
+        env.update({"VEXDS_SINK_QUALNAMES": quals, "VEXDS_SINK_PKG": pkg})
+    subprocess.run([sys.executable, str(work / "_runner.py")], cwd=str(work), env=env,
+                   capture_output=True, text=True, timeout=60)
+    return json.loads(trace.read_text())
+
+
+def test_a_function_sink_records_its_arguments(tmp_path):
+    app = "import fakelib\ndef main():\n    fakelib.load('a: 1', Loader=None)\nmain()\n"
+    calls = _run(tmp_path, app, "load,fakelib.load,load.__init__")["sink_calls"]
+    assert calls == [{"qualname": "load", "args": [
+        {"name": "stream", "repr": "'a: 1'", "literal": True},
+        {"name": "Loader", "repr": "None", "literal": True}]}]
+
+
+def test_a_method_and_a_constructor_sink(tmp_path):
+    app = ("from fakelib import Client, Prompt\ndef main():\n"
+           "    Prompt('hi ').text(b'x')\n    Client('http://127.0.0.1:9400/jwks.json')\nmain()\n")
+    calls = _run(tmp_path, app, "text,Prompt.text,text.__init__")["sink_calls"]
+    assert calls == [{"qualname": "Prompt.text",
+                      "args": [{"name": "data", "repr": "b'x'", "literal": True}]}]
+    calls = _run(tmp_path, app, "Client,fakelib.Client,Client.__init__")["sink_calls"]
+    assert calls[0]["qualname"] == "Client.__init__"
+    assert calls[0]["args"][0] == {"name": "url", "repr": "'http://127.0.0.1:9400/jwks.json'",
+                                   "literal": True}
+
+
+def test_a_call_from_a_thread_is_recorded_and_a_non_literal_is_flagged(tmp_path):
+    app = ("import threading, fakelib\ndef main():\n"
+           "    t = threading.Thread(target=fakelib.load, args=(object(),))\n"
+           "    t.start(); t.join()\nmain()\n")
+    calls = _run(tmp_path, app, "load")["sink_calls"]
+    assert calls[0]["args"][0]["literal"] is False and calls[0]["args"][0]["repr"].startswith("<object")
+
+
+def test_a_function_of_the_same_name_outside_the_library_is_ignored(tmp_path):
+    app = "import fakelib\ndef load(stream):\n    return stream\ndef main():\n    load('x')\nmain()\n"
+    assert _run(tmp_path, app, "load")["sink_calls"] == []
+
+
+def test_without_the_env_nothing_is_captured(tmp_path):
+    app = "import fakelib\ndef main():\n    fakelib.load('a: 1')\nmain()\n"
+    assert "sink_calls" not in _run(tmp_path, app, "")
+
+
+def test_the_sink_env_comes_from_fq_call():
+    seed = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+    env = dyn.sink_capture_env(seed)
+    assert env == {"VEXDS_SINK_PKG": "yaml", "VEXDS_SINK_QUALNAMES": "load,yaml.load,load.__init__"}
+
+
+def _probe(tmp_path, trace, ran=True):
+    seed = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+    ctx = ProbeContext(sandbox=SimpleNamespace(), seed=seed, spec=seed.verification.v_dyn,
+                       workdir=tmp_path, is_http=True, benign=True, trace=trace, app_ran=ran)
+    return SinkArgsProbe("benign_sink_args", "diagnostics", ROLE_SUPPORTING).check(ctx)
+
+
+@pytest.mark.parametrize("trace,ran,measured,triggered", [
+    ({"sink_calls": [{"qualname": "load", "args": []}]}, True, True, True),
+    ({"sink_calls": []}, True, True, False),        # the harmless input never reached the sink
+    ({"sink_calls": []}, False, False, False),      # the app did not run
+    ({}, True, False, False),                       # the runner captured nothing
+])
+def test_the_probe_reading(tmp_path, trace, ran, measured, triggered):
+    r = _probe(tmp_path, trace, ran)
+    assert (r.measured, r.triggered) == (measured, triggered)
+
+
+def test_the_hook_is_armed_only_after_the_library_has_imported(tmp_path):
+    """Heavy imports (torch under monai) must not run under the profile hook, or
+    the app could miss V_dyn's port wait: a call made while the package imports
+    is not recorded, a call made after is."""
+    lib = tmp_path / "site-packages" / "slowlib"
+    lib.mkdir(parents=True)
+    (lib / "__init__.py").write_text("def load(s):\n    return s\nload('during import')\n")
+    app = "import slowlib\ndef main():\n    slowlib.load('after import')\nmain()\n"
+    calls = _run(tmp_path, app, "load", pkg="slowlib")["sink_calls"]
+    assert [c["args"][0]["repr"] for c in calls] == ["'after import'"]

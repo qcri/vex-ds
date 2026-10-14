@@ -34,7 +34,7 @@ from vexds.store import progstore
 from vexds.verify import dyn, gate
 from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
-    ANSWER_PROBE, BASELINE_PROBE, BENIGN_ROLES, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
+    ANSWER_PROBE, BASELINE_PROBE, BENIGN_ROLES, HANDLED_PROBE, LEGACY_BASELINE_PROBE, SINK_ARGS_PROBE,
     ROLE_ATTRIBUTION, ROLE_LIVENESS, ROLE_SUPPORTING, NoEffectProbe, ProbeContext,
     ProbeResult, RequestHandledProbe, SameAnswerProbe, benign_probes_for, load_catalogue,
     probes_for)
@@ -45,7 +45,7 @@ HTTP_SEED = Seed.model_validate(yaml.safe_load(
     (REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml").read_text()))
 STDIN_SEED = Seed.model_validate(yaml.safe_load(
     (REPO / "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml").read_text()))
-BENIGN = (BASELINE_PROBE, HANDLED_PROBE, ANSWER_PROBE)
+BENIGN = (BASELINE_PROBE, HANDLED_PROBE, ANSWER_PROBE, SINK_ARGS_PROBE)
 
 
 def _sandbox(tmp_path: Path) -> Sandbox:
@@ -73,8 +73,8 @@ def test_the_follow_up_probes_are_not_part_of_the_exploit_run():
 
 
 @pytest.mark.parametrize("expect_affected,roles", [
-    (True, [ROLE_SUPPORTING, ROLE_ATTRIBUTION, ROLE_SUPPORTING]),
-    (False, [ROLE_SUPPORTING, ROLE_LIVENESS, ROLE_SUPPORTING]),
+    (True, [ROLE_SUPPORTING, ROLE_ATTRIBUTION, ROLE_SUPPORTING, ROLE_SUPPORTING]),
+    (False, [ROLE_SUPPORTING, ROLE_LIVENESS, ROLE_SUPPORTING, ROLE_SUPPORTING]),
 ])
 def test_roles_per_direction(expect_affected, roles):
     probes = benign_probes_for(expect_affected=expect_affected)
@@ -332,6 +332,8 @@ def _seen(effect=False, ran=True, errors=(), answer="200 ok", connections=1, tra
 
 
 _KNOWS_BENIGN = "import sys\nBENIGN = '--benign' in sys.argv\n"
+#: What the runner records when the harmless input reaches `yaml.load`.
+SINK_CALLS = [{"qualname": "load", "args": [{"name": "stream", "repr": "'a: 1'", "literal": True}]}]
 
 
 class Stub:
@@ -354,7 +356,7 @@ class Stub:
         ctx = ProbeContext(
             sandbox=sandbox, seed=seed, spec=seed.verification.v_dyn, workdir=sandbox.workdir,
             is_http=True, benign=True, expected_answer=expected_answer,
-            trace={"unhandled_errors": o["errors"]} if o["trace"] else {},
+            trace={"unhandled_errors": o["errors"], "sink_calls": SINK_CALLS} if o["trace"] else {},
             poc_connections=o["connections"], effect_seen=o["effect"], app_ran=o["ran"])
         return VDynResult(ok=False, location_reached=False, side_effect_observed=o["effect"],
                           runnable=o["ran"], server_exit_code=0, duration_s=0.1,
@@ -375,12 +377,13 @@ def _r(res, name):
     return res.probe(name)
 
 
-def test_a_clean_parent_records_three_readings(monkeypatch, tmp_path):
+def test_a_clean_parent_records_four_readings(monkeypatch, tmp_path):
     stub = Stub(_main(), _seen())
     res = _baselined(monkeypatch, tmp_path, stub)
-    assert [r.name for r in res.probes[-3:]] == list(BENIGN)
-    assert all(r.measured and r.triggered for r in res.probes[-3:])
+    assert [r.name for r in res.probes[-4:]] == list(BENIGN)
+    assert all(r.measured and r.triggered for r in res.probes[-4:])
     assert _r(res, ANSWER_PROBE).evidence["answer"] == "200 ok"
+    assert _r(res, SINK_ARGS_PROBE).evidence["calls"] == SINK_CALLS
     assert stub.calls[1] == {"expect_reached": False, "benign": True, "expected_answer": None}
     assert res.ok and "benign run:" in res.detail
 

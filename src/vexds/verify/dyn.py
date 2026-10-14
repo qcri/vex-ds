@@ -180,6 +180,13 @@ _COVERAGE_RUNNER = textwrap.dedent(
     # only, at most 20.
     _unhandled = []
 
+    # The sink's arguments in the benign run (`benign_sink_args`, D5); set up
+    # below, read by _emit (which the SIGTERM handler may call at any time).
+    _SINK_QUALNAMES = frozenset(
+        q for q in os.environ.get("VEXDS_SINK_QUALNAMES", "").split(",") if q)
+    _SINK_PKG = os.environ.get("VEXDS_SINK_PKG", "")
+    _sink_calls = []
+
     def _note_error(exc_type):
         if len(_unhandled) < 20:
             _unhandled.append(getattr(exc_type, "__name__", str(exc_type)))
@@ -340,6 +347,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     "library_function_reached": bool(library_function_reached),
                     "library_files_covered": library_files_covered,
                     "unhandled_errors": list(_unhandled),
+                    **({"sink_calls": list(_sink_calls)} if _SINK_QUALNAMES else {}),
                 }, fh)
         except Exception:
             pass
@@ -399,6 +407,88 @@ _COVERAGE_RUNNER = textwrap.dedent(
 
         sys.addaudithook(_audit_hook)
 
+    # The sink's arguments, for the `benign_sink_args` probe (D5): the value the
+    # parent's HARMLESS request delivered to the vulnerable call, which the VCCA
+    # constant and the IMAE allowlist are built from. Set only for the benign
+    # run. A profile hook (independent of coverage's trace hook) records the first
+    # calls of a function whose qualified name is the sink's and whose file is the
+    # library's own: each parameter's repr (capped) and whether it is a plain
+    # literal. A profile hook costs about 2x while active, so it is switched on only
+    # once the library's top package has FINISHED importing: heavy imports (torch
+    # under monai) run without it and the app still binds its port in time.
+    if _SINK_QUALNAMES and _SINK_PKG:
+        import threading
+        _sink_busy = [False]
+
+        def _literal(v):
+            try:
+                return ast.literal_eval(repr(v)) == v
+            except Exception:
+                return False
+
+        def _sink_profile(frame, event, arg):
+            if event != "call" or _sink_busy[0] or len(_sink_calls) >= 3:
+                return
+            code = frame.f_code
+            if getattr(code, "co_qualname", code.co_name) not in _SINK_QUALNAMES:
+                return
+            if not _is_library_file(code.co_filename, _SINK_PKG):
+                return
+            _sink_busy[0] = True       # repr() below may call Python code
+            try:
+                n = code.co_argcount + code.co_kwonlyargcount
+                n += bool(code.co_flags & 0x04) + bool(code.co_flags & 0x08)   # *args, **kwargs
+                args = []
+                for name in code.co_varnames[:n]:
+                    if name in ("self", "cls"):
+                        continue
+                    v = frame.f_locals.get(name)
+                    r = repr(v)
+                    args.append({"name": name, "repr": r[:2000],
+                                 "literal": len(r) <= 2000 and _literal(v)})
+                _sink_calls.append({"qualname": getattr(code, "co_qualname", code.co_name),
+                                    "args": args})
+            except Exception:
+                pass
+            finally:
+                _sink_busy[0] = False
+
+        def _arm_sink_profile():
+            sys.setprofile(_sink_profile)
+            threading.setprofile(_sink_profile)
+
+        class _SinkImportWatch:
+            # Arms the profile hook when the library's top package finishes
+            # importing, in whichever thread imports it (the app may import it
+            # lazily, inside a request handler).
+            def find_spec(self, name, path=None, target=None):
+                if name != _SINK_PKG:
+                    return None
+                for finder in sys.meta_path:
+                    if finder is self or not hasattr(finder, "find_spec"):
+                        continue
+                    spec = finder.find_spec(name, path, target)
+                    if spec is not None:
+                        break
+                else:
+                    return None
+                exec_module = getattr(spec.loader, "exec_module", None)
+                if exec_module is None:
+                    return spec
+
+                def _exec_then_arm(module):
+                    try:
+                        exec_module(module)
+                    finally:
+                        _arm_sink_profile()
+                spec.loader.exec_module = _exec_then_arm
+                return spec
+
+        if _SINK_PKG in sys.modules:
+            _arm_sink_profile()
+        else:
+            sys.meta_path.insert(0, _SinkImportWatch())
+
     cov.start()
     try:
         runpy.run_path(APP, run_name="__main__")
@@ -421,6 +511,16 @@ _COVERAGE_RUNNER = textwrap.dedent(
         _emit()
     """
 ).strip()
+
+
+def sink_capture_env(seed: Seed) -> dict[str, str]:
+    """What the runner needs to recognise the sink (`fq_call`, `Head.name`): the
+    library's top package, and the qualified names the call can land on: the
+    function `name`, the method `Head.name`, or the class `name`'s constructor."""
+    loc = seed.cve.location
+    head, _, name = loc.fq_call.rpartition(".")
+    quals = [name, f"{head}.{name}", f"{name}.__init__"] if head else [name, f"{name}.__init__"]
+    return {"VEXDS_SINK_PKG": loc.module.split(".")[0], "VEXDS_SINK_QUALNAMES": ",".join(quals)}
 
 
 def _kill_group(proc: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
@@ -932,6 +1032,9 @@ def v_dyn(
         # that far must read as UNMEASURED, not inherit the last program's record.
         "VEXDS_APP_AUDIT_PATH": str(sandbox.workdir / APP_AUDIT_FILE),
     }
+    if benign:
+        # The benign run records the sink's arguments (`benign_sink_args`, D5).
+        env.update(sink_capture_env(seed))
     try:
         (sandbox.workdir / APP_AUDIT_FILE).unlink(missing_ok=True)
     except OSError:

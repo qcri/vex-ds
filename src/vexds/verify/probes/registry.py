@@ -64,7 +64,7 @@ from vexds.verify.probes.generic import (
     PocDeliveredProbe,
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port
-from vexds.verify.probes.rerun import NoEffectProbe, RequestHandledProbe, SameAnswerProbe
+from vexds.verify.probes.rerun import NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe
 
 CATALOGUE_FILE = "probes.yaml"
 
@@ -75,6 +75,8 @@ BASELINE_PROBE = "benign_no_effect"
 LEGACY_BASELINE_PROBE = "benign_baseline"
 HANDLED_PROBE = "benign_handled"
 ANSWER_PROBE = "benign_answer"
+#: The sink's arguments in the benign run (D5): the value VCCA and IMAE use.
+SINK_ARGS_PROBE = "benign_sink_args"
 
 #: The benign run's roles, per direction. `benign_handled` decides both ways: a
 #: parent or a mutant that crashes on a harmless input is rejected. With today's
@@ -86,6 +88,7 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
     BASELINE_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
     HANDLED_PROBE: (ROLE_ATTRIBUTION, ROLE_LIVENESS),
     ANSWER_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
+    SINK_ARGS_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
 }
 
 #: The fixed run's probe (#34): the effect must not appear with the library at its
@@ -108,7 +111,7 @@ CHECKS: dict[str, type[Probe]] = {
     cls.check_key: cls
     for cls in (FileExistsProbe, DirNewFileProbe, CanaryHttpHitProbe, AppStartedProbe,
                 LibraryReachProbe, PocClientProbe, PocDeliveredProbe, AppAuditProbe,
-                NoEffectProbe, RequestHandledProbe, SameAnswerProbe)
+                NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe)
 }
 
 

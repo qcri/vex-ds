@@ -229,7 +229,9 @@ three runs of the same PoC (exploit, benign, fixed). The benign run's probes are
 with classes (`probes/rerun.py`): `benign_no_effect` (was `benign_baseline`, still recorded),
 `benign_handled` (no unhandled error on the harmless input, from the runner's new
 `unhandled_errors` trace key; `attribution` for a parent, `liveness` for a mutant, so a crash
-rejects either), `benign_answer` (recorded). Roles per direction in `registry.BENIGN_ROLES`.
+rejects either), `benign_answer` (recorded), and since 2026-10-14 `benign_sink_args` (recorded: the
+arguments the sink received, for the VCCA constant and the IMAE allowlist; the runner's profile hook
+is armed only after the library's package has imported). Roles per direction in `registry.BENIGN_ROLES`.
 `fixed_no_effect` is listed for the fixed-version check (#34), not wired yet. Decision 22 of
 [[2026-09-30-synth-targets]].
 

@@ -63,7 +63,14 @@ utcp-cli; a shipped file for ply, monai, snorkel. pyjwt's constant URL needs a J
 sandbox (`--network none`).
 
 ## To do
-- [ ] Capture the benign value at build time (D5 decided 2026-10-14: **a probe**). The coverage
+- [x] **Built 2026-10-14 (D5): the probe `benign_sink_args`.** In the benign run the coverage runner's
+      profile hook records the first calls of the sink (`fq_call`'s function, method or constructor,
+      in the library's own files): each parameter's repr (capped at 2000) and whether it is a plain
+      literal (`trace.sink_calls`). The hook is switched on only once the library's package has
+      finished importing (it costs ~2x while active; torch under monai would otherwise risk the
+      port wait). Docker-checked on PyYAML (stdin builder, threaded http server). Not done yet: the
+      file content for path sinks (D6), and handing the value to the VCCA transformer.
+- [ ] (The original plan.) Capture the benign value at build time (D5 decided 2026-10-14: **a probe**). The coverage
       runner wraps the sink function during the parent's benign run and records the arguments it
       receives (literal-checkable repr). When an argument is a path to an existing file it also
       saves the file's content (D6: that content ships with the mutant as a benign file, and the

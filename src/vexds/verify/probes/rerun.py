@@ -97,6 +97,29 @@ def benign_answer(ctx: ProbeContext) -> str:
     return text.strip()[:ANSWER_CAP]
 
 
+class SinkArgsProbe(Probe):
+    """`benign_sink_args`: the arguments the sink received in the benign run (D5).
+
+    The coverage runner records the first calls of the library's sink function
+    while the PoC sends its harmless input (`sink_calls` in the trace): each
+    parameter's repr and whether it is a plain literal. That is the value the
+    VCCA constant and the IMAE allowlist are built from (taken from the parent's
+    benign run). Recorded only. `triggered` = the harmless input reached the sink.
+    """
+
+    check_key = "sink_args"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        if "sink_calls" not in ctx.trace:
+            return self.result(False, measured=False,
+                               reason="the runner did not capture the sink's arguments")
+        calls = list(ctx.trace.get("sink_calls") or [])
+        if not calls and not ctx.app_ran:
+            return self.result(False, measured=False, reason="the app did not run")
+        return self.result(bool(calls), calls=calls,
+                           **({} if calls else {"reason": "the harmless input never reached the sink"}))
+
+
 class SameAnswerProbe(Probe):
     """`benign_answer`: the answer to the benign input, and on a mutant, whether it
     equals the parent's (`ctx.expected_answer`). On the parent it only records."""

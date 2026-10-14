@@ -366,6 +366,29 @@ def test_benign_baseline_is_clean_for_a_well_behaved_builder():
 
 
 @pytest.mark.slow
+def test_the_benign_run_records_the_value_the_sink_received():
+    """D5: in the benign run the runner records what `yaml.load` received (inside
+    the real image, PyYAML at the affected version). That value is what the VCCA
+    constant and the IMAE allowlist are built from."""
+    seed = load_seed(SEED_STDIN)
+    builder = (
+        "import sys\n"
+        f"PAYLOAD = {CANONICAL_POC.format(marker=WATCH_MARKER)!r}\n"
+        "sys.stdout.buffer.write(b'harmless: 1\\n' if '--benign' in sys.argv else PAYLOAD.encode())\n"
+    )
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.py").write_text(builder)
+        res = verify(sb, seed, STDIN_APP, expect_affected=True, baseline=True)
+    sink = res.v_dyn.probe("benign_sink_args")
+    assert sink is not None and sink.measured and sink.triggered, sink
+    call = sink.evidence["calls"][0]
+    assert call["qualname"] == "load"
+    stream = call["args"][0]
+    assert stream["name"] == "stream" and "harmless: 1" in stream["repr"] and stream["literal"], call
+    assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
+
+
+@pytest.mark.slow
 def test_benign_baseline_records_a_builder_whose_benign_input_still_exploits():
     """A script that mentions --benign but still sends the attack: the baseline
     shows the effect. RECORDED ONLY, so the sample is still admitted; blame()
