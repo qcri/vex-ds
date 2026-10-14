@@ -231,8 +231,18 @@ def test_cli_mutate_records_specific_transform_id(tmp_path, monkeypatch):
     mutate_transforms = {
         r["transform"] for r in rows if r["step"] == "mutate"
     }
-    # One mutate row per declared mutation, each carrying its own spec.id.
-    expected = {spec.id for spec in seed.mutations}
+    # One mutate row per declared mutation whose form is built, each carrying its
+    # own spec.id; a refused one (the retired VCNP swap, PR #41) is skipped.
+    from vexds.build.mutate import _lookup_transform
+
+    def built(spec):
+        try:
+            _lookup_transform(seed, spec)
+            return True
+        except NotImplementedError:
+            return False
+    expected = {spec.id for spec in seed.mutations if built(spec)}
+    assert expected and len(expected) < len(seed.mutations)
     assert mutate_transforms == expected, mutate_transforms
     assert "T_Delta" not in mutate_transforms
     # Every program sits in its lineage folder, with its sample.json beside the code.

@@ -59,7 +59,7 @@ def _mutations(call: str, safe: list[str]) -> list[dict]:
 def build(h: Harvest) -> dict:
     """The draft as a nested dict, with NeedsHuman where a person must check."""
     top = h.top
-    call = top.name if top else "REPLACE_ME"
+    call = h.fq_call if top and h.fq_call else "REPLACE_ME.REPLACE_ME"
     alts = [c.name for c in h.capi[1:5]]
     judged = ""
     if h.judge:
@@ -68,13 +68,21 @@ def build(h: Harvest) -> dict:
     resolved = ""
     if h.resolved is not None:
         resolved = (f" Resolves in {h.pypi_name}=={h.affected_version}."
-                    if h.resolved.get("found") else f" Does NOT resolve in {h.pypi_name}=={h.affected_version}.")
+                    if h.resolved.get("found")
+                    else f" Could NOT be checked in {h.pypi_name}=={h.affected_version}: the resolver probe failed."
+                    if h.resolved.get("probe_failed")
+                    else f" Does NOT resolve in {h.pypi_name}=={h.affected_version}.")
     capi_note = (f"c.api candidate '{call}' [{top.why}], confidence={top.confidence}.{judged}{resolved} "
-                 f"alternatives={alts or 'none'}. Check it is the PUBLIC entry point a consumer calls"
+                 f"alternatives={alts or 'none'}. Written as Head.name, head = {h.fq_call_head_from or 'UNKNOWN'}. "
+                 "Check it is the PUBLIC entry point a consumer calls"
                  if top else None)
-    fq = _auto(capi_note, call) if top else NeedsHuman(
-        "no c.api candidate: advisory names no callable and no Python fix commit was found; "
-        "open the library and pick the public entry point", "REPLACE_ME")
+    if top and h.fq_call:
+        fq = _auto(capi_note, call)
+    elif top:
+        fq = NeedsHuman(f"could not write '{top.name}' as Head.name (no module known): {capi_note}", call)
+    else:
+        fq = NeedsHuman("no c.api candidate: advisory names no callable and no Python fix commit was "
+                        "found; open the library and pick the public entry point", call)
 
     if h.category:
         category = _auto(f"class '{h.category}' from {h.category_from} "
@@ -90,9 +98,13 @@ def build(h: Harvest) -> dict:
                else NeedsHuman(f"no affected version resolvable (introduced {h.introduced or '?'}, "
                                f"fixed {h.fixed_version or '?'}); pin the last affected release",
                                "0.0.0"))
-    unknown_kind = h.kind == "unknown"
-    safe = (_auto(f"class default for {h.category}; refine from the patch", h.safe_alternatives)
-            if h.safe_alternatives else NeedsHuman("no default safe alternative for this class", []))
+    if h.safe_alternatives_from != "class default":
+        safe = _auto(f"{h.safe_alternatives_from}, checked to exist", h.safe_alternatives)
+    elif h.safe_alternatives:
+        safe = _auto(f"class default for {h.category}; refine from the patch", h.safe_alternatives)
+    else:
+        safe = NeedsHuman("no default safe alternative for this class", [])
+    sa_note = h.safe_alt.get("note") if h.safe_alt else None
     payload_note = (f"PoC not reproduced; construct the canonical {h.kind} gadget writing "
                     f"{DEFAULT_CANARY} and run it once")
 
@@ -101,7 +113,8 @@ def build(h: Harvest) -> dict:
         "language": "python",
         "category": category,
         "library": {
-            "purl": (f"pkg:pypi/{h.pypi_name}" if h.pypi_name
+            "purl": (_auto(h.pypi_name_from, f"pkg:pypi/{h.pypi_name}") if h.pypi_name and h.pypi_name_from
+                     else f"pkg:pypi/{h.pypi_name}" if h.pypi_name
                      else NeedsHuman("no PyPI package resolved from the advisories", "pkg:pypi/REPLACE_ME")),
             "version": version,
             "python_version": DEFAULT_PYTHON,
@@ -110,7 +123,10 @@ def build(h: Harvest) -> dict:
             "id": h.vuln_id,
             "cwe": h.cwe or NeedsHuman("no CWE reported; take it from the advisory text", ["CWE-000"]),
             "advisory_uri": h.advisory_uri,
-            "disclosed": (str(h.disclosed) if h.disclosed
+            "disclosed": (NeedsHuman("earliest of the sources that answered; some could not be "
+                                     "reached, so an earlier date may be missing", str(h.disclosed))
+                          if h.disclosed and h.disposition == "incomplete"
+                          else str(h.disclosed) if h.disclosed
                           else NeedsHuman("no publication date found in any source", None)),
             "disclosed_by": h.disclosed_by,
             "dates": dict(h.dates),
@@ -120,12 +136,13 @@ def build(h: Harvest) -> dict:
                 "symbol": fq,
                 "fq_call": fq,
                 "safe_alternatives": safe,
+                **({"safe_alternatives_note": _auto(
+                    f"LLM ({h.safe_alt['model']}"
+                    + (", same model as SYNTH" if h.safe_alt.get("same_model_as_synth") else "")
+                    + f") from the fix ({', '.join(h.safe_alt['fix_sources'])})",
+                    sa_note)} if sa_note else {}),
             },
             "exploit": {
-                "kind": NeedsHuman("exploit kind unknown for these CWEs", "unknown") if unknown_kind
-                        else _auto(f"class default for {h.category}", h.kind),
-                "expected_effect": NeedsHuman("expected effect unknown", "unknown") if unknown_kind
-                                   else _auto(f"class default for {h.category}", h.effect),
                 "canonical_payload": NeedsHuman(payload_note, f"# {h.kind} payload writing {DEFAULT_CANARY}"),
             },
         },
@@ -193,7 +210,9 @@ def validate(data: dict) -> tuple[bool, str]:
 
 
 def to_yaml(data: dict, h: Harvest) -> str:
-    body = yaml.safe_dump(resolved(data), sort_keys=False, allow_unicode=True, width=88)
+    # No line wrapping: a NEEDS_HUMAN comment appended to the first line of a
+    # wrapped value would split it and break the YAML (e.g. a long safe_alternatives_note).
+    body = yaml.safe_dump(resolved(data), sort_keys=False, allow_unicode=True, width=1_000_000)
     # Annotate each flagged field's line with its reason. Paths are matched by
     # walking the YAML's own indentation, so same-named keys in different
     # blocks (e.g. two `mode:` keys) are not confused.

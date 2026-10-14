@@ -185,6 +185,27 @@ def verified_recipe(seed: Seed) -> str | None:
     return None
 
 
+def weakness_line(cwes: list[str]) -> str:
+    """MITRE's name and CAPEC attack patterns for the CVE's CWEs, e.g.
+    'CWE-918 Server-Side Request Forgery (SSRF); attack patterns: CAPEC-664 Server
+    Side Request Forgery'. Replaces the hand-written exploit kind/effect (#19)."""
+    from vexds.harvest.classify import GENERIC_CWES
+    from vexds.spec.cwe import labels, normalize
+    cwes = [normalize(c) for c in cwes]
+    # A catch-all CWE (CWE-20 lists 51 attack patterns, from buffer overflows to
+    # SSI injection) only misleads when a specific one is also given; alone, it is
+    # named without attack patterns, since its first three are arbitrary.
+    specific = [c for c in cwes if c not in GENERIC_CWES]
+    parts = []
+    for w in labels(specific or cwes)["weaknesses"]:
+        if "name" not in w or w.get("status") == "Deprecated":
+            continue                    # a CWE category, or a retired entry
+        caps = "" if w["id"] in GENERIC_CWES else ", ".join(
+            f"{c['id']} {c['name']}" for c in w["capec"][:3])
+        parts.append(f"{w['id']} {w['name']}" + (f"; attack patterns: {caps}" if caps else ""))
+    return " | ".join(parts) or ", ".join(cwes)
+
+
 def _target_facts(seed: Seed, *, for_app: bool) -> str:
     """The CVE, library and sink. The call form (a verified recipe) and the safe
     forms to avoid are for the app only: it is the app that writes the call and
@@ -306,15 +327,16 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
             f"YOU DO NOT REACH THE APP. It is {_interface(seed)}, but the harness -- "
             "not you -- delivers your printed payload into it, after you exit."
         )
-    user = "\n\n".join([
+    weakness = weakness_line(seed.cve.cwe)
+    user = "\n\n".join(part for part in [
         _target_facts(seed, for_app=False),
-        f"Vulnerability class: {seed.cve.exploit.kind} -> {seed.cve.exploit.expected_effect}",
+        "Weakness: " + weakness if weakness else "",   # a seed with no CWE gets no line
         reach,
         "THE EFFECT YOU MUST CAUSE: " + effect_for(seed),
         _time_limit(seed, client=client),
         "THE APP'S SOURCE (read it to shape your payload):\n\n" + sources,
         'OUTPUT -- strict JSON: {"poc_py": "<contents of poc.py>"}',
-    ])
+    ] if part)
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 

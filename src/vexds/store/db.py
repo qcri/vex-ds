@@ -428,7 +428,7 @@ class Recorder:
                 json.dumps({"pinned_deps": harness["requirements"]}),
                 (f"{Path(rel_path).parent.as_posix()}/{progstore.SHARED_DIR}/"
                  f"poc.py") if poc_py is not None else None,
-                harness["expected_effect"],
+                harness.get("expected_effect"),   # dropped from new runs (#19); NULL
                 harness["exposed_port"],
                 int(expect_affected),
                 justification.value if justification else None,

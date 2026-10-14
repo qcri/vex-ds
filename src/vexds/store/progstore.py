@@ -241,7 +241,6 @@ def build_harness_spec(
         # only; a replay re-checks a stored label and leaves it off).
         "baseline": baseline,
         "side_effect_path": seed.verification.v_dyn.side_effect_path,
-        "expected_effect": seed.cve.exploit.expected_effect,
     }
 
 

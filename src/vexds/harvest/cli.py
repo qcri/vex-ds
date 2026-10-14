@@ -30,11 +30,15 @@ def harvest_main(argv: list[str] | None = None) -> int:
     ap.add_argument("--eligible-only", action="store_true",
                     help="write seeds only for ids the selection gate finds eligible")
     ap.add_argument("--resolve", action="store_true",
-                    help="install each pinned library (cached venvs, $VEXDS_RESOLVE_CACHE) and ground the "
-                         "c.api candidates in its real public API; slow on first use. WARNING: installs and "
-                         "imports known-vulnerable packages on this host, which runs their code; not sandboxed")
+                    help="ground the c.api candidates in each pinned library's real public API, read in the "
+                         "Docker sandbox (the per-CVE image, no network); needs Docker, slow on a library's "
+                         "first use; results are cached in $VEXDS_RESOLVE_CACHE")
     ap.add_argument("--judge", action="store_true",
                     help="re-rank c.api candidates with the LLM judge ($VEXDS_RECON_MODEL; implies --resolve)")
+    ap.add_argument("--safe-alt", action="store_true",
+                    help="ask the same LLM what to call instead of the vulnerable API, from the seed's own fix "
+                         "diff (commit, PR, OSV range or PyPI release diff); with --resolve its callables are "
+                         "checked against the installed package")
     a = ap.parse_args(argv)
 
     ids = list(a.ids)
@@ -44,10 +48,18 @@ def harvest_main(argv: list[str] | None = None) -> int:
     if not ids:
         ap.error("give at least one id, or --from-file")
 
+    if a.resolve or a.judge:
+        from .resolve import SandboxUnavailable, require_docker
+        try:
+            require_docker()
+        except SandboxUnavailable as e:
+            ap.error(str(e))
+
     rows = []
     for vid in ids:
         try:
-            h = harvest(vid, use_cache=not a.no_cache, resolve=a.resolve, judge=a.judge)
+            h = harvest(vid, use_cache=not a.no_cache, resolve=a.resolve, judge=a.judge,
+                        safe_alt=a.safe_alt)
         except Exception as e:  # noqa: BLE001 -- one bad id must not stop a batch
             rows.append({"id": vid, "error": f"{type(e).__name__}: {e}"})
             print(f"[harvest] {vid}: ERROR {type(e).__name__}: {e}", file=sys.stderr)

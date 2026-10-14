@@ -3,7 +3,7 @@ title: The seed harvester lives in vexds.harvest and writes both seed formats
 type: decision
 status: stable
 sources: [../../src/vexds/harvest/, ../../src/vexds/spec/v2.py, ../../tests/unit/test_harvest.py, ../../handoff/2026-09-29-seed-harvester.md]
-updated: 2026-10-05
+updated: 2026-10-13
 updated_by: claude
 ---
 
@@ -35,11 +35,31 @@ Also ported, after the first commit: `tools/seedmin/resolve.py`, `callshape.py` 
 `tools/enrich/capi_resolve.py` as `harvest/resolve.py` plus `capi.ground` (`--resolve`), and
 `tools/enrich/capi_llm2.py` as `harvest/judge.py` (`--judge`).
 
+Added after the port: `--safe-alt` (`harvest/safealt.py`, `fixcommit.gather_fix`) writes `safe_alternatives_note` from each seed's own fix, issue #18; see [[2026-10-01-safe-alternatives-run]].
+
 Not ported yet: the rest of `tools/seedmin/` (PoC extraction, recon, verification), and the
 crawl, funnel, slurm and shortlist scripts.
 
-`--resolve` installs and imports known-vulnerable packages on the host, which runs their
-code; moving its probes into the Docker sandbox is a follow-up.
+`--resolve` (and `--judge`, which implies it) reads the library **in the Docker sandbox**, never
+on the host (#28, 2026-10-04). Importing a known-vulnerable package runs its code, so each of the
+three probes runs in a throwaway container of the per-CVE image V_dyn uses
+(`sandbox.docker.ensure_cve_image`): no network, no host mount (the script goes in on stdin),
+user `nobody`, read-only root filesystem, no capabilities, a time limit. Every probe result is
+cached under `$VEXDS_RESOLVE_CACHE` (default `~/.cache/vexds-resolve/<image version>/`), so a
+repeated harvest starts no container. Without Docker the command stops with a message; there is
+no host fallback, and the venv code (`venv_for`) is gone. The old tools' venv cache
+(`~/.cache/vexds-seedmin`, 149 GB) is no longer read. `resolved.file` is now a path inside the
+image. The image is built for the host's Python version, as the venv was.
+
+A probe that could not run (the image did not build, a timeout, no output, output too large or of
+the wrong shape) is not an answer: `resolve` returns `probe_failed`, `public_api` returns None,
+the harvest records a gap ("not checked in the installed library"), and the drafts say "could not
+be checked" rather than "does not resolve" (PR #32 review, 2026-10-11). The probe script is part of
+the cache key, and a package name or version that is not a valid PyPI name never reaches
+`docker build`. Building the image needs the network once per library and version, to install
+the package; the probes run without it.
+A probe that exits nonzero, or whose result does not have the expected fields and types, is a
+failed probe too (PR #32 review, 2026-10-13).
 
 ## Behaviour
 
@@ -87,8 +107,21 @@ code; moving its probes into the Docker sandbox is a follow-up.
   marked `resolved.outside_package` and does not set `import_name` / the reach module.
 - `vexds seed validate <missing path>` fails; `GITHUB_TOKEN` is not re-sent on a redirect; the
   advisory cache is `~/.cache/vexds-harvest` (was shared `/tmp`).
-- Open, tracked as follow-ups: failed fetches are cached; a GHSA id does not pull its CVE alias's
-  NVD / CVE.org dates; the CPE fallback can name a non-Python product.
+- Done in #30 (2026-10-12): a fetch that failed for a reason other than "not there" (no network,
+  a timeout, HTTP 429 or 5xx, a GitHub 403 rate limit) is recorded in `fetch_failures` and as a
+  gap, and the record is not cached; the cache key carries `CACHE_VERSION` (2), so records cached
+  before this are not read. `--no-cache` also bypasses the judge and fix-patch caches, and a judge
+  reply with no usable ranking is not cached. A GHSA id pulls its CVE alias's CVE.org and NVD
+  records, so `disclosed` is the earliest date across all of them. NVD's CPE product becomes the
+  PyPI name only when the PyPI project's GitHub repository is one the advisory points to, or, for
+  a project that links none (ply), when the advisory points to `<cpe vendor>/<product>` and the
+  project's pages are the vendor's; the drafts say where the name came from.
+- Round 2 of the #40 review (2026-10-13): NVD's 403 rate limit counts as a failure; a harvest
+  with any failed fetch, the fix patches included, is `incomplete` (never `eligible`, so
+  `--eligible-only` does not write it) and its legacy `disclosed` is flagged for review; a record
+  with no PyPI package is not cached (a fresh CVE OSV or GitHub has not ingested yet); the judge
+  cache key has the version; the GitHub-repo pattern needs the host itself and the CPE vendor must
+  be a whole host label or path segment; the v2 draft records where `library.purl` came from.
 
 ## See also
 - [[2026-09-29-paper10-harvest]] - the first run, on the 10 paper CVEs

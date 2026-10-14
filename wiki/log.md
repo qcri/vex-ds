@@ -166,3 +166,46 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-11] fix | synth-targets: PR #33 review round 3 (Cathrine) | claude
 - Decision 21, round 3: `runnable` is the app's liveness again, not including `poc_delivered` (a regression: it threw a running app away in `blame()` and changed the recorded field); a not_affected verdict requires the required probes to be measured; the PoC audit flags `sqlite3.connect` (stopgap); the pre-rework refusal is in `assemble_context` (export and realism too); the benign run reads its own builder status. Offline suite 758 passed.
 
+## [2026-10-01] decision | issues and board on qcri/vex-ds and qcri project 35 | claude
+- Added decisions/2026-10-01-issue-tracking (old-to-new map, conventions, leftovers); archived handoff/2026-09-28-issue-migration.
+
+## [2026-10-04] decision | harvester --resolve runs in the Docker sandbox (#28) | claude
+- Updated decisions/2026-09-29-seed-harvester: the three resolver probes run in a container of the per-CVE image (no network, no host mount, non-root, read-only, time limit); every result is cached; no Docker means a clear error, with no host fallback; the venv code is removed.
+
+## [2026-10-05] decision | harvester fixes from the PR #27 review | claude
+- Updated decisions/2026-09-29-seed-harvester ("Fixed after review"): aliases only, PyPI-first versions, raw sinks not eligible, resolved module must belong to the package, validate on a missing path, token on redirects, cache out of /tmp. Paper-10 rerun: ply and utcp-cli drop from eligible to rejected_buildable (raw-sink picks); nothing else changes.
+
+## [2026-10-11] decision | a failed resolver probe is a gap, not a fact (PR #32 review) | claude
+- Updated decisions/2026-09-29-seed-harvester: `probe_failed` status, script hash in the cache key, output cap and shape check, package names validated before the image build; index no longer says `--resolve` is unsandboxed.
+
+## [2026-10-05] decision | schema v2 aligned with the SYNTH and V_dyn rework | claude
+- Added decisions/2026-10-05-schema-v2-alignment (P4 no poc.yaml and `app.launch`, P5 no canary, P7 optional `sink_recipe`, P8 two-part `fq_call`); updated index.
+
+## [2026-10-12] decision | an annotated example v2 seed (ply) | claude
+- Added tests/fixtures/seeds_v2/ply-cve-2025-56005, the reference seed the harvester's output is measured against (four commented files, buildable), and its tests, including a comparison with the harvester's live draft (8 known gaps); schema v2 now accepts a checked empty `[llm]` list. Updated decisions/2026-10-05-schema-v2-alignment.
+
+## [2026-10-12] decision | harvester: failed fetches not cached, GHSA ids take their CVE dates, CPE names checked (#30) | claude
+- Updated decisions/2026-09-29-seed-harvester. Paper-10 rerun: versions and disclosure dates unchanged; ply's PyPI name now comes from the CPE vendor match.
+
+## [2026-10-01] ingest | safe alternatives from each seed's fix (RESCUE experiment and --safe-alt, issue #18) | claude
+- Added sources/2026-10-01-safe-alternatives-run: per-CWE (RESCUE) vs per-seed extraction on the 10 paper CVEs; 4 of 5 real fixes have no drop-in function (upgrade is the safe alternative); the note caught monai's wrong c.api. Updated the harvester decision page and index.
+
+## [2026-10-01] decision | exploit labels come from MITRE CWE/CAPEC, not hand-written kind/effect (issue #19) | claude
+- Added `vexds seed import-cwe` and resources/cwe_catalog.json (969 weaknesses; CWE 4.20, CAPEC 3.9). Each sample's cve block carries `weaknesses` (MITRE name, Common Consequences, CAPEC patterns) and `weakness_catalog` (versions).
+- Dropped `exploit.kind`/`expected_effect` from the seed model, samples, harness.json and the run DB (current-format seed files still load; v2 seeds must drop the `exploit:` block), and from schema v2 and the harvester. SYNTH's PoC prompt names the weakness from MITRE (`build/prompt.py` since #33; catch-all CWEs left out when a specific one is present). The hand-written kind->effect file on branch claude/exploit-kinds was set aside. Added decisions/2026-10-01-mitre-weakness-labels.
+
+## [2026-10-05] ingest | stripped-library experiment on PyYAML; mutation profiles (#16) | claude
+- Added raw/2026-10-05-vcnp-strip-experiment (script and output) and suggestions/literal-vcnp-stripped-library: removing the vulnerable constructor and its registration from PyYAML 5.3.1 stops the CVE's exploit and keeps the library working; removing definitions alone breaks import. The paper's PyYAML sample (`Loader=yaml.Loader`, `python/object/apply`) also fires on the fixed 6.0.1.
+- Mutation dispatch now reads resources/mutation_profiles.yaml (stage 1 of #16; no behaviour change).
+
+## [2026-10-05] ingest | fixed-version check of the paper10-direct affected samples | claude
+- Added raw/2026-10-05-fixed-version-check and sources/2026-10-05-fixed-version-check: 3 samples stop firing on the fixed release (banks, giskard-agents, ai-prompter), 3 still fire (PyYAML: unsafe Loader; utcp-cli: the app re-implements the sink; PyJWT: to examine), terminal-controller has no known fix, ply and snorkel have no later release, monai pending.
+
+## [2026-10-11] decision | justification definitions; mutation profile mapping from #16 | claude
+- Added decisions/2026-10-11-justification-definitions (agreed on #16). Updated decisions/2026-10-05-mutation-profiles: Mohannad's CWE mapping, `per_seed` CWEs and the seed's `mutation_profile` field; no built sample changes yet. The relabel itself is not implemented.
+
+## [2026-10-13] decision | mutation forms per justification, with a status | claude
+- Updated decisions/2026-10-05-mutation-profiles: Jawed's target table as forms per justification (built / planned / retiring); a mutation may name its form; defaults keep today's transformers.
+
+## [2026-10-14] decision | swap and drop_component retired; IMAE reason; template-injection seeds on unsafe_parser (PR #41 review) | claude
+- Updated decisions/2026-10-05-mutation-profiles and decisions/2026-10-11-justification-definitions (CNP keeps the manifest, swap retired, dead function, monai): retired forms are refused with the reason, so no VCNP or CNP samples until strip and the image transformer exist; stricter file checks; `form` and `mutation_profile` checked at seed load.

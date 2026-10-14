@@ -78,7 +78,7 @@ def test_seed_loads():
     assert seed.library.version == "5.3.1"
 
 
-def test_mutator_removes_yaml_load():
+def test_mutator_removes_yaml_load(retired_forms_built):
     seed = load_seed(SEED_PATH)
     spec = next(m for m in seed.mutations if m.target_justification == VexJustification.vulnerable_code_not_present)
     result = apply_mutation(HAND_CRAFTED_VULN_APP, spec, seed)
@@ -247,9 +247,13 @@ def test_end_to_end_handcrafted():
     assert aff.admitted
 
     # Then every declared mutation produces an admissible not_affected sample.
-    admitted_justifications = []
+    admitted_justifications, refused = [], {}
     for spec in seed.mutations:
-        mut = apply_mutation(HAND_CRAFTED_VULN_APP, spec, seed)
+        try:
+            mut = apply_mutation(HAND_CRAFTED_VULN_APP, spec, seed)
+        except NotImplementedError as exc:          # a retired or planned form (PR #41)
+            refused[spec.target_justification] = str(exc)
+            continue
         na = verify(
             sandbox,
             seed,
@@ -282,9 +286,11 @@ def test_end_to_end_handcrafted():
         assert "v_dyn_runs" in payload["evidence"]
         assert payload["provenance"]["disagreement"] == []
 
-    # Confirm we exercised all three T_Delta entries on the PyYAML seed.
+    # The PyYAML seed declares three mutations: VCNIEP and VCCA are built; the
+    # VCNP swap is retired until strip exists, so it is refused, not faked.
     assert set(admitted_justifications) == {
-        VexJustification.vulnerable_code_not_present,
         VexJustification.vulnerable_code_not_in_execute_path,
         VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
     }
+    assert set(refused) == {VexJustification.vulnerable_code_not_present}
+    assert "swap_safe_callable is retired" in refused[VexJustification.vulnerable_code_not_present]
