@@ -249,8 +249,9 @@ still loads (a harvester draft must), but `vexds build` refuses to start and nam
 fields (`registry.library_reach_missing`). The 7 seeds that had opted out: pyjwt (direct) now
 names `jwt` / `fetch_data` like its transitive twin; the 4 pyyaml seeds (both datasets, both
 fixtures) name `yaml/__init__.py` / `load` like the CLI fixtures; the 2 utcp-cli seeds are the
-first exceptions (the command runs in `asyncio`, outside `utcp_cli`; #34). Cathrine's schema v2
-(`spec/v2.py`) still has the flag; changing it is hers.
+first exceptions (the command runs in `asyncio`, outside `utcp_cli`; #34). Schema v2 (`spec/v2.py`)
+drops the flag too (Cathrine on #12: in our PR); a v2 seed without `library_reach_function` lists
+it in `unverified`, so it loads but is not buildable.
 
 **Update 2026-10-14, branch `claude/code-pass`: `benign_handled` reads the mutant's answer (C1).**
 On the not_affected direction the probe also fails when the benign answer shows a misused

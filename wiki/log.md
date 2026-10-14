@@ -222,3 +222,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-14] decision | the seed carries no prompt_template and no cve.exploit block (P9, after #26) | claude
 - Removed `synth.prompt_template` (not read since decision 7) and the `cve.exploit` block (`canonical_payload` not read since the script PoC; #26 had already dropped `kind` / `expected_effect` from the model) from the seed model, the 20 dataset spec seeds and the 7 fixture seeds; old files still load, the keys ignored. The harvester's legacy draft no longer writes either (Jawed: we change it in our PR). Strict loading (unknown keys fail) is a follow-up: recorded `seed.json` files in the committed datasets still carry old keys. PoC prompt version 3 after the #26 merge. Updated concepts/vdyn-flow §5.
+
+## [2026-10-14] decision | schema v2 drops require_library_reach too (#12) | claude
+- Cathrine on #12: include it in our PR. `spec/v2.py` `VDyn` loses the flag (v2 refuses it as an unknown key); the ply reference seed drops it. A v2 seed without `library_reach_function` lists it in `unverified`: valid, not buildable, and `vexds seed validate --buildable` names it (test added). Superseded notes on decisions/2026-10-07-alignment-code-pass and the synth-targets probe table; concepts/vdyn-flow updated.

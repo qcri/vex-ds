@@ -152,7 +152,7 @@ Probes have four types, which are the roles already in the code (`verify/probes/
 | app ran (`liveness`) | `runnable` | did the app start | not_affected only |
 | effect seen (`required`) | region probe (new) | did a file appear in the watched dir | both directions |
 | effect seen (`required`) | `ssrf_canary_hit` | was the internal canary service reached | both directions |
-| effect came through the library (`attribution`) | `library_reach` | did the library's own vulnerable function run | affected only, when `require_library_reach` |
+| effect came through the library (`attribution`) | `library_reach` | did the library's own vulnerable function run | affected only, when `require_library_reach` (since 2026-10-14: for every seed not listed under `exceptions:` in `probes.yaml`) |
 | recorded only (`supporting`) | `fs_marker` (for now) | does the old named marker file exist | never |
 
 There is **no "construction" probe**: whether the app is built right is V_spec's job (static),

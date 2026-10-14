@@ -54,7 +54,9 @@ Builds on [[2026-09-30-synth-targets]].
   keys are ignored until the phase-F strip and strict loading.
 - **Defaults.** Entry `app.py` / `do_POST`. `require_library_reach` is `True` by default, written
   `false` explicitly in the 7 seeds that relied on the old default (pyjwt, pyyaml, utcp-cli and
-  their transitive and fixture twins).
+  their transitive and fixture twins). *Superseded 2026-10-14 (Jawed): the flag is gone; the probe
+  catalogue's `exceptions: library_reach:` decides, and those seeds name their reach file and
+  function (utcp-cli is excepted). See [[vdyn-flow]] §6.*
 - **Not done: a default `library_reach_file`.** The review proposed the library's import name.
   Our model has no import-name field; the module's first part is wrong when the sink lives in
   another package (utcp-cli: `asyncio`); and a file without a function never reads "reached",
