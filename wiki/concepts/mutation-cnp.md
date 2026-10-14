@@ -56,15 +56,31 @@ succeeded and the check passed for the wrong reason (#11).
 **Transitive seeds** (P -> M -> L): uninstalling L makes M's own `import L` fail, so the guard goes
 around P's import of M, not around a call to L.
 
+## Built (2026-10-14): `uninstall_from_image`
+- **Two Python environments in every image** (Jawed): the pipeline and its analysers in
+  `/opt/vexds-venv`, the app and its library in the system Python. Uninstalling the library never
+  touches the oracle, even for PyYAML, which vexds itself needs.
+- **Transformer** `_apply_uninstall_from_image` (`build/mutate.py`): guards the import and each line
+  using it; on the absent path the names those lines bind get the dead guard's `_UNSET = object()`
+  sentinel (Jawed), so the route still answers. The manifest is NOT rewritten; the mutation is refused
+  when it does not declare the library. `MutationResult.uninstall` / `component_import` name the change.
+- **The manifest** a direct seed is verified with is the `requirements.txt` every direct program is
+  shown with (`progstore.build_manifest` = `program_requirements`: the seed's pin); a transitive seed's
+  is its lock (Jawed: option (b); tools already got that file from `nat inputs` and replay).
+- **Image** `sandbox/docker.py` `ensure_uninstalled_image`: `FROM <seed image>` + `pip uninstall -y
+  <dist> && pip check`; the mutant and its obfuscations are verified in it (`build/run.py`,
+  `vexds run`); a failed build skips the mutant with the reason. Replay adds the same line for a
+  component_not_present program.
+- **Evidence**: the runner records `component_installed` (find_spec of the seed's import name) in the
+  benign run; probe `component_absent`, decisive (liveness) for CNP mutants, recorded otherwise.
+  V_spec now requires the manifest to STILL declare the library.
+- Tests: unit (`test_imae_cnp_mutations.py`, `test_fixed_run.py`, `test_benign_run.py`) and a Docker
+  test on PyYAML (`test_a_cnp_mutant_is_admitted_in_an_image_without_the_library`).
+
 ## To do
-- [ ] Per-mutant image: a layer on the per-CVE image (`sandbox/docker.py`, `ensure_cve_image`), cached
-      by base image + layer; V_dyn runs the CNP mutant in it (`build/run.py`).
-- [ ] Stop calling `drop_from_manifest` for CNP; keep the lock unchanged too.
-- [ ] Evidence probe: `find_spec` inside the container; record it in the verdict.
-- [ ] The `else` branch in `_GuardCallsOnAbsence` so the route answers (check what it does today).
-- [ ] Transitive variant: guard P's import of M.
-- [ ] The import name vs the distribution name (`pyyaml` -> `yaml`, `giskard-agents` -> `giskard.agents`):
-      take it from the seed (`location.module`) or v2's `library.import_name`.
+- [ ] Transitive variant: today the guard goes into the wrapper M (`apply_mutation_transitive`), around
+      M's import of L, which keeps P running; check against a real closure.
+- [ ] Not Docker-run on the paper seeds yet (utcp-cli as seeded never calls the library, #34).
 
 ## See also
 - [[mutations]] - shared rules and the summary tables

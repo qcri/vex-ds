@@ -22,14 +22,14 @@ NOW = {
         "vulnerable_code_not_in_execute_path": "_apply_dead_guard",
         "vulnerable_code_cannot_be_controlled_by_adversary": "_apply_constant_arg",
         "inline_mitigations_already_exist": None,
-        "component_not_present": None,
+        "component_not_present": "_apply_uninstall_from_image",
     },
     "sanitizable_input": {
         "vulnerable_code_not_present": None,
         "vulnerable_code_not_in_execute_path": "_apply_dead_guard",
         "vulnerable_code_cannot_be_controlled_by_adversary": "_apply_constant_arg",
         "inline_mitigations_already_exist": "_apply_sanitize",
-        "component_not_present": None,
+        "component_not_present": "_apply_uninstall_from_image",
     },
 }
 # The profile each old category stands for (the category-keyed registry).
@@ -143,7 +143,7 @@ def _seed():
     ("vulnerable_code_not_present", "swap_safe_callable", "retired"),          # no fallback (#41)
     ("component_not_present", "drop_component", "retired"),
     ("vulnerable_code_not_present", "strip", "planned"),
-    ("component_not_present", "uninstall_from_image", "planned"),
+    ("component_not_present", "uninstall_from_image", "_apply_uninstall_from_image"),
     ("vulnerable_code_not_present", "dead_guard", "not one of"),
 ])
 def test_a_mutation_can_name_its_form(j, form, want):
@@ -193,9 +193,10 @@ def test_valid_justifications_and_the_stated_reason():
     table = load()
     assert table.valid("sanitizable_input") == [
         "vulnerable_code_not_in_execute_path", "vulnerable_code_cannot_be_controlled_by_adversary",
-        "inline_mitigations_already_exist"]
+        "inline_mitigations_already_exist", "component_not_present"]
     assert table.valid("unsafe_parser") == [
-        "vulnerable_code_not_in_execute_path", "vulnerable_code_cannot_be_controlled_by_adversary"]
+        "vulnerable_code_not_in_execute_path", "vulnerable_code_cannot_be_controlled_by_adversary",
+        "component_not_present"]
     assert "no sound input filter" in table.cell("unsafe_parser", "inline_mitigations_already_exist").reason
 
 

@@ -138,6 +138,21 @@ class SinkArgsProbe(Probe):
                            **({} if calls else {"reason": "the harmless input never reached the sink"}))
 
 
+class ComponentAbsentProbe(Probe):
+    """`component_absent`: the CVE'd library cannot be imported in this run's image
+    (`importlib.util.find_spec` of its import name is None). Decisive for a
+    component_not_present mutant, whose image uninstalls the library; recorded
+    for everything else (where it is installed)."""
+
+    check_key = "component_absent"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        if "component_installed" not in ctx.trace:
+            return self.result(False, measured=False, reason="the runner did not check the library")
+        installed = bool(ctx.trace["component_installed"])
+        return self.result(not installed, installed=installed)
+
+
 class SameAnswerProbe(Probe):
     """`benign_answer`: the answer to the benign input, and on a mutant, whether it
     equals the parent's (`ctx.expected_answer`). On the parent it only records."""

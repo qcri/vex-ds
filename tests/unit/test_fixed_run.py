@@ -241,3 +241,33 @@ def test_the_poc_is_staged_before_the_fixed_run():
     from vexds.build import run
     src = inspect.getsource(run.run_seed)
     assert src.index("_stage_poc(sandbox, synth)") < src.index("fixed_run(sandbox, seed)")
+
+
+# ---- CNP: the image without the library (uninstall_from_image) ----
+
+def test_the_uninstall_image_keeps_the_version_suffix_and_runs_pip_check(monkeypatch):
+    built = {}
+    monkeypatch.setattr(dockersandbox, "_image_exists", lambda tag: False)
+
+    def fake_run(cmd, **k):
+        from pathlib import Path as P
+        built["tag"] = cmd[3]
+        built["dockerfile"] = (P(cmd[4]) / "Dockerfile").read_text()
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    tag = dockersandbox.ensure_uninstalled_image("vexds-cve:pyyaml_5_3_1_py3_11_v0-2-0", "PyYAML")
+    assert tag == built["tag"] == "vexds-cve:pyyaml_5_3_1_py3_11_no_pyyaml_v0-2-0"
+    assert built["dockerfile"] == ("FROM vexds-cve:pyyaml_5_3_1_py3_11_v0-2-0\n"
+                                   "RUN pip uninstall -y PyYAML && pip check\n")
+
+
+def test_a_cnp_program_replays_in_an_image_without_the_library():
+    from vexds.store.progstore import _direct_dockerfile
+    assert "RUN pip uninstall -y pyyaml && pip check" in _direct_dockerfile("base", "pyyaml")
+    assert "uninstall" not in _direct_dockerfile("base")
+
+
+def test_cnp_needs_the_docker_backend():
+    from vexds.build.run import uninstalled_sandbox
+    with pytest.raises(ValueError, match="docker backend"):
+        uninstalled_sandbox(SimpleNamespace(backend="host", docker_image=None), "pyyaml")

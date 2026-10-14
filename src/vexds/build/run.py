@@ -262,6 +262,21 @@ def parent_sink_files(calls: list[dict], workdir: Path) -> dict[str, bytes]:
     return out
 
 
+def uninstalled_sandbox(sandbox, dist: str):
+    """The sandbox a component_not_present mutant is verified in: the same workdir,
+    the image without `dist`. Raises ValueError (the mutation is skipped with the
+    reason) when there is no Docker image to start from or it does not build."""
+    import dataclasses
+    from vexds.sandbox import docker as dockersandbox
+    if getattr(sandbox, "backend", "host") != "docker" or not sandbox.docker_image:
+        raise ValueError("component_not_present needs the docker backend (an image to uninstall from)")
+    try:
+        tag = dockersandbox.ensure_uninstalled_image(sandbox.docker_image, dist)
+    except Exception as exc:  # noqa: BLE001 - a failed build skips the mutant, with the reason
+        raise ValueError(f"component_not_present: {exc}") from None
+    return dataclasses.replace(sandbox, docker_image=tag)
+
+
 def drop_promoted_closure(out_dir: Path) -> None:
     """A transitive parent's closure is promoted into the dataset when it is
     admitted (`_promote_closure`); one the fixed run then rejects must not stay
@@ -920,13 +935,15 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 if wrapper_pristine is not None:
                     mut = apply_mutation_transitive(
                         seed, spec, synth.app_py, wrapper_pristine[1], wrapper_pristine[0],
-                        manifest=manifest_pristine[1] if manifest_pristine else None,
+                        manifest=progstore.build_manifest(seed, sandbox.workdir),
                         sink_calls=sink_calls, sink_files=sink_files)
                 else:
                     mut = apply_mutation(
                         synth.app_py, spec, seed,
-                        manifest=manifest_pristine[1] if manifest_pristine else None,
+                        manifest=progstore.build_manifest(seed, sandbox.workdir),
                         sink_calls=sink_calls, sink_files=sink_files)
+                # CNP verifies in an image without the library (the mutation names it).
+                vsandbox = uninstalled_sandbox(sandbox, mut.uninstall) if mut.uninstall else sandbox
                 entry["applied"] = True
                 entry["mutate_s"] = round(time.monotonic() - tm, 3)
             except (ValueError, NotImplementedError) as exc:
@@ -959,7 +976,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                         dst.write_text(content)
             try:
                 tv = time.monotonic()
-                na = verify(sandbox, seed, mut.new_source, expect_affected=False,
+                na = verify(vsandbox, seed, mut.new_source, expect_affected=False,
                             justification=spec.target_justification,
                             baseline=True, expected_answer=parent_answer(aff))
                 entry["verify_s"] = round(time.monotonic() - tv, 3)
@@ -993,7 +1010,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                                            held_out=False, json_path=na_path)
                 log.info("  %s/%s [%s]", status.value, spec.target_justification.value, na_id)
                 if na.admitted:
-                    _emit_obfs(seed, sandbox, na_id, mut.new_source, synth.poc_py,
+                    _emit_obfs(seed, vsandbox, na_id, mut.new_source, synth.poc_py,
                                VexStatus.not_affected, spec.target_justification,
                                out_dir, synth, m["obfuscations"],
                                recorder=recorder, run_id=run_id, parent_program_id=mut_pid,

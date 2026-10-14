@@ -37,7 +37,7 @@ from vexds.store import progstore
 from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
-from vexds.build.run import parent_answer, parent_sink_calls
+from vexds.build.run import parent_answer, parent_sink_calls, uninstalled_sandbox
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
 from vexds.build.prompt import TARGET_APP, TARGET_POC
@@ -211,14 +211,20 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         log.info("applying mutation %s (target=%s)", spec.id, spec.target_justification.value)
         try:
             mut = apply_mutation(synth.app_py, spec, seed,
+                                 manifest=progstore.build_manifest(seed, sandbox.workdir),
                                  sink_calls=parent_sink_calls(aff_verdict))
         except (ValueError, NotImplementedError) as exc:     # as build/run.py: a refused form is skipped
+            log.warning("mutation %s skipped: %s", spec.id, exc)
+            continue
+        try:
+            vsandbox = uninstalled_sandbox(sandbox, mut.uninstall) if mut.uninstall else sandbox
+        except ValueError as exc:
             log.warning("mutation %s skipped: %s", spec.id, exc)
             continue
 
         log.info("verifying mutant as `not_affected` (j=%s)", spec.target_justification.value)
         na_verdict = verify(
-            sandbox,
+            vsandbox,
             seed,
             mut.new_source,
             expect_affected=False,
@@ -271,7 +277,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
             log.info("admitted not_affected/%s -> %s", spec.target_justification.value, na_path)
             _emit_obfuscations(
                 seed=seed,
-                sandbox=sandbox,
+                sandbox=vsandbox,
                 parent_sample_id=na_id,
                 program_source=mut.new_source,
                 poc_py=synth.poc_py,

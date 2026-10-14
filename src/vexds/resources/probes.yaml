@@ -197,6 +197,18 @@ probes:
       or dead function rightly answers differently; decisive for IMAE later.
       measured=false when there is no answer to compare.
 
+  component_absent:
+    family: availability
+    observes: process
+    check: component_absent
+    description: >
+      The CVE'd library cannot be imported in the run's image (find_spec of the
+      seed's import name is None), read in the benign run. Decisive for a
+      component_not_present mutant, whose image uninstalls the library while the
+      manifest keeps declaring it (wiki/concepts/mutation-cnp.md); recorded for
+      every other program, where it is installed. measured=false when the runner
+      did not check.
+
   benign_sink_args:
     family: diagnostics
     observes: process
@@ -245,7 +257,7 @@ witness_supporting: {}
 
 # The probes of the two follow-up runs, in order. Their roles are set by the
 # registry (registry.BENIGN_ROLES per direction, registry.FIXED_ROLES).
-benign_run: [benign_no_effect, benign_handled, benign_answer, benign_sink_args]
+benign_run: [benign_no_effect, benign_handled, benign_answer, benign_sink_args, component_absent]
 fixed_run: [fixed_no_effect]
 
 # Seeds for which a probe that is normally decisive is recorded only, chosen by

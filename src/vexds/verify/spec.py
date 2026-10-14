@@ -775,13 +775,16 @@ def v_spec(
         return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
 
     if justification == VexJustification.component_not_present:
-        # Three conjuncts. The manifest one is the actual CISA claim; the two
-        # structural ones are what keeps the program runnable and honest about it,
-        # so a CNP mutant is never admitted merely because it crashed on import.
+        # Three conjuncts. The manifest must STILL declare the library: the sample
+        # is "declared but not deployed" (uninstall_from_image; its absence from
+        # the image is V_dyn's `component_absent`), and a manifest without it
+        # would make the sample test nothing (wiki/concepts/mutation-cnp.md). The
+        # two structural ones keep the program runnable and honest about it, so a
+        # CNP mutant is never admitted merely because it crashed on import.
         problems: list[str] = []
         if manifest is not None and library:
-            if manifest_mentions(manifest, library):
-                problems.append(f"manifest still declares `{library}`")
+            if not manifest_mentions(manifest, library):
+                problems.append(f"manifest no longer declares `{library}`")
         elif manifest is None:
             problems.append("no manifest supplied to check")
         guarded_names = _guarded_import_names(tree, location_module or "") \
@@ -801,8 +804,8 @@ def v_spec(
                 )
         ok = not problems
         detail = (
-            f"expected `{library or target}` absent from the manifest with a guarded "
-            f"import and no unguarded call; "
+            f"expected `{library or target}` still declared in the manifest, with a "
+            f"guarded import and no unguarded call; "
             + ("all conjuncts satisfied" if ok else "; ".join(problems))
         )
         return VSpecResult(ok=ok, location_calls_found=found, detail=detail)

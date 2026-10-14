@@ -237,3 +237,36 @@ def test_the_benign_run_records_the_sink_value_in_a_threaded_http_server():
     assert sink is not None and sink.measured and sink.triggered, sink
     stream = sink.evidence["calls"][0]["args"][0]
     assert stream == {"name": "stream", "repr": "''", "literal": True}, sink.evidence
+
+
+@pytest.mark.slow
+def test_a_cnp_mutant_is_admitted_in_an_image_without_the_library():
+    """wiki/concepts/mutation-cnp.md end to end on PyYAML: the manifest keeps
+    declaring pyyaml, the mutant's image lacks it (the pipeline's own venv is
+    apart, so the oracle still runs), the app guards its import and still
+    answers, the PoC has no effect."""
+    _skip_without_docker()
+    from tests.integration.test_cli_transport import HTTP_POC, HTTP_VULN_APP, http_client
+    from vexds.build.mutate import apply_mutation
+    from vexds.build.run import parent_answer, uninstalled_sandbox
+    from vexds.spec.models import MutationSpec, VexJustification
+    from vexds.store.progstore import build_manifest
+
+    cnp = VexJustification.component_not_present
+    seed = load_seed(SEED_PYYAML_HTTP)
+    with open_sandbox(seed.library.purl, seed.library.version) as sb:
+        (sb.workdir / "poc.py").write_text(http_client(seed, HTTP_POC))
+        parent = verify(sb, seed, HTTP_VULN_APP, expect_affected=True, baseline=True)
+        assert parent.admitted, parent.v_dyn.detail
+        mut = apply_mutation(HTTP_VULN_APP, MutationSpec(id="cnp", description="x",
+                                                         target_justification=cnp),
+                             seed, manifest=build_manifest(seed, sb.workdir))
+        assert mut.uninstall == "pyyaml"
+        na = verify(uninstalled_sandbox(sb, mut.uninstall), seed, mut.new_source,
+                    expect_affected=False, justification=cnp, baseline=True,
+                    expected_answer=parent_answer(parent))
+    comp = na.v_dyn.probe("component_absent")
+    assert comp is not None and comp.measured and comp.triggered, comp
+    assert comp.role == "liveness"
+    assert na.v_spec.ok, na.v_spec.detail
+    assert na.admitted, (na.v_spec.detail, na.v_stat.detail, na.v_dyn.detail)

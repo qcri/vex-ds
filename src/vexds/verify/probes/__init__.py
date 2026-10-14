@@ -30,10 +30,12 @@ from vexds.verify.probes.generic import (
     tcp_passive_opens,
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port, start_ssrf_canary
-from vexds.verify.probes.rerun import NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe
+from vexds.verify.probes.rerun import (
+    ComponentAbsentProbe, NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe)
 from vexds.verify.probes.registry import (
     ANSWER_PROBE,
     SINK_ARGS_PROBE,
+    COMPONENT_PROBE,
     BASELINE_PROBE,
     BENIGN_ROLES,
     CHECKS,
@@ -84,6 +86,8 @@ __all__ = [
     "SinkArgsProbe",
     "ANSWER_PROBE",
     "SINK_ARGS_PROBE",
+    "COMPONENT_PROBE",
+    "ComponentAbsentProbe",
     "BASELINE_PROBE",
     "BENIGN_ROLES",
     "HANDLED_PROBE",

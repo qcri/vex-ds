@@ -34,7 +34,8 @@ from vexds.store import progstore
 from vexds.verify import dyn, gate
 from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
-    ANSWER_PROBE, BASELINE_PROBE, BENIGN_ROLES, HANDLED_PROBE, LEGACY_BASELINE_PROBE, SINK_ARGS_PROBE,
+    ANSWER_PROBE, BASELINE_PROBE, BENIGN_ROLES, COMPONENT_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
+    SINK_ARGS_PROBE,
     ROLE_ATTRIBUTION, ROLE_LIVENESS, ROLE_SUPPORTING, NoEffectProbe, ProbeContext,
     ProbeResult, RequestHandledProbe, SameAnswerProbe, benign_probes_for, load_catalogue,
     probes_for)
@@ -45,7 +46,7 @@ HTTP_SEED = Seed.model_validate(yaml.safe_load(
     (REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml").read_text()))
 STDIN_SEED = Seed.model_validate(yaml.safe_load(
     (REPO / "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml").read_text()))
-BENIGN = (BASELINE_PROBE, HANDLED_PROBE, ANSWER_PROBE, SINK_ARGS_PROBE)
+BENIGN = (BASELINE_PROBE, HANDLED_PROBE, ANSWER_PROBE, SINK_ARGS_PROBE, COMPONENT_PROBE)
 
 
 def _sandbox(tmp_path: Path) -> Sandbox:
@@ -73,8 +74,8 @@ def test_the_follow_up_probes_are_not_part_of_the_exploit_run():
 
 
 @pytest.mark.parametrize("expect_affected,roles", [
-    (True, [ROLE_SUPPORTING, ROLE_ATTRIBUTION, ROLE_SUPPORTING, ROLE_SUPPORTING]),
-    (False, [ROLE_SUPPORTING, ROLE_LIVENESS, ROLE_SUPPORTING, ROLE_SUPPORTING]),
+    (True, [ROLE_SUPPORTING, ROLE_ATTRIBUTION, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING]),
+    (False, [ROLE_SUPPORTING, ROLE_LIVENESS, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING]),
 ])
 def test_roles_per_direction(expect_affected, roles):
     probes = benign_probes_for(expect_affected=expect_affected)
@@ -342,6 +343,8 @@ def _seen(effect=False, ran=True, errors=(), answer="200 ok", connections=1, tra
 
 
 _KNOWS_BENIGN = "import sys\nBENIGN = '--benign' in sys.argv\n"
+#: Whether the library is installed in the benign run's image (component_absent).
+INSTALLED = True
 #: What the runner records when the harmless input reaches `yaml.load`.
 SINK_CALLS = [{"qualname": "load", "args": [{"name": "stream", "repr": "'a: 1'", "literal": True}]}]
 
@@ -368,7 +371,8 @@ class Stub:
             sandbox=sandbox, seed=seed, spec=seed.verification.v_dyn, workdir=sandbox.workdir,
             is_http=True, benign=True, expected_answer=expected_answer,
             checks_mutant=checks_mutant,
-            trace={"unhandled_errors": o["errors"], "sink_calls": SINK_CALLS} if o["trace"] else {},
+            trace={"unhandled_errors": o["errors"], "sink_calls": SINK_CALLS,
+                   "component_installed": INSTALLED} if o["trace"] else {},
             poc_connections=o["connections"], effect_seen=o["effect"], app_ran=o["ran"])
         return VDynResult(ok=False, location_reached=False, side_effect_observed=o["effect"],
                           runnable=o["ran"], server_exit_code=0, duration_s=0.1,
@@ -389,11 +393,13 @@ def _r(res, name):
     return res.probe(name)
 
 
-def test_a_clean_parent_records_four_readings(monkeypatch, tmp_path):
+def test_a_clean_parent_records_five_readings(monkeypatch, tmp_path):
     stub = Stub(_main(), _seen())
     res = _baselined(monkeypatch, tmp_path, stub)
-    assert [r.name for r in res.probes[-4:]] == list(BENIGN)
-    assert all(r.measured and r.triggered for r in res.probes[-4:])
+    assert [r.name for r in res.probes[-5:]] == list(BENIGN)
+    assert all(r.measured and r.triggered for r in res.probes[-5:-1])
+    comp = _r(res, COMPONENT_PROBE)                 # the parent's library is installed
+    assert comp.measured and not comp.triggered and comp.role == ROLE_SUPPORTING
     assert _r(res, ANSWER_PROBE).evidence["answer"] == "200 ok"
     assert _r(res, SINK_ARGS_PROBE).evidence["calls"] == SINK_CALLS
     assert stub.calls[1] == {"expect_reached": False, "benign": True, "expected_answer": None}
@@ -714,3 +720,19 @@ def test_the_sentinel_check_reads_the_whole_capture_not_only_the_last_line(tmp_p
     (tmp_path / POC_BENIGN_STDOUT).write_text(page)
     r = _handled(_ctx(tmp_path, expected="200 ok", mutant=True))
     assert not r.triggered and "sentinel" in r.evidence["reason"]
+
+
+
+@pytest.mark.parametrize("installed,ok", [(False, True), (True, False)])
+def test_a_cnp_mutant_needs_the_library_absent_from_its_image(monkeypatch, tmp_path, installed, ok):
+    """wiki/concepts/mutation-cnp.md: guarding the import is not enough; the
+    library must really be missing from the mutant's image."""
+    monkeypatch.setattr(sys.modules[__name__], "INSTALLED", installed)
+    stub = Stub(_main(expect_reached=False), _seen())
+    (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
+    monkeypatch.setattr(dyn, "v_dyn", stub)
+    res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
+                              baseline=True, expected_answer="200 ok",
+                              justification="component_not_present")
+    assert _r(res, COMPONENT_PROBE).role == ROLE_LIVENESS
+    assert res.ok is ok

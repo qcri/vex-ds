@@ -28,6 +28,7 @@ these images and runs the oracle in a throwaway container.
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -168,6 +169,29 @@ def ensure_cve_image(
         raise RuntimeError(
             f"cve image build for {pkg}=={version} (py{pyver}) failed:\n{build.stderr[-2000:]}"
         )
+    return tag
+
+
+def ensure_uninstalled_image(base_tag: str, dist: str, *, build_timeout_s: int = 600) -> str:
+    """A component_not_present mutant's image (wiki/concepts/mutation-cnp.md): the
+    seed's image with `dist` uninstalled from the app's interpreter, then `pip
+    check`, so nothing else installed needed it. The pipeline's own venv is not
+    touched (docker/harness.Dockerfile). The tag keeps the base's version suffix,
+    so the usual `docker rmi` of `*-v<version>` images refreshes it too. Raises
+    when the build fails (e.g. `pip check` finds a package that needed `dist`)."""
+    head, _, ver = base_tag.rpartition("_")
+    safe = re.sub(r"[^a-z0-9]+", "_", dist.lower()).strip("_")
+    tag = f"{head}_no_{safe}_{ver}"
+    if _image_exists(tag):
+        return tag
+    dockerfile = (f"FROM {base_tag}\n"
+                  f"RUN pip uninstall -y {shlex.quote(dist)} && pip check\n")
+    with tempfile.TemporaryDirectory(prefix="vexds-cnpimg-") as ctx:
+        (Path(ctx) / "Dockerfile").write_text(dockerfile)
+        build = subprocess.run(["docker", "build", "-t", tag, ctx],
+                               capture_output=True, text=True, timeout=build_timeout_s)
+    if build.returncode != 0:
+        raise RuntimeError(f"image without {dist} failed to build: {build.stderr[-600:]}")
     return tag
 
 

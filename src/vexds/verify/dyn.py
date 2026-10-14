@@ -186,6 +186,9 @@ _COVERAGE_RUNNER = textwrap.dedent(
         q for q in os.environ.get("VEXDS_SINK_QUALNAMES", "").split(",") if q)
     _SINK_PKG = os.environ.get("VEXDS_SINK_PKG", "")
     _sink_calls = []
+    # The CVE'd library's import name, in the benign run: whether it is installed
+    # in this image (`component_absent`, decisive for component_not_present).
+    _COMPONENT = os.environ.get("VEXDS_COMPONENT", "")
 
     def _note_error(exc_type):
         if len(_unhandled) < 20:
@@ -361,9 +364,17 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     "library_files_covered": library_files_covered,
                     "unhandled_errors": list(_unhandled),
                     **({"sink_calls": list(_sink_calls)} if _SINK_QUALNAMES else {}),
+                    **({"component_installed": _installed(_COMPONENT)} if _COMPONENT else {}),
                 }, fh)
         except Exception:
             pass
+
+    def _installed(name):
+        try:
+            import importlib.util
+            return importlib.util.find_spec(name) is not None
+        except Exception:
+            return False
 
     def _on_sigterm(signum, frame):
         _emit()
@@ -1078,8 +1089,10 @@ def v_dyn(
         "VEXDS_APP_AUDIT_PATH": str(sandbox.workdir / APP_AUDIT_FILE),
     }
     if benign:
-        # The benign run records the sink's arguments (`benign_sink_args`, D5).
+        # The benign run records the sink's arguments (`benign_sink_args`, D5), and
+        # whether the library is installed (`component_absent`).
         env.update(sink_capture_env(seed))
+        env["VEXDS_COMPONENT"] = (seed.cve.location.module or "").split(".")[0]
     try:
         (sandbox.workdir / APP_AUDIT_FILE).unlink(missing_ok=True)
     except OSError:

@@ -32,8 +32,8 @@ justifications:
 transformers:
   uninstall_from_image:   # CNP: the library stays in the manifest, leaves the image; the app guards its import
     justification: component_not_present
-    fn: null
-    status: planned
+    fn: _apply_uninstall_from_image
+    status: built
     needs: [per_mutant_image]
   drop_component:         # CNP today: the library leaves the manifest; its import is guarded
     justification: component_not_present

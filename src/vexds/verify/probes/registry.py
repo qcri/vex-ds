@@ -64,7 +64,8 @@ from vexds.verify.probes.generic import (
     PocDeliveredProbe,
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port
-from vexds.verify.probes.rerun import NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe
+from vexds.verify.probes.rerun import (
+    ComponentAbsentProbe, NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe)
 
 CATALOGUE_FILE = "probes.yaml"
 
@@ -77,6 +78,8 @@ HANDLED_PROBE = "benign_handled"
 ANSWER_PROBE = "benign_answer"
 #: The sink's arguments in the benign run (D5): the value VCCA and IMAE use.
 SINK_ARGS_PROBE = "benign_sink_args"
+#: Whether the library is installed in the run's image (CNP's evidence).
+COMPONENT_PROBE = "component_absent"
 
 #: The benign run's roles, per direction. `benign_handled` decides both ways: a
 #: parent or a mutant that crashes on a harmless input is rejected. With today's
@@ -89,6 +92,7 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
     HANDLED_PROBE: (ROLE_ATTRIBUTION, ROLE_LIVENESS),
     ANSWER_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
     SINK_ARGS_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
+    COMPONENT_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
 }
 
 #: Roles that one justification's mutants take instead of BENIGN_ROLES' not_affected
@@ -97,6 +101,9 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
 #: the honest label is VCNIEP; so the harmless input must reach the sink (liveness).
 JUSTIFICATION_BENIGN_ROLES: dict[str, dict[str, str]] = {
     "vulnerable_code_cannot_be_controlled_by_adversary": {SINK_ARGS_PROBE: ROLE_LIVENESS},
+    # CNP (wiki/concepts/mutation-cnp.md): the library must really be absent from
+    # the mutant's image, not just guarded in the app.
+    "component_not_present": {COMPONENT_PROBE: ROLE_LIVENESS},
 }
 
 #: The fixed run's probe (#34): the effect must not appear with the library at its
@@ -119,7 +126,8 @@ CHECKS: dict[str, type[Probe]] = {
     cls.check_key: cls
     for cls in (FileExistsProbe, DirNewFileProbe, CanaryHttpHitProbe, AppStartedProbe,
                 LibraryReachProbe, PocClientProbe, PocDeliveredProbe, AppAuditProbe,
-                NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe)
+                NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe,
+                ComponentAbsentProbe)
 }
 
 

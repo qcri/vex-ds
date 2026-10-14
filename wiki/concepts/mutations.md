@@ -17,7 +17,7 @@ The meaning of each justification is Cathrine's definitions page,
 ## Current state (2026-10-14 evening)
 | Mutation | Status | Page |
 |---|---|---|
-| CNP | Agreed: uninstall from the image, keep in the manifest. Not built | [[mutation-cnp]] |
+| CNP | **Built**: uninstalled from the mutant's image (separate env for our tools), manifest kept, guarded import with `_UNSET`, evidence `component_absent` | [[mutation-cnp]] |
 | VCNP | **Changed 2026-10-14: the CVE's fix applied to the installed library** (or an LLM-written fix), version unchanged; replaces the hand-written strip. Not built: two questions open on #16 | [[mutation-vcnp]] |
 | VCNIEP | Dead guard **built**; the benign check that rejects a broken one is in PR #42. Dead function deferred | [[mutation-vcniep]] |
 | VCCA | **Built**: the constant is the value the parent's harmless request delivered to the sink (probe `benign_sink_args`), and the sink must still run. File-path sinks (D6) not built | [[mutation-vcca]] |

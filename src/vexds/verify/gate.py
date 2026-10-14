@@ -245,10 +245,10 @@ def verify(
         wrapper = resolve_wrapper_file(seed, sandbox.workdir)
         if wrapper is not None:
             spec_source, spec_reach_via = wrapper[1], ()
-    # The manifest a component_not_present mutant must have dropped L from. It is
-    # staged into the workdir by the caller alongside the mutated wrapper; absent
-    # for every other justification, where v_spec ignores it.
-    manifest_path = sandbox.workdir / "requirements.lock"
+    # The manifest a component_not_present mutant must still declare L in (the
+    # transitive lock in the workdir, else the direct seed's requirements.txt);
+    # v_spec ignores it for every other justification.
+    from vexds.store.progstore import build_manifest
     spec_res = v_spec(
         spec_source,
         seed.verification.v_spec,
@@ -256,7 +256,7 @@ def verify(
         justification=justification if not expect_affected else None,
         reach_via=spec_reach_via,
         cwes=tuple(seed.cve.cwe),
-        manifest=manifest_path.read_text() if manifest_path.is_file() else None,
+        manifest=build_manifest(seed, sandbox.workdir),
         library=_purl_project(seed.library.purl),
         location_module=location.module,
     )

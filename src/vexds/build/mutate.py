@@ -80,6 +80,10 @@ class MutationResult:
     # argument it replaced and where the value came from (the parent's benign
     # run, `benign_sink_args`), so the mutant can be rebuilt and audited.
     benign_values: list[dict] = field(default_factory=list)
+    # CNP (`uninstall_from_image`): the distribution the mutant's image uninstalls,
+    # and the import name V_dyn checks is absent there. None for every other form.
+    uninstall: str | None = None
+    component_import: str | None = None
 
 
 # --------------------------------------------------------------------------
@@ -1021,10 +1025,15 @@ class _GuardCallsOnAbsence(cst.CSTTransformer):
 
     def __init__(self, location: VulnLocation, names: list[str],
                  alias_to_module: dict[str, str] | None = None,
-                 var_to_class: dict[str, str] | None = None) -> None:
+                 var_to_class: dict[str, str] | None = None,
+                 else_value: str = "None") -> None:
         super().__init__()
         self.location = location
         self.names = names
+        # What the absent path binds the guarded names to: `None` (the retired
+        # drop_component), or the dead guard's `_UNSET` sentinel (uninstall_from_image,
+        # Jawed 2026-10-14), whose misuse #42's benign check recognises.
+        self.else_value = else_value
         self.alias_to_module = alias_to_module or {}
         self.var_to_class = var_to_class or {}
         self.guards = 0
@@ -1062,7 +1071,7 @@ class _GuardCallsOnAbsence(cst.CSTTransformer):
             orelse = cst.Else(body=cst.IndentedBlock(body=[
                 cst.SimpleStatementLine(body=[
                     cst.Assign(targets=[cst.AssignTarget(target=cst.Name(n))],
-                               value=cst.Name("None"))
+                               value=cst.Name(self.else_value))
                 ])
                 for n in bound
             ]))
@@ -1147,6 +1156,39 @@ def _apply_component_absent(source: str, location: VulnLocation,
     return tree.code, calls.guards
 
 
+def _apply_uninstall_from_image(source: str, location: VulnLocation,
+                                ctx: "MutationContext | None" = None) -> tuple[str, int]:
+    """CNP, `uninstall_from_image` (wiki/concepts/mutation-cnp.md): the library
+    stays in the manifest and leaves the mutant's IMAGE (the caller builds it from
+    `MutationResult.uninstall`); the app guards its import and every line using
+    it, and on the absent path binds what those lines would have set to the
+    `_UNSET = object()` sentinel, as the dead guard does, so the route still answers.
+    """
+    if not location.module:
+        raise ValueError(
+            "component_not_present requires `location.module` in the seed YAML "
+            "(the import to guard)")
+    tree = cst.parse_module(source)
+    guard = _GuardOptionalImport(location.module)
+    tree = tree.visit(guard)
+    if guard.rewrote == 0:
+        raise ValueError(
+            f"component_not_present inapplicable: no import of `{location.module}` found to guard")
+    sentinel = SENTINEL_NAME
+    taken = {n.value for n in _all_names(tree)}
+    while sentinel in taken:                      # never shadow an app name
+        sentinel += "_"
+    alias_map, var_map = _receiver_maps(tree)
+    calls = _GuardCallsOnAbsence(location, guard.bound, alias_map, var_map, else_value=sentinel)
+    tree = tree.visit(calls)
+    if calls.guards == 0:
+        raise ValueError(
+            f"component_not_present inapplicable: no {location.fq_call} call site to guard")
+    if f"= {sentinel}\n" in tree.code:
+        tree = _define_after_imports(tree, cst.parse_statement(f"{sentinel} = object()\n"))
+    return tree.code, calls.guards
+
+
 # --------------------------------------------------------------------------
 # Registry + dispatch
 # --------------------------------------------------------------------------
@@ -1203,7 +1245,7 @@ _ApplyFn = Callable[..., tuple[str, int]]
 # file names forms; this table binds their `fn` to the functions above.
 _TRANSFORMER_FNS: dict[str, _ApplyFn] = {f.__name__: f for f in (
     _apply_remove, _apply_dead_guard, _apply_constant_arg, _apply_sanitize,
-    _apply_component_absent,
+    _apply_component_absent, _apply_uninstall_from_image,
 )}
 
 
@@ -1293,7 +1335,8 @@ def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
         description=spec.description,
         transformation_class="T_Delta",
         target_justification=spec.target_justification,
-        file_overrides={**_manifest_override(spec, ctx), **ctx.shipped},
+        file_overrides={**_manifest_override(spec, ctx, fn), **ctx.shipped},
+        **_image_change(fn, seed, ctx),
         benign_values=list(ctx.benign_values),
     )
 
@@ -1312,9 +1355,28 @@ def _invoke(fn: _ApplyFn, source: str, location: VulnLocation,
     return fn(source, location)
 
 
-def _manifest_override(spec: MutationSpec, ctx: MutationContext) -> dict[str, str]:
-    """The manifest half of `component_not_present`; {} for every other j."""
+def _image_change(fn: _ApplyFn, seed: Seed, ctx: MutationContext) -> dict:
+    """For `uninstall_from_image`: what the mutant's image must lack."""
+    if fn is not _apply_uninstall_from_image:
+        return {}
+    return {"uninstall": ctx.library,
+            "component_import": (seed.cve.location.module or "").split(".")[0] or None}
+
+
+def _manifest_override(spec: MutationSpec, ctx: MutationContext,
+                       fn: _ApplyFn | None = None) -> dict[str, str]:
+    """The manifest half of `component_not_present`; {} for every other j. The
+    current form, `uninstall_from_image`, keeps the manifest as it is (a manifest
+    that no longer declared the library would make the sample test nothing): it
+    only checks that the manifest declares it. The retired `drop_component` drops
+    the pin (kept for its plumbing tests)."""
     if spec.target_justification != VexJustification.component_not_present:
+        return {}
+    if fn is _apply_uninstall_from_image:
+        if not ctx.library or ctx.manifest is None or not manifest_mentions(ctx.manifest, ctx.library):
+            raise ValueError(
+                f"component_not_present inapplicable: the manifest does not declare "
+                f"`{ctx.library}`, so the sample would test nothing")
         return {}
     if not ctx.library:
         raise ValueError(
@@ -1367,6 +1429,8 @@ def apply_mutation_transitive(
         target_justification=spec.target_justification,
         wrapper_rel_path=wrapper_rel_path,
         wrapper_new_source=new_wrapper,
-        file_overrides={wrapper_rel_path: new_wrapper, **_manifest_override(spec, ctx), **ctx.shipped},
+        file_overrides={wrapper_rel_path: new_wrapper, **_manifest_override(spec, ctx, fn),
+                        **ctx.shipped},
+        **_image_change(fn, seed, ctx),
         benign_values=list(ctx.benign_values),
     )

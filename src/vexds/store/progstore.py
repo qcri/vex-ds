@@ -127,7 +127,13 @@ if __name__ == "__main__":
 # it carries the pipeline + analyzers, and here we only add the pinned
 # vulnerable library, so the image reproduces the program's exact runtime
 # environment.
-def _direct_dockerfile(base_image: str) -> str:
+def _uninstall_line(uninstall: str | None) -> str:
+    """A component_not_present program replays in an image without the library,
+    as it was verified (sandbox/docker.py ensure_uninstalled_image)."""
+    return f"RUN pip uninstall -y {shlex.quote(uninstall)} && pip check\n" if uninstall else ""
+
+
+def _direct_dockerfile(base_image: str, uninstall: str | None = None) -> str:
     return (
         f"FROM {base_image}\n"
         "WORKDIR /app\n"
@@ -135,6 +141,7 @@ def _direct_dockerfile(base_image: str) -> str:
         # coverage for the app's interpreter: the coverage runner runs there,
         # apart from the pipeline's venv (docker/harness.Dockerfile).
         "RUN pip install --no-cache-dir -r requirements.txt 'coverage>=7.4'\n"
+        + _uninstall_line(uninstall) +
         "COPY . .\n"
         'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]\n'
     )
@@ -145,6 +152,7 @@ def _transitive_dockerfile(
     base_image: str,
     system_deps: list[str],
     library_pin: str | None,
+    uninstall: str | None = None,
 ) -> str:
     """Replay Dockerfile for a transitive `app:` program: install the FULL pinned
     closure (requirements.lock) + optional library_pin override, mirroring
@@ -171,6 +179,8 @@ def _transitive_dockerfile(
             "RUN pip install --no-cache-dir --disable-pip-version-check "
             f"{shlex.quote(library_pin)}"
         )
+    if uninstall:
+        lines.append(_uninstall_line(uninstall).rstrip("\n"))
     lines += ["COPY . .", 'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]']
     return "\n".join(lines) + "\n"
 
@@ -415,6 +425,18 @@ def program_requirements(program_dir: Path, seed: Seed) -> tuple[str, str]:
     return "requirements.txt", f"{pkg}=={seed.library.version}\n"
 
 
+def build_manifest(seed: Seed, workdir: Path) -> str:
+    """The dependency manifest a program is verified with: the closure lock staged
+    in the workdir for a transitive seed, else the `requirements.txt` that
+    `program_requirements` gives every direct program (the seed's pin), which is
+    also what replay and `nat inputs` show a tool. One source, so the verifier and
+    the tools see the same declaration (component_not_present needs it)."""
+    lock = Path(workdir) / LOCK_FILE
+    if lock.is_file():
+        return lock.read_text()
+    return f"{_purl_pkg_name(seed.library.purl)}=={seed.library.version}\n"
+
+
 #: The last commit whose code replays programs built before the V_dyn rework (PR #33).
 PRE_REWORK_COMMIT = "05e1120"
 
@@ -471,13 +493,18 @@ def assemble_context(
     (dest / "run_harness.py").write_text(RUN_HARNESS)
     name, content = program_requirements(program_dir, seed)
     (dest / name).write_text(content)
+    # Every component_not_present program is built with uninstall_from_image now
+    # (drop_component is retired), so the label says which image it needs.
+    uninstall = (_purl_pkg_name(seed.library.purl)
+                 if just == VexJustification.component_not_present else None)
     if seed.app is not None:
         dockerfile = _transitive_dockerfile(
             base_image=harness["runtime"],
             system_deps=list(seed.app.system_deps),
             library_pin=seed.app.library_pin,
+            uninstall=uninstall,
         )
     else:
-        dockerfile = _direct_dockerfile(harness["runtime"])
+        dockerfile = _direct_dockerfile(harness["runtime"], uninstall)
     (dest / "Dockerfile").write_text(dockerfile)
     return dest
