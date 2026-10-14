@@ -36,7 +36,7 @@ import shutil
 from pathlib import Path
 
 from vexds.sandbox.docker import effective_pyver, harness_base_tag
-from vexds.spec.models import Seed, VexJustification
+from vexds.spec.models import Seed, VexJustification, load_stored_seed
 
 
 # In-container driver. Reuses the *actual* `vexds.verify` oracle (the base image
@@ -52,14 +52,14 @@ prints a one-line JSON verdict on stdout.
 import json
 from pathlib import Path
 
-from vexds.spec.models import Seed, VexJustification
+from vexds.spec.models import Seed, VexJustification, load_stored_seed
 from vexds.sandbox import Sandbox
 from vexds.verify import verify
 
 
 def main():
     spec = json.load(open("harness.json"))
-    seed = Seed.model_validate_json(Path("seed.json").read_text())
+    seed = load_stored_seed(Path("seed.json").read_text())
     source = Path("app.py").read_text()
 
     # The PoC script (poc.py) arrived in /app with the rest of the build context.
@@ -448,7 +448,7 @@ def assemble_context(
     per-interpreter harness base the build verified it in. Returns `dest`."""
     program_dir = Path(program_dir)
     refuse_pre_rework_program(program_dir)
-    seed = Seed.model_validate_json(seed_file_for(program_dir).read_text())
+    seed = load_stored_seed(seed_file_for(program_dir).read_text())
     shared = program_dir.parent / SHARED_DIR
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)

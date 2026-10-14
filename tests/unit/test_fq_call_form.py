@@ -132,3 +132,33 @@ def test_a_seed_the_catalogue_excepts_needs_no_reach_fields(tmp_path, monkeypatc
     assert library_reach_missing(seed) == []
     lr = next(p for p in probes_for(seed) if p.name == "library_reach")
     assert lr.role == ROLE_SUPPORTING
+
+
+# ---- frozen seed.json copies (#42 review point 4) ----
+
+STORED = sorted((REPO / "datasets").glob("paper10*/*/seed.json"))
+
+
+@pytest.mark.skipif(not STORED, reason="the paper datasets are not in this checkout")
+def test_every_frozen_seed_json_still_loads():
+    """A build's seed.json is a record of what it used: 8 of 18 carry the one-part
+    fq_call written before P8 and are read as written (replay, relabel, nat inputs)."""
+    from vexds.spec.models import load_stored_seed
+    one_part = 0
+    for path in STORED:
+        seed = load_stored_seed(path.read_text())
+        one_part += "." not in seed.cve.location.fq_call
+    assert len(STORED) == 18 and one_part == 8
+
+
+def test_a_seed_yaml_with_a_one_part_fq_call_is_still_refused(tmp_path):
+    from vexds.spec.models import load_seed, load_stored_seed
+    doc = yaml.safe_load((REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml").read_text())
+    doc["cve"]["location"]["fq_call"] = "load"
+    (tmp_path / "s.yaml").write_text(yaml.safe_dump(doc))
+    with pytest.raises(ValidationError, match="Head.name"):
+        load_seed(tmp_path / "s.yaml")
+    assert load_stored_seed(doc).cve.location.fq_call == "load"
+    doc["cve"]["location"]["fq_call"] = "a.b.c"
+    with pytest.raises(ValidationError, match="Head.name"):     # a malformed one is not stored-ok
+        load_stored_seed(doc)

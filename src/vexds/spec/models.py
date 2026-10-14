@@ -6,7 +6,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 
 class VexStatus(str, Enum):
@@ -78,7 +78,7 @@ class VulnLocation(BaseModel):
 
     @field_validator("fq_call")
     @classmethod
-    def _fq_call_is_two_part(cls, v: str) -> str:
+    def _fq_call_is_two_part(cls, v: str, info: ValidationInfo) -> str:
         """P8 of the alignment review: `fq_call` is always `Head.name` -- the class
         for a method (`Prompt.text`), else the module a consumer imports it from
         (`yaml.load`, `jwt.PyJWKClient`). A bare name matches only one import style
@@ -86,6 +86,10 @@ class VulnLocation(BaseModel):
         parts, as decided (2026-10-04) and as schema v2 enforces: a longer path
         (`yaml.constructor.FullConstructor.construct`) is not what a consumer writes."""
         parts = v.split(".")
+        if (info.context or {}).get("stored") and len(parts) == 1 and parts[0].isidentifier():
+            # A seed.json a build froze beside its samples before P8 (`load_stored_seed`):
+            # it stays what it was built with. Seed YAMLs remain strict (#42 review).
+            return v
         if len(parts) != 2 or not all(p.isidentifier() for p in parts):
             raise ValueError(
                 f"fq_call {v!r} must be exactly two parts, `Head.name` (e.g. "
@@ -261,15 +265,17 @@ class VDynSpec(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _drop_reach_flag(cls, data):
+    def _drop_reach_flag(cls, data, info: ValidationInfo):
         # The per-seed `require_library_reach` flag is gone: old seed files and
         # recorded seed.json files that still carry it load, the flag ignored.
+        # Only a seed YAML is warned about; a stored seed.json is a record.
         if isinstance(data, dict) and "require_library_reach" in data:
             data = {k: v for k, v in data.items() if k != "require_library_reach"}
-            warnings.warn(
-                "verification.v_dyn.require_library_reach is ignored: the probe "
-                "catalogue decides (resources/probes.yaml `exceptions:`)",
-                FutureWarning, stacklevel=2)
+            if not (info.context or {}).get("stored"):
+                warnings.warn(
+                    "verification.v_dyn.require_library_reach is ignored: the probe "
+                    "catalogue decides (resources/probes.yaml `exceptions:`)",
+                    FutureWarning, stacklevel=2)
         return data
 
 
@@ -549,6 +555,18 @@ def poc_time_limit(seed: "Seed") -> int:
     if poc_role(seed) == POC_ROLE_CLIENT:
         return min(seed.verification.v_dyn.timeout_seconds, POC_CLIENT_CAP_S)
     return POC_BUILDER_CAP_S
+
+
+def load_stored_seed(data: str | bytes | dict) -> Seed:
+    """A `seed.json` a build froze beside its samples (replay, relabel, scoring
+    inputs, layout migration). It is a record of what that build used, so it is
+    read as written: besides the keys the model ignores anyway (`side_effect_path`,
+    `require_library_reach`, `cve.exploit`), it may carry the one-part `fq_call`
+    written before P8. A seed YAML is loaded with `load_seed`, strictly."""
+    ctx = {"stored": True}
+    if isinstance(data, (str, bytes)):
+        return Seed.model_validate_json(data, context=ctx)
+    return Seed.model_validate(data, context=ctx)
 
 
 def load_seed(path: str | Path) -> Seed:
