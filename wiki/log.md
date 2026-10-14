@@ -209,3 +209,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-14] decision | swap and drop_component retired; IMAE reason; template-injection seeds on unsafe_parser (PR #41 review) | claude
 - Updated decisions/2026-10-05-mutation-profiles and decisions/2026-10-11-justification-definitions (CNP keeps the manifest, swap retired, dead function, monai): retired forms are refused with the reason, so no VCNP or CNP samples until strip and the image transformer exist; stricter file checks; `form` and `mutation_profile` checked at seed load.
+
+## [2026-10-14] decision | harvester follow-ups from the #39/#40/#29/#32 reviews | claude
+- Updated decisions/2026-09-29-seed-harvester: unsettled records refetched after a day, incomplete v2 dates flagged, rejected GHSA aliases excluded, ids checked, bare picks as `<module>.name`, stdlib walks refused, fixes fetched as `.diff`, `--no-cache` reruns the resolver; run batches with `GITHUB_TOKEN`.
