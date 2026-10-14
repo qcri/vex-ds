@@ -98,7 +98,6 @@ def build(h: Harvest) -> dict:
                else NeedsHuman(f"no affected version resolvable (introduced {h.introduced or '?'}, "
                                f"fixed {h.fixed_version or '?'}); pin the last affected release",
                                "0.0.0"))
-    unknown_kind = h.kind == "unknown"
     if h.safe_alternatives_from != "class default":
         safe = _auto(f"{h.safe_alternatives_from}, checked to exist", h.safe_alternatives)
     elif h.safe_alternatives:
@@ -144,10 +143,6 @@ def build(h: Harvest) -> dict:
                     sa_note)} if sa_note else {}),
             },
             "exploit": {
-                "kind": NeedsHuman("exploit kind unknown for these CWEs", "unknown") if unknown_kind
-                        else _auto(f"class default for {h.category}", h.kind),
-                "expected_effect": NeedsHuman("expected effect unknown", "unknown") if unknown_kind
-                                   else _auto(f"class default for {h.category}", h.effect),
                 "canonical_payload": NeedsHuman(payload_note, f"# {h.kind} payload writing {DEFAULT_CANARY}"),
             },
         },
