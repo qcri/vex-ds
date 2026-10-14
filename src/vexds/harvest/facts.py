@@ -37,16 +37,17 @@ def fq_call_form(name: str, module: str | None = None, qualname: str | None = No
     # method its class (an inherited method would otherwise resolve to its base
     # class, CliCallTemplate.json -> BaseModel.json), a function its module
     # (`jwt.decode`, not the resolved `PyJWS.decode`, which V_spec would not find
-    # in the app). The resolved qualname only places a bare name in its class.
+    # in the app). A bare name is one the resolver reached as an attribute of
+    # `module`, so the app calls it as `<module>.name`: its qualname's class says
+    # where the object was defined (jwt.decode is a bound PyJWT.decode), not how
+    # the app spells it (#39 review). `qualname` is kept in the signature for
+    # callers; it does not change the form.
     parts = name.split(".")
     if len(parts) >= 2:
         if parts[-2][:1].isupper():
             return ".".join(parts[-2:])
         head = (module or "").split(".")[-1] or parts[-2]
         return f"{head}.{parts[-1]}"
-    q = (qualname or name).split(".")
-    if len(q) >= 2 and q[-2][:1].isupper():
-        return ".".join(q[-2:])
     head = (module or "").split(".")[-1]
     return f"{head}.{name}" if head else None
 
