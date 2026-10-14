@@ -252,3 +252,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-14] decision | VCNP spec in the seed's mutation file; LLM strip specs later; how IMAE's check is placed | claude
 - Jawed: D9a by hand now, the harvester's LLM later (proposal, kept only if running it passes); D9b the `strip:` block lives in the seed's own mutation file (v2 `mutation.yaml` / v1 `mutations:`). `mutation-vcnp` has the example block and why not the profile file. `mutation-imae` "How the check is placed": the tainted argument, the D5 value, `raise ValueError`. `mutations` gains "Decisions so far and recommendations for later", the summary of 10-12 to 10-14.
+
+## [2026-10-14] decision | VCNP is a patch in the installed library (the patch flow); D9's hand-written strip superseded | claude
+- Agreed in person by Jawed and Cathrine (#16): the CVE's fix, checked by an LLM, or an LLM-written fix, applied to the installed library at the affected version; a backport counts. Jawed answered Cathrine's Q2 (the patch flow covers deletions) and Q4 (LLM fix for seeds with none, recorded); Q1 (check-only library fixes) and Q3 (checking an LLM fix) go to Mohannad. `mutation-vcnp` gains "The patch flow"; `mutations` notes D9 superseded. Merged `claude/code-pass` into this branch (C6).

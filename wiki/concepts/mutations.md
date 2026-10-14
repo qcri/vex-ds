@@ -148,7 +148,9 @@ the same probe); D7 = one value; D8 = (a), the CNP/VCNP images are built on `cla
 | D8 | CNP, VCNP (**decided: (a)**) | Which branch builds the per-mutant image (like the fixed run) | (a) `claude/code-pass` (where `gate.fixed_run` is) · (b) this branch | **(a)**, after main is merged into the code pass |
 | D9 | VCNP strip | Who says what to remove | (a) a hand-written strip spec per seed (file + defs), ply first · (b) derived from the fix diff and the PoC call stack | **(a) for now**: only ply works today; (b) later |
 
-Still open from 2026-10-12: does a backport count as VCNP? · YAML "SafeLoader check, then load" as
+**2026-10-14 afternoon: D9 superseded by the patch flow** ([[mutation-vcnp]] "The patch flow"): a backport counts as VCNP; VCNP = a patch in the installed library, IMAE = a check in the app. Open for Mohannad (#16): check-only library fixes, and how to check an LLM-written fix.
+
+Still open from 2026-10-12 (backport: answered, yes): · YAML "SafeLoader check, then load" as
 IMAE (to test) · who does the CWE-94 -> 1336 switch (banks, giskard-agents, ai-prompter).
 
 ## Decisions so far and recommendations for later (2026-10-12 to 10-14)

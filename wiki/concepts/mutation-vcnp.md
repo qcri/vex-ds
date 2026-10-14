@@ -20,6 +20,7 @@ vulnerable code is absent. That is CISA's "included, but the vulnerable code is 
 `vulnerable_code_not_present` for 31 products (their reasons are not stated; not verified).
 
 A **backport** (applying the fix's diff to the affected version) is not counted: only removal is.
+*Superseded 2026-10-14 afternoon (Jawed with Cathrine, #16): a backport counts. See "The patch flow" below.*
 
 ## The transformation (T1: strip the definition and every reference)
 Cathrine's technique ([[literal-vcnp-stripped-library]]): remove the vulnerable function(s) **and**
@@ -175,6 +176,31 @@ Another automatic route considered: library functions run by the exploit but not
 Still to confirm (recommended): D9c the sample keeps **the spec, the diff and the hash** (as in step
 5) · D9d **ply now**, PyYAML once its parent uses FullLoader (#34), monai if re-keyed · the order:
 **the VCCA probe first** (it feeds VCCA and IMAE on 7 seeds), then the strip (1 seed).
+
+## The patch flow (2026-10-14 afternoon; supersedes the hand-written strip of D9a/D9b)
+Agreed in person (Jawed, Cathrine; written down on #16, comment 6164564549). **VCNP is a patch inside the
+installed library, version unchanged; IMAE is a check in the app.** The location decides.
+1. Take the CVE's fix: the commit, else the PR, else the diff between releases (`gather_fix`, #29).
+2. An LLM checks that the patch really fixes this CVE's vulnerable code; if not, the LLM writes the fix.
+3. Apply it to the installed library (the second image, as in step 3 above).
+4. Check in that image: the library imports; the benign request gets the parent's answer; the PoC has
+   no effect.
+5. The sample records where the fix came from (upstream or LLM), with model and prompt.
+
+**Answered (Jawed, 2026-10-14):** Cathrine's Q2: the patch flow covers deletion-only fixes (one
+mechanism; the strip engine is not built). Q4: seeds with no upstream fix (ply, snorkel,
+terminal-controller) get an LLM-written fix, recorded as such.
+**Open, for Mohannad (#16):** Q1, a library fix that only adds a check (pyjwt, utcp-cli): VCNP (any
+library patch) or no sample. Q3, how to check an LLM-written fix: the PoC only, the PoC plus a second
+payload for the same weakness (recommended: an LLM that saw the PoC can write a fix that blocks only
+that payload), or that plus a person reading each LLM fix.
+
+**What stays from above:** the second image (D8), the app unchanged, V_stat over app + library, the
+benign answer = the parent's plus a smoke test, the sample keeps the diff and hashes (D9c).
+**What changes:** the content of the patch (the fix, not a strip spec); V_spec checks that the patch
+is applied (file hash), not that names are absent; coverage goes from 1 paper seed (ply) to up to 8
+(banks, giskard-agents, ai-prompter upstream; ply, snorkel, terminal-controller by LLM; pyyaml and
+monai after #34). Built after Q1/Q3; the VCCA probe, IMAE and the CNP image come first.
 
 ## See also
 - [[mutations]] - shared rules and the summary tables
