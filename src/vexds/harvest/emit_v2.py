@@ -143,8 +143,6 @@ def build(h: Harvest) -> dict[str, dict]:
         "sink.module": {"by": "auto", "source": _resolved_note(h, call)},
         "sink.fq_call": _capi_provenance(h),
         "sink.safe_alternatives": _safe_provenance(h),
-        "exploit.kind": {"by": "auto", "source": f"class default for {h.category}"},
-        "exploit.effect": {"by": "auto", "source": f"class default for {h.category}"},
     }
     if h.safe_alt and h.safe_alt.get("note"):
         seed_prov["sink.safe_alternatives_note"] = {
@@ -163,7 +161,6 @@ def build(h: Harvest) -> dict[str, dict]:
         "category": derived or h.category,
         "sink": {"module": h.module, "fq_call": h.fq_call, "safe_alternatives": list(h.safe_alternatives),
                  **({"safe_alternatives_note": h.safe_alt["note"]} if h.safe_alt and h.safe_alt.get("note") else {})},
-        "exploit": {"kind": h.kind, "effect": h.effect},
         "provenance": _clean(seed_prov),
         "unverified": ["sink.module", "sink.fq_call", "sink.safe_alternatives"]
                       + (["sink.safe_alternatives_note"] if h.safe_alt and h.safe_alt.get("note") else []),

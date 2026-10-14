@@ -176,7 +176,7 @@ PROMPT_IDS = {TARGET_APP: "rho_app_v1", TARGET_POC: "rho_poc_v1"}
 #: bump it whenever build/prompt.py changes what a target is asked. The golden
 #: test fingerprints each template and fails until the version moves with it
 #: (tests/fixtures/golden_prompts/VERSIONS.json). Seed data edits do not count.
-PROMPT_VERSIONS = {TARGET_APP: 2, TARGET_POC: 2}
+PROMPT_VERSIONS = {TARGET_APP: 2, TARGET_POC: 3}
 
 #: SYNTH's sampling temperature (P13 of the alignment review). Unset = each
 #: backend's own default: Foundry sends none, the OpenAI/Azure path keeps the

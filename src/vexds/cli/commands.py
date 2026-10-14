@@ -32,6 +32,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Harvest draft seeds from CVE ids (current format and schema v2)."),
         ("validate", "vexds.harvest.cli:validate_main",
          "Validate seed files (current format) and v2 seed directories."),
+        ("import-cwe", "vexds.spec.cwe:import_main",
+         "Rebuild resources/cwe_catalog.json from MITRE's CWE and CAPEC catalogues."),
     ],
     "relabel": [
         ("direct", "vexds.relabel.direct:main",

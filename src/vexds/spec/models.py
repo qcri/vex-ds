@@ -95,8 +95,10 @@ class VulnLocation(BaseModel):
 
 
 class ExploitSpec(BaseModel):
-    kind: str
-    expected_effect: str
+    # The hand-written `kind` and `expected_effect` were dropped (issue #19):
+    # nothing acted on them. Readable labels now come from MITRE's catalogues
+    # (vexds.spec.cwe), keyed by the CVE's CWEs. Old seed files that still carry
+    # them load unchanged (unknown keys are ignored).
     canonical_payload: str
 
 

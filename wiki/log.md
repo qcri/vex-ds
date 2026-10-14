@@ -204,6 +204,10 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-01] ingest | safe alternatives from each seed's fix (RESCUE experiment and --safe-alt, issue #18) | claude
 - Added sources/2026-10-01-safe-alternatives-run: per-CWE (RESCUE) vs per-seed extraction on the 10 paper CVEs; 4 of 5 real fixes have no drop-in function (upgrade is the safe alternative); the note caught monai's wrong c.api. Updated the harvester decision page and index.
 
+## [2026-10-01] decision | exploit labels come from MITRE CWE/CAPEC, not hand-written kind/effect (issue #19) | claude
+- Added `vexds seed import-cwe` and resources/cwe_catalog.json (969 weaknesses; CWE 4.20, CAPEC 3.9). Each sample's cve block carries `weaknesses` (MITRE name, Common Consequences, CAPEC patterns) and `weakness_catalog` (versions).
+- Dropped `exploit.kind`/`expected_effect` from the seed model, samples, harness.json and the run DB (current-format seed files still load; v2 seeds must drop the `exploit:` block), and from schema v2 and the harvester. SYNTH's PoC prompt names the weakness from MITRE (`build/prompt.py` since #33; catch-all CWEs left out when a specific one is present). The hand-written kind->effect file on branch claude/exploit-kinds was set aside. Added decisions/2026-10-01-mitre-weakness-labels.
+
 ## [2026-10-13] decision | the benign run decides for not_affected; three runs in the probe menu | claude
 - Decision 22 in `2026-09-30-synth-targets`: the benign run now also runs for not_affected mutants; probes `benign_no_effect` (renamed from `benign_baseline`, recorded), `benign_handled` (decisive both ways: a parent or mutant that crashes on the harmless input is rejected), `benign_answer` (recorded; mutant vs parent, decisive for IMAE later). The catalogue lists three runs (exploit, benign, fixed); `fixed_no_effect` waits for phase C (#34). `vdyn-flow` step 7b and the probe registry section updated. PoC prompt version 2 (client prints its benign response).
 

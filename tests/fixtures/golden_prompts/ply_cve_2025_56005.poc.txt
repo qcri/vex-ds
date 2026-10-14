@@ -19,7 +19,7 @@ Vulnerable library (installed and pinned; do NOT install it):
 Sink -- the real library call that must execute:
   yacc.yacc   (in module `ply.yacc`)
 
-Vulnerability class: deserialization_rce -> arbitrary_code_execution
+Weakness: CWE-502 Deserialization of Untrusted Data; attack patterns: CAPEC-586 Object Injection
 
 REACH THE APP yourself: it is an HTTP server on 127.0.0.1:8232, exposing POST /load with Content-Type text/plain; the request body is the attacker-controlled input.
 

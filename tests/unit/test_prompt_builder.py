@@ -139,12 +139,15 @@ def test_each_target_and_poc_role_is_told_only_its_own_rules():
     assert rules_for(TARGET_POC, role="poc:builder")
 
 
-def test_the_effect_class_is_a_poc_concern_only():
+def test_the_weakness_is_a_poc_concern_only():
+    """The PoC is told the weakness by MITRE's names (#19), not a hand-written
+    exploit kind and effect; the app prompt does not carry it."""
     for _, seed in ALL:
         app = _text(build_messages(seed, TARGET_APP))
         poc = _text(build_messages(seed, TARGET_POC, app_files=DUMMY_APP))
-        assert "Vulnerability class" not in app
-        assert f"Vulnerability class: {seed.cve.exploit.kind}" in poc
+        assert "Weakness:" not in app
+        assert "Weakness: CWE-" in poc
+        assert "Vulnerability class" not in poc
 
 
 def test_the_poc_prompt_does_not_state_the_library_reach_check():

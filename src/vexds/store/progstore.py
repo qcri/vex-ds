@@ -244,7 +244,6 @@ def build_harness_spec(
         # parent's answer a mutant's is compared with.
         "baseline": baseline,
         "expected_answer": expected_answer,
-        "expected_effect": seed.cve.exploit.expected_effect,
     }
 
 
