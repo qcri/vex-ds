@@ -200,3 +200,9 @@ gap block and a `def` line and restored a removed log entry. Check each block.
   refused mutation. Offline 934, `make test-slow` 959 passed, 1 skipped. Waiting for Jawed.
 - Next: merge #26 and #41 when approved; then the follow-ups listed in the 10-13 update; then the
   transitive-discovery pilot.
+- VCNP agreed in person with Jawed (2026-10-14), recorded on #16 (comment 6164564549): an LLM
+  judges the CVE's fix patch; if viable it is applied to the installed library (same version),
+  else the LLM writes the fix; checked in the image (imports, benign, PoC no effect); provenance
+  recorded. Reverses "backport is not counted". Four open questions asked there (check-only fixes
+  -> IMAE?, strip kept?, more than one PoC?, seeds with no fix). When answered: update the `strip`
+  form in `mutation_profiles.yaml` and the definitions page.
