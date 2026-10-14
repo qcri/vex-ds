@@ -186,3 +186,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-12] decision | harvester: failed fetches not cached, GHSA ids take their CVE dates, CPE names checked (#30) | claude
 - Updated decisions/2026-09-29-seed-harvester. Paper-10 rerun: versions and disclosure dates unchanged; ply's PyPI name now comes from the CPE vendor match.
+
+## [2026-10-01] ingest | safe alternatives from each seed's fix (RESCUE experiment and --safe-alt, issue #18) | claude
+- Added sources/2026-10-01-safe-alternatives-run: per-CWE (RESCUE) vs per-seed extraction on the 10 paper CVEs; 4 of 5 real fixes have no drop-in function (upgrade is the safe alternative); the note caught monai's wrong c.api. Updated the harvester decision page and index.

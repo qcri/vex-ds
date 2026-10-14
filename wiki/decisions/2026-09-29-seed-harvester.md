@@ -35,6 +35,8 @@ Also ported, after the first commit: `tools/seedmin/resolve.py`, `callshape.py` 
 `tools/enrich/capi_resolve.py` as `harvest/resolve.py` plus `capi.ground` (`--resolve`), and
 `tools/enrich/capi_llm2.py` as `harvest/judge.py` (`--judge`).
 
+Added after the port: `--safe-alt` (`harvest/safealt.py`, `fixcommit.gather_fix`) writes `safe_alternatives_note` from each seed's own fix, issue #18; see [[2026-10-01-safe-alternatives-run]].
+
 Not ported yet: the rest of `tools/seedmin/` (PoC extraction, recon, verification), and the
 crawl, funnel, slurm and shortlist scripts.
 

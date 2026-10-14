@@ -99,8 +99,13 @@ def build(h: Harvest) -> dict:
                                f"fixed {h.fixed_version or '?'}); pin the last affected release",
                                "0.0.0"))
     unknown_kind = h.kind == "unknown"
-    safe = (_auto(f"class default for {h.category}; refine from the patch", h.safe_alternatives)
-            if h.safe_alternatives else NeedsHuman("no default safe alternative for this class", []))
+    if h.safe_alternatives_from != "class default":
+        safe = _auto(f"{h.safe_alternatives_from}, checked to exist", h.safe_alternatives)
+    elif h.safe_alternatives:
+        safe = _auto(f"class default for {h.category}; refine from the patch", h.safe_alternatives)
+    else:
+        safe = NeedsHuman("no default safe alternative for this class", [])
+    sa_note = h.safe_alt.get("note") if h.safe_alt else None
     payload_note = (f"PoC not reproduced; construct the canonical {h.kind} gadget writing "
                     f"{DEFAULT_CANARY} and run it once")
 
@@ -132,6 +137,11 @@ def build(h: Harvest) -> dict:
                 "symbol": fq,
                 "fq_call": fq,
                 "safe_alternatives": safe,
+                **({"safe_alternatives_note": _auto(
+                    f"LLM ({h.safe_alt['model']}"
+                    + (", same model as SYNTH" if h.safe_alt.get("same_model_as_synth") else "")
+                    + f") from the fix ({', '.join(h.safe_alt['fix_sources'])})",
+                    sa_note)} if sa_note else {}),
             },
             "exploit": {
                 "kind": NeedsHuman("exploit kind unknown for these CWEs", "unknown") if unknown_kind
@@ -205,7 +215,9 @@ def validate(data: dict) -> tuple[bool, str]:
 
 
 def to_yaml(data: dict, h: Harvest) -> str:
-    body = yaml.safe_dump(resolved(data), sort_keys=False, allow_unicode=True, width=88)
+    # No line wrapping: a NEEDS_HUMAN comment appended to the first line of a
+    # wrapped value would split it and break the YAML (e.g. a long safe_alternatives_note).
+    body = yaml.safe_dump(resolved(data), sort_keys=False, allow_unicode=True, width=1_000_000)
     # Annotate each flagged field's line with its reason. Paths are matched by
     # walking the YAML's own indentation, so same-named keys in different
     # blocks (e.g. two `mode:` keys) are not confused.

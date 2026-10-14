@@ -35,6 +35,10 @@ def harvest_main(argv: list[str] | None = None) -> int:
                          "first use; results are cached in $VEXDS_RESOLVE_CACHE")
     ap.add_argument("--judge", action="store_true",
                     help="re-rank c.api candidates with the LLM judge ($VEXDS_RECON_MODEL; implies --resolve)")
+    ap.add_argument("--safe-alt", action="store_true",
+                    help="ask the same LLM what to call instead of the vulnerable API, from the seed's own fix "
+                         "diff (commit, PR, OSV range or PyPI release diff); with --resolve its callables are "
+                         "checked against the installed package")
     a = ap.parse_args(argv)
 
     ids = list(a.ids)
@@ -54,7 +58,8 @@ def harvest_main(argv: list[str] | None = None) -> int:
     rows = []
     for vid in ids:
         try:
-            h = harvest(vid, use_cache=not a.no_cache, resolve=a.resolve, judge=a.judge)
+            h = harvest(vid, use_cache=not a.no_cache, resolve=a.resolve, judge=a.judge,
+                        safe_alt=a.safe_alt)
         except Exception as e:  # noqa: BLE001 -- one bad id must not stop a batch
             rows.append({"id": vid, "error": f"{type(e).__name__}: {e}"})
             print(f"[harvest] {vid}: ERROR {type(e).__name__}: {e}", file=sys.stderr)
