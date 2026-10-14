@@ -125,7 +125,8 @@ def validate_main(argv: list[str] | None = None) -> int:
                 print(f"BUILDABLE  v2      {d}")
             else:
                 bad += a.buildable
-                print(f"DRAFT      v2      {d}  unverified: {', '.join(r['unverified'])}")
+                why = [f"unverified: {', '.join(r['unverified'])}"] if r["unverified"] else []
+                print(f"DRAFT      v2      {d}  " + "; ".join(why + r.get("blockers", [])))
         for f in legacy:
             total += 1
             try:
