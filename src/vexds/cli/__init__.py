@@ -37,11 +37,14 @@ from vexds.store import progstore
 from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
+from vexds.build.run import parent_answer
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
 from vexds.build.prompt import TARGET_APP, TARGET_POC
 from vexds.build.synth import synthesize
 from vexds.verify import verify
+from vexds.verify.gate import apply_fixed_reading, fixed_run
+from vexds.verify.probes import library_reach_missing
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample
 
 
@@ -72,6 +75,14 @@ def run(seed_path: Path, out_dir: Path, use_db: bool, verbose: bool) -> None:
     _setup_logging(verbose)
     seed = load_seed(seed_path)
     log.info("loaded seed %s", seed.seed_id)
+    # As `vexds build`: library_reach is decisive unless the probe catalogue
+    # excepts the seed, so a seed that does not say where to look is refused here,
+    # before any sandbox or model call (#42 review).
+    missing = library_reach_missing(seed)
+    if missing:
+        raise click.UsageError(
+            f"cannot measure library reach for {seed.seed_id}: set {', '.join(missing)}, "
+            "or list it under `exceptions: library_reach:` in resources/probes.yaml")
 
     recorder = None
     if use_db:
@@ -124,6 +135,10 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
 
     log.info("verifying as `affected`")
     aff_verdict = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
+    if aff_verdict.admitted:
+        # The fixed run (#34), as in `vexds build`: a parent that still fires with
+        # the library at its fixed version is rejected (#42 review).
+        apply_fixed_reading(aff_verdict, fixed_run(sandbox, seed))
     log.info("V_spec: %s", aff_verdict.v_spec.detail)
     log.info("V_stat: %s", aff_verdict.v_stat.detail)
     log.info("V_dyn : %s", aff_verdict.v_dyn.detail)
@@ -207,6 +222,10 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
             mut.new_source,
             expect_affected=False,
             justification=spec.target_justification,
+            # The benign run decides for not_affected, as in `vexds build`: a mutant
+            # must handle the harmless input (#42 review).
+            baseline=True,
+            expected_answer=parent_answer(aff_verdict),
         )
         log.info("V_spec: %s", na_verdict.v_spec.detail)
         log.info("V_stat: %s", na_verdict.v_stat.detail)

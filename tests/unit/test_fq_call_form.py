@@ -162,3 +162,15 @@ def test_a_seed_yaml_with_a_one_part_fq_call_is_still_refused(tmp_path):
     doc["cve"]["location"]["fq_call"] = "a.b.c"
     with pytest.raises(ValidationError, match="Head.name"):     # a malformed one is not stored-ok
         load_stored_seed(doc)
+
+
+def test_vexds_run_refuses_a_seed_that_does_not_say_where_to_look(tmp_path, monkeypatch):
+    """#42 review point 8: `vexds run` refuses up front, like `vexds build`,
+    before any sandbox is opened."""
+    from click.testing import CliRunner
+    import vexds.cli as cli
+    monkeypatch.setattr(cli, "open_sandbox", lambda *a, **k: pytest.fail("sandbox opened"))
+    res = CliRunner().invoke(cli.main, ["run", "--seed", str(_reachless_seed(tmp_path)),
+                                        "--out", str(tmp_path / "out"), "--no-db"])
+    assert res.exit_code == 2
+    assert "verification.v_dyn.library_reach_file" in res.output
