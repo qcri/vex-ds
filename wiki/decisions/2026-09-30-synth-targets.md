@@ -622,7 +622,9 @@ and the parent's answer; blame). Tests: `tests/unit/test_benign_run.py` (80).
 
 **Trigger.** Cathrine's 2026-10-05 check (`wiki/sources/2026-10-05-fixed-version-check.md` on
 `claude/mutation-profiles`, #34): 4 of the 10 `paper10-direct` affected samples still fire with the
-library at its fixed release (PyYAML, utcp-cli, PyJWT, monai), so they do not test their CVE.
+library at its advisory-named fixed release (PyYAML, utcp-cli, PyJWT, monai), so they do not test
+their CVE. Her table has a 5th that fires, terminal-controller, but against its latest release,
+which no advisory names as a fix (so `null` since the #42 review).
 P6 of the alignment review; Q2 (2026-10-07): reject the program and its whole lineage.
 
 **Decision (Jawed).**
