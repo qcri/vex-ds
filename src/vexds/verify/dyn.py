@@ -444,14 +444,41 @@ _COVERAGE_RUNNER = textwrap.dedent(
                         continue
                     v = frame.f_locals.get(name)
                     r = repr(v)
-                    args.append({"name": name, "repr": r[:2000],
-                                 "literal": len(r) <= 2000 and _literal(v)})
+                    rec = {"name": name, "repr": r[:2000],
+                           "literal": len(r) <= 2000 and _literal(v)}
+                    f = _sink_file(v)
+                    if f:
+                        rec["file"] = f
+                    args.append(rec)
                 _sink_calls.append({"qualname": getattr(code, "co_qualname", code.co_name),
                                     "args": args})
             except Exception:
                 pass
             finally:
                 _sink_busy[0] = False
+
+        def _sink_file(v):
+            # D6: an argument that is the path of an existing file. Its bytes are
+            # copied beside the trace under a name made from their hash (so a
+            # later run never overwrites them); the trace records the name, size
+            # and hash, never the bytes. Files over 1 MiB are noted, not copied.
+            try:
+                if not isinstance(v, (str, bytes, os.PathLike)) or not os.path.isfile(v):
+                    return None
+                size = os.path.getsize(v)
+                if size > 1048576:
+                    return {"size": size, "too_big": True}
+                with open(v, "rb") as fh:
+                    data = fh.read()
+                import hashlib
+                digest = hashlib.sha256(data).hexdigest()
+                ext = os.path.splitext(os.fsdecode(v))[1][:10]
+                saved = "_vexds_sink_" + digest[:16] + ext
+                with open(os.path.join(os.path.dirname(OUT), saved), "wb") as out:
+                    out.write(data)
+                return {"saved_as": saved, "size": size, "sha256": digest, "ext": ext}
+            except Exception:
+                return None
 
         def _arm_sink_profile():
             sys.setprofile(_sink_profile)

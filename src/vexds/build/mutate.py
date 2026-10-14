@@ -71,8 +71,9 @@ class MutationResult:
     # Every non-app.py file this mutation rewrote, as {program-relative path:
     # content}. Generalizes the wrapper pair above (which is kept for the existing
     # callers) because `component_not_present` also rewrites the MANIFEST, and a
-    # CNP mutant staged without its manifest would be a no-op claim.
-    file_overrides: dict[str, str] = field(default_factory=dict)
+    # CNP mutant staged without its manifest would be a no-op claim. A VCCA
+    # mutant's shipped benign file (D6) is bytes.
+    file_overrides: dict[str, str | bytes] = field(default_factory=dict)
     # VCCA: the constants put in place of the attacker's input, each with the
     # argument it replaced and where the value came from (the parent's benign
     # run, `benign_sink_args`), so the mutant can be rebuilt and audited.
@@ -595,7 +596,8 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
                  alias_to_module: dict[str, str] | None = None,
                  var_to_class: dict[str, str] | None = None,
                  tainted_names: set[str] | None = None,
-                 sink_calls: list[dict] | None = None) -> None:
+                 sink_calls: list[dict] | None = None,
+                 sink_files: dict[str, bytes] | None = None) -> None:
         super().__init__()
         self.location = location
         self.alias_to_module = alias_to_module or {}
@@ -608,6 +610,10 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         # from it, or refuse.
         self.sink_calls = sink_calls
         self.benign_values: list[dict] = []
+        # D6: captured file bytes by their capture name, and the files this
+        # mutant ships beside app.py (name -> bytes).
+        self.sink_files = sink_files or {}
+        self.shipped: dict[str, bytes] = {}
 
     def _value(self, quals: set[str], position: int | None, keyword: str | None,
                default: cst.BaseExpression) -> cst.BaseExpression:
@@ -632,10 +638,23 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
             raise NotImplementedError(
                 f"vulnerable_code_cannot_be_controlled_by_adversary: the benign value of "
                 f"{which} is not a plain literal ({rec['repr'][:60]})")
-        if isinstance(value, (str, bytes)) and value[:1] in ("/", b"/"):
+        captured = rec.get("file") or {}
+        if captured.get("saved_as") in self.sink_files:
+            # D6: the sink took a file path. The mutant ships the file the parent's
+            # benign run passed, beside app.py, and the constant is its name (the
+            # app runs in its own directory). The request's bytes may still be
+            # written to a temp file; the sink never reads them.
+            shipped = f"vcca_benign_{captured['sha256'][:12]}{captured.get('ext', '')}"
+            self.shipped[shipped] = self.sink_files[captured["saved_as"]]
+            self.benign_values.append({
+                "argument": keyword or position, "value": repr(shipped), "call": call["qualname"],
+                "source": "parent benign run", "file_sha256": captured["sha256"],
+                "file_size": captured.get("size")})
+            return cst.SimpleString(repr(shipped))
+        if captured.get("too_big") or (isinstance(value, (str, bytes)) and value[:1] in ("/", b"/")):
             raise NotImplementedError(
-                "vulnerable_code_cannot_be_controlled_by_adversary: the sink takes a file path; "
-                "a benign file shipped with the mutant is needed (D6, not built yet)")
+                "vulnerable_code_cannot_be_controlled_by_adversary: the sink takes a file path "
+                "and the parent's benign run left no file to ship with the mutant (D6)")
         self.benign_values.append({"argument": keyword or position, "value": rec["repr"],
                                    "call": call["qualname"], "source": "parent benign run"})
         return cst.parse_expression(rec["repr"])
@@ -708,10 +727,12 @@ def _apply_constant_arg(source: str, location: VulnLocation,
     alias_map, var_map = _receiver_maps(tree)
     t = _ReplaceLocationArgsWithConstant(
         location, alias_map, var_map, tainted_names=_tainted_names(tree),
-        sink_calls=ctx.sink_calls if ctx is not None else None)
+        sink_calls=ctx.sink_calls if ctx is not None else None,
+        sink_files=ctx.sink_files if ctx is not None else None)
     new_tree = tree.visit(t)
     if ctx is not None:
         ctx.benign_values.extend(t.benign_values)
+        ctx.shipped.update(t.shipped)
     return new_tree.code, t.replacements
 
 
@@ -1149,17 +1170,23 @@ class MutationContext:
     # VCCA (D5): the sink calls the parent's benign run recorded
     # (`benign_sink_args`); None when the caller has none (direct callers).
     sink_calls: list[dict] | None = None
-    # Filled by the transformer: the benign constants it used.
+    # D6: the bytes of the files those calls took, by their capture name.
+    sink_files: dict[str, bytes] = field(default_factory=dict)
+    # Filled by the transformer: the benign constants it used, and the files the
+    # mutant ships beside app.py (name -> bytes).
     benign_values: list[dict] = field(default_factory=list)
+    shipped: dict[str, bytes] = field(default_factory=dict)
 
 
 def _ctx_for(seed: Seed, manifest: str | None = None,
-            sink_calls: list[dict] | None = None) -> MutationContext:
+            sink_calls: list[dict] | None = None,
+            sink_files: dict[str, bytes] | None = None) -> MutationContext:
     return MutationContext(
         cwes=tuple(seed.cve.cwe),
         library=_purl_project(seed.library.purl),
         manifest=manifest,
         sink_calls=sink_calls,
+        sink_files=dict(sink_files or {}),
     )
 
 
@@ -1244,7 +1271,8 @@ def _lookup_transform(seed: Seed, spec: MutationSpec):
 
 def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
                    manifest: str | None = None,
-                   sink_calls: list[dict] | None = None) -> MutationResult:
+                   sink_calls: list[dict] | None = None,
+                   sink_files: dict[str, bytes] | None = None) -> MutationResult:
     """Apply a status-changing transformation, dispatched by (category, j).
 
     Raises ValueError if the cell is implemented but the source does not
@@ -1257,10 +1285,11 @@ def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
     Omitting it for CNP is an error rather than a silent half-mutation.
 
     `sink_calls` is what the parent's benign run recorded at the sink
-    (`benign_sink_args`, D5); VCCA takes its constants from it.
+    (`benign_sink_args`, D5); VCCA takes its constants from it, and `sink_files`
+    holds the bytes of the files those calls took (D6), which a VCCA mutant ships.
     """
     fn = _lookup_transform(seed, spec)
-    ctx = _ctx_for(seed, manifest, sink_calls)
+    ctx = _ctx_for(seed, manifest, sink_calls, sink_files)
     new_source, n = _invoke(fn, source, seed.cve.location, ctx)
     if n == 0:
         raise ValueError(
@@ -1271,7 +1300,7 @@ def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
         description=spec.description,
         transformation_class="T_Delta",
         target_justification=spec.target_justification,
-        file_overrides=_manifest_override(spec, ctx),
+        file_overrides={**_manifest_override(spec, ctx), **ctx.shipped},
         benign_values=list(ctx.benign_values),
     )
 
@@ -1317,6 +1346,7 @@ def apply_mutation_transitive(
     wrapper_source: str, wrapper_rel_path: str,
     manifest: str | None = None,
     sink_calls: list[dict] | None = None,
+    sink_files: dict[str, bytes] | None = None,
 ) -> MutationResult:
     """Transitive analogue of `apply_mutation`: mutate the WRAPPER file M.
 
@@ -1328,7 +1358,7 @@ def apply_mutation_transitive(
     Raises the same ValueError/NotImplementedError as `apply_mutation`.
     """
     fn = _lookup_transform(seed, spec)
-    ctx = _ctx_for(seed, manifest, sink_calls)
+    ctx = _ctx_for(seed, manifest, sink_calls, sink_files)
     # Match only the direct sink inside M; reach_via is an app-side alias.
     wrapper_location = seed.cve.location.model_copy(update={"reach_via": []})
     new_wrapper, n = _invoke(fn, wrapper_source, wrapper_location, ctx)
@@ -1344,6 +1374,6 @@ def apply_mutation_transitive(
         target_justification=spec.target_justification,
         wrapper_rel_path=wrapper_rel_path,
         wrapper_new_source=new_wrapper,
-        file_overrides={wrapper_rel_path: new_wrapper, **_manifest_override(spec, ctx)},
+        file_overrides={wrapper_rel_path: new_wrapper, **_manifest_override(spec, ctx), **ctx.shipped},
         benign_values=list(ctx.benign_values),
     )

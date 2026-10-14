@@ -97,3 +97,48 @@ def test_parent_sink_calls_reads_the_measured_reading_only():
     assert parent_sink_calls(_verdict(SimpleNamespace(measured=True, evidence={"calls": calls}))) == calls
     assert parent_sink_calls(_verdict(SimpleNamespace(measured=False, evidence={}))) == []
     assert parent_sink_calls(_verdict(None)) == []
+
+
+# ---- D6: a sink that takes a file path ships the parent's benign file ----
+
+PKL = b"\x80\x04benign"
+SAVED = "_vexds_sink_0123456789abcdef.pkl"
+FILE_REC = {"saved_as": SAVED, "size": len(PKL), "sha256": "0123456789abcdef" + "0" * 48, "ext": ".pkl"}
+
+
+@pytest.mark.skipif(not PAPER.exists(), reason="paper10-direct is not in this checkout")
+def test_the_monai_paper_app_ships_the_parents_benign_file():
+    seed = load_seed(PAPER / "spec/seeds/monai_cve_2025_58757.yaml")
+    app = (PAPER / "monai-cve-2025-58757/synth/code/app.py").read_text()
+    spec = MutationSpec(id="vcca_file", description="a shipped benign file", target_justification=VCCA)
+    calls = [{"qualname": "algo_from_pickle",
+              "args": [_arg("pkl_filename", "'/tmp/tmpx1.pkl'") | {"file": FILE_REC}]}]
+    mut = apply_mutation(app, spec, seed, sink_calls=calls, sink_files={SAVED: PKL})
+    name = "vcca_benign_0123456789ab.pkl"
+    assert f"algo_from_pickle({name!r})" in mut.new_source
+    assert mut.file_overrides == {name: PKL}
+    assert mut.benign_values[0]["file_sha256"] == FILE_REC["sha256"]
+
+
+def test_a_path_sink_without_a_saved_file_refuses():
+    src = "import yaml\ndef h(path):\n    return yaml.load(path)\n"
+    calls = [{"qualname": "load", "args": [_arg("stream", "'/tmp/tmpx1.pkl'") | {"file": FILE_REC}]}]
+    with pytest.raises(NotImplementedError, match="no file to ship"):
+        _mutate(src, YAML, calls)
+
+
+def test_parent_sink_files_reads_the_saved_files(tmp_path):
+    from vexds.build.run import parent_sink_files
+    (tmp_path / SAVED).write_bytes(PKL)
+    calls = [{"qualname": "load", "args": [{"name": "p", "file": FILE_REC},
+                                           {"name": "q", "file": {"saved_as": "../escape.pkl"}},
+                                           {"name": "r", "file": {"saved_as": "_vexds_sink_gone.pkl"}}]}]
+    assert parent_sink_files(calls, tmp_path) == {SAVED: PKL}
+
+
+def test_progstore_archives_a_shipped_binary_file(tmp_path):
+    from vexds.store import progstore
+    seed = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+    pdir = progstore.materialize(tmp_path / "mut-vcca", source="print(1)\n", seed=seed,
+                                 extra_file_overrides={"vcca_benign_ab.pkl": PKL})
+    assert (progstore.code_dir(pdir) / "vcca_benign_ab.pkl").read_bytes() == PKL

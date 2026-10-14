@@ -80,7 +80,14 @@ sandbox (`--network none`).
       takes the `liveness` role (`registry.JUSTIFICATION_BENIGN_ROLES`): a harmless input that no
       longer reaches the sink rejects it (it would be VCNIEP). Unmeasured abstains, like every
       benign reading.
-- [ ] D6: the file content for path sinks (ply, monai, snorkel), shipped with the mutant.
+- [x] **Built 2026-10-14: D6, a sink that takes a file path.** In the benign run, an argument that is
+      the path of an existing file has its bytes saved beside the trace (`_vexds_sink_<hash>.<ext>`,
+      up to 1 MiB; the reading records only the name, size and hash). The VCCA mutant ships those
+      bytes beside app.py as `vcca_benign_<hash>.<ext>` and the constant is that name (the app runs in
+      its own directory); the request's bytes may still be written to a temp file, the sink never
+      reads them. Staged as bytes, removed after the mutant, archived with it and with its
+      obfuscations; `mutation.benign_values` records the file's hash. Not Docker-run on ply / monai /
+      snorkel yet (their recorded PoCs predate `--benign`).
 - [ ] (The original plan.) Capture the benign value at build time (D5 decided 2026-10-14: **a probe**). The coverage
       runner wraps the sink function during the parent's benign run and records the arguments it
       receives (literal-checkable repr). When an argument is a path to an existing file it also

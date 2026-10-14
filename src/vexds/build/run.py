@@ -248,6 +248,20 @@ def parent_sink_calls(v) -> list[dict]:
     return list(reading.evidence.get("calls") or [])
 
 
+def parent_sink_files(calls: list[dict], workdir: Path) -> dict[str, bytes]:
+    """D6: the bytes of the files the parent's benign-run sink calls took, which
+    the runner saved beside its trace under a name made from their hash. Read once,
+    right after the parent is admitted; a missing file is simply absent (VCCA then
+    refuses a path sink)."""
+    out: dict[str, bytes] = {}
+    for call in calls:
+        for arg in call.get("args") or []:
+            name = (arg.get("file") or {}).get("saved_as")
+            if name and "/" not in name and (workdir / name).is_file():
+                out[name] = (workdir / name).read_bytes()
+    return out
+
+
 def fixed_state(reading) -> str:
     """The fixed run's reading for the metrics: "clean" (no effect on the fixed
     version), "fires" (the parent is rejected), or "unavailable" (no reading)."""
@@ -467,7 +481,7 @@ def _synth_block(attempts: list[dict], synth, cost_in, cost_out) -> dict:
 def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                out_dir, synth, metrics_obfs, recorder=None, run_id=None,
                parent_program_id=None, wrapper_override=None,
-               parent_name: str = "synth") -> list[bool]:
+               parent_name: str = "synth", extra_overrides=None) -> list[bool]:
     # `parent_name` is the parent program's lineage folder; each obfuscation is
     # written to <out_dir>/<parent_name>.obf-<obfuscator id>/.
     # `wrapper_override` = (rel_path, content) of a transitive mutant's MUTATED
@@ -475,7 +489,10 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     # loop; we archive the same mutated M with each obfuscation program. The
     # mutated M is already staged in sandbox.workdir by the caller, so V_dyn/
     # V_stat/V_spec see it -- this only threads it into the on-disk archive.
-    obf_overrides = {wrapper_override[0]: wrapper_override[1]} if wrapper_override else None
+    # `extra_overrides`: every other file the mutant rewrote or ships (CNP's
+    # manifest, VCCA's benign file), archived with each obfuscation too.
+    obf_overrides = {**({wrapper_override[0]: wrapper_override[1]} if wrapper_override else {}),
+                     **(extra_overrides or {})} or None
     preserved = []
     expect_affected = status == VexStatus.affected
     # For a method-call sink (`receiver.method`, e.g. httpx `client.get`) keep the
@@ -868,6 +885,10 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             ("requirements.lock", _manifest_path.read_text())
             if _manifest_path.is_file() else None
         )
+        # What the admitted parent's benign run recorded at the sink (D5) and the
+        # files it took (D6): VCCA builds its constants from them.
+        sink_calls = parent_sink_calls(aff)
+        sink_files = parent_sink_files(sink_calls, sandbox.workdir)
         for spec in seed.mutations:
             entry = {"id": spec.id, "justification": spec.target_justification.value,
                      "applied": False, "admitted": False, "mutate_s": None,
@@ -878,12 +899,12 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     mut = apply_mutation_transitive(
                         seed, spec, synth.app_py, wrapper_pristine[1], wrapper_pristine[0],
                         manifest=manifest_pristine[1] if manifest_pristine else None,
-                        sink_calls=parent_sink_calls(aff))
+                        sink_calls=sink_calls, sink_files=sink_files)
                 else:
                     mut = apply_mutation(
                         synth.app_py, spec, seed,
                         manifest=manifest_pristine[1] if manifest_pristine else None,
-                        sink_calls=parent_sink_calls(aff))
+                        sink_calls=sink_calls, sink_files=sink_files)
                 entry["applied"] = True
                 entry["mutate_s"] = round(time.monotonic() - tm, 3)
             except (ValueError, NotImplementedError) as exc:
@@ -897,6 +918,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             # pristine in `finally` so it never leaks into the next mutation.
             wrapper_override = None
             mut_overrides = None
+            staged_new: list[Path] = []     # files the mutant adds (D6), removed after it
             if mut.wrapper_rel_path is not None:
                 wrapper_override = (mut.wrapper_rel_path, mut.wrapper_new_source)
             # `file_overrides` is the general form: the mutated wrapper M plus, for
@@ -907,7 +929,12 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 for rel, content in mut.file_overrides.items():
                     dst = sandbox.workdir / rel
                     dst.parent.mkdir(parents=True, exist_ok=True)
-                    dst.write_text(content)
+                    if not dst.exists():
+                        staged_new.append(dst)
+                    if isinstance(content, bytes):
+                        dst.write_bytes(content)
+                    else:
+                        dst.write_text(content)
             try:
                 tv = time.monotonic()
                 na = verify(sandbox, seed, mut.new_source, expect_affected=False,
@@ -948,8 +975,11 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                                VexStatus.not_affected, spec.target_justification,
                                out_dir, synth, m["obfuscations"],
                                recorder=recorder, run_id=run_id, parent_program_id=mut_pid,
-                               wrapper_override=wrapper_override, parent_name=mut_dir.name)
+                               wrapper_override=wrapper_override, parent_name=mut_dir.name,
+                               extra_overrides=mut_overrides)
             finally:
+                for added in staged_new:
+                    added.unlink(missing_ok=True)
                 # Restore pristine M (and the manifest, which a
                 # component_not_present mutant rewrites) for the next mutation.
                 if wrapper_pristine is not None:

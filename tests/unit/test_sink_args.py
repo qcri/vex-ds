@@ -133,3 +133,20 @@ def test_the_hook_is_armed_only_after_the_library_has_imported(tmp_path):
     app = "import slowlib\ndef main():\n    slowlib.load('after import')\nmain()\n"
     calls = _run(tmp_path, app, "load", pkg="slowlib")["sink_calls"]
     assert [c["args"][0]["repr"] for c in calls] == ["'after import'"]
+
+
+def test_a_path_argument_saves_the_file_beside_the_trace(tmp_path):
+    """D6: the file a path sink receives is saved under a name made from its hash,
+    and only that name, its size and hash go into the trace."""
+    data = b"\x80\x04benign pickle bytes"
+    app = ("import tempfile, os, fakelib\ndef main():\n"
+           "    fd, p = tempfile.mkstemp(suffix='.pkl')\n"
+           f"    os.write(fd, {data!r}); os.close(fd)\n"
+           "    fakelib.load(p)\n    fakelib.load('not a file')\nmain()\n")
+    calls = _run(tmp_path, app, "load")["sink_calls"]
+    f = calls[0]["args"][0]["file"]
+    import hashlib
+    assert f["sha256"] == hashlib.sha256(data).hexdigest() and f["size"] == len(data)
+    assert f["ext"] == ".pkl" and f["saved_as"] == f"_vexds_sink_{f['sha256'][:16]}.pkl"
+    assert (tmp_path / "work" / f["saved_as"]).read_bytes() == data
+    assert "file" not in calls[1]["args"][0]
