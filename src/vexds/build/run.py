@@ -56,7 +56,7 @@ from vexds.build.synth import SynthResult, TargetProvenance, safe_relpath, synth
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
 from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
 from vexds.verify.probes import (  # noqa: E402
-    ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE)
+    ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE, library_reach_missing)
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
 log = logging.getLogger("rq1")
@@ -1104,10 +1104,17 @@ def main(argv: list[str] | None = None) -> None:
 
     # Refuse up front rather than crash mid-run: a seed already built into this
     # --out keeps its folder and its DB rows.
-    taken = [load_seed(_seed_path(s)).seed_id for s in seeds]
-    taken = [s for s in taken if (args.out / s).exists()]
+    loaded = [load_seed(_seed_path(s)) for s in seeds]
+    taken = [s.seed_id for s in loaded if (args.out / s.seed_id).exists()]
     if taken:
         ap.error(f"already built into {args.out}: {', '.join(taken)}; use a fresh --out")
+    # library_reach is decisive unless the probe catalogue excepts the seed, so a
+    # seed that does not say where to look would have every affected run rejected.
+    unmeasurable = [f"{s.seed_id} (set {', '.join(missing)}, or list it under "
+                    "`exceptions: library_reach:` in resources/probes.yaml)"
+                    for s in loaded if (missing := library_reach_missing(s))]
+    if unmeasurable:
+        ap.error("cannot measure library reach for: " + "; ".join(unmeasurable))
 
     # One shared SQLite index for the whole run: seeds/runs/programs/verdicts/
     # samples land in <out>/vexds.db; each program's code and sample.json live

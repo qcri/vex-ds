@@ -66,29 +66,69 @@ def test_a_one_part_longer_or_malformed_fq_call_does_not_load(bad):
         VulnLocation(module="m", symbol=bad, fq_call=bad)
 
 
-# ---- P5: library reach is required by default, and must then be measurable ----
+# ---- library reach: decided by the probe menu, not by the seed (2026-10-14) ----
 
 def _vdyn(**kw):
     from vexds.spec.models import VDynSpec
     return VDynSpec(**kw)
 
 
-def test_reach_is_required_by_default_and_needs_a_file_and_a_function():
-    from pydantic import ValidationError as VE
-    with pytest.raises(VE, match="require_library_reach"):
-        _vdyn()                                            # required, nothing to measure
-    with pytest.raises(VE, match="require_library_reach"):
-        _vdyn(library_reach_file="yaml")                   # a file alone never reads "reached"
-    v = _vdyn(library_reach_file="yaml", library_reach_function="load")
-    assert v.require_library_reach is True
+def test_a_seed_without_reach_fields_still_loads():
+    """A harvester draft must load; it is `vexds build` that refuses it."""
+    v = _vdyn()
+    assert (v.library_reach_file, v.library_reach_function) == (None, None)
     assert (v.location_filename_substring, v.location_function_name) == ("app.py", "do_POST")
-    assert _vdyn(require_library_reach=False).require_library_reach is False
+
+
+def test_the_old_reach_flag_is_ignored_with_a_warning():
+    with pytest.warns(FutureWarning, match="require_library_reach is ignored"):
+        v = _vdyn(require_library_reach=False, library_reach_file="yaml")
+    assert not hasattr(v, "require_library_reach")
+    assert v.library_reach_file == "yaml"
 
 
 @pytest.mark.parametrize("path", SEED_FILES, ids=[p.name for p in SEED_FILES])
-def test_every_seed_states_its_reach_choice(path):
-    """No seed relies on the default flip silently: either it opts out, or it
-    names where to look (the 7 opt-outs were written explicitly)."""
+def test_every_seed_says_where_to_look_or_is_excepted(path):
+    """No seed we own carries the old flag, and every one can be built: it names
+    the reach file and function, or the catalogue excepts it (utcp-cli)."""
+    from vexds.spec.models import load_seed
+    from vexds.verify.probes import library_reach_missing
     v = yaml.safe_load(path.read_text())["verification"]["v_dyn"]
-    assert v.get("require_library_reach") is False or (
-        v.get("library_reach_file") and v.get("library_reach_function")), path.name
+    assert "require_library_reach" not in v, path.name
+    assert library_reach_missing(load_seed(path)) == [], path.name
+
+
+def _reachless_seed(tmp_path) -> Path:
+    doc = yaml.safe_load((REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml").read_text())
+    doc["seed_id"] = "reachless-cve-0000-0000"
+    for k in ("library_reach_file", "library_reach_function"):
+        doc["verification"]["v_dyn"].pop(k, None)
+    path = tmp_path / "reachless.yaml"
+    path.write_text(yaml.safe_dump(doc))
+    return path
+
+
+def test_build_refuses_a_seed_that_does_not_say_where_to_look(tmp_path, capsys):
+    from vexds.build import run
+    path = _reachless_seed(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        run.main(["--seeds", str(path), "--out", str(tmp_path / "out"), "--no-db"])
+    assert e.value.code == 2
+    err = capsys.readouterr().err
+    assert "reachless-cve-0000-0000" in err
+    assert "verification.v_dyn.library_reach_file" in err
+    assert "verification.v_dyn.library_reach_function" in err
+
+
+def test_a_seed_the_catalogue_excepts_needs_no_reach_fields(tmp_path, monkeypatch):
+    from vexds.spec.models import load_seed
+    from vexds.verify.probes import ROLE_SUPPORTING, library_reach_missing, probes_for, registry
+    seed = load_seed(_reachless_seed(tmp_path))
+    assert library_reach_missing(seed) == ["verification.v_dyn.library_reach_file",
+                                           "verification.v_dyn.library_reach_function"]
+    cat = dict(registry.load_catalogue())
+    cat["exceptions"] = {"library_reach": {seed.seed_id: "coverage cannot see it (test)"}}
+    monkeypatch.setattr(registry, "load_catalogue", lambda: cat)
+    assert library_reach_missing(seed) == []
+    lr = next(p for p in probes_for(seed) if p.name == "library_reach")
+    assert lr.role == ROLE_SUPPORTING

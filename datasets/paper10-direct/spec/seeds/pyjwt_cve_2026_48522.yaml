@@ -56,7 +56,8 @@ verification:
   v_dyn:
     location_filename_substring: "app.py"
     location_function_name: "do_POST"
-    require_library_reach: false   # explicit since the default became true (P5)
+    library_reach_file: "jwt"
+    library_reach_function: "fetch_data"
     side_effect_path: "/tmp/vexds_pwned"
     timeout_seconds: 10
     witness: ssrf_canary

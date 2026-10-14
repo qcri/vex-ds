@@ -98,15 +98,18 @@ def test_every_committed_seed_resolves_to_exactly_one_required_probe():
     assert seen >= 10, "no seeds found; the parity claim would be vacuous"
 
 
-def test_library_reach_is_decisive_only_when_the_seed_opts_in():
+def test_library_reach_is_decisive_unless_the_catalogue_excepts_the_seed():
+    excepted = (load_catalogue().get("exceptions") or {}).get("library_reach") or {}
     for path, seed in _seeds():
         lr = next(p for p in probes_for(seed) if p.name == "library_reach")
-        want = (
-            ROLE_ATTRIBUTION
-            if seed.verification.v_dyn.require_library_reach
-            else ROLE_SUPPORTING
-        )
+        want = ROLE_SUPPORTING if seed.seed_id in excepted else ROLE_ATTRIBUTION
         assert lr.role == want, path.name
+
+
+def test_every_reach_exception_names_a_reason():
+    excepted = (load_catalogue().get("exceptions") or {}).get("library_reach") or {}
+    for seed_id, reason in excepted.items():
+        assert isinstance(reason, str) and len(reason.split()) >= 5, seed_id
 
 
 def test_runnable_is_liveness_for_every_seed():

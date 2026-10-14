@@ -82,7 +82,6 @@ verification:
     witness: filesystem
     library_reach_file: "snorkel"
     library_reach_function: "load"
-    require_library_reach: true
   v_stat:
     # Bandit's B301 knows the stdlib primitive pickle.load, NOT the library-API
     # sink LabelModel.load; the faithful app never writes pickle.load itself, so

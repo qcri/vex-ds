@@ -55,7 +55,6 @@ verification:
     witness: filesystem
     library_reach_file: banks
     library_reach_function: text
-    require_library_reach: true
   v_stat:
     engine: codeql
     bandit_rule: B701

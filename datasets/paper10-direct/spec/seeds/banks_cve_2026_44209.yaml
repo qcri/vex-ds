@@ -87,7 +87,6 @@ verification:
     witness: filesystem
     library_reach_file: "banks"
     library_reach_function: "text"
-    require_library_reach: true
   v_stat:
     # Bandit's jinja2 rule (B701) fires on autoescape=False Environment
     # construction in the APP, but the faithful app never constructs a jinja2

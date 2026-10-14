@@ -5,7 +5,7 @@
 # path is handed to the app on argv: V_dyn writes the body to a temp file and
 # renders `argv_template: ["--config", "{payload_path}"]` into the app's sys.argv.
 # app.py opens sys.argv[2] and `yaml.load`s it, reaching PyYAML's own loader
-# (require_library_reach = true).
+# (the library_reach probe).
 seed_id: pyyaml-cli-file-cve-2020-14343
 language: python
 category: deserialization
@@ -61,7 +61,6 @@ verification:
     witness: filesystem
     library_reach_file: "yaml/__init__.py"
     library_reach_function: "load"
-    require_library_reach: true
   v_stat:
     bandit_rule: B506          # yaml.load without explicit Loader
   v_spec:

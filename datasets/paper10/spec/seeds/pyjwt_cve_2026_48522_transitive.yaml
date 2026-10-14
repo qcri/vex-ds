@@ -50,7 +50,6 @@ verification:
     canary_port: 9302
     library_reach_file: jwt
     library_reach_function: fetch_data
-    require_library_reach: true
   v_stat:
     engine: codeql
     bandit_rule: B310

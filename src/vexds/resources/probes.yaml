@@ -123,10 +123,13 @@ probes:
     description: >
       The CVE'd library's OWN vulnerable function executed, so the witnessed
       exploit went THROUGH the external dependency rather than through a sink
-      the app re-implemented locally. Recorded for every seed; decisive (on the
-      affected direction only) when the seed sets require_library_reach. Reports
-      measured=false when the seed declares no library_reach_file -- there,
-      "false" means "not measured", not "not reached".
+      the app re-implemented locally. Decisive (on the affected direction only)
+      for every seed, except the seeds listed under `exceptions: library_reach:`
+      below, where it is recorded only. The seed says where to look
+      (library_reach_file, library_reach_function); `vexds build` refuses a seed
+      that is not excepted and names neither. Reports measured=false when the
+      seed declares no library_reach_file -- there, "false" means "not
+      measured", not "not reached".
 
   poc_client:
     family: attribution
@@ -230,3 +233,18 @@ witness_supporting: {}
 # registry (registry.BENIGN_ROLES per direction, registry.FIXED_ROLES).
 benign_run: [benign_no_effect, benign_handled, benign_answer]
 fixed_run: [fixed_no_effect]
+
+# Seeds for which a probe that is normally decisive is recorded only, chosen by
+# hand: probe -> seed id -> why. The probe menu decides this, not the seed
+# (Jawed, 2026-10-14; the per-seed `require_library_reach` flag is gone). Keep
+# each reason specific enough that someone can tell when it no longer holds.
+exceptions:
+  library_reach:
+    utcp-cli-cve-2026-45369: >-
+      The injected command runs through asyncio.create_subprocess_exec, outside
+      utcp_cli's own code, and the built app never calls the library (#34). Remove
+      once #34 re-keys the sink to CliCommunicationProtocol.call_tool.
+    utcp-cli-cve-2026-45369-transitive: >-
+      The injected command runs through asyncio.create_subprocess_exec, outside
+      utcp_cli's own code, so the library's top module is the wrong place to
+      look; no reach file and function have been chosen yet (see #34).

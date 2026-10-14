@@ -170,7 +170,6 @@ def build(h: Harvest) -> dict:
                 "library_reach_function": (_auto(f"real in-library function for '{call}'",
                                                  h.library_reach_function) if top
                                            else NeedsHuman("the real in-library vulnerable function", None)),
-                "require_library_reach": True,
             },
             "v_stat": {"engine": h.vstat_engine, "bandit_rule": "B000", "mode": h.vstat_mode},
             "v_spec": {"affected_must_contain_call_to": fq},

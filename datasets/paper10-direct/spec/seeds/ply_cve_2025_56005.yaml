@@ -75,7 +75,6 @@ verification:
     witness: filesystem
     library_reach_file: "ply"
     library_reach_function: "yacc"
-    require_library_reach: true
   v_stat:
     engine: semgrep
     bandit_rule: B301

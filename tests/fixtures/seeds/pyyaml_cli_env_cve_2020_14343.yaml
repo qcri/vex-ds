@@ -42,7 +42,6 @@ verification:
     # (yaml/__init__.py), not an app-local reimplementation.
     library_reach_file: "yaml/__init__.py"
     library_reach_function: "load"
-    require_library_reach: true
   v_stat:
     bandit_rule: B506          # yaml.load without explicit Loader
   v_spec:

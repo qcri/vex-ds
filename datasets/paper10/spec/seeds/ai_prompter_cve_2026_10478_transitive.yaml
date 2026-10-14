@@ -53,7 +53,6 @@ verification:
     witness: filesystem
     library_reach_file: ai_prompter
     library_reach_function: render
-    require_library_reach: true
   v_stat:
     engine: codeql
     bandit_rule: B701

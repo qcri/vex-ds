@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -245,42 +246,35 @@ class VDynSpec(BaseModel):
     # The old per-seed `side_effect_path` and `canary_port` keys are ignored when
     # a seed file still carries them.
     witness: Literal["filesystem", "ssrf_canary"] = "filesystem"
-    # measurement-only (library reachability diagnostic): identify the CVE'd
-    # package's OWN vulnerable code so V_dyn can report whether the run actually
-    # executed it (vs. the app re-implementing the sink locally). Both None (the
-    # default) => the runner skips the checks and reports
-    # library_file_reached / library_function_reached = False. These fields DO
-    # NOT influence the admission verdict; they are diagnostics only.
+    # Where the CVE'd package's OWN vulnerable code is, so V_dyn can tell whether
+    # the run executed it (vs. the app re-implementing the sink locally): the
+    # `library_reach` probe. That probe is decisive for the affected direction of
+    # every seed except those the probe catalogue lists under
+    # `exceptions: library_reach:` (resources/probes.yaml), which keep it recorded
+    # only. The probe menu decides, not the seed (Jawed, 2026-10-14).
     #   library_reach_file:     path substring identifying the package source
-    #                           (e.g. "docling_core", "yaml", "utcp_cli").
+    #                           (e.g. "docling_core", "yaml/__init__.py").
     #   library_reach_function: the real in-library vulnerable function name
     #                           inside that file (e.g. "load_from_yaml").
+    # A seed may load without them (a harvester draft must load), but
+    # `vexds build` refuses a seed that needs them and names neither
+    # (`registry.library_reach_missing`): every affected run would read "not
+    # reached" and be rejected.
     library_reach_file: str | None = None
     library_reach_function: str | None = None
-    # V_dyn admission GATE (paper §2.4 exploitability, faithful construction).
-    # True (the default since P5 of the alignment review) => the affected sample
-    # is only admitted when the side-effect fired AND
-    # the run actually drove the CVE'd library's own vulnerable function
-    # (library_function_reached), i.e. the vulnerable code lived in the external
-    # dependency and reached P transitively -- NOT re-implemented in app.py.
-    # This is what turns a "mirror app" measurement into a paper-faithful witness.
-    # It does NOT affect the not_affected verdict: a not_affected mutant is
-    # allowed (indeed expected) to break the library path, so it must not be
-    # required to reach the library. See v_dyn() for the gating.
-    # False => the affected verdict is the effect alone and library_reach_* stay
-    # diagnostics; a seed opts out explicitly (pyyaml, pyjwt, utcp-cli today).
-    # A seed that requires reach must say where to look, or every affected run
-    # would read "not reached" and be rejected: checked at load.
-    require_library_reach: bool = True
 
-    @model_validator(mode="after")
-    def _reach_is_measurable(self):
-        if self.require_library_reach and not (
-                self.library_reach_file and self.library_reach_function):
-            raise ValueError(
-                "require_library_reach needs library_reach_file and "
-                "library_reach_function; set them, or set require_library_reach: false")
-        return self
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_reach_flag(cls, data):
+        # The per-seed `require_library_reach` flag is gone: old seed files and
+        # recorded seed.json files that still carry it load, the flag ignored.
+        if isinstance(data, dict) and "require_library_reach" in data:
+            data = {k: v for k, v in data.items() if k != "require_library_reach"}
+            warnings.warn(
+                "verification.v_dyn.require_library_reach is ignored: the probe "
+                "catalogue decides (resources/probes.yaml `exceptions:`)",
+                FutureWarning, stacklevel=2)
+        return data
 
 
 class VStatSpec(BaseModel):

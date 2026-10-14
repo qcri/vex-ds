@@ -52,7 +52,6 @@ verification:
     witness: filesystem
     library_reach_file: snorkel
     library_reach_function: load
-    require_library_reach: true
   v_stat:
     engine: codeql
     bandit_rule: B301

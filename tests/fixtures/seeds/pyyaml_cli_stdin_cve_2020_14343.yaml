@@ -3,7 +3,7 @@
 # docs/vdyn-transport-matrix.md). Same CVE and library as the HTTP pyyaml seed
 # (CVE-2020-14343, PyYAML 5.3.1), but the attacker payload is delivered to the
 # app over STDIN instead of an HTTP POST: app.py does `yaml.load(sys.stdin.read())`.
-# It reaches the library's OWN yaml.load (require_library_reach = true), proving
+# It reaches the library's OWN yaml.load (the library_reach probe), proving
 # the exploit went THROUGH PyYAML rather than a locally re-implemented sink.
 seed_id: pyyaml-cli-stdin-cve-2020-14343
 language: python
@@ -57,7 +57,6 @@ verification:
     # (yaml/__init__.py), not an app-local reimplementation.
     library_reach_file: "yaml/__init__.py"
     library_reach_function: "load"
-    require_library_reach: true
   v_stat:
     bandit_rule: B506          # yaml.load without explicit Loader
   v_spec:

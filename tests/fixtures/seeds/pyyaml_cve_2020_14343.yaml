@@ -50,7 +50,8 @@ verification:
   v_dyn:
     location_filename_substring: "yaml/__init__.py"
     location_function_name: "load"
-    require_library_reach: false   # explicit since the default became true (P5)
+    library_reach_file: "yaml/__init__.py"
+    library_reach_function: "load"
     side_effect_path: "/tmp/vexds_pwned"
     timeout_seconds: 10
   v_stat:

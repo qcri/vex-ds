@@ -70,7 +70,6 @@ verification:
     witness: filesystem
     library_reach_file: "terminal_controller"
     library_reach_function: "execute_command"
-    require_library_reach: true
   v_stat:
     # Bandit has no rule for the library-API sink execute_command (and B602 does
     # not fire on the async create_subprocess_shell it wraps), so use Semgrep

@@ -96,7 +96,6 @@ verification:
     witness: filesystem
     library_reach_file: "giskard"
     library_reach_function: "chat"
-    require_library_reach: true
   v_stat:
     engine: semgrep
     bandit_rule: B701

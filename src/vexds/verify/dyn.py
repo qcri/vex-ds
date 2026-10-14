@@ -260,7 +260,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
     # Emit the trace. CRITICAL: a synthesized app that calls serve_forever()
     # never returns, so it is killed by V_dyn's teardown -- if we only wrote the
     # trace after runpy() returns, a server app's coverage (esp. library-reach)
-    # would NEVER be recorded and require_library_reach would false-reject a
+    # would NEVER be recorded and the library_reach probe would false-reject a
     # genuinely faithful sample. So we also emit from a SIGTERM handler (V_dyn
     # sends SIGTERM first, with a grace period, before SIGKILL). _emit is
     # idempotent so the finally + the signal path can't double-write.
@@ -312,8 +312,8 @@ _COVERAGE_RUNNER = textwrap.dedent(
         # an app whose main ran (even one the exploit later crashes) satisfies the
         # second disjunct and stays runnable regardless of exit code.
         app_started = bool(_completed[0] or reached)
-        # library reachability (gates the affected verdict when the seed sets
-        # require_library_reach): did the CVE'd library's own vulnerable function
+        # library reachability (gates the affected verdict unless the probe
+        # catalogue excepts the seed): did the CVE'd library's own vulnerable function
         # actually execute, vs. the app re-implementing the sink locally?
         library_file_reached = False
         library_function_reached = False

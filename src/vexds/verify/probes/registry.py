@@ -26,9 +26,10 @@ the selection is DERIVED from the field that already encodes it:
     verification.v_dyn.witness: filesystem   -> fs_region         (required)
                                              -> fs_marker         (supporting)
     verification.v_dyn.witness: ssrf_canary  -> ssrf_canary_hit   (required)
-    verification.v_dyn.require_library_reach -> library_reach     (attribution)
+    always                                   -> library_reach     (attribution)
+      unless the seed is listed in the catalogue's
+      `exceptions: library_reach:`           -> library_reach     (supporting)
     always                                   -> runnable          (liveness)
-                                             -> library_reach     (supporting)
 
 The filesystem row changed on 2026-09-30 (wiki/decisions/2026-09-30-synth-
 targets.md, decision 5): the required check is now a dedicated watched
@@ -92,6 +93,9 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
 #: still fires is rejected with its whole lineage); unmeasured = recorded only.
 FIXED_PROBE = "fixed_no_effect"
 FIXED_ROLES: dict[str, str] = {FIXED_PROBE: ROLE_ATTRIBUTION}
+
+#: The attribution probe that the catalogue's `exceptions:` can turn off per seed.
+LIBRARY_REACH_PROBE = "library_reach"
 
 #: The probe that proves the PoC's input reached the app (PR #33 review). A liveness
 #: probe: the not_affected verdict needs it. It is NOT part of `VDynResult.runnable`.
@@ -161,12 +165,13 @@ def _select(seed) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = [(witness_probe, ROLE_REQUIRED)]
     for name in (load_catalogue().get("witness_supporting") or {}).get(spec.witness, []):
         out.append((name, ROLE_SUPPORTING))
-    # library_reach is always recorded; it only becomes decisive (and only for
-    # the affected direction) when the seed opts in. A not_affected mutant is
-    # EXPECTED to break the library path, so it must never be required there.
+    # library_reach is decisive on the affected direction for every seed but the
+    # catalogue's hand-picked exceptions, which keep it recorded only. A
+    # not_affected mutant is EXPECTED to break the library path, and attribution
+    # is never read on that direction.
     out.append((
-        "library_reach",
-        ROLE_ATTRIBUTION if spec.require_library_reach else ROLE_SUPPORTING,
+        LIBRARY_REACH_PROBE,
+        ROLE_SUPPORTING if library_reach_exception(seed.seed_id) else ROLE_ATTRIBUTION,
     ))
     out.append(("runnable", ROLE_LIVENESS))
     # The attack must have reached the app, or "no effect" on a not_affected
@@ -180,6 +185,31 @@ def _select(seed) -> list[tuple[str, str]]:
     # supporting probes never decide, so admissions cannot move.
     out.append(("app_audit", ROLE_SUPPORTING))
     return out
+
+
+def library_reach_exception(seed_id: str) -> str | None:
+    """Why this seed keeps `library_reach` recorded only, or None. The catalogue's
+    `exceptions: library_reach:` maps seed id -> reason, chosen by hand for a
+    seed whose library path coverage cannot see (a sink run in a worker process,
+    for instance)."""
+    excepted = ((load_catalogue().get("exceptions") or {}).get(LIBRARY_REACH_PROBE) or {})
+    if not isinstance(excepted, dict):
+        raise ProbeCatalogueError(
+            f"`exceptions: {LIBRARY_REACH_PROBE}:` in {CATALOGUE_FILE} must map seed id -> reason")
+    reason = excepted.get(seed_id)
+    return str(reason) if reason else None
+
+
+def library_reach_missing(seed) -> list[str]:
+    """The reach fields a seed must still fill before it can be built: empty when
+    the seed names both, or when the catalogue excepts it. A seed without them
+    loads (a harvester draft must), but its every affected run would read "not
+    reached", so `vexds build` refuses it up front."""
+    if library_reach_exception(seed.seed_id):
+        return []
+    spec = seed.verification.v_dyn
+    return [f"verification.v_dyn.{f}" for f in ("library_reach_file", "library_reach_function")
+            if not getattr(spec, f)]
 
 
 def effect_for(seed) -> str:

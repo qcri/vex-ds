@@ -71,7 +71,6 @@ verification:
     witness: filesystem
     library_reach_file: "monai"
     library_reach_function: "algo_from_pickle"
-    require_library_reach: true
   v_stat:
     engine: semgrep
     bandit_rule: B301

@@ -191,7 +191,7 @@ def test_transitive_banks_fixture_is_admitted_through_the_real_gate():
         app_py = (sb.workdir / "app.py").read_text()
         res = verify(sb, seed, app_py, expect_affected=True)
     assert res.v_dyn.side_effect_observed, res.v_dyn.detail
-    # banks sets require_library_reach, so the exploit must provably have run
+    # library_reach is decisive for banks, so the exploit must provably have run
     # inside V_dyn's traced process.
     assert res.v_dyn.library_function_reached, res.v_dyn.detail
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)

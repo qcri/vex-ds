@@ -52,7 +52,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #:                must have gone through the real library, not a locally
 #:                re-implemented sink. Deliberately NOT applied to
 #:                `not_affected`, where a mutant is expected to break the
-#:                library path (see VDynSpec.require_library_reach).
+#:                library path (see the `library_reach` probe in probes.yaml).
 #:   liveness     A precondition on the NOT_AFFECTED direction only: a program
 #:                that never ran must not pass as not_affected, or "did not
 #:                exploit" is silently conflated with "did not run".
