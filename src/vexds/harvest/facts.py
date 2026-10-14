@@ -202,11 +202,12 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
     slow, and the LLM steps need credentials."""
     resolve = resolve or judge
     from . import fixcommit
-    fixcommit.BYPASS_CACHE = not use_cache
+    from . import resolve as _resolve
+    fixcommit.BYPASS_CACHE = _resolve.BYPASS_CACHE = not use_cache
     try:
         return _harvest(vuln_id, use_cache, resolve, judge, safe_alt)
     finally:
-        fixcommit.BYPASS_CACHE = False
+        fixcommit.BYPASS_CACHE = _resolve.BYPASS_CACHE = False
 
 
 def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,

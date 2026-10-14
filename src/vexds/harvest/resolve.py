@@ -435,6 +435,11 @@ def _check_shape(probe: str, result) -> None:
                 bad("a parameter is malformed")
 
 
+# Set by `harvest(use_cache=False)` (`--no-cache`) for the length of one harvest:
+# probe results are recomputed (and rewritten) instead of read (#32 review).
+BYPASS_CACHE = False
+
+
 def _cache_file(purl: str, version: str, probe: str, script: str, args: tuple[str, ...]) -> Path:
     env = f"{_dist(purl).lower()}-{version}-py{effective_pyver(None)}".replace("/", "_")
     # The probe script is part of the key: fixing a probe must not keep old answers.
@@ -447,7 +452,7 @@ def _probe(purl: str, version: str, probe: str, script: str, *args: str, timeout
     """One probe's JSON result, from the cache or a container run (then cached).
     A result that is not of the expected `shape` (dict, or list) is an error."""
     cf = _cache_file(purl, version, probe, script, args)
-    if cf.exists():
+    if not BYPASS_CACHE and cf.exists():
         try:
             cached = json.loads(cf.read_text())
             _check_shape(probe, cached)
