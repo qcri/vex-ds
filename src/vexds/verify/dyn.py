@@ -867,6 +867,7 @@ def v_dyn(
     benign: bool = False,
     followup: list[Probe] | None = None,
     expected_answer: str | None = None,
+    checks_mutant: bool = False,
 ) -> VDynResult:
     """One launch-deliver-observe-judge pass. `benign=True` runs the PoC with
     `--benign` (the benign run, see `v_dyn_baselined`); the verdict it returns is
@@ -917,6 +918,7 @@ def v_dyn(
         benign=benign,
         expect_reached=expect_reached,
         expected_answer=expected_answer,
+        checks_mutant=checks_mutant,
     )
     for p in probes:
         try:
@@ -1253,7 +1255,8 @@ def _benign_run(
     kept = _set_aside(sandbox, _AUDIT_RECORDS)
     try:
         run = v_dyn(sandbox, seed, expect_reached=False, benign=True,
-                    followup=probes, expected_answer=expected_answer)
+                    followup=probes, expected_answer=expected_answer,
+                    checks_mutant=not expect_affected)
     except Exception as exc:  # noqa: BLE001 - the benign run must never take the oracle down
         return unmeasured(f"benign run failed: {type(exc).__name__}")
     finally:
