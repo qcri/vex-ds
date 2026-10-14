@@ -70,11 +70,18 @@ def main() -> None:
 
 # ---- P11: a template change must come with a version bump --------------------
 
-#: Fixed fixture seeds whose rendering stands for each target's TEMPLATE: an http
-#: client and a stdin payload builder (the two PoC roles). Their rendered text
-#: changes when build/prompt.py changes, and not when other seeds are edited.
+#: Fixed fixture seeds whose rendering stands for each target's TEMPLATE, one per
+#: branch the builder takes: an http client, a transitive seed (the TOPOLOGY
+#: block), and a payload builder for each CLI interface (stdin, argv, env, file).
+#: Their rendered text changes when build/prompt.py changes, and not when other
+#: seeds are edited. (Two direct seeds only until the #42 review: a TOPOLOGY or
+#: argv/env wording change moved 14 rendered prompts and neither fingerprint.)
 FINGERPRINT_SEEDS = ("tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml",
-                     "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml")
+                     "tests/fixtures/seeds/pyyaml_cve_2020_14343_transitive.yaml",
+                     "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml",
+                     "tests/fixtures/seeds/pyyaml_cli_argv_cve_2020_14343.yaml",
+                     "tests/fixtures/seeds/pyyaml_cli_env_cve_2020_14343.yaml",
+                     "tests/fixtures/seeds/pyyaml_cli_file_cve_2020_14343.yaml")
 VERSIONS = OUT / "VERSIONS.json"
 
 
