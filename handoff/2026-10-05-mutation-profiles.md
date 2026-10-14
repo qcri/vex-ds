@@ -186,3 +186,17 @@ Next:
 
 Gotcha: when resolving rebase conflicts, do not keep both sides blindly. Today that duplicated a
 gap block and a `def` line and restored a removed log entry. Check each block.
+
+## Update, 2026-10-14
+
+- Merged: #40 (`1c48517`), #29 (`4de1657`, with `safe_alt` through `_harvest` and `gather_fix`
+  tracked before the disposition). #39 was merged on 10-13.
+- #26 rebased on main after #29 and fixed (restored log entry removed, empty PoC paragraph,
+  decision 2 wording, ply v2 `exploit:` block); pushed `a5ab7c0`, reply posted. Waiting for Jawed.
+- #41 rebased on main and fixed per Jawed's review: swap and `drop_component` retired (no VCNP/CNP
+  samples until strip and the image transformer exist); IMAE reason; template-injection seeds on
+  `unsafe_parser`; stricter file checks; `form`/`mutation_profile` checked at seed load;
+  definitions page aligned with `claude/mutation-transforms`; `cli._run_pipeline` now skips a
+  refused mutation. Offline 934, `make test-slow` 959 passed, 1 skipped. Waiting for Jawed.
+- Next: merge #26 and #41 when approved; then the follow-ups listed in the 10-13 update; then the
+  transitive-discovery pilot.
