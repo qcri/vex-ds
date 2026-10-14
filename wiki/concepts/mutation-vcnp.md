@@ -95,21 +95,49 @@ T6 an in-range release without the code: only utcp-cli 1.0.0-1.0.2, with a diffe
 - [ ] Docker-verify ply first (fires on the parent, stops on the mutant, benign works).
 - [ ] pyyaml and monai after #34.
 
-## How the strip is made (D9, explained 2026-10-14; sub-decisions open)
-1. **A strip spec** names what to remove from the installed library: the file, the defs to delete, the
-   branches to replace, and the names that must then be absent. ply 3.11 / CVE-2025-56005: remove
-   `LRTable.read_pickle`; in `yacc()`, replace the `if picklefile:` branch by
-   `read_signature = lr.read_table(tabmodule)`; `read_pickle` and `pickle.load` must be absent. The
-   app still passes `picklefile=` and keeps working.
-2. **A second image** (D8, on `claude/code-pass`, as `gate.fixed_run`): the per-CVE image plus one layer
-   that applies the spec as an AST edit to site-packages and imports the library.
-3. **Evidence:** version unchanged; the absent names checked in the installed file (V_spec); exploit
-   run: no effect; benign run: the parent's answer; the library still imports.
-4. **The sample keeps** the spec, the diff and the hash of the modified file.
+## How the strip is made, end to end (D9, 2026-10-14)
+VCNP has one form now, the strip (the swap is retired; T2-T6 were dropped 2026-10-12). The app is the
+parent's, byte for byte: SYNTH writes only the parent, and the mutant still calls `fq_call`
+(`yacc.yacc(picklefile=...)`). Only the installed library changes.
+
+```
+1. PARENT (as today): SYNTH app.py + poc.py -> admitted -> benign run -> fixed run
+2. MODIFIED LIBRARY: a container of the per-CVE image runs `python -m vexds.build.strip <spec>`:
+   reads the INSTALLED file (site-packages/ply/yacc.py), applies the spec as an AST edit,
+   writes the new file + the diff + sha256 before/after to a mounted folder
+3. MUTANT IMAGE: FROM <per-CVE image>; COPY the new file over the installed one;
+   RUN import the library + check the spec's names are absent. Tag = per-CVE tag + spec hash (cached)
+4. VERIFY (app unchanged) inside a container of THAT image:
+   V_spec: reads the installed file -> the spec's names absent, version unchanged
+   V_stat: CodeQL over the app AND the installed library -> no path to the removed code
+   V_dyn : exploit run -> no effect; benign run -> the parent's answer; library reach -> the sink ran
+5. STORE in mut-vcnp_strip/: code/app.py (the parent's), library/<file> (modified),
+   library/strip.diff, library/strip-spec.yaml; sample.json `library_patch` {spec, file,
+   sha256 before/after, image tag}; shared/requirements.lock still pins the vulnerable version
+```
+The verifier is told by the mutation result's `library_patch`: `gate.verify` runs in the mutant image
+(the "other image" machinery of `gate.fixed_run`), and V_spec / V_stat get the patched file's path.
+`harness.json` keeps the patch so `vexds replay` rebuilds the image.
+
+**Decided (Jawed, 2026-10-14):**
+- D8: built on `claude/code-pass`.
+- **V_spec reads the modified library**, not the app (today's VCNP branch, `verify/spec.py:687-713`,
+  reads the app and expects the call or its `picklefile=` gone, so it would reject a correct strip
+  mutant).
+- **V_stat (b): CodeQL over the app and the installed library.** An app-level analyser (or an SBOM
+  tool) still sees `yacc.yacc(picklefile=...)` and says affected; that is why these samples matter.
+- **Functionality is tested per seed:** the benign answer must equal the parent's (decisive for
+  strip mutants, since the app is unchanged), plus a small library smoke test from the spec (ply:
+  build a parser for a tiny grammar and parse one line); the result is recorded per seed.
+
+Example spec (ply 3.11, CVE-2025-56005): remove `LRTable.read_pickle`; in `yacc()`, replace the
+`if picklefile:` branch by `read_signature = lr.read_table(tabmodule)`; `read_pickle` and
+`pickle.load` must be absent. ply then builds its tables from the grammar, its normal path.
 
 Open: D9a who writes the spec (**by hand now**, derived from fix diff ∩ exploit coverage later) ·
-D9b where it lives (**`resources/strip/<lib>-<version>-<CVE>.yaml`**, or the seed's mutation entry) ·
-D9c what the sample keeps (**spec + diff + hash**) · D9d seeds (**ply now**, PyYAML after #34).
+D9b where it lives (**`resources/strip/<lib>-<version>-<CVE>.yaml`**) · D9c what the sample keeps
+(**spec + diff + hash**, as above) · D9d seeds (**ply now**, PyYAML after #34) · the order (VCCA
+probe first, then the strip).
 
 ## See also
 - [[mutations]] - shared rules and the summary tables

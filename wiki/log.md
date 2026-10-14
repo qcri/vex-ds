@@ -204,3 +204,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-14] decision | mutations: D8 on the code pass; how the VCNP strip is made | claude
 - D8 = (a): CNP/VCNP per-mutant images on `claude/code-pass`, like the fixed run. `mutation-vcnp` gains "How the strip is made" (spec, second image, evidence, what the sample keeps; ply example) with D9a-d open.
+
+## [2026-10-14] decision | VCNP strip: V_spec and V_stat read the modified library; the end-to-end flow | claude
+- Jawed: V_spec checks the installed (modified) library, not the app; V_stat (b) runs CodeQL over the app and the installed library; functionality is tested per seed (benign answer = the parent's, decisive for strip; a library smoke test). `mutation-vcnp` "How the strip is made, end to end": spec -> patched file from the installed copy -> mutant image -> verify in that image -> what the sample stores. D9a-d and the order still open.
