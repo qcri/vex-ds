@@ -14,9 +14,19 @@ page: [[mutation-cnp]], [[mutation-vcnp]], [[mutation-vcniep]], [[mutation-vcca]
 The meaning of each justification is Cathrine's definitions page,
 [[2026-10-11-justification-definitions]] (on `claude/mutation-profiles`), agreed on issue #16.
 
-Status: **design agreed with Jawed on 2026-10-12, nothing built yet.** The chosen forms replace
-today's transformers (`build/mutate.py` `_apply_*`); the discussion is on #16 (six replies posted
-2026-10-12, starting https://github.com/qcri/vex-ds/issues/16#issuecomment-6121510231).
+## Current state (2026-10-14 evening)
+| Mutation | Status | Page |
+|---|---|---|
+| CNP | Agreed: uninstall from the image, keep in the manifest. Not built | [[mutation-cnp]] |
+| VCNP | **Changed 2026-10-14: the CVE's fix applied to the installed library** (or an LLM-written fix), version unchanged; replaces the hand-written strip. Not built: two questions open on #16 | [[mutation-vcnp]] |
+| VCNIEP | Dead guard **built**; the benign check that rejects a broken one is in PR #42. Dead function deferred | [[mutation-vcniep]] |
+| VCCA | **Built**: the constant is the value the parent's harmless request delivered to the sink (probe `benign_sink_args`), and the sink must still run. File-path sinks (D6) not built | [[mutation-vcca]] |
+| IMAE | **Open on #16**: a one-value allowlist overlaps VCCA. Nothing built | [[mutation-imae]] |
+
+Open on #16, for Mohannad: a library fix that only adds a check (VCNP or no sample); how to check
+an LLM-written fix; what IMAE's check is. The discussion: #16 (replies from 2026-10-12, starting
+https://github.com/qcri/vex-ds/issues/16#issuecomment-6121510231). Tables 0 and 1 below show the
+current plan; Table 2 and the strip notes are history.
 
 ## Rules for every mutation
 
@@ -42,7 +52,7 @@ today's transformers (`build/mutate.py` `_apply_*`); the discussion is on #16 (s
 1. Fix the transformers to the forms on the five pages.
 2. Make the benign-response check decisive for not_affected (rule 2).
 3. Pass the fixed-version gate (#34): rebuild pyyaml, pyjwt, utcp-cli; re-key monai or change its sink.
-4. Relabel and add the library-level forms (VCNP strip, CNP image).
+4. Relabel and add the library-level forms (VCNP patch, CNP image).
 
 ## Who does what
 - **Cathrine (profile file):** the CWE -> profile mapping in `resources/mutation_profiles.yaml`,
@@ -51,26 +61,26 @@ today's transformers (`build/mutate.py` `_apply_*`); the discussion is on #16 (s
 - **Benign values (VCCA constant, IMAE allowlist):** taken at build time from the parent's benign
   request, not from seed fields (agreed on #16, 2026-10-13).
 - **Us (mutator, images, verifier):** the transformers, the per-mutant images (CNP, VCNP), the
-  checks in V_spec / V_dyn, the strip-target search for VCNP.
+  checks in V_spec / V_dyn, the VCNP patch flow.
 - `build/mutate.py`'s registry and the profile file are Cathrine's until her profiles PR merges.
 
 ## Table 0: the mutation per profile (forms chosen 2026-10-12)
 
 | Profile | Paper seeds | CNP | VCNP | VCNIEP | VCCA | IMAE |
 |---|---|---|---|---|---|---|
-| `sanitizable_input` | terminal-controller, utcp-cli, pyjwt | uninstall from the image, keep in the manifest | strip | dead guard or dead function | constant from the benign request | allowlist check from the benign request |
-| `unsafe_parser` | banks, giskard-agents, ai-prompter, monai, ply, snorkel, pyyaml | uninstall from the image, keep in the manifest | strip | dead guard or dead function | constant from the benign request, or a shipped file | none for now |
+| `sanitizable_input` | terminal-controller, utcp-cli, pyjwt | uninstall from the image, keep in the manifest | the CVE's fix in the installed library (open: a fix that only adds a check) | dead guard or dead function | constant from the benign request | open (#16): an allowlist overlaps VCCA |
+| `unsafe_parser` | banks, giskard-agents, ai-prompter, monai, ply, snorkel, pyyaml | uninstall from the image, keep in the manifest | the CVE's fix in the installed library, or an LLM-written fix | dead guard or dead function | constant from the benign request, or a shipped file | none for now |
 
 - **CNP:** the library stays in `requirements.txt` and the lock, is removed from the image; the app
   guards its import ([[mutation-cnp]]).
-- **VCNP:** the vulnerable code is stripped from the installed library, version unchanged
-  ([[mutation-vcnp]]).
+- **VCNP:** the CVE's fix (checked by an LLM), or an LLM-written fix when there is none, applied to
+  the installed library, version unchanged ([[mutation-vcnp]]).
 - **VCNIEP:** the call sits under `if False:` (names bound in `else`), or in a function nothing calls
   ([[mutation-vcniep]]).
 - **VCCA:** the value of the parent's benign request, as a literal; a shipped file when the sink takes a
   path ([[mutation-vcca]]).
-- **IMAE:** a check before the call, its pattern from the CWE, its values from the parent's benign
-  request ([[mutation-imae]]).
+- **IMAE:** open: the plan was a check before the call allowing only the parent's benign value,
+  which overlaps VCCA ([[mutation-imae]]).
 
 ## Table 1: which form works for which paper seed
 ✓ expected to work · ◐ after the parent is fixed (#34) · ✗ not possible (reason on the page) ·
@@ -79,23 +89,23 @@ library releases (2026-10-12), see each page. **By rule 1, every mutant of pyyam
 utcp-cli waits for its parent fix (#34);** the cells say whether the form works once the parent tests
 its CVE (◐ marks where the fix itself is what makes the form possible).
 
-| Seed (CWE) | CNP | VCNP strip | VCNIEP dead guard | VCNIEP dead function | VCCA | IMAE |
+| Seed (CWE) | CNP | VCNP (patch) | VCNIEP dead guard | VCNIEP dead function | VCCA | IMAE (open) |
 |---|---|---|---|---|---|---|
-| pyyaml (502) | ✓ | ◐ parent on FullLoader | ✓ | ✓ | ✓ constant | ✗ (YAML pre-check: to test) |
-| ply (502) | ✓ | ✓ | ✓ | ✓ | ✓ shipped file | ✗ |
-| monai (502) | ✓ | ◐ sink -> `pickle_operations` | ✓ | ✓ | ✓ shipped file | ✗ |
-| snorkel (502) | ✓ | ✗ removes the feature | ✓ | ✓ | ✓ shipped file | ✗ |
-| banks (1336) | ✓ | ✗ fix replaces code | ✓ | ✓ | ✓ constant | ✗ |
-| giskard-agents (1336) | ✓ | ✗ fix replaces code | ✓ | ✓ | ✓ constant | ✗ |
-| ai-prompter (1336) | ✓ | ✗ fix replaces code | ✓ | ✓ | ✓ constant | ✗ |
-| pyjwt (918) | ✓ | ✗ fix adds a check | ✓ | ✓ | ✓ constant (local URL) | ✓ URL allowlist |
-| terminal-controller (78) | ✓ | ✗ removes the feature | ✓ | ✓ | ✓ constant | ✓ command allowlist |
-| utcp-cli (78) | ◐ parent must call the library | ✗ fix adds quoting | ✓ | ✓ | ✓ constant | ◐ quoting outside the string |
+| pyyaml (502) | ✓ | ◐ upstream fix; parent on FullLoader | ✓ | ✓ | ✓ constant | ✗ (YAML pre-check: to test) |
+| ply (502) | ✓ | ✓ LLM fix (no upstream fix) | ✓ | ✓ | ✓ shipped file | ✗ |
+| monai (502) | ✓ | ◐ upstream fix; sink -> `pickle_operations` | ✓ | ✓ | ✓ shipped file | ✗ |
+| snorkel (502) | ✓ | ? LLM fix, not assessed | ✓ | ✓ | ✓ shipped file | ✗ |
+| banks (1336) | ✓ | ✓ upstream fix | ✓ | ✓ | ✓ constant | ✗ |
+| giskard-agents (1336) | ✓ | ✓ upstream fix | ✓ | ✓ | ✓ constant | ✗ |
+| ai-prompter (1336) | ✓ | ✓ upstream fix | ✓ | ✓ | ✓ constant | ✗ |
+| pyjwt (918) | ✓ | open: the fix adds a check | ✓ | ✓ | ✓ constant (local URL) | ✓ URL allowlist |
+| terminal-controller (78) | ✓ | ? LLM fix, not assessed | ✓ | ✓ | ✓ constant | ✓ command allowlist |
+| utcp-cli (78) | ◐ parent must call the library | open: the fix adds quoting | ✓ | ✓ | ✓ constant | ◐ quoting outside the string |
 
 Per seed this gives 4 to 6 not_affected samples once the parents are fixed, against 3 today (of
 which most crash).
 
-## Table 2: the VCNP techniques tried (why T1 strip was chosen)
+## Table 2 (history, 2026-10-12): the VCNP techniques tried before the patch flow
 Does the app still run, and does the PoC stop? ✓ runs · ◐ starts, feature broken · ✗ does not start
 · — does not apply. Read from the real releases, not run; details on [[mutation-vcnp]].
 
@@ -123,7 +133,8 @@ Does the app still run, and does the PoC stop? ✓ runs · ◐ starts, feature b
   without multi-file apps.
 - **CNP removing the library from the manifest:** a manifest-based SBOM would then never list it and no
   VEX statement would be needed; see [[mutation-cnp]].
-- **VCNP backport** (the fix diff applied to the affected version): not counted as VCNP.
+- ~~**VCNP backport** (the fix diff applied to the affected version): not counted as VCNP.~~
+  Reversed 2026-10-14: a backport is the VCNP form now (the patch flow).
 
 ## Open decisions (asked 2026-10-13, not yet answered)
 Recommendation in **bold**; Jawed decides. Each moves to its form's page once answered.

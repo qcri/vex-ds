@@ -1,5 +1,5 @@
 ---
-title: VCNP mutation (vulnerable_code_not_present): the vulnerable code stripped from the installed library
+title: VCNP mutation (vulnerable_code_not_present): the CVE's fix applied to the installed library
 type: concept
 status: draft
 sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
@@ -8,8 +8,13 @@ updated_by: claude
 ---
 
 **Question:** is the vulnerable code in the installed package? The VCNP mutant changes only the
-**installed copy** of the library in its image: the vulnerable code is removed (technique T1, strip),
-the app and the pinned version stay the same. Part of [[mutations]].
+**installed copy** of the library in its image: the CVE's fix is applied to it (or an LLM-written fix
+when there is none), the app and the pinned version stay the same. Part of [[mutations]].
+
+**Status (2026-10-14 evening):** the patch flow below is the current design; two questions are open
+on #16 (a fix that only adds a check; how to check an LLM-written fix). Nothing is built. Everything
+after "History" is the earlier strip design, kept for its findings (what the fixes change, what the
+verifier reads).
 
 ## Why this is VCNP and not `fixed` (decided 2026-10-12, Jawed)
 `fixed` is a statement about a **version**: the product ships a release that contains the fix. The
@@ -22,7 +27,35 @@ vulnerable code is absent. That is CISA's "included, but the vulnerable code is 
 A **backport** (applying the fix's diff to the affected version) is not counted: only removal is.
 *Superseded 2026-10-14 afternoon (Jawed with Cathrine, #16): a backport counts. See "The patch flow" below.*
 
-## The transformation (T1: strip the definition and every reference)
+## The patch flow (current, 2026-10-14; supersedes the hand-written strip of D9a/D9b)
+Agreed in person (Jawed, Cathrine; written down on #16, comment 6164564549). **VCNP is a patch inside the
+installed library, version unchanged; IMAE is a check in the app.** The location decides.
+1. Take the CVE's fix: the commit, else the PR, else the diff between releases (`gather_fix`, #29).
+2. An LLM checks that the patch really fixes this CVE's vulnerable code; if not, the LLM writes the fix.
+3. Apply it to the installed library, in a second image for the mutant (D8; the image steps are in
+   "How the strip is made" in the history below).
+4. Check in that image: the library imports; the benign request gets the parent's answer; the PoC has
+   no effect.
+5. The sample records where the fix came from (upstream or LLM), with model and prompt.
+
+**Answered (Jawed, 2026-10-14):** Cathrine's Q2: the patch flow covers deletion-only fixes (one
+mechanism; the strip engine is not built). Q4: seeds with no upstream fix (ply, snorkel,
+terminal-controller) get an LLM-written fix, recorded as such.
+**Open, for Mohannad (#16):** Q1, a library fix that only adds a check (pyjwt, utcp-cli): VCNP (any
+library patch) or no sample. Q3, how to check an LLM-written fix: an LLM that saw the PoC can write a
+fix that blocks only that payload, so: the PoC only, the PoC plus a second payload for the same
+weakness, or that plus a person reading each LLM fix. No recommendation from us.
+
+**What stays from the strip design (history below):** the second image (D8), the app unchanged, V_stat over app + library, the
+benign answer = the parent's plus a smoke test, the sample keeps the diff and hashes (D9c).
+**What changes:** the content of the patch (the fix, not a strip spec); V_spec checks that the patch
+is applied (file hash), not that names are absent; coverage goes from 1 paper seed (ply) to up to 8
+(banks, giskard-agents, ai-prompter upstream; ply, snorkel, terminal-controller by LLM; pyyaml and
+monai after #34). Built after Q1/Q3; meanwhile the VCCA probe (built) and the CNP image.
+
+## History: the strip design (2026-10-12 to 10-14 morning, superseded)
+
+### The transformation (T1: strip the definition and every reference)
 Cathrine's technique ([[literal-vcnp-stripped-library]]): remove the vulnerable function(s) **and**
 every statement that refers to them; removing the definitions alone breaks the import. Applied as one
 layer on the per-CVE image; then three checks in that image: the library imports, a benign request
@@ -47,7 +80,7 @@ ply 3.11 (`ply/yacc.py`), the paper seed where it works:
 `yacc()` falls back to building its tables from the grammar; the uploaded pickle is never loaded.
 (The dispatch branch is rewritten, not deleted, or `read_signature` is unbound.)
 
-## What to strip: not `fq_call`
+### What to strip: not `fq_call`
 `fq_call` names the function the app calls; the vulnerable code sits below it (ply: `yacc.yacc` ->
 `LRTable.read_pickle`; pyyaml: `yaml.load` -> three `FullConstructor` registrations; monai:
 `pickle_operations`). Stripping `fq_call` removes the feature the app uses. Two automatic sources
@@ -60,14 +93,14 @@ ply 3.11 (`ply/yacc.py`), the paper seed where it works:
    replaces code, there is nothing to strip.
 The stack first, the fix diff as a cross-check; the chosen target is recorded in the sample.
 
-## Evidence the verifier checks
+### Evidence the verifier checks
 - the manifest and `pip list` show an affected version;
 - the stripped names are absent from the installed files (AST of `site-packages/<lib>`);
 - the library imports, a benign request gets a normal answer, the PoC has no effect.
 The sample must carry the stripped library (or the strip diff): a tool that reads only the app and the
 manifest cannot see the change, which is the point.
 
-## Paper seeds (read from the real releases, not run)
+### Paper seeds (read from the real releases, not run)
 | Seed | Result | Why |
 |---|---|---|
 | ply | ✓ | `read_pickle` is a separate unit; no fixed release exists |
@@ -79,7 +112,7 @@ manifest cannot see the change, which is the point.
 | pyjwt | ✗ | the 2.13.0 fix adds a scheme check; nothing to remove |
 | utcp-cli | ✗ | the 1.1.2 fix adds quoting; nothing to remove (and the parent never calls the library) |
 
-## Techniques tried before choosing T1 (2026-10-12)
+### Techniques tried before choosing T1 (2026-10-12)
 T2 remove only the registration: equals the fix (pyyaml) or leaves the code present, which is VCNIEP
 (ply, terminal-controller). T3 delete a submodule: breaks `import` in every library checked. T4 an
 optional extra not installed: no library keeps the vulnerable code in an extra. T5 a build variant or
@@ -87,7 +120,7 @@ flag: none (libyaml's C extension has no constructor code; monai's `USE_META_DIC
 T6 an in-range release without the code: only utcp-cli 1.0.0-1.0.2, with a different API. Table 2 on
 [[mutations]]; the per-library evidence (file:line, fix commits) is in the mutation-transforms handoff.
 
-## To do
+### To do
 - [ ] Strip-target search from the PoC's call stack (V_dyn trace at effect time; links to the F5
       "targeted function on the stack" note on `claude/code-pass`).
 - [ ] Cross-check against the fix diff when a fixed release exists.
@@ -96,7 +129,7 @@ T6 an in-range release without the code: only utcp-cli 1.0.0-1.0.2, with a diffe
 - [ ] Docker-verify ply first (fires on the parent, stops on the mutant, benign works).
 - [ ] pyyaml and monai after #34.
 
-## How the strip is made, end to end (D9, 2026-10-14)
+### How the strip is made, end to end (D9, 2026-10-14)
 VCNP has one form now, the strip (the swap is retired; T2-T6 were dropped 2026-10-12). The app is the
 parent's, byte for byte: SYNTH writes only the parent, and the mutant still calls `fq_call`
 (`yacc.yacc(picklefile=...)`). Only the installed library changes.
@@ -176,31 +209,6 @@ Another automatic route considered: library functions run by the exploit but not
 Still to confirm (recommended): D9c the sample keeps **the spec, the diff and the hash** (as in step
 5) · D9d **ply now**, PyYAML once its parent uses FullLoader (#34), monai if re-keyed · the order:
 **the VCCA probe first** (it feeds VCCA and IMAE on 7 seeds), then the strip (1 seed).
-
-## The patch flow (2026-10-14 afternoon; supersedes the hand-written strip of D9a/D9b)
-Agreed in person (Jawed, Cathrine; written down on #16, comment 6164564549). **VCNP is a patch inside the
-installed library, version unchanged; IMAE is a check in the app.** The location decides.
-1. Take the CVE's fix: the commit, else the PR, else the diff between releases (`gather_fix`, #29).
-2. An LLM checks that the patch really fixes this CVE's vulnerable code; if not, the LLM writes the fix.
-3. Apply it to the installed library (the second image, as in step 3 above).
-4. Check in that image: the library imports; the benign request gets the parent's answer; the PoC has
-   no effect.
-5. The sample records where the fix came from (upstream or LLM), with model and prompt.
-
-**Answered (Jawed, 2026-10-14):** Cathrine's Q2: the patch flow covers deletion-only fixes (one
-mechanism; the strip engine is not built). Q4: seeds with no upstream fix (ply, snorkel,
-terminal-controller) get an LLM-written fix, recorded as such.
-**Open, for Mohannad (#16):** Q1, a library fix that only adds a check (pyjwt, utcp-cli): VCNP (any
-library patch) or no sample. Q3, how to check an LLM-written fix: the PoC only, the PoC plus a second
-payload for the same weakness (recommended: an LLM that saw the PoC can write a fix that blocks only
-that payload), or that plus a person reading each LLM fix.
-
-**What stays from above:** the second image (D8), the app unchanged, V_stat over app + library, the
-benign answer = the parent's plus a smoke test, the sample keeps the diff and hashes (D9c).
-**What changes:** the content of the patch (the fix, not a strip spec); V_spec checks that the patch
-is applied (file hash), not that names are absent; coverage goes from 1 paper seed (ply) to up to 8
-(banks, giskard-agents, ai-prompter upstream; ply, snorkel, terminal-controller by LLM; pyyaml and
-monai after #34). Built after Q1/Q3; the VCCA probe, IMAE and the CNP image come first.
 
 ## See also
 - [[mutations]] - shared rules and the summary tables

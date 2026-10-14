@@ -15,6 +15,13 @@ it replaces the 2026-10-12 choice of an LLM seed field `imae_allowlist`, which t
 fill: which commands are normal for terminal-controller, which JWKS URL for pyjwt, depends on the app
 SYNTH writes). Part of [[mutations]].
 
+**Status (2026-10-14 evening): open, nothing built.** With one allowed value, only the benign value
+ever reaches the sink, which is what VCCA's constant gives, so the two labels would overlap (Jawed).
+Options on #16, for Mohannad: (a) keep the one-value allowlist as IMAE; (b) IMAE = a sanitizer that
+lets arbitrary input through but neutralises it (quoting a command fragment, `realpath` + base dir,
+HTML escaping), no allowlist, so terminal-controller and pyjwt get no IMAE; (c) an allowlist of several
+benign values. The rest of this page is the allowlist plan (option a).
+
 ## The pattern per CWE
 | CWE | Pattern | Placed | Sound when |
 |---|---|---|---|

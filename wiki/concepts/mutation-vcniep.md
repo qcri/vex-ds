@@ -120,8 +120,8 @@ form 2 is not built.
       apps need it: banks, ai-prompter, giskard, pyjwt, utcp-cli).
 - [x] Errors the app catches itself: the dead guard binds the `_UNSET` sentinel, so a misuse names it
       in the answer (D4, 2026-10-14).
-- [ ] On `claude/code-pass`: `benign_handled` also fails when the benign answer (or the app's
-      stderr) contains one of `mutate.SENTINEL_ERRORS` and the parent's does not.
+- [x] `benign_handled` fails a mutant whose benign answer shows one of `SENTINEL_ERRORS` and the
+      parent's does not (C1, PR #42; the list lives in `verify/probes/rerun.py`).
 - [ ] Later, recommended (D4): refuse the mutant at build time when a name bound to the sentinel is
       used as an object afterwards (`x.attr`, `x()`, `x[...]`, `len(x)`, iteration), with the reason
       recorded: decided before anything runs, and no marker needed at all.
@@ -129,7 +129,8 @@ form 2 is not built.
       statement into a module-level function, replace it with a stub assignment of the same names).
 - [ ] (Deferred with it) V_spec for form 2: the sink only inside functions nothing in the app names.
 - [ ] Benign-response check on both forms.
-- [ ] Retire `_apply_remove` and its `vcnp_*` seed entries with Cathrine (#38).
+- [x] Retire the swap (`_apply_remove`): `retired` in Cathrine's profiles PR #41 (refused, no
+      fallback). Its `vcnp_*` seed entries go with the VCNP patch flow.
 
 ## See also
 - [[mutations]] - shared rules and the summary tables
