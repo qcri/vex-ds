@@ -193,3 +193,19 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-01] decision | exploit labels come from MITRE CWE/CAPEC, not hand-written kind/effect (issue #19) | claude
 - Added `vexds seed import-cwe` and resources/cwe_catalog.json (969 weaknesses; CWE 4.20, CAPEC 3.9). Each sample's cve block carries `weaknesses` (MITRE name, Common Consequences, CAPEC patterns) and `weakness_catalog` (versions).
 - Dropped `exploit.kind`/`expected_effect` from the seed model, samples, harness.json and the run DB (current-format seed files still load; v2 seeds must drop the `exploit:` block), and from schema v2 and the harvester. SYNTH's PoC prompt names the weakness from MITRE (`build/prompt.py` since #33; catch-all CWEs left out when a specific one is present). The hand-written kind->effect file on branch claude/exploit-kinds was set aside. Added decisions/2026-10-01-mitre-weakness-labels.
+
+## [2026-10-05] ingest | stripped-library experiment on PyYAML; mutation profiles (#16) | claude
+- Added raw/2026-10-05-vcnp-strip-experiment (script and output) and suggestions/literal-vcnp-stripped-library: removing the vulnerable constructor and its registration from PyYAML 5.3.1 stops the CVE's exploit and keeps the library working; removing definitions alone breaks import. The paper's PyYAML sample (`Loader=yaml.Loader`, `python/object/apply`) also fires on the fixed 6.0.1.
+- Mutation dispatch now reads resources/mutation_profiles.yaml (stage 1 of #16; no behaviour change).
+
+## [2026-10-05] ingest | fixed-version check of the paper10-direct affected samples | claude
+- Added raw/2026-10-05-fixed-version-check and sources/2026-10-05-fixed-version-check: 3 samples stop firing on the fixed release (banks, giskard-agents, ai-prompter), 3 still fire (PyYAML: unsafe Loader; utcp-cli: the app re-implements the sink; PyJWT: to examine), terminal-controller has no known fix, ply and snorkel have no later release, monai pending.
+
+## [2026-10-11] decision | justification definitions; mutation profile mapping from #16 | claude
+- Added decisions/2026-10-11-justification-definitions (agreed on #16). Updated decisions/2026-10-05-mutation-profiles: Mohannad's CWE mapping, `per_seed` CWEs and the seed's `mutation_profile` field; no built sample changes yet. The relabel itself is not implemented.
+
+## [2026-10-13] decision | mutation forms per justification, with a status | claude
+- Updated decisions/2026-10-05-mutation-profiles: Jawed's target table as forms per justification (built / planned / retiring); a mutation may name its form; defaults keep today's transformers.
+
+## [2026-10-14] decision | swap and drop_component retired; IMAE reason; template-injection seeds on unsafe_parser (PR #41 review) | claude
+- Updated decisions/2026-10-05-mutation-profiles and decisions/2026-10-11-justification-definitions (CNP keeps the manifest, swap retired, dead function, monai): retired forms are refused with the reason, so no VCNP or CNP samples until strip and the image transformer exist; stricter file checks; `form` and `mutation_profile` checked at seed load.

@@ -1,0 +1,52 @@
+{
+ "pyjwt": {
+  "cve": "CVE-2026-48522",
+  "affected_version": "2.12.1",
+  "compared_version": "2.15.1",
+  "compared_is": "latest release",
+  "on_affected": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "on_compared": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "seconds": 51
+ },
+ "utcp-cli": {
+  "cve": "CVE-2026-45369",
+  "affected_version": "1.1.1",
+  "compared_version": "1.1.5",
+  "compared_is": "latest release",
+  "on_affected": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "on_compared": {
+   "side_effect_observed": true,
+   "location_reached": true,
+   "runnable": true,
+   "admitted": true,
+   "v_dyn_ok": true,
+   "v_stat_ok": true,
+   "v_spec_ok": true
+  },
+  "seconds": 41
+ }
+}
