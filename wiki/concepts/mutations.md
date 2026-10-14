@@ -134,7 +134,7 @@ is picked up, the recommendations hold (Jawed agreed): (a), the "no caller" chec
 **Answered 2026-10-14 (Jawed):** D4 = a marked value for now (`_UNSET = object()`, a name that is not
 obvious), with the build-time refusal kept as the recommendation for later; D5 = (b), a probe at the
 sink in the parent's benign run; D6 = a benign file shipped with the mutant (its content captured by
-the same probe); D7 = one value; D8 = (a), the CNP/VCNP images are built on `claude/code-pass` with `gate.fixed_run`'s second-image machinery. D9 (the strip spec) explained 2026-10-14, sub-questions D9a-d open (see [[mutation-vcnp]]).
+the same probe); D7 = one value; D8 = (a), the CNP/VCNP images are built on `claude/code-pass` with `gate.fixed_run`'s second-image machinery. D9 (the strip, [[mutation-vcnp]]): D9a by hand now, the harvester's LLM later; D9b in the seed's own mutation file; V_spec reads the modified library; V_stat (b) CodeQL over app + installed library; functionality tested per seed. Still to confirm: D9c, D9d, the order.
 
 | # | Form | Question | Options | Recommended |
 |---|---|---|---|---|
@@ -150,6 +150,34 @@ the same probe); D7 = one value; D8 = (a), the CNP/VCNP images are built on `cla
 
 Still open from 2026-10-12: does a backport count as VCNP? · YAML "SafeLoader check, then load" as
 IMAE (to test) · who does the CWE-94 -> 1336 switch (banks, giskard-agents, ai-prompter).
+
+## Decisions so far and recommendations for later (2026-10-12 to 10-14)
+Built (on `claude/mutation-transforms`, local until pushed):
+- VCNIEP dead guard: names bound in an `else` to a common sentinel, `_UNSET = object()` (option a + D4).
+  5 of 10 paper mutants answer a benign request; 5 use the value on the next line.
+
+Decided, not built:
+- VCCA: the constant is the value that reached the sink in the parent's benign run, recorded by a probe
+  (D5); path sinks get the captured file content shipped with the mutant (D6).
+- IMAE: a check before the call on the tainted argument, one allowed value from the same probe (D7);
+  none for `unsafe_parser`.
+- VCNP: the strip, one form; spec in the seed's mutation file, by hand (ply first); a second image
+  built on the code pass; V_spec and V_stat (CodeQL) read the modified library; functionality tested
+  per seed. CNP: uninstall from the image, same machinery (D8).
+- Retired: the safe-API swap and `drop_component` (asked on #41, Cathrine agreed 2026-10-13).
+
+Recommended for later (each also on its page):
+- **VCNIEP option (b)**: guard the lines that depend on the guarded value too, neutral value by use,
+  refuse otherwise (fixes the 5 remaining seeds) ([[mutation-vcniep]]).
+- **Refuse at build time** a dead-guard mutant whose sentinel is used as an object afterwards (D4
+  recommendation; then no marker is needed at all).
+- **Dead function** (form 2), deferred: needs a "no caller" V_spec check; recommendations D1-D3 hold.
+- **Wire the sentinel into the benign run** on `claude/code-pass`: `benign_handled` fails on
+  `mutate.SENTINEL_ERRORS` in the benign answer that the parent's does not have.
+- **Strip specs proposed by the harvester's LLM**, kept only when running them passes (propose to
+  Cathrine on #16); automatic derivation from coverage ∩ fix diff considered, not reliable for ply.
+- **IMAE with 2-3 benign values** if one value proves weak; test YAML "SafeLoader check, then load".
+- Still open questions: a backport as VCNP; who does the CWE-94 -> 1336 switch.
 
 ## See also
 - [[vdyn-flow]] - how V_dyn runs the PoC and the benign request

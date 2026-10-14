@@ -207,3 +207,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-14] decision | VCNP strip: V_spec and V_stat read the modified library; the end-to-end flow | claude
 - Jawed: V_spec checks the installed (modified) library, not the app; V_stat (b) runs CodeQL over the app and the installed library; functionality is tested per seed (benign answer = the parent's, decisive for strip; a library smoke test). `mutation-vcnp` "How the strip is made, end to end": spec -> patched file from the installed copy -> mutant image -> verify in that image -> what the sample stores. D9a-d and the order still open.
+
+## [2026-10-14] decision | VCNP spec in the seed's mutation file; LLM strip specs later; how IMAE's check is placed | claude
+- Jawed: D9a by hand now, the harvester's LLM later (proposal, kept only if running it passes); D9b the `strip:` block lives in the seed's own mutation file (v2 `mutation.yaml` / v1 `mutations:`). `mutation-vcnp` has the example block and why not the profile file. `mutation-imae` "How the check is placed": the tainted argument, the D5 value, `raise ValueError`. `mutations` gains "Decisions so far and recommendations for later", the summary of 10-12 to 10-14.

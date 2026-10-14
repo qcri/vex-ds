@@ -102,7 +102,8 @@ parent's, byte for byte: SYNTH writes only the parent, and the mutant still call
 
 ```
 1. PARENT (as today): SYNTH app.py + poc.py -> admitted -> benign run -> fixed run
-2. MODIFIED LIBRARY: a container of the per-CVE image runs `python -m vexds.build.strip <spec>`:
+2. MODIFIED LIBRARY: a container of the per-CVE image runs `python -m vexds.build.strip` with the
+   seed's `strip:` block:
    reads the INSTALLED file (site-packages/ply/yacc.py), applies the spec as an AST edit,
    writes the new file + the diff + sha256 before/after to a mounted folder
 3. MUTANT IMAGE: FROM <per-CVE image>; COPY the new file over the installed one;
@@ -130,14 +131,50 @@ The verifier is told by the mutation result's `library_patch`: `gate.verify` run
   strip mutants, since the app is unchanged), plus a small library smoke test from the spec (ply:
   build a parser for a tiny grammar and parse one line); the result is recorded per seed.
 
-Example spec (ply 3.11, CVE-2025-56005): remove `LRTable.read_pickle`; in `yacc()`, replace the
-`if picklefile:` branch by `read_signature = lr.read_table(tabmodule)`; `read_pickle` and
-`pickle.load` must be absent. ply then builds its tables from the grammar, its normal path.
+**Where the spec lives (D9b, Jawed 2026-10-14): in the seed's own mutation file** (v2 `mutation.yaml`,
+one of the four seed files; v1 the `mutations:` list), not in `mutation_profiles.yaml` (that file is per
+CWE profile and says which forms apply; what to remove is per library version and CVE) and not in a
+separate `resources/strip/` file (reuse across seeds sharing a CVE, e.g. paper10 and paper10-direct, is
+not worth a second place to look; the block is repeated):
+```yaml
+- id: vcnp_strip
+  target_justification: vulnerable_code_not_present
+  form: strip
+  strip:
+    file: ply/yacc.py                      # inside site-packages
+    remove_defs: [LRTable.read_pickle]     # the function that calls pickle.load
+    replace:
+      - in: yacc                           # inside the yacc() function
+        old: |
+          if picklefile:
+              read_signature = lr.read_pickle(picklefile)
+          else:
+              read_signature = lr.read_table(tabmodule)
+        new: |
+          read_signature = lr.read_table(tabmodule)
+    must_be_absent: [read_pickle, pickle.load]
+    smoke: build a parser for a tiny grammar and parse one line
+```
+ply then builds its tables from the grammar (its normal path without a pickle); the app still passes
+`picklefile=` and keeps working.
 
-Open: D9a who writes the spec (**by hand now**, derived from fix diff ∩ exploit coverage later) ·
-D9b where it lives (**`resources/strip/<lib>-<version>-<CVE>.yaml`**) · D9c what the sample keeps
-(**spec + diff + hash**, as above) · D9d seeds (**ply now**, PyYAML after #34) · the order (VCCA
-probe first, then the strip).
+**Generic engine, per-CVE content.** The edit is always the same three operations (delete these defs,
+rewrite these branches, check these names are gone), so one program (`build/strip.py`) applies any
+spec. What is specific is which defs and branches.
+
+**Who writes the spec (D9a, Jawed 2026-10-14): by hand now** (ply first, which also fixes the format).
+**Later, recommended: the harvester's LLM proposes it** (to propose to Cathrine on #16): it already
+fetches each CVE's fix (#29) and has a model; it reads the fix diff and proposes a `strip` block or
+says "not strippable" (the fix replaces code: banks, giskard-agents, ai-prompter, PyJWT, utcp-cli).
+The proposal is kept only if running it passes (library imports, exploit no effect, benign answer =
+the parent's, smoke test), with provenance `by: llm, verified: true`, as the verified recipe of
+decision 20. Expect mostly honest "not strippable": of the 10 paper seeds only ply is today.
+Another automatic route considered: library functions run by the exploit but not by the benign run
+(coverage) ∩ the fix diff; not reliable for ply, whose benign request also passes `picklefile=`.
+
+Still to confirm (recommended): D9c the sample keeps **the spec, the diff and the hash** (as in step
+5) · D9d **ply now**, PyYAML once its parent uses FullLoader (#34), monai if re-keyed · the order:
+**the VCCA probe first** (it feeds VCCA and IMAE on 7 seeds), then the strip (1 seed).
 
 ## See also
 - [[mutations]] - shared rules and the summary tables

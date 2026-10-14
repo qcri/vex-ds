@@ -73,14 +73,33 @@ before relying on it.
 `xi_cwe.yaml` (CWE-78: `shlex.quote`). It cannot place a check before the call, so it cannot build the
 two allowlists, and it refuses when the taint is inside an f-string (utcp-cli).
 
+## How the check is placed (explained 2026-10-14)
+IMAE has one form, a check placed before the call; its shape comes from the CWE (table above).
+**What is checked:** the sink call's attacker-controlled argument, as written in the call (the
+mutator's taint set, `tainted_names`, already used by the VCCA constant). **Against what:** the value
+the D5 probe recorded for that same argument in the parent's benign run (D7: one value), so the benign
+request passes and the answer is the parent's. **On refusal:** `raise ValueError("... not allowed")`,
+an ordinary validation error that the app's own error handling turns into an error answer.
+
+| Sink call in the parent | Checked | IMAE mutant |
+|---|---|---|
+| `execute_command(body)` | `body` | `if body not in {"pwd"}: raise ValueError("command not allowed")` |
+| `PyJWKClient(jwks_uri)` | `jwks_uri` | `if jwks_uri not in {"http://.../jwks.json"}: raise ValueError("url not allowed")` |
+| `execute_command(body.strip())` | the expression | `_cmd = body.strip()`, the check on `_cmd`, then `execute_command(_cmd)` (evaluated once) |
+| utcp-cli: input inside an f-string | a fragment | quoting (`shlex.quote`, outside the quotes), the other CWE-78 shape |
+
+pyjwt: the benign URL must be served inside the sandbox (`--network none`), or even the parent's
+benign request fails; to check when it is built.
+
 ## To do
 - [ ] `xi_cwe.yaml`: a `pattern` per CWE (`wrap` / `check_before` / `parameterize` / `none`), plus
       entries for 918 and the whole-command 78 row.
-- [ ] Transformer mode "check before the call", with the allowlist from the parent's benign request
-      (captured as for VCCA, see [[mutation-vcca]]: a probe on the benign run, or read from the PoC).
+- [ ] Transformer mode "check before the call" on the tainted argument, with the allowlist from the
+      D5 probe (see [[mutation-vcca]]); an expression argument is bound to a temporary first.
 - [x] One value is enough for now (D7, Jawed 2026-10-14): the value the parent's benign request
       delivered to the sink, recorded by the same probe as VCCA's (D5).
-- [ ] Benign check: the mutant's answer equals the parent's.
+- [ ] Benign check: the mutant's answer equals the parent's (decisive for IMAE).
+- [ ] Later, if one value proves weak: the PoC sends 2-3 benign requests (D7 alternative).
 - [ ] Test the YAML `SafeLoader` pre-check.
 
 ## See also
