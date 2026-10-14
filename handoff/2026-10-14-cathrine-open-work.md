@@ -32,8 +32,9 @@ that were still open are below.
    The v2 part is PR #45 (9 of 10 paper-10 v2 drafts valid, 3 of them waiting for a profile);
    the current seed format comes after Jawed's #42.
 3. **Transitive-discovery pilot** (branch `claude/transitive-discovery`, its handoff there):
-   py-reach on peddie-hacks-2024 with Jawed's real-app tips (#23), then the wiki page and a #23
-   comment.
+   peddie-hacks -> abjad -> ply runtime-traced, CVE checked, wiki pages and the #23 comment done
+   (2026-10-14). Waiting on Jawed's py-reach run; next PyYAML 5.3.1 for an `affected` case.
+   ply CVE-2025-56005 (a paper-10 seed) is disputed: does the paper mention it?
 4. **#19 (MITRE labels):** check the PoC prompt's Weakness line on a real build; decide whether
    the built `datasets/paper10*` get the labels (rebuild or migration).
 5. **#12 schema text:** update for P4, P5, P7 (and the fixed-version field from #42); draft for
