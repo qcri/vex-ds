@@ -82,8 +82,12 @@ def _safe_provenance(h: Harvest) -> dict:
     alts = (sa or {}).get("alternatives", [])
     refused = [f"{clean_text(a['name'])[:80]} ({clean_text(a.get('reason') or '')[:80]})"
                for a in alts if a["verified"] is False]
-    unchecked = [clean_text(a["name"])[:80] for a in alts if a["verified"] is None]
+    failed = [clean_text(a["name"])[:80] for a in alts
+              if a["verified"] is None and a.get("reason") == "resolver probe failed"]
+    unchecked = [clean_text(a["name"])[:80] for a in alts
+                 if a["verified"] is None and a.get("reason") != "resolver probe failed"]
     named = "".join([f"; refused: {refused}" if refused else "",
+                     f"; NOT checked, the resolver probe failed: {failed}" if failed else "",
                      f"; not checked (no --resolve): {unchecked}" if unchecked else ""])
     if not sa or h.safe_alternatives_from == "class default":
         src = f"class default for {h.category}"

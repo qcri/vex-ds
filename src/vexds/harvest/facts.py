@@ -288,6 +288,11 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
                      use_cache=use_cache)
         if sa and sa.get("error"):
             gaps.append(f"--safe-alt did not run: {sa['error']}")
+        failed = [x["name"] for x in (sa or {}).get("alternatives", [])
+                  if x["verified"] is None and x.get("reason") == "resolver probe failed"]
+        if failed:
+            gaps.append(f"safe alternatives not checked in the installed library (the resolver "
+                        f"probe failed): {', '.join(failed)[:200]}")
         # The mutator swaps the call's name and keeps its arguments, so only a
         # checked drop-in may replace the class default.
         checked = [a["name"] for a in (sa or {}).get("alternatives", [])

@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import inspect
 import json
 import os
 import sys
@@ -151,7 +152,9 @@ def _stdlib_callable(name: str) -> bool:
     obj = importlib.import_module(mod)
     for a in name[len(mod) + 1:].split("."):
         obj = getattr(obj, a, None)
-        if obj is None:
+        # A walk through another module (`pathlib.os.system`, `json.codecs.decode`)
+        # leaves the allowlisted one: refused (#29 review).
+        if obj is None or inspect.ismodule(obj):
             return False
     return callable(obj)
 
