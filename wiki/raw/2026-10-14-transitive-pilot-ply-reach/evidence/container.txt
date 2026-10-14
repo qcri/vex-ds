@@ -1,0 +1,11 @@
+--- run 1 (cold: empty HOME)
+--- files under HOME after run 1
+-rw-r--r-- 1 1980769834 1980760577 14872 Oct 14 13:23 /home/u/.fontconfig/a875d020fd980330bd7ac739641ead17-le64.cache-9
+-rw-r--r-- 1 1980769834 1980760577 200 Oct 14 13:23 /home/u/.fontconfig/CACHEDIR.TAG
+-rw-r--r-- 1 1980769834 1980760577 357962 Oct 14 13:23 /home/u/.abjad/parsers/parse_tables_LilyPondParser_3-11-17-final-0.pkl
+-rw-r--r-- 1 1980769834 1980760577 330 Oct 14 13:23 /home/u/.abjad/output/lily.log
+-rw-r--r-- 1 1980769834 1980760577 729 Oct 14 13:23 /home/u/.abjad/abjad.cfg
+pickle: /home/u/.abjad/parsers/parse_tables_LilyPondParser_3-11-17-final-0.pkl
+["'3.10'", "'LALR'"]
+--- run 2 (restart, tables cached)
+3.11.17 (main, Oct  6 2026, 02:02:21) [GCC 14.2.0]
