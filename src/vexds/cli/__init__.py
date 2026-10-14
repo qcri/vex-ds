@@ -37,6 +37,7 @@ from vexds.store import progstore
 from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
+from vexds.build.run import parent_sink_calls
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
 from vexds.build.prompt import TARGET_APP, TARGET_POC
@@ -195,8 +196,9 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
     for spec in seed.mutations:
         log.info("applying mutation %s (target=%s)", spec.id, spec.target_justification.value)
         try:
-            mut = apply_mutation(synth.app_py, spec, seed)
-        except ValueError as exc:
+            mut = apply_mutation(synth.app_py, spec, seed,
+                                 sink_calls=parent_sink_calls(aff_verdict))
+        except (ValueError, NotImplementedError) as exc:     # as build/run.py: a refused form is skipped
             log.warning("mutation %s skipped: %s", spec.id, exc)
             continue
 

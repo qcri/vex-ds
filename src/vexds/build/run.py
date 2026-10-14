@@ -56,7 +56,8 @@ from vexds.build.synth import SynthResult, TargetProvenance, safe_relpath, synth
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
 from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
 from vexds.verify.probes import (  # noqa: E402
-    ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE, library_reach_missing)
+    ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE, SINK_ARGS_PROBE,
+    library_reach_missing)
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
 log = logging.getLogger("rq1")
@@ -235,6 +236,16 @@ def parent_answer(v) -> str | None:
     if reading is None or not reading.measured:
         return None
     return reading.evidence.get("answer") or None
+
+
+def parent_sink_calls(v) -> list[dict]:
+    """What the admitted parent's benign run recorded at the sink
+    (`benign_sink_args`, D5): the values VCCA's constants come from. [] when it
+    recorded nothing, so VCCA refuses rather than guesses."""
+    reading = _benign_reading(v, SINK_ARGS_PROBE)
+    if reading is None or not reading.measured:
+        return []
+    return list(reading.evidence.get("calls") or [])
 
 
 def fixed_state(reading) -> str:
@@ -866,11 +877,13 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 if wrapper_pristine is not None:
                     mut = apply_mutation_transitive(
                         seed, spec, synth.app_py, wrapper_pristine[1], wrapper_pristine[0],
-                        manifest=manifest_pristine[1] if manifest_pristine else None)
+                        manifest=manifest_pristine[1] if manifest_pristine else None,
+                        sink_calls=parent_sink_calls(aff))
                 else:
                     mut = apply_mutation(
                         synth.app_py, spec, seed,
-                        manifest=manifest_pristine[1] if manifest_pristine else None)
+                        manifest=manifest_pristine[1] if manifest_pristine else None,
+                        sink_calls=parent_sink_calls(aff))
                 entry["applied"] = True
                 entry["mutate_s"] = round(time.monotonic() - tm, 3)
             except (ValueError, NotImplementedError) as exc:
@@ -920,7 +933,9 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     breakdown=na, synth=synth.provenance(),
                     mutation={"from_sample_id": aff_id, "transformation": spec.id,
                               "transformation_class": mut.transformation_class,
-                              "target_justification": spec.target_justification.value},
+                              "target_justification": spec.target_justification.value,
+                              **({"benign_values": mut.benign_values}
+                                 if mut.benign_values else {})},
                 ), mut_dir)
                 if recorder is not None:
                     vid = recorder.record_verdict(mut_pid, expect_affected=False, breakdown=na)

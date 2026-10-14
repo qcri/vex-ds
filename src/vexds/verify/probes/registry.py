@@ -91,6 +91,14 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
     SINK_ARGS_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
 }
 
+#: Roles that one justification's mutants take instead of BENIGN_ROLES' not_affected
+#: role. VCCA (wiki/concepts/mutation-vcca.md, "Evidence the verifier checks"): the
+#: vulnerable code must still RUN on the harmless input, only with a constant, or
+#: the honest label is VCNIEP; so the harmless input must reach the sink (liveness).
+JUSTIFICATION_BENIGN_ROLES: dict[str, dict[str, str]] = {
+    "vulnerable_code_cannot_be_controlled_by_adversary": {SINK_ARGS_PROBE: ROLE_LIVENESS},
+}
+
 #: The fixed run's probe (#34): the effect must not appear with the library at its
 #: fixed version. Decisive for the parent (Jawed, 2026-10-07 Q2: a parent that
 #: still fires is rejected with its whole lineage); unmeasured = recorded only.
@@ -269,14 +277,16 @@ def probes_for(seed) -> list[Probe]:
     return probes
 
 
-def benign_probes_for(*, expect_affected: bool) -> list[Probe]:
+def benign_probes_for(*, expect_affected: bool, justification: str | None = None) -> list[Probe]:
     """The benign run's probes (the catalogue's `benign_run`), each in its role for
-    this direction. Fresh instances per call, like `probes_for`."""
+    this direction, and for a mutant of `justification` the roles that
+    JUSTIFICATION_BENIGN_ROLES gives it. Fresh instances per call, like `probes_for`."""
     names = load_catalogue().get("benign_run") or []
     unknown = [n for n in names if n not in BENIGN_ROLES]
     if unknown:
         raise ProbeCatalogueError(f"benign_run lists probes with no role: {unknown}")
-    built = [_build(n, BENIGN_ROLES[n][0 if expect_affected else 1]) for n in names]
+    override = {} if expect_affected else JUSTIFICATION_BENIGN_ROLES.get(justification or "", {})
+    built = [_build(n, override.get(n, BENIGN_ROLES[n][0 if expect_affected else 1])) for n in names]
     return [p for p in built if p is not None]
 
 

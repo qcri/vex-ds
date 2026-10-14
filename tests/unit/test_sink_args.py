@@ -101,7 +101,8 @@ def test_without_the_env_nothing_is_captured(tmp_path):
 def test_the_sink_env_comes_from_fq_call():
     seed = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
     env = dyn.sink_capture_env(seed)
-    assert env == {"VEXDS_SINK_PKG": "yaml", "VEXDS_SINK_QUALNAMES": "load,yaml.load,load.__init__"}
+    assert env == {"VEXDS_SINK_PKG": "yaml",
+                   "VEXDS_SINK_QUALNAMES": "load,yaml.load,load.__init__,yaml.__init__"}
 
 
 def _probe(tmp_path, trace, ran=True):

@@ -32,6 +32,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
+import ast
+
 import libcst as cst
 
 from vexds.spec.models import MutationSpec, Seed, VulnLocation, VexJustification, VulnCategory
@@ -71,6 +73,10 @@ class MutationResult:
     # callers) because `component_not_present` also rewrites the MANIFEST, and a
     # CNP mutant staged without its manifest would be a no-op claim.
     file_overrides: dict[str, str] = field(default_factory=dict)
+    # VCCA: the constants put in place of the attacker's input, each with the
+    # argument it replaced and where the value came from (the parent's benign
+    # run, `benign_sink_args`), so the mutant can be rebuilt and audited.
+    benign_values: list[dict] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------
@@ -566,6 +572,12 @@ _CONSTANT_BYTES = cst.SimpleString('b""')
 _CONSTANT_SHELL_COMMAND = cst.SimpleString('"echo ok"')
 
 
+def _pos(args: list[cst.Arg], arg: cst.Arg) -> int:
+    """The position of `arg` among `args`, by identity (libcst nodes compare by
+    value, so `f(x, x)` would give both the same index)."""
+    return next(i for i, a in enumerate(args) if a is arg)
+
+
 class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
     """Replace every positional argument of every location call with a constant.
 
@@ -582,7 +594,8 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
     def __init__(self, location: VulnLocation,
                  alias_to_module: dict[str, str] | None = None,
                  var_to_class: dict[str, str] | None = None,
-                 tainted_names: set[str] | None = None) -> None:
+                 tainted_names: set[str] | None = None,
+                 sink_calls: list[dict] | None = None) -> None:
         super().__init__()
         self.location = location
         self.alias_to_module = alias_to_module or {}
@@ -590,12 +603,52 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         self.tainted_names = tainted_names or set()
         self.replacements = 0
         self._shell = _is_shell_location(location)
+        # The parent's benign-run record (D5). None = the caller gave none (the
+        # old fixed constant, kept for direct callers); a list = take each value
+        # from it, or refuse.
+        self.sink_calls = sink_calls
+        self.benign_values: list[dict] = []
+
+    def _value(self, quals: set[str], position: int | None, keyword: str | None,
+               default: cst.BaseExpression) -> cst.BaseExpression:
+        """The constant for one argument: the value the parent's benign run gave
+        that parameter (by position, or by keyword name), as a literal."""
+        if self.sink_calls is None:
+            return default
+        call = next((c for c in self.sink_calls if c.get("qualname") in quals), None)
+        args = (call or {}).get("args") or []
+        rec = (next((a for a in args if a.get("name") == keyword), None) if keyword
+               else (args[position] if position is not None and position < len(args) else None))
+        which = f"keyword `{keyword}`" if keyword else f"argument {position}"
+        if rec is None:
+            raise NotImplementedError(
+                f"vulnerable_code_cannot_be_controlled_by_adversary: the parent's benign run "
+                f"recorded no value for {which} of {'/'.join(sorted(quals))}")
+        try:
+            value = ast.literal_eval(rec["repr"]) if rec.get("literal") else None
+        except (ValueError, SyntaxError):
+            value = None
+        if not rec.get("literal") or value is None and rec["repr"] != "None":
+            raise NotImplementedError(
+                f"vulnerable_code_cannot_be_controlled_by_adversary: the benign value of "
+                f"{which} is not a plain literal ({rec['repr'][:60]})")
+        if isinstance(value, (str, bytes)) and value[:1] in ("/", b"/"):
+            raise NotImplementedError(
+                "vulnerable_code_cannot_be_controlled_by_adversary: the sink takes a file path; "
+                "a benign file shipped with the mutant is needed (D6, not built yet)")
+        self.benign_values.append({"argument": keyword or position, "value": rec["repr"],
+                                   "call": call["qualname"], "source": "parent benign run"})
+        return cst.parse_expression(rec["repr"])
 
     def leave_Call(self, original_node: cst.Call, updated_node: cst.Call) -> cst.BaseExpression:
         if not _matches_location(updated_node.func, self.location, self.alias_to_module, self.var_to_class):
             return updated_node
         constant = _CONSTANT_SHELL_COMMAND if self._shell else _CONSTANT_BYTES
         gate = _gate_kwarg_for(self.location)
+        head, _, name = self.location.fq_call.rpartition(".")
+        sink_quals = {name, f"{head}.{name}", f"{name}.__init__"}
+        ctor_quals = {f"{head}.__init__"}
+        positional = [a for a in updated_node.args if a.keyword is None]
 
         def _is_taint_shaped_kwarg_value(value: cst.BaseExpression) -> bool:
             # A bare variable that carries data derived from the wrapper's
@@ -608,12 +661,14 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         for arg in updated_node.args:
             if arg.keyword is None:
                 # Positional: replace with constant.
-                new_args.append(arg.with_changes(value=constant))
+                new_args.append(arg.with_changes(value=self._value(
+                    sink_quals, _pos(positional, arg), None, constant)))
             elif gate and isinstance(arg.keyword, cst.Name) and arg.keyword.value == gate:
                 # Keyword-gated sink: the adversary input rides the gate keyword
                 # (`picklefile=<x>`), so make its VALUE constant -- the sink still
                 # runs but reads a fixed file, not attacker input.
-                new_args.append(arg.with_changes(value=constant))
+                new_args.append(arg.with_changes(value=self._value(
+                    sink_quals, None, arg.keyword.value, constant)))
             elif _is_taint_shaped_kwarg_value(arg.value):
                 # Keyword-passed taint: the attacker value commonly rides a keyword
                 # as a bare local variable (`template_text=raw_input`,
@@ -623,7 +678,8 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
                 # (`Loader=yaml.Loader`, `role="user"`, `timeout=30`) are benign
                 # config, NOT a bare variable, so they are kept untouched and a
                 # legitimately non-tainted kwarg is never broken.
-                new_args.append(arg.with_changes(value=constant))
+                new_args.append(arg.with_changes(value=self._value(
+                    sink_quals, None, arg.keyword.value, constant)))
             else:
                 new_args.append(arg)
         new_func = updated_node.func
@@ -634,7 +690,11 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         # keyword NAMES), or the mutation is a no-op and the sample stays affected.
         ctor = _fluent_constructor(updated_node)
         if ctor is not None:
-            ctor_args = [a.with_changes(value=constant) for a in ctor.args]
+            ctor_pos = [a for a in ctor.args if a.keyword is None]
+            ctor_args = [a.with_changes(value=self._value(
+                ctor_quals, _pos(ctor_pos, a) if a.keyword is None else None,
+                a.keyword.value if a.keyword is not None else None, constant))
+                for a in ctor.args]
             new_func = updated_node.func.with_changes(
                 value=ctor.with_changes(args=ctor_args)
             )
@@ -642,12 +702,16 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         return updated_node.with_changes(func=new_func, args=new_args)
 
 
-def _apply_constant_arg(source: str, location: VulnLocation) -> tuple[str, int]:
+def _apply_constant_arg(source: str, location: VulnLocation,
+                        ctx: "MutationContext | None" = None) -> tuple[str, int]:
     tree = cst.parse_module(source)
     alias_map, var_map = _receiver_maps(tree)
     t = _ReplaceLocationArgsWithConstant(
-        location, alias_map, var_map, tainted_names=_tainted_names(tree))
+        location, alias_map, var_map, tainted_names=_tainted_names(tree),
+        sink_calls=ctx.sink_calls if ctx is not None else None)
     new_tree = tree.visit(t)
+    if ctx is not None:
+        ctx.benign_values.extend(t.benign_values)
     return new_tree.code, t.replacements
 
 
@@ -1082,13 +1146,20 @@ class MutationContext:
     library: str | None = None
     manifest: str | None = None
     manifest_rel_path: str = "requirements.lock"
+    # VCCA (D5): the sink calls the parent's benign run recorded
+    # (`benign_sink_args`); None when the caller has none (direct callers).
+    sink_calls: list[dict] | None = None
+    # Filled by the transformer: the benign constants it used.
+    benign_values: list[dict] = field(default_factory=list)
 
 
-def _ctx_for(seed: Seed, manifest: str | None = None) -> MutationContext:
+def _ctx_for(seed: Seed, manifest: str | None = None,
+            sink_calls: list[dict] | None = None) -> MutationContext:
     return MutationContext(
         cwes=tuple(seed.cve.cwe),
         library=_purl_project(seed.library.purl),
         manifest=manifest,
+        sink_calls=sink_calls,
     )
 
 
@@ -1172,7 +1243,8 @@ def _lookup_transform(seed: Seed, spec: MutationSpec):
 
 
 def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
-                   manifest: str | None = None) -> MutationResult:
+                   manifest: str | None = None,
+                   sink_calls: list[dict] | None = None) -> MutationResult:
     """Apply a status-changing transformation, dispatched by (category, j).
 
     Raises ValueError if the cell is implemented but the source does not
@@ -1183,9 +1255,12 @@ def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
     `manifest` is the pinned-requirements text, needed only by
     `component_not_present`, which must drop L's pin as well as guard the import.
     Omitting it for CNP is an error rather than a silent half-mutation.
+
+    `sink_calls` is what the parent's benign run recorded at the sink
+    (`benign_sink_args`, D5); VCCA takes its constants from it.
     """
     fn = _lookup_transform(seed, spec)
-    ctx = _ctx_for(seed, manifest)
+    ctx = _ctx_for(seed, manifest, sink_calls)
     new_source, n = _invoke(fn, source, seed.cve.location, ctx)
     if n == 0:
         raise ValueError(
@@ -1197,6 +1272,7 @@ def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
         transformation_class="T_Delta",
         target_justification=spec.target_justification,
         file_overrides=_manifest_override(spec, ctx),
+        benign_values=list(ctx.benign_values),
     )
 
 
@@ -1240,6 +1316,7 @@ def apply_mutation_transitive(
     seed: Seed, spec: MutationSpec, app_source: str,
     wrapper_source: str, wrapper_rel_path: str,
     manifest: str | None = None,
+    sink_calls: list[dict] | None = None,
 ) -> MutationResult:
     """Transitive analogue of `apply_mutation`: mutate the WRAPPER file M.
 
@@ -1251,7 +1328,7 @@ def apply_mutation_transitive(
     Raises the same ValueError/NotImplementedError as `apply_mutation`.
     """
     fn = _lookup_transform(seed, spec)
-    ctx = _ctx_for(seed, manifest)
+    ctx = _ctx_for(seed, manifest, sink_calls)
     # Match only the direct sink inside M; reach_via is an app-side alias.
     wrapper_location = seed.cve.location.model_copy(update={"reach_via": []})
     new_wrapper, n = _invoke(fn, wrapper_source, wrapper_location, ctx)
@@ -1268,4 +1345,5 @@ def apply_mutation_transitive(
         wrapper_rel_path=wrapper_rel_path,
         wrapper_new_source=new_wrapper,
         file_overrides={wrapper_rel_path: new_wrapper, **_manifest_override(spec, ctx)},
+        benign_values=list(ctx.benign_values),
     )

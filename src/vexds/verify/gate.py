@@ -272,7 +272,8 @@ def verify(
     )
     dyn_res = v_dyn_baselined(
         sandbox, seed, expect_reached=expect_affected, baseline=baseline,
-        expected_answer=expected_answer)
+        expected_answer=expected_answer,
+        justification=justification.value if justification and not expect_affected else None)
     return VerdictBreakdown(
         v_spec=spec_res, v_stat=stat_res, v_dyn=dyn_res,
         v_stat_required=(seed.verification.v_stat.mode == "hard"),

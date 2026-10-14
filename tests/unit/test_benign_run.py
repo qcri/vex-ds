@@ -29,7 +29,7 @@ import yaml
 
 from vexds.build import run
 from vexds.sandbox import Sandbox
-from vexds.spec.models import Seed
+from vexds.spec.models import Seed, VexJustification
 from vexds.store import progstore
 from vexds.verify import dyn, gate
 from vexds.verify.dyn import VDynResult
@@ -561,9 +561,27 @@ def test_verify_forwards_the_flag_and_the_answer_to_vdyn(monkeypatch, tmp_path):
     sb = SimpleNamespace(workdir=tmp_path, backend="host")
     gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=False, baseline=True,
                 expected_answer="200 ok")
-    assert seen == {"expect_reached": False, "baseline": True, "expected_answer": "200 ok"}
+    assert seen == {"expect_reached": False, "baseline": True, "expected_answer": "200 ok",
+                    "justification": None}
+    gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=False, baseline=True,
+                justification=VexJustification.vulnerable_code_cannot_be_controlled_by_adversary)
+    assert seen["justification"] == "vulnerable_code_cannot_be_controlled_by_adversary"
     gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=True)
     assert seen["baseline"] is False and seen["expected_answer"] is None
+    assert seen["justification"] is None
+
+
+def test_a_vcca_mutant_must_still_reach_the_sink_on_the_harmless_input():
+    """wiki/concepts/mutation-vcca.md: a VCCA mutant whose harmless input no longer
+    reaches the sink is VCNIEP, not VCCA; `benign_sink_args` decides for it only."""
+    vcca = "vulnerable_code_cannot_be_controlled_by_adversary"
+    roles = {p.name: p.role for p in benign_probes_for(expect_affected=False, justification=vcca)}
+    assert roles[SINK_ARGS_PROBE] == ROLE_LIVENESS
+    for j in (None, "vulnerable_code_not_in_execute_path"):
+        roles = {p.name: p.role for p in benign_probes_for(expect_affected=False, justification=j)}
+        assert roles[SINK_ARGS_PROBE] == ROLE_SUPPORTING
+    roles = {p.name: p.role for p in benign_probes_for(expect_affected=True, justification=vcca)}
+    assert roles[SINK_ARGS_PROBE] == ROLE_SUPPORTING
 
 
 def test_the_harness_spec_carries_the_flag_and_the_answer():
@@ -624,3 +642,20 @@ def test_the_benign_run_does_not_overwrite_the_exploit_runs_audit_records(monkey
         assert (tmp_path / name).read_text() == "exploit run\n", name
         assert (tmp_path / dyn._benign_record_name(name)).read_text() == "benign run\n", name
     assert dyn._benign_record_name("_vexds_poc_trace.jsonl") == "_vexds_poc_trace.benign.jsonl"
+
+
+@pytest.mark.parametrize("justification,ok", [
+    ("vulnerable_code_cannot_be_controlled_by_adversary", False),   # VCCA: the sink must still run
+    ("vulnerable_code_not_in_execute_path", True),                  # VCNIEP: it rightly does not
+])
+def test_a_harmless_input_that_misses_the_sink_rejects_only_a_vcca_mutant(
+        monkeypatch, tmp_path, justification, ok):
+    monkeypatch.setattr(sys.modules[__name__], "SINK_CALLS", [])    # measured: no call recorded
+    stub = Stub(_main(expect_reached=False), _seen())
+    (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
+    monkeypatch.setattr(dyn, "v_dyn", stub)
+    res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
+                              baseline=True, expected_answer="200 ok", justification=justification)
+    sink = _r(res, SINK_ARGS_PROBE)
+    assert sink.measured and not sink.triggered
+    assert res.ok is ok

@@ -516,10 +516,13 @@ _COVERAGE_RUNNER = textwrap.dedent(
 def sink_capture_env(seed: Seed) -> dict[str, str]:
     """What the runner needs to recognise the sink (`fq_call`, `Head.name`): the
     library's top package, and the qualified names the call can land on: the
-    function `name`, the method `Head.name`, or the class `name`'s constructor."""
+    function `name`, the method `Head.name`, or the class `name`'s constructor;
+    plus `Head`'s constructor, where a fluent `Prompt(body).text()` takes the
+    input (VCCA replaces the constructor's arguments there)."""
     loc = seed.cve.location
     head, _, name = loc.fq_call.rpartition(".")
-    quals = [name, f"{head}.{name}", f"{name}.__init__"] if head else [name, f"{name}.__init__"]
+    quals = ([name, f"{head}.{name}", f"{name}.__init__", f"{head}.__init__"] if head
+             else [name, f"{name}.__init__"])
     return {"VEXDS_SINK_PKG": loc.module.split(".")[0], "VEXDS_SINK_QUALNAMES": ",".join(quals)}
 
 
@@ -1320,7 +1323,8 @@ def _knows_benign(script: Path) -> bool:
 
 
 def _benign_run(
-    sandbox: Sandbox, seed: Seed, *, expect_affected: bool, expected_answer: str | None
+    sandbox: Sandbox, seed: Seed, *, expect_affected: bool, expected_answer: str | None,
+    justification: str | None = None,
 ) -> list[ProbeResult]:
     """Run the PoC once more with `--benign` and read the benign run's probes
     (the catalogue's `benign_run`, in their roles for this direction).
@@ -1334,7 +1338,7 @@ def _benign_run(
     watched directory or the canary port, so it cannot produce the effect by
     accident; a "harmless" input that does is an exploit.
     """
-    probes = benign_probes_for(expect_affected=expect_affected)
+    probes = benign_probes_for(expect_affected=expect_affected, justification=justification)
 
     def unmeasured(reason: str) -> list[ProbeResult]:
         return [p.result(False, measured=False, reason=reason) for p in probes]
@@ -1363,6 +1367,7 @@ def v_dyn_baselined(
     expect_reached: bool,
     baseline: bool = False,
     expected_answer: str | None = None,
+    justification: str | None = None,
 ) -> VDynResult:
     """`v_dyn`, plus the benign run when asked and worth taking.
 
@@ -1382,7 +1387,7 @@ def v_dyn_baselined(
     if not (baseline and res.ok):
         return res
     readings = _benign_run(sandbox, seed, expect_affected=expect_reached,
-                           expected_answer=expected_answer)
+                           expected_answer=expected_answer, justification=justification)
     res.probes.extend(readings)
     benign = {r.name for r in readings}
     judged = [r for r in res.probes if r.name not in benign or r.measured]

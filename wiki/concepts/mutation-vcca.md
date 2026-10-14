@@ -68,8 +68,19 @@ sandbox (`--network none`).
       in the library's own files): each parameter's repr (capped at 2000) and whether it is a plain
       literal (`trace.sink_calls`). The hook is switched on only once the library's package has
       finished importing (it costs ~2x while active; torch under monai would otherwise risk the
-      port wait). Docker-checked on PyYAML (stdin builder, threaded http server). Not done yet: the
-      file content for path sinks (D6), and handing the value to the VCCA transformer.
+      port wait). Docker-checked on PyYAML (stdin builder, threaded http server).
+- [x] **Built 2026-10-14: the transformer takes the value.** `run.py` hands the parent's record
+      (`parent_sink_calls`) to `apply_mutation(sink_calls=...)`; each argument the VCCA transformer
+      replaces gets the value recorded for the same parameter (by position or keyword; a fluent
+      `Prompt(body).text()` takes `Prompt.__init__`'s, so the capture also watches `Head.__init__`).
+      Refused, with the reason: no recorded value, a value that is not a plain literal, or a file
+      path (D6). The sample's `mutation.benign_values` records each constant and its source. Callers
+      that pass no record keep the old `b""` (direct tests only).
+- [x] **Built 2026-10-14: "the vulnerable code still runs".** For a VCCA mutant `benign_sink_args`
+      takes the `liveness` role (`registry.JUSTIFICATION_BENIGN_ROLES`): a harmless input that no
+      longer reaches the sink rejects it (it would be VCNIEP). Unmeasured abstains, like every
+      benign reading.
+- [ ] D6: the file content for path sinks (ply, monai, snorkel), shipped with the mutant.
 - [ ] (The original plan.) Capture the benign value at build time (D5 decided 2026-10-14: **a probe**). The coverage
       runner wraps the sink function during the parent's benign run and records the arguments it
       receives (literal-checkable repr). When an argument is a path to an existing file it also
