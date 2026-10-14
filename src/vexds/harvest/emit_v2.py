@@ -40,15 +40,12 @@ def _skips(h: Harvest) -> dict[str, str]:
         return {}
     allowed = registered(h.category)
     out = {}
-    if "component_not_present" in allowed:
-        out["component_not_present"] = ("V_dyn cannot yet observe the component's absence: the "
-                                        "per-seed image still installs the library (issue #11)")
     if "inline_mitigations_already_exist" in allowed:
         from ..verify.spec import load_xi_cwe
         if not any(c in load_xi_cwe() for c in h.cwe):
             out["inline_mitigations_already_exist"] = (
-                f"no Xi_cwe sanitizer for {h.cwe or 'the CWE'}: the mitigation is the safe "
-                "alternative, so it collapses into vulnerable_code_not_present")
+                f"no Xi_cwe sanitizer for {h.cwe or 'the CWE'}: no sound check before the "
+                "call is known for it")
     return out
 
 

@@ -194,8 +194,13 @@ _COVERAGE_RUNNER = textwrap.dedent(
     import socketserver
     _handle_error = socketserver.BaseServer.handle_error
 
+    # The client hanging up is not the app failing (#42 review).
+    _CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+
     def _recording_handle_error(self, request, client_address):
-        _note_error(sys.exc_info()[0])
+        exc_type = sys.exc_info()[0]
+        if not (isinstance(exc_type, type) and issubclass(exc_type, _CLIENT_GONE)):
+            _note_error(exc_type)
         return _handle_error(self, request, client_address)
 
     socketserver.BaseServer.handle_error = _recording_handle_error
@@ -224,7 +229,10 @@ _COVERAGE_RUNNER = textwrap.dedent(
     def _func_executed_in(fname, funcname, executed):
         # coverage.py CoverageData exposes only line-level info; map lines back
         # to function names via the source file. True iff a def/async-def named
-        # `funcname` in `fname` has >=1 executed line.
+        # `funcname` in `fname` has >=1 executed BODY line. The `def` line (and a
+        # decorator) runs when the module is imported, and a docstring is never
+        # executed, so neither counts: importing the library is not reaching its
+        # function (#42 review).
         try:
             with open(fname) as fh:
                 src = fh.read()
@@ -236,7 +244,12 @@ _COVERAGE_RUNNER = textwrap.dedent(
             return False
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == funcname:
-                lo = node.lineno
+                body = node.body
+                if (len(body) > 1 and isinstance(body[0], ast.Expr)
+                        and isinstance(getattr(body[0], "value", None), ast.Constant)
+                        and isinstance(body[0].value.value, str)):
+                    body = body[1:]
+                lo = body[0].lineno
                 hi = getattr(node, "end_lineno", lo)
                 if any(lo <= ln <= hi for ln in executed):
                     return True
@@ -989,6 +1002,7 @@ def v_dyn(
     benign: bool = False,
     followup: list[Probe] | None = None,
     expected_answer: str | None = None,
+    checks_mutant: bool = False,
 ) -> VDynResult:
     """One launch-deliver-observe-judge pass. `benign=True` runs the PoC with
     `--benign` (the benign run, see `v_dyn_baselined`); the verdict it returns is
@@ -1039,6 +1053,7 @@ def v_dyn(
         benign=benign,
         expect_reached=expect_reached,
         expected_answer=expected_answer,
+        checks_mutant=checks_mutant,
     )
     for p in probes:
         try:
@@ -1379,7 +1394,8 @@ def _benign_run(
     kept = _set_aside(sandbox, _AUDIT_RECORDS)
     try:
         run = v_dyn(sandbox, seed, expect_reached=False, benign=True,
-                    followup=probes, expected_answer=expected_answer)
+                    followup=probes, expected_answer=expected_answer,
+                    checks_mutant=not expect_affected)
     except Exception as exc:  # noqa: BLE001 - the benign run must never take the oracle down
         return unmeasured(f"benign run failed: {type(exc).__name__}")
     finally:

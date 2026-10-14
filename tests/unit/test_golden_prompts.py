@@ -58,3 +58,12 @@ def test_a_template_change_comes_with_a_version_bump() -> None:
             f"the {target} prompt template changed: bump PROMPT_VERSIONS[{target!r}] in "
             f"build/synth.py, then run tests/fixtures/golden_prompts/regenerate.py")
 
+
+
+def test_the_fingerprint_covers_every_branch_of_the_template() -> None:
+    """#42 review point 9: one fingerprint seed per PoC interface and a transitive
+    one, so a wording change in any branch of build/prompt.py moves a fingerprint."""
+    from vexds.spec.models import is_transitive, load_seed
+    seeds = [load_seed(REPO / sf) for sf in _regen.FINGERPRINT_SEEDS]
+    assert {s.synth.poc.transport for s in seeds} == {"http", "stdin", "argv", "env", "file"}
+    assert any(is_transitive(s) for s in seeds)

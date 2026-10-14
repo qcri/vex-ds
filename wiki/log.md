@@ -208,6 +208,22 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - Added `vexds seed import-cwe` and resources/cwe_catalog.json (969 weaknesses; CWE 4.20, CAPEC 3.9). Each sample's cve block carries `weaknesses` (MITRE name, Common Consequences, CAPEC patterns) and `weakness_catalog` (versions).
 - Dropped `exploit.kind`/`expected_effect` from the seed model, samples, harness.json and the run DB (current-format seed files still load; v2 seeds must drop the `exploit:` block), and from schema v2 and the harvester. SYNTH's PoC prompt names the weakness from MITRE (`build/prompt.py` since #33; catch-all CWEs left out when a specific one is present). The hand-written kind->effect file on branch claude/exploit-kinds was set aside. Added decisions/2026-10-01-mitre-weakness-labels.
 
+## [2026-10-05] ingest | stripped-library experiment on PyYAML; mutation profiles (#16) | claude
+- Added raw/2026-10-05-vcnp-strip-experiment (script and output) and suggestions/literal-vcnp-stripped-library: removing the vulnerable constructor and its registration from PyYAML 5.3.1 stops the CVE's exploit and keeps the library working; removing definitions alone breaks import. The paper's PyYAML sample (`Loader=yaml.Loader`, `python/object/apply`) also fires on the fixed 6.0.1.
+- Mutation dispatch now reads resources/mutation_profiles.yaml (stage 1 of #16; no behaviour change).
+
+## [2026-10-05] ingest | fixed-version check of the paper10-direct affected samples | claude
+- Added raw/2026-10-05-fixed-version-check and sources/2026-10-05-fixed-version-check: 3 samples stop firing on the fixed release (banks, giskard-agents, ai-prompter), 3 still fire (PyYAML: unsafe Loader; utcp-cli: the app re-implements the sink; PyJWT: to examine), terminal-controller has no known fix, ply and snorkel have no later release, monai pending.
+
+## [2026-10-11] decision | justification definitions; mutation profile mapping from #16 | claude
+- Added decisions/2026-10-11-justification-definitions (agreed on #16). Updated decisions/2026-10-05-mutation-profiles: Mohannad's CWE mapping, `per_seed` CWEs and the seed's `mutation_profile` field; no built sample changes yet. The relabel itself is not implemented.
+
+## [2026-10-13] decision | mutation forms per justification, with a status | claude
+- Updated decisions/2026-10-05-mutation-profiles: Jawed's target table as forms per justification (built / planned / retiring); a mutation may name its form; defaults keep today's transformers.
+
+## [2026-10-14] decision | swap and drop_component retired; IMAE reason; template-injection seeds on unsafe_parser (PR #41 review) | claude
+- Updated decisions/2026-10-05-mutation-profiles and decisions/2026-10-11-justification-definitions (CNP keeps the manifest, swap retired, dead function, monai): retired forms are refused with the reason, so no VCNP or CNP samples until strip and the image transformer exist; stricter file checks; `form` and `mutation_profile` checked at seed load.
+
 ## [2026-10-13] decision | the benign run decides for not_affected; three runs in the probe menu | claude
 - Decision 22 in `2026-09-30-synth-targets`: the benign run now also runs for not_affected mutants; probes `benign_no_effect` (renamed from `benign_baseline`, recorded), `benign_handled` (decisive both ways: a parent or mutant that crashes on the harmless input is rejected), `benign_answer` (recorded; mutant vs parent, decisive for IMAE later). The catalogue lists three runs (exploit, benign, fixed); `fixed_no_effect` waits for phase C (#34). `vdyn-flow` step 7b and the probe registry section updated. PoC prompt version 2 (client prints its benign response).
 
@@ -225,6 +241,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-14] decision | schema v2 drops require_library_reach too (#12) | claude
 - Cathrine on #12: include it in our PR. `spec/v2.py` `VDyn` loses the flag (v2 refuses it as an unknown key); the ply reference seed drops it. A v2 seed without `library_reach_function` lists it in `unverified`: valid, not buildable, and `vexds seed validate --buildable` names it (test added). Superseded notes on decisions/2026-10-07-alignment-code-pass and the synth-targets probe table; concepts/vdyn-flow updated.
+
+## [2026-10-14] decision | fixed_version: only an advisory-named fix counts (#42 review) | claude
+- Cathrine's rule revised at her request (Jawed agreed): no "next or latest release" fallback. terminal-controller (0.1.9, still fires, possibly never fixed) and ai-prompter (0.4.0) become null (unavailable, not blocking), like ply and snorkel. Decision 23 in `2026-09-30-synth-targets` and the seed model comment updated.
 
 ## [2026-10-12] query | mutations: one page per justification, the chosen forms | claude
 - New concept pages `mutations` (shared rules, order, ownership, Table 1 per seed, Table 2 VCNP techniques) and `mutation-cnp`, `-vcnp`, `-vcniep`, `-vcca`, `-imae`. Decisions by Jawed 2026-10-12: CNP keeps the library in the manifest and removes it from the image; VCNP = T1 strip (version unchanged, so not `fixed`; backports not counted), strip target from the PoC's call stack and the fix diff, not `fq_call`; VCNIEP = dead guard (names bound in `else`) or dead function, the swap and the unimported module dropped; VCCA = a literal from a harvester LLM field; IMAE = CWE pattern + an LLM allowlist, SYNTH told the allowlist. Evidence: the 2026-10-12 read of the paper apps and of the 10 libraries' releases (mutation-transforms handoff); nothing built or run.

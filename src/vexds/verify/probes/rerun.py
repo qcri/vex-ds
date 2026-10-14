@@ -20,7 +20,17 @@ ANSWER_CAP = 2000
 #: What Python says when an `object()` sentinel is used as a value it is not. The
 #: dead-guard mutation binds the guarded names to such a sentinel (`_UNSET`); an
 #: app that catches the TypeError and answers with its message handled nothing.
-SENTINEL_ERRORS = ("'object' object", "type 'object'")
+SENTINEL_ERRORS = (
+    "'object' object",                  # x[k], x.attr, x(), iter(x), bytes(x)
+    "type 'object'",                    # len(x), "a" in x
+    "Object of type object is not",     # json.dumps of a response holding x
+    "'object' and ",                    # x + "s"
+    " and 'object'",                    # "s" - x
+    '(not "object")',                   # "s" + x
+    "instance, object found",           # "".join([x])
+    "passed to object.__format__",      # f"{x:>5}"
+    "not 'object'",                     # int(x)
+)
 
 
 def shows_sentinel_error(text: str | None) -> bool:
@@ -51,7 +61,7 @@ class RequestHandledProbe(Probe):
     that reached `socketserver.BaseServer.handle_error` (how http.server reports a
     handler that raised) or escaped the app's module. A CLI app must also exit 0.
 
-    On the not_affected direction (a mutant) it also fails when the answer shows a
+    For a mutant (`ctx.checks_mutant`) it also fails when the answer shows a
     misused sentinel (`SENTINEL_ERRORS`) and the parent's answer does not: the app
     caught the error and sent it back, so nothing reached the error handler.
     """
@@ -82,8 +92,16 @@ class RequestHandledProbe(Probe):
 
     @staticmethod
     def _sentinel_answer(ctx: ProbeContext) -> bool:
-        return (not ctx.expect_reached and shows_sentinel_error(benign_answer(ctx))
+        return (ctx.checks_mutant and shows_sentinel_error(benign_output(ctx))
                 and not shows_sentinel_error(ctx.expected_answer))
+
+
+def benign_output(ctx: ProbeContext) -> str:
+    """Everything the benign run printed (the PoC client's capture for http, the
+    app's stdout for a CLI), capped. The sentinel check reads all of it: an
+    error page (`send_error`) puts the message above the last line (#42 review)."""
+    name = POC_BENIGN_STDOUT if ctx.is_http else APP_BENIGN_STDOUT
+    return ctx.workdir_text(name).strip()[:4 * ANSWER_CAP]
 
 
 def benign_answer(ctx: ProbeContext) -> str:

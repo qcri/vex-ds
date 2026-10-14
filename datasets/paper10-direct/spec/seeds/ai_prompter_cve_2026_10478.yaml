@@ -20,11 +20,15 @@
 seed_id: ai-prompter-cve-2026-10478
 language: python
 category: taint_style
+# Template injection: the fix is a sandboxed renderer, so unsafe_parser (Table 0 on #16).
+# CWE-94 alone is per_seed; drop this line if the CVE moves to CWE-1336.
+mutation_profile: unsafe_parser
 library:
   purl: "pkg:pypi/ai-prompter"
   version: "0.3.2"
-  # Fixed-version check (#34): the next release: no advisory names a fix (Cathrine's rule, 2026-10-13).
-  fixed_version: "0.4.0"
+  # Fixed-version check (#34): no advisory names a fix, so none (unavailable). 0.4.0 used to stand in
+  # as "the next release"; nothing says it fixes the CVE (#42 review, 2026-10-14).
+  fixed_version: null
   python_version: "3.11"
 cve:
   id: CVE-2026-10478

@@ -51,11 +51,11 @@ def test_the_fixed_run_probe_is_decisive_and_reuses_no_effect():
 
 
 PAPER = {
-    "ai-prompter-cve-2026-10478": "0.4.0", "banks-cve-2026-44209": "2.4.2",
+    "ai-prompter-cve-2026-10478": None, "banks-cve-2026-44209": "2.4.2",
     "giskard-agents-cve-2026-34172": "0.3.4", "monai-cve-2025-58757": "1.5.1",
     "ply-cve-2025-56005": None, "pyjwt-cve-2026-48522": "2.13.0",
     "pyyaml-cve-2020-14343": "6.0.1", "snorkel-cve-2026-31223": None,
-    "terminal-controller-cve-2025-61492": "0.1.9", "utcp-cli-cve-2026-45369": "1.1.2",
+    "terminal-controller-cve-2025-61492": None, "utcp-cli-cve-2026-45369": "1.1.2",
 }
 
 
@@ -197,3 +197,47 @@ def test_apply_and_state(fires, measured, admitted, state):
     assert v.v_dyn.probe(FIXED_PROBE) is reading
     assert run.fixed_state(reading) == state
     assert ("does not test its CVE" in v.v_dyn.detail) is (not admitted)
+
+
+def test_a_parent_rejected_by_the_fixed_run_is_not_counted_as_admitted():
+    """#42 review point 5: the synth block is written before the fixed run."""
+    from vexds.build.run import aggregate, mark_rejected_by_fixed_run
+
+    def seed_metrics(admitted):
+        return {"seed_id": "s", "wall_s": 1.0, "mutants": [], "obfuscations": [],
+                "counts": {"disagreements": 0},
+                "synth": {"n_attempts": 1, "admitted": admitted, "cost_usd": None,
+                          "retries_to_first_affected": 0, "prompt_tokens": 0,
+                          "completion_tokens": 0, "synth_wall_s": 0.0, "by_target": {}}}
+
+    rejected = seed_metrics(True)
+    mark_rejected_by_fixed_run(rejected)
+    assert rejected["synth"] == {**seed_metrics(False)["synth"], "rejected_by": "fixed_run"}
+    out = aggregate([rejected], None, None)
+    assert out["n_seeds_synth_admitted"] == 0 and out["N_total_samples"] == 0
+    assert aggregate([seed_metrics(True)], None, None)["n_seeds_synth_admitted"] == 1
+
+
+def test_a_rejected_transitive_parent_leaves_no_promoted_closure(tmp_path):
+    """#42 review point 7: the closure is promoted when the parent is admitted."""
+    from vexds.build.run import drop_promoted_closure
+    from vexds.store import progstore
+    code = tmp_path / progstore.lineage_name("synth") / progstore.CODE_DIR
+    code.mkdir(parents=True)
+    (code / "app.py").write_text("x = 1\n")
+    lock = tmp_path / progstore.SHARED_DIR / progstore.LOCK_FILE
+    lock.parent.mkdir(parents=True)
+    lock.write_text("banks==2.4.1\n")
+    (tmp_path / "rejected").mkdir()
+    drop_promoted_closure(tmp_path)
+    assert not (tmp_path / progstore.lineage_name("synth")).exists() and not lock.exists()
+    assert (tmp_path / "rejected").is_dir()
+    drop_promoted_closure(tmp_path)                     # a direct seed: nothing there, no error
+
+
+def test_the_poc_is_staged_before_the_fixed_run():
+    """#42 review point 7: a closure sandbox starts without poc.py."""
+    import inspect
+    from vexds.build import run
+    src = inspect.getsource(run.run_seed)
+    assert src.index("_stage_poc(sandbox, synth)") < src.index("fixed_run(sandbox, seed)")

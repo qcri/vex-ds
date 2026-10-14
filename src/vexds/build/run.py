@@ -262,6 +262,23 @@ def parent_sink_files(calls: list[dict], workdir: Path) -> dict[str, bytes]:
     return out
 
 
+def drop_promoted_closure(out_dir: Path) -> None:
+    """A transitive parent's closure is promoted into the dataset when it is
+    admitted (`_promote_closure`); one the fixed run then rejects must not stay
+    there as if it had made samples (#42 review). The attempt itself is kept under
+    rejected/ by `write_rejected`. No-op for a direct seed."""
+    shutil.rmtree(out_dir / progstore.lineage_name("synth"), ignore_errors=True)
+    (out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).unlink(missing_ok=True)
+
+
+def mark_rejected_by_fixed_run(m: dict) -> None:
+    """A parent the fixed run rejects is not admitted: the seed's synth block is
+    written before the fixed run, so without this `aggregate()` counted it in
+    n_seeds_synth_admitted, Y_synth and N_total_samples (#42 review)."""
+    m["synth"]["admitted"] = False
+    m["synth"]["rejected_by"] = "fixed_run"
+
+
 def fixed_state(reading) -> str:
     """The fixed run's reading for the metrics: "clean" (no effect on the fixed
     version), "fires" (the parent is rejected), or "unavailable" (no reading)."""
@@ -819,6 +836,10 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         # fires is rejected with its whole lineage (no mutants, no obfuscations)
         # and no new SYNTH attempt is made (Jawed, 2026-10-13).
         if synth is not None:
+            # The PoC must be in the workdir for the fixed run too: a sandbox opened
+            # over a closure starts without one, so a transitive seed's fixed run
+            # always read "clean" (#42 review).
+            _stage_poc(sandbox, synth)
             reading = fixed_run(sandbox, seed)
             m["fixed_run"] = fixed_state(reading)
             log.info("  fixed run: %s", m["fixed_run"])
@@ -829,6 +850,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     verdict=dbmod.verdict_summary(aff))
                 log.error("  REJECTED by the fixed run: the effect also fires on %s; "
                           "no samples", seed.library.fixed_version)
+                mark_rejected_by_fixed_run(m)
+                drop_promoted_closure(out_dir)
                 synth = None
 
         if synth is None:
@@ -841,9 +864,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             return m
 
         # ---- open the DB run now that Synth admitted a program ----
-        # The sandbox's workdir serves the affected program, every mutant and
-        # every obfuscation, so the PoC has to be in it for all of them.
-        _stage_poc(sandbox, synth)
+        # (The PoC is already in the workdir, staged before the fixed run; it serves
+        # the affected program, every mutant and every obfuscation.)
         progstore.write_shared(out_dir, seed, poc_py=synth.poc_py)
         if recorder is not None:
             run_id = recorder.start_run(seed, synth_model=synth.model,

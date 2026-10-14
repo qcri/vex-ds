@@ -2,6 +2,9 @@
 seed_id: banks-cve-2026-44209-transitive
 language: python
 category: taint_style
+# Template injection: the fix is a sandboxed renderer, so unsafe_parser (Table 0 on #16).
+# CWE-94 alone is per_seed; drop this line if the CVE moves to CWE-1336.
+mutation_profile: unsafe_parser
 library:
   purl: pkg:pypi/banks
   version: 2.4.1

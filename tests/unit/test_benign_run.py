@@ -89,11 +89,11 @@ def test_roles_per_direction(expect_affected, roles):
 
 
 def _ctx(tmp_path, *, is_http=True, trace=None, connections=1, app_started=True,
-         exit_code=None, effect=False, ran=True, expected=None, reached=False):
+         exit_code=None, effect=False, ran=True, expected=None, mutant=False):
     return ProbeContext(
         sandbox=SimpleNamespace(), seed=HTTP_SEED, spec=HTTP_SEED.verification.v_dyn,
         workdir=tmp_path, is_http=is_http, benign=True, expected_answer=expected,
-        expect_reached=reached,
+        checks_mutant=mutant,
         trace={"unhandled_errors": []} if trace is None else trace,
         poc_connections=connections, app_started=app_started, server_exit_code=exit_code,
         effect_seen=effect, app_ran=ran)
@@ -144,19 +144,29 @@ SENTINEL_ANSWER = "error: 'object' object is not subscriptable"
 @pytest.mark.parametrize("is_http,stdout", [(True, POC_BENIGN_STDOUT), (False, APP_BENIGN_STDOUT)])
 def test_handled_fails_a_mutant_that_answers_with_a_misused_sentinel(tmp_path, is_http, stdout):
     (tmp_path / stdout).write_text(SENTINEL_ANSWER + "\n")
-    r = _handled(_ctx(tmp_path, is_http=is_http, exit_code=0, expected="ok"))
+    r = _handled(_ctx(tmp_path, is_http=is_http, exit_code=0, expected="ok", mutant=True))
     assert r.measured and not r.triggered and "sentinel" in r.evidence["reason"]
 
 
 def test_handled_ignores_the_sentinel_text_when_the_parent_says_it_too(tmp_path):
     (tmp_path / POC_BENIGN_STDOUT).write_text("schema: type 'object'\n")
-    r = _handled(_ctx(tmp_path, expected="schema: type 'object'"))
+    r = _handled(_ctx(tmp_path, expected="schema: type 'object'", mutant=True))
     assert r.measured and r.triggered
 
 
-def test_handled_does_not_read_the_answer_on_the_affected_direction(tmp_path):
-    (tmp_path / POC_BENIGN_STDOUT).write_text(SENTINEL_ANSWER + "\n")
-    assert _handled(_ctx(tmp_path, reached=True)).triggered
+def test_handled_does_not_read_a_parents_answer(tmp_path):
+    """#42 review point 2: every benign run has expect_reached=False, so the parent
+    is told apart by `checks_mutant`. A parent whose harmless answer says
+    `type 'object'` (jsonschema-style wording) is not rejected."""
+    (tmp_path / POC_BENIGN_STDOUT).write_text("schema error: expected type 'object'\n")
+    assert _handled(_ctx(tmp_path, mutant=False)).triggered
+
+
+def test_the_benign_run_says_whether_it_checks_a_mutant(monkeypatch, tmp_path):
+    for expect_reached, mutant in ((True, False), (False, True)):
+        stub = Stub(_main(expect_reached=expect_reached), _seen())
+        _baselined(monkeypatch, tmp_path, stub, expect_reached=expect_reached)
+        assert stub.checks_mutant is mutant
 
 
 def _answer(ctx) -> ProbeResult:
@@ -344,9 +354,10 @@ class Stub:
         self.main, self.seen, self.boom, self.calls = main, seen, boom, []
 
     def __call__(self, sandbox, seed, *, expect_reached, benign=False, followup=None,
-                 expected_answer=None):
+                 expected_answer=None, checks_mutant=False):
         self.calls.append({"expect_reached": expect_reached, "benign": benign,
                            "expected_answer": expected_answer})
+        self.checks_mutant = checks_mutant
         if not benign:
             return self.main
         if self.boom:
@@ -356,6 +367,7 @@ class Stub:
         ctx = ProbeContext(
             sandbox=sandbox, seed=seed, spec=seed.verification.v_dyn, workdir=sandbox.workdir,
             is_http=True, benign=True, expected_answer=expected_answer,
+            checks_mutant=checks_mutant,
             trace={"unhandled_errors": o["errors"], "sink_calls": SINK_CALLS} if o["trace"] else {},
             poc_connections=o["connections"], effect_seen=o["effect"], app_ran=o["ran"])
         return VDynResult(ok=False, location_reached=False, side_effect_observed=o["effect"],
@@ -659,3 +671,46 @@ def test_a_harmless_input_that_misses_the_sink_rejects_only_a_vcca_mutant(
     sink = _r(res, SINK_ARGS_PROBE)
     assert sink.measured and not sink.triggered
     assert res.ok is ok
+
+
+_MISUSES = {
+    "json.dumps": lambda u: __import__("json").dumps({"r": u}),
+    "u + str": lambda u: u + "s",
+    "str + u": lambda u: "s" + u,
+    "join": lambda u: "".join([u]),
+    "subscript": lambda u: u["k"],
+    "len": lambda u: len(u),
+    "attr": lambda u: u.text,
+    "call": lambda u: u(),
+    "iter": lambda u: list(iter(u)),
+    "format": lambda u: f"{u:>5}",
+    "bytes": lambda u: bytes(u),
+    "int": lambda u: int(u),
+    "in": lambda u: "a" in u,
+}
+
+
+@pytest.mark.parametrize("misuse", sorted(_MISUSES))
+def test_every_real_misuse_of_the_sentinel_is_recognised(misuse):
+    """#42 review point 3: the messages come from Python itself, not a list typed
+    by hand, so a new interpreter wording fails here."""
+    from vexds.verify.probes.rerun import shows_sentinel_error
+    with pytest.raises(Exception) as err:
+        _MISUSES[misuse](object())
+    assert shows_sentinel_error(str(err.value)), str(err.value)
+
+
+def test_ordinary_answers_are_not_sentinel_errors():
+    from vexds.verify.probes.rerun import shows_sentinel_error
+    for text in ("200 ok", "{'a': 1}", "rendered: Hello world", "Error: file not found",
+                 "TypeError: unsupported operand type(s) for +: 'int' and 'str'"):
+        assert not shows_sentinel_error(text), text
+
+
+def test_the_sentinel_check_reads_the_whole_capture_not_only_the_last_line(tmp_path):
+    """#42 review (small): send_error's HTML page puts the message above the last line."""
+    page = ("<html><body><h1>Error response</h1><p>Message: 'object' object is not "
+            "subscriptable</p>\n</body></html>\n")
+    (tmp_path / POC_BENIGN_STDOUT).write_text(page)
+    r = _handled(_ctx(tmp_path, expected="200 ok", mutant=True))
+    assert not r.triggered and "sentinel" in r.evidence["reason"]
