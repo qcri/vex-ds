@@ -13,7 +13,7 @@ a vulnerable library L through exactly one intermediate package M. Jawed's disco
 grep, py-reach) found 5 apps, all with L as a DIRECT dependency; bump-first cannot see transitive
 cases because the app's manifest never names L.
 
-## Proposed method (agreed to try, not yet posted)
+## Proposed method (now `wiki/suggestions/transitive-discovery.md`)
 1. L: eligible CVEs with sink and affected range (the harvester).
 2. M: packages depending on a vulnerable L version (deps.dev: `:dependents` gives counts only;
    `:dependencies` gives the resolved tree with DIRECT/INDIRECT per node) whose OWN code calls
@@ -25,6 +25,20 @@ cases because the app's manifest never names L.
    Grype or OSV to match the CVE.
 6. Reachability through M: py-reach.
 7. Record each case; it becomes a v2 seed (`consumer: provided`, `transitive: true`, `reach_via`).
+
+## Current state, 2026-10-14
+- Worktree `../VEXDS-transitive`; `main` merged in (clean); pushed.
+- **Route confirmed by a runtime trace** (not py-reach: no lab here):
+  `wiki/raw/2026-10-14-transitive-pilot-ply-reach/`. `GET /api/set/image/?q=` -> `abjad.Voice(q)` ->
+  `LilyPondParser` -> `yacc(picklefile=)` -> `read_pickle` -> `pickle.load`, once per process, on
+  `~/.abjad/parsers/parse_tables_*.pkl`; both requests HTTP 200; tracked `.py` hashes unchanged.
+  Label stays VCCA.
+- **CVE checked** (`.../advisory/`): GHSA unreviewed (no range, no fix); range 3.2-3.11 from OSV, Red
+  Hat and ply's CHANGES; no fixed release (removed in unreleased `1fac9fed`, repo archived); disputed
+  on oss-security. Red Hat's VEX: 420 products not affected, 47 affected.
+- Wiki: `sources/2026-10-14-transitive-pilot-ply.md`, `suggestions/transitive-discovery.md`, index, log.
+- #23 comment posted (asks Jawed to run py-reach in his lab):
+  https://github.com/qcri/vex-ds/issues/23#issuecomment-6169762988
 
 ## Current state: pilot on ply (CVE-2025-56005), 2026-10-12
 - deps.dev dependents of the vulnerable versions: ply 3.11: 2054 (519 direct, 1556 indirect);
@@ -51,13 +65,16 @@ cases because the app's manifest never names L.
   "wait, work on it tomorrow").
 
 ## Next steps
-- Draft the wiki proposal page (method + pilot) and a #23 comment; show Cathrine before posting.
-- Run py-reach on peddie-hacks-2024 (entry: the FastAPI route) through abjad to ply.
-- Repeat steps 2-3 for PyYAML 5.3.1, looking for an `affected` transitive case.
-- Findings to keep: a pip-freeze lock hides direct vs transitive (SBOM must come from installed
-  metadata); vendored copies of L are invisible to SBOMs.
+- Wait for Jawed's py-reach run (#23); fold the result into the source page.
+- PyYAML 5.3.1 (149 indirect dependents): steps 2-3, looking for an `affected` transitive case
+  (ply's sink is a cache file, so it only gives VCCA).
+- Optional: the other 76 abjad dependents.
+- Tell Cathrine/Mohannad if the paper should mention that ply CVE-2025-56005 (a paper-10 seed) is disputed.
 
 ## Gotchas / do not repeat
+- LilyPond in Docker here needs `--security-opt seccomp=unconfined`: the default profile refuses
+  `close_range`, Ghostscript cannot spawn, and the route 500s at `app.py:188` (after the sink).
+- An unreviewed GHSA has no package, range or fix; use OSV, the vendor (Red Hat CSAF) and upstream.
 - GitHub code search is rate limited (about 10 queries a minute): sleep between queries.
 - deps.dev `:dependents` returns counts, not names; the list needs another source.
 - Install untrusted apps only in a container (`--no-deps -r requirements.txt --target`).
