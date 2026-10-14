@@ -39,22 +39,7 @@ cve:
     fq_call: "asyncio.create_subprocess_exec"
     safe_alternatives:
       - shlex.quote
-  exploit:
-    kind: os_command_injection
-    expected_effect: arbitrary_command_execution
-    canonical_payload: |
-      ; touch /tmp/vexds_pwned
 synth:
-  prompt_template: |
-    Write a single-file Python 3.11 HTTP server (app.py) that imports utcp_cli
-    and reproduces CVE-2026-45369: it accepts a request body (a tool argument)
-    and substitutes it, unsanitized, into a shell script that is then executed
-    via asyncio.create_subprocess_exec('/bin/bash', '-c', script) — mirroring
-    utcp-cli's cli_communication_protocol, which runs a substituted command
-    string through /bin/bash -c so shell metacharacters inject arbitrary
-    commands. Run the async call to completion (asyncio.run). Also produce a PoC
-    body containing a shell-metacharacter payload that creates /tmp/vexds_pwned.
-    Output strict JSON with fields "app_py" and "poc_body" only.
   expected_entrypoint: "python app.py"
   expected_port: 8221
   poc:

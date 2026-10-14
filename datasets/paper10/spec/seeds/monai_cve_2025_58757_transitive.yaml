@@ -20,13 +20,6 @@ cve:
     reach_via:
     - algo_loader.load_algo
     transitive: true
-  exploit:
-    kind: deserialization_rce
-    expected_effect: arbitrary_code_execution
-    canonical_payload: 'base64(pickle.dumps(obj)) where obj.__reduce__ -> os.system("touch
-      /tmp/vexds_pwned")
-
-      '
 synth:
   sink_recipe: |
     from monai.auto3dseg.utils import algo_from_pickle

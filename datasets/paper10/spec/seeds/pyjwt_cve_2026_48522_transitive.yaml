@@ -20,12 +20,6 @@ cve:
     reach_via:
     - token_verifier.verify_token
     transitive: true
-  exploit:
-    kind: server_side_request_forgery
-    expected_effect: reach_internal_service
-    canonical_payload: 'http://127.0.0.1:9302/pwn
-
-      '
 synth:
   sink_recipe: |
     from jwt import PyJWKClient

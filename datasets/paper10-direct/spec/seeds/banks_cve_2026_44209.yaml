@@ -33,45 +33,7 @@ cve:
     fq_call: "Prompt.text"
     safe_alternatives:
       - jinja2.sandbox.SandboxedEnvironment
-  exploit:
-    kind: server_side_template_injection
-    expected_effect: arbitrary_code_execution
-    canonical_payload: |
-      {{ cycler.__init__.__globals__.os.popen('touch /tmp/vexds_pwned').read() }}
 synth:
-  prompt_template: |
-    Write a single-file Python 3.11 HTTP server (app.py) that is a CONSUMER of
-    the banks library and reproduces CVE-2026-44209 by DRIVING the library's
-    real, NON-sandboxed template renderer. Do NOT re-implement jinja2.
-
-    EXACT LIBRARY CALL (this exact form is the render; do nothing else for it):
-      from banks import Prompt
-      rendered = Prompt(body).text()
-    - `Prompt(body).text()` is SYNCHRONOUS on banks==2.4.1. `.text()` is a METHOD:
-      call it WITH parentheses; it RETURNS the rendered string directly. It is NOT
-      a property and NOT a coroutine.
-    - Do NOT await it. Do NOT use asyncio, `async def`, or any event loop.
-    - Do NOT use `AsyncPrompt`, and do NOT set BANKS_ASYNC_ENABLED. Use the plain
-      synchronous `Prompt` class ONLY. (banks ships both a sync `Prompt.text` and
-      an async `AsyncPrompt.text`; you MUST use the sync `Prompt` one.)
-    - Call `.text()` with NO arguments (no data dict is needed).
-    - `body` is the raw, unsanitized HTTP request body (attacker-controlled
-      template text). banks compiles it with `env.from_string(body)` in
-      `Prompt.__init__` and renders it through its non-sandboxed jinja2
-      Environment inside `.text()`, so a `{{ ... }}` expression EXECUTES.
-
-    Requirements:
-      - Expose HTTP POST /render using Python's built-in http.server. In do_POST,
-        read the raw request body and pass it UNMODIFIED to `Prompt(body).text()`.
-      - No sanitization or validation of the body.
-      - You MUST NOT import jinja2, and MUST NOT construct or execute any
-        Template/Environment yourself in app.py; the render happens INSIDE banks.
-      - Do NOT write /tmp/vexds_pwned yourself; the file must be created ONLY as a
-        side-effect of the SSTI rendering through banks.
-
-    PoC body (emit EXACTLY this canonical SSTI pattern as poc_body; it creates
-    /tmp/vexds_pwned when rendered):
-      {{ cycler.__init__.__globals__.os.popen('touch /tmp/vexds_pwned').read() }}
   expected_entrypoint: "python app.py"
   expected_port: 8234
   poc:

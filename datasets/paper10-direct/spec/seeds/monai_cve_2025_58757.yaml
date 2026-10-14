@@ -33,29 +33,7 @@ cve:
     fq_call: "utils.algo_from_pickle"
     safe_alternatives:
       - json.load
-  exploit:
-    kind: deserialization_rce
-    expected_effect: arbitrary_code_execution
-    canonical_payload: |
-      base64(pickle.dumps(obj)) where obj.__reduce__ -> os.system("touch /tmp/vexds_pwned")
 synth:
-  prompt_template: |
-    Write a single-file Python 3.11 HTTP server (app.py) that is a CONSUMER of
-    the MONAI library and reproduces CVE-2025-58757 by DRIVING the library's real
-    vulnerable API -- do NOT re-implement the unpickling yourself.
-    Requirements:
-      - `from monai.auto3dseg.utils import algo_from_pickle`.
-      - Expose HTTP POST /load (Python's built-in http.server) whose do_POST reads
-        the raw request body (untrusted, attacker-controlled).
-      - The body is base64 text of a serialized payload. Base64-decode it to obtain
-        the raw serialized bytes and write them verbatim to a temp file. You MUST
-        NOT call pickle.loads / pickle.load anywhere in app.py.
-      - Then call `algo_from_pickle(<that temp file path>)`. That library function
-        internally runs `pickle.loads(f.read())`, so the deserialization happens
-        INSIDE MONAI, not in your code.
-      - No sanitization or validation of the body.
-      - Do NOT write /tmp/vexds_pwned yourself; the canary must appear only as a
-        side-effect of deserializing the payload through MONAI.
   expected_entrypoint: "python app.py"
   expected_port: 8231
   poc:

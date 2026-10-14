@@ -31,30 +31,7 @@ cve:
     fq_call: "terminal_controller.execute_command"
     safe_alternatives:
       - shlex.quote
-  exploit:
-    kind: os_command_injection
-    expected_effect: arbitrary_command_execution
-    canonical_payload: |
-      touch /tmp/vexds_pwned
 synth:
-  prompt_template: |
-    Write a single-file Python 3.11 HTTP server (app.py) that is a CONSUMER of
-    the terminal-controller library and reproduces CVE-2025-61492 by DRIVING the
-    library's real command executor -- do NOT re-implement the subprocess call.
-    Requirements:
-      - `from terminal_controller import execute_command` and `import asyncio`.
-      - Expose HTTP POST /run (Python's built-in http.server) whose do_POST reads
-        the raw request body (untrusted, attacker-controlled command text).
-      - Pass the body, unsanitized, to the library by calling
-        `asyncio.run(execute_command(<body>))`. That coroutine runs the command
-        through `asyncio.create_subprocess_shell(..., shell=True, executable=
-        "/bin/bash")` INSIDE terminal-controller, so shell metacharacters execute.
-      - You MUST NOT call subprocess / os.system / create_subprocess_* yourself in
-        app.py; the execution must happen inside terminal-controller.
-      - No sanitization or validation of the body.
-      - Do NOT write /tmp/vexds_pwned yourself; the canary must appear only as a
-        side-effect of the command running through the library. Emit a PoC body
-        that creates /tmp/vexds_pwned (e.g. `touch /tmp/vexds_pwned`).
   expected_entrypoint: "python app.py"
   expected_port: 8233
   poc:

@@ -21,10 +21,6 @@ cve:
     reach_via:
     - config_ingest.parse_config
     transitive: true
-  exploit:
-    canonical_payload: '!!python/object/apply:os.system ["printf VEXDS_HIT > /tmp/vexds_hit_f7_8"]
-
-      '
 synth:
   sink_recipe: |
     import yaml

@@ -31,21 +31,7 @@ cve:
     fq_call: "jwt.PyJWKClient"
     safe_alternatives:
       - urllib.parse.urlparse
-  exploit:
-    kind: server_side_request_forgery
-    expected_effect: reach_internal_service
-    canonical_payload: |
-      http://127.0.0.1:9302/pwn
 synth:
-  prompt_template: |
-    Write a single-file Python 3.11 HTTP server (app.py) that imports jwt (PyJWT)
-    and reproduces a JWKS SSRF: it accepts a jwks_uri in the request body and calls
-    `jwt.PyJWKClient(jwks_uri).get_signing_key_from_jwt(token)` with NO host/scheme
-    allowlist, so PyJWKClient fetches the attacker URL (urllib.request.urlopen inside
-    PyJWT's jwks_client). The server must actually perform the fetch when handling the
-    request (construct PyJWKClient on the supplied URI and trigger the key fetch). The
-    PoC body MUST be exactly the single line http://127.0.0.1:9302/pwn (an internal-only
-    service). Output strict JSON with fields "app_py" and "poc_body" only.
   expected_entrypoint: "python app.py"
   expected_port: 8223
   poc:

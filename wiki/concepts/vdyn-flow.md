@@ -66,7 +66,7 @@ address) and never a file name or how the check works (§C, decision 8). Fixed r
 tagged list, `prompt.RULES`; `tests/fixtures/golden_prompts/` holds every seed's rendered
 prompts for review (regenerate with `tests/fixtures/golden_prompts/regenerate.py`).
 
-`prompt_template`, `sink_recipe` and `canonical_payload` are **no longer read** by the pipeline.
+`prompt_template` and `canonical_payload` are **gone from the seed** (2026-10-14; old files load, the keys ignored), and a hand-written `sink_recipe` is not read.
 A staged fixture that ships no `poc.py` has no PoC; produce one with
 `vexds synth --target poc --app-from <dir>`.
 
@@ -177,7 +177,7 @@ the not_affected side: a not_affected mutant is *expected* to break the library 
 
 | # | Where | Controls |
 |---|---|---|
-| C1 | seed YAML | `verification.v_dyn.*` (location, side_effect_path, witness, canary_port, timeout_seconds, library_reach_*); `synth.poc.*` (transport, method, path, content_type, argv_template, env_var); `synth.expected_port`, `prompt_template`, `sink_recipe`; `cve.exploit.canonical_payload`; `category` (body vs builder); `app.*` |
+| C1 | seed YAML | `verification.v_dyn.*` (location, side_effect_path, witness, canary_port, timeout_seconds, library_reach_*); `synth.poc.*` (transport, method, path, content_type, argv_template, env_var); `synth.expected_port`, `sink_recipe`; `category` (body vs builder); `app.*` |
 | C2 | fixture dir `tests/fixtures/apps/transitive/<id>/` | app.py, wrapper M, poc.py, requirements.lock |
 | C3 | repo-root `.env` | synth LLM backend and model |
 | C4 | `VEXDS_SEEDS_DIR` / `--seeds-dir` | which seeds `vexds build` reads |

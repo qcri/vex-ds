@@ -94,14 +94,6 @@ class VulnLocation(BaseModel):
         return v
 
 
-class ExploitSpec(BaseModel):
-    # The hand-written `kind` and `expected_effect` were dropped (issue #19):
-    # nothing acted on them. Readable labels now come from MITRE's catalogues
-    # (vexds.spec.cwe), keyed by the CVE's CWEs. Old seed files that still carry
-    # them load unchanged (unknown keys are ignored).
-    canonical_payload: str
-
-
 class Library(BaseModel):
     purl: str
     version: str
@@ -168,7 +160,11 @@ class CveRecord(BaseModel):
     cwe: list[str]
     advisory_uri: str
     location: VulnLocation
-    exploit: ExploitSpec
+    # No `exploit` block: the hand-written `kind` / `expected_effect` went with
+    # #19 (labels come from MITRE's catalogues, vexds.spec.cwe) and the reference
+    # `canonical_payload` with the script PoC (decision 7 of
+    # wiki/decisions/2026-09-30-synth-targets.md). Old seed files that still
+    # carry it load; the block is ignored.
 
 
 class PocSpec(BaseModel):
@@ -211,11 +207,9 @@ class RecipeProvenance(BaseModel):
 
 
 class SynthSpec(BaseModel):
-    # NO LONGER READ. The synth prompt is built from the structured fields of the
-    # seed (build/prompt.py); per-seed prose is not part of it (decision 7 of
-    # wiki/decisions/2026-09-30-synth-targets.md). The field stays only because the
-    # existing seed YAMLs still carry it; the seed-file split removes it.
-    prompt_template: str | None = None
+    # No `prompt_template`: the synth prompt is built from the structured fields
+    # of the seed (build/prompt.py), never from per-seed prose (decision 7). Old
+    # seed files that still carry it load; the key is ignored.
     expected_entrypoint: str
     expected_port: int
     poc: PocSpec

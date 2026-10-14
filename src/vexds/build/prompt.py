@@ -8,10 +8,11 @@ per-seed prose they read. Decisions: wiki/decisions/2026-09-30-synth-targets.md.
 
 What is deliberately NOT read here (decisions 2 and 7):
 
-* `synth.prompt_template` -- the per-seed prose the direct arm used to carry.
+* `synth.prompt_template` -- the per-seed prose the direct arm used to carry
+  (removed from the seed model).
 * a HAND-WRITTEN `synth.sink_recipe` -- the call-form hint the paper10 seeds carry.
-* `cve.exploit.canonical_payload` -- the reference payload. The PoC is a script
-  now, and handing it the exact payload leaks the exploit.
+* `cve.exploit.canonical_payload` -- the reference payload (removed from the seed
+  model). The PoC is a script now, and handing it the exact payload leaks the exploit.
 
 Two free-text fields ARE read, by the app prompt only (decision 20, which revises
 decision 7 for them after the 2026-10-04 transitive run admitted 1/3 for want of

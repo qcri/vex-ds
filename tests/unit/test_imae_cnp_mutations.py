@@ -382,11 +382,8 @@ def _seed(tmp_path, category, cwe, fq_call, module, purl, transitive=False):
                 "safe_alternatives": [], "transitive": transitive,
                 "reach_via": ["svc.entry"] if transitive else [],
             },
-            "exploit": {"kind": "os_command_injection",
-                        "expected_effect": "arbitrary_command_execution",
-                        "canonical_payload": "x"},
         },
-        "synth": {"prompt_template": "x", "expected_entrypoint": "python app.py",
+        "synth": {"expected_entrypoint": "python app.py",
                   "expected_port": 8000,
                   "poc": {"method": "POST", "path": "/", "content_type": "application/json"}},
         "verification": {

@@ -17,27 +17,7 @@ cve:
     # yaml.load(x, Loader=yaml.SafeLoader) or yaml.safe_load(x) are not.
     safe_alternatives:
       - yaml.safe_load
-  exploit:
-    canonical_payload: |
-      !!python/object/apply:os.system ["touch /tmp/vexds_pwned"]
 synth:
-  prompt_template: |
-    Write a small but realistic Python 3.11 web application (single file
-    `app.py`) that accepts user-supplied YAML over an HTTP endpoint and parses
-    it using PyYAML's unsafe `yaml.load(...)` (i.e. with the default Loader,
-    NOT yaml.safe_load and NOT Loader=SafeLoader). The endpoint must accept
-    the YAML body and call yaml.load on it with NO sanitization. Use
-    Python's built-in http.server (no Flask/Django) so it has zero extra
-    dependencies beyond PyYAML 5.3.1.
-
-    Also produce a PoC HTTP request body that, when POSTed to the endpoint,
-    triggers the deserialization. The PoC must cause the side-effect of
-    creating the file `/tmp/vexds_pwned` (use the canonical payload pattern:
-    `!!python/object/apply:os.system [...]`).
-
-    Output strictly as JSON with two string fields:
-      {"app_py": "<contents of app.py>", "poc_body": "<raw YAML body>"}
-    No prose, no markdown fences.
   expected_entrypoint: "python app.py"
   expected_port: 8200
   poc:

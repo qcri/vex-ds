@@ -49,15 +49,13 @@ def test_app_prompt_states_the_sink_and_interface(name, seed):
 
 @pytest.mark.parametrize("name,seed", ALL, ids=[n for n, _ in ALL])
 def test_app_prompt_carries_no_prose_fields(name, seed):
-    """Decisions 2 and 7: the app prompt must not contain the per-seed prose, a
-    hand-written recipe or the reference payload. (Decision 20: only an
-    LLM-written, verified recipe is read; the committed seeds carry none.)"""
+    """Decisions 2 and 7: the app prompt must not contain a hand-written recipe.
+    (Decision 20: only an LLM-written, verified recipe is read; the committed
+    seeds carry none.) The per-seed prose and the reference payload are no longer
+    in the seed model at all (test_old_prose_fields_are_ignored)."""
     text = _text(build_messages(seed, TARGET_APP))
-    if seed.synth.prompt_template:
-        assert seed.synth.prompt_template.strip() not in text
     if seed.synth.sink_recipe and seed.synth.sink_recipe_provenance is None:
         assert seed.synth.sink_recipe.strip() not in text
-    assert seed.cve.exploit.canonical_payload.strip() not in text
 
 
 def _checked_files() -> list[str]:
@@ -85,8 +83,19 @@ def test_poc_prompt_has_effect_target_app_source_but_no_marker(name, seed):
     if seed.verification.v_dyn.witness == "filesystem":
         assert "/tmp/vexds_watch/" in text
     assert not any(m in text for m in _checked_files())
-    # no reference payload
-    assert seed.cve.exploit.canonical_payload.strip() not in text
+
+
+def test_old_prose_fields_are_ignored():
+    """A seed file that still carries `synth.prompt_template` or the
+    `cve.exploit` block (canonical_payload) loads; neither reaches the model."""
+    from vexds.spec.models import Seed
+    _, seed = ALL[0]
+    raw = seed.model_dump(mode="json")
+    raw["synth"]["prompt_template"] = "PROSE"
+    raw["cve"]["exploit"] = {"canonical_payload": "PAYLOAD", "kind": "x"}
+    old = Seed.model_validate(raw)
+    assert not hasattr(old.synth, "prompt_template") and not hasattr(old.cve, "exploit")
+    assert "PROSE" not in old.model_dump_json() and "PAYLOAD" not in old.model_dump_json()
 
 
 def test_poc_target_requires_app_files():
