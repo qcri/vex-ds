@@ -237,6 +237,14 @@ def parent_answer(v) -> str | None:
     return reading.evidence.get("answer") or None
 
 
+def mark_rejected_by_fixed_run(m: dict) -> None:
+    """A parent the fixed run rejects is not admitted: the seed's synth block is
+    written before the fixed run, so without this `aggregate()` counted it in
+    n_seeds_synth_admitted, Y_synth and N_total_samples (#42 review)."""
+    m["synth"]["admitted"] = False
+    m["synth"]["rejected_by"] = "fixed_run"
+
+
 def fixed_state(reading) -> str:
     """The fixed run's reading for the metrics: "clean" (no effect on the fixed
     version), "fires" (the parent is rejected), or "unavailable" (no reading)."""
@@ -801,6 +809,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     verdict=dbmod.verdict_summary(aff))
                 log.error("  REJECTED by the fixed run: the effect also fires on %s; "
                           "no samples", seed.library.fixed_version)
+                mark_rejected_by_fixed_run(m)
                 synth = None
 
         if synth is None:

@@ -197,3 +197,22 @@ def test_apply_and_state(fires, measured, admitted, state):
     assert v.v_dyn.probe(FIXED_PROBE) is reading
     assert run.fixed_state(reading) == state
     assert ("does not test its CVE" in v.v_dyn.detail) is (not admitted)
+
+
+def test_a_parent_rejected_by_the_fixed_run_is_not_counted_as_admitted():
+    """#42 review point 5: the synth block is written before the fixed run."""
+    from vexds.build.run import aggregate, mark_rejected_by_fixed_run
+
+    def seed_metrics(admitted):
+        return {"seed_id": "s", "wall_s": 1.0, "mutants": [], "obfuscations": [],
+                "counts": {"disagreements": 0},
+                "synth": {"n_attempts": 1, "admitted": admitted, "cost_usd": None,
+                          "retries_to_first_affected": 0, "prompt_tokens": 0,
+                          "completion_tokens": 0, "synth_wall_s": 0.0, "by_target": {}}}
+
+    rejected = seed_metrics(True)
+    mark_rejected_by_fixed_run(rejected)
+    assert rejected["synth"] == {**seed_metrics(False)["synth"], "rejected_by": "fixed_run"}
+    out = aggregate([rejected], None, None)
+    assert out["n_seeds_synth_admitted"] == 0 and out["N_total_samples"] == 0
+    assert aggregate([seed_metrics(True)], None, None)["n_seeds_synth_admitted"] == 1
