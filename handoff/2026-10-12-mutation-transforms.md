@@ -6,6 +6,18 @@ created: 2026-10-12
 branch: claude/mutation-transforms (from main 016fb31)
 ---
 
+## State on 2026-10-14 (read this first)
+- Branch merged with main (`0d7fb45`, incl. #39). Code built here, local commits: the dead guard binds
+  the guarded names to `_UNSET = object()` in an `else` (`f9cdc96`, `b94f0c0`;
+  `tests/unit/test_dead_guard.py`); full suite with Docker on fresh images 862 passed, 1 skipped.
+- All decisions D1-D9 and the recommendations for later are on `wiki/concepts/mutations.md`
+  ("Open decisions", "Decisions so far and recommendations for later") and on each form's page.
+- Next (decided order still to confirm): the VCCA probe (record the sink's arguments, and a path's file
+  content, in the parent's benign run) on `claude/code-pass`, then IMAE, then the strip (ply) and the
+  CNP uninstall image, also on the code pass. Wire the sentinel into `benign_handled` there too.
+- Waiting on #41 (Cathrine: retire the swap and `drop_component`, the other 5 points) before
+  registering new forms in her profile file.
+
 ## Goal
 1. Answer Mohannad on #16 (https://github.com/qcri/vex-ds/issues/16#issuecomment-6109247282):
    our table lists several forms per justification (CNP: manifest, environment, import guard;
