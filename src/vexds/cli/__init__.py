@@ -196,7 +196,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         log.info("applying mutation %s (target=%s)", spec.id, spec.target_justification.value)
         try:
             mut = apply_mutation(synth.app_py, spec, seed)
-        except ValueError as exc:
+        except (ValueError, NotImplementedError) as exc:     # as build/run.py: a refused form is skipped
             log.warning("mutation %s skipped: %s", spec.id, exc)
             continue
 

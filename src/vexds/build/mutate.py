@@ -35,6 +35,8 @@ from typing import Callable
 import libcst as cst
 
 from vexds.spec.models import MutationSpec, Seed, VulnLocation, VexJustification, VulnCategory
+from vexds.spec.profiles import ProfileError
+from vexds.spec.profiles import load as _profiles
 # Shared sink matcher: Mut MUST recognize a call to c.loc exactly as V_spec does,
 # or a sink V_spec admits can be un-mutatable (mutations "inapplicable") -> no
 # not_affected samples. Import the single source of truth from verify so the two
@@ -708,15 +710,14 @@ def _apply_sanitize(source: str, location: VulnLocation,
     cwes = list(ctx.cwes) if ctx is not None else []
     sanitizers = sanitizers_for(cwes)
     if not sanitizers:
-        # REFUSE rather than invent a mitigation. An IMAE sample whose "sanitizer"
-        # is really just a safer callable collapses into vulnerable_code_not_present
-        # (this is why the deserialization cell is an explicit None), so the only
-        # honest response to a CWE with no curated entry is not to build the sample.
+        # REFUSE rather than invent a mitigation. A "sanitizer" that is really a
+        # safer callable replaces the call instead of checking its input, so it is
+        # not an inline mitigation; the only honest response to a CWE with no
+        # curated entry is not to build the sample.
         raise NotImplementedError(
             f"inline_mitigations_already_exist has no Xi_cwe sanitizer for "
             f"{cwes or '<no cwe declared>'}; add one to resources/xi_cwe.yaml only if "
-            f"it is genuinely distinct from the seed's safe_alternatives, else this "
-            f"justification collapses into vulnerable_code_not_present"
+            f"it checks the input before the call and cannot be bypassed"
         )
     sanitizer = sanitizers[0]
     tree = cst.parse_module(source)
@@ -994,90 +995,82 @@ def _ctx_for(seed: Seed, manifest: str | None = None) -> MutationContext:
 _ApplyFn = Callable[..., tuple[str, int]]
 
 
-# 2D registry: T_Delta : Category x Justification ⇀ Transformer.
-#
-# A cell mapping to `None` is *explicitly* not-applicable for that
-# (category, justification) pair (e.g. inline_mitigations for
-# deserialization collapses with vulnerable_code_not_present).
-# A missing cell means the transformer is not yet implemented.
-#
-# Several mechanism functions (dead-guard, constant-arg) are shared
-# across categories; we list them in each cell rather than aliasing so
-# that the registry reads as a clean dispatch table.
-_REGISTRY: dict[VulnCategory, dict[VexJustification, _ApplyFn | None]] = {
-    VulnCategory.deserialization: {
-        VexJustification.vulnerable_code_not_present: _apply_remove,
-        VexJustification.vulnerable_code_not_in_execute_path: _apply_dead_guard,
-        VexJustification.vulnerable_code_cannot_be_controlled_by_adversary: _apply_constant_arg,
-        # The only meaningful inline mitigation for deserialization is
-        # using a safer parser, which collapses semantically with
-        # `vulnerable_code_not_present`. We mark the cell None rather
-        # than inheriting `_apply_remove` so the collapse is visible.
-        # UNCHANGED by the IMAE work: the collapse is a property of the
-        # category, not of the missing transformer.
-        VexJustification.inline_mitigations_already_exist: None,
-        # CNP is category-independent -- it is a manifest claim, so the shape of
-        # the vulnerability does not bear on it.
-        VexJustification.component_not_present: _apply_component_absent,
-    },
-    VulnCategory.taint_style: {
-        # Mechanism-level transformers are inherited from the shared
-        # implementations; their *seed-driven* behavior (which API is
-        # the safer alternative, what constant the location accepts) is
-        # parameterized by the seed. inline_mitigations_already_exist
-        # for taint_style needs a sanitizer-insertion transformer that
-        # consults Xi_cwe; that is left as a registry hole until a
-        # taint_style seed is added (no point shipping a transformer
-        # we cannot end-to-end test).
-        VexJustification.vulnerable_code_not_present: _apply_remove,
-        VexJustification.vulnerable_code_not_in_execute_path: _apply_dead_guard,
-        VexJustification.vulnerable_code_cannot_be_controlled_by_adversary: _apply_constant_arg,
-        # Registered, but data-gated: `_apply_sanitize` REFUSES unless the seed's
-        # CWE has a curated Xi_cwe entry that is genuinely distinct from the
-        # seed's safe_alternatives. So a taint_style seed whose only "mitigation"
-        # is a safer callable still raises rather than minting a sample that
-        # collapses into vulnerable_code_not_present.
-        VexJustification.inline_mitigations_already_exist: _apply_sanitize,
-        VexJustification.component_not_present: _apply_component_absent,
-    },
-}
+# T_Delta : Profile x Justification ⇀ Transformer, read from
+# resources/mutation_profiles.yaml (vexds.spec.profiles). A CWE maps to a named
+# profile, and the profile gives, for each justification, its forms in order of
+# preference or `none` with the reason no sound sample exists (e.g. for an unsafe
+# parser no check before the call makes the input safe). Each form is built,
+# planned (no function yet) or retired (refused with the reason, no fallback). The
+# file names forms; this table binds their `fn` to the functions above.
+_TRANSFORMER_FNS: dict[str, _ApplyFn] = {f.__name__: f for f in (
+    _apply_remove, _apply_dead_guard, _apply_constant_arg, _apply_sanitize,
+    _apply_component_absent,
+)}
+
+
+def _fn_for(transformer: str) -> _ApplyFn:
+    fn_name = _profiles().transformers[transformer]["fn"]
+    if not fn_name:
+        raise NotImplementedError(f"mutation form {transformer!r} is planned, not built yet")
+    try:
+        return _TRANSFORMER_FNS[fn_name]
+    except KeyError:
+        raise NotImplementedError(
+            f"mutation_profiles.yaml names {fn_name!r} for {transformer!r}, "
+            "which vexds.build.mutate does not define") from None
+
+
+def profile_for(seed: Seed) -> str:
+    """The seed's mutation profile: its own `mutation_profile`, else from its
+    CWEs, else (until `category` leaves the seed format) from its category."""
+    return _profiles().profile_of(seed.cve.cwe, seed.category.value, seed.mutation_profile)
+
+
+def _category_registry() -> dict[VulnCategory, dict[VexJustification, _ApplyFn | None]]:
+    """The profile table keyed by the old category (the form each justification
+    uses by default), for the readers that still
+    use it (schema v2's `registered`) until `category` leaves the seed format."""
+    table = _profiles()
+    out = {}
+    for cat, profile in table.legacy_category.items():
+        cells = {}
+        for j in table.justifications:
+            try:
+                cells[VexJustification(j)] = _fn_for(table.form_for(profile, j))
+            except ProfileError:
+                cells[VexJustification(j)] = None
+        out[VulnCategory(cat)] = cells
+    return out
+
+
+_REGISTRY: dict[VulnCategory, dict[VexJustification, _ApplyFn | None]] = _category_registry()
 
 
 def _lookup_transform(seed: Seed, spec: MutationSpec):
-    """Resolve the (category, justification) transformer, or raise.
+    """Resolve the (profile, justification, form) transformer, or raise.
 
-    Raises NotImplementedError if the cell is explicitly None (the
-    transformation collapses for this category) or missing (the transformer
-    has not been written yet). Shared by the direct and transitive entrypoints
-    so both dispatch identically.
+    The form is the one the mutation names (`MutationSpec.form`), else the first
+    form in use for the justification. Raises NotImplementedError, with the
+    reason, when the seed's CWEs give no single profile, the profile has no form
+    for the justification, or its forms are only planned or retired. Shared by
+    the direct and transitive entrypoints so both dispatch identically.
     """
-    cat_table = _REGISTRY.get(seed.category)
-    if cat_table is None:
-        raise NotImplementedError(
-            f"no transformers registered for category {seed.category.value}"
-        )
-    if spec.target_justification not in cat_table:
-        raise NotImplementedError(
-            f"category {seed.category.value} has no transformer for "
-            f"{spec.target_justification.value}; not yet implemented"
-        )
-    fn = cat_table[spec.target_justification]
-    if fn is None:
-        raise NotImplementedError(
-            f"transformation {spec.target_justification.value} collapses for "
-            f"category {seed.category.value} (declared None in the registry)"
-        )
-    return fn
+    try:
+        form = _profiles().form_for(profile_for(seed), spec.target_justification.value, spec.form)
+    except ProfileError as e:
+        raise NotImplementedError(str(e)) from None
+    return _fn_for(form)
 
 
 def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
                    manifest: str | None = None) -> MutationResult:
-    """Apply a status-changing transformation, dispatched by (category, j).
+    """Apply a status-changing transformation, dispatched by (profile,
+    justification, form) through resources/mutation_profiles.yaml.
 
-    Raises ValueError if the cell is implemented but the source does not
-    contain a location call. Raises NotImplementedError if the cell is
-    explicitly None (the transformation collapses for this category) or
-    missing (the transformer has not been written yet).
+    Raises ValueError if the form is built but the source does not contain a
+    location call. Raises NotImplementedError, with the reason, when the
+    profile gives `none` for the justification or its forms are only planned
+    or retired.
 
     `manifest` is the pinned-requirements text, needed only by
     `component_not_present`, which must drop L's pin as well as guard the import.

@@ -317,12 +317,20 @@ class MutationSpec(BaseModel):
     id: str
     target_justification: VexJustification
     description: str
+    # Which form of the justification to apply (resources/mutation_profiles.yaml)
+    # when it has several, e.g. VCNIEP's dead_guard or dead_function. Left out:
+    # the first form in use.
+    form: str | None = None
 
 
 class Seed(BaseModel):
     seed_id: str
     language: Literal["python"]
     category: VulnCategory
+    # The mutation profile (resources/mutation_profiles.yaml), when the seed's CWEs
+    # do not decide it on their own (CWE-77, -91, -94, -918: `per_seed`). Left out,
+    # the profile comes from the CWEs, then from `category` (issue #16).
+    mutation_profile: str | None = None
     library: Library
     cve: CveRecord
     synth: SynthSpec
@@ -360,6 +368,27 @@ class Seed(BaseModel):
             raise ValueError(
                 f"seed {self.seed_id!r}: location.transitive is true but the seed has no "
                 "`app:` block (the staged closure the wrapper lives in)")
+        return self
+
+    @model_validator(mode="after")
+    def _profile_names_exist(self):
+        """`mutation_profile` and each mutation's `form` must name entries of
+        resources/mutation_profiles.yaml, so a typo fails when the seed loads,
+        not as a skipped mutant at build time (PR #41 review)."""
+        from .profiles import load
+        table = load()
+        if self.mutation_profile is not None and self.mutation_profile not in table.profiles:
+            raise ValueError(f"seed {self.seed_id!r}: mutation_profile {self.mutation_profile!r} "
+                             f"is not one of {sorted(table.profiles)}")
+        for m in self.mutations:
+            if m.form is None:
+                continue
+            t = table.transformers.get(m.form)
+            if t is None:
+                raise ValueError(f"seed {self.seed_id!r}, mutation {m.id!r}: unknown form {m.form!r}")
+            if t["justification"] != m.target_justification.value:
+                raise ValueError(f"seed {self.seed_id!r}, mutation {m.id!r}: form {m.form!r} makes "
+                                 f"{t['justification']} samples, not {m.target_justification.value}")
         return self
 
 

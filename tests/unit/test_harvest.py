@@ -155,7 +155,7 @@ def test_v2_draft_is_valid_but_not_buildable(offline):
     assert b.synth.sink_recipe is None and b.synth.app.launch.http.port == 8000
     assert b.verification.v_dyn.witness == "filesystem"
     assert "vexds_pwned" not in (seed_dir / "verification.yaml").read_text()   # no canary path
-    assert "component_not_present" in b.mutation.skip           # V_dyn cannot see absence yet
+    assert "component_not_present" not in b.mutation.skip       # retired (#41): not registered, so no skip
     assert "component_not_present" not in b.justifications
     assert b.seed.provenance["sink.fq_call"].candidates[0] == "load_config"
     assert validate_main([str(offline / "v2")]) == 0
