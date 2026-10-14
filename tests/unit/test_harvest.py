@@ -713,14 +713,39 @@ def test_the_github_repo_pattern_needs_the_host_itself():
 def test_the_vendor_must_be_a_whole_label_of_the_project_pages(monkeypatch):
     pypi = {"info": {"name": "foo", "home_page": "https://foo.io/docs"}}
     monkeypatch.setattr(sources, "_pypi_json", lambda name: pypi)
-    m = sources.MultiAdvisory(vuln_id=CVE, cpe_vendor="io", cpe_product="foo",
-                              git_repos=["https://github.com/io/foo|a|None"])
+    m = sources.MultiAdvisory(vuln_id=CVE, cpe_vendor="foo", cpe_product="foo",
+                              git_repos=["https://github.com/foo/foo|a|None"])
     sources._accept_cpe_product(m)
-    assert m.pypi_name == "foo"                                 # `io` is a host label of foo.io
+    assert m.pypi_name == "foo"                                 # `foo` is a host label of foo.io
     other = sources.MultiAdvisory(vuln_id=CVE, cpe_vendor="i", cpe_product="foo",
                                   git_repos=["https://github.com/i/foo|a|None"])
     sources._accept_cpe_product(other)
     assert other.pypi_name is None                              # `i` is only a substring
+    tld = sources.MultiAdvisory(vuln_id=CVE, cpe_vendor="io", cpe_product="foo",
+                                git_repos=["https://github.com/io/foo|a|None"])
+    sources._accept_cpe_product(tld)
+    assert tld.pypi_name is None                                # `io` is only the TLD (#40 review)
+
+
+def test_a_ghsa_whose_cve_alias_is_rejected_is_excluded(offline, monkeypatch):
+    responses = dict(RESPONSES)
+    responses[sources.GHSA_BY_ID.format(ghsa=GHSA)] = {
+        "ghsa_id": GHSA, "cve_id": CVE, "published_at": "2099-01-05T08:00:00Z",
+        "description": PROSE, "cwes": [{"cwe_id": "CWE-502"}],
+        "vulnerabilities": [{"package": {"ecosystem": "pip", "name": "demolib"}}]}
+    responses[sources.CVE_STATE.format(cve=CVE)] = {
+        "cveMetadata": {"state": "REJECTED", "datePublished": "2099-01-02T00:00:00Z"}}
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: responses.get(url))
+    m = sources.aggregate(GHSA, use_cache=False)
+    assert m.state == "" and m.alias_states == {CVE: "REJECTED"}
+    assert m.excluded_reason == f"CVE alias {CVE} is REJECTED"
+
+
+@pytest.mark.parametrize("bad", ["../../x", "CVE-2099-1/../../etc", "GHSA-xxxx", "cve 2099 1", ""])
+def test_an_id_of_an_unknown_shape_is_refused_before_it_names_a_file(bad, offline):
+    with pytest.raises(ValueError, match="not a CVE, GHSA"):
+        sources.aggregate(bad)
+    assert not (offline / "cache").exists() or not any((offline / "cache").rglob("*"))
 # ------------------------------------------------------------------ --safe-alt (issue #18)
 
 class _FakeClient:
