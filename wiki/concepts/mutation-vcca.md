@@ -3,7 +3,7 @@ title: VCCA mutation (vulnerable_code_cannot_be_controlled_by_adversary): a beni
 type: concept
 status: draft
 sources: [../../src/vexds/build/mutate.py, ../../handoff/2026-10-12-mutation-transforms.md]
-updated: 2026-10-13
+updated: 2026-10-14
 updated_by: claude
 ---
 
@@ -63,9 +63,14 @@ utcp-cli; a shipped file for ply, monai, snorkel. pyjwt's constant URL needs a J
 sandbox (`--network none`).
 
 ## To do
-- [ ] Capture the benign value at build time. To decide: record the sink's argument during the
-      parent's benign run (a probe next to the library-reach probe), or read it from the PoC's
-      benign request (simpler, but the app may transform the input before the call).
+- [ ] Capture the benign value at build time (D5 decided 2026-10-14: **a probe**). The coverage
+      runner wraps the sink function during the parent's benign run and records the arguments it
+      receives (literal-checkable repr). When an argument is a path to an existing file it also
+      saves the file's content (D6: that content ships with the mutant as a benign file, and the
+      constant is its path). Reading the PoC's request instead was rejected: the app may transform
+      the input before the call (ply and monai decode base64 and write a temp file).
+      Example: terminal-controller's benign request `pwd` reaches `execute_command("pwd")`, so the
+      mutant calls `asyncio.run(execute_command("pwd"))`.
 - [ ] Mutator: replace the argument with that value (literal check); build and ship the file for path
       sinks; record the value and its source in the sample.
 - [ ] V_dyn: make "library function reached" required for VCCA; reject otherwise.

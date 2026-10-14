@@ -1,10 +1,12 @@
-"""VCNIEP dead guard: the names the guarded statement binds get `None` in an `else`.
+"""VCNIEP dead guard: the names the guarded statement binds get a sentinel in an `else`.
 
 Before 2026-10-13 the guard had no `else`, so every line after it that read the
 name raised NameError on every request (7 of 10 paper10-direct dead-guard
-mutants). Option (a) of wiki/concepts/mutation-vcniep.md: bind the names to None.
-A later line that uses the value can still fail; the benign run rejects that
-mutant (option (b), guarding the dependent lines too, is for later).
+mutants). Option (a) of wiki/concepts/mutation-vcniep.md, with the marked value
+of D4 (wiki/concepts/mutations.md, 2026-10-14): `else: name = _UNSET`, where
+`_UNSET = object()` is defined once after the imports. A later line that uses
+the value still fails, but with an error that names the sentinel
+(`'object' object has no attribute ...`), so the benign run can tell it apart.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from vexds.build.mutate import _apply_dead_guard
+from vexds.build.mutate import SENTINEL_ERRORS, SENTINEL_NAME, _apply_dead_guard
 from vexds.spec.models import Seed, VulnLocation
 
 LOC = VulnLocation(module="yaml", symbol="load", fq_call="yaml.load")
@@ -25,13 +27,13 @@ def _guard(src: str) -> tuple[str, int]:
 
 
 @pytest.mark.parametrize("src,else_lines", [
-    ("result = yaml.load(body)\n", ["result = None"]),
-    ("a, (b, *c) = yaml.load(body)\n", ["a = None", "b = None", "c = None"]),
-    ("self.x: dict = yaml.load(body)\n", ["self.x = None"]),
-    ("x = y = yaml.load(body)\n", ["x = None", "y = None"]),
-    ("x = yaml.load(body); x = yaml.load(other)\n", ["x = None"]),   # each name once
+    ("result = yaml.load(body)\n", ["result = _UNSET"]),
+    ("a, (b, *c) = yaml.load(body)\n", ["a = _UNSET", "b = _UNSET", "c = _UNSET"]),
+    ("self.x: dict = yaml.load(body)\n", ["self.x = _UNSET"]),
+    ("x = y = yaml.load(body)\n", ["x = _UNSET", "y = _UNSET"]),
+    ("x = yaml.load(body); x = yaml.load(other)\n", ["x = _UNSET"]),   # each name once
 ])
-def test_the_bound_names_get_none_in_an_else(src, else_lines):
+def test_the_bound_names_get_the_sentinel_in_an_else(src, else_lines):
     out, n = _guard(src)
     assert n == 1
     tree = ast.parse(out)
@@ -47,18 +49,42 @@ def test_the_bound_names_get_none_in_an_else(src, else_lines):
 ])
 def test_no_else_when_no_new_name_is_bound(src):
     out, n = _guard(src)
-    assert n == 1 and "else" not in out
+    assert n == 1 and "else" not in out and SENTINEL_NAME not in out
 
 
 def test_a_lambdas_own_parameter_is_not_bound():
     out, _ = _guard("f = (lambda v: yaml.load(v))(body)\n")
-    guard = ast.parse(out).body[0]
-    assert [ast.unparse(s) for s in guard.orelse] == ["f = None"]
+    guard = next(n for n in ast.parse(out).body if isinstance(n, ast.If))
+    assert [ast.unparse(s) for s in guard.orelse] == ["f = _UNSET"]
 
 
-def test_the_code_after_the_guard_no_longer_raises_nameerror():
+def test_the_sentinel_is_defined_once_after_the_docstring_and_imports():
+    src = '"""doc"""\nimport yaml\nfrom x import y\na = yaml.load(b)\nc = yaml.load(d)\n'
+    out, n = _guard(src)
+    lines = out.splitlines()
+    assert n == 2 and lines[:4] == ['"""doc"""', "import yaml", "from x import y", "_UNSET = object()"]
+    assert out.count("_UNSET = object()") == 1
+
+
+def test_the_sentinel_never_shadows_an_app_name():
+    out, _ = _guard("import yaml\n_UNSET = 1\nresult = yaml.load(body)\nprint(_UNSET)\n")
+    assert "_UNSET_ = object()" in out and "result = _UNSET_" in out
+    assert "_UNSET = 1" in out
+
+
+def test_printing_the_value_still_works():
     out, _ = _guard("import yaml\nbody = 'a: 1'\nresult = yaml.load(body)\nprint(str(result))\n")
-    exec(compile(out, "app.py", "exec"), {})          # no NameError: result is None
+    exec(compile(out, "app.py", "exec"), {})          # no NameError, str(object()) is fine
+
+
+@pytest.mark.parametrize("use", [
+    "result.encode()", "result()", "result[0]", "len(result)", "list(result)",
+])
+def test_using_the_value_fails_with_an_error_that_names_the_sentinel(use):
+    out, _ = _guard(f"import yaml\nresult = yaml.load(b)\n{use}\n")
+    with pytest.raises(Exception) as err:
+        exec(compile(out, "app.py", "exec"), {"b": "x"})
+    assert any(sig in str(err.value) for sig in SENTINEL_ERRORS), str(err.value)
 
 
 # --------------------------------------------------------------------------

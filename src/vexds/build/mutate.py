@@ -398,11 +398,14 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
     the location call gets wrapped in `if False: <stmt>`. This is sufficient
     for synthetic apps where the location is invoked at a top-level statement.
 
-    The names the statement assigns are bound to `None` in an `else:`
-    (`if False: result = yaml.load(body)` / `else: result = None`), so the lines
-    after it do not raise NameError on every request (7 of 10 paper10-direct
-    dead-guard mutants did, 2026-10-12). A later line that USES the value
-    (`result.encode()`) can still fail; the benign run then rejects the mutant.
+    The names the statement assigns are bound in an `else:` to a module-level
+    sentinel, `_UNSET = object()` (`if False: result = yaml.load(body)` /
+    `else: result = _UNSET`), so the lines after it do not raise NameError on
+    every request (7 of 10 paper10-direct dead-guard mutants did, 2026-10-12).
+    The sentinel is the common Python idiom, so it gives a VEX tool no hint; a
+    later line that USES the value (`result.encode()`) fails with an error that
+    names it (`'object' object has no attribute 'encode'`), which the benign run
+    can tell apart from the app's own errors (D4 on wiki/concepts/mutations.md).
     Guarding those lines too is option (b) on wiki/concepts/mutation-vcniep.md.
     """
 
@@ -414,6 +417,10 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
         self.alias_to_module = alias_to_module or {}
         self.var_to_class = var_to_class or {}
         self.guards_inserted = 0
+        #: The sentinel's name in this module; set by `_apply_dead_guard`.
+        self.sentinel = SENTINEL_NAME
+        #: Whether an `else:` used it, so the module needs its definition.
+        self.sentinel_used = False
 
     def _contains_location(self, node: cst.CSTNode) -> bool:
         # Walk the subtree looking for a Call whose func matches the location.
@@ -440,14 +447,15 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
         if not self._contains_location(updated_node):
             return updated_node
         self.guards_inserted += 1
-        # Wrap the statement in `if False:` block; the names it binds get None in
-        # an `else:` so the code after it still runs.
+        # Wrap the statement in `if False:` block; the names it binds get the
+        # sentinel in an `else:` so the code after it still runs.
         names = _bound_targets(updated_node)
         orelse = None
         if names:
+            self.sentinel_used = True
             orelse = cst.Else(body=cst.IndentedBlock(body=[
                 cst.SimpleStatementLine(body=[cst.Assign(
-                    targets=[cst.AssignTarget(target=t)], value=cst.Name("None"))])
+                    targets=[cst.AssignTarget(target=t)], value=cst.Name(self.sentinel))])
                 for t in names
             ]))
         return cst.If(
@@ -494,12 +502,53 @@ def _bound_targets(line: cst.SimpleStatementLine) -> list[cst.BaseAssignTargetEx
     return found
 
 
+#: The dead guard's stand-in for a value the guarded line would have produced.
+#: `object()` sentinels under this name are common Python, so it marks nothing to a
+#: reader; misusing one fails with "'object' object ..." (SENTINEL_ERRORS).
+SENTINEL_NAME = "_UNSET"
+
+#: What Python says when an `object()` sentinel is used as a value it is not.
+SENTINEL_ERRORS = ("'object' object", "type 'object'")
+
+
 def _apply_dead_guard(source: str, location: VulnLocation) -> tuple[str, int]:
     tree = cst.parse_module(source)
     alias_map, var_map = _receiver_maps(tree)
     t = _GuardLocationWithFalse(location, alias_map, var_map)
+    taken = {n.value for n in _all_names(tree)}
+    while t.sentinel in taken:                    # never shadow an app name
+        t.sentinel += "_"
     new_tree = tree.visit(t)
+    if t.sentinel_used:
+        new_tree = _define_after_imports(
+            new_tree, cst.parse_statement(f"{t.sentinel} = object()\n"))
     return new_tree.code, t.guards_inserted
+
+
+def _all_names(tree: cst.Module) -> list[cst.Name]:
+    found: list[cst.Name] = []
+
+    class _Names(cst.CSTVisitor):
+        def visit_Name(self, node: cst.Name) -> None:
+            found.append(node)
+
+    tree.visit(_Names())
+    return found
+
+
+def _define_after_imports(tree: cst.Module, stmt: cst.BaseStatement) -> cst.Module:
+    """Insert `stmt` after the module's leading docstring and imports."""
+    body = list(tree.body)
+    at = 0
+    for i, node in enumerate(body):
+        if isinstance(node, cst.SimpleStatementLine) and all(
+                isinstance(b, (cst.Import, cst.ImportFrom))
+                or (i == 0 and isinstance(b, cst.Expr) and isinstance(b.value, cst.SimpleString))
+                for b in node.body):
+            at = i + 1
+        else:
+            break
+    return tree.with_changes(body=body[:at] + [stmt] + body[at:])
 
 
 # --------------------------------------------------------------------------

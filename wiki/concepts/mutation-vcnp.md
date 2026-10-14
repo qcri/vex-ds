@@ -3,7 +3,7 @@ title: VCNP mutation (vulnerable_code_not_present): the vulnerable code stripped
 type: concept
 status: draft
 sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
-updated: 2026-10-12
+updated: 2026-10-14
 updated_by: claude
 ---
 
@@ -94,6 +94,22 @@ T6 an in-range release without the code: only utcp-cli 1.0.0-1.0.2, with a diffe
 - [ ] Ship the strip diff with the sample; decide how V_spec / V_stat read the library.
 - [ ] Docker-verify ply first (fires on the parent, stops on the mutant, benign works).
 - [ ] pyyaml and monai after #34.
+
+## How the strip is made (D9, explained 2026-10-14; sub-decisions open)
+1. **A strip spec** names what to remove from the installed library: the file, the defs to delete, the
+   branches to replace, and the names that must then be absent. ply 3.11 / CVE-2025-56005: remove
+   `LRTable.read_pickle`; in `yacc()`, replace the `if picklefile:` branch by
+   `read_signature = lr.read_table(tabmodule)`; `read_pickle` and `pickle.load` must be absent. The
+   app still passes `picklefile=` and keeps working.
+2. **A second image** (D8, on `claude/code-pass`, as `gate.fixed_run`): the per-CVE image plus one layer
+   that applies the spec as an AST edit to site-packages and imports the library.
+3. **Evidence:** version unchanged; the absent names checked in the installed file (V_spec); exploit
+   run: no effect; benign run: the parent's answer; the library still imports.
+4. **The sample keeps** the spec, the diff and the hash of the modified file.
+
+Open: D9a who writes the spec (**by hand now**, derived from fix diff ∩ exploit coverage later) ·
+D9b where it lives (**`resources/strip/<lib>-<version>-<CVE>.yaml`**, or the seed's mutation entry) ·
+D9c what the sample keeps (**spec + diff + hash**) · D9d seeds (**ply now**, PyYAML after #34).
 
 ## See also
 - [[mutations]] - shared rules and the summary tables

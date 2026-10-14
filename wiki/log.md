@@ -198,3 +198,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-14] decision | VCNIEP: the dead function is deferred | claude
 - Jawed: only the dead guard for now. `mutation-vcniep` form 2 records why (today's V_spec wants `if False:` and would reject a correct dead-function mutant; it needs a "no caller" check, conservative about dicts, callbacks, decorators, `self.`) and that it is still a good idea, to revisit only if needed. D1-D3 on `mutations` marked deferred.
+
+## [2026-10-14] decision | mutations D4-D7 answered; the dead guard binds a sentinel | claude
+- Jawed: D4 a marked value for now, under a name that is not obvious (`_UNSET = object()`, the common idiom; a misuse fails with "'object' object ...", `mutate.SENTINEL_ERRORS`), the build-time refusal kept as the recommendation for later; D5 a probe at the sink in the parent's benign run; D6 a benign file (its content captured by that probe); D7 one value. D1-D3 recommendations kept for when the dead function is picked up. `mutation-vcniep`, `mutation-vcca`, `mutation-imae`, `mutations` updated; `build/mutate.py` and `tests/unit/test_dead_guard.py` changed. To do on `claude/code-pass`: `benign_handled` fails on a sentinel error in the benign answer.
+
+## [2026-10-14] decision | mutations: D8 on the code pass; how the VCNP strip is made | claude
+- D8 = (a): CNP/VCNP per-mutant images on `claude/code-pass`, like the fixed run. `mutation-vcnp` gains "How the strip is made" (spec, second image, evidence, what the sample keeps; ply example) with D9a-d open.

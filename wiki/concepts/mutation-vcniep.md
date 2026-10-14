@@ -27,9 +27,14 @@ pyyaml, terminal-controller, utcp-cli; checked 2026-10-12 with an AST scan of th
 Evidence: every call to the sink is dominated by a constant-false predicate (V_spec today,
 `verify/spec.py` VCNIEP branch).
 
-**Built 2026-10-13 (option a, Jawed):** `_GuardLocationWithFalse` binds every plain name or attribute
-the guarded line assigns (`x = ...`, `a, b = ...`, `self.x: T = ...`, `(y := ...)`) to `None` in the
-`else`; a line that binds nothing (`model.load(p)`, `d[k] = ...`) gets no `else`. On the 10 paper
+**Built 2026-10-13/14 (option a, Jawed):** `_GuardLocationWithFalse` binds every plain name or
+attribute the guarded line assigns (`x = ...`, `a, b = ...`, `self.x: T = ...`, `(y := ...)`) in the
+`else`; a line that binds nothing (`model.load(p)`, `d[k] = ...`) gets no `else`. **The value is a
+marked sentinel (D4, Jawed 2026-10-14), not `None`:** `_UNSET = object()`, defined once after the
+imports (`_UNSET_` if the app already uses the name). It is the common Python idiom for "no value
+yet", so it gives a VEX tool reading the mutant no hint, while a misuse fails with an error that
+names it: `'object' object has no attribute 'encode'`, `... is not callable`, `object of type
+'object' has no len()` (`mutate.SENTINEL_ERRORS`). Printing it (`str(result)`) works. On the 10 paper
 apps this removes the NameError everywhere, but the app keeps **running** only where the next lines
 do not use the value:
 
@@ -39,8 +44,9 @@ do not use the value:
 
 The benign run (decision 22, `benign_handled`) rejects the failing ones **only when the error
 escapes the app**. ai-prompter, giskard and pyjwt catch every exception themselves and answer 500 or
-200 "Error: ...", so they pass `benign_handled`; only `benign_answer` (recorded) shows the
-difference. See the to-do list.
+200 "Error: ...", so they pass `benign_handled`. With the sentinel, their answer carries
+`'object' object has no attribute ...`, which the benign run can match (D4; to wire on
+`claude/code-pass`, where the benign-run probes live).
 
 **Option (b), for later: guard the dependent lines too.** Put under `if False:` the sink's line and
 every later line of the same block that reads a name it (transitively) binds; give a neutral value
@@ -112,9 +118,13 @@ form 2 is not built.
       header (`if (y := yaml.load(b)):`, `with ... as x`) is not guarded at all (unchanged).
 - [ ] Option (b): guard the dependent lines, neutral value by use, refuse otherwise (5 of 10 paper
       apps need it: banks, ai-prompter, giskard, pyjwt, utcp-cli).
-- [ ] Errors the app catches itself (ai-prompter, giskard, pyjwt answer 500 / "Error: ...") pass
-      `benign_handled`. Make `benign_answer` decisive for VCNIEP mutants, or reject an answer that
-      carries a Python error the parent's does not (`name '...' is not defined`, `has no attribute`).
+- [x] Errors the app catches itself: the dead guard binds the `_UNSET` sentinel, so a misuse names it
+      in the answer (D4, 2026-10-14).
+- [ ] On `claude/code-pass`: `benign_handled` also fails when the benign answer (or the app's
+      stderr) contains one of `mutate.SENTINEL_ERRORS` and the parent's does not.
+- [ ] Later, recommended (D4): refuse the mutant at build time when a name bound to the sentinel is
+      used as an object afterwards (`x.attr`, `x()`, `x[...]`, `len(x)`, iteration), with the reason
+      recorded: decided before anything runs, and no marker needed at all.
 - [ ] (Deferred 2026-10-14, revisit only if needed) New transformer: the dead function (extract the
       statement into a module-level function, replace it with a stub assignment of the same names).
 - [ ] (Deferred with it) V_spec for form 2: the sink only inside functions nothing in the app names.

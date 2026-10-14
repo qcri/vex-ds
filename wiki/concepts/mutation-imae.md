@@ -3,7 +3,7 @@ title: IMAE mutation (inline_mitigations_already_exist): a CWE-patterned check w
 type: concept
 status: draft
 sources: [../../src/vexds/build/mutate.py, ../../src/vexds/resources/xi_cwe.yaml, ../../handoff/2026-10-12-mutation-transforms.md]
-updated: 2026-10-13
+updated: 2026-10-14
 updated_by: claude
 ---
 
@@ -78,8 +78,8 @@ two allowlists, and it refuses when the taint is inside an f-string (utcp-cli).
       entries for 918 and the whole-command 78 row.
 - [ ] Transformer mode "check before the call", with the allowlist from the parent's benign request
       (captured as for VCCA, see [[mutation-vcca]]: a probe on the benign run, or read from the PoC).
-- [ ] A one-value allowlist is weak evidence of a real allowlist; decide whether that is enough or
-      the benign request should send several values.
+- [x] One value is enough for now (D7, Jawed 2026-10-14): the value the parent's benign request
+      delivered to the sink, recorded by the same probe as VCCA's (D5).
 - [ ] Benign check: the mutant's answer equals the parent's.
 - [ ] Test the YAML `SafeLoader` pre-check.
 
