@@ -14,8 +14,9 @@ that were still open are below.
 
 ## Current state (2026-10-14)
 - Merged: #27, #32, #39, #40, #29, #26, #41.
-- Open PRs: #43 (harvester follow-ups, `claude/harvester-followups-2`, Jawed reviewing; its own
-  handoff); #42 (Jawed's code pass, Cathrine reviewed 2026-10-14: 6 blocking points, among them
+- Open PRs: #44 (this cleanup), #45 (schema v2 takes the mutation profile, `claude/v2-profile`:
+  stage 2 of #16, v2 part), #43 (harvester follow-ups, `claude/harvester-followups-2`, Jawed
+  reviewing; its own handoff); #42 (Jawed's code pass, Cathrine reviewed 2026-10-14: 6 blocking points, among them
   `library_reach` passing on import and `fixed_version` without an advisory-named fix -> `null`).
 - Waiting on Mohannad (#16, Jawed's tables 2026-10-14): VCNP for fixes that only add a check;
   how to check an LLM-written fix; what IMAE's check is. Decided: VCNP = the CVE's fix applied to
@@ -28,8 +29,8 @@ that were still open are below.
    `wiki/decisions/2026-10-11-justification-definitions.md` (Jawed's non-blocking #41 note).
 2. **Stage 2 of #16:** remove `category` (seed models, seed files, `build/run.py`,
    `verify/boundary.py`, RQ1 report, schema v2, harvester; delete `cwe_categories.yaml`).
-   First piece: v2 takes the mutation profile, which makes the 5 invalid paper-10 v2 drafts
-   valid (CWE-20 alone, CWE-1336, CWE-77 ...).
+   The v2 part is PR #45 (9 of 10 paper-10 v2 drafts valid, 3 of them waiting for a profile);
+   the current seed format comes after Jawed's #42.
 3. **Transitive-discovery pilot** (branch `claude/transitive-discovery`, its handoff there):
    py-reach on peddie-hacks-2024 with Jawed's real-app tips (#23), then the wiki page and a #23
    comment.
