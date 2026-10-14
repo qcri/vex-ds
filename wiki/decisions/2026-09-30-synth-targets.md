@@ -627,8 +627,9 @@ P6 of the alignment review; Q2 (2026-10-07): reject the program and its whole li
 
 **Decision (Jawed).**
 - `library.fixed_version` (optional) in the seed model. The value: the advisory's first patched
-  version; when it does not install, or no advisory names one, the next (or latest) release that
-  does, said in a comment (Cathrine's rule). `null` = no later release (ply, snorkel): the check is
+  version, and only that (Cathrine's rule, revised on the #42 review 2026-10-14: the earlier
+  "next or latest release" fallback is dropped, a release no advisory names proves nothing).
+  `null` = no advisory-named fix (ply, snorkel, terminal-controller, ai-prompter): the check is
   **unavailable**, recorded, not blocking. Values set in `datasets/paper10-direct/spec/seeds` only.
 - The **fixed run** is the third run of the probe menu (decision 22): the same app and PoC, the
   library at `fixed_version`, in a second container (`verify/gate.py::fixed_run`, driver

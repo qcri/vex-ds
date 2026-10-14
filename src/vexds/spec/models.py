@@ -116,9 +116,10 @@ class Library(BaseModel):
     extra_reqs: list[str] = Field(default_factory=list)
     # The release the affected parent is checked against (#34, the fixed run): the
     # PoC must NOT cause the effect with this version installed. The advisory's
-    # first patched version; when it does not install, or no advisory names one,
-    # the next (or latest) release that does, said in a comment beside it. None =
-    # no later release exists: the check is recorded as unavailable.
+    # first patched version, and only that: a release no advisory names as the
+    # fix proves nothing (it may never have been fixed). None = no advisory-named
+    # fix (ply, snorkel, terminal-controller, ai-prompter): the check is recorded
+    # as unavailable, not blocking (#42 review, 2026-10-14).
     fixed_version: str | None = None
 
 

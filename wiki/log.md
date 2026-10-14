@@ -241,3 +241,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-14] decision | schema v2 drops require_library_reach too (#12) | claude
 - Cathrine on #12: include it in our PR. `spec/v2.py` `VDyn` loses the flag (v2 refuses it as an unknown key); the ply reference seed drops it. A v2 seed without `library_reach_function` lists it in `unverified`: valid, not buildable, and `vexds seed validate --buildable` names it (test added). Superseded notes on decisions/2026-10-07-alignment-code-pass and the synth-targets probe table; concepts/vdyn-flow updated.
+
+## [2026-10-14] decision | fixed_version: only an advisory-named fix counts (#42 review) | claude
+- Cathrine's rule revised at her request (Jawed agreed): no "next or latest release" fallback. terminal-controller (0.1.9, still fires, possibly never fixed) and ai-prompter (0.4.0) become null (unavailable, not blocking), like ply and snorkel. Decision 23 in `2026-09-30-synth-targets` and the seed model comment updated.

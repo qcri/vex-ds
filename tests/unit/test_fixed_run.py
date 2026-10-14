@@ -51,11 +51,11 @@ def test_the_fixed_run_probe_is_decisive_and_reuses_no_effect():
 
 
 PAPER = {
-    "ai-prompter-cve-2026-10478": "0.4.0", "banks-cve-2026-44209": "2.4.2",
+    "ai-prompter-cve-2026-10478": None, "banks-cve-2026-44209": "2.4.2",
     "giskard-agents-cve-2026-34172": "0.3.4", "monai-cve-2025-58757": "1.5.1",
     "ply-cve-2025-56005": None, "pyjwt-cve-2026-48522": "2.13.0",
     "pyyaml-cve-2020-14343": "6.0.1", "snorkel-cve-2026-31223": None,
-    "terminal-controller-cve-2025-61492": "0.1.9", "utcp-cli-cve-2026-45369": "1.1.2",
+    "terminal-controller-cve-2025-61492": None, "utcp-cli-cve-2026-45369": "1.1.2",
 }
 
 
