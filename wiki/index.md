@@ -6,6 +6,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
+- [2026-10-15-transitive-pilot-pyyaml](sources/2026-10-15-transitive-pilot-pyyaml.md) - second #23 pilot: no affected case; whispers 1.3.3-1.4.3 pins PyYAML 5.3.1 and only calls safe_load (a VCNIEP M), no P found in its 2020-21 window
 - [2026-10-14-transitive-pilot-ply](sources/2026-10-14-transitive-pilot-ply.md) - first real one-hop transitive case (#23): peddie-hacks-2024 -> abjad -> ply's `pickle.load`, runtime-traced, VCCA; CVE-2025-56005 unreviewed, no fixed version, disputed
 - [2026-09-29-mobilecybench-probes](sources/2026-09-29-mobilecybench-probes.md) - arXiv 2609.23980: executable probes (one property each, trusted state vs seeded baseline, CIAA families); inspiration for the V_dyn probe rework
 - [2026-10-01-safe-alternatives-run](sources/2026-10-01-safe-alternatives-run.md) - safe alternatives from each seed's own fix (RESCUE experiment, then `--safe-alt`): most real fixes have no drop-in function

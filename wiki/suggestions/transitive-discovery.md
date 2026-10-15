@@ -2,16 +2,18 @@
 title: Finding real one-hop transitive apps (P -> M -> vulnerable L)
 type: suggestion
 status: draft
-sources: [2026-10-14-transitive-pilot-ply.md, ../raw/2026-10-12-transitive-pilot-ply/candidates_M.json, ../raw/2026-10-14-transitive-pilot-ply-reach/README.md]
-updated: 2026-10-14
+sources: [2026-10-14-transitive-pilot-ply.md, ../sources/2026-10-15-transitive-pilot-pyyaml.md, ../raw/2026-10-12-transitive-pilot-ply/candidates_M.json, ../raw/2026-10-14-transitive-pilot-ply-reach/README.md]
+updated: 2026-10-15
 updated_by: claude
 ---
 
 A proposal for issue #23: a way to find real applications P that reach a vulnerable library L only
 through one intermediate package M. Jawed's bump-first discovery for #5 ([[real-app-method]]) finds
-direct dependencies only, because the app's manifest never names a transitive L. Tried once, on ply
+direct dependencies only, because the app's manifest never names a transitive L. Tried on ply
 ([[2026-10-14-transitive-pilot-ply]]): one case found, reachable, not exploitable by a remote
-attacker.
+attacker (VCCA). Then on PyYAML ([[2026-10-15-transitive-pilot-pyyaml]]): no `affected` case; one
+real M for a VCNIEP case (whispers pins PyYAML 5.3.1 and only calls `safe_load`), no P found in its
+2020-21 window.
 
 ## Method
 | Step | What | Tool | Pilot (ply) |
@@ -34,6 +36,14 @@ attacker.
   sink for its own cache (ply's `picklefile` in abjad), the request reaches the code but not the
   payload: a `vulnerable_code_cannot_be_controlled_by_adversary` case, useful in itself, but an
   `affected` transitive case needs an L whose sink takes M's caller's data (PyYAML next).
+- **A metadata pin is a cheap M filter** (an M whose released requirements cap L in the vulnerable
+  range forces it on every P), but most code-search hits are forks: deps.dev's per-version
+  `:requirements` decides. deps.dev dependents count PyPI packages only, not GitHub apps.
+- **The time window is the hard part.** L's vulnerable range, M's sink-calling versions and P's
+  lock must overlap (PyYAML: 2019 to early 2021); GitHub code search only sees default branches now.
+- **Libraries rarely call an unsafe parser on request data.** In both pilots the library's use was
+  a cache file or configuration: real `not_affected` cases (VCCA, VCNIEP) come easily, `affected`
+  ones do not.
 - **Check the CVE before the search.** ply's advisory is unreviewed (no range or fix in the GHSA)
   and disputed; OSV and the upstream history gave the range.
 
@@ -41,7 +51,8 @@ attacker.
 - py-reach for step 6 (lab only); whether a runtime trace is enough evidence where py-reach is
   unavailable.
 - The v2 loader for `consumer: provided` (no owner; [[real-app-method]] "Open").
-- Scale: one library tried; PyYAML 5.3.1 (149 indirect dependents) next.
+- An L whose sink processes data by nature (GitPython `clone_from` behind a wrapper, Jinja2
+  templates behind a templating library) for an `affected` case; or a historical source for P.
 
 ## See also
 - [[2026-10-14-transitive-pilot-ply]] - the pilot's evidence

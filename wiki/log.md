@@ -213,3 +213,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-14] ingest | transitive pilot on ply: runtime trace and advisory check (#23) | claude
 - Added sources/2026-10-14-transitive-pilot-ply (from raw/2026-10-12-transitive-pilot-ply and raw/2026-10-14-transitive-pilot-ply-reach): peddie-hacks-2024 reaches ply's `pickle.load` through abjad, once per process, on a file in `~/.abjad`; label VCCA. CVE-2025-56005: GHSA unreviewed, range 3.2-3.11 from OSV/upstream/Red Hat, no fixed version, disputed.
 - Added suggestions/transitive-discovery: the seven-step method with the pilot's numbers and lessons.
+
+## [2026-10-15] ingest | transitive pilot on PyYAML: no affected case, whispers as a VCNIEP M (#23) | claude
+- Added sources/2026-10-15-transitive-pilot-pyyaml (from raw/2026-10-15-transitive-pilot-pyyaml); updated suggestions/transitive-discovery (metadata pins as an M filter, the time window, why `affected` cases are rare).

@@ -64,14 +64,22 @@ cases because the app's manifest never names L.
   library (PyYAML 5.3.1: 149 indirect dependents); the wiki page and the #23 comment (Cathrine:
   "wait, work on it tomorrow").
 
+## PyYAML pilot, 2026-10-15
+No `affected` case. whispers 1.3.3-1.4.3 pins PyYAML ==5.3.1 and only calls `safe_load`: a real
+VCNIEP M, but no P in its 2020-21 window (code search sees default branches now). Wiki:
+`sources/2026-10-15-transitive-pilot-pyyaml.md`; raw: `wiki/raw/2026-10-15-transitive-pilot-pyyaml/`.
+
 ## Next steps
-- Wait for Jawed's py-reach run (#23); fold the result into the source page.
-- PyYAML 5.3.1 (149 indirect dependents): steps 2-3, looking for an `affected` transitive case
-  (ply's sink is a cache file, so it only gives VCCA).
+- Wait for Jawed's py-reach run on the ply case (#23); fold it into the ply source page.
+- For an `affected` case: an L whose sink processes data by nature (GitPython `clone_from` behind a
+  wrapper library, Jinja2 templates behind a templating library), or a historical source for P
+  (old lockfiles / commits in the vulnerable window).
 - Optional: the other 76 abjad dependents.
-- Tell Cathrine/Mohannad if the paper should mention that ply CVE-2025-56005 (a paper-10 seed) is disputed.
+- ply CVE-2025-56005 is tagged disputed on CVE.org and NVD; keep-or-drop asked on #46; PR #47 makes
+  the harvester exclude it.
 
 ## Gotchas / do not repeat
+- deps.dev `:dependents` counts PyPI packages only; GitHub apps need code search.
 - LilyPond in Docker here needs `--security-opt seccomp=unconfined`: the default profile refuses
   `close_range`, Ghostscript cannot spawn, and the route 500s at `app.py:188` (after the sink).
 - An unreviewed GHSA has no package, range or fix; use OSV, the vendor (Red Hat CSAF) and upstream.
