@@ -15,6 +15,13 @@ legacy one-file format (`spec/models.py` `Seed`) is gone, together with `categor
 last two tasks of #12 ("implement the loader", "migrate the existing seeds") and the rest of
 stage 2 of #16.
 
+**Two phases (Jawed, 2026-10-15): direct seeds first, transitive later.**
+- Phase 1, steps 0-6: v2 and the new mutations for **direct** seeds (`datasets/paper10-direct`,
+  the direct fixtures). They need no `app:` block and no `reach_via`.
+- Phase 2, steps 7-8: **transitive** seeds (`datasets/paper10`) once phase 1 is merged, starting
+  with #37's questions. Until then the transitive seeds stay in the legacy format, so the legacy
+  format itself is deleted only at the end of phase 2.
+
 ## Current state (2026-10-15, main at `bc66b6c`)
 
 Everything that runs reads the legacy format. v2 is only written and validated.
@@ -70,7 +77,7 @@ It **supersedes the hand-written strip spec of D9a/D9b**: there is no separate s
 ## Next steps (proposed order; each can be its own PR)
 
 0. **Decision page** in `wiki/decisions/`: build reads v2 and the legacy format goes
-   (AGENTS.md: no code move without one). Settle who owns 3, 4 and 5.
+   (AGENTS.md: no code move without one), including the two phases. Settle who owns 3, 4 and 5.
 1. **Merge #42, then #45.**
 2. **Open and merge the mutation rework PR** (`claude/mutation-transforms`: CNP, VCCA benign value,
    dead guard fixes). VCNP and IMAE follow once Mohannad answers on #16.
@@ -81,7 +88,6 @@ It **supersedes the hand-written strip spec of D9a/D9b**: there is no separate s
    - First, list every `Seed` field that `build/`, `verify/` and `sandbox/` read and that v2 has no
      field for. Known so far, from `wiki/decisions/2026-10-05-schema-v2-alignment.md`
      ("Not done here"):
-     - the `app:` block and `reach_via` for transitive seeds (#37);
      - per-seed ports and paths in `app.launch` (paper seeds: 8200-8236 and `/parse`; harvester:
        8000 and `/`);
      - one provenance shape (P11);
@@ -94,14 +100,16 @@ It **supersedes the hand-written strip spec of D9a/D9b**: there is no separate s
      - (b) build reads `SeedBundle` directly.
      - (a) is smaller and lets both formats run side by side while the seeds move.
    - `vexds build --seeds` / `--seeds-dir` take v2 seed directories as well as `.yaml` files (legacy).
-5. **Migrate the seeds.** Re-harvest the 10 CVEs as v2, then set by hand what the harvester
-   cannot know. From #45: the profile for pyjwt (CWE-918), pyyaml (CWE-20 only) and
-   terminal-controller (CWE-77); ai-prompter has no advisory naming its package. Then the same for
-   `datasets/paper10-direct` and `tests/fixtures/seeds/`. Check that a v2 build gives the same
-   samples as the legacy build of the same seed at the same commit (#12). Not against the old
-   dataset: the mutation rework changes the samples on purpose.
-6. **Remove the legacy format**, once 4 and 5 are merged:
-   - `category`:
+   - Phase 1 only: a v2 seed with `synth.transitive: true` is refused with a message pointing to
+     phase 2 (#37); transitive seeds keep building from their legacy files.
+5. **Migrate the direct seeds.** Re-harvest the 10 CVEs of `datasets/paper10-direct` as v2, then
+   set by hand what the harvester cannot know. From #45: the profile for pyjwt (CWE-918), pyyaml
+   (CWE-20 only) and terminal-controller (CWE-77); ai-prompter has no advisory naming its package.
+   Then the direct seeds in `tests/fixtures/seeds/`. Check that a v2 build gives the same samples
+   as the legacy build of the same seed at the same commit (#12). Not against the old dataset:
+   the mutation rework changes the samples on purpose.
+6. **Remove `category`**, once 4 and 5 are merged. This can go in phase 1, from the legacy
+   transitive seeds too (set `mutation_profile` on the transitive pyjwt seed first, see Gotchas):
      - `spec/models.py` and the seed files;
      - the `build/run.py` metrics (`"category"` in `metrics.json`, the log line);
      - `verify/boundary.py` `CATEGORY_BY_CWE`;
@@ -109,12 +117,21 @@ It **supersedes the hand-written strip spec of D9a/D9b**: there is no separate s
      - `harvest/classify.py`'s category;
      - `legacy_category:` in `mutation_profiles.yaml`;
      - delete `resources/cwe_categories.yaml`.
-   - The per-seed `mutations:` lists.
-   - `harvest/emit_legacy.py` and `vexds harvest --format legacy|both`.
-   - `load_seed` as an entry point (or keep `Seed` only as the adapter's internal target).
-   - Later: the code of the retired forms (`_apply_remove`, `_apply_component_absent`) once no
+
+Phase 2 (transitive), after phase 1 is merged:
+
+7. **Transitive seeds in v2.** Answer #37's three questions (the framework and its version in the
+   lock; what `reach_via` holds before the wrapper exists; resolving the pins at harvest time),
+   then give v2 the `app:` block and `reach_via`, have the harvester write them (#37), and migrate
+   `datasets/paper10` and the transitive fixtures the same way as step 5.
+8. **Delete the legacy format**, once 7 is merged:
+   - the per-seed `mutations:` lists;
+   - `harvest/emit_legacy.py` and `vexds harvest --format legacy|both`;
+   - `load_seed` as an entry point (or keep `Seed` only as the adapter's internal target);
+   - later: the code of the retired forms (`_apply_remove`, `_apply_component_absent`) once no
      profile names them.
-7. `make test-slow` on fresh images after each code step.
+
+`make test-slow` on fresh images after each code step.
 
 ## Gotchas / do not repeat
 - **`resources/xi_cwe.yaml` stays.** It is not legacy. `insert_sanitizer` (`build/mutate.py:711`),
