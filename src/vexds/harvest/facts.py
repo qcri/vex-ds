@@ -289,7 +289,7 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
     safe_from = "class default"
     sa = None
     if safe_alt:
-        from .safealt import suggest
+        from .safealt import PROBE_FAILED, suggest
         sa = suggest(vuln_id=m.vuln_id, library=m.pypi_name, version=m.last_affected,
                      fixed_version=fixed, c_api=top.name if top else None, cwe=m.cwe_ids,
                      fixes=fixes, resolve=resolve,
@@ -297,7 +297,7 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         if sa and sa.get("error"):
             gaps.append(f"--safe-alt did not run: {sa['error']}")
         failed = [x["name"] for x in (sa or {}).get("alternatives", [])
-                  if x["verified"] is None and x.get("reason") == "resolver probe failed"]
+                  if x["verified"] is None and x.get("reason") == PROBE_FAILED]
         if failed:
             gaps.append(f"safe alternatives not checked in the installed library (the resolver "
                         f"probe failed): {', '.join(failed)[:200]}")

@@ -47,6 +47,9 @@ PATCH_CHARS = 7000          # per fix diff in the prompt
 MAX_PATCHES = 3
 NOTE_CHARS = 400            # the stored note
 PROMPT_ID, PROMPT_VERSION = "safealt", 2
+# The reason of an alternative whose resolver probe could not run; the emitters
+# match it to tell "probe failed" from "no --resolve" (#43 review).
+PROBE_FAILED = "resolver probe failed"
 
 # Standard-library modules whose callables may be suggested, and the only ones
 # imported to check that a name exists (importing a stdlib module can have side
@@ -198,7 +201,7 @@ def _check(alt: dict, c_api: str | None, purl: str | None, version: str | None, 
         from . import resolve as R
         r = R.resolve(purl, version, name)
         if r.get("probe_failed"):
-            return {**out, "verified": None, "where": None, "reason": "resolver probe failed"}
+            return {**out, "verified": None, "where": None, "reason": PROBE_FAILED}
         roots = {x.lower() for x in r.get("roots") or []}
         if not r.get("found"):
             return {**out, "verified": False, "where": None, "reason": "not found in the package"}
