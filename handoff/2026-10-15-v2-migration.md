@@ -52,16 +52,18 @@ The rework on `claude/mutation-transforms` (#16, #38; pages `wiki/concepts/mutat
 | VCNIEP `dead_guard` (built) | the sink location | `seed.yaml` `sink` | none |
 | VCCA `constant_arg` (built: the parent's harmless-input value) | the value the parent's benign run passed to the sink | captured at build time (D5 probe), not a seed field | none |
 | IMAE `check_before_call` (planned, waits for Mohannad on #16) | a check pattern per CWE + values from the benign request | `resources/xi_cwe.yaml` + build time | none in the seed; `xi_cwe.yaml` grows |
-| VCNP `strip` / fix patch (planned, waits for Mohannad on #16) | **what to remove or patch in the installed library, per seed** | **the seed's own mutation file** (D9b, Jawed 2026-10-14: v2 `mutation.yaml`; legacy: an entry in `mutations:`) | **yes**: `MutationFile` has only `justifications` and `skip` |
+| VCNP patch flow (planned; two questions wait for Mohannad on #16) | **the CVE's fix applied to the installed library, per seed**: the upstream commit, PR or release diff (`gather_fix`), or an LLM-written fix, plus its provenance (source, model, prompt) | **not decided** | **probably**: `MutationFile` has only `justifications` and `skip` |
 
-So:
-- v2 `mutation.yaml` needs a per-justification block: which form, and the form's own settings
-  (the VCNP spec; format sketched in `wiki/concepts/mutation-vcnp.md`, "Where the spec lives").
-  Without it a v2 seed can never get VCNP.
-- "Omitted = every built form" then needs one more rule: a form that needs a per-seed spec
-  (`needs: [strip_target]` in `mutation_profiles.yaml`) is skipped, with that reason, when the
-  seed has none.
-- The adapter in step 4 maps that block onto `MutationSpec` (`form`, plus the spec).
+VCNP is the patch flow agreed on 2026-10-14 (Jawed and Cathrine, #16 comment 6164564549; the
+VCNP table in Jawed's #16 comment 6167346052; `wiki/concepts/mutation-vcnp.md`, "The patch flow").
+It **supersedes the hand-written strip spec of D9a/D9b**: there is no separate strip. So:
+- Decide where the VCNP patch and its provenance live for a v2 seed: (a) in `mutation.yaml`, as a
+  per-justification block (the form plus its settings: which fix, where it came from), or
+  (b) not in the seed: fetched at build time with the harvester's `gather_fix`, or written by the
+  LLM, and recorded only in the sample.
+- If (a): "omitted = every built form" needs one more rule: a form that needs per-seed data is
+  skipped, with that reason, when the seed has none. The adapter in step 4 maps the block onto
+  `MutationSpec` (`form`, plus its settings).
 - The legacy seeds' `mutations:` entries for retired forms (e.g. pyyaml's `vcnp_remove_yaml_load`,
   the swap) are already skipped on main. Migration drops them, since v2 derives the list.
 
@@ -72,9 +74,9 @@ So:
 1. **Merge #42, then #45.**
 2. **Open and merge the mutation rework PR** (`claude/mutation-transforms`: CNP, VCCA benign value,
    dead guard fixes). VCNP and IMAE follow once Mohannad answers on #16.
-3. **v2 `mutation.yaml`: the per-justification block** (form + its settings, the VCNP spec first,
-   with ply) and the "needs a spec" rule above. Also move the harvester's IMAE `skip` check into
-   `SeedBundle.justifications` (#45 review).
+3. **v2 `mutation.yaml`:** decide where the VCNP patch and its provenance live (above); if in the
+   seed, add the per-justification block and the "needs per-seed data" rule. Also move the
+   harvester's IMAE `skip` check into `SeedBundle.justifications` (#45 review).
 4. **A v2 loader for `vexds build`.**
    - First, list every `Seed` field that `build/`, `verify/` and `sandbox/` read and that v2 has no
      field for. Known so far, from `wiki/decisions/2026-10-05-schema-v2-alignment.md`
@@ -88,7 +90,7 @@ So:
    - Then choose how build gets a v2 seed:
      - (a) an adapter `SeedBundle -> Seed`, so `run.py` and `verify/` do not change; the
        `mutations:` list is made from `SeedBundle.justifications` (one entry per justification,
-       its form and settings from the step-3 block, else the profile's first built form);
+       its form and settings from the step-3 block if there is one, else the profile's first built form);
      - (b) build reads `SeedBundle` directly.
      - (a) is smaller and lets both formats run side by side while the seeds move.
    - `vexds build --seeds` / `--seeds-dir` take v2 seed directories as well as `.yaml` files (legacy).
@@ -135,5 +137,6 @@ So:
 - `src/vexds/spec/models.py`, `src/vexds/spec/v2.py`, `src/vexds/spec/profiles.py`
 - `src/vexds/build/run.py`, `src/vexds/build/mutate.py`, `src/vexds/harvest/emit_*.py`
 - On `claude/mutation-transforms`: `wiki/concepts/mutations.md` (decisions D1-D9),
-  `wiki/concepts/mutation-vcnp.md` (the per-seed spec), `handoff/2026-10-12-mutation-transforms.md`
+  `wiki/concepts/mutation-vcnp.md` ("The patch flow"; the strip sections are history),
+  `handoff/2026-10-12-mutation-transforms.md`
 - Issues #12 (schema), #16 (mutation rework), #37 (transitive `app:` block); PRs #42, #43, #45
