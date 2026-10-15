@@ -26,7 +26,7 @@ venv: $(VENV)/.ready
 
 $(VENV)/.ready: pyproject.toml
 	$(PYTHON) -m venv $(VENV)
-	$(VENV)/bin/pip install --quiet --disable-pip-version-check -e . pytest
+	$(VENV)/bin/pip install --quiet --disable-pip-version-check -e '.[foundry]' pytest
 	touch $@
 
 test: venv
