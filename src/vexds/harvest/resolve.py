@@ -94,7 +94,7 @@ def _import_roots(dist):
 _RESOLVE = _HELPERS + r'''
 target, dist = sys.argv[1], sys.argv[2]
 parts = target.split(".")
-obj = None; modname = None
+obj = None; modname = None; via_class = None
 # 1. the longest importable module prefix, then attributes
 for i in range(len(parts), 0, -1):
     try:
@@ -183,7 +183,7 @@ if obj is None:
                     if probe is _MISS:
                         ok = False; break
                 if ok:
-                    obj = probe; modname = name; break
+                    obj = probe; modname = name; via_class = _cn; break
             if obj is not None:
                 break
         if obj is not None:
@@ -249,7 +249,7 @@ except BaseException:
     public = defining
 out = {"found": True, "module": public, "defining_module": defining,
        "callable": callable(obj), "qualname": getattr(fn, "__qualname__", None),
-       "roots": _import_roots(dist)}
+       "via_class": via_class, "roots": _import_roots(dist)}
 try:
     out["file"] = inspect.getsourcefile(fn)
 except Exception:
@@ -421,7 +421,7 @@ def _check_shape(probe: str, result) -> None:
         if not all(_dotted(x) for x in result.get("roots") or []):
             bad("`roots` holds a non-identifier")
         if result["found"]:
-            for k in ("module", "defining_module", "qualname"):
+            for k in ("module", "defining_module", "qualname", "via_class"):
                 if result.get(k) is not None and not _dotted(result[k]):
                     bad(f"`{k}` is not a dotted name")
     elif probe == "public_api":
@@ -473,7 +473,8 @@ def _probe(purl: str, version: str, probe: str, script: str, *args: str, timeout
 
 
 def resolve(purl: str, version: str, name: str) -> dict:
-    """{found, module, defining_module, qualname, file, roots} when the probe ran;
+    """{found, module, defining_module, qualname, via_class, file, roots} when the
+    probe ran (`via_class`: the class a bare name was found in, step 3, else None);
     {found: False, roots} when it ran and the name is not there; {found: False,
     probe_failed: True, error} when it could not run, which says nothing about the
     name."""

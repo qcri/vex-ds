@@ -378,6 +378,40 @@ def test_fq_call_is_written_as_head_dot_name(name, module, qualname, want):
     assert fq_call_form(name, module, qualname) == want
 
 
+@pytest.mark.parametrize("name, module, qualname, via_class, want", [
+    # found only inside a class (resolver step 3): the defining class, as on main (#43 review)
+    ("construct_python_object_apply", "yaml.constructor", "FullConstructor.construct_python_object_apply",
+     "UnsafeConstructor", "FullConstructor.construct_python_object_apply"),
+    ("render", "demolib.views", "render", "View", "View.render"),       # no class in the qualname
+    ("decode", "jwt", "PyJWT.decode", None, "jwt.decode"),             # a module attribute: unchanged
+])
+def test_a_bare_method_found_in_a_class_keeps_its_class(name, module, qualname, via_class, want):
+    from vexds.harvest.facts import fq_call_form
+    assert fq_call_form(name, module, qualname, via_class) == want
+
+
+def test_the_resolver_probe_says_when_a_bare_name_was_found_in_a_class(tmp_path):
+    import json, subprocess, sys
+    from vexds.harvest import resolve as R
+    pkg = tmp_path / "demolib"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("class _Api:\n    def decode(self): pass\n_api = _Api()\ndecode = _api.decode\n")
+    (pkg / "constructor.py").write_text(
+        "class FullConstructor:\n    def construct_python_object_apply(self): pass\n"
+        "class UnsafeConstructor(FullConstructor):\n    pass\n")
+
+    def probe(target):
+        out = subprocess.run([sys.executable, "-c", R._RESOLVE, target, "demolib"], cwd=tmp_path,
+                             env={"PYTHONPATH": str(tmp_path)}, capture_output=True, text=True, check=True)
+        return json.loads(out.stdout.strip().splitlines()[-1])
+
+    method = probe("construct_python_object_apply")
+    assert method["found"] and method["via_class"] in ("FullConstructor", "UnsafeConstructor")
+    assert method["qualname"] == "FullConstructor.construct_python_object_apply"
+    bound = probe("decode")
+    assert bound["found"] and bound["via_class"] is None and bound["qualname"] == "_Api.decode"
+
+
 @pytest.mark.parametrize("fq_call, ok", [("yaml.load", True), ("PyJWKClient", False),
                                          ("monai.auto3dseg.utils.algo_from_pickle", False)])
 def test_v2_fq_call_must_be_two_parts(fq_call, ok):
