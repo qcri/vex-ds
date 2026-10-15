@@ -151,7 +151,7 @@ def build(h: Harvest) -> dict[str, dict]:
         seed_prov["sink.safe_alternatives_note"] = {
             "by": "llm", "model": h.safe_alt["model"], "prompt_sha": h.safe_alt["prompt_sha"],
             "source": (f"from the fix ({', '.join(h.safe_alt['fix_sources'])}); free text, not executed; "
-                       f"prompt {h.safe_alt.get('prompt_id', 'safealt')} v{h.safe_alt.get('prompt_version', 1)}"
+                       f"prompt {h.safe_alt.get('prompt_id', 'safealt')} v{h.safe_alt.get('version', 1)}"
                        + ("; SAME model as SYNTH: schema v2 model separation not met"
                           if h.safe_alt.get("same_model_as_synth") else ""))}
     if h.fixed_version:

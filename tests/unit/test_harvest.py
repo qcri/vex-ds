@@ -786,11 +786,12 @@ def test_an_id_of_an_unknown_shape_is_refused_before_it_names_a_file(bad, offlin
 class _FakeClient:
     """Stands in for the Foundry client: returns `reply` and records prompts."""
     def __init__(self, reply: str):
-        self.reply, self.prompts = reply, []
+        self.reply, self.prompts, self.kwargs = reply, [], []
         self.messages = self
 
     def create(self, **kw):
         self.prompts.append(kw["messages"][0]["content"])
+        self.kwargs.append(kw)
         from types import SimpleNamespace as NS
         return NS(content=[NS(type="text", text=self.reply)], usage=NS(input_tokens=100, output_tokens=20))
 
@@ -819,6 +820,10 @@ def test_safe_alt_reads_the_fix_and_keeps_only_checked_callables(offline, monkey
     names = {a["name"]: a["verified"] for a in h.safe_alt["alternatives"]}
     assert names == {"json.loads": True, "demolib.safe_load_config": None}   # stdlib checked; other unchecked
     assert h.safe_alternatives == ["json.loads"] and h.safe_alternatives_from == "LLM, from the fix (commit)"
+    # SYNTH's provenance keys (P11, #42 review): `version`, and `temperature` None = not sent.
+    assert h.safe_alt["prompt_id"] == "safealt" and h.safe_alt["version"] == safealt.PROMPT_VERSION
+    assert h.safe_alt["temperature"] is None and "prompt_version" not in h.safe_alt
+    assert "temperature" not in fake.kwargs[0]
 
     path, ok, detail, _ = emit_legacy.write(h, offline / "legacy")
     assert ok, detail

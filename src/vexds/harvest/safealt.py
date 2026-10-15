@@ -249,7 +249,9 @@ def suggest(*, vuln_id: str, library: str | None, version: str | None, fixed_ver
         return None
     from . import judge
     base = {"note": None, "alternatives": [], "fix_sources": [f.source for f in fixes[:MAX_PATCHES]],
-            "prompt_id": PROMPT_ID, "prompt_version": PROMPT_VERSION}
+            "prompt_id": PROMPT_ID, "version": PROMPT_VERSION,
+            # SYNTH's provenance shape (P11): no temperature is sent, recorded as None.
+            "temperature": None}
     user = (f"Library: {library} (vulnerable version {version}; fixed in {fixed_version or 'unknown'})\n"
             f"Vulnerable call (c.api): {c_api or 'unknown'}\nCWE: {', '.join(cwe) or 'unknown'}\n"
             f"Advisory: {vuln_id}\n\n" + "\n\n".join(parts))
