@@ -2,7 +2,7 @@
 title: Finding real one-hop transitive apps (P -> M -> vulnerable L)
 type: suggestion
 status: draft
-sources: [2026-10-14-transitive-pilot-ply.md, ../sources/2026-10-15-transitive-pilot-pyyaml.md, ../raw/2026-10-12-transitive-pilot-ply/candidates_M.json, ../raw/2026-10-14-transitive-pilot-ply-reach/README.md]
+sources: [../sources/2026-10-14-transitive-pilot-ply.md, ../sources/2026-10-15-transitive-pilot-pyyaml.md, ../raw/2026-10-12-transitive-pilot-ply/candidates_M.json, ../raw/2026-10-14-transitive-pilot-ply-reach/README.md]
 updated: 2026-10-15
 updated_by: claude
 ---
@@ -35,7 +35,7 @@ real M for a VCNIEP case (whispers pins PyYAML 5.3.1 and only calls `safe_load`)
 - **Who controls the input decides the label** (as in [[real-app-method]]). In a library that uses a
   sink for its own cache (ply's `picklefile` in abjad), the request reaches the code but not the
   payload: a `vulnerable_code_cannot_be_controlled_by_adversary` case, useful in itself, but an
-  `affected` transitive case needs an L whose sink takes M's caller's data (PyYAML next).
+  `affected` transitive case needs an L whose sink takes M's caller's data (PyYAML tried: none found).
 - **A metadata pin is a cheap M filter** (an M whose released requirements cap L in the vulnerable
   range forces it on every P), but most code-search hits are forks: deps.dev's per-version
   `:requirements` decides. deps.dev dependents count PyPI packages only, not GitHub apps.
@@ -50,7 +50,7 @@ real M for a VCNIEP case (whispers pins PyYAML 5.3.1 and only calls `safe_load`)
 ## Open
 - py-reach for step 6 (lab only); whether a runtime trace is enough evidence where py-reach is
   unavailable.
-- The v2 loader for `consumer: provided` (no owner; [[real-app-method]] "Open").
+- The v2 loader for `consumer: provided`: phase 2 of #46 (Cathrine has the loader, step 4).
 - An L whose sink processes data by nature (GitPython `clone_from` behind a wrapper, Jinja2
   templates behind a templating library) for an `affected` case; or a historical source for P.
 
