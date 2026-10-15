@@ -69,7 +69,50 @@ No `affected` case. whispers 1.3.3-1.4.3 pins PyYAML ==5.3.1 and only calls `saf
 VCNIEP M, but no P in its 2020-21 window (code search sees default branches now). Wiki:
 `sources/2026-10-15-transitive-pilot-pyyaml.md`; raw: `wiki/raw/2026-10-15-transitive-pilot-pyyaml/`.
 
+## torch pilot, 2026-10-15: an `affected` case (disclosure pending)
+- L: torch < 2.6.0, CVE-2025-32434 (GHSA-53q9-r3pm-6pq6, reviewed): `torch.load(weights_only=True)`
+  bypassed through the legacy .tar format (fix 8d4b8a92 refuses legacy tar under weights_only).
+- M: transformers 4.37/4.38-4.51 call `torch.load(.bin, weights_only=True)` with no guard; 4.52+
+  call `check_torch_load_is_safe()` first (raises on torch < 2.6: a real IMAE variant).
+- P: **RWS/Hugging-Face-Transformers-Service** (HEAD, `requirements.txt`: torch==2.4.1,
+  transformers==4.48.0). `0.0.0.0:8001`, no auth; the download endpoint (`src/api.py:315/342`)
+  fetches every file of any HF repo id; mount (`:772/816`) -> `from_pretrained(model_path)`. The app
+  never calls torch.load. Dependabot security PRs (#5 torch, #9 transformers) open since 2025, unmerged.
+- Read from code only; no runtime check yet. Other hits: LocalAI forks (`from_pretrained(request.Model)`,
+  torch==2.4.1, transformers unpinned), drussell23/JARVIS.
+- **Disclosure: do NOT send the RWS report, publish, or put this case in the paper/dataset until
+  Mohannad approves** (asked on #23, 2026-10-15:
+  https://github.com/qcri/vex-ds/issues/23#issuecomment-6192516500). The repo has GitHub private
+  vulnerability reporting enabled. Open: whether the report names QCRI.
+
+<details><summary>Draft private report to RWS (send only after Mohannad's OK)</summary>
+
+Title: Unauthenticated model download + mount allows remote code execution (torch 2.4.1 / transformers 4.48.0, CVE-2025-32434)
+
+Hi, we're researchers at QCRI working on vulnerability reachability. While studying real applications that reach a vulnerable library through another package, we found that this service is exploitable through CVE-2025-32434 in its pinned torch version.
+
+The issue:
+- By default the service listens on `0.0.0.0:8001` (`src/config.py`), and the routes in `src/api.py` have no authentication.
+- The download endpoint fetches all files of any Hugging Face repo id given in the request into `HUGGINGFACE_MODELS_DIR`.
+- `POST` mount builds the path from the request's `model_name` and calls `from_pretrained(model_path)`.
+- With `transformers==4.48.0`, a repo that ships only `pytorch_model.bin` is loaded with `torch.load(..., weights_only=True)`. With `torch==2.4.1`, `weights_only=True` can be bypassed (CVE-2025-32434, GHSA-53q9-r3pm-6pq6; fixed in torch 2.6.0).
+- So anyone who can reach the port can have the service download a crafted checkpoint and execute code when mounting it.
+
+Affected: the current `main` (`requirements.txt`: `torch==2.4.1`, `transformers==4.48.0`).
+
+Fix:
+- Upgrade torch to >= 2.6.0 (your open Dependabot PR #5). transformers >= 4.52 also refuses to `torch.load` on older torch.
+- Consider binding to `127.0.0.1` by default and adding authentication to the download and mount routes.
+- Optionally load only safetensors (`use_safetensors=True`).
+
+We haven't published this. We'd like to mention the case (anonymised if you prefer) in a research paper once it's fixed. Please let us know a timeline that works for you.
+
+Severity: High (network-reachable RCE without auth; lower if it's only ever deployed on localhost).
+</details>
+
 ## Next steps
+- torch: wait for Mohannad on disclosure (#23); then a harmless runtime trace of the RWS mount route
+  (benign local `.bin`, no network, no exploit) and the write-up.
 - Wait for Jawed's py-reach run on the ply case (#23); fold it into the ply source page.
 - For an `affected` case: an L whose sink processes data by nature (GitPython `clone_from` behind a
   wrapper library, Jinja2 templates behind a templating library), or a historical source for P
