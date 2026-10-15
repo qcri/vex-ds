@@ -4,9 +4,12 @@ status: open
 owner:
 created: 2026-10-15
 branch: claude/v2-migration
+issue: https://github.com/qcri/vex-ds/issues/46
 ---
 
 ## Goal
+Tracked on #46.
+
 `vexds build` reads seed schema v2 (four files per seed), the 20 dataset seeds are v2, and the
 legacy one-file format (`spec/models.py` `Seed`) is gone, together with `category`. These are the
 last two tasks of #12 ("implement the loader", "migrate the existing seeds") and the rest of
