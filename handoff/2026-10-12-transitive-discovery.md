@@ -131,6 +131,12 @@ Severity: High (network-reachable RCE without auth; lower if it's only ever depl
 </details>
 
 ## Next steps
+- Mohannad on #23 covers both live `affected` cases (RWS, and resume-analysis added 2026-10-15:
+  https://github.com/qcri/vex-ds/issues/23#issuecomment-6193752859). Nothing sent to either.
+- Write the torch and WeasyPrint/fontTools source pages (like the ply and PyYAML ones) from
+  `wiki/raw/2026-10-15-transitive-torch-weasyprint/` and the notes above; update the method page.
+- Harmless runtime checks of the not_affected cases (LocalAI IMAE, SAP WeasyPrint 60.2) need no
+  disclosure.
 - torch: wait for Mohannad on disclosure (#23); then a harmless runtime trace of the RWS mount route
   (benign local `.bin`, no network, no exploit) and the write-up.
 - Wait for Jawed's py-reach run on the ply case (#23); fold it into the ply source page.
