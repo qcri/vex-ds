@@ -1,0 +1,136 @@
+---
+topic: build from seed schema v2, then remove the legacy seed format
+status: open
+owner:
+created: 2026-10-15
+branch: claude/v2-migration
+---
+
+## Goal
+`vexds build` reads seed schema v2 (four files per seed), the 20 dataset seeds are v2, and the
+legacy one-file format (`spec/models.py` `Seed`) is gone, together with `category`. These are the
+last two tasks of #12 ("implement the loader", "migrate the existing seeds") and the rest of
+stage 2 of #16.
+
+## Current state (2026-10-15, main at `bc66b6c`)
+
+Everything that runs reads the legacy format. v2 is only written and validated.
+
+| | Legacy | v2 |
+|---|---|---|
+| Model | `spec/models.py` `Seed`, `load_seed` | `spec/v2.py` `SeedBundle.load` |
+| Files | `seeds/<id>.yaml`, one per seed | `<id>/seed.yaml synth.yaml verification.yaml mutation.yaml` |
+| Written by | hand, and the harvester (`harvest/emit_legacy.py`) | the harvester only (`harvest/emit_v2.py`) |
+| Read by | `vexds build` (`build/run.py:676`), `vexds synth` (`build/synth_cmd.py:62`), `cli/__init__.py:73` | `vexds seed validate` only |
+| Seeds | all 20: `datasets/paper10/spec/seeds/`, `datasets/paper10-direct/spec/seeds/`; `tests/fixtures/seeds/` | one reference: `tests/fixtures/seeds_v2/ply-cve-2025-56005/` |
+| Which mutations | a `mutations:` list per seed (`id`, `target_justification`, optional `form`) | `mutation.yaml`: omitted = every built form of the profile, minus `skip` |
+| Profile | `category` (required) + optional `mutation_profile`, then `legacy_category` in `mutation_profiles.yaml` | `mutation_profile`, else from `advisory.cwe` (PR #45) |
+| Provenance | none per field | per field; `unverified` decides `buildable` |
+
+Both formats dispatch mutations the same way, through `resources/mutation_profiles.yaml`
+(`spec/profiles.py`, `build/mutate.py:1049` `_lookup_transform`).
+
+In flight:
+- PR #45 (Cathrine): v2 drops `category` for the mutation profile. It leaves legacy `Seed.category`
+  until #42 merges.
+- PR #42 (Jawed, code pass): touches the legacy `Seed` (seed format clean-up).
+- The mutation rework (Jawed, `claude/mutation-transforms`, pushed `ff01362`, no PR yet): builds on
+  #42. See the next section.
+- PR #43 and PR #45 conflict in `harvest/emit_v2.py`; the second to merge rebases.
+
+## The mutation rework is part of this
+
+The rework on `claude/mutation-transforms` (#16, #38; pages `wiki/concepts/mutations.md` and
+`mutation-*.md` on that branch) changes what a seed must say about mutations.
+
+| Form | What it needs | Where that lives | v2 change needed |
+|---|---|---|---|
+| CNP `uninstall_from_image` (built on the branch) | a second image without the library | the build | none: once its status is `built`, v2 seeds get CNP by default |
+| VCNIEP `dead_guard` (built) | the sink location | `seed.yaml` `sink` | none |
+| VCCA `constant_arg` (built: the parent's harmless-input value) | the value the parent's benign run passed to the sink | captured at build time (D5 probe), not a seed field | none |
+| IMAE `check_before_call` (planned, waits for Mohannad on #16) | a check pattern per CWE + values from the benign request | `resources/xi_cwe.yaml` + build time | none in the seed; `xi_cwe.yaml` grows |
+| VCNP `strip` / fix patch (planned, waits for Mohannad on #16) | **what to remove or patch in the installed library, per seed** | **the seed's own mutation file** (D9b, Jawed 2026-10-14: v2 `mutation.yaml`; legacy: an entry in `mutations:`) | **yes**: `MutationFile` has only `justifications` and `skip` |
+
+So:
+- v2 `mutation.yaml` needs a per-justification block: which form, and the form's own settings
+  (the VCNP spec; format sketched in `wiki/concepts/mutation-vcnp.md`, "Where the spec lives").
+  Without it a v2 seed can never get VCNP.
+- "Omitted = every built form" then needs one more rule: a form that needs a per-seed spec
+  (`needs: [strip_target]` in `mutation_profiles.yaml`) is skipped, with that reason, when the
+  seed has none.
+- The adapter in step 4 maps that block onto `MutationSpec` (`form`, plus the spec).
+- The legacy seeds' `mutations:` entries for retired forms (e.g. pyyaml's `vcnp_remove_yaml_load`,
+  the swap) are already skipped on main. Migration drops them, since v2 derives the list.
+
+## Next steps (proposed order; each can be its own PR)
+
+0. **Decision page** in `wiki/decisions/`: build reads v2 and the legacy format goes
+   (AGENTS.md: no code move without one). Settle who owns 3, 4 and 5.
+1. **Merge #42, then #45.**
+2. **Open and merge the mutation rework PR** (`claude/mutation-transforms`: CNP, VCCA benign value,
+   dead guard fixes). VCNP and IMAE follow once Mohannad answers on #16.
+3. **v2 `mutation.yaml`: the per-justification block** (form + its settings, the VCNP spec first,
+   with ply) and the "needs a spec" rule above. Also move the harvester's IMAE `skip` check into
+   `SeedBundle.justifications` (#45 review).
+4. **A v2 loader for `vexds build`.**
+   - First, list every `Seed` field that `build/`, `verify/` and `sandbox/` read and that v2 has no
+     field for. Known so far, from `wiki/decisions/2026-10-05-schema-v2-alignment.md`
+     ("Not done here"):
+     - the `app:` block and `reach_via` for transitive seeds (#37);
+     - per-seed ports and paths in `app.launch` (paper seeds: 8200-8236 and `/parse`; harvester:
+       8000 and `/`);
+     - one provenance shape (P11);
+     - `library_reach_function`: Cathrine on #12 (2026-10-14) would keep a seed without it valid
+       but not buildable.
+   - Then choose how build gets a v2 seed:
+     - (a) an adapter `SeedBundle -> Seed`, so `run.py` and `verify/` do not change; the
+       `mutations:` list is made from `SeedBundle.justifications` (one entry per justification,
+       its form and settings from the step-3 block, else the profile's first built form);
+     - (b) build reads `SeedBundle` directly.
+     - (a) is smaller and lets both formats run side by side while the seeds move.
+   - `vexds build --seeds` / `--seeds-dir` take v2 seed directories as well as `.yaml` files (legacy).
+5. **Migrate the seeds.** Re-harvest the 10 CVEs as v2, then set by hand what the harvester
+   cannot know. From #45: the profile for pyjwt (CWE-918), pyyaml (CWE-20 only) and
+   terminal-controller (CWE-77); ai-prompter has no advisory naming its package. Then the same for
+   `datasets/paper10-direct` and `tests/fixtures/seeds/`. Check that a v2 build gives the same
+   samples as the legacy build of the same seed at the same commit (#12). Not against the old
+   dataset: the mutation rework changes the samples on purpose.
+6. **Remove the legacy format**, once 4 and 5 are merged:
+   - `category`:
+     - `spec/models.py` and the seed files;
+     - the `build/run.py` metrics (`"category"` in `metrics.json`, the log line);
+     - `verify/boundary.py` `CATEGORY_BY_CWE`;
+     - the RQ1 report grouping (`evaluate/metrics/rq1.py`);
+     - `harvest/classify.py`'s category;
+     - `legacy_category:` in `mutation_profiles.yaml`;
+     - delete `resources/cwe_categories.yaml`.
+   - The per-seed `mutations:` lists.
+   - `harvest/emit_legacy.py` and `vexds harvest --format legacy|both`.
+   - `load_seed` as an entry point (or keep `Seed` only as the adapter's internal target).
+   - Later: the code of the retired forms (`_apply_remove`, `_apply_component_absent`) once no
+     profile names them.
+7. `make test-slow` on fresh images after each code step.
+
+## Gotchas / do not repeat
+- **`resources/xi_cwe.yaml` stays.** It is not legacy. `insert_sanitizer` (`build/mutate.py:711`),
+  V_spec's IMAE check (`verify/spec.py:443, 758`) and the harvester's IMAE `skip`
+  (`harvest/emit_v2.py:45`) read it. The planned IMAE form `check_before_call` adds a `pattern`
+  per CWE to it (WIP on our side). Only `resources/cwe_categories.yaml` goes.
+- **pyjwt still gets its profile from `category`.** Its CWE-918 is `per_seed` and neither pyjwt
+  seed (direct, transitive) sets `mutation_profile`, so `legacy_category` gives
+  `sanitizable_input`. Set `mutation_profile` (a decision: CWE-918 is sanitizable only when the
+  legitimate hosts are a fixed set) before removing `category` or `legacy_category`. Every other
+  paper seed gets its profile from its CWEs or already sets `mutation_profile` (CWE-94 seeds).
+- A profile set by hand in a v2 seed does not get the harvester's IMAE `skip` (#45 review). Moving
+  that check into `SeedBundle.justifications` fixes it for migrated seeds too.
+- `vexds build` refuses an existing `--out`. Compare rebuilds in a fresh directory.
+
+## Relevant wiki pages and files
+- `wiki/decisions/2026-10-05-schema-v2-alignment.md`: the v2 format and what it still lacks
+- `wiki/decisions/2026-10-05-mutation-profiles.md`: section "Stage 2 (not done)"
+- `wiki/decisions/2026-09-29-seed-harvester.md`: why the harvester writes both formats
+- `src/vexds/spec/models.py`, `src/vexds/spec/v2.py`, `src/vexds/spec/profiles.py`
+- `src/vexds/build/run.py`, `src/vexds/build/mutate.py`, `src/vexds/harvest/emit_*.py`
+- On `claude/mutation-transforms`: `wiki/concepts/mutations.md` (decisions D1-D9),
+  `wiki/concepts/mutation-vcnp.md` (the per-seed spec), `handoff/2026-10-12-mutation-transforms.md`
+- Issues #12 (schema), #16 (mutation rework), #37 (transitive `app:` block); PRs #42, #43, #45
