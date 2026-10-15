@@ -209,3 +209,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-14] decision | swap and drop_component retired; IMAE reason; template-injection seeds on unsafe_parser (PR #41 review) | claude
 - Updated decisions/2026-10-05-mutation-profiles and decisions/2026-10-11-justification-definitions (CNP keeps the manifest, swap retired, dead function, monai): retired forms are refused with the reason, so no VCNP or CNP samples until strip and the image transformer exist; stricter file checks; `form` and `mutation_profile` checked at seed load.
+
+## [2026-10-14] lint | handoffs of merged work archived | claude
+- Archived seven handoffs whose PRs merged (#27, #26, #29, #32, #41, #39, #40); their still-open items are in handoff/2026-10-14-cathrine-open-work.md. Jawed's kubectl-real-app handoff left as is.
