@@ -75,7 +75,12 @@ class Profiles:
         if per_seed:
             raise ProfileError(f"{per_seed} do not decide a mutation profile on their own: "
                                "set the seed's `mutation_profile`")
-        raise ProfileError(f"no mutation profile for CWEs {list(cwes)} "
+        unknown = [c for c in cwes if c not in self.cwe and c not in self.generic]
+        if not unknown:
+            # Only generic CWEs (CWE-20), which the file may not also map (#45 review).
+            raise ProfileError(f"no mutation profile for CWEs {list(cwes)}: generic CWEs decide none, "
+                               "set the seed's `mutation_profile`")
+        raise ProfileError(f"no mutation profile for CWEs {unknown} "
                            f"(add one to {PROFILES_FILE.name})")
 
     def cell(self, profile: str, justification: str) -> Cell:
