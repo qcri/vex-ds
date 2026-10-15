@@ -12,12 +12,13 @@ handoffs archived on 2026-10-14 (seed-harvester #27, cwe-labels #26, safe-altern
 resolve-sandbox #32, mutation-profiles #41, v2-align #39, harvester-followups #40); their items
 that were still open are below.
 
-## Current state (2026-10-14)
+## Current state (2026-10-15)
 - Merged: #27, #32, #39, #40, #29, #26, #41.
-- Open PRs: #44 (this cleanup), #45 (schema v2 takes the mutation profile, `claude/v2-profile`:
-  stage 2 of #16, v2 part), #43 (harvester follow-ups, `claude/harvester-followups-2`, Jawed
-  reviewing; its own handoff); #42 (Jawed's code pass, Cathrine reviewed 2026-10-14: 6 blocking points, among them
-  `library_reach` passing on import and `fixed_version` without an advisory-named fix -> `null`).
+- Open PRs: #44 (this cleanup, approved); #45 (schema v2 takes the mutation profile,
+  `claude/v2-profile`, approved; merges after #42); #43 (harvester follow-ups,
+  `claude/harvester-followups-2`, Jawed's review answered 2026-10-15; its own handoff); #42
+  (Jawed's code pass: every point of Cathrine's 2026-10-14 review answered the same day,
+  https://github.com/qcri/vex-ds/pull/42#issuecomment-6168388863; waiting for her re-check).
 - Waiting on Mohannad (#16, Jawed's tables 2026-10-14): VCNP for fixes that only add a check;
   how to check an LLM-written fix; what IMAE's check is. Decided: VCNP = the CVE's fix applied to
   the installed library (an LLM judges the patch, else writes the fix), no separate strip, an
@@ -27,10 +28,10 @@ that were still open are below.
 1. **When #16 is answered:** in `mutation_profiles.yaml`, replace the planned `strip` form by
    the patch form; drop "applying the fix is `fixed`, not VCNP" from
    `wiki/decisions/2026-10-11-justification-definitions.md` (Jawed's non-blocking #41 note).
-2. **Stage 2 of #16:** remove `category` (seed models, seed files, `build/run.py`,
-   `verify/boundary.py`, RQ1 report, schema v2, harvester; delete `cwe_categories.yaml`).
-   The v2 part is PR #45 (9 of 10 paper-10 v2 drafts valid, 3 of them waiting for a profile);
-   the current seed format comes after Jawed's #42.
+2. **Stage 2 of #16 and the v2 loader: one list on #46** (Jawed's plan, `claude/v2-migration`
+   handoff). Phase 1 = direct seeds: decision page, #42 then #45, the mutation rework PR, the v2
+   `mutation.yaml` block, the v2 loader for `vexds build` (unowned until now), migration, removing
+   `category`. Phase 2 = transitive seeds, starting with #37. Jawed asks who takes which step.
 3. **Transitive-discovery pilot** (branch `claude/transitive-discovery`, its handoff there):
    peddie-hacks -> abjad -> ply runtime-traced, CVE checked, wiki pages and the #23 comment done
    (2026-10-14). Waiting on Jawed's py-reach run; next PyYAML 5.3.1 for an `affected` case.
