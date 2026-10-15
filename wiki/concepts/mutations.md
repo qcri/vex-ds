@@ -18,13 +18,14 @@ The meaning of each justification is Cathrine's definitions page,
 | Mutation | Status | Page |
 |---|---|---|
 | CNP | **Built**: uninstalled from the mutant's image (separate env for our tools), manifest kept, guarded import with `_UNSET`, evidence `component_absent` | [[mutation-cnp]] |
-| VCNP | **Changed 2026-10-14: the CVE's fix applied to the installed library** (or an LLM-written fix), version unchanged; replaces the hand-written strip. Not built: two questions open on #16 | [[mutation-vcnp]] |
+| VCNP | **The CVE's fix applied to the installed library**, version unchanged (2026-10-14; replaces the hand-written strip). **Decided for now, as a test (Jawed, 2026-10-15):** the upstream fix when there is one (a check-only fix counts), else an LLM-written fix read by hand. Not built | [[mutation-vcnp]] |
 | VCNIEP | Dead guard **built**; the benign check that rejects a broken one is in PR #42. Dead function deferred | [[mutation-vcniep]] |
 | VCCA | **Built**: the constant is the value the parent's harmless request delivered to the sink (probe `benign_sink_args`), and the sink must still run. File-path sinks (D6) not built | [[mutation-vcca]] |
 | IMAE | **Open on #16**: a one-value allowlist overlaps VCCA. Nothing built | [[mutation-imae]] |
 
-Open on #16, for Mohannad: a library fix that only adds a check (VCNP or no sample); how to check
-an LLM-written fix; what IMAE's check is. The discussion: #16 (replies from 2026-10-12, starting
+Open on #16, for Mohannad: what IMAE's check is. The two VCNP questions (a fix that only adds a
+check; how to accept an LLM-written fix) are decided for now by Jawed, as a test, with the other
+options kept on [[mutation-vcnp]] (2026-10-15). The discussion: #16 (replies from 2026-10-12, starting
 https://github.com/qcri/vex-ds/issues/16#issuecomment-6121510231). Tables 0 and 1 below show the
 current plan; Table 2 and the strip notes are history.
 
@@ -92,15 +93,15 @@ its CVE (◐ marks where the fix itself is what makes the form possible).
 | Seed (CWE) | CNP | VCNP (patch) | VCNIEP dead guard | VCNIEP dead function | VCCA | IMAE (open) |
 |---|---|---|---|---|---|---|
 | pyyaml (502) | ✓ | ◐ upstream fix; parent on FullLoader | ✓ | ✓ | ✓ constant | ✗ (YAML pre-check: to test) |
-| ply (502) | ✓ | ✓ LLM fix (no upstream fix) | ✓ | ✓ | ✓ shipped file | ✗ |
+| ply (502) | ✓ | ✓ LLM fix, read by hand (no upstream fix) | ✓ | ✓ | ✓ shipped file | ✗ |
 | monai (502) | ✓ | ◐ upstream fix; sink -> `pickle_operations` | ✓ | ✓ | ✓ shipped file | ✗ |
-| snorkel (502) | ✓ | ? LLM fix, not assessed | ✓ | ✓ | ✓ shipped file | ✗ |
+| snorkel (502) | ✓ | ? LLM fix, read by hand; not assessed | ✓ | ✓ | ✓ shipped file | ✗ |
 | banks (1336) | ✓ | ✓ upstream fix | ✓ | ✓ | ✓ constant | ✗ |
 | giskard-agents (1336) | ✓ | ✓ upstream fix | ✓ | ✓ | ✓ constant | ✗ |
 | ai-prompter (1336) | ✓ | ✓ upstream fix | ✓ | ✓ | ✓ constant | ✗ |
-| pyjwt (918) | ✓ | open: the fix adds a check | ✓ | ✓ | ✓ constant (local URL) | ✓ URL allowlist |
-| terminal-controller (78) | ✓ | ? LLM fix, not assessed | ✓ | ✓ | ✓ constant | ✓ command allowlist |
-| utcp-cli (78) | ◐ parent must call the library | open: the fix adds quoting | ✓ | ✓ | ✓ constant | ◐ quoting outside the string |
+| pyjwt (918) | ✓ | ✓ upstream fix (adds a check; counted in the test) | ✓ | ✓ | ✓ constant (local URL) | ✓ URL allowlist |
+| terminal-controller (78) | ✓ | ? LLM fix, read by hand; not assessed | ✓ | ✓ | ✓ constant | ✓ command allowlist |
+| utcp-cli (78) | ◐ parent must call the library | ◐ upstream fix (adds quoting; counted in the test); parent must call the library | ✓ | ✓ | ✓ constant | ◐ quoting outside the string |
 
 Per seed this gives 4 to 6 not_affected samples once the parents are fixed, against 3 today (of
 which most crash).

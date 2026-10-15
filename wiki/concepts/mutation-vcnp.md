@@ -3,7 +3,7 @@ title: VCNP mutation (vulnerable_code_not_present): the CVE's fix applied to the
 type: concept
 status: draft
 sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
-updated: 2026-10-14
+updated: 2026-10-15
 updated_by: claude
 ---
 
@@ -11,10 +11,10 @@ updated_by: claude
 **installed copy** of the library in its image: the CVE's fix is applied to it (or an LLM-written fix
 when there is none), the app and the pinned version stay the same. Part of [[mutations]].
 
-**Status (2026-10-14 evening):** the patch flow below is the current design; two questions are open
-on #16 (a fix that only adds a check; how to check an LLM-written fix). Nothing is built. Everything
-after "History" is the earlier strip design, kept for its findings (what the fixes change, what the
-verifier reads).
+**Status (2026-10-15):** the patch flow below is the current design. Its two open questions are
+**decided for now, as a test** (Jawed, 2026-10-15): see "Decision for now". Nothing is built.
+Everything after "History" is the earlier strip design, kept for its findings (what the fixes
+change, what the verifier reads).
 
 ## Why this is VCNP and not `fixed` (decided 2026-10-12, Jawed)
 `fixed` is a statement about a **version**: the product ships a release that contains the fix. The
@@ -38,11 +38,44 @@ installed library, version unchanged; IMAE is a check in the app.** The location
    no effect.
 5. The sample records where the fix came from (upstream or LLM), with model and prompt.
 
+## Decision for now: a test (Jawed, 2026-10-15)
+Jawed decides VCNP himself for now, as a **test**, to be reviewed on its first results (one
+upstream-fix seed and one LLM-fix seed). The options not chosen are kept below, so the choice can be
+changed.
+1. **When the CVE has an upstream fix, use it.** The fix commit, else the PR, else the diff between
+   the affected release and the advisory-named fixed release (`gather_fix`), applied to the
+   **affected** version in the mutant's image. The mutant does not install the fixed release: a
+   different version in the manifest is `fixed`, not VCNP (decided 2026-10-12, above). Seeds:
+   banks, giskard-agents, ai-prompter, pyjwt, utcp-cli; pyyaml and monai after #34.
+2. **This includes a fix that only adds a check** (pyjwt's scheme check, utcp-cli's quoting): the
+   upstream fix is applied, whatever it changes (Q1 below, answered "VCNP" for the test).
+3. **When there is no upstream fix, an LLM writes one, and Jawed reads each patch by hand** before
+   it is used (ply, snorkel, terminal-controller). The sample records the model, the prompt and
+   that the patch was read by hand. This answers Q3 with option (c) without the second payload.
+
+**`fq_call` stays present.** No upstream fix of the paper seeds removes the function the app calls:
+each changes the code under it (pyyaml: three `FullConstructor` registrations under `yaml.load`;
+banks, giskard-agents, ai-prompter: the sandboxed environment inside the render call; pyjwt: a
+scheme check inside `PyJWKClient`; utcp-cli: quoting inside the call; monai: `pickle_operations`).
+So the VCNP mutant's app is the parent's app, unchanged, and still calls `fq_call`. That is the
+point: a tool that reads only the app and the manifest still says affected. V_spec therefore checks
+that the patch is applied to the installed files (hash), not that `fq_call` is absent.
+
+**Options not chosen (kept for the review of the test):**
+- Q1, a fix that only adds a check: **no VCNP sample** (the vulnerable code is still there, only
+  guarded; and a check is IMAE's form, but IMAE is a check in the app).
+- Q3, accepting an LLM-written fix: (a) **the PoC only** no longer fires (cheap, but misses a fix
+  that blocks only the PoC's payload, e.g. ply refusing `*.pkl` while `pickle.load` stays reachable
+  with another file name); (b) **the PoC plus a second, different payload** for the same weakness;
+  (c) (b) plus a person reading each patch.
+- The strip (history below), for fixes that only delete code.
+
 **Answered (Jawed, 2026-10-14):** Cathrine's Q2: the patch flow covers deletion-only fixes (one
 mechanism; the strip engine is not built). Q4: seeds with no upstream fix (ply, snorkel,
 terminal-controller) get an LLM-written fix, recorded as such.
-**Open, for Mohannad (#16):** Q1, a library fix that only adds a check (pyjwt, utcp-cli): VCNP (any
-library patch) or no sample. Q3, how to check an LLM-written fix: an LLM that saw the PoC can write a
+**Asked of Mohannad on #16 (2026-10-14); decided for now by Jawed as a test (2026-10-15, above):**
+Q1, a library fix that only adds a check (pyjwt, utcp-cli): VCNP (any library patch) or no sample.
+Q3, how to check an LLM-written fix: an LLM that saw the PoC can write a
 fix that blocks only that payload, so: the PoC only, the PoC plus a second payload for the same
 weakness, or that plus a person reading each LLM fix. No recommendation from us.
 
