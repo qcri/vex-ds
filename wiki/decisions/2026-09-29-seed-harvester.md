@@ -124,14 +124,18 @@ failed probe too (PR #32 review, 2026-10-13).
   be a whole host label or path segment; the v2 draft records where `library.purl` came from.
 - Follow-ups from the #39, #40, #29 and #32 approvals (2026-10-14, `claude/harvester-followups-2`):
   - a record with a package that is not *settled* (NVD, OSV and GHSA all answered and a CWE is
-    assigned) is reused for 24 hours only, so a fresh CVE does not stay `rejected_buildable`;
+    assigned) is reused for 24 hours only, so a fresh CVE does not stay `rejected_buildable`.
+    A CVE that never gets a GitHub advisory (or a CWE) is therefore refetched once a day; that is
+    expected, not a bug;
   - the v2 draft of an `incomplete` harvest says so at the top of `seed.yaml` and in the
     `advisory.disclosed` provenance (an earlier date may be missing);
   - a GHSA whose CVE alias is REJECTED is excluded; the CPE vendor is not matched on the
     top-level domain; an id must be a CVE, GHSA, PYSEC or AIKIDO id before it names a cache file
     (`CACHE_VERSION` 3);
   - a bare c.api pick is written `<module>.name` with or without `--resolve` (`jwt.decode`, not
-    the qualname's `PyJWT.decode`);
+    the qualname's `PyJWT.decode`), except a method the resolver found only inside a class
+    (`via_class`), which keeps its defining class (`FullConstructor.construct_python_object_apply`,
+    #43 review);
   - safe alternatives: a stdlib name that walks through another module (`pathlib.os.system`) is
     refused; the fix is fetched as GitHub's `.diff` (no commit messages); a failed resolver probe
     is a gap and is named as such in the provenance;
