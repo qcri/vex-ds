@@ -22,13 +22,22 @@ The non-blocking points Jawed left on the approved harvester PRs. The first two 
 6. #32: `--no-cache` does not bypass the resolve cache.
 
 ## Current state
-Branch from main at bc66b6c (#41 merged). All six done, one commit each, with tests (offline
-963 passed): 3dfc0cf (1, 2), 77cb7af (3), 3248330 (4), 55e448b (5), 9632517 (6). Wiki: the
-harvester decision page and the log. Docs line on GITHUB_TOKEN is on the decision page.
-PR #43 opened 2026-10-14, Jawed reviewing.
+Branch from main at bc66b6c (#41 merged). All six done, one commit each, with tests: 3dfc0cf (1, 2),
+77cb7af (3), 3248330 (4), 55e448b (5), 9632517 (6). PR #43 opened 2026-10-14.
+
+Jawed's review (2026-10-15, `6629b40`), answered 2026-10-15:
+- Blocking: a bare method the resolver found only inside a class lost its class
+  (`constructor.construct_python_object_apply`). The `_RESOLVE` probe now reports `via_class`, and
+  `fq_call_form` keeps the qualname's class only then (f9e2f12). Checked with the real probe:
+  PyYAML 6.0.3 -> `FullConstructor.construct_python_object_apply`, PyJWT 2.9.0 -> `jwt.decode`.
+- `"resolver probe failed"` is one constant, `safealt.PROBE_FAILED` (8ba9f2d).
+- Decision page: the daily refetch of a CVE with no GHSA is expected; the `via_class` rule.
 
 ## Next steps
-In the order above; one commit per item, tests for each; `make test-slow`; PR with Jawed.
+- `make test-slow` on fresh images, push, answer Jawed on #43.
+- Not here (from the #39 small list, unclaimed): `ndarray.tofile` -> `numpy.tofile`;
+  `judge.py:81-86` falls back to SYNTH's resource without a harvester resource or base URL.
+- #43 and #45 conflict in `harvest/emit_v2.py`; the second to merge rebases.
 
 ## Relevant wiki pages and files
 - wiki/decisions/2026-09-29-seed-harvester.md
