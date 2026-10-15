@@ -215,3 +215,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-15] decision | #43 review: a bare method found in a class keeps its class; settled() refetch is expected | claude
 - Updated decisions/2026-09-29-seed-harvester: the resolver reports `via_class`, and only then the c.api keeps the defining class; a CVE with no GHSA or CWE is refetched daily by design.
+
+## [2026-10-15] decision | harvester: CVE.org/NVD `disputed` tag excludes a CVE | claude
+- Updated decisions/2026-09-29-seed-harvester: the tag counts like the `** DISPUTED` prefix; ply's CVE-2025-56005 is tagged on both (question on #46).
