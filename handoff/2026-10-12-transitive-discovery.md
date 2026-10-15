@@ -85,6 +85,26 @@ VCNIEP M, but no P in its 2020-21 window (code search sees default branches now)
   https://github.com/qcri/vex-ds/issues/23#issuecomment-6192516500). The repo has GitHub private
   vulnerability reporting enabled. Open: whether the report names QCRI.
 
+- More cases (2026-10-15, code read only; same disclosure rule as RWS for live ones):
+  - **affected, live:** alexphuyal/resume-analysis `apps/ai-service` (0.0.0.0, no auth): `POST /start`
+    `req.base_model` -> `AutoModelForSequenceClassification.from_pretrained` (`routers/finetune.py:120`),
+    transformers==4.38.2, torch==2.2.1.
+  - weaker: willhatfield/truth-lens `ml/modal_app.py:654` `from_pretrained(req.nli_model)`,
+    transformers 4.47.1, torch 2.5.1, behind bearer-token auth (likely its own backend's call).
+  - **not_affected, IMAE:** mudler/LocalAI transformers backend pinned torch==2.4.1 (2025-05-20 to
+    2026-02) with transformers unpinned / ==4.52.1, which refuses torch.load on torch < 2.6
+    (`check_torch_load_is_safe`). Its model name and `trust_remote_code` come from the same config,
+    so controlling it is RCE by design anyway.
+  - Screen: 688 apps with request- or UI-driven `from_pretrained`; 126 pin torch < 2.6, 59 also
+    transformers 4.37-4.51, most with a hard-coded model name.
+- fontTools via WeasyPrint (CVE-2023-45139, XXE/SSRF, fonttools >=4.28.2,<4.43.0; needs lxml):
+  WeasyPrint 54.0-54.3 subsets with the SVG table kept (reachable); 55+ drops 'SVG' (matched on
+  `tag.strip()`), so VCNIEP. No app hands user HTML to 54.x (262 request-fed apps screened).
+  not_affected cases: SAP-samples/btp-cap-dox-invoice-validation `snapshot-service` (WeasyPrint 60.2,
+  fonttools 4.40.0: SVG dropped, autoescaped fixed template, no lxml); Foodstah (WeasyPrint 54.1,
+  fonttools 4.32.0, lxml 4.8.0, but autoescaped fields and a fixed font: VCCA). 38 more 54.x apps
+  have fonttools in range but no lxml (the SVG parse needs it).
+
 <details><summary>Draft private report to RWS (send only after Mohannad's OK)</summary>
 
 Title: Unauthenticated model download + mount allows remote code execution (torch 2.4.1 / transformers 4.48.0, CVE-2025-32434)
