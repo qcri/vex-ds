@@ -2,7 +2,7 @@
 title: Transitive pilot on fontTools (CVE-2023-45139) through WeasyPrint - no affected case, three not_affected shapes
 type: source
 status: draft
-sources: [../raw/2026-10-15-transitive-torch-weasyprint/README.md, ../raw/2026-10-15-transitive-torch-weasyprint/weasyprint/screen_wp54_pins.json, ../raw/2026-10-15-transitive-torch-weasyprint/weasyprint/usage_wp54_lxml.json, ../raw/2026-10-15-transitive-torch-weasyprint/weasyprint/screen_request_fed.json]
+sources: [../raw/2026-10-15-transitive-torch-weasyprint/README.md, ../raw/2026-10-18-transitive-runtime-checks/README.md, ../raw/2026-10-15-transitive-torch-weasyprint/weasyprint/screen_wp54_pins.json, ../raw/2026-10-15-transitive-torch-weasyprint/weasyprint/usage_wp54_lxml.json, ../raw/2026-10-15-transitive-torch-weasyprint/weasyprint/screen_request_fed.json]
 updated: 2026-10-18
 updated_by: claude
 ---
@@ -38,6 +38,13 @@ An attacker needs control of the HTML or CSS (an `@font-face` URL to their font)
 | SAP-samples/btp-cap-dox-invoice-validation `snapshot-service` | WeasyPrint 60.2, fontTools 4.40.0, no lxml | not_affected: vulnerable_code_not_in_execute_path (SVG dropped); also a fixed, autoescaped template |
 | Foodstah/foodstah | WeasyPrint 54.1, fontTools 4.32.0, lxml 4.8.0 | not_affected: vulnerable_code_cannot_be_controlled_by_adversary (Django autoescaping, fixed Google Fonts URL) |
 | 38 apps on 54.x with fontTools in range | no lxml in their freeze | not_affected: L's vulnerable code needs an optional dependency P lacks (closest justification: vulnerable_code_not_in_execute_path) |
+
+## Runtime check (2026-10-18, benign)
+`raw/2026-10-18-transitive-runtime-checks/`: a font whose SVG table holds plain rectangles, rendered
+through `HTML(...).write_pdf()` with fontTools 4.40.0 and lxml installed. WeasyPrint 54.3 runs
+fontTools' SVG subsetting (`subset_glyphs`, `xpath`, `subset_elements`, ...: the table is parsed with
+lxml); WeasyPrint 60.2 (SAP's version) never calls into `fontTools/subset/svg.py`. That backs the SAP
+sample's VCNIEP label and 54.x as the reachable window.
 
 ## Findings for the method
 - **One M gives both sides by version**: 54.x reachable, 55+ not (as transformers in

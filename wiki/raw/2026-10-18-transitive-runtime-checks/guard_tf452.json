@@ -1,0 +1,12 @@
+{
+ "torch": "2.4.1+cpu",
+ "transformers": "4.52.1",
+ "guard_defined": true,
+ "loaded": false,
+ "error": "ValueError: Due to a serious vulnerability issue in `torch.load`, even with `weights_only=True`, we now require users to upgrade torch to at least v2.6 in order to use the function. This version restriction does not apply when loadi",
+ "calls": [
+  {
+   "call": "check_torch_load_is_safe"
+  }
+ ]
+}

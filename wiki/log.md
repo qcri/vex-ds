@@ -219,3 +219,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-18] ingest | transitive pilots on torch and fontTools (#23) | claude
 - Added sources/2026-10-15-transitive-pilot-torch (two affected cases through transformers, live, disclosure pending; LocalAI IMAE) and sources/2026-10-15-transitive-pilot-weasyprint (no affected case; SAP sample and Foodstah not_affected; the XXE needs lxml), from raw/2026-10-15-transitive-torch-weasyprint. Updated suggestions/transitive-discovery with the four pilots and Mohannad's vex-ds rule.
+
+## [2026-10-18] ingest | benign runtime checks of LocalAI's guard and WeasyPrint's SVG drop (#23) | claude
+- Added raw/2026-10-18-transitive-runtime-checks; sources/2026-10-15-transitive-pilot-torch and -weasyprint each get a runtime-check section (transformers 4.52 refuses torch.load on torch 2.4.1; WeasyPrint 60.2 never parses the SVG table, 54.3 does).

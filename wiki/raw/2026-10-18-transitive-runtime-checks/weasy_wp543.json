@@ -1,0 +1,21 @@
+'created' timestamp seems very low; regarding as unix timestamp
+{
+ "weasyprint": "54.3",
+ "fonttools": "4.40.0",
+ "lxml": "4.9.3",
+ "pdf_bytes": 2462,
+ "svg_subset_calls": {
+  "subset_glyphs": 1,
+  "<setcomp>": 3,
+  "group_elements_by_id": 1,
+  "xpath": 2,
+  "<dictcomp>": 1,
+  "closure_element_ids": 1,
+  "iter_referenced_ids": 2,
+  "href_local_target": 2,
+  "subset_elements": 3,
+  "<listcomp>": 1,
+  "ranges": 2,
+  "<genexpr>": 3
+ }
+}

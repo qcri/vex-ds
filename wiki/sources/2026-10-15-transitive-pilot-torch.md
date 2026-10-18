@@ -2,7 +2,7 @@
 title: Transitive pilot on torch (CVE-2025-32434) through transformers - two affected cases, one IMAE
 type: source
 status: draft
-sources: [../raw/2026-10-15-transitive-torch-weasyprint/README.md, ../raw/2026-10-15-transitive-torch-weasyprint/torch/screen_request_attr.json, ../raw/2026-10-15-transitive-torch-weasyprint/torch/screen_routes_ui.json, ../../handoff/2026-10-12-transitive-discovery.md]
+sources: [../raw/2026-10-15-transitive-torch-weasyprint/README.md, ../raw/2026-10-18-transitive-runtime-checks/README.md, ../raw/2026-10-15-transitive-torch-weasyprint/torch/screen_request_attr.json, ../raw/2026-10-15-transitive-torch-weasyprint/torch/screen_routes_ui.json, ../../handoff/2026-10-12-transitive-discovery.md]
 updated: 2026-10-18
 updated_by: claude
 ---
@@ -47,6 +47,13 @@ hard-coded model name.
 - LocalAI: the model name and `trust_remote_code` come from the same config, so whoever controls the
   config already has code execution by design; that is why it is not a clean CVE case even in 2024,
   when its chain was open.
+
+## Runtime check of the guard (2026-10-18, benign)
+`raw/2026-10-18-transitive-runtime-checks/`: an ordinary tiny `pytorch_model.bin` loaded with
+`from_pretrained` on torch 2.4.1. transformers 4.51.3 calls `torch.load(..., weights_only=True)`
+(`modeling_utils.py:4399`); 4.52.1 runs `check_torch_load_is_safe()`, which raises before any
+`torch.load`. That backs LocalAI's IMAE label for builds that got transformers >= 4.52 (it was
+unpinned; 4.52 came out about when LocalAI pinned torch 2.4.1, so the first builds may have had 4.51).
 
 ## Findings for the method
 - **`affected` needs an app that lets its user choose M's input.** Here that is the model to load.
