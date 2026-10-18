@@ -216,3 +216,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-15] ingest | transitive pilot on PyYAML: no affected case, whispers as a VCNIEP M (#23) | claude
 - Added sources/2026-10-15-transitive-pilot-pyyaml (from raw/2026-10-15-transitive-pilot-pyyaml); updated suggestions/transitive-discovery (metadata pins as an M filter, the time window, why `affected` cases are rare).
+
+## [2026-10-18] ingest | transitive pilots on torch and fontTools (#23) | claude
+- Added sources/2026-10-15-transitive-pilot-torch (two affected cases through transformers, live, disclosure pending; LocalAI IMAE) and sources/2026-10-15-transitive-pilot-weasyprint (no affected case; SAP sample and Foodstah not_affected; the XXE needs lxml), from raw/2026-10-15-transitive-torch-weasyprint. Updated suggestions/transitive-discovery with the four pilots and Mohannad's vex-ds rule.

@@ -133,8 +133,10 @@ Severity: High (network-reachable RCE without auth; lower if it's only ever depl
 ## Next steps
 - Mohannad on #23 covers both live `affected` cases (RWS, and resume-analysis added 2026-10-15:
   https://github.com/qcri/vex-ds/issues/23#issuecomment-6193752859). Nothing sent to either.
-- Write the torch and WeasyPrint/fontTools source pages (like the ply and PyYAML ones) from
-  `wiki/raw/2026-10-15-transitive-torch-weasyprint/` and the notes above; update the method page.
+- Mohannad (Teams, 2026-10-18): findings are static only; anything that cannot go through vex-ds with
+  a working PoC is dropped. Cathrine told him she starts running them through vex-ds this week and
+  checks with him before telling the owners or using them publicly. Open: do real `not_affected`
+  cases count without a firing PoC?
 - Harmless runtime checks of the not_affected cases (LocalAI IMAE, SAP WeasyPrint 60.2) need no
   disclosure.
 - torch: wait for Mohannad on disclosure (#23); then a harmless runtime trace of the RWS mount route
