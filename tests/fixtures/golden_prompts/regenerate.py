@@ -35,7 +35,10 @@ PLACEHOLDER_APP = {"app.py": "<<< the generated app.py is interpolated here at r
 
 
 def render(seed_file: str, target: str) -> str:
-    seed = load_seed(REPO / seed_file)
+    return render_seed(load_seed(REPO / seed_file), target)
+
+
+def render_seed(seed, target: str) -> str:
     kwargs = {"app_files": PLACEHOLDER_APP} if target == TARGET_POC else {}
     msgs = build_messages(seed, target, **kwargs)
     return "===SYSTEM===\n" + msgs[0]["content"] + "\n===USER===\n" + msgs[1]["content"]
@@ -82,12 +85,34 @@ FINGERPRINT_SEEDS = ("tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml",
                      "tests/fixtures/seeds/pyyaml_cli_argv_cve_2020_14343.yaml",
                      "tests/fixtures/seeds/pyyaml_cli_env_cve_2020_14343.yaml",
                      "tests/fixtures/seeds/pyyaml_cli_file_cve_2020_14343.yaml")
+#: Template branches no fixture seed renders, as in-memory variants of one: (seed
+#: file, {dotted field: value}). #42 review, round 2 (P11): the SSRF effect line
+#: and an empty safe-alternatives list moved live prompts without moving a
+#: fingerprint.
+FINGERPRINT_VARIANTS = (
+    ("tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml", {"verification.v_dyn.witness": "ssrf_canary"}),
+    ("tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml", {"cve.location.safe_alternatives": []}),
+)
 VERSIONS = OUT / "VERSIONS.json"
+
+
+def variant(seed_file: str, changes: dict):
+    """A fixture seed with some fields replaced, validated like any seed."""
+    from vexds.spec.models import Seed
+    data = load_seed(REPO / seed_file).model_dump()
+    for dotted, value in changes.items():
+        *path, last = dotted.split(".")
+        node = data
+        for key in path:
+            node = node[key]
+        node[last] = value
+    return Seed.model_validate(data)
 
 
 def fingerprint(target: str) -> str:
     import hashlib
-    text = "\n".join(render(sf, target) for sf in FINGERPRINT_SEEDS)
+    text = "\n".join([render(sf, target) for sf in FINGERPRINT_SEEDS]
+                     + [render_seed(variant(sf, ch), target) for sf, ch in FINGERPRINT_VARIANTS])
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
