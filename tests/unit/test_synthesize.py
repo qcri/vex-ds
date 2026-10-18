@@ -209,7 +209,7 @@ def test_one_temperature_setting_for_every_backend(monkeypatch, env, backend, se
 def test_an_unsent_temperature_is_recorded_as_the_backend_default():
     tp = TargetProvenance("rho_app_v1", "m", "anthropic_foundry", version=1,
                           prompt_sha="x" * 16, temperature=None)
-    assert tp.to_sample()["temperature"] == "backend-default"
+    assert tp.to_sample()["temperature"] is None            # not sent
 
 
 def test_markers_carry_no_call_fields():

@@ -78,7 +78,7 @@ Builds on [[2026-09-30-synth-targets]].
   any snapshot, when a fingerprint moved and the version did not; the golden test fails the
   same way.
 - **Temperature.** `VEXDS_SYNTH_TEMPERATURE` (or `vexds build --temperature`) is sent on both
-  backends. Unset keeps today's behaviour: Foundry sends none (recorded `"backend-default"`),
+  backends. Unset keeps today's behaviour: Foundry sends none (recorded `null`, "not sent"; it was the string `"backend-default"` until the #42 review, round 2),
   the OpenAI/Azure path sends its 0.2 (recorded `0.2`). Whether the default should become a
   fixed value for both is still open (#22).
 
