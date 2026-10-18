@@ -218,3 +218,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-15] decision | #43 review: a bare method found in a class keeps its class; settled() refetch is expected | claude
 - Updated decisions/2026-09-29-seed-harvester: the resolver reports `via_class`, and only then the c.api keeps the defining class; a CVE with no GHSA or CWE is refetched daily by design.
+
+## [2026-10-18] decision | v2 migration: build reads v2 through an adapter, two phases (#46, step 0) | claude
+- New decisions/2026-10-18-v2-migration (draft, for Cathrine's review): steps 0-8 with owners (loader and `category` removal: Cathrine; `forms:` done on `claude/v2-mutation-forms`), her #46 field list as the adapter's specification with her gap fixes, direct provided apps refused in phase 1 (point 8), ply (CVE-2025-56005, tagged disputed) dropped from the paper set. Handoff `handoff/2026-10-15-v2-migration.md` updated.

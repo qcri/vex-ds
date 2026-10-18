@@ -1,7 +1,7 @@
 ---
 topic: build from seed schema v2, then remove the legacy seed format
-status: open
-owner:
+status: in-progress
+owner: claude (with Jawed); step 4 and 6 Cathrine
 created: 2026-10-15
 branch: claude/v2-migration
 issue: https://github.com/qcri/vex-ds/issues/46
@@ -21,6 +21,20 @@ stage 2 of #16.
 - Phase 2, steps 7-8: **transitive** seeds (`datasets/paper10`) once phase 1 is merged, starting
   with #37's questions. Until then the transitive seeds stay in the legacy format, so the legacy
   format itself is deleted only at the end of phase 2.
+
+## Update, 2026-10-18
+- Agreed on #46 (Cathrine, 2026-10-15): she takes step 4 (the loader, adapter option (a)) and step
+  6 (removing `category`); step 3 is ours and **done** (`forms:` in v2 `mutation.yaml`,
+  `claude/v2-mutation-forms`, stacked on #45); step 5 whoever is free. Her field-by-field list for
+  the adapter is on #46.
+- Step 0: `wiki/decisions/2026-10-18-v2-migration.md` (draft, for her review). It takes her field
+  list as the specification and her gap fixes; direct provided apps are refused in phase 1
+  (her point 8); **ply (CVE-2025-56005) is dropped from the paper set** (Jawed, 2026-10-18; tagged
+  disputed on CVE.org and NVD, no fixed release).
+- VCNP is now the dummy function (2026-10-18), not the patch flow: `forms:` carries
+  `dummy_targets`. The VCNP components are on `claude/mutation-transforms` (`75ed497`).
+- Open: who does step 5; which CVE replaces ply as the v2 reference fixture
+  (`tests/fixtures/seeds_v2/ply-cve-2025-56005`); removing ply's seeds from `datasets/paper10*`.
 
 ## Current state (2026-10-15, main at `bc66b6c`)
 

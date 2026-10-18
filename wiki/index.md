@@ -22,6 +22,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 _none yet_
 
 ## Decisions
+- [2026-10-18-v2-migration](decisions/2026-10-18-v2-migration.md) - `vexds build` reads seed schema v2 through an adapter, direct seeds first, legacy format removed at the end (#46; draft, steps and owners); ply dropped from the paper set
 - [2026-10-05-schema-v2-alignment](decisions/2026-10-05-schema-v2-alignment.md) - schema v2 after the SYNTH/V_dyn rework: four files (no `poc.yaml`), `app.launch`, no canary, optional `sink_recipe`, two-part `fq_call`
 - [2026-10-01-mitre-weakness-labels](decisions/2026-10-01-mitre-weakness-labels.md) - exploit labels from MITRE CWE/CAPEC (`vexds seed import-cwe`, `cwe_catalog.json`), the Weakness line in the PoC prompt (#19, PR #26)
 - [2026-10-11-justification-definitions](decisions/2026-10-11-justification-definitions.md) - each VEX justification as one question with its own evidence (CISA's reading); VCNP is code absent from the installed package, CNP keeps the manifest, the safe-API swap is retired, IMAE none for `unsafe_parser`
