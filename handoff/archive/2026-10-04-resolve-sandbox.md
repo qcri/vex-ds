@@ -1,6 +1,6 @@
 ---
 topic: run the harvester's --resolve probes in the Docker sandbox (#28)
-status: in-progress
+status: done
 owner: claude (with Cathrine)
 created: 2026-10-04
 branch: claude/resolve-sandbox
@@ -81,3 +81,6 @@ Rebased onto `main` after #31 (backup, local only: `backup/resolve-sandbox-befor
   `_harvest`, next to `fixcommit.BYPASS_CACHE`). Reading stdout fully before the size check is
   bounded by the container's memory limit; not changed.
 - Live: `yaml.load` and `PyJWKClient` resolve in the containers with the new checks.
+
+## Closed (2026-10-14)
+PR #32 merged. What was still open moved to `handoff/2026-10-14-cathrine-open-work.md`.
