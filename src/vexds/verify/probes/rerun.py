@@ -16,6 +16,8 @@ APP_BENIGN_STDOUT = "app.benign.stdout"
 
 #: Answers longer than this are compared and recorded by their first characters.
 ANSWER_CAP = 2000
+#: The whole benign output a probe reads, the mutant's and the parent's alike (#42 review).
+OUTPUT_CAP = 4 * ANSWER_CAP
 
 #: What Python says when an `object()` sentinel is used as a value it is not. The
 #: dead-guard mutation binds the guarded names to such a sentinel (`_UNSET`); an
@@ -30,6 +32,10 @@ SENTINEL_ERRORS = (
     "instance, object found",           # "".join([x])
     "passed to object.__format__",      # f"{x:>5}"
     "not 'object'",                     # int(x)
+    ", not object",                     # open(x), "%d" % x, "".replace(x, ""), json.loads(x), l[x]
+    "non-iterable object object",       # a, b = x
+    "<object object at ",               # KeyError: d[x], and any repr(x) in an answer
+    '(not \\"object\\")',               # "s" + x, inside a JSON answer (json.dumps escapes the quotes)
 )
 
 
@@ -93,38 +99,47 @@ class RequestHandledProbe(Probe):
     @staticmethod
     def _sentinel_answer(ctx: ProbeContext) -> bool:
         return (ctx.checks_mutant and shows_sentinel_error(benign_output(ctx))
-                and not shows_sentinel_error(ctx.expected_answer))
+                and not shows_sentinel_error(ctx.parent_output))
 
 
 def benign_output(ctx: ProbeContext) -> str:
     """Everything the benign run printed (the PoC client's capture for http, the
-    app's stdout for a CLI), capped. The sentinel check reads all of it: an
-    error page (`send_error`) puts the message above the last line (#42 review)."""
+    app's stdout for a CLI), its last OUTPUT_CAP characters. The sentinel check
+    reads all of it: an error page (`send_error`) puts the message above the last
+    line (#42 review). The parent's is recorded the same way (`benign_answer`'s
+    `output`) and handed to its mutants as `parent_output`."""
     name = POC_BENIGN_STDOUT if ctx.is_http else APP_BENIGN_STDOUT
-    return ctx.workdir_text(name).strip()[:4 * ANSWER_CAP]
+    return ctx.workdir_text(name).strip()[-OUTPUT_CAP:]
+
+
+def answer_of(output: str, is_http: bool) -> str:
+    """The answer in a benign output: its last printed line (http), or all of it
+    (a CLI's stdout), capped. One rule for the mutant's and the parent's."""
+    if is_http:
+        lines = [ln for ln in output.splitlines() if ln.strip()]
+        output = lines[-1] if lines else ""
+    return output.strip()[:ANSWER_CAP]
 
 
 def benign_answer(ctx: ProbeContext) -> str:
-    """The app's answer to the benign input: the PoC client's last printed line
-    (http), or the app's own stdout (CLI). "" when there is none."""
-    if ctx.is_http:
-        lines = [ln for ln in ctx.workdir_text(POC_BENIGN_STDOUT).splitlines() if ln.strip()]
-        text = lines[-1] if lines else ""
-    else:
-        text = ctx.workdir_text(APP_BENIGN_STDOUT)
-    return text.strip()[:ANSWER_CAP]
+    """The app's answer to the benign input. "" when there is none."""
+    return answer_of(benign_output(ctx), ctx.is_http)
 
 
 class SameAnswerProbe(Probe):
     """`benign_answer`: the answer to the benign input, and on a mutant, whether it
-    equals the parent's (`ctx.expected_answer`). On the parent it only records."""
+    equals the parent's, taken from `ctx.parent_output` by the same rule
+    (`answer_of`). On the parent it only records; its `output` is what each
+    mutant receives as `parent_output`."""
 
     check_key = "same_answer"
 
     def check(self, ctx: ProbeContext) -> ProbeResult:
-        answer = benign_answer(ctx)
-        if ctx.expected_answer is None:
-            return self.result(bool(answer), measured=bool(answer), answer=answer)
-        measured = bool(answer) and bool(ctx.expected_answer)
-        return self.result(answer == ctx.expected_answer, measured=measured,
-                           answer=answer, expected=ctx.expected_answer)
+        output = benign_output(ctx)
+        answer = answer_of(output, ctx.is_http)
+        if ctx.parent_output is None:
+            return self.result(bool(answer), measured=bool(answer), answer=answer, output=output)
+        expected = answer_of(ctx.parent_output, ctx.is_http)
+        measured = bool(answer) and bool(expected)
+        return self.result(answer == expected, measured=measured,
+                           answer=answer, expected=expected)
