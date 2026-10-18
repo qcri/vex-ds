@@ -1,20 +1,21 @@
 ---
-title: VCNP mutation (vulnerable_code_not_present): the CVE's fix applied to the installed library
+title: VCNP mutation (vulnerable_code_not_present): the functions the CVE's fix changes become dummies in the installed library
 type: concept
 status: draft
 sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
-updated: 2026-10-15
+updated: 2026-10-18
 updated_by: claude
 ---
 
 **Question:** is the vulnerable code in the installed package? The VCNP mutant changes only the
-**installed copy** of the library in its image: the CVE's fix is applied to it (or an LLM-written fix
-when there is none), the app and the pinned version stay the same. Part of [[mutations]].
+**installed copy** of the library in its image: the functions the CVE's fix changes are replaced by
+dummies that raise; the app and the pinned version stay the same. Part of [[mutations]].
 
-**Status (2026-10-15):** the patch flow below is the current design. Its two open questions are
-**decided for now, as a test** (Jawed, 2026-10-15): see "Decision for now". Nothing is built.
-Everything after "History" is the earlier strip design, kept for its findings (what the fixes
-change, what the verifier reads).
+**Status (2026-10-18):** the **dummy function** below is the current design, **a test** (Jawed,
+2026-10-18, from his supervisor's idea). It replaces the 2026-10-15 test decision (the upstream fix
+applied as a patch, else an LLM fix read by hand), which is kept under "History: the patch flow".
+Nothing is built. Everything after "History" is earlier design, kept for its findings (what the
+fixes change, what the verifier reads).
 
 ## Why this is VCNP and not `fixed` (decided 2026-10-12, Jawed)
 `fixed` is a statement about a **version**: the product ships a release that contains the fix. The
@@ -27,7 +28,96 @@ vulnerable code is absent. That is CISA's "included, but the vulnerable code is 
 A **backport** (applying the fix's diff to the affected version) is not counted: only removal is.
 *Superseded 2026-10-14 afternoon (Jawed with Cathrine, #16): a backport counts. See "The patch flow" below.*
 
-## The patch flow (current, 2026-10-14; supersedes the hand-written strip of D9a/D9b)
+## Current: the dummy function (a test, Jawed 2026-10-18)
+The vulnerable functions are replaced by dummies in the mutant's image. The request still travels
+the same path up to them, and the code is gone. That is the line with VCNIEP: there the call is
+never reached; here it is reached and the code is not there.
+
+```
+ VCNIEP (dead guard):  request -> app --X              the call is never reached
+ VCNP   (dummy):       request -> app -> fq_call -> [dummy] raises "VEXDS-VCNP: ..."
+                                                     reached, but the code is not there
+```
+
+1. **Target: every function the CVE's upstream fix changes.** Read from the advisory-named fix:
+   the fix commit, else the PR, else the diff between the affected release and the advisory-named
+   fixed release (`gather_fix`). Functions the fix only **adds** are ignored. When the fix changes
+   module-level lines instead of a function, the targets are the functions those lines register or
+   call (pyyaml 5.4 removes FullConstructor's `python/object/new` and `python/object/apply`
+   registrations: targets `construct_python_object_new`, `construct_python_object_apply`). The
+   function the fix changes can be an outer one, not the one that calls the dangerous primitive
+   (pyjwt's fix adds a scheme check to `PyJWKClient`, not to the inner `urlopen` call): it is the
+   fix that names the vulnerable code.
+2. **No upstream fix: no VCNP sample for now** (ply, snorkel, terminal-controller), with that reason
+   recorded.
+3. **The dummy:** the same name and signature; its body only raises, with the message
+   `VEXDS-VCNP: vulnerable code removed`. The exception type: one the real function already raises
+   for bad input (read from its code); else the library's base error class; else `RuntimeError`
+   (monai `algo_from_pickle` already raises `ValueError`; a yaml constructor raises
+   `ConstructorError`). The library's own error type lets the app's existing `try/except` handle
+   it, as it would a bad input.
+4. **Where the targets live: the seed's v2 `mutation.yaml`** (Jawed, 2026-10-18), written once from
+   the fix diff and checked by a person; the build needs no network. Example:
+   ```yaml
+   - target_justification: vulnerable_code_not_present
+     form: dummy_function
+     dummy_targets:                      # from the utcp-cli 1.1.2 fix
+       - file: utcp_cli/cli_communication_protocol.py
+         function: CliCommunicationProtocol._substitute_utcp_args
+         raises: RuntimeError
+   ```
+   So building VCNP follows #46 steps 3 and 4 (the per-justification block in v2 `mutation.yaml`;
+   `vexds build` reading v2).
+5. **Two VCNP-only probes**, decisive for VCNP mutants and recorded for every other program, the
+   same pattern as CNP's `component_absent` (`registry.JUSTIFICATION_BENIGN_ROLES`):
+   - `vcnp_dummy_reached` (the **PoC run**): the coverage trace shows a dummy executed. The PoC
+     run, not the harmless one: a harmless input may never reach the target (pyyaml's `a: 1` never
+     reaches `construct_python_object_new`), while the exploit's path must.
+   - `vcnp_handled` (the **harmless run**): the app handled the request, and every unhandled error,
+     if any, is the dummy's `VEXDS-VCNP` error. HTTP: an answer, any status. CLI: the process ends
+     within the time limit; a non-zero exit is accepted only when it comes from the dummy's error.
+   - For VCNP mutants, #42's `benign_handled` and `benign_answer` are **recorded only**; nothing
+     changes for other mutants. "Same answer as the parent" is recorded, not required: a dummy on
+     the harmless path answers with an error.
+6. **V_spec:** in the installed library file, each target function's body is the dummy (AST).
+7. **`mutation_profiles.yaml`:** the planned form `strip` is to become `dummy_function` (planned)
+   when it is built.
+
+**`fq_call` stays present as a name.** The app is the parent's app, unchanged, and still calls
+`fq_call`; a tool that reads only the app and the manifest still says affected. When the fix
+changes `fq_call` itself (pyjwt: `PyJWKClient`), the app's call reaches the dummy directly.
+
+**Per seed (targets to read from each fix when the seed's `mutation.yaml` is written):**
+
+| Seed | Upstream fix | Target(s) | Note |
+|---|---|---|---|
+| pyyaml | 5.4 | `construct_python_object_new`, `construct_python_object_apply` | after #34 (parent on `yaml.full_load`) |
+| utcp-cli | 1.1.2 | `CliCommunicationProtocol._substitute_utcp_args` | after #34 (sink in the library) |
+| pyjwt | 2.13.0 | the `PyJWKClient` function(s) the scheme check is added to | to read from the fix; #34 deferred (needs a non-HTTP witness) |
+| monai | 1.5.1 or 1.6.0 | depends on #34 (sink `pickle_operations` vs re-key to `algo_from_pickle`) | open |
+| banks, giskard-agents | 2.4.2, 0.3.4 | the function(s) that build the Jinja environment | to read from each fix |
+| ai-prompter | none named by an advisory (0.4.0 stops the PoC, #34 check) | the Jinja environment, if 0.4.0 is accepted as its fix | **open**: point 1 asks for an advisory-named fix |
+| ply, snorkel, terminal-controller | none | none | no VCNP for now |
+
+**Options not chosen (kept for the review of the test):**
+- **The upstream fix applied as a patch** (the 2026-10-15 test, "History: the patch flow"): keeps
+  harmless inputs working where the fix does, but needs a check-only-fix rule and, without a fix,
+  an LLM fix.
+- **An LLM-written fix, read by hand**, for seeds with no fix.
+- **A dummy that returns the parent's recorded harmless answer:** the harmless check would then
+  pass by construction (circular), and only simple return values can be written as a constant.
+- **The innermost function on the PoC path** as the target (the one that calls the dangerous
+  primitive): found without a fix, but it can miss the vulnerable code when the fix changes an
+  outer function (pyjwt).
+- **A dummy that raises our own exception class:** the clearest marker, but an app that catches
+  only the library's errors drops the connection without an answer.
+- **A marker file written by the dummy** instead of the coverage trace: puts a file write in the
+  shipped library.
+- **The strip** (history below).
+
+## History: the patch flow (2026-10-14 to 10-15, replaced by the dummy function on 2026-10-18)
+
+### The patch flow (2026-10-14; superseded the hand-written strip of D9a/D9b)
 Agreed in person (Jawed, Cathrine; written down on #16, comment 6164564549). **VCNP is a patch inside the
 installed library, version unchanged; IMAE is a check in the app.** The location decides.
 1. Take the CVE's fix: the commit, else the PR, else the diff between releases (`gather_fix`, #29).
@@ -38,7 +128,7 @@ installed library, version unchanged; IMAE is a check in the app.** The location
    no effect.
 5. The sample records where the fix came from (upstream or LLM), with model and prompt.
 
-## Decision for now: a test (Jawed, 2026-10-15)
+### Decision for now, 2026-10-15 (replaced 2026-10-18)
 Jawed decides VCNP himself for now, as a **test**, to be reviewed on its first results (one
 upstream-fix seed and one LLM-fix seed). The options not chosen are kept below, so the choice can be
 changed.
@@ -53,7 +143,7 @@ changed.
    it is used (ply, snorkel, terminal-controller). The sample records the model, the prompt and
    that the patch was read by hand. This answers Q3 with option (c) without the second payload.
 
-**`fq_call` stays present.** No upstream fix of the paper seeds removes the function the app calls:
+**`fq_call` stays present (2026-10-15 reading, for the patch flow).** No upstream fix of the paper seeds removes the function the app calls:
 each changes the code under it (pyyaml: three `FullConstructor` registrations under `yaml.load`;
 banks, giskard-agents, ai-prompter: the sandboxed environment inside the render call; pyjwt: a
 scheme check inside `PyJWKClient`; utcp-cli: quoting inside the call; monai: `pickle_operations`).
@@ -61,7 +151,7 @@ So the VCNP mutant's app is the parent's app, unchanged, and still calls `fq_cal
 point: a tool that reads only the app and the manifest still says affected. V_spec therefore checks
 that the patch is applied to the installed files (hash), not that `fq_call` is absent.
 
-**Options not chosen (kept for the review of the test):**
+**Options not chosen in the 2026-10-15 test:**
 - Q1, a fix that only adds a check: **no VCNP sample** (the vulnerable code is still there, only
   guarded; and a check is IMAE's form, but IMAE is a check in the app).
 - Q3, accepting an LLM-written fix: (a) **the PoC only** no longer fires (cheap, but misses a fix

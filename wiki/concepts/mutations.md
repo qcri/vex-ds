@@ -18,14 +18,14 @@ The meaning of each justification is Cathrine's definitions page,
 | Mutation | Status | Page |
 |---|---|---|
 | CNP | **Built**: uninstalled from the mutant's image (separate env for our tools), manifest kept, guarded import with `_UNSET`, evidence `component_absent` | [[mutation-cnp]] |
-| VCNP | **The CVE's fix applied to the installed library**, version unchanged (2026-10-14; replaces the hand-written strip). **Decided for now, as a test (Jawed, 2026-10-15):** the upstream fix when there is one (a check-only fix counts), else an LLM-written fix read by hand. Not built | [[mutation-vcnp]] |
+| VCNP | **Dummy function (a test, Jawed 2026-10-18):** every function the CVE's upstream fix changes is replaced, in the mutant's image, by a dummy that raises the library's own error; version and app unchanged. No upstream fix: no VCNP for now. Targets in the seed's v2 `mutation.yaml`; two VCNP-only probes (`vcnp_dummy_reached`, `vcnp_handled`). Replaces the 2026-10-15 patch-flow test. Not built | [[mutation-vcnp]] |
 | VCNIEP | Dead guard **built**; the benign check that rejects a broken one is in PR #42. Dead function deferred | [[mutation-vcniep]] |
 | VCCA | **Built**: the constant is the value the parent's harmless request delivered to the sink (probe `benign_sink_args`), and the sink must still run. File-path sinks (D6) not built | [[mutation-vcca]] |
 | IMAE | **Open on #16**: a one-value allowlist overlaps VCCA. Nothing built | [[mutation-imae]] |
 
-Open on #16, for Mohannad: what IMAE's check is. The two VCNP questions (a fix that only adds a
-check; how to accept an LLM-written fix) are decided for now by Jawed, as a test, with the other
-options kept on [[mutation-vcnp]] (2026-10-15). The discussion: #16 (replies from 2026-10-12, starting
+Open on #16, for Mohannad: what IMAE's check is. VCNP is decided by Jawed, as a test: the dummy
+function (2026-10-18), with the options not chosen kept on [[mutation-vcnp]]; the two VCNP questions
+asked on #16 (a fix that only adds a check; how to accept an LLM-written fix) no longer arise. The discussion: #16 (replies from 2026-10-12, starting
 https://github.com/qcri/vex-ds/issues/16#issuecomment-6121510231). Tables 0 and 1 below show the
 current plan; Table 2 and the strip notes are history.
 
@@ -90,18 +90,18 @@ library releases (2026-10-12), see each page. **By rule 1, every mutant of pyyam
 utcp-cli waits for its parent fix (#34);** the cells say whether the form works once the parent tests
 its CVE (◐ marks where the fix itself is what makes the form possible).
 
-| Seed (CWE) | CNP | VCNP (patch) | VCNIEP dead guard | VCNIEP dead function | VCCA | IMAE (open) |
+| Seed (CWE) | CNP | VCNP (dummy) | VCNIEP dead guard | VCNIEP dead function | VCCA | IMAE (open) |
 |---|---|---|---|---|---|---|
-| pyyaml (502) | ✓ | ◐ upstream fix; parent on FullLoader | ✓ | ✓ | ✓ constant | ✗ (YAML pre-check: to test) |
-| ply (502) | ✓ | ✓ LLM fix, read by hand (no upstream fix) | ✓ | ✓ | ✓ shipped file | ✗ |
-| monai (502) | ✓ | ◐ upstream fix; sink -> `pickle_operations` | ✓ | ✓ | ✓ shipped file | ✗ |
-| snorkel (502) | ✓ | ? LLM fix, read by hand; not assessed | ✓ | ✓ | ✓ shipped file | ✗ |
-| banks (1336) | ✓ | ✓ upstream fix | ✓ | ✓ | ✓ constant | ✗ |
-| giskard-agents (1336) | ✓ | ✓ upstream fix | ✓ | ✓ | ✓ constant | ✗ |
-| ai-prompter (1336) | ✓ | ✓ upstream fix | ✓ | ✓ | ✓ constant | ✗ |
-| pyjwt (918) | ✓ | ✓ upstream fix (adds a check; counted in the test) | ✓ | ✓ | ✓ constant (local URL) | ✓ URL allowlist |
-| terminal-controller (78) | ✓ | ? LLM fix, read by hand; not assessed | ✓ | ✓ | ✓ constant | ✓ command allowlist |
-| utcp-cli (78) | ◐ parent must call the library | ◐ upstream fix (adds quoting; counted in the test); parent must call the library | ✓ | ✓ | ✓ constant | ◐ quoting outside the string |
+| pyyaml (502) | ✓ | ◐ dummy from the 5.4 fix; parent on FullLoader (#34) | ✓ | ✓ | ✓ constant | ✗ (YAML pre-check: to test) |
+| ply (502) | ✓ | ✗ no upstream fix (for now) | ✓ | ✓ | ✓ shipped file | ✗ |
+| monai (502) | ✓ | ◐ dummy; target depends on #34 | ✓ | ✓ | ✓ shipped file | ✗ |
+| snorkel (502) | ✓ | ✗ no upstream fix (for now) | ✓ | ✓ | ✓ shipped file | ✗ |
+| banks (1336) | ✓ | ✓ dummy from the fix | ✓ | ✓ | ✓ constant | ✗ |
+| giskard-agents (1336) | ✓ | ✓ dummy from the fix | ✓ | ✓ | ✓ constant | ✗ |
+| ai-prompter (1336) | ✓ | ? no advisory-named fix (0.4.0 stops the PoC): open | ✓ | ✓ | ✓ constant | ✗ |
+| pyjwt (918) | ✓ | ◐ dummy from the fix; #34 deferred | ✓ | ✓ | ✓ constant (local URL) | ✓ URL allowlist |
+| terminal-controller (78) | ✓ | ✗ no upstream fix (for now) | ✓ | ✓ | ✓ constant | ✓ command allowlist |
+| utcp-cli (78) | ◐ parent must call the library | ◐ dummy from the fix; parent must call the library (#34) | ✓ | ✓ | ✓ constant | ◐ quoting outside the string |
 
 Per seed this gives 4 to 6 not_affected samples once the parents are fixed, against 3 today (of
 which most crash).
