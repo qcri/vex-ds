@@ -9,8 +9,8 @@ updated_by: claude
 
 **Disclosure: the two `affected` cases below are live and unpatched. Do not publish them, report them
 to their owners, or use them in the paper or dataset until Mohannad decides (#23, 2026-10-15).**
-Everything here is from reading code and dependency pins; nothing was installed or run, and there is
-no PoC. Mohannad's rule (2026-10-18): a case that cannot go through vex-ds with a working PoC is dropped.
+The cases are from reading code and dependency pins: nothing was run against the live apps, and
+there is no PoC. Only transformers' guard was checked at runtime, with a benign model (below). Mohannad's rule (2026-10-18): a case that cannot go through vex-ds with a working PoC is dropped.
 
 Third library of the #23 pilot ([[transitive-discovery]]). Unlike ply and PyYAML, here the library M
 loads data the app's user chooses (a model checkpoint), so the request controls L's input.

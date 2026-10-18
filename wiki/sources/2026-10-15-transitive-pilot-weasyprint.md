@@ -9,8 +9,8 @@ updated_by: claude
 
 Fourth library of the #23 pilot ([[transitive-discovery]]), an XXE/SSRF family instead of
 deserialization. No `affected` case: the vulnerable WeasyPrint window (54.x, early 2022) did not meet any
-app that hands user HTML to WeasyPrint. It gives three different real `not_affected` shapes. From code
-and pins only; nothing was run.
+app that hands user HTML to WeasyPrint. It gives three different real `not_affected` shapes. Found from
+code and pins; WeasyPrint's SVG drop was then checked at runtime with a benign font (below).
 
 ## L
 GHSA-6673-4983-2vx5 (reviewed, high, CWE-611): fontTools >= 4.28.2, < 4.43.0. Subsetting a font with an
