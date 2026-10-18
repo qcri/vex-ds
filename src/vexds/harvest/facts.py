@@ -27,7 +27,8 @@ DEFAULT_PYTHON = "3.11"
 DEFAULT_CANARY = "/tmp/vexds_pwned"   # current format only; schema v2 has no canary
 
 
-def fq_call_form(name: str, module: str | None = None, qualname: str | None = None) -> str | None:
+def fq_call_form(name: str, module: str | None = None, qualname: str | None = None,
+                 via_class: str | None = None) -> str | None:
     """The c.api in the form V_spec, the mutations and V_stat match: two parts,
     `Head.name`. A method keeps its class (`PyJWS.decode`); a function or class
     takes the last segment of the module a consumer imports it from
@@ -37,16 +38,22 @@ def fq_call_form(name: str, module: str | None = None, qualname: str | None = No
     # method its class (an inherited method would otherwise resolve to its base
     # class, CliCallTemplate.json -> BaseModel.json), a function its module
     # (`jwt.decode`, not the resolved `PyJWS.decode`, which V_spec would not find
-    # in the app). The resolved qualname only places a bare name in its class.
+    # in the app). A bare name the resolver reached as an attribute of `module`
+    # is called as `<module>.name`: its qualname's class says where the object
+    # was defined (jwt.decode is a bound PyJWT.decode), not how the app spells it
+    # (#39 review). A bare name it reached only inside a class (`via_class`, the
+    # resolver's step 3) is a method: it keeps its defining class
+    # (FullConstructor.construct_python_object_apply, #43 review).
     parts = name.split(".")
     if len(parts) >= 2:
         if parts[-2][:1].isupper():
             return ".".join(parts[-2:])
         head = (module or "").split(".")[-1] or parts[-2]
         return f"{head}.{parts[-1]}"
-    q = (qualname or name).split(".")
-    if len(q) >= 2 and q[-2][:1].isupper():
-        return ".".join(q[-2:])
+    if via_class:
+        q = (qualname or "").split(".")
+        cls = q[-2] if len(q) >= 2 and q[-2][:1].isupper() else via_class
+        return f"{cls}.{name}"
     head = (module or "").split(".")[-1]
     return f"{head}.{name}" if head else None
 
@@ -201,11 +208,12 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
     slow, and the LLM steps need credentials."""
     resolve = resolve or judge
     from . import fixcommit
-    fixcommit.BYPASS_CACHE = not use_cache
+    from . import resolve as _resolve
+    fixcommit.BYPASS_CACHE = _resolve.BYPASS_CACHE = not use_cache
     try:
         return _harvest(vuln_id, use_cache, resolve, judge, safe_alt)
     finally:
-        fixcommit.BYPASS_CACHE = False
+        fixcommit.BYPASS_CACHE = _resolve.BYPASS_CACHE = False
 
 
 def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
@@ -252,7 +260,8 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
             import_name = (module or "").split(".")[0] or import_name
             reach_fn = (resolved.get("qualname") or top.name).split(".")[-1]
     found = bool(resolved and resolved.get("found") and not resolved.get("outside_package"))
-    fq_call = fq_call_form(top.name, module, resolved.get("qualname") if found else None) if top else None
+    fq_call = (fq_call_form(top.name, module, resolved.get("qualname") if found else None,
+                            resolved.get("via_class") if found else None) if top else None)
     head_from = None
     if fq_call:
         head_from = ("the class" if fq_call.split(".")[0][:1].isupper()
@@ -280,13 +289,18 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
     safe_from = "class default"
     sa = None
     if safe_alt:
-        from .safealt import suggest
+        from .safealt import PROBE_FAILED, suggest
         sa = suggest(vuln_id=m.vuln_id, library=m.pypi_name, version=m.last_affected,
                      fixed_version=fixed, c_api=top.name if top else None, cwe=m.cwe_ids,
                      fixes=fixes, resolve=resolve,
                      use_cache=use_cache)
         if sa and sa.get("error"):
             gaps.append(f"--safe-alt did not run: {sa['error']}")
+        failed = [x["name"] for x in (sa or {}).get("alternatives", [])
+                  if x["verified"] is None and x.get("reason") == PROBE_FAILED]
+        if failed:
+            gaps.append(f"safe alternatives not checked in the installed library (the resolver "
+                        f"probe failed): {', '.join(failed)[:200]}")
         # The mutator swaps the call's name and keeps its arguments, so only a
         # checked drop-in may replace the class default.
         checked = [a["name"] for a in (sa or {}).get("alternatives", [])
