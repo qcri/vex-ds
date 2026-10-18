@@ -96,7 +96,7 @@ changes `fq_call` itself (pyjwt: `PyJWKClient`), the app's call reaches the dumm
 | pyjwt | 2.13.0 | the `PyJWKClient` function(s) the scheme check is added to | to read from the fix; #34 deferred (needs a non-HTTP witness) |
 | monai | 1.5.1 or 1.6.0 | depends on #34 (sink `pickle_operations` vs re-key to `algo_from_pickle`) | open |
 | banks, giskard-agents | 2.4.2, 0.3.4 | the function(s) that build the Jinja environment | to read from each fix |
-| ai-prompter | none named by an advisory (0.4.0 stops the PoC, #34 check) | the Jinja environment, if 0.4.0 is accepted as its fix | **open**: point 1 asks for an advisory-named fix |
+| ai-prompter | 0.4.0, accepted as its fix (Jawed, 2026-10-18): no advisory names one, but 0.4.0 stops the PoC (#34 check) | the function(s) that build the Jinja environment | to read from the fix; for VCNP only: the seed's `fixed_version` stays null (advisory-named rule of the fixed run, #42) |
 | ply, snorkel, terminal-controller | none | none | no VCNP for now |
 
 **Options not chosen (kept for the review of the test):**

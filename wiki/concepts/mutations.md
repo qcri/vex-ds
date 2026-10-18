@@ -98,7 +98,7 @@ its CVE (◐ marks where the fix itself is what makes the form possible).
 | snorkel (502) | ✓ | ✗ no upstream fix (for now) | ✓ | ✓ | ✓ shipped file | ✗ |
 | banks (1336) | ✓ | ✓ dummy from the fix | ✓ | ✓ | ✓ constant | ✗ |
 | giskard-agents (1336) | ✓ | ✓ dummy from the fix | ✓ | ✓ | ✓ constant | ✗ |
-| ai-prompter (1336) | ✓ | ? no advisory-named fix (0.4.0 stops the PoC): open | ✓ | ✓ | ✓ constant | ✗ |
+| ai-prompter (1336) | ✓ | ✓ dummy from 0.4.0 (accepted as its fix, 2026-10-18) | ✓ | ✓ | ✓ constant | ✗ |
 | pyjwt (918) | ✓ | ◐ dummy from the fix; #34 deferred | ✓ | ✓ | ✓ constant (local URL) | ✓ URL allowlist |
 | terminal-controller (78) | ✓ | ✗ no upstream fix (for now) | ✓ | ✓ | ✓ constant | ✓ command allowlist |
 | utcp-cli (78) | ◐ parent must call the library | ◐ dummy from the fix; parent must call the library (#34) | ✓ | ✓ | ✓ constant | ◐ quoting outside the string |
