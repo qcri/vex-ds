@@ -222,11 +222,13 @@ def gather_fix(m: MultiAdvisory, affected: str | None = None, fixed: str | None 
     """Every fix diff we can reach, most precise first: linked fix commits and pull
     requests; else OSV's introduced...fixed range; else the diff between the
     affected and fixed PyPI releases. (c.api ranking keeps using gather_patches,
-    which leaves out PRs and release diffs.)"""
-    out = [FixPatch("commit", u, t) for u in m.fix_commits if (t := _fetch_text(u.rstrip("/") + ".patch"))]
+    which leaves out PRs and release diffs.) GitHub's `.diff` carries no commit
+    messages, so no message text can pose as code in the safe-alt prompt (#29
+    review: a message line that is exactly `---` ended the message early)."""
+    out = [FixPatch("commit", u, t) for u in m.fix_commits if (t := _fetch_text(u.rstrip("/") + ".diff"))]
     for ref in m.references:
         u = ref.split("#")[0].rstrip("/")
-        if _PR.match(u) and (t := _fetch_text(u + ".patch")):
+        if _PR.match(u) and (t := _fetch_text(u + ".diff")):
             out.append(FixPatch("pr", u, t))
     if out:
         return out

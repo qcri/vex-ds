@@ -1,6 +1,6 @@
 ---
 topic: exploit labels from MITRE CWE/CAPEC instead of hand-written kind/effect (issue #19)
-status: in-progress
+status: done
 owner: claude (for CathrineShalby)
 created: 2026-10-01
 branch: claude/cwe-labels
@@ -94,3 +94,6 @@ Rebased onto `main` after #31 (backup, local only: `backup/cwe-labels-before-reb
   `2026-10-01-mitre-weakness-labels`.
 - `weakness_line([])` gives "" and the PoC prompt then has no Weakness line; the `import-cwe --help`
   text names the versioned defaults.
+
+## Closed (2026-10-14)
+PR #26 merged. What was still open moved to `handoff/2026-10-14-cathrine-open-work.md`.
