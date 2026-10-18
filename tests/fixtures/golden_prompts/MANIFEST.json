@@ -130,14 +130,14 @@
     "seed_id": "utcp-cli-cve-2026-45369",
     "target": "app",
     "snapshot": "utcp_cli_cve_2026_45369.app.txt",
-    "bytes": 2245
+    "bytes": 2277
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/utcp_cli_cve_2026_45369.yaml",
     "seed_id": "utcp-cli-cve-2026-45369",
     "target": "poc",
     "snapshot": "utcp_cli_cve_2026_45369.poc.txt",
-    "bytes": 2822
+    "bytes": 2854
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/ai_prompter_cve_2026_10478_transitive.yaml",

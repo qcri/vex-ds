@@ -98,6 +98,8 @@ SEEDS = sorted(p for p in PAPER.glob("*-cve-*") if (p / "seed.json").exists()) i
 STALE_BUILDS = {
     "pyyaml-cve-2020-14343": "#34: the spec's sink is yaml.full_load since 2026-10-18; the "
                              "built app (yaml.Loader) predates it",
+    "utcp-cli-cve-2026-45369": "#34: the spec's sink is CliCommunicationProtocol.call_tool since "
+                               "2026-10-18; the built app (its own bash call) predates it",
 }
 
 

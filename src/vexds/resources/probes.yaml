@@ -266,10 +266,6 @@ fixed_run: [fixed_no_effect]
 # each reason specific enough that someone can tell when it no longer holds.
 exceptions:
   library_reach:
-    utcp-cli-cve-2026-45369: >-
-      The injected command runs through asyncio.create_subprocess_exec, outside
-      utcp_cli's own code, and the built app never calls the library (#34). Remove
-      once #34 re-keys the sink to CliCommunicationProtocol.call_tool.
     utcp-cli-cve-2026-45369-transitive: >-
       The injected command runs through asyncio.create_subprocess_exec, outside
       utcp_cli's own code, so the library's top module is the wrong place to
