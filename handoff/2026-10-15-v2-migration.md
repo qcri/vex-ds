@@ -59,18 +59,25 @@ The rework on `claude/mutation-transforms` (#16, #38; pages `wiki/concepts/mutat
 | VCNIEP `dead_guard` (built) | the sink location | `seed.yaml` `sink` | none |
 | VCCA `constant_arg` (built: the parent's harmless-input value) | the value the parent's benign run passed to the sink | captured at build time (D5 probe), not a seed field | none |
 | IMAE `check_before_call` (planned, waits for Mohannad on #16) | a check pattern per CWE + values from the benign request | `resources/xi_cwe.yaml` + build time | none in the seed; `xi_cwe.yaml` grows |
-| VCNP patch flow (planned; two questions wait for Mohannad on #16) | **the CVE's fix applied to the installed library, per seed**: the upstream commit, PR or release diff (`gather_fix`), or an LLM-written fix, plus its provenance (source, model, prompt) | **not decided** | **probably**: `MutationFile` has only `justifications` and `skip` |
+| VCNP `dummy_function` (planned; a test, Jawed 2026-10-18) | **per seed, the functions the CVE's upstream fix changes** (file, function, the error the dummy raises), read once from the fix diff and checked by a person | **the seed's v2 `mutation.yaml`** (Jawed, 2026-10-18) | **yes**: `MutationFile` has only `justifications` and `skip` |
 
-VCNP is the patch flow agreed on 2026-10-14 (Jawed and Cathrine, #16 comment 6164564549; the
-VCNP table in Jawed's #16 comment 6167346052; `wiki/concepts/mutation-vcnp.md`, "The patch flow").
-It **supersedes the hand-written strip spec of D9a/D9b**: there is no separate strip. So:
-- Decide where the VCNP patch and its provenance live for a v2 seed: (a) in `mutation.yaml`, as a
-  per-justification block (the form plus its settings: which fix, where it came from), or
-  (b) not in the seed: fetched at build time with the harvester's `gather_fix`, or written by the
-  LLM, and recorded only in the sample.
-- If (a): "omitted = every built form" needs one more rule: a form that needs per-seed data is
-  skipped, with that reason, when the seed has none. The adapter in step 4 maps the block onto
-  `MutationSpec` (`form`, plus its settings).
+VCNP is the **dummy function** (Jawed, 2026-10-18, a test; `wiki/concepts/mutation-vcnp.md` on
+`claude/mutation-transforms`, "Current: the dummy function"). It replaced the patch flow of
+2026-10-14/15: every function the CVE's upstream fix changes becomes, in the mutant's image, a
+dummy that raises the library's own error. No upstream fix, no VCNP for now (ply, snorkel,
+terminal-controller). So:
+- v2 `mutation.yaml` gets a per-justification block, the form plus its settings. For VCNP:
+  ```yaml
+  - target_justification: vulnerable_code_not_present
+    form: dummy_function
+    dummy_targets:                      # from the utcp-cli 1.1.2 fix
+      - file: utcp_cli/cli_communication_protocol.py
+        function: CliCommunicationProtocol._substitute_utcp_args
+        raises: RuntimeError
+  ```
+- "Omitted = every built form" then needs one more rule: a form that needs per-seed data
+  (`dummy_targets`) is skipped, with that reason, when the seed has none.
+- The adapter in step 4 maps that block onto `MutationSpec` (`form`, plus its settings).
 - The legacy seeds' `mutations:` entries for retired forms (e.g. pyyaml's `vcnp_remove_yaml_load`,
   the swap) are already skipped on main. Migration drops them, since v2 derives the list.
 
@@ -81,9 +88,11 @@ It **supersedes the hand-written strip spec of D9a/D9b**: there is no separate s
 1. **Merge #42, then #45.**
 2. **Open and merge the mutation rework PR** (`claude/mutation-transforms`: CNP, VCCA benign value,
    dead guard fixes). VCNP and IMAE follow once Mohannad answers on #16.
-3. **v2 `mutation.yaml`:** decide where the VCNP patch and its provenance live (above); if in the
-   seed, add the per-justification block and the "needs per-seed data" rule. Also move the
-   harvester's IMAE `skip` check into `SeedBundle.justifications` (#45 review).
+3. **v2 `mutation.yaml`:** the per-justification block (form + settings; VCNP's `dummy_targets`,
+   above) and the "needs per-seed data" rule. Also move the harvester's IMAE `skip` check into
+   `SeedBundle.justifications` (#45 review). The VCNP transformer, its two probes and V_spec are
+   built and unit-tested first on `claude/mutation-transforms`; running VCNP end to end needs
+   step 4.
 4. **A v2 loader for `vexds build`.**
    - First, list every `Seed` field that `build/`, `verify/` and `sandbox/` read and that v2 has no
      field for. Known so far, from `wiki/decisions/2026-10-05-schema-v2-alignment.md`
@@ -154,6 +163,6 @@ Phase 2 (transitive), after phase 1 is merged:
 - `src/vexds/spec/models.py`, `src/vexds/spec/v2.py`, `src/vexds/spec/profiles.py`
 - `src/vexds/build/run.py`, `src/vexds/build/mutate.py`, `src/vexds/harvest/emit_*.py`
 - On `claude/mutation-transforms`: `wiki/concepts/mutations.md` (decisions D1-D9),
-  `wiki/concepts/mutation-vcnp.md` ("The patch flow"; the strip sections are history),
+  `wiki/concepts/mutation-vcnp.md` ("Current: the dummy function"; the patch flow and the strip are history),
   `handoff/2026-10-12-mutation-transforms.md`
 - Issues #12 (schema), #16 (mutation rework), #37 (transitive `app:` block); PRs #42, #43, #45
