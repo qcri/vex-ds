@@ -49,18 +49,31 @@ def seed_files() -> list[str]:
     )
 
 
+def snapshot_name(seed_file: str, target: str, files: list[str]) -> str:
+    """`<stem>.<target>.txt`, prefixed with where the seed lives (`fixtures__`, or
+    the dataset, e.g. `paper10-direct__`) when another seed file has the same
+    stem: a dataset seed and the framework's fixture copy may differ (#34 moved
+    the paper10-direct pyyaml seed to yaml.full_load; the fixture, a fingerprint
+    seed, keeps yaml.load), so each gets its own snapshot."""
+    stem = Path(seed_file).stem
+    if sum(Path(f).stem == stem for f in files) > 1:
+        parts = Path(seed_file).parts
+        where = "fixtures" if parts[0] == "tests" else parts[1]
+        stem = f"{where}__{stem}"
+    return f"{stem}.{target}.txt"
+
+
 def main() -> None:
     write_versions()   # first: refuse before touching any snapshot
     for old in OUT.glob("*.txt"):
         old.unlink()
     manifest = []
-    for sf in seed_files():
+    files = seed_files()
+    for sf in files:
         seed = load_seed(REPO / sf)
         for target in (TARGET_APP, TARGET_POC):
             body = render(sf, target)
-            fn = f"{Path(sf).stem}.{target}.txt"
-            # Seeds committed in two places share an id and render identically;
-            # the last write wins and the content is the same (asserted by test).
+            fn = snapshot_name(sf, target, files)
             (OUT / fn).write_text(body)
             manifest.append({"seed_file": sf, "seed_id": seed.seed_id, "target": target,
                              "snapshot": fn, "bytes": len(body)})

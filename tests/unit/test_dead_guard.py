@@ -93,6 +93,12 @@ def test_using_the_value_fails_with_an_error_that_names_the_sentinel(use):
 
 PAPER = Path(__file__).resolve().parents[2] / "datasets" / "paper10-direct"
 SEEDS = sorted(p for p in PAPER.glob("*-cve-*") if (p / "seed.json").exists()) if PAPER.exists() else []
+# Seeds whose spec changed after their committed build, so the built app no longer
+# calls the spec's sink. Remove an entry once the seed is rebuilt.
+STALE_BUILDS = {
+    "pyyaml-cve-2020-14343": "#34: the spec's sink is yaml.full_load since 2026-10-18; the "
+                             "built app (yaml.Loader) predates it",
+}
 
 
 @pytest.mark.skipif(not SEEDS, reason="paper10-direct is not in this checkout")
@@ -101,6 +107,8 @@ def test_no_paper_mutant_leaves_a_guarded_name_unbound(seed_dir):
     """Every name assigned under `if False:` is also assigned in its `else`. The
     location comes from the current seed spec: the recorded seed.json of these
     builds predates the two-part `fq_call` (P8)."""
+    if seed_dir.name in STALE_BUILDS:
+        pytest.skip(STALE_BUILDS[seed_dir.name])
     seed = load_seed(PAPER / "spec" / "seeds" / f"{seed_dir.name.replace('-', '_')}.yaml")
     app = next(p for p in (seed_dir / "synth/code/app.py", seed_dir / "synth/app.py") if p.exists())
     out, n = _apply_dead_guard(app.read_text(), seed.cve.location)
