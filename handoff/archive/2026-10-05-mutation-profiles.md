@@ -1,6 +1,6 @@
 ---
 topic: mutation profiles: CWE -> profile -> valid mutations (#16)
-status: in-progress
+status: done
 owner: claude (with Cathrine)
 created: 2026-10-05
 branch: claude/mutation-profiles
@@ -206,3 +206,6 @@ gap block and a `def` line and restored a removed log entry. Check each block.
   recorded. Reverses "backport is not counted". Four open questions asked there (check-only fixes
   -> IMAE?, strip kept?, more than one PoC?, seeds with no fix). When answered: update the `strip`
   form in `mutation_profiles.yaml` and the definitions page.
+
+## Closed (2026-10-14)
+PR #41 merged. What was still open moved to `handoff/2026-10-14-cathrine-open-work.md`.
