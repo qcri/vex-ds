@@ -354,6 +354,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 library_files_covered.append(fname)
                 if LIBREACH_FUNC and _func_executed_in(fname, LIBREACH_FUNC, executed):
                     library_function_reached = True
+        vcnp_found, vcnp_reached = _vcnp_dummies(data, app_real)
         try:
             with open(OUT, "w") as fh:
                 json.dump({
@@ -365,9 +366,52 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     "unhandled_errors": list(_unhandled),
                     **({"sink_calls": list(_sink_calls)} if _SINK_QUALNAMES else {}),
                     **({"component_installed": _installed(_COMPONENT)} if _COMPONENT else {}),
+                    "vcnp_dummies_found": vcnp_found,
+                    "vcnp_dummies_reached": vcnp_reached,
                 }, fh)
         except Exception:
             pass
+
+    def _vcnp_dummies(data, app_real):
+        # VCNP's dummy functions (wiki/concepts/mutation-vcnp.md): every function in
+        # a measured file, other than the app, whose body is the local
+        # VexdsVcnpRemoved class and its raise, and which of them ran a body line.
+        # The same rule as vexds.verify.vcnp.is_dummy, kept self-contained: this
+        # runner runs in the app's Python, which has no vexds. ([found], [reached])
+        # as "file::qualname"; both empty when no dummy is installed.
+        found, reached = [], []
+        for fname in data.measured_files():
+            if os.path.realpath(fname) == app_real:
+                continue
+            try:
+                with open(fname) as fh:
+                    src = fh.read()
+            except OSError:
+                continue
+            if "VexdsVcnpRemoved" not in src:
+                continue
+            try:
+                tree = ast.parse(src)
+            except SyntaxError:
+                continue
+            executed = set(data.lines(fname) or [])
+
+            def walk(body, prefix):
+                for node in body:
+                    if isinstance(node, ast.ClassDef):
+                        walk(node.body, prefix + node.name + ".")
+                    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        b = node.body
+                        if (len(b) == 2 and isinstance(b[0], ast.ClassDef)
+                                and b[0].name == "VexdsVcnpRemoved"
+                                and isinstance(b[1], ast.Raise)):
+                            key = fname + "::" + prefix + node.name
+                            found.append(key)
+                            if b[0].lineno in executed or b[1].lineno in executed:
+                                reached.append(key)
+
+            walk(tree.body, "")
+        return found[:20], reached[:20]
 
     def _installed(name):
         try:
@@ -1014,6 +1058,7 @@ def v_dyn(
     followup: list[Probe] | None = None,
     expected_answer: str | None = None,
     checks_mutant: bool = False,
+    justification: str | None = None,
 ) -> VDynResult:
     """One launch-deliver-observe-judge pass. `benign=True` runs the PoC with
     `--benign` (the benign run, see `v_dyn_baselined`); the verdict it returns is
@@ -1053,7 +1098,9 @@ def v_dyn(
     # launched: it clears any stale side-effect marker (what an inline unlink
     # did here before) and stands up whatever must already be listening -- for
     # an SSRF seed, the canary HTTP service, so the fetch always lands.
-    probes: list[Probe] = probes_for(seed)
+    # `justification`: a not_affected mutant's, for the probes whose role depends on
+    # it (`vcnp_dummy_reached`); None for an affected program.
+    probes: list[Probe] = probes_for(seed, justification)
     ctx = ProbeContext(
         sandbox=sandbox,
         seed=seed,
@@ -1439,7 +1486,8 @@ def v_dyn_baselined(
     cannot vouch"), which is right for the exploit run, but a fixture script that
     does not know `--benign` must not reject a program.
     """
-    res = v_dyn(sandbox, seed, expect_reached=expect_reached)
+    res = v_dyn(sandbox, seed, expect_reached=expect_reached,
+                justification=None if expect_reached else justification)
     if not (baseline and res.ok):
         return res
     readings = _benign_run(sandbox, seed, expect_affected=expect_reached,

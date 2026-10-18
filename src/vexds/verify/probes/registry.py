@@ -66,6 +66,7 @@ from vexds.verify.probes.generic import (
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port
 from vexds.verify.probes.rerun import (
     ComponentAbsentProbe, NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe)
+from vexds.verify.probes.vcnp import DummyReachedProbe, HandledButDummyProbe
 
 CATALOGUE_FILE = "probes.yaml"
 
@@ -80,6 +81,11 @@ ANSWER_PROBE = "benign_answer"
 SINK_ARGS_PROBE = "benign_sink_args"
 #: Whether the library is installed in the run's image (CNP's evidence).
 COMPONENT_PROBE = "component_absent"
+#: VCNP's own probes (wiki/concepts/mutation-vcnp.md, the dummy function): a dummy
+#: ran in the PoC run; the harmless run raised nothing but the dummy's error.
+VCNP_REACH_PROBE = "vcnp_dummy_reached"
+VCNP_HANDLED_PROBE = "vcnp_handled"
+VCNP = "vulnerable_code_not_present"
 
 #: The benign run's roles, per direction. `benign_handled` decides both ways: a
 #: parent or a mutant that crashes on a harmless input is rejected. With today's
@@ -93,6 +99,7 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
     ANSWER_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
     SINK_ARGS_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
     COMPONENT_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
+    VCNP_HANDLED_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
 }
 
 #: Roles that one justification's mutants take instead of BENIGN_ROLES' not_affected
@@ -104,6 +111,10 @@ JUSTIFICATION_BENIGN_ROLES: dict[str, dict[str, str]] = {
     # CNP (wiki/concepts/mutation-cnp.md): the library must really be absent from
     # the mutant's image, not just guarded in the app.
     "component_not_present": {COMPONENT_PROBE: ROLE_LIVENESS},
+    # VCNP (wiki/concepts/mutation-vcnp.md): a dummy on the harmless path answers
+    # with its own error, so `vcnp_handled` decides instead of `benign_handled`,
+    # which stays recorded. Nothing changes for the other justifications.
+    VCNP: {VCNP_HANDLED_PROBE: ROLE_LIVENESS, HANDLED_PROBE: ROLE_SUPPORTING},
 }
 
 #: The fixed run's probe (#34): the effect must not appear with the library at its
@@ -127,7 +138,7 @@ CHECKS: dict[str, type[Probe]] = {
     for cls in (FileExistsProbe, DirNewFileProbe, CanaryHttpHitProbe, AppStartedProbe,
                 LibraryReachProbe, PocClientProbe, PocDeliveredProbe, AppAuditProbe,
                 NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe,
-                ComponentAbsentProbe)
+                ComponentAbsentProbe, DummyReachedProbe, HandledButDummyProbe)
 }
 
 
@@ -166,7 +177,7 @@ def _build(name: str, role: str) -> Probe | None:
     )
 
 
-def _select(seed) -> list[tuple[str, str]]:
+def _select(seed, justification: str | None = None) -> list[tuple[str, str]]:
     """(probe name, role) for one seed, most decisive first.
 
     THE seam for the seed-file split; see the module docstring. Everything
@@ -203,6 +214,9 @@ def _select(seed) -> list[tuple[str, str]]:
     # What the app itself did (spawn, exec, unpickle, connect). Diagnostics only:
     # supporting probes never decide, so admissions cannot move.
     out.append(("app_audit", ROLE_SUPPORTING))
+    # A VCNP mutant's PoC must reach a dummy: the path is intact, the code gone
+    # (liveness, read on the not_affected verdict). Recorded for every other program.
+    out.append((VCNP_REACH_PROBE, ROLE_LIVENESS if justification == VCNP else ROLE_SUPPORTING))
     return out
 
 
@@ -271,11 +285,11 @@ def poc_forbidden_ports(seed) -> list[int]:
     return ports
 
 
-def probes_for(seed) -> list[Probe]:
+def probes_for(seed, justification: str | None = None) -> list[Probe]:
     """Instantiate this seed's probes. One fresh instance per call: a probe may
     hold live state between prepare and stop (the canary's server handle), so
     instances must never be shared across runs."""
-    built = [_build(name, role) for name, role in _select(seed)]
+    built = [_build(name, role) for name, role in _select(seed, justification)]
     probes = [p for p in built if p is not None]
     if not any(p.role == ROLE_REQUIRED for p in probes):
         raise ProbeCatalogueError(

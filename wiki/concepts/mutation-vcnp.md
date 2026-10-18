@@ -14,7 +14,12 @@ dummies that raise; the app and the pinned version stay the same. Part of [[muta
 **Status (2026-10-18):** the **dummy function** below is the current design, **a test** (Jawed,
 2026-10-18, from his supervisor's idea). It replaces the 2026-10-15 test decision (the upstream fix
 applied as a patch, else an LLM fix read by hand), which is kept under "History: the patch flow".
-Nothing is built. Everything after "History" is earlier design, kept for its findings (what the
+**Built, as components (unit-tested; not wired into a build yet):** the transformer
+(`build/vcnp_dummy.py`), the V_spec check and the dummy's shape (`verify/vcnp.py`), the two
+probes (`verify/probes/vcnp.py`, catalogue entries, registry roles), and the runner's dummy
+finder (`verify/dyn.py`). Not built: the mutant's image (the library file rewritten in
+site-packages) and the build wiring, which follow #46 step 4 (`vexds build` reading v2). The seed
+side, `forms:` in v2 `mutation.yaml`, is on `claude/v2-mutation-forms` (stacked on #45). Everything after "History" is earlier design, kept for its findings (what the
 fixes change, what the verifier reads).
 
 ## Why this is VCNP and not `fixed` (decided 2026-10-12, Jawed)
@@ -50,27 +55,34 @@ never reached; here it is reached and the code is not there.
    fix that names the vulnerable code.
 2. **No upstream fix: no VCNP sample for now** (ply, snorkel, terminal-controller), with that reason
    recorded.
-3. **The dummy:** the same name and signature; its body only raises, with the message
-   `VEXDS-VCNP: vulnerable code removed`. The exception type: one the real function already raises
+3. **The dummy:** the same name and signature; its body is a local class
+   `VexdsVcnpRemoved(<base>)` and the raise of it, with the message
+   `VEXDS-VCNP: vulnerable code removed`. The class name is what the runner's trace records for an
+   unhandled error (it records type names only), and the message is what an app that echoes
+   errors shows. The exception type: one the real function already raises
    for bad input (read from its code); else the library's base error class; else `RuntimeError`
    (monai `algo_from_pickle` already raises `ValueError`; a yaml constructor raises
    `ConstructorError`). The library's own error type lets the app's existing `try/except` handle
-   it, as it would a bad input.
+   it, as it would a bad input. **The base must be a builtin or a name the library file binds at
+   top level** (`ConstructorError` in `yaml/constructor.py`), so the dummy needs no import; the
+   transformer refuses anything else (2026-10-18, when it was built).
 4. **Where the targets live: the seed's v2 `mutation.yaml`** (Jawed, 2026-10-18), written once from
    the fix diff and checked by a person; the build needs no network. Example:
    ```yaml
-   - target_justification: vulnerable_code_not_present
-     form: dummy_function
-     dummy_targets:                      # from the utcp-cli 1.1.2 fix
-       - file: utcp_cli/cli_communication_protocol.py
-         function: CliCommunicationProtocol._substitute_utcp_args
-         raises: RuntimeError
+   forms:                                # v2 mutation.yaml (#46 step 3, claude/v2-mutation-forms)
+     vulnerable_code_not_present:
+       form: dummy_function
+       dummy_targets:                    # from the utcp-cli 1.1.2 fix
+         - file: utcp_cli/cli_communication_protocol.py
+           function: CliCommunicationProtocol._substitute_utcp_args
+           raises: RuntimeError
    ```
    So building VCNP follows #46 steps 3 and 4 (the per-justification block in v2 `mutation.yaml`;
    `vexds build` reading v2).
 5. **Two VCNP-only probes**, decisive for VCNP mutants and recorded for every other program, the
    same pattern as CNP's `component_absent` (`registry.JUSTIFICATION_BENIGN_ROLES`):
-   - `vcnp_dummy_reached` (the **PoC run**): the coverage trace shows a dummy executed. The PoC
+   - `vcnp_dummy_reached` (the **PoC run**): the coverage trace shows a dummy executed. The
+     runner finds the dummies by their shape, so no target list goes into the container. The PoC
      run, not the harmless one: a harmless input may never reach the target (pyyaml's `a: 1` never
      reaches `construct_python_object_new`), while the exploit's path must.
    - `vcnp_handled` (the **harmless run**): the app handled the request, and every unhandled error,
@@ -80,8 +92,8 @@ never reached; here it is reached and the code is not there.
      changes for other mutants. "Same answer as the parent" is recorded, not required: a dummy on
      the harmless path answers with an error.
 6. **V_spec:** in the installed library file, each target function's body is the dummy (AST).
-7. **`mutation_profiles.yaml`:** the planned form `strip` is to become `dummy_function` (planned)
-   when it is built.
+7. **`mutation_profiles.yaml`:** the form `strip` is renamed `dummy_function` (still planned until
+   it is wired), `needs: [per_mutant_image, dummy_targets]`.
 
 **`fq_call` stays present as a name.** The app is the parent's app, unchanged, and still calls
 `fq_call`; a tool that reads only the app and the manifest still says affected. When the fix

@@ -223,6 +223,31 @@ probes:
       Recorded only. triggered=false when the harmless input never reached the
       sink; measured=false when the runner captured nothing or the app did not run.
 
+  # -- VCNP's own probes (the dummy function, wiki/concepts/mutation-vcnp.md) --
+  # Decisive for a vulnerable_code_not_present mutant only (registry roles);
+  # recorded for every other program.
+
+  vcnp_dummy_reached:
+    family: attribution
+    observes: process
+    check: dummy_reached
+    description: >
+      In the PoC run, a body line of a VCNP dummy function ran: the request still
+      travels the path to where the vulnerable code was, and the code is gone (a
+      dead guard's call is never reached: VCNIEP). The runner finds dummies by
+      their shape, the local VexdsVcnpRemoved class and its raise. measured=false
+      when the image holds no dummy, i.e. for every program but a VCNP mutant.
+
+  vcnp_handled:
+    family: availability
+    observes: process
+    check: handled_but_dummy
+    description: >
+      In the benign run, the app handled the harmless input and raised no
+      unhandled error but the dummy's own (VexdsVcnpRemoved): an error answer is
+      fine, a crash, a hang or any other error is not. HTTP or CLI. For a VCNP
+      mutant it decides instead of benign_handled, which stays recorded.
+
   # -- fixed run: poc.py, library at the seed's fixed version ----------------
 
   fixed_no_effect:
@@ -257,7 +282,8 @@ witness_supporting: {}
 
 # The probes of the two follow-up runs, in order. Their roles are set by the
 # registry (registry.BENIGN_ROLES per direction, registry.FIXED_ROLES).
-benign_run: [benign_no_effect, benign_handled, benign_answer, benign_sink_args, component_absent]
+benign_run: [benign_no_effect, benign_handled, benign_answer, benign_sink_args, component_absent,
+             vcnp_handled]
 fixed_run: [fixed_no_effect]
 
 # Seeds for which a probe that is normally decisive is recorded only, chosen by

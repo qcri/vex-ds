@@ -15,7 +15,7 @@ from vexds.spec.profiles import PROFILES_FILE, ProfileError, load, parse
 
 # What each profile dispatches today. Before profiles, both categories also gave
 # VCNP (the swap, `_apply_remove`) and CNP (`_apply_component_absent`); those
-# forms are retired (PR #41) until strip and the image transformer are built.
+# forms are retired (PR #41) until dummy_function and the image transformer are built.
 NOW = {
     "unsafe_parser": {
         "vulnerable_code_not_present": None,
@@ -142,7 +142,7 @@ def _seed():
     ("vulnerable_code_not_in_execute_path", "dead_function", "planned"),
     ("vulnerable_code_not_present", "swap_safe_callable", "retired"),          # no fallback (#41)
     ("component_not_present", "drop_component", "retired"),
-    ("vulnerable_code_not_present", "strip", "planned"),
+    ("vulnerable_code_not_present", "dummy_function", "planned"),
     ("component_not_present", "uninstall_from_image", "_apply_uninstall_from_image"),
     ("vulnerable_code_not_present", "dead_guard", "not one of"),
 ])
@@ -157,12 +157,12 @@ def test_a_mutation_can_name_its_form(j, form, want):
 
 def test_a_retired_form_is_refused_with_its_reason_and_no_fallback():
     vcnp = "vulnerable_code_not_present"
-    with pytest.raises(ProfileError, match="swap_safe_callable is retired .*not VCNP.*replaced by strip"):
+    with pytest.raises(ProfileError, match="swap_safe_callable is retired .*not VCNP.*replaced by dummy_function"):
         load().form_for("sanitizable_input", vcnp)
-    def build_strip(r):
-        r["transformers"]["strip"].update(status="built", fn="_apply_remove")
-    table = parse(_broken(build_strip))
-    assert table.form_for("sanitizable_input", vcnp) == "strip"            # once strip is built
+    def build_dummy_function(r):
+        r["transformers"]["dummy_function"].update(status="built", fn="_apply_remove")
+    table = parse(_broken(build_dummy_function))
+    assert table.form_for("sanitizable_input", vcnp) == "dummy_function"   # once it is built
     with pytest.raises(ProfileError, match="retired"):
         table.form_for("sanitizable_input", vcnp, "swap_safe_callable")
 
@@ -216,7 +216,7 @@ def _broken(edit):
     (lambda r: r["generic"].append("CWE-502"), "generic and mapped"),
     (lambda r: r["transformers"]["dead_guard"].pop("fn"), "needs `fn`"),
     (lambda r: r["transformers"]["dead_guard"].update(status="done"), "status must be one of"),
-    (lambda r: r["transformers"]["strip"].update(fn="_apply_remove"), "planned but names `fn`"),
+    (lambda r: r["transformers"]["dummy_function"].update(fn="_apply_remove"), "planned but names `fn`"),
     (lambda r: r["transformers"]["swap_safe_callable"].update(replaced_by=[]), "needs `replaced_by` and `why`"),
     (lambda r: r["transformers"]["swap_safe_callable"].pop("why"), "needs `replaced_by` and `why`"),
     (lambda r: r["transformers"]["dead_guard"].update(replaced_by=["dead_function"]), "built but has `replaced_by`"),
@@ -228,7 +228,7 @@ def _broken(edit):
         vulnerable_code_not_in_execute_path=["dead_guard", "dead_guard"]), "listed twice"),
     (lambda r: r["transformers"]["swap_safe_callable"].update(replaced_by=["nope"]), "unknown forms"),
     (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present=[]), "none: <reason>"),
-    (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present=["strip", "nope"]),
+    (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present=["dummy_function", "nope"]),
      "unknown transformer"),
 ])
 def test_an_inconsistent_file_is_refused(edit, message):

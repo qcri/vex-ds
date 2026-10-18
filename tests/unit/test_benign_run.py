@@ -35,7 +35,7 @@ from vexds.verify import dyn, gate
 from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
     ANSWER_PROBE, BASELINE_PROBE, BENIGN_ROLES, COMPONENT_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
-    SINK_ARGS_PROBE,
+    SINK_ARGS_PROBE, VCNP_HANDLED_PROBE,
     ROLE_ATTRIBUTION, ROLE_LIVENESS, ROLE_SUPPORTING, NoEffectProbe, ProbeContext,
     ProbeResult, RequestHandledProbe, SameAnswerProbe, benign_probes_for, load_catalogue,
     probes_for)
@@ -46,7 +46,8 @@ HTTP_SEED = Seed.model_validate(yaml.safe_load(
     (REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml").read_text()))
 STDIN_SEED = Seed.model_validate(yaml.safe_load(
     (REPO / "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml").read_text()))
-BENIGN = (BASELINE_PROBE, HANDLED_PROBE, ANSWER_PROBE, SINK_ARGS_PROBE, COMPONENT_PROBE)
+BENIGN = (BASELINE_PROBE, HANDLED_PROBE, ANSWER_PROBE, SINK_ARGS_PROBE, COMPONENT_PROBE,
+          VCNP_HANDLED_PROBE)
 
 
 def _sandbox(tmp_path: Path) -> Sandbox:
@@ -74,8 +75,10 @@ def test_the_follow_up_probes_are_not_part_of_the_exploit_run():
 
 
 @pytest.mark.parametrize("expect_affected,roles", [
-    (True, [ROLE_SUPPORTING, ROLE_ATTRIBUTION, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING]),
-    (False, [ROLE_SUPPORTING, ROLE_LIVENESS, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING]),
+    (True, [ROLE_SUPPORTING, ROLE_ATTRIBUTION, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING,
+            ROLE_SUPPORTING]),
+    (False, [ROLE_SUPPORTING, ROLE_LIVENESS, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING,
+             ROLE_SUPPORTING]),
 ])
 def test_roles_per_direction(expect_affected, roles):
     probes = benign_probes_for(expect_affected=expect_affected)
@@ -357,7 +360,7 @@ class Stub:
         self.main, self.seen, self.boom, self.calls = main, seen, boom, []
 
     def __call__(self, sandbox, seed, *, expect_reached, benign=False, followup=None,
-                 expected_answer=None, checks_mutant=False):
+                 expected_answer=None, checks_mutant=False, justification=None):
         self.calls.append({"expect_reached": expect_reached, "benign": benign,
                            "expected_answer": expected_answer})
         self.checks_mutant = checks_mutant
@@ -393,11 +396,12 @@ def _r(res, name):
     return res.probe(name)
 
 
-def test_a_clean_parent_records_five_readings(monkeypatch, tmp_path):
+def test_a_clean_parent_records_six_readings(monkeypatch, tmp_path):
     stub = Stub(_main(), _seen())
     res = _baselined(monkeypatch, tmp_path, stub)
-    assert [r.name for r in res.probes[-5:]] == list(BENIGN)
-    assert all(r.measured and r.triggered for r in res.probes[-5:-1])
+    assert [r.name for r in res.probes[-6:]] == list(BENIGN)
+    assert all(r.measured and r.triggered for r in res.probes[-6:-2])
+    assert _r(res, VCNP_HANDLED_PROBE).role == ROLE_SUPPORTING   # decisive for VCNP only
     comp = _r(res, COMPONENT_PROBE)                 # the parent's library is installed
     assert comp.measured and not comp.triggered and comp.role == ROLE_SUPPORTING
     assert _r(res, ANSWER_PROBE).evidence["answer"] == "200 ok"
