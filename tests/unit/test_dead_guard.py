@@ -100,6 +100,8 @@ STALE_BUILDS = {
                              "built app (yaml.Loader) predates it",
     "utcp-cli-cve-2026-45369": "#34: the spec's sink is CliCommunicationProtocol.call_tool since "
                                "2026-10-18; the built app (its own bash call) predates it",
+    "monai-cve-2025-58757": "#34: the spec's sink is pickle_operations since 2026-10-19; the "
+                            "built app (algo_from_pickle) predates it",
 }
 
 

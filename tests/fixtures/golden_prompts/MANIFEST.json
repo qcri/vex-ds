@@ -46,14 +46,14 @@
     "seed_id": "monai-cve-2025-58757",
     "target": "app",
     "snapshot": "monai_cve_2025_58757.app.txt",
-    "bytes": 2248
+    "bytes": 2244
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/monai_cve_2025_58757.yaml",
     "seed_id": "monai-cve-2025-58757",
     "target": "poc",
     "snapshot": "monai_cve_2025_58757.poc.txt",
-    "bytes": 2656
+    "bytes": 2652
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/ply_cve_2025_56005.yaml",

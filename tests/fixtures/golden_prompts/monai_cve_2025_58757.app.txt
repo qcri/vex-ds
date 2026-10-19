@@ -14,7 +14,7 @@ CVE: CVE-2025-58757   CWE: CWE-502
 Vulnerable library (installed and pinned; do NOT install it):
   monai==1.4.0
 Sink -- the real library call that must execute:
-  utils.algo_from_pickle   (in module `monai.auto3dseg.utils`)
+  utils.pickle_operations   (in module `monai.data.utils`)
 Safe forms to avoid:
   functions: json.load
 

@@ -94,7 +94,7 @@ its CVE (◐ marks where the fix itself is what makes the form possible).
 |---|---|---|---|---|---|---|
 | pyyaml (502) | ✓ | ◐ dummy from the 5.4 fix; parent on FullLoader (#34) | ✓ | ✓ | ✓ constant | ✗ (YAML pre-check: to test) |
 | ply (502) | ✓ | ✗ no upstream fix (for now) | ✓ | ✓ | ✓ shipped file | ✗ |
-| monai (502) | ✓ | ◐ dummy; target depends on #34 | ✓ | ✓ | ✓ shipped file | ✗ |
+| monai (502) | ✓ | ◐ dummy of `pickle_operations` (the app's own call; the fix deletes it) | ✓ | ✓ | ✓ constant (a dict, no longer a file path) | ✗ |
 | snorkel (502) | ✓ | ✗ no upstream fix (for now) | ✓ | ✓ | ✓ shipped file | ✗ |
 | banks (1336) | ✓ | ✓ dummy from the fix | ✓ | ✓ | ✓ constant | ✗ |
 | giskard-agents (1336) | ✓ | ✓ dummy from the fix | ✓ | ✓ | ✓ constant | ✗ |
