@@ -61,9 +61,15 @@ probes:
       file, and does so on a correctly not_affected mutant too.
     params:
       watch_dir: /tmp/vexds_watch
+    # The directory exists before the script runs. Saying so stops the script
+    # from creating it "to be safe": os.makedirs(..., exist_ok=True) raises the
+    # os.mkdir audit event even on an existing directory, and the PoC audit then
+    # rejects the attempt (#34 rebuilds, 2026-10-20: 36 of 45 attempts).
     effect: >-
       A new file is created inside {watch_dir}/ as a result of the
-      vulnerability being exercised.
+      vulnerability being exercised. That directory already exists (it is
+      created, empty, before your script runs): the script must not create,
+      list, write or delete anything in it.
 
   ssrf_canary_hit:
     family: access_control
