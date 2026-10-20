@@ -3,7 +3,7 @@ title: The seed harvester lives in vexds.harvest and writes both seed formats
 type: decision
 status: stable
 sources: [../../src/vexds/harvest/, ../../src/vexds/spec/v2.py, ../../tests/unit/test_harvest.py, ../../handoff/archive/2026-09-29-seed-harvester.md]
-updated: 2026-10-15
+updated: 2026-10-20
 updated_by: claude
 ---
 
@@ -144,6 +144,18 @@ failed probe too (PR #32 review, 2026-10-13).
   whose description starts `** DISPUTED` (2026-10-15): disputes are mostly only a tag now.
   CVE-2025-56005 (ply, a paper-10 seed) carries it on both; whether ply stays in the paper is
   asked on #46. `CACHE_VERSION` 4.
+- **A run-verified `sink_recipe` (#54, 2026-10-20, `claude/sink-recipe`).** `--recipe` (implies
+  `--resolve`; needs Docker and the judge's model) and `vexds seed recipe <seed>` (an existing seed,
+  current format or v2; prints the YAML to paste, does not rewrite the file). The judge's model sees
+  the sink's signature and source (and its class's `__init__`), read in the per-CVE image, plus the
+  advisory, and writes a short call form with `INPUT` in the attacker's slot and one harmless value
+  for `INPUT`. The recipe runs in the same locked-down container with `INPUT` bound to that value
+  under a profiler; it is kept only if the sink's own code object was entered (and the seed's
+  reach function, by name inside the library's directory, when it names one). An error after
+  that is allowed, one before it is not; matching the code object means a recipe that
+  re-implements the call cannot pass. A failed run goes back to the model, up to two more times.
+  Kept recipes go to v2 `synth.yaml` and the current format with `by: llm, verified: true`, which
+  decision 20's `verified_recipe()` reads; an unverified one is never written, only named as a gap.
 - **Run a batch with `GITHUB_TOKEN` set.** Without it GitHub's unauthenticated limit (60
   requests an hour) is reached within a few CVEs; its 403 counts as a failed fetch, so every CVE
   after that is `incomplete` and must be harvested again.

@@ -258,3 +258,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-15] decision | harvester: CVE.org/NVD `disputed` tag excludes a CVE | claude
 - Updated decisions/2026-09-29-seed-harvester: the tag counts like the `** DISPUTED` prefix; ply's CVE-2025-56005 is tagged on both (question on #46).
+
+## [2026-10-20] decision | harvester: a run-verified sink_recipe (#54) | claude
+- Updated decisions/2026-09-29-seed-harvester: `--recipe` and `vexds seed recipe` write the sink's call form with the judge's model and keep it only once running it in the sandbox entered the sink; written with `by: llm, verified: true` for decision 20's reader.

@@ -15,13 +15,23 @@ writes it to `synth.yaml` `sink_recipe` with provenance (`by: llm`, `verified: t
 check passes. Cathrine takes steps 1-2 (write + check); Jawed the trial rebuilds of utcp-cli and
 monai.
 
-## Current state
-Claimed; design next (read the resolve sandbox, decision 20, `verified_recipe`).
+## Current state (2026-10-20)
+Design agreed with Cathrine (2026-10-20): both a `--recipe` harvest switch and a `vexds seed
+recipe <seed>` command (prints the YAML; does not rewrite hand-written seeds); opt-in, since it
+needs Docker and an LLM key. Implemented in `harvest/recipe.py` (source probe, check probe,
+model call with two retries), wired into `facts.py`, both writers and the CLI (`df09dcf`).
+19 unit tests (`tests/unit/test_recipe.py`): the check's cases on a fake package (direct, async,
+class method, re-implemented call, error before and after the sink, reach function not run),
+the source probe, the retry loop with a stub model, both writers end to end into
+`verified_recipe()`. Offline 1234 passed.
 
 ## Next steps
-1. Design: prompt, sandbox check, what is written, what is recorded on failure. Show Cathrine.
-2. Implement, unit tests, `make test-slow`; re-harvest the 10 paper CVEs main vs branch.
-3. Recipes for utcp-cli and monai; hand to Jawed for the rebuilds.
+1. `make test-slow` on fresh images; re-harvest the 10 paper CVEs main vs branch without
+   `--recipe` (nothing may change).
+2. A live run (needs the judge key): `vexds seed recipe` on Jawed's re-keyed utcp-cli
+   (`CliCommunicationProtocol.call_tool`) and monai (`pickle_operations`) seeds from
+   `claude/mutation-transforms`; hand him the recipes for his rebuilds (#54).
+3. PR, after Cathrine's OK on the live results.
 
 ## Gotchas / do not repeat
 - Clash check before each step: `spec/v2.py` is also on `claude/v2-mutation-forms`, `test_harvest.py`
