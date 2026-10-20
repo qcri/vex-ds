@@ -140,6 +140,10 @@ failed probe too (PR #32 review, 2026-10-13).
     refused; the fix is fetched as GitHub's `.diff` (no commit messages); a failed resolver probe
     is a gap and is named as such in the provenance;
   - `--no-cache` also reruns the resolver probes.
+- A CVE tagged `disputed` by CVE.org (`containers.cna.tags`) or NVD (`cveTags`) is excluded like one
+  whose description starts `** DISPUTED` (2026-10-15): disputes are mostly only a tag now.
+  CVE-2025-56005 (ply, a paper-10 seed) carries it on both; whether ply stays in the paper is
+  asked on #46. `CACHE_VERSION` 4.
 - **Run a batch with `GITHUB_TOKEN` set.** Without it GitHub's unauthenticated limit (60
   requests an hour) is reached within a few CVEs; its 403 counts as a failed fetch, so every CVE
   after that is `incomplete` and must be harvested again.
