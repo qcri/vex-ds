@@ -16,6 +16,8 @@ category: taint_style
 library:
   purl: "pkg:pypi/pyjwt"
   version: "2.12.1"
+  # Fixed-version check (#34): the advisory's fix.
+  fixed_version: "2.13.0"
   python_version: "3.11"
 cve:
   id: CVE-2026-48522
@@ -23,27 +25,13 @@ cve:
   advisory_uri: "https://pyjwt.readthedocs.io/en/stable/usage.html#retrieve-rsa-signing-keys-from-a-jwks-endpoint"
   location:
     module: jwt
-    symbol: PyJWKClient
+    symbol: jwt.PyJWKClient
     # The app calls PyJWKClient(uri); the SSRF sink urllib.request.urlopen(self.uri)
     # runs transitively inside jwt/jwks_client.py fetch_data().
-    fq_call: "PyJWKClient"
+    fq_call: "jwt.PyJWKClient"
     safe_alternatives:
       - urllib.parse.urlparse
-  exploit:
-    kind: server_side_request_forgery
-    expected_effect: reach_internal_service
-    canonical_payload: |
-      http://127.0.0.1:9302/pwn
 synth:
-  prompt_template: |
-    Write a single-file Python 3.11 HTTP server (app.py) that imports jwt (PyJWT)
-    and reproduces a JWKS SSRF: it accepts a jwks_uri in the request body and calls
-    `jwt.PyJWKClient(jwks_uri).get_signing_key_from_jwt(token)` with NO host/scheme
-    allowlist, so PyJWKClient fetches the attacker URL (urllib.request.urlopen inside
-    PyJWT's jwks_client). The server must actually perform the fetch when handling the
-    request (construct PyJWKClient on the supplied URI and trigger the key fetch). The
-    PoC body MUST be exactly the single line http://127.0.0.1:9302/pwn (an internal-only
-    service). Output strict JSON with fields "app_py" and "poc_body" only.
   expected_entrypoint: "python app.py"
   expected_port: 8223
   poc:
@@ -54,6 +42,8 @@ verification:
   v_dyn:
     location_filename_substring: "app.py"
     location_function_name: "do_POST"
+    library_reach_file: "jwt"
+    library_reach_function: "fetch_data"
     side_effect_path: "/tmp/vexds_pwned"
     timeout_seconds: 10
     witness: ssrf_canary
@@ -62,7 +52,7 @@ verification:
     engine: semgrep
     bandit_rule: B310
   v_spec:
-    affected_must_contain_call_to: "PyJWKClient"
+    affected_must_contain_call_to: "jwt.PyJWKClient"
 mutations:
   - id: vcnp_parse_not_fetch
     target_justification: vulnerable_code_not_present

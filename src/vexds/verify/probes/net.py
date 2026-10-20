@@ -48,16 +48,12 @@ def start_ssrf_canary(port: int, marker_path: str):
     return srv
 
 
-def canary_port(spec, params: dict | None = None) -> int:
-    """The port the SSRF canary listens on for a seed: `canary_port` when the
-    seed sets it, else the catalogue's `default_port`. One function, so the probe
+def canary_port(params: dict | None = None) -> int:
+    """The port the SSRF canary listens on: the catalogue entry's `port`, the
+    same for every seed (P5 of the alignment review). One function, so the probe
     that listens, the effect line that names the URL and the PoC audit that must
     keep the PoC off it (`registry.poc_forbidden_ports`) cannot disagree."""
-    return int(
-        spec.canary_port
-        or (params or {}).get("default_port")
-        or CanaryHttpHitProbe.default_port
-    )
+    return int((params or {}).get("port") or CanaryHttpHitProbe.default_port)
 
 
 class CanaryHttpHitProbe(FileExistsProbe):
@@ -65,27 +61,22 @@ class CanaryHttpHitProbe(FileExistsProbe):
 
     An SSRF has no filesystem effect of its own, so the probe stands up a
     canary HTTP server before launch and converts "something inside the
-    container fetched it" into the same marker file `fs_marker` watches. The
-    observation half is therefore inherited verbatim; only setup and teardown
-    differ.
+    container fetched it" into a marker file the probe then reads; only setup
+    and teardown differ from a plain file check.
 
-    The port is `verification.v_dyn.canary_port`, and that value is
-    AUTHORITATIVE. It used to be parsed out of the PoC payload text
-    (`dyn._extract_ssrf_port`) on the theory that Synth might pick a different
-    port than the seed declared -- but the port is a hard constraint of the
-    synth contract, the payload is regenerated per seed against that same
-    contract, and a payload whose URL disagrees with `canary_port` is a broken
-    sample that should fail loudly rather than be silently accommodated by
-    moving the oracle to wherever the payload points. Parsing the oracle's own
-    listening address out of attacker-controlled text also let the thing being
-    tested choose where the witness listens.
+    The port and the marker path are the catalogue entry's (`port`,
+    `marker_path`), the same for every seed (P5 of the alignment review). The
+    port used to be per seed, and before that it was parsed out of the PoC
+    payload text, which let the thing under test choose where the witness
+    listens. The PoC is told the URL (the effect line) but may not fetch it
+    itself: the PoC audit flags a connection to this port.
     """
 
     check_key = "canary_http_hit"
 
-    #: Kept only for the pathological case of a seed that sets `ssrf_canary`
-    #: but no `canary_port`; every real seed declares one.
+    #: Used only if the catalogue entry gives no `port` / `marker_path`.
     default_port = 9301
+    default_marker = "/tmp/vexds_ssrf_canary.hit"
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -95,10 +86,13 @@ class CanaryHttpHitProbe(FileExistsProbe):
         # and still has to report whether there was ever anything listening.
         self._bound = False
 
+    def _path(self, ctx: ProbeContext) -> Path:
+        return Path(self.params.get("marker_path") or self.default_marker)
+
     def prepare(self, ctx: ProbeContext) -> None:
         super().prepare(ctx)  # clear a stale marker
-        self._port = canary_port(ctx.spec, self.params)
-        self._srv = start_ssrf_canary(self._port, ctx.spec.side_effect_path)
+        self._port = canary_port(self.params)
+        self._srv = start_ssrf_canary(self._port, str(self._path(ctx)))
         self._bound = self._srv is not None
 
     def check(self, ctx: ProbeContext) -> ProbeResult:

@@ -21,6 +21,7 @@ from vexds.spec.models import (
     VexJustification,
     VexStatus,
     Witness,
+    poc_role,
 )
 from vexds.spec.cwe import labels as cwe_labels
 from vexds.verify import VerdictBreakdown
@@ -209,6 +210,12 @@ def make_sample(
     poc = (
         {
             "kind": "script",
+            # F2 of the alignment review: how the script was used. `client`
+            # reaches the app itself (http); `builder` prints a payload V_dyn
+            # places into stdin/argv/file/env (decision 15).
+            "role": poc_role(seed),
+            "transport": seed.synth.poc.transport,
+
             "payload_uri": _sha(poc_py),
         }
         if poc_py is not None

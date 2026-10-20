@@ -54,6 +54,9 @@ from vexds.sandbox import open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
 from vexds.build.synth import SynthResult, TargetProvenance, safe_relpath, synthesize  # noqa: E402
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
+from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
+from vexds.verify.probes import (  # noqa: E402
+    ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE, library_reach_missing)
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
 log = logging.getLogger("rq1")
@@ -200,23 +203,82 @@ def blame(v) -> str:
     # The effect appeared in the BENIGN run too. The app is never told the watched
     # directory or the canary port, so it cannot produce the effect by accident: the
     # "harmless" input the PoC built was an exploit. The PoC's fault.
-    # Inert while BASELINE_ROLE is `supporting` (PR #33 review): the baseline is
-    # taken only after V_dyn passed, and a supporting reading cannot reject, so a
-    # rejected verdict that carries one failed on V_spec / V_stat, already blamed
-    # on the app above. Kept for when the role becomes `attribution`.
-    base = getattr(v.v_dyn, "probe", lambda name: None)("benign_baseline")
+    # Inert while `benign_no_effect` is recorded only (registry.BENIGN_ROLES): a
+    # verdict rejected for another reason may still carry a failed reading.
+    base = _benign_reading(v, BASELINE_PROBE)
     if base is not None and base.measured and not base.triggered:
         return TARGET_POC
+    # The app crashed on the harmless input: the app's fault. The PoC only sent
+    # an ordinary input of the shape the app was asked to accept.
+    handled = _benign_reading(v, HANDLED_PROBE)
+    if handled is not None and handled.measured and not handled.triggered:
+        return TARGET_APP
     if v.v_dyn.side_effect_observed:
         return TARGET_APP
     return TARGET_POC
+
+
+def _benign_reading(v, name: str):
+    """One benign-run reading of a verdict, or None. The no-effect reading is also
+    found under its name before 2026-10-13 (`benign_baseline`)."""
+    probe = getattr(getattr(v, "v_dyn", None), "probe", lambda n: None)
+    found = probe(name)
+    if found is None and name == BASELINE_PROBE:
+        found = probe(LEGACY_BASELINE_PROBE)
+    return found
+
+
+def parent_output(v) -> str | None:
+    """The admitted parent's whole benign output, which each mutant's answer and
+    sentinel check are compared with (`benign_answer`, `benign_handled`; #42
+    review). A verdict recorded before the whole output was kept gives its last
+    line. None when it gave none."""
+    reading = _benign_reading(v, ANSWER_PROBE)
+    if reading is None or not reading.measured:
+        return None
+    return reading.evidence.get("output") or reading.evidence.get("answer") or None
+
+
+def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None) -> None:
+    """Archive a parent the fixed run rejected under rejected/, with EVERY file of
+    its app (a transitive app's wrapper M too, as the synth loop's own rejections
+    do), and only then drop its promoted closure, which held the only other copy
+    of M (#42 review, second round, point 4)."""
+    files = dict(synth.app_files or {"app.py": synth.app_py})
+    progstore.write_rejected(out_dir, attempt, files=files, poc_py=synth.poc_py, verdict=verdict)
+    drop_promoted_closure(out_dir)
+
+
+def drop_promoted_closure(out_dir: Path) -> None:
+    """A transitive parent's closure is promoted into the dataset when it is
+    admitted (`_promote_closure`); one the fixed run then rejects must not stay
+    there as if it had made samples (#42 review). The attempt itself is kept under
+    rejected/ by `write_rejected`. No-op for a direct seed."""
+    shutil.rmtree(out_dir / progstore.lineage_name("synth"), ignore_errors=True)
+    (out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).unlink(missing_ok=True)
+
+
+def mark_rejected_by_fixed_run(m: dict) -> None:
+    """A parent the fixed run rejects is not admitted: the seed's synth block is
+    written before the fixed run, so without this `aggregate()` counted it in
+    n_seeds_synth_admitted, Y_synth and N_total_samples (#42 review)."""
+    m["synth"]["admitted"] = False
+    m["synth"]["rejected_by"] = "fixed_run"
+
+
+def fixed_state(reading) -> str:
+    """The fixed run's reading for the metrics: "clean" (no effect on the fixed
+    version), "fires" (the parent is rejected), or "unavailable" (no reading)."""
+    if not reading.measured:
+        return "unavailable"
+    return "clean" if reading.triggered else "fires"
 
 
 def baseline_state(v) -> str | None:
     """The benign-baseline reading of a verdict, for the attempt record and the
     metrics: "clean" (no effect in the benign run), "effect" (the effect appeared),
     "unmeasured" (no reading to conclude from), or None when no baseline was taken."""
-    probe = getattr(getattr(v, "v_dyn", None), "probe", lambda name: None)("benign_baseline")
+    probe = _benign_reading(v, BASELINE_PROBE)
     if probe is None:
         return None
     if not probe.measured:
@@ -753,8 +815,29 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         n_attempts = len(attempts)
         m["synth"] = _synth_block(attempts, synth, cost_in, cost_out)
 
+        # The fixed run (#34): the admitted parent must not fire with the library at
+        # its fixed version. Checked once, on the final parent; a parent that still
+        # fires is rejected with its whole lineage (no mutants, no obfuscations)
+        # and no new SYNTH attempt is made (Jawed, 2026-10-13).
+        if synth is not None:
+            # The PoC must be in the workdir for the fixed run too: a sandbox opened
+            # over a closure starts without one, so a transitive seed's fixed run
+            # always read "clean" (#42 review).
+            _stage_poc(sandbox, synth)
+            reading = fixed_run(sandbox, seed)
+            m["fixed_run"] = fixed_state(reading)
+            log.info("  fixed run: %s", m["fixed_run"])
+            if not apply_fixed_reading(aff, reading):
+                reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
+                                    synth, dbmod.verdict_summary(aff))
+                log.error("  REJECTED by the fixed run: the effect also fires on %s; "
+                          "no samples", seed.library.fixed_version)
+                mark_rejected_by_fixed_run(m)
+                synth = None
+
         if synth is None:
-            log.error("  SYNTH FAILED after %d attempts; no samples", n_attempts)
+            if m.get("fixed_run") != "fires":
+                log.error("  SYNTH FAILED after %d attempts; no samples", n_attempts)
             m["wall_s"] = round(time.monotonic() - t_seed, 3)
             m["counts"] = {"affected": 0, "not_affected": 0, "held_out": 0,
                            "disagreements": 0, "n_samples": 0}
@@ -762,9 +845,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             return m
 
         # ---- open the DB run now that Synth admitted a program ----
-        # The sandbox's workdir serves the affected program, every mutant and
-        # every obfuscation, so the PoC has to be in it for all of them.
-        _stage_poc(sandbox, synth)
+        # (The PoC is already in the workdir, staged before the fixed run; it serves
+        # the affected program, every mutant and every obfuscation.)
         progstore.write_shared(out_dir, seed, poc_py=synth.poc_py)
         if recorder is not None:
             run_id = recorder.start_run(seed, synth_model=synth.model,
@@ -847,7 +929,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             try:
                 tv = time.monotonic()
                 na = verify(sandbox, seed, mut.new_source, expect_affected=False,
-                            justification=spec.target_justification)
+                            justification=spec.target_justification,
+                            baseline=True, parent_output=parent_output(aff))
                 entry["verify_s"] = round(time.monotonic() - tv, 3)
                 entry["admitted"] = na.admitted
                 m["mutants"].append(entry)
@@ -1019,7 +1102,13 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--cost-out", type=float, default=DEFAULT_COST_OUT)
     ap.add_argument("--db", dest="use_db", default=True, action=argparse.BooleanOptionalAction,
                     help="Materialize program bytes + index every sample in <out>/vexds.db (default on; --no-db to skip).")
+    ap.add_argument("--temperature", type=float, default=None,
+                    help="SYNTH sampling temperature for both backends (default: each "
+                         "backend's own; recorded per target in sample.json)")
     args = ap.parse_args(argv)
+    if args.temperature is not None:
+        from vexds.build.synth import TEMPERATURE_ENV
+        os.environ[TEMPERATURE_ENV] = repr(args.temperature)
     if args.reuse_app is not None:
         if args.synthesize:
             ap.error("--reuse-app and --synthesize are mutually exclusive")
@@ -1046,10 +1135,17 @@ def main(argv: list[str] | None = None) -> None:
 
     # Refuse up front rather than crash mid-run: a seed already built into this
     # --out keeps its folder and its DB rows.
-    taken = [load_seed(_seed_path(s)).seed_id for s in seeds]
-    taken = [s for s in taken if (args.out / s).exists()]
+    loaded = [load_seed(_seed_path(s)) for s in seeds]
+    taken = [s.seed_id for s in loaded if (args.out / s.seed_id).exists()]
     if taken:
         ap.error(f"already built into {args.out}: {', '.join(taken)}; use a fresh --out")
+    # library_reach is decisive unless the probe catalogue excepts the seed, so a
+    # seed that does not say where to look would have every affected run rejected.
+    unmeasurable = [f"{s.seed_id} (set {', '.join(missing)}, or list it under "
+                    "`exceptions: library_reach:` in resources/probes.yaml)"
+                    for s in loaded if (missing := library_reach_missing(s))]
+    if unmeasurable:
+        ap.error("cannot measure library reach for: " + "; ".join(unmeasurable))
 
     # One shared SQLite index for the whole run: seeds/runs/programs/verdicts/
     # samples land in <out>/vexds.db; each program's code and sample.json live

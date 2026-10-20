@@ -259,7 +259,7 @@ def render_prompt(raw_input):
 
 
 def test_cnp_guards_the_import_and_the_call():
-    out, n = _apply_component_absent(BANKS_WRAPPER, _loc("Prompt", "banks"))
+    out, n = _apply_component_absent(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
     assert n == 1
     assert "try:" in out
     assert "except ImportError:" in out
@@ -271,7 +271,7 @@ def test_cnp_guards_the_import_and_the_call():
 def test_cnp_mutant_is_importable_with_the_component_absent():
     """The whole point: the module must LOAD when L is missing, rather than dying
     on ImportError and being admitted because it crashed."""
-    out, _ = _apply_component_absent(BANKS_WRAPPER, _loc("Prompt", "banks"))
+    out, _ = _apply_component_absent(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
     ns: dict = {}
     exec(compile(out, "<cnp>", "exec"), ns)      # `banks` is not installed here
     assert ns["Prompt"] is None
@@ -296,7 +296,7 @@ def test_cnp_binds_assigned_names_on_the_absent_path():
     """Regression: an UnboundLocalError here would be swallowed by the app's
     `except Exception` and the sample admitted as runnable -- the exact
     crash-admitted defect this justification is supposed to avoid."""
-    out, _ = _apply_component_absent(ASSIGNING_WRAPPER, _loc("Prompt", "banks"))
+    out, _ = _apply_component_absent(ASSIGNING_WRAPPER, _loc("banks.Prompt", "banks"))
     assert "else:" in out
     assert "rendered = None" in out
     ns: dict = {}
@@ -311,7 +311,7 @@ def test_cnp_tuple_assignment_binds_every_target():
         "    a, b = Prompt(x).pair()\n"
         "    return a, b\n"
     )
-    out, _ = _apply_component_absent(src, _loc("Prompt", "banks"))
+    out, _ = _apply_component_absent(src, _loc("banks.Prompt", "banks"))
     ns: dict = {}
     exec(compile(out, "<cnp>", "exec"), ns)
     assert ns["f"]("t") == (None, None)
@@ -319,7 +319,7 @@ def test_cnp_tuple_assignment_binds_every_target():
 
 def test_cnp_refuses_when_the_import_is_absent():
     with pytest.raises(ValueError, match="no import of"):
-        _apply_component_absent(YAML_WRAPPER, _loc("Prompt", "banks"))
+        _apply_component_absent(YAML_WRAPPER, _loc("banks.Prompt", "banks"))
 
 
 # --------------------------------------------------------------------------
@@ -338,14 +338,14 @@ def _cnp_vspec(source, manifest):
 
 
 def test_vspec_accepts_a_complete_cnp_mutant():
-    src, _ = _apply_component_absent(BANKS_WRAPPER, _loc("Prompt", "banks"))
+    src, _ = _apply_component_absent(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
     assert _cnp_vspec(src, drop_from_manifest(MANIFEST, "banks")).ok
 
 
 def test_vspec_rejects_a_guarded_source_whose_manifest_still_pins_l():
     """Half the mutation is not the claim: CISA's component_not_present is about
     the manifest."""
-    src, _ = _apply_component_absent(BANKS_WRAPPER, _loc("Prompt", "banks"))
+    src, _ = _apply_component_absent(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
     r = _cnp_vspec(src, MANIFEST)
     assert not r.ok
     assert "manifest still declares" in r.detail
@@ -382,17 +382,13 @@ def _seed(tmp_path, category, cwe, fq_call, module, purl, transitive=False):
                 "safe_alternatives": [], "transitive": transitive,
                 "reach_via": ["svc.entry"] if transitive else [],
             },
-            "exploit": {"kind": "os_command_injection",
-                        "expected_effect": "arbitrary_command_execution",
-                        "canonical_payload": "x"},
         },
-        "synth": {"prompt_template": "x", "expected_entrypoint": "python app.py",
+        "synth": {"expected_entrypoint": "python app.py",
                   "expected_port": 8000,
                   "poc": {"method": "POST", "path": "/", "content_type": "application/json"}},
         "verification": {
             "v_dyn": {"location_filename_substring": "app.py",
-                      "location_function_name": "do_POST",
-                      "side_effect_path": "/tmp/x"},
+                      "location_function_name": "do_POST"},
             "v_stat": {"bandit_rule": "B602"},
             "v_spec": {"affected_must_contain_call_to": fq_call},
         },
@@ -416,7 +412,7 @@ def test_apply_mutation_end_to_end_imae(tmp_path):
 
 
 def test_apply_mutation_end_to_end_cnp_emits_both_halves(tmp_path, retired_forms_built):
-    seed = _seed(tmp_path, "taint_style", "CWE-94", "Prompt", "banks",
+    seed = _seed(tmp_path, "taint_style", "CWE-94", "banks.Prompt", "banks",
                  "pkg:pypi/banks")
     spec = MutationSpec(id="cnp_drop_banks", description="drop banks",
                         target_justification=VexJustification.component_not_present)
@@ -427,7 +423,7 @@ def test_apply_mutation_end_to_end_cnp_emits_both_halves(tmp_path, retired_forms
 
 
 def test_cnp_without_a_manifest_refuses_rather_than_half_mutating(tmp_path, retired_forms_built):
-    seed = _seed(tmp_path, "taint_style", "CWE-94", "Prompt", "banks",
+    seed = _seed(tmp_path, "taint_style", "CWE-94", "banks.Prompt", "banks",
                  "pkg:pypi/banks")
     spec = MutationSpec(id="cnp_drop_banks", description="drop banks",
                         target_justification=VexJustification.component_not_present)
@@ -436,7 +432,7 @@ def test_cnp_without_a_manifest_refuses_rather_than_half_mutating(tmp_path, reti
 
 
 def test_cnp_transitive_carries_wrapper_and_manifest(tmp_path, retired_forms_built):
-    seed = _seed(tmp_path, "taint_style", "CWE-94", "Prompt", "banks",
+    seed = _seed(tmp_path, "taint_style", "CWE-94", "banks.Prompt", "banks",
                  "pkg:pypi/banks", transitive=True)
     spec = MutationSpec(id="cnp_drop_banks", description="drop banks",
                         target_justification=VexJustification.component_not_present)

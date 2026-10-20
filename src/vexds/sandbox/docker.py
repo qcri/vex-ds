@@ -8,8 +8,8 @@ code path with no drift.
 
 Why this eliminates the run4 bug class *by construction*:
 
-  * the exploit canary (side_effect_path, e.g. /tmp/vexds_pwned) is written to a
-    per-container tmpfs -- invisible to the host and to every other container, so
+  * the exploit's effect (a file in the watched directory, the SSRF canary's
+    marker) is written to a per-container tmpfs -- invisible to the host and to every other container, so
     cross-sample contamination is impossible (no shared-canary window);
   * the fixed verification port lives in the container's own network namespace,
     so there is no EADDRINUSE / TIME_WAIT and containers can run in parallel;
@@ -311,8 +311,10 @@ def run_verify_container(
     network: str = "none",
     memory: str = "2g",
     tmpfs_size: str = "128m",
+    driver: str = "run_harness.py",
 ) -> dict:
-    """Run run_harness.py inside a fresh container over the staged candidate.
+    """Run run_harness.py (or another staged `driver`, e.g. the fixed run's)
+    inside a fresh container over the staged candidate.
 
     `staging_dir` holds app.py / poc.py / seed.json / harness.json /
     run_harness.py (written by verify._verify_docker). It is bind-mounted
@@ -331,7 +333,7 @@ def run_verify_container(
         "--env", "HOME=/tmp",
         "--env", "PYTHONDONTWRITEBYTECODE=1",
         "-v", f"{staging_dir}:/app", "-w", "/app",
-        image, "python", "run_harness.py",
+        image, "python", driver,
     ]
     try:
         run = subprocess.run(cmd, capture_output=True, text=True, timeout=run_timeout_s)

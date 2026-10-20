@@ -69,6 +69,19 @@ def test_a_reused_app_is_llm_written_code_not_a_fixture():
 def test_the_poc_section_describes_the_script():
     poc = _sample(GENERATED).poc
     assert poc["kind"] == "script" and poc["payload_uri"]
+    # F2: the role and transport are recorded, not only inside a probe's detail
+    assert (poc["role"], poc["transport"]) == ("client", "http")
+
+
+def test_a_builder_sample_records_its_role_and_transport():
+    import yaml
+    from vexds.spec.models import Seed
+    stdin = Seed.model_validate(yaml.safe_load((Path(__file__).resolve().parents[2] / "tests"
+        / "fixtures" / "seeds" / "pyyaml_cli_stdin_cve_2020_14343.yaml").read_text()))
+    s = make_sample(seed=stdin, sample_id=fresh_sample_id(), program_source="x = 1\n",
+                    poc_py="print(1)\n", status=VexStatus.affected, justification=None,
+                    breakdown=_breakdown(), synth=GENERATED)
+    assert (s.poc["role"], s.poc["transport"]) == ("builder", "stdin")
 
 
 def test_a_program_with_no_script_has_no_poc_section():

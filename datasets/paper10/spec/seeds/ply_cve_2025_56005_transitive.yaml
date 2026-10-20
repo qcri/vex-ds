@@ -21,12 +21,6 @@ cve:
     - grammar_service.load_grammar
     - grammar_service.healthcheck
     transitive: true
-  exploit:
-    kind: deserialization_rce
-    expected_effect: arbitrary_code_execution
-    canonical_payload: '{"name": "evil_table.pkl", "data_b64": ""}
-
-      '
 synth:
   sink_recipe: |
     import ply.lex as lex, ply.yacc as yacc
@@ -59,7 +53,6 @@ verification:
     witness: filesystem
     library_reach_file: ply
     library_reach_function: yacc
-    require_library_reach: true
   v_stat:
     engine: codeql
     bandit_rule: B301

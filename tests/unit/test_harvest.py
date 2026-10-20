@@ -136,7 +136,7 @@ def test_legacy_draft_validates_and_flags_every_harvested_value(offline):
     assert d["cve"]["disclosed"] == "2099-01-05"
     assert "fq_call: demolib.load_config  # NEEDS_HUMAN: AUTO-FILLED(harvest)" in text
     assert "head = the module, guessed from the package (not resolved)" in text
-    assert "prompt_template: 'TODO: synth prompt'  # NEEDS_HUMAN" in text
+    assert "prompt_template" not in text and "canonical_payload" not in text
     assert flags == text.count("  # NEEDS_HUMAN:")         # one per flagged line, header excluded
     assert validate_main([str(path)]) == 0
 
@@ -163,14 +163,53 @@ def test_v2_draft_is_valid_but_not_buildable(offline):
     assert validate_main([str(offline / "v2"), "--buildable"]) == 1
 
 
-def test_v2_rejects_a_category_the_cwes_do_not_give(offline):
+def _v2_with(offline, edit_seed=None, edit_mutation=None):
     h = harvest(CVE, use_cache=False)
     seed_dir, _ = emit_v2.write(h, offline / "v2")
-    seed = yaml.safe_load((seed_dir / "seed.yaml").read_text())
-    seed["advisory"]["cwe"] = ["CWE-20"]                        # generic: maps to no class
-    (seed_dir / "seed.yaml").write_text(yaml.safe_dump(seed))
-    res = emit_v2.check(seed_dir)
-    assert not res["valid"] and "no single category" in res["errors"][0]
+    for name, edit in (("seed", edit_seed), ("mutation", edit_mutation)):
+        if edit:
+            doc = yaml.safe_load((seed_dir / f"{name}.yaml").read_text())
+            edit(doc)
+            (seed_dir / f"{name}.yaml").write_text(yaml.safe_dump(doc))
+    return seed_dir, emit_v2.check(seed_dir)
+
+
+def test_v2_takes_the_mutation_profile_from_the_cwes(offline):
+    seed_dir, res = _v2_with(offline)
+    assert "category" not in (seed_dir / "seed.yaml").read_text().split("provenance")[0]
+    b = SeedBundle.load(seed_dir)
+    assert b.seed.mutation_profile is None and b.seed.profile == "unsafe_parser"     # CWE-502
+    assert b.justifications == ["vulnerable_code_not_in_execute_path",
+                                "vulnerable_code_cannot_be_controlled_by_adversary"]   # built forms (#41)
+    assert res["blockers"] == []
+
+
+def test_v2_with_an_undecided_profile_is_valid_but_not_buildable(offline):
+    def generic(d):
+        d["advisory"]["cwe"] = ["CWE-20"]                        # generic: decides no profile
+    seed_dir, res = _v2_with(offline, generic)
+    assert res["valid"] and not res["buildable"]
+    assert any("mutation profile undecided" in b for b in res["blockers"])
+    assert SeedBundle.load(seed_dir).justifications == []
+
+    def chosen(d):
+        d["advisory"]["cwe"] = ["CWE-20"]
+        d["mutation_profile"] = "unsafe_parser"                  # a person decides
+    _, res = _v2_with(offline, chosen)
+    assert res["valid"] and res["blockers"] == []
+
+
+@pytest.mark.parametrize("edit_seed, edit_mutation, message", [
+    (lambda d: d.update(mutation_profile="sanitizable_input"), None, "give 'unsafe_parser': leave it out"),
+    (lambda d: d.update(mutation_profile="nope"), None, "is not one of"),
+    (lambda d: d.update(category="deserialization"), None, "predates the alignment"),
+    (None, lambda d: d.update(justifications=["vulnerable_code_not_present"]), "no built form for"),
+    (lambda d: d["advisory"].update(cwe=["CWE-20"]),
+     lambda d: d.update(justifications=["vulnerable_code_not_in_execute_path"]), "set seed.mutation_profile"),
+])
+def test_v2_profile_errors(offline, edit_seed, edit_mutation, message):
+    _, res = _v2_with(offline, edit_seed, edit_mutation)
+    assert not res["valid"] and any(message in e for e in res["errors"]), res["errors"]
 
 
 def test_unknown_advisory_is_not_buildable(monkeypatch, tmp_path):
@@ -774,6 +813,27 @@ def test_a_ghsa_whose_cve_alias_is_rejected_is_excluded(offline, monkeypatch):
     m = sources.aggregate(GHSA, use_cache=False)
     assert m.state == "" and m.alias_states == {CVE: "REJECTED"}
     assert m.excluded_reason == f"CVE alias {CVE} is REJECTED"
+
+
+@pytest.mark.parametrize("where", ["cve.org", "nvd"])
+def test_a_cve_tagged_disputed_is_excluded(offline, monkeypatch, where):
+    # CVE-2025-56005 (ply) is disputed only by a tag; its description has no
+    # "** DISPUTED" prefix.
+    import copy
+    responses = copy.deepcopy(RESPONSES)
+    if where == "cve.org":
+        rec = responses.setdefault(sources.CVE_STATE.format(cve=CVE), {"cveMetadata": {"state": "PUBLISHED"}})
+        rec.setdefault("containers", {}).setdefault("cna", {})["tags"] = ["disputed"]
+    else:
+        vuln = responses[sources.NVD.format(cve=CVE)]["vulnerabilities"][0]["cve"]
+        vuln["cveTags"] = [{"sourceIdentifier": "cve@mitre.org", "tags": ["disputed"]}]
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: responses.get(url))
+    m = sources.aggregate(CVE, use_cache=False)
+    assert m.disputed_by == [where] and "** DISPUTED" not in m.merged_text.upper()
+    assert m.excluded_reason == f"CVE tagged disputed by {where}"
+    h = harvest(CVE, use_cache=False)
+    seed_dir, res = emit_v2.write(h, offline / "v2")
+    assert SeedBundle.load(seed_dir).seed.advisory.disputed and not res["buildable"]
 
 
 @pytest.mark.parametrize("bad", ["../../x", "CVE-2099-1/../../etc", "GHSA-xxxx", "cve 2099 1", ""])

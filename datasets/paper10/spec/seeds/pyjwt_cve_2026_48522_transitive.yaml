@@ -13,19 +13,13 @@ cve:
   advisory_uri: https://pyjwt.readthedocs.io/en/stable/usage.html#retrieve-rsa-signing-keys-from-a-jwks-endpoint
   location:
     module: jwt
-    symbol: PyJWKClient
-    fq_call: PyJWKClient
+    symbol: jwt.PyJWKClient
+    fq_call: jwt.PyJWKClient
     safe_alternatives:
     - urllib.parse.urlparse
     reach_via:
     - token_verifier.verify_token
     transitive: true
-  exploit:
-    kind: server_side_request_forgery
-    expected_effect: reach_internal_service
-    canonical_payload: 'http://127.0.0.1:9302/pwn
-
-      '
 synth:
   sink_recipe: |
     from jwt import PyJWKClient
@@ -50,12 +44,11 @@ verification:
     canary_port: 9302
     library_reach_file: jwt
     library_reach_function: fetch_data
-    require_library_reach: true
   v_stat:
     engine: codeql
     bandit_rule: B310
   v_spec:
-    affected_must_contain_call_to: PyJWKClient
+    affected_must_contain_call_to: jwt.PyJWKClient
 mutations:
 - id: vcnp_parse_not_fetch
   target_justification: vulnerable_code_not_present

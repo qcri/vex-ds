@@ -37,6 +37,25 @@ def test_the_example_agrees_with_the_paper_seed():
     assert b.verification.v_stat.engine == paper["verification"]["v_stat"]["engine"]
 
 
+def test_v2_has_no_reach_flag_and_a_missing_reach_function_is_not_buildable(tmp_path):
+    """#12 (2026-10-14): the probe catalogue decides whether library_reach counts,
+    so v2 refuses the old flag; a seed without the function loads but is a draft,
+    and `unverified` names the field."""
+    import shutil
+    from vexds.spec.v2 import VerificationFile
+    doc = yaml.safe_load((EXAMPLE / "verification.yaml").read_text())
+    with pytest.raises(ValidationError, match="require_library_reach"):
+        VerificationFile.model_validate({**doc, "v_dyn": {**doc["v_dyn"], "require_library_reach": True}})
+    draft = tmp_path / EXAMPLE.name
+    shutil.copytree(EXAMPLE, draft)
+    doc["v_dyn"].pop("library_reach_function")
+    doc["unverified"] = ["v_dyn.library_reach_function"]
+    (draft / "verification.yaml").write_text(yaml.safe_dump(doc))
+    b = SeedBundle.load(draft)
+    assert not b.buildable and b.unverified == ["verification.v_dyn.library_reach_function"]
+    assert validate_main([str(draft), "--buildable"]) == 1
+
+
 def _seed(**sink):
     doc = yaml.safe_load((EXAMPLE / "seed.yaml").read_text())
     doc["sink"].update(sink)
@@ -71,7 +90,7 @@ KNOWN_GAPS = {
 MUST_MATCH = [
     ("seed", "library.purl"), ("seed", "library.affected_version"), ("seed", "advisory.id"),
     ("seed", "advisory.cwe"), ("seed", "advisory.disclosed"), ("seed", "advisory.disclosed_by"),
-    ("seed", "category"), ("synth", "transitive"), ("synth", "consumer"),
+    ("seed", "mutation_profile"), ("synth", "transitive"), ("synth", "consumer"),
     ("synth", "app.launch.transport"), ("verification", "v_dyn.witness"),
 ]
 
