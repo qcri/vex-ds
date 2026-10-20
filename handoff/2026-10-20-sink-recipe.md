@@ -25,15 +25,20 @@ class method, re-implemented call, error before and after the sink, reach functi
 the source probe, the retry loop with a stub model, both writers end to end into
 `verified_recipe()`. Offline 1234 passed.
 
+Live runs (`wiki/raw/2026-10-20-sink-recipe-live/`): run 1 found two parser bugs (a code block
+before the JSON; the harmless INPUT as plain text), fixed in `3b997a1`; run 2 found the model
+guessing import paths, fixed in `a43ffa0` (the sink's import line and its module's imports in the
+prompt). Run 3 (prompt v3): utcp-cli and monai both verified on attempt 1. 27 recipe tests,
+offline 1242 passed.
+
 ## Next steps
-1. `make test-slow` on fresh images; re-harvest the 10 paper CVEs main vs branch without
-   `--recipe` (nothing may change).
-2. A live run (needs the judge key): `vexds seed recipe` on Jawed's re-keyed utcp-cli
-   (`CliCommunicationProtocol.call_tool`) and monai (`pickle_operations`) seeds from
-   `claude/mutation-transforms`; hand him the recipes for his rebuilds (#54).
-3. PR, after Cathrine's OK on the live results.
+1. `make test-slow` on fresh images (after `a43ffa0`).
+2. PR (draft to Cathrine first); #54 comment for Jawed with both recipes for his rebuilds.
 
 ## Gotchas / do not repeat
+- The model is the judge's (`VEXDS_RECON_MODEL`); the run needs the main checkout's `.env` in the
+  environment (`set -a; . <repo>/.env; set +a`), since `judge._load_env` reads `.env` at the code's
+  repo root and a worktree has none.
 - Clash check before each step: `spec/v2.py` is also on `claude/v2-mutation-forms`, `test_harvest.py`
   on `claude/mutation-transforms` (both Jawed's, 2026-10-20).
 

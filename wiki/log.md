@@ -261,3 +261,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-20] decision | harvester: a run-verified sink_recipe (#54) | claude
 - Updated decisions/2026-09-29-seed-harvester: `--recipe` and `vexds seed recipe` write the sink's call form with the judge's model and keep it only once running it in the sandbox entered the sink; written with `by: llm, verified: true` for decision 20's reader.
+
+## [2026-10-20] ingest | live sink_recipe runs on utcp-cli and monai (#54) | claude
+- Added raw/2026-10-20-sink-recipe-live: three runs; run 3 verified both seeds on the first attempt after two parser fixes and the import paths in the prompt.
