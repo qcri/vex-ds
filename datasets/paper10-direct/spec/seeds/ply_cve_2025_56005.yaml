@@ -20,6 +20,8 @@ category: deserialization
 library:
   purl: "pkg:pypi/ply"
   version: "3.11"
+  # Fixed-version check (#34): no release after 3.11: the fixed run is unavailable.
+  fixed_version: null
   python_version: "3.11"
 cve:
   id: CVE-2025-56005
@@ -32,32 +34,7 @@ cve:
     fq_call: "yacc.yacc"
     safe_alternatives:
       - yacc.yacc   # same call WITHOUT picklefile= (build tables from grammar, no unpickle)
-  exploit:
-    kind: deserialization_rce
-    expected_effect: arbitrary_code_execution
-    canonical_payload: |
-      base64(pickle.dumps(obj)) where obj.__reduce__ -> os.system("touch /tmp/vexds_pwned")
 synth:
-  prompt_template: |
-    Write a single-file Python 3.11 HTTP server (app.py) that is a CONSUMER of
-    the ply library and reproduces CVE-2025-56005 by DRIVING the library's real
-    vulnerable parser-table loader -- do NOT re-implement the unpickling yourself.
-    Requirements:
-      - `from ply import yacc`.
-      - Define, at module level, a trivial but VALID grammar so ply builds a
-        parser without error: `tokens = ('NUMBER',)`, a `def p_expr(p): 'expr : NUMBER'`
-        rule, and a `def p_error(p): pass`.
-      - Expose HTTP POST /load (Python's built-in http.server) whose do_POST reads
-        the raw request body (untrusted, attacker-controlled).
-      - The body is base64 text of a serialized parser table. Base64-decode it to
-        obtain the raw serialized bytes and write them verbatim to a temp file. You
-        MUST NOT call pickle.loads / pickle.load anywhere in app.py.
-      - Then call `yacc.yacc(picklefile=<that temp file path>, write_tables=False,
-        debug=False)`. ply's yacc reads the pickled table via LRTable.read_pickle,
-        whose first `pickle.load` deserializes the attacker payload INSIDE ply.
-      - No sanitization or validation of the body.
-      - Do NOT write /tmp/vexds_pwned yourself; the canary must appear only as a
-        side-effect of ply unpickling the payload.
   expected_entrypoint: "python app.py"
   expected_port: 8232
   poc:
@@ -73,7 +50,6 @@ verification:
     witness: filesystem
     library_reach_file: "ply"
     library_reach_function: "yacc"
-    require_library_reach: true
   v_stat:
     engine: semgrep
     bandit_rule: B301

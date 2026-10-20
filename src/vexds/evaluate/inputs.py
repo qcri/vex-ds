@@ -49,7 +49,7 @@ from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
 from vexds.store import progstore  # noqa: E402
-from vexds.spec.models import Seed  # noqa: E402
+from vexds.spec.models import load_stored_seed  # noqa: E402
 from vexds.evaluate.generators.nat import layout  # noqa: E402
 
 # Our consumer apps are Python; feed the .py + pinned deps (mirrors poc-toy's
@@ -127,7 +127,7 @@ def stage_program(sample: dict, dataset: Path) -> tuple[Path, str]:
             staged_any = True
     if not staged_any or not (stage / "app.py").exists():
         raise SystemExit(f"{sid}: staged nothing usable from {src} (no app.py?)")
-    seed = Seed.model_validate_json(progstore.seed_file_for(pdir).read_text())
+    seed = load_stored_seed(progstore.seed_file_for(pdir).read_text())
     req_name, req_text = progstore.program_requirements(pdir, seed)
     (stage / req_name).write_text(req_text)
 

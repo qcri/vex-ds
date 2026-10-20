@@ -66,6 +66,7 @@ def _verify_docker(
     expect_affected: bool,
     justification: VexJustification | None,
     baseline: bool = False,
+    parent_output: str | None = None,
 ) -> VerdictBreakdown:
     """Docker backend: stage the candidate and run the *whole* oracle inside a
     throwaway per-CVE container via run_harness.py (the exact driver replay.py
@@ -91,6 +92,7 @@ def _verify_docker(
         expect_affected=expect_affected,
         justification=None if expect_affected else justification,
         baseline=baseline,
+        parent_output=parent_output,
     )
     (wd / "harness.json").write_text(json.dumps(harness, indent=2))
 
@@ -194,13 +196,15 @@ def verify(
     expect_affected: bool,
     justification: VexJustification | None = None,
     baseline: bool = False,
+    parent_output: str | None = None,
 ) -> VerdictBreakdown:
     """Run V_spec, V_stat, V_dyn and return the conjunction.
 
-    `baseline=True` is for ADMITTING a candidate affected program: V_dyn then also
-    fires the PoC once with `--benign` and records whether the effect appeared (the
-    `benign_baseline` reading, recorded-only unless its role is changed). Leave it
-    off for mutants and obfuscations.
+    `baseline=True` adds the benign run (V_dyn fires the PoC once more with
+    `--benign`; probes `benign_no_effect`, `benign_handled`, `benign_answer`):
+    for an affected parent being admitted, and for a not_affected mutant, with
+    `parent_output` = the parent's answer to the same benign input. Leave it off
+    for obfuscations, which preserve a parent that was already checked.
 
     `justification` parameterizes V_spec (and V_stat's expected polarity)
     when the proposed label is not_affected; it is ignored when
@@ -214,7 +218,7 @@ def verify(
         return _verify_docker(
             sandbox, seed, source,
             expect_affected=expect_affected, justification=justification,
-            baseline=baseline,
+            baseline=baseline, parent_output=parent_output,
         )
     src_path = sandbox.workdir / "app.py"
     src_path.write_text(source)
@@ -267,8 +271,119 @@ def verify(
         cwe=seed.cve.cwe,
     )
     dyn_res = v_dyn_baselined(
-        sandbox, seed, expect_reached=expect_affected, baseline=baseline)
+        sandbox, seed, expect_reached=expect_affected, baseline=baseline,
+        parent_output=parent_output)
     return VerdictBreakdown(
         v_spec=spec_res, v_stat=stat_res, v_dyn=dyn_res,
         v_stat_required=(seed.verification.v_stat.mode == "hard"),
     )
+
+
+# --------------------------------------------------------------------------
+# The fixed run (#34): the same app and PoC, the library at its fixed version
+# --------------------------------------------------------------------------
+
+#: In-container driver for the fixed run: V_dyn only (V_spec and V_stat read the
+#: code, which does not change with the library version), with the fixed run's
+#: probe as a follow-up, printed as one JSON line.
+FIXED_DRIVER_FILE = "run_fixed.py"
+FIXED_DRIVER = '''\
+"""Auto-generated in-container driver for the fixed run. Do not edit by hand."""
+import json
+from pathlib import Path
+
+from vexds.sandbox import Sandbox
+from vexds.spec.models import Seed
+from vexds.verify.dyn import v_dyn
+from vexds.verify.probes import FIXED_PROBE, fixed_probes_for
+
+seed = Seed.model_validate_json(Path("seed.json").read_text())
+sandbox = Sandbox(library_purl=seed.library.purl, library_version=seed.library.version,
+                  venv_dir=Path("/usr/local"), workdir=Path("/app"))
+run = v_dyn(sandbox, seed, expect_reached=True, followup=fixed_probes_for())
+print(json.dumps({"fixed": run.probe(FIXED_PROBE).to_dict(), "detail": run.detail[:400]}))
+'''
+
+
+def _fixed_seed(seed: Seed, fixed: str) -> Seed:
+    """The seed as the fixed image installs it: the library at `fixed`, and for a
+    staged app closure, the library pin flipped to it (installed after the lock)."""
+    library = seed.library.model_copy(update={"version": fixed})
+    update: dict = {"library": library}
+    if seed.app is not None:
+        pin = f"{_purl_project(seed.library.purl)}=={fixed}"
+        update["app"] = seed.app.model_copy(update={"library_pin": pin})
+    return seed.model_copy(update=update)
+
+
+def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
+    """Fire the parent's PoC at the same app with the library at
+    `seed.library.fixed_version`, in a second container, and read `fixed_no_effect`.
+
+    Unmeasured (recorded as unavailable, never a rejection) when there is no fixed
+    version, the sandbox is not Docker, the fixed image does not build, or the
+    container gives no reading. The run uses a copy of the workdir, so the parent's
+    own captures are untouched.
+    """
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    from vexds.sandbox import docker as dockersandbox
+    from vexds.verify.probes import fixed_probes_for
+
+    probe = fixed_probes_for()[0]
+
+    def unavailable(reason: str, **evidence) -> ProbeResult:
+        return probe.result(False, measured=False, reason=reason, **evidence)
+
+    fixed = seed.library.fixed_version
+    if not fixed:
+        return unavailable("no fixed version")
+    if getattr(sandbox, "backend", "host") != "docker":
+        return unavailable("the fixed run needs the docker backend")
+    fseed = _fixed_seed(seed, fixed)
+    try:
+        if fseed.app is not None:
+            image = dockersandbox.ensure_app_image(
+                fseed.app, python_version=seed.library.python_version)
+        else:
+            image = dockersandbox.ensure_cve_image(
+                seed.library.purl, fixed, extra_reqs=seed.library.extra_reqs,
+                python_version=seed.library.python_version)
+    except Exception as exc:  # noqa: BLE001 - a failed build is "unavailable", not a crash
+        return unavailable(f"the fixed image did not build: {type(exc).__name__}",
+                           fixed_version=fixed)
+
+    wd = Path(tempfile.mkdtemp(prefix="vexds-fixed-"))
+    try:
+        shutil.copytree(sandbox.workdir, wd, dirs_exist_ok=True)
+        (wd / "seed.json").write_text(fseed.model_dump_json())
+        (wd / FIXED_DRIVER_FILE).write_text(FIXED_DRIVER)
+        out = dockersandbox.run_verify_container(
+            image, wd, driver=FIXED_DRIVER_FILE,
+            run_timeout_s=seed.verification.v_dyn.timeout_seconds + 60)
+    finally:
+        shutil.rmtree(wd, ignore_errors=True)
+    if "fixed" not in out:
+        return unavailable("the fixed run gave no reading", fixed_version=fixed,
+                           error=str(out.get("docker_error") or "")[:200],
+                           stderr=str(out.get("stderr") or "")[-300:])
+    reading = ProbeResult.from_dict(out["fixed"])
+    reading.evidence["fixed_version"] = fixed
+    return reading
+
+
+def apply_fixed_reading(verdict: VerdictBreakdown, reading: ProbeResult) -> bool:
+    """Append the fixed run's reading to an admitted parent's verdict. A measured
+    failure (the effect fired on the fixed version) rejects it; returns whether
+    the parent is still admitted."""
+    verdict.v_dyn.probes.append(reading)
+    state = "?" if not reading.measured else reading.triggered
+    verdict.v_dyn.detail += f"; fixed run: {reading.name}={state}({reading.role})"
+    if reading.measured and not reading.triggered:
+        verdict.v_dyn.ok = False
+        verdict.v_dyn.detail += (
+            f"; REJECTED: the effect also fires with the library at "
+            f"{reading.evidence.get('fixed_version')}, so the sample does not test its CVE")
+    return verdict.admitted

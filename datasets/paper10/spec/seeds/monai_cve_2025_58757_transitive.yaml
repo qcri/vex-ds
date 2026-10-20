@@ -13,20 +13,13 @@ cve:
   advisory_uri: https://nvd.nist.gov/vuln/detail/CVE-2025-58757
   location:
     module: monai.auto3dseg.utils
-    symbol: algo_from_pickle
-    fq_call: algo_from_pickle
+    symbol: utils.algo_from_pickle
+    fq_call: utils.algo_from_pickle
     safe_alternatives:
     - json.load
     reach_via:
     - algo_loader.load_algo
     transitive: true
-  exploit:
-    kind: deserialization_rce
-    expected_effect: arbitrary_code_execution
-    canonical_payload: 'base64(pickle.dumps(obj)) where obj.__reduce__ -> os.system("touch
-      /tmp/vexds_pwned")
-
-      '
 synth:
   sink_recipe: |
     from monai.auto3dseg.utils import algo_from_pickle
@@ -50,7 +43,6 @@ verification:
     witness: filesystem
     library_reach_file: monai
     library_reach_function: algo_from_pickle
-    require_library_reach: true
   v_stat:
     engine: codeql
     bandit_rule: B301
@@ -59,7 +51,7 @@ verification:
     # V_spec ∧ V_dyn (the real algo_from_pickle executes; side-effect witnessed).
     mode: advisory
   v_spec:
-    affected_must_contain_call_to: algo_from_pickle
+    affected_must_contain_call_to: utils.algo_from_pickle
 mutations:
 - id: vcnp_remove_algo_from_pickle
   target_justification: vulnerable_code_not_present

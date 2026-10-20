@@ -136,7 +136,7 @@ def test_legacy_draft_validates_and_flags_every_harvested_value(offline):
     assert d["cve"]["disclosed"] == "2099-01-05"
     assert "fq_call: demolib.load_config  # NEEDS_HUMAN: AUTO-FILLED(harvest)" in text
     assert "head = the module, guessed from the package (not resolved)" in text
-    assert "prompt_template: 'TODO: synth prompt'  # NEEDS_HUMAN" in text
+    assert "prompt_template" not in text and "canonical_payload" not in text
     assert flags == text.count("  # NEEDS_HUMAN:")         # one per flagged line, header excluded
     assert validate_main([str(path)]) == 0
 

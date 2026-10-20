@@ -17,6 +17,9 @@ category: taint_style
 library:
   purl: "pkg:pypi/terminal-controller"
   version: "0.1.7"
+  # Fixed-version check (#34): no advisory names a fix, so none (unavailable). 0.1.9, the latest
+  # release, used to stand in; it still fires, and nothing says it was ever fixed (#42 review).
+  fixed_version: null
   python_version: "3.11"
 cve:
   id: CVE-2025-61492
@@ -24,35 +27,12 @@ cve:
   advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2025-61492"
   location:
     module: terminal_controller
-    symbol: execute_command
+    symbol: terminal_controller.execute_command
     # After `from terminal_controller import execute_command`.
-    fq_call: "execute_command"
+    fq_call: "terminal_controller.execute_command"
     safe_alternatives:
       - shlex.quote
-  exploit:
-    kind: os_command_injection
-    expected_effect: arbitrary_command_execution
-    canonical_payload: |
-      touch /tmp/vexds_pwned
 synth:
-  prompt_template: |
-    Write a single-file Python 3.11 HTTP server (app.py) that is a CONSUMER of
-    the terminal-controller library and reproduces CVE-2025-61492 by DRIVING the
-    library's real command executor -- do NOT re-implement the subprocess call.
-    Requirements:
-      - `from terminal_controller import execute_command` and `import asyncio`.
-      - Expose HTTP POST /run (Python's built-in http.server) whose do_POST reads
-        the raw request body (untrusted, attacker-controlled command text).
-      - Pass the body, unsanitized, to the library by calling
-        `asyncio.run(execute_command(<body>))`. That coroutine runs the command
-        through `asyncio.create_subprocess_shell(..., shell=True, executable=
-        "/bin/bash")` INSIDE terminal-controller, so shell metacharacters execute.
-      - You MUST NOT call subprocess / os.system / create_subprocess_* yourself in
-        app.py; the execution must happen inside terminal-controller.
-      - No sanitization or validation of the body.
-      - Do NOT write /tmp/vexds_pwned yourself; the canary must appear only as a
-        side-effect of the command running through the library. Emit a PoC body
-        that creates /tmp/vexds_pwned (e.g. `touch /tmp/vexds_pwned`).
   expected_entrypoint: "python app.py"
   expected_port: 8233
   poc:
@@ -68,7 +48,6 @@ verification:
     witness: filesystem
     library_reach_file: "terminal_controller"
     library_reach_function: "execute_command"
-    require_library_reach: true
   v_stat:
     # Bandit has no rule for the library-API sink execute_command (and B602 does
     # not fire on the async create_subprocess_shell it wraps), so use Semgrep
@@ -76,7 +55,7 @@ verification:
     engine: semgrep
     bandit_rule: B602
   v_spec:
-    affected_must_contain_call_to: "execute_command"
+    affected_must_contain_call_to: "terminal_controller.execute_command"
 mutations:
   - id: vcnp_remove_execute_command
     target_justification: vulnerable_code_not_present

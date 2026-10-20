@@ -113,21 +113,22 @@ def test_check_without_prepare_is_unmeasured(tmp_path):
 # --------------------------------------------------------------------------
 
 
-def test_filesystem_seeds_require_the_region_and_record_the_marker():
+def test_filesystem_seeds_require_the_region_and_fs_marker_is_retired():
+    """P5 of the alignment review: fs_marker read the seed's old named file,
+    which new PoCs are never told about, so it carried no information."""
     seen = 0
     for path, seed in _seeds():
         if seed.verification.v_dyn.witness != "filesystem":
             continue
         roles = {p.name: p.role for p in probes_for(seed)}
         assert roles.get("fs_region") == ROLE_REQUIRED, path.name
-        assert roles.get("fs_marker") == ROLE_SUPPORTING, path.name
+        assert "fs_marker" not in roles, path.name
         seen += 1
     assert seen >= 18
+    assert "fs_marker" not in load_catalogue()["probes"]
 
 
-def test_ssrf_seeds_are_unchanged():
-    """The canary writes the old marker path itself, so fs_marker must NOT sit
-    beside it: its prepare/check would clear the file the canary probe reads."""
+def test_ssrf_seeds_have_only_the_canary_witness():
     seen = 0
     for path, seed in _seeds():
         if seed.verification.v_dyn.witness != "ssrf_canary":
@@ -162,11 +163,14 @@ def test_the_effect_line_names_the_target():
         if spec.witness == "filesystem":
             assert "/tmp/vexds_watch/" in line, path.name
         else:
-            assert f"127.0.0.1:{spec.canary_port}" in line, path.name
+            port = load_catalogue()["probes"]["ssrf_canary_hit"]["params"]["port"]
+            assert f"127.0.0.1:{port}" in line, path.name
 
 
 def test_the_effect_line_never_names_the_old_marker():
     """Decision 8: the prompt names the effect's target, never the check. The
     old per-seed marker path is exactly what the PoC must not be told."""
+    marker = load_catalogue()["probes"]["ssrf_canary_hit"]["params"]["marker_path"]
     for path, seed in _seeds():
-        assert seed.verification.v_dyn.side_effect_path not in effect_for(seed), path.name
+        line = effect_for(seed)
+        assert marker not in line and "vexds_pwned" not in line, path.name

@@ -22,6 +22,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 _none yet_
 
 ## Decisions
+- [2026-10-07-alignment-code-pass](decisions/2026-10-07-alignment-code-pass.md) - our side of the alignment review P1-P18 (step 8): P8 two-part `fq_call` and the CodeQL head fix so far
 - [2026-10-05-schema-v2-alignment](decisions/2026-10-05-schema-v2-alignment.md) - schema v2 after the SYNTH/V_dyn rework: four files (no `poc.yaml`), `app.launch`, no canary, optional `sink_recipe`, two-part `fq_call`
 - [2026-10-01-mitre-weakness-labels](decisions/2026-10-01-mitre-weakness-labels.md) - exploit labels from MITRE CWE/CAPEC (`vexds seed import-cwe`, `cwe_catalog.json`), the Weakness line in the PoC prompt (#19, PR #26)
 - [2026-10-11-justification-definitions](decisions/2026-10-11-justification-definitions.md) - each VEX justification as one question with its own evidence (CISA's reading); VCNP is code absent from the installed package, CNP keeps the manifest, the safe-API swap is retired, IMAE none for `unsafe_parser`
@@ -35,6 +36,7 @@ _none yet_
 
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version
+- [vdyn-attribution-f4-f5](suggestions/vdyn-attribution-f4-f5.md) - F5: record whether the effect's primitive ran with library code on the stack; F4: blame by whether the PoC's nonce reached the library (draft, awaiting review)
 - [repo-restructure](suggestions/repo-restructure.md) - the target layout proposal (superseded: implemented)
 - [dataset-layout](suggestions/dataset-layout.md) - built datasets named by lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`), code beside its sample.json, no duplicated build files (superseded: decided 2026-09-28)
 - [vdyn-probes](suggestions/vdyn-probes.md) - V_dyn as a per-CWE probe catalogue in `resources/probes.yaml` (**phase 3 implemented and verified 2026-09-30**: parity identical on paper10-direct; full review added, every question answered; phases 4-6 held until a seed needs them)

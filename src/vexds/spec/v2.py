@@ -315,7 +315,10 @@ class VDyn(_Strict):
     library_reach_file: str | None = None      # [derived] default: library import name
     entry_function: str = "do_POST"
     entry_file: str = "app.py"
-    require_library_reach: bool = True
+    # No `require_library_reach`: whether `library_reach` decides is the probe
+    # catalogue's (resources/probes.yaml `exceptions:`), not the seed's (#12,
+    # 2026-10-14). A seed without `library_reach_function` lists it in
+    # `unverified`, so it loads but is not buildable.
     timeout_seconds: int = 10
 
 

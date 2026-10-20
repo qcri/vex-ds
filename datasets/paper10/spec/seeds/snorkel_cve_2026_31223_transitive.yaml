@@ -21,13 +21,6 @@ cve:
     - model_registry.load_model
     - model_registry.health_check
     transitive: true
-  exploit:
-    kind: deserialization_rce
-    expected_effect: arbitrary_code_execution
-    canonical_payload: 'base64(pickle.dumps(obj)) where obj.__reduce__ -> os.system("touch
-      /tmp/vexds_pwned")
-
-      '
 synth:
   sink_recipe: |
     from snorkel.labeling.model.label_model import LabelModel
@@ -52,7 +45,6 @@ verification:
     witness: filesystem
     library_reach_file: snorkel
     library_reach_function: load
-    require_library_reach: true
   v_stat:
     engine: codeql
     bandit_rule: B301
