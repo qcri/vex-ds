@@ -4,8 +4,8 @@ Everything the harvester filled in is recorded in `provenance` (source,
 confidence, the ranked c.api candidates for a judge). The [llm] fields are all
 listed in `unverified`: a harvested value is a proposal until running it passes
 the gate, so no harvested seed is buildable as written. No exploit is written:
-SYNTH writes the PoC per program, and `sink_recipe` is left out until the
-harvester can generate one and confirm it by running it.
+SYNTH writes the PoC per program. `sink_recipe` is written only when `--recipe`
+produced one and running it in the sandbox reached the sink (#54).
 
 Unlike the legacy writer, v2 has no placeholder mechanism for plain facts. When
 the harvester cannot find one the schema requires (the affected version, a CWE),
@@ -170,6 +170,16 @@ def build(h: Harvest) -> dict[str, dict]:
                  "entrypoint": "python app.py", "transport": "http",
                  "http": {"port": 8000, "method": "POST", "path": "/", "content_type": "text/plain"}}},
              "provenance": {"app.launch": {"by": "auto", "source": "default: an HTTP app on port 8000"}}}
+    rc = h.recipe or {}
+    if rc.get("verified") and rc.get("recipe"):
+        # Kept only once running it in the sandbox reached the sink (#54); SYNTH's
+        # app prompt reads it (decision 20).
+        synth["sink_recipe"] = rc["recipe"]
+        synth["provenance"]["sink_recipe"] = {
+            "by": "llm", "model": rc["model"], "prompt_sha": rc["prompt_sha"], "verified": True,
+            "source": f"prompt {rc['prompt_id']} v{rc['version']}; {rc['checked']}"
+                      + ("; SAME model as SYNTH: schema v2 model separation not met"
+                         if rc.get("same_model_as_synth") else "")}
     v_stat = {"engine": h.vstat_engine, "mode": h.vstat_mode}
     if h.vstat_engine == "bandit":
         v_stat["rule"] = "B000"
