@@ -45,6 +45,7 @@ _none yet_
 - [poc-form](suggestions/poc-form.md) - the PoC becomes an executable `poc.py` client that builds its own payload; `PocSpec.transport` splits into `app.launch` + the script (draft, awaiting review)
 - [synth-targets](suggestions/synth-targets.md) - one seed-driven synthesizer, `app` and `poc` as separate targets, prompt states the effect and never the check (draft, awaiting review)
 - [transitive-discovery](suggestions/transitive-discovery.md) - finding real P -> M -> L apps: L from the harvester, M by deps.dev + code search for the sink, P by code search, SBOM from installed metadata, py-reach (draft, piloted on ply)
+- [transitive-crawl](suggestions/transitive-crawl.md) - a systematic crawl for real transitive cases: advisories, lockfile graphs (app -> M -> L), taint from user input, confirmation; pilot on 20 libraries (draft)
 
 ## Open issues
 - **Harvester c.api accuracy** (3/10 exact on the paper CVEs; with `--judge`, 2/10 exact but mostly the right function or class in another form). Settle what counts as a match (class vs method, alias vs full path) and re-measure; `--judge` still needs offline tests. `--resolve` runs in the Docker sandbox (#28, PR #32). See the paper10-harvest source page.

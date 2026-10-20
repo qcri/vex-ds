@@ -222,3 +222,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-18] ingest | benign runtime checks of LocalAI's guard and WeasyPrint's SVG drop (#23) | claude
 - Added raw/2026-10-18-transitive-runtime-checks; sources/2026-10-15-transitive-pilot-torch and -weasyprint each get a runtime-check section (transformers 4.52 refuses torch.load on torch 2.4.1; WeasyPrint 60.2 never parses the SVG table, 54.3 does).
+
+## [2026-10-20] suggestion | a systematic crawl for real transitive cases (#23) | claude
+- Added suggestions/transitive-crawl (advisories, lockfile and resolved dependency graphs, CodeQL taint from user input, installed-SBOM confirmation; a pilot on 20 libraries) and raw/2026-10-20-advisory-crawl (step 1: 2,151 reviewed PyPI advisories ranked by downloads).

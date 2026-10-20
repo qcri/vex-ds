@@ -62,6 +62,7 @@ with a working PoC is dropped.
 - Disclosure of the two live `affected` cases (#23), then whether they go through vex-ds.
 
 ## See also
+- [[transitive-crawl]] - the systematic version of this method (agreed 2026-10-20)
 - [[2026-10-14-transitive-pilot-ply]] - the pilot's evidence
 - [[real-app-method]] - discovery to admitted sample for direct dependencies (#5)
 - [[transitive-fixture-p-m-l]] - the synthetic P -> M -> L construction these cases would ground
