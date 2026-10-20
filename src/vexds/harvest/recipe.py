@@ -37,7 +37,7 @@ from . import resolve as R
 from .safealt import _clean, _fence
 from .sources import CACHE_DIR
 
-PROMPT_ID, PROMPT_VERSION = "recipe", 2
+PROMPT_ID, PROMPT_VERSION = "recipe", 3
 SOURCE_CHARS = 6000          # the sink's source shown to the model
 INIT_CHARS = 2500            # its class's __init__
 ADVISORY_CHARS = 2500
@@ -69,7 +69,25 @@ def sig(o):
     except BaseException:
         return None
 
+def module_imports(m, cap=60):
+    """The import statements at the top of the sink's own module: where the types its
+    signature names (a template class, a config object) come from."""
+    try:
+        lines = inspect.getsource(m).splitlines()
+    except BaseException:
+        return []
+    out, cont = [], False
+    for ln in lines:
+        s = ln.strip()
+        if cont or s.startswith(("import ", "from ")):
+            out.append(ln.rstrip())
+            cont = s.endswith(("(", ",", "\\")) and not s.endswith(")")
+        if len(out) >= cap:
+            break
+    return out
+
 out = {"ok": True, "kind": "class" if inspect.isclass(fn) else "function",
+       "imports": module_imports(inspect.getmodule(fn)),
        "is_coroutine": inspect.iscoroutinefunction(fn), "signature": sig(fn),
        "source": src(fn, int(sys.argv[3])), "file": getattr(inspect.getmodule(fn), "__file__", None)}
 if inspect.isclass(owner):
@@ -148,8 +166,9 @@ SYSTEM = (
     "goes, i.e. the argument the advisory says is dangerous. Drive a coroutine with "
     "asyncio.run(...); no top-level await. No exploit payload, no network, no shell, no writing "
     "files outside /tmp, and do not call the dangerous primitive yourself: the call must go "
-    "through the library function. Short comments that say what each argument means are "
-    "welcome. Also give one harmless value for INPUT itself (the value the recipe puts where INPUT "
+    "through the library function. Import only from the paths shown (the function's own import "
+    "line and its module's imports); no unused code. Short comments that say what each argument "
+    "means are welcome. Also give one harmless value for INPUT itself (the value the recipe puts where INPUT "
     "is, not the structure around it) that the function accepts as normal input: a JSON value, or, "
     "for a value JSON cannot hold such as bytes, a string with a Python literal (\"b'abc'\"). "
     "Answer with ONLY the JSON object, no code block or text before or after it: "
@@ -228,12 +247,29 @@ def problem(out: dict) -> str | None:
     return None
 
 
+def import_line(fq_call: str, module: str) -> str:
+    """How a consumer imports the head of `Head.name`: the class from its module
+    (`from utcp_cli.x import Proto`), or the module itself when the head is the
+    module's last segment (`from monai.data import utils`, `import yaml`)."""
+    head = fq_call.split(".")[0]
+    parent, _, last = module.rpartition(".")
+    if last == head:
+        return f"from {parent} import {head}" if parent else f"import {head}"
+    return f"from {module} import {head}"
+
+
 def _user(lib: str, fq_call: str, src: dict, advisory: str | None, feedback: list[str]) -> str:
     parts = [f"Library: {lib}", f"Function to call (c.api): {fq_call}",
+             f"Import it as: {import_line(fq_call, src.get('import_from'))}" if src.get("import_from") else "",
              f"Signature: {'async ' if src.get('is_coroutine') else ''}{src.get('signature') or 'unknown'}"]
     if src.get("owner_class"):
         parts.append(f"It is a method of class {src['owner_class']}; "
                      f"__init__{src.get('owner_init_signature') or '(...)'}")
+    if src.get("imports"):
+        text = "\n".join(src["imports"])
+        op, cl = _fence(text)
+        parts.append(f"Import statements at the top of the module that defines it (use these paths "
+                     f"for the types its parameters need), between {op} and {cl}:\n{op}\n{text}\n{cl}")
     for label, key in (("Source of the function", "source"), ("Source of the class's __init__", "owner_init_source")):
         if src.get(key):
             op, cl = _fence(src[key])
@@ -244,7 +280,7 @@ def _user(lib: str, fq_call: str, src: dict, advisory: str | None, feedback: lis
         parts.append(f"Advisory, between {op} and {cl}:\n{op}\n{text}\n{cl}")
     for i, f in enumerate(feedback, 1):
         parts.append(f"Attempt {i} failed when run: {f}\nWrite a corrected recipe.")
-    return "\n\n".join(parts)
+    return "\n\n".join(p for p in parts if p)
 
 
 def _check(purl: str, version: str, module: str, qual: str, out: dict, reach: str | None, root: str) -> dict:
@@ -292,6 +328,7 @@ def make_recipe(*, purl: str, version: str, fq_call: str, reach_function: str | 
         return {**base, "error": f"source probe failed: {e}"[:300]}
     if not src.get("ok"):
         return {**base, "error": f"source probe: {src.get('why', 'no answer')}"}
+    src = {**src, "import_from": info.get("module")}   # the public path a consumer imports from
     try:
         client, model = judge._client()
     except judge.JudgeUnavailable as e:

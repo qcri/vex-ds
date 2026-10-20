@@ -16,6 +16,8 @@ from vexds.harvest import emit_legacy, emit_v2, judge, recipe as RC, resolve as 
 from vexds.harvest.facts import harvest
 
 FAKE = '''import pickle
+from json import (dumps,
+                  loads)
 def load(data):
     return pickle.loads(data) if isinstance(data, bytes) else data
 async def aload(data):
@@ -71,6 +73,7 @@ def test_the_source_probe_reads_the_signature_and_the_class(fakelib):
     d = _run(fakelib, RC._SOURCE, "demolib", "Proto.call_tool", "6000", "2500")
     assert d["ok"] and d["is_coroutine"] and d["signature"] == "(self, caller, tool, args, template)"
     assert d["owner_class"] == "Proto" and "self.name = name" in d["owner_init_source"]
+    assert d["imports"] == ["import pickle", "from json import (dumps,", "                  loads)"]   # where types come from
     assert _run(fakelib, RC._SOURCE, "demolib", "nope", "6000", "2500") == {"ok": False, "why": "name not found"}
 
 
@@ -118,6 +121,7 @@ def test_a_recipe_that_reaches_the_sink_is_verified(sandbox_here, monkeypatch):
     rc = RC.make_recipe(purl="pkg:pypi/demolib", version="1.0", fq_call="Proto.call_tool", reach_function="load")
     assert rc["verified"] and rc["recipe"] == GOOD["recipe"] and len(rc["attempts"]) == 1
     assert "async" in model.prompts[0] and "self.name = name" in model.prompts[0]   # signature and class shown
+    assert "Import it as: from demolib import Proto" in model.prompts[0] and "from json import" in model.prompts[0]
     assert "entered demolib.Proto.call_tool and load" in rc["checked"]
 
 
@@ -207,3 +211,13 @@ def test_the_answer_is_read_however_the_model_wraps_it(raw, value):
 
 def test_an_answer_without_a_recipe_object_is_empty():
     assert RC._parse('{"note": 1}') == {} and RC._parse("no json here") == {}
+
+
+@pytest.mark.parametrize("fq_call, module, line", [
+    ("CliCommunicationProtocol.call_tool", "utcp_cli.cli_communication_protocol",
+     "from utcp_cli.cli_communication_protocol import CliCommunicationProtocol"),
+    ("utils.pickle_operations", "monai.data.utils", "from monai.data import utils"),
+    ("yaml.load", "yaml", "import yaml"),
+])
+def test_the_import_line_matches_how_a_consumer_imports_the_head(fq_call, module, line):
+    assert RC.import_line(fq_call, module) == line
