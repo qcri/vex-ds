@@ -90,7 +90,7 @@ KNOWN_GAPS = {
 MUST_MATCH = [
     ("seed", "library.purl"), ("seed", "library.affected_version"), ("seed", "advisory.id"),
     ("seed", "advisory.cwe"), ("seed", "advisory.disclosed"), ("seed", "advisory.disclosed_by"),
-    ("seed", "category"), ("synth", "transitive"), ("synth", "consumer"),
+    ("seed", "mutation_profile"), ("synth", "transitive"), ("synth", "consumer"),
     ("synth", "app.launch.transport"), ("verification", "v_dyn.witness"),
 ]
 

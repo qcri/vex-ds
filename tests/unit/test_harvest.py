@@ -163,14 +163,53 @@ def test_v2_draft_is_valid_but_not_buildable(offline):
     assert validate_main([str(offline / "v2"), "--buildable"]) == 1
 
 
-def test_v2_rejects_a_category_the_cwes_do_not_give(offline):
+def _v2_with(offline, edit_seed=None, edit_mutation=None):
     h = harvest(CVE, use_cache=False)
     seed_dir, _ = emit_v2.write(h, offline / "v2")
-    seed = yaml.safe_load((seed_dir / "seed.yaml").read_text())
-    seed["advisory"]["cwe"] = ["CWE-20"]                        # generic: maps to no class
-    (seed_dir / "seed.yaml").write_text(yaml.safe_dump(seed))
-    res = emit_v2.check(seed_dir)
-    assert not res["valid"] and "no single category" in res["errors"][0]
+    for name, edit in (("seed", edit_seed), ("mutation", edit_mutation)):
+        if edit:
+            doc = yaml.safe_load((seed_dir / f"{name}.yaml").read_text())
+            edit(doc)
+            (seed_dir / f"{name}.yaml").write_text(yaml.safe_dump(doc))
+    return seed_dir, emit_v2.check(seed_dir)
+
+
+def test_v2_takes_the_mutation_profile_from_the_cwes(offline):
+    seed_dir, res = _v2_with(offline)
+    assert "category" not in (seed_dir / "seed.yaml").read_text().split("provenance")[0]
+    b = SeedBundle.load(seed_dir)
+    assert b.seed.mutation_profile is None and b.seed.profile == "unsafe_parser"     # CWE-502
+    assert b.justifications == ["vulnerable_code_not_in_execute_path",
+                                "vulnerable_code_cannot_be_controlled_by_adversary"]   # built forms (#41)
+    assert res["blockers"] == []
+
+
+def test_v2_with_an_undecided_profile_is_valid_but_not_buildable(offline):
+    def generic(d):
+        d["advisory"]["cwe"] = ["CWE-20"]                        # generic: decides no profile
+    seed_dir, res = _v2_with(offline, generic)
+    assert res["valid"] and not res["buildable"]
+    assert any("mutation profile undecided" in b for b in res["blockers"])
+    assert SeedBundle.load(seed_dir).justifications == []
+
+    def chosen(d):
+        d["advisory"]["cwe"] = ["CWE-20"]
+        d["mutation_profile"] = "unsafe_parser"                  # a person decides
+    _, res = _v2_with(offline, chosen)
+    assert res["valid"] and res["blockers"] == []
+
+
+@pytest.mark.parametrize("edit_seed, edit_mutation, message", [
+    (lambda d: d.update(mutation_profile="sanitizable_input"), None, "give 'unsafe_parser': leave it out"),
+    (lambda d: d.update(mutation_profile="nope"), None, "is not one of"),
+    (lambda d: d.update(category="deserialization"), None, "predates the alignment"),
+    (None, lambda d: d.update(justifications=["vulnerable_code_not_present"]), "no built form for"),
+    (lambda d: d["advisory"].update(cwe=["CWE-20"]),
+     lambda d: d.update(justifications=["vulnerable_code_not_in_execute_path"]), "set seed.mutation_profile"),
+])
+def test_v2_profile_errors(offline, edit_seed, edit_mutation, message):
+    _, res = _v2_with(offline, edit_seed, edit_mutation)
+    assert not res["valid"] and any(message in e for e in res["errors"]), res["errors"]
 
 
 def test_unknown_advisory_is_not_buildable(monkeypatch, tmp_path):

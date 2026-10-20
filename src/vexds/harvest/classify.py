@@ -69,7 +69,7 @@ def infer(text: str, reported_cwes: list[str]) -> dict:
 
     specific_unsupported = [c for c in reported_cwes if c not in GENERIC_CWES and c not in cat_map]
     if len(reported_cats) > 1:
-        # CWEs spanning two classes: no single class, as in spec.v2.derive_category.
+        # CWEs spanning two classes: no single class.
         # Picking one would mark the CVE eligible while its v2 seed fails to validate.
         category, prose_allowed = None, True
     elif reported_cats:

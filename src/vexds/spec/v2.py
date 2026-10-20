@@ -36,7 +36,6 @@ from ..paths import RESOURCES
 
 FILES = ("seed", "synth", "verification", "mutation")
 
-Category = Literal["taint_style", "deserialization"]
 Justification = Literal[
     "component_not_present",
     "vulnerable_code_not_present",
@@ -53,24 +52,21 @@ def cwe_map() -> dict[str, str]:
     return {c: cat for cat, cwes in raw.items() for c in cwes}
 
 
-def derive_category(cwes: list[str]) -> str | None:
-    """cls(cwe): the single category the CWEs map to; None if none or several."""
-    m = cwe_map()
-    cats = {m[c] for c in cwes if c in m}
-    if len(cats) == 1:
-        return cats.pop()
-    return None
+def _profile_of_cwes(cwes: list[str]) -> tuple[str | None, str | None]:
+    """(the profile the CWEs give, None) or (None, why they give none or several)."""
+    from .profiles import ProfileError, load as load_profiles
+    try:
+        return load_profiles().profile_of(cwes), None
+    except ProfileError as e:
+        return None, str(e)
 
 
-def registered(category: str) -> list[str]:
-    """Justifications with a transformer for `category`, from the live mutation
-    registry. A None cell there is a declared collapse and is left out."""
-    from ..build.mutate import _REGISTRY  # lazy: mutate pulls in libcst
-
-    for cat, cells in _REGISTRY.items():
-        if cat.value == category:
-            return [j.value for j, fn in cells.items() if fn is not None]
-    return []
+def registered(profile: str) -> list[str]:
+    """Justifications with a built form for the mutation `profile`
+    (resources/mutation_profiles.yaml): a planned or retired form, or `none`,
+    yields no sample (#16, #41)."""
+    from .profiles import load as load_profiles
+    return load_profiles().valid(profile)
 
 
 class _Strict(BaseModel):
@@ -215,21 +211,39 @@ class SeedFile(_File):
     language: Literal["python"] = "python"
     library: Library
     advisory: Advisory
-    category: Category                  # [derived] cached; must equal cls(advisory.cwe)
+    # The mutation profile (resources/mutation_profiles.yaml, #16). Left out, it
+    # comes from advisory.cwe; set it only where the CWEs do not decide one
+    # (`per_seed` CWEs such as CWE-94, or a generic CWE alone). A seed whose
+    # profile is undecided is valid but not buildable. Replaces `category`.
+    mutation_profile: str | None = None
     sink: Sink
     # No `exploit` block (#19): readable labels come from MITRE's catalogues
     # (vexds.spec.cwe), keyed by advisory.cwe.
 
     @model_validator(mode="after")
-    def _category_is_derived(self):
-        want = derive_category(self.advisory.cwe)
-        if want is None:
-            raise ValueError(
-                f"no single category for CWEs {self.advisory.cwe} in resources/cwe_categories.yaml"
-            )
-        if self.category != want:
-            raise ValueError(f"category {self.category!r} != cls(cwe) = {want!r}")
+    def _profile_agrees_with_the_cwes(self):
+        from .profiles import load as load_profiles
+        table = load_profiles()
+        if self.mutation_profile is None:
+            return self
+        if self.mutation_profile not in table.profiles:
+            raise ValueError(f"mutation_profile {self.mutation_profile!r} is not one of "
+                             f"{sorted(table.profiles)}")
+        found = table.of(self.advisory.cwe)
+        if len(found) == 1 and found[0] != self.mutation_profile:
+            raise ValueError(f"mutation_profile {self.mutation_profile!r}, but CWEs "
+                             f"{self.advisory.cwe} give {found[0]!r}: leave it out")
         return self
+
+    @property
+    def profile(self) -> str | None:
+        """The seed's mutation profile, or None while it is undecided."""
+        return self.mutation_profile or _profile_of_cwes(self.advisory.cwe)[0]
+
+    @property
+    def profile_problem(self) -> str | None:
+        """Why the profile is undecided (None once it is decided)."""
+        return None if self.profile else _profile_of_cwes(self.advisory.cwe)[1]
 
 
 # ---------------------------------------------------------------- synth.yaml
@@ -349,7 +363,7 @@ class VerificationFile(_File):
 # ---------------------------------------------------------------- mutation.yaml
 
 class MutationFile(_File):
-    justifications: list[Justification] | None = None  # None = all registered for the category
+    justifications: list[Justification] | None = None  # None = all with a built form in the profile
     skip: dict[Justification, str] = Field(default_factory=dict)
 
 
@@ -385,10 +399,16 @@ class SeedBundle(BaseModel):
         ids = {n: getattr(self, n).seed_id for n in FILES}
         if len(set(ids.values())) != 1:
             raise ValueError(f"seed_id differs across files: {ids}")
-        allowed = registered(self.seed.category)
-        for j in (self.mutation.justifications or []) + list(self.mutation.skip):
+        named = (self.mutation.justifications or []) + list(self.mutation.skip)
+        profile = self.seed.profile
+        if named and profile is None:
+            raise ValueError(f"mutation.yaml names justifications, but the seed's mutation profile "
+                             f"is undecided ({self.seed.profile_problem}); set seed.mutation_profile")
+        allowed = registered(profile) if profile else []
+        for j in named:
             if j not in allowed:
-                raise ValueError(f"no transformer registered for {j} in category {self.seed.category}")
+                raise ValueError(f"no built form for {j} in mutation profile {profile} "
+                                 "(resources/mutation_profiles.yaml)")
         return self
 
     # --- derived values the pipeline consumes -------------------------------
@@ -403,8 +423,11 @@ class SeedBundle(BaseModel):
 
     @property
     def justifications(self) -> list[str]:
-        # None = every registered transformer; an explicit [] means none.
-        js = (registered(self.seed.category) if self.mutation.justifications is None
+        # None = every justification with a built form; an explicit [] means none.
+        profile = self.seed.profile
+        if profile is None:
+            return []
+        js = (registered(profile) if self.mutation.justifications is None
               else self.mutation.justifications)
         return [j for j in js if j not in self.mutation.skip]
 
@@ -413,6 +436,17 @@ class SeedBundle(BaseModel):
         return [f"{n}.{f}" for n in FILES for f in getattr(self, n).unverified]
 
     @property
+    def blockers(self) -> list[str]:
+        """Why a valid seed is not buildable yet, besides `unverified`."""
+        out = []
+        if self.seed.advisory.disputed:
+            out.append("the advisory is disputed or withdrawn")
+        if not self.seed.advisory.dates:
+            out.append("no disclosure date")
+        if self.seed.profile is None:
+            out.append(f"mutation profile undecided: {self.seed.profile_problem}")
+        return out
+
+    @property
     def buildable(self) -> bool:
-        return (not self.unverified and not self.seed.advisory.disputed
-                and bool(self.seed.advisory.dates))
+        return not self.unverified and not self.blockers
