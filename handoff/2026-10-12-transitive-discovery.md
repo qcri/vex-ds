@@ -131,6 +131,11 @@ Severity: High (network-reachable RCE without auth; lower if it's only ever depl
 </details>
 
 ## Next steps
+- **Systematic crawl (agreed with Cathrine 2026-10-20):** design in `wiki/suggestions/transitive-crawl.md`
+  (advisories -> lockfile/resolved dependency graphs -> CodeQL taint from user input -> confirm),
+  step 1 done (`wiki/raw/2026-10-20-advisory-crawl/`). Proposed on #23
+  (https://github.com/qcri/vex-ds/issues/23#issuecomment-6292313734); the pilot (20 most-downloaded
+  libraries, a `vexds` subcommand) starts after Mohannad's and Jawed's feedback.
 - Mohannad on #23 covers both live `affected` cases (RWS, and resume-analysis added 2026-10-15:
   https://github.com/qcri/vex-ds/issues/23#issuecomment-6193752859). Nothing sent to either.
 - Mohannad (Teams, 2026-10-18): findings are static only; anything that cannot go through vex-ds with
