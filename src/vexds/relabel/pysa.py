@@ -70,7 +70,7 @@ from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
 from vexds.store import progstore  # noqa: E402
-from vexds.spec.models import Seed  # noqa: E402
+from vexds.spec.models import load_stored_seed  # noqa: E402
 from vexds.verify import resolve_wrapper_file  # noqa: E402  (mutation-invariant M locator)
 from vexds.relabel import direct as rr  # noqa: E402  (reuse stats, frozen_samples, run_tool, compute_metrics)
 from vexds.relabel import structural_scan as structural_scan  # noqa: E402  (V_spec disjoint leg: tree-sitter / ast backends)
@@ -312,7 +312,7 @@ def infer_label(prog: Path, seed_raw: dict, issues: int) -> tuple[str, str | Non
     is_transitive = bool(loc.get("transitive")) and bool(reach_via) and seed_raw.get("app") is not None
     if is_transitive:
         try:
-            wrapper = resolve_wrapper_file(Seed.model_validate(seed_raw), prog)
+            wrapper = resolve_wrapper_file(load_stored_seed(seed_raw), prog)
         except Exception as exc:  # noqa: BLE001  (seed.json predating a schema change)
             return rr.S_UNRESOLVED, None, {
                 **trace, "reason": f"transitive seed.json failed Seed validation: {exc}"}

@@ -32,7 +32,7 @@ from pathlib import Path
 from vexds.build.writer import vstat_tool
 from vexds.paths import REPO_ROOT
 from vexds.sandbox.docker import harness_base_tag
-from vexds.spec.models import Seed
+from vexds.spec.models import load_stored_seed
 from vexds.store import db as dbmod
 from vexds.store import progstore as ps
 
@@ -121,7 +121,7 @@ def _migrate_seed(ds: Path, conn, run: dict, default_pyver: str, dry: bool) -> d
         raise SystemExit(f"{seed_id}: expected one synth program, found {len(synth)}")
     old_synth = ds / synth[0]["repo_path"]
 
-    seed = Seed.model_validate_json((old_synth / "seed.json").read_text())
+    seed = load_stored_seed((old_synth / "seed.json").read_text())
     app_dir = seed_dir / "_app"
     # The 0.2 build retargeted an LLM-written closure's seed at <out>/<seed>/_app/.
     # Match on the path's tail so a dataset copied elsewhere still migrates.
