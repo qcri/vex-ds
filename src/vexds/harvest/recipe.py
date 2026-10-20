@@ -37,7 +37,7 @@ from . import resolve as R
 from .safealt import _clean, _fence
 from .sources import CACHE_DIR
 
-PROMPT_ID, PROMPT_VERSION = "recipe", 1
+PROMPT_ID, PROMPT_VERSION = "recipe", 2
 SOURCE_CHARS = 6000          # the sink's source shown to the model
 INIT_CHARS = 2500            # its class's __init__
 ADVISORY_CHARS = 2500
@@ -149,9 +149,11 @@ SYSTEM = (
     "asyncio.run(...); no top-level await. No exploit payload, no network, no shell, no writing "
     "files outside /tmp, and do not call the dangerous primitive yourself: the call must go "
     "through the library function. Short comments that say what each argument means are "
-    "welcome. Also give one harmless value for INPUT, as a Python literal, that the function "
-    "accepts as normal input. Answer ONLY JSON: "
-    '{"recipe": "<the snippet>", "harmless_input": "<a Python literal, e.g. \\"hello\\" or {\\"k\\": 1}>"}'
+    "welcome. Also give one harmless value for INPUT itself (the value the recipe puts where INPUT "
+    "is, not the structure around it) that the function accepts as normal input: a JSON value, or, "
+    "for a value JSON cannot hold such as bytes, a string with a Python literal (\"b'abc'\"). "
+    "Answer with ONLY the JSON object, no code block or text before or after it: "
+    '{"recipe": "<the snippet>", "harmless_input": <the value>}'
 )
 
 
@@ -176,17 +178,35 @@ def _ask(client, model: str, user: str, use_cache: bool) -> tuple[dict, str]:
 
 
 def _parse(text: str) -> dict:
-    """The model's JSON, checked for shape; anything else is an empty answer."""
-    try:
-        out = json.loads(text[text.index("{"):text.rindex("}") + 1])
-    except (ValueError, json.JSONDecodeError):
+    """The model's JSON object, checked for shape; anything else is an empty answer.
+    A reply may put a code block before the JSON, whose braces are not the object's
+    start, so each `{` is tried until one decodes to an object with a recipe. The
+    harmless value is kept as a Python literal for the check: a JSON string that is
+    itself a Python literal (bytes) as written, any other value as its repr."""
+    dec = json.JSONDecoder()
+    out = None
+    for i, ch in enumerate(text):
+        if ch != "{":
+            continue
+        try:
+            cand, _ = dec.raw_decode(text, i)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(cand, dict) and "recipe" in cand:
+            out = cand
+            break
+    if out is None or not isinstance(out.get("recipe"), str) or "harmless_input" not in out:
         return {}
-    if not isinstance(out, dict):
-        return {}
-    recipe, harmless = out.get("recipe"), out.get("harmless_input")
-    if not isinstance(recipe, str) or not isinstance(harmless, str):
-        return {}
-    return {"recipe": recipe.strip("\n"), "harmless_input": harmless.strip()}
+    value = out["harmless_input"]
+    if isinstance(value, str):
+        try:
+            ast.literal_eval(value)
+            literal = value.strip()
+        except (ValueError, SyntaxError):
+            literal = repr(value)                    # plain text: the string itself
+    else:
+        literal = repr(value)
+    return {"recipe": out["recipe"].strip("\n"), "harmless_input": literal}
 
 
 def problem(out: dict) -> str | None:

@@ -189,3 +189,21 @@ def test_the_recipe_command_reads_the_sink_from_both_seed_formats(tmp_path):
                                                   "sink": {"fq_call": "Proto.call_tool"}, "advisory": {"id": CVE}}))
     (v2 / "verification.yaml").write_text(yaml.safe_dump({"v_dyn": {"library_reach_function": "load"}}))
     assert _seed_sink(v2)["reach_function"] == "load" and _seed_sink(v2)["version"] == "1.0"
+
+
+@pytest.mark.parametrize("raw, value", [
+    # the live utcp-cli reply (2026-10-20): a code block first, whose braces are not the object
+    ('```python\nt = ["echo {message}"]\n```\n{"recipe": "f(INPUT)", "harmless_input": "hello world"}', "hello world"),
+    ('```json\n{"recipe": "f(INPUT)", "harmless_input": {"k": 1}}\n```', {"k": 1}),
+    ('{"recipe": "f(INPUT)", "harmless_input": "b\'\\\\x80abc\'"}', b"\x80abc"),   # bytes as a Python literal
+    ('{"recipe": "f(INPUT)", "harmless_input": 42}', 42),
+])
+def test_the_answer_is_read_however_the_model_wraps_it(raw, value):
+    import ast
+    out = RC._parse(raw)
+    assert out["recipe"] == "f(INPUT)" and ast.literal_eval(out["harmless_input"]) == value
+    assert RC.problem(out) is None
+
+
+def test_an_answer_without_a_recipe_object_is_empty():
+    assert RC._parse('{"note": 1}') == {} and RC._parse("no json here") == {}
