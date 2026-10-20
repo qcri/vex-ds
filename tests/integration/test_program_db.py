@@ -149,7 +149,7 @@ def test_assembled_context_is_a_buildable_docker_context(tmp_path):
     harness = json.loads((ctx / "harness.json").read_text())
     assert harness["exposed_port"] == seed.synth.expected_port
     assert "poc" not in harness     # the PoC is a script beside the program, not in the spec
-    assert harness["side_effect_path"] == seed.verification.v_dyn.side_effect_path
+    assert "side_effect_path" not in harness    # P5: the seed names no marker path
     assert harness["expect_affected"] is True
     assert harness["justification"] is None
 

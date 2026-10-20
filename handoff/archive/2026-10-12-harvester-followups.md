@@ -1,6 +1,6 @@
 ---
 topic: harvester follow-ups from the #27 review (#30)
-status: in-progress
+status: done
 owner: claude (with Cathrine)
 created: 2026-10-12
 branch: claude/harvester-followups
@@ -44,3 +44,6 @@ Fixed: NVD 403 is a failure; any failed fetch (fix patches included, via
 flagged; records with no PyPI package are not cached; judge cache under `judge/v<CACHE_VERSION>/`;
 repo regex and vendor check tightened; `library.purl` provenance in v2. Status stays in-progress
 until #40 merges.
+
+## Closed (2026-10-14)
+PR #40 merged. What was still open moved to `handoff/2026-10-14-cathrine-open-work.md`.

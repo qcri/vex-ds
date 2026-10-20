@@ -15,7 +15,7 @@ import yaml
 
 from vexds.build import synth
 from vexds.build.synth import (
-    PROMPT_IDS, SynthResult, TargetProvenance, read_app_dir, synthesize)
+    PROMPT_IDS, PROMPT_VERSIONS, SynthResult, TargetProvenance, read_app_dir, synthesize)
 from vexds.spec.models import Seed
 
 REPO = Path(__file__).resolve().parents[2]
@@ -31,12 +31,19 @@ TRANSITIVE = "paper10/spec/seeds/banks_cve_2026_44209_transitive.yaml"
 CLI = REPO / "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml"
 
 
+_LAST: dict = {}
+
+
+def _canned_messages(_result=None):
+    return _LAST["messages"]
+
+
 def _canned(monkeypatch, payload):
     """Replace the model call with a canned response; records the messages."""
     seen = {}
 
     def fake(messages, model):
-        seen["messages"] = messages
+        seen["messages"] = _LAST["messages"] = messages
         raw = payload if isinstance(payload, str) else json.dumps(payload)
         return raw, "openai", model or "test-model", 11, 7
 
@@ -53,7 +60,10 @@ def test_app_target_returns_app_files_and_its_own_provenance(monkeypatch):
     assert tp.prompt_id == PROMPT_IDS["app"] == "rho_app_v1"
     assert (tp.model, tp.backend, tp.prompt_tokens, tp.completion_tokens) == (
         "test-model", "openai", 11, 7)
-    assert r.provenance() == {"app": {"prompt_id": "rho_app_v1", "model": "test-model"}}
+    sent = _canned_messages(r)
+    assert r.provenance() == {"app": {
+        "prompt_id": "rho_app_v1", "model": "test-model", "version": PROMPT_VERSIONS["app"],
+        "prompt_sha": synth.prompt_sha("test-model", sent), "temperature": 0.2}}
 
 
 def test_transitive_app_needs_a_wrapper(monkeypatch):
@@ -169,3 +179,61 @@ def test_read_app_dir_needs_an_app(tmp_path):
     (tmp_path / "other.py").write_text("x\n")
     with pytest.raises(ValueError, match="app.py"):
         read_app_dir(tmp_path)
+
+
+# ---- P11 / P13: one provenance record shape, temperature on both backends -----
+
+
+def test_prompt_sha_is_the_shared_recipe():
+    import hashlib
+    msgs = [{"role": "system", "content": "S"}, {"role": "user", "content": "U"}]
+    assert synth.prompt_sha("m", msgs) == hashlib.sha256(b"m\nS\nU").hexdigest()[:16]
+
+
+@pytest.mark.parametrize("env,backend,sent", [
+    (None, "anthropic_foundry", None),      # unset: Foundry sends none (its default)
+    (None, "openai", 0.2),                  # unset: the OpenAI path keeps its 0.2
+    (None, "azure", 0.2),
+    ("0", "anthropic_foundry", 0.0),        # set: the same value on every backend
+    ("0", "openai", 0.0),
+    ("0.7", "azure", 0.7),
+])
+def test_one_temperature_setting_for_every_backend(monkeypatch, env, backend, sent):
+    if env is None:
+        monkeypatch.delenv(synth.TEMPERATURE_ENV, raising=False)
+    else:
+        monkeypatch.setenv(synth.TEMPERATURE_ENV, env)
+    assert synth.synth_temperature(backend) == sent
+
+
+def test_an_unsent_temperature_is_recorded_as_the_backend_default():
+    tp = TargetProvenance("rho_app_v1", "m", "anthropic_foundry", version=1,
+                          prompt_sha="x" * 16, temperature=None)
+    assert tp.to_sample()["temperature"] is None            # not sent
+
+
+def test_markers_carry_no_call_fields():
+    assert TargetProvenance.staged().to_sample() == {"prompt_id": "staged", "model": None}
+
+
+def test_the_foundry_call_sends_the_setting(monkeypatch):
+    """The value recorded is the value sent: the Foundry call gets it as a kwarg."""
+    sent = {}
+
+    class _Msgs:
+        def create(self, **kw):
+            sent.update(kw)
+            from types import SimpleNamespace as NS
+            return NS(content=[NS(type="text", text="{}")], usage=None)
+
+    class _Client:
+        messages = _Msgs()
+
+    monkeypatch.setattr(synth, "_client", lambda: (_Client(), "anthropic_foundry", "m"))
+    monkeypatch.setenv(synth.TEMPERATURE_ENV, "0")
+    synth._chat([{"role": "system", "content": "s"}, {"role": "user", "content": "u"}], None)
+    assert sent["temperature"] == 0.0
+    monkeypatch.delenv(synth.TEMPERATURE_ENV)
+    sent.clear()
+    synth._chat([{"role": "system", "content": "s"}, {"role": "user", "content": "u"}], None)
+    assert "temperature" not in sent

@@ -79,13 +79,17 @@ def _capi_provenance(h: Harvest) -> dict:
 
 
 def _safe_provenance(h: Harvest) -> dict:
-    from .safealt import _clean as clean_text
+    from .safealt import PROBE_FAILED, _clean as clean_text
     sa = h.safe_alt
     alts = (sa or {}).get("alternatives", [])
     refused = [f"{clean_text(a['name'])[:80]} ({clean_text(a.get('reason') or '')[:80]})"
                for a in alts if a["verified"] is False]
-    unchecked = [clean_text(a["name"])[:80] for a in alts if a["verified"] is None]
+    failed = [clean_text(a["name"])[:80] for a in alts
+              if a["verified"] is None and a.get("reason") == PROBE_FAILED]
+    unchecked = [clean_text(a["name"])[:80] for a in alts
+                 if a["verified"] is None and a.get("reason") != PROBE_FAILED]
     named = "".join([f"; refused: {refused}" if refused else "",
+                     f"; NOT checked, the resolver probe failed: {failed}" if failed else "",
                      f"; not checked (no --resolve): {unchecked}" if unchecked else ""])
     if not sa or h.safe_alternatives_from == "class default":
         src = f"class default for {h.category}"
@@ -128,7 +132,9 @@ def build(h: Harvest) -> dict[str, dict]:
     seed_prov = {
         "advisory.cwe": {"by": "auto", "source": f"as listed by {', '.join(h.sources) or 'no source'}"},
         "advisory.dates": {"by": "auto", "source": "publication date of each advisory record"},
-        "advisory.disclosed": {"by": "derived", "source": "earliest of advisory.dates"},
+        "advisory.disclosed": {"by": "derived", "source": "earliest of advisory.dates" + (
+            "; INCOMPLETE harvest: some sources could not be reached, so an earlier date may be "
+            "missing; harvest again before using this date" if h.disposition == "incomplete" else "")},
         "library.import_name": {"by": "auto", "source": "top-level package in the fix commit's paths, "
                                                          "else the dist name without a py/python- prefix"},
         "library.purl": {"by": "auto", "source": getattr(h, "pypi_name_from", None)
@@ -143,7 +149,7 @@ def build(h: Harvest) -> dict[str, dict]:
         seed_prov["sink.safe_alternatives_note"] = {
             "by": "llm", "model": h.safe_alt["model"], "prompt_sha": h.safe_alt["prompt_sha"],
             "source": (f"from the fix ({', '.join(h.safe_alt['fix_sources'])}); free text, not executed; "
-                       f"prompt {h.safe_alt.get('prompt_id', 'safealt')} v{h.safe_alt.get('prompt_version', 1)}"
+                       f"prompt {h.safe_alt.get('prompt_id', 'safealt')} v{h.safe_alt.get('version', 1)}"
                        + ("; SAME model as SYNTH: schema v2 model separation not met"
                           if h.safe_alt.get("same_model_as_synth") else ""))}
     if h.fixed_version:
@@ -193,6 +199,9 @@ def write(h: Harvest, out_dir: Path) -> tuple[Path, dict]:
                 "# seed's mutation profile (resources/mutation_profiles.yaml), minus `skip`.\n"
                 if name == "mutation" else "")
         body = yaml.safe_dump(docs[name], sort_keys=False, allow_unicode=True, width=100)
+        if name == "seed" and h.disposition == "incomplete":
+            note = ("# INCOMPLETE: some sources could not be reached; the dates and CWEs may be\n"
+                    "# missing an entry. Harvest again before building or dating this CVE.\n")
         (d / f"{name}.yaml").write_text(HEADER.format(name=name, vuln=h.vuln_id) + note + body)
     return d, check(d)
 

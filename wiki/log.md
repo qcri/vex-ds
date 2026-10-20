@@ -151,6 +151,20 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-07] fix | synth-targets: one source for the PoC's time limit | claude
 - The client prompt said "stopped after 20 s"; V_dyn stopped clients at min(seed timeout, 20) = 10 s. `spec.models.poc_time_limit` is now read by V_dyn and the PoC prompt; a test pins them together. Decision 21. Offline suite 667 passed.
 
+## [2026-10-07] code | code pass phase A: P8 two-part fq_call, CodeQL head fix | claude
+- New decisions/2026-10-07-alignment-code-pass. 10 seed files moved to `Head.name` (not 3: the transitive seeds had bare class names too); `VulnLocation` rejects a one-part `fq_call`; `translate_sink` no longer repeats the head (4 seeds had impossible chains such as `yaml.yaml.load`); rule D19 dotted only.
+- Offline suite: 705 passed, 2 failed (`test_harvest.py`, waiting for `claude/v2-align`'s two-part emitter).
+
+## [2026-10-07] code | code pass phase B: P5 marker path, canary port, reach default | claude
+- decisions/2026-10-07-alignment-code-pass, P5 section: SSRF probe's own marker; `side_effect_path` and `canary_port` out of the model; `fs_marker` retired; canary port 9301 for all; `require_library_reach` true by default with a load check, explicit false in 7 seeds; no import-name default for `library_reach_file` (reasons recorded).
+- Offline suite 732 passed, 2 failed (the known `test_harvest.py` pair).
+
+## [2026-10-07] code | code pass phase D: P11 provenance shape, P13 temperature | claude
+- decisions/2026-10-07-alignment-code-pass, P11 + P13 section: `version`, `prompt_sha`, `temperature` per synth target; template versions guarded by fingerprints in `golden_prompts/VERSIONS.json`; `vexds build --temperature`.
+- Offline suite 743 passed, 2 failed (the known `test_harvest.py` pair).
+
+## [2026-10-07] code | code pass: F2 PoC role in sample.json, F3 argv/env coverage | claude
+- F2: `poc.role` and `poc.transport` in `sample.json`. F3: argv and env fixture seeds plus 4 Docker tests, all passing. Offline suite 765 passed, 2 failed (the known `test_harvest.py` pair).
 ## [2026-10-07] fix | synth-targets: PR #33 review round 2 | claude
 - Decision 21, round 2: a Docker failure verdict carries `infra_error` and is retried then stops the seed (no app regeneration; OOM stays the app's); the PoC trace is cleared at the start of every `v_dyn` run; `vexds replay` refuses pre-rework programs and names `05e1120`; `paper/README.md` pins it; `reused_from` keeps the dataset name; two text fixes.
 - Open: delivery proof for not_affected verdicts (liveness probe with an arrival signal), not implemented. Offline suite 678 passed.
@@ -210,5 +224,34 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-14] decision | swap and drop_component retired; IMAE reason; template-injection seeds on unsafe_parser (PR #41 review) | claude
 - Updated decisions/2026-10-05-mutation-profiles and decisions/2026-10-11-justification-definitions (CNP keeps the manifest, swap retired, dead function, monai): retired forms are refused with the reason, so no VCNP or CNP samples until strip and the image transformer exist; stricter file checks; `form` and `mutation_profile` checked at seed load.
 
+## [2026-10-13] decision | the benign run decides for not_affected; three runs in the probe menu | claude
+- Decision 22 in `2026-09-30-synth-targets`: the benign run now also runs for not_affected mutants; probes `benign_no_effect` (renamed from `benign_baseline`, recorded), `benign_handled` (decisive both ways: a parent or mutant that crashes on the harmless input is rejected), `benign_answer` (recorded; mutant vs parent, decisive for IMAE later). The catalogue lists three runs (exploit, benign, fixed); `fixed_no_effect` waits for phase C (#34). `vdyn-flow` step 7b and the probe registry section updated. PoC prompt version 2 (client prints its benign response).
+
+## [2026-10-13] decision | the fixed run: a parent must not fire on the fixed version (#34) | claude
+- Decision 23 in `2026-09-30-synth-targets`: `library.fixed_version` in the seed model (values in `datasets/paper10-direct/spec/seeds`, Cathrine's rule; ply and snorkel null); the fixed run (`verify/gate.py::fixed_run`, second container, V_dyn only, probe `fixed_no_effect`, attribution) checks the final admitted parent once; a parent that fires is rejected with its lineage, no retry; unavailable when no fixed version. Docker test: the `yaml.Loader` fixture app fires on PyYAML 6.0.1 and is rejected. `vdyn-flow` updated. Not done: the dataset subcommand, a live build of the 10 seeds.
+
+## [2026-10-14] decision | library_reach is decided by the probe menu, not by the seed | claude
+- Jawed's decision. The seed flag `require_library_reach` is removed from the seed model (ignored with a warning) and from every seed we own; `library_reach` is attribution for every seed except the hand-picked `exceptions: library_reach:` in `resources/probes.yaml` (the 2 utcp-cli seeds, #34). pyjwt (direct) and the 4 pyyaml seeds now name their reach file and function. A seed without them still loads, but `vexds build` refuses it (fixes `test_unknown_advisory_is_not_buildable`). Schema v2 keeps its flag for now (Cathrine's). Updated concepts/vdyn-flow (§4, §5, §6, gotchas).
+
+## [2026-10-14] decision | benign_handled fails a mutant that answers with a misused sentinel (C1) | claude
+- `verify/probes/rerun.py`: on the not_affected direction, `benign_handled` fails when the benign answer contains `'object' object` / `type 'object'` and the parent's does not (the dead guard's `_UNSET = object()`, caught by the app and sent back). `SENTINEL_ERRORS` lives here; `build/mutate.py` on `claude/mutation-transforms` should import it after the merge. Also removed a duplicate `benign` field in `ProbeContext` left by the main merge. Updated concepts/vdyn-flow.
+
+## [2026-10-14] decision | the seed carries no prompt_template and no cve.exploit block (P9, after #26) | claude
+- Removed `synth.prompt_template` (not read since decision 7) and the `cve.exploit` block (`canonical_payload` not read since the script PoC; #26 had already dropped `kind` / `expected_effect` from the model) from the seed model, the 20 dataset spec seeds and the 7 fixture seeds; old files still load, the keys ignored. The harvester's legacy draft no longer writes either (Jawed: we change it in our PR). Strict loading (unknown keys fail) is a follow-up: recorded `seed.json` files in the committed datasets still carry old keys. PoC prompt version 3 after the #26 merge. Updated concepts/vdyn-flow §5.
+
+## [2026-10-14] decision | schema v2 drops require_library_reach too (#12) | claude
+- Cathrine on #12: include it in our PR. `spec/v2.py` `VDyn` loses the flag (v2 refuses it as an unknown key); the ply reference seed drops it. A v2 seed without `library_reach_function` lists it in `unverified`: valid, not buildable, and `vexds seed validate --buildable` names it (test added). Superseded notes on decisions/2026-10-07-alignment-code-pass and the synth-targets probe table; concepts/vdyn-flow updated.
+
+## [2026-10-14] decision | fixed_version: only an advisory-named fix counts (#42 review) | claude
+- Cathrine's rule revised at her request (Jawed agreed): no "next or latest release" fallback. terminal-controller (0.1.9, still fires, possibly never fixed) and ai-prompter (0.4.0) become null (unavailable, not blocking), like ply and snorkel. Decision 23 in `2026-09-30-synth-targets` and the seed model comment updated.
+## [2026-10-14] decision | harvester follow-ups from the #39/#40/#29/#32 reviews | claude
+- Updated decisions/2026-09-29-seed-harvester: unsettled records refetched after a day, incomplete v2 dates flagged, rejected GHSA aliases excluded, ids checked, bare picks as `<module>.name`, stdlib walks refused, fixes fetched as `.diff`, `--no-cache` reruns the resolver; run batches with `GITHUB_TOKEN`.
+
+## [2026-10-14] lint | handoffs of merged work archived | claude
+- Archived seven handoffs whose PRs merged (#27, #26, #29, #32, #41, #39, #40); their still-open items are in handoff/2026-10-14-cathrine-open-work.md. Jawed's kubectl-real-app handoff left as is.
+
 ## [2026-10-14] decision | schema v2 takes the mutation profile, not `category` (stage 2 of #16) | claude
 - Updated decisions/2026-10-05-mutation-profiles (stage 2, schema v2 part): `mutation_profile` replaces `category` in v2 seeds; an undecided profile makes a draft not buildable rather than invalid; paper-10 v2 drafts 9 of 10 valid (was 5).
+
+## [2026-10-15] decision | #43 review: a bare method found in a class keeps its class; settled() refetch is expected | claude
+- Updated decisions/2026-09-29-seed-harvester: the resolver reports `via_class`, and only then the c.api keeps the defining class; a CVE with no GHSA or CWE is refetched daily by design.

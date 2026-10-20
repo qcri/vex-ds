@@ -9,22 +9,23 @@ from vexds.verify.probes.base import Probe, ProbeContext, ProbeResult
 
 
 class FileExistsProbe(Probe):
-    """`fs_marker`: the canonical side-effect marker exists after the run.
+    """A named file exists after the run: the base of `ssrf_canary_hit`, whose
+    canary server writes one when it is hit.
 
-    This is V_dyn's original -- and until now only -- observable. `prepare`
-    deletes any stale marker (a previous verify in the same sandbox, or an
+    `prepare` deletes a stale file (a previous verify in the same sandbox, or an
     orphaned child of an earlier run that landed late); `check` observes it and
     deletes it again so the next program in the same sandbox starts clean.
 
-    The path comes from the seed (`verification.v_dyn.side_effect_path`) rather
-    than from the catalogue, because it is also baked into the synth contract
-    and the canonical payload -- see wiki/concepts/vdyn-flow.md §1.
+    The path is the catalogue entry's `path` (a subclass may override `_path`).
+    The old `fs_marker` probe, which read the seed's `side_effect_path`, is
+    retired (P5 of the alignment review): new PoCs write into the watched
+    directory, never to that file.
     """
 
     check_key = "file_exists"
 
     def _path(self, ctx: ProbeContext) -> Path:
-        return Path(ctx.spec.side_effect_path)
+        return Path(self.params["path"])
 
     def _unlink(self, ctx: ProbeContext) -> None:
         try:

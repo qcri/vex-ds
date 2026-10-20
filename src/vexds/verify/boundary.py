@@ -77,7 +77,15 @@ def translate_sink(module: str, symbol: str) -> str:
     `json.load(...)`) -- i.e. it recovers the missed shape without giving back
     the pre-anchor bare-name unsoundness."""
     last = symbol.split(".")[-1]
-    parts = [p for p in ((module or "").split(".") + symbol.split(".")) if p]
+    mod_parts = [p for p in (module or "").split(".") if p]
+    sym_parts = [p for p in symbol.split(".") if p]
+    # P8: `fq_call` is `Head.name`, and Head is often the module's own last part
+    # (`yaml` + `yaml.load`, `ply.yacc` + `yacc.yacc`). Joining both would repeat
+    # it (`yaml.yaml.load`), a chain that exists nowhere, so arm (2) matched no
+    # `from mod import name` call. Drop the repeated head.
+    if mod_parts and len(sym_parts) > 1 and sym_parts[0] == mod_parts[-1]:
+        sym_parts = sym_parts[1:]
+    parts = mod_parts + sym_parts
     top = (module.split(".")[0] if module else symbol.split(".")[0])
     chain = f'API::moduleImport("{parts[0]}")'
     for p in parts[1:]:

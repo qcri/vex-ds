@@ -19,20 +19,13 @@ cve:
     # c.loc is the CONSTRUCTOR: attacker taint enters ai_prompter here
     # (Prompter(template_text=...)); the SSTI fires later in the argless .render()
     # method, so a method c.loc leaves CodeQL with no tainted arg. See giskard.
-    symbol: Prompter
-    fq_call: Prompter
+    symbol: ai_prompter.Prompter
+    fq_call: ai_prompter.Prompter
     safe_alternatives:
     - jinja2.sandbox.SandboxedEnvironment
     reach_via:
     - builder_service.render_prompt
     transitive: true
-  exploit:
-    kind: server_side_template_injection
-    expected_effect: arbitrary_code_execution
-    canonical_payload: '{{ cycler.__init__.__globals__.os.popen(''touch /tmp/vexds_pwned'').read()
-      }}
-
-      '
 synth:
   sink_recipe: |
     from ai_prompter import Prompter
@@ -56,12 +49,11 @@ verification:
     witness: filesystem
     library_reach_file: ai_prompter
     library_reach_function: render
-    require_library_reach: true
   v_stat:
     engine: codeql
     bandit_rule: B701
   v_spec:
-    affected_must_contain_call_to: Prompter
+    affected_must_contain_call_to: ai_prompter.Prompter
 mutations:
 - id: vcnp_remove_render
   target_justification: vulnerable_code_not_present

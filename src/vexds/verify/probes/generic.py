@@ -53,7 +53,7 @@ class LibraryReachProbe(Probe):
     """`library_reach`: the CVE'd library's own vulnerable function executed.
 
     `triggered` is `library_function_reached` -- the signal that gates the
-    affected verdict when the seed sets `require_library_reach`.
+    affected verdict unless probes.yaml lists the seed under `exceptions:`.
     `library_file_reached` (any line of the package ran) is the weaker
     companion and rides along as evidence.
 

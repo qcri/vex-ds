@@ -25,12 +25,6 @@ cve:
     reach_via:
     - ops_console.run_command
     transitive: true
-  exploit:
-    kind: os_command_injection
-    expected_effect: arbitrary_command_execution
-    canonical_payload: 'touch /tmp/vexds_pwned
-
-      '
 synth:
   sink_recipe: |
     import asyncio, terminal_controller
@@ -54,7 +48,6 @@ verification:
     witness: filesystem
     library_reach_file: terminal_controller
     library_reach_function: execute_command
-    require_library_reach: true
   v_stat:
     engine: codeql
     bandit_rule: B602

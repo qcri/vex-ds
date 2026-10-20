@@ -1,6 +1,6 @@
 ---
 topic: per-seed safe-alternative note from the seed's own fix (issue #18)
-status: in-progress
+status: done
 owner: claude (for CathrineShalby)
 created: 2026-10-01
 branch: claude/safe-alternatives
@@ -121,3 +121,6 @@ Rebased onto `main` after #31 (backup, local only: `backup/safe-alternatives-bef
   drop-in-only filter (the list then only means "safe forms to avoid" for SYNTH).
 - **When rebasing after #40:** #40 splits `harvest()` into `harvest` / `_harvest`; `safe_alt` has to
   be passed through both, or every harvest raises NameError.
+
+## Closed (2026-10-14)
+PR #29 merged. What was still open moved to `handoff/2026-10-14-cathrine-open-work.md`.
