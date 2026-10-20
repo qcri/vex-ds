@@ -815,6 +815,27 @@ def test_a_ghsa_whose_cve_alias_is_rejected_is_excluded(offline, monkeypatch):
     assert m.excluded_reason == f"CVE alias {CVE} is REJECTED"
 
 
+@pytest.mark.parametrize("where", ["cve.org", "nvd"])
+def test_a_cve_tagged_disputed_is_excluded(offline, monkeypatch, where):
+    # CVE-2025-56005 (ply) is disputed only by a tag; its description has no
+    # "** DISPUTED" prefix.
+    import copy
+    responses = copy.deepcopy(RESPONSES)
+    if where == "cve.org":
+        rec = responses.setdefault(sources.CVE_STATE.format(cve=CVE), {"cveMetadata": {"state": "PUBLISHED"}})
+        rec.setdefault("containers", {}).setdefault("cna", {})["tags"] = ["disputed"]
+    else:
+        vuln = responses[sources.NVD.format(cve=CVE)]["vulnerabilities"][0]["cve"]
+        vuln["cveTags"] = [{"sourceIdentifier": "cve@mitre.org", "tags": ["disputed"]}]
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: responses.get(url))
+    m = sources.aggregate(CVE, use_cache=False)
+    assert m.disputed_by == [where] and "** DISPUTED" not in m.merged_text.upper()
+    assert m.excluded_reason == f"CVE tagged disputed by {where}"
+    h = harvest(CVE, use_cache=False)
+    seed_dir, res = emit_v2.write(h, offline / "v2")
+    assert SeedBundle.load(seed_dir).seed.advisory.disputed and not res["buildable"]
+
+
 @pytest.mark.parametrize("bad", ["../../x", "CVE-2099-1/../../etc", "GHSA-xxxx", "cve 2099 1", ""])
 def test_an_id_of_an_unknown_shape_is_refused_before_it_names_a_file(bad, offline):
     with pytest.raises(ValueError, match="not a CVE, GHSA"):
