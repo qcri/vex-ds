@@ -8,9 +8,10 @@ SYNTH writes the PoC per program, and `sink_recipe` is left out until the
 harvester can generate one and confirm it by running it.
 
 Unlike the legacy writer, v2 has no placeholder mechanism for plain facts. When
-the harvester cannot find one the schema requires (the affected version, a CWE,
-a category that the CWEs map to), the field is written empty and validation
-reports it, rather than inventing a value.
+the harvester cannot find one the schema requires (the affected version, a CWE),
+the field is written empty and validation reports it, rather than inventing a
+value. When the CWEs decide no mutation profile, `mutation_profile` is left out:
+the draft is valid, and not buildable until a person sets it.
 """
 
 from __future__ import annotations
@@ -21,11 +22,11 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from ..spec.v2 import FILES, SeedBundle, derive_category, registered
+from ..spec.v2 import FILES, SeedBundle, _profile_of_cwes, registered
 from .facts import DEFAULT_PYTHON, Harvest
 
 # Keys of the first v2 proposal that the aligned schema no longer has.
-OLD_V2_KEYS = {"canary", "payload", "exploit", "entrypoint"}
+OLD_V2_KEYS = {"canary", "payload", "exploit", "entrypoint", "category"}
 
 HEADER = """\
 # Seed schema v2: {name}.yaml   (vexds.spec.v2)
@@ -35,10 +36,11 @@ HEADER = """\
 
 
 def _skips(h: Harvest) -> dict[str, str]:
-    """Registered justifications that cannot yield a sound sample for this seed."""
-    if not h.category:
+    """Justifications with a built form that cannot yield a sound sample for this seed."""
+    profile = _profile_of_cwes(h.cwe)[0]
+    if not profile:
         return {}
-    allowed = registered(h.category)
+    allowed = registered(profile)
     out = {}
     if "inline_mitigations_already_exist" in allowed:
         from ..verify.spec import load_xi_cwe
@@ -127,16 +129,12 @@ def build(h: Harvest) -> dict[str, dict]:
         advisory["disclosed_by"] = h.disclosed_by
         advisory["dates"] = {k: date.fromisoformat(v) for k, v in h.dates.items()}
 
-    derived = derive_category(h.cwe)
     seed_prov = {
         "advisory.cwe": {"by": "auto", "source": f"as listed by {', '.join(h.sources) or 'no source'}"},
         "advisory.dates": {"by": "auto", "source": "publication date of each advisory record"},
         "advisory.disclosed": {"by": "derived", "source": "earliest of advisory.dates" + (
             "; INCOMPLETE harvest: some sources could not be reached, so an earlier date may be "
             "missing; harvest again before using this date" if h.disposition == "incomplete" else "")},
-        "category": {"by": "derived", "source": "cls(advisory.cwe) via resources/cwe_categories.yaml"
-                     if derived else f"UNDEFINED: cls({h.cwe}) maps to no single category; "
-                                     f"harvest {h.category_from or 'found no class'}: {h.category}"},
         "library.import_name": {"by": "auto", "source": "top-level package in the fix commit's paths, "
                                                          "else the dist name without a py/python- prefix"},
         "library.purl": {"by": "auto", "source": getattr(h, "pypi_name_from", None)
@@ -161,7 +159,6 @@ def build(h: Harvest) -> dict[str, dict]:
 
     seed = {
         **hdr, "language": "python", "library": library, "advisory": advisory,
-        "category": derived or h.category,
         "sink": {"module": h.module, "fq_call": h.fq_call, "safe_alternatives": list(h.safe_alternatives),
                  **({"safe_alternatives_note": h.safe_alt["note"]} if h.safe_alt and h.safe_alt.get("note") else {})},
         "provenance": _clean(seed_prov),
@@ -198,8 +195,9 @@ def write(h: Harvest, out_dir: Path) -> tuple[Path, dict]:
     d = out_dir / h.seed_id
     d.mkdir(parents=True, exist_ok=True)
     for name in FILES:
-        note = ("# `justifications` omitted = every transformer registered for the category,\n"
-                "# minus `skip`.\n" if name == "mutation" else "")
+        note = ("# `justifications` omitted = every justification with a built form in the\n"
+                "# seed's mutation profile (resources/mutation_profiles.yaml), minus `skip`.\n"
+                if name == "mutation" else "")
         body = yaml.safe_dump(docs[name], sort_keys=False, allow_unicode=True, width=100)
         if name == "seed" and h.disposition == "incomplete":
             note = ("# INCOMPLETE: some sources could not be reached; the dates and CWEs may be\n"
@@ -222,4 +220,5 @@ def check(seed_dir: Path) -> dict:
         return {"valid": False, "buildable": False, "errors": errors}
     except (FileNotFoundError, ValueError, yaml.YAMLError) as e:
         return {"valid": False, "buildable": False, "errors": [str(e)]}
-    return {"valid": True, "buildable": b.buildable, "unverified": b.unverified, "errors": []}
+    return {"valid": True, "buildable": b.buildable, "unverified": b.unverified,
+            "blockers": b.blockers, "errors": []}

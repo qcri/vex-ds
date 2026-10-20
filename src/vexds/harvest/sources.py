@@ -48,7 +48,7 @@ CACHE_DIR = Path(os.environ.get("VEXDS_HARVEST_CACHE")
                  or Path.home() / ".cache" / "vexds-harvest")
 # Part of every cache key: bump it when what is cached changes meaning, so old
 # entries (e.g. ones written after a failed fetch, before #30) are not read.
-CACHE_VERSION = 3   # 3: records carry `alias_states`
+CACHE_VERSION = 4   # 3: records carry `alias_states`; 4: `disputed_by`
 # A record not settled yet (some advisory database has not ingested the CVE, or
 # no CWE is assigned yet) is reused for this long, then fetched again: a fresh
 # CVE must not stay `rejected_buildable` until someone passes --no-cache (#40).
@@ -157,6 +157,10 @@ class MultiAdvisory:
     state: str = ""             # CVE.org: PUBLISHED | RESERVED | REJECTED
     alias_states: dict[str, str] = field(default_factory=dict)   # CVE alias -> its CVE.org state
     withdrawn: bool = False     # OSV withdrew the advisory
+    # Sources whose record tags the CVE (or a GHSA's CVE alias) "disputed": CVE.org's
+    # `containers.cna.tags`, NVD's `cveTags`. Most disputes are only a tag; the
+    # "** DISPUTED" description prefix is the older form.
+    disputed_by: list[str] = field(default_factory=list)
     cwe_ids: list[str] = field(default_factory=list)
     pypi_name: str | None = None
     pypi_name_from: str | None = None   # where pypi_name came from, when not an advisory's own field
@@ -175,6 +179,10 @@ class MultiAdvisory:
     git_events: dict[str, str] = field(default_factory=dict)  # versions from package-less GIT ranges
     dates: dict[str, str] = field(default_factory=dict)       # "<source>:<id>" -> YYYY-MM-DD
     sources: list[str] = field(default_factory=list)
+
+    def _disputed(self, source: str) -> None:
+        if source not in self.disputed_by:
+            self.disputed_by.append(source)
 
     @property
     def merged_text(self) -> str:
@@ -201,6 +209,8 @@ class MultiAdvisory:
             return f"CVE alias {', '.join(rejected)} is REJECTED"
         if self.withdrawn:
             return "advisory WITHDRAWN by OSV"
+        if self.disputed_by:
+            return f"CVE tagged disputed by {', '.join(self.disputed_by)}"
         text = self.merged_text.upper()
         for marker in ("** RESERVED", "** DISPUTED", "** REJECT"):
             if marker in text:
@@ -258,6 +268,9 @@ def _pull_cve_state(m: MultiAdvisory, cve_id: str | None = None):
         else:
             m.alias_states[cve_id] = (meta.get("state") or "").upper()
         m._add_date("cve.org", cve_id, meta.get("datePublished"))
+        cna = (d.get("containers") or {}).get("cna") or {}
+        if "disputed" in (cna.get("tags") or []):
+            m._disputed("cve.org")
 
 
 def _pull_nvd(m: MultiAdvisory, cve_id: str | None = None):
@@ -268,6 +281,8 @@ def _pull_nvd(m: MultiAdvisory, cve_id: str | None = None):
     if not d or not d.get("vulnerabilities"):
         return
     cve = d["vulnerabilities"][0].get("cve", {})
+    if any("disputed" in (t.get("tags") or []) for t in cve.get("cveTags") or []):
+        m._disputed("nvd")
     for x in cve.get("descriptions", []):
         if x.get("lang") == "en":
             m.descriptions.setdefault("nvd", x.get("value", ""))

@@ -181,8 +181,9 @@ def test_profile_of(cwes, category, want):
 
 @pytest.mark.parametrize("cwes, category, message", [
     (["CWE-502", "CWE-78"], "taint_style", "more than one mutation profile"),
-    (["CWE-20"], None, "no mutation profile"),
+    (["CWE-20"], None, r"generic CWEs decide none, set the seed's `mutation_profile`"),
     (["CWE-918"], None, "set the seed's `mutation_profile`"),
+    (["CWE-20", "CWE-9999"], None, r"for CWEs \['CWE-9999'\] \(add one to"),   # only the unknown one
 ])
 def test_profile_of_refuses_none_or_several(cwes, category, message):
     with pytest.raises(ProfileError, match=message):

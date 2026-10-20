@@ -311,5 +311,11 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-14] lint | handoffs of merged work archived | claude
 - Archived seven handoffs whose PRs merged (#27, #26, #29, #32, #41, #39, #40); their still-open items are in handoff/2026-10-14-cathrine-open-work.md. Jawed's kubectl-real-app handoff left as is.
 
+## [2026-10-14] decision | schema v2 takes the mutation profile, not `category` (stage 2 of #16) | claude
+- Updated decisions/2026-10-05-mutation-profiles (stage 2, schema v2 part): `mutation_profile` replaces `category` in v2 seeds; an undecided profile makes a draft not buildable rather than invalid; paper-10 v2 drafts 9 of 10 valid (was 5).
+
 ## [2026-10-15] decision | #43 review: a bare method found in a class keeps its class; settled() refetch is expected | claude
 - Updated decisions/2026-09-29-seed-harvester: the resolver reports `via_class`, and only then the c.api keeps the defining class; a CVE with no GHSA or CWE is refetched daily by design.
+
+## [2026-10-15] decision | harvester: CVE.org/NVD `disputed` tag excludes a CVE | claude
+- Updated decisions/2026-09-29-seed-harvester: the tag counts like the `** DISPUTED` prefix; ply's CVE-2025-56005 is tagged on both (question on #46).

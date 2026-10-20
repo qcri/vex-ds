@@ -34,12 +34,19 @@ profile named after the property that decides it.
   profile. The category-keyed `_REGISTRY` is still exported (schema v2 reads it), derived from the
   profiles. The forms below (PR #41) change that on purpose.
 
-## Stage 2 (not done)
+## Stage 2 (in progress)
 
 Remove `category` from the seed models, the seed files, `build/run.py` metrics,
 `verify/boundary.py` (`CATEGORY_BY_CWE`), the RQ1 report's grouping, schema v2 and the harvester;
-delete `resources/cwe_categories.yaml`. Waits for `claude/synth-targets` and the #13 split of
-`build/mutate.py`. Guard: SYNTH's prompts do not change.
+delete `resources/cwe_categories.yaml`. Guard: SYNTH's prompts do not change.
+
+- **Schema v2: done** (`claude/v2-profile`, 2026-10-14). `seed.yaml` has no `category`; its
+  profile comes from `advisory.cwe`, or from `mutation_profile` where the CWEs do not decide one
+  (a `per_seed` CWE, or CWE-20 alone). A value the CWEs contradict is refused. An undecided
+  profile leaves the seed valid but not buildable, and `vexds seed validate` names it. The default
+  justifications are the profile's built forms. Paper-10 v2 drafts: 9 of 10 valid (was 5); 3 of
+  them wait for a profile (pyjwt CWE-918, pyyaml CWE-20, terminal-controller CWE-77).
+- Still to do: the current seed format (`Seed.category`) and the rest of the list above.
 
 ## Mapping agreed on #16 (2026-10-11)
 
