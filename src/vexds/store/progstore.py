@@ -84,7 +84,7 @@ def main():
         expect_affected=expect_affected,
         justification=justification,
         baseline=bool(spec.get("baseline", False)),
-        expected_answer=spec.get("expected_answer"),
+        parent_output=spec.get("parent_output"),
     )
 
     print(json.dumps({
@@ -216,7 +216,7 @@ def build_harness_spec(
     expect_affected: bool,
     justification: VexJustification | None,
     baseline: bool = False,
-    expected_answer: str | None = None,
+    parent_output: str | None = None,
 ) -> dict:
     """The replay contract for a program derived from `seed`.
 
@@ -255,7 +255,7 @@ def build_harness_spec(
         # mutant; a replay re-checks a stored label and leaves it off), and the
         # parent's answer a mutant's is compared with.
         "baseline": baseline,
-        "expected_answer": expected_answer,
+        "parent_output": parent_output,
     }
 
 

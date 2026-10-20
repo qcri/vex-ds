@@ -67,3 +67,7 @@ def test_the_fingerprint_covers_every_branch_of_the_template() -> None:
     seeds = [load_seed(REPO / sf) for sf in _regen.FINGERPRINT_SEEDS]
     assert {s.synth.poc.transport for s in seeds} == {"http", "stdin", "argv", "env", "file"}
     assert any(is_transitive(s) for s in seeds)
+    # #42 review, round 2 (P11): the SSRF effect line and "(none listed)".
+    seeds += [_regen.variant(sf, ch) for sf, ch in _regen.FINGERPRINT_VARIANTS]
+    assert {s.verification.v_dyn.witness for s in seeds} == {"filesystem", "ssrf_canary"}
+    assert any(not s.cve.location.safe_alternatives for s in seeds)

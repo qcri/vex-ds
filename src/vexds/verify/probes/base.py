@@ -141,7 +141,7 @@ class ProbeContext:
     expect_reached: bool = False
     #: The parent's answer to the benign input, when this run checks a mutant
     #: against it (`benign_answer`). None on the parent itself.
-    expected_answer: str | None = None
+    parent_output: str | None = None
     #: True when this benign run checks a not_affected MUTANT (`expect_reached` is
     #: False in every benign run, so it cannot tell a parent from a mutant).
     checks_mutant: bool = False

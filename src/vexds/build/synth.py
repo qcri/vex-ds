@@ -243,8 +243,9 @@ class TargetProvenance:
         if self.version is not None:          # a model call; markers carry none of these
             d["version"] = self.version
             d["prompt_sha"] = self.prompt_sha
-            d["temperature"] = (self.temperature if self.temperature is not None
-                                else "backend-default")
+            # None = not sent (the backend's own default), as the harvester's
+            # safe-alt record writes it (#42 review, round 2).
+            d["temperature"] = self.temperature
         if self.origin:
             d["from"] = self.origin
         return d

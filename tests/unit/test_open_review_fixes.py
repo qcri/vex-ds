@@ -339,3 +339,18 @@ def test_a_client_hanging_up_is_not_an_unhandled_error(tmp_path):
            "main()\n")
     tr = _run_coverage_runner(tmp_path, app)
     assert tr["unhandled_errors"] == ["ValueError"]
+
+
+def test_an_app_losing_its_own_upstream_is_an_unhandled_error(tmp_path):
+    """#42 review, round 2: http.client.RemoteDisconnected subclasses
+    ConnectionResetError, but it is the app (as a client) that lost a connection."""
+    app = ("import http.client, socketserver\n"
+           "class S(socketserver.BaseServer):\n"
+           "    def __init__(self):\n        pass\n"
+           "def main():\n"
+           "    for exc in (ConnectionResetError(), http.client.RemoteDisconnected('gone')):\n"
+           "        try:\n            raise exc\n"
+           "        except Exception:\n            S().handle_error(None, ('x', 0))\n"
+           "main()\n")
+    tr = _run_coverage_runner(tmp_path, app)
+    assert tr["unhandled_errors"] == ["RemoteDisconnected"]

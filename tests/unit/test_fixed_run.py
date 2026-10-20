@@ -271,3 +271,31 @@ def test_cnp_needs_the_docker_backend():
     from vexds.build.run import uninstalled_sandbox
     with pytest.raises(ValueError, match="docker backend"):
         uninstalled_sandbox(SimpleNamespace(backend="host", docker_image=None), "pyyaml")
+
+
+def test_a_rejected_transitive_parent_keeps_its_wrapper_in_rejected(tmp_path):
+    """#42 review, second round, point 4: the fixed run's rejection archives every
+    file of the app (the wrapper M too) before the promoted closure is dropped."""
+    from types import SimpleNamespace
+    from vexds.build.run import reject_by_fixed_run
+    from vexds.store import progstore
+    promoted = tmp_path / progstore.lineage_name("synth") / "code" / "wrapper_m"
+    promoted.mkdir(parents=True)
+    (promoted / "__init__.py").write_text("def entry(x): return x\n")
+    synth = SimpleNamespace(app_py="import wrapper_m\n", poc_py="print('poc')\n",
+                            app_files={"app.py": "import wrapper_m\n",
+                                       "wrapper_m/__init__.py": "def entry(x): return x\n"})
+    reject_by_fixed_run(tmp_path, 3, synth, {"admitted": False})
+    code = tmp_path / progstore.REJECTED_DIR / "attempt-3" / progstore.CODE_DIR
+    assert (code / "app.py").read_text() == "import wrapper_m\n"
+    assert (code / "wrapper_m" / "__init__.py").read_text() == "def entry(x): return x\n"
+    assert not (tmp_path / progstore.lineage_name("synth")).exists()   # the closure is dropped
+
+
+def test_a_rejected_direct_parent_keeps_its_app(tmp_path):
+    from types import SimpleNamespace
+    from vexds.build.run import reject_by_fixed_run
+    from vexds.store import progstore
+    reject_by_fixed_run(tmp_path, 0, SimpleNamespace(app_py="x = 1\n", poc_py=None, app_files=None),
+                        None)
+    assert (tmp_path / progstore.REJECTED_DIR / "attempt-0" / progstore.CODE_DIR / "app.py").exists()

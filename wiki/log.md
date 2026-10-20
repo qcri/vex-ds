@@ -304,3 +304,12 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-19] decision | #34: the monai seed's sink is pickle_operations (CVE-2025-58757) | claude
 - Jawed chose to keep the CVE and move the sink (not re-key to GHSA-89gg-p5r5-q6r4): `datasets/paper10-direct/spec/seeds/monai_cve_2025_58757.yaml` now names `monai.data.utils.pickle_operations` (library reach on it); the old sink `algo_from_pickle` belongs to the other advisory, which is why the parent still fired on 1.5.1. 1.5.1 deletes `pickle_operations`, so the fixed run cannot start the app there and reads "not measured" (recorded, not a pass). VCNP's dummy for monai is the app's own call. Pages: `concepts/mutation-vcnp.md`, `concepts/mutations.md`.
+
+## [2026-10-14] decision | harvester follow-ups from the #39/#40/#29/#32 reviews | claude
+- Updated decisions/2026-09-29-seed-harvester: unsettled records refetched after a day, incomplete v2 dates flagged, rejected GHSA aliases excluded, ids checked, bare picks as `<module>.name`, stdlib walks refused, fixes fetched as `.diff`, `--no-cache` reruns the resolver; run batches with `GITHUB_TOKEN`.
+
+## [2026-10-14] lint | handoffs of merged work archived | claude
+- Archived seven handoffs whose PRs merged (#27, #26, #29, #32, #41, #39, #40); their still-open items are in handoff/2026-10-14-cathrine-open-work.md. Jawed's kubectl-real-app handoff left as is.
+
+## [2026-10-15] decision | #43 review: a bare method found in a class keeps its class; settled() refetch is expected | claude
+- Updated decisions/2026-09-29-seed-harvester: the resolver reports `via_class`, and only then the c.api keeps the defining class; a CVE with no GHSA or CWE is refetched daily by design.

@@ -197,12 +197,18 @@ _COVERAGE_RUNNER = textwrap.dedent(
     import socketserver
     _handle_error = socketserver.BaseServer.handle_error
 
-    # The client hanging up is not the app failing (#42 review).
+    # The client hanging up is not the app failing (#42 review). But
+    # http.client.RemoteDisconnected is a ConnectionResetError raised when the APP,
+    # as a client, lost its upstream (an SSRF-style fetch): that one is the app's
+    # error (#42 review, round 2).
+    import http.client
     _CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
     def _recording_handle_error(self, request, client_address):
         exc_type = sys.exc_info()[0]
-        if not (isinstance(exc_type, type) and issubclass(exc_type, _CLIENT_GONE)):
+        gone = (isinstance(exc_type, type) and issubclass(exc_type, _CLIENT_GONE)
+                and not issubclass(exc_type, http.client.RemoteDisconnected))
+        if not gone:
             _note_error(exc_type)
         return _handle_error(self, request, client_address)
 
@@ -227,15 +233,22 @@ _COVERAGE_RUNNER = textwrap.dedent(
     import socketserver
     socketserver.TCPServer.allow_reuse_address = True
 
-    cov = coverage.Coverage(branch=False, include=["*"], data_file=None)
+    # branch=True records ARCS, among them the jump into each function a call
+    # makes: (-<first line>, <first body line>). Importing a module records only
+    # the module's own entry, so a function counts as reached only when it was
+    # called, also when its body sits on its `def` line (#42 review, round 2).
+    cov = coverage.Coverage(branch=True, include=["*"], data_file=None)
 
-    def _func_executed_in(fname, funcname, executed):
-        # coverage.py CoverageData exposes only line-level info; map lines back
-        # to function names via the source file. True iff a def/async-def named
-        # `funcname` in `fname` has >=1 executed BODY line. The `def` line (and a
-        # decorator) runs when the module is imported, and a docstring is never
-        # executed, so neither counts: importing the library is not reaching its
-        # function (#42 review).
+    def _func_executed_in(fname, funcname, data):
+        # True iff a def/async-def named `funcname` in `fname` was ENTERED: the
+        # arc data has a jump into its code object, (-first, line) with `first` its
+        # first line (the first decorator's, or the `def`'s) and `line` inside it.
+        # Line coverage could not tell a call from an import when the body is on
+        # the `def` line, nor a `main` that never ran from a module that exited at
+        # top level (#42 review, round 2). A function whose first line is line 1
+        # shares (-1, ...) with the module's own entry, which jumps to the module's
+        # first statement: that one target is not counted (a one-line function on
+        # line 1 then never reads as reached; that can only reject, never admit).
         try:
             with open(fname) as fh:
                 src = fh.read()
@@ -245,16 +258,23 @@ _COVERAGE_RUNNER = textwrap.dedent(
             tree = ast.parse(src)
         except SyntaxError:
             return False
+        try:
+            entries = [(-a, b) for a, b in (data.arcs(fname) or []) if a < 0]
+        except Exception:
+            return False
+        def _first_line(n):
+            return min([n.lineno] + [d.lineno for d in getattr(n, "decorator_list", [])])
+
+        module_first = _first_line(tree.body[0]) if tree.body else None
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == funcname:
-                body = node.body
-                if (len(body) > 1 and isinstance(body[0], ast.Expr)
-                        and isinstance(getattr(body[0], "value", None), ast.Constant)
-                        and isinstance(body[0].value.value, str)):
-                    body = body[1:]
-                lo = body[0].lineno
-                hi = getattr(node, "end_lineno", lo)
-                if any(lo <= ln <= hi for ln in executed):
+                first = _first_line(node)
+                hi = getattr(node, "end_lineno", node.lineno)
+                for f, ln in entries:
+                    if f != first or not node.lineno <= ln <= hi:
+                        continue
+                    if first == 1 and ln == module_first:
+                        continue            # the module's own entry, not a call
                     return True
         return False
 
@@ -324,8 +344,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
         for fname in data.measured_files():
             if LOCATION_FILE_SUB not in fname:
                 continue
-            executed = set(data.lines(fname) or [])
-            if _func_executed_in(fname, LOCATION_FUNC, executed):
+            if _func_executed_in(fname, LOCATION_FUNC, data):
                 reached = True
                 break
         # CLI liveness breadcrumb (see _completed above). The app "started" if it
@@ -352,7 +371,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     continue
                 library_file_reached = True
                 library_files_covered.append(fname)
-                if LIBREACH_FUNC and _func_executed_in(fname, LIBREACH_FUNC, executed):
+                if LIBREACH_FUNC and _func_executed_in(fname, LIBREACH_FUNC, data):
                     library_function_reached = True
         vcnp_found, vcnp_reached = _vcnp_dummies(data, app_real)
         try:
@@ -1056,7 +1075,7 @@ def v_dyn(
     expect_reached: bool,
     benign: bool = False,
     followup: list[Probe] | None = None,
-    expected_answer: str | None = None,
+    parent_output: str | None = None,
     checks_mutant: bool = False,
     justification: str | None = None,
 ) -> VDynResult:
@@ -1110,7 +1129,7 @@ def v_dyn(
         is_http=is_http,
         benign=benign,
         expect_reached=expect_reached,
-        expected_answer=expected_answer,
+        parent_output=parent_output,
         checks_mutant=checks_mutant,
     )
     for p in probes:
@@ -1425,7 +1444,7 @@ def _knows_benign(script: Path) -> bool:
 
 
 def _benign_run(
-    sandbox: Sandbox, seed: Seed, *, expect_affected: bool, expected_answer: str | None,
+    sandbox: Sandbox, seed: Seed, *, expect_affected: bool, parent_output: str | None,
     justification: str | None = None,
 ) -> list[ProbeResult]:
     """Run the PoC once more with `--benign` and read the benign run's probes
@@ -1454,7 +1473,7 @@ def _benign_run(
     kept = _set_aside(sandbox, _AUDIT_RECORDS)
     try:
         run = v_dyn(sandbox, seed, expect_reached=False, benign=True,
-                    followup=probes, expected_answer=expected_answer,
+                    followup=probes, parent_output=parent_output,
                     checks_mutant=not expect_affected)
     except Exception as exc:  # noqa: BLE001 - the benign run must never take the oracle down
         return unmeasured(f"benign run failed: {type(exc).__name__}")
@@ -1469,7 +1488,7 @@ def v_dyn_baselined(
     *,
     expect_reached: bool,
     baseline: bool = False,
-    expected_answer: str | None = None,
+    parent_output: str | None = None,
     justification: str | None = None,
 ) -> VDynResult:
     """`v_dyn`, plus the benign run when asked and worth taking.
@@ -1477,7 +1496,7 @@ def v_dyn_baselined(
     The benign run happens only when it can matter: the caller asked (an affected
     parent being admitted, or a not_affected mutant; obfuscations preserve a parent
     that was already checked) and the exploit run already PASSED. For a mutant,
-    `expected_answer` is the parent's answer to the same benign input.
+    `parent_output` is the parent's answer to the same benign input.
 
     The readings are appended to the result's probes, so they cross the container
     hop with them, and the verdict is recomputed by role (registry.BENIGN_ROLES).
@@ -1491,7 +1510,7 @@ def v_dyn_baselined(
     if not (baseline and res.ok):
         return res
     readings = _benign_run(sandbox, seed, expect_affected=expect_reached,
-                           expected_answer=expected_answer, justification=justification)
+                           parent_output=parent_output, justification=justification)
     res.probes.extend(readings)
     benign = {r.name for r in readings}
     judged = [r for r in res.probes if r.name not in benign or r.measured]

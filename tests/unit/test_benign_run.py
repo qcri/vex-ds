@@ -96,7 +96,7 @@ def _ctx(tmp_path, *, is_http=True, trace=None, connections=1, app_started=True,
          exit_code=None, effect=False, ran=True, expected=None, mutant=False):
     return ProbeContext(
         sandbox=SimpleNamespace(), seed=HTTP_SEED, spec=HTTP_SEED.verification.v_dyn,
-        workdir=tmp_path, is_http=is_http, benign=True, expected_answer=expected,
+        workdir=tmp_path, is_http=is_http, benign=True, parent_output=expected,
         checks_mutant=mutant,
         trace={"unhandled_errors": []} if trace is None else trace,
         poc_connections=connections, app_started=app_started, server_exit_code=exit_code,
@@ -156,6 +156,29 @@ def test_handled_ignores_the_sentinel_text_when_the_parent_says_it_too(tmp_path)
     (tmp_path / POC_BENIGN_STDOUT).write_text("schema: type 'object'\n")
     r = _handled(_ctx(tmp_path, expected="schema: type 'object'", mutant=True))
     assert r.measured and r.triggered
+
+
+ERROR_PAGE = ("<!DOCTYPE HTML>\n<html><body>\n<h1>Error response</h1>\n"
+              "<p>Message: schema error: expected type 'object'.</p>\n</body></html>\n")
+
+
+def test_a_mutant_printing_the_parents_own_error_page_is_not_rejected(tmp_path):
+    """#42 review, second round, point 2: the sentinel exemption compares with the
+    parent's WHOLE output, not its last line (`</body></html>`)."""
+    (tmp_path / POC_BENIGN_STDOUT).write_text(ERROR_PAGE)
+    assert _handled(_ctx(tmp_path, expected=ERROR_PAGE.strip(), mutant=True)).triggered
+    # The same page from a mutant whose parent answered something else is rejected.
+    assert not _handled(_ctx(tmp_path, expected="200 ok", mutant=True)).triggered
+
+
+def test_the_parent_records_its_whole_output_and_the_answer_is_taken_alike(tmp_path):
+    (tmp_path / POC_BENIGN_STDOUT).write_text(ERROR_PAGE)
+    parent = SameAnswerProbe(ANSWER_PROBE, "diagnostics", ROLE_SUPPORTING).check(_ctx(tmp_path))
+    assert parent.evidence["output"] == ERROR_PAGE.strip()
+    assert parent.evidence["answer"] == "</body></html>"
+    mutant = SameAnswerProbe(ANSWER_PROBE, "diagnostics", ROLE_SUPPORTING).check(
+        _ctx(tmp_path, expected=parent.evidence["output"], mutant=True))
+    assert mutant.measured and mutant.triggered and mutant.evidence["expected"] == "</body></html>"
 
 
 def test_handled_does_not_read_a_parents_answer(tmp_path):
@@ -360,9 +383,9 @@ class Stub:
         self.main, self.seen, self.boom, self.calls = main, seen, boom, []
 
     def __call__(self, sandbox, seed, *, expect_reached, benign=False, followup=None,
-                 expected_answer=None, checks_mutant=False, justification=None):
+                 parent_output=None, checks_mutant=False, justification=None):
         self.calls.append({"expect_reached": expect_reached, "benign": benign,
-                           "expected_answer": expected_answer})
+                           "parent_output": parent_output})
         self.checks_mutant = checks_mutant
         if not benign:
             return self.main
@@ -372,7 +395,7 @@ class Stub:
         (sandbox.workdir / "poc.benign.stdout").write_text(o["answer"] + "\n")
         ctx = ProbeContext(
             sandbox=sandbox, seed=seed, spec=seed.verification.v_dyn, workdir=sandbox.workdir,
-            is_http=True, benign=True, expected_answer=expected_answer,
+            is_http=True, benign=True, parent_output=parent_output,
             checks_mutant=checks_mutant,
             trace={"unhandled_errors": o["errors"], "sink_calls": SINK_CALLS,
                    "component_installed": INSTALLED} if o["trace"] else {},
@@ -383,13 +406,13 @@ class Stub:
 
 
 def _baselined(monkeypatch, tmp_path, stub, *, script=_KNOWS_BENIGN, baseline=True,
-               expect_reached=True, expected_answer=None):
+               expect_reached=True, parent_output=None):
     if script is not None:
         (tmp_path / "poc.py").write_text(script)
     monkeypatch.setattr(dyn, "v_dyn", stub)
     return dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED,
                                expect_reached=expect_reached, baseline=baseline,
-                               expected_answer=expected_answer)
+                               parent_output=parent_output)
 
 
 def _r(res, name):
@@ -406,14 +429,14 @@ def test_a_clean_parent_records_six_readings(monkeypatch, tmp_path):
     assert comp.measured and not comp.triggered and comp.role == ROLE_SUPPORTING
     assert _r(res, ANSWER_PROBE).evidence["answer"] == "200 ok"
     assert _r(res, SINK_ARGS_PROBE).evidence["calls"] == SINK_CALLS
-    assert stub.calls[1] == {"expect_reached": False, "benign": True, "expected_answer": None}
+    assert stub.calls[1] == {"expect_reached": False, "benign": True, "parent_output": None}
     assert res.ok and "benign run:" in res.detail
 
 
 def test_a_mutant_gets_the_benign_run_with_the_parents_answer(monkeypatch, tmp_path):
     stub = Stub(_main(expect_reached=False), _seen(answer="200 None"))
-    res = _baselined(monkeypatch, tmp_path, stub, expect_reached=False, expected_answer="200 ok")
-    assert stub.calls[1]["expected_answer"] == "200 ok"
+    res = _baselined(monkeypatch, tmp_path, stub, expect_reached=False, parent_output="200 ok")
+    assert stub.calls[1]["parent_output"] == "200 ok"
     ans = _r(res, ANSWER_PROBE)
     assert ans.measured and not ans.triggered          # a different answer is recorded...
     assert res.ok                                      # ...but does not decide (yet)
@@ -554,8 +577,8 @@ def test_baseline_state_reads_the_new_and_the_old_name(baseline, state, name):
 
 
 @pytest.mark.parametrize("answer,expected", [("200 ok", "200 ok"), ("", None), (None, None)])
-def test_parent_answer(answer, expected):
-    assert run.parent_answer(_verdict(answer=answer)) == expected
+def test_parent_output(answer, expected):
+    assert run.parent_output(_verdict(answer=answer)) == expected
 
 
 def test_the_synth_block_counts_baseline_outcomes():
@@ -582,14 +605,14 @@ def test_verify_forwards_the_flag_and_the_answer_to_vdyn(monkeypatch, tmp_path):
     monkeypatch.setattr(gate, "v_dyn_baselined", lambda sb, seed, **k: seen.update(k) or _main())
     sb = SimpleNamespace(workdir=tmp_path, backend="host")
     gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=False, baseline=True,
-                expected_answer="200 ok")
-    assert seen == {"expect_reached": False, "baseline": True, "expected_answer": "200 ok",
+                parent_output="200 ok")
+    assert seen == {"expect_reached": False, "baseline": True, "parent_output": "200 ok",
                     "justification": None}
     gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=False, baseline=True,
                 justification=VexJustification.vulnerable_code_cannot_be_controlled_by_adversary)
     assert seen["justification"] == "vulnerable_code_cannot_be_controlled_by_adversary"
     gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=True)
-    assert seen["baseline"] is False and seen["expected_answer"] is None
+    assert seen["baseline"] is False and seen["parent_output"] is None
     assert seen["justification"] is None
 
 
@@ -609,10 +632,10 @@ def test_a_vcca_mutant_must_still_reach_the_sink_on_the_harmless_input():
 def test_the_harness_spec_carries_the_flag_and_the_answer():
     off = progstore.build_harness_spec(HTTP_SEED, expect_affected=True, justification=None)
     on = progstore.build_harness_spec(HTTP_SEED, expect_affected=False, justification=None,
-                                      baseline=True, expected_answer="200 ok")
-    assert off["baseline"] is False and off["expected_answer"] is None
-    assert on["baseline"] is True and on["expected_answer"] == "200 ok"
-    assert 'expected_answer=spec.get("expected_answer")' in progstore.RUN_HARNESS
+                                      baseline=True, parent_output="200 ok")
+    assert off["baseline"] is False and off["parent_output"] is None
+    assert on["baseline"] is True and on["parent_output"] == "200 ok"
+    assert 'parent_output=spec.get("parent_output")' in progstore.RUN_HARNESS
 
 
 def test_the_container_gets_a_second_runs_worth_of_time(monkeypatch, tmp_path):
@@ -623,10 +646,10 @@ def test_the_container_gets_a_second_runs_worth_of_time(monkeypatch, tmp_path):
     sb = SimpleNamespace(workdir=tmp_path, backend="docker", docker_image="img")
     gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=True)
     gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=False, baseline=True,
-                expected_answer="200 ok")
+                parent_output="200 ok")
     timeout = HTTP_SEED.verification.v_dyn.timeout_seconds
     assert budgets[1] - budgets[0] == timeout + 30
-    assert json.loads((tmp_path / "harness.json").read_text())["expected_answer"] == "200 ok"
+    assert json.loads((tmp_path / "harness.json").read_text())["parent_output"] == "200 ok"
 
 
 # --------------------------------------------------------------------------
@@ -677,7 +700,7 @@ def test_a_harmless_input_that_misses_the_sink_rejects_only_a_vcca_mutant(
     (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
     monkeypatch.setattr(dyn, "v_dyn", stub)
     res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
-                              baseline=True, expected_answer="200 ok", justification=justification)
+                              baseline=True, parent_output="200 ok", justification=justification)
     sink = _r(res, SINK_ARGS_PROBE)
     assert sink.measured and not sink.triggered
     assert res.ok is ok
@@ -697,6 +720,14 @@ _MISUSES = {
     "bytes": lambda u: bytes(u),
     "int": lambda u: int(u),
     "in": lambda u: "a" in u,
+    # #42 review, second round: Cathrine's list, generated on 3.11.
+    "open": lambda u: open(u),
+    "%d": lambda u: "%d" % u,
+    "replace": lambda u: "a".replace(u, "b"),
+    "json.loads": lambda u: __import__("json").loads(u),
+    "index": lambda u: [1][u],
+    "unpack": lambda u: [a for a, b in [u]],
+    "KeyError": lambda u: {}[u],
 }
 
 
@@ -710,10 +741,29 @@ def test_every_real_misuse_of_the_sentinel_is_recognised(misuse):
     assert shows_sentinel_error(str(err.value)), str(err.value)
 
 
+@pytest.mark.parametrize("misuse", sorted(_MISUSES))
+def test_a_misuse_is_recognised_inside_a_json_answer(misuse):
+    """#42 review, second round: the likeliest app answers in JSON, and
+    json.dumps escapes the message's double quotes."""
+    import json
+    from vexds.verify.probes.rerun import shows_sentinel_error
+    with pytest.raises(Exception) as err:
+        _MISUSES[misuse](object())
+    answer = json.dumps({"error": str(err.value)})
+    assert shows_sentinel_error(answer), answer
+
+
 def test_ordinary_answers_are_not_sentinel_errors():
     from vexds.verify.probes.rerun import shows_sentinel_error
     for text in ("200 ok", "{'a': 1}", "rendered: Hello world", "Error: file not found",
-                 "TypeError: unsupported operand type(s) for +: 'int' and 'str'"):
+                 "TypeError: unsupported operand type(s) for +: 'int' and 'str'",
+                 # the near misses Cathrine checked: int/str, the NoneType variants, JSON errors
+                 "can only concatenate str (not \"int\") to str",
+                 "expected str, bytes or os.PathLike object, not NoneType",
+                 "'NoneType' object is not subscriptable",
+                 "argument of type 'NoneType' is not iterable",
+                 "Expecting value: line 1 column 1 (char 0)",
+                 "the JSON object must be str, bytes or bytearray, not int"):
         assert not shows_sentinel_error(text), text
 
 
@@ -736,7 +786,7 @@ def test_a_cnp_mutant_needs_the_library_absent_from_its_image(monkeypatch, tmp_p
     (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
     monkeypatch.setattr(dyn, "v_dyn", stub)
     res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
-                              baseline=True, expected_answer="200 ok",
+                              baseline=True, parent_output="200 ok",
                               justification="component_not_present")
     assert _r(res, COMPONENT_PROBE).role == ROLE_LIVENESS
     assert res.ok is ok

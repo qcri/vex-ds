@@ -229,13 +229,25 @@ def _benign_reading(v, name: str):
     return found
 
 
-def parent_answer(v) -> str | None:
-    """The admitted parent's answer to the benign input, which each mutant's is
-    compared with (`benign_answer`). None when it gave none."""
+def parent_output(v) -> str | None:
+    """The admitted parent's whole benign output, which each mutant's answer and
+    sentinel check are compared with (`benign_answer`, `benign_handled`; #42
+    review). A verdict recorded before the whole output was kept gives its last
+    line. None when it gave none."""
     reading = _benign_reading(v, ANSWER_PROBE)
     if reading is None or not reading.measured:
         return None
-    return reading.evidence.get("answer") or None
+    return reading.evidence.get("output") or reading.evidence.get("answer") or None
+
+
+def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None) -> None:
+    """Archive a parent the fixed run rejected under rejected/, with EVERY file of
+    its app (a transitive app's wrapper M too, as the synth loop's own rejections
+    do), and only then drop its promoted closure, which held the only other copy
+    of M (#42 review, second round, point 4)."""
+    files = dict(synth.app_files or {"app.py": synth.app_py})
+    progstore.write_rejected(out_dir, attempt, files=files, poc_py=synth.poc_py, verdict=verdict)
+    drop_promoted_closure(out_dir)
 
 
 def parent_sink_calls(v) -> list[dict]:
@@ -859,14 +871,11 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             m["fixed_run"] = fixed_state(reading)
             log.info("  fixed run: %s", m["fixed_run"])
             if not apply_fixed_reading(aff, reading):
-                progstore.write_rejected(
-                    out_dir, attempts[-1]["attempt"] if attempts else 0,
-                    files={"app.py": synth.app_py}, poc_py=synth.poc_py,
-                    verdict=dbmod.verdict_summary(aff))
+                reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
+                                    synth, dbmod.verdict_summary(aff))
                 log.error("  REJECTED by the fixed run: the effect also fires on %s; "
                           "no samples", seed.library.fixed_version)
                 mark_rejected_by_fixed_run(m)
-                drop_promoted_closure(out_dir)
                 synth = None
 
         if synth is None:
@@ -978,7 +987,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 tv = time.monotonic()
                 na = verify(vsandbox, seed, mut.new_source, expect_affected=False,
                             justification=spec.target_justification,
-                            baseline=True, expected_answer=parent_answer(aff))
+                            baseline=True, parent_output=parent_output(aff))
                 entry["verify_s"] = round(time.monotonic() - tv, 3)
                 entry["admitted"] = na.admitted
                 m["mutants"].append(entry)

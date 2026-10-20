@@ -248,7 +248,7 @@ def test_a_cnp_mutant_is_admitted_in_an_image_without_the_library():
     _skip_without_docker()
     from tests.integration.test_cli_transport import HTTP_POC, HTTP_VULN_APP, http_client
     from vexds.build.mutate import apply_mutation
-    from vexds.build.run import parent_answer, uninstalled_sandbox
+    from vexds.build.run import parent_output, uninstalled_sandbox
     from vexds.spec.models import MutationSpec, VexJustification
     from vexds.store.progstore import build_manifest
 
@@ -264,7 +264,7 @@ def test_a_cnp_mutant_is_admitted_in_an_image_without_the_library():
         assert mut.uninstall == "pyyaml"
         na = verify(uninstalled_sandbox(sb, mut.uninstall), seed, mut.new_source,
                     expect_affected=False, justification=cnp, baseline=True,
-                    expected_answer=parent_answer(parent))
+                    parent_output=parent_output(parent))
     comp = na.v_dyn.probe("component_absent")
     assert comp is not None and comp.measured and comp.triggered, comp
     assert comp.role == "liveness"

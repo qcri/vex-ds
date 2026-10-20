@@ -37,7 +37,7 @@ from vexds.store import progstore
 from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
-from vexds.build.run import parent_answer, parent_sink_calls, uninstalled_sandbox
+from vexds.build.run import parent_output, parent_sink_calls, uninstalled_sandbox
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
 from vexds.build.prompt import TARGET_APP, TARGET_POC
@@ -232,7 +232,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
             # The benign run decides for not_affected, as in `vexds build`: a mutant
             # must handle the harmless input (#42 review).
             baseline=True,
-            expected_answer=parent_answer(aff_verdict),
+            parent_output=parent_output(aff_verdict),
         )
         log.info("V_spec: %s", na_verdict.v_spec.detail)
         log.info("V_stat: %s", na_verdict.v_stat.detail)
