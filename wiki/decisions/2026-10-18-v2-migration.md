@@ -3,7 +3,7 @@ title: vexds build reads seed schema v2, direct seeds first; the legacy format g
 type: decision
 status: draft
 sources: [../../handoff/2026-10-15-v2-migration.md, ../../src/vexds/spec/v2.py, ../../src/vexds/spec/models.py, ../../src/vexds/build/run.py]
-updated: 2026-10-18
+updated: 2026-10-20
 updated_by: claude
 ---
 
@@ -23,15 +23,15 @@ seed at the same commit.
 
 Phase 1, direct seeds:
 
-| Step | What | Owner | State (2026-10-18) |
+| Step | What | Owner | State (2026-10-20) |
 |---|---|---|---|
-| 0 | This page | Jawed | draft, for Cathrine's review |
-| 1 | Merge #42, then #45 (rebased) | Cathrine merges | #42 answered (round 2), #45 approved |
-| 2 | The mutation rework PR (`claude/mutation-transforms`) | Jawed | branch pushed; PR after #42 |
-| 3 | v2 `mutation.yaml` `forms:` (a justification's form and its per-seed settings) | Jawed | done on `claude/v2-mutation-forms`, stacked on #45 |
+| 0 | This page | Jawed | Cathrine's review 2026-10-20: four edits, made |
+| 1 | Merge #42, then #45 (rebased) | Cathrine merges | done: #42 and #45 merged 2026-10-20 (#47 too) |
+| 2 | The mutation rework PR (`claude/mutation-transforms`) | Jawed | branch pushed; PR next, #42 is in |
+| 3 | v2 `mutation.yaml` `forms:` (a justification's form and its per-seed settings) | Jawed | done on `claude/v2-mutation-forms`; PR next, #45 is in |
 | 4 | The v2 loader: adapter `SeedBundle -> Seed`, transitive and direct-provided seeds refused | Cathrine | field list posted on #46; starts after this page |
 | 5 | Migrate the direct seeds (`datasets/paper10-direct`, the direct fixtures) | whoever is free (Cathrine offered) | after 4 |
-| 6 | Remove `category` | Cathrine | after #45 |
+| 6 | Remove `category` | Cathrine | after 4 and 5; first, both pyjwt seeds (direct and transitive, CWE-918) set `mutation_profile`, since they still get their profile from `category` (`legacy_category`) |
 
 Phase 2, transitive seeds: 7, answer #37 and give v2 the `app:` block and `reach_via`, then
 migrate `datasets/paper10`; 8, delete the legacy format (the per-seed `mutations:` lists,
@@ -67,12 +67,23 @@ Decided on her gaps:
 - **ply (CVE-2025-56005) is dropped from the paper set** (Jawed, 2026-10-18). CVE.org and NVD
   tag the CVE `disputed` (the record notes a third party asking for rejection), there is no
   fixed release, and the harvester now excludes a disputed CVE (#47). No special rule: a
-  disputed CVE is not built. Its seeds leave `datasets/paper10` and `datasets/paper10-direct`,
-  and the v2 reference fixture (`tests/fixtures/seeds_v2/ply-cve-2025-56005`) needs another CVE.
+  disputed CVE is not built.
+- **What dropping ply touches** (Cathrine, 2026-10-20): 35 files under `datasets/paper10*`, 4
+  golden prompts and `MANIFEST.json`, the v2 reference fixture
+  (`tests/fixtures/seeds_v2/ply-cve-2025-56005`), and three tests (`test_seed_v2_example`,
+  `test_fixed_run`, `test_harvest`). Cathrine does it in one PR with the seed clean-up of #52
+  (point 4), after this page merges. `paper/tables/` has nothing generated yet, so no paper
+  number changes.
+- **The replacement v2 reference fixture: monai** (CVE-2025-58757; Cathrine, 2026-10-20), once
+  its #34 sink change (`pickle_operations`, `f9f81b0` on `claude/mutation-transforms`) lands with
+  the mutation PR. CWE-502 decides its profile, and its fix (1.5.1) is advisory-named. Two
+  things to know: 1.5.1 deletes `pickle_operations`, so monai's fixed run reads "unavailable";
+  and a build needs a verified sink recipe (#54: 0 of 15 admitted on 2026-10-20 without one).
+  The fixture is read offline, so neither blocks it. pyyaml would carry two exceptions
+  (CWE-20 needs `mutation_profile`; the fixed run on 6.0.1, #52).
 
 ## Not decided here
 - Who does step 5.
-- Which CVE replaces ply as the v2 reference fixture.
 - The phase-2 shape of `app:` and `reach_via` (#37).
 
 ## See also
