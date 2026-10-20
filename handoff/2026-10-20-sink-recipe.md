@@ -31,9 +31,12 @@ guessing import paths, fixed in `a43ffa0` (the sink's import line and its module
 prompt). Run 3 (prompt v3): utcp-cli and monai both verified on attempt 1. 27 recipe tests,
 offline 1242 passed.
 
+`make test-slow` on fresh images: 1272 passed, 1 skipped. PR #56 opened 2026-10-20 (Jawed
+reviewing); both recipes posted on #54 for his rebuilds.
+
 ## Next steps
-1. `make test-slow` on fresh images (after `a43ffa0`).
-2. PR (draft to Cathrine first); #54 comment for Jawed with both recipes for his rebuilds.
+- Jawed's review of #56 and his rebuilds of utcp-cli and monai with the recipes.
+- After merge: recipes for the other seeds (`vexds seed recipe` over paper10-direct), as #54 step 4.
 
 ## Gotchas / do not repeat
 - The model is the judge's (`VEXDS_RECON_MODEL`); the run needs the main checkout's `.env` in the
