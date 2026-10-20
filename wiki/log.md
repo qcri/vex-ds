@@ -319,3 +319,12 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-15] decision | harvester: CVE.org/NVD `disputed` tag excludes a CVE | claude
 - Updated decisions/2026-09-29-seed-harvester: the tag counts like the `** DISPUTED` prefix; ply's CVE-2025-56005 is tagged on both (question on #46).
+
+## [2026-10-20] ingest | #34 trial rebuilds of pyyaml, utcp-cli, monai | claude
+- New sources/2026-10-20-34-trial-rebuilds: 0/45 at first; causes: the PoC created `/tmp/vexds_watch` (36/45 flagged by the PoC audit) and the app could not call the new utcp-cli/monai sinks (#54). pyyaml on PoC prompt v4: parent and VCCA admitted, dead guard rejected (sentinel in the answer, #49).
+
+## [2026-10-20] change | PoC prompt v4: the watched directory exists; the script must not touch it | claude
+- `resources/probes.yaml` `fs_region` effect line; `PROMPT_VERSIONS[poc]` 3 -> 4; golden snapshots regenerated (Jawed, option b).
+
+## [2026-10-20] decision | pyjwt stays in the paper set; its parent waits on a file-read witness (#53) | claude
+- Jawed. `mutations` and `mutation-vcnp` updated (it had been marked "deferred" without a decision). Sink recipes for seeds whose call form the model cannot guess: #54.

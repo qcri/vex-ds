@@ -106,7 +106,7 @@ app's call reaches the dummy directly.
 |---|---|---|---|
 | pyyaml | 5.4 | `construct_python_object_new`, `construct_python_object_apply` | after #34 (parent on `yaml.full_load`) |
 | utcp-cli | 1.1.2 | `CliCommunicationProtocol._substitute_utcp_args` | after #34 (sink in the library) |
-| pyjwt | 2.13.0 | the `PyJWKClient` function(s) the scheme check is added to | to read from the fix; #34 deferred (needs a non-HTTP witness) |
+| pyjwt | 2.13.0 | the `PyJWKClient` function(s) the scheme check is added to | to read from the fix; pyjwt stays in the paper set (Jawed, 2026-10-20), its parent waits on the file-read witness (#53) |
 | monai | 1.5.1 | `pickle_operations`, the app's own call (#34: the sink moved there on 2026-10-19) | the fix deletes the function, so the dummy replaces the call the app makes; the fixed run reads "not measured" on 1.5.1 |
 | banks, giskard-agents | 2.4.2, 0.3.4 | the function(s) that build the Jinja environment | to read from each fix |
 | ai-prompter | 0.4.0, accepted as its fix (Jawed, 2026-10-18): no advisory names one, but 0.4.0 stops the PoC (#34 check) | the function(s) that build the Jinja environment | to read from the fix; for VCNP only: the seed's `fixed_version` stays null (advisory-named rule of the fixed run, #42) |

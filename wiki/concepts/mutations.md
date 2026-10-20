@@ -52,7 +52,7 @@ current plan; Table 2 and the strip notes are history.
 ## Order of the work (Mohannad's, accepted 2026-10-12)
 1. Fix the transformers to the forms on the five pages.
 2. Make the benign-response check decisive for not_affected (rule 2).
-3. Pass the fixed-version gate (#34): rebuild pyyaml, pyjwt, utcp-cli; re-key monai or change its sink.
+3. Pass the fixed-version gate (#34): rebuild pyyaml, utcp-cli and monai (seeds fixed 2026-10-18/19; utcp-cli and monai also need a verified sink recipe, #54); pyjwt after the file-read witness (#53). Trial rebuilds: [[2026-10-20-34-trial-rebuilds]].
 4. Relabel and add the library-level forms (VCNP patch, CNP image).
 
 ## Who does what
@@ -99,7 +99,7 @@ its CVE (◐ marks where the fix itself is what makes the form possible).
 | banks (1336) | ✓ | ✓ dummy from the fix | ✓ | ✓ | ✓ constant | ✗ |
 | giskard-agents (1336) | ✓ | ✓ dummy from the fix | ✓ | ✓ | ✓ constant | ✗ |
 | ai-prompter (1336) | ✓ | ✓ dummy from 0.4.0 (accepted as its fix, 2026-10-18) | ✓ | ✓ | ✓ constant | ✗ |
-| pyjwt (918) | ✓ | ◐ dummy from the fix; #34 deferred | ✓ | ✓ | ✓ constant (local URL) | ✓ URL allowlist |
+| pyjwt (918) | ✓ | ◐ dummy from the fix; parent waits on the file-read witness (#53) | ✓ | ✓ | ✓ constant (local URL) | ✓ URL allowlist |
 | terminal-controller (78) | ✓ | ✗ no upstream fix (for now) | ✓ | ✓ | ✓ constant | ✓ command allowlist |
 | utcp-cli (78) | ◐ parent must call the library | ◐ dummy from the fix; parent must call the library (#34) | ✓ | ✓ | ✓ constant | ◐ quoting outside the string |
 
