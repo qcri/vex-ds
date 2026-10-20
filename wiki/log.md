@@ -213,6 +213,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-14] decision | harvester follow-ups from the #39/#40/#29/#32 reviews | claude
 - Updated decisions/2026-09-29-seed-harvester: unsettled records refetched after a day, incomplete v2 dates flagged, rejected GHSA aliases excluded, ids checked, bare picks as `<module>.name`, stdlib walks refused, fixes fetched as `.diff`, `--no-cache` reruns the resolver; run batches with `GITHUB_TOKEN`.
 
+## [2026-10-14] lint | handoffs of merged work archived | claude
+- Archived seven handoffs whose PRs merged (#27, #26, #29, #32, #41, #39, #40); their still-open items are in handoff/2026-10-14-cathrine-open-work.md. Jawed's kubectl-real-app handoff left as is.
+
 ## [2026-10-15] decision | #43 review: a bare method found in a class keeps its class; settled() refetch is expected | claude
 - Updated decisions/2026-09-29-seed-harvester: the resolver reports `via_class`, and only then the c.api keeps the defining class; a CVE with no GHSA or CWE is refetched daily by design.
 

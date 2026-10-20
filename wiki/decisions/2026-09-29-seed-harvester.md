@@ -2,8 +2,8 @@
 title: The seed harvester lives in vexds.harvest and writes both seed formats
 type: decision
 status: stable
-sources: [../../src/vexds/harvest/, ../../src/vexds/spec/v2.py, ../../tests/unit/test_harvest.py, ../../handoff/2026-09-29-seed-harvester.md]
-updated: 2026-10-14
+sources: [../../src/vexds/harvest/, ../../src/vexds/spec/v2.py, ../../tests/unit/test_harvest.py, ../../handoff/archive/2026-09-29-seed-harvester.md]
+updated: 2026-10-15
 updated_by: claude
 ---
 
