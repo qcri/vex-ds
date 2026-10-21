@@ -60,6 +60,23 @@ SINKS: dict[str, dict] = {
                 "why": "CookieJar.load unpickles the file (CVE-2026-34993)",
                 "import": r"\baiohttp\b",
                 "call": r"\b(cookie_jar|CookieJar\(\s*\))\.load\s*\("},
+    # Hunted for `not_affected` (1b of the design): a normal app's input to these is its own.
+    "setuptools": {"advisories": ["GHSA-5rjg-fvgr-3xxf"], "hunt": "not_affected",
+                   "why": "PackageIndex.download writes outside tmpdir for a crafted URL (CVE-2025-47273)",
+                   "import": r"\bsetuptools\b",
+                   "call": r"\bPackageIndex\b"},
+    "pydantic-settings": {"advisories": ["GHSA-4xgf-cpjx-pc3j"], "hunt": "not_affected",
+                          "why": "NestedSecretsSettingsSource follows symlinks out of secrets_dir; local only",
+                          "import": r"\bpydantic_settings\b",
+                          "call": r"\bNestedSecretsSettingsSource\b|\bsecrets_nested_subdir\b"},
+    "numpy": {"advisories": ["GHSA-9fq2-x9r6-wfmf"], "hunt": "not_affected", "disputed": True,
+              "why": "np.load unpickles by default before 1.16.3 (CVE-2019-6446, disputed: not built)",
+              "import": r"\bnumpy\b",
+              "call": r"\b(np|numpy)\.load\s*\("},
+    "scikit-learn": {"advisories": ["GHSA-jjw5-xxj6-pcv5"], "hunt": "not_affected", "disputed": True,
+                     "why": "joblib.load unpickles (CVE-2020-13092, disputed: not built)",
+                     "import": r"\b(sklearn|joblib)\b",
+                     "call": r"\bjoblib\.load\s*\("},
 }
 
 MAX_MB = 60     # larger distributions (ML frameworks, compiled wheels) are counted, not read
