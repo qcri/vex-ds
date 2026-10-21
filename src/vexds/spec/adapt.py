@@ -1,0 +1,126 @@
+"""Seed schema v2 -> the legacy `Seed` the pipeline runs on (step 4 of #46).
+
+`vexds build` and `verify/` read `vexds.spec.models.Seed`. Rather than teach them
+v2, this turns a loaded `SeedBundle` into that `Seed`, so a v2 seed builds through
+the unchanged pipeline and its build can be compared with the legacy build of the
+same seed (wiki/decisions/2026-10-18-v2-migration.md, "The adapter").
+
+Most fields map one to one. Derived here:
+  - `mutations:` from `SeedBundle.justifications`, one per justification, with the
+    profile's first built form and `id = <abbrev>_<form>` (`vcniep_dead_guard`),
+    so a v2 build's `mut-<id>` names match a legacy build's;
+  - `category` from the profile (the inverse of `legacy_category`), until step 6
+    removes it: mutate falls back from category to profile, so this gives the
+    same profile back;
+  - `sink_recipe_provenance` from `synth.provenance["sink_recipe"]`;
+  - `cve.location.symbol`, read nowhere, as the name part of `fq_call`.
+
+Refused in phase 1 (`AdaptError`, with the reason):
+  - a seed that is not buildable (`unverified` fields, disputed, no date, profile
+    undecided);
+  - a transitive seed or a provided app: phase 2, once #37 decides `app:`;
+  - a transport other than http, and `library.system_deps`: the legacy `Seed`
+    has a port for every transport and system deps only under `app:`; making
+    them optional touches the build files of the mutation rework (#57), so it
+    follows that PR.
+"""
+
+from __future__ import annotations
+
+from .models import (
+    CveRecord, Library, MutationSpec, PocSpec, RecipeProvenance, Seed, SynthSpec,
+    VDynSpec, VerificationSpec, VSpecSpec, VStatSpec, VulnLocation,
+)
+from .profiles import load as load_profiles
+from .v2 import SeedBundle
+
+# The legacy mutation ids' prefixes (`vcniep_dead_guard`, `vccnbca_constant_arg`).
+ABBREV = {
+    "component_not_present": "cnp",
+    "vulnerable_code_not_present": "vcnp",
+    "vulnerable_code_not_in_execute_path": "vcniep",
+    "vulnerable_code_cannot_be_controlled_by_adversary": "vccnbca",
+    "inline_mitigations_already_exist": "imae",
+}
+
+
+class AdaptError(ValueError):
+    """A v2 seed the pipeline cannot build yet; the message says why."""
+
+
+def refusals(b: SeedBundle) -> list[str]:
+    """Why `b` cannot be built through the adapter (empty when it can)."""
+    out = [f"unverified: {', '.join(b.unverified)}"] if b.unverified else []
+    out += b.blockers
+    if b.synth.transitive or b.synth.consumer == "provided":
+        out.append("transitive seeds and provided apps are phase 2 of the v2 migration "
+                   "(#37 decides the `app:` block); build them from their legacy file")
+    if b.synth.app.launch.transport != "http":
+        out.append(f"transport {b.synth.app.launch.transport!r}: only http seeds load until the "
+                   "optional port lands (after #57)")
+    if b.seed.library.system_deps:
+        out.append("library.system_deps: not carried for a synthesized seed until after #57")
+    return out
+
+
+def mutations(b: SeedBundle) -> list[MutationSpec]:
+    table = load_profiles()
+    profile = b.seed.profile
+    out = []
+    for j in b.justifications:
+        form = table.form_for(profile, j)
+        out.append(MutationSpec(
+            id=f"{ABBREV[j]}_{form}", target_justification=j, form=form,
+            description=f"{form} ({j}), from mutation profile {profile}"))
+    return out
+
+
+def category(profile: str) -> str:
+    inverse = {p: c for c, p in load_profiles().legacy_category.items()}
+    return inverse[profile]
+
+
+def to_seed(b: SeedBundle) -> Seed:
+    """The legacy `Seed` for a v2 bundle; raises AdaptError when it is refused."""
+    why = refusals(b)
+    if why:
+        raise AdaptError(f"{b.seed.seed_id}: not built from v2: " + "; ".join(why))
+    s, launch, v = b.seed, b.synth.app.launch, b.verification
+    rp = b.synth.provenance.get("sink_recipe")
+    return Seed(
+        seed_id=s.seed_id,
+        language=s.language,
+        category=category(s.profile),
+        mutation_profile=s.mutation_profile,
+        library=Library(
+            purl=s.library.purl, version=s.library.affected_version,
+            python_version=s.library.python_version, extra_reqs=s.library.extra_reqs,
+            fixed_version=s.library.fixed_version),
+        cve=CveRecord(
+            id=s.advisory.id, cwe=s.advisory.cwe, advisory_uri=s.advisory.uri,
+            location=VulnLocation(
+                module=s.sink.module, symbol=s.sink.fq_call.split(".", 1)[1],
+                fq_call=s.sink.fq_call, safe_alternatives=s.sink.safe_alternatives,
+                safe_alternatives_note=s.sink.safe_alternatives_note,
+                reach_via=b.synth.reach_via, transitive=b.synth.transitive)),
+        synth=SynthSpec(
+            expected_entrypoint=launch.entrypoint,
+            expected_port=launch.http.port,
+            poc=PocSpec(
+                transport=launch.transport, method=launch.http.method, path=launch.http.path,
+                content_type=launch.http.content_type, argv_template=launch.argv_template,
+                env_var=launch.env_var),
+            sink_recipe=b.synth.sink_recipe,
+            sink_recipe_provenance=None if rp is None else RecipeProvenance(
+                by=rp.by, model=rp.model, prompt_sha=rp.prompt_sha, verified=rp.verified)),
+        verification=VerificationSpec(
+            v_dyn=VDynSpec(
+                location_filename_substring=v.v_dyn.entry_file,
+                location_function_name=v.v_dyn.entry_function,
+                timeout_seconds=v.v_dyn.timeout_seconds, witness=v.v_dyn.witness,
+                library_reach_file=b.library_reach_file,
+                library_reach_function=v.v_dyn.library_reach_function),
+            v_stat=VStatSpec(bandit_rule=v.v_stat.rule, engine=v.v_stat.engine, mode=v.v_stat.mode),
+            v_spec=VSpecSpec(affected_must_contain_call_to=b.must_call)),
+        mutations=mutations(b),
+    )

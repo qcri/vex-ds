@@ -281,7 +281,9 @@ class VDynSpec(BaseModel):
 
 
 class VStatSpec(BaseModel):
-    bandit_rule: str
+    # The Bandit test id. Needed by the bandit engine only; a v2 seed on codeql or
+    # semgrep has none (#46, step 4).
+    bandit_rule: str | None = None
     # V_stat engine (paper §2.4: V_stat is swappable). "bandit" (default) keeps
     # the presence-based Bandit check. "semgrep" runs the same seed-parameterized
     # sink-presence pattern the re-labeler uses (sink_pattern_block over
@@ -571,8 +573,14 @@ def load_stored_seed(data: str | bytes | dict) -> Seed:
 
 
 def load_seed(path: str | Path) -> Seed:
+    """A legacy seed `.yaml`, or a v2 seed directory through the adapter
+    (`vexds.spec.adapt`), which refuses what phase 1 cannot build."""
     import yaml
 
+    if Path(path).is_dir():
+        from .adapt import to_seed
+        from .v2 import SeedBundle
+        return to_seed(SeedBundle.load(Path(path)))
     with open(path) as fh:
         raw = yaml.safe_load(fh)
     return Seed.model_validate(raw)

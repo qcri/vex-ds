@@ -1,0 +1,132 @@
+"""The v2 -> legacy adapter (step 4 of #46): a v2 seed loads as the `Seed` the
+pipeline runs on, the same as its legacy file where the formats agree, and what
+phase 1 cannot build is refused with the reason."""
+
+from __future__ import annotations
+
+import shutil
+import warnings
+
+import pytest
+import yaml
+
+from vexds.paths import REPO_ROOT
+from vexds.spec.adapt import AdaptError, to_seed
+from vexds.spec.models import load_seed
+from vexds.spec.profiles import load as load_profiles
+from vexds.spec.v2 import SeedBundle
+
+EXAMPLE = REPO_ROOT / "tests/fixtures/seeds_v2/ply-cve-2025-56005"
+PAPER = REPO_ROOT / "datasets/paper10-direct/spec/seeds/ply_cve_2025_56005.yaml"
+
+
+def _flat(d, p=""):
+    if isinstance(d, dict):
+        for k, v in d.items():
+            yield from _flat(v, f"{p}.{k}" if p else k)
+    else:
+        yield p, d
+
+
+@pytest.fixture
+def seed_dir(tmp_path):
+    """A copy of the example seed, and a function that edits one of its files."""
+    d = tmp_path / "ply-cve-2025-56005"
+    shutil.copytree(EXAMPLE, d)
+
+    def edit(name, fn):
+        p = d / f"{name}.yaml"
+        doc = yaml.safe_load(p.read_text())
+        fn(doc)
+        p.write_text(yaml.safe_dump(doc))
+    return d, edit
+
+
+def test_the_example_loads_as_its_paper_seed():
+    v2 = load_seed(EXAMPLE).model_dump(mode="json")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)     # the paper seed's old side_effect_path
+        legacy = load_seed(PAPER).model_dump(mode="json")
+    a, b = dict(_flat(v2)), dict(_flat(legacy))
+    differ = {k for k in a.keys() | b.keys() if a.get(k) != b.get(k)}
+    # The known differences: ply has no safe callable (the example says [] on
+    # purpose), symbol is read nowhere, a semgrep seed needs no Bandit rule, and
+    # the descriptions and the retired swap differ in `mutations` (below).
+    assert differ == {"cve.location.safe_alternatives", "cve.location.symbol",
+                      "verification.v_stat.bandit_rule", "mutations"}
+    valid = load_profiles().valid("unsafe_parser")       # the legacy VCNP entry is the retired swap
+    built = [(m["id"], m["target_justification"]) for m in legacy["mutations"]
+             if m["target_justification"] in valid]
+    assert [(m["id"], m["target_justification"]) for m in v2["mutations"]] == built
+    assert [m["id"] for m in v2["mutations"]] == ["vcniep_dead_guard", "vccnbca_constant_arg"]
+
+
+def test_mutations_follow_the_justifications_and_skip(seed_dir):
+    d, edit = seed_dir
+    edit("mutation", lambda m: m.update(
+        skip={"vulnerable_code_not_in_execute_path": "the app has no branch to guard"}))
+    assert [m.id for m in load_seed(d).mutations] == ["vccnbca_constant_arg"]
+    edit("mutation", lambda m: m.update(skip={}, justifications=[]))
+    assert load_seed(d).mutations == []
+
+
+@pytest.mark.parametrize("cwe, profile, category", [
+    (["CWE-502"], None, "deserialization"),
+    (["CWE-915"], None, "taint_style"),        # the CWE table says deserialization; the profile decides
+    (["CWE-94"], "sanitizable_input", "taint_style"),
+])
+def test_category_comes_from_the_profile(seed_dir, cwe, profile, category):
+    d, edit = seed_dir
+
+    def set_cwe(s):
+        s["advisory"]["cwe"] = cwe
+        if profile:
+            s["mutation_profile"] = profile
+    edit("seed", set_cwe)
+    edit("mutation", lambda m: m.update(justifications=None))
+    s = load_seed(d)
+    assert s.category.value == category and s.mutation_profile == profile
+
+
+def test_a_verified_recipe_keeps_its_provenance(seed_dir):
+    d, edit = seed_dir
+    edit("synth", lambda s: (s.update(sink_recipe="from ply import yacc\nyacc.yacc(picklefile=INPUT)"),
+                             s["provenance"].update(sink_recipe={"by": "llm", "model": "m", "prompt_sha": "abc",
+                                                                 "verified": True})))
+    p = load_seed(d).synth.sink_recipe_provenance
+    assert (p.by, p.model, p.prompt_sha, p.verified) == ("llm", "m", "abc", True)
+
+
+def _transitive(s):
+    s.update(transitive=True, consumer="provided", reach_via=["wrap.parse"])
+    s["app"].update(source="https://github.com/o/r", commit="abc", lockfile="requirements.lock")
+
+
+def _cli(s):
+    s["app"]["launch"] = {"transport": "stdin"}
+
+
+@pytest.mark.parametrize("name, change, why", [
+    ("seed", lambda s: s["advisory"].update(disputed=True), "disputed"),
+    ("seed", lambda s: s["advisory"].update(dates={}, disclosed=None, disclosed_by=None), "no disclosure date"),
+    ("verification", lambda v: (v["v_dyn"].pop("library_reach_function"),
+                                v.update(unverified=["v_dyn.library_reach_function"])),
+     "unverified: verification.v_dyn.library_reach_function"),
+    ("synth", _transitive, "phase 2"),
+    ("synth", _cli, "transport 'stdin'"),
+    ("seed", lambda s: s["library"].update(system_deps=["lilypond"]), "system_deps"),
+])
+def test_what_phase_1_cannot_build_is_refused_with_the_reason(seed_dir, name, change, why):
+    d, edit = seed_dir
+    edit(name, change)
+    with pytest.raises(AdaptError, match="ply-cve-2025-56005: not built from v2") as e:
+        load_seed(d)
+    assert why in str(e.value)
+
+
+def test_a_legacy_yaml_still_loads_as_before():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
+        s = load_seed(PAPER)
+    assert s.verification.v_stat.bandit_rule == "B301" and len(s.mutations) == 3
+    assert to_seed(SeedBundle.load(EXAMPLE)).seed_id == s.seed_id
