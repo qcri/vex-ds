@@ -12,41 +12,37 @@ handoffs archived on 2026-10-14 (seed-harvester #27, cwe-labels #26, safe-altern
 resolve-sandbox #32, mutation-profiles #41, v2-align #39, harvester-followups #40); their items
 that were still open are below.
 
-## Current state (2026-10-15)
-- Merged: #27, #32, #39, #40, #29, #26, #41.
-- Open PRs: #44 (this cleanup, approved); #45 (schema v2 takes the mutation profile,
-  `claude/v2-profile`, approved; merges after #42); #43 (harvester follow-ups,
-  `claude/harvester-followups-2`, Jawed's review answered 2026-10-15; its own handoff); #42
-  (Jawed's code pass: every point of Cathrine's 2026-10-14 review answered the same day,
-  https://github.com/qcri/vex-ds/pull/42#issuecomment-6168388863; waiting for her re-check).
-- Waiting on Mohannad (#16, Jawed's tables 2026-10-14): VCNP for fixes that only add a check;
-  how to check an LLM-written fix; what IMAE's check is. Decided: VCNP = the CVE's fix applied to
-  the installed library (an LLM judges the patch, else writes the fix), no separate strip, an
-  LLM fix for seeds with no upstream fix.
+## Current state (2026-10-20)
+- Merged: #27, #32, #39, #40, #29, #26, #41, #44, #43 (2026-10-18), #42, #47, #45 (2026-10-20).
+  #42, #47 and #45 each ran `make test-slow` on fresh images before merging (1236, 1238, 1245
+  passed); #47 also re-harvested the 10 paper CVEs before vs after: only ply changed (excluded).
+- Open PR: #51 (Jawed, v2 migration decision page, step 0 of #46): Cathrine's review 2026-10-20
+  asks for 4 edits (step 1 state, pyjwt `mutation_profile` before step 6, everything dropping ply
+  touches, monai as the replacement fixture).
+- Decided: VCNP is the "dummy function" form (Jawed, `claude/mutation-transforms`); ply is dropped
+  from the paper set (disputed); direct provided apps are refused in phase 1 (#46 point 8).
+- Issues assigned to Cathrine and Jawed (Mohannad, 2026-10-18/20): #48 replay isolation (bug), #49
+  reopened (a mutant answering a caught error with a 500 passes `benign_handled`; confirmed on
+  main), #50 hardening, #52 (#42 follow-ups). Split proposed on #49 and #52 (2026-10-20).
+- #23: Mohannad: disclose an `affected` case only with a PoC and a maintained repo; "twin"
+  clarified to him (the same real app with one dependency at its unguarded version).
 
-## Next steps
-1. **When #16 is answered:** in `mutation_profiles.yaml`, replace the planned `strip` form by
-   the patch form; drop "applying the fix is `fixed`, not VCNP" from
-   `wiki/decisions/2026-10-11-justification-definitions.md` (Jawed's non-blocking #41 note).
-2. **Stage 2 of #16 and the v2 loader: one list on #46** (Jawed's plan, `claude/v2-migration`
-   handoff). Phase 1 = direct seeds: decision page, #42 then #45, the mutation rework PR, the v2
-   `mutation.yaml` block, the v2 loader for `vexds build` (unowned until now), migration, removing
-   `category`. Phase 2 = transitive seeds, starting with #37. Jawed asks who takes which step.
-3. **Transitive-discovery pilot** (branch `claude/transitive-discovery`, its handoff there):
-   peddie-hacks -> abjad -> ply runtime-traced, CVE checked, wiki pages and the #23 comment done
-   (2026-10-14). Waiting on Jawed's py-reach run; next PyYAML 5.3.1 for an `affected` case.
-   ply CVE-2025-56005 (a paper-10 seed) is disputed: does the paper mention it?
-4. **#19 (MITRE labels):** check the PoC prompt's Weakness line on a real build; decide whether
-   the built `datasets/paper10*` get the labels (rebuild or migration).
-5. **#12 schema text:** update for P4, P5, P7 (and the fixed-version field from #42); draft for
-   Cathrine.
-6. **v2 / harvester, later:** `sink_recipe` written with an execution check (P7), on
-   `_run_in_container`; a rule for what counts as the same c.api (class vs method, alias vs
-   path) before re-measuring the judge.
-7. **Mohannad's supply-chain paper:** run its CVE list through `vexds seed harvest` (title or
-   link still needed).
-8. Cathrine can delete the old venv cache `~/.cache/vexds-seedmin` (149 GB, no longer read since
-   #32).
+## Next steps (Cathrine)
+1. **v2 loader** (step 4 of #46): adapter `SeedBundle -> Seed`, spec = the field list on #46 and
+   #51; transitive and direct-provided seeds refused. Its own branch and handoff.
+2. **#48**: one definition of the container flags for build and replay; drop the unused
+   `network=` parameter (Jawed's note); test.
+3. **#52.2** `fixed_version` for the transitive seeds; **#52.4** old seed keys out, with the ply
+   removal (datasets, golden prompts, v2 fixture, 3 tests) once #51 is merged.
+4. **#49.2** APP prompt rule (answer a failed request with a 5xx); #49.5 / #52.5 counts after a
+   live build.
+5. Step 5 (migrate the direct seeds) after the loader and Jawed's `forms:` PR; step 6 (remove
+   `category`) after that and the pyjwt seeds' `mutation_profile`.
+6. **#19**: CAPEC chosen in the c.api judge (proposal 2026-10-18), once Jawed agrees.
+7. **#50** after #48.
+8. Later: Mohannad's supply-chain paper CVE list through `vexds seed harvest` (title or link
+   still needed); `sink_recipe` with an execution check (P7); delete `~/.cache/vexds-seedmin`
+   (149 GB, unused since #32).
 
 ## Gotchas / do not repeat
 - Rebases: every merge makes the open PRs conflict in `wiki/log.md` and often `wiki/index.md`.
@@ -57,6 +53,10 @@ that were still open are below.
   a missing `/usr/bin/gh`).
 - While `make test-slow` runs, move `.env` aside so the tests do not read
   the keys, and put it back after.
+- `git fetch` needs the same credential flags as push; without them it fails silently and
+  `origin/main` stays stale (a merge of "main" then misses the latest PRs).
+- A harvester change gets a re-harvest of the 10 paper CVEs, main vs the branch, compared on
+  versions, dates, `fq_call` and disposition.
 
 ## Relevant wiki pages and files
 - wiki/decisions/2026-10-05-mutation-profiles.md, 2026-10-11-justification-definitions.md
