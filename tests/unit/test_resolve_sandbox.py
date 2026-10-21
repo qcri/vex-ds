@@ -257,3 +257,20 @@ def test_a_malformed_cached_result_is_run_again(fake):
     cf.write_text('{"found": true, "module": 5}')
     assert R.resolve(PURL, VERSION, "yaml.load")["module"] == "yaml"      # the fake container's answer
     assert ("img:test", "resolve", ("yaml.load", "pyyaml")) in fake
+
+
+def test_no_cache_reruns_the_probes_and_resets(fake, monkeypatch):
+    """#32 review: `--no-cache` bypassed every harvester cache but this one."""
+    R.resolve(PURL, VERSION, "yaml.load")
+    assert len(fake) == 1
+    R.resolve(PURL, VERSION, "yaml.load")
+    assert len(fake) == 1                                    # cached
+    from vexds.harvest import facts
+    seen = []
+    monkeypatch.setattr(facts, "_harvest", lambda *a: seen.append(R.BYPASS_CACHE) or
+                        R.resolve(PURL, VERSION, "yaml.load"))
+    facts.harvest("CVE-2099-0001", use_cache=False)
+    assert seen == [True] and len(fake) == 2                 # run again under --no-cache
+    assert R.BYPASS_CACHE is False                           # and reset afterwards
+    facts.harvest("CVE-2099-0001", use_cache=True)
+    assert len(fake) == 2

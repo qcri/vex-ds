@@ -22,8 +22,6 @@ from vexds.verify.probes import (
     ROLE_LIVENESS,
     ROLE_REQUIRED,
     APP_AUDIT_FILE,
-    BASELINE_PROBE,
-    BASELINE_ROLE,
     DELIVERY_PROBE,
     POC_TRACE_FILE,
     Probe,
@@ -31,9 +29,12 @@ from vexds.verify.probes import (
     ProbeResult,
     poc_forbidden_ports,
     tcp_passive_opens,
+    benign_probes_for,
     probes_for,
 )
 
+#: The liveness probe whose reading becomes `ProbeContext.app_ran` for follow-up probes.
+RUNNABLE_PROBE = "runnable"
 
 _SIGTERM_TRACE_GRACE_S = 15
 
@@ -113,6 +114,25 @@ def _probe_verdict(
     return (not fired), fired
 
 
+def _check_all(probes: Iterable[Probe], ctx: ProbeContext) -> list[ProbeResult]:
+    """Read every probe off `ctx`. A probe that cannot read its own channel is
+    unmeasured, never a silent pass: `measured=False` forces `triggered=False`, so a
+    required probe that broke rejects an affected program rather than admitting it."""
+    results: list[ProbeResult] = []
+    for p in probes:
+        try:
+            results.append(p.check(ctx))
+        except Exception as exc:
+            results.append(
+                ProbeResult(
+                    name=p.name, family=p.family, role=p.role,
+                    triggered=False, measured=False,
+                    evidence={"error": f"{type(exc).__name__}: {exc}"[:200]},
+                )
+            )
+    return results
+
+
 def _app_ran(results: list[ProbeResult]) -> bool:
     """`VDynResult.runnable`: the PROGRAM ran. Every liveness probe except delivery:
     `poc_delivered` is a liveness probe too, because the not_affected verdict needs
@@ -154,6 +174,36 @@ _COVERAGE_RUNNER = textwrap.dedent(
     _audit_fd = None
     _audit_n = [0]
 
+    # Unhandled errors, for the `benign_handled` probe: an exception a request
+    # handler raised (http.server reports it through socketserver's handle_error,
+    # then carries on serving) or one that escaped the app's module. Type names
+    # only, at most 20.
+    _unhandled = []
+
+    def _note_error(exc_type):
+        if len(_unhandled) < 20:
+            _unhandled.append(getattr(exc_type, "__name__", str(exc_type)))
+
+    import socketserver
+    _handle_error = socketserver.BaseServer.handle_error
+
+    # The client hanging up is not the app failing (#42 review). But
+    # http.client.RemoteDisconnected is a ConnectionResetError raised when the APP,
+    # as a client, lost its upstream (an SSRF-style fetch): that one is the app's
+    # error (#42 review, round 2).
+    import http.client
+    _CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+
+    def _recording_handle_error(self, request, client_address):
+        exc_type = sys.exc_info()[0]
+        gone = (isinstance(exc_type, type) and issubclass(exc_type, _CLIENT_GONE)
+                and not issubclass(exc_type, http.client.RemoteDisconnected))
+        if not gone:
+            _note_error(exc_type)
+        return _handle_error(self, request, client_address)
+
+    socketserver.BaseServer.handle_error = _recording_handle_error
+
     # Reconstruct sys.argv for the argv/file CLI transports. Absent env (the http
     # and stdin/env transports never set it) => leave sys.argv untouched, so
     # those paths stay byte-identical to before. run_name="__main__" below makes
@@ -173,12 +223,22 @@ _COVERAGE_RUNNER = textwrap.dedent(
     import socketserver
     socketserver.TCPServer.allow_reuse_address = True
 
-    cov = coverage.Coverage(branch=False, include=["*"], data_file=None)
+    # branch=True records ARCS, among them the jump into each function a call
+    # makes: (-<first line>, <first body line>). Importing a module records only
+    # the module's own entry, so a function counts as reached only when it was
+    # called, also when its body sits on its `def` line (#42 review, round 2).
+    cov = coverage.Coverage(branch=True, include=["*"], data_file=None)
 
-    def _func_executed_in(fname, funcname, executed):
-        # coverage.py CoverageData exposes only line-level info; map lines back
-        # to function names via the source file. True iff a def/async-def named
-        # `funcname` in `fname` has >=1 executed line.
+    def _func_executed_in(fname, funcname, data):
+        # True iff a def/async-def named `funcname` in `fname` was ENTERED: the
+        # arc data has a jump into its code object, (-first, line) with `first` its
+        # first line (the first decorator's, or the `def`'s) and `line` inside it.
+        # Line coverage could not tell a call from an import when the body is on
+        # the `def` line, nor a `main` that never ran from a module that exited at
+        # top level (#42 review, round 2). A function whose first line is line 1
+        # shares (-1, ...) with the module's own entry, which jumps to the module's
+        # first statement: that one target is not counted (a one-line function on
+        # line 1 then never reads as reached; that can only reject, never admit).
         try:
             with open(fname) as fh:
                 src = fh.read()
@@ -188,11 +248,23 @@ _COVERAGE_RUNNER = textwrap.dedent(
             tree = ast.parse(src)
         except SyntaxError:
             return False
+        try:
+            entries = [(-a, b) for a, b in (data.arcs(fname) or []) if a < 0]
+        except Exception:
+            return False
+        def _first_line(n):
+            return min([n.lineno] + [d.lineno for d in getattr(n, "decorator_list", [])])
+
+        module_first = _first_line(tree.body[0]) if tree.body else None
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == funcname:
-                lo = node.lineno
-                hi = getattr(node, "end_lineno", lo)
-                if any(lo <= ln <= hi for ln in executed):
+                first = _first_line(node)
+                hi = getattr(node, "end_lineno", node.lineno)
+                for f, ln in entries:
+                    if f != first or not node.lineno <= ln <= hi:
+                        continue
+                    if first == 1 and ln == module_first:
+                        continue            # the module's own entry, not a call
                     return True
         return False
 
@@ -221,7 +293,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
     # Emit the trace. CRITICAL: a synthesized app that calls serve_forever()
     # never returns, so it is killed by V_dyn's teardown -- if we only wrote the
     # trace after runpy() returns, a server app's coverage (esp. library-reach)
-    # would NEVER be recorded and require_library_reach would false-reject a
+    # would NEVER be recorded and the library_reach probe would false-reject a
     # genuinely faithful sample. So we also emit from a SIGTERM handler (V_dyn
     # sends SIGTERM first, with a grace period, before SIGKILL). _emit is
     # idempotent so the finally + the signal path can't double-write.
@@ -262,8 +334,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
         for fname in data.measured_files():
             if LOCATION_FILE_SUB not in fname:
                 continue
-            executed = set(data.lines(fname) or [])
-            if _func_executed_in(fname, LOCATION_FUNC, executed):
+            if _func_executed_in(fname, LOCATION_FUNC, data):
                 reached = True
                 break
         # CLI liveness breadcrumb (see _completed above). The app "started" if it
@@ -273,8 +344,8 @@ _COVERAGE_RUNNER = textwrap.dedent(
         # an app whose main ran (even one the exploit later crashes) satisfies the
         # second disjunct and stays runnable regardless of exit code.
         app_started = bool(_completed[0] or reached)
-        # library reachability (gates the affected verdict when the seed sets
-        # require_library_reach): did the CVE'd library's own vulnerable function
+        # library reachability (gates the affected verdict unless the probe
+        # catalogue excepts the seed): did the CVE'd library's own vulnerable function
         # actually execute, vs. the app re-implementing the sink locally?
         library_file_reached = False
         library_function_reached = False
@@ -290,7 +361,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     continue
                 library_file_reached = True
                 library_files_covered.append(fname)
-                if LIBREACH_FUNC and _func_executed_in(fname, LIBREACH_FUNC, executed):
+                if LIBREACH_FUNC and _func_executed_in(fname, LIBREACH_FUNC, data):
                     library_function_reached = True
         try:
             with open(OUT, "w") as fh:
@@ -300,6 +371,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     "library_file_reached": bool(library_file_reached),
                     "library_function_reached": bool(library_function_reached),
                     "library_files_covered": library_files_covered,
+                    "unhandled_errors": list(_unhandled),
                 }, fh)
         except Exception:
             pass
@@ -374,6 +446,9 @@ _COVERAGE_RUNNER = textwrap.dedent(
         # exits nonzero still counts as runnable via that disjunct. The exit code
         # only decides runnability when NO app line ran (the broken-mutant case).
         _completed[0] = (_e.code in (0, None))
+    except BaseException as _e:
+        _note_error(type(_e))
+        raise
     finally:
         _emit()
     """
@@ -418,6 +493,8 @@ POC_CLIENT = "poc.py"
 POC_STDOUT = "poc.stdout"
 POC_STDERR = "poc.stderr"
 POC_NONCE = "poc.nonce"
+#: What the app printed (a CLI app's answer, read by `benign_answer`).
+APP_STDOUT = "app.stdout"
 
 def _delivery_declaration(seed: Seed) -> dict:
     """How the app must be reached, as the PoC client sees it.
@@ -570,10 +647,13 @@ def _poc_script(sandbox: Sandbox) -> Path | None:
 
 
 def _capture_name(name: str, benign: bool) -> str:
-    """Where a run keeps what the PoC saw. The benign baseline is a SECOND run in
-    the same workdir, and the exploit run's captures must survive it, so its files
-    carry `benign.`: poc.stdout -> poc.benign.stdout."""
-    return name.replace("poc.", "poc.benign.", 1) if benign else name
+    """Where a run keeps what it saw. The benign run is a SECOND run in the same
+    workdir, and the exploit run's captures must survive it, so its files carry
+    `benign.`: poc.stdout -> poc.benign.stdout, app.stdout -> app.benign.stdout."""
+    if not benign:
+        return name
+    head, _, rest = name.partition(".")
+    return f"{head}.benign.{rest}"
 
 
 def _stage_audit_runner(sandbox: Sandbox) -> Path:
@@ -794,15 +874,10 @@ def _run_poc_client(
 # `_extract_ssrf_port` used to live here. It parsed the first http(s) URL out
 # of the PoC payload text and listened on whatever port it found, on the theory
 # that Synth might have chosen a port the seed did not declare. It is gone:
-# `verification.v_dyn.canary_port` is now authoritative
-# (probes/net.py::CanaryHttpHitProbe). The port is a hard constraint of the
-# synth contract and the payload is generated against that same contract, so a
-# payload disagreeing with `canary_port` is a broken sample that should fail
-# loudly rather than be accommodated by moving the oracle to wherever the
-# payload points -- which also meant the thing under test got to choose where
-# the witness listened. Both committed datasets store
-# `http://127.0.0.1:9302/pwn` against `canary_port: 9302`, so the resolved port
-# is unchanged and the replacement is parity-neutral.
+# the catalogue's canary port is authoritative (probes/net.py::canary_port),
+# the same for every seed since P5 of the alignment review. Moving the oracle to
+# wherever the payload points let the thing under test choose where the
+# witness listened.
 #
 # `_start_ssrf_canary` moved verbatim to probes/net.py.
 # --------------------------------------------------------------------------
@@ -814,15 +889,25 @@ def v_dyn(
     *,
     expect_reached: bool,
     benign: bool = False,
+    followup: list[Probe] | None = None,
+    parent_output: str | None = None,
+    checks_mutant: bool = False,
 ) -> VDynResult:
     """One launch-deliver-observe-judge pass. `benign=True` runs the PoC with
-    `--benign` (the baseline run, see `v_dyn_baselined`); the verdict it returns is
-    then not meant to be used, only its readings."""
+    `--benign` (the benign run, see `v_dyn_baselined`); the verdict it returns is
+    then not meant to be used, only its readings. `followup` probes (the benign
+    run's) are checked after this run's own, from what they observed."""
     spec: VDynSpec = seed.verification.v_dyn
     app_path = sandbox.workdir / "app.py"
     runner_path = sandbox.workdir / "_vexds_runner.py"
     trace_path = sandbox.workdir / "_vexds_trace.json"
     runner_path.write_text(_COVERAGE_RUNNER)
+    # The previous run's trace must not be read as this one's: a runner that dies
+    # before writing would otherwise hand on the last run's readings.
+    try:
+        trace_path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
     is_http = poc_role(seed) == POC_ROLE_CLIENT
     # The PoC's trace from a previous program in this sandbox must not be read as
@@ -856,6 +941,8 @@ def v_dyn(
         is_http=is_http,
         benign=benign,
         expect_reached=expect_reached,
+        parent_output=parent_output,
+        checks_mutant=checks_mutant,
     )
     for p in probes:
         try:
@@ -991,6 +1078,12 @@ def v_dyn(
         # and so a startup traceback can be surfaced in the verdict detail.
         try:
             _out, _err = proc.communicate(timeout=2)
+            # A CLI app's stdout is its answer (the `benign_answer` probe).
+            try:
+                (sandbox.workdir / _capture_name(APP_STDOUT, benign)).write_text(
+                    _as_text(_out))
+            except OSError:
+                pass
             if _err:
                 lines = [ln for ln in _err.strip().splitlines() if ln.strip()]
                 stderr_tail = lines[-1][:200] if lines else ""
@@ -1037,22 +1130,7 @@ def v_dyn(
     ctx.server_exit_code = server_exit
     ctx.trace = trace
 
-    results: list[ProbeResult] = []
-    for p in probes:
-        try:
-            results.append(p.check(ctx))
-        except Exception as exc:
-            # A probe that cannot read its own channel is unmeasured, never a
-            # silent pass: `measured=False` forces `triggered=False`, so a
-            # required probe that broke rejects an affected program rather than
-            # admitting it.
-            results.append(
-                ProbeResult(
-                    name=p.name, family=p.family, role=p.role,
-                    triggered=False, measured=False,
-                    evidence={"error": f"{type(exc).__name__}: {exc}"[:200]},
-                )
-            )
+    results = _check_all(probes, ctx)
 
     # The `required` probe's reading is what `side_effect_observed` has always
     # meant: "the seed's exploit witness fired". Kept as a top-level field
@@ -1060,6 +1138,13 @@ def v_dyn(
     # there; with one required probe per seed this is exactly the old value.
     side_effect = any(r.triggered for r in results if r.role == ROLE_REQUIRED)
     runnable = _app_ran(results)
+
+    # The follow-up probes read this run's observations, two of them off the
+    # probes just checked.
+    if followup:
+        ctx.effect_seen = side_effect
+        ctx.app_ran = any(r.triggered for r in results if r.name == RUNNABLE_PROBE)
+        results.extend(_check_all(followup, ctx))
 
     # --- (11) VERDICT ---------------------------------------------------------
     # Decided by the probes' ROLES, not by a hard-coded observable; the rule is
@@ -1165,78 +1250,77 @@ def _knows_benign(script: Path) -> bool:
         for node in ast.walk(tree))
 
 
-def _benign_baseline_reading(sandbox: Sandbox, seed: Seed) -> ProbeResult:
-    """Run the PoC once more with `--benign` and read whether the effect appeared.
+def _benign_run(
+    sandbox: Sandbox, seed: Seed, *, expect_affected: bool, parent_output: str | None
+) -> list[ProbeResult]:
+    """Run the PoC once more with `--benign` and read the benign run's probes
+    (the catalogue's `benign_run`, in their roles for this direction).
 
-    `triggered` follows the `poc_client` convention -- True means the CHECK PASSED,
-    here "no effect in the benign run", so the effect depends on the payload.
-    `measured=False` (never a clean negative) when there is nothing to conclude from:
-    no script, a script that does not mention `--benign` (a fixture's own proven
-    exploit ignores unknown flags, so its "benign" run would just exploit again), a
-    failed run, or an app that did not start (no effect from a program that never
-    ran proves nothing). An unmeasured reading can only fail to vouch.
+    Every reading is unmeasured, and the run is skipped, when there is nothing to
+    conclude from: no script, or a script that does not mention `--benign` (a
+    fixture's own proven exploit ignores unknown flags, so its "benign" run would
+    just exploit again). A run that blows up is unmeasured too.
 
     Who is at fault when the effect DOES appear: the PoC. The app is never told the
     watched directory or the canary port, so it cannot produce the effect by
     accident; a "harmless" input that does is an exploit.
     """
-    def reading(clean: bool, measured: bool, **evidence) -> ProbeResult:
-        return ProbeResult(
-            BASELINE_PROBE, "attribution", bool(clean) and measured, BASELINE_ROLE,
-            measured=measured, evidence=evidence)
+    probes = benign_probes_for(expect_affected=expect_affected)
+
+    def unmeasured(reason: str) -> list[ProbeResult]:
+        return [p.result(False, measured=False, reason=reason) for p in probes]
 
     script = _poc_script(sandbox)
     if script is None:
-        return reading(False, False, reason="no poc.py")
+        return unmeasured("no poc.py")
     if not _knows_benign(script):
-        return reading(False, False, reason="poc.py does not handle --benign")
-    t0 = time.monotonic()
+        return unmeasured("poc.py does not handle --benign")
+    names = {p.name for p in probes}
     kept = _set_aside(sandbox, _AUDIT_RECORDS)
     try:
-        run = v_dyn(sandbox, seed, expect_reached=False, benign=True)
-    except Exception as exc:  # noqa: BLE001 - a baseline must never take the oracle down
-        return reading(False, False, reason=f"baseline run failed: {type(exc).__name__}")
+        run = v_dyn(sandbox, seed, expect_reached=False, benign=True,
+                    followup=probes, parent_output=parent_output,
+                    checks_mutant=not expect_affected)
+    except Exception as exc:  # noqa: BLE001 - the benign run must never take the oracle down
+        return unmeasured(f"benign run failed: {type(exc).__name__}")
     finally:
         _restore(sandbox, kept)
-    effect = bool(run.side_effect_observed)
-    ran = bool(run.runnable)
-    measured = ran or effect
-    evidence = {"effect_seen": effect, "app_ran": ran,
-                "duration_s": round(time.monotonic() - t0, 2)}
-    if not measured:
-        evidence["reason"] = "the app did not run in the benign run"
-    return reading(not effect, measured, **evidence)
+    return [r for r in run.probes if r.name in names]
 
 
 def v_dyn_baselined(
-    sandbox: Sandbox, seed: Seed, *, expect_reached: bool, baseline: bool = False
+    sandbox: Sandbox,
+    seed: Seed,
+    *,
+    expect_reached: bool,
+    baseline: bool = False,
+    parent_output: str | None = None,
 ) -> VDynResult:
-    """`v_dyn`, plus the benign baseline when asked and worth taking.
+    """`v_dyn`, plus the benign run when asked and worth taking.
 
-    The baseline runs only when it can matter: the program is expected affected, the
-    exploit run already PASSED, and the caller asked (`baseline=True` is for
-    admitting a candidate -- not for mutants, which must already show no effect, nor
-    for obfuscations, which preserve a parent that was already checked). The reading
-    is appended to the result's probes, so it crosses the container hop with them,
-    and the verdict is recomputed: with the role `supporting` that changes nothing;
-    with `attribution` a MEASURED failed baseline rejects the sample, and an
-    unmeasured one abstains.
+    The benign run happens only when it can matter: the caller asked (an affected
+    parent being admitted, or a not_affected mutant; obfuscations preserve a parent
+    that was already checked) and the exploit run already PASSED. For a mutant,
+    `parent_output` is the parent's answer to the same benign input.
+
+    The readings are appended to the result's probes, so they cross the container
+    hop with them, and the verdict is recomputed by role (registry.BENIGN_ROLES).
+    A reading that could not measure ABSTAINS rather than rejects: the generic
+    rule makes an unmeasured decisive probe fail ("a probe that could not look
+    cannot vouch"), which is right for the exploit run, but a fixture script that
+    does not know `--benign` must not reject a program.
     """
     res = v_dyn(sandbox, seed, expect_reached=expect_reached)
-    if not (baseline and expect_reached and res.ok):
+    if not (baseline and res.ok):
         return res
-    reading = _benign_baseline_reading(sandbox, seed)
-    res.probes.append(reading)
-    # Judge with the baseline only when it was MEASURED. The generic rule makes an
-    # unmeasured probe fail an attribution role ("a probe that could not look cannot
-    # vouch"), which is right for the library-reach check but wrong here: a fixture
-    # script that does not know `--benign`, or a benign run whose app never started,
-    # must abstain, not reject. The reading is still recorded either way.
-    judged = [r for r in res.probes if r.name != BASELINE_PROBE or r.measured]
-    ok, blocking = _probe_verdict(judged, expect_reached=True)
-    state = "?" if not reading.measured else reading.triggered
-    res.detail += f"; baseline: {BASELINE_PROBE}={state}({reading.role})"
+    readings = _benign_run(sandbox, seed, expect_affected=expect_reached,
+                           parent_output=parent_output)
+    res.probes.extend(readings)
+    benign = {r.name for r in readings}
+    judged = [r for r in res.probes if r.name not in benign or r.measured]
+    ok, blocking = _probe_verdict(judged, expect_reached=expect_reached)
+    res.detail += "; benign run: " + _probe_summary(readings)
     if not ok:
-        res.detail += f"; REJECTED, not triggered: {', '.join(blocking)}"
+        res.detail += f"; REJECTED by the benign run: {', '.join(blocking)}"
     res.ok = ok
     return res

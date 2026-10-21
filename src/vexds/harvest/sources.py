@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -47,7 +48,12 @@ CACHE_DIR = Path(os.environ.get("VEXDS_HARVEST_CACHE")
                  or Path.home() / ".cache" / "vexds-harvest")
 # Part of every cache key: bump it when what is cached changes meaning, so old
 # entries (e.g. ones written after a failed fetch, before #30) are not read.
-CACHE_VERSION = 2
+CACHE_VERSION = 4   # 3: records carry `alias_states`; 4: `disputed_by`
+# A record not settled yet (some advisory database has not ingested the CVE, or
+# no CWE is assigned yet) is reused for this long, then fetched again: a fresh
+# CVE must not stay `rejected_buildable` until someone passes --no-cache (#40).
+UNSETTLED_TTL_S = 24 * 3600
+SETTLED_SOURCES = frozenset({"nvd", "osv", "ghsa"})
 
 # Fetches that failed for a reason other than "not there" (no network, a
 # timeout, rate limiting, a server error) during the current `aggregate()`.
@@ -149,7 +155,12 @@ class MultiAdvisory:
     vuln_id: str
     descriptions: dict[str, str] = field(default_factory=dict)  # source -> text
     state: str = ""             # CVE.org: PUBLISHED | RESERVED | REJECTED
+    alias_states: dict[str, str] = field(default_factory=dict)   # CVE alias -> its CVE.org state
     withdrawn: bool = False     # OSV withdrew the advisory
+    # Sources whose record tags the CVE (or a GHSA's CVE alias) "disputed": CVE.org's
+    # `containers.cna.tags`, NVD's `cveTags`. Most disputes are only a tag; the
+    # "** DISPUTED" description prefix is the older form.
+    disputed_by: list[str] = field(default_factory=list)
     cwe_ids: list[str] = field(default_factory=list)
     pypi_name: str | None = None
     pypi_name_from: str | None = None   # where pypi_name came from, when not an advisory's own field
@@ -168,6 +179,10 @@ class MultiAdvisory:
     git_events: dict[str, str] = field(default_factory=dict)  # versions from package-less GIT ranges
     dates: dict[str, str] = field(default_factory=dict)       # "<source>:<id>" -> YYYY-MM-DD
     sources: list[str] = field(default_factory=list)
+
+    def _disputed(self, source: str) -> None:
+        if source not in self.disputed_by:
+            self.disputed_by.append(source)
 
     @property
     def merged_text(self) -> str:
@@ -189,8 +204,13 @@ class MultiAdvisory:
             return "CVE record is REJECTED"
         if self.state == "RESERVED":
             return "CVE is RESERVED (no qualifying public record yet)"
+        rejected = sorted(a for a, st in self.alias_states.items() if st == "REJECTED")
+        if rejected:
+            return f"CVE alias {', '.join(rejected)} is REJECTED"
         if self.withdrawn:
             return "advisory WITHDRAWN by OSV"
+        if self.disputed_by:
+            return f"CVE tagged disputed by {', '.join(self.disputed_by)}"
         text = self.merged_text.upper()
         for marker in ("** RESERVED", "** DISPUTED", "** REJECT"):
             if marker in text:
@@ -234,7 +254,8 @@ class MultiAdvisory:
 
 def _pull_cve_state(m: MultiAdvisory, cve_id: str | None = None):
     """CVE.org's record of the advisory's own CVE id or, for a GHSA id, of its CVE
-    alias (its date only: the state is about the id being harvested)."""
+    alias (its date, and its state under `alias_states`: a GHSA whose CVE is
+    REJECTED is excluded, as the CVE itself would be)."""
     own = cve_id is None
     cve_id = cve_id or m.vuln_id
     if not cve_id.startswith("CVE-"):
@@ -244,7 +265,12 @@ def _pull_cve_state(m: MultiAdvisory, cve_id: str | None = None):
         meta = d.get("cveMetadata") or {}
         if own:
             m.state = (meta.get("state") or "").upper()
+        else:
+            m.alias_states[cve_id] = (meta.get("state") or "").upper()
         m._add_date("cve.org", cve_id, meta.get("datePublished"))
+        cna = (d.get("containers") or {}).get("cna") or {}
+        if "disputed" in (cna.get("tags") or []):
+            m._disputed("cve.org")
 
 
 def _pull_nvd(m: MultiAdvisory, cve_id: str | None = None):
@@ -255,6 +281,8 @@ def _pull_nvd(m: MultiAdvisory, cve_id: str | None = None):
     if not d or not d.get("vulnerabilities"):
         return
     cve = d["vulnerabilities"][0].get("cve", {})
+    if any("disputed" in (t.get("tags") or []) for t in cve.get("cveTags") or []):
+        m._disputed("nvd")
     for x in cve.get("descriptions", []):
         if x.get("lang") == "en":
             m.descriptions.setdefault("nvd", x.get("value", ""))
@@ -416,12 +444,13 @@ def _accept_cpe_product(m: MultiAdvisory):
     # the project's own pages are the vendor's.
     vendor = (m.cpe_vendor or "").lower()
     # The vendor must be a whole host label or path segment of the project's pages
-    # (`dabeaz.com/ply`), not a substring: vendor `io` must not match any `.io` site.
+    # (`dabeaz.com/ply`), not a substring, and not the top-level domain: vendor `io`
+    # must not match `someone-else.io`.
     own_pages = set()
     for u in urls:
         if u:
             parts = urllib.parse.urlsplit(u)
-            own_pages |= set((parts.hostname or "").lower().split("."))
+            own_pages |= set((parts.hostname or "").lower().split(".")[:-1]) - {"www"}
             own_pages |= {seg.lower() for seg in parts.path.split("/") if seg}
     if (not project and vendor and f"{vendor}/{m.cpe_product.lower()}" in advisory
             and vendor in own_pages):
@@ -498,15 +527,29 @@ def _cache_file(vuln_id: str) -> Path:
     return CACHE_DIR / f"{vuln_id}.v{CACHE_VERSION}.json"
 
 
+def settled(m: MultiAdvisory) -> bool:
+    """NVD, OSV and GitHub have all answered and a CWE is assigned: refetching
+    would not change the record. Anything else may still fill in."""
+    return bool(m.cwe_ids) and SETTLED_SOURCES <= set(m.sources)
+
+
+# The id becomes a cache file name (and a seed id): only the known shapes.
+_VULN_ID = re.compile(r"CVE-\d{4}-\d{4,}|GHSA(-[a-z0-9]{4}){3}|PYSEC-\d{4}-\d+|AIKIDO-\d{4}-\d+")
+
+
 def aggregate(vuln_id: str, use_cache: bool = True) -> MultiAdvisory:
     vuln_id = vuln_id.strip().upper()
     if vuln_id.startswith("GHSA-"):
         vuln_id = "GHSA-" + vuln_id[5:].lower()
+    if not _VULN_ID.fullmatch(vuln_id):
+        raise ValueError(f"not a CVE, GHSA, PYSEC or AIKIDO id: {vuln_id!r}")
     f = _cache_file(vuln_id)
     if use_cache and f.exists():
         try:
-            return MultiAdvisory(**json.loads(f.read_text()))
-        except (ValueError, TypeError):
+            cached = MultiAdvisory(**json.loads(f.read_text()))
+            if settled(cached) or time.time() - f.stat().st_mtime < UNSETTLED_TTL_S:
+                return cached
+        except (ValueError, TypeError, OSError):
             pass
     with tracking_failures() as failures:
         m = MultiAdvisory(vuln_id=vuln_id)
@@ -529,6 +572,8 @@ def aggregate(vuln_id: str, use_cache: bool = True) -> MultiAdvisory:
     # Not cached: a record built with a failed fetch, and one that found no PyPI
     # package (an advisory OSV or GitHub has not ingested yet answers 404, and the
     # post-cutoff CVEs issue 9 needs are exactly those). Both are cheap to refetch.
+    # A record with a package that is not `settled` is cached, but reused only for
+    # UNSETTLED_TTL_S.
     if not m.fetch_failures and m.pypi_name:
         try:
             CACHE_DIR.mkdir(parents=True, exist_ok=True)

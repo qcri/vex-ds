@@ -26,9 +26,10 @@ the selection is DERIVED from the field that already encodes it:
     verification.v_dyn.witness: filesystem   -> fs_region         (required)
                                              -> fs_marker         (supporting)
     verification.v_dyn.witness: ssrf_canary  -> ssrf_canary_hit   (required)
-    verification.v_dyn.require_library_reach -> library_reach     (attribution)
+    always                                   -> library_reach     (attribution)
+      unless the seed is listed in the catalogue's
+      `exceptions: library_reach:`           -> library_reach     (supporting)
     always                                   -> runnable          (liveness)
-                                             -> library_reach     (supporting)
 
 The filesystem row changed on 2026-09-30 (wiki/decisions/2026-09-30-synth-
 targets.md, decision 5): the required check is now a dedicated watched
@@ -63,20 +64,42 @@ from vexds.verify.probes.generic import (
     PocDeliveredProbe,
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port
+from vexds.verify.probes.rerun import NoEffectProbe, RequestHandledProbe, SameAnswerProbe
 
 CATALOGUE_FILE = "probes.yaml"
 
-#: The benign-baseline reading (decision 18 of wiki/decisions/2026-09-30-synth-targets.md).
-#: Not a probe CLASS: it is derived from a SECOND V_dyn run of the same PoC with
-#: `--benign` (dyn.v_dyn_baselined), so it has no catalogue entry and is not in
-#: `_select`. Its role lives here. RECORDED ONLY to start (`supporting`): flip it to
-#: ROLE_ATTRIBUTION to make it decisive on the affected direction -- `v_dyn_baselined`
-#: recomputes the verdict, so that one line is the whole switch.
+#: The benign run's probes (decision 18 of wiki/decisions/2026-09-30-synth-targets.md,
+#: extended 2026-10-13). The run happens in dyn.v_dyn_baselined; the roles live here.
+BASELINE_PROBE = "benign_no_effect"
+#: The same reading in verdicts recorded before 2026-10-13.
+LEGACY_BASELINE_PROBE = "benign_baseline"
+HANDLED_PROBE = "benign_handled"
+ANSWER_PROBE = "benign_answer"
+
+#: The benign run's roles, per direction. `benign_handled` decides both ways: a
+#: parent or a mutant that crashes on a harmless input is rejected. With today's
+#: roles that takes `attribution` on the affected side and `liveness` on the
+#: not_affected side. The other two are recorded only: flip a role here to make
+#: one decisive (`v_dyn_baselined` recomputes the verdict).
+BENIGN_ROLES: dict[str, tuple[str, str]] = {
+    #                (affected parent,   not_affected mutant)
+    BASELINE_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
+    HANDLED_PROBE: (ROLE_ATTRIBUTION, ROLE_LIVENESS),
+    ANSWER_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
+}
+
+#: The fixed run's probe (#34): the effect must not appear with the library at its
+#: fixed version. Decisive for the parent (Jawed, 2026-10-07 Q2: a parent that
+#: still fires is rejected with its whole lineage); unmeasured = recorded only.
+FIXED_PROBE = "fixed_no_effect"
+FIXED_ROLES: dict[str, str] = {FIXED_PROBE: ROLE_ATTRIBUTION}
+
+#: The attribution probe that the catalogue's `exceptions:` can turn off per seed.
+LIBRARY_REACH_PROBE = "library_reach"
+
 #: The probe that proves the PoC's input reached the app (PR #33 review). A liveness
 #: probe: the not_affected verdict needs it. It is NOT part of `VDynResult.runnable`.
 DELIVERY_PROBE = "poc_delivered"
-BASELINE_PROBE = "benign_baseline"
-BASELINE_ROLE = ROLE_SUPPORTING
 
 #: `check:` in the catalogue -> the class that implements it. A catalogue entry
 #: naming an unknown check is skipped rather than fatal, so a newer data file
@@ -84,7 +107,8 @@ BASELINE_ROLE = ROLE_SUPPORTING
 CHECKS: dict[str, type[Probe]] = {
     cls.check_key: cls
     for cls in (FileExistsProbe, DirNewFileProbe, CanaryHttpHitProbe, AppStartedProbe,
-                LibraryReachProbe, PocClientProbe, PocDeliveredProbe, AppAuditProbe)
+                LibraryReachProbe, PocClientProbe, PocDeliveredProbe, AppAuditProbe,
+                NoEffectProbe, RequestHandledProbe, SameAnswerProbe)
 }
 
 
@@ -141,12 +165,13 @@ def _select(seed) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = [(witness_probe, ROLE_REQUIRED)]
     for name in (load_catalogue().get("witness_supporting") or {}).get(spec.witness, []):
         out.append((name, ROLE_SUPPORTING))
-    # library_reach is always recorded; it only becomes decisive (and only for
-    # the affected direction) when the seed opts in. A not_affected mutant is
-    # EXPECTED to break the library path, so it must never be required there.
+    # library_reach is decisive on the affected direction for every seed but the
+    # catalogue's hand-picked exceptions, which keep it recorded only. A
+    # not_affected mutant is EXPECTED to break the library path, and attribution
+    # is never read on that direction.
     out.append((
-        "library_reach",
-        ROLE_ATTRIBUTION if spec.require_library_reach else ROLE_SUPPORTING,
+        LIBRARY_REACH_PROBE,
+        ROLE_SUPPORTING if library_reach_exception(seed.seed_id) else ROLE_ATTRIBUTION,
     ))
     out.append(("runnable", ROLE_LIVENESS))
     # The attack must have reached the app, or "no effect" on a not_affected
@@ -160,6 +185,31 @@ def _select(seed) -> list[tuple[str, str]]:
     # supporting probes never decide, so admissions cannot move.
     out.append(("app_audit", ROLE_SUPPORTING))
     return out
+
+
+def library_reach_exception(seed_id: str) -> str | None:
+    """Why this seed keeps `library_reach` recorded only, or None. The catalogue's
+    `exceptions: library_reach:` maps seed id -> reason, chosen by hand for a
+    seed whose library path coverage cannot see (a sink run in a worker process,
+    for instance)."""
+    excepted = ((load_catalogue().get("exceptions") or {}).get(LIBRARY_REACH_PROBE) or {})
+    if not isinstance(excepted, dict):
+        raise ProbeCatalogueError(
+            f"`exceptions: {LIBRARY_REACH_PROBE}:` in {CATALOGUE_FILE} must map seed id -> reason")
+    reason = excepted.get(seed_id)
+    return str(reason) if reason else None
+
+
+def library_reach_missing(seed) -> list[str]:
+    """The reach fields a seed must still fill before it can be built: empty when
+    the seed names both, or when the catalogue excepts it. A seed without them
+    loads (a harvester draft must), but its every affected run would read "not
+    reached", so `vexds build` refuses it up front."""
+    if library_reach_exception(seed.seed_id):
+        return []
+    spec = seed.verification.v_dyn
+    return [f"verification.v_dyn.{f}" for f in ("library_reach_file", "library_reach_function")
+            if not getattr(spec, f)]
 
 
 def effect_for(seed) -> str:
@@ -176,7 +226,7 @@ def effect_for(seed) -> str:
     spec = seed.verification.v_dyn
     values = {
         "watch_dir": str(params.get("watch_dir", "")).rstrip("/"),
-        "canary_port": canary_port(spec, params) if entry.get("check") == "canary_http_hit" else "",
+        "canary_port": canary_port(params) if entry.get("check") == "canary_http_hit" else "",
     }
     return " ".join(str(text).split()).format(**values)
 
@@ -193,7 +243,12 @@ def poc_forbidden_ports(seed) -> list[int]:
     for name, _role in _select(seed):
         entry = cat.get(name) or {}
         if entry.get("check") == "canary_http_hit":
-            ports.append(canary_port(seed.verification.v_dyn, entry.get("params") or {}))
+            port = canary_port(entry.get("params") or {})
+            if seed.synth.expected_port == port:
+                raise ProbeCatalogueError(
+                    f"seed {seed.seed_id!r}: the app's port {port} is the SSRF canary's; "
+                    "the canary could not bind, or the app's own traffic would hit it")
+            ports.append(port)
     return ports
 
 
@@ -209,6 +264,28 @@ def probes_for(seed) -> list[Probe]:
             f"admit anything"
         )
     return probes
+
+
+def benign_probes_for(*, expect_affected: bool) -> list[Probe]:
+    """The benign run's probes (the catalogue's `benign_run`), each in its role for
+    this direction. Fresh instances per call, like `probes_for`."""
+    names = load_catalogue().get("benign_run") or []
+    unknown = [n for n in names if n not in BENIGN_ROLES]
+    if unknown:
+        raise ProbeCatalogueError(f"benign_run lists probes with no role: {unknown}")
+    built = [_build(n, BENIGN_ROLES[n][0 if expect_affected else 1]) for n in names]
+    return [p for p in built if p is not None]
+
+
+def fixed_probes_for() -> list[Probe]:
+    """The fixed run's probes (the catalogue's `fixed_run`), in their roles. The
+    fixed run checks an affected parent only."""
+    names = load_catalogue().get("fixed_run") or []
+    unknown = [n for n in names if n not in FIXED_ROLES]
+    if unknown:
+        raise ProbeCatalogueError(f"fixed_run lists probes with no role: {unknown}")
+    built = [_build(n, FIXED_ROLES[n]) for n in names]
+    return [p for p in built if p is not None]
 
 
 def describe(names: Iterable[str] | None = None) -> list[dict]:

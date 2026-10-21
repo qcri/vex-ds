@@ -2,8 +2,8 @@
 title: The seed harvester lives in vexds.harvest and writes both seed formats
 type: decision
 status: stable
-sources: [../../src/vexds/harvest/, ../../src/vexds/spec/v2.py, ../../tests/unit/test_harvest.py, ../../handoff/2026-09-29-seed-harvester.md]
-updated: 2026-10-13
+sources: [../../src/vexds/harvest/, ../../src/vexds/spec/v2.py, ../../tests/unit/test_harvest.py, ../../handoff/archive/2026-09-29-seed-harvester.md]
+updated: 2026-10-15
 updated_by: claude
 ---
 
@@ -122,6 +122,31 @@ failed probe too (PR #32 review, 2026-10-13).
   with no PyPI package is not cached (a fresh CVE OSV or GitHub has not ingested yet); the judge
   cache key has the version; the GitHub-repo pattern needs the host itself and the CPE vendor must
   be a whole host label or path segment; the v2 draft records where `library.purl` came from.
+- Follow-ups from the #39, #40, #29 and #32 approvals (2026-10-14, `claude/harvester-followups-2`):
+  - a record with a package that is not *settled* (NVD, OSV and GHSA all answered and a CWE is
+    assigned) is reused for 24 hours only, so a fresh CVE does not stay `rejected_buildable`.
+    A CVE that never gets a GitHub advisory (or a CWE) is therefore refetched once a day; that is
+    expected, not a bug;
+  - the v2 draft of an `incomplete` harvest says so at the top of `seed.yaml` and in the
+    `advisory.disclosed` provenance (an earlier date may be missing);
+  - a GHSA whose CVE alias is REJECTED is excluded; the CPE vendor is not matched on the
+    top-level domain; an id must be a CVE, GHSA, PYSEC or AIKIDO id before it names a cache file
+    (`CACHE_VERSION` 3);
+  - a bare c.api pick is written `<module>.name` with or without `--resolve` (`jwt.decode`, not
+    the qualname's `PyJWT.decode`), except a method the resolver found only inside a class
+    (`via_class`), which keeps its defining class (`FullConstructor.construct_python_object_apply`,
+    #43 review);
+  - safe alternatives: a stdlib name that walks through another module (`pathlib.os.system`) is
+    refused; the fix is fetched as GitHub's `.diff` (no commit messages); a failed resolver probe
+    is a gap and is named as such in the provenance;
+  - `--no-cache` also reruns the resolver probes.
+- A CVE tagged `disputed` by CVE.org (`containers.cna.tags`) or NVD (`cveTags`) is excluded like one
+  whose description starts `** DISPUTED` (2026-10-15): disputes are mostly only a tag now.
+  CVE-2025-56005 (ply, a paper-10 seed) carries it on both; whether ply stays in the paper is
+  asked on #46. `CACHE_VERSION` 4.
+- **Run a batch with `GITHUB_TOKEN` set.** Without it GitHub's unauthenticated limit (60
+  requests an hour) is reached within a few CVEs; its 403 counts as a failed fetch, so every CVE
+  after that is `incomplete` and must be harvested again.
 
 ## See also
 - [[2026-09-29-paper10-harvest]] - the first run, on the 10 paper CVEs

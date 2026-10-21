@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import inspect
 import json
 import os
 import sys
@@ -46,6 +47,9 @@ PATCH_CHARS = 7000          # per fix diff in the prompt
 MAX_PATCHES = 3
 NOTE_CHARS = 400            # the stored note
 PROMPT_ID, PROMPT_VERSION = "safealt", 2
+# The reason of an alternative whose resolver probe could not run; the emitters
+# match it to tell "probe failed" from "no --resolve" (#43 review).
+PROBE_FAILED = "resolver probe failed"
 
 # Standard-library modules whose callables may be suggested, and the only ones
 # imported to check that a name exists (importing a stdlib module can have side
@@ -151,7 +155,9 @@ def _stdlib_callable(name: str) -> bool:
     obj = importlib.import_module(mod)
     for a in name[len(mod) + 1:].split("."):
         obj = getattr(obj, a, None)
-        if obj is None:
+        # A walk through another module (`pathlib.os.system`, `json.codecs.decode`)
+        # leaves the allowlisted one: refused (#29 review).
+        if obj is None or inspect.ismodule(obj):
             return False
     return callable(obj)
 
@@ -195,7 +201,7 @@ def _check(alt: dict, c_api: str | None, purl: str | None, version: str | None, 
         from . import resolve as R
         r = R.resolve(purl, version, name)
         if r.get("probe_failed"):
-            return {**out, "verified": None, "where": None, "reason": "resolver probe failed"}
+            return {**out, "verified": None, "where": None, "reason": PROBE_FAILED}
         roots = {x.lower() for x in r.get("roots") or []}
         if not r.get("found"):
             return {**out, "verified": False, "where": None, "reason": "not found in the package"}
@@ -243,7 +249,9 @@ def suggest(*, vuln_id: str, library: str | None, version: str | None, fixed_ver
         return None
     from . import judge
     base = {"note": None, "alternatives": [], "fix_sources": [f.source for f in fixes[:MAX_PATCHES]],
-            "prompt_id": PROMPT_ID, "prompt_version": PROMPT_VERSION}
+            "prompt_id": PROMPT_ID, "version": PROMPT_VERSION,
+            # SYNTH's provenance shape (P11): no temperature is sent, recorded as None.
+            "temperature": None}
     user = (f"Library: {library} (vulnerable version {version}; fixed in {fixed_version or 'unknown'})\n"
             f"Vulnerable call (c.api): {c_api or 'unknown'}\nCWE: {', '.join(cwe) or 'unknown'}\n"
             f"Advisory: {vuln_id}\n\n" + "\n\n".join(parts))
