@@ -3,7 +3,7 @@ title: A systematic crawl for real transitive cases (advisories -> lockfiles -> 
 type: suggestion
 status: draft
 sources: [../raw/2026-10-20-advisory-crawl/README.md, transitive-discovery.md, ../sources/2026-10-15-transitive-pilot-torch.md, ../sources/2026-10-14-transitive-pilot-ply.md]
-updated: 2026-10-20
+updated: 2026-10-21
 updated_by: claude
 ---
 
@@ -11,7 +11,13 @@ Replaces hand-picking libraries ([[transitive-discovery]], four pilots) with a p
 real apps P which reach a vulnerable library L only through another package M, and decides by
 analysis, not by judgement, whether **a user of the app can supply the dangerous input**. Every
 stage keeps its count, so the funnel itself ("this many apps lock a vulnerable L transitively, this
-many reach it from user input") is a result. Agreed with Cathrine 2026-10-20; not built.
+many reach it from user input") is a result. Agreed with Cathrine 2026-10-20. Stages 1, 2 and 2b
+are built (`vexds crawl locks`, `vexds crawl callers`, 2026-10-21); stage 4 is Jawed's (below).
+
+"User input" means **attacker-controlled input**: a request, an upload, a URL the app fetches and
+what it returns, a downloaded file or model. Every CWE of `mutation_profiles.yaml` is an injection
+weakness, so whether an attacker controls the input is exactly the line between `affected` and
+VCCA.
 
 ## The flow
 1. **Advisories.** Every reviewed PyPI advisory with a CWE of `mutation_profiles.yaml`; per entry:
@@ -19,20 +25,43 @@ many reach it from user input") is a result. Agreed with Cathrine 2026-10-20; no
    `vexds seed harvest` does). Done once: `raw/2026-10-20-advisory-crawl/` (2,151 entries, 765
    packages; 581 with a CWE whose effect V_dyn can observe today, 289 of them in the top 15,000 by
    downloads).
+1b. **Sort the advisories** (by a person, from the advisory and its fix), into:
+   - *hunt `affected`*: attacker input can reach the bug in a running Linux app;
+   - *hunt `not_affected`*: the bug is real but a normal app's input is its own (a pickle of the app's
+     own model, a local-only attacker): VCCA or VCNIEP candidates;
+   - *out*: Windows-only (our sandbox is Linux), install-time tools (pip, wheel, virtualenv: the
+     attacker is a package, not the app's input).
+   Of the 20 most downloaded libraries, the newest affected releases give 7 to hunt `affected`
+   (pyarrow, pyyaml, jinja2, pyjwt, fsspec, python-multipart, aiohttp), 4 `not_affected` (numpy,
+   scikit-learn, pydantic-settings, setuptools) and 9 out. A CWE that V_dyn can observe is not
+   enough.
 2. **Apps whose dependency graph hides L behind M.** Two routes, compared:
-   - *lockfile-first*: code search for lockfiles holding L at an affected version; the lock's edges
-     say which package requires L; keep apps where L is required only by another package;
+   - *lockfile-first* (`vexds crawl locks`): code search for lockfiles holding L at an affected
+     version, one query per (lock kind, L, release) since a query returns at most 1,000 results; the
+     lock's edges say which package requires L; keep apps where L is required only by another
+     package. 2026-10-21, 7 libraries x 3 releases x poetry/uv/pdm, 100 locks a query: 4,935 locks,
+     **2,948 transitive**, 809 direct, 1,161 where the version belonged to another package;
    - *code-first*: code search for calls to L's vulnerable function inside published packages (M),
      then apps that import M and never call L's function themselves.
+2b. **M calls the bug** (`vexds crawl callers`): each parent M, at the version the lock pins, is
+   downloaded from PyPI and searched for the advisory's vulnerable call (tests apart). A dependency
+   edge alone says little: nearly everything requires setuptools without calling `PackageIndex`.
+   Checked by hand: pandas calls pyarrow's readers, langchain-core uses Jinja2's sandbox, whispers
+   calls only `safe_load` (as in the PyYAML pilot).
 3. **Versions at a commit.** The lockfile's git history gives when the path P -> M -> L first
    resolved L into the affected range, and when an upgrade cut it: the commit to analyse.
-4. **User input reaches it.** Taint analysis (CodeQL, already V_stat's engine): sources = what a
-   user controls (request parameters and bodies, uploaded files, form fields, chat messages, CLI
-   arguments, via CodeQL's remote-flow sources for Flask, FastAPI, Django); sink = P's call into M.
-   A path = candidate `affected`; no path = a candidate `not_affected` shape (guard, constant,
-   never called), with the reason.
-5. **Confirm by running.** Install the app as locked, check the installed graph (SBOM), then
-   vex-ds: a PoC that fires = `affected`. Live, unpatched cases go to Mohannad first (#23).
+4. **Attacker input reaches it: CodeQL by layers (Jawed's handoff).** Jawed (2026-10-21): CodeQL
+   is weak at following data across packages and processes, so no single analysis spans app, M and
+   L. Instead each layer is analysed on its own and exports a model upward (CodeQL models-as-data):
+   L's vulnerable function (from the advisory) -> which public functions of M pass a caller's
+   argument into it -> whether the app's request input (CodeQL's remote-flow sources for Flask,
+   FastAPI, Django) reaches those. M is analysed once per version and reused for every app; it
+   replaces 2b's text search. A path is a lead; **no path is "unknown", never `not_affected`**
+   (Python's dynamic dispatch, workers and queues break paths).
+5. **Confirm by running.** Install the app as locked and check the installed graph (SBOM). First a
+   harmless run: an ordinary request, tracing whether M's and L's functions are called (as for ply,
+   LocalAI and WeasyPrint); this decides, CodeQL only orders the candidates. Then vex-ds: a PoC that
+   fires = `affected`. Live, unpatched cases go to Mohannad first (#23).
 6. **Count every stage.**
 
 ## Where the dependency graphs come from
@@ -55,14 +84,17 @@ freeze is resolved again (row 2) and confirmed on the installed environment (sta
   as they are now; batches and a cache.
 - Resolving "as of a date" is reliable with uv's `--exclude-newer`; pip cannot.
 - CodeQL needs each app's source, takes minutes a repo, and does not cover every framework; an app
-  it cannot analyse is counted, not dropped.
+  it cannot analyse is counted, not dropped. Large M (pandas, langchain) take minutes, once a version.
+- Stage 2b skips distributions over 60 MB (ML frameworks), counted as such; the first run, which
+  kept every download, filled 13 GB.
 - Taint paths can be infeasible (py-reach's lesson, [[real-app-method]]): stage 5 keeps a person
   and a PoC.
 
 ## Pilot
-Stages 1-5 as a `vexds` subcommand, run on the 20 most-downloaded libraries with an observable-CWE
-advisory; report the funnel and the cases, then decide whether to scale. About 2-3 days, most of it
-stage 4.
+Stages 1-5 as `vexds crawl` subcommands on the 20 most-downloaded libraries with an observable-CWE
+advisory (7 kept after 1b); report the funnel and the cases, then decide whether to scale. Since only
+7 of 20 survive 1b, scaling means going further down the download ranking. Split (2026-10-21):
+Cathrine stages 1-3 and 5, Jawed stage 4 (his handoff).
 
 ## See also
 - [[transitive-discovery]] - the hand-picked pilots this replaces

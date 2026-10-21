@@ -275,3 +275,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-20] suggestion | a systematic crawl for real transitive cases (#23) | claude
 - Added suggestions/transitive-crawl (advisories, lockfile and resolved dependency graphs, CodeQL taint from user input, installed-SBOM confirmation; a pilot on 20 libraries) and raw/2026-10-20-advisory-crawl (step 1: 2,151 reviewed PyPI advisories ranked by downloads).
+
+## [2026-10-21] suggestion | the transitive crawl: stages 2 and 2b built, advisories sorted, CodeQL by layers (#23) | claude
+- Updated suggestions/transitive-crawl: step 1b (advisories sorted into hunt affected / hunt not_affected / out: 7, 4, 9 of the top 20), stage 2 numbers (4,935 locks, 2,948 transitive), stage 2b (M calls the vulnerable function), stage 4 as Jawed's layered CodeQL (no path = unknown), the harmless run deciding in stage 5.
