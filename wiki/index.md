@@ -11,6 +11,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 
 - [2026-10-05-fixed-version-check](sources/2026-10-05-fixed-version-check.md) - each paper10-direct affected sample re-run on a fixed release: PyYAML and utcp-cli still fire (they do not test their CVE), PyJWT to examine
 - [2026-10-20-34-trial-rebuilds](sources/2026-10-20-34-trial-rebuilds.md) - pyyaml, utcp-cli, monai rebuilt after their #34 sink change: 0/45 at first (the PoC created the watched dir; the app cannot call an unusual sink without a recipe, #54); pyyaml admitted on PoC prompt v4, VCCA admitted, dead guard rejected by the sentinel
+- [2026-10-21-vcnp-target-test](sources/2026-10-21-vcnp-target-test.md) - VCNP dummy on fq_call vs on the fix-diff function (4 seeds run, 9 read): both stop every PoC, fq_call breaks the harmless path; then fq_call renamed + app calling the new name: all 4 admitted. Also: banks parent answers 500 to every request
 - [2026-09-29-paper10-harvest](sources/2026-09-29-paper10-harvest.md) - `vexds seed harvest` on the 10 paper CVEs vs their seeds: facts mostly right, c.api 3/10 exact
 - [2026-09-28-real-app-triage](sources/2026-09-28-real-app-triage.md) - which py-reach real apps fit a no-synthesis build: VEX-Bench set aside (no DoS witness), kubectl's two entry points give two labels
 - [2026-09-28-paper10-direct-rerun](sources/2026-09-28-paper10-direct-rerun.md) - v4 build of the 10 paper CVEs from their direct seeds: 112 samples, clean; pyjwt alias_imports disagreements
@@ -19,7 +20,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 ## Concepts
 - [mutations](concepts/mutations.md) - how each not_affected sample is made: shared rules (parent must test its CVE, mutant must still work, one label in CISA order), the order of the work, who does what, the per-seed and VCNP-technique tables (design 2026-10-12, not built)
 - [mutation-cnp](concepts/mutation-cnp.md) - CNP: the library stays declared in the manifest but is uninstalled from the image; the app guards its import
-- [mutation-vcnp](concepts/mutation-vcnp.md) - VCNP: T1 strip of the vulnerable code from the installed library, version unchanged; strip target from the PoC's call stack / the fix diff; ply now, pyyaml and monai after #34
+- [mutation-vcnp](concepts/mutation-vcnp.md) - VCNP: fq_call's def becomes a dummy and is renamed in the installed library, the app calls the new name (Jawed, 2026-10-21); V_spec checks the library, then the app. Earlier designs (fix-diff dummy, patch flow, strip) kept as history
 - [mutation-vcniep](concepts/mutation-vcniep.md) - VCNIEP: dead guard with the names bound in `else`, or a dead (never called) function; the safe-API swap is retired
 - [mutation-vcca](concepts/mutation-vcca.md) - VCCA: a benign literal from a harvester LLM field `vcca_constant` (a shipped file for path sinks); the vulnerable code must still run
 - [mutation-imae](concepts/mutation-imae.md) - IMAE: a check per CWE pattern, values from a harvester LLM field `imae_allowlist`; 3 of 10 seeds, none for CWE-502/1336

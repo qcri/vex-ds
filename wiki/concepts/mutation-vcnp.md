@@ -1,17 +1,57 @@
 ---
-title: VCNP mutation (vulnerable_code_not_present): the functions the CVE's fix changes become dummies in the installed library
+title: VCNP mutation (vulnerable_code_not_present): fq_call becomes a renamed dummy in the installed library, the app calls the new name
 type: concept
 status: draft
-sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
-updated: 2026-10-18
+sources: [../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
+updated: 2026-10-21
 updated_by: claude
 ---
 
 **Question:** is the vulnerable code in the installed package? The VCNP mutant changes only the
-**installed copy** of the library in its image: the functions the CVE's fix changes are replaced by
-dummies that raise; the app and the pinned version stay the same. Part of [[mutations]].
+**installed copy** of the library in its image, plus one call in the app: fq_call's def becomes a
+dummy that raises and is renamed, and the app calls the new name (since 2026-10-21); the pinned
+version and the manifest stay the same. Part of [[mutations]].
 
-**Status (2026-10-18):** the **dummy function** below is the current design, **a test** (Jawed,
+**Status (2026-10-21):** the current design is the **renamed dummy on fq_call** (Jawed,
+2026-10-21), described in the next section. It replaces the 2026-10-18 test's target (the functions the fix
+changes); the dummy itself (its shape, error class, probes) is unchanged. Decided after the target
+test in [[2026-10-21-vcnp-target-test]]. **Built, as components (unit-tested, not wired):** on
+`claude/vcnp-rename` (`979c1a5`). Not wired: the in-image V_spec (library first), the mutant image,
+the build (after #46 step 4, PR #58, which today ignores a seed's `forms:`).
+
+## Current: the renamed dummy on fq_call (Jawed, 2026-10-21)
+1. **Target: the seed's `fq_call`**, resolved in the installed library (`resolve_fq_call`: import
+   `cve.location.module`, follow fq_call's last one or two parts, unwrap decorators). An inherited
+   method resolves to the base class's def (snorkel `LabelModel.load` -> `BaseLabeler.load`). When
+   fq_call is a class (pyjwt `PyJWKClient`), the dummy goes on its `__init__` and the class is renamed.
+   No fix diff is needed, so the seeds with no fix (snorkel, terminal-controller) are covered.
+2. **The def's body becomes the dummy** (unchanged shape: `VexdsVcnpRemoved(<base>)` raised with
+   `VEXDS-VCNP: vulnerable code removed`).
+3. **The def is renamed** to a neutral name, `<name>_v2` (`verify/vcnp.py` `RENAME_SUFFIX`; option b,
+   so the app does not announce the label; the old -> new mapping is recorded in the sample). The
+   library's own references follow: same-file calls (scope-aware: a parameter or local that shadows
+   the name is kept), `self.`/`cls.`/`<Class>.` for a method, `__all__`, and `from <module> import
+   <name>` in the package's other files (pyjwt's `jwt/__init__.py` re-export; monai's 5 internal calls).
+   The old name no longer exists in the library.
+4. **The app is rewritten to call the new name** (`rename_app_calls`), through V_spec's own call
+   matcher, so the rewrite and the check cannot disagree. One call per paper app
+   (`yaml.full_load(` -> `yaml.full_load_v2(`).
+5. **V_spec: the library first, then the app** (`renamed_dummy_applied`): old name gone, new def
+   present, its body a dummy; then no call to fq_call left in the app and at least one call to the new
+   name. The app-only check that already exists ("absence of fq_call") then passes too.
+6. **What it means, and what it does not.** Where fq_call holds the dangerous line (snorkel, monai) the
+   vulnerable code is removed. Where fq_call is a door to code below it (pyyaml, utcp-cli,
+   terminal-controller, pyjwt) or the flaw is a jinja2 setting (banks, ai-prompter, giskard-agents),
+   the dummy closes the door the app uses; the code below stays in the library. The app's feature is
+   gone: every request to it errors (run 1 and 2 of the target test), so `vcnp_handled` decides the
+   harmless run and `benign_answer` is recorded only, as before.
+7. Result on the 4 seeds with a parent (target test, run 2): **all admitted**, PoC stopped, dummy
+   reached.
+
+The 2026-10-18 design below ("Current" until 2026-10-21) is kept: its target rule (the functions
+the fix changes) is replaced, the rest stands.
+
+**Status (2026-10-18, replaced 2026-10-21):** the **dummy function** below was the current design, **a test** (Jawed,
 2026-10-18, from his supervisor's idea). It replaces the 2026-10-15 test decision (the upstream fix
 applied as a patch, else an LLM fix read by hand), which is kept under "History: the patch flow".
 **Built, as components (unit-tested; not wired into a build yet):** the transformer
@@ -33,7 +73,7 @@ vulnerable code is absent. That is CISA's "included, but the vulnerable code is 
 A **backport** (applying the fix's diff to the affected version) is not counted: only removal is.
 *Superseded 2026-10-14 afternoon (Jawed with Cathrine, #16): a backport counts. See "The patch flow" below.*
 
-## Current: the dummy function (a test, Jawed 2026-10-18)
+## Replaced 2026-10-21: the dummy on the fix's functions (a test, Jawed 2026-10-18)
 The vulnerable functions are replaced by dummies in the mutant's image. The request still travels
 the same path up to them, and the code is gone. That is the line with VCNIEP: there the call is
 never reached; here it is reached and the code is not there.
@@ -104,9 +144,9 @@ app's call reaches the dummy directly.
 
 | Seed | Upstream fix | Target(s) | Note |
 |---|---|---|---|
-| pyyaml | 5.4 | `construct_python_object_new`, `construct_python_object_apply` | after #34 (parent on `yaml.full_load`) |
+| pyyaml | 5.4 | `construct_python_module`, `construct_python_object`, `construct_python_object_new` (corrected 2026-10-21: `apply` is already UnsafeConstructor-only in 5.3.1) | after #34 (parent on `yaml.full_load`) |
 | utcp-cli | 1.1.2 | `CliCommunicationProtocol._substitute_utcp_args` | after #34 (sink in the library) |
-| pyjwt | 2.13.0 | the `PyJWKClient` function(s) the scheme check is added to | to read from the fix; pyjwt stays in the paper set (Jawed, 2026-10-20), its parent waits on the file-read witness (#53) |
+| pyjwt | 2.13.0 | `PyJWKClient.__init__` (read 2026-10-21; `fetch_data`'s change in the same commit is another advisory) | pyjwt stays in the paper set (Jawed, 2026-10-20), its parent waits on the file-read witness (#53) |
 | monai | 1.5.1 | `pickle_operations`, the app's own call (#34: the sink moved there on 2026-10-19) | the fix deletes the function, so the dummy replaces the call the app makes; the fixed run reads "not measured" on 1.5.1 |
 | banks, giskard-agents | 2.4.2, 0.3.4 | the function(s) that build the Jinja environment | to read from each fix |
 | ai-prompter | 0.4.0, accepted as its fix (Jawed, 2026-10-18): no advisory names one, but 0.4.0 stops the PoC (#34 check) | the function(s) that build the Jinja environment | to read from the fix; for VCNP only: the seed's `fixed_version` stays null (advisory-named rule of the fixed run, #42) |

@@ -337,3 +337,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-21] change | CNP guards every line using the guarded import; feature-off tested on 4 parents (8/8 admitted) | claude
 - Found by the new feature-off check: CNP left `p = Prompt(body)` unguarded (banks, ai-prompter, snorkel). Results on the decision page.
+
+## [2026-10-21] decision | VCNP: renamed dummy on fq_call, app calls the new name; V_spec library first | claude
+- Jawed, after the target test (`sources/2026-10-21-vcnp-target-test`): dummy on fq_call, def renamed to `<name>_v2` (neutral, option b) with the library's own references, app rewritten. `mutation-vcnp` updated (the 10-18 fix-diff target kept as replaced; pyyaml and pyjwt fix targets corrected). Components on `claude/vcnp-rename` (`979c1a5`), not wired. All 4 seeds with a parent admitted in the test.
