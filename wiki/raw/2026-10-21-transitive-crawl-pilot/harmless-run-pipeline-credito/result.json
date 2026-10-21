@@ -1,0 +1,27 @@
+{
+ "versions": {
+  "pandas": "1.5.2",
+  "pyarrow": "10.0.1"
+ },
+ "app_function": "app_pycaret.main (unchanged; streamlit widgets stood in)",
+ "stopped_at": "ValueError: Cannot take a larger sample than population when 'replace=False'",
+ "pyarrow_feather_calls": 3,
+ "first_calls": [
+  {
+   "fn": "feather.py:read_feather",
+   "source_type": "BytesIO",
+   "marker_in_source": true
+  },
+  {
+   "fn": "feather.py:_check_pandas_version",
+   "source_type": null,
+   "marker_in_source": null
+  },
+  {
+   "fn": "feather.py:read_table",
+   "source_type": "BytesIO",
+   "marker_in_source": true
+  }
+ ],
+ "marker_reached_pyarrow": true
+}
