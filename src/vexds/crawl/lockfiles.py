@@ -23,6 +23,7 @@ import posixpath
 import time
 import urllib.parse
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
@@ -131,14 +132,15 @@ def affected_versions(pkg: str, rows: list[dict], newest: int) -> dict[str, list
     return out
 
 
-def libraries(advisories: list[dict], top: int) -> dict[str, list[dict]]:
-    """The `top` most downloaded packages with an observable-CWE advisory."""
+def libraries(advisories: list[dict], top: int, only: set[str] | None = None) -> dict[str, list[dict]]:
+    """The `top` most downloaded packages with an observable-CWE advisory, and of
+    those the ones in `only` when given."""
     by_pkg: dict[str, list[dict]] = defaultdict(list)
     for r in advisories:
         if r.get("observable") and r.get("rank"):
             by_pkg[r["pkg"]].append(r)
-    ranked = sorted(by_pkg, key=lambda p: by_pkg[p][0]["rank"])
-    return {p: by_pkg[p] for p in ranked[:top]}
+    ranked = sorted(by_pkg, key=lambda p: by_pkg[p][0]["rank"])[:top]
+    return {p: by_pkg[p] for p in ranked if only is None or p in only}
 
 
 def query(kind: str, pkg: str, version: str) -> str:
@@ -168,10 +170,11 @@ def graph_of(item: dict, kind: str) -> tuple[locks.Graph | None, str]:
 
 
 def crawl(advisories: list[dict], *, top: int, newest: int, per_query: int,
-          kinds: tuple[str, ...], log=print) -> tuple[list[dict], dict]:
+          kinds: tuple[str, ...], only: set[str] | None = None, log=print) -> tuple[list[dict], dict]:
     rows: list[dict] = []
     funnel: dict = {"libraries": {}, "totals": Counter()}
-    for pkg, advs in libraries(advisories, top).items():
+    pool = ThreadPoolExecutor(8)        # the lock and pyproject downloads; searches stay paced
+    for pkg, advs in libraries(advisories, top, only).items():
         lib = locks.norm(pkg)
         versions = affected_versions(pkg, advs, newest)
         f = funnel["libraries"][lib] = {"rank": advs[0]["rank"], "advisories": len({a["ghsa"] for a in advs}),
@@ -181,12 +184,14 @@ def crawl(advisories: list[dict], *, top: int, newest: int, per_query: int,
             for kind in kinds:
                 total, items = search(query(kind, pkg, version), per_query)
                 f["queries"].append({"kind": kind, "version": version, "github_total": total, "read": len(items)})
+                new = []
                 for it in items:
                     key = (it["repository"]["full_name"], it["path"])
-                    if key in seen or posixpath.basename(it["path"]) != kind:
-                        continue
-                    seen.add(key)
-                    g, why = graph_of(it, kind)
+                    if key not in seen and posixpath.basename(it["path"]) == kind:
+                        seen.add(key)
+                        new.append(it)
+                for it, (g, why) in zip(new, pool.map(lambda i: graph_of(i, kind), new)):
+                    key = (it["repository"]["full_name"], it["path"])
                     if g is None:
                         cls, parents, locked = why, [], None
                     else:
@@ -199,7 +204,7 @@ def crawl(advisories: list[dict], *, top: int, newest: int, per_query: int,
                         "lib": lib, "version": locked, "advisories": ghsas if locked == version else [],
                         "repo": key[0], "path": key[1], "kind": kind, "url": raw_url(it),
                         "class": cls, "parents": parents, "note": why})
-        log(f"{lib}: {dict(f['classes'])}")
+        log(f"{lib}: {dict(f['classes'])}", flush=True)
     return rows, funnel
 
 
@@ -211,12 +216,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--newest", type=int, default=3, help="affected releases per library (default 3)")
     ap.add_argument("--per-query", type=int, default=100, help="results read per search (max 1000)")
     ap.add_argument("--kinds", default=",".join(locks.KINDS), help="lock kinds to search")
+    ap.add_argument("--only", help="comma-separated libraries to keep of the top ones (the kept advisories)")
     ap.add_argument("--out", type=Path, required=True, help="directory for locks.jsonl and funnel.json")
     args = ap.parse_args(argv)
     if not os.environ.get("GITHUB_TOKEN"):
         ap.error("GitHub code search needs GITHUB_TOKEN")
     rows, funnel = crawl(json.loads(args.advisories.read_text()), top=args.top, newest=args.newest,
-                         per_query=args.per_query, kinds=tuple(args.kinds.split(",")))
+                         per_query=args.per_query, kinds=tuple(args.kinds.split(",")),
+                         only=set(args.only.split(",")) if args.only else None)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "locks.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     (args.out / "funnel.json").write_text(json.dumps(funnel, indent=1, default=dict))
