@@ -1,0 +1,31 @@
+{
+ "versions": {
+  "pandas": "1.5.3",
+  "pyarrow": "11.0.0"
+ },
+ "app": "boostcamp backend api/api_v1/meta/meta_db.py (unchanged; DB, utils, crud stood in)",
+ "request": "POST /create (multipart, FastAPI TestClient)",
+ "status": 200,
+ "response": "{\"status_code\":400,\"detail\":\"file type error(please check whether file format is feather)\",\"headers\":null}",
+ "app_logged": [
+  "name 'create_from_df' is not defined"
+ ],
+ "pyarrow_reader_calls": 2,
+ "first_calls": [
+  {
+   "fn": "feather.py:read_feather",
+   "source_type": "BytesIO",
+   "marker_in_source": true
+  },
+  {
+   "fn": "feather.py:read_table",
+   "source_type": "BytesIO",
+   "marker_in_source": true
+  }
+ ],
+ "calls_with_marker": [
+  "feather.py:read_feather",
+  "feather.py:read_table"
+ ],
+ "marker_reached_pyarrow": true
+}
