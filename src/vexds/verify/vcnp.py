@@ -101,3 +101,68 @@ def dummies_in(source: str) -> list[str]:
 
     walk(tree.body, "")
     return out
+
+
+# --------------------------------------------------------------------------
+# The renamed dummy (Jawed, 2026-10-21): the dummy goes on the seed's fq_call,
+# the def is renamed in the library so the old name no longer exists there, and
+# the app is rewritten to call the new name. V_spec checks the library first,
+# then the app (`renamed_dummy_applied`).
+# --------------------------------------------------------------------------
+
+#: How a renamed def is spelled: a neutral name (option b, 2026-10-21), so the
+#: app does not announce the label. The sample records the old -> new mapping.
+RENAME_SUFFIX = "_v2"
+
+
+def renamed(name: str) -> str:
+    """The new name of a renamed def (`full_load` -> `full_load_v2`)."""
+    return name + RENAME_SUFFIX
+
+
+def find_def(tree: ast.Module, qualname: str) -> ast.AST | None:
+    """Like `find_function`, but the last part may also be a class."""
+    *classes, name = qualname.split(".")
+    body: list[ast.stmt] = tree.body
+    for part in classes:
+        cls = next((n for n in body if isinstance(n, ast.ClassDef) and n.name == part), None)
+        if cls is None:
+            return None
+        body = cls.body
+    return next((n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                 and n.name == name), None)
+
+
+def renamed_dummy_applied(library_source: str, app_source: str, *, old: str, new: str,
+                          dummy: str, fq_call: str, new_fq_call: str) -> tuple[bool, str]:
+    """V_spec for a renamed-dummy VCNP mutant, library first, then the app.
+
+    Library (the installed file that defined fq_call): `old` (the def's qualname
+    before, `Prompt.text`) is gone, `new` (`Prompt.text_v2`) is there, and `dummy`
+    (the function whose body was replaced: `new` itself, or `new.__init__` when
+    fq_call is a class) is a dummy. App: no call to `fq_call` is left, and at
+    least one call to `new_fq_call` exists (the call the dummy is reached by).
+    Returns (ok, detail)."""
+    try:
+        lib = ast.parse(library_source)
+    except SyntaxError as exc:
+        return False, f"library: the file does not parse: {exc.msg}"
+    if find_def(lib, old) is not None:
+        return False, f"library: `{old}` is still defined"
+    if find_def(lib, new) is None:
+        return False, f"library: `{new}` is not defined"
+    fn = find_function(lib, dummy)
+    if fn is None or not is_dummy(fn):
+        return False, f"library: `{dummy}` is not a dummy"
+    from vexds.verify.spec import _all_location_calls
+    import libcst as cst
+    try:
+        app = cst.parse_module(app_source)
+    except cst.ParserSyntaxError as exc:
+        return False, f"app: parse error: {exc}"
+    left, calls = len(_all_location_calls(app, fq_call)), len(_all_location_calls(app, new_fq_call))
+    if left:
+        return False, f"app: {left} call(s) to `{fq_call}` left"
+    if not calls:
+        return False, f"app: no call to `{new_fq_call}`"
+    return True, f"library: `{old}` renamed to `{new}`, `{dummy}` is a dummy; app: {calls} call(s) to `{new_fq_call}`"
