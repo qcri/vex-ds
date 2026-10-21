@@ -41,9 +41,22 @@ accepts it only when the raise line ran and every uncaught crash came from that 
 8. Later, on `claude/vcnp-rename`, after #58: the VCNP dummy becomes the same raise, and
    `harness.json` gets `feature_off: {file, function}` for the library.
 
-## Current state
-- Decision page written.
-- Code: see the git log of this branch.
+## Current state (2026-10-21, end of day)
+Items 1-7 are done, all local, nothing pushed:
+- `c387a12`: the decision page and this handoff;
+- `1fe54d5`: the code and the wiki pages;
+- the CNP fix: every line using the guarded import is guarded.
+
+Tests:
+- `make test-slow` on fresh images: 1326 passed, 4 skipped;
+- on the 4 admitted parents, dead guard and CNP: 8 of 8 admitted. The table is on the decision page.
+
+Waiting on:
+- Jawed's OK to post the #49 comment (`results/draft-49-feature-off.md`);
+- then Mohannad's and Cathrine's agreement;
+- then the push to #57.
+
+Item 8 (VCNP) comes after #58.
 
 ## Gotchas
 - The runner runs in the app's Python, without vexds. Its raise finder is a self-contained copy of

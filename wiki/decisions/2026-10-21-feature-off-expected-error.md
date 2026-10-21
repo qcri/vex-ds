@@ -83,6 +83,29 @@ raise NotImplementedError("feature disabled")
   banks, 2026-10-20) become possible again.
 - For VCNP (later): the `VexdsVcnpRemoved` class and its message, and the runner's search for it.
 
+## Result on the 4 admitted parents (2026-10-21)
+The parents are pyyaml, banks, ai-prompter and snorkel, from the 2026-10-20 builds. The run used
+the pipeline's own `apply_mutation` and `verify`, with the harmless run and the parent's answer.
+
+| Seed | Dead guard | CNP |
+|---|---|---|
+| pyyaml | admitted | admitted |
+| banks | admitted | admitted |
+| ai-prompter | admitted | admitted |
+| snorkel | admitted (answer `500 Error: feature disabled`) | admitted |
+
+- In each mutant, the PoC had no effect, the raise was reached in both runs, there was no foreign
+  error, and for CNP `component_absent` held.
+- Under `_UNSET` (2026-10-20), the pyyaml, ai-prompter and banks dead guards were rejected as broken.
+- **The first run caught a real CNP bug.** CNP guarded only the sink's line, so in banks,
+  ai-prompter and snorkel the line before it (`p = Prompt(body)`) called the uninstalled library as
+  `None`. The app caught the crash and answered 500, and the raise never ran.
+  - The new check rejected those mutants. The old one would have admitted them (#49's case).
+  - Fixed: CNP now guards every line that uses the guarded import, as its docstring said.
+- `make test-slow` on fresh images: 1326 passed, 4 skipped.
+- Outputs (git-ignored): `results/feature-off-2026-10-21-r2/` (after the CNP fix) and
+  `results/feature-off-2026-10-21/` (before).
+
 ## Agreement
 This changes #49's definition ("a complete response that is not a server error") for feature-off
 mutants. It is proposed on #49 to Mohannad and Cathrine, and is not merged before they agree.

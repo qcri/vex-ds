@@ -993,8 +993,41 @@ class _GuardCallsOnAbsence(cst.CSTTransformer):
         node.visit(_V())
         return found[0]
 
+    def _uses_import(self, stmt: cst.SimpleStatementLine) -> bool:
+        """The statement reads a name the guarded import binds (`p = Prompt(body)`),
+        other than the import guard's own lines (the import, `Prompt = None`)."""
+        names = set(self.names)
+        for small in stmt.body:
+            if isinstance(small, (cst.Import, cst.ImportFrom)):
+                return False
+            if (isinstance(small, cst.Assign) and isinstance(small.value, cst.Name)
+                    and small.value.value == "None"
+                    and all(isinstance(t.target, cst.Name) and t.target.value in names
+                            for t in small.targets)):
+                return False
+        found = [False]
+
+        class _V(cst.CSTVisitor):
+            def visit_Attribute(self, node: cst.Attribute) -> bool:
+                node.value.visit(self)          # `x.Prompt` is not a use of Prompt
+                return False
+
+            def visit_Name(self, node: cst.Name) -> None:
+                if node.value in names:
+                    found[0] = True
+
+        stmt.visit(_V())
+        return found[0]
+
     def leave_SimpleStatementLine(self, original_node, updated_node):
-        if not self.names or not self._contains_location(updated_node):
+        if not self.names:
+            return updated_node
+        # In raise mode every line that uses the absent library is guarded, not only
+        # the sink's: `p = Prompt(body)` before `p.text()` would otherwise fail on
+        # `None` before the feature-off raise is reached (banks, ai-prompter and
+        # snorkel, 2026-10-21).
+        if not (self._contains_location(updated_node)
+                or (self.raise_on_absence and self._uses_import(updated_node))):
             return updated_node
         self.guards += 1
         if self._depth == 0:

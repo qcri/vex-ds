@@ -520,6 +520,21 @@ def test_uninstall_from_image_raises_the_feature_off_error_on_the_absent_path(tm
         compile(src, "<cnp>", "exec")
 
 
+def test_uninstall_from_image_guards_every_line_that_uses_the_library():
+    """`p = Prompt(body)` before `p.text()` is guarded too, so the absent library is
+    never called as `None` before the feature-off raise (banks, 2026-10-21)."""
+    from vexds.verify.feature_off import MESSAGE
+    app = ("from banks import Prompt\n\ndef render(body):\n    p = Prompt(body)\n"
+           "    other = len(body)\n    return p.text()\n")
+    src, n = _apply_uninstall_from_image(app, _loc("Prompt.text", "banks"))
+    assert n == 2
+    assert "    other = len(body)\n" in src                 # a line not using it is left alone
+    ns: dict = {}
+    exec(compile(src.replace("from banks import Prompt", "import no_such_module_xyz"), "<cnp>", "exec"), ns)
+    with pytest.raises(NotImplementedError, match=MESSAGE):
+        ns["render"]("hi")
+
+
 def test_uninstall_from_image_refuses_a_call_at_startup(tmp_path):
     app = "from banks import Prompt\nDEFAULT = Prompt('hi').text()\n"
     with pytest.raises(ValueError, match="module level run at startup"):

@@ -334,3 +334,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-21] change | Dead guard and CNP raise the feature-off error; `feature_off_*` probes; `_UNSET` and `SENTINEL_ERRORS` removed | claude
 - PR #57 branch. `mutation-vcniep`, `mutation-cnp`, `mutations`, `vdyn-flow` updated (the `_UNSET` text kept as history).
+
+## [2026-10-21] change | CNP guards every line using the guarded import; feature-off tested on 4 parents (8/8 admitted) | claude
+- Found by the new feature-off check: CNP left `p = Prompt(body)` unguarded (banks, ai-prompter, snorkel). Results on the decision page.

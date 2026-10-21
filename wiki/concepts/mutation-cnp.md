@@ -65,7 +65,7 @@ around P's import of M, not around a call to L.
   sentinel (Jawed), so the route still answers~~ **since 2026-10-21 the guard's `else:` raises the
   feature-off error, `raise NotImplementedError("feature disabled")`, decided by `feature_off_reached`
   and `feature_off_handled` next to `component_absent` ([[2026-10-21-feature-off-expected-error]]); a
-  call at module level is refused.** The manifest is NOT rewritten; the mutation is refused
+  call at module level is refused. Every line that uses the guarded import is guarded, not only the sink's (2026-10-21: `p = Prompt(body)` before `p.text()` otherwise called the absent library as `None`).** The manifest is NOT rewritten; the mutation is refused
   when it does not declare the library. `MutationResult.uninstall` / `component_import` name the change.
 - **The manifest** a direct seed is verified with is the `requirements.txt` every direct program is
   shown with (`progstore.build_manifest` = `program_requirements`: the seed's pin); a transitive seed's
