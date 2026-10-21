@@ -1,0 +1,115 @@
+"""Lockfiles as dependency graphs (stage 2 of the transitive crawl): which
+package requires L, and whether the app asks for L itself."""
+
+from __future__ import annotations
+
+import pytest
+
+from vexds.crawl import locks
+from vexds.crawl.lockfiles import _spec, query
+
+POETRY = '''
+[[package]]
+name = "PyYAML"
+version = "5.1.2"
+
+[[package]]
+name = "whispers"
+version = "1.4.3"
+
+[package.dependencies]
+pyyaml = "5.1.2"
+
+[[package]]
+name = "requests"
+version = "2.31.0"
+'''
+
+PYPROJECT = '''
+[tool.poetry.dependencies]
+python = "^3.10"
+whispers = "1.4.3"
+
+[tool.poetry.group.dev.dependencies]
+requests = "*"
+'''
+
+UV = '''
+[[package]]
+name = "app"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [{ name = "abjad" }]
+
+[package.optional-dependencies]
+docs = [{ name = "sphinx" }]
+
+[[package]]
+name = "abjad"
+version = "3.19"
+dependencies = [{ name = "ply" }]
+
+[[package]]
+name = "ply"
+version = "3.11"
+'''
+
+PDM = '''
+[[package]]
+name = "transformers"
+version = "4.48.0"
+dependencies = ["torch>=2.0; extra == 'torch'", "numpy>=1.17"]
+
+[[package]]
+name = "torch"
+version = "2.4.1"
+'''
+
+
+def test_poetry_needs_the_pyproject_for_what_the_app_asks_for():
+    g = locks.parse_lock("poetry.lock", POETRY)
+    assert g.packages["pyyaml"] == "5.1.2" and g.parents("PyYAML") == ["whispers"]
+    assert g.classify("pyyaml") == "unknown"
+    g.direct = locks.pyproject_direct(PYPROJECT)
+    assert g.direct == {"whispers", "requests"}             # python is not a dependency; dev groups count
+    assert g.classify("pyyaml") == "transitive" and g.classify("whispers") == "direct"
+    assert g.classify("flask") == "absent"
+
+
+def test_uv_names_the_app_in_the_lock():
+    g = locks.parse_lock("uv.lock", UV)
+    assert g.direct == {"abjad", "sphinx"} and "app" not in g.packages
+    assert g.classify("ply") == "transitive" and g.parents("ply") == ["abjad"]
+
+
+def test_pdm_dependencies_are_requirement_strings():
+    g = locks.parse_lock("pdm.lock", PDM)
+    g.direct = locks.pyproject_direct('[project]\ndependencies = ["transformers==4.48.0"]\n')
+    assert g.parents("torch") == ["transformers"] and g.classify("torch") == "transitive"
+
+
+def test_a_package_nothing_requires_is_an_orphan():
+    g = locks.parse_lock("poetry.lock", POETRY)
+    g.direct = {"whispers"}
+    assert g.classify("requests") == "orphan"
+
+
+def test_pep621_extras_and_groups_count_as_the_apps_own():
+    d = locks.pyproject_direct('[project]\ndependencies = ["Flask>=2"]\n'
+                               '[project.optional-dependencies]\nyaml = ["PyYAML"]\n'
+                               '[dependency-groups]\ndev = ["pytest", {include-group = "x"}]\n')
+    assert d == {"flask", "pyyaml", "pytest"}
+
+
+@pytest.mark.parametrize("rng, inside, outside", [
+    (">= 0.9.2, < 0.16.0", "0.10.0", "0.16.0"),
+    ("<= 5.1.2", "5.1.2", "5.2"),
+    ("= 1.0.0", "1.0.0", "1.0.1"),
+])
+def test_advisory_ranges_read_as_specifiers(rng, inside, outside):
+    s = _spec(rng)
+    assert s.contains(inside) and not s.contains(outside)
+
+
+def test_one_query_per_lock_kind_library_and_version():
+    assert query("uv.lock", "pyyaml", "5.1.2") == 'filename:uv.lock "name = \\"pyyaml\\"" "version = \\"5.1.2\\""'

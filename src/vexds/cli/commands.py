@@ -45,6 +45,10 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("validity-table", "vexds.relabel.validity_table:main",
          "Label-validity table per justification (Markdown or LaTeX)."),
     ],
+    "crawl": [
+        ("locks", "vexds.crawl.lockfiles:main",
+         "Lockfiles holding a vulnerable library, direct or through another package (stage 2)."),
+    ],
     "report": [
         ("rq1", "vexds.evaluate.metrics.rq1:main", "RQ1 table + FROZEN.json from a built dataset."),
         ("rq2", "vexds.evaluate.metrics.rq2:main", "RQ2 generator metrics from stored verdicts."),
@@ -66,6 +70,7 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
 GROUP_HELP = {
     "seed": "Seed harvesting (CVE -> draft seed) and seed validation.",
     "relabel": "Independent, tool-disjoint re-labelers (label validity).",
+    "crawl": "The transitive crawl: real apps that reach a vulnerable library through another package.",
     "report": "Metrics and tables computed from a dataset (no LLM or analyzer calls).",
     "nat": "NVIDIA NAT generator: Docker stack and input building.",
 }
