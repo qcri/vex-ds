@@ -1,0 +1,44 @@
+2026-10-21 16:18:23,815 INFO  rq1 :: DB index enabled -> /local/cshalby-vexds/realapps/convolve/build/vexds.db
+2026-10-21 16:18:23,823 INFO  rq1 :: === convolve-cve-2023-47248 | CVE-2023-47248 | CWE-502 | deserialization ===
+2026-10-21 16:19:47,853 INFO  rq1 ::   staged affected: admitted=False baseline=None (V 46.4s)
+2026-10-21 16:19:47,853 ERROR rq1 ::   SYNTH FAILED after 1 attempts; no samples
+2026-10-21 16:19:47,858 INFO  rq1 :: === RQ1 aggregate ===
+{
+  "cost_rate": {
+    "usd_per_mtok_in": 5.0,
+    "usd_per_mtok_out": 25.0
+  },
+  "n_seeds": 1,
+  "n_seeds_crashed": 0,
+  "crashed_seeds": [],
+  "n_seeds_synth_admitted": 0,
+  "N_total_samples": 0,
+  "j_distinct_justifications": 0,
+  "justifications": [],
+  "disagreements_total": 0,
+  "disagreement_rate_d": null,
+  "yields": {
+    "Y_synth": 0.0,
+    "Y_mut": null,
+    "Y_obf": null,
+    "synth_attempts": 1,
+    "mut_applied": 0,
+    "obf_attempted": 0
+  },
+  "synth_retries_to_first_affected": {
+    "per_seed": {
+      "convolve-cve-2023-47248": null
+    },
+    "max": null
+  },
+  "cost": {
+    "total_synth_usd": 0.0,
+    "median_synth_usd_per_admitted": 0.0,
+    "total_prompt_tokens": 0,
+    "total_completion_tokens": 0
+  },
+  "wall_clock": {
+    "median_s_per_admitted_seed": null,
+    "total_s": 84.0
+  }
+}

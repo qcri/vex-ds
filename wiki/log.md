@@ -287,3 +287,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-21] ingest | transitive crawl pilot: lockfile-first 0 upload routes of 220, code-first 7 candidates of 15 (#23) | claude
 - Added raw/2026-10-21-transitive-crawl-pilot (funnels, the lock and caller rows, the 15 code-first pyarrow repos read by hand; live projects under the disclosure rule). Updated suggestions/transitive-crawl with a "First results" section: code-first leads for affected cases.
+
+## [2026-10-21] ingest | a real app through the pipeline with a generated PoC: the PoC audit blocks file-format CVEs (#5) | claude
+- Added raw/2026-10-21-real-app-convolve-pyarrow (seed, lock, verdict, metrics; PoC not committed) and sources/2026-10-21-real-app-pyarrow-poc-audit: pyarrow reached, not admitted; poc_client fails on the dlopen the PoC needs to write a Parquet file (F07's allow-list question on #5).
