@@ -12,36 +12,43 @@ handoffs archived on 2026-10-14 (seed-harvester #27, cwe-labels #26, safe-altern
 resolve-sandbox #32, mutation-profiles #41, v2-align #39, harvester-followups #40); their items
 that were still open are below.
 
-## Current state (2026-10-20)
-- Merged: #27, #32, #39, #40, #29, #26, #41, #44, #43 (2026-10-18), #42, #47, #45 (2026-10-20).
-  #42, #47 and #45 each ran `make test-slow` on fresh images before merging (1236, 1238, 1245
-  passed); #47 also re-harvested the 10 paper CVEs before vs after: only ply changed (excluded).
-- Open PR: #51 (Jawed, v2 migration decision page, step 0 of #46): Cathrine's review 2026-10-20
-  asks for 4 edits (step 1 state, pyjwt `mutation_profile` before step 6, everything dropping ply
-  touches, monai as the replacement fixture).
-- Decided: VCNP is the "dummy function" form (Jawed, `claude/mutation-transforms`); ply is dropped
-  from the paper set (disputed); direct provided apps are refused in phase 1 (#46 point 8).
-- Issues assigned to Cathrine and Jawed (Mohannad, 2026-10-18/20): #48 replay isolation (bug), #49
-  reopened (a mutant answering a caught error with a 500 passes `benign_handled`; confirmed on
-  main), #50 hardening, #52 (#42 follow-ups). Split proposed on #49 and #52 (2026-10-20).
-- #23: Mohannad: disclose an `affected` case only with a PoC and a maintained repo; "twin"
-  clarified to him (the same real app with one dependency at its unguarded version).
+## Current state (2026-10-21)
+- Merged: #27, #32, #39, #40, #29, #26, #41, #44, #43 (2026-10-18), #42, #47, #45 (2026-10-20), #55
+  (2026-10-21). #42, #47 and #45 each ran `make test-slow` on fresh images before merging (1236, 1238,
+  1245 passed).
+- Open PRs:
+  - #51 (Jawed, v2 migration decision page): approved; Jawed asked to merge (2026-10-21).
+  - #56 (Cathrine, verified `sink_recipe`, #54): waiting for Jawed's review.
+  - #57 (Jawed, mutation rework): Jawed updates VCNP after the dummy-function runs; then Mohannad reviews;
+    no VCNP merge until everything is consistent (Mohannad, 2026-10-20).
+  - #58 (Cathrine, v2 loader adapter, step 4 of #46): `load_seed` takes a v2 directory; 1258 passed on
+    fresh images; waiting for Jawed's review. Its follow-ups (optional port, `system_deps`,
+    `vexds build --seeds <v2 dir>`) touch #57's files and come after #57.
+- Decided: VCNP is the dummy function; ply is dropped (disputed); direct provided apps refused in phase 1.
+- #52: Jawed takes 1 and 3 (with his #49 items, after the VCNP work in `verify/dyn.py`); Cathrine 2, 4, 5.
+- Real-world cases (#5, #23), all on `claude/transitive-discovery` (handoff `2026-10-12-transitive-discovery.md`):
+  - Mohannad (2026-10-21): **discard anything not maintained**, judged by stars; bar proposed on #23
+    (50+ stars, a commit within 12 months, not archived), pending. This discards RWS, resume-analysis
+    (no report; the draft is retired) and every crawl candidate so far.
+  - The crawl (`vexds crawl locks`, `vexds crawl callers`) and its first runs; the labelling procedure
+    (`wiki/suggestions/real-world-labelling.md`); Jawed's CodeQL test on #23 (whole closure, all threat
+    models, no path = unknown).
+  - A real app through the pipeline with a generated PoC: not admitted; the `poc_client` audit blocks
+    file-format CVEs (asked on #5, F07's allow-list).
+- Board: Sprint 5; issues renamed (2026-10-20, agreed by the group); #23 and #37 are sub-issues of #5.
 
 ## Next steps (Cathrine)
-1. **v2 loader** (step 4 of #46): adapter `SeedBundle -> Seed`, spec = the field list on #46 and
-   #51; transitive and direct-provided seeds refused. Its own branch and handoff.
-2. **#48**: one definition of the container flags for build and replay; drop the unused
-   `network=` parameter (Jawed's note); test.
-3. **#52.2** `fixed_version` for the transitive seeds; **#52.4** old seed keys out, with the ply
-   removal (datasets, golden prompts, v2 fixture, 3 tests) once #51 is merged.
-4. **#49.2** APP prompt rule (answer a failed request with a 5xx); #49.5 / #52.5 counts after a
-   live build.
-5. Step 5 (migrate the direct seeds) after the loader and Jawed's `forms:` PR; step 6 (remove
-   `category`) after that and the pyjwt seeds' `mutation_profile`.
-6. **#19**: CAPEC chosen in the c.api judge (proposal 2026-10-18), once Jawed agrees.
-7. **#50** after #48.
-8. Later: Mohannad's supply-chain paper CVE list through `vexds seed harvest` (title or link
-   still needed); `sink_recipe` with an execution check (P7); delete `~/.cache/vexds-seedmin`
+1. **Crawl:** once the stars bar is agreed, the maintained filter as a stage; code-first search starting
+   from popular apps (FastAPI/Flask/Streamlit repos above the bar). Jawed's CodeQL queries when he shares them.
+2. **#52.2** `fixed_version` for the transitive seeds and **#52.4** old seed keys out, with the ply
+   removal (datasets, golden prompts, v2 fixture, 3 tests): after #51 and #57 merge (shared seed files).
+3. **#58 follow-ups** after #57 merges; then step 5 (migrate the direct seeds) and step 6 (remove `category`,
+   after the pyjwt seeds get `mutation_profile`).
+4. **#54 step 4:** recipes for the other seeds, after #56 merges.
+5. **#48**, then **#50** (both touch #57's files: after #57).
+6. **#49.2** APP prompt rule; #49.5 / #52.5 counts after a live build.
+7. **#19**: CAPEC chosen in the c.api judge, once Jawed agrees.
+8. Later: Mohannad's supply-chain CVE list through `vexds seed harvest`; delete `~/.cache/vexds-seedmin`
    (149 GB, unused since #32).
 
 ## Gotchas / do not repeat
@@ -55,6 +62,8 @@ that were still open are below.
   the keys, and put it back after.
 - `git fetch` needs the same credential flags as push; without them it fails silently and
   `origin/main` stays stale (a merge of "main" then misses the latest PRs).
+- Docker cannot mount the NFS home (the daemon is refused): container work goes under `/local/cshalby-vexds`;
+  big clones under `~/vexds-work`, never `/tmp` (a shared 50 GB disk, filled once on 2026-10-21).
 - A harvester change gets a re-harvest of the 10 paper CVEs, main vs the branch, compared on
   versions, dates, `fq_call` and disposition.
 
