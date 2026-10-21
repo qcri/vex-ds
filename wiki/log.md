@@ -284,3 +284,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-21] suggestion | transitive crawl stage 4: CodeQL over app, M and L, with all threat models (Jawed, #23) | claude
 - Updated suggestions/transitive-crawl stage 4 from Jawed's test (0 of 3 known routes found out of the box; the misses and the rules that fix three of them; peddie-hacks' VCCA reproduced with abjad and ply in the database). Replaces the layered models-as-data idea.
+
+## [2026-10-21] ingest | transitive crawl pilot: lockfile-first 0 upload routes of 220, code-first 7 candidates of 15 (#23) | claude
+- Added raw/2026-10-21-transitive-crawl-pilot (funnels, the lock and caller rows, the 15 code-first pyarrow repos read by hand; live projects under the disclosure rule). Updated suggestions/transitive-crawl with a "First results" section: code-first leads for affected cases.

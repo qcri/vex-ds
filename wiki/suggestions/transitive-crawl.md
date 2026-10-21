@@ -2,7 +2,7 @@
 title: A systematic crawl for real transitive cases (advisories -> lockfiles -> dependency graph -> taint)
 type: suggestion
 status: draft
-sources: [../raw/2026-10-20-advisory-crawl/README.md, transitive-discovery.md, ../sources/2026-10-15-transitive-pilot-torch.md, ../sources/2026-10-14-transitive-pilot-ply.md]
+sources: [../raw/2026-10-20-advisory-crawl/README.md, ../raw/2026-10-21-transitive-crawl-pilot/README.md, transitive-discovery.md, ../sources/2026-10-15-transitive-pilot-torch.md, ../sources/2026-10-14-transitive-pilot-ply.md]
 updated: 2026-10-21
 updated_by: claude
 ---
@@ -73,6 +73,17 @@ VCCA.
    LocalAI and WeasyPrint); this decides, CodeQL only orders the candidates. Then vex-ds: a PoC that
    fires = `affected`. Live, unpatched cases go to Mohannad first (#23).
 6. **Count every stage.**
+
+## First results (2026-10-21, `raw/2026-10-21-transitive-crawl-pilot/`)
+- **Lockfile-first finds the library, not the attack.** For pyarrow: 220 transitive locks, 207 where
+  pandas (or streamlit, datasets) calls pyarrow's readers, 156 repos; 10 apps call
+  `read_parquet`/`read_feather` themselves, all on their own files: **0 on an upload** (VCCA and
+  VCNIEP candidates).
+- **Code-first finds the attack, then checks the version.** Code search for an upload and an Arrow
+  reader in the same file, then an exact pyarrow pin < 14.0.1: 15 repos, 7 `affected` candidates (2
+  transitive), 6 VCCA, 1 unknown, 1 not through pyarrow. So for `affected` cases code-first goes
+  first; lockfile-first remains the source of not_affected shapes and of the funnel.
+- Nothing run yet; the next test is the harmless run with a marker. Live projects: disclosure rule (#23).
 
 ## Where the dependency graphs come from
 The path P -> M -> L in a dependency graph is the transitive case; each stage reads one graph.
