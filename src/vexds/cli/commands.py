@@ -48,6 +48,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
     "crawl": [
         ("locks", "vexds.crawl.lockfiles:main",
          "Lockfiles holding a vulnerable library, direct or through another package (stage 2)."),
+        ("callers", "vexds.crawl.callers:main",
+         "Whether the package that pulls the library in calls its vulnerable function (stage 2b)."),
     ],
     "report": [
         ("rq1", "vexds.evaluate.metrics.rq1:main", "RQ1 table + FROZEN.json from a built dataset."),
