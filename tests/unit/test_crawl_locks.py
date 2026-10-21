@@ -135,3 +135,11 @@ def test_a_caller_is_found_in_code_and_tests_apart(monkeypatch):
     got = C.calls(C.SINKS["pyyaml"], "m", "1.0")
     assert got["code"] == ["m/io.py:3: return yaml.load(s)"]
     assert got["tests"] == ["tests/test_io.py:2: yaml.full_load('a: 1')"]
+
+
+def test_a_path_with_spaces_is_quoted():
+    from vexds.crawl.lockfiles import raw_url
+    item = {"repository": {"full_name": "o/r"}, "path": "SOLUS Source Code/poetry.lock",
+            "html_url": "https://github.com/o/r/blob/abc123/SOLUS%20Source%20Code/poetry.lock"}
+    assert raw_url(item) == "https://raw.githubusercontent.com/o/r/abc123/SOLUS%20Source%20Code/poetry.lock"
+    assert raw_url(item, "SOLUS Source Code/pyproject.toml").endswith("/SOLUS%20Source%20Code/pyproject.toml")

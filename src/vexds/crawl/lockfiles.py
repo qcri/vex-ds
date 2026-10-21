@@ -86,7 +86,8 @@ def raw_url(item: dict, path: str | None = None) -> str:
     """The file (or a sibling `path`) at the commit the search result is from."""
     owner_repo = item["repository"]["full_name"]
     commit = item["html_url"].split("/blob/", 1)[1].split("/", 1)[0]
-    return f"https://raw.githubusercontent.com/{owner_repo}/{commit}/{path or item['path']}"
+    return (f"https://raw.githubusercontent.com/{owner_repo}/{commit}/"
+            + urllib.parse.quote(path or item["path"]))
 
 
 def fetch_text(url: str) -> str | None:
@@ -151,7 +152,10 @@ def query(kind: str, pkg: str, version: str) -> str:
 
 def graph_of(item: dict, kind: str) -> tuple[locks.Graph | None, str]:
     """The lock's graph with the app's direct dependencies, or None and why not."""
-    text = fetch_text(raw_url(item))
+    try:
+        text = fetch_text(raw_url(item))
+    except Exception as e:          # one bad file is counted, not fatal
+        return None, f"lock not fetched: {type(e).__name__}"
     if text is None:
         return None, "lock not fetched"
     try:
@@ -160,7 +164,10 @@ def graph_of(item: dict, kind: str) -> tuple[locks.Graph | None, str]:
         return None, f"lock not parsed: {type(e).__name__}"
     if g.direct is None:
         pp = posixpath.join(posixpath.dirname(item["path"]), "pyproject.toml")
-        ptext = fetch_text(raw_url(item, pp))
+        try:
+            ptext = fetch_text(raw_url(item, pp))
+        except Exception:
+            ptext = None
         if ptext is not None:
             try:
                 g.direct = locks.pyproject_direct(ptext)
