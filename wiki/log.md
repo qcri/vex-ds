@@ -186,9 +186,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-04] decision | harvester --resolve runs in the Docker sandbox (#28) | claude
 - Updated decisions/2026-09-29-seed-harvester: the three resolver probes run in a container of the per-CVE image (no network, no host mount, non-root, read-only, time limit); every result is cached; no Docker means a clear error, with no host fallback; the venv code is removed.
 
-## [2026-10-05] decision | harvester fixes from the PR #27 review | claude
-- Updated decisions/2026-09-29-seed-harvester ("Fixed after review"): aliases only, PyPI-first versions, raw sinks not eligible, resolved module must belong to the package, validate on a missing path, token on redirects, cache out of /tmp. Paper-10 rerun: ply and utcp-cli drop from eligible to rejected_buildable (raw-sink picks); nothing else changes.
-
 ## [2026-10-11] decision | a failed resolver probe is a gap, not a fact (PR #32 review) | claude
 - Updated decisions/2026-09-29-seed-harvester: `probe_failed` status, script hash in the cache key, output cap and shape check, package names validated before the image build; index no longer says `--resolve` is unsandboxed.
 
@@ -328,6 +325,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-20] decision | pyjwt stays in the paper set; its parent waits on a file-read witness (#53) | claude
 - Jawed. `mutations` and `mutation-vcnp` updated (it had been marked "deferred" without a decision). Sink recipes for seeds whose call form the model cannot guess: #54.
+
+## [2026-10-20] lint | duplicated log entry removed; overview handoff brought up to date | claude
+- Removed the second copy of "[2026-10-05] decision | harvester fixes from the PR #27 review", brought back by the #28 rebase (86d2c44); the original (9056707) stays. handoff/2026-10-14-cathrine-open-work.md: state after #42, #45, #47 merged and the next steps on Cathrine's side.
 
 ## [2026-10-21] decision | Feature-off mutations raise a deliberate error, checked by where it was raised | claude
 - Jawed. `decisions/2026-10-21-feature-off-expected-error`; work in `handoff/2026-10-21-feature-off-expected-error.md` (PR #57). Replaces `_UNSET` and `SENTINEL_ERRORS`; to be agreed on #49.
