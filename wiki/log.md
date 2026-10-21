@@ -328,3 +328,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-20] decision | pyjwt stays in the paper set; its parent waits on a file-read witness (#53) | claude
 - Jawed. `mutations` and `mutation-vcnp` updated (it had been marked "deferred" without a decision). Sink recipes for seeds whose call form the model cannot guess: #54.
+
+## [2026-10-21] decision | Feature-off mutations raise a deliberate error, checked by where it was raised | claude
+- Jawed. `decisions/2026-10-21-feature-off-expected-error`; work in `handoff/2026-10-21-feature-off-expected-error.md` (PR #57). Replaces `_UNSET` and `SENTINEL_ERRORS`; to be agreed on #49.

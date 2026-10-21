@@ -1,0 +1,56 @@
+---
+topic: feature-off mutations raise a deliberate error (dead guard, CNP; VCNP later)
+status: in-progress
+owner: claude (with Jawed)
+created: 2026-10-21
+branch: claude/mutation-transforms (PR #57)
+---
+
+## Goal
+Implement [decision 2026-10-21-feature-off-expected-error](../wiki/decisions/2026-10-21-feature-off-expected-error.md)
+in PR #57: the dead guard and CNP raise `NotImplementedError("feature disabled")`. The verifier
+accepts it only when the raise line ran and every uncaught crash came from that line.
+
+## Plan (Jawed's answers, 2026-10-21)
+- Error: `NotImplementedError("feature disabled")` everywhere.
+- Where: change PR #57 itself, before Cathrine reviews it. Pushed only after Jawed's OK.
+- The uncommitted trace-experiment edits on this branch were reverted. A copy is in
+  `.claude/trace-experiment-2026-10-21.patch` (main checkout, not in git).
+- #49: draft a comment for Jawed; it is posted only with his OK, and nothing merges before Mohannad
+  and Cathrine agree.
+
+## Work items
+1. `build/mutate.py`:
+   - dead guard: `else: raise ...` for every guarded statement;
+   - CNP: `_GuardCallsOnAbsence` in raise mode;
+   - refuse a sink call at module level;
+   - remove `_UNSET`.
+2. `verify/dyn.py`, the coverage runner:
+   - record each uncaught crash's origin `(type, file, line)`;
+   - find the raise lines in `app.py` and record which ran (`feature_off_found` / `feature_off_reached`).
+3. Probes: `feature_off_reached` (PoC run) and `feature_off_handled` (harmless run). For VCNIEP and
+   CNP they are liveness, and `benign_handled` becomes supporting. Add catalogue entries.
+4. `verify/probes/rerun.py`: remove `SENTINEL_ERRORS` and the `_UNSET` text check.
+5. Tests:
+   - dead guard, CNP, benign run;
+   - the runner's origin and raise finder;
+   - a CLI case.
+6. Wiki: `mutation-vcniep`, `mutation-cnp`, `mutations`, `vdyn-flow`; log.
+7. `make test-slow` on fresh images. Then re-run the dead guard on pyyaml, banks, ai-prompter and
+   snorkel (the admitted parents of 2026-10-20).
+8. Later, on `claude/vcnp-rename`, after #58: the VCNP dummy becomes the same raise, and
+   `harness.json` gets `feature_off: {file, function}` for the library.
+
+## Current state
+- Decision page written.
+- Code: see the git log of this branch.
+
+## Gotchas
+- The runner runs in the app's Python, without vexds. Its raise finder is a self-contained copy of
+  the rule (like `_vcnp_dummies`).
+- Obfuscated mutants are re-verified with the justification (`build/run.py:558`). The raise is
+  found in the file being run, never by a stored line number.
+
+## Relevant
+- `wiki/sources/2026-10-21-vcnp-target-test.md` (on `claude/vcnp-rename`)
+- #49, #8, #16, #11

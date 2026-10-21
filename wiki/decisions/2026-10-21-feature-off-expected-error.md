@@ -1,0 +1,92 @@
+---
+title: Feature-off mutations raise a deliberate error; the verifier accepts it only where it was raised
+type: decision
+status: stable
+sources: [../sources/2026-10-21-vcnp-target-test.md, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/dyn.py]
+updated: 2026-10-21
+updated_by: claude
+---
+
+**Decision (Jawed, 2026-10-21).** The mutations that turn the app's feature off now fail on purpose,
+with one neutral error:
+- dead guard (VCNIEP);
+- CNP (`uninstall_from_image`);
+- VCNP (the renamed dummy on fq_call, see [[mutation-vcnp]]).
+
+The verifier accepts that error only when it comes from the line the mutation wrote. The mutations
+that keep the feature working are unchanged: VCCA, and IMAE when it is built.
+
+**Why.** Today the dead guard and CNP bind the skipped call's result to an `_UNSET = object()`
+placeholder. The app then carries on and fails by accident:
+- `200 <object object at …>` (pyyaml);
+- `'object' object has no attribute 'encode'` (ai-prompter, banks);
+- or it claims a success it did not have: snorkel answers `200 Model loaded successfully` with
+  nothing loaded.
+
+The checks (#42's `benign_handled` plus the `_UNSET` error texts) can only recognise these failures
+by their text. And `benign_handled` sees only crashes the app does not catch, which is the case
+Mohannad reopened #49 for: a mutant that catches its own crash and answers 500 is admitted. A
+deliberate error, identified by where it was raised, removes both problems.
+
+## The two groups
+| Group | Mutations | Harmless request |
+|---|---|---|
+| Feature off | dead guard (VCNIEP), CNP, VCNP | answers with the deliberate error (500, or no answer if the app does not catch it) |
+| Feature on | VCCA (built), IMAE (parked) | must work like the parent: `benign_handled` now, plus HTTP status codes (#49 point 1) |
+
+## The raise (the same line for all three)
+```python
+raise NotImplementedError("feature disabled")
+```
+- **Dead guard:** `if False: <the sink's statement>` / `else: raise NotImplementedError(...)`, for
+  every guarded statement, whether or not it binds a name.
+- **CNP:** `if <name> is not None: <statement>` / `else: raise NotImplementedError(...)`.
+- **VCNP:** the whole body of the renamed def in the library (on `claude/vcnp-rename`, wired after #58).
+- Neutral on purpose: no class or message that names the mutation. It is told apart by its
+  location, not by its type.
+
+## The check (the same for all three)
+| Run | Question | Must be |
+|---|---|---|
+| PoC run | effect happened? | no |
+| PoC run | did the raise line run? (coverage) | yes: the attack reached the point where the feature is off |
+| harmless run | did the raise line run? (coverage) | yes |
+| harmless run | was any uncaught crash raised somewhere other than the raise line? | no |
+
+- **Where an uncaught crash comes from.** The runner's crash hook records `(type, file, line)`, read
+  from the traceback's innermost frame, not only the type name as before. A `NotImplementedError`
+  from anywhere else (a library's abstract method, the app's own code) has another `(file, line)`
+  and is rejected.
+- **The app catching our error is fine.** The line still ran (coverage), and nothing uncaught is
+  left. The answer's text and status are not read.
+- **Finding the raise line.** The runner parses the program it is actually running, so obfuscated
+  copies and replays need no stored line numbers:
+  - in `app.py`, the `else:` of an `if False:` (dead guard) or of an `if <name> is not None:` (CNP)
+    whose body is exactly that raise;
+  - in the library (VCNP, later), `harness.json` names the file and the function (`feature_off`),
+    because a body that only raises `NotImplementedError` is common in real libraries (abstract
+    methods).
+
+## Rules that follow
+- **A sink call at module level (it runs at startup) is refused** for the dead guard and CNP, with
+  the reason. The raise would kill the app on start. Only ply's app did this, and ply is dropped.
+  Recorded for #8.
+- **CLI apps.** A non-zero exit is accepted when every uncaught crash was raised at the raise line.
+  No paper seed is a CLI app; covered by a unit test.
+
+## What this replaces
+- `_UNSET` (`SENTINEL_NAME`, the `else_value` of `_GuardCallsOnAbsence`, the `= object()` line), in PR #57.
+- `SENTINEL_ERRORS` and the `_UNSET` text check in `benign_handled` (`verify/probes/rerun.py`, on
+  main since #42).
+- #49 point 3's "refuse to guard a statement whose result is read later": no longer needed, because
+  nothing after the raise runs. Dead-guard mutants that were rejected for this (pyyaml, ai-prompter,
+  banks, 2026-10-20) become possible again.
+- For VCNP (later): the `VexdsVcnpRemoved` class and its message, and the runner's search for it.
+
+## Agreement
+This changes #49's definition ("a complete response that is not a server error") for feature-off
+mutants. It is proposed on #49 to Mohannad and Cathrine, and is not merged before they agree.
+
+## See also
+- [[mutation-vcniep]], [[mutation-cnp]], [[mutation-vcnp]], [[mutations]]
+- [[2026-10-21-vcnp-target-test]]: the test that led here
