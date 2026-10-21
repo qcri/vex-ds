@@ -125,13 +125,14 @@ def _wheel(files: dict[str, str]) -> bytes:
     return buf.getvalue()
 
 
-def test_a_caller_is_found_in_code_and_tests_apart(monkeypatch):
+def test_a_caller_is_found_in_code_and_tests_apart(monkeypatch, tmp_path):
     from vexds.crawl import callers as C
     whl = _wheel({"m/io.py": "import yaml\ndef read(s):\n    return yaml.load(s)\n",
                   "m/safe.py": "import yaml\nyaml.safe_load('a')\n# yaml.load(x) in a comment\n",
                   "tests/test_io.py": "import yaml\nyaml.full_load('a: 1')\n",
                   "m/other.py": "def load(x):\n    return json.load(x)\n"})
     monkeypatch.setattr(C, "_distribution", lambda name, version: ("m-1.0-py3-none-any.whl", whl))
+    monkeypatch.setattr(C, "RESULTS", tmp_path)
     got = C.calls(C.SINKS["pyyaml"], "m", "1.0")
     assert got["code"] == ["m/io.py:3: return yaml.load(s)"]
     assert got["tests"] == ["tests/test_io.py:2: yaml.full_load('a: 1')"]

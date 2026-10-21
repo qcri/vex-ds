@@ -15,12 +15,14 @@ name like `load(` is only counted where the module is L's.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import re
 import tarfile
 import zipfile
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..harvest import sources
@@ -60,21 +62,26 @@ SINKS: dict[str, dict] = {
                 "call": r"\b(cookie_jar|CookieJar\(\s*\))\.load\s*\("},
 }
 
+MAX_MB = 60     # larger distributions (ML frameworks, compiled wheels) are counted, not read
+RESULTS = lockfiles.CACHE_DIR / "callers"     # one small result per (sink, M, version); no downloads kept
+
 TEST_PATH = re.compile(r"(^|/)(tests?|testing)(/|$)|(^|/)test_[^/]*\.py$|_test\.py$|conftest\.py$")
 
 
-def _distribution(name: str, version: str) -> tuple[str, bytes] | None:
-    """(file name, bytes) of M's wheel at `version` (a pure one preferred), else its sdist."""
+def _distribution(name: str, version: str) -> tuple[str, bytes] | str:
+    """(file name, bytes) of M's wheel at `version` (a pure one preferred), else
+    its sdist; or why there is none to read."""
     doc = sources._get_json(f"https://pypi.org/pypi/{name}/{version}/json") or {}
     files = doc.get("urls") or []
     wheels = [f for f in files if f["filename"].endswith(".whl")]
     pick = (sorted(wheels, key=lambda f: "none-any" not in f["filename"])
             or [f for f in files if f["packagetype"] == "sdist"])
     if not pick:
-        return None
-    url = pick[0]["url"]
-    body = lockfiles._cached(url, lambda u: (lambda s, b: b if s == 200 else None)(*sources._get(u)))
-    return (pick[0]["filename"], body) if body else None
+        return "no distribution on PyPI"
+    if pick[0].get("size", 0) > MAX_MB * 2**20:
+        return f"too large ({pick[0]['size'] >> 20} MB)"
+    status, body = sources._get(pick[0]["url"])
+    return (pick[0]["filename"], body) if status == 200 and body else "download failed"
 
 
 def _sources(fname: str, blob: bytes):
@@ -95,9 +102,21 @@ def _sources(fname: str, blob: bytes):
 
 def calls(sink: dict, name: str, version: str) -> dict:
     """Where package `name`=`version` calls the sink: {"code": [...], "tests": [...]}."""
+    key = hashlib.sha256(json.dumps([sink, name, version], sort_keys=True).encode()).hexdigest()
+    cached = RESULTS / f"{key}.json"
+    if cached.exists():
+        return json.loads(cached.read_text())
+    out = _calls(sink, name, version)
+    if out.get("error") != "download failed":
+        RESULTS.mkdir(parents=True, exist_ok=True)
+        cached.write_text(json.dumps(out))
+    return out
+
+
+def _calls(sink: dict, name: str, version: str) -> dict:
     got = _distribution(name, version)
-    if got is None:
-        return {"error": "no distribution on PyPI"}
+    if isinstance(got, str):
+        return {"error": got}
     imp, call = re.compile(sink["import"]), re.compile(sink["call"])
     out: dict = {"code": [], "tests": [], "file": got[0]}
     try:
@@ -118,25 +137,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, required=True, help="directory for callers.jsonl and funnel.json")
     args = ap.parse_args(argv)
     rows = [json.loads(x) for x in args.locks.read_text().splitlines() if x.strip()]
-    graph_cache: dict[str, dict] = {}
-    seen_m: dict[tuple[str, str, str], dict] = {}
+    rows = [r for r in rows if r["class"] == "transitive" and r["lib"] in SINKS]
+    pinned: dict[str, dict] = {}        # lock url -> name -> version
+    for r in rows:
+        text = lockfiles.fetch_text(r["url"])
+        pinned[r["url"]] = lockfiles.locks.parse_lock(r["kind"], text).packages if text else {}
+    todo = sorted({(r["lib"], m, pinned[r["url"]].get(m, "")) for r in rows for m in r["parents"]})
+    print(f"{len(rows)} transitive locks; {len(todo)} (library, M, version) to read", flush=True)
+    with ThreadPoolExecutor(6) as pool:
+        seen_m = dict(zip(todo, pool.map(
+            lambda k: calls(SINKS[k[0]], k[1], k[2]) if k[2] else {"error": "no version in lock"}, todo)))
     out, funnel = [], defaultdict(Counter)
     for r in rows:
         lib = r["lib"]
-        if r["class"] != "transitive" or lib not in SINKS:
-            continue
         funnel[lib]["transitive locks"] += 1
-        g = graph_cache.get(r["url"])
-        if g is None:
-            text = lockfiles.fetch_text(r["url"])
-            g = graph_cache[r["url"]] = lockfiles.locks.parse_lock(r["kind"], text).packages if text else {}
         found = []
         for m in r["parents"]:
-            key = (lib, m, g.get(m, ""))
-            if key not in seen_m:
-                seen_m[key] = calls(SINKS[lib], m, key[2]) if key[2] else {"error": "no version in lock"}
-            hit = seen_m[key]
-            found.append({"m": m, "version": key[2], **hit})
+            key = (lib, m, pinned[r["url"]].get(m, ""))
+            found.append({"m": m, "version": key[2], **seen_m[key]})
         callers = [f for f in found if f.get("code")]
         funnel[lib]["M calls the sink" if callers else "no M calls the sink"] += 1
         out.append({**r, "callers": found, "m_calls_sink": bool(callers)})
