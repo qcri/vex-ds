@@ -40,6 +40,7 @@ _none yet_
 
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version
+- [real-world-labelling](suggestions/real-world-labelling.md) - how a real app's VEX label is decided: one named test per question (installed, code present, runs, attacker controls the argument, a check stops it), unknown allowed (draft, 2026-10-21)
 - [vdyn-attribution-f4-f5](suggestions/vdyn-attribution-f4-f5.md) - F5: record whether the effect's primitive ran with library code on the stack; F4: blame by whether the PoC's nonce reached the library (draft, awaiting review)
 - [repo-restructure](suggestions/repo-restructure.md) - the target layout proposal (superseded: implemented)
 - [dataset-layout](suggestions/dataset-layout.md) - built datasets named by lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`), code beside its sample.json, no duplicated build files (superseded: decided 2026-09-28)

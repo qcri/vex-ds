@@ -278,3 +278,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-21] suggestion | the transitive crawl: stages 2 and 2b built, advisories sorted, CodeQL by layers (#23) | claude
 - Updated suggestions/transitive-crawl: step 1b (advisories sorted into hunt affected / hunt not_affected / out: 7, 4, 9 of the top 20), stage 2 numbers (4,935 locks, 2,948 transitive), stage 2b (M calls the vulnerable function), stage 4 as Jawed's layered CodeQL (no path = unknown), the harmless run deciding in stage 5.
+
+## [2026-10-21] suggestion | labelling a real-world case by a fixed sequence of tests | claude
+- Added suggestions/real-world-labelling: CNP, VCNP, VCNIEP, VCCA, IMAE, affected decided in order, each by a named test (SBOM, installed-code diff, static path plus runtime trace, marker test on the sink's argument, a blocking check, the vex-ds PoC); VCNIEP needs both static and runtime evidence, otherwise unknown. The four pilots placed under it.
