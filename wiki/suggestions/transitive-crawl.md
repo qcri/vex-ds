@@ -50,14 +50,24 @@ VCCA.
    calls only `safe_load` (as in the PyYAML pilot).
 3. **Versions at a commit.** The lockfile's git history gives when the path P -> M -> L first
    resolved L into the affected range, and when an upgrade cut it: the commit to analyse.
-4. **Attacker input reaches it: CodeQL by layers (Jawed's handoff).** Jawed (2026-10-21): CodeQL
-   is weak at following data across packages and processes, so no single analysis spans app, M and
-   L. Instead each layer is analysed on its own and exports a model upward (CodeQL models-as-data):
-   L's vulnerable function (from the advisory) -> which public functions of M pass a caller's
-   argument into it -> whether the app's request input (CodeQL's remote-flow sources for Flask,
-   FastAPI, Django) reaches those. M is analysed once per version and reused for every app; it
-   replaces 2b's text search. A path is a lead; **no path is "unknown", never `not_affected`**
-   (Python's dynamic dispatch, workers and queues break paths).
+4. **Attacker input reaches it: CodeQL over the whole closure (Jawed, #23, 2026-10-21).** Jawed's test
+   on three apps whose route a live run had established (kapitan, kubectl-mcp-server, nautobot): with
+   CodeQL's default sources and every threat model, 0 of 3 found; the misses were an MCP tool call over
+   stdio (not a source), a `multiprocessing` pool and an append into a collection, and a URL stored in the
+   database and read in a Celery task picked by name. On peddie-hacks, with abjad and ply in the database,
+   CodeQL found `q` reaching `abjad.Voice` but not `ply.yacc.yacc(picklefile=...)`, whose data comes from
+   a file: the VCCA found by hand. So:
+   - build the database over the app **with M and L** and take **L's dangerous argument as the sink**, not
+     P's call into M (V_stat already builds the closure for transitive seeds:
+     `verify/stat.py` `_stage_transitive_source_root`);
+   - run **all threat models** (CLI, stdin, env, files, database) plus reusable rules for what CodeQL does
+     not model: MCP tool parameters as input, `multiprocessing` and Celery hand-offs, appends into
+     collections;
+   - a path is a lead; **no path is unknown**, never `not_affected`; the not_affected reason comes from
+     reading the code (a guard, a constant); apps CodeQL cannot analyse are counted;
+   - cost: 20-80 s an app alone, more with M and L. Jawed's queries: asked for on #23.
+   (This replaces the layer-by-layer models-as-data idea of the same day: one database over the closure
+   kept the VCCA answer on peddie-hacks.)
 5. **Confirm by running.** Install the app as locked and check the installed graph (SBOM). First a
    harmless run: an ordinary request, tracing whether M's and L's functions are called (as for ply,
    LocalAI and WeasyPrint); this decides, CodeQL only orders the candidates. Then vex-ds: a PoC that
@@ -94,7 +104,7 @@ freeze is resolved again (row 2) and confirmed on the installed environment (sta
 Stages 1-5 as `vexds crawl` subcommands on the 20 most-downloaded libraries with an observable-CWE
 advisory (7 kept after 1b); report the funnel and the cases, then decide whether to scale. Since only
 7 of 20 survive 1b, scaling means going further down the download ranking. Split (2026-10-21):
-Cathrine stages 1-3 and 5, Jawed stage 4 (his handoff).
+Cathrine stages 1-3 and 5; stage 4 with Jawed's queries (#23).
 
 ## See also
 - [[transitive-discovery]] - the hand-picked pilots this replaces

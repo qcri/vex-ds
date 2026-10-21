@@ -281,3 +281,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-21] suggestion | labelling a real-world case by a fixed sequence of tests | claude
 - Added suggestions/real-world-labelling: CNP, VCNP, VCNIEP, VCCA, IMAE, affected decided in order, each by a named test (SBOM, installed-code diff, static path plus runtime trace, marker test on the sink's argument, a blocking check, the vex-ds PoC); VCNIEP needs both static and runtime evidence, otherwise unknown. The four pilots placed under it.
+
+## [2026-10-21] suggestion | transitive crawl stage 4: CodeQL over app, M and L, with all threat models (Jawed, #23) | claude
+- Updated suggestions/transitive-crawl stage 4 from Jawed's test (0 of 3 known routes found out of the box; the misses and the rules that fix three of them; peddie-hacks' VCCA reproduced with abjad and ply in the database). Replaces the layered models-as-data idea.
