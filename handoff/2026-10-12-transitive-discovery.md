@@ -105,32 +105,14 @@ VCNIEP M, but no P in its 2020-21 window (code search sees default branches now)
   fonttools 4.32.0, lxml 4.8.0, but autoescaped fields and a fixed font: VCCA). 38 more 54.x apps
   have fonttools in range but no lxml (the SVG parse needs it).
 
-<details><summary>Draft private report to RWS (send only after Mohannad's OK)</summary>
-
-Title: Unauthenticated model download + mount allows remote code execution (torch 2.4.1 / transformers 4.48.0, CVE-2025-32434)
-
-Hi, we're researchers at QCRI working on vulnerability reachability. While studying real applications that reach a vulnerable library through another package, we found that this service is exploitable through CVE-2025-32434 in its pinned torch version.
-
-The issue:
-- By default the service listens on `0.0.0.0:8001` (`src/config.py`), and the routes in `src/api.py` have no authentication.
-- The download endpoint fetches all files of any Hugging Face repo id given in the request into `HUGGINGFACE_MODELS_DIR`.
-- `POST` mount builds the path from the request's `model_name` and calls `from_pretrained(model_path)`.
-- With `transformers==4.48.0`, a repo that ships only `pytorch_model.bin` is loaded with `torch.load(..., weights_only=True)`. With `torch==2.4.1`, `weights_only=True` can be bypassed (CVE-2025-32434, GHSA-53q9-r3pm-6pq6; fixed in torch 2.6.0).
-- So anyone who can reach the port can have the service download a crafted checkpoint and execute code when mounting it.
-
-Affected: the current `main` (`requirements.txt`: `torch==2.4.1`, `transformers==4.48.0`).
-
-Fix:
-- Upgrade torch to >= 2.6.0 (your open Dependabot PR #5). transformers >= 4.52 also refuses to `torch.load` on older torch.
-- Consider binding to `127.0.0.1` by default and adding authentication to the download and mount routes.
-- Optionally load only safetensors (`use_safetensors=True`).
-
-We haven't published this. We'd like to mention the case (anonymised if you prefer) in a research paper once it's fixed. Please let us know a timeline that works for you.
-
-Severity: High (network-reachable RCE without auth; lower if it's only ever deployed on localhost).
-</details>
+(The draft private report to RWS was retired on 2026-10-21, never sent: Mohannad's rule on #23 discards unmaintained projects, and RWS has 0 stars. It is in this file's git history.)
 
 ## Next steps
+- **Maintained only (Mohannad, #23, 2026-10-21):** discard anything not maintained, judged by stars. Proposed bar
+  on #23: 50+ stars, a commit in the last 12 months, not archived (answer pending). Discarded under it: RWS,
+  resume-analysis (0 stars, so no report), peddie-hacks (1), all 7 pyarrow candidates of the crawl (0-2). Kept:
+  LocalAI and SAP-samples (both not_affected). Next: the filter as a crawl stage, and code-first search starting
+  from popular apps (FastAPI/Flask/Streamlit repos above the bar) instead of from code-search hits.
 - **Systematic crawl (agreed with Cathrine 2026-10-20):** design in `wiki/suggestions/transitive-crawl.md`
   (advisories -> lockfile/resolved dependency graphs -> CodeQL taint from user input -> confirm),
   step 1 done (`wiki/raw/2026-10-20-advisory-crawl/`). Proposed on #23

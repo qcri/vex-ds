@@ -290,3 +290,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-21] ingest | a real app through the pipeline with a generated PoC: the PoC audit blocks file-format CVEs (#5) | claude
 - Added raw/2026-10-21-real-app-convolve-pyarrow (seed, lock, verdict, metrics; PoC not committed) and sources/2026-10-21-real-app-pyarrow-poc-audit: pyarrow reached, not admitted; poc_client fails on the dlopen the PoC needs to write a Parquet file (F07's allow-list question on #5).
+
+## [2026-10-21] decision | real-world cases: maintained projects only, judged by stars (Mohannad, #23) | claude
+- Added raw/2026-10-21-maintained-check (stars and activity of every candidate). Updated sources/2026-10-15-transitive-pilot-torch (RWS and resume-analysis discarded, no report), suggestions/transitive-crawl (the filter, and code-first starting from popular apps) and suggestions/real-world-labelling (the gate before the procedure). Proposed bar on #23: 50+ stars, a commit within 12 months, not archived.

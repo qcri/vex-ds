@@ -3,12 +3,11 @@ title: Transitive pilot on torch (CVE-2025-32434) through transformers - two aff
 type: source
 status: draft
 sources: [../raw/2026-10-15-transitive-torch-weasyprint/README.md, ../raw/2026-10-18-transitive-runtime-checks/README.md, ../raw/2026-10-15-transitive-torch-weasyprint/torch/screen_request_attr.json, ../raw/2026-10-15-transitive-torch-weasyprint/torch/screen_routes_ui.json, ../../handoff/2026-10-12-transitive-discovery.md]
-updated: 2026-10-18
+updated: 2026-10-21
 updated_by: claude
 ---
 
-**Disclosure: the two `affected` cases below are live and unpatched. Do not publish them, report them
-to their owners, or use them in the paper or dataset until Mohannad decides (#23, 2026-10-15).**
+**Disclosure, decided 2026-10-21 (Mohannad, #23): discard anything that is not maintained, judged by stars.** RWS/Hugging-Face-Transformers-Service and alexphuyal/resume-analysis have 0 stars, so both `affected` cases are discarded: not reported, not in the paper or dataset. LocalAI (49,825 stars) stays, as a not_affected case.
 The cases are from reading code and dependency pins: nothing was run against the live apps, and
 there is no PoC. Only transformers' guard was checked at runtime, with a benign model (below). Mohannad's rule (2026-10-18): a case that cannot go through vex-ds with a working PoC is dropped.
 

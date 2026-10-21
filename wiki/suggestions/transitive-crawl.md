@@ -85,6 +85,13 @@ VCCA.
   first; lockfile-first remains the source of not_affected shapes and of the funnel.
 - Nothing run yet; the next test is the harmless run with a marker. Live projects: disclosure rule (#23).
 
+## Maintained projects only (Mohannad, #23, 2026-10-21)
+"Discard anything that isn't maintained; filter through the number of stars." Proposed bar (pending): 50+ stars,
+a commit in the last 12 months, not archived; checked with one API call per repo, before any analysis. Every
+candidate of the first runs fails it (the 7 pyarrow apps have 0-2 stars, RWS and resume-analysis 0). Code search
+mostly returns small projects, so code-first should start from popular apps (repositories above the bar that use
+FastAPI, Flask, Streamlit) and search inside them for an input reaching the vulnerable call.
+
 ## Where the dependency graphs come from
 The path P -> M -> L in a dependency graph is the transitive case; each stage reads one graph.
 

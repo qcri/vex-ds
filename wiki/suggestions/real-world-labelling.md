@@ -12,6 +12,10 @@ label: by a fixed sequence of questions, each answered by a named test, never by
 judging. Proposed by Cathrine and Claude, 2026-10-21, for the transitive crawl
 ([[transitive-crawl]], stage 5) and Jawed's layered CodeQL (stage 4); not yet agreed with the team.
 
+## Before the procedure
+Only maintained projects are labelled (Mohannad, #23, 2026-10-21: judged by stars; proposed 50+, a commit in the
+last 12 months, not archived). An unmaintained project is discarded, whatever its label would be.
+
 ## The procedure
 Ask in order; the first "no" gives the label.
 
