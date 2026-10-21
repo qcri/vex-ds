@@ -19,30 +19,6 @@ ANSWER_CAP = 2000
 #: The whole benign output a probe reads, the mutant's and the parent's alike (#42 review).
 OUTPUT_CAP = 4 * ANSWER_CAP
 
-#: What Python says when an `object()` sentinel is used as a value it is not. The
-#: dead-guard mutation binds the guarded names to such a sentinel (`_UNSET`); an
-#: app that catches the TypeError and answers with its message handled nothing.
-SENTINEL_ERRORS = (
-    "'object' object",                  # x[k], x.attr, x(), iter(x), bytes(x)
-    "type 'object'",                    # len(x), "a" in x
-    "Object of type object is not",     # json.dumps of a response holding x
-    "'object' and ",                    # x + "s"
-    " and 'object'",                    # "s" - x
-    '(not "object")',                   # "s" + x
-    "instance, object found",           # "".join([x])
-    "passed to object.__format__",      # f"{x:>5}"
-    "not 'object'",                     # int(x)
-    ", not object",                     # open(x), "%d" % x, "".replace(x, ""), json.loads(x), l[x]
-    "non-iterable object object",       # a, b = x
-    "<object object at ",               # KeyError: d[x], and any repr(x) in an answer
-    '(not \\"object\\")',               # "s" + x, inside a JSON answer (json.dumps escapes the quotes)
-)
-
-
-def shows_sentinel_error(text: str | None) -> bool:
-    return bool(text) and any(s in text for s in SENTINEL_ERRORS)
-
-
 class NoEffectProbe(Probe):
     """`benign_no_effect`, `fixed_no_effect`: the effect did not appear in this run.
 
@@ -67,9 +43,10 @@ class RequestHandledProbe(Probe):
     that reached `socketserver.BaseServer.handle_error` (how http.server reports a
     handler that raised) or escaped the app's module. A CLI app must also exit 0.
 
-    For a mutant (`ctx.checks_mutant`) it also fails when the answer shows a
-    misused sentinel (`SENTINEL_ERRORS`) and the parent's answer does not: the app
-    caught the error and sent it back, so nothing reached the error handler.
+    It does not see an error the app catches and answers itself (#49): for the
+    feature-off mutations `feature_off_handled` decides instead (decision
+    2026-10-21-feature-off-expected-error), which replaced the check of the dead
+    guard's `_UNSET` error texts here.
     """
 
     check_key = "request_handled"
@@ -82,31 +59,20 @@ class RequestHandledProbe(Probe):
             if not ctx.poc_connections:
                 return self.result(False, measured=False, errors=errors,
                                    reason="the input never reached the app")
-            if self._sentinel_answer(ctx):
-                return self.result(False, errors=errors, transport="http",
-                                   reason="the answer shows a misused sentinel")
             return self.result(not errors, errors=errors, transport="http")
         if not ctx.app_started:
             return self.result(False, measured=False, errors=errors,
                                reason="the app did not start")
         code = ctx.server_exit_code
-        if self._sentinel_answer(ctx):
-            return self.result(False, errors=errors, exit_code=code, transport="cli",
-                               reason="the answer shows a misused sentinel")
         return self.result(not errors and code == 0, errors=errors, exit_code=code,
                            transport="cli")
-
-    @staticmethod
-    def _sentinel_answer(ctx: ProbeContext) -> bool:
-        return (ctx.checks_mutant and shows_sentinel_error(benign_output(ctx))
-                and not shows_sentinel_error(ctx.parent_output))
 
 
 def benign_output(ctx: ProbeContext) -> str:
     """Everything the benign run printed (the PoC client's capture for http, the
-    app's stdout for a CLI), its last OUTPUT_CAP characters. The sentinel check
-    reads all of it: an error page (`send_error`) puts the message above the last
-    line (#42 review). The parent's is recorded the same way (`benign_answer`'s
+    app's stdout for a CLI), its last OUTPUT_CAP characters: an error page
+    (`send_error`) puts the message above the last line (#42 review). The
+    parent's is recorded the same way (`benign_answer`'s
     `output`) and handed to its mutants as `parent_output`."""
     name = POC_BENIGN_STDOUT if ctx.is_http else APP_BENIGN_STDOUT
     return ctx.workdir_text(name).strip()[-OUTPUT_CAP:]

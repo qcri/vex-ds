@@ -30,7 +30,7 @@ justifications:
 # the reason. `needs` documents what a form will need from the seed or the
 # resources; the dispatch does not read it.
 transformers:
-  uninstall_from_image:   # CNP: the library stays in the manifest, leaves the image; the app guards its import
+  uninstall_from_image:   # CNP: the library stays in the manifest, leaves the image; the app guards its import, the absent path raises the feature-off error (decision 2026-10-21)
     justification: component_not_present
     fn: _apply_uninstall_from_image
     status: built
@@ -52,7 +52,7 @@ transformers:
     status: retired
     replaced_by: [dummy_function]
     why: the app no longer calls the vulnerable code but it is still installed, so it is not VCNP, and a true drop-in exists for 2 of the 10 paper seeds (#38); no VCNP sample until dummy_function is built
-  dead_guard:             # VCNIEP: the call under `if False:` (names to be bound in an `else`)
+  dead_guard:             # VCNIEP: the call under `if False:`, the `else:` raises the feature-off error (decision 2026-10-21-feature-off-expected-error)
     justification: vulnerable_code_not_in_execute_path
     fn: _apply_dead_guard
     status: built

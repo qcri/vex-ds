@@ -246,8 +246,8 @@ def test_the_vcnp_probes_decide_for_vcnp_mutants_only():
         assert roles(probes_for(SEED, j))[VCNP_REACH_PROBE] == ROLE_SUPPORTING
     vcnp = roles(benign_probes_for(expect_affected=False, justification=VCNP))
     assert vcnp[VCNP_HANDLED_PROBE] == ROLE_LIVENESS and vcnp[HANDLED_PROBE] == ROLE_SUPPORTING
-    other = roles(benign_probes_for(expect_affected=False,
-                                    justification="vulnerable_code_not_in_execute_path"))
+    other = roles(benign_probes_for(expect_affected=False,       # a feature-on mutant
+                                    justification="vulnerable_code_cannot_be_controlled_by_adversary"))
     assert other[VCNP_HANDLED_PROBE] == ROLE_SUPPORTING and other[HANDLED_PROBE] == ROLE_LIVENESS
     parent = roles(benign_probes_for(expect_affected=True))
     assert parent[VCNP_HANDLED_PROBE] == ROLE_SUPPORTING

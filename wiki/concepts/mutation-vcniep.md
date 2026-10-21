@@ -3,7 +3,7 @@ title: VCNIEP mutation (vulnerable_code_not_in_execute_path): a dead guard or a 
 type: concept
 status: draft
 sources: [../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/pyyaml-cve-2020-14343/]
-updated: 2026-10-14
+updated: 2026-10-21
 updated_by: claude
 ---
 
@@ -11,7 +11,24 @@ updated_by: claude
 in the app's code but puts it where no execution can reach it. Two forms (decided 2026-10-12, Jawed):
 a **dead guard** and a **dead function**. Each applicable form is its own sample. Part of [[mutations]].
 
-## Form 1: dead guard, with the names bound
+## Form 1: dead guard (current, 2026-10-21): the `else` raises the feature-off error
+```python
+if False:
+    result = yaml.load(body, Loader=yaml.Loader)
+else:
+    raise NotImplementedError("feature disabled")
+```
+Every guarded statement gets that `else`, whether it binds a name or not, so nothing after it runs
+on a value that was never computed. The feature is off on purpose, and the verifier accepts the error
+only where it was raised: `feature_off_reached` (the PoC run reached the raise) and
+`feature_off_handled` (in the harmless run the raise ran and no unhandled error came from anywhere
+else). See [[2026-10-21-feature-off-expected-error]]. A sink call outside any function runs at
+startup, so the mutation is refused with the reason (ply's app; ply is dropped).
+**This replaces** the `_UNSET` placeholder and the `SENTINEL_ERRORS` text check below. It also
+replaces option (b) and the "refuse when the result is used later" item: the dead-guard mutants of
+banks, ai-prompter and giskard are no longer broken by construction.
+
+## History: dead guard with the names bound (2026-10-13 to 10-21)
 The statement holding the call goes under a statically false condition, and every name it assigns
 gets a value in the `else`, so the lines after it still work:
 ```python
@@ -116,14 +133,15 @@ form 2 is not built.
 - [x] `_apply_dead_guard`: bind the guarded statement's targets to `None` in an `else` (option a,
       2026-10-13; `tests/unit/test_dead_guard.py`). Not covered: a sink inside a compound statement's
       header (`if (y := yaml.load(b)):`, `with ... as x`) is not guarded at all (unchanged).
-- [ ] Option (b): guard the dependent lines, neutral value by use, refuse otherwise (5 of 10 paper
-      apps need it: banks, ai-prompter, giskard, pyjwt, utcp-cli).
+- [x] ~~Option (b)~~: not needed since the feature-off raise (2026-10-21).
+- [x] The `else:` raises `NotImplementedError("feature disabled")`; `feature_off_*` probes; sink call
+      at module level refused (2026-10-21, PR #57; `tests/unit/test_dead_guard.py`, `test_feature_off.py`).
 - [x] Errors the app catches itself: the dead guard binds the `_UNSET` sentinel, so a misuse names it
-      in the answer (D4, 2026-10-14).
+      in the answer (D4, 2026-10-14). **Replaced 2026-10-21 by the feature-off raise.**
 - [x] `benign_handled` fails a mutant whose benign answer shows one of `SENTINEL_ERRORS` and the
       parent's does not (C1, PR #42; the list lives in `verify/probes/rerun.py`).
-- [ ] Later, recommended (D4): refuse the mutant at build time when a name bound to the sentinel is
-      used as an object afterwards (`x.attr`, `x()`, `x[...]`, `len(x)`, iteration), with the reason
+- [x] ~~Later (D4): refuse the mutant at build time when a name bound to the sentinel is
+      used as an object afterwards~~ (not needed since 2026-10-21) (`x.attr`, `x()`, `x[...]`, `len(x)`, iteration), with the reason
       recorded: decided before anything runs, and no marker needed at all.
 - [ ] (Deferred 2026-10-14, revisit only if needed) New transformer: the dead function (extract the
       statement into a module-level function, replace it with a stub assignment of the same names).

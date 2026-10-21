@@ -17,9 +17,9 @@ The meaning of each justification is Cathrine's definitions page,
 ## Current state (2026-10-14 evening)
 | Mutation | Status | Page |
 |---|---|---|
-| CNP | **Built**: uninstalled from the mutant's image (separate env for our tools), manifest kept, guarded import with `_UNSET`, evidence `component_absent` | [[mutation-cnp]] |
+| CNP | **Built**: uninstalled from the mutant's image (separate env for our tools), manifest kept, guarded import; the absent path raises the feature-off error (2026-10-21, was `_UNSET`); evidence `component_absent` + `feature_off_*` | [[mutation-cnp]] |
 | VCNP | **Dummy function (a test, Jawed 2026-10-18):** every function the CVE's upstream fix changes is replaced, in the mutant's image, by a dummy that raises the library's own error; version and app unchanged. No upstream fix: no VCNP for now. Targets in the seed's v2 `mutation.yaml`; two VCNP-only probes (`vcnp_dummy_reached`, `vcnp_handled`). Replaces the 2026-10-15 patch-flow test. Not built | [[mutation-vcnp]] |
-| VCNIEP | Dead guard **built**; the benign check that rejects a broken one is in PR #42. Dead function deferred | [[mutation-vcniep]] |
+| VCNIEP | Dead guard **built**; its `else:` raises the feature-off error, checked by where it was raised (2026-10-21, [[2026-10-21-feature-off-expected-error]]). Dead function deferred | [[mutation-vcniep]] |
 | VCCA | **Built**: the constant is the value the parent's harmless request delivered to the sink (probe `benign_sink_args`), and the sink must still run. File-path sinks (D6) not built | [[mutation-vcca]] |
 | IMAE | **Open on #16**: a one-value allowlist overlaps VCCA. Nothing built | [[mutation-imae]] |
 
@@ -168,7 +168,9 @@ IMAE (to test) · who does the CWE-94 -> 1336 switch (banks, giskard-agents, ai-
 ## Decisions so far and recommendations for later (2026-10-12 to 10-14)
 Built (on `claude/mutation-transforms`, local until pushed):
 - VCNIEP dead guard: names bound in an `else` to a common sentinel, `_UNSET = object()` (option a + D4).
-  5 of 10 paper mutants answer a benign request; 5 use the value on the next line.
+  5 of 10 paper mutants answer a benign request; 5 use the value on the next line. **Replaced
+  2026-10-21: the `else:` raises the feature-off error ([[2026-10-21-feature-off-expected-error]]);
+  the recommendations below on option (b), the build-time refusal and the sentinel check are moot.**
 
 Decided, not built:
 - VCCA: the constant is the value that reached the sink in the parent's benign run, recorded by a probe

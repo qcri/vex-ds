@@ -1,0 +1,239 @@
+"""The feature-off check (wiki/decisions/2026-10-21-feature-off-expected-error.md):
+the dead guard and CNP raise `NotImplementedError("feature disabled")`; the
+verifier accepts it only when that line ran and every unhandled error was raised
+at it. The probes, their roles, and the runner that feeds them."""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from vexds.build.mutate import _apply_dead_guard
+from vexds.spec.models import Seed, VulnLocation
+from vexds.verify import dyn
+from vexds.verify.probes import (
+    FEATURE_OFF_HANDLED_PROBE, FEATURE_OFF_REACH_PROBE, HANDLED_PROBE, ROLE_LIVENESS,
+    ROLE_SUPPORTING, FeatureOffHandledProbe, FeatureOffReachedProbe, ProbeContext,
+    benign_probes_for, probes_for)
+
+REPO = Path(__file__).resolve().parents[2]
+SEED = Seed.model_validate(yaml.safe_load(
+    (REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml").read_text()))
+VCNIEP, CNP = "vulnerable_code_not_in_execute_path", "component_not_present"
+APP = "/app/app.py"
+RAISE_AT = f"{APP}:12"
+
+
+def _ctx(trace, *, is_http=True, connections=1, app_started=True, exit_code=None):
+    return ProbeContext(
+        sandbox=SimpleNamespace(), seed=SEED, spec=SEED.verification.v_dyn, workdir=Path("."),
+        is_http=is_http, benign=True, trace=trace, poc_connections=connections,
+        app_started=app_started, server_exit_code=exit_code)
+
+
+def _trace(reached=True, origins=()):
+    return {"feature_off_found": [RAISE_AT], "feature_off_reached": [RAISE_AT] if reached else [],
+            "unhandled_origins": list(origins), "unhandled_errors": [o["type"] for o in origins]}
+
+
+def _origin(file=APP, line=12, type_="NotImplementedError"):
+    return {"type": type_, "file": file, "line": line}
+
+
+def _handled(trace, **kw):
+    return FeatureOffHandledProbe(FEATURE_OFF_HANDLED_PROBE, "availability", ROLE_LIVENESS).check(
+        _ctx(trace, **kw))
+
+
+def _reached(trace):
+    return FeatureOffReachedProbe(FEATURE_OFF_REACH_PROBE, "attribution", ROLE_LIVENESS).check(
+        _ctx(trace))
+
+
+# ------------------------------------------------------------------ the PoC-run probe
+
+def test_reached_reads_whether_a_raise_line_ran():
+    assert _reached(_trace(reached=True)).triggered
+    r = _reached(_trace(reached=False))
+    assert r.measured and not r.triggered
+
+
+@pytest.mark.parametrize("trace", [{}, {"feature_off_found": [], "feature_off_reached": []}])
+def test_reached_is_unmeasured_without_a_raise(trace):
+    assert not _reached(trace).measured
+
+
+# ------------------------------------------------------------------ the harmless-run probe
+
+@pytest.mark.parametrize("origins,ok", [
+    ([], True),                                          # the app caught it (any answer)
+    ([_origin()], True),                                 # not caught: raised at our line
+    ([_origin(), _origin()], True),
+    ([_origin(line=30)], False),                         # NotImplementedError from elsewhere
+    ([_origin(file="/usr/lib/x.py")], False),            # e.g. a library's abstract method
+    ([_origin(), _origin(line=5, type_="TypeError")], False),   # ours plus another crash
+])
+def test_handled_http_accepts_only_errors_raised_at_the_raise_line(origins, ok):
+    r = _handled(_trace(origins=origins))
+    assert r.measured and r.triggered is ok
+
+
+def test_handled_fails_when_the_raise_did_not_run():
+    """A crash BEFORE the raise (caught by the app, so nothing is unhandled) is
+    the case #49 reopened for: the raise line never ran."""
+    r = _handled(_trace(reached=False))
+    assert r.measured and not r.triggered
+
+
+@pytest.mark.parametrize("trace,kw", [
+    ({}, {}),
+    ({"feature_off_found": [], "feature_off_reached": [], "unhandled_origins": []}, {}),
+    (_trace(), {"connections": 0}),
+])
+def test_handled_unmeasured(trace, kw):
+    assert not _handled(trace, **kw).measured
+
+
+@pytest.mark.parametrize("origins,code,ok", [
+    ([], 0, True),
+    ([_origin()], 1, True),                              # exited on our raise
+    ([_origin(line=3, type_="ValueError")], 1, False),
+    ([], 1, False),                                      # non-zero with no error of ours
+    ([_origin()], None, False),                          # hung
+])
+def test_handled_cli(origins, code, ok):
+    r = _handled(_trace(origins=origins), is_http=False, exit_code=code)
+    assert r.triggered is ok
+
+
+# ------------------------------------------------------------------ roles
+
+def _roles(probes):
+    return {p.name: p.role for p in probes}
+
+
+@pytest.mark.parametrize("justification", [VCNIEP, CNP])
+def test_the_feature_off_probes_decide_for_the_dead_guard_and_cnp(justification):
+    assert _roles(probes_for(SEED, justification))[FEATURE_OFF_REACH_PROBE] == ROLE_LIVENESS
+    benign = _roles(benign_probes_for(expect_affected=False, justification=justification))
+    assert benign[FEATURE_OFF_HANDLED_PROBE] == ROLE_LIVENESS
+    assert benign[HANDLED_PROBE] == ROLE_SUPPORTING
+
+
+@pytest.mark.parametrize("justification", [
+    None, "vulnerable_code_cannot_be_controlled_by_adversary", "vulnerable_code_not_present"])
+def test_they_are_recorded_only_for_everything_else(justification):
+    assert _roles(probes_for(SEED, justification))[FEATURE_OFF_REACH_PROBE] == ROLE_SUPPORTING
+    assert _roles(benign_probes_for(expect_affected=False, justification=justification))[
+        FEATURE_OFF_HANDLED_PROBE] == ROLE_SUPPORTING
+    assert _roles(benign_probes_for(expect_affected=True))[FEATURE_OFF_HANDLED_PROBE] == ROLE_SUPPORTING
+
+
+# ------------------------------------------------------------------ the runner, end to end
+
+PARENT = """
+import yaml
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        try:
+            result = yaml.safe_load(body)
+        except Exception as e:
+            self.send_response(500); self.end_headers(); self.wfile.write(str(e).encode()); return
+        if self.path == '/nocatch':
+            other = yaml.safe_load(body)
+        if self.path == '/elsewhere':
+            raise NotImplementedError("feature disabled")
+        self.send_response(200); self.end_headers(); self.wfile.write(str(result).encode())
+    def log_message(self, *a):
+        pass
+HTTPServer(('127.0.0.1', {port}), H).serve_forever()
+"""
+LOC = VulnLocation(module="yaml", symbol="safe_load", fq_call="yaml.safe_load")
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _serve(tmp_path: Path, src: str, paths: list[str]) -> dict:
+    pytest.importorskip("coverage")
+    port = _free_port()
+    (tmp_path / "app.py").write_text(src.replace("{port}", str(port)))
+    (tmp_path / "_vexds_runner.py").write_text(dyn._COVERAGE_RUNNER)
+    env = dict(os.environ, VEXDS_APP_PATH=str(tmp_path / "app.py"),
+               VEXDS_TRACE_PATH=str(tmp_path / "trace.json"),
+               VEXDS_LOCATION_FILE_SUB="app.py", VEXDS_LOCATION_FUNC="do_POST")
+    p = subprocess.Popen([sys.executable, str(tmp_path / "_vexds_runner.py")], cwd=tmp_path,
+                         env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         start_new_session=True)
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        for path in paths:
+            try:
+                urllib.request.urlopen(urllib.request.Request(
+                    f"http://127.0.0.1:{port}{path}", data=b"a: 1"), timeout=5).read()
+            except Exception:
+                pass
+    finally:
+        os.killpg(p.pid, signal.SIGTERM)
+        p.communicate(timeout=30)
+    return json.loads((tmp_path / "trace.json").read_text())
+
+
+def _verdict(trace):
+    return _handled(trace).triggered
+
+
+def test_runner_a_caught_feature_off_error_passes(tmp_path):
+    pytest.importorskip("yaml")
+    mutant, n = _apply_dead_guard(PARENT, LOC)
+    assert n == 2
+    trace = _serve(tmp_path, mutant, ["/"])
+    assert len(trace["feature_off_found"]) == 2 and len(trace["feature_off_reached"]) == 1
+    assert trace["unhandled_origins"] == []               # the app caught it and answered 500
+    assert _verdict(trace)
+
+
+def test_runner_an_uncaught_feature_off_error_is_traced_to_its_line(tmp_path):
+    pytest.importorskip("yaml")
+    mutant, _ = _apply_dead_guard(PARENT.replace("        try:\n            result", "        if True:\n            result")
+                                  .replace("        except Exception as e:\n            self.send_response(500); self.end_headers(); self.wfile.write(str(e).encode()); return\n", ""),
+                                  LOC)
+    trace = _serve(tmp_path, mutant, ["/"])
+    (origin,) = trace["unhandled_origins"]
+    assert origin["type"] == "NotImplementedError"
+    assert f"{origin['file']}:{origin['line']}" == trace["feature_off_reached"][0]
+    assert _verdict(trace)
+
+
+def test_runner_a_notimplementederror_from_elsewhere_fails(tmp_path):
+    """The app's own `raise NotImplementedError("feature disabled")` outside a
+    guard has another line: rejected although type and message match."""
+    pytest.importorskip("yaml")
+    no_guard_call = PARENT.replace("            result = yaml.safe_load(body)\n", "            result = body\n")
+    mutant, n = _apply_dead_guard(no_guard_call, LOC)          # guards only /nocatch's call
+    assert n == 1
+    trace = _serve(tmp_path, mutant, ["/elsewhere"])
+    assert trace["unhandled_origins"] and not trace["feature_off_reached"]
+    assert not _verdict(trace)

@@ -61,8 +61,11 @@ around P's import of M, not around a call to L.
   `/opt/vexds-venv`, the app and its library in the system Python. Uninstalling the library never
   touches the oracle, even for PyYAML, which vexds itself needs.
 - **Transformer** `_apply_uninstall_from_image` (`build/mutate.py`): guards the import and each line
-  using it; on the absent path the names those lines bind get the dead guard's `_UNSET = object()`
-  sentinel (Jawed), so the route still answers. The manifest is NOT rewritten; the mutation is refused
+  using it; on the absent path ~~the names those lines bind get the dead guard's `_UNSET = object()`
+  sentinel (Jawed), so the route still answers~~ **since 2026-10-21 the guard's `else:` raises the
+  feature-off error, `raise NotImplementedError("feature disabled")`, decided by `feature_off_reached`
+  and `feature_off_handled` next to `component_absent` ([[2026-10-21-feature-off-expected-error]]); a
+  call at module level is refused.** The manifest is NOT rewritten; the mutation is refused
   when it does not declare the library. `MutationResult.uninstall` / `component_import` name the change.
 - **The manifest** a direct seed is verified with is the `requirements.txt` every direct program is
   shown with (`progstore.build_manifest` = `program_requirements`: the seed's pin); a transitive seed's

@@ -66,6 +66,7 @@ from vexds.verify.probes.generic import (
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port
 from vexds.verify.probes.rerun import (
     ComponentAbsentProbe, NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe)
+from vexds.verify.probes.feature_off import FeatureOffHandledProbe, FeatureOffReachedProbe
 from vexds.verify.probes.vcnp import DummyReachedProbe, HandledButDummyProbe
 
 CATALOGUE_FILE = "probes.yaml"
@@ -86,6 +87,14 @@ COMPONENT_PROBE = "component_absent"
 VCNP_REACH_PROBE = "vcnp_dummy_reached"
 VCNP_HANDLED_PROBE = "vcnp_handled"
 VCNP = "vulnerable_code_not_present"
+#: The feature-off mutations' probes (wiki/decisions/2026-10-21-feature-off-expected-
+#: error.md): the attack reached the deliberate raise (PoC run); the harmless run
+#: raised nothing but it. Decisive for the dead guard and CNP, recorded otherwise.
+FEATURE_OFF_REACH_PROBE = "feature_off_reached"
+FEATURE_OFF_HANDLED_PROBE = "feature_off_handled"
+VCNIEP = "vulnerable_code_not_in_execute_path"
+CNP = "component_not_present"
+FEATURE_OFF = frozenset({VCNIEP, CNP})
 
 #: The benign run's roles, per direction. `benign_handled` decides both ways: a
 #: parent or a mutant that crashes on a harmless input is rejected. With today's
@@ -100,6 +109,7 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
     SINK_ARGS_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
     COMPONENT_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
     VCNP_HANDLED_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
+    FEATURE_OFF_HANDLED_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
 }
 
 #: Roles that one justification's mutants take instead of BENIGN_ROLES' not_affected
@@ -109,8 +119,13 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
 JUSTIFICATION_BENIGN_ROLES: dict[str, dict[str, str]] = {
     "vulnerable_code_cannot_be_controlled_by_adversary": {SINK_ARGS_PROBE: ROLE_LIVENESS},
     # CNP (wiki/concepts/mutation-cnp.md): the library must really be absent from
-    # the mutant's image, not just guarded in the app.
-    "component_not_present": {COMPONENT_PROBE: ROLE_LIVENESS},
+    # the mutant's image, not just guarded in the app; and the guard's deliberate
+    # raise decides the harmless run instead of `benign_handled`, which stays
+    # recorded (wiki/decisions/2026-10-21-feature-off-expected-error.md).
+    CNP: {COMPONENT_PROBE: ROLE_LIVENESS, FEATURE_OFF_HANDLED_PROBE: ROLE_LIVENESS,
+          HANDLED_PROBE: ROLE_SUPPORTING},
+    # The dead guard (VCNIEP): the same feature-off rule.
+    VCNIEP: {FEATURE_OFF_HANDLED_PROBE: ROLE_LIVENESS, HANDLED_PROBE: ROLE_SUPPORTING},
     # VCNP (wiki/concepts/mutation-vcnp.md): a dummy on the harmless path answers
     # with its own error, so `vcnp_handled` decides instead of `benign_handled`,
     # which stays recorded. Nothing changes for the other justifications.
@@ -138,7 +153,8 @@ CHECKS: dict[str, type[Probe]] = {
     for cls in (FileExistsProbe, DirNewFileProbe, CanaryHttpHitProbe, AppStartedProbe,
                 LibraryReachProbe, PocClientProbe, PocDeliveredProbe, AppAuditProbe,
                 NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe,
-                ComponentAbsentProbe, DummyReachedProbe, HandledButDummyProbe)
+                ComponentAbsentProbe, DummyReachedProbe, HandledButDummyProbe,
+                FeatureOffReachedProbe, FeatureOffHandledProbe)
 }
 
 
@@ -217,6 +233,10 @@ def _select(seed, justification: str | None = None) -> list[tuple[str, str]]:
     # A VCNP mutant's PoC must reach a dummy: the path is intact, the code gone
     # (liveness, read on the not_affected verdict). Recorded for every other program.
     out.append((VCNP_REACH_PROBE, ROLE_LIVENESS if justification == VCNP else ROLE_SUPPORTING))
+    # A feature-off mutant's PoC must reach its deliberate raise: the attack got to
+    # the point where the feature is off (liveness for the dead guard and CNP).
+    out.append((FEATURE_OFF_REACH_PROBE,
+                ROLE_LIVENESS if justification in FEATURE_OFF else ROLE_SUPPORTING))
     return out
 
 

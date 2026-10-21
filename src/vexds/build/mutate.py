@@ -54,7 +54,7 @@ from vexds.verify.spec import (
     _purl_project,
 )
 from vexds.verify import dotted_expr, manifest_mentions, sanitizers_for
-from vexds.verify.probes.rerun import SENTINEL_ERRORS  # noqa: F401  (re-exported)
+from vexds.verify.feature_off import RAISE_SOURCE as FEATURE_OFF_RAISE
 
 
 @dataclass
@@ -412,15 +412,14 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
     the location call gets wrapped in `if False: <stmt>`. This is sufficient
     for synthetic apps where the location is invoked at a top-level statement.
 
-    The names the statement assigns are bound in an `else:` to a module-level
-    sentinel, `_UNSET = object()` (`if False: result = yaml.load(body)` /
-    `else: result = _UNSET`), so the lines after it do not raise NameError on
-    every request (7 of 10 paper10-direct dead-guard mutants did, 2026-10-12).
-    The sentinel is the common Python idiom, so it gives a VEX tool no hint; a
-    later line that USES the value (`result.encode()`) fails with an error that
-    names it (`'object' object has no attribute 'encode'`), which the benign run
-    can tell apart from the app's own errors (D4 on wiki/concepts/mutations.md).
-    Guarding those lines too is option (b) on wiki/concepts/mutation-vcniep.md.
+    The feature is turned off on purpose: the `else:` raises the feature-off
+    error (`verify/feature_off.py`, `raise NotImplementedError("feature
+    disabled")`), so nothing after the guard runs on the result that was never
+    computed, and the verifier accepts the error only where it was raised
+    (wiki/decisions/2026-10-21-feature-off-expected-error.md). It replaced the
+    `_UNSET = object()` placeholder, whose misuse the app failed on by accident.
+    A call outside any function runs at startup, where the raise would stop the
+    app: those are counted in `module_level` and the mutation is refused.
     """
 
     def __init__(self, location: VulnLocation,
@@ -431,10 +430,16 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
         self.alias_to_module = alias_to_module or {}
         self.var_to_class = var_to_class or {}
         self.guards_inserted = 0
-        #: The sentinel's name in this module; set by `_apply_dead_guard`.
-        self.sentinel = SENTINEL_NAME
-        #: Whether an `else:` used it, so the module needs its definition.
-        self.sentinel_used = False
+        self.module_level = 0
+        self._depth = 0                 # enclosing functions
+
+    def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
+        self._depth += 1
+        return True
+
+    def leave_FunctionDef(self, original_node, updated_node):
+        self._depth -= 1
+        return updated_node
 
     def _contains_location(self, node: cst.CSTNode) -> bool:
         # Walk the subtree looking for a Call whose func matches the location.
@@ -461,106 +466,31 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
         if not self._contains_location(updated_node):
             return updated_node
         self.guards_inserted += 1
-        # Wrap the statement in `if False:` block; the names it binds get the
-        # sentinel in an `else:` so the code after it still runs.
-        names = _bound_targets(updated_node)
-        orelse = None
-        if names:
-            self.sentinel_used = True
-            orelse = cst.Else(body=cst.IndentedBlock(body=[
-                cst.SimpleStatementLine(body=[cst.Assign(
-                    targets=[cst.AssignTarget(target=t)], value=cst.Name(self.sentinel))])
-                for t in names
-            ]))
+        if self._depth == 0:
+            self.module_level += 1
         return cst.If(
             test=cst.Name("False"),
             body=cst.IndentedBlock(body=[updated_node]),
-            orelse=orelse,
+            orelse=_feature_off_else(),
         )
 
 
-def _bound_targets(line: cst.SimpleStatementLine) -> list[cst.BaseAssignTargetExpression]:
-    """The plain names and attributes a statement line binds (`x = ...`,
-    `a, b = ...`, `self.x: T = ...`, `(y := ...)`), in order, each once.
-    Subscript targets (`d[k] = ...`) bind no new name and are left out."""
-    found: list[cst.BaseAssignTargetExpression] = []
-    seen: set[str] = set()
-
-    def add(target: cst.BaseExpression) -> None:
-        if isinstance(target, (cst.Tuple, cst.List)):
-            for el in target.elements:
-                add(el.value)
-        elif isinstance(target, cst.StarredElement):
-            add(target.value)
-        elif isinstance(target, (cst.Name, cst.Attribute)):
-            key = cst.Module(body=[]).code_for_node(target)
-            if key not in seen:
-                seen.add(key)
-                found.append(target.deep_clone())
-
-    class _Targets(cst.CSTVisitor):
-        def visit_Assign(self, node: cst.Assign) -> None:
-            for t in node.targets:
-                add(t.target)
-
-        def visit_AnnAssign(self, node: cst.AnnAssign) -> None:
-            add(node.target)
-
-        def visit_NamedExpr(self, node: cst.NamedExpr) -> None:
-            add(node.target)
-
-        def visit_Lambda(self, node: cst.Lambda) -> bool:
-            return False                      # a lambda's own names stay inside it
-
-    line.visit(_Targets())
-    return found
-
-
-#: The dead guard's stand-in for a value the guarded line would have produced.
-#: `object()` sentinels under this name are common Python, so it marks nothing to a
-#: reader; misusing one fails with "'object' object ..." (SENTINEL_ERRORS, which
-#: the benign run's `benign_handled` probe reads, so it lives with that probe).
-SENTINEL_NAME = "_UNSET"
+def _feature_off_else() -> cst.Else:
+    """`else: raise NotImplementedError("feature disabled")` (verify/feature_off.py)."""
+    return cst.Else(body=cst.IndentedBlock(body=[cst.parse_statement(FEATURE_OFF_RAISE)]))
 
 
 def _apply_dead_guard(source: str, location: VulnLocation) -> tuple[str, int]:
     tree = cst.parse_module(source)
     alias_map, var_map = _receiver_maps(tree)
     t = _GuardLocationWithFalse(location, alias_map, var_map)
-    taken = {n.value for n in _all_names(tree)}
-    while t.sentinel in taken:                    # never shadow an app name
-        t.sentinel += "_"
     new_tree = tree.visit(t)
-    if t.sentinel_used:
-        new_tree = _define_after_imports(
-            new_tree, cst.parse_statement(f"{t.sentinel} = object()\n"))
+    if t.module_level:
+        raise ValueError(
+            f"vulnerable_code_not_in_execute_path inapplicable: {t.module_level} "
+            f"`{location.fq_call}` call(s) at module level run at startup, where the "
+            f"feature-off raise would stop the app")
     return new_tree.code, t.guards_inserted
-
-
-def _all_names(tree: cst.Module) -> list[cst.Name]:
-    found: list[cst.Name] = []
-
-    class _Names(cst.CSTVisitor):
-        def visit_Name(self, node: cst.Name) -> None:
-            found.append(node)
-
-    tree.visit(_Names())
-    return found
-
-
-def _define_after_imports(tree: cst.Module, stmt: cst.BaseStatement) -> cst.Module:
-    """Insert `stmt` after the module's leading docstring and imports."""
-    body = list(tree.body)
-    at = 0
-    for i, node in enumerate(body):
-        if isinstance(node, cst.SimpleStatementLine) and all(
-                isinstance(b, (cst.Import, cst.ImportFrom))
-                or (i == 0 and isinstance(b, cst.Expr) and isinstance(b.value, cst.SimpleString))
-                for b in node.body):
-            at = i + 1
-        else:
-            break
-    return tree.with_changes(body=body[:at] + [stmt] + body[at:])
 
 
 # --------------------------------------------------------------------------
@@ -1026,17 +956,29 @@ class _GuardCallsOnAbsence(cst.CSTTransformer):
     def __init__(self, location: VulnLocation, names: list[str],
                  alias_to_module: dict[str, str] | None = None,
                  var_to_class: dict[str, str] | None = None,
-                 else_value: str = "None") -> None:
+                 else_value: str = "None", raise_on_absence: bool = False) -> None:
         super().__init__()
         self.location = location
         self.names = names
-        # What the absent path binds the guarded names to: `None` (the retired
-        # drop_component), or the dead guard's `_UNSET` sentinel (uninstall_from_image,
-        # Jawed 2026-10-14), whose misuse #42's benign check recognises.
+        # The absent path: binds the guarded names to `else_value` (`None`, the
+        # retired drop_component), or, with `raise_on_absence`
+        # (uninstall_from_image), raises the feature-off error
+        # (wiki/decisions/2026-10-21-feature-off-expected-error.md).
         self.else_value = else_value
+        self.raise_on_absence = raise_on_absence
         self.alias_to_module = alias_to_module or {}
         self.var_to_class = var_to_class or {}
         self.guards = 0
+        self.module_level = 0
+        self._depth = 0                 # enclosing functions
+
+    def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
+        self._depth += 1
+        return True
+
+    def leave_FunctionDef(self, original_node, updated_node):
+        self._depth -= 1
+        return updated_node
 
     def _contains_location(self, node: cst.CSTNode) -> bool:
         found = [False]
@@ -1055,6 +997,8 @@ class _GuardCallsOnAbsence(cst.CSTTransformer):
         if not self.names or not self._contains_location(updated_node):
             return updated_node
         self.guards += 1
+        if self._depth == 0:
+            self.module_level += 1
         test: cst.BaseExpression = cst.Comparison(
             left=cst.Name(self.names[0]),
             comparisons=[cst.ComparisonTarget(
@@ -1065,6 +1009,9 @@ class _GuardCallsOnAbsence(cst.CSTTransformer):
         # wrapper raises UnboundLocalError at the later `return rendered` -- which
         # the app's `except Exception` would swallow, producing exactly the
         # "admitted because it crashed" sample this transformer exists to avoid.
+        if self.raise_on_absence:
+            return cst.If(test=test, body=cst.IndentedBlock(body=[updated_node]),
+                          orelse=_feature_off_else())
         bound = self._assigned_names(updated_node)
         orelse = None
         if bound:
@@ -1161,8 +1108,9 @@ def _apply_uninstall_from_image(source: str, location: VulnLocation,
     """CNP, `uninstall_from_image` (wiki/concepts/mutation-cnp.md): the library
     stays in the manifest and leaves the mutant's IMAGE (the caller builds it from
     `MutationResult.uninstall`); the app guards its import and every line using
-    it, and on the absent path binds what those lines would have set to the
-    `_UNSET = object()` sentinel, as the dead guard does, so the route still answers.
+    it, and the absent path raises the feature-off error, as the dead guard does
+    (wiki/decisions/2026-10-21-feature-off-expected-error.md). A call at module
+    level (it runs at startup) is refused: the raise would stop the app.
     """
     if not location.module:
         raise ValueError(
@@ -1174,18 +1122,17 @@ def _apply_uninstall_from_image(source: str, location: VulnLocation,
     if guard.rewrote == 0:
         raise ValueError(
             f"component_not_present inapplicable: no import of `{location.module}` found to guard")
-    sentinel = SENTINEL_NAME
-    taken = {n.value for n in _all_names(tree)}
-    while sentinel in taken:                      # never shadow an app name
-        sentinel += "_"
     alias_map, var_map = _receiver_maps(tree)
-    calls = _GuardCallsOnAbsence(location, guard.bound, alias_map, var_map, else_value=sentinel)
+    calls = _GuardCallsOnAbsence(location, guard.bound, alias_map, var_map, raise_on_absence=True)
     tree = tree.visit(calls)
     if calls.guards == 0:
         raise ValueError(
             f"component_not_present inapplicable: no {location.fq_call} call site to guard")
-    if f"= {sentinel}\n" in tree.code:
-        tree = _define_after_imports(tree, cst.parse_statement(f"{sentinel} = object()\n"))
+    if calls.module_level:
+        raise ValueError(
+            f"component_not_present inapplicable: {calls.module_level} `{location.fq_call}` "
+            f"call(s) at module level run at startup, where the feature-off raise would "
+            f"stop the app")
     return tree.code, calls.guards
 
 

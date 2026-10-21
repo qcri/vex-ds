@@ -32,6 +32,7 @@ from vexds.verify.probes.generic import (
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port, start_ssrf_canary
 from vexds.verify.probes.rerun import (
     ComponentAbsentProbe, NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe)
+from vexds.verify.probes.feature_off import FeatureOffHandledProbe, FeatureOffReachedProbe
 from vexds.verify.probes.vcnp import DummyReachedProbe, HandledButDummyProbe
 from vexds.verify.probes.registry import (
     ANSWER_PROBE,
@@ -59,6 +60,9 @@ from vexds.verify.probes.registry import (
     probes_for,
     VCNP_HANDLED_PROBE,
     VCNP_REACH_PROBE,
+    FEATURE_OFF,
+    FEATURE_OFF_HANDLED_PROBE,
+    FEATURE_OFF_REACH_PROBE,
 )
 
 __all__ = [
@@ -93,6 +97,11 @@ __all__ = [
     "ComponentAbsentProbe",
     "DummyReachedProbe",
     "HandledButDummyProbe",
+    "FeatureOffHandledProbe",
+    "FeatureOffReachedProbe",
+    "FEATURE_OFF",
+    "FEATURE_OFF_HANDLED_PROBE",
+    "FEATURE_OFF_REACH_PROBE",
     "VCNP_HANDLED_PROBE",
     "VCNP_REACH_PROBE",
     "BASELINE_PROBE",

@@ -260,7 +260,9 @@ On the not_affected direction the probe also fails when the benign answer shows 
 `object()` sentinel (`rerun.SENTINEL_ERRORS`: `'object' object`, `type 'object'`) and the parent's
 answer does not. The dead-guard mutation binds the guarded names to such a sentinel; an app that
 catches the resulting TypeError and answers with its message raised nothing the runner sees, so
-the unhandled-error check alone passed it.
+the unhandled-error check alone passed it. **Removed 2026-10-21:** the dead guard and CNP now raise
+a deliberate error, and `feature_off_handled` decides their harmless run by where each unhandled error
+was raised (the runner records `unhandled_origins`); see [[2026-10-21-feature-off-expected-error]].
 
 **Update 2026-10-01, branch `claude/synth-targets`: the app is audited too.** A seventh probe,
 `app_audit` (`probes/generic.py::AppAuditProbe`, family diagnostics), is `supporting` for every

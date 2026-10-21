@@ -1,90 +1,146 @@
-"""VCNIEP dead guard: the names the guarded statement binds get a sentinel in an `else`.
+"""VCNIEP dead guard: the guarded statement's `else:` raises the feature-off error
+(wiki/decisions/2026-10-21-feature-off-expected-error.md).
 
-Before 2026-10-13 the guard had no `else`, so every line after it that read the
-name raised NameError on every request (7 of 10 paper10-direct dead-guard
-mutants). Option (a) of wiki/concepts/mutation-vcniep.md, with the marked value
-of D4 (wiki/concepts/mutations.md, 2026-10-14): `else: name = _UNSET`, where
-`_UNSET = object()` is defined once after the imports. A later line that uses
-the value still fails, but with an error that names the sentinel
-(`'object' object has no attribute ...`), so the benign run can tell it apart.
+History: before 2026-10-13 the guard had no `else`, so the lines after it raised
+NameError on every request; from 2026-10-14 the names it bound got an `_UNSET =
+object()` placeholder, which the app then failed on by accident. Since
+2026-10-21 the `else:` raises `NotImplementedError("feature disabled")`, the
+feature is off on purpose, and the verifier accepts the error only where it was
+raised (`verify/feature_off.py`, the `feature_off_*` probes).
 """
 
 from __future__ import annotations
 
 import ast
+import textwrap
 from pathlib import Path
 
 import pytest
 
-from vexds.build.mutate import SENTINEL_ERRORS, SENTINEL_NAME, _apply_dead_guard
+from vexds.build.mutate import _apply_dead_guard
 from vexds.spec.models import VulnLocation, load_seed
+from vexds.verify.feature_off import MESSAGE, RAISE_SOURCE, raise_lines
 
 LOC = VulnLocation(module="yaml", symbol="load", fq_call="yaml.load")
+RAISE = RAISE_SOURCE.strip()
 
 
 def _guard(src: str) -> tuple[str, int]:
     return _apply_dead_guard(src, LOC)
 
 
-@pytest.mark.parametrize("src,else_lines", [
-    ("result = yaml.load(body)\n", ["result = _UNSET"]),
-    ("a, (b, *c) = yaml.load(body)\n", ["a = _UNSET", "b = _UNSET", "c = _UNSET"]),
-    ("self.x: dict = yaml.load(body)\n", ["self.x = _UNSET"]),
-    ("x = y = yaml.load(body)\n", ["x = _UNSET", "y = _UNSET"]),
-    ("x = yaml.load(body); x = yaml.load(other)\n", ["x = _UNSET"]),   # each name once
+def _in_fn(body: str) -> str:
+    return "import yaml\n\ndef handle(body, other=None):\n" + textwrap.indent(body, "    ")
+
+
+@pytest.mark.parametrize("stmt", [
+    "result = yaml.load(body)\n",
+    "a, (b, *c) = yaml.load(body)\n",
+    "self.x: dict = yaml.load(body)\n",
+    "yaml.load(body)\n",                       # binds nothing: the feature is still off
+    "d[k] = yaml.load(body)\n",
+    "x += yaml.load(body)\n",
 ])
-def test_the_bound_names_get_the_sentinel_in_an_else(src, else_lines):
-    out, n = _guard(src)
+def test_every_guarded_statement_gets_the_feature_off_raise(stmt):
+    out, n = _guard(_in_fn(stmt))
     assert n == 1
-    tree = ast.parse(out)
-    (guard,) = [s for s in tree.body if isinstance(s, ast.If)]
+    (guard,) = [s for s in ast.walk(ast.parse(out)) if isinstance(s, ast.If)]
     assert ast.unparse(guard.test) == "False"
-    assert [ast.unparse(s) for s in guard.orelse] == else_lines
+    assert [ast.unparse(s) for s in guard.orelse] == [RAISE.replace('"', "'")]
+    assert "_UNSET" not in out and "object()" not in out
+    assert len(raise_lines(out)) == 1
+
+
+def test_two_calls_get_two_guards_and_two_raises():
+    out, n = _guard(_in_fn("a = yaml.load(body)\nc = yaml.load(other)\n"))
+    assert n == 2 and len(raise_lines(out)) == 2
+
+
+def test_methods_and_async_functions_are_guarded():
+    src = textwrap.dedent("""\
+        import yaml
+
+        class H:
+            def do_POST(self):
+                r = yaml.load(self.body)
+                return r
+
+        async def worker(b):
+            return yaml.load(b)
+        """)
+    out, n = _guard(src)
+    assert n == 2 and len(raise_lines(out)) == 2
 
 
 @pytest.mark.parametrize("src", [
-    "yaml.load(body)\n",              # binds nothing
-    "d[k] = yaml.load(body)\n",       # a subscript binds no new name
-    "x += yaml.load(body)\n",         # x already exists
+    "import yaml\nresult = yaml.load(open('c.yml'))\n",               # module level
+    "import yaml\nclass C:\n    conf = yaml.load(open('c.yml'))\n",   # class body: also at import
+    "import yaml\n\ndef f(b):\n    return yaml.load(b)\n\nx = yaml.load('a')\n",
 ])
-def test_no_else_when_no_new_name_is_bound(src):
-    out, n = _guard(src)
-    assert n == 1 and "else" not in out and SENTINEL_NAME not in out
+def test_a_call_that_runs_at_startup_is_refused(src):
+    with pytest.raises(ValueError, match="module level run at startup"):
+        _guard(src)
 
 
-def test_a_lambdas_own_parameter_is_not_bound():
-    out, _ = _guard("f = (lambda v: yaml.load(v))(body)\n")
-    guard = next(n for n in ast.parse(out).body if isinstance(n, ast.If))
-    assert [ast.unparse(s) for s in guard.orelse] == ["f = _UNSET"]
+def test_the_raise_stops_the_handler_and_is_raised_at_its_own_line():
+    """What the verifier relies on: the error's innermost traceback frame is the
+    raise line `raise_lines` finds, and nothing after the guard runs."""
+    out, _ = _guard(_in_fn("result = yaml.load(body)\nreturn result.encode()\n"))
+    ns: dict = {}
+    exec(compile(out, "app.py", "exec"), ns)
+    with pytest.raises(NotImplementedError) as err:
+        ns["handle"]("a: 1")
+    assert str(err.value) == MESSAGE
+    tb = err.value.__traceback__
+    while tb.tb_next is not None:
+        tb = tb.tb_next
+    assert tb.tb_frame.f_code.co_filename == "app.py"
+    assert [tb.tb_lineno] == raise_lines(out)
 
 
-def test_the_sentinel_is_defined_once_after_the_docstring_and_imports():
-    src = '"""doc"""\nimport yaml\nfrom x import y\na = yaml.load(b)\nc = yaml.load(d)\n'
-    out, n = _guard(src)
-    lines = out.splitlines()
-    assert n == 2 and lines[:4] == ['"""doc"""', "import yaml", "from x import y", "_UNSET = object()"]
-    assert out.count("_UNSET = object()") == 1
+def test_an_app_that_catches_it_answers_its_own_error():
+    out, _ = _guard(_in_fn(
+        "try:\n    result = yaml.load(body)\nexcept Exception as e:\n    return 500, str(e)\nreturn 200, result\n"))
+    ns: dict = {}
+    exec(compile(out, "app.py", "exec"), ns)
+    assert ns["handle"]("a: 1") == (500, MESSAGE)
 
 
-def test_the_sentinel_never_shadows_an_app_name():
-    out, _ = _guard("import yaml\n_UNSET = 1\nresult = yaml.load(body)\nprint(_UNSET)\n")
-    assert "_UNSET_ = object()" in out and "result = _UNSET_" in out
-    assert "_UNSET = 1" in out
+# --------------------------------------------------------------------------
+# The runner's copy of the rule
+# --------------------------------------------------------------------------
+
+def _runner_fn():
+    """`_feature_off_lines` from the coverage runner, run here: the runner runs in
+    the app's Python (no vexds), so it carries its own copy of `raise_lines`."""
+    from vexds.verify.dyn import _COVERAGE_RUNNER
+    tree = ast.parse(_COVERAGE_RUNNER)
+    fn = next(n for n in ast.walk(tree)
+              if isinstance(n, ast.FunctionDef) and n.name == "_feature_off_lines")
+    ns = {"ast": ast}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "runner", "exec"), ns)
+    return ns["_feature_off_lines"]
 
 
-def test_printing_the_value_still_works():
-    out, _ = _guard("import yaml\nbody = 'a: 1'\nresult = yaml.load(body)\nprint(str(result))\n")
-    exec(compile(out, "app.py", "exec"), {})          # no NameError, str(object()) is fine
-
-
-@pytest.mark.parametrize("use", [
-    "result.encode()", "result()", "result[0]", "len(result)", "list(result)",
+@pytest.mark.parametrize("src", [
+    _in_fn("result = yaml.load(body)\n"),
+    "import yaml\ntry:\n    import yaml\nexcept ImportError:\n    yaml = None\n"
+    "def f(b):\n    if yaml is not None:\n        r = yaml.load(b)\n    else:\n"
+    "        raise NotImplementedError('feature disabled')\n",
+    # not ours: another message, a cause, a second statement, another test
+    "def f():\n    if False:\n        pass\n    else:\n        raise NotImplementedError('todo')\n",
+    "def f():\n    if False:\n        pass\n    else:\n        raise NotImplementedError('feature disabled') from None\n",
+    "def f():\n    if False:\n        pass\n    else:\n        x = 1\n        raise NotImplementedError('feature disabled')\n",
+    "def f(a):\n    if a:\n        pass\n    else:\n        raise NotImplementedError('feature disabled')\n",
+    "def (",
 ])
-def test_using_the_value_fails_with_an_error_that_names_the_sentinel(use):
-    out, _ = _guard(f"import yaml\nresult = yaml.load(b)\n{use}\n")
-    with pytest.raises(Exception) as err:
-        exec(compile(out, "app.py", "exec"), {"b": "x"})
-    assert any(sig in str(err.value) for sig in SENTINEL_ERRORS), str(err.value)
+def test_the_runner_finds_the_same_raise_lines(src):
+    assert _runner_fn()(src) == raise_lines(src)
+
+
+def test_only_the_exact_raise_counts():
+    assert raise_lines("def f():\n    if False:\n        pass\n    else:\n"
+                       "        raise NotImplementedError('todo')\n") == []
 
 
 # --------------------------------------------------------------------------
@@ -103,40 +159,23 @@ STALE_BUILDS = {
     "monai-cve-2025-58757": "#34: the spec's sink is pickle_operations since 2026-10-19; the "
                             "built app (algo_from_pickle) predates it",
 }
+# Apps that call the sink at startup: the dead guard is refused for them.
+AT_STARTUP = {"ply-cve-2025-56005"}     # `_initial_parser = yacc.yacc(...)` at module level
 
 
 @pytest.mark.skipif(not SEEDS, reason="paper10-direct is not in this checkout")
 @pytest.mark.parametrize("seed_dir", SEEDS, ids=[p.name for p in SEEDS])
-def test_no_paper_mutant_leaves_a_guarded_name_unbound(seed_dir):
-    """Every name assigned under `if False:` is also assigned in its `else`. The
-    location comes from the current seed spec: the recorded seed.json of these
-    builds predates the two-part `fq_call` (P8)."""
+def test_every_paper_guard_has_its_raise(seed_dir):
+    """Every `if False:` the dead guard writes in a paper app has the feature-off
+    raise as its `else:`. The location comes from the current seed spec."""
     if seed_dir.name in STALE_BUILDS:
         pytest.skip(STALE_BUILDS[seed_dir.name])
     seed = load_seed(PAPER / "spec" / "seeds" / f"{seed_dir.name.replace('-', '_')}.yaml")
     app = next(p for p in (seed_dir / "synth/code/app.py", seed_dir / "synth/app.py") if p.exists())
+    if seed_dir.name in AT_STARTUP:
+        with pytest.raises(ValueError, match="module level"):
+            _apply_dead_guard(app.read_text(), seed.cve.location)
+        return
     out, n = _apply_dead_guard(app.read_text(), seed.cve.location)
-    assert n >= 1
-    for node in ast.walk(ast.parse(out)):
-        if isinstance(node, ast.If) and ast.unparse(node.test) == "False":
-            bound = {ast.unparse(t) for s in node.body for t in _targets(s)}
-            unbound_after = bound - {ast.unparse(t) for s in node.orelse for t in _targets(s)}
-            assert not unbound_after, (seed_dir.name, unbound_after)
-
-
-def _targets(stmt: ast.stmt):
-    if isinstance(stmt, ast.Assign):
-        for t in stmt.targets:
-            yield from _flat(t)
-    elif isinstance(stmt, ast.AnnAssign):
-        yield from _flat(stmt.target)
-
-
-def _flat(t):
-    if isinstance(t, (ast.Tuple, ast.List)):
-        for e in t.elts:
-            yield from _flat(e)
-    elif isinstance(t, ast.Starred):
-        yield from _flat(t.value)
-    elif isinstance(t, (ast.Name, ast.Attribute)):
-        yield t
+    assert n >= 1 and len(raise_lines(out)) == n
+    compile(out, "app.py", "exec")

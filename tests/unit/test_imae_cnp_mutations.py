@@ -507,16 +507,23 @@ def test_uninstall_from_image_keeps_the_manifest_and_names_the_image_change(tmp_
     assert (mut.uninstall, mut.component_import) == ("banks", "banks")
 
 
-def test_uninstall_from_image_binds_the_sentinel_on_the_absent_path(tmp_path):
-    """A line that binds a name gets `else: name = _UNSET` (as the dead guard);
-    a `return` of the call needs no else."""
+def test_uninstall_from_image_raises_the_feature_off_error_on_the_absent_path(tmp_path):
+    """Every guarded line gets `else: raise NotImplementedError("feature disabled")`,
+    whether it binds a name or returns (decision 2026-10-21-feature-off-expected-error)."""
+    from vexds.verify.feature_off import raise_lines
     binding = BANKS_WRAPPER.replace("    return Prompt(template_str).text()\n",
                                     "    rendered = Prompt(template_str).text()\n    return rendered\n")
-    src, n = _apply_uninstall_from_image(binding, _loc("banks.Prompt", "banks"))
-    assert n == 1 and "_UNSET = object()" in src and "rendered = _UNSET" in src
-    compile(src, "<cnp>", "exec")
-    plain, _ = _apply_uninstall_from_image(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
-    assert "_UNSET" not in plain
+    for app in (binding, BANKS_WRAPPER):
+        src, n = _apply_uninstall_from_image(app, _loc("banks.Prompt", "banks"))
+        assert n == 1 and len(raise_lines(src)) == 1
+        assert "_UNSET" not in src and "object()" not in src
+        compile(src, "<cnp>", "exec")
+
+
+def test_uninstall_from_image_refuses_a_call_at_startup(tmp_path):
+    app = "from banks import Prompt\nDEFAULT = Prompt('hi').text()\n"
+    with pytest.raises(ValueError, match="module level run at startup"):
+        _apply_uninstall_from_image(app, _loc("banks.Prompt", "banks"))
 
 
 def test_uninstall_from_image_refuses_a_manifest_that_does_not_declare_l(tmp_path):

@@ -190,9 +190,24 @@ _COVERAGE_RUNNER = textwrap.dedent(
     # in this image (`component_absent`, decisive for component_not_present).
     _COMPONENT = os.environ.get("VEXDS_COMPONENT", "")
 
-    def _note_error(exc_type):
+    # Where each of those errors was raised: the innermost traceback frame's file
+    # and line (the feature-off check accepts only errors raised at its raise
+    # line; wiki/decisions/2026-10-21-feature-off-expected-error.md).
+    _origins = []
+
+    def _note_error(exc_type, tb=None):
         if len(_unhandled) < 20:
             _unhandled.append(getattr(exc_type, "__name__", str(exc_type)))
+            origin = {"type": _unhandled[-1], "file": "", "line": 0}
+            try:
+                while tb is not None and tb.tb_next is not None:
+                    tb = tb.tb_next
+                if tb is not None:
+                    origin["file"] = os.path.realpath(tb.tb_frame.f_code.co_filename)
+                    origin["line"] = tb.tb_lineno
+            except Exception:
+                pass
+            _origins.append(origin)
 
     import socketserver
     _handle_error = socketserver.BaseServer.handle_error
@@ -205,11 +220,11 @@ _COVERAGE_RUNNER = textwrap.dedent(
     _CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
     def _recording_handle_error(self, request, client_address):
-        exc_type = sys.exc_info()[0]
+        exc_type, _exc, exc_tb = sys.exc_info()
         gone = (isinstance(exc_type, type) and issubclass(exc_type, _CLIENT_GONE)
                 and not issubclass(exc_type, http.client.RemoteDisconnected))
         if not gone:
-            _note_error(exc_type)
+            _note_error(exc_type, exc_tb)
         return _handle_error(self, request, client_address)
 
     socketserver.BaseServer.handle_error = _recording_handle_error
@@ -374,6 +389,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 if LIBREACH_FUNC and _func_executed_in(fname, LIBREACH_FUNC, data):
                     library_function_reached = True
         vcnp_found, vcnp_reached = _vcnp_dummies(data, app_real)
+        off_found, off_reached = _feature_off(data, app_real)
         try:
             with open(OUT, "w") as fh:
                 json.dump({
@@ -383,6 +399,9 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     "library_function_reached": bool(library_function_reached),
                     "library_files_covered": library_files_covered,
                     "unhandled_errors": list(_unhandled),
+                    "unhandled_origins": list(_origins),
+                    "feature_off_found": off_found,
+                    "feature_off_reached": off_reached,
                     **({"sink_calls": list(_sink_calls)} if _SINK_QUALNAMES else {}),
                     **({"component_installed": _installed(_COMPONENT)} if _COMPONENT else {}),
                     "vcnp_dummies_found": vcnp_found,
@@ -390,6 +409,54 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 }, fh)
         except Exception:
             pass
+
+    def _feature_off_lines(src):
+        # The feature-off raises in an app (wiki/decisions/2026-10-21-feature-off-
+        # expected-error.md): the single statement of the `else:` of an
+        # `if False:` (dead guard) or an `if <name> is not None:` (CNP guard),
+        # exactly `raise NotImplementedError("feature disabled")`. The same rule as
+        # vexds.verify.feature_off.raise_lines, kept self-contained (no vexds here).
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            return []
+
+        def guard(t):
+            if isinstance(t, ast.Constant) and t.value is False:
+                return True
+            return (isinstance(t, ast.Compare) and isinstance(t.left, ast.Name)
+                    and len(t.ops) == 1 and isinstance(t.ops[0], ast.IsNot)
+                    and isinstance(t.comparators[0], ast.Constant)
+                    and t.comparators[0].value is None)
+
+        def is_raise(st):
+            if not isinstance(st, ast.Raise) or st.cause is not None:
+                return False
+            c = st.exc
+            return (isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+                    and c.func.id == "NotImplementedError" and not c.keywords
+                    and len(c.args) == 1 and isinstance(c.args[0], ast.Constant)
+                    and c.args[0].value == "feature disabled")
+
+        return sorted(n.orelse[0].lineno for n in ast.walk(tree)
+                      if isinstance(n, ast.If) and guard(n.test)
+                      and len(n.orelse) == 1 and is_raise(n.orelse[0]))
+
+    def _feature_off(data, app_real):
+        # ([found], [reached]) as "file:line": the app's feature-off raise lines,
+        # and which of them ran in this run. Both empty when there is none.
+        try:
+            with open(app_real) as fh:
+                lines = _feature_off_lines(fh.read())
+        except OSError:
+            return [], []
+        executed = set()
+        for fname in data.measured_files():
+            if os.path.realpath(fname) == app_real:
+                executed = set(data.lines(fname) or [])
+        found = [app_real + ":" + str(n) for n in lines]
+        reached = [app_real + ":" + str(n) for n in lines if n in executed]
+        return found[:20], reached[:20]
 
     def _vcnp_dummies(data, app_real):
         # VCNP's dummy functions (wiki/concepts/mutation-vcnp.md): every function in
@@ -619,7 +686,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
         # only decides runnability when NO app line ran (the broken-mutant case).
         _completed[0] = (_e.code in (0, None))
     except BaseException as _e:
-        _note_error(type(_e))
+        _note_error(type(_e), _e.__traceback__)
         raise
     finally:
         _emit()

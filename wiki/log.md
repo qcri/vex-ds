@@ -331,3 +331,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-21] decision | Feature-off mutations raise a deliberate error, checked by where it was raised | claude
 - Jawed. `decisions/2026-10-21-feature-off-expected-error`; work in `handoff/2026-10-21-feature-off-expected-error.md` (PR #57). Replaces `_UNSET` and `SENTINEL_ERRORS`; to be agreed on #49.
+
+## [2026-10-21] change | Dead guard and CNP raise the feature-off error; `feature_off_*` probes; `_UNSET` and `SENTINEL_ERRORS` removed | claude
+- PR #57 branch. `mutation-vcniep`, `mutation-cnp`, `mutations`, `vdyn-flow` updated (the `_UNSET` text kept as history).
