@@ -179,3 +179,53 @@ def test_every_paper_guard_has_its_raise(seed_dir):
     out, n = _apply_dead_guard(app.read_text(), seed.cve.location)
     assert n >= 1 and len(raise_lines(out)) == n
     compile(out, "app.py", "exec")
+
+
+# ---- a sink in a compound statement's header (#57 review, point 6) ----
+
+@pytest.mark.parametrize("stmt", [
+    "if yaml.load(body):\n    x = 1\n",
+    "if other:\n    x = 1\nelif yaml.load(body):\n    x = 2\nelse:\n    x = 3\n",
+    "while yaml.load(body):\n    break\n",
+    "for item in yaml.load(body):\n    x = item\n",
+    "with open(yaml.load(body)) as f:\n    x = f.read()\n",
+    "def inner(v=yaml.load(body)):\n    return v\n",
+])
+def test_a_sink_in_a_header_guards_the_whole_statement(stmt):
+    """`if False:` around the whole compound statement: its `else:` raises, so no
+    name it binds is read afterwards; V_spec's rule (every call under `if False:`)
+    holds."""
+    out, n = _guard(_in_fn(stmt + "return 0\n"))
+    assert n == 1 and len(raise_lines(out)) == 1
+    tree = ast.parse(out)
+    (fn,) = [s for s in tree.body if isinstance(s, ast.FunctionDef)]
+    guard = fn.body[0]
+    assert isinstance(guard, ast.If) and ast.unparse(guard.test) == "False"
+    assert ast.unparse(guard.body[0]).startswith(stmt.split("(")[0].split(" ")[0])
+    ns: dict = {}
+    exec(compile(out, "app.py", "exec"), ns)
+    with pytest.raises(NotImplementedError, match=MESSAGE):
+        ns["handle"]("a: 1")
+
+
+def test_a_header_and_a_body_line_are_both_guarded():
+    """The partial guard of the review: `a = yaml.load(b)` and `if yaml.load(b):`."""
+    out, n = _guard(_in_fn("a = yaml.load(body)\nif yaml.load(body):\n    a = 2\nreturn a\n"))
+    assert n == 2 and len(raise_lines(out)) == 2
+
+
+@pytest.mark.parametrize("src", [
+    "import yaml\n\n@register(yaml.load('a: 1'))\ndef f(b):\n    return b\n",
+    "import yaml\n\ndef f(b, conf=yaml.load('a: 1')):\n    return b\n",
+])
+def test_a_decorator_or_default_at_module_level_is_refused(src):
+    with pytest.raises(ValueError, match="module level run at startup"):
+        _guard(src)
+
+
+def test_a_site_left_unguarded_is_refused():
+    """A `case ... if <sink>` guard is in no statement the transformer wraps: the
+    check on the mutant refuses it instead of passing a half-guarded mutant."""
+    src = _in_fn("match body:\n    case str() if yaml.load(body):\n        return 1\nreturn 0\n")
+    with pytest.raises(ValueError, match="1 of 1 `yaml.load` call\\(s\\) could not be guarded"):
+        _guard(src)

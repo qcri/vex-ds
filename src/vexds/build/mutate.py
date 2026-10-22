@@ -407,7 +407,176 @@ def _apply_remove(source: str, location: VulnLocation) -> tuple[str, int]:
 # --------------------------------------------------------------------------
 
 
-class _GuardLocationWithFalse(cst.CSTTransformer):
+def _reads_names(node: cst.CSTNode, names: set[str]) -> set[str]:
+    """Which of `names` the node reads; `x.Prompt` is not a read of Prompt."""
+    found: set[str] = set()
+
+    class _V(cst.CSTVisitor):
+        def visit_Attribute(self, n: cst.Attribute) -> bool:
+            n.value.visit(self)
+            return False
+
+        def visit_Name(self, n: cst.Name) -> None:
+            if n.value in names:
+                found.add(n.value)
+
+    node.visit(_V())
+    return found
+
+
+def _params_defaults(params: cst.Parameters) -> list[cst.BaseExpression]:
+    return [p.default for p in (*params.posonly_params, *params.params, *params.kwonly_params)
+            if p.default is not None]
+
+
+def _header_parts(node: cst.CSTNode) -> list[cst.CSTNode]:
+    """The parts of a compound statement that run when the statement is reached,
+    outside its body: an `if`/`elif` or `while` test, a `for` iterable, the `with`
+    items, the `except` types, a `match` subject, and a `def`/`class`'s
+    decorators, default values and bases (evaluated when it is defined). A sink
+    or a use there is guarded by wrapping the whole statement (#57 review, point 6);
+    statements in a body are guarded one by one, as before. Empty for anything
+    else."""
+    if isinstance(node, cst.If):
+        parts: list[cst.CSTNode] = []
+        cur: object = node
+        while isinstance(cur, cst.If):          # the elif chain is one statement
+            parts.append(cur.test)
+            cur = cur.orelse
+        return parts
+    if isinstance(node, cst.While):
+        return [node.test]
+    if isinstance(node, cst.For):
+        return [node.iter]
+    if isinstance(node, cst.With):
+        return [i.item for i in node.items]
+    if isinstance(node, (cst.Try, cst.TryStar)):
+        return [h.type for h in node.handlers if h.type is not None]
+    if isinstance(node, cst.Match):
+        return [node.subject]
+    if isinstance(node, cst.FunctionDef):
+        return [d.decorator for d in node.decorators] + _params_defaults(node.params)
+    if isinstance(node, cst.ClassDef):
+        return ([d.decorator for d in node.decorators]
+                + [a.value for a in (*node.bases, *node.keywords)])
+    return []
+
+
+class _EnclosingStatementGuard(cst.CSTTransformer):
+    """The statement-level guard shared by the dead guard and CNP: a one-line
+    statement holding a site is wrapped (`leave_SimpleStatementLine`, in each
+    subclass), and so is a compound statement whose header holds one
+    (`_header_parts`). Subclasses say what a site is (`_is_site`) and how to wrap
+    (`_wrap`); `guards` counts the wrapped statements, `module_level` those outside
+    any function, which run at startup."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.guards = 0
+        self.module_level = 0
+        self._depth = 0                 # enclosing functions
+        self._elifs: set[int] = set()
+
+    def _is_site(self, node: cst.CSTNode) -> bool:
+        raise NotImplementedError
+
+    def _wrap(self, stmt: cst.BaseStatement) -> cst.BaseStatement:
+        raise NotImplementedError
+
+    def _guard_compound(self, original: cst.CSTNode, updated: cst.BaseStatement) -> cst.BaseStatement:
+        if not any(self._is_site(p) for p in _header_parts(original)):
+            return updated
+        self.guards += 1
+        if self._depth == 0:
+            self.module_level += 1
+        return self._wrap(updated)
+
+    def visit_If(self, node: cst.If) -> bool:
+        if isinstance(node.orelse, cst.If):
+            self._elifs.add(id(node.orelse))
+        return True
+
+    def leave_If(self, original_node, updated_node):
+        if id(original_node) in self._elifs:     # an elif: guarded with its whole `if`
+            return updated_node
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_While(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_For(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_With(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_Try(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_TryStar(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_Match(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_ClassDef(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
+        self._depth += 1
+        return True
+
+    def leave_FunctionDef(self, original_node, updated_node):
+        self._depth -= 1                # its decorators and defaults run in the enclosing scope
+        return self._guard_compound(original_node, updated_node)
+
+
+class _Unguarded(cst.CSTVisitor):
+    """Counts the sites (`is_site(node)`, a Call or a Name) that are not inside the
+    body of a guard (`is_guard(if_node)`): the check that no site was left out,
+    run on the mutant (#57 review, point 6). `skip(node)` prunes a subtree (CNP's
+    own import guards); attribute names (`x.Prompt`) are not sites."""
+
+    def __init__(self, is_site: Callable[[cst.CSTNode], bool], is_guard: Callable[[cst.If], bool],
+                 skip: Callable[[cst.CSTNode], bool] = lambda n: False) -> None:
+        super().__init__()
+        self.is_site, self.is_guard, self.skip = is_site, is_guard, skip
+        self.depth = 0
+        self.sites = 0
+        self.unguarded = 0
+        self._in_test = 0
+
+    def on_visit(self, node: cst.CSTNode) -> bool:
+        if self.skip(node):
+            return False
+        if isinstance(node, (cst.Call, cst.Name)) and not self._in_test and self.is_site(node):
+            self.sites += 1
+            if self.depth == 0:
+                self.unguarded += 1
+        return super().on_visit(node)
+
+    def visit_Attribute(self, node: cst.Attribute) -> bool:
+        node.value.visit(self)
+        return False
+
+    def visit_If_test(self, node: cst.If) -> None:
+        if self.is_guard(node):
+            self._in_test += 1
+
+    def leave_If_test(self, node: cst.If) -> None:
+        if self.is_guard(node):
+            self._in_test -= 1
+
+    def visit_If_body(self, node: cst.If) -> None:
+        if self.is_guard(node):
+            self.depth += 1
+
+    def leave_If_body(self, node: cst.If) -> None:
+        if self.is_guard(node):
+            self.depth -= 1
+
+
+class _GuardLocationWithFalse(_EnclosingStatementGuard):
     """Wrap every statement containing a location call inside `if False:`.
 
     Postcondition for vulnerable_code_not_in_execute_path: every call to the
@@ -435,17 +604,17 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
         self.location = location
         self.alias_to_module = alias_to_module or {}
         self.var_to_class = var_to_class or {}
-        self.guards_inserted = 0
-        self.module_level = 0
-        self._depth = 0                 # enclosing functions
 
-    def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
-        self._depth += 1
-        return True
+    @property
+    def guards_inserted(self) -> int:
+        return self.guards
 
-    def leave_FunctionDef(self, original_node, updated_node):
-        self._depth -= 1
-        return updated_node
+    def _is_site(self, node: cst.CSTNode) -> bool:
+        return self._contains_location(node)
+
+    def _wrap(self, stmt: cst.BaseStatement) -> cst.BaseStatement:
+        return cst.If(test=cst.Name("False"), body=cst.IndentedBlock(body=[stmt]),
+                      orelse=_feature_off_else())
 
     def _contains_location(self, node: cst.CSTNode) -> bool:
         # Walk the subtree looking for a Call whose func matches the location.
@@ -471,14 +640,10 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
     ) -> cst.BaseStatement:
         if not self._contains_location(updated_node):
             return updated_node
-        self.guards_inserted += 1
+        self.guards += 1
         if self._depth == 0:
             self.module_level += 1
-        return cst.If(
-            test=cst.Name("False"),
-            body=cst.IndentedBlock(body=[updated_node]),
-            orelse=_feature_off_else(),
-        )
+        return self._wrap(updated_node)
 
 
 def _feature_off_else() -> cst.Else:
@@ -496,6 +661,15 @@ def _apply_dead_guard(source: str, location: VulnLocation) -> tuple[str, int]:
             f"vulnerable_code_not_in_execute_path inapplicable: {t.module_level} "
             f"`{location.fq_call}` call(s) at module level run at startup, where the "
             f"feature-off raise would stop the app")
+    alias_map, var_map = _receiver_maps(new_tree)
+    left = _Unguarded(
+        lambda n: isinstance(n, cst.Call) and _matches_location(n.func, location, alias_map, var_map),
+        lambda n: isinstance(n.test, cst.Name) and n.test.value == "False")
+    new_tree.visit(left)
+    if left.unguarded:
+        raise ValueError(
+            f"vulnerable_code_not_in_execute_path inapplicable: {left.unguarded} of "
+            f"{left.sites} `{location.fq_call}` call(s) could not be guarded")
     return new_tree.code, t.guards_inserted
 
 
@@ -967,8 +1141,11 @@ class _GuardOptionalImport(cst.CSTTransformer):
         )
 
 
-class _GuardCallsOnAbsence(cst.CSTTransformer):
-    """Wrap each statement holding a location call in `if <name> is not None:`."""
+class _GuardCallsOnAbsence(_EnclosingStatementGuard):
+    """Wrap each statement holding a location call in `if <name> is not None:`.
+    With `raise_on_absence` (uninstall_from_image) also each statement using a
+    name the guarded imports bind, and a compound statement whose header holds
+    either (`_EnclosingStatementGuard`)."""
 
     def __init__(self, location: VulnLocation, names: list[str],
                  alias_to_module: dict[str, str] | None = None,
@@ -985,17 +1162,18 @@ class _GuardCallsOnAbsence(cst.CSTTransformer):
         self.raise_on_absence = raise_on_absence
         self.alias_to_module = alias_to_module or {}
         self.var_to_class = var_to_class or {}
-        self.guards = 0
-        self.module_level = 0
-        self._depth = 0                 # enclosing functions
 
-    def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
-        self._depth += 1
-        return True
+    def _guard_test(self) -> cst.BaseExpression:
+        return cst.Comparison(left=cst.Name(self.names[0]), comparisons=[
+            cst.ComparisonTarget(operator=cst.IsNot(), comparator=cst.Name("None"))])
 
-    def leave_FunctionDef(self, original_node, updated_node):
-        self._depth -= 1
-        return updated_node
+    def _is_site(self, node: cst.CSTNode) -> bool:
+        return self.raise_on_absence and bool(self.names) and (
+            self._contains_location(node) or bool(_reads_names(node, set(self.names))))
+
+    def _wrap(self, stmt: cst.BaseStatement) -> cst.BaseStatement:
+        return cst.If(test=self._guard_test(), body=cst.IndentedBlock(body=[stmt]),
+                      orelse=_feature_off_else())
 
     def _contains_location(self, node: cst.CSTNode) -> bool:
         found = [False]
@@ -1022,19 +1200,7 @@ class _GuardCallsOnAbsence(cst.CSTTransformer):
                     and all(isinstance(t.target, cst.Name) and t.target.value in names
                             for t in small.targets)):
                 return False
-        found = [False]
-
-        class _V(cst.CSTVisitor):
-            def visit_Attribute(self, node: cst.Attribute) -> bool:
-                node.value.visit(self)          # `x.Prompt` is not a use of Prompt
-                return False
-
-            def visit_Name(self, node: cst.Name) -> None:
-                if node.value in names:
-                    found[0] = True
-
-        stmt.visit(_V())
-        return found[0]
+        return bool(_reads_names(stmt, names))
 
     def leave_SimpleStatementLine(self, original_node, updated_node):
         if not self.names:
@@ -1049,11 +1215,7 @@ class _GuardCallsOnAbsence(cst.CSTTransformer):
         self.guards += 1
         if self._depth == 0:
             self.module_level += 1
-        test: cst.BaseExpression = cst.Comparison(
-            left=cst.Name(self.names[0]),
-            comparisons=[cst.ComparisonTarget(
-                operator=cst.IsNot(), comparator=cst.Name("None"))],
-        )
+        test = self._guard_test()
         # If the guarded statement BINDS names (`rendered = Prompt(t).text()`),
         # bind them to None on the absent path too. Without the else-branch the
         # wrapper raises UnboundLocalError at the later `return rendered` -- which
@@ -1186,6 +1348,21 @@ def _apply_uninstall_from_image(source: str, location: VulnLocation,
             f"component_not_present inapplicable: {calls.module_level} statement(s) at module "
             f"level call `{location.fq_call}` or use `{package}` and run at startup, where the "
             f"feature-off raise would stop the app")
+    names = set(guard.bound)
+    alias_map, var_map = _receiver_maps(tree)
+    left = _Unguarded(
+        lambda n: ((isinstance(n, cst.Call)
+                    and _matches_location(n.func, location, alias_map, var_map))
+                   or (isinstance(n, cst.Name) and n.value in names)),
+        lambda n: (isinstance(n.test, cst.Comparison) and isinstance(n.test.left, cst.Name)
+                   and n.test.left.value in names),
+        skip=lambda n: isinstance(n, cst.Try) and any(
+            isinstance(h.type, cst.Name) and h.type.value == "ImportError" for h in n.handlers))
+    tree.visit(left)
+    if left.unguarded:
+        raise ValueError(
+            f"component_not_present inapplicable: {left.unguarded} of {left.sites} call(s) of "
+            f"`{location.fq_call}` or use(s) of `{package}` could not be guarded")
     return tree.code, calls.guards
 
 

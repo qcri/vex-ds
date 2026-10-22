@@ -588,3 +588,23 @@ def test_uninstall_from_image_refuses_a_manifest_that_does_not_declare_l(tmp_pat
         apply_mutation(BANKS_WRAPPER, spec, seed, manifest=drop_from_manifest(MANIFEST, "banks"))
     with pytest.raises(ValueError, match="does not declare"):
         apply_mutation(BANKS_WRAPPER, spec, seed)        # no manifest at all
+
+
+def test_uninstall_from_image_guards_a_header_use_with_its_whole_statement():
+    """`except yaml.YAMLError:` and `for x in Prompt(...)` use the absent library in
+    a header: the whole statement is guarded (#57 review, point 6)."""
+    from vexds.verify.feature_off import MESSAGE
+    app = ("import yaml\n\ndef h(body):\n    try:\n        data = yaml.load(body)\n"
+           "    except yaml.YAMLError:\n        data = None\n    return data\n")
+    src, n = _apply_uninstall_from_image(app, _loc("yaml.load", "yaml"))
+    assert n == 2                       # the load line, then the whole try
+    ns: dict = {}
+    exec(compile(src.replace("import yaml\n", "import no_such_module_xyz\n", 1), "<cnp>", "exec"), ns)
+    with pytest.raises(NotImplementedError, match=MESSAGE):
+        ns["h"]("a: 1")
+
+
+def test_uninstall_from_image_refuses_a_class_base_from_the_package():
+    app = "import yaml\n\nclass Conf(yaml.YAMLObject):\n    pass\n\ndef h(b):\n    return yaml.load(b)\n"
+    with pytest.raises(ValueError, match="at module level"):
+        _apply_uninstall_from_image(app, _loc("yaml.load", "yaml"))
