@@ -49,6 +49,7 @@ from vexds.verify.spec import (
     _call_matches,
     _fluent_constructor,
     _receiver_maps,
+    _carries_taint,
     _names_in,
     _tainted_names,
     _purl_project,
@@ -611,12 +612,14 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         positional = [a for a in updated_node.args if a.keyword is None]
 
         def _is_taint_shaped_kwarg_value(value: cst.BaseExpression) -> bool:
-            # A bare variable that carries data derived from the wrapper's
-            # untrusted input (`content_template=user_input`). Gated on the
-            # precomputed taint set so a benign non-literal kwarg -- a config var
-            # like ply's `outputdir=tables_dir` (a tempfile.mkdtemp() path) or an
-            # attribute like `Loader=yaml.Loader` -- is NEVER nulled.
-            return isinstance(value, cst.Name) and value.value in self.tainted_names
+            # A value that reads data derived from the wrapper's untrusted input,
+            # anywhere inside it: `content_template=user_input`, `stream=req.data`,
+            # `tool_args={"message": body}` (utcp-cli). Gated on the precomputed
+            # taint set (V_spec's own rule, `_carries_taint`) so a benign
+            # non-literal kwarg -- a config var like ply's `outputdir=tables_dir`
+            # (a tempfile.mkdtemp() path) or an attribute like
+            # `Loader=yaml.Loader` -- is NEVER nulled.
+            return _carries_taint(value, self.tainted_names)
         new_args: list[cst.Arg] = []
         for arg in updated_node.args:
             if arg.keyword is None:
@@ -630,14 +633,14 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
                 new_args.append(arg.with_changes(value=self._value(
                     sink_quals, None, arg.keyword.value, constant)))
             elif _is_taint_shaped_kwarg_value(arg.value):
-                # Keyword-passed taint: the attacker value commonly rides a keyword
-                # as a bare local variable (`template_text=raw_input`,
-                # `content_template=user_input`). Constant-ify those too, mirroring
-                # the positional branch -- else the mutant leaves the taint in place
-                # and stays affected (review C-MED). Attribute/Call/literal values
-                # (`Loader=yaml.Loader`, `role="user"`, `timeout=30`) are benign
-                # config, NOT a bare variable, so they are kept untouched and a
-                # legitimately non-tainted kwarg is never broken.
+                # Keyword-passed taint: the attacker value rides a keyword, as a
+                # bare local (`template_text=raw_input`), an attribute or call on
+                # the request (`stream=req.data`), or inside a container
+                # (`tool_args={"message": body}`). Constant-ify those too,
+                # mirroring the positional branch -- else the mutant leaves the
+                # taint in place and stays affected (review C-MED, #57 review 4).
+                # Values that read no tainted name (`Loader=yaml.Loader`,
+                # `role="user"`, `timeout=30`) are config and kept untouched.
                 new_args.append(arg.with_changes(value=self._value(
                     sink_quals, None, arg.keyword.value, constant)))
             else:
@@ -658,8 +661,10 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
             new_func = updated_node.func.with_changes(
                 value=ctor.with_changes(args=ctor_args)
             )
-        self.replacements += 1
-        return updated_node.with_changes(func=new_func, args=new_args)
+        new_node = updated_node.with_changes(func=new_func, args=new_args)
+        if not new_node.deep_equals(updated_node):  # a call left as it was is not mutated
+            self.replacements += 1
+        return new_node
 
 
 def _apply_constant_arg(source: str, location: VulnLocation,
@@ -671,6 +676,13 @@ def _apply_constant_arg(source: str, location: VulnLocation,
         sink_calls=ctx.sink_calls if ctx is not None else None,
         sink_files=ctx.sink_files if ctx is not None else None)
     new_tree = tree.visit(t)
+    if new_tree.code == source:
+        # Every location call kept its arguments (a taint shape the transformer
+        # does not reach, or a parent that already passes constants): the mutant
+        # would be its parent under another label (#57 review, point 4).
+        raise ValueError(
+            f"vulnerable_code_cannot_be_controlled_by_adversary inapplicable: no argument of "
+            f"{location.fq_call} changed, so the mutant would be identical to its parent")
     if ctx is not None:
         ctx.benign_values.extend(t.benign_values)
         ctx.shipped.update(t.shipped)

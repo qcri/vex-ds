@@ -309,32 +309,54 @@ def _arg_value_is_constant(v: cst.BaseExpression) -> bool:
     """True iff `v` is a literal constant.
 
     Literals accepted: SimpleString (bytes come through as SimpleString with a
-    leading 'b'), Integer, Float, Imaginary, Name 'True'/'False'/'None'.
-    F-strings are conservatively rejected (they may interpolate taint).
+    leading 'b'), Integer, Float, Imaginary, Name 'True'/'False'/'None', a
+    negative number, adjacent strings, and a dict / list / tuple / set whose items
+    are all constants (a harmless value recorded as `{'sample_transforms': b'..'}`,
+    monai). F-strings and unpacking (`*x`, `**x`) are rejected (they may carry taint).
     """
     if isinstance(v, (cst.SimpleString, cst.Integer, cst.Float, cst.Imaginary)):
         return True
     if isinstance(v, cst.Name) and v.value in ("True", "False", "None"):
         return True
+    if isinstance(v, cst.UnaryOperation) and isinstance(v.operator, cst.Minus):
+        return isinstance(v.expression, (cst.Integer, cst.Float, cst.Imaginary))
+    if isinstance(v, cst.ConcatenatedString):
+        return _arg_value_is_constant(v.left) and _arg_value_is_constant(v.right)
+    if isinstance(v, cst.Dict):
+        return all(isinstance(e, cst.DictElement) and _arg_value_is_constant(e.key)
+                   and _arg_value_is_constant(e.value) for e in v.elements)
+    if isinstance(v, (cst.List, cst.Tuple, cst.Set)):
+        return all(isinstance(e, cst.Element) and _arg_value_is_constant(e.value)
+                   for e in v.elements)
     return False
 
 
-def _call_args_all_constant(call: cst.Call, gate_kwarg: str | None = None) -> bool:
+def _carries_taint(value: cst.BaseExpression, tainted: set[str]) -> bool:
+    """The value reads a tainted name anywhere inside it (`body`, `req.data`,
+    `{"message": body}`), `self` / `cls` aside: a parameter, but the object, not
+    the request. Shared by the VCCA mutation and its V_spec check."""
+    return bool((_names_in(value) - {"self", "cls"}) & tainted)
+
+
+def _call_args_all_constant(call: cst.Call, gate_kwarg: str | None = None,
+                            tainted: set[str] | None = None) -> bool:
     """True iff the location call takes only constant-literal adversary inputs.
 
-    Checks the sink call's own POSITIONAL args (keyword args on the sink call are
-    treated as config, not taint, matching the original behaviour), AND -- when
-    the sink is a fluent instance call `Head(...).method()` -- the CONSTRUCTOR's
-    positional AND keyword arg values, because that is where the adversary input
-    actually enters for such sinks. For a keyword-gated sink, the declared
-    `gate_kwarg` value (e.g. `picklefile=`) also carries taint and must be
-    constant.
+    Checks the sink call's own POSITIONAL args, AND its keyword args whose value
+    carries taint (`tool_args={"message": body}`, `stream=req.data`; other keyword
+    args are config: `Loader=yaml.Loader`, `timeout=30`), AND -- when the sink is
+    a fluent instance call `Head(...).method()` -- the CONSTRUCTOR's positional
+    AND keyword arg values, because that is where the adversary input actually
+    enters for such sinks. For a keyword-gated sink, the declared `gate_kwarg`
+    value (e.g. `picklefile=`) also carries taint and must be constant.
     """
     for arg in call.args:
         if arg.keyword is not None:
-            if gate_kwarg and isinstance(arg.keyword, cst.Name) and arg.keyword.value == gate_kwarg:
-                if not _arg_value_is_constant(arg.value):
-                    return False
+            gated = (gate_kwarg and isinstance(arg.keyword, cst.Name)
+                     and arg.keyword.value == gate_kwarg)
+            if (gated or _carries_taint(arg.value, tainted or set())) \
+                    and not _arg_value_is_constant(arg.value):
+                return False
             continue  # other keyword args on the sink call are config, not taint
         if not _arg_value_is_constant(arg.value):
             return False
@@ -736,7 +758,8 @@ def v_spec(
                 detail=f"expected `{target}` present with constant arg; found 0 calls",
             )
         gate = _GATED_SINKS.get(target)
-        constant_only = [c for c in location_calls if _call_args_all_constant(c, gate)]
+        tainted = _tainted_names(tree)
+        constant_only = [c for c in location_calls if _call_args_all_constant(c, gate, tainted)]
         ok = len(constant_only) == found
         detail = (
             f"expected every `{target}` call to take only constant args"

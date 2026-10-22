@@ -59,6 +59,87 @@ def test_a_keyword_takes_the_value_recorded_under_its_name():
     assert "Prompt(text='Hi').text()" in out
 
 
+UTCP = VulnLocation(module="utcp_cli.cli_communication_protocol", symbol="call_tool",
+                    fq_call="CliCommunicationProtocol.call_tool")
+UTCP_APP = """import asyncio
+from utcp_cli.cli_communication_protocol import CliCommunicationProtocol
+
+def h(body):
+    template = make_template("echo UTCP_ARG_message_UTCP_END")
+    proto = CliCommunicationProtocol()
+    return asyncio.run(proto.call_tool(caller=None, tool_name="echo",
+                                       tool_args={"message": body}, tool_call_template=template))
+"""
+
+
+def _vcca_spec(src, fq_call):
+    from vexds.spec.models import VSpecSpec
+    from vexds.verify.spec import v_spec
+    return v_spec(src, VSpecSpec(affected_must_contain_call_to=fq_call),
+                  expect_present=False, justification=VCCA)
+
+
+def test_taint_inside_a_keyword_container_takes_the_recorded_value():
+    """`tool_args={"message": body}` carries the request inside a dict: it takes the
+    value the harmless run recorded under `tool_args`, and V_spec reads the same
+    keyword (utcp-cli with the #56 recipe, 2026-10-22)."""
+    calls = [{"qualname": "CliCommunicationProtocol.call_tool",
+              "args": [_arg("tool_args", "{'message': 'hello'}")]}]
+    out, n, _ = _mutate(UTCP_APP, UTCP, calls)
+    assert n == 1 and "tool_args={'message': 'hello'}" in out
+    assert "tool_call_template=template" in out and 'tool_name="echo"' in out   # config kept
+    assert _vcca_spec(out, UTCP.fq_call).ok
+    assert not _vcca_spec(UTCP_APP, UTCP.fq_call).ok           # the parent still passes taint
+
+
+@pytest.mark.parametrize("value", ["req.data", "req.get_data()", "body.decode('utf-8')"])
+def test_taint_read_through_an_attribute_or_call_is_replaced(value):
+    src = f"import yaml\ndef h(req, body):\n    return yaml.load(stream={value}, Loader=yaml.Loader)\n"
+    calls = [{"qualname": "load", "args": [_arg("stream", "'a: 1'")]}]
+    out, n, _ = _mutate(src, YAML, calls)
+    assert n == 1 and "yaml.load(stream='a: 1', Loader=yaml.Loader)" in out
+    assert _vcca_spec(out, "yaml.load").ok and not _vcca_spec(src, "yaml.load").ok
+
+
+def test_self_is_not_request_data():
+    src = ("import yaml\nclass A:\n    def h(self, body):\n"
+           "        return yaml.load(body, Loader=self.loader)\n")
+    calls = [{"qualname": "load", "args": [_arg("stream", "'a: 1'")]}]
+    out, _, _ = _mutate(src, YAML, calls)
+    assert "yaml.load('a: 1', Loader=self.loader)" in out
+    assert _vcca_spec(out, "yaml.load").ok
+
+
+def test_a_container_constant_passes_v_spec():
+    """monai's harmless value is a dict of bytes: a constant, so V_spec accepts it;
+    a dict that still holds a variable does not pass."""
+    loc = VulnLocation(module="monai.data.utils", symbol="pickle_operations",
+                       fq_call="utils.pickle_operations")
+    src = ("from monai.data import utils\ndef h(data):\n    return utils.pickle_operations("
+           "{'sample_transforms': data}, key='_transforms', is_encode=False)\n")
+    calls = [{"qualname": "pickle_operations",
+              "args": [_arg("data", "{'sample_transforms': b'\\x80\\x04N.'}")]}]
+    out, n, _ = _mutate(src, loc, calls)
+    assert n == 1 and "{'sample_transforms': b'\\x80\\x04N.'}" in out
+    assert _vcca_spec(out, loc.fq_call).ok and not _vcca_spec(src, loc.fq_call).ok
+    for const in ("[1, -2.5, 'a' 'b']", "(None, True)", "{b'k': (1,)}"):
+        assert _vcca_spec(f"from monai.data import utils\nutils.pickle_operations({const})\n",
+                          loc.fq_call).ok, const
+    for not_const in ("[x]", "{**x}", "(*x,)", "f'{x}'"):
+        assert not _vcca_spec(f"from monai.data import utils\nutils.pickle_operations({not_const})\n",
+                              loc.fq_call).ok, not_const
+
+
+def test_a_mutant_identical_to_its_parent_is_refused():
+    """`p = Prompt(body)` then `p.text()`: the sink call has no argument to replace
+    and is not a fluent call, so nothing changes; it is refused, not counted
+    (#57 review, point 4)."""
+    src = "from banks import Prompt\ndef h(body):\n    p = Prompt(body)\n    return p.text()\n"
+    calls = [{"qualname": "Prompt.__init__", "args": [_arg("text", "'Hi'")]}]
+    with pytest.raises(ValueError, match="identical to its parent"):
+        _mutate(src, BANKS, calls)
+
+
 @pytest.mark.parametrize("calls,why", [
     ([], "recorded no value"),
     ([{"qualname": "load", "args": [_arg("stream", "<_io.BytesIO object>", False)]}], "not a plain literal"),
