@@ -602,14 +602,21 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 return False
 
         def _sink_profile(frame, event, arg):
-            if event != "call" or _sink_busy[0] or len(_sink_calls) >= 3:
+            if event != "call" or _sink_busy[0]:
                 return
             code = frame.f_code
             qualname = getattr(code, "co_qualname", code.co_name)
             if qualname not in _SINK_QUALNAMES:
-                if not (_SINK_HEAD and code.co_name == _SINK_NAME and _is_head(frame)):
+                # Inherited: the method, or the constructor (banks' Prompt.__init__
+                # is BasePrompt.__init__), defined in a base class of Head.
+                if not (_SINK_HEAD and code.co_name in (_SINK_NAME, "__init__")
+                        and _is_head(frame)):
                     return
-                qualname = _SINK_HEAD + "." + _SINK_NAME
+                qualname = _SINK_HEAD + "." + code.co_name
+            # The first 3 calls of each name: a sink called on every request must not
+            # crowd out its constructor (banks recorded Prompt.text 3 times).
+            if sum(c["qualname"] == qualname for c in _sink_calls) >= 3:
+                return
             if not _is_library_file(code.co_filename, _SINK_PKG):
                 return
             _sink_busy[0] = True       # repr() below may call Python code

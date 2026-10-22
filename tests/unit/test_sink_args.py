@@ -37,6 +37,8 @@ def load(stream, Loader=None):
     return stream
 
 class BaseLabeler:
+    def __init__(self, cardinality=2):
+        self.cardinality = cardinality
     def load(self, destination):
         return destination
 
@@ -121,8 +123,18 @@ def test_an_inherited_method_is_recorded_under_the_seeds_class(tmp_path):
            "    BaseLabeler().load('other.pkl')\n    LabelModel().load('m.pkl')\nmain()\n")
     calls = _run(tmp_path, app, "load,LabelModel.load,load.__init__,LabelModel.__init__",
                  VEXDS_SINK_HEAD="LabelModel", VEXDS_SINK_NAME="load")["sink_calls"]
-    assert calls == [{"qualname": "LabelModel.load",
-                      "args": [{"name": "destination", "repr": "'m.pkl'", "literal": True}]}]
+    assert calls == [
+        {"qualname": "LabelModel.__init__", "args": [{"name": "cardinality", "repr": "2", "literal": True}]},
+        {"qualname": "LabelModel.load", "args": [{"name": "destination", "repr": "'m.pkl'", "literal": True}]}]
+
+
+def test_each_name_keeps_its_first_three_calls(tmp_path):
+    """A sink called on every request does not crowd out its constructor."""
+    app = ("from fakelib import Prompt\ndef main():\n    p = Prompt('a')\n"
+           "    for i in range(5):\n        p.text(i)\n    Prompt('b')\nmain()\n")
+    calls = _run(tmp_path, app, "text,Prompt.text,text.__init__,Prompt.__init__")["sink_calls"]
+    names = [c["qualname"] for c in calls]
+    assert names.count("Prompt.text") == 3 and names.count("Prompt.__init__") == 2
 
 
 def _probe(tmp_path, trace, ran=True):
