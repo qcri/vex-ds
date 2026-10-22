@@ -232,6 +232,41 @@ def test_the_library_is_archived_and_read_back(tmp_path):
     assert progstore.read_library(tmp_path / "none") is None
 
 
+def test_a_library_file_that_changed_since_the_build_is_refused(tmp_path):
+    progstore.write_library(tmp_path, {"lib/proto.py": "x = 1\n"}, _record(), "/site")
+    assert "sha256" in json.loads((tmp_path / progstore.LIBRARY_FILE).read_text())
+    (tmp_path / progstore.LIBRARY_DIR / "lib/proto.py").write_text("x = 2\n")
+    with pytest.raises(ValueError, match="recorded hash"):
+        progstore.read_library(tmp_path)
+
+
+def test_replay_installs_the_library_where_its_own_image_has_it(tmp_path):
+    """Not at the build image's site-packages path: wherever the package is found
+    in the replay image (#57 review, 7d); a tampered file stops the build."""
+    import hashlib
+    import subprocess
+    import sys
+    site = tmp_path / "other-site"
+    (site / "lib").mkdir(parents=True)
+    (site / "lib/__init__.py").write_text("")
+    (site / "lib/proto.py").write_text("x = 1\n")
+    lib = tmp_path / "_vcnp_lib"
+    lib.mkdir()
+    (lib / "0.py").write_text("x = 'dummy'\n")
+    (lib / "install.py").write_text(progstore._VCNP_INSTALL)
+
+    def install(digest):
+        (lib / "files.json").write_text(json.dumps([["lib/proto.py", digest]]))
+        return subprocess.run([sys.executable, str(lib / "install.py")], capture_output=True,
+                              text=True, env={"PYTHONPATH": str(site), "PATH": "/usr/bin:/bin"})
+
+    assert install("0" * 64).returncode != 0
+    assert (site / "lib/proto.py").read_text() == "x = 1\n"
+    good = hashlib.sha256((lib / "0.py").read_bytes()).hexdigest()
+    assert install(good).returncode == 0
+    assert (site / "lib/proto.py").read_text() == "x = 'dummy'\n"
+
+
 def test_the_harness_carries_the_record_only_for_vcnp():
     with_rec = progstore.build_harness_spec(SEED, expect_affected=False,
                                             justification=VexJustification.vulnerable_code_not_present,

@@ -397,28 +397,61 @@ LIBRARY_DIR = "library"
 LIBRARY_FILE = "library.json"
 
 
+def _sha256(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def write_library(program_dir: Path, files: dict[str, str], vcnp: dict | None, site: str) -> None:
-    """Archive a VCNP program's rewritten library files and its record."""
+    """Archive a VCNP program's rewritten library files and its record, with each
+    file's hash (`sha256`), checked when it is read back (#57 review, 7d). `site`
+    is where the build image had the library, kept as a record: replay finds the
+    library in its own image (`_VCNP_INSTALL`)."""
     root = Path(program_dir) / LIBRARY_DIR
     if root.exists():
         shutil.rmtree(root)
     for rel, text in files.items():
         dst = root / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(text)
+        dst.write_text(text, encoding="utf-8")
     (Path(program_dir) / LIBRARY_FILE).write_text(json.dumps(
-        {"vcnp": vcnp, "site": site, "files": sorted(files)}, indent=2))
+        {"vcnp": vcnp, "site": site, "files": sorted(files),
+         "sha256": {rel: _sha256(text) for rel, text in sorted(files.items())}}, indent=2))
 
 
 def read_library(program_dir: Path) -> tuple[dict[str, str], dict | None, str] | None:
-    """(files, vcnp record, site-packages) of a VCNP program, or None."""
+    """(files, vcnp record, site-packages) of a VCNP program, or None. Raises
+    ValueError when a file no longer matches its recorded hash."""
     meta = Path(program_dir) / LIBRARY_FILE
     if not meta.is_file():
         return None
     info = json.loads(meta.read_text())
     root = Path(program_dir) / LIBRARY_DIR
-    return ({rel: (root / rel).read_text() for rel in info.get("files", [])},
-            info.get("vcnp"), info.get("site", ""))
+    files = {rel: (root / rel).read_text(encoding="utf-8") for rel in info.get("files", [])}
+    for rel, digest in (info.get("sha256") or {}).items():
+        if _sha256(files.get(rel, "")) != digest:
+            raise ValueError(f"{meta}: {rel} does not match its recorded hash")
+    return files, info.get("vcnp"), info.get("site", "")
+
+
+#: Replay's install step for a VCNP program's library files: each goes where the
+#: replay image has that package installed (found by import machinery, not the
+#: build image's site-packages path), after its hash is checked (#57 review, 7d).
+_VCNP_INSTALL = r"""
+import hashlib, importlib.util, json, pathlib, shutil, sys
+here = pathlib.Path(__file__).parent
+for i, (rel, digest) in enumerate(json.loads((here / "files.json").read_text())):
+    src = here / f"{i}.py"
+    if hashlib.sha256(src.read_bytes()).hexdigest() != digest:
+        sys.exit(f"{rel}: does not match its recorded hash")
+    top = rel.split("/")[0].removesuffix(".py")
+    spec = importlib.util.find_spec(top)
+    if spec is None:
+        sys.exit(f"{top} is not installed in this image")
+    locations = list(spec.submodule_search_locations or [])
+    site = pathlib.Path(locations[0]).parent if locations else pathlib.Path(spec.origin).parent
+    shutil.copyfile(src, site / rel)
+"""
 
 
 def write_rejected(
@@ -547,12 +580,18 @@ def assemble_context(
         dockerfile = _direct_dockerfile(harness["runtime"], uninstall)
     if library:
         # A VCNP program replays with its rewritten library files over the
-        # installed ones, as it was verified (sandbox/docker.py ensure_patched_image).
-        files, _vcnp, site = library
-        copies = []
-        for i, (rel, text) in enumerate(sorted(files.items())):
-            (dest / f"_vcnp_lib_{i}.py").write_text(text)
-            copies.append(f"COPY _vcnp_lib_{i}.py {site.rstrip('/')}/{rel}\n")
-        dockerfile = dockerfile.replace("COPY . .\n", "".join(copies) + "COPY . .\n", 1)
+        # installed ones, as it was verified (sandbox/docker.py ensure_patched_image),
+        # wherever this image installed the library (`_VCNP_INSTALL`).
+        files, _vcnp, _site = library
+        lib = dest / "_vcnp_lib"
+        lib.mkdir(exist_ok=True)
+        order = sorted(files.items())
+        for i, (_rel, text) in enumerate(order):
+            (lib / f"{i}.py").write_text(text, encoding="utf-8")
+        (lib / "files.json").write_text(json.dumps([[rel, _sha256(text)] for rel, text in order]))
+        (lib / "install.py").write_text(_VCNP_INSTALL)
+        dockerfile = dockerfile.replace(
+            "COPY . .\n", "COPY _vcnp_lib /tmp/_vcnp_lib\n"
+            "RUN python /tmp/_vcnp_lib/install.py && rm -rf /tmp/_vcnp_lib\n" "COPY . .\n", 1)
     (dest / "Dockerfile").write_text(dockerfile)
     return dest
