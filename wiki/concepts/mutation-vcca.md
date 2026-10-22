@@ -3,7 +3,7 @@ title: VCCA mutation (vulnerable_code_cannot_be_controlled_by_adversary): a beni
 type: concept
 status: draft
 sources: [../../src/vexds/build/mutate.py, ../../handoff/2026-10-12-mutation-transforms.md]
-updated: 2026-10-14
+updated: 2026-10-22
 updated_by: claude
 ---
 
@@ -61,6 +61,18 @@ library; the seed has to say.
 All 10 in principle: a literal for pyyaml, banks, giskard-agents, ai-prompter, pyjwt, terminal-controller,
 utcp-cli; a shipped file for ply, monai, snorkel. pyjwt's constant URL needs a JWKS server inside the
 sandbox (`--network none`).
+
+## Fixed after Cathrine's #57 review (2026-10-22)
+- **Taint anywhere in a keyword value** is replaced with the value the harmless run recorded for that
+  keyword: `tool_args={"message": body}` (utcp-cli), `stream=req.data`, `stream=req.get_data()`.
+  Before, only a bare tainted name was; the call was still counted, and the mutant was its parent.
+  `self`/`cls` are not request data. Keywords that read no tainted name stay (config).
+- **A mutant identical to its parent is refused** (a call counts only when an argument changed).
+- **V_spec reads the same keywords** (`_carries_taint`, shared with the mutation) and accepts a dict,
+  list, tuple or set of constants: monai's harmless value is `{'sample_transforms': b'...'}`.
+- A request that reaches the sink through `*args` / `**kwargs` is refused (no single recorded
+  parameter); only a value under a filesystem root (`/tmp/...`, `/var/...`) counts as a file path,
+  so `/status` stays a string.
 
 ## To do
 - [x] **Built 2026-10-14 (D5): the probe `benign_sink_args`.** In the benign run the coverage runner's

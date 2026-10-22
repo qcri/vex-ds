@@ -3,7 +3,7 @@ title: CNP mutation (component_not_present): declared, but not installed
 type: concept
 status: draft
 sources: [../../src/vexds/build/mutate.py, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/banks-cve-2026-44209/synth/code/app.py]
-updated: 2026-10-12
+updated: 2026-10-22
 updated_by: claude
 ---
 
@@ -79,6 +79,16 @@ around P's import of M, not around a call to L.
   V_spec now requires the manifest to STILL declare the library.
 - Tests: unit (`test_imae_cnp_mutations.py`, `test_fixed_run.py`, `test_benign_run.py`) and a Docker
   test on PyYAML (`test_a_cnp_mutant_is_admitted_in_an_image_without_the_library`).
+
+## Fixed after Cathrine's #57 review (2026-10-22)
+- **Every import from the uninstalled package is guarded**, not only the sink's module: the image
+  uninstalls the whole top-level package, so `from utcp_cli.cli_call_template import ...` (utcp-cli
+  with the #56 recipe) made the mutant fail at startup. Imports of other packages (`utcp`) are kept.
+- **A use in a compound statement's header** (`except yaml.YAMLError:`, `for x in Prompt(...)`,
+  an `if` test, a `with` item) guards the whole statement; at module level, or in a decorator,
+  default or class base that runs at startup, the mutation is refused.
+- **No use left outside a guard:** a check on the mutant refuses it when any call of the sink or
+  use of the package is still unguarded.
 
 ## To do
 - [ ] Transitive variant: today the guard goes into the wrapper M (`apply_mutation_transitive`), around

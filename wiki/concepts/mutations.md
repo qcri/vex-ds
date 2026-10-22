@@ -3,7 +3,7 @@ title: Mutations: how a not_affected sample is made for each VEX justification
 type: concept
 status: draft
 sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/]
-updated: 2026-10-14
+updated: 2026-10-22
 updated_by: claude
 ---
 
@@ -14,14 +14,17 @@ page: [[mutation-cnp]], [[mutation-vcnp]], [[mutation-vcniep]], [[mutation-vcca]
 The meaning of each justification is Cathrine's definitions page,
 [[2026-10-11-justification-definitions]] (on `claude/mutation-profiles`), agreed on issue #16.
 
-## Current state (2026-10-14 evening)
+## Current state (2026-10-22, PR #57 after Cathrine's review)
 | Mutation | Status | Page |
 |---|---|---|
-| CNP | **Built**: uninstalled from the mutant's image (separate env for our tools), manifest kept, guarded import; the absent path raises the feature-off error (2026-10-21, was `_UNSET`); evidence `component_absent` + `feature_off_*` | [[mutation-cnp]] |
-| VCNP | **Built (2026-10-22, PR #57):** fq_call's def in the installed library becomes a renamed dummy (`<name>_v2`) whose body is the feature-off raise; the app calls the new name; version and manifest unchanged; V_spec checks the library, then the app; decided by `feature_off_*` (Jawed 2026-10-21). Direct seeds only for now | [[mutation-vcnp]] |
-| VCNIEP | Dead guard **built**; its `else:` raises the feature-off error, checked by where it was raised (2026-10-21, [[2026-10-21-feature-off-expected-error]]). Dead function deferred | [[mutation-vcniep]] |
-| VCCA | **Built**: the constant is the value the parent's harmless request delivered to the sink (probe `benign_sink_args`), and the sink must still run. File-path sinks (D6) not built | [[mutation-vcca]] |
+| CNP | **Built**: uninstalled from the mutant's image (separate env for our tools), manifest kept, every import from the uninstalled package guarded (`utcp_cli.*`, not only the sink's module) and every statement using it, a whole compound statement when its header uses it; the absent path raises the feature-off error (2026-10-21, was `_UNSET`); evidence `component_absent` + `feature_off_*` | [[mutation-cnp]] |
+| VCNP | **Built (2026-10-22, PR #57):** fq_call's def in the installed library becomes a renamed dummy (`<name>_v2`) whose body is the feature-off raise; the app calls the new name; version and manifest unchanged; V_spec checks the library, then the app; decided by `feature_off_*` (Jawed 2026-10-21). Direct seeds only for now. Open with Cathrine (#57 review, points 2 and 3): fq_call is not the vulnerable code on the "door" seeds; the `_v2` name | [[mutation-vcnp]] |
+| VCNIEP | Dead guard **built**; its `else:` raises the feature-off error, checked by where it was raised (2026-10-21, [[2026-10-21-feature-off-expected-error]]); a sink in a compound statement's header guards the whole statement, and a site left outside a guard refuses the mutant (2026-10-22). Dead function deferred | [[mutation-vcniep]] |
+| VCCA | **Built**: the constant is the value the parent's harmless request delivered to the sink (probe `benign_sink_args`), and the sink must still run; file-path sinks get the harmless run's file shipped with the app (D6). Since 2026-10-22: taint anywhere in a keyword value is replaced, a dict/list/tuple of constants passes V_spec, and a mutant identical to its parent is refused | [[mutation-vcca]] |
 | IMAE | **Open on #16**: a one-value allowlist overlaps VCCA. Nothing built | [[mutation-imae]] |
+
+Deferred (Jawed, 2026-10-22): the `paper10` transitive seeds still use the old sinks (monai on
+`algo_from_pickle`, another GHSA; pyyaml on `yaml.load`); they are updated with the transitive work.
 
 Open on #16, for Mohannad: what IMAE's check is. VCNP is decided by Jawed, as a test: the dummy
 function (2026-10-18), with the options not chosen kept on [[mutation-vcnp]]; the two VCNP questions

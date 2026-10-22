@@ -3,7 +3,7 @@ title: Feature-off mutations raise a deliberate error; the verifier accepts it o
 type: decision
 status: stable
 sources: [../sources/2026-10-21-vcnp-target-test.md, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/dyn.py]
-updated: 2026-10-21
+updated: 2026-10-22
 updated_by: claude
 ---
 
@@ -50,8 +50,14 @@ raise NotImplementedError("feature disabled")
 |---|---|---|
 | PoC run | effect happened? | no |
 | PoC run | did the raise line run? (coverage) | yes: the attack reached the point where the feature is off |
+| PoC run | was any uncaught crash raised somewhere other than the raise line? | no (since 2026-10-22, Jawed: the same rule as the harmless run) |
 | harmless run | did the raise line run? (coverage) | yes |
 | harmless run | was any uncaught crash raised somewhere other than the raise line? | no |
+
+- **Unmeasured rejects (2026-10-22, #57 review, point 5).** For these three mutations a harmless run
+  that measured nothing (no connection, no trace, a PoC without `--benign`) rejects the mutant; it
+  used to be dropped, so the PoC run alone could admit it. Other harmless readings still abstain.
+- **Crashes in threads** the app started are recorded too (`threading.excepthook`, 2026-10-22).
 
 - **Where an uncaught crash comes from.** The runner's crash hook records `(type, file, line)`, read
   from the traceback's innermost frame, not only the type name as before. A `NotImplementedError`
@@ -62,7 +68,9 @@ raise NotImplementedError("feature disabled")
 - **Finding the raise line.** The runner parses the program it is actually running, so obfuscated
   copies and replays need no stored line numbers:
   - in `app.py`, the `else:` of an `if False:` (dead guard) or of an `if <name> is not None:` (CNP)
-    whose body is exactly that raise;
+    whose body is exactly that raise; for a transitive seed also in the wrapper M, where its
+    mutations put the guard (`VEXDS_FEATURE_OFF_FILES`, located as V_spec locates it; 2026-10-22,
+    #57 review, point 1: every transitive dead-guard and CNP mutant was rejected before);
   - in the library (VCNP), `harness.json` names the file and the function (`vcnp`, passed to the
     runner as `VEXDS_FEATURE_OFF_DEFS`),
     because a body that only raises `NotImplementedError` is common in real libraries (abstract

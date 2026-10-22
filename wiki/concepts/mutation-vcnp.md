@@ -56,6 +56,22 @@ probes). It was decided after the target test in [[2026-10-21-vcnp-target-test]]
 7. Result on the 4 seeds with a parent (target test, run 2): **all admitted**, PoC stopped, dummy
    reached.
 
+### Fixed after Cathrine's #57 review (2026-10-22, point 7)
+- (a) `self.<name>` / `cls.<name>` is renamed only in the target's class and its subclasses in the
+  same file; another class's own method of the same name is kept.
+- (b) Another file's import is matched by its full module, relative ones resolved (`from . import
+  full_load`), and `<module>.full_load` through a module object is renamed; the image check imports
+  every changed module (an optional dependency that is missing is tolerated).
+- (c) An fq_call bound by assignment (`full_load = _impl`) is refused: the rename would miss the name
+  the app calls.
+- (d) `library.json` records each file's sha256 (checked when read back); replay installs the files
+  where its own image has the package, not at the build image's site-packages path.
+- Open: utcp-cli's `call_tool` implements an abstract method of `CommunicationProtocol`; renamed,
+  the class cannot be instantiated (Jawed to choose: refuse, or keep the old name raising).
+- Open with Cathrine (points 2 and 3): fq_call is not the vulnerable code on the "door" seeds
+  (asked back as a question); the `_v2` name (Jawed: tools get the modified library; random names or
+  no history per tool).
+
 ### How it runs in the build (PR #57, 2026-10-22)
 1. **Read the installed library.** `build/run.py` `vcnp_installed` calls `sandbox/docker.py`
    `read_installed`: in the seed's image, it resolves fq_call and copies the `.py` files of its

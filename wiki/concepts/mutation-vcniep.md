@@ -3,7 +3,7 @@ title: VCNIEP mutation (vulnerable_code_not_in_execute_path): a dead guard or a 
 type: concept
 status: draft
 sources: [../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/pyyaml-cve-2020-14343/]
-updated: 2026-10-21
+updated: 2026-10-22
 updated_by: claude
 ---
 
@@ -27,6 +27,13 @@ startup, so the mutation is refused with the reason (ply's app; ply is dropped).
 **This replaces** the `_UNSET` placeholder and the `SENTINEL_ERRORS` text check below. It also
 replaces option (b) and the "refuse when the result is used later" item: the dead-guard mutants of
 banks, ai-prompter and giskard are no longer broken by construction.
+
+**A sink in a compound statement's header (2026-10-22, #57 review, point 6; Jawed):** a sink in an
+`if`/`elif`/`while` test, a `for` iterable, a `with` item, an `except` type, a `match` subject, or a
+nested `def`'s decorator or default guards the whole statement (`if False: <the whole for loop>
+else: raise ...`); the `else:` raises, so nothing the statement binds is read afterwards. At module
+level it is refused as before. A check on the mutant refuses it when any sink call is still outside
+an `if False:` body (V_spec's own rule), e.g. a `case ... if <sink>` guard.
 
 ## History: dead guard with the names bound (2026-10-13 to 10-21)
 The statement holding the call goes under a statically false condition, and every name it assigns
