@@ -206,6 +206,8 @@ parts = fq.split(".")
 head, last = (parts[-2], parts[-1]) if len(parts) > 1 else (None, parts[-1])
 owner = mod if head is None or head == module.rsplit(".", 1)[-1] else getattr(mod, head)
 obj = inspect.unwrap(getattr(owner, last))
+if getattr(obj, "__name__", last) != last:
+    sys.exit(f"{fq} is bound by assignment to {obj.__qualname__}: the rename would miss it")
 print(json.dumps({"site": sysconfig.get_paths()["purelib"], "file": inspect.getsourcefile(obj),
                   "qualname": obj.__qualname__, "is_class": inspect.isclass(obj)}))
 """
@@ -243,13 +245,32 @@ def read_installed(image: str, module: str, fq_call: str, *, timeout_s: int = 30
             "site": info["site"]}
 
 
-def ensure_patched_image(base_tag: str, files: dict[str, str], site: str, smoke_import: str,
-                         *, build_timeout_s: int = 600) -> str:
+#: The VCNP image's import check: the first module must import; every other one
+#: too, unless it needs another package that is not installed (an optional
+#: dependency fails the same way without the rewrite).
+_SMOKE_SCRIPT = r"""
+import importlib, sys
+mods = sys.argv[1:]
+importlib.import_module(mods[0])
+for m in mods[1:]:
+    try:
+        importlib.import_module(m)
+    except ModuleNotFoundError as e:
+        if (e.name or "").split(".")[0] == m.split(".")[0]:
+            raise
+"""
+
+
+def ensure_patched_image(base_tag: str, files: dict[str, str], site: str,
+                         smoke_import: str | list[str], *, build_timeout_s: int = 600) -> str:
     """A VCNP mutant's image (wiki/concepts/mutation-vcnp.md): the seed's image with
     `files` (path inside site-packages -> source) copied over the installed
-    library, version unchanged, then `import <smoke_import>`, so a rewrite that
-    breaks the library's import fails here. The tag keeps the base's version
-    suffix (the usual `docker rmi` refreshes it) and names the files' hash."""
+    library, version unchanged, then the import check (`_SMOKE_SCRIPT`): the
+    package, then each changed module (a list), so a rewrite that breaks the
+    library's import fails here, in a submodule too (#57 review, 7b). The tag
+    keeps the base's version suffix (the usual `docker rmi` refreshes it) and
+    names the files' hash."""
+    smoke = [smoke_import] if isinstance(smoke_import, str) else list(smoke_import)
     import hashlib
     digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()[:10]
     head, _, ver = base_tag.rpartition("_")
@@ -261,7 +282,10 @@ def ensure_patched_image(base_tag: str, files: dict[str, str], site: str, smoke_
         for i, (rel, text) in enumerate(sorted(files.items())):
             (Path(ctx) / f"f{i}.py").write_text(text)
             lines.append(f"COPY f{i}.py {site.rstrip('/')}/{rel}")
-        lines.append(f"RUN python -c {shlex.quote('import ' + smoke_import)}")
+        (Path(ctx) / "_vexds_smoke.py").write_text(_SMOKE_SCRIPT)
+        lines.append("COPY _vexds_smoke.py /tmp/_vexds_smoke.py")
+        lines.append("RUN python /tmp/_vexds_smoke.py " + " ".join(shlex.quote(m) for m in smoke)
+                     + " && rm /tmp/_vexds_smoke.py")
         (Path(ctx) / "Dockerfile").write_text("\n".join(lines) + "\n")
         build = subprocess.run(["docker", "build", "-t", tag, ctx],
                                capture_output=True, text=True, timeout=build_timeout_s)

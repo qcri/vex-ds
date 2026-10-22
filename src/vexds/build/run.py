@@ -296,7 +296,9 @@ def patched_sandbox(sandbox, seed, files: dict[str, str], site: str):
     rewrite broke the library's import."""
     import dataclasses
     from vexds.sandbox import docker as dockersandbox
-    smoke = (seed.cve.location.module or "").split(".")[0] or next(iter(files)).split("/")[0]
+    from vexds.build.vcnp_dummy import _module_of
+    top = (seed.cve.location.module or "").split(".")[0] or _module_of(next(iter(files))).split(".")[0]
+    smoke = [top, *sorted({_module_of(rel) for rel in files} - {top})]
     try:
         tag = dockersandbox.ensure_patched_image(sandbox.docker_image, files, site, smoke)
     except Exception as exc:  # noqa: BLE001

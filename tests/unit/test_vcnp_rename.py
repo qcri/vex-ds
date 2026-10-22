@@ -129,6 +129,29 @@ def test_a_method_is_renamed_with_its_self_and_class_references():
         mod.Prompt().text_v2()
 
 
+def test_a_method_rename_stays_in_its_class_and_subclasses():
+    """`self.text` of another class in the same file is that class's own method:
+    kept; a subclass's `self.text` is the inherited one: renamed (#57 review, 7a)."""
+    src = CLIENT + textwrap.dedent('''\
+
+        class Other:
+            def text(self):
+                return "other"
+
+            def show(self):
+                return self.text()
+
+        class Fancy(Prompt):
+            def show(self):
+                return self.text()
+        ''')
+    out = rename_with_dummy({"lib/client.py": src}, RenameTarget("lib/client.py", "Prompt.text"))
+    mod = _exec(out["lib/client.py"])
+    assert mod.Other().show() == "other"
+    with pytest.raises(NotImplementedError):
+        mod.Fancy().show()
+
+
 def test_a_class_is_renamed_its_constructor_becomes_the_dummy_and_its_reexport_follows():
     out = rename_with_dummy(FILES, RenameTarget("lib/client.py", "Client", is_class=True))
     src = out["lib/client.py"]
@@ -237,3 +260,62 @@ def test_pyyaml_full_load_end_to_end(tmp_path):
                          env={"PYTHONPATH": str(tmp_path)})
     assert run.returncode == 0, run.stderr
     assert run.stdout.strip() == f"NotImplementedError {MESSAGE}"
+
+
+# ---- other callers inside the library (#57 review, 7b) ----
+
+YPKG = {
+    "ypkg/__init__.py": "def full_load(stream):\n    return ('loaded', stream)\n",
+    "ypkg/cyaml.py": "from . import full_load\n\ndef c_load(s):\n    return full_load(s)\n",
+    "ypkg/helpers.py": "import ypkg\nfrom ypkg import full_load as fl\n\ndef h(s):\n    return ypkg.full_load(s), fl(s)\n",
+    "ypkg/sub/deep.py": "from .. import full_load\n",
+    "ypkg/unrelated.py": "from json import loads as full_load\n",
+}
+
+
+def test_relative_imports_and_module_attributes_follow_the_rename():
+    out = rename_with_dummy(YPKG, RenameTarget("ypkg/__init__.py", "full_load"))
+    assert "from . import full_load_v2\n" in out["ypkg/cyaml.py"]
+    assert "return full_load_v2(s)" in out["ypkg/cyaml.py"]
+    assert "from .. import full_load_v2\n" in out["ypkg/sub/deep.py"]
+    helpers = out["ypkg/helpers.py"]
+    assert "ypkg.full_load_v2(s), fl(s)" in helpers and "import full_load_v2 as fl" in helpers
+    assert "ypkg/unrelated.py" not in out                  # another module's `loads`
+
+
+def test_the_image_check_imports_every_changed_module(tmp_path):
+    from vexds.sandbox.docker import _SMOKE_SCRIPT
+    (tmp_path / "zpkg").mkdir()
+    (tmp_path / "zpkg/__init__.py").write_text("def full_load_v2(s):\n    return s\n")
+    (tmp_path / "zpkg/broken.py").write_text("from . import full_load\n")
+    (tmp_path / "zpkg/optional.py").write_text("import no_such_optional_dep_xyz\n")
+    script = tmp_path / "smoke.py"
+    script.write_text(_SMOKE_SCRIPT)
+
+    def run(*mods):
+        return subprocess.run([sys.executable, str(script), *mods], cwd=tmp_path,
+                              capture_output=True, text=True).returncode
+
+    assert run("zpkg", "zpkg.optional") == 0             # an optional dependency is not ours
+    assert run("zpkg", "zpkg.broken") != 0               # a name the rename broke
+    assert run("zpkg", "zpkg.missing") != 0              # the library's own module
+
+
+def test_a_name_bound_by_assignment_is_refused(tmp_path, monkeypatch):
+    """`full_load = _impl`: resolving follows the object to `_impl`, the app calls
+    `full_load`; the rename would miss it, so it is refused (#57 review, 7c)."""
+    (tmp_path / "apkg.py").write_text("def _impl(s):\n    return s\n\nfull_load = _impl\n"
+                                      "def ok(s):\n    return s\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    with pytest.raises(ValueError, match="bound by assignment to _impl"):
+        resolve_fq_call("apkg", "apkg.full_load")
+    assert resolve_fq_call("apkg", "apkg.ok")[1] == "ok"
+
+
+def test_the_image_resolver_refuses_it_too(tmp_path):
+    from vexds.sandbox.docker import _RESOLVE_SCRIPT
+    (tmp_path / "apkg.py").write_text("def _impl(s):\n    return s\n\nfull_load = _impl\n")
+    run = subprocess.run([sys.executable, "-c", _RESOLVE_SCRIPT, "apkg", "apkg.full_load"],
+                         cwd=tmp_path, capture_output=True, text=True,
+                         env={"PYTHONPATH": str(tmp_path), "PATH": "/usr/bin:/bin"})
+    assert run.returncode != 0 and "bound by assignment" in run.stderr

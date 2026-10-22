@@ -121,6 +121,11 @@ def resolve_fq_call(module: str, fq_call: str) -> tuple[str, str, bool]:
     head, last = (parts[-2], parts[-1]) if len(parts) > 1 else (None, parts[-1])
     owner = mod if head is None or head == module.rsplit(".", 1)[-1] else getattr(mod, head)
     obj = inspect.unwrap(getattr(owner, last))
+    if getattr(obj, "__name__", last) != last:
+        # `full_load = _impl`: the def is `_impl`, the app calls `full_load`; renaming
+        # the def would leave the name the app calls (#57 review, 7c).
+        raise ValueError(f"{fq_call} is bound by assignment to {obj.__qualname__}: "
+                         f"the rename would miss it")
     return inspect.getsourcefile(obj), obj.__qualname__, inspect.isclass(obj)
 
 
@@ -145,16 +150,22 @@ class _RenameNames(cst.CSTTransformer):
     METADATA_DEPENDENCIES = (ScopeProvider,)
 
     def __init__(self, old: str, new: str, *, methods_of: str | None = None,
-                 def_path: str | None = None) -> None:
+                 def_path: str | None = None, family: set[str] | None = None) -> None:
         self.old, self.new, self.methods_of, self.def_path = old, new, methods_of, def_path
+        # The classes whose `self.old` / `cls.old` is the renamed method: its class
+        # and that class's subclasses in the same file (`_class_family`); another
+        # class's own `self.old` is kept (#57 review, 7a).
+        self.family = family if family is not None else ({methods_of} if methods_of else set())
         self.skip: set[int] = set()
         self.stack: list[str] = []
+        self.classes: list[str] = []
         self.renamed_def = False
 
     # the def itself (found by its path, so a same-named def elsewhere is kept)
     def visit_ClassDef(self, node: cst.ClassDef) -> bool:
         self.skip.add(id(node.name))
         self.stack.append(node.name.value)
+        self.classes.append(node.name.value)
         return True
 
     def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
@@ -171,6 +182,7 @@ class _RenameNames(cst.CSTTransformer):
         return updated
 
     def leave_ClassDef(self, original, updated):
+        self.classes.pop()
         return self._leave_def(original, updated)
 
     def leave_FunctionDef(self, original, updated):
@@ -203,9 +215,12 @@ class _RenameNames(cst.CSTTransformer):
 
 
     def leave_Attribute(self, original: cst.Attribute, updated: cst.Attribute) -> cst.Attribute:
-        if (self.methods_of is not None and original.attr.value == self.old
-                and isinstance(original.value, cst.Name)
-                and original.value.value in ("self", "cls", self.methods_of)):
+        if self.methods_of is None or original.attr.value != self.old \
+                or not isinstance(original.value, cst.Name):
+            return updated
+        receiver = original.value.value
+        if receiver in self.family or (receiver in ("self", "cls") and self.classes
+                                       and self.classes[-1] in self.family):
             return updated.with_changes(attr=cst.Name(self.new))
         return updated
 
@@ -218,46 +233,114 @@ class _RenameNames(cst.CSTTransformer):
         return updated
 
 
+def _class_family(tree: cst.Module, name: str) -> set[str]:
+    """`name` and the classes of this module that inherit from it, directly or
+    not (by the base's last name: `class B(A)`, `class B(mod.A)`)."""
+    bases: dict[str, set[str]] = {}
+
+    class _C(cst.CSTVisitor):
+        def visit_ClassDef(self, node: cst.ClassDef) -> None:
+            bases[node.name.value] = {
+                (a.value.attr.value if isinstance(a.value, cst.Attribute) else
+                 a.value.value if isinstance(a.value, cst.Name) else "") for a in node.bases}
+
+    tree.visit(_C())
+    family, grew = {name}, True
+    while grew:
+        grew = False
+        for cls, of in bases.items():
+            if cls not in family and of & family:
+                family.add(cls)
+                grew = True
+    return family
+
+
 def _visit(tree: cst.Module, transformer: cst.CSTTransformer) -> cst.Module:
     """Visit with metadata (the scopes `_RenameNames` reads)."""
     return MetadataWrapper(tree).visit(transformer)
 
 
-def _module_stem(file: str) -> str:
-    """The last dotted part a module is imported by (`jwt/jwks_client.py` ->
-    `jwks_client`, `yaml/__init__.py` -> `yaml`)."""
-    p = Path(file)
-    return p.parent.name if p.stem == "__init__" else p.stem
+def _module_of(file: str) -> str:
+    """The dotted module a library file is imported as (`jwt/jwks_client.py` ->
+    `jwt.jwks_client`, `yaml/__init__.py` -> `yaml`)."""
+    parts = list(Path(file).with_suffix("").parts)
+    if parts and parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
 
 
-def _rename_imports(source: str, def_file: str, old: str, new: str) -> str | None:
+def _resolve_from(node: cst.ImportFrom, importer: str) -> str:
+    """The absolute module a `from ... import` names, relative ones resolved
+    against the importing file (`from . import x` in `yaml/cyaml.py` -> `yaml`)."""
+    mod = cst.Module(body=[]).code_for_node(node.module) if node.module is not None else ""
+    if not node.relative:
+        return mod
+    package = _module_of(importer).split(".")
+    if not Path(importer).name == "__init__.py":
+        package = package[:-1]
+    base = package[:len(package) - (len(node.relative) - 1)] if len(node.relative) > 1 else package
+    return ".".join([*base, *([mod] if mod else [])])
+
+
+def _rename_imports(source: str, def_file: str, old: str, new: str,
+                    importer: str = "") -> str | None:
     """In another file of the library: `from <the def's module> import old` ->
-    `import new`; with no `as` alias, the names that import bound are renamed
-    too. None when the file does not import it."""
+    `import new` (relative imports resolved: `from . import full_load`); with no
+    `as` alias, the names that import bound are renamed too. A module object bound
+    to the def's module (`import yaml`, `from . import loader`, `import a.b as m`)
+    has its `<module>.old` renamed. None when the file does neither (#57 review, 7b)."""
     tree = cst.parse_module(source)
-    stem, hit, bare = _module_stem(def_file), False, False
+    def_mod, hit, bare = _module_of(def_file), False, False
+    modules: set[str] = set()           # expressions naming the def's module
 
     class _Imp(cst.CSTTransformer):
+        def leave_Import(self, original: cst.Import, updated: cst.Import):
+            for alias in original.names:
+                name = cst.Module(body=[]).code_for_node(alias.name)
+                if name == def_mod:
+                    modules.add(alias.asname.name.value if alias.asname is not None
+                                and isinstance(alias.asname.name, cst.Name) else name)
+            return updated
+
         def leave_ImportFrom(self, original: cst.ImportFrom, updated: cst.ImportFrom):
             nonlocal hit, bare
-            mod = original.module
-            text = cst.Module(body=[]).code_for_node(mod) if mod is not None else ""
-            if text.rsplit(".", 1)[-1] != stem or isinstance(updated.names, cst.ImportStar):
+            if isinstance(updated.names, cst.ImportStar):
                 return updated
+            mod = _resolve_from(original, importer)
             names = []
             for alias in updated.names:
-                if isinstance(alias.name, cst.Name) and alias.name.value == old:
-                    hit = True
-                    bare = bare or alias.asname is None
-                    alias = alias.with_changes(name=cst.Name(new))
+                if isinstance(alias.name, cst.Name):
+                    bound = (alias.asname.name.value if alias.asname is not None
+                             and isinstance(alias.asname.name, cst.Name) else alias.name.value)
+                    if mod == def_mod and alias.name.value == old:
+                        hit = True
+                        bare = bare or alias.asname is None
+                        alias = alias.with_changes(name=cst.Name(new))
+                    elif f"{mod}.{alias.name.value}" == def_mod:
+                        modules.add(bound)
                 names.append(alias)
             return updated.with_changes(names=names)
 
     out = tree.visit(_Imp())
-    if not hit:
-        return None
     if bare:
-        out = _visit(out, _RenameNames(old, new))
+        # The uses first, on the original tree, where the import still binds `old`
+        # (the scopes `_RenameNames` reads), then the import itself.
+        out = _visit(tree, _RenameNames(old, new)).visit(_Imp())
+    renamed_attr = False
+    if modules:
+        from vexds.verify.spec import dotted_expr
+
+        class _Attr(cst.CSTTransformer):
+            def leave_Attribute(self, original: cst.Attribute, updated: cst.Attribute):
+                nonlocal renamed_attr
+                if original.attr.value == old and dotted_expr(original.value) in modules:
+                    renamed_attr = True
+                    return updated.with_changes(attr=cst.Name(new))
+                return updated
+
+        out = out.visit(_Attr())
+    if not hit and not renamed_attr:
+        return None
     return out.code
 
 
@@ -280,16 +363,18 @@ def rename_with_dummy(files: dict[str, str], target: RenameTarget) -> dict[str, 
     new_last = target.new.rsplit(".", 1)[-1]
     if last.startswith("__"):
         raise ValueError(f"refusing to rename the special method {target.old!r}")
+    tree = cst.parse_module(src)
     renamer = _RenameNames(last, new_last, methods_of=outer[-1] if outer else None,
-                           def_path=target.old)
-    src = _visit(cst.parse_module(src), renamer).code
+                           def_path=target.old,
+                           family=_class_family(tree, outer[-1]) if outer else None)
+    src = _visit(tree, renamer).code
     if not renamer.renamed_def or find_def(ast.parse(src), target.old) is not None:
         raise ValueError(f"{target.old!r} was not renamed in {target.file}")
     out = {target.file: src}
     if not outer:                       # a top-level def can be imported elsewhere
         for rel, other in files.items():
             if rel != target.file and rel.endswith(".py"):
-                changed = _rename_imports(other, target.file, last, new_last)
+                changed = _rename_imports(other, target.file, last, new_last, rel)
                 if changed is not None:
                     out[rel] = changed
     return out
