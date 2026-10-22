@@ -15,6 +15,13 @@ This repository ships **no dataset and no seeds**. A dataset is built from a see
 set you provide. Agents: read [`AGENTS.md`](AGENTS.md) and the shared wiki at
 [`wiki/index.md`](wiki/index.md). The paper lives in [`paper/`](paper/).
 
+**Team pages** (visual, kept in step with the wiki):
+- [How VEX-DS works](https://claude.ai/artifact/9wdqJaN6PU9KMjqYf1vjfW): the goal, the pipeline from a CVE to
+  a scored dataset, and the five ways a program is not_affected.
+- [How each mutation is applied](https://claude.ai/artifact/1Po7HbPaNKyq5XJKNDh3qt) (draft, to agree): per
+  justification what we change, what must hold after, how it is verified, and its edge cases. Text of record:
+  [`wiki/suggestions/mutation-rules.md`](wiki/suggestions/mutation-rules.md).
+
 ## Why
 
 The CISA VEX Working Group defined a five-element justification vocabulary
