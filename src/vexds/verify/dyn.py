@@ -184,6 +184,11 @@ _COVERAGE_RUNNER = textwrap.dedent(
     # below, read by _emit (which the SIGTERM handler may call at any time).
     _SINK_QUALNAMES = frozenset(
         q for q in os.environ.get("VEXDS_SINK_QUALNAMES", "").split(",") if q)
+    # fq_call's `Head.name`: an inherited method's code is named after the class
+    # that defines it (`BaseLabeler.load` for snorkel's `LabelModel.load`), so a
+    # call is also the sink when its code is `name` and `self` is a `Head`.
+    _SINK_HEAD = os.environ.get("VEXDS_SINK_HEAD", "")
+    _SINK_NAME = os.environ.get("VEXDS_SINK_NAME", "")
     _SINK_PKG = os.environ.get("VEXDS_SINK_PKG", "")
     _sink_calls = []
     # The CVE'd library's import name, in the benign run: whether it is installed
@@ -600,8 +605,11 @@ _COVERAGE_RUNNER = textwrap.dedent(
             if event != "call" or _sink_busy[0] or len(_sink_calls) >= 3:
                 return
             code = frame.f_code
-            if getattr(code, "co_qualname", code.co_name) not in _SINK_QUALNAMES:
-                return
+            qualname = getattr(code, "co_qualname", code.co_name)
+            if qualname not in _SINK_QUALNAMES:
+                if not (_SINK_HEAD and code.co_name == _SINK_NAME and _is_head(frame)):
+                    return
+                qualname = _SINK_HEAD + "." + _SINK_NAME
             if not _is_library_file(code.co_filename, _SINK_PKG):
                 return
             _sink_busy[0] = True       # repr() below may call Python code
@@ -620,12 +628,20 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     if f:
                         rec["file"] = f
                     args.append(rec)
-                _sink_calls.append({"qualname": getattr(code, "co_qualname", code.co_name),
-                                    "args": args})
+                _sink_calls.append({"qualname": qualname, "args": args})
             except Exception:
                 pass
             finally:
                 _sink_busy[0] = False
+
+        def _is_head(frame):
+            # `self` (or `cls`) is an instance (a subclass) of a class named Head.
+            try:
+                obj = frame.f_locals.get("self", frame.f_locals.get("cls"))
+                cls = obj if isinstance(obj, type) else type(obj)
+                return any(c.__name__ == _SINK_HEAD for c in cls.__mro__)
+            except Exception:
+                return False
 
         def _sink_file(v):
             # D6: an argument that is the path of an existing file. Its bytes are
@@ -720,7 +736,8 @@ def sink_capture_env(seed: Seed) -> dict[str, str]:
     head, _, name = loc.fq_call.rpartition(".")
     quals = ([name, f"{head}.{name}", f"{name}.__init__", f"{head}.__init__"] if head
              else [name, f"{name}.__init__"])
-    return {"VEXDS_SINK_PKG": loc.module.split(".")[0], "VEXDS_SINK_QUALNAMES": ",".join(quals)}
+    return {"VEXDS_SINK_PKG": loc.module.split(".")[0], "VEXDS_SINK_QUALNAMES": ",".join(quals),
+            "VEXDS_SINK_HEAD": head, "VEXDS_SINK_NAME": name}
 
 
 def _kill_group(proc: subprocess.Popen, sig: int = signal.SIGTERM) -> None:

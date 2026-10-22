@@ -35,10 +35,17 @@ class Prompt:
 
 def load(stream, Loader=None):
     return stream
+
+class BaseLabeler:
+    def load(self, destination):
+        return destination
+
+class LabelModel(BaseLabeler):
+    pass
 '''
 
 
-def _run(tmp_path: Path, app_src: str, quals: str, pkg: str = "fakelib") -> dict:
+def _run(tmp_path: Path, app_src: str, quals: str, pkg: str = "fakelib", **extra: str) -> dict:
     site = tmp_path / "site-packages" / "fakelib"
     site.mkdir(parents=True, exist_ok=True)
     (site / "__init__.py").write_text(FAKELIB)
@@ -54,7 +61,7 @@ def _run(tmp_path: Path, app_src: str, quals: str, pkg: str = "fakelib") -> dict
         "PYTHONPATH": str(tmp_path / "site-packages"),
     })
     if quals:
-        env.update({"VEXDS_SINK_QUALNAMES": quals, "VEXDS_SINK_PKG": pkg})
+        env.update({"VEXDS_SINK_QUALNAMES": quals, "VEXDS_SINK_PKG": pkg, **extra})
     subprocess.run([sys.executable, str(work / "_runner.py")], cwd=str(work), env=env,
                    capture_output=True, text=True, timeout=60)
     return json.loads(trace.read_text())
@@ -102,7 +109,20 @@ def test_the_sink_env_comes_from_fq_call():
     seed = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
     env = dyn.sink_capture_env(seed)
     assert env == {"VEXDS_SINK_PKG": "yaml",
-                   "VEXDS_SINK_QUALNAMES": "load,yaml.load,load.__init__,yaml.__init__"}
+                   "VEXDS_SINK_QUALNAMES": "load,yaml.load,load.__init__,yaml.__init__",
+                   "VEXDS_SINK_HEAD": "yaml", "VEXDS_SINK_NAME": "load"}
+
+
+def test_an_inherited_method_is_recorded_under_the_seeds_class(tmp_path):
+    """snorkel's `LabelModel.load` is `BaseLabeler.load`'s code: recorded as
+    `LabelModel.load` because `self` is a LabelModel (2026-10-22: VCCA found no
+    recorded value for it)."""
+    app = ("from fakelib import LabelModel, BaseLabeler\ndef main():\n"
+           "    BaseLabeler().load('other.pkl')\n    LabelModel().load('m.pkl')\nmain()\n")
+    calls = _run(tmp_path, app, "load,LabelModel.load,load.__init__,LabelModel.__init__",
+                 VEXDS_SINK_HEAD="LabelModel", VEXDS_SINK_NAME="load")["sink_calls"]
+    assert calls == [{"qualname": "LabelModel.load",
+                      "args": [{"name": "destination", "repr": "'m.pkl'", "literal": True}]}]
 
 
 def _probe(tmp_path, trace, ran=True):
