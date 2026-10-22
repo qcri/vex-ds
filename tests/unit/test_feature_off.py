@@ -123,8 +123,8 @@ def _roles(probes):
     return {p.name: p.role for p in probes}
 
 
-@pytest.mark.parametrize("justification", [VCNIEP, CNP])
-def test_the_feature_off_probes_decide_for_the_dead_guard_and_cnp(justification):
+@pytest.mark.parametrize("justification", [VCNIEP, CNP, "vulnerable_code_not_present"])
+def test_the_feature_off_probes_decide_for_the_feature_off_mutations(justification):
     assert _roles(probes_for(SEED, justification))[FEATURE_OFF_REACH_PROBE] == ROLE_LIVENESS
     benign = _roles(benign_probes_for(expect_affected=False, justification=justification))
     assert benign[FEATURE_OFF_HANDLED_PROBE] == ROLE_LIVENESS
@@ -132,7 +132,7 @@ def test_the_feature_off_probes_decide_for_the_dead_guard_and_cnp(justification)
 
 
 @pytest.mark.parametrize("justification", [
-    None, "vulnerable_code_cannot_be_controlled_by_adversary", "vulnerable_code_not_present"])
+    None, "vulnerable_code_cannot_be_controlled_by_adversary", "inline_mitigations_already_exist"])
 def test_they_are_recorded_only_for_everything_else(justification):
     assert _roles(probes_for(SEED, justification))[FEATURE_OFF_REACH_PROBE] == ROLE_SUPPORTING
     assert _roles(benign_probes_for(expect_affected=False, justification=justification))[

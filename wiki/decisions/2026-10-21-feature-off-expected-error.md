@@ -41,7 +41,7 @@ raise NotImplementedError("feature disabled")
 - **Dead guard:** `if False: <the sink's statement>` / `else: raise NotImplementedError(...)`, for
   every guarded statement, whether or not it binds a name.
 - **CNP:** `if <name> is not None: <statement>` / `else: raise NotImplementedError(...)`.
-- **VCNP:** the whole body of the renamed def in the library (on `claude/vcnp-rename`, wired after #58).
+- **VCNP:** the whole body of the renamed def in the library ([[mutation-vcnp]], built in PR #57 on 2026-10-22).
 - Neutral on purpose: no class or message that names the mutation. It is told apart by its
   location, not by its type.
 
@@ -63,7 +63,8 @@ raise NotImplementedError("feature disabled")
   copies and replays need no stored line numbers:
   - in `app.py`, the `else:` of an `if False:` (dead guard) or of an `if <name> is not None:` (CNP)
     whose body is exactly that raise;
-  - in the library (VCNP, later), `harness.json` names the file and the function (`feature_off`),
+  - in the library (VCNP), `harness.json` names the file and the function (`vcnp`, passed to the
+    runner as `VEXDS_FEATURE_OFF_DEFS`),
     because a body that only raises `NotImplementedError` is common in real libraries (abstract
     methods).
 
@@ -81,7 +82,8 @@ raise NotImplementedError("feature disabled")
 - #49 point 3's "refuse to guard a statement whose result is read later": no longer needed, because
   nothing after the raise runs. Dead-guard mutants that were rejected for this (pyyaml, ai-prompter,
   banks, 2026-10-20) become possible again.
-- For VCNP (later): the `VexdsVcnpRemoved` class and its message, and the runner's search for it.
+- For VCNP: the `VexdsVcnpRemoved` class and its message, the runner's search for it, and the
+  `vcnp_dummy_reached` / `vcnp_handled` probes (replaced by the `feature_off_*` probes, 2026-10-22).
 
 ## Result on the 4 admitted parents (2026-10-21)
 The parents are pyyaml, banks, ai-prompter and snorkel, from the 2026-10-20 builds. The run used
@@ -105,6 +107,17 @@ the pipeline's own `apply_mutation` and `verify`, with the harmless run and the 
 - `make test-slow` on fresh images: 1326 passed, 4 skipped.
 - Outputs (git-ignored): `results/feature-off-2026-10-21-r2/` (after the CNP fix) and
   `results/feature-off-2026-10-21/` (before).
+
+### With VCNP (2026-10-22)
+The same 4 parents, with all three feature-off forms: **12 of 12 admitted**
+(`results/feature-off-2026-10-22-r3/`, git-ignored).
+- **In every mutant:** the PoC had no effect, the raise was reached in both runs, and there was no
+  foreign error.
+- **VCNP's V_spec** ran library-first in the container, e.g. "library: `Prompt.text` renamed to
+  `Prompt.text_v2`, `Prompt.text_v2` is a dummy; app: 1 call(s) to `Prompt.text_v2`".
+- **Both build paths** produce VCNP mutants: `vexds build` (`build/run.py`) and `vexds run`
+  (`cli._run_pipeline`).
+- **`make test-slow` on fresh images:** 1335 passed, 4 skipped.
 
 ## Agreement
 This changes #49's definition ("a complete response that is not a server error") for feature-off

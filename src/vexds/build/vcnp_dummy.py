@@ -1,70 +1,30 @@
-"""VCNP, form `dummy_function`: the functions the CVE's upstream fix changes
-become dummies in one library file (wiki/concepts/mutation-vcnp.md, "Current:
-the dummy function", a test decided 2026-10-18).
+"""VCNP, form `dummy_function` (wiki/concepts/mutation-vcnp.md; Jawed, 2026-10-21):
+the seed's fq_call, resolved to its def in the installed library, becomes a
+renamed dummy whose body is the feature-off raise (verify/feature_off.py), the
+library's own references follow the rename, and the app is rewritten to call the
+new name. The pinned version and the manifest stay the same.
 
-`apply_dummies` rewrites the SOURCE of one installed library file; building the
-mutant's image around it (the library copy in site-packages, version unchanged)
-is a separate step. Only the target bodies change: the name, signature,
-decorators and everything else in the file stay byte-identical (libcst).
-
-What a dummy looks like, and the V_spec check that a file holds one, are in
+`rename_with_dummy` rewrites the SOURCE of the installed library's files;
+building the mutant's image around them is a separate step (sandbox/docker.py
+`ensure_patched_image`). What a dummy looks like and the V_spec check are in
 `vexds.verify.vcnp`.
 """
 
 from __future__ import annotations
 
 import ast
-import builtins
 from dataclasses import dataclass
 from pathlib import Path
 
 import libcst as cst
 from libcst.metadata import GlobalScope, MetadataWrapper, ScopeProvider
 
-from vexds.verify.vcnp import ERROR_CLASS, MARKER
-
-
-@dataclass(frozen=True)
-class DummyTarget:
-    """One function to replace. `file` is its path inside site-packages
-    (`utcp_cli/cli_communication_protocol.py`), `function` its qualname in that
-    file (`CliCommunicationProtocol._substitute_utcp_args`), `raises` the base
-    error of the dummy's exception: a builtin, or a name the module binds at
-    top level (`ConstructorError` in yaml/constructor.py)."""
-    file: str
-    function: str
-    raises: str = "RuntimeError"
-
-
-def _module_binds(tree: ast.Module, name: str) -> bool:
-    """`name` is bound at the module's top level (class, def, import, assignment)."""
-    for node in tree.body:
-        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
-            return True
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            for alias in node.names:
-                bound = alias.asname or alias.name.split(".")[0]
-                if bound == name:
-                    return True
-        if isinstance(node, ast.Assign):
-            if any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
-                return True
-    return False
-
-
-def _is_builtin_error(name: str) -> bool:
-    obj = getattr(builtins, name, None)
-    return isinstance(obj, type) and issubclass(obj, BaseException)
-
-
-def _dummy_body(base: str) -> list[cst.BaseStatement]:
-    text = f"class {ERROR_CLASS}({base}):\n    pass\nraise {ERROR_CLASS}({MARKER!r})\n"
-    return list(cst.parse_module(text).body)
+from vexds.verify.feature_off import RAISE_SOURCE
 
 
 class _Replace(cst.CSTTransformer):
-    def __init__(self, targets: dict[str, str]) -> None:
-        self.targets = targets          # qualname -> base error
+    def __init__(self, targets: set[str]) -> None:
+        self.targets = targets          # qualnames
         self.stack: list[str] = []      # enclosing classes and functions
         self.done: set[str] = set()
 
@@ -83,37 +43,28 @@ class _Replace(cst.CSTTransformer):
     def leave_FunctionDef(self, original: cst.FunctionDef, updated: cst.FunctionDef) -> cst.FunctionDef:
         qualname = ".".join(self.stack)
         self.stack.pop()
-        base = self.targets.get(qualname)
-        if base is None:
+        if qualname not in self.targets:
             return updated
         self.done.add(qualname)
-        return updated.with_changes(body=cst.IndentedBlock(body=_dummy_body(base)))
+        return updated.with_changes(body=cst.IndentedBlock(body=[cst.parse_statement(RAISE_SOURCE)]))
 
 
-def apply_dummies(source: str, targets: list[DummyTarget]) -> str:
-    """Replace each target function's body in `source` (one library file) by a
-    dummy. Raises ValueError when a target is not a top-level function or a
-    method in that file (a function nested in another function is refused: its
-    qualname is ambiguous), or when its `raises` is neither a builtin error nor a
-    name the module binds."""
-    if not targets:
+def apply_dummies(source: str, functions: list[str]) -> str:
+    """Replace each function's body in `source` (one library file) by the
+    feature-off raise; the name, signature, decorators and the rest of the file
+    stay byte-identical. Raises ValueError when a target is not a top-level
+    function or a method in that file (a function nested in another function is
+    refused: its qualname is ambiguous)."""
+    if not functions:
         raise ValueError("no dummy target given")
-    files = {t.file for t in targets}
-    if len(files) != 1:
-        raise ValueError(f"apply_dummies rewrites one file at a time, got {sorted(files)}")
-    tree = ast.parse(source)
     from vexds.verify.vcnp import find_function
-    wanted: dict[str, str] = {}
-    for t in targets:
-        if find_function(tree, t.function) is None:
-            raise ValueError(f"{t.function!r} is not a function or method in {t.file}")
-        if not (_is_builtin_error(t.raises) or _module_binds(tree, t.raises)):
-            raise ValueError(f"raises {t.raises!r} is neither a builtin error nor a name "
-                             f"{t.file} binds at top level")
-        wanted[t.function] = t.raises
-    replacer = _Replace(wanted)
+    tree = ast.parse(source)
+    for qualname in functions:
+        if find_function(tree, qualname) is None:
+            raise ValueError(f"{qualname!r} is not a function or method in this file")
+    replacer = _Replace(set(functions))
     out = cst.parse_module(source).visit(replacer)
-    left = set(wanted) - replacer.done
+    left = set(functions) - replacer.done
     if left:   # find_function and the transformer disagree: never write half a mutant
         raise ValueError(f"not replaced: {sorted(left)}")
     return out.code
@@ -122,7 +73,7 @@ def apply_dummies(source: str, targets: list[DummyTarget]) -> str:
 # --------------------------------------------------------------------------
 # The renamed dummy on fq_call (Jawed, 2026-10-21; wiki/concepts/mutation-vcnp.md).
 # The target is the seed's fq_call, resolved to its def in the installed library;
-# its body becomes a dummy (the constructor's, when fq_call is a class), the def
+# its body becomes the feature-off raise (the constructor's, when fq_call is a class), the def
 # is renamed (`renamed`, verify/vcnp.py) together with the library's own
 # references to it, and the app is rewritten to call the new name. V_spec:
 # `verify.vcnp.renamed_dummy_applied`.
@@ -136,7 +87,6 @@ class RenameTarget:
     file: str
     old: str
     is_class: bool = False
-    raises: str = "RuntimeError"
 
     @property
     def new(self) -> str:
@@ -148,6 +98,14 @@ class RenameTarget:
     def dummy(self) -> str:
         """The function whose body becomes the dummy, after the rename."""
         return f"{self.new}.__init__" if self.is_class else self.new
+
+    def record(self, fq_call: str) -> dict:
+        """The mutant's VCNP record (`verify.vcnp.VCNP_KEYS`): what V_spec checks
+        and where the runner finds the raise."""
+        from vexds.verify.vcnp import renamed
+        *head, last = fq_call.split(".")
+        return {"file": self.file, "old": self.old, "new": self.new, "dummy": self.dummy,
+                "fq_call": fq_call, "new_fq_call": ".".join([*head, renamed(last)])}
 
 
 def resolve_fq_call(module: str, fq_call: str) -> tuple[str, str, bool]:
@@ -317,7 +275,7 @@ def rename_with_dummy(files: dict[str, str], target: RenameTarget) -> dict[str, 
     if find_def(ast.parse(src), target.old) is None:
         raise ValueError(f"{target.old!r} is not defined in {target.file}")
     old_dummy = f"{target.old}.__init__" if target.is_class else target.old
-    src = apply_dummies(src, [DummyTarget(target.file, old_dummy, target.raises)])
+    src = apply_dummies(src, [old_dummy])
     *outer, last = target.old.split(".")
     new_last = target.new.rsplit(".", 1)[-1]
     if last.startswith("__"):

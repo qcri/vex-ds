@@ -1,123 +1,50 @@
-"""VCNP's dummy function: what one looks like, and the V_spec check that a
-library file holds it (wiki/concepts/mutation-vcnp.md, "Current: the dummy
-function", a test decided 2026-10-18).
+"""VCNP's renamed dummy (wiki/concepts/mutation-vcnp.md; Jawed, 2026-10-21):
+what a dummy looks like, the name rule, and the V_spec check, library first,
+then the app.
 
-Every function the CVE's upstream fix changes is replaced, in the mutant's image,
-by a dummy with the same name and signature whose body only raises:
+The seed's fq_call is resolved to its def in the installed library; that def is
+renamed (`renamed`) and its body becomes the feature-off raise shared with the
+dead guard and CNP (verify/feature_off.py,
+wiki/decisions/2026-10-21-feature-off-expected-error.md):
 
-    def _substitute_utcp_args(self, command, tool_args):
-        class VexdsVcnpRemoved(RuntimeError):
-            pass
-        raise VexdsVcnpRemoved('VEXDS-VCNP: vulnerable code removed')
+    def full_load_v2(stream):
+        raise NotImplementedError("feature disabled")
 
-The error is a subclass of an error the real function already raises (else the
-library's base error, else RuntimeError), so the app's own `except` still catches
-it; its class name, `VexdsVcnpRemoved`, is what the runner's trace records for an
-unhandled error, and the message is what an app that echoes errors shows. The
-transformer that writes dummies is `vexds.build.vcnp_dummy`; the probes that read
-them at run time are `vcnp_dummy_reached` and `vcnp_handled`.
+When fq_call is a class (pyjwt's `PyJWKClient`), the class is renamed and its
+`__init__` becomes the dummy. The app is rewritten to call the new name. The
+transformer is `vexds.build.vcnp_dummy`; the runner finds the dummy through
+`harness.json` (`vcnp`), because a body that only raises `NotImplementedError` is
+common in real libraries (abstract methods) and is not ours by its shape alone.
 """
 
 from __future__ import annotations
 
 import ast
+from pathlib import Path
 
-#: The class every dummy raises (a local subclass of the chosen base error).
-ERROR_CLASS = "VexdsVcnpRemoved"
-#: The message every dummy raises with, and the text an echoing app shows.
-MARKER = "VEXDS-VCNP: vulnerable code removed"
-
-
-def find_function(tree: ast.Module, qualname: str) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
-    """The def named by `qualname` (`func`, `Class.method`, `Outer.Inner.method`):
-    each leading part must be a class at that level, the last a function."""
-    *classes, name = qualname.split(".")
-    body: list[ast.stmt] = tree.body
-    for part in classes:
-        cls = next((n for n in body if isinstance(n, ast.ClassDef) and n.name == part), None)
-        if cls is None:
-            return None
-        body = cls.body
-    return next((n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-                 and n.name == name), None)
-
-
-def is_dummy(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """The body is exactly a dummy: the local error class, then the raise of it
-    with the marker."""
-    body = fn.body
-    if len(body) != 2:
-        return False
-    cls, stmt = body
-    if not (isinstance(cls, ast.ClassDef) and cls.name == ERROR_CLASS and len(cls.bases) == 1):
-        return False
-    if not isinstance(stmt, ast.Raise) or not isinstance(stmt.exc, ast.Call):
-        return False
-    call = stmt.exc
-    return (isinstance(call.func, ast.Name) and call.func.id == ERROR_CLASS
-            and len(call.args) == 1 and isinstance(call.args[0], ast.Constant)
-            and call.args[0].value == MARKER and not call.keywords)
-
-
-def dummies_applied(source: str, functions: list[str]) -> tuple[bool, str]:
-    """V_spec for a VCNP mutant: in the installed library file `source`, every
-    function in `functions` (qualnames) is a dummy. Returns (ok, detail)."""
-    try:
-        tree = ast.parse(source)
-    except SyntaxError as exc:
-        return False, f"the library file does not parse: {exc.msg}"
-    missing, real = [], []
-    for qualname in functions:
-        fn = find_function(tree, qualname)
-        if fn is None:
-            missing.append(qualname)
-        elif not is_dummy(fn):
-            real.append(qualname)
-    if not functions:
-        return False, "no dummy target given"
-    if missing or real:
-        parts = ([f"not found: {', '.join(missing)}"] if missing else []) + \
-                ([f"still the real code: {', '.join(real)}"] if real else [])
-        return False, "; ".join(parts)
-    return True, f"dummy in place: {', '.join(functions)}"
-
-
-def dummies_in(source: str) -> list[str]:
-    """The qualnames of every dummy in a file (any nesting of classes), in
-    source order. The runner uses the same rule to find the dummies a run
-    reached without being told the targets."""
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return []
-    out: list[str] = []
-
-    def walk(body: list[ast.stmt], prefix: str) -> None:
-        for node in body:
-            if isinstance(node, ast.ClassDef):
-                walk(node.body, f"{prefix}{node.name}.")
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and is_dummy(node):
-                out.append(prefix + node.name)
-
-    walk(tree.body, "")
-    return out
-
-
-# --------------------------------------------------------------------------
-# The renamed dummy (Jawed, 2026-10-21): the dummy goes on the seed's fq_call,
-# the def is renamed in the library so the old name no longer exists there, and
-# the app is rewritten to call the new name. V_spec checks the library first,
-# then the app (`renamed_dummy_applied`).
-# --------------------------------------------------------------------------
+from vexds.verify.feature_off import is_feature_off_raise
 
 #: How a renamed def is spelled: a neutral name (option b, 2026-10-21), so the
 #: app does not announce the label. The sample records the old -> new mapping.
 RENAME_SUFFIX = "_v2"
 
+#: The keys of a VCNP mutant's record (`MutationResult.vcnp`, `harness.json`
+#: `vcnp`): the library file (path inside site-packages), the def's qualname
+#: before and after, the function holding the raise, and the call the app made
+#: before and makes now.
+VCNP_KEYS = ("file", "old", "new", "dummy", "fq_call", "new_fq_call")
+
 
 def renamed(name: str) -> str:
     """The new name of a renamed def (`full_load` -> `full_load_v2`)."""
     return name + RENAME_SUFFIX
+
+
+def find_function(tree: ast.Module, qualname: str) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
+    """The def named by `qualname` (`func`, `Class.method`, `Outer.Inner.method`):
+    each leading part must be a class at that level, the last a function."""
+    node = find_def(tree, qualname)
+    return node if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else None
 
 
 def find_def(tree: ast.Module, qualname: str) -> ast.AST | None:
@@ -131,6 +58,11 @@ def find_def(tree: ast.Module, qualname: str) -> ast.AST | None:
         body = cls.body
     return next((n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
                  and n.name == name), None)
+
+
+def is_dummy(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """The body is exactly the feature-off raise."""
+    return len(fn.body) == 1 and is_feature_off_raise(fn.body[0])
 
 
 def renamed_dummy_applied(library_source: str, app_source: str, *, old: str, new: str,
@@ -166,3 +98,19 @@ def renamed_dummy_applied(library_source: str, app_source: str, *, old: str, new
     if not calls:
         return False, f"app: no call to `{new_fq_call}`"
     return True, f"library: `{old}` renamed to `{new}`, `{dummy}` is a dummy; app: {calls} call(s) to `{new_fq_call}`"
+
+
+def check_installed(vcnp: dict, app_source: str, site_packages: Path) -> tuple[bool, str]:
+    """`renamed_dummy_applied` on the library file installed under
+    `site_packages`, for a VCNP mutant's record `vcnp` (`VCNP_KEYS`)."""
+    missing = [k for k in VCNP_KEYS if not vcnp.get(k)]
+    if missing:
+        return False, f"library: the VCNP record lacks {', '.join(missing)}"
+    path = Path(site_packages) / vcnp["file"]
+    try:
+        library_source = path.read_text()
+    except OSError:
+        return False, f"library: {vcnp['file']} is not installed under {site_packages}"
+    return renamed_dummy_applied(
+        library_source, app_source, old=vcnp["old"], new=vcnp["new"], dummy=vcnp["dummy"],
+        fq_call=vcnp["fq_call"], new_fq_call=vcnp["new_fq_call"])

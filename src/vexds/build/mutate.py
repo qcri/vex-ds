@@ -84,6 +84,11 @@ class MutationResult:
     # and the import name V_dyn checks is absent there. None for every other form.
     uninstall: str | None = None
     component_import: str | None = None
+    # VCNP (`dummy_function`): the library files the mutant's image replaces (path
+    # inside site-packages -> source) and the record V_spec and V_dyn read
+    # (`verify.vcnp.VCNP_KEYS`). Empty / None for every other form.
+    library_files: dict[str, str] = field(default_factory=dict)
+    vcnp: dict | None = None
 
 
 # --------------------------------------------------------------------------
@@ -1199,18 +1204,48 @@ class MutationContext:
     # mutant ships beside app.py (name -> bytes).
     benign_values: list[dict] = field(default_factory=list)
     shipped: dict[str, bytes] = field(default_factory=dict)
+    # VCNP (`dummy_function`): the installed library, read from the seed's image by
+    # the caller (`sandbox.docker.read_installed`): {"def": [file, qualname,
+    # is_class], "files": {path inside site-packages: source}}. Filled by the
+    # transformer: the library files it rewrote and the mutant's VCNP record.
+    installed: dict | None = None
+    library_files: dict[str, str] = field(default_factory=dict)
+    vcnp: dict | None = None
 
 
 def _ctx_for(seed: Seed, manifest: str | None = None,
             sink_calls: list[dict] | None = None,
-            sink_files: dict[str, bytes] | None = None) -> MutationContext:
+            sink_files: dict[str, bytes] | None = None,
+            installed: dict | None = None) -> MutationContext:
     return MutationContext(
         cwes=tuple(seed.cve.cwe),
         library=_purl_project(seed.library.purl),
         manifest=manifest,
         sink_calls=sink_calls,
         sink_files=dict(sink_files or {}),
+        installed=installed,
     )
+
+
+def _apply_dummy_function(source: str, location: VulnLocation,
+                          ctx: "MutationContext | None" = None) -> tuple[str, int]:
+    """VCNP, `dummy_function` (wiki/concepts/mutation-vcnp.md; Jawed, 2026-10-21):
+    fq_call's def in the installed library (`ctx.installed`) becomes a renamed
+    dummy that raises the feature-off error, with the library's own references,
+    and the app is rewritten to call the new name. The rewritten library files and
+    the VCNP record go to `ctx.library_files` / `ctx.vcnp`; the caller builds the
+    mutant's image from them (`sandbox.docker.ensure_patched_image`)."""
+    from vexds.build.vcnp_dummy import RenameTarget, rename_app_calls, rename_with_dummy
+    installed = (ctx.installed if ctx is not None else None) or {}
+    if not installed.get("def") or not installed.get("files"):
+        raise ValueError("vulnerable_code_not_present (dummy_function) needs the installed "
+                         "library, read from the seed's image")
+    file, qualname, is_class = installed["def"]
+    target = RenameTarget(file, qualname, is_class=bool(is_class))
+    ctx.library_files = rename_with_dummy(dict(installed["files"]), target)
+    new_source, n = rename_app_calls(source, location.fq_call)
+    ctx.vcnp = target.record(location.fq_call)
+    return new_source, n
 
 
 _ApplyFn = Callable[..., tuple[str, int]]
@@ -1225,7 +1260,7 @@ _ApplyFn = Callable[..., tuple[str, int]]
 # file names forms; this table binds their `fn` to the functions above.
 _TRANSFORMER_FNS: dict[str, _ApplyFn] = {f.__name__: f for f in (
     _apply_remove, _apply_dead_guard, _apply_constant_arg, _apply_sanitize,
-    _apply_component_absent, _apply_uninstall_from_image,
+    _apply_component_absent, _apply_uninstall_from_image, _apply_dummy_function,
 )}
 
 
@@ -1286,7 +1321,8 @@ def _lookup_transform(seed: Seed, spec: MutationSpec):
 def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
                    manifest: str | None = None,
                    sink_calls: list[dict] | None = None,
-                   sink_files: dict[str, bytes] | None = None) -> MutationResult:
+                   sink_files: dict[str, bytes] | None = None,
+                   installed: dict | None = None) -> MutationResult:
     """Apply a status-changing transformation, dispatched by (profile,
     justification, form) through resources/mutation_profiles.yaml.
 
@@ -1302,9 +1338,12 @@ def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
     `sink_calls` is what the parent's benign run recorded at the sink
     (`benign_sink_args`, D5); VCCA takes its constants from it, and `sink_files`
     holds the bytes of the files those calls took (D6), which a VCCA mutant ships.
+
+    `installed` is the seed's installed library (`sandbox.docker.read_installed`),
+    needed only by VCNP's `dummy_function`.
     """
     fn = _lookup_transform(seed, spec)
-    ctx = _ctx_for(seed, manifest, sink_calls, sink_files)
+    ctx = _ctx_for(seed, manifest, sink_calls, sink_files, installed)
     new_source, n = _invoke(fn, source, seed.cve.location, ctx)
     if n == 0:
         raise ValueError(
@@ -1318,6 +1357,8 @@ def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
         file_overrides={**_manifest_override(spec, ctx, fn), **ctx.shipped},
         **_image_change(fn, seed, ctx),
         benign_values=list(ctx.benign_values),
+        library_files=dict(ctx.library_files),
+        vcnp=ctx.vcnp,
     )
 
 
@@ -1393,6 +1434,9 @@ def apply_mutation_transitive(
     Raises the same ValueError/NotImplementedError as `apply_mutation`.
     """
     fn = _lookup_transform(seed, spec)
+    if fn is _apply_dummy_function:
+        raise NotImplementedError("vulnerable_code_not_present (dummy_function) is built for "
+                                  "direct seeds only; a transitive seed's app calls the wrapper M")
     ctx = _ctx_for(seed, manifest, sink_calls, sink_files)
     # Match only the direct sink inside M; reach_via is an app-side alias.
     wrapper_location = seed.cve.location.model_copy(update={"reach_via": []})

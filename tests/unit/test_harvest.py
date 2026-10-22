@@ -179,9 +179,11 @@ def test_v2_takes_the_mutation_profile_from_the_cwes(offline):
     assert "category" not in (seed_dir / "seed.yaml").read_text().split("provenance")[0]
     b = SeedBundle.load(seed_dir)
     assert b.seed.mutation_profile is None and b.seed.profile == "unsafe_parser"     # CWE-502
-    assert b.justifications == ["vulnerable_code_not_in_execute_path",
+    assert b.justifications == ["vulnerable_code_not_present",
+                                "vulnerable_code_not_in_execute_path",
                                 "vulnerable_code_cannot_be_controlled_by_adversary",
-                                "component_not_present"]   # built forms (#41; CNP's uninstall_from_image)
+                                "component_not_present"]   # built forms (#41; CNP's uninstall_from_image;
+                                                           # VCNP's dummy_function, 2026-10-21)
     assert res["blockers"] == []
 
 
@@ -204,7 +206,7 @@ def test_v2_with_an_undecided_profile_is_valid_but_not_buildable(offline):
     (lambda d: d.update(mutation_profile="sanitizable_input"), None, "give 'unsafe_parser': leave it out"),
     (lambda d: d.update(mutation_profile="nope"), None, "is not one of"),
     (lambda d: d.update(category="deserialization"), None, "predates the alignment"),
-    (None, lambda d: d.update(justifications=["vulnerable_code_not_present"]), "no built form for"),
+    (None, lambda d: d.update(justifications=["inline_mitigations_already_exist"]), "no built form for"),
     (lambda d: d["advisory"].update(cwe=["CWE-20"]),
      lambda d: d.update(justifications=["vulnerable_code_not_in_execute_path"]), "set seed.mutation_profile"),
 ])

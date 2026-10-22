@@ -3,7 +3,7 @@ title: VCNP mutation (vulnerable_code_not_present): fq_call becomes a renamed du
 type: concept
 status: draft
 sources: [../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
-updated: 2026-10-21
+updated: 2026-10-22
 updated_by: claude
 ---
 
@@ -12,12 +12,14 @@ updated_by: claude
 dummy that raises and is renamed, and the app calls the new name (since 2026-10-21); the pinned
 version and the manifest stay the same. Part of [[mutations]].
 
-**Status (2026-10-21):** the current design is the **renamed dummy on fq_call** (Jawed,
-2026-10-21), described in the next section. It replaces the 2026-10-18 test's target (the functions the fix
-changes); the dummy itself (its shape, error class, probes) is unchanged. Decided after the target
-test in [[2026-10-21-vcnp-target-test]]. **Built, as components (unit-tested, not wired):** on
-`claude/vcnp-rename` (`979c1a5`). Not wired: the in-image V_spec (library first), the mutant image,
-the build (after #46 step 4, PR #58, which today ignores a seed's `forms:`).
+**Status (2026-10-22): built and wired, in PR #57.** The design is the **renamed dummy on fq_call**
+(Jawed, 2026-10-21), described in the next section. Its body is the feature-off raise shared with
+the dead guard and CNP ([[2026-10-21-feature-off-expected-error]]). It replaces the 2026-10-18
+test's target (the functions the fix changes) and its dummy (`VexdsVcnpRemoved`, the two VCNP
+probes). It was decided after the target test in [[2026-10-21-vcnp-target-test]].
+- **Form:** `dummy_function` is `status: built`.
+- **Needs:** only the seed's fq_call, so not `forms:`, and not #58. Direct seeds only for now: a
+  transitive seed's app calls the wrapper M.
 
 ## Current: the renamed dummy on fq_call (Jawed, 2026-10-21)
 1. **Target: the seed's `fq_call`**, resolved in the installed library (`resolve_fq_call`: import
@@ -25,8 +27,10 @@ the build (after #46 step 4, PR #58, which today ignores a seed's `forms:`).
    method resolves to the base class's def (snorkel `LabelModel.load` -> `BaseLabeler.load`). When
    fq_call is a class (pyjwt `PyJWKClient`), the dummy goes on its `__init__` and the class is renamed.
    No fix diff is needed, so the seeds with no fix (snorkel, terminal-controller) are covered.
-2. **The def's body becomes the dummy** (unchanged shape: `VexdsVcnpRemoved(<base>)` raised with
-   `VEXDS-VCNP: vulnerable code removed`).
+2. **The def's body becomes the feature-off raise**, `raise NotImplementedError("feature disabled")`
+   (`verify/feature_off.py`), the same line as the dead guard's and CNP's `else:`. It is neutral: no
+   class or message names the mutation. (Until 2026-10-21: a local `VexdsVcnpRemoved(<base>)` raised
+   with `VEXDS-VCNP: vulnerable code removed`.)
 3. **The def is renamed** to a neutral name, `<name>_v2` (`verify/vcnp.py` `RENAME_SUFFIX`; option b,
    so the app does not announce the label; the old -> new mapping is recorded in the sample). The
    library's own references follow: same-file calls (scope-aware: a parameter or local that shadows
@@ -43,10 +47,35 @@ the build (after #46 step 4, PR #58, which today ignores a seed's `forms:`).
    vulnerable code is removed. Where fq_call is a door to code below it (pyyaml, utcp-cli,
    terminal-controller, pyjwt) or the flaw is a jinja2 setting (banks, ai-prompter, giskard-agents),
    the dummy closes the door the app uses; the code below stays in the library. The app's feature is
-   gone: every request to it errors (run 1 and 2 of the target test), so `vcnp_handled` decides the
-   harmless run and `benign_answer` is recorded only, as before.
+   gone: every request to it errors (run 1 and 2 of the target test). So the feature-off probes
+   decide, as for the dead guard and CNP:
+   - `feature_off_reached` (PoC run): the dummy's raise line ran;
+   - `feature_off_handled` (harmless run): it ran, and every unhandled error was raised at it.
+
+   `benign_handled` and `benign_answer` are recorded only.
 7. Result on the 4 seeds with a parent (target test, run 2): **all admitted**, PoC stopped, dummy
    reached.
+
+### How it runs in the build (PR #57, 2026-10-22)
+1. **Read the installed library.** `build/run.py` `vcnp_installed` calls `sandbox/docker.py`
+   `read_installed`: in the seed's image, it resolves fq_call and copies the `.py` files of its
+   top-level package.
+2. **Mutate.** `apply_mutation(..., installed=...)` -> `_apply_dummy_function`. The result is the
+   rewritten app plus `MutationResult.library_files` (path inside site-packages -> source) and
+   `MutationResult.vcnp`, the record `verify.vcnp.VCNP_KEYS`: file, old, new, dummy, fq_call,
+   new_fq_call.
+3. **Build the mutant image.** `patched_sandbox` -> `ensure_patched_image`: the seed's image, the
+   files copied over the installed ones, `import <module>` as a smoke test. A rewrite that breaks
+   the import skips the mutant, with the reason.
+4. **Verify.** `verify(..., vcnp=...)` writes the record into `harness.json` (`vcnp`). In the
+   container:
+   - V_spec checks the installed file, then the app (`verify.vcnp.check_installed`);
+   - V_dyn passes `VEXDS_FEATURE_OFF_DEFS` (file + dummy function) to the runner, which finds the raise
+     in that library function. It is named, not searched for, because a body that only raises
+     `NotImplementedError` is common in real libraries.
+5. **Archive.** The program dir keeps `library/<path>` and `library.json`, for the mutant and for
+   each obfuscated copy (`progstore.write_library`). `vexds replay` (`assemble_context`) copies those
+   files over the installed library and passes the record.
 
 The 2026-10-18 design below ("Current" until 2026-10-21) is kept: its target rule (the functions
 the fix changes) is replaced, the rest stands.

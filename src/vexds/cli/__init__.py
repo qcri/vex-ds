@@ -37,7 +37,8 @@ from vexds.store import progstore
 from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
-from vexds.build.run import parent_output, parent_sink_calls, uninstalled_sandbox
+from vexds.build.run import (parent_output, parent_sink_calls, patched_sandbox,
+                             uninstalled_sandbox, vcnp_installed)
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
 from vexds.build.prompt import TARGET_APP, TARGET_POC
@@ -209,18 +210,28 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
     any_disagreement = False
     for spec in seed.mutations:
         log.info("applying mutation %s (target=%s)", spec.id, spec.target_justification.value)
+        installed = None                    # the seed's installed library (VCNP only)
         try:
+            if spec.target_justification == VexJustification.vulnerable_code_not_present:
+                installed = vcnp_installed(sandbox, seed)
             mut = apply_mutation(synth.app_py, spec, seed,
                                  manifest=progstore.build_manifest(seed, sandbox.workdir),
-                                 sink_calls=parent_sink_calls(aff_verdict))
+                                 sink_calls=parent_sink_calls(aff_verdict), installed=installed)
         except (ValueError, NotImplementedError) as exc:     # as build/run.py: a refused form is skipped
             log.warning("mutation %s skipped: %s", spec.id, exc)
             continue
         try:
-            vsandbox = uninstalled_sandbox(sandbox, mut.uninstall) if mut.uninstall else sandbox
+            # CNP: the image without the library; VCNP: the rewritten library files.
+            if mut.uninstall:
+                vsandbox = uninstalled_sandbox(sandbox, mut.uninstall)
+            elif mut.library_files:
+                vsandbox = patched_sandbox(sandbox, seed, mut.library_files, installed["site"])
+            else:
+                vsandbox = sandbox
         except ValueError as exc:
             log.warning("mutation %s skipped: %s", spec.id, exc)
             continue
+        library = (mut.library_files, installed["site"]) if mut.library_files else None
 
         log.info("verifying mutant as `not_affected` (j=%s)", spec.target_justification.value)
         na_verdict = verify(
@@ -233,6 +244,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
             # must handle the harmless input (#42 review).
             baseline=True,
             parent_output=parent_output(aff_verdict),
+            vcnp=mut.vcnp,
         )
         log.info("V_spec: %s", na_verdict.v_spec.detail)
         log.info("V_stat: %s", na_verdict.v_stat.detail)
@@ -246,6 +258,8 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
             parent_program_id=synth_pid,
             transform=spec.id,
         )
+        if library is not None:
+            progstore.write_library(mut_dir, library[0], mut.vcnp, library[1])
 
         na_id = fresh_sample_id()
         na_sample = make_sample(
@@ -290,6 +304,8 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
                 run_id=run_id,
                 parent_program_id=mut_pid,
                 parent_name=mut_dir.name,
+                vcnp=mut.vcnp,
+                library=library,
             )
         else:
             log.warning(
@@ -321,6 +337,8 @@ def _emit_obfuscations(
     run_id: str | None = None,
     parent_program_id: str | None = None,
     parent_name: str = "synth",
+    vcnp: dict | None = None,
+    library=None,
 ) -> None:
     """Produce a held-out obfuscated variant per registered obfuscator,
     written to <out_dir>/<parent_name>.obf-<obfuscator id>/.
@@ -349,6 +367,7 @@ def _emit_obfuscations(
             obf.new_source,
             expect_affected=expect_affected,
             justification=None if expect_affected else justification,
+            vcnp=vcnp,
         )
         admitted = obf_verdict.admitted
         obf_dir = out_dir / progstore.lineage_name(
@@ -360,6 +379,8 @@ def _emit_obfuscations(
             parent_program_id=parent_program_id,
             transform=obf.obfuscator_id,
         )
+        if library is not None:              # a VCNP mutant's rewritten library (files, site)
+            progstore.write_library(obf_dir, library[0], vcnp, library[1])
         obf_sample_id = fresh_sample_id()
         obf_sample = make_sample(
             seed=seed,

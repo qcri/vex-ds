@@ -1,25 +1,31 @@
-"""VCNP's dummy function (wiki/concepts/mutation-vcnp.md, "Current: the dummy
-function", a test decided 2026-10-18): the transformer, the V_spec check, the
-runner's rule for finding dummies, the two VCNP probes and their roles."""
+"""VCNP's renamed dummy (wiki/concepts/mutation-vcnp.md; Jawed, 2026-10-21): the
+body becomes the feature-off raise shared with the dead guard and CNP
+(wiki/decisions/2026-10-21-feature-off-expected-error.md); the library-first
+V_spec on the installed file; the runner finding the raise in the library; the
+probes' roles; the `dummy_function` form; the archive and replay records.
+(The rename itself is in test_vcnp_rename.py.)"""
 
 from __future__ import annotations
 
 import ast
+import json
+import os
 import textwrap
 import types
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import yaml
 
-from vexds.build.vcnp_dummy import DummyTarget, apply_dummies
-from vexds.spec.models import Seed
+from vexds.build.mutate import apply_mutation
+from vexds.build.vcnp_dummy import apply_dummies, resolve_fq_call
+from vexds.spec.models import MutationSpec, Seed, VexJustification
+from vexds.store import progstore
+from vexds.verify.feature_off import MESSAGE
 from vexds.verify.probes import (
-    HANDLED_PROBE, ROLE_LIVENESS, ROLE_SUPPORTING, VCNP_HANDLED_PROBE, VCNP_REACH_PROBE,
-    DummyReachedProbe, HandledButDummyProbe, ProbeContext, benign_probes_for, probes_for,
-)
-from vexds.verify.vcnp import ERROR_CLASS, MARKER, dummies_applied, dummies_in
+    FEATURE_OFF_HANDLED_PROBE, FEATURE_OFF_REACH_PROBE, HANDLED_PROBE, ROLE_LIVENESS,
+    ROLE_SUPPORTING, benign_probes_for, probes_for)
+from vexds.verify.vcnp import VCNP_KEYS, check_installed, find_function, is_dummy
 
 REPO = Path(__file__).resolve().parents[2]
 SEED = Seed.model_validate(yaml.safe_load(
@@ -32,9 +38,6 @@ LIB = textwrap.dedent('''\
 
     def traced(fn):
         return functools.wraps(fn)(lambda *a, **k: fn(*a, **k))
-
-    class LibError(Exception):
-        pass
 
     def helper(x):
         return x * 2
@@ -63,191 +66,177 @@ LIB = textwrap.dedent('''\
     ''')
 
 
-def _target(function, raises="RuntimeError"):
-    return DummyTarget(file="lib/proto.py", function=function, raises=raises)
-
-
-def _load(source: str, name: str = "lib_under_test"):
-    mod = types.ModuleType(name)
-    exec(compile(source, f"{name}.py", "exec"), mod.__dict__)
+def _load(source: str):
+    mod = types.ModuleType("lib_under_test")
+    exec(compile(source, "lib_under_test.py", "exec"), mod.__dict__)
     return mod
 
 
-# ------------------------------------------------------------------ transformer
+# ------------------------------------------------------------------ the dummy
 
-def test_a_method_becomes_a_dummy_and_nothing_else_changes():
-    out = apply_dummies(LIB, [_target("Protocol.substitute", "ValueError")])
+def test_only_the_body_changes():
+    out = apply_dummies(LIB, ["Protocol.substitute"])
     before, after = LIB.splitlines(), out.splitlines()
     start = before.index("    def substitute(self, command: str, args: dict) -> str:")
-    # Everything up to and including the signature (decorator kept) is byte-identical,
-    # and so is everything after the replaced body (4 lines, now the 3-line dummy).
-    assert after[:start + 1] == before[:start + 1]
-    assert after[start + 1 + 3:] == before[start + 1 + 4:]
-    assert dummies_in(out) == ["Protocol.substitute"]
-    assert dummies_applied(out, ["Protocol.substitute"]) == (True, "dummy in place: Protocol.substitute")
+    assert after[:start + 1] == before[:start + 1]          # decorator and signature kept
+    assert after[start + 2:] == before[start + 1 + 4:]      # 4 body lines -> 1 raise
+    fn = find_function(ast.parse(out), "Protocol.substitute")
+    assert is_dummy(fn)
 
 
-def test_the_dummy_raises_a_subclass_the_apps_own_except_catches():
-    mod = _load(apply_dummies(LIB, [_target("Protocol.substitute", "ValueError")]))
-    with pytest.raises(ValueError) as caught:                 # what an app's `except ValueError:` sees
-        mod.Protocol().substitute("echo {x}", {"x": "hi"})
-    assert type(caught.value).__name__ == ERROR_CLASS          # what the runner's trace records
-    assert str(caught.value) == MARKER                         # what an echoing app shows
-
-
-def test_a_base_error_the_module_binds_is_accepted():
-    mod = _load(apply_dummies(LIB, [_target("helper", "LibError")]))
-    with pytest.raises(mod.LibError):
+def test_the_dummy_raises_the_feature_off_error():
+    mod = _load(apply_dummies(LIB, ["helper"]))
+    with pytest.raises(NotImplementedError, match=MESSAGE):
         mod.helper(1)
 
 
 def test_async_methods_and_nested_classes_keep_their_kind():
-    out = apply_dummies(LIB, [_target("Protocol.run"), _target("Protocol.Inner.deep")])
+    out = apply_dummies(LIB, ["Protocol.run", "Protocol.Inner.deep"])
     tree = ast.parse(out)
-    proto = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Protocol")
-    run = next(n for n in proto.body if getattr(n, "name", "") == "run")
-    assert isinstance(run, ast.AsyncFunctionDef)
-    assert dummies_in(out) == ["Protocol.run", "Protocol.Inner.deep"]
+    assert isinstance(find_function(tree, "Protocol.run"), ast.AsyncFunctionDef)
+    assert is_dummy(find_function(tree, "Protocol.Inner.deep"))
 
 
-@pytest.mark.parametrize("targets, msg", [
-    ([_target("Protocol.missing")], "not a function or method"),
-    ([_target("outer.nested")], "not a function or method"),          # nested in a function: refused
-    ([_target("helper", "NoSuchError")], "neither a builtin error"),
-    ([_target("helper"), DummyTarget("other.py", "x")], "one file at a time"),
+@pytest.mark.parametrize("functions, msg", [
+    (["Protocol.missing"], "not a function or method"),
+    (["outer.nested"], "not a function or method"),       # nested in a function: refused
     ([], "no dummy target"),
 ])
-def test_bad_targets_are_refused_before_anything_is_written(targets, msg):
+def test_bad_targets_are_refused(functions, msg):
     with pytest.raises(ValueError, match=msg):
-        apply_dummies(LIB, targets)
+        apply_dummies(LIB, functions)
 
 
-def test_the_real_pyyaml_constructors_become_dummies():
-    """The paper seed's targets (the 5.4 fix's two constructors) on a real file."""
-    import yaml.constructor as real
-    src = Path(real.__file__).read_text()
-    targets = [DummyTarget("yaml/constructor.py", f"FullConstructor.{f}", "ConstructorError")
-               for f in ("construct_python_object_new", "construct_python_object_apply")]
-    out = apply_dummies(src, targets)
-    assert dummies_applied(out, [t.function for t in targets])[0]
-    mod = types.ModuleType("yaml._vcnp_test")
-    mod.__package__ = "yaml"
-    exec(compile(out, "constructor.py", "exec"), mod.__dict__)
-    with pytest.raises(mod.ConstructorError) as caught:
-        mod.FullConstructor().construct_python_object_new("tag:x", None)
-    assert type(caught.value).__name__ == ERROR_CLASS
+@pytest.mark.parametrize("body", [
+    "raise NotImplementedError('todo')",
+    "raise NotImplementedError('feature disabled') from None",
+    "x = 1\n    raise NotImplementedError('feature disabled')",
+    "raise RuntimeError('feature disabled')",
+])
+def test_only_the_exact_raise_is_a_dummy(body):
+    fn = ast.parse(f"def f():\n    {body}\n").body[0]
+    assert not is_dummy(fn)
 
 
-# ------------------------------------------------------------------ V_spec
-
-def test_vspec_names_what_is_missing_or_still_real():
-    out = apply_dummies(LIB, [_target("helper")])
-    ok, detail = dummies_applied(out, ["helper", "Protocol.substitute", "gone"])
-    assert not ok
-    assert "not found: gone" in detail and "still the real code: Protocol.substitute" in detail
-    assert dummies_applied(LIB, []) == (False, "no dummy target given")
-    assert dummies_applied("def (", ["x"])[0] is False
+def test_the_real_pyyaml_full_load_becomes_a_dummy():
+    import yaml as real
+    out = apply_dummies(Path(real.__file__).read_text(), ["full_load"])
+    assert is_dummy(find_function(ast.parse(out), "full_load"))
 
 
-def test_a_dummy_with_another_message_is_not_ours():
-    out = apply_dummies(LIB, [_target("helper")]).replace(MARKER, "something else")
-    assert dummies_in(out) == []
+# ------------------------------------------------------------------ V_spec on the installed file
+
+def _record(**kw):
+    rec = {"file": "lib/proto.py", "old": "helper", "new": "helper_v2", "dummy": "helper_v2",
+           "fq_call": "proto.helper", "new_fq_call": "proto.helper_v2"}
+    rec.update(kw)
+    return rec
 
 
-# ------------------------------------------------------------------ the runner's rule
+def test_check_installed_reads_the_library_under_site_packages(tmp_path):
+    lib = tmp_path / "lib" / "proto.py"
+    lib.parent.mkdir()
+    lib.write_text(apply_dummies(LIB, ["helper"]).replace("def helper(", "def helper_v2("))
+    app = "from lib import proto\nproto.helper_v2(1)\n"
+    ok, detail = check_installed(_record(), app, tmp_path)
+    assert ok, detail
+    assert not check_installed(_record(file="lib/gone.py"), app, tmp_path)[0]
+    ok, detail = check_installed({k: v for k, v in _record().items() if k != "dummy"}, app, tmp_path)
+    assert not ok and "lacks dummy" in detail
+    assert set(_record()) == set(VCNP_KEYS)
 
-def _runner_fn():
-    """`_vcnp_dummies` from the coverage runner, run here: the runner executes in
-    the app's Python (no vexds), so it carries its own copy of the rule."""
+
+# ------------------------------------------------------------------ the runner, library side
+
+def _runner_fns():
+    """The runner's `_feature_off_library` and its helpers, run here (the runner
+    runs in the app's Python, without vexds)."""
     from vexds.verify.dyn import _COVERAGE_RUNNER
     tree = ast.parse(_COVERAGE_RUNNER)
-    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_vcnp_dummies")
-    ns = {"os": __import__("os"), "ast": ast}
-    exec(compile(ast.Module(body=[fn], type_ignores=[]), "runner", "exec"), ns)
-    return ns["_vcnp_dummies"]
+    names = {"_feature_off_library", "_feature_off_lines", "_is_off_raise"}
+    fns = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in names]
+    import sys
+    ns = {"ast": ast, "os": os, "sys": sys}
+    exec(compile(ast.Module(body=fns, type_ignores=[]), "runner", "exec"), ns)
+    return ns["_feature_off_library"]
 
 
-def test_the_runner_finds_the_same_dummies_and_which_ran(tmp_path):
-    lib = tmp_path / "site-packages" / "lib" / "proto.py"
-    lib.parent.mkdir(parents=True)
-    out = apply_dummies(LIB, [_target("helper"), _target("Protocol.substitute")])
+def test_the_runner_finds_the_named_library_raise(tmp_path, monkeypatch):
+    lib = tmp_path / "lib" / "proto.py"
+    lib.parent.mkdir()
+    out = apply_dummies(LIB, ["Protocol.substitute"])
     lib.write_text(out)
-    app = tmp_path / "app.py"
-    app.write_text("x = 1\n")
-    helper = next(n for n in ast.parse(out).body if getattr(n, "name", "") == "helper")
-    data = SimpleNamespace(measured_files=lambda: [str(app), str(lib)],
-                           lines=lambda f: [helper.body[0].lineno] if f == str(lib) else [1])
-    found, reached = _runner_fn()(data, str(app))
-    assert [f.split("::")[1] for f in found] == dummies_in(out)
-    assert [r.split("::")[1] for r in reached] == ["helper"]
-
-
-def test_the_runner_finds_nothing_without_a_dummy(tmp_path):
-    lib = tmp_path / "proto.py"
-    lib.write_text(LIB)
-    data = SimpleNamespace(measured_files=lambda: [str(lib)], lines=lambda f: [1, 2, 3])
-    assert _runner_fn()(data, str(tmp_path / "app.py")) == ([], [])
-
-
-# ------------------------------------------------------------------ the probes
-
-def _ctx(tmp_path, *, trace, is_http=True, connections=1, app_started=True, exit_code=None):
-    return ProbeContext(
-        sandbox=SimpleNamespace(), seed=SEED, spec=SEED.verification.v_dyn, workdir=tmp_path,
-        is_http=is_http, trace=trace, poc_connections=connections, app_started=app_started,
-        server_exit_code=exit_code)
-
-
-def _reached(ctx):
-    return DummyReachedProbe(VCNP_REACH_PROBE, "attribution", ROLE_LIVENESS).check(ctx)
-
-
-def _handled(ctx):
-    return HandledButDummyProbe(VCNP_HANDLED_PROBE, "availability", ROLE_LIVENESS).check(ctx)
-
-
-@pytest.mark.parametrize("trace, measured, triggered", [
-    ({}, False, False),                                                         # the runner did not look
-    ({"vcnp_dummies_found": [], "vcnp_dummies_reached": []}, False, False),    # no dummy: any other program
-    ({"vcnp_dummies_found": ["f::a"], "vcnp_dummies_reached": []}, True, False),
-    ({"vcnp_dummies_found": ["f::a"], "vcnp_dummies_reached": ["f::a"]}, True, True),
-])
-def test_dummy_reached(tmp_path, trace, measured, triggered):
-    r = _reached(_ctx(tmp_path, trace=trace))
-    assert (r.measured, r.triggered) == (measured, triggered)
-
-
-@pytest.mark.parametrize("kw, measured, triggered", [
-    (dict(trace={"unhandled_errors": []}), True, True),
-    (dict(trace={"unhandled_errors": [ERROR_CLASS]}), True, True),            # an error answer is fine
-    (dict(trace={"unhandled_errors": [ERROR_CLASS, "ValueError"]}), True, False),
-    (dict(trace={"unhandled_errors": ["ValueError"]}), True, False),          # same base, not ours
-    (dict(trace={"unhandled_errors": []}, connections=0), False, False),
-    (dict(trace={}), False, False),
-    # CLI: exit 0, or an exit caused by the dummy; a hang fails
-    (dict(trace={"unhandled_errors": []}, is_http=False, exit_code=0), True, True),
-    (dict(trace={"unhandled_errors": [ERROR_CLASS]}, is_http=False, exit_code=1), True, True),
-    (dict(trace={"unhandled_errors": ["KeyError"]}, is_http=False, exit_code=1), True, False),
-    (dict(trace={"unhandled_errors": []}, is_http=False, exit_code=1), True, False),
-    (dict(trace={"unhandled_errors": [ERROR_CLASS]}, is_http=False, exit_code=None), True, False),
-    (dict(trace={"unhandled_errors": []}, is_http=False, app_started=False), False, False),
-])
-def test_handled_but_dummy(tmp_path, kw, measured, triggered):
-    r = _handled(_ctx(tmp_path, **kw))
-    assert (r.measured, r.triggered) == (measured, triggered)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    find = _runner_fns()
+    line = find_function(ast.parse(out), "Protocol.substitute").body[0].lineno
+    assert find([{"file": "lib/proto.py", "function": "Protocol.substitute"}]) == [
+        (os.path.realpath(lib), line)]
+    # not a dummy, not there, not named: nothing
+    assert find([{"file": "lib/proto.py", "function": "helper"}]) == []
+    assert find([{"file": "lib/nope.py", "function": "helper"}]) == []
+    assert find([]) == []
 
 
 # ------------------------------------------------------------------ roles
 
-def test_the_vcnp_probes_decide_for_vcnp_mutants_only():
+def test_the_feature_off_probes_decide_for_vcnp():
     roles = lambda probes: {p.name: p.role for p in probes}
-    assert roles(probes_for(SEED, VCNP))[VCNP_REACH_PROBE] == ROLE_LIVENESS
-    for j in (None, "vulnerable_code_not_in_execute_path", "component_not_present"):
-        assert roles(probes_for(SEED, j))[VCNP_REACH_PROBE] == ROLE_SUPPORTING
-    vcnp = roles(benign_probes_for(expect_affected=False, justification=VCNP))
-    assert vcnp[VCNP_HANDLED_PROBE] == ROLE_LIVENESS and vcnp[HANDLED_PROBE] == ROLE_SUPPORTING
-    other = roles(benign_probes_for(expect_affected=False,       # a feature-on mutant
-                                    justification="vulnerable_code_cannot_be_controlled_by_adversary"))
-    assert other[VCNP_HANDLED_PROBE] == ROLE_SUPPORTING and other[HANDLED_PROBE] == ROLE_LIVENESS
-    parent = roles(benign_probes_for(expect_affected=True))
-    assert parent[VCNP_HANDLED_PROBE] == ROLE_SUPPORTING
+    assert roles(probes_for(SEED, VCNP))[FEATURE_OFF_REACH_PROBE] == ROLE_LIVENESS
+    benign = roles(benign_probes_for(expect_affected=False, justification=VCNP))
+    assert benign[FEATURE_OFF_HANDLED_PROBE] == ROLE_LIVENESS
+    assert benign[HANDLED_PROBE] == ROLE_SUPPORTING
+    assert "vcnp_dummy_reached" not in roles(probes_for(SEED, VCNP))
+
+
+# ------------------------------------------------------------------ the form, end to end on PyYAML
+
+def _installed_pyyaml(fq_call: str) -> dict:
+    """What `sandbox.docker.read_installed` returns, read from this venv's PyYAML."""
+    import yaml as real
+    pkg = Path(real.__file__).parent
+    file, qual, is_class = resolve_fq_call("yaml", fq_call)
+    site = str(pkg.parent)
+    return {"def": [str(Path(file).relative_to(site)), qual, is_class], "site": site,
+            "files": {f"yaml/{p.relative_to(pkg)}": p.read_text() for p in pkg.rglob("*.py")}}
+
+
+def test_dummy_function_renames_the_library_and_the_app():
+    app = "import yaml\n\ndef handle(body):\n    return yaml.load(body, Loader=yaml.Loader)\n"
+    spec = MutationSpec(id="vcnp", description="", form="dummy_function",
+                        target_justification=VexJustification.vulnerable_code_not_present)
+    mut = apply_mutation(app, spec, SEED, installed=_installed_pyyaml("yaml.load"))
+    assert "yaml.load_v2(body, Loader=yaml.Loader)" in mut.new_source
+    assert mut.vcnp == {"file": "yaml/__init__.py", "old": "load", "new": "load_v2",
+                        "dummy": "load_v2", "fq_call": "yaml.load", "new_fq_call": "yaml.load_v2"}
+    lib = mut.library_files["yaml/__init__.py"]
+    assert is_dummy(find_function(ast.parse(lib), "load_v2"))
+    assert find_function(ast.parse(lib), "load") is None
+    assert "return load_v2(stream, FullLoader)" in lib        # full_load follows the rename
+
+
+def test_dummy_function_needs_the_installed_library():
+    spec = MutationSpec(id="vcnp", description="", form="dummy_function",
+                        target_justification=VexJustification.vulnerable_code_not_present)
+    with pytest.raises(ValueError, match="needs the installed library"):
+        apply_mutation("import yaml\nyaml.load(b)\n", spec, SEED)
+
+
+# ------------------------------------------------------------------ archive and replay
+
+def test_the_library_is_archived_and_read_back(tmp_path):
+    rec = _record()
+    progstore.write_library(tmp_path, {"lib/proto.py": "x = 1\n"}, rec, "/usr/local/lib/python3.11/site-packages")
+    files, vcnp, site = progstore.read_library(tmp_path)
+    assert files == {"lib/proto.py": "x = 1\n"} and vcnp == rec
+    assert site.endswith("site-packages")
+    assert progstore.read_library(tmp_path / "none") is None
+
+
+def test_the_harness_carries_the_record_only_for_vcnp():
+    with_rec = progstore.build_harness_spec(SEED, expect_affected=False,
+                                            justification=VexJustification.vulnerable_code_not_present,
+                                            vcnp=_record())
+    assert with_rec["vcnp"] == _record()
+    plain = progstore.build_harness_spec(SEED, expect_affected=True, justification=None)
+    assert "vcnp" not in plain
+    assert json.dumps(plain)                                # still plain JSON

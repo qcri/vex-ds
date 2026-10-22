@@ -41,11 +41,11 @@ transformers:
     status: retired
     replaced_by: [uninstall_from_image]
     why: a manifest-based SBOM would never list the library, so no VEX statement would be needed; no CNP sample until uninstall_from_image is built
-  dummy_function:         # VCNP: the functions the CVE's fix changes become dummies in the installed library, version unchanged (a test, 2026-10-18; wiki/concepts/mutation-vcnp.md)
+  dummy_function:         # VCNP: fq_call's def in the installed library becomes a renamed dummy raising the feature-off error, the app calls the new name; version unchanged (Jawed 2026-10-21; wiki/concepts/mutation-vcnp.md)
     justification: vulnerable_code_not_present
-    fn: null
-    status: planned
-    needs: [per_mutant_image, dummy_targets]
+    fn: _apply_dummy_function
+    status: built
+    needs: [per_mutant_image, installed_library]
   swap_safe_callable:     # VCNP today: the vulnerable call -> the seed's first safe alternative
     justification: vulnerable_code_not_present
     fn: _apply_remove

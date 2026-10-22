@@ -35,7 +35,7 @@ from vexds.verify import dyn, gate
 from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
     ANSWER_PROBE, BASELINE_PROBE, BENIGN_ROLES, COMPONENT_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
-    SINK_ARGS_PROBE, VCNP_HANDLED_PROBE, FEATURE_OFF_HANDLED_PROBE,
+    SINK_ARGS_PROBE, FEATURE_OFF_HANDLED_PROBE,
     ROLE_ATTRIBUTION, ROLE_LIVENESS, ROLE_SUPPORTING, NoEffectProbe, ProbeContext,
     ProbeResult, RequestHandledProbe, SameAnswerProbe, benign_probes_for, load_catalogue,
     probes_for)
@@ -47,7 +47,7 @@ HTTP_SEED = Seed.model_validate(yaml.safe_load(
 STDIN_SEED = Seed.model_validate(yaml.safe_load(
     (REPO / "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml").read_text()))
 BENIGN = (BASELINE_PROBE, HANDLED_PROBE, ANSWER_PROBE, SINK_ARGS_PROBE, COMPONENT_PROBE,
-          VCNP_HANDLED_PROBE, FEATURE_OFF_HANDLED_PROBE)
+          FEATURE_OFF_HANDLED_PROBE)
 
 
 def _sandbox(tmp_path: Path) -> Sandbox:
@@ -76,9 +76,9 @@ def test_the_follow_up_probes_are_not_part_of_the_exploit_run():
 
 @pytest.mark.parametrize("expect_affected,roles", [
     (True, [ROLE_SUPPORTING, ROLE_ATTRIBUTION, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING,
-            ROLE_SUPPORTING, ROLE_SUPPORTING]),
+            ROLE_SUPPORTING]),
     (False, [ROLE_SUPPORTING, ROLE_LIVENESS, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING,
-             ROLE_SUPPORTING, ROLE_SUPPORTING]),
+             ROLE_SUPPORTING]),
 ])
 def test_roles_per_direction(expect_affected, roles):
     probes = benign_probes_for(expect_affected=expect_affected)
@@ -365,7 +365,8 @@ class Stub:
         self.main, self.seen, self.boom, self.calls = main, seen, boom, []
 
     def __call__(self, sandbox, seed, *, expect_reached, benign=False, followup=None,
-                 parent_output=None, checks_mutant=False, justification=None):
+                 parent_output=None, checks_mutant=False, justification=None,
+                 feature_off_defs=None):
         self.calls.append({"expect_reached": expect_reached, "benign": benign,
                            "parent_output": parent_output})
         self.checks_mutant = checks_mutant
@@ -401,13 +402,12 @@ def _r(res, name):
     return res.probe(name)
 
 
-def test_a_clean_parent_records_seven_readings(monkeypatch, tmp_path):
+def test_a_clean_parent_records_six_readings(monkeypatch, tmp_path):
     stub = Stub(_main(), _seen())
     res = _baselined(monkeypatch, tmp_path, stub)
-    assert [r.name for r in res.probes[-7:]] == list(BENIGN)
-    assert all(r.measured and r.triggered for r in res.probes[-7:-3])
-    assert _r(res, VCNP_HANDLED_PROBE).role == ROLE_SUPPORTING   # decisive for VCNP only
-    off = _r(res, FEATURE_OFF_HANDLED_PROBE)        # decisive for the dead guard and CNP only
+    assert [r.name for r in res.probes[-6:]] == list(BENIGN)
+    assert all(r.measured and r.triggered for r in res.probes[-6:-2])
+    off = _r(res, FEATURE_OFF_HANDLED_PROBE)        # decisive for the feature-off mutants only
     assert off.role == ROLE_SUPPORTING and not off.measured
     comp = _r(res, COMPONENT_PROBE)                 # the parent's library is installed
     assert comp.measured and not comp.triggered and comp.role == ROLE_SUPPORTING
@@ -591,7 +591,7 @@ def test_verify_forwards_the_flag_and_the_answer_to_vdyn(monkeypatch, tmp_path):
     gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=False, baseline=True,
                 parent_output="200 ok")
     assert seen == {"expect_reached": False, "baseline": True, "parent_output": "200 ok",
-                    "justification": None}
+                    "justification": None, "feature_off_defs": None}
     gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=False, baseline=True,
                 justification=VexJustification.vulnerable_code_cannot_be_controlled_by_adversary)
     assert seen["justification"] == "vulnerable_code_cannot_be_controlled_by_adversary"

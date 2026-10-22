@@ -340,3 +340,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-21] decision | VCNP: renamed dummy on fq_call, app calls the new name; V_spec library first | claude
 - Jawed, after the target test (`sources/2026-10-21-vcnp-target-test`): dummy on fq_call, def renamed to `<name>_v2` (neutral, option b) with the library's own references, app rewritten. `mutation-vcnp` updated (the 10-18 fix-diff target kept as replaced; pyyaml and pyjwt fix targets corrected). Components on `claude/vcnp-rename` (`979c1a5`), not wired. All 4 seeds with a parent admitted in the test.
+
+## [2026-10-22] change | VCNP built in PR #57: renamed dummy raising the feature-off error, wired into the build | claude
+- Jawed: VCNP goes in #57 with the dead guard and CNP. `dummy_function` built; `feature_off_*` decide VCNP (the `vcnp_*` probes and `VexdsVcnpRemoved` removed); `harness.json` `vcnp`; library-first V_spec; mutant image; archive + replay. `mutation-vcnp`, `mutations`, the decision page updated.

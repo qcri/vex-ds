@@ -268,10 +268,14 @@ APP_P = (
 
 
 def _vcnp_spec(seed):
-    return next(
+    """The seed's VCNP mutation, on the retired swap: these tests check the
+    wrapper-rewrite plumbing (`retired_forms_built`). VCNP's current form,
+    `dummy_function`, is built for direct seeds only."""
+    spec = next(
         m for m in seed.mutations
         if m.target_justification == VexJustification.vulnerable_code_not_present
     )
+    return spec.model_copy(update={"form": "swap_safe_callable"})
 
 
 def test_resolve_wrapper_file_finds_sink_module(tmp_path):

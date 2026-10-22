@@ -67,6 +67,7 @@ def _verify_docker(
     justification: VexJustification | None,
     baseline: bool = False,
     parent_output: str | None = None,
+    vcnp: dict | None = None,
 ) -> VerdictBreakdown:
     """Docker backend: stage the candidate and run the *whole* oracle inside a
     throwaway per-CVE container via run_harness.py (the exact driver replay.py
@@ -93,6 +94,7 @@ def _verify_docker(
         justification=None if expect_affected else justification,
         baseline=baseline,
         parent_output=parent_output,
+        vcnp=vcnp,
     )
     (wd / "harness.json").write_text(json.dumps(harness, indent=2))
 
@@ -197,6 +199,7 @@ def verify(
     justification: VexJustification | None = None,
     baseline: bool = False,
     parent_output: str | None = None,
+    vcnp: dict | None = None,
 ) -> VerdictBreakdown:
     """Run V_spec, V_stat, V_dyn and return the conjunction.
 
@@ -210,6 +213,11 @@ def verify(
     when the proposed label is not_affected; it is ignored when
     `expect_affected=True`.
 
+    `vcnp` is a VCNP mutant's record (`verify.vcnp.VCNP_KEYS`: the renamed def in
+    the installed library). V_spec then checks the library first, then the app
+    (`verify.vcnp.check_installed`), and V_dyn's runner finds the feature-off
+    raise in the library function it names.
+
     On the docker backend the three oracles run *inside* a per-CVE container
     (see `_verify_docker`); on the default host backend they run in-process /
     as host subprocesses, exactly as before.
@@ -218,7 +226,7 @@ def verify(
         return _verify_docker(
             sandbox, seed, source,
             expect_affected=expect_affected, justification=justification,
-            baseline=baseline, parent_output=parent_output,
+            baseline=baseline, parent_output=parent_output, vcnp=vcnp,
         )
     src_path = sandbox.workdir / "app.py"
     src_path.write_text(source)
@@ -260,6 +268,16 @@ def verify(
         library=_purl_project(seed.library.purl),
         location_module=location.module,
     )
+    vcnp_check = (vcnp is not None and not expect_affected
+                  and justification == VexJustification.vulnerable_code_not_present)
+    if vcnp_check:
+        from vexds.verify.vcnp import check_installed
+        site = _sandbox_site_packages(sandbox)
+        lib_ok, lib_detail = (check_installed(vcnp, source, site) if site is not None
+                              else (False, "library: no site-packages in this sandbox"))
+        spec_res = VSpecResult(ok=lib_ok and spec_res.ok,
+                               location_calls_found=spec_res.location_calls_found,
+                               detail=f"{lib_detail}; {spec_res.detail}")
     stat_res = v_stat(
         src_path,
         seed.verification.v_stat,
@@ -273,7 +291,9 @@ def verify(
     dyn_res = v_dyn_baselined(
         sandbox, seed, expect_reached=expect_affected, baseline=baseline,
         parent_output=parent_output,
-        justification=justification.value if justification and not expect_affected else None)
+        justification=justification.value if justification and not expect_affected else None,
+        feature_off_defs=([{"file": vcnp["file"], "function": vcnp["dummy"]}]
+                          if vcnp_check else None))
     return VerdictBreakdown(
         v_spec=spec_res, v_stat=stat_res, v_dyn=dyn_res,
         v_stat_required=(seed.verification.v_stat.mode == "hard"),

@@ -17,7 +17,25 @@ import pytest
 from vexds.build.vcnp_dummy import (
     RenameTarget, rename_app_calls, rename_with_dummy, resolve_fq_call,
 )
-from vexds.verify.vcnp import ERROR_CLASS, MARKER, dummies_in, renamed, renamed_dummy_applied
+import ast
+
+from vexds.verify.feature_off import MESSAGE
+from vexds.verify.vcnp import find_def, is_dummy, renamed, renamed_dummy_applied
+
+
+def dummies_in(source: str) -> list[str]:
+    """Qualnames of the functions whose body is the feature-off raise."""
+    out: list[str] = []
+
+    def walk(body, prefix):
+        for node in body:
+            if isinstance(node, ast.ClassDef):
+                walk(node.body, f"{prefix}{node.name}.")
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and is_dummy(node):
+                out.append(prefix + node.name)
+
+    walk(ast.parse(source).body, "")
+    return out
 
 PKG_INIT = textwrap.dedent('''\
     from .client import Client
@@ -93,9 +111,9 @@ def test_a_function_is_renamed_with_its_calls_and_all_entry_and_becomes_a_dummy(
     # the package's own import of it, under an alias: only the imported name changes
     assert "from .ops import pickle_ops_v2 as ops_alias, other" in out["lib/__init__.py"]
     mod = _exec(ops)
-    with pytest.raises(RuntimeError) as caught:
+    with pytest.raises(NotImplementedError) as caught:
         mod.collate([b"x"])
-    assert type(caught.value).__name__ == ERROR_CLASS and str(caught.value) == MARKER
+    assert str(caught.value) == MESSAGE
 
 
 def test_a_method_is_renamed_with_its_self_and_class_references():
@@ -107,13 +125,12 @@ def test_a_method_is_renamed_with_its_self_and_class_references():
     assert dummies_in(src) == ["Prompt.text_v2"]
     mod = _exec(src)
     assert not hasattr(mod.Prompt, "text")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(NotImplementedError):
         mod.Prompt().text_v2()
 
 
 def test_a_class_is_renamed_its_constructor_becomes_the_dummy_and_its_reexport_follows():
-    out = rename_with_dummy(FILES, RenameTarget("lib/client.py", "Client", is_class=True,
-                                                raises="ClientError"))
+    out = rename_with_dummy(FILES, RenameTarget("lib/client.py", "Client", is_class=True))
     src = out["lib/client.py"]
     assert "class Client_v2:" in src and "class Client:" not in src
     assert dummies_in(src) == ["Client_v2.__init__"]
@@ -122,7 +139,7 @@ def test_a_class_is_renamed_its_constructor_becomes_the_dummy_and_its_reexport_f
     assert "from .client import Client_v2\n" in init
     assert '__all__ = ["Client_v2", "pickle_ops_user"]' in init
     mod = _exec(src)
-    with pytest.raises(mod.ClientError):
+    with pytest.raises(NotImplementedError):
         mod.Client_v2("http://x")
 
 
@@ -201,7 +218,7 @@ def test_vspec_fails_when_the_new_def_is_not_a_dummy_or_the_app_still_calls_fq_c
 def test_pyyaml_full_load_end_to_end(tmp_path):
     """The paper seed's fq_call on the installed PyYAML: resolved, renamed with a
     dummy, the package still imports, `full_load` is gone and `full_load_v2`
-    raises the dummy's error."""
+    raises the feature-off error."""
     import yaml
     file, qualname, is_class = resolve_fq_call("yaml", "yaml.full_load")
     assert (Path(file).name, qualname, is_class) == ("__init__.py", "full_load", False)
@@ -214,9 +231,9 @@ def test_pyyaml_full_load_end_to_end(tmp_path):
         (tmp_path / rel).write_text(src)
     code = ("import yaml, sys\n"
             "assert not hasattr(yaml, 'full_load')\n"
-            "try:\n    yaml.full_load_v2('a: 1')\nexcept RuntimeError as e:\n"
+            "try:\n    yaml.full_load_v2('a: 1')\nexcept NotImplementedError as e:\n"
             "    print(type(e).__name__, e)\n")
     run = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True,
                          env={"PYTHONPATH": str(tmp_path)})
     assert run.returncode == 0, run.stderr
-    assert run.stdout.strip() == f"{ERROR_CLASS} {MARKER}"
+    assert run.stdout.strip() == f"NotImplementedError {MESSAGE}"

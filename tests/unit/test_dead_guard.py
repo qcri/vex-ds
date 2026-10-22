@@ -115,10 +115,10 @@ def _runner_fn():
     the app's Python (no vexds), so it carries its own copy of `raise_lines`."""
     from vexds.verify.dyn import _COVERAGE_RUNNER
     tree = ast.parse(_COVERAGE_RUNNER)
-    fn = next(n for n in ast.walk(tree)
-              if isinstance(n, ast.FunctionDef) and n.name == "_feature_off_lines")
+    fns = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
+           and n.name in ("_feature_off_lines", "_is_off_raise")]
     ns = {"ast": ast}
-    exec(compile(ast.Module(body=[fn], type_ignores=[]), "runner", "exec"), ns)
+    exec(compile(ast.Module(body=fns, type_ignores=[]), "runner", "exec"), ns)
     return ns["_feature_off_lines"]
 
 

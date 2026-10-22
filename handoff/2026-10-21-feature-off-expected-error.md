@@ -38,8 +38,9 @@ accepts it only when the raise line ran and every uncaught crash came from that 
 6. Wiki: `mutation-vcniep`, `mutation-cnp`, `mutations`, `vdyn-flow`; log.
 7. `make test-slow` on fresh images. Then re-run the dead guard on pyyaml, banks, ai-prompter and
    snorkel (the admitted parents of 2026-10-20).
-8. Later, on `claude/vcnp-rename`, after #58: the VCNP dummy becomes the same raise, and
-   `harness.json` gets `feature_off: {file, function}` for the library.
+8. VCNP in the same PR (#57), not after #58 (Jawed, 2026-10-22): the renamed dummy (cherry-picked
+   from `claude/vcnp-rename`) raises the same error; `feature_off_*` decide it; `dummy_function`
+   built and wired (image, `harness.json` `vcnp`, library-first V_spec, archive + replay).
 
 ## Current state (2026-10-21, end of day)
 Items 1-7 are done, all local, nothing pushed:
@@ -56,7 +57,7 @@ Waiting on:
 - then Mohannad's and Cathrine's agreement;
 - then the push to #57.
 
-Item 8 (VCNP) comes after #58.
+Item 8 (VCNP) is done in #57 as well (2026-10-22); see the git log.
 
 ## Gotchas
 - The runner runs in the app's Python, without vexds. Its raise finder is a self-contained copy of

@@ -47,7 +47,7 @@ from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
 from vexds.store import progstore  # noqa: E402
-from vexds.spec.models import VexStatus, is_transitive, load_seed  # noqa: E402
+from vexds.spec.models import VexJustification, VexStatus, is_transitive, load_seed  # noqa: E402
 from vexds.build.mutate import apply_mutation, apply_mutation_transitive  # noqa: E402
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators  # noqa: E402
 from vexds.sandbox import open_sandbox  # noqa: E402
@@ -272,6 +272,36 @@ def parent_sink_files(calls: list[dict], workdir: Path) -> dict[str, bytes]:
             if name and "/" not in name and (workdir / name).is_file():
                 out[name] = (workdir / name).read_bytes()
     return out
+
+
+def vcnp_installed(sandbox, seed) -> dict:
+    """The seed's installed library, read from its image, for VCNP's
+    `dummy_function` (`sandbox.docker.read_installed`). Raises ValueError (the
+    mutation is skipped with the reason) without a Docker image or when fq_call
+    cannot be resolved there."""
+    from vexds.sandbox import docker as dockersandbox
+    if getattr(sandbox, "backend", "host") != "docker" or not sandbox.docker_image:
+        raise ValueError("vulnerable_code_not_present needs the docker backend (an image to read)")
+    loc = seed.cve.location
+    try:
+        return dockersandbox.read_installed(sandbox.docker_image, loc.module or "", loc.fq_call)
+    except Exception as exc:  # noqa: BLE001 - skipped with the reason
+        raise ValueError(f"vulnerable_code_not_present: {exc}") from None
+
+
+def patched_sandbox(sandbox, seed, files: dict[str, str], site: str):
+    """The sandbox a VCNP mutant is verified in: the same workdir, the image with
+    the rewritten library files (`sandbox.docker.ensure_patched_image`). Raises
+    ValueError (skipped with the reason) when the image does not build, e.g. the
+    rewrite broke the library's import."""
+    import dataclasses
+    from vexds.sandbox import docker as dockersandbox
+    smoke = (seed.cve.location.module or "").split(".")[0] or next(iter(files)).split("/")[0]
+    try:
+        tag = dockersandbox.ensure_patched_image(sandbox.docker_image, files, site, smoke)
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"vulnerable_code_not_present: {exc}") from None
+    return dataclasses.replace(sandbox, docker_image=tag)
 
 
 def uninstalled_sandbox(sandbox, dist: str):
@@ -525,7 +555,8 @@ def _synth_block(attempts: list[dict], synth, cost_in, cost_out) -> dict:
 def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                out_dir, synth, metrics_obfs, recorder=None, run_id=None,
                parent_program_id=None, wrapper_override=None,
-               parent_name: str = "synth", extra_overrides=None) -> list[bool]:
+               parent_name: str = "synth", extra_overrides=None,
+               vcnp: dict | None = None, library=None) -> list[bool]:
     # `parent_name` is the parent program's lineage folder; each obfuscation is
     # written to <out_dir>/<parent_name>.obf-<obfuscator id>/.
     # `wrapper_override` = (rel_path, content) of a transitive mutant's MUTATED
@@ -535,6 +566,8 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     # V_stat/V_spec see it -- this only threads it into the on-disk archive.
     # `extra_overrides`: every other file the mutant rewrote or ships (CNP's
     # manifest, VCCA's benign file), archived with each obfuscation too.
+    # `vcnp` / `library` = (files, site): a VCNP mutant's record and rewritten
+    # library, verified and archived with each obfuscation as with the mutant.
     obf_overrides = {**({wrapper_override[0]: wrapper_override[1]} if wrapper_override else {}),
                      **(extra_overrides or {})} or None
     preserved = []
@@ -556,7 +589,7 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             continue
         tv = time.monotonic()
         v = verify(sandbox, seed, obf.new_source, expect_affected=expect_affected,
-                   justification=None if expect_affected else justification)
+                   justification=None if expect_affected else justification, vcnp=vcnp)
         vs = round(time.monotonic() - tv, 3)
         sid = fresh_sample_id()
         obf_status = status if v.admitted else VexStatus.under_investigation
@@ -569,6 +602,8 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             justification=None if expect_affected else justification,
             parent_program_id=parent_program_id, transform=obf.obfuscator_id,
             extra_file_overrides=obf_overrides)
+        if library is not None:
+            progstore.write_library(obf_dir, library[0], vcnp, library[1])
         path = write_sample(make_sample(
             seed=seed, sample_id=sid, program_source=obf.new_source,
             poc_py=synth.poc_py,
@@ -940,6 +975,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                      "applied": False, "admitted": False, "mutate_s": None,
                      "verify_s": None, "skipped": None}
             tm = time.monotonic()
+            installed = None                # the seed's installed library (VCNP only)
             try:
                 if wrapper_pristine is not None:
                     mut = apply_mutation_transitive(
@@ -947,12 +983,21 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
                         sink_calls=sink_calls, sink_files=sink_files)
                 else:
+                    installed = (vcnp_installed(sandbox, seed)
+                                 if spec.target_justification == VexJustification.vulnerable_code_not_present
+                                 else None)
                     mut = apply_mutation(
                         synth.app_py, spec, seed,
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
-                        sink_calls=sink_calls, sink_files=sink_files)
-                # CNP verifies in an image without the library (the mutation names it).
-                vsandbox = uninstalled_sandbox(sandbox, mut.uninstall) if mut.uninstall else sandbox
+                        sink_calls=sink_calls, sink_files=sink_files, installed=installed)
+                # CNP verifies in an image without the library, VCNP in one with the
+                # rewritten library files (the mutation names what changes).
+                if mut.uninstall:
+                    vsandbox = uninstalled_sandbox(sandbox, mut.uninstall)
+                elif mut.library_files:
+                    vsandbox = patched_sandbox(sandbox, seed, mut.library_files, installed["site"])
+                else:
+                    vsandbox = sandbox
                 entry["applied"] = True
                 entry["mutate_s"] = round(time.monotonic() - tm, 3)
             except (ValueError, NotImplementedError) as exc:
@@ -987,7 +1032,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 tv = time.monotonic()
                 na = verify(vsandbox, seed, mut.new_source, expect_affected=False,
                             justification=spec.target_justification,
-                            baseline=True, parent_output=parent_output(aff))
+                            baseline=True, parent_output=parent_output(aff), vcnp=mut.vcnp)
                 entry["verify_s"] = round(time.monotonic() - tv, 3)
                 entry["admitted"] = na.admitted
                 m["mutants"].append(entry)
@@ -998,6 +1043,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     justification=spec.target_justification,
                     parent_program_id=synth_pid, transform=spec.id,
                     extra_file_overrides=mut_overrides)
+                if mut.library_files:
+                    progstore.write_library(mut_dir, mut.library_files, mut.vcnp, installed["site"])
                 na_id = fresh_sample_id()
                 status = VexStatus.not_affected if na.admitted else VexStatus.under_investigation
                 na_just = spec.target_justification if na.admitted else None
@@ -1024,7 +1071,9 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                                out_dir, synth, m["obfuscations"],
                                recorder=recorder, run_id=run_id, parent_program_id=mut_pid,
                                wrapper_override=wrapper_override, parent_name=mut_dir.name,
-                               extra_overrides=mut_overrides)
+                               extra_overrides=mut_overrides, vcnp=mut.vcnp,
+                               library=((mut.library_files, installed["site"])
+                                        if mut.library_files else None))
             finally:
                 for added in staged_new:
                     added.unlink(missing_ok=True)

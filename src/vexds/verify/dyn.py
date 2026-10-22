@@ -388,7 +388,6 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 library_files_covered.append(fname)
                 if LIBREACH_FUNC and _func_executed_in(fname, LIBREACH_FUNC, data):
                     library_function_reached = True
-        vcnp_found, vcnp_reached = _vcnp_dummies(data, app_real)
         off_found, off_reached = _feature_off(data, app_real)
         try:
             with open(OUT, "w") as fh:
@@ -404,8 +403,6 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     "feature_off_reached": off_reached,
                     **({"sink_calls": list(_sink_calls)} if _SINK_QUALNAMES else {}),
                     **({"component_installed": _installed(_COMPONENT)} if _COMPONENT else {}),
-                    "vcnp_dummies_found": vcnp_found,
-                    "vcnp_dummies_reached": vcnp_reached,
                 }, fh)
         except Exception:
             pass
@@ -429,74 +426,72 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     and isinstance(t.comparators[0], ast.Constant)
                     and t.comparators[0].value is None)
 
-        def is_raise(st):
-            if not isinstance(st, ast.Raise) or st.cause is not None:
-                return False
-            c = st.exc
-            return (isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
-                    and c.func.id == "NotImplementedError" and not c.keywords
-                    and len(c.args) == 1 and isinstance(c.args[0], ast.Constant)
-                    and c.args[0].value == "feature disabled")
-
         return sorted(n.orelse[0].lineno for n in ast.walk(tree)
                       if isinstance(n, ast.If) and guard(n.test)
-                      and len(n.orelse) == 1 and is_raise(n.orelse[0]))
+                      and len(n.orelse) == 1 and _is_off_raise(n.orelse[0]))
+
+    def _is_off_raise(st):
+        # Exactly `raise NotImplementedError("feature disabled")`
+        # (vexds.verify.feature_off.is_feature_off_raise).
+        if not isinstance(st, ast.Raise) or st.cause is not None:
+            return False
+        c = st.exc
+        return (isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+                and c.func.id == "NotImplementedError" and not c.keywords
+                and len(c.args) == 1 and isinstance(c.args[0], ast.Constant)
+                and c.args[0].value == "feature disabled")
+
+    def _feature_off_library(defs):
+        # VCNP's renamed dummy (wiki/concepts/mutation-vcnp.md): each entry of
+        # VEXDS_FEATURE_OFF_DEFS names a library file (path inside site-packages)
+        # and the function whose whole body is the feature-off raise. Named, not
+        # searched for: a body that only raises NotImplementedError is common in
+        # real libraries. [(realpath, line)] of each raise found.
+        out = []
+        for d in defs:
+            rel, qual = d.get("file", ""), d.get("function", "")
+            path = next((os.path.join(p, rel) for p in sys.path
+                         if p and os.path.isfile(os.path.join(p, rel))), None)
+            if not path or not qual:
+                continue
+            try:
+                with open(path) as fh:
+                    tree = ast.parse(fh.read())
+            except (OSError, SyntaxError):
+                continue
+            body, node = tree.body, None
+            for part in qual.split("."):
+                node = next((n for n in body if isinstance(n, (ast.ClassDef, ast.FunctionDef,
+                             ast.AsyncFunctionDef)) and n.name == part), None)
+                if node is None:
+                    break
+                body = node.body
+            if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and len(node.body) == 1):
+                st = node.body[0]
+                if _is_off_raise(st):
+                    out.append((os.path.realpath(path), st.lineno))
+        return out
 
     def _feature_off(data, app_real):
-        # ([found], [reached]) as "file:line": the app's feature-off raise lines,
-        # and which of them ran in this run. Both empty when there is none.
+        # ([found], [reached]) as "file:line": the feature-off raise lines, in the
+        # app and in the library functions VEXDS_FEATURE_OFF_DEFS names, and which
+        # of them ran in this run. Both empty when there is none.
+        places = []
         try:
             with open(app_real) as fh:
-                lines = _feature_off_lines(fh.read())
+                places += [(app_real, n) for n in _feature_off_lines(fh.read())]
         except OSError:
-            return [], []
-        executed = set()
+            pass
+        try:
+            places += _feature_off_library(json.loads(os.environ.get("VEXDS_FEATURE_OFF_DEFS") or "[]"))
+        except Exception:
+            pass
+        executed = {}
         for fname in data.measured_files():
-            if os.path.realpath(fname) == app_real:
-                executed = set(data.lines(fname) or [])
-        found = [app_real + ":" + str(n) for n in lines]
-        reached = [app_real + ":" + str(n) for n in lines if n in executed]
-        return found[:20], reached[:20]
-
-    def _vcnp_dummies(data, app_real):
-        # VCNP's dummy functions (wiki/concepts/mutation-vcnp.md): every function in
-        # a measured file, other than the app, whose body is the local
-        # VexdsVcnpRemoved class and its raise, and which of them ran a body line.
-        # The same rule as vexds.verify.vcnp.is_dummy, kept self-contained: this
-        # runner runs in the app's Python, which has no vexds. ([found], [reached])
-        # as "file::qualname"; both empty when no dummy is installed.
-        found, reached = [], []
-        for fname in data.measured_files():
-            if os.path.realpath(fname) == app_real:
-                continue
-            try:
-                with open(fname) as fh:
-                    src = fh.read()
-            except OSError:
-                continue
-            if "VexdsVcnpRemoved" not in src:
-                continue
-            try:
-                tree = ast.parse(src)
-            except SyntaxError:
-                continue
-            executed = set(data.lines(fname) or [])
-
-            def walk(body, prefix):
-                for node in body:
-                    if isinstance(node, ast.ClassDef):
-                        walk(node.body, prefix + node.name + ".")
-                    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        b = node.body
-                        if (len(b) == 2 and isinstance(b[0], ast.ClassDef)
-                                and b[0].name == "VexdsVcnpRemoved"
-                                and isinstance(b[1], ast.Raise)):
-                            key = fname + "::" + prefix + node.name
-                            found.append(key)
-                            if b[0].lineno in executed or b[1].lineno in executed:
-                                reached.append(key)
-
-            walk(tree.body, "")
+            executed[os.path.realpath(fname)] = set(data.lines(fname) or [])
+        found = [f + ":" + str(n) for f, n in places]
+        reached = [f + ":" + str(n) for f, n in places if n in executed.get(f, set())]
         return found[:20], reached[:20]
 
     def _installed(name):
@@ -1145,6 +1140,7 @@ def v_dyn(
     parent_output: str | None = None,
     checks_mutant: bool = False,
     justification: str | None = None,
+    feature_off_defs: list[dict] | None = None,
 ) -> VDynResult:
     """One launch-deliver-observe-judge pass. `benign=True` runs the PoC with
     `--benign` (the benign run, see `v_dyn_baselined`); the verdict it returns is
@@ -1185,7 +1181,7 @@ def v_dyn(
     # did here before) and stands up whatever must already be listening -- for
     # an SSRF seed, the canary HTTP service, so the fetch always lands.
     # `justification`: a not_affected mutant's, for the probes whose role depends on
-    # it (`vcnp_dummy_reached`); None for an affected program.
+    # it (`feature_off_reached`); None for an affected program.
     probes: list[Probe] = probes_for(seed, justification)
     ctx = ProbeContext(
         sandbox=sandbox,
@@ -1221,6 +1217,10 @@ def v_dyn(
         # that far must read as UNMEASURED, not inherit the last program's record.
         "VEXDS_APP_AUDIT_PATH": str(sandbox.workdir / APP_AUDIT_FILE),
     }
+    if feature_off_defs:
+        # Where a VCNP mutant's feature-off raise is in the library (file inside
+        # site-packages + function), read by the runner's `_feature_off`.
+        env["VEXDS_FEATURE_OFF_DEFS"] = json.dumps(feature_off_defs)
     if benign:
         # The benign run records the sink's arguments (`benign_sink_args`, D5), and
         # whether the library is installed (`component_absent`).
@@ -1512,7 +1512,7 @@ def _knows_benign(script: Path) -> bool:
 
 def _benign_run(
     sandbox: Sandbox, seed: Seed, *, expect_affected: bool, parent_output: str | None,
-    justification: str | None = None,
+    justification: str | None = None, feature_off_defs: list[dict] | None = None,
 ) -> list[ProbeResult]:
     """Run the PoC once more with `--benign` and read the benign run's probes
     (the catalogue's `benign_run`, in their roles for this direction).
@@ -1541,7 +1541,7 @@ def _benign_run(
     try:
         run = v_dyn(sandbox, seed, expect_reached=False, benign=True,
                     followup=probes, parent_output=parent_output,
-                    checks_mutant=not expect_affected)
+                    checks_mutant=not expect_affected, feature_off_defs=feature_off_defs)
     except Exception as exc:  # noqa: BLE001 - the benign run must never take the oracle down
         return unmeasured(f"benign run failed: {type(exc).__name__}")
     finally:
@@ -1557,6 +1557,7 @@ def v_dyn_baselined(
     baseline: bool = False,
     parent_output: str | None = None,
     justification: str | None = None,
+    feature_off_defs: list[dict] | None = None,
 ) -> VDynResult:
     """`v_dyn`, plus the benign run when asked and worth taking.
 
@@ -1573,11 +1574,13 @@ def v_dyn_baselined(
     does not know `--benign` must not reject a program.
     """
     res = v_dyn(sandbox, seed, expect_reached=expect_reached,
-                justification=None if expect_reached else justification)
+                justification=None if expect_reached else justification,
+                feature_off_defs=feature_off_defs)
     if not (baseline and res.ok):
         return res
     readings = _benign_run(sandbox, seed, expect_affected=expect_reached,
-                           parent_output=parent_output, justification=justification)
+                           parent_output=parent_output, justification=justification,
+                           feature_off_defs=feature_off_defs)
     res.probes.extend(readings)
     benign = {r.name for r in readings}
     judged = [r for r in res.probes if r.name not in benign or r.measured]

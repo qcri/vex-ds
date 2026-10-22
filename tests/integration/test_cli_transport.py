@@ -315,6 +315,45 @@ def test_stdin_not_affected_mutant_is_admitted():
     assert res.v_dyn.ok, res.v_dyn.detail
 
 
+
+@pytest.mark.slow
+@pytest.mark.parametrize("form", ["dead_guard", "uninstall_from_image", "dummy_function"])
+def test_stdin_feature_off_mutants_are_admitted_by_their_raise(form):
+    """The three feature-off mutations end to end in their own images (decision
+    2026-10-21-feature-off-expected-error): the CLI app exits through the
+    `NotImplementedError("feature disabled")` raise, the attack has no effect,
+    and `feature_off_reached` reads the raise line ran. VCNP reads the installed
+    library from the image, renames `yaml.load` with a dummy, and V_spec checks
+    the library first, then the app."""
+    from vexds.build.run import patched_sandbox, uninstalled_sandbox, vcnp_installed
+    from vexds.spec.models import MutationSpec
+    j = {"dead_guard": VexJustification.vulnerable_code_not_in_execute_path,
+         "uninstall_from_image": VexJustification.component_not_present,
+         "dummy_function": VexJustification.vulnerable_code_not_present}[form]
+    seed = load_seed(SEED_STDIN)
+    spec = MutationSpec(id=form, description=form, target_justification=j, form=form)
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.py").write_text(_builder(WATCH_MARKER))
+        installed = vcnp_installed(sb, seed) if form == "dummy_function" else None
+        from vexds.store import progstore
+        mut = apply_mutation(STDIN_APP, spec, seed, installed=installed,
+                             manifest=progstore.build_manifest(seed, sb.workdir))
+        if mut.uninstall:
+            vsb = uninstalled_sandbox(sb, mut.uninstall)
+        elif mut.library_files:
+            vsb = patched_sandbox(sb, seed, mut.library_files, installed["site"])
+        else:
+            vsb = sb
+        res = verify(vsb, seed, mut.new_source, expect_affected=False, justification=j,
+                     vcnp=mut.vcnp)
+    reach = res.v_dyn.probe("feature_off_reached")
+    assert reach is not None and reach.measured and reach.triggered, (reach, res.v_dyn.detail)
+    assert not res.v_dyn.side_effect_observed, res.v_dyn.detail
+    assert res.v_dyn.ok, res.v_dyn.detail
+    assert res.v_spec.ok, res.v_spec.detail
+    if form == "dummy_function":
+        assert res.v_spec.detail.startswith("library: `load` renamed to `load_v2`"), res.v_spec.detail
+
 @pytest.mark.slow
 def test_crashing_cli_mutant_is_non_runnable_and_rejected():
     """A CLI app that dies on startup executes no app.py line, so app_started

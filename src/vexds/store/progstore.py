@@ -85,6 +85,7 @@ def main():
         justification=justification,
         baseline=bool(spec.get("baseline", False)),
         parent_output=spec.get("parent_output"),
+        vcnp=spec.get("vcnp"),
     )
 
     print(json.dumps({
@@ -217,6 +218,7 @@ def build_harness_spec(
     justification: VexJustification | None,
     baseline: bool = False,
     parent_output: str | None = None,
+    vcnp: dict | None = None,
 ) -> dict:
     """The replay contract for a program derived from `seed`.
 
@@ -256,6 +258,9 @@ def build_harness_spec(
         # parent's answer a mutant's is compared with.
         "baseline": baseline,
         "parent_output": parent_output,
+        # A VCNP mutant's record (verify.vcnp.VCNP_KEYS): where the renamed dummy
+        # is in the installed library. Only present for VCNP.
+        **({"vcnp": vcnp} if vcnp else {}),
     }
 
 
@@ -384,6 +389,38 @@ def materialize(
     return program_dir
 
 
+#: A VCNP program's rewritten library files, under `<program_dir>/library/` (path
+#: inside site-packages), and its record (`library.json`: the VCNP record, the
+#: image's site-packages, the files): what replay copies over the installed
+#: library (wiki/concepts/mutation-vcnp.md).
+LIBRARY_DIR = "library"
+LIBRARY_FILE = "library.json"
+
+
+def write_library(program_dir: Path, files: dict[str, str], vcnp: dict | None, site: str) -> None:
+    """Archive a VCNP program's rewritten library files and its record."""
+    root = Path(program_dir) / LIBRARY_DIR
+    if root.exists():
+        shutil.rmtree(root)
+    for rel, text in files.items():
+        dst = root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(text)
+    (Path(program_dir) / LIBRARY_FILE).write_text(json.dumps(
+        {"vcnp": vcnp, "site": site, "files": sorted(files)}, indent=2))
+
+
+def read_library(program_dir: Path) -> tuple[dict[str, str], dict | None, str] | None:
+    """(files, vcnp record, site-packages) of a VCNP program, or None."""
+    meta = Path(program_dir) / LIBRARY_FILE
+    if not meta.is_file():
+        return None
+    info = json.loads(meta.read_text())
+    root = Path(program_dir) / LIBRARY_DIR
+    return ({rel: (root / rel).read_text() for rel in info.get("files", [])},
+            info.get("vcnp"), info.get("site", ""))
+
+
 def write_rejected(
     seed_dir: Path,
     attempt: int,
@@ -486,8 +523,10 @@ def assemble_context(
     shutil.copytree(code_dir(program_dir), dest, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__"))
     just = VexJustification(justification) if justification else None
+    library = read_library(program_dir)
     harness = build_harness_spec(
-        seed, expect_affected=expect_affected, justification=just)
+        seed, expect_affected=expect_affected, justification=just,
+        vcnp=library[1] if library else None)
     (dest / SEED_FILE).write_text(seed.model_dump_json())
     (dest / "harness.json").write_text(json.dumps(harness, indent=2))
     (dest / "run_harness.py").write_text(RUN_HARNESS)
@@ -506,5 +545,14 @@ def assemble_context(
         )
     else:
         dockerfile = _direct_dockerfile(harness["runtime"], uninstall)
+    if library:
+        # A VCNP program replays with its rewritten library files over the
+        # installed ones, as it was verified (sandbox/docker.py ensure_patched_image).
+        files, _vcnp, site = library
+        copies = []
+        for i, (rel, text) in enumerate(sorted(files.items())):
+            (dest / f"_vcnp_lib_{i}.py").write_text(text)
+            copies.append(f"COPY _vcnp_lib_{i}.py {site.rstrip('/')}/{rel}\n")
+        dockerfile = dockerfile.replace("COPY . .\n", "".join(copies) + "COPY . .\n", 1)
     (dest / "Dockerfile").write_text(dockerfile)
     return dest

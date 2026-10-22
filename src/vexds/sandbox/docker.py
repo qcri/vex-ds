@@ -195,6 +195,81 @@ def ensure_uninstalled_image(base_tag: str, dist: str, *, build_timeout_s: int =
     return tag
 
 
+#: Run in a seed's image with the app's interpreter: where fq_call is defined
+#: (vexds.build.vcnp_dummy.resolve_fq_call, kept self-contained: the app's Python
+#: has no vexds) and the image's site-packages, as one JSON line.
+_RESOLVE_SCRIPT = r"""
+import importlib, inspect, json, sys, sysconfig
+module, fq = sys.argv[1], sys.argv[2]
+mod = importlib.import_module(module)
+parts = fq.split(".")
+head, last = (parts[-2], parts[-1]) if len(parts) > 1 else (None, parts[-1])
+owner = mod if head is None or head == module.rsplit(".", 1)[-1] else getattr(mod, head)
+obj = inspect.unwrap(getattr(owner, last))
+print(json.dumps({"site": sysconfig.get_paths()["purelib"], "file": inspect.getsourcefile(obj),
+                  "qualname": obj.__qualname__, "is_class": inspect.isclass(obj)}))
+"""
+
+
+def read_installed(image: str, module: str, fq_call: str, *, timeout_s: int = 300) -> dict:
+    """VCNP (`dummy_function`): the seed's installed library, read from its image.
+    Returns {"def": [file inside site-packages, qualname, is_class], "files": {path
+    inside site-packages: source}} for every .py file of fq_call's top-level
+    package (or its single module), the shape `apply_mutation(installed=...)`
+    takes. Raises RuntimeError when fq_call cannot be resolved there."""
+    run = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "python",
+                          image, "-c", _RESOLVE_SCRIPT, module, fq_call],
+                         capture_output=True, text=True, timeout=timeout_s)
+    if run.returncode != 0:
+        raise RuntimeError(f"cannot resolve {fq_call} in {image}: {run.stderr[-400:]}")
+    info = json.loads(run.stdout.strip().splitlines()[-1])
+    site = info["site"].rstrip("/") + "/"
+    if not info["file"].startswith(site):
+        raise RuntimeError(f"{fq_call} is defined outside site-packages: {info['file']}")
+    rel = info["file"][len(site):]
+    top = rel.split("/", 1)[0]
+    cid = subprocess.run(["docker", "create", image], capture_output=True, text=True,
+                         check=True).stdout.strip()
+    try:
+        with tempfile.TemporaryDirectory(prefix="vexds-vcnp-lib-") as tmp:
+            subprocess.run(["docker", "cp", f"{cid}:{site}{top}", tmp], capture_output=True,
+                           check=True, timeout=timeout_s)
+            root = Path(tmp)
+            files = {str(p.relative_to(root)): p.read_text(errors="replace")
+                     for p in sorted(root.rglob("*.py")) if "__pycache__" not in p.parts}
+    finally:
+        subprocess.run(["docker", "rm", cid], capture_output=True)
+    return {"def": [rel, info["qualname"], bool(info["is_class"])], "files": files,
+            "site": info["site"]}
+
+
+def ensure_patched_image(base_tag: str, files: dict[str, str], site: str, smoke_import: str,
+                         *, build_timeout_s: int = 600) -> str:
+    """A VCNP mutant's image (wiki/concepts/mutation-vcnp.md): the seed's image with
+    `files` (path inside site-packages -> source) copied over the installed
+    library, version unchanged, then `import <smoke_import>`, so a rewrite that
+    breaks the library's import fails here. The tag keeps the base's version
+    suffix (the usual `docker rmi` refreshes it) and names the files' hash."""
+    import hashlib
+    digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()[:10]
+    head, _, ver = base_tag.rpartition("_")
+    tag = f"{head}_vcnp_{digest}_{ver}"
+    if _image_exists(tag):
+        return tag
+    with tempfile.TemporaryDirectory(prefix="vexds-vcnpimg-") as ctx:
+        lines = [f"FROM {base_tag}"]
+        for i, (rel, text) in enumerate(sorted(files.items())):
+            (Path(ctx) / f"f{i}.py").write_text(text)
+            lines.append(f"COPY f{i}.py {site.rstrip('/')}/{rel}")
+        lines.append(f"RUN python -c {shlex.quote('import ' + smoke_import)}")
+        (Path(ctx) / "Dockerfile").write_text("\n".join(lines) + "\n")
+        build = subprocess.run(["docker", "build", "-t", tag, ctx],
+                               capture_output=True, text=True, timeout=build_timeout_s)
+    if build.returncode != 0:
+        raise RuntimeError(f"VCNP image failed to build: {build.stderr[-600:]}")
+    return tag
+
+
 def app_image_tag(app_spec: "AppSpec", pyver: str) -> str:
     """Per-closure image tag, keyed on the closure identity (source name,
     lockfile hash, library_pin, pyver) -- NOT a single-purl key -- so a closure
