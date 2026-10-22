@@ -13,15 +13,20 @@ from vexds.crawl.codefirst import maintained, pinned
 TODAY = date(2026, 10, 22)
 
 
-@pytest.mark.parametrize("info, ok", [
-    ({"stars": 120, "pushed_at": "2026-09-01T10:00:00Z", "archived": False}, True),
-    ({"stars": 49, "pushed_at": "2026-09-01T10:00:00Z", "archived": False}, False),     # too few stars
-    ({"stars": 900, "pushed_at": "2025-06-01T10:00:00Z", "archived": False}, False),    # no push in a year
-    ({"stars": 900, "pushed_at": "2026-09-01T10:00:00Z", "archived": True}, False),     # archived
-    ({}, False),                                                                       # repo not readable
+ACTIVE = {"archived": False, "fork": False, "last_commit": "2026-09-01T10:00:00Z", "commits_year": 40, "stars": 0}
+
+
+@pytest.mark.parametrize("change, ok", [
+    ({}, True),                                          # no stars needed
+    ({"stars": 50000, "commits_year": 2}, False),        # popular but barely touched
+    ({"last_commit": "2026-03-01T10:00:00Z"}, False),    # nothing in the last 6 months
+    ({"archived": True}, False),
+    ({"fork": True}, False),
+    ({"last_commit": None, "commits_year": None}, False),  # never checked (pushed too long ago)
 ])
-def test_maintained_needs_stars_a_recent_push_and_not_archived(info, ok):
-    assert maintained(info, stars=50, pushed_within_days=365, today=TODAY) is ok
+def test_maintained_means_recent_and_repeated_commits(change, ok):
+    assert maintained({**ACTIVE, **change}, commit_within_days=183, min_commits_year=5, today=TODAY) is ok
+    assert maintained({}, commit_within_days=183, min_commits_year=5, today=TODAY) is False
 
 
 @pytest.mark.parametrize("kind, text, version", [

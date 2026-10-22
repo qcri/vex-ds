@@ -4,10 +4,11 @@
 Lockfile-first found apps that have the vulnerable library but never feed it
 attacker data (0 of 220 for pyarrow, 2026-10-21); code-first starts from code
 where an outside input meets the call that reaches the bug, then checks the
-version. Each repo is also checked for being maintained (Mohannad, #23,
-2026-10-21: "discard anything that isn't maintained ... by the number of
-stars"). The stars, last push and archived flag of every repo are recorded, so
-another bar is a re-filter of the output, not a new crawl.
+version. Only maintained repos are kept (Mohannad, #23, 2026-10-21: discard what
+is not maintained), where maintained means activity, not popularity (Cathrine,
+2026-10-22): a commit on the default branch within 6 months, 5+ commits in 12
+months, not archived, not a fork. Stars, last push and commit counts are
+recorded for every repo; a stricter rule is a `--refilter`, not a new crawl.
 
 A candidate here is a lead from search hits, not a label: whether the input
 really reaches the call is the harmless run's question
@@ -54,31 +55,49 @@ TARGETS: dict[str, dict] = {
 
 DEP_FILES = ("poetry.lock", "uv.lock", "pdm.lock", "Pipfile.lock",
              "requirements.txt", "requirements.lock", "pyproject.toml")
-BAR = {"stars": 50, "pushed_within_days": 365}
+# "Maintained" is activity, not popularity (Cathrine, 2026-10-22): a commit on the default branch
+# within 6 months, at least 5 commits in 12 months, not archived, not a fork. Stars are recorded only.
+RULE = {"commit_within_days": 183, "min_commits_year": 5}
 
 
-def maintained(info: dict, *, stars: int, pushed_within_days: int, today: date) -> bool:
-    """Mohannad's rule with a bar: enough stars, a recent push, not archived."""
-    if not info or info.get("archived") or info.get("stars") is None:
+def maintained(info: dict, *, commit_within_days: int, min_commits_year: int, today: date) -> bool:
+    """Someone is working on it: recent and repeated commits on the default branch, not archived,
+    not a fork (a fork is usually someone's copy of the project)."""
+    if not info or info.get("archived") or info.get("fork"):
         return False
-    pushed = info.get("pushed_at")
-    recent = pushed is not None and date.fromisoformat(pushed[:10]) >= today - timedelta(days=pushed_within_days)
-    return info["stars"] >= stars and recent
+    last = info.get("last_commit")
+    if last is None or date.fromisoformat(last[:10]) < today - timedelta(days=commit_within_days):
+        return False
+    return (info.get("commits_year") or 0) >= min_commits_year
 
 
-def repo_info(repo: str) -> dict:
-    """Stars, last push, archived and fork flags of a GitHub repo (cached)."""
-    url = f"https://api.github.com/repos/{repo}"
-
+def _get_json_cached(url: str):
     def get(u):
         status, body = sources._get(u, {"Accept": "application/vnd.github+json"})
         return body if status == 200 else None
     body = lockfiles._cached(url, get)
-    if body is None:
+    return json.loads(body) if body is not None else None
+
+
+def repo_info(repo: str, today: date, *, commit_within_days: int) -> dict:
+    """Stars, last push, archived and fork flags (one call), then, for a repo pushed within the
+    window, the default branch's commits of the last 12 months (one more call, up to 100 counted)."""
+    d = _get_json_cached(f"https://api.github.com/repos/{repo}")
+    if not d:
         return {}
-    d = json.loads(body)
-    return {"stars": d.get("stargazers_count"), "pushed_at": d.get("pushed_at"),
-            "archived": d.get("archived"), "fork": d.get("fork")}
+    info = {"stars": d.get("stargazers_count"), "pushed_at": d.get("pushed_at"),
+            "archived": d.get("archived"), "fork": d.get("fork"), "default_branch": d.get("default_branch")}
+    pushed = info["pushed_at"]
+    if info["archived"] or info["fork"] or not pushed or \
+            date.fromisoformat(pushed[:10]) < today - timedelta(days=commit_within_days):
+        return info                       # cannot pass; spare the commits call
+    since = (today - timedelta(days=365)).isoformat()
+    commits = _get_json_cached(f"https://api.github.com/repos/{repo}/commits?"
+                               f"sha={info['default_branch']}&since={since}T00:00:00Z&per_page=100") or []
+    info["commits_year"] = len(commits)
+    info["last_commit"] = (commits[0].get("commit", {}).get("committer", {}).get("date")
+                           if commits else None)
+    return info
 
 
 def _requirements(kind: str, text: str) -> list[str]:
@@ -158,7 +177,7 @@ def deps_of(items: list[dict], name: str) -> list[dict]:
     return out
 
 
-def crawl(lib: str, *, per_query: int, deps_min_stars: int, log=print) -> tuple[list[dict], dict]:
+def crawl(lib: str, *, per_query: int, rule: dict, today: date, log=print) -> tuple[list[dict], dict]:
     t = TARGETS[lib]
     spec = SpecifierSet(t["affected"])
     hits: dict[str, list[dict]] = {}
@@ -171,8 +190,8 @@ def crawl(lib: str, *, per_query: int, deps_min_stars: int, log=print) -> tuple[
         log(f"{q}: {total} files, read {len(items)}", flush=True)
 
     def one(repo):
-        info = repo_info(repo)
-        if (info.get("stars") or 0) < deps_min_stars:        # below any bar we would apply
+        info = repo_info(repo, today, commit_within_days=rule["commit_within_days"])
+        if not maintained(info, today=today, **rule):      # Mohannad: discard what is not maintained
             return {"repo": repo, **info, "files": sorted({i["path"] for i in hits[repo]}),
                     "pins": [], "vulnerable_pin": False, "deps_checked": False}
         pins = deps_of(hits[repo], lib)
@@ -188,7 +207,7 @@ def crawl(lib: str, *, per_query: int, deps_min_stars: int, log=print) -> tuple[
     with ThreadPoolExecutor(8) as pool:
         rows = list(pool.map(one, sorted(hits)))
     funnel["repos"] = len(rows)
-    funnel["deps_checked"] = {"stars_at_least": deps_min_stars, "repos": sum(1 for r in rows if r["deps_checked"])}
+    funnel["deps_checked"] = {"rule": rule, "repos": sum(1 for r in rows if r["deps_checked"])}
     funnel["with_a_pin"] = sum(1 for r in rows if any(p["version"] for p in r["pins"]))
     funnel["vulnerable_pin"] = sum(1 for r in rows if r["vulnerable_pin"])
     funnel["stars_of_vulnerable"] = sorted((r.get("stars") or 0 for r in rows if r["vulnerable_pin"]), reverse=True)
@@ -199,39 +218,40 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="vexds crawl codefirst", description=__doc__.split("\n\n")[0])
     ap.add_argument("--library", default="pyarrow", choices=sorted(TARGETS))
     ap.add_argument("--per-query", type=int, default=1000, help="results read per search (max 1000)")
-    ap.add_argument("--stars", type=int, default=BAR["stars"], help="the maintained bar: minimum stars")
-    ap.add_argument("--pushed-within-days", type=int, default=BAR["pushed_within_days"],
-                    help="the maintained bar: a push within this many days")
-    ap.add_argument("--deps-min-stars", type=int, default=10,
-                    help="read dependency files only for repos with this many stars (the bar can be "
-                         "lowered later down to this without a new crawl)")
+    ap.add_argument("--commit-within-days", type=int, default=RULE["commit_within_days"],
+                    help="maintained: a commit on the default branch within this many days (default 183)")
+    ap.add_argument("--min-commits-year", type=int, default=RULE["min_commits_year"],
+                    help="maintained: at least this many commits in the last 12 months (default 5)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--refilter", action="store_true", help="re-apply the bar to an earlier --out, no searches")
     args = ap.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     rows_file, funnel_file = args.out / "codefirst.jsonl", args.out / "funnel.json"
+    rule = {"commit_within_days": args.commit_within_days, "min_commits_year": args.min_commits_year}
+    today = datetime.now(timezone.utc).date()
     if args.refilter:
         rows = [json.loads(x) for x in rows_file.read_text().splitlines() if x.strip()]
         funnel = json.loads(funnel_file.read_text())
+        crawled = funnel.get("deps_checked", {}).get("rule", {})
+        if (rule["commit_within_days"] > crawled.get("commit_within_days", 0)
+                or rule["min_commits_year"] < crawled.get("min_commits_year", 10**6)):
+            ap.error(f"the rule is looser than the crawl's ({crawled}); crawl again")
     else:
         if not os.environ.get("GITHUB_TOKEN"):
             ap.error("GitHub code search needs GITHUB_TOKEN")
-        rows, funnel = crawl(args.library, per_query=args.per_query, deps_min_stars=args.deps_min_stars)
+        rows, funnel = crawl(args.library, per_query=args.per_query, rule=rule, today=today)
         rows_file.write_text("".join(json.dumps(r) + "\n" for r in rows))
-    today = datetime.now(timezone.utc).date()
     for r in rows:
-        r["maintained"] = maintained(r, stars=args.stars, pushed_within_days=args.pushed_within_days, today=today)
+        r["maintained"] = maintained(r, today=today, **rule)
     kept = [r for r in rows if r["vulnerable_pin"] and r["maintained"]]
-    funnel["bar"] = {"stars": args.stars, "pushed_within_days": args.pushed_within_days, "on": str(today)}
+    funnel["rule"] = {**rule, "on": str(today)}
     funnel["maintained"] = sum(1 for r in rows if r["maintained"])
     funnel["vulnerable_and_maintained"] = len(kept)
     funnel_file.write_text(json.dumps(funnel, indent=1))
     (args.out / "candidates.json").write_text(json.dumps(kept, indent=1))
-    if args.stars < funnel.get("deps_checked", {}).get("stars_at_least", 0):
-        ap.error(f"--stars {args.stars} is below the crawl's --deps-min-stars; crawl again")
     print(json.dumps({k: funnel[k] for k in ("repos", "deps_checked", "with_a_pin", "vulnerable_pin", "maintained",
-                                             "vulnerable_and_maintained", "bar")}, indent=1))
+                                             "vulnerable_and_maintained", "rule")}, indent=1))
     for r in kept:
-        print(f"  {r['repo']} ★{r['stars']} pushed {r['pushed_at'][:10]}: "
+        print(f"  {r['repo']} ★{r['stars']}, {r.get('commits_year')} commits/yr, last {(r.get('last_commit') or '')[:10]}: "
               + "; ".join(f"{p['version']} ({p['how']})" for p in r["pins"] if p["version"]))
     return 0
