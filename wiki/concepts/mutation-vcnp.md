@@ -1,5 +1,5 @@
 ---
-title: VCNP mutation (vulnerable_code_not_present): fq_call becomes a renamed dummy in the installed library, the app calls the new name
+title: VCNP mutation (vulnerable_code_not_present): fq_call's body becomes a dummy in the installed library, name and app unchanged
 type: concept
 status: draft
 sources: [../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
@@ -21,7 +21,27 @@ probes). It was decided after the target test in [[2026-10-21-vcnp-target-test]]
 - **Needs:** only the seed's fq_call, so not `forms:`, and not #58. Direct seeds only for now: a
   transitive seed's app calls the wrapper M.
 
-## Current: the renamed dummy on fq_call (Jawed, 2026-10-21)
+## Current: the dummy in place, no rename (Jawed, 2026-10-22)
+fq_call's def in the installed library **keeps its name**; only its body becomes the feature-off raise
+(`raise NotImplementedError("feature disabled")`; for a class, its `__init__`). Nothing else changes:
+the app is the parent's, byte for byte, and every caller, the app and the library's own (`full_load`
+-> `load`), reaches the dummy. The version and the manifest stay. Code: `vcnp_dummy.dummy_in_place`,
+record `in_place_record` (`new` = `old`, `new_fq_call` = `fq_call`).
+- **V_spec:** the library check only: the def is still defined and is a dummy, and the app still calls
+  fq_call (`verify.vcnp._in_place_applied`). The app-side "fq_call absent" check does not apply.
+- **V_stat:** expects the alert: the app is unchanged, so every analyzer of the app (CodeQL too) still
+  finds the call; the change is in the library, which V_stat does not read.
+- **V_dyn:** the feature-off probes, as for the dead guard and CNP; the raise is found in the library
+  through `harness.json` (`vcnp`).
+- **Why no rename:** a renamed call (`yaml.full_load_v2`) is a name the pinned release does not have, a
+  mark a tool could learn (Cathrine, #57 review, point 3); and a renamed method that implemented an
+  abstract one left its class uninstantiable (utcp-cli's `call_tool`). The tools get the modified
+  library (Jawed): that is where a VCNP sample's evidence is.
+- **What it assumes:** the seed's fq_call is the vulnerable code (the seed's hypothesis). Where the bug
+  lives in several functions (pyyaml's `load_all` and the constructor, #57 review, point 2), that is a
+  question for the seed's fq_call, asked back to Cathrine.
+
+## Replaced 2026-10-22: the renamed dummy on fq_call (Jawed, 2026-10-21)
 1. **Target: the seed's `fq_call`**, resolved in the installed library (`resolve_fq_call`: import
    `cve.location.module`, follow fq_call's last one or two parts, unwrap decorators). An inherited
    method resolves to the base class's def (snorkel `LabelModel.load` -> `BaseLabeler.load`). When

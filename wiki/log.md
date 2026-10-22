@@ -352,3 +352,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-22] change | #57 review fixes: CNP imports, VCCA keywords, feature-off checks, whole-statement guards, VCNP rename | claude
 - Cathrine's #57 review (points 1, 4-7, 9) and three gaps found with #56's recipes: CNP guards every import of the uninstalled package; VCCA replaces taint inside keyword values, refuses an unchanged mutant, V_spec accepts container constants; the runner reads a transitive wrapper's raise; both runs need the raise and no other error, an unmeasured harmless run rejects a feature-off mutant; dead guard and CNP wrap a whole statement whose header holds the site; VCNP rename stays in its class, follows relative imports and module attributes, refuses aliases, hashes the archived library and replays it in its own image. Pages: mutations, mutation-cnp, mutation-vcca, mutation-vcniep, mutation-vcnp, 2026-10-21-feature-off-expected-error.
+
+## [2026-10-22] decision | VCNP without rename: fq_call's body becomes the dummy in place | claude
+- Jawed: the renamed dummy (`<name>_v2`, 10-21) is dropped; fq_call keeps its name, the app stays the parent's, the tools get the modified library. Removes the `_v2` mark (#57 review, point 3) and the utcp-cli abstract-method break. V_spec = the library check; V_stat expects the alert. mutation-vcnp, mutations updated.
+- `vexds build --reuse-app` also re-stages a direct seed's admitted parent (#57 review, point 8).
