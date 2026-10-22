@@ -74,6 +74,18 @@ sandbox (`--network none`).
   parameter); only a value under a filesystem root (`/tmp/...`, `/var/...`) counts as a file path,
   so `/status` stays a string.
 
+## Found by the one-seed-per-profile runs (2026-10-22)
+- **A sink called on an object built on another line** (`p = Prompter(template_text=body)`, then
+  `p.render()`: banks, ai-prompter) takes the recorded value in that constructor, as a fluent
+  `Prompter(...).render()` does; V_spec checks that constructor's arguments (it passed the parent
+  before).
+- **An inherited sink or constructor** is recorded by the harmless run under fq_call's class:
+  snorkel's `LabelModel.load` is `BaseLabeler.load`'s code, banks' `Prompt.__init__` is
+  `BasePrompt.__init__`'s. The runner keeps the first 3 calls of each name (banks' `Prompt.text`,
+  called on every request, used to fill the limit).
+- The runner runs inside the image: after changing it, remove the `-v<version>` images before a run,
+  or the run uses the old runner (it did once, 2026-10-22).
+
 ## To do
 - [x] **Built 2026-10-14 (D5): the probe `benign_sink_args`.** In the benign run the coverage runner's
       profile hook records the first calls of the sink (`fq_call`'s function, method or constructor,

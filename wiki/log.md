@@ -356,3 +356,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-22] decision | VCNP without rename: fq_call's body becomes the dummy in place | claude
 - Jawed: the renamed dummy (`<name>_v2`, 10-21) is dropped; fq_call keeps its name, the app stays the parent's, the tools get the modified library. Removes the `_v2` mark (#57 review, point 3) and the utcp-cli abstract-method break. V_spec = the library check; V_stat expects the alert. mutation-vcnp, mutations updated.
 - `vexds build --reuse-app` also re-stages a direct seed's admitted parent (#57 review, point 8).
+
+## [2026-10-22] change | one seed per profile end to end: VCCA constructor and inherited sinks, recipes, CNP declared | claude
+- Runs on unsafe_parser (pyyaml, banks, ai-prompter, snorkel, monai) and sanitizable_input (terminal-controller, utcp-cli): VCCA takes a receiver's constructor value; the harmless run records inherited sinks and constructors (3 calls per name); utcp-cli, monai, terminal-controller carry hand-written, run-checked recipes (decision 20 revised: a verified human recipe is used); terminal-controller pins `mcp<2`; the seeds declare CNP. mutation-vcca, 2026-09-30-synth-targets updated.

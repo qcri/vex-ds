@@ -3,7 +3,7 @@ title: Synth targets - PoC view, no reference payload, prompt from seed fields, 
 type: decision
 status: stable
 sources: [../suggestions/synth-targets.md, ../../src/vexds/build/synth.py, ../../src/vexds/build/synth_transitive.py, ../../src/vexds/build/run.py, ../../src/vexds/build/writer.py, ../../src/vexds/spec/models.py, ../../src/vexds/evaluate/metrics/rq1.py, ../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/registry.py, ../../src/vexds/resources/probes.yaml, ../../datasets/paper10/spec/seeds, ../../datasets/paper10-direct/spec/seeds]
-updated: 2026-10-14
+updated: 2026-10-22
 updated_by: claude
 ---
 
@@ -434,6 +434,12 @@ said how to call it. Decided by the user in the alignment review with Cathrine's
 `VulnLocation.safe_alternatives_note`. `build/prompt.py`: `verified_recipe()`, `_target_facts(for_app=)`,
 the `D20` rule. All 22 golden app prompts regenerated (the rule and the block); no PoC prompt
 changed. 5 new unit tests. Offline suite 583 passed.
+
+**Revised 2026-10-22 (Jawed, PR #57):** a recipe written by hand is used too when it was checked by
+running it (`by: human, verified: true`). The model-written recipes from #56 can be marked verified
+while wrong (utcp-cli's `{message}` placeholder never reaches the shell); the three paper10-direct
+recipes (utcp-cli, monai, terminal-controller) are hand-written and each was run against the
+vulnerable and the fixed release. An unverified recipe, by either, is still not used.
 
 ## 21. Fixes from the PR #33 review (2026-10-07)
 
