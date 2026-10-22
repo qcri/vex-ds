@@ -804,6 +804,47 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     return {"attempts": [rec], "synth": synth, "aff_verdict": v, "seed": tseed}
 
 
+def reuse_affected(seed, sandbox, reuse_root: Path, seed_dir: Path | None = None) -> dict:
+    """--reuse-app for a direct seed: re-stage the parent admitted in a previous
+    build (<reuse_root>/<seed_id>/synth/code/ + shared/poc.py) instead of calling
+    the model, so the mutations can be rebuilt on the same parents through
+    `vexds build` (#57 review, point 8). Admission is NOT inherited: the copy is
+    re-verified expect_affected under the CURRENT gate. Returns the same shape as
+    synth_with_retry; both targets are recorded as `reused` (decision 6)."""
+    frozen = Path(reuse_root) / seed.seed_id
+    src_code = frozen / progstore.lineage_name("synth") / progstore.CODE_DIR
+    src_poc_py = frozen / progstore.SHARED_DIR / "poc.py"
+    if not ((src_code / "app.py").is_file() and src_poc_py.is_file()):
+        raise FileNotFoundError(
+            f"--reuse-app: no admitted parent under {frozen} (expected synth/code/app.py "
+            f"+ shared/poc.py)")
+    app_files = {str(p.relative_to(src_code)): p.read_text()
+                 for p in sorted(src_code.rglob("*"))
+                 if p.is_file() and "__pycache__" not in p.parts}
+    for rel, text in app_files.items():
+        dst = sandbox.workdir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(text)
+    origin = _recorded_path(reuse_root)
+    synth = SynthResult(
+        app_files=app_files, poc_py=src_poc_py.read_text(),
+        per_target={TARGET_APP: TargetProvenance.reused(origin),
+                    TARGET_POC: TargetProvenance.reused(origin)})
+    _stage_poc(sandbox, synth)
+    t = time.monotonic()
+    v = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
+    if not v.admitted and seed_dir is not None:
+        progstore.write_rejected(seed_dir, 0, files=app_files, poc_py=synth.poc_py,
+                                 verdict=dbmod.verdict_summary(v))
+    rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
+           "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
+           "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
+           "baseline": baseline_state(v), "reused_from": _recorded_path(src_code, reuse_root)}
+    log.info("  reused parent %s: admitted=%s (V %.1fs)", src_code, v.admitted, rec["verify_s"])
+    return {"attempts": [rec], "synth": synth if v.admitted else None,
+            "aff_verdict": v, "seed": seed}
+
+
 def _stage_poc(sandbox, synth) -> None:
     """Put a program's PoC script where V_dyn looks for it: poc.py in the sandbox
     workdir. A sandbox opened over a closure starts without one, and the same
@@ -887,6 +928,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             sr = pre_sr
         elif has_app:
             sr = stage_affected(seed, sandbox, seed_dir=out_dir)
+        elif reuse_from is not None:
+            sr = reuse_affected(seed, sandbox, reuse_from, seed_dir=out_dir)
         else:
             sr = synth_with_retry(seed, sandbox, retry_app, retry_poc, seed_dir=out_dir)
         synth = sr["synth"]
@@ -1205,11 +1248,12 @@ def main(argv: list[str] | None = None) -> None:
                          "(app.py + wrapper M + PoC) instead of staging the committed "
                          "fixture. Non-transitive seeds are unaffected.")
     ap.add_argument("--reuse-app", type=Path, default=None, metavar="DATASET",
-                    help="Transitive seeds: re-stage the frozen LLM-synthesized "
-                         "closure from DATASET/<seed>/synth/code/ (+ shared/) instead of calling the "
-                         "model (no LLM key needed; synth provenance carries over). "
-                         "Mutation/obfuscation/verification/archiving still run "
-                         "fresh under the current gate. Mutually exclusive with "
+                    help="Re-stage the parent a previous build admitted instead of "
+                         "calling the model: a transitive seed's frozen closure, a "
+                         "direct seed's app, from DATASET/<seed>/synth/code/ (+ shared/) "
+                         "(no LLM key needed). The parent is re-verified, and "
+                         "mutation/obfuscation/verification/archiving run fresh "
+                         "under the current gate. Mutually exclusive with "
                          "--synthesize.")
     ap.add_argument("--cost-in", type=float, default=DEFAULT_COST_IN)
     ap.add_argument("--cost-out", type=float, default=DEFAULT_COST_OUT)
