@@ -270,3 +270,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-22] ingest | team pages: HTML snapshots and the shared mutation-rules doc | claude
 - Added raw/2026-10-22-team-pages (the HTML of "How VEX-DS works" and the mutation rules page, with their links) and the shared doc for editing the rules; suggestions/mutation-rules and the README point to both.
+
+## [2026-10-22] suggestion | the mutation rules page is editable in place | claude
+- The team page now edits itself (Edit, Save, status dropdowns, rows added or removed, comments per edge case); suggestions/mutation-rules and the README point to it instead of the Docs copy.
