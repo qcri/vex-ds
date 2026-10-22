@@ -537,8 +537,47 @@ def test_uninstall_from_image_guards_every_line_that_uses_the_library():
 
 def test_uninstall_from_image_refuses_a_call_at_startup(tmp_path):
     app = "from banks import Prompt\nDEFAULT = Prompt('hi').text()\n"
-    with pytest.raises(ValueError, match="module level run at startup"):
+    with pytest.raises(ValueError, match="at module level call `banks.Prompt` or use `banks`"):
         _apply_uninstall_from_image(app, _loc("banks.Prompt", "banks"))
+
+
+UTCP_APP = """import asyncio
+from utcp_cli.cli_communication_protocol import CliCommunicationProtocol
+from utcp_cli.cli_call_template import CliCallTemplate, CommandStep
+from utcp.data.tool import Tool
+
+def handle(body):
+    template = CliCallTemplate(commands=[CommandStep(command="echo UTCP_ARG_message_UTCP_END")])
+    proto = CliCommunicationProtocol()
+    return asyncio.run(proto.call_tool(caller=None, tool_name="echo",
+                                       tool_args={"message": body}, tool_call_template=template))
+"""
+
+
+def test_uninstall_from_image_guards_every_import_from_the_package():
+    """The image uninstalls the whole top-level package, so every `utcp_cli.*`
+    import is guarded, not only the sink's module; `utcp` (another package) is not
+    (utcp-cli with the #56 recipe, 2026-10-22)."""
+    from vexds.verify.feature_off import MESSAGE
+    loc = _loc("CliCommunicationProtocol.call_tool", "utcp_cli.cli_communication_protocol")
+    src, n = _apply_uninstall_from_image(UTCP_APP, loc)
+    assert src.count("except ImportError:") == 2
+    assert "\nfrom utcp.data.tool import Tool\n" in src            # not guarded
+    assert n == 3                                                    # template, proto, the call
+    ns: dict = {}
+    stubbed = src.replace("from utcp_cli.", "from no_such_module_xyz.").replace(
+        "from utcp.data.tool import Tool", "Tool = object")
+    exec(compile(stubbed, "<cnp>", "exec"), ns)
+    with pytest.raises(NotImplementedError, match=MESSAGE):
+        ns["handle"]("hi")
+
+
+def test_uninstall_from_image_refuses_a_package_use_at_startup():
+    app = UTCP_APP.replace("def handle(body):\n    template = ",
+                           "TEMPLATE = ").replace("\n    proto = ", "\n\ndef handle(body):\n    proto = ")
+    with pytest.raises(ValueError, match="at module level call .* or use `utcp_cli`"):
+        _apply_uninstall_from_image(
+            app, _loc("CliCommunicationProtocol.call_tool", "utcp_cli.cli_communication_protocol"))
 
 
 def test_uninstall_from_image_refuses_a_manifest_that_does_not_declare_l(tmp_path):

@@ -1145,21 +1145,24 @@ def _apply_uninstall_from_image(source: str, location: VulnLocation,
                                 ctx: "MutationContext | None" = None) -> tuple[str, int]:
     """CNP, `uninstall_from_image` (wiki/concepts/mutation-cnp.md): the library
     stays in the manifest and leaves the mutant's IMAGE (the caller builds it from
-    `MutationResult.uninstall`); the app guards its import and every line using
-    it, and the absent path raises the feature-off error, as the dead guard does
-    (wiki/decisions/2026-10-21-feature-off-expected-error.md). A call at module
-    level (it runs at startup) is refused: the raise would stop the app.
+    `MutationResult.uninstall`); the app guards every import from the package the
+    image uninstalls (`utcp_cli.*`, not only the sink's module) and every line
+    using a name they bind, and the absent path raises the feature-off error, as
+    the dead guard does (wiki/decisions/2026-10-21-feature-off-expected-error.md).
+    A guarded line at module level (it runs at startup) is refused: the raise
+    would stop the app.
     """
     if not location.module:
         raise ValueError(
             "component_not_present requires `location.module` in the seed YAML "
             "(the import to guard)")
+    package = location.module.split(".")[0]        # what `_image_change` uninstalls
     tree = cst.parse_module(source)
-    guard = _GuardOptionalImport(location.module)
+    guard = _GuardOptionalImport(package)
     tree = tree.visit(guard)
     if guard.rewrote == 0:
         raise ValueError(
-            f"component_not_present inapplicable: no import of `{location.module}` found to guard")
+            f"component_not_present inapplicable: no import of `{package}` found to guard")
     alias_map, var_map = _receiver_maps(tree)
     calls = _GuardCallsOnAbsence(location, guard.bound, alias_map, var_map, raise_on_absence=True)
     tree = tree.visit(calls)
@@ -1168,9 +1171,9 @@ def _apply_uninstall_from_image(source: str, location: VulnLocation,
             f"component_not_present inapplicable: no {location.fq_call} call site to guard")
     if calls.module_level:
         raise ValueError(
-            f"component_not_present inapplicable: {calls.module_level} `{location.fq_call}` "
-            f"call(s) at module level run at startup, where the feature-off raise would "
-            f"stop the app")
+            f"component_not_present inapplicable: {calls.module_level} statement(s) at module "
+            f"level call `{location.fq_call}` or use `{package}` and run at startup, where the "
+            f"feature-off raise would stop the app")
     return tree.code, calls.guards
 
 
