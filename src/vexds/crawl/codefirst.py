@@ -51,6 +51,33 @@ TARGETS: dict[str, dict] = {
             "gr.File read_parquet language:python",
         ],
     },
+    # The JWKS URL must come from the attacker: built from the token's own header or claims before
+    # it is verified (jku, iss). A URL from configuration is a VCCA shape.
+    "pyjwt": {
+        "advisory": "GHSA-993g-76c3-p5m4, GHSA-9v7f-9g4p-ffgj", "cve": "CVE-2026-48522, CVE-2026-102267",
+        "affected": ">=2.0.0,<2.14.0",
+        "queries": [
+            "PyJWKClient jku language:python",
+            "PyJWKClient get_unverified_header language:python",
+            "PyJWKClient get_unverified_claims language:python",
+            'PyJWKClient "verify_signature": False language:python',
+            "PyJWKClient request.headers language:python",
+        ],
+    },
+    # A references document or a reference:// URL must come from the attacker: a user-given URL or
+    # file passed to fsspec or xarray.
+    "fsspec": {
+        "advisory": "GHSA-27vj-qcqg-25rc", "cve": "CVE-2026-104851", "affected": ">=0.9.0,<2026.6.0",
+        "queries": [
+            '"reference://" request language:python',
+            'fsspec.filesystem "reference" fo language:python',
+            "ReferenceFileSystem request language:python",
+            "ReferenceFileSystem UploadFile language:python",
+            'open_dataset "reference://" language:python',
+            "fsspec.open request.args language:python",
+            "fsspec.open UploadFile language:python",
+        ],
+    },
 }
 
 DEP_FILES = ("poetry.lock", "uv.lock", "pdm.lock", "Pipfile.lock",
