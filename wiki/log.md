@@ -296,3 +296,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-22] ingest | code-first with the maintained bar: 0 maintained apps vulnerable today (pyarrow, #23) | claude
 - Added raw/2026-10-22-codefirst-maintained: 1,580 repos, 27 maintained, 0 with a vulnerable pyarrow pinned today; maintained apps that get pyarrow through pandas were vulnerable at commits before November 2023 (stage 3). Asked on #23 whether a past commit counts.
+
+## [2026-10-22] ingest | harmless run on scout: a maintained, live app where an upload reaches pyarrow 11 (#23) | claude
+- Added raw/2026-10-22-harmless-run-scout: through scout's own routes, an uploaded Feather file reaches pyarrow 11.0.0's feather reader via geopandas. Maintained by activity; hosted; its run-python route already runs user code. Local copy only.
