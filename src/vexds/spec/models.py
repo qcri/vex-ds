@@ -311,6 +311,16 @@ class VStatSpec(BaseModel):
     #     wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md and the file-mediated note.
     mode: Literal["hard", "advisory"] = "hard"
 
+    @model_validator(mode="after")
+    def _rule_for_bandit(self):
+        # As in v2 (`spec/v2.py` VStat): the bandit engine filters on the rule, so
+        # without one every affected sample would fail V_stat and every mutant pass
+        # the silent check (#58 review). `engine` defaults to bandit, so this also
+        # refuses `v_stat: {}` and a misspelt key.
+        if self.engine == "bandit" and not self.bandit_rule:
+            raise ValueError("v_stat.engine: bandit requires v_stat.bandit_rule")
+        return self
+
 
 class VSpecSpec(BaseModel):
     affected_must_contain_call_to: str

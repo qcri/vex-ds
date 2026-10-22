@@ -8,7 +8,9 @@ same seed (wiki/decisions/2026-10-18-v2-migration.md, "The adapter").
 Most fields map one to one. Derived here:
   - `mutations:` from `SeedBundle.justifications`, one per justification, with the
     profile's first built form and `id = <abbrev>_<form>` (`vcniep_dead_guard`),
-    so a v2 build's `mut-<id>` names match a legacy build's;
+    so a v2 build's `mut-<id>` names match a legacy build's. `mutation.yaml`
+    `forms:` (step 3 of #46) is not read yet: a seed's choice between two forms
+    is not carried until that step wires it here;
   - `category` from the profile (the inverse of `legacy_category`), until step 6
     removes it: mutate falls back from category to profile, so this gives the
     same profile back;

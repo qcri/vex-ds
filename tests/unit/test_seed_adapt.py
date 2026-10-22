@@ -130,3 +130,20 @@ def test_a_legacy_yaml_still_loads_as_before():
         s = load_seed(PAPER)
     assert s.verification.v_stat.bandit_rule == "B301" and len(s.mutations) == 3
     assert to_seed(SeedBundle.load(EXAMPLE)).seed_id == s.seed_id
+
+
+@pytest.mark.parametrize("v_stat, ok", [
+    ({}, False),                                        # engine defaults to bandit
+    ({"bandit-rule": "B301"}, False),                   # a misspelt key leaves no rule
+    ({"engine": "bandit", "bandit_rule": "B301"}, True),
+    ({"engine": "semgrep"}, True),                      # semgrep and codeql key on fq_call
+    ({"engine": "codeql", "mode": "advisory"}, True),
+])
+def test_the_bandit_engine_still_needs_its_rule(v_stat, ok):
+    from pydantic import ValidationError
+    from vexds.spec.models import VStatSpec
+    if ok:
+        VStatSpec.model_validate(v_stat)
+    else:
+        with pytest.raises(ValidationError, match="bandit requires v_stat.bandit_rule"):
+            VStatSpec.model_validate(v_stat)
