@@ -267,3 +267,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-22] suggestion | strict rules for applying each mutation, with edge cases (#57) | claude
 - Added suggestions/mutation-rules: nine rules for every mutation, then per justification what we change, what must hold after, how it is verified and the edge cases from the #57 review (handled, refused, bug, open); the VCNP choice (the function the app calls vs every function the fix changes) laid out for the team.
+
+## [2026-10-22] ingest | team pages: HTML snapshots and the shared mutation-rules doc | claude
+- Added raw/2026-10-22-team-pages (the HTML of "How VEX-DS works" and the mutation rules page, with their links) and the shared doc for editing the rules; suggestions/mutation-rules and the README point to both.

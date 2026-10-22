@@ -2,14 +2,16 @@
 title: How each mutation is applied, what must hold after it, and where it is tricky
 type: suggestion
 status: draft
-sources: [../decisions/2026-10-11-justification-definitions.md, ../decisions/2026-10-05-mutation-profiles.md, ../../src/vexds/resources/mutation_profiles.yaml]
+sources: [../raw/2026-10-22-team-pages/README.md, ../decisions/2026-10-11-justification-definitions.md, ../decisions/2026-10-05-mutation-profiles.md, ../../src/vexds/resources/mutation_profiles.yaml]
 updated: 2026-10-22
 updated_by: claude
 ---
 
 A strict, written rule for every mutation, to agree on once so that the code follows it rather than
 the other way round. Proposed by Cathrine on #57 (2026-10-22) after its review; the visual version is
-a team page linked from the README. What each justification **means** is already decided
+a team page linked from the README; the team edits and comments in the shared doc **VEX-DS Mutation Rules**
+(https://claude.ai/artifact/C6q8VqEjTnMM3wNjRji7do), and agreed changes come back here. The HTML snapshots are in
+`raw/2026-10-22-team-pages/`. What each justification **means** is already decided
 ([[2026-10-11-justification-definitions]]); this page says **how we apply it**: what we change, what
 must be true afterwards, how it is verified, and the edge cases. The "built" column describes PR #57
 (`claude/mutation-transforms`, `bb2d7e5`), reviewed 2026-10-22.
