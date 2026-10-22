@@ -1,0 +1,37 @@
+{
+ "versions": {
+  "pandas": "1.4.3",
+  "pyarrow": "9.0.0"
+ },
+ "app": "DaliaSmirnov/vistool app.py (unchanged; VistoolNeighbors, vgg_graph_2 stood in)",
+ "request": "POST /uploader (multipart, Flask test client)",
+ "status": 200,
+ "response": "wrong edges file!",
+ "pyarrow_reader_calls": 4,
+ "first_calls": [
+  {
+   "fn": "parquet/__init__.py:read_table",
+   "source_type": "BufferedReader",
+   "marker_in_source": true
+  },
+  {
+   "fn": "parquet/__init__.py:__init__",
+   "source_type": null,
+   "marker_in_source": null
+  },
+  {
+   "fn": "parquet/__init__.py:read",
+   "source_type": null,
+   "marker_in_source": null
+  },
+  {
+   "fn": "parquet/__init__.py:schema",
+   "source_type": null,
+   "marker_in_source": null
+  }
+ ],
+ "calls_with_marker": [
+  "parquet/__init__.py:read_table"
+ ],
+ "marker_reached_pyarrow": true
+}

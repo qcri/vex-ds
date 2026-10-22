@@ -1,0 +1,26 @@
+{
+ "versions": {
+  "pandas": "1.3.5",
+  "pyarrow": "12.0.1"
+ },
+ "app": "fabianocastello/fca2web fca2web.py analysis (unchanged; Streamlit stood in)",
+ "stopped_at": null,
+ "pyarrow_reader_calls": 2,
+ "first_calls": [
+  {
+   "fn": "feather.py:read_feather",
+   "source_type": "BufferedReader",
+   "marker_in_source": true
+  },
+  {
+   "fn": "feather.py:read_table",
+   "source_type": "BufferedReader",
+   "marker_in_source": true
+  }
+ ],
+ "calls_with_marker": [
+  "feather.py:read_feather",
+  "feather.py:read_table"
+ ],
+ "marker_reached_pyarrow": true
+}

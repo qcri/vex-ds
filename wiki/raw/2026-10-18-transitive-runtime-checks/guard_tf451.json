@@ -1,0 +1,26 @@
+{
+ "torch": "2.4.1+cpu",
+ "transformers": "4.51.3",
+ "guard_defined": false,
+ "loaded": true,
+ "calls": [
+  {
+   "call": "torch.load",
+   "weights_only": true,
+   "caller": [
+    "tf451/transformers/modeling_utils.py:4399",
+    "tf451/transformers/modeling_utils.py:4638",
+    "tf451/transformers/modeling_utils.py:556"
+   ]
+  },
+  {
+   "call": "torch.load",
+   "weights_only": true,
+   "caller": [
+    "tf451/transformers/modeling_utils.py:4399",
+    "tf451/transformers/modeling_utils.py:4822",
+    "tf451/transformers/modeling_utils.py:556"
+   ]
+  }
+ ]
+}
