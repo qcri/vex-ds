@@ -11,7 +11,7 @@ A strict, written rule for every mutation, to agree on once so that the code fol
 the other way round. Proposed by Cathrine on #57 (2026-10-22) after its review; the visual version is
 a team page linked from the README (https://claude.ai/artifact/1Po7HbPaNKyq5XJKNDh3qt): people with edit access
 change it in place (Edit, then Save) and anyone can comment on an edge case; agreed changes come back here. HTML
-snapshots are in `raw/2026-10-22-team-pages/` (that folder's README also names an earlier Docs copy, no longer used). What each justification **means** is already decided
+snapshots are in `raw/2026-10-22-team-pages/`. What each justification **means** is already decided
 ([[2026-10-11-justification-definitions]]); this page says **how we apply it**: what we change, what
 must be true afterwards, how it is verified, and the edge cases. The "built" column describes PR #57
 (`claude/mutation-transforms`, `bb2d7e5`), reviewed 2026-10-22.
