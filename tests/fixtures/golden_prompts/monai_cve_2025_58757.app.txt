@@ -15,6 +15,17 @@ Vulnerable library (installed and pinned; do NOT install it):
   monai==1.4.0
 Sink -- the real library call that must execute:
   utils.pickle_operations   (in module `monai.data.utils`)
+HOW TO CALL THE SINK (written by a model from the installed library and checked by running it; INPUT is the attacker input):
+  from monai.data import utils
+
+  # INPUT is the request's raw bytes (a pickle). pickle_operations unpickles the
+  # bytes value of every key ending in `key` when is_encode=False; a path or a
+  # str is returned untouched (nothing is unpickled).
+  result = utils.pickle_operations(
+      {"sample_transforms": INPUT},
+      key="_transforms",
+      is_encode=False,
+  )
 Safe forms to avoid:
   functions: json.load
 

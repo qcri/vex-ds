@@ -46,7 +46,7 @@
     "seed_id": "monai-cve-2025-58757",
     "target": "app",
     "snapshot": "monai_cve_2025_58757.app.txt",
-    "bytes": 2244
+    "bytes": 2739
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/monai_cve_2025_58757.yaml",
@@ -116,7 +116,7 @@
     "seed_id": "terminal-controller-cve-2025-61492",
     "target": "app",
     "snapshot": "terminal_controller_cve_2025_61492.app.txt",
-    "bytes": 2273
+    "bytes": 2722
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/terminal_controller_cve_2025_61492.yaml",
@@ -130,7 +130,7 @@
     "seed_id": "utcp-cli-cve-2026-45369",
     "target": "app",
     "snapshot": "utcp_cli_cve_2026_45369.app.txt",
-    "bytes": 2277
+    "bytes": 3128
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/utcp_cli_cve_2026_45369.yaml",

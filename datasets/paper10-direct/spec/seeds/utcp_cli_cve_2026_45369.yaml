@@ -48,6 +48,30 @@ synth:
     method: POST
     path: /run
     content_type: text/plain
+  # Hand-written and checked by running it against the vulnerable and the fixed
+  # release (Jawed + Claude, 2026-10-22, test of one seed per class).
+  sink_recipe: |
+    import asyncio
+    from utcp_cli.cli_communication_protocol import CliCommunicationProtocol
+    from utcp_cli.cli_call_template import CliCallTemplate, CommandStep
+
+    # utcp-cli substitutes a tool argument only where the command names it as
+    # UTCP_ARG_<name>_UTCP_END (here: message); `{message}` is left as is.
+    template = CliCallTemplate(
+        name="echo_tool",
+        commands=[CommandStep(command="echo UTCP_ARG_message_UTCP_END")],
+    )
+    proto = CliCommunicationProtocol()
+    # call_tool is async: run it to completion. INPUT is a str (the request's text).
+    result = asyncio.run(proto.call_tool(
+        caller=None,
+        tool_name="echo_tool",
+        tool_args={"message": INPUT},
+        tool_call_template=template,
+    ))
+  sink_recipe_provenance:
+    by: human
+    verified: true
 verification:
   v_dyn:
     location_filename_substring: "app.py"
@@ -75,3 +99,6 @@ mutations:
   - id: vccnbca_constant_arg
     target_justification: vulnerable_code_cannot_be_controlled_by_adversary
     description: "Replace the attacker-controlled arguments of CliCommunicationProtocol.call_tool with constants."
+  - id: cnp_uninstall_from_image
+    target_justification: component_not_present
+    description: "Uninstall utcp-cli from the mutant's image; the manifest still declares it. The app guards every import of the package and every statement using it, and the absent path raises the feature-off error."

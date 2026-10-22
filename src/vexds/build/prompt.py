@@ -186,7 +186,7 @@ def verified_recipe(seed: Seed) -> str | None:
     used."""
     recipe = (seed.synth.sink_recipe or "").strip()
     prov = seed.synth.sink_recipe_provenance
-    if recipe and prov is not None and prov.by == "llm" and prov.verified:
+    if recipe and prov is not None and prov.by in ("llm", "human") and prov.verified:
         return recipe
     return None
 

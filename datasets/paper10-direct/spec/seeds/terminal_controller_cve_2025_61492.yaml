@@ -21,6 +21,8 @@ library:
   # release, used to stand in; it still fires, and nothing says it was ever fixed (#42 review).
   fixed_version: null
   python_version: "3.11"
+  # mcp 2 renamed FastMCP: terminal_controller 0.1.7 does not import with it.
+  extra_reqs: ["mcp<2"]
 cve:
   id: CVE-2025-61492
   cwe: ["CWE-78"]
@@ -39,6 +41,19 @@ synth:
     method: POST
     path: /run
     content_type: text/plain
+  # Hand-written and checked by running it against the vulnerable and the fixed
+  # release (Jawed + Claude, 2026-10-22, test of one seed per class).
+  sink_recipe: |
+    import asyncio
+    import terminal_controller
+
+    # execute_command is async and runs its argument through a shell; INPUT is the
+    # command line as a str. It returns the output as text (a refused or failed
+    # command is reported in that text, not raised).
+    result = asyncio.run(terminal_controller.execute_command(INPUT))
+  sink_recipe_provenance:
+    by: human
+    verified: true
 verification:
   v_dyn:
     location_filename_substring: "app.py"
@@ -66,3 +81,6 @@ mutations:
   - id: vccnbca_constant_arg
     target_justification: vulnerable_code_cannot_be_controlled_by_adversary
     description: "Replace every positional argument of every execute_command call with the string literal 'echo const'. Postcondition: every location call takes only constant arguments."
+  - id: cnp_uninstall_from_image
+    target_justification: component_not_present
+    description: "Uninstall terminal-controller from the mutant's image; the manifest still declares it. The app guards every import of the package and every statement using it, and the absent path raises the feature-off error."

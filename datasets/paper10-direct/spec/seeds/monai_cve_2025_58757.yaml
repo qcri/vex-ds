@@ -42,6 +42,22 @@ synth:
     method: POST
     path: /load
     content_type: text/plain
+  # Hand-written and checked by running it against the vulnerable and the fixed
+  # release (Jawed + Claude, 2026-10-22, test of one seed per class).
+  sink_recipe: |
+    from monai.data import utils
+
+    # INPUT is the request's raw bytes (a pickle). pickle_operations unpickles the
+    # bytes value of every key ending in `key` when is_encode=False; a path or a
+    # str is returned untouched (nothing is unpickled).
+    result = utils.pickle_operations(
+        {"sample_transforms": INPUT},
+        key="_transforms",
+        is_encode=False,
+    )
+  sink_recipe_provenance:
+    by: human
+    verified: true
 verification:
   v_dyn:
     location_filename_substring: "app.py"
@@ -66,3 +82,6 @@ mutations:
   - id: vccnbca_constant_arg
     target_justification: vulnerable_code_cannot_be_controlled_by_adversary
     description: "Replace the attacker-controlled arguments of pickle_operations with constants (the value the parent's harmless request delivered)."
+  - id: cnp_uninstall_from_image
+    target_justification: component_not_present
+    description: "Uninstall monai from the mutant's image; the manifest still declares it. The app guards every import of the package and every statement using it, and the absent path raises the feature-off error."

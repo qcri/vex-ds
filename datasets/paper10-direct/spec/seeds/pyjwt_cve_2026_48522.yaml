@@ -63,3 +63,6 @@ mutations:
   - id: vccnbca_constant_arg
     target_justification: vulnerable_code_cannot_be_controlled_by_adversary
     description: "Replace every positional argument of PyJWKClient with the literal ''."
+  - id: cnp_uninstall_from_image
+    target_justification: component_not_present
+    description: "Uninstall pyjwt from the mutant's image; the manifest still declares it. The app guards every import of the package and every statement using it, and the absent path raises the feature-off error."
