@@ -1,0 +1,7 @@
+[
+  {"file": "kapitan/cli.py", "qualname": "trigger_compile", "line": 75, "edge": "manual"},
+  {"file": "kapitan/targets.py", "qualname": "compile_targets", "line": 131, "edge": "manual"},
+  {"file": "kapitan/dependency_manager/base.py", "qualname": "fetch_dependencies", "line": 89, "edge": "static"},
+  {"file": "kapitan/dependency_manager/base.py", "qualname": "fetch_git_dependency", "line": 104, "edge": "manual"},
+  {"file": "kapitan/dependency_manager/base.py", "qualname": "fetch_git_source", "line": 141, "edge": "static"}
+]

@@ -1,0 +1,7 @@
+[
+  {"file": "nautobot/extras/models/datasources.py", "qualname": "enqueue_pull_git_repository_and_refresh_data", "line": 165, "edge": "dynamic"},
+  {"file": "nautobot/utilities/git.py", "qualname": "enqueue_git_repository_helper", "line": 79, "edge": "static"},
+  {"file": "nautobot/extras/datasources/git.py", "qualname": "pull_git_repository_and_refresh_data", "line": 149, "edge": "runtime"},
+  {"file": "nautobot/extras/datasources/git.py", "qualname": "ensure_git_repository", "line": 278, "edge": "manual"},
+  {"file": "nautobot/utilities/git.py", "qualname": "GitRepo.__init__", "line": 65, "edge": "static"}
+]

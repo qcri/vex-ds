@@ -1,0 +1,3 @@
+"snk","URL for snk","label"
+"ControlFlowNode for url","nautobot/utilities/git.py:65:41:65:43","__init__(url)"
+"ControlFlowNode for path","nautobot/utilities/git.py:65:54:65:57","__init__(path)"

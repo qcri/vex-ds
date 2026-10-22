@@ -264,3 +264,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-20] lint | duplicated log entry removed; overview handoff brought up to date | claude
 - Removed the second copy of "[2026-10-05] decision | harvester fixes from the PR #27 review", brought back by the #28 rebase (86d2c44); the original (9056707) stays. handoff/2026-10-14-cathrine-open-work.md: state after #42, #45, #47 merged and the next steps on Cathrine's side.
+
+## [2026-10-22] ingest | CodeQL taint queries for the transitive crawl (#23) | claude
+- New raw/2026-10-21-codeql-taint-check: the four queries, `make_qll.py`, `run.sh`, and the two experiments behind our #23 answer (CodeQL alone 0/3 true routes; peddie -> abjad -> ply with the libraries in the database). README says how to run them on the pyarrow candidates (CVE-2023-47248).

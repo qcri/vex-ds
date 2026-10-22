@@ -1,0 +1,4 @@
+[
+  {"file": "kubectl_mcp_tool/minimal_wrapper.py", "qualname": "process_natural_language", "line": 596, "edge": "manual"},
+  {"file": "kubectl_mcp_tool/minimal_wrapper.py", "qualname": "run_kubectl_command", "line": 138, "edge": "static"}
+]

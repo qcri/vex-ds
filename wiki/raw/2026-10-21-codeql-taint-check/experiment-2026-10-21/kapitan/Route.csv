@@ -1,0 +1,6 @@
+"snk","URL for snk","label"
+"ControlFlowNode for source","kapitan/dependency_manager/base.py:141:25:141:30","fetch_git_dependency(dep_mapping)"
+"ControlFlowNode for source","kapitan/dependency_manager/base.py:141:25:141:30","fetch_git_source(source)"
+"ControlFlowNode for save_dir","kapitan/dependency_manager/base.py:141:33:141:40","fetch_git_dependency(dep_mapping)"
+"ControlFlowNode for save_dir","kapitan/dependency_manager/base.py:141:33:141:40","fetch_git_dependency(save_dir)"
+"ControlFlowNode for save_dir","kapitan/dependency_manager/base.py:141:33:141:40","fetch_git_source(save_dir)"
