@@ -293,3 +293,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-21] decision | real-world cases: maintained projects only, judged by stars (Mohannad, #23) | claude
 - Added raw/2026-10-21-maintained-check (stars and activity of every candidate). Updated sources/2026-10-15-transitive-pilot-torch (RWS and resume-analysis discarded, no report), suggestions/transitive-crawl (the filter, and code-first starting from popular apps) and suggestions/real-world-labelling (the gate before the procedure). Proposed bar on #23: 50+ stars, a commit within 12 months, not archived.
+
+## [2026-10-22] ingest | code-first with the maintained bar: 0 maintained apps vulnerable today (pyarrow, #23) | claude
+- Added raw/2026-10-22-codefirst-maintained: 1,580 repos, 27 maintained, 0 with a vulnerable pyarrow pinned today; maintained apps that get pyarrow through pandas were vulnerable at commits before November 2023 (stage 3). Asked on #23 whether a past commit counts.

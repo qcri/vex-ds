@@ -92,6 +92,11 @@ candidate of the first runs fails it (the 7 pyarrow apps have 0-2 stars, RWS and
 mostly returns small projects, so code-first should start from popular apps (repositories above the bar that use
 FastAPI, Flask, Streamlit) and search inside them for an input reaching the vulnerable call.
 
+**First run with the bar (2026-10-22, `raw/2026-10-22-codefirst-maintained/`):** pyarrow, 1,580 repos with an
+upload and an Arrow reader, 27 maintained, 0 vulnerable today. A two-year-old CVE is fixed in maintained projects;
+those that get pyarrow through pandas were vulnerable at commits before the fix, so for older CVEs stage 3 (the
+version at a commit, resolved as of the commit's date) is where maintained cases come from (asked on #23).
+
 ## Where the dependency graphs come from
 The path P -> M -> L in a dependency graph is the transitive case; each stage reads one graph.
 
