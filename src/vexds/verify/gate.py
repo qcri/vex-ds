@@ -275,14 +275,25 @@ def verify(
         site = _sandbox_site_packages(sandbox)
         lib_ok, lib_detail = (check_installed(vcnp, source, site) if site is not None
                               else (False, "library: no site-packages in this sandbox"))
-        spec_res = VSpecResult(ok=lib_ok and spec_res.ok,
-                               location_calls_found=spec_res.location_calls_found,
-                               detail=f"{lib_detail}; {spec_res.detail}")
+        if vcnp.get("old") == vcnp.get("new"):
+            # The in-place dummy (no rename, 2026-10-22): the app is the parent's and
+            # still calls fq_call, so the app-side absence check does not apply; the
+            # library check (which also counts the app's calls) is V_spec.
+            spec_res = VSpecResult(ok=lib_ok, location_calls_found=spec_res.location_calls_found,
+                                   detail=lib_detail)
+        else:
+            spec_res = VSpecResult(ok=lib_ok and spec_res.ok,
+                                   location_calls_found=spec_res.location_calls_found,
+                                   detail=f"{lib_detail}; {spec_res.detail}")
+    # An in-place VCNP mutant's app is its parent's: any analyzer of the app, a
+    # reachability one too, still finds the call, so the alert is expected (the
+    # change is in the library, which V_stat does not read).
+    in_place_vcnp = vcnp_check and vcnp.get("old") == vcnp.get("new")
     stat_res = v_stat(
         src_path,
         seed.verification.v_stat,
-        expect_alert=expect_affected,
-        justification=justification if not expect_affected else None,
+        expect_alert=expect_affected or in_place_vcnp,
+        justification=justification if not expect_affected and not in_place_vcnp else None,
         fq_call=seed.cve.location.fq_call,
         source_root=stat_source_root,
         module=seed.cve.location.module,

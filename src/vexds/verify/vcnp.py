@@ -79,6 +79,8 @@ def renamed_dummy_applied(library_source: str, app_source: str, *, old: str, new
         lib = ast.parse(library_source)
     except SyntaxError as exc:
         return False, f"library: the file does not parse: {exc.msg}"
+    if old == new:
+        return _in_place_applied(lib, app_source, old=old, dummy=dummy, fq_call=fq_call)
     if find_def(lib, old) is not None:
         return False, f"library: `{old}` is still defined"
     if find_def(lib, new) is None:
@@ -98,6 +100,28 @@ def renamed_dummy_applied(library_source: str, app_source: str, *, old: str, new
     if not calls:
         return False, f"app: no call to `{new_fq_call}`"
     return True, f"library: `{old}` renamed to `{new}`, `{dummy}` is a dummy; app: {calls} call(s) to `{new_fq_call}`"
+
+
+def _in_place_applied(lib: ast.Module, app_source: str, *, old: str, dummy: str,
+                      fq_call: str) -> tuple[bool, str]:
+    """V_spec for an in-place dummy (no rename, Jawed 2026-10-22): `old` is still
+    defined, `dummy` (`old`, or `old.__init__` for a class) is a dummy, and the app
+    still calls `fq_call` (it is the parent's), so the dummy is what it reaches."""
+    if find_def(lib, old) is None:
+        return False, f"library: `{old}` is not defined"
+    fn = find_function(lib, dummy)
+    if fn is None or not is_dummy(fn):
+        return False, f"library: `{dummy}` is not a dummy"
+    from vexds.verify.spec import _all_location_calls
+    import libcst as cst
+    try:
+        app = cst.parse_module(app_source)
+    except cst.ParserSyntaxError as exc:
+        return False, f"app: parse error: {exc}"
+    calls = len(_all_location_calls(app, fq_call))
+    if not calls:
+        return False, f"app: no call to `{fq_call}`"
+    return True, f"library: `{dummy}` is a dummy; app: {calls} call(s) to `{fq_call}`"
 
 
 def check_installed(vcnp: dict, app_source: str, site_packages: Path) -> tuple[bool, str]:

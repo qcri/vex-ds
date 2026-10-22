@@ -380,6 +380,34 @@ def rename_with_dummy(files: dict[str, str], target: RenameTarget) -> dict[str, 
     return out
 
 
+def dummy_in_place(files: dict[str, str], target: RenameTarget) -> dict[str, str]:
+    """The library side, without a rename (Jawed, 2026-10-22): fq_call's def keeps
+    its name and only its body becomes the feature-off raise (the constructor's,
+    when fq_call is a class). Nothing else in the library or the app changes, so
+    every caller, the app included, reaches the dummy. Returns the one file that
+    changes; ValueError when the target is not in its file."""
+    from vexds.verify.vcnp import find_def, find_function, is_dummy
+    if target.file not in files:
+        raise ValueError(f"{target.file} is not among the library's files")
+    src = files[target.file]
+    if find_def(ast.parse(src), target.old) is None:
+        raise ValueError(f"{target.old!r} is not defined in {target.file}")
+    dummy = f"{target.old}.__init__" if target.is_class else target.old
+    out = apply_dummies(src, [dummy])
+    fn = find_function(ast.parse(out), dummy)
+    if fn is None or not is_dummy(fn):
+        raise ValueError(f"{dummy!r} in {target.file} could not be made a dummy")
+    return {target.file: out}
+
+
+def in_place_record(target: RenameTarget, fq_call: str) -> dict:
+    """The VCNP record (`verify.vcnp.VCNP_KEYS`) of an in-place dummy: the names
+    do not change (`new` is `old`, `new_fq_call` is `fq_call`)."""
+    return {"file": target.file, "old": target.old, "new": target.old,
+            "dummy": f"{target.old}.__init__" if target.is_class else target.old,
+            "fq_call": fq_call, "new_fq_call": fq_call}
+
+
 def rename_app_calls(app_source: str, fq_call: str) -> tuple[str, int]:
     """The app side: every call V_spec counts as a call to fq_call (the shared
     matcher, so the rewrite and the check cannot disagree) now calls the renamed

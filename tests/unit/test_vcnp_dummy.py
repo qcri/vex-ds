@@ -200,18 +200,35 @@ def _installed_pyyaml(fq_call: str) -> dict:
             "files": {f"yaml/{p.relative_to(pkg)}": p.read_text() for p in pkg.rglob("*.py")}}
 
 
-def test_dummy_function_renames_the_library_and_the_app():
+def test_dummy_function_keeps_the_name_and_the_app():
+    """No rename (Jawed, 2026-10-22): fq_call keeps its name, its body becomes the
+    feature-off raise, the app is the parent's; the library's own callers
+    (`full_load`) reach the dummy too."""
     app = "import yaml\n\ndef handle(body):\n    return yaml.load(body, Loader=yaml.Loader)\n"
     spec = MutationSpec(id="vcnp", description="", form="dummy_function",
                         target_justification=VexJustification.vulnerable_code_not_present)
     mut = apply_mutation(app, spec, SEED, installed=_installed_pyyaml("yaml.load"))
-    assert "yaml.load_v2(body, Loader=yaml.Loader)" in mut.new_source
-    assert mut.vcnp == {"file": "yaml/__init__.py", "old": "load", "new": "load_v2",
-                        "dummy": "load_v2", "fq_call": "yaml.load", "new_fq_call": "yaml.load_v2"}
+    assert mut.new_source == app
+    assert mut.vcnp == {"file": "yaml/__init__.py", "old": "load", "new": "load",
+                        "dummy": "load", "fq_call": "yaml.load", "new_fq_call": "yaml.load"}
+    assert set(mut.library_files) == {"yaml/__init__.py"}
     lib = mut.library_files["yaml/__init__.py"]
-    assert is_dummy(find_function(ast.parse(lib), "load_v2"))
-    assert find_function(ast.parse(lib), "load") is None
-    assert "return load_v2(stream, FullLoader)" in lib        # full_load follows the rename
+    assert is_dummy(find_function(ast.parse(lib), "load"))
+    assert "return load(stream, FullLoader)" in lib           # full_load still calls it
+    from vexds.verify.vcnp import renamed_dummy_applied
+    ok, detail = renamed_dummy_applied(lib, app, old="load", new="load", dummy="load",
+                                       fq_call="yaml.load", new_fq_call="yaml.load")
+    assert ok, detail
+    ok, detail = renamed_dummy_applied(lib, "import yaml\n", old="load", new="load", dummy="load",
+                                       fq_call="yaml.load", new_fq_call="yaml.load")
+    assert not ok and "no call" in detail
+
+
+def test_dummy_function_refuses_an_app_without_the_call():
+    spec = MutationSpec(id="vcnp", description="", form="dummy_function",
+                        target_justification=VexJustification.vulnerable_code_not_present)
+    with pytest.raises(ValueError, match="no call"):
+        apply_mutation("import yaml\n", spec, SEED, installed=_installed_pyyaml("yaml.load"))
 
 
 def test_dummy_function_needs_the_installed_library():
