@@ -131,13 +131,30 @@ def test_a_container_constant_passes_v_spec():
 
 
 def test_a_mutant_identical_to_its_parent_is_refused():
-    """`p = Prompt(body)` then `p.text()`: the sink call has no argument to replace
-    and is not a fluent call, so nothing changes; it is refused, not counted
-    (#57 review, point 4)."""
-    src = "from banks import Prompt\ndef h(body):\n    p = Prompt(body)\n    return p.text()\n"
-    calls = [{"qualname": "Prompt.__init__", "args": [_arg("text", "'Hi'")]}]
+    """The sink already takes the very value the harmless run recorded: nothing
+    changes, so it is refused, not counted (#57 review, point 4)."""
+    src = "import yaml\ndef h(body):\n    return yaml.load('a: 1')\n"
+    calls = [{"qualname": "load", "args": [_arg("stream", "'a: 1'")]}]
     with pytest.raises(ValueError, match="identical to its parent"):
-        _mutate(src, BANKS, calls)
+        _mutate(src, YAML, calls)
+
+
+@pytest.mark.parametrize("app,loc,qual,arg,expected", [
+    ("from banks import Prompt\ndef h(body):\n    p = Prompt(body)\n    return p.text()\n",
+     BANKS, "Prompt.__init__", _arg("text", "'Hello {{ name }}'"), "p = Prompt('Hello {{ name }}')"),
+    ("from ai_prompter import Prompter\ndef h(body):\n    p = Prompter(template_text=body)\n"
+     "    return p.render()\n",
+     VulnLocation(module="ai_prompter", symbol="render", fq_call="Prompter.render"),
+     "Prompter.__init__", _arg("template_text", "'Hi'"), "p = Prompter(template_text='Hi')"),
+])
+def test_a_sink_called_on_a_variable_takes_its_constructors_value(app, loc, qual, arg, expected):
+    """`p = Prompter(template_text=body)` then `p.render()` (banks, ai-prompter):
+    the request enters at the constructor, on another line; its arguments take the
+    recorded values, and V_spec checks them (it passed the parent before)."""
+    out, n, used = _mutate(app, loc, [{"qualname": qual, "args": [arg]}])
+    assert n == 1 and expected in out and used[0]["call"] == qual
+    assert _vcca_spec(out, loc.fq_call).ok
+    assert not _vcca_spec(app, loc.fq_call).ok
 
 
 @pytest.mark.parametrize("calls,why", [

@@ -745,6 +745,10 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         # mutant ships beside app.py (name -> bytes).
         self.sink_files = sink_files or {}
         self.shipped: dict[str, bytes] = {}
+        # Variables a location call is made on, with their class (`p` -> `Prompter`
+        # for `p.render()` after `p = Prompter(...)`): `leave_Assign` replaces that
+        # constructor's arguments. Set by `_apply_constant_arg`.
+        self.receiver_vars: dict[str, str] = {}
 
     def _value(self, quals: set[str], position: int | None, keyword: str | None,
                default: cst.BaseExpression) -> cst.BaseExpression:
@@ -852,23 +856,64 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         # keyword NAMES), or the mutation is a no-op and the sample stays affected.
         ctor = _fluent_constructor(updated_node)
         if ctor is not None:
-            ctor_pos = [a for a in ctor.args if a.keyword is None]
-            if any(a.star and _carries_taint(a.value, self.tainted_names) for a in ctor.args):
-                raise NotImplementedError(
-                    "vulnerable_code_cannot_be_controlled_by_adversary: the request reaches "
-                    f"{self.location.fq_call}'s constructor through `*`/`**`, which maps to no "
-                    "single recorded parameter")
-            ctor_args = [a if a.star else a.with_changes(value=self._value(
-                ctor_quals, _pos(ctor_pos, a) if a.keyword is None else None,
-                a.keyword.value if a.keyword is not None else None, constant))
-                for a in ctor.args]
             new_func = updated_node.func.with_changes(
-                value=ctor.with_changes(args=ctor_args)
+                value=ctor.with_changes(args=self._ctor_args(ctor))
             )
         new_node = updated_node.with_changes(func=new_func, args=new_args)
         if not new_node.deep_equals(updated_node):  # a call left as it was is not mutated
             self.replacements += 1
         return new_node
+
+    def _ctor_args(self, ctor: cst.Call) -> list[cst.Arg]:
+        """The constructor's arguments, each the value the parent's harmless run gave
+        it (`Head.__init__`'s record), keyword names kept."""
+        head = self.location.fq_call.rpartition(".")[0]
+        quals = {f"{head}.__init__"}
+        constant = _CONSTANT_SHELL_COMMAND if self._shell else _CONSTANT_BYTES
+        ctor_pos = [a for a in ctor.args if a.keyword is None]
+        if any(a.star and _carries_taint(a.value, self.tainted_names) for a in ctor.args):
+            raise NotImplementedError(
+                "vulnerable_code_cannot_be_controlled_by_adversary: the request reaches "
+                f"{self.location.fq_call}'s constructor through `*`/`**`, which maps to no "
+                "single recorded parameter")
+        return [a if a.star else a.with_changes(value=self._value(
+            quals, _pos(ctor_pos, a) if a.keyword is None else None,
+            a.keyword.value if a.keyword is not None else None, constant))
+            for a in ctor.args]
+
+    def leave_Assign(self, original_node: cst.Assign, updated_node: cst.Assign) -> cst.Assign:
+        # `p = Prompter(template_text=body)` then `p.render()`: the request enters at
+        # the constructor of the object the sink is called on, built on another line
+        # (banks, ai-prompter). Its arguments take the recorded values, as a fluent
+        # `Prompter(...).render()`'s do.
+        target = updated_node.targets[0].target if len(updated_node.targets) == 1 else None
+        value = updated_node.value
+        if not (isinstance(target, cst.Name) and target.value in self.receiver_vars
+                and isinstance(value, cst.Call) and isinstance(value.func, cst.Name)
+                and value.func.value == self.receiver_vars[target.value]):
+            return updated_node
+        new_value = value.with_changes(args=self._ctor_args(value))
+        if not new_value.deep_equals(value):
+            self.replacements += 1
+        return updated_node.with_changes(value=new_value)
+
+
+def _receiver_vars(tree: cst.Module, location: VulnLocation, alias_map: dict[str, str],
+                   var_map: dict[str, str]) -> dict[str, str]:
+    """The variables a location call is made on (`p.render()`), with the class
+    `p = Head(...)` built them from."""
+    found: dict[str, str] = {}
+
+    class _V(cst.CSTVisitor):
+        def visit_Call(self, node: cst.Call) -> None:
+            f = node.func
+            if (isinstance(f, cst.Attribute) and isinstance(f.value, cst.Name)
+                    and f.value.value in var_map
+                    and _matches_location(f, location, alias_map, var_map)):
+                found[f.value.value] = var_map[f.value.value]
+
+    tree.visit(_V())
+    return found
 
 
 def _apply_constant_arg(source: str, location: VulnLocation,
@@ -879,6 +924,7 @@ def _apply_constant_arg(source: str, location: VulnLocation,
         location, alias_map, var_map, tainted_names=_tainted_names(tree),
         sink_calls=ctx.sink_calls if ctx is not None else None,
         sink_files=ctx.sink_files if ctx is not None else None)
+    t.receiver_vars = _receiver_vars(tree, location, alias_map, var_map)
     new_tree = tree.visit(t)
     if new_tree.code == source:
         # Every location call kept its arguments (a taint shape the transformer

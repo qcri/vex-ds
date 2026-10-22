@@ -338,6 +338,29 @@ def _carries_taint(value: cst.BaseExpression, tainted: set[str]) -> bool:
     return bool((_names_in(value) - {"self", "cls"}) & tainted)
 
 
+def _receiver_constructor_calls(tree: cst.Module, call: cst.Call,
+                                var_to_class: dict[str, str]) -> list[cst.Call]:
+    """For a sink called on a variable (`p.render()`), the constructor calls that
+    built it (`p = Prompter(template_text=body)`): where the request enters, as a
+    fluent call's constructor (VCCA's V_spec checks their arguments too)."""
+    f = call.func
+    if not (isinstance(f, cst.Attribute) and isinstance(f.value, cst.Name)
+            and f.value.value in var_to_class):
+        return []
+    var, cls = f.value.value, var_to_class[f.value.value]
+    found: list[cst.Call] = []
+
+    class _A(cst.CSTVisitor):
+        def visit_Assign(self, node: cst.Assign) -> None:
+            if (len(node.targets) == 1 and isinstance(node.targets[0].target, cst.Name)
+                    and node.targets[0].target.value == var and isinstance(node.value, cst.Call)
+                    and isinstance(node.value.func, cst.Name) and node.value.func.value == cls):
+                found.append(node.value)
+
+    tree.visit(_A())
+    return found
+
+
 def _call_args_all_constant(call: cst.Call, gate_kwarg: str | None = None,
                             tainted: set[str] | None = None) -> bool:
     """True iff the location call takes only constant-literal adversary inputs.
@@ -759,7 +782,12 @@ def v_spec(
             )
         gate = _GATED_SINKS.get(target)
         tainted = _tainted_names(tree)
-        constant_only = [c for c in location_calls if _call_args_all_constant(c, gate, tainted)]
+        _, var_to_class = _receiver_maps(tree)
+        constant_only = [c for c in location_calls
+                         if _call_args_all_constant(c, gate, tainted)
+                         and all(_arg_value_is_constant(a.value)
+                                 for k in _receiver_constructor_calls(tree, c, var_to_class)
+                                 for a in k.args)]
         ok = len(constant_only) == found
         detail = (
             f"expected every `{target}` call to take only constant args"
