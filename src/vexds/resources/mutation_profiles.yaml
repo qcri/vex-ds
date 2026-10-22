@@ -35,7 +35,7 @@ transformers:
     fn: _apply_uninstall_from_image
     status: built
     needs: [per_mutant_image]
-  drop_component:         # CNP today: the library leaves the manifest; its import is guarded
+  drop_component:         # CNP before uninstall_from_image: the library leaves the manifest; its import is guarded
     justification: component_not_present
     fn: _apply_component_absent
     status: retired
@@ -46,7 +46,7 @@ transformers:
     fn: _apply_dummy_function
     status: built
     needs: [per_mutant_image, installed_library]
-  swap_safe_callable:     # VCNP today: the vulnerable call -> the seed's first safe alternative
+  swap_safe_callable:     # VCNP before dummy_function: the vulnerable call -> the seed's first safe alternative
     justification: vulnerable_code_not_present
     fn: _apply_remove
     status: retired
@@ -60,11 +60,11 @@ transformers:
     justification: vulnerable_code_not_in_execute_path
     fn: null
     status: planned
-  constant_arg:           # VCCA: the attacker-controlled arguments -> constants (b"" today; the benign request's value once Jawed's version is built)
+  constant_arg:           # VCCA: the attacker-controlled arguments -> the values the parent's harmless run gave them (D5); a path sink gets the harmless run's file, shipped with the app (D6); wiki/concepts/mutation-vcca.md
     justification: vulnerable_code_cannot_be_controlled_by_adversary
     fn: _apply_constant_arg
     status: built
-  shipped_file:           # VCCA: a sink that takes a path reads a file shipped with the app
+  shipped_file:           # VCCA: a sink that takes a path reads a file shipped with the app; built inside constant_arg (D6), so this separate form stays unused
     justification: vulnerable_code_cannot_be_controlled_by_adversary
     fn: null
     status: planned

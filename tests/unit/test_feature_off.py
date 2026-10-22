@@ -280,3 +280,17 @@ def test_runner_finds_the_raise_in_a_transitive_wrapper(tmp_path):
     assert [f.rsplit("/", 2)[-2:] for f in trace["feature_off_found"]] == [["wrap", f"__init__.py:{line}"]]
     assert trace["feature_off_reached"] == trace["feature_off_found"]
     assert _verdict(trace)
+
+
+def test_runner_records_a_crash_in_a_thread_the_app_started(tmp_path):
+    """A worker thread's crash is the app failing too: recorded as an unhandled
+    error from its line, so the feature-off check sees it (#57 review, nit)."""
+    pytest.importorskip("yaml")
+    app = PARENT.replace(
+        "        if self.path == '/elsewhere':\n",
+        "        if self.path == '/thread':\n"
+        "            import threading\n"
+        "            t = threading.Thread(target=lambda: 1 / 0); t.start(); t.join()\n"
+        "        if self.path == '/elsewhere':\n")
+    trace = _serve(tmp_path, app, ["/thread"])
+    assert [o["type"] for o in trace["unhandled_origins"]] == ["ZeroDivisionError"]

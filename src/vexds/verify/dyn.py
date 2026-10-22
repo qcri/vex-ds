@@ -196,7 +196,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
     _origins = []
 
     def _note_error(exc_type, tb=None):
-        if len(_unhandled) < 20:
+        if len(_unhandled) < 500:
             _unhandled.append(getattr(exc_type, "__name__", str(exc_type)))
             origin = {"type": _unhandled[-1], "file": "", "line": 0}
             try:
@@ -208,6 +208,18 @@ _COVERAGE_RUNNER = textwrap.dedent(
             except Exception:
                 pass
             _origins.append(origin)
+
+    # A crash in a thread the app started (a worker, a ThreadingHTTPServer handler
+    # that bypasses handle_error) is the app failing too (#57 review, nit).
+    import threading
+    _thread_hook = threading.excepthook
+
+    def _recording_thread_hook(args):
+        if args.exc_type is not SystemExit:
+            _note_error(args.exc_type, args.exc_traceback)
+        return _thread_hook(args)
+
+    threading.excepthook = _recording_thread_hook
 
     import socketserver
     _handle_error = socketserver.BaseServer.handle_error
@@ -501,7 +513,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
             executed[os.path.realpath(fname)] = set(data.lines(fname) or [])
         found = [f + ":" + str(n) for f, n in places]
         reached = [f + ":" + str(n) for f, n in places if n in executed.get(f, set())]
-        return found[:20], reached[:20]
+        return found, reached
 
     def _installed(name):
         try:

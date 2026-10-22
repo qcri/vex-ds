@@ -229,3 +229,25 @@ def test_progstore_archives_a_shipped_binary_file(tmp_path):
     pdir = progstore.materialize(tmp_path / "mut-vcca", source="print(1)\n", seed=seed,
                                  extra_file_overrides={"vcca_benign_ab.pkl": PKL})
     assert (progstore.code_dir(pdir) / "vcca_benign_ab.pkl").read_bytes() == PKL
+
+
+@pytest.mark.parametrize("call", ["yaml.load(*parts)", "yaml.load(**opts)"])
+def test_a_starred_tainted_argument_is_refused(call):
+    src = f"import yaml\ndef h(parts, opts):\n    return {call}\n"
+    calls = [{"qualname": "load", "args": [_arg("stream", "'a: 1'")]}]
+    with pytest.raises(NotImplementedError, match="maps to no single recorded parameter"):
+        _mutate(src, YAML, calls)
+
+
+@pytest.mark.parametrize("value,refused", [
+    ("'/status'", False), ("'/api/v1/run'", False), ("'/tmp/tmpab12/tables.pkl'", True),
+    ("b'/var/data/model.pkl'", True)])
+def test_only_a_filesystem_path_counts_as_a_file(value, refused):
+    src = "import yaml\ndef h(body):\n    return yaml.load(body)\n"
+    calls = [{"qualname": "load", "args": [_arg("stream", value)]}]
+    if refused:
+        with pytest.raises(NotImplementedError, match="file path"):
+            _mutate(src, YAML, calls)
+    else:
+        out, n, _ = _mutate(src, YAML, calls)
+        assert n == 1 and f"yaml.load({value})" in out

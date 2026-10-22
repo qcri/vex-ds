@@ -695,6 +695,21 @@ def _pos(args: list[cst.Arg], arg: cst.Arg) -> int:
     return next(i for i, a in enumerate(args) if a is arg)
 
 
+#: The first directories of an absolute filesystem path. A harmless value under
+#: one of them is a file the sink reads (D6); another value that starts with "/"
+#: (`/status`, a URL path) is just a string (#57 review, nit).
+_FS_ROOTS = frozenset({"tmp", "var", "home", "app", "root", "usr", "etc", "opt", "srv",
+                       "mnt", "dev", "proc", "run", "data", "workspace", "src"})
+
+
+def _looks_like_file_path(value: object) -> bool:
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    if not isinstance(value, str) or not value.startswith("/"):
+        return False
+    return value[1:].split("/", 1)[0] in _FS_ROOTS
+
+
 class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
     """Replace every positional argument of every location call with a constant.
 
@@ -767,7 +782,7 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
                 "source": "parent benign run", "file_sha256": captured["sha256"],
                 "file_size": captured.get("size")})
             return cst.SimpleString(repr(shipped))
-        if captured.get("too_big") or (isinstance(value, (str, bytes)) and value[:1] in ("/", b"/")):
+        if captured.get("too_big") or _looks_like_file_path(value):
             raise NotImplementedError(
                 "vulnerable_code_cannot_be_controlled_by_adversary: the sink takes a file path "
                 "and the parent's benign run left no file to ship with the mutant (D6)")
@@ -796,6 +811,16 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
             return _carries_taint(value, self.tainted_names)
         new_args: list[cst.Arg] = []
         for arg in updated_node.args:
+            if arg.star:
+                # `*args` / `**kwargs` maps to no single recorded parameter; spliced
+                # in, a value gives `yaml.load(*'a: 1')` (#57 review, nit).
+                if _carries_taint(arg.value, self.tainted_names):
+                    raise NotImplementedError(
+                        "vulnerable_code_cannot_be_controlled_by_adversary: the request reaches "
+                        f"{self.location.fq_call} through `{arg.star}`, which maps to no single "
+                        "recorded parameter")
+                new_args.append(arg)
+                continue
             if arg.keyword is None:
                 # Positional: replace with constant.
                 new_args.append(arg.with_changes(value=self._value(
@@ -828,7 +853,12 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         ctor = _fluent_constructor(updated_node)
         if ctor is not None:
             ctor_pos = [a for a in ctor.args if a.keyword is None]
-            ctor_args = [a.with_changes(value=self._value(
+            if any(a.star and _carries_taint(a.value, self.tainted_names) for a in ctor.args):
+                raise NotImplementedError(
+                    "vulnerable_code_cannot_be_controlled_by_adversary: the request reaches "
+                    f"{self.location.fq_call}'s constructor through `*`/`**`, which maps to no "
+                    "single recorded parameter")
+            ctor_args = [a if a.star else a.with_changes(value=self._value(
                 ctor_quals, _pos(ctor_pos, a) if a.keyword is None else None,
                 a.keyword.value if a.keyword is not None else None, constant))
                 for a in ctor.args]

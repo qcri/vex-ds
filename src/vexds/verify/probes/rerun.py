@@ -45,8 +45,7 @@ class RequestHandledProbe(Probe):
 
     It does not see an error the app catches and answers itself (#49): for the
     feature-off mutations `feature_off_handled` decides instead (decision
-    2026-10-21-feature-off-expected-error), which replaced the check of the dead
-    guard's `_UNSET` error texts here.
+    2026-10-21-feature-off-expected-error).
     """
 
     check_key = "request_handled"
