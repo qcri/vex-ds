@@ -22,6 +22,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 _none yet_
 
 ## Decisions
+- [2026-10-18-v2-migration](decisions/2026-10-18-v2-migration.md) - `vexds build` reads seed schema v2 through an adapter, direct seeds first, legacy format removed at the end (#46; draft, steps and owners); ply dropped from the paper set
 - [2026-10-07-alignment-code-pass](decisions/2026-10-07-alignment-code-pass.md) - our side of the alignment review P1-P18 (step 8): P8 two-part `fq_call` and the CodeQL head fix so far
 - [2026-10-05-schema-v2-alignment](decisions/2026-10-05-schema-v2-alignment.md) - schema v2 after the SYNTH/V_dyn rework: four files (no `poc.yaml`), `app.launch`, no canary, optional `sink_recipe`, two-part `fq_call`
 - [2026-10-01-mitre-weakness-labels](decisions/2026-10-01-mitre-weakness-labels.md) - exploit labels from MITRE CWE/CAPEC (`vexds seed import-cwe`, `cwe_catalog.json`), the Weakness line in the PoC prompt (#19, PR #26)
