@@ -323,8 +323,8 @@ def test_stdin_feature_off_mutants_are_admitted_by_their_raise(form):
     2026-10-21-feature-off-expected-error): the CLI app exits through the
     `NotImplementedError("feature disabled")` raise, the attack has no effect,
     and `feature_off_reached` reads the raise line ran. VCNP reads the installed
-    library from the image, renames `yaml.load` with a dummy, and V_spec checks
-    the library first, then the app."""
+    library from the image, makes `yaml.load` a dummy in place, and V_spec checks
+    the library."""
     from vexds.build.run import patched_sandbox, uninstalled_sandbox, vcnp_installed
     from vexds.spec.models import MutationSpec
     j = {"dead_guard": VexJustification.vulnerable_code_not_in_execute_path,
@@ -351,8 +351,8 @@ def test_stdin_feature_off_mutants_are_admitted_by_their_raise(form):
     assert not res.v_dyn.side_effect_observed, res.v_dyn.detail
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.v_spec.ok, res.v_spec.detail
-    if form == "dummy_function":
-        assert res.v_spec.detail.startswith("library: `load` renamed to `load_v2`"), res.v_spec.detail
+    if form == "dummy_function":            # in place, no rename (2026-10-22)
+        assert res.v_spec.detail.startswith("library: `load` is a dummy"), res.v_spec.detail
 
 @pytest.mark.slow
 def test_crashing_cli_mutant_is_non_runnable_and_rejected():
