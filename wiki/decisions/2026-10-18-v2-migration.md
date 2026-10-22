@@ -3,7 +3,7 @@ title: vexds build reads seed schema v2, direct seeds first; the legacy format g
 type: decision
 status: draft
 sources: [../../handoff/2026-10-15-v2-migration.md, ../../src/vexds/spec/v2.py, ../../src/vexds/spec/models.py, ../../src/vexds/build/run.py]
-updated: 2026-10-20
+updated: 2026-10-22
 updated_by: claude
 ---
 
@@ -29,7 +29,7 @@ Phase 1, direct seeds:
 | 1 | Merge #42, then #45 (rebased) | Cathrine merges | done: #42 and #45 merged 2026-10-20 (#47 too) |
 | 2 | The mutation rework PR (`claude/mutation-transforms`) | Jawed | branch pushed; PR next, #42 is in |
 | 3 | v2 `mutation.yaml` `forms:` (a justification's form and its per-seed settings) | Jawed | done on `claude/v2-mutation-forms`; PR next, #45 is in |
-| 4 | The v2 loader: adapter `SeedBundle -> Seed`, transitive and direct-provided seeds refused | Cathrine | field list posted on #46; starts after this page |
+| 4 | The v2 loader: adapter `SeedBundle -> Seed`, transitive and direct-provided seeds refused | Cathrine | done: #58 merged 2026-10-22 (`load_seed` takes a v2 directory); follow-ups below |
 | 5 | Migrate the direct seeds (`datasets/paper10-direct`, the direct fixtures) | whoever is free (Cathrine offered) | after 4 |
 | 6 | Remove `category` | Cathrine | after 4 and 5; first, both pyjwt seeds (direct and transitive, CWE-918) set `mutation_profile`, since they still get their profile from `category` (`legacy_category`) |
 
@@ -44,23 +44,41 @@ the adapter derives three things:
 - `mutations:` from `SeedBundle.justifications` and the profile, with `id = <abbrev>_<form>`
   (`vcniep_dead_guard`) so a v2 build's `mut-<id>` names match a legacy build's; the form and
   its settings come from `forms:` (step 3) when the seed gives them;
-- `category` from the CWEs until step 6;
+- `category` from the profile (the inverse of `legacy_category`) until step 6, not from the CWEs:
+  the two disagree on CWE-915, and mutate maps category back to the profile (#58);
 - `sink_recipe_provenance` from `synth.provenance["sink_recipe"]`.
 
 Decided on her gaps:
 - `synth.expected_port` becomes optional in `Seed`, and the four places that read it are
-  guarded; no port is invented for a non-http seed.
-- `v_stat.bandit_rule` becomes optional (v2 has `rule` only for bandit).
+  guarded; no port is invented for a non-http seed. **Not in #58:** those places are in #57's
+  files, so until #57 merges a non-http v2 seed is refused with that reason.
+- `v_stat.bandit_rule` becomes optional (v2 has `rule` only for bandit), **except for the bandit
+  engine**, which still requires it in both formats (#58 review: `engine` defaults to bandit, so a
+  legacy `v_stat: {}` would otherwise load with no rule).
 - Defaults differ between the formats (http path, content type, V_stat engine): the adapter
   copies what v2 says, so the seeds migrated in step 5 spell these out.
 - `library.system_deps` is added to `Library` (v2 has it there; a synthesized direct seed had
-  nowhere to put it).
+  nowhere to put it). **Not in #58** (the sandbox reads it in #57's files): a v2 seed with
+  `system_deps` is refused until #57 merges.
 - `cve.location.symbol`, read nowhere, is filled with the name part of `fq_call` until step 8.
 - **A direct provided app** (`consumer: provided`, `transitive: false`, like the real-app work
   on MegaTTS3) **is refused in phase 1**, with the transitive seeds: #37 decides the `app:`
   shape for both.
 - Gates: `SeedBundle.buildable` (unverified fields, disputed, no date, undecided profile) plus
   `library_reach_missing`, as for a legacy seed.
+- `forms:` (step 3) is not read yet: the adapter takes the profile's first built form until step 3
+  wires a seed's choice in (`form_for(profile, j, form=...)`).
+- **A skipped justification's reason is not carried into the build.** A legacy seed's manifest
+  lists `skipped: <reason>` (`build/run.py`); a v2 seed's `mutation.yaml` `skip:` keeps the reason,
+  but the adapted `Seed` has no mutation for it and the build records nothing. Read it from
+  `mutation.yaml`; carrying it into the manifest needs `run.py` (after #57).
+- A v2 seed's single file passed where a seed is expected (`seed.yaml` instead of its directory)
+  is refused with that hint, not with the legacy model's missing fields.
+
+Follow-ups after #57 merges (#58 review): the help texts of `vexds build`/`vexds run` (they say
+"a seed .yaml"), the optional port and `system_deps`, `vexds build --seeds <v2 dir>`, and the
+recorded V_stat rule for semgrep/codeql seeds (`verify/gate.py` reads `bandit_rule` whatever the
+engine, so it is recorded as null). With the ply drop: the v2-vs-legacy test moves to monai.
 
 ## The paper set
 
