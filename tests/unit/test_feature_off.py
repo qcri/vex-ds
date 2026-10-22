@@ -69,9 +69,19 @@ def test_reached_reads_whether_a_raise_line_ran():
     assert r.measured and not r.triggered
 
 
-@pytest.mark.parametrize("trace", [{}, {"feature_off_found": [], "feature_off_reached": []}])
+@pytest.mark.parametrize("trace", [{}, {"feature_off_found": [], "feature_off_reached": []},
+                                   {"feature_off_found": [RAISE_AT], "feature_off_reached": [RAISE_AT]}])
 def test_reached_is_unmeasured_without_a_raise(trace):
     assert not _reached(trace).measured
+
+
+def test_reached_has_the_harmless_runs_rule():
+    """The PoC run, like the harmless run: the raise ran AND no unhandled error
+    came from anywhere else (Jawed, 2026-10-22)."""
+    at_raise = _origin(*RAISE_AT.rsplit(":", 1)[0:1], line=int(RAISE_AT.rsplit(":", 1)[1]))
+    assert _reached(_trace(origins=[at_raise])).triggered
+    r = _reached(_trace(origins=[at_raise, _origin(line=3, type_="TypeError")]))
+    assert r.measured and not r.triggered and r.evidence["foreign_errors"]
 
 
 # ------------------------------------------------------------------ the harmless-run probe

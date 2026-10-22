@@ -1601,7 +1601,14 @@ def v_dyn_baselined(
                            feature_off_defs=feature_off_defs)
     res.probes.extend(readings)
     benign = {r.name for r in readings}
-    judged = [r for r in res.probes if r.name not in benign or r.measured]
+    # A feature-off mutant (dead guard, CNP, VCNP) must show the harmless request
+    # reaching its raise and nothing else failing: there an unmeasured reading
+    # rejects instead of abstaining (#57 review, point 5).
+    from vexds.verify.probes.registry import FEATURE_OFF, FEATURE_OFF_HANDLED_PROBE
+    must_measure = ({FEATURE_OFF_HANDLED_PROBE}
+                    if not expect_reached and justification in FEATURE_OFF else set())
+    judged = [r for r in res.probes
+              if r.name not in benign or r.measured or r.name in must_measure]
     ok, blocking = _probe_verdict(judged, expect_reached=expect_reached)
     res.detail += "; benign run: " + _probe_summary(readings)
     if not ok:

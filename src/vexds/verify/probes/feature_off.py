@@ -5,7 +5,8 @@ The dead guard (VCNIEP) and CNP turn the app's feature off with a deliberate
 for those mutants, recorded for every other program:
 
 - `feature_off_reached` (the PoC run): a feature-off raise line ran, i.e. the
-  attack reached the point where the feature is off.
+  attack reached the point where the feature is off, and, as in the harmless
+  run, every unhandled error was raised at such a line (Jawed, 2026-10-22).
 - `feature_off_handled` (the harmless run): a feature-off raise line ran, and
   every unhandled error was raised AT such a line (its traceback's innermost
   frame), so an error from anywhere else, `NotImplementedError` or not, fails.
@@ -21,21 +22,30 @@ from __future__ import annotations
 from vexds.verify.probes.base import Probe, ProbeContext, ProbeResult
 
 
+def _foreign_errors(trace: dict, found: list[str]) -> list[dict]:
+    """The unhandled errors not raised at a feature-off line."""
+    return [o for o in trace.get("unhandled_origins") or []
+            if f"{o.get('file', '')}:{o.get('line', 0)}" not in set(found)]
+
+
 class FeatureOffReachedProbe(Probe):
-    """`feature_off_reached`: a feature-off raise line ran in this run.
-    Unmeasured when the runner did not look, or when the program has no
-    feature-off raise (every program but a dead-guard or CNP mutant)."""
+    """`feature_off_reached`: a feature-off raise line ran in this run, and no
+    unhandled error came from anywhere else (the harmless run's rule). Unmeasured
+    when the runner did not look, or when the program has no feature-off raise
+    (every program but a dead-guard, CNP or VCNP mutant)."""
 
     check_key = "feature_off_reached"
 
     def check(self, ctx: ProbeContext) -> ProbeResult:
-        if "feature_off_found" not in ctx.trace:
+        if "feature_off_found" not in ctx.trace or "unhandled_origins" not in ctx.trace:
             return self.result(False, measured=False, reason="the runner did not look for feature-off raises")
         found = list(ctx.trace.get("feature_off_found") or [])
         reached = list(ctx.trace.get("feature_off_reached") or [])
         if not found:
             return self.result(False, measured=False, reason="no feature-off raise in this program")
-        return self.result(bool(reached), found=found, reached=reached)
+        foreign = _foreign_errors(ctx.trace, found)
+        return self.result(bool(reached) and not foreign, found=found, reached=reached,
+                           foreign_errors=foreign)
 
 
 class FeatureOffHandledProbe(Probe):
@@ -55,7 +65,7 @@ class FeatureOffHandledProbe(Probe):
             return self.result(False, measured=False, reason="no feature-off raise in this program")
         reached = list(trace.get("feature_off_reached") or [])
         origins = list(trace.get("unhandled_origins") or [])
-        foreign = [o for o in origins if f"{o.get('file', '')}:{o.get('line', 0)}" not in found]
+        foreign = _foreign_errors(trace, list(found))
         evidence = {"reached": reached, "foreign_errors": foreign, "errors": len(origins)}
         if ctx.is_http:
             if not ctx.poc_connections:

@@ -355,6 +355,11 @@ _KNOWS_BENIGN = "import sys\nBENIGN = '--benign' in sys.argv\n"
 INSTALLED = True
 #: What the runner records when the harmless input reaches `yaml.load`.
 SINK_CALLS = [{"qualname": "load", "args": [{"name": "stream", "repr": "'a: 1'", "literal": True}]}]
+#: The runner's feature-off reading: `{}` for a program with no feature-off raise
+#: (a parent); `RAISE_RAN` is what a dead-guard, CNP or VCNP mutant must show.
+FEATURE_OFF_TRACE: dict = {}
+RAISE_RAN = {"feature_off_found": ["/w/app.py:9"], "feature_off_reached": ["/w/app.py:9"],
+             "unhandled_origins": []}
 
 
 class Stub:
@@ -381,7 +386,7 @@ class Stub:
             is_http=True, benign=True, parent_output=parent_output,
             checks_mutant=checks_mutant,
             trace={"unhandled_errors": o["errors"], "sink_calls": SINK_CALLS,
-                   "component_installed": INSTALLED} if o["trace"] else {},
+                   "component_installed": INSTALLED, **FEATURE_OFF_TRACE} if o["trace"] else {},
             poc_connections=o["connections"], effect_seen=o["effect"], app_ran=o["ran"])
         return VDynResult(ok=False, location_reached=False, side_effect_observed=o["effect"],
                           runnable=o["ran"], server_exit_code=0, duration_s=0.1,
@@ -680,6 +685,7 @@ def test_the_benign_run_does_not_overwrite_the_exploit_runs_audit_records(monkey
 def test_a_harmless_input_that_misses_the_sink_rejects_only_a_vcca_mutant(
         monkeypatch, tmp_path, justification, ok):
     monkeypatch.setattr(sys.modules[__name__], "SINK_CALLS", [])    # measured: no call recorded
+    monkeypatch.setattr(sys.modules[__name__], "FEATURE_OFF_TRACE", RAISE_RAN)
     stub = Stub(_main(expect_reached=False), _seen())
     (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
     monkeypatch.setattr(dyn, "v_dyn", stub)
@@ -695,6 +701,7 @@ def test_a_cnp_mutant_needs_the_library_absent_from_its_image(monkeypatch, tmp_p
     """wiki/concepts/mutation-cnp.md: guarding the import is not enough; the
     library must really be missing from the mutant's image."""
     monkeypatch.setattr(sys.modules[__name__], "INSTALLED", installed)
+    monkeypatch.setattr(sys.modules[__name__], "FEATURE_OFF_TRACE", RAISE_RAN)
     stub = Stub(_main(expect_reached=False), _seen())
     (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
     monkeypatch.setattr(dyn, "v_dyn", stub)
@@ -703,3 +710,21 @@ def test_a_cnp_mutant_needs_the_library_absent_from_its_image(monkeypatch, tmp_p
                               justification="component_not_present")
     assert _r(res, COMPONENT_PROBE).role == ROLE_LIVENESS
     assert res.ok is ok
+
+
+@pytest.mark.parametrize("justification", [
+    "vulnerable_code_not_in_execute_path", "component_not_present", "vulnerable_code_not_present"])
+def test_an_unmeasured_harmless_run_rejects_a_feature_off_mutant(monkeypatch, tmp_path, justification):
+    """The raise line must run on the harmless request: an unmeasured
+    `feature_off_handled` rejects a feature-off mutant instead of abstaining
+    (#57 review, point 5); for other mutants it still abstains."""
+    monkeypatch.setattr(sys.modules[__name__], "FEATURE_OFF_TRACE", {})
+    monkeypatch.setattr(sys.modules[__name__], "INSTALLED", False)
+    for j, ok in ((justification, False), ("vulnerable_code_cannot_be_controlled_by_adversary", True)):
+        stub = Stub(_main(expect_reached=False), _seen())
+        (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
+        monkeypatch.setattr(dyn, "v_dyn", stub)
+        res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
+                                  baseline=True, parent_output="200 ok", justification=j)
+        assert not _r(res, FEATURE_OFF_HANDLED_PROBE).measured
+        assert res.ok is ok, j
