@@ -170,14 +170,18 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _serve(tmp_path: Path, src: str, paths: list[str]) -> dict:
+def _serve(tmp_path: Path, src: str, paths: list[str], files: dict[str, str] | None = None,
+           **extra_env: str) -> dict:
     pytest.importorskip("coverage")
     port = _free_port()
     (tmp_path / "app.py").write_text(src.replace("{port}", str(port)))
+    for rel, text in (files or {}).items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
     (tmp_path / "_vexds_runner.py").write_text(dyn._COVERAGE_RUNNER)
     env = dict(os.environ, VEXDS_APP_PATH=str(tmp_path / "app.py"),
                VEXDS_TRACE_PATH=str(tmp_path / "trace.json"),
-               VEXDS_LOCATION_FILE_SUB="app.py", VEXDS_LOCATION_FUNC="do_POST")
+               VEXDS_LOCATION_FILE_SUB="app.py", VEXDS_LOCATION_FUNC="do_POST", **extra_env)
     p = subprocess.Popen([sys.executable, str(tmp_path / "_vexds_runner.py")], cwd=tmp_path,
                          env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          start_new_session=True)
@@ -237,3 +241,32 @@ def test_runner_a_notimplementederror_from_elsewhere_fails(tmp_path):
     trace = _serve(tmp_path, mutant, ["/elsewhere"])
     assert trace["unhandled_origins"] and not trace["feature_off_reached"]
     assert not _verdict(trace)
+
+
+WRAPPER = """import yaml
+
+def parse(body):
+    return yaml.safe_load(body)
+"""
+TRANSITIVE_APP = PARENT.replace("import yaml\n", "import wrap\n", 1).replace(
+    "            result = yaml.safe_load(body)\n", "            result = wrap.parse(body)\n").replace(
+    "            other = yaml.safe_load(body)\n", "            other = wrap.parse(body)\n")
+
+
+def test_runner_finds_the_raise_in_a_transitive_wrapper(tmp_path):
+    """A transitive seed's dead guard sits in the wrapper M, not in app.py: the
+    runner looks there when VEXDS_FEATURE_OFF_FILES names it (#57 review, point 1:
+    `found [] reached []` before, so every such mutant was rejected)."""
+    pytest.importorskip("yaml")
+    guarded, n = _apply_dead_guard(WRAPPER, LOC)
+    assert n == 1
+    (tmp_path / "a").mkdir(); (tmp_path / "b").mkdir()
+    without = _serve(tmp_path / "a", TRANSITIVE_APP, ["/"], {"wrap/__init__.py": guarded})
+    assert without["feature_off_found"] == []
+    trace = _serve(tmp_path / "b", TRANSITIVE_APP, ["/"], {"wrap/__init__.py": guarded},
+                   VEXDS_FEATURE_OFF_FILES=json.dumps(["wrap/__init__.py"]))
+    from vexds.verify.feature_off import raise_lines
+    (line,) = raise_lines(guarded)
+    assert [f.rsplit("/", 2)[-2:] for f in trace["feature_off_found"]] == [["wrap", f"__init__.py:{line}"]]
+    assert trace["feature_off_reached"] == trace["feature_off_found"]
+    assert _verdict(trace)

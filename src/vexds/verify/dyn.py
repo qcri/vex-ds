@@ -475,14 +475,23 @@ _COVERAGE_RUNNER = textwrap.dedent(
 
     def _feature_off(data, app_real):
         # ([found], [reached]) as "file:line": the feature-off raise lines, in the
-        # app and in the library functions VEXDS_FEATURE_OFF_DEFS names, and which
-        # of them ran in this run. Both empty when there is none.
+        # app, in the program's other files VEXDS_FEATURE_OFF_FILES names (a
+        # transitive seed's wrapper M, where its mutations put the guard), and in
+        # the library functions VEXDS_FEATURE_OFF_DEFS names, and which of them ran
+        # in this run. Both empty when there is none.
         places = []
+        files = [app_real]
         try:
-            with open(app_real) as fh:
-                places += [(app_real, n) for n in _feature_off_lines(fh.read())]
-        except OSError:
+            for rel in json.loads(os.environ.get("VEXDS_FEATURE_OFF_FILES") or "[]"):
+                files.append(os.path.realpath(os.path.join(os.path.dirname(APP), rel)))
+        except Exception:
             pass
+        for path in dict.fromkeys(files):
+            try:
+                with open(path) as fh:
+                    places += [(path, n) for n in _feature_off_lines(fh.read())]
+            except OSError:
+                pass
         try:
             places += _feature_off_library(json.loads(os.environ.get("VEXDS_FEATURE_OFF_DEFS") or "[]"))
         except Exception:
@@ -1221,6 +1230,15 @@ def v_dyn(
         # Where a VCNP mutant's feature-off raise is in the library (file inside
         # site-packages + function), read by the runner's `_feature_off`.
         env["VEXDS_FEATURE_OFF_DEFS"] = json.dumps(feature_off_defs)
+    from vexds.spec.models import is_transitive
+    if is_transitive(seed):
+        # A transitive seed's mutations guard the sink in the wrapper M, not in
+        # app.py, so the runner looks for the feature-off raise there too (#57
+        # review, point 1). Located as V_spec locates it.
+        from vexds.verify.spec import resolve_wrapper_file
+        wrapper = resolve_wrapper_file(seed, sandbox.workdir)
+        if wrapper is not None:
+            env["VEXDS_FEATURE_OFF_FILES"] = json.dumps([wrapper[0]])
     if benign:
         # The benign run records the sink's arguments (`benign_sink_args`, D5), and
         # whether the library is installed (`component_absent`).
