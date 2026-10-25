@@ -35,6 +35,17 @@ class NeedsHuman:
     placeholder: Any = None
 
 
+
+def _recipe_fields(h: Harvest) -> dict:
+    """The verified recipe (#54) with its provenance; else the placeholder as before."""
+    rc = h.recipe or {}
+    if rc.get("verified") and rc.get("recipe"):
+        return {"sink_recipe": rc["recipe"],
+                "sink_recipe_provenance": {"by": "llm", "model": rc["model"],
+                                           "prompt_sha": rc["prompt_sha"], "verified": True}}
+    return {"sink_recipe": NeedsHuman("the exact real call form inside the library, read from its "
+                                      "source (always human- or model-authored)", None)}
+
 def _auto(reason: str, value) -> NeedsHuman:
     return NeedsHuman(f"AUTO-FILLED(harvest): {reason}; VERIFY", value)
 
@@ -145,8 +156,7 @@ def build(h: Harvest) -> dict:
             "expected_entrypoint": "python app.py",
             "expected_port": 8000,
             "poc": {"method": "POST", "path": "/parse", "content_type": "text/plain"},
-            "sink_recipe": NeedsHuman("the exact real call form inside the library, read from its "
-                                      "source (always human- or model-authored)", None),
+            **_recipe_fields(h),
         },
         "verification": {
             "v_dyn": {

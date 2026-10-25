@@ -1,0 +1,24 @@
+{
+ "seed": "/tmp/claude-1980769834/-export-home-cshalby-VEXDS/70c6b6db-6ac1-4fd7-b66a-303c49563f85/scratchpad/live/monai_cve_2025_58757.yaml",
+ "purl": "pkg:pypi/monai",
+ "version": 3,
+ "fq_call": "utils.pickle_operations",
+ "advisory_id": "CVE-2025-58757",
+ "reach_function": "pickle_operations",
+ "recipe": "from monai.data import utils\n\n# INPUT is a dict where a key ending in '_transforms' holds attacker-controlled bytes\n# is_encode=False triggers pickle.loads on any value whose key ends with the suffix\nresult = utils.pickle_operations(\n    {\"sample_transforms\": INPUT},  # key ends with '_transforms' (default suffix)\n    key=\"_transforms\",              # default suffix that triggers pickle.loads\n    is_encode=False                 # decode path: calls pickle.loads on bytes values\n)",
+ "harmless_input": "b'\\x80\\x04\\x95\\x11\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x8c\\x05hello\\x94.'",
+ "verified": true,
+ "attempts": [
+  {
+   "prompt_sha": "58ebed28d2840358",
+   "error": null
+  }
+ ],
+ "prompt_id": "recipe",
+ "temperature": null,
+ "target": "monai.data.utils.pickle_operations",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "prompt_sha": "58ebed28d2840358",
+ "checked": "ran in the sandbox on monai==1.4.0 with INPUT=b'\\x80\\x04\\x95\\x11\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x8c\\x05hello\\x94.'; entered monai.data.utils.pickle_operations and pickle_operations"
+}

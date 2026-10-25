@@ -1,0 +1,31 @@
+{
+ "seed": "utcp_cli_cve_2026_45369.yaml",
+ "purl": "pkg:pypi/utcp-cli",
+ "version": 3,
+ "fq_call": "CliCommunicationProtocol.call_tool",
+ "advisory_id": "CVE-2026-45369",
+ "reach_function": "_substitute_utcp_args",
+ "recipe": null,
+ "harmless_input": null,
+ "verified": false,
+ "attempts": [
+  {
+   "prompt_sha": "5d2c5a339eab2b56",
+   "error": "the library function received INPUT, but what it returned does not contain it: the input is dropped on the way (for example a placeholder the library does not substitute); check the exact form the function expects"
+  },
+  {
+   "prompt_sha": "1875b7459606e732",
+   "error": "the library function received INPUT, but what it returned does not contain it: the input is dropped on the way (for example a placeholder the library does not substitute); check the exact form the function expects"
+  },
+  {
+   "prompt_sha": "fbff408882347ee5",
+   "error": "the library function received INPUT, but what it returned does not contain it: the input is dropped on the way (for example a placeholder the library does not substitute); check the exact form the function expects"
+  }
+ ],
+ "prompt_id": "recipe",
+ "temperature": null,
+ "target": "utcp_cli.cli_communication_protocol.CliCommunicationProtocol.call_tool",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "error": "not verified after 3 attempts: the library function received INPUT, but what it returned does not contain it: the input is dropped on the way (for example a placeholder the library does not substitute); check the exact form the fun"
+}

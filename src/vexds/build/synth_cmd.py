@@ -44,7 +44,7 @@ def resolve_app_dir(app_from: Path) -> Path:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="vexds synth", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--seed", required=True, type=Path, help="a seed .yaml")
+    ap.add_argument("--seed", required=True, type=Path, help="a seed .yaml, or a schema v2 seed directory")
     ap.add_argument("--target", required=True, choices=(TARGET_APP, TARGET_POC))
     ap.add_argument("--app-from", type=Path, default=None,
                     help="poc target: the app to exploit (a directory with app.py, or "
