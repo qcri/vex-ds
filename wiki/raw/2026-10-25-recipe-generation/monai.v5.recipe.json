@@ -1,0 +1,27 @@
+{
+ "seed": "/export/home/cshalby/VEXDS-57/datasets/paper10-direct/spec/seeds/monai_cve_2025_58757.yaml",
+ "purl": "pkg:pypi/monai",
+ "version": "1.4.0",
+ "fq_call": "utils.pickle_operations",
+ "advisory_id": "CVE-2025-58757",
+ "reach_function": "pickle.loads",
+ "recipe": "import asyncio\nfrom monai.data import utils\n\n# INPUT is attacker-controlled bytes (pickled payload)\n# Pass a dict whose key ends with '_transforms' and value is bytes\n# With is_encode=False, pickle.loads(INPUT) is called on the value\nresult = utils.pickle_operations(\n    {\"sample_transforms\": INPUT},  # key ends with '_transforms'\n    key=\"_transforms\",             # suffix to match against keys\n    is_encode=False                # triggers pickle.loads path\n)\nprint(result)",
+ "harmless_input": "b\"S'hello world'\\np0\\n.\"",
+ "verified": true,
+ "attempts": [
+  {
+   "prompt_sha": "7e49192ec6549305",
+   "error": null
+  }
+ ],
+ "prompt_id": "recipe",
+ "prompt_version": 5,
+ "temperature": null,
+ "target": "monai.data.utils.pickle_operations",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "harmless_input_2": "b'(lp0\\nVfoo bar\\np1\\na.'",
+ "prompt_sha": "7e49192ec6549305",
+ "reach_is_sink": false,
+ "checked": "ran in the sandbox on monai==1.4.0 with two harmless INPUTs (b\"S'hello world'\\np0\\n.\", b'(lp0\\nVfoo bar\\np1\\na.'); entered monai.data.utils.pickle_operations and pickle.loads, no error; INPUT reached it; the two results differ"
+}

@@ -281,7 +281,9 @@ class VDynSpec(BaseModel):
 
 
 class VStatSpec(BaseModel):
-    bandit_rule: str
+    # The Bandit test id. Needed by the bandit engine only; a v2 seed on codeql or
+    # semgrep has none (#46, step 4).
+    bandit_rule: str | None = None
     # V_stat engine (paper §2.4: V_stat is swappable). "bandit" (default) keeps
     # the presence-based Bandit check. "semgrep" runs the same seed-parameterized
     # sink-presence pattern the re-labeler uses (sink_pattern_block over
@@ -308,6 +310,16 @@ class VStatSpec(BaseModel):
     #     the same honest treatment RQ4/docling uses. See
     #     wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md and the file-mediated note.
     mode: Literal["hard", "advisory"] = "hard"
+
+    @model_validator(mode="after")
+    def _rule_for_bandit(self):
+        # As in v2 (`spec/v2.py` VStat): the bandit engine filters on the rule, so
+        # without one every affected sample would fail V_stat and every mutant pass
+        # the silent check (#58 review). `engine` defaults to bandit, so this also
+        # refuses `v_stat: {}` and a misspelt key.
+        if self.engine == "bandit" and not self.bandit_rule:
+            raise ValueError("v_stat.engine: bandit requires v_stat.bandit_rule")
+        return self
 
 
 class VSpecSpec(BaseModel):
@@ -571,8 +583,19 @@ def load_stored_seed(data: str | bytes | dict) -> Seed:
 
 
 def load_seed(path: str | Path) -> Seed:
+    """A legacy seed `.yaml`, or a v2 seed directory through the adapter
+    (`vexds.spec.adapt`), which refuses what phase 1 cannot build."""
     import yaml
 
+    if Path(path).is_dir():
+        from .adapt import to_seed
+        from .v2 import SeedBundle
+        return to_seed(SeedBundle.load(Path(path)))
     with open(path) as fh:
         raw = yaml.safe_load(fh)
+    if isinstance(raw, dict) and raw.get("schema_version") == 2:
+        # One file of a v2 seed: as a legacy seed it fails with a page of missing
+        # fields (#58 review), so say what to pass instead.
+        raise ValueError(f"{path} is one file of a schema v2 seed; pass its directory "
+                         f"({Path(path).parent}) instead")
     return Seed.model_validate(raw)

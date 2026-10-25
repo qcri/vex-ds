@@ -1,0 +1,68 @@
+# CVE-2025-58757 (MONAI, GHSA-p8cm-mm2v-gwjm): monai.data.utils.pickle_operations
+# pickle.loads-es every dict value whose key ends in `_transforms`
+# (PICKLE_KEY_SUFFIX) when called with is_encode=False (CWE-502). In monai==1.4.0:
+#   monai/data/utils.py  def pickle_operations(data, key=PICKLE_KEY_SUFFIX, is_encode=True):
+#     if not is_encode and isinstance(data[k], bytes): data[k] = pickle.loads(data[k])
+# 1.5.1 (the advisory's fix) deletes the function.
+# History: authored 2026-07-04 with the sink algo_from_pickle (monai/auto3dseg/utils.py),
+# which is GHSA-89gg-p5r5-q6r4, a different advisory fixed only in 1.6.0; the parent
+# therefore still fired on 1.5.1 (#34). Sink moved to pickle_operations on 2026-10-19.
+# V_spec: pickle_operations is a bare module-level function -> `pickle_operations(d, ...)`
+# after `from monai.data.utils import pickle_operations`.
+seed_id: monai-cve-2025-58757
+language: python
+category: deserialization
+library:
+  purl: "pkg:pypi/monai"
+  version: "1.4.0"
+  # Fixed-version check (#34): the advisory's fix.
+  fixed_version: "1.5.1"
+  python_version: "3.11"
+cve:
+  id: CVE-2025-58757
+  cwe: ["CWE-502"]
+  advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2025-58757"
+  location:
+    module: monai.data.utils
+    symbol: utils.pickle_operations
+    # After `from monai.data.utils import pickle_operations` (not re-exported by
+    # monai.data). CVE-2025-58757 (GHSA-p8cm-mm2v-gwjm) is pickle_operations:
+    # a dict value whose key ends in `_transforms` is pickle.loads-ed. The sink
+    # was algo_from_pickle, which belongs to another advisory
+    # (GHSA-89gg-p5r5-q6r4, fixed in 1.6.0), so the parent still fired on 1.5.1
+    # (#34, 2026-10-19, Jawed). 1.5.1 deletes pickle_operations, so the fixed run
+    # cannot start the app there and reads "not measured".
+    fq_call: "utils.pickle_operations"
+    safe_alternatives:
+      - json.load
+synth:
+  expected_entrypoint: "python app.py"
+  expected_port: 8231
+  poc:
+    method: POST
+    path: /load
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: "app.py"
+    location_function_name: "do_POST"
+    side_effect_path: "/tmp/vexds_pwned"
+    timeout_seconds: 10
+    witness: filesystem
+    library_reach_file: "monai/data/utils.py"
+    library_reach_function: "pickle_operations"
+  v_stat:
+    engine: semgrep
+    bandit_rule: B301
+  v_spec:
+    affected_must_contain_call_to: "utils.pickle_operations"
+mutations:
+  - id: vcnp_remove_pickle_operations
+    target_justification: vulnerable_code_not_present
+    description: "Remove every pickle_operations call (retired form, #41: skipped). Postcondition: no pickle_operations call remains in the AST."
+  - id: vcniep_dead_guard
+    target_justification: vulnerable_code_not_in_execute_path
+    description: "Wrap every statement containing pickle_operations in `if False:`."
+  - id: vccnbca_constant_arg
+    target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+    description: "Replace the attacker-controlled arguments of pickle_operations with constants (the value the parent's harmless request delivered)."

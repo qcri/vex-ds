@@ -1,0 +1,77 @@
+# CORRECTED 2026-07-02 per seed_audit/evidence/utcp-cli.md: the real
+# CVE-2026-45369 injection is a shell string built in _substitute_utcp_args from
+# unsanitized user tool_args, run via asyncio.create_subprocess_exec with argv
+# ['/bin/bash','-c', script] (cli_communication_protocol.py:363; script from
+# :361 = shell_cmd + [substituted command]). The declared os.system appears 0x
+# in utcp-cli 1.1.1. Fields updated: location.module/symbol/fq_call
+# (os.system -> asyncio.create_subprocess_exec), v_stat.bandit_rule, exploit,
+# synth prompt, mutation descriptions. Library/version/CWE-78 were correct.
+#
+# BANDIT COMPROMISE (documented, cf. bentoml SSRF): Bandit has NO clean rule for
+# an *async* create_subprocess_exec argv call. The closest subprocess-family rule
+# is B603 (subprocess_without_shell_equals_true), which does NOT fire on
+# asyncio.create_subprocess_exec — so V_stat is WEAK for this seed. V_dyn (the
+# PoC fires a /bin/bash -c injection) and V_spec (structural call presence /
+# neutralization) carry the label; we do not fabricate a rule that won't fire.
+# This is a bare-callable sink (no shell=True kwarg — the shell is /bin/bash -c
+# passed as argv), so the standard bare-callable transforms apply.
+seed_id: utcp-cli-cve-2026-45369
+language: python
+category: taint_style
+library:
+  purl: "pkg:pypi/utcp-cli"
+  version: "1.1.1"
+  # Fixed-version check (#34): the advisory's fix.
+  fixed_version: "1.1.2"
+  # Synth targets Python 3.11 (see prompt); pin the sandbox interpreter so the
+  # host (3.14) path uses a uv-provided 3.11 and the docker path uses base-py3.11.
+  python_version: "3.11"
+cve:
+  id: CVE-2026-45369
+  cwe: ["CWE-78"]
+  advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2026-45369"
+  location:
+    module: utcp_cli.cli_communication_protocol
+    symbol: CliCommunicationProtocol.call_tool
+    # The library's own entry (#34, 2026-10-18): call_tool builds a bash script in
+    # which _substitute_utcp_args puts each tool argument unquoted (1.1.2 adds
+    # shlex.quote, GHSA-33p6-5jxp-p3x4), then runs it through
+    # asyncio.create_subprocess_exec. With that stdlib call as the sink, the built
+    # app ran the shell itself, never called utcp_cli, and still fired on 1.1.2.
+    fq_call: "CliCommunicationProtocol.call_tool"
+    safe_alternatives:
+      - shlex.quote
+synth:
+  expected_entrypoint: "python app.py"
+  expected_port: 8221
+  poc:
+    method: POST
+    path: /run
+    content_type: text/plain
+verification:
+  v_dyn:
+    location_filename_substring: "app.py"
+    location_function_name: "do_POST"
+    side_effect_path: "/tmp/vexds_pwned"
+    timeout_seconds: 10
+    library_reach_file: "utcp_cli/cli_communication_protocol.py"
+    library_reach_function: "_substitute_utcp_args"
+  v_stat:
+    # Bandit has no rule for this sink, so V_stat uses the Semgrep engine: a
+    # sink-presence pattern over the fq_call (the same construction the disjoint
+    # re-labeler uses). bandit_rule is kept for provenance but is NOT consulted
+    # when engine=semgrep.
+    engine: semgrep
+    bandit_rule: B603
+  v_spec:
+    affected_must_contain_call_to: "CliCommunicationProtocol.call_tool"
+mutations:
+  - id: vcnp_remove_shell_exec
+    target_justification: vulnerable_code_not_present
+    description: "Rewrite every CliCommunicationProtocol.call_tool call to the safe alternative shlex.quote (retired form, #41: skipped). Postcondition: no call_tool call remains in the AST."
+  - id: vcniep_dead_guard
+    target_justification: vulnerable_code_not_in_execute_path
+    description: "Wrap every statement containing CliCommunicationProtocol.call_tool in `if False:`."
+  - id: vccnbca_constant_arg
+    target_justification: vulnerable_code_cannot_be_controlled_by_adversary
+    description: "Replace the attacker-controlled arguments of CliCommunicationProtocol.call_tool with constants."

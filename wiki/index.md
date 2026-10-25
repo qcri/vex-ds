@@ -9,6 +9,8 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [2026-09-29-mobilecybench-probes](sources/2026-09-29-mobilecybench-probes.md) - arXiv 2609.23980: executable probes (one property each, trusted state vs seeded baseline, CIAA families); inspiration for the V_dyn probe rework
 - [2026-10-01-safe-alternatives-run](sources/2026-10-01-safe-alternatives-run.md) - safe alternatives from each seed's own fix (RESCUE experiment, then `--safe-alt`): most real fixes have no drop-in function
 
+- [2026-10-25-recipe-generation](sources/2026-10-25-recipe-generation.md) - the sink-recipe generator on Jawed's three hand-written seeds: all generated in his call forms and verified on the first attempt (prompt v5, the #56 review's check)
+- [2026-10-20-sink-recipe-live](sources/2026-10-20-sink-recipe-live.md) - first live `vexds seed recipe` runs (utcp-cli, monai): call forms found, both run-3 passes later shown false
 - [2026-10-05-fixed-version-check](sources/2026-10-05-fixed-version-check.md) - each paper10-direct affected sample re-run on a fixed release: PyYAML and utcp-cli still fire (they do not test their CVE), PyJWT to examine
 - [2026-09-29-paper10-harvest](sources/2026-09-29-paper10-harvest.md) - `vexds seed harvest` on the 10 paper CVEs vs their seeds: facts mostly right, c.api 3/10 exact
 - [2026-09-28-real-app-triage](sources/2026-09-28-real-app-triage.md) - which py-reach real apps fit a no-synthesis build: VEX-Bench set aside (no DoS witness), kubectl's two entry points give two labels
@@ -22,6 +24,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 _none yet_
 
 ## Decisions
+- [2026-10-18-v2-migration](decisions/2026-10-18-v2-migration.md) - `vexds build` reads seed schema v2 through an adapter, direct seeds first, legacy format removed at the end (#46; draft, steps and owners); ply dropped from the paper set
 - [2026-10-07-alignment-code-pass](decisions/2026-10-07-alignment-code-pass.md) - our side of the alignment review P1-P18 (step 8): P8 two-part `fq_call` and the CodeQL head fix so far
 - [2026-10-05-schema-v2-alignment](decisions/2026-10-05-schema-v2-alignment.md) - schema v2 after the SYNTH/V_dyn rework: four files (no `poc.yaml`), `app.launch`, no canary, optional `sink_recipe`, two-part `fq_call`
 - [2026-10-01-mitre-weakness-labels](decisions/2026-10-01-mitre-weakness-labels.md) - exploit labels from MITRE CWE/CAPEC (`vexds seed import-cwe`, `cwe_catalog.json`), the Weakness line in the PoC prompt (#19, PR #26)
@@ -36,6 +39,7 @@ _none yet_
 
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version
+- [mutation-rules](suggestions/mutation-rules.md) - how each mutation is applied, what must hold after it, how it is verified, and its edge cases (handled / refused / bug / open), to agree on after the #57 review (draft, 2026-10-22)
 - [vdyn-attribution-f4-f5](suggestions/vdyn-attribution-f4-f5.md) - F5: record whether the effect's primitive ran with library code on the stack; F4: blame by whether the PoC's nonce reached the library (draft, awaiting review)
 - [repo-restructure](suggestions/repo-restructure.md) - the target layout proposal (superseded: implemented)
 - [dataset-layout](suggestions/dataset-layout.md) - built datasets named by lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`), code beside its sample.json, no duplicated build files (superseded: decided 2026-09-28)
