@@ -1,32 +1,40 @@
 ---
-title: VCNP mutation (vulnerable_code_not_present): fq_call's body becomes a dummy in the installed library, name and app unchanged
+title: VCNP mutation (vulnerable_code_not_present): the functions the fix changes become dummies in the installed library, names and app unchanged
 type: concept
 status: draft
-sources: [../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
-updated: 2026-10-22
+sources: [../decisions/2026-10-25-vcnp-vulnerable-functions.md, ../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
+updated: 2026-10-25
 updated_by: claude
 ---
 
 **Question:** is the vulnerable code in the installed package? The VCNP mutant changes only the
-**installed copy** of the library in its image, plus one call in the app: fq_call's def becomes a
-dummy that raises and is renamed, and the app calls the new name (since 2026-10-21); the pinned
-version and the manifest stay the same. Part of [[mutations]].
+**installed copy** of the library in its image: the functions the CVE's fix changes become dummies
+that raise; their names, the app, the pinned version and the manifest stay the same. Part of
+[[mutations]].
 
-**Status (2026-10-22): built and wired, in PR #57.** The design is the **renamed dummy on fq_call**
-(Jawed, 2026-10-21), described in the next section. Its body is the feature-off raise shared with
-the dead guard and CNP ([[2026-10-21-feature-off-expected-error]]). It replaces the 2026-10-18
-test's target (the functions the fix changes) and its dummy (`VexdsVcnpRemoved`, the two VCNP
-probes). It was decided after the target test in [[2026-10-21-vcnp-target-test]].
-- **Form:** `dummy_function` is `status: built`.
-- **Needs:** only the seed's fq_call, so not `forms:`, and not #58. Direct seeds only for now: a
-  transitive seed's app calls the wrapper M.
+**Status (2026-10-25): built and wired, in PR #57.** Target: the seed's `vulnerable_functions`, else
+fq_call's own def ([[2026-10-25-vcnp-vulnerable-functions]], Jawed, option (b) of #62). The dummy is
+in place, with no rename (2026-10-22, next section), and its body is the feature-off raise shared
+with the dead guard and CNP ([[2026-10-21-feature-off-expected-error]]).
+- **Form:** `dummy_function` is `status: built`. Direct seeds only for now.
 
-## Current: the dummy in place, no rename (Jawed, 2026-10-22)
+## Current: the functions the fix changes (Jawed, 2026-10-25)
+The seed lists them (`cve.location.vulnerable_functions`, file inside site-packages + qualname); each
+body becomes the raise, so the bug is gone through every entry point. pyyaml: the three
+`FullConstructor` constructors 5.4 makes unreachable; utcp-cli: `_substitute_utcp_args`; monai:
+`pickle_operations`. A seed without them (no fix: snorkel, terminal-controller; a setting: banks,
+ai-prompter) keeps the dummy on fq_call's def. Record `{fq_call, dummies: [{file, function, door}]}`;
+V_spec checks every dummy and that the app still calls fq_call. A harmless request need not reach
+dummies deeper than the app's call, but must then raise nothing. Details, the per-seed table and
+what is open: [[2026-10-25-vcnp-vulnerable-functions]].
+
+## The dummy in place, no rename (Jawed, 2026-10-22; target replaced 2026-10-25)
 fq_call's def in the installed library **keeps its name**; only its body becomes the feature-off raise
 (`raise NotImplementedError("feature disabled")`; for a class, its `__init__`). Nothing else changes:
 the app is the parent's, byte for byte, and every caller, the app and the library's own (`full_load`
 -> `load`), reaches the dummy. The version and the manifest stay. Code: `vcnp_dummy.dummy_in_place`,
-record `in_place_record` (`new` = `old`, `new_fq_call` = `fq_call`).
+record `in_place_record` (`new` = `old`, `new_fq_call` = `fq_call`; since 2026-10-25
+`vcnp_record`, `{fq_call, dummies}`).
 - **V_spec:** the library check only: the def is still defined and is a dummy, and the app still calls
   fq_call (`verify.vcnp._in_place_applied`). The app-side "fq_call absent" check does not apply.
 - **V_stat:** expects the alert: the app is unchanged, so every analyzer of the app (CodeQL too) still
@@ -39,7 +47,8 @@ record `in_place_record` (`new` = `old`, `new_fq_call` = `fq_call`).
   library (Jawed): that is where a VCNP sample's evidence is.
 - **What it assumes:** the seed's fq_call is the vulnerable code (the seed's hypothesis). Where the bug
   lives in several functions (pyyaml's `load_all` and the constructor, #57 review, point 2), that is a
-  question for the seed's fq_call, asked back to Cathrine.
+  question for the seed's fq_call, asked back to Cathrine. Answered 2026-10-25: the seed names the
+  functions the fix changes ([[2026-10-25-vcnp-vulnerable-functions]]).
 
 ## Replaced 2026-10-22: the renamed dummy on fq_call (Jawed, 2026-10-21)
 1. **Target: the seed's `fq_call`**, resolved in the installed library (`resolve_fq_call`: import

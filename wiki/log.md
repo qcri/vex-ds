@@ -362,3 +362,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-22] decision | v2 migration page: step 4 done (#58), what it does not cover yet | claude
 - decisions/2026-10-18-v2-migration: step 4 done; category from the profile; bandit engine still needs its rule; the optional port and `system_deps` refused until #57; `forms:` not read; skip reasons not carried; a v2 seed file passed alone is refused with a hint; the follow-ups after #57.
+
+## [2026-10-25] decision | VCNP replaces the functions the fix changes (`vulnerable_functions`), fq_call's def without them | claude
+- Jawed, option (b) of #62 (Cathrine's #46 proposal). `decisions/2026-10-25-vcnp-vulnerable-functions`; `mutation-vcnp` and `2026-10-21-feature-off-expected-error` updated. pyyaml, utcp-cli, monai seeds declare them; the rename code is removed.

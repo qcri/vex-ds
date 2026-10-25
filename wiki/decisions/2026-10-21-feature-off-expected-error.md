@@ -3,7 +3,7 @@ title: Feature-off mutations raise a deliberate error; the verifier accepts it o
 type: decision
 status: stable
 sources: [../sources/2026-10-21-vcnp-target-test.md, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/dyn.py]
-updated: 2026-10-22
+updated: 2026-10-25
 updated_by: claude
 ---
 
@@ -54,6 +54,9 @@ raise NotImplementedError("feature disabled")
 | harmless run | did the raise line run? (coverage) | yes |
 | harmless run | was any uncaught crash raised somewhere other than the raise line? | no |
 
+- **VCNP dummies deeper than the app's call (2026-10-25,
+  [[2026-10-25-vcnp-vulnerable-functions]]).** When no dummy is fq_call's own def, a harmless run
+  that did not reach them passes if nothing failed at all (the mutant answers like the parent).
 - **Unmeasured rejects (2026-10-22, #57 review, point 5).** For these three mutations a harmless run
   that measured nothing (no connection, no trace, a PoC without `--benign`) rejects the mutant; it
   used to be dropped, so the PoC run alone could admit it. Other harmless readings still abstain.

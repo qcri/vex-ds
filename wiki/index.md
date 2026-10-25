@@ -20,7 +20,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 ## Concepts
 - [mutations](concepts/mutations.md) - how each not_affected sample is made: shared rules (parent must test its CVE, mutant must still work, one label in CISA order), the order of the work, who does what, the per-seed and VCNP-technique tables (design 2026-10-12, not built)
 - [mutation-cnp](concepts/mutation-cnp.md) - CNP: the library stays declared in the manifest but is uninstalled from the image; the app guards its import
-- [mutation-vcnp](concepts/mutation-vcnp.md) - VCNP: fq_call's def becomes a dummy and is renamed in the installed library, the app calls the new name (Jawed, 2026-10-21); V_spec checks the library, then the app. Earlier designs (fix-diff dummy, patch flow, strip) kept as history
+- [mutation-vcnp](concepts/mutation-vcnp.md) - VCNP: the functions the fix changes (the seed's `vulnerable_functions`, else fq_call's def) become dummies in the installed library, names and app unchanged (2026-10-25); V_spec checks the library, then the app. Earlier designs (renamed dummy, fix-diff dummy, patch flow, strip) kept as history
 - [mutation-vcniep](concepts/mutation-vcniep.md) - VCNIEP: dead guard with the names bound in `else`, or a dead (never called) function; the safe-API swap is retired
 - [mutation-vcca](concepts/mutation-vcca.md) - VCCA: a benign literal from a harvester LLM field `vcca_constant` (a shipped file for path sinks); the vulnerable code must still run
 - [mutation-imae](concepts/mutation-imae.md) - IMAE: a check per CWE pattern, values from a harvester LLM field `imae_allowlist`; 3 of 10 seeds, none for CWE-502/1336
@@ -43,6 +43,7 @@ _none yet_
 - [2026-09-29-vdyn-rework](decisions/2026-09-29-vdyn-rework.md) - two-call synthesis (app then PoC), the app interface from seed + app analysis, probes as a menu with per-seed expectations, and no patched-library differential
 - [2026-09-30-synth-targets](decisions/2026-09-30-synth-targets.md) - synth targets: PoC sees the whole app dir; no reference payload; prompt from structured seed fields only; declared interface; §C reworded; watched-dir region probe (fs_marker kept as supporting); effect line in probes.yaml; nested per-target provenance; golden prompt snapshots
 
+- [2026-10-25-vcnp-vulnerable-functions](decisions/2026-10-25-vcnp-vulnerable-functions.md) - VCNP's dummies replace the functions the fix changes (`vulnerable_functions`, option (b) of #62), fq_call's def without them; a harmless request need not reach deeper dummies (draft, pending Mohannad)
 - [2026-10-21-feature-off-expected-error](decisions/2026-10-21-feature-off-expected-error.md) - feature-off mutations (dead guard, CNP, VCNP) raise `NotImplementedError("feature disabled")`; accepted only when that line ran and every uncaught crash came from it (replaces `_UNSET`, #49)
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version

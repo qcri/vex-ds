@@ -3,7 +3,7 @@ title: Mutations: how a not_affected sample is made for each VEX justification
 type: concept
 status: draft
 sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/]
-updated: 2026-10-22
+updated: 2026-10-25
 updated_by: claude
 ---
 
@@ -18,7 +18,7 @@ The meaning of each justification is Cathrine's definitions page,
 | Mutation | Status | Page |
 |---|---|---|
 | CNP | **Built**: uninstalled from the mutant's image (separate env for our tools), manifest kept, every import from the uninstalled package guarded (`utcp_cli.*`, not only the sink's module) and every statement using it, a whole compound statement when its header uses it; the absent path raises the feature-off error (2026-10-21, was `_UNSET`); evidence `component_absent` + `feature_off_*` | [[mutation-cnp]] |
-| VCNP | **Built (PR #57):** fq_call's def in the installed library keeps its name and its body becomes the feature-off raise; the app is the parent's, unchanged; version and manifest unchanged; V_spec checks the library; decided by `feature_off_*` (Jawed 2026-10-22: no rename, replacing the renamed dummy of 10-21). Direct seeds only for now. Open with Cathrine (#57 review, point 2): fq_call is not the only vulnerable function on some seeds | [[mutation-vcnp]] |
+| VCNP | **Built (PR #57):** in the installed library, the functions the CVE's fix changes (the seed's `vulnerable_functions`; fq_call's own def when there are none) keep their names and their bodies become the feature-off raise; the app is the parent's, unchanged; version and manifest unchanged; V_spec checks the library; decided by `feature_off_*`, a harmless request need not reach dummies deeper than the app's call (Jawed 2026-10-25, option (b) of #62; no rename since 2026-10-22). Direct seeds only for now | [[mutation-vcnp]] |
 | VCNIEP | Dead guard **built**; its `else:` raises the feature-off error, checked by where it was raised (2026-10-21, [[2026-10-21-feature-off-expected-error]]); a sink in a compound statement's header guards the whole statement, and a site left outside a guard refuses the mutant (2026-10-22). Dead function deferred | [[mutation-vcniep]] |
 | VCCA | **Built**: the constant is the value the parent's harmless request delivered to the sink (probe `benign_sink_args`), and the sink must still run; file-path sinks get the harmless run's file shipped with the app (D6). Since 2026-10-22: taint anywhere in a keyword value is replaced, a dict/list/tuple of constants passes V_spec, and a mutant identical to its parent is refused | [[mutation-vcca]] |
 | IMAE | **Open on #16**: a one-value allowlist overlaps VCCA. Nothing built | [[mutation-imae]] |
