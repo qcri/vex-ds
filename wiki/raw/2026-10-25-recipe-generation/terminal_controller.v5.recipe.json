@@ -1,0 +1,27 @@
+{
+ "seed": "/export/home/cshalby/VEXDS-57/datasets/paper10-direct/spec/seeds/terminal_controller_cve_2025_61492.yaml",
+ "purl": "pkg:pypi/terminal-controller",
+ "version": "0.1.7",
+ "fq_call": "terminal_controller.execute_command",
+ "advisory_id": "CVE-2025-61492",
+ "reach_function": "execute_command",
+ "recipe": "import asyncio\nimport terminal_controller\n\n# INPUT is the attacker-controlled command string\nresult = asyncio.run(terminal_controller.execute_command(\n    command=INPUT,  # the shell command to execute\n    timeout=10      # seconds before timeout\n))\nprint(result)",
+ "harmless_input": "'echo hello world'",
+ "verified": true,
+ "attempts": [
+  {
+   "prompt_sha": "6af58c58a8167d6c",
+   "error": null
+  }
+ ],
+ "prompt_id": "recipe",
+ "prompt_version": 5,
+ "temperature": null,
+ "target": "terminal_controller.execute_command",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "harmless_input_2": "'pwd'",
+ "prompt_sha": "6af58c58a8167d6c",
+ "reach_is_sink": true,
+ "checked": "ran in the sandbox on terminal-controller==0.1.7 with two harmless INPUTs ('echo hello world', 'pwd'); entered terminal_controller.execute_command and execute_command, no error; INPUT reached it; the two results differ; the reach is the sink itself, so which path ran inside it is not checked"
+}

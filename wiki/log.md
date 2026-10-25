@@ -279,3 +279,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-25] ingest | the recipe generator now writes utcp-cli and terminal-controller itself | claude
 - Added raw/2026-10-25-recipe-generation: with the input-following check and prompt v4 (the reach function's and direct callees' source), utcp-cli is verified on the first attempt and terminal-controller on the third; prompt v3 could not do utcp-cli. Updated decisions/2026-09-29-seed-harvester.
+
+## [2026-10-25] update | sink recipe: the check after the #56 review, prompt v5, Jawed's three recipes generated | claude
+- decisions/2026-09-29-seed-harvester: two harmless inputs whose results must differ, no error after entering, the sink gets INPUT itself, INPUT read as code, a reach outside the library (`--reach pickle.loads`), the reach named in the prompt.
+- Added sources/2026-10-20-sink-recipe-live and sources/2026-10-25-recipe-generation (Jawed's review: no sources page for the two raw folders); raw/2026-10-25-recipe-generation gets the v5 runs: monai, utcp-cli and terminal-controller verified on the first attempt in Jawed's call forms.
