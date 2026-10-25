@@ -264,3 +264,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-20] ingest | live sink_recipe runs on utcp-cli and monai (#54) | claude
 - Added raw/2026-10-20-sink-recipe-live: three runs; run 3 verified both seeds on the first attempt after two parser fixes and the import paths in the prompt.
+
+## [2026-10-25] decision | the recipe check follows the input, not only the call (#56, #57 review) | claude
+- decisions/2026-09-29-seed-harvester: a recipe passes only if the harmless INPUT reaches the reach function's arguments and, when it returns something, its result. Replaying the 20 Oct recipes: utcp-cli (the `{message}` placeholder) now fails, monai passes.

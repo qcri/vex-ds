@@ -28,6 +28,12 @@ def strict(data):
     return _inner(data)
 def _inner(d):
     raise ValueError("rejected later")
+def substitute(template, args):
+    for k, v in args.items():
+        template = template.replace(f"UTCP_ARG_{k}_UTCP_END", v)
+    return template
+def run_cmd(template, args):
+    return substitute(template, args)
 class Proto:
     def __init__(self, name):
         self.name = name
@@ -67,6 +73,31 @@ def _check(fakelib, qual, rec, harmless, reach=""):
 ])
 def test_the_check_passes_only_when_the_library_function_runs(fakelib, qual, rec, harmless, reach, passes):
     assert (RC.verdict(_check(fakelib, qual, rec, harmless, reach)) is None) is passes
+
+
+@pytest.mark.parametrize("template, passes", [
+    ("echo UTCP_ARG_message_UTCP_END", True),     # the library's own placeholder: the input gets through
+    ("echo {message}", False),                    # #57 review (utcp-cli): entered, but the input is dropped
+])
+def test_the_check_follows_the_input_not_only_the_call(fakelib, template, passes):
+    rec = f"import demolib\ndemolib.run_cmd({template!r}, {{'message': INPUT}})"
+    chk = _check(fakelib, "run_cmd", rec, '"hello world"', "substitute")
+    assert chk["sink_reached"] and chk["reach_reached"] and chk["input_reached"]
+    assert chk["input_returned"] is passes
+    assert (RC.verdict(chk) is None) is passes
+    if not passes:
+        assert "dropped on the way" in RC.verdict(chk)
+
+
+def test_bytes_input_is_followed_too(fakelib):
+    chk = _check(fakelib, "load", "import demolib\ndemolib.load(INPUT)", "b'hello bytes'")
+    assert chk["input_reached"] is True and RC.verdict(chk) is None
+
+
+def test_an_input_that_never_reaches_the_function_fails(fakelib):
+    chk = _check(fakelib, "load", "import demolib\ndemolib.load('fixed text')\n_ = INPUT", '"hello world"')
+    assert chk["sink_reached"] and chk["input_reached"] is False
+    assert "never reached its arguments" in RC.verdict(chk)
 
 
 def test_the_source_probe_reads_the_signature_and_the_class(fakelib):

@@ -131,14 +131,59 @@ try:
 except BaseException as e:
     answer(sink_reached=False, reach_reached=False, error=f"the harmless INPUT is not a Python literal: {e}"[:300])
 
-state = {"sink": False, "reach": not reach_name}
+# Does the INPUT itself get there (#57 review: a recipe can enter the function while the input is
+# dropped on the way, e.g. a placeholder the library never substitutes)? Its text must appear in the
+# arguments of the reach function (else the sink), and in what that function returns, when it
+# returns something.
+def leaves(v, depth=0):
+    """The str and bytes values inside v (containers, and the attributes of plain objects, a few
+    levels deep)."""
+    if depth > 6:
+        return []
+    if isinstance(v, (str, bytes)):
+        return [v]
+    if isinstance(v, (bytearray, memoryview)):
+        return [bytes(v)]
+    if isinstance(v, dict):
+        return [x for k, w in list(v.items())[:500] for x in leaves(k, depth + 1) + leaves(w, depth + 1)]
+    if isinstance(v, (list, tuple, set, frozenset)):
+        return [x for w in list(v)[:500] for x in leaves(w, depth + 1)]
+    d = getattr(v, "__dict__", None)
+    if isinstance(d, dict) and depth < 4:
+        return leaves(d, depth + 1)
+    return []
+tokens = [x for x in leaves(value) if len(x.strip()) >= 3]
+def has_input(obj):
+    try:
+        found = leaves(obj)
+    except BaseException:
+        return False
+    for tok in tokens:
+        for x in found:
+            if type(x) is type(tok) and tok in x:
+                return True
+            if isinstance(tok, bytes) and isinstance(x, str) and tok.decode("latin-1") in x:
+                return True
+    return False
+state = {"sink": False, "reach": not reach_name, "flow_in": False, "flow_out": None}
+def is_target(c):
+    if reach_name:
+        return c.co_name == reach_name and lib_dir and c.co_filename.startswith(lib_dir)
+    return c in codes
 def prof(frame, event, arg):
+    c = frame.f_code
     if event == "call":
-        c = frame.f_code
         if c in codes:
             state["sink"] = True
         if reach_name and c.co_name == reach_name and lib_dir and c.co_filename.startswith(lib_dir):
             state["reach"] = True
+        if tokens and is_target(c) and not state["flow_in"] and has_input(dict(frame.f_locals)):
+            state["flow_in"] = True
+    elif event == "return" and tokens and is_target(c) and arg is not None:
+        if has_input(arg):
+            state["flow_out"] = True
+        elif state["flow_out"] is None:
+            state["flow_out"] = False
 
 err = tb = None
 out = io.StringIO()
@@ -151,7 +196,9 @@ except BaseException as e:
     tb = traceback.format_exc()[-1500:]
 finally:
     sys.setprofile(None); threading.setprofile(None)
-answer(sink_reached=state["sink"], reach_reached=state["reach"], error=err, traceback=tb)
+answer(sink_reached=state["sink"], reach_reached=state["reach"], input_tokens=len(tokens),
+       input_reached=state["flow_in"] if tokens else None, input_returned=state["flow_out"],
+       error=err, traceback=tb)
 '''
 
 SYSTEM = (
@@ -292,6 +339,13 @@ def _check(purl: str, version: str, module: str, qual: str, out: dict, reach: st
 def verdict(chk: dict) -> str | None:
     """None when the check passed, else why it failed (in words for the model)."""
     if chk.get("sink_reached") and chk.get("reach_reached"):
+        if chk.get("input_reached") is False:
+            return ("the library function ran, but the harmless INPUT never reached its arguments: "
+                    "the recipe does not pass INPUT where the function reads it")
+        if chk.get("input_returned") is False:
+            return ("the library function received INPUT, but what it returned does not contain it: "
+                    "the input is dropped on the way (for example a placeholder the library does not "
+                    "substitute); check the exact form the function expects")
         return None
     if not chk.get("sink_reached"):
         why = "the library function was never entered"
@@ -356,6 +410,8 @@ def make_recipe(*, purl: str, version: str, fq_call: str, reach_function: str | 
         if why is None:
             return {**base, **out, "verified": True, "prompt_sha": sha,
                     "checked": f"ran in the sandbox on {R._dist(purl)}=={version} with INPUT={out['harmless_input'][:80]}; "
-                               f"entered {module}.{qual}" + (f" and {reach_function}" if reach_function else "")}
+                               f"entered {module}.{qual}" + (f" and {reach_function}" if reach_function else "")
+                               + ("; INPUT reached it" if chk.get("input_reached") else
+                                  "; INPUT not traced (no text in it to follow)")}
         feedback.append(why)
     return {**base, "error": f"not verified after {len(base['attempts'])} attempts: {feedback[-1][:200]}"}

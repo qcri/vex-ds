@@ -153,7 +153,13 @@ failed probe too (PR #32 review, 2026-10-13).
   under a profiler; it is kept only if the sink's own code object was entered (and the seed's
   reach function, by name inside the library's directory, when it names one). An error after
   that is allowed, one before it is not; matching the code object means a recipe that
-  re-implements the call cannot pass. A failed run goes back to the model, up to two more times.
+  re-implements the call cannot pass. **The input itself must get there too** (#57 review,
+  2026-10-25): the text of the harmless `INPUT` (its str or bytes values) must appear in the
+  arguments of the reach function (else the sink), and in what it returns when it returns
+  something. Entering the function is not enough: the 20 Oct utcp-cli recipe used `{message}`,
+  which the library never substitutes (its form is `UTCP_ARG_message_UTCP_END`), so the input was
+  dropped while the check passed; replayed, it now fails and monai's still passes. A failed run
+  goes back to the model with the reason, up to two more times.
   Kept recipes go to v2 `synth.yaml` and the current format with `by: llm, verified: true`, which
   decision 20's `verified_recipe()` reads; an unverified one is never written, only named as a gap.
 - **Run a batch with `GITHUB_TOKEN` set.** Without it GitHub's unauthenticated limit (60
