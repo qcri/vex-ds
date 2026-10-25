@@ -267,3 +267,19 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-22] decision | v2 migration page: step 4 done (#58), what it does not cover yet | claude
 - decisions/2026-10-18-v2-migration: step 4 done; category from the profile; bandit engine still needs its rule; the optional port and `system_deps` refused until #57; `forms:` not read; skip reasons not carried; a v2 seed file passed alone is refused with a hint; the follow-ups after #57.
+
+## [2026-10-20] decision | harvester: a run-verified sink_recipe (#54) | claude
+- Updated decisions/2026-09-29-seed-harvester: `--recipe` and `vexds seed recipe` write the sink's call form with the judge's model and keep it only once running it in the sandbox entered the sink; written with `by: llm, verified: true` for decision 20's reader.
+
+## [2026-10-20] ingest | live sink_recipe runs on utcp-cli and monai (#54) | claude
+- Added raw/2026-10-20-sink-recipe-live: three runs; run 3 verified both seeds on the first attempt after two parser fixes and the import paths in the prompt.
+
+## [2026-10-25] decision | the recipe check follows the input, not only the call (#56, #57 review) | claude
+- decisions/2026-09-29-seed-harvester: a recipe passes only if the harmless INPUT reaches the reach function's arguments and, when it returns something, its result. Replaying the 20 Oct recipes: utcp-cli (the `{message}` placeholder) now fails, monai passes.
+
+## [2026-10-25] ingest | the recipe generator now writes utcp-cli and terminal-controller itself | claude
+- Added raw/2026-10-25-recipe-generation: with the input-following check and prompt v4 (the reach function's and direct callees' source), utcp-cli is verified on the first attempt and terminal-controller on the third; prompt v3 could not do utcp-cli. Updated decisions/2026-09-29-seed-harvester.
+
+## [2026-10-25] update | sink recipe: the check after the #56 review, prompt v5, Jawed's three recipes generated | claude
+- decisions/2026-09-29-seed-harvester: two harmless inputs whose results must differ, no error after entering, the sink gets INPUT itself, INPUT read as code, a reach outside the library (`--reach pickle.loads`), the reach named in the prompt.
+- Added sources/2026-10-20-sink-recipe-live and sources/2026-10-25-recipe-generation (Jawed's review: no sources page for the two raw folders); raw/2026-10-25-recipe-generation gets the v5 runs: monai, utcp-cli and terminal-controller verified on the first attempt in Jawed's call forms.
