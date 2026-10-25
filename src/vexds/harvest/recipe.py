@@ -327,7 +327,7 @@ except BaseException as e:
 finally:
     sys.setprofile(None); threading.setprofile(None)
 answer(sink_reached=state["sink"], reach_reached=state["reach"], input_tokens=len(tokens),
-       input_reached=state["flow_in"] if tokens else None, input_as_is=state["as_is"],
+       input_reached=state["flow_in"] if tokens else None, input_as_is=state["as_is"], reach=reach_name,
        result=fingerprint(state["result"]) if state["returned"] else None,
        error=err, traceback=tb)
 '''
@@ -473,8 +473,11 @@ def import_line(fq_call: str, module: str) -> str:
     return f"from {module} import {head}"
 
 
-def _user(lib: str, fq_call: str, src: dict, advisory: str | None, feedback: list[str]) -> str:
+def _user(lib: str, fq_call: str, src: dict, advisory: str | None, feedback: list[str],
+          reach: str | None = None) -> str:
     parts = [f"Library: {lib}", f"Function to call (c.api): {fq_call}",
+             f"The run must reach {reach}: the step where the attacker's data is used dangerously "
+             f"(choose the arguments and INPUT so that it runs)" if reach and reach != fq_call.split(".")[-1] else "",
              f"Import it as: {import_line(fq_call, src.get('import_from'))}" if src.get("import_from") else "",
              f"Signature: {'async ' if src.get('is_coroutine') else ''}{src.get('signature') or 'unknown'}"]
     if src.get("owner_class"):
@@ -517,7 +520,8 @@ def _one(chk: dict, value: str) -> str | None:
     if not chk.get("sink_reached"):
         why = "the library function was never entered"
     elif not chk.get("reach_reached"):
-        why = "the library function was entered but its reach function never ran"
+        why = (f"the library function was entered but {chk.get('reach') or 'its reach function'} never ran: "
+               "the call does not take the path the advisory is about")
     elif chk.get("error"):
         # #56 review: an error after entering is no longer allowed. A harmless input is handled
         # normally; a crash says nothing about whether the input got through.
@@ -596,8 +600,8 @@ def make_recipe(*, purl: str, version: str, fq_call: str, reach_function: str | 
     feedback: list[str] = []
     for _ in range(1 + max(0, retries)):
         try:
-            out, sha = _ask(client, model, _user(f"{R._dist(purl)}=={version}", fq_call, src, advisory, feedback),
-                            use_cache)
+            out, sha = _ask(client, model, _user(f"{R._dist(purl)}=={version}", fq_call, src, advisory, feedback,
+                                                 reach_function), use_cache)
         except Exception as e:  # noqa: BLE001 -- an API error must not stop the harvest
             return {**base, "error": f"{type(e).__name__}: {e}"[:300]}
         why = problem(out)

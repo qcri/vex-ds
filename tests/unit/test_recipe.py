@@ -129,7 +129,8 @@ def test_a_reach_outside_the_library_tells_which_path_ran(fakelib):
     one, two = repr(__import__("pickle").dumps("hello")), repr(__import__("pickle").dumps("world"))
     assert _both(fakelib, "ops", dec, one, two, "pickle.loads")[2] is None
     a, _, why = _both(fakelib, "ops", enc, '"hello"', '"world"', "pickle.loads")
-    assert not a["reach_reached"] and "reach function never ran" in why
+    assert not a["reach_reached"] and "pickle.loads never ran" in why
+    assert "The run must reach pickle.loads" in RC._user("demolib", "ops", {}, None, [], "pickle.loads")
     assert _both(fakelib, "ops", enc, '"hello"', '"world"', "ops")[2] is None    # the old reach could not tell
 
 
