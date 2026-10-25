@@ -1,0 +1,31 @@
+{
+ "seed": "/tmp/claude-1980769834/-export-home-cshalby-VEXDS/70c6b6db-6ac1-4fd7-b66a-303c49563f85/scratchpad/live/utcp_cli_cve_2026_45369.yaml",
+ "purl": "pkg:pypi/utcp-cli",
+ "version": 1,
+ "fq_call": "CliCommunicationProtocol.call_tool",
+ "advisory_id": "CVE-2026-45369",
+ "reach_function": "_substitute_utcp_args",
+ "recipe": null,
+ "harmless_input": null,
+ "verified": false,
+ "attempts": [
+  {
+   "prompt_sha": "b8033ce8586a185a",
+   "error": "no recipe in the answer"
+  },
+  {
+   "prompt_sha": "9bde684bef50ae8b",
+   "error": "no recipe in the answer"
+  },
+  {
+   "prompt_sha": "728629e3575d994b",
+   "error": "the harmless INPUT is not a Python literal: invalid syntax (<unknown>, line 1)"
+  }
+ ],
+ "prompt_id": "recipe",
+ "temperature": null,
+ "target": "utcp_cli.cli_communication_protocol.CliCommunicationProtocol.call_tool",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "error": "not verified after 3 attempts: the harmless INPUT is not a Python literal: invalid syntax (<unknown>, line 1)"
+}

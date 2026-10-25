@@ -3,7 +3,7 @@ title: The seed harvester lives in vexds.harvest and writes both seed formats
 type: decision
 status: stable
 sources: [../../src/vexds/harvest/, ../../src/vexds/spec/v2.py, ../../tests/unit/test_harvest.py, ../../handoff/archive/2026-09-29-seed-harvester.md]
-updated: 2026-10-15
+updated: 2026-10-25
 updated_by: claude
 ---
 
@@ -144,6 +144,32 @@ failed probe too (PR #32 review, 2026-10-13).
   whose description starts `** DISPUTED` (2026-10-15): disputes are mostly only a tag now.
   CVE-2025-56005 (ply, a paper-10 seed) carries it on both; whether ply stays in the paper is
   asked on #46. `CACHE_VERSION` 4.
+- **A run-verified `sink_recipe` (#54, 2026-10-20, `claude/sink-recipe`).** `--recipe` (implies
+  `--resolve`; needs Docker and the judge's model) and `vexds seed recipe <seed>` (an existing seed,
+  current format or v2; prints the YAML to paste, does not rewrite the file). The judge's model sees
+  the sink's signature and source (and its class's `__init__`), read in the per-CVE image, plus the
+  advisory, and writes a short call form with `INPUT` in the attacker's slot and two different
+  harmless values for `INPUT`. The recipe runs in the same locked-down container once with each
+  value bound to `INPUT`, under a profiler. It is kept only if, in both runs, the sink's own code
+  object was entered and the seed's reach function ran (by name inside the library's directory, or
+  `module.function` outside it, such as `pickle.loads`, seen on its C call: `--reach`), nothing
+  raised, the sink got `INPUT` itself (not a value the recipe made from it), its text reached the
+  reach function's arguments, and the two runs returned different results. Matching the code object
+  means a recipe that re-implements the call cannot pass. Each step came from a wrong result
+  (`sources/2026-10-25-recipe-generation`): the 20 Oct utcp-cli recipe used `{message}`, which the
+  library never substitutes, so the input was dropped while the call was entered (#57 review); the
+  20 Oct monai recipe crashed in `pickle.loads` after entering and passed, and looking for the input
+  in the result failed decoders and shells (#56 review, hence two inputs whose results differ); a v5
+  monai recipe pickled `INPUT` itself (hence the as-is rule). `INPUT` must be read as a name in the
+  code, and each value needs text of 3+ characters to follow. When the reach is the sink itself, the
+  check cannot tell which path ran inside it, and `checked` says so. A failed run, a timeout or a
+  crashed check goes back to the model with the reason, up to two more times. The prompt (v5) shows
+  the source of the reach function and of the library functions the sink calls directly (utcp-cli's
+  placeholder form is only there) and names the step the run must reach. On Jawed's three
+  hand-written seeds, all three recipes are generated in his call forms and verified on the first
+  attempt (`raw/2026-10-25-recipe-generation/`).
+  Kept recipes go to v2 `synth.yaml` and the current format with `by: llm, verified: true`, which
+  decision 20's `verified_recipe()` reads; an unverified one is never written, only named as a gap.
 - **Run a batch with `GITHUB_TOKEN` set.** Without it GitHub's unauthenticated limit (60
   requests an hour) is reached within a few CVEs; its 403 counts as a failed fetch, so every CVE
   after that is `incomplete` and must be harvested again.

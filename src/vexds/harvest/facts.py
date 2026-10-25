@@ -108,6 +108,7 @@ class Harvest:
     # --safe-alt: what the seed's own fix says to use instead (issue #18)
     safe_alt: dict | None = None       # {note, alternatives: [{name, verified, where}], fix_sources, model, ...}
     safe_alternatives_from: str = "class default"
+    recipe: dict | None = None          # make_recipe()'s result (#54); used only when verified
 
     @property
     def top(self) -> Candidate | None:
@@ -200,24 +201,26 @@ def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | Non
 
 
 def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
-            judge: bool = False, safe_alt: bool = False) -> Harvest:
+            judge: bool = False, safe_alt: bool = False, recipe: bool = False) -> Harvest:
     """`resolve` reads the pinned library in the Docker sandbox to ground the c.api
     candidates in its real public API; `judge` (implies resolve) asks the LLM
     judge to re-rank them; `safe_alt` asks the same model what to call instead,
-    from the seed's own fix diff (issue #18). All are off by default: they are
-    slow, and the LLM steps need credentials."""
-    resolve = resolve or judge
+    from the seed's own fix diff (issue #18); `recipe` (implies resolve) has it
+    write the sink's call form and keeps it only once running it in the sandbox
+    reached the sink (#54). All are off by default: they are slow, and the LLM
+    steps need credentials."""
+    resolve = resolve or judge or recipe
     from . import fixcommit
     from . import resolve as _resolve
     fixcommit.BYPASS_CACHE = _resolve.BYPASS_CACHE = not use_cache
     try:
-        return _harvest(vuln_id, use_cache, resolve, judge, safe_alt)
+        return _harvest(vuln_id, use_cache, resolve, judge, safe_alt, recipe)
     finally:
         fixcommit.BYPASS_CACHE = _resolve.BYPASS_CACHE = False
 
 
 def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
-             safe_alt: bool) -> Harvest:
+             safe_alt: bool, recipe: bool = False) -> Harvest:
     from .sources import tracking_failures
     m = aggregate(vuln_id, use_cache=use_cache)
     with tracking_failures() as failures:
@@ -308,6 +311,17 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         if checked:
             safe, safe_from = checked, f"LLM, from the fix ({', '.join(sa['fix_sources'])})"
 
+    rc = None
+    if recipe and found and purl and version:
+        from . import judge as judge_mod
+        from .recipe import make_recipe
+        rc = make_recipe(purl=purl, version=version, fq_call=fq_call, reach_function=reach_fn,
+                         advisory=judge_mod.dedup_advisory(m.descriptions), use_cache=use_cache)
+        if not rc["verified"]:
+            gaps.append(f"no verified sink_recipe: {rc.get('error', 'unknown')}"[:300])
+    elif recipe:
+        gaps.append("no sink_recipe: the c.api did not resolve in the installed library")
+
     return Harvest(
         vuln_id=m.vuln_id,
         seed_id=f"{(m.pypi_name or 'pkg').lower()}-{m.vuln_id.lower()}",
@@ -346,6 +360,7 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         safe_alt=sa,
         safe_alternatives_from=safe_from,
         library_reach_function=reach_fn,
+        recipe=rc,
         judge=None if verdict is None else {
             "applied": judged,   # False if the reply had no usable ranking
             "model": verdict.model, "prompt_sha": verdict.prompt_sha,

@@ -1,0 +1,24 @@
+{
+ "seed": "/tmp/claude-1980769834/-export-home-cshalby-VEXDS/70c6b6db-6ac1-4fd7-b66a-303c49563f85/scratchpad/live/utcp_cli_cve_2026_45369.yaml",
+ "purl": "pkg:pypi/utcp-cli",
+ "version": 3,
+ "fq_call": "CliCommunicationProtocol.call_tool",
+ "advisory_id": "CVE-2026-45369",
+ "reach_function": "_substitute_utcp_args",
+ "recipe": "import asyncio\nfrom utcp_cli import CliCommunicationProtocol\nfrom utcp_cli.cli_call_template import CliCallTemplate, CommandStep\n\n# Build the CLI call template with a simple echo command\ntemplate = CliCallTemplate(\n    name=\"echo_tool\",\n    commands=[CommandStep(command=\"echo {message}\")],\n)\n\nproto = CliCommunicationProtocol()\n\nasyncio.run(proto.call_tool(\n    caller=None,\n    tool_name=\"echo_tool\",\n    tool_args={\"message\": INPUT},  # attacker-controlled argument\n    tool_call_template=template,\n))",
+ "harmless_input": "'hello world'",
+ "verified": true,
+ "attempts": [
+  {
+   "prompt_sha": "5d2c5a339eab2b56",
+   "error": null
+  }
+ ],
+ "prompt_id": "recipe",
+ "temperature": null,
+ "target": "utcp_cli.cli_communication_protocol.CliCommunicationProtocol.call_tool",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "prompt_sha": "5d2c5a339eab2b56",
+ "checked": "ran in the sandbox on utcp-cli==1.1.1 with INPUT='hello world'; entered utcp_cli.cli_communication_protocol.CliCommunicationProtocol.call_tool and _substitute_utcp_args"
+}

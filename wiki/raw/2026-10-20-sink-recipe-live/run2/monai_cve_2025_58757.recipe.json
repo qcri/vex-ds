@@ -1,0 +1,24 @@
+{
+ "seed": "/tmp/claude-1980769834/-export-home-cshalby-VEXDS/70c6b6db-6ac1-4fd7-b66a-303c49563f85/scratchpad/live/monai_cve_2025_58757.yaml",
+ "purl": "pkg:pypi/monai",
+ "version": 2,
+ "fq_call": "utils.pickle_operations",
+ "advisory_id": "CVE-2025-58757",
+ "reach_function": "pickle_operations",
+ "recipe": "import monai.data.utils as utils\n\n# Build a dict where the key ends with '_transforms' (PICKLE_KEY_SUFFIX)\n# so pickle_operations will call pickle.loads on the bytes value.\nimport pickle\n\n# Encode a harmless object first so we have valid pickled bytes\nharmless_obj = [1, 2, 3]\npickled_bytes = pickle.dumps(harmless_obj, 0)\n\n# INPUT is the bytes value that will be passed to pickle.loads\ndata = {\"sample_transforms\": INPUT}\n\n# is_encode=False triggers the pickle.loads path\nresult = utils.pickle_operations(data, key=\"_transforms\", is_encode=False)",
+ "harmless_input": "b'\\x80\\x00\\x95\\x0e\\x00\\x00\\x00\\x00\\x00\\x00\\x00]\\x94(K\\x01K\\x02K\\x03e.'",
+ "verified": true,
+ "attempts": [
+  {
+   "prompt_sha": "0f530fd5163c300a",
+   "error": null
+  }
+ ],
+ "prompt_id": "recipe",
+ "temperature": null,
+ "target": "monai.data.utils.pickle_operations",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "prompt_sha": "0f530fd5163c300a",
+ "checked": "ran in the sandbox on monai==1.4.0 with INPUT=b'\\x80\\x00\\x95\\x0e\\x00\\x00\\x00\\x00\\x00\\x00\\x00]\\x94(K\\x01K\\x02K\\x03e.'; entered monai.data.utils.pickle_operations and pickle_operations"
+}
