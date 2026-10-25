@@ -43,6 +43,10 @@ cve:
     # still a runtime-safe no-op replacement for a path arg (raises, caught).
     safe_alternatives:
       - json.loads
+    # VCNP's dummy: no upstream fix, so the def that holds the dangerous line,
+    # fq_call's own (LabelModel.load is BaseLabeler.load: `pickle.load(f)`, 0.10.0 line 144).
+    vulnerable_functions:
+      - snorkel/labeling/model/base_labeler.py: BaseLabeler.load
 synth:
   expected_entrypoint: "python app.py"
   expected_port: 8230
@@ -71,7 +75,7 @@ verification:
 mutations:
   - id: vcnp_remove_label_model_load
     target_justification: vulnerable_code_not_present
-    description: "In the installed library, LabelModel.load's own def keeps its name and its body becomes `raise NotImplementedError(\"feature disabled\")` (no vulnerable_functions listed); app, version and manifest unchanged (decision 2026-10-25-vcnp-vulnerable-functions)."
+    description: "In the installed library, the body of each vulnerable function (BaseLabeler.load) becomes `raise NotImplementedError(\"feature disabled\")`; names, app, version and manifest unchanged (decision 2026-10-25-vcnp-vulnerable-functions)."
   - id: vcniep_dead_guard
     target_justification: vulnerable_code_not_in_execute_path
     description: "Wrap every statement containing LabelModel.load in `if False:`, its `else:` raising `NotImplementedError(\"feature disabled\")`; a site in a compound statement's header guards the whole statement."

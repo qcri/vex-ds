@@ -1,7 +1,7 @@
 ---
 title: VCNP replaces the functions the fix changes (the seed's vulnerable_functions), fq_call's def when there are none
 type: decision
-status: draft
+status: stable
 sources: [../../src/vexds/build/vcnp_dummy.py, ../../src/vexds/verify/vcnp.py, ../../datasets/paper10-direct/spec/seeds/pyyaml_cve_2020_14343.yaml]
 updated: 2026-10-25
 updated_by: claude
@@ -10,7 +10,7 @@ updated_by: claude
 **Decision (Jawed, 2026-10-25; option (b) of the mutation rules, PR #62; Cathrine's schema proposal
 on #46).** VCNP's dummies replace the functions the CVE's fix changes or makes unreachable, so the
 vulnerable code is gone through every public entry point, not only through the call the app makes.
-Pending Mohannad. Replaces the target of [[mutation-vcnp]]'s 2026-10-22 design (fq_call's own def);
+Agreed by Mohannad on #57 (2026-10-25). Replaces the target of [[mutation-vcnp]]'s 2026-10-22 design (fq_call's own def);
 the in-place dummy (no rename) and the feature-off raise stay.
 
 ## What the seed says
@@ -25,7 +25,8 @@ vulnerable_functions:
 ```
 
 `{file: ..., function: ...}` is read too. Empty (the default): the dummy goes on fq_call's own def,
-as before.
+as before. Without an upstream fix, the seed names the def that holds the dangerous line, which
+need not be fq_call's (terminal-controller; Mohannad, #57, 2026-10-25); every VCNP seed names it.
 
 | Seed | The fix | `vulnerable_functions` |
 |---|---|---|
@@ -33,7 +34,8 @@ as before.
 | utcp-cli (CVE-2026-45369) | 1.1.2 quotes each placeholder in `_substitute_utcp_args` (it also changes `_prepare_environment`, for another advisory) | `CliCommunicationProtocol._substitute_utcp_args` |
 | monai (CVE-2025-58757) | 1.5.1 deletes `pickle_operations` | `pickle_operations` (fq_call's own def) |
 | banks, ai-prompter, giskard-agents | the fix swaps jinja2's `Environment` for `SandboxedEnvironment` at import: a setting, no function | **no VCNP sample** (below) |
-| snorkel, terminal-controller | no upstream fix | none: fq_call's def, which holds the dangerous line |
+| snorkel | no upstream fix | `BaseLabeler.load` (`pickle.load`; fq_call's own def, `door`) |
+| terminal-controller | no upstream fix | `run_command`, which makes the `create_subprocess_shell` calls (fq_call `execute_command` only awaits it; Mohannad, #57) |
 | pyjwt | not looked at yet | none |
 
 ## What changes in the build

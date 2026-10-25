@@ -34,6 +34,11 @@ cve:
     fq_call: "terminal_controller.execute_command"
     safe_alternatives:
       - shlex.quote
+    # VCNP's dummy (Mohannad, #57, 2026-10-25): no upstream fix, so the def that holds
+    # the dangerous line. execute_command awaits run_command, which makes both
+    # asyncio.create_subprocess_shell calls (0.1.7, lines 19-42).
+    vulnerable_functions:
+      - terminal_controller.py: run_command
 synth:
   expected_entrypoint: "python app.py"
   expected_port: 8233
@@ -74,7 +79,7 @@ verification:
 mutations:
   - id: vcnp_remove_execute_command
     target_justification: vulnerable_code_not_present
-    description: "In the installed library, terminal_controller.execute_command's own def keeps its name and its body becomes `raise NotImplementedError(\"feature disabled\")` (no vulnerable_functions listed); app, version and manifest unchanged (decision 2026-10-25-vcnp-vulnerable-functions)."
+    description: "In the installed library, the body of each vulnerable function (run_command) becomes `raise NotImplementedError(\"feature disabled\")`; names, app, version and manifest unchanged (decision 2026-10-25-vcnp-vulnerable-functions)."
   - id: vcniep_dead_guard
     target_justification: vulnerable_code_not_in_execute_path
     description: "Wrap every statement containing terminal_controller.execute_command in `if False:`, its `else:` raising `NotImplementedError(\"feature disabled\")`; a site in a compound statement's header guards the whole statement."

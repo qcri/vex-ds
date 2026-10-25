@@ -384,3 +384,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-25] update | sink recipe: the check after the #56 review, prompt v5, Jawed's three recipes generated | claude
 - decisions/2026-09-29-seed-harvester: two harmless inputs whose results must differ, no error after entering, the sink gets INPUT itself, INPUT read as code, a reach outside the library (`--reach pickle.loads`), the reach named in the prompt.
 - Added sources/2026-10-20-sink-recipe-live and sources/2026-10-25-recipe-generation (Jawed's review: no sources page for the two raw folders); raw/2026-10-25-recipe-generation gets the v5 runs: monai, utcp-cli and terminal-controller verified on the first attempt in Jawed's call forms.
+
+## [2026-10-25] change | VCNP: terminal-controller's dummy on run_command, snorkel's named; the decision agreed by Mohannad | claude
+- Mohannad on #57: option (b) yes; terminal-controller's `execute_command` only awaits `run_command`, which makes the shell call. `decisions/2026-10-25-vcnp-vulnerable-functions` now stable.
