@@ -218,8 +218,11 @@ def test_dummy_function_keeps_the_name_and_the_app(tmp_path):
     app = "import yaml\n\ndef handle(body):\n    return yaml.load(body, Loader=yaml.Loader)\n"
     mut = apply_mutation(app, _VCNP_SPEC, SEED, installed=_installed_pyyaml("yaml.load"))
     assert mut.new_source == app
+    from vexds.build.vcnp_dummy import source_sha256
     assert mut.vcnp == {"fq_call": "yaml.load",
-                        "dummies": [{"file": "yaml/__init__.py", "function": "load", "door": True}]}
+                        "dummies": [{"file": "yaml/__init__.py", "function": "load", "door": True}],
+                        "originals": {"yaml/__init__.py": source_sha256(
+                            _installed_pyyaml("yaml.load")["files"]["yaml/__init__.py"])}}
     assert set(mut.library_files) == {"yaml/__init__.py"}
     lib = mut.library_files["yaml/__init__.py"]
     assert is_dummy(find_function(ast.parse(lib), "load"))
@@ -332,6 +335,29 @@ def test_a_library_file_that_changed_since_the_build_is_refused(tmp_path):
         progstore.read_library(tmp_path)
 
 
+def test_an_async_generator_target_is_refused():
+    """Its dummy would be a plain coroutine: `async for` fails before the raise runs."""
+    from vexds.build.vcnp_dummy import DummyTarget, dummy_in_place
+    src = textwrap.dedent("""
+        async def stream(x):
+            yield x
+
+        async def call(x):
+            return x
+
+        def gen(x):
+            def inner():
+                yield 1
+            return inner
+    """)
+    with pytest.raises(ValueError, match="async generator"):
+        dummy_in_place({"lib/s.py": src}, [DummyTarget("lib/s.py", "stream")])
+    # a coroutine, and a function whose nested def yields, are fine
+    out = dummy_in_place({"lib/s.py": src}, [DummyTarget("lib/s.py", "call"), DummyTarget("lib/s.py", "gen")])
+    tree = ast.parse(out["lib/s.py"])
+    assert is_dummy(find_function(tree, "call")) and is_dummy(find_function(tree, "gen"))
+
+
 def test_replay_installs_the_library_where_its_own_image_has_it(tmp_path):
     """Not at the build image's site-packages path: wherever the package is found
     in the replay image (#57 review, 7d); a tampered file stops the build."""
@@ -347,15 +373,23 @@ def test_replay_installs_the_library_where_its_own_image_has_it(tmp_path):
     (lib / "0.py").write_text("x = 'dummy'\n")
     (lib / "install.py").write_text(progstore._VCNP_INSTALL)
 
-    def install(digest):
-        (lib / "files.json").write_text(json.dumps([["lib/proto.py", digest]]))
+    def install(digest, *original):
+        (lib / "files.json").write_text(json.dumps([["lib/proto.py", digest, *original]]))
         return subprocess.run([sys.executable, str(lib / "install.py")], capture_output=True,
                               text=True, env={"PYTHONPATH": str(site), "PATH": "/usr/bin:/bin"})
 
     assert install("0" * 64).returncode != 0
     assert (site / "lib/proto.py").read_text() == "x = 1\n"
     good = hashlib.sha256((lib / "0.py").read_bytes()).hexdigest()
-    assert install(good).returncode == 0
+    # the file it replaces must be the one the mutant was built from
+    from vexds.build.vcnp_dummy import source_sha256
+    other = install(good, source_sha256("x = 2\n"))
+    assert other.returncode != 0 and "not the one the mutant was built from" in other.stderr
+    assert (site / "lib/proto.py").read_text() == "x = 1\n"
+    assert install(good, source_sha256("x = 1\n")).returncode == 0
+    assert (site / "lib/proto.py").read_text() == "x = 'dummy'\n"
+    (site / "lib/proto.py").write_text("x = 1\n")
+    assert install(good, None).returncode == 0                 # a record without originals
     assert (site / "lib/proto.py").read_text() == "x = 'dummy'\n"
 
 

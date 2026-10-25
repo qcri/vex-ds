@@ -26,7 +26,8 @@ from vexds.verify.feature_off import is_feature_off_raise
 #: The keys of a VCNP mutant's record (`MutationResult.vcnp`, `harness.json`
 #: `vcnp`): the call the app makes, and the dummies, each {file (path inside
 #: site-packages), function (the one holding the raise), door (it is fq_call's
-#: own def)}.
+#: own def)}. Optional: `originals`, the hash of each installed file a dummy
+#: replaced (checked at replay).
 VCNP_KEYS = ("fq_call", "dummies")
 
 

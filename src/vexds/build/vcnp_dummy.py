@@ -160,6 +160,15 @@ def dummy_in_place(files: dict[str, str], targets: list[DummyTarget]) -> dict[st
         if find_def(ast.parse(files[t.file]), t.qualname) is None:
             raise ValueError(f"{t.qualname!r} is not defined in {t.file}")
         by_file.setdefault(t.file, []).append(t)
+    for file, ts in by_file.items():
+        tree = ast.parse(files[file])
+        for t in ts:
+            fn = find_function(tree, t.function)
+            if isinstance(fn, ast.AsyncFunctionDef) and _yields(fn):
+                # Its dummy would be a plain coroutine: `async for` fails with a
+                # TypeError before the raise runs, so no run could show the feature off.
+                raise ValueError(f"{t.function!r} in {file} is an async generator: its dummy "
+                                 "would never raise")
     out = {}
     for file, ts in by_file.items():
         new = apply_dummies(files[file], [t.function for t in ts])
@@ -172,9 +181,34 @@ def dummy_in_place(files: dict[str, str], targets: list[DummyTarget]) -> dict[st
     return out
 
 
-def vcnp_record(targets: list[DummyTarget], fq_call: str) -> dict:
+def _yields(fn: ast.AST) -> bool:
+    """`fn` itself yields (a yield in a nested def or lambda does not count)."""
+    todo = list(ast.iter_child_nodes(fn))
+    while todo:
+        node = todo.pop()
+        if isinstance(node, (ast.Yield, ast.YieldFrom)):
+            return True
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+            todo.extend(ast.iter_child_nodes(node))
+    return False
+
+
+def source_sha256(text: str) -> str:
+    """The hash of a library file's text as read (`read_installed`; replay's
+    install step reads the replay image's file the same way)."""
+    import hashlib
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def vcnp_record(targets: list[DummyTarget], fq_call: str,
+                originals: dict[str, str] | None = None) -> dict:
     """The mutant's VCNP record (`verify.vcnp.VCNP_KEYS`): the call the app makes,
     and each dummy (file inside site-packages, the function holding the raise,
-    whether it is fq_call's own def)."""
-    return {"fq_call": fq_call,
-            "dummies": [{"file": t.file, "function": t.function, "door": t.door} for t in targets]}
+    whether it is fq_call's own def). `originals` (path -> the installed source
+    each rewritten file replaced) are recorded as hashes: replay refuses an image
+    whose file differs from the one the mutant was built from."""
+    rec = {"fq_call": fq_call,
+           "dummies": [{"file": t.file, "function": t.function, "door": t.door} for t in targets]}
+    if originals:
+        rec["originals"] = {rel: source_sha256(text) for rel, text in sorted(originals.items())}
+    return rec

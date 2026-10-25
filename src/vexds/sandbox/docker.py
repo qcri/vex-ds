@@ -235,7 +235,7 @@ def read_installed(image: str, module: str, fq_call: str, *, timeout_s: int = 30
             subprocess.run(["docker", "cp", f"{cid}:{site}{top}", tmp], capture_output=True,
                            check=True, timeout=timeout_s)
             root = Path(tmp)
-            files = {str(p.relative_to(root)): p.read_text(errors="replace")
+            files = {str(p.relative_to(root)): p.read_text(encoding="utf-8", errors="replace")
                      for p in sorted(root.rglob("*.py")) if "__pycache__" not in p.parts}
     finally:
         subprocess.run(["docker", "rm", cid], capture_output=True)

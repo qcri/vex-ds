@@ -437,10 +437,15 @@ def read_library(program_dir: Path) -> tuple[dict[str, str], dict | None, str] |
 #: Replay's install step for a VCNP program's library files: each goes where the
 #: replay image has that package installed (found by import machinery, not the
 #: build image's site-packages path), after its hash is checked (#57 review, 7d).
+#: The file it replaces must be the one the mutant was built from (its hash in the
+#: record's `originals`, read as `read_installed` reads it), or replay stops: a
+#: different build of the library would otherwise get our file silently.
 _VCNP_INSTALL = r"""
 import hashlib, importlib.util, json, pathlib, shutil, sys
 here = pathlib.Path(__file__).parent
-for i, (rel, digest) in enumerate(json.loads((here / "files.json").read_text())):
+for i, entry in enumerate(json.loads((here / "files.json").read_text())):
+    rel, digest = entry[0], entry[1]
+    original = entry[2] if len(entry) > 2 else None
     src = here / f"{i}.py"
     if hashlib.sha256(src.read_bytes()).hexdigest() != digest:
         sys.exit(f"{rel}: does not match its recorded hash")
@@ -450,7 +455,14 @@ for i, (rel, digest) in enumerate(json.loads((here / "files.json").read_text()))
         sys.exit(f"{top} is not installed in this image")
     locations = list(spec.submodule_search_locations or [])
     site = pathlib.Path(locations[0]).parent if locations else pathlib.Path(spec.origin).parent
-    shutil.copyfile(src, site / rel)
+    dst = site / rel
+    if original is not None:
+        if not dst.is_file():
+            sys.exit(f"{rel}: not in this image")
+        text = dst.read_text(encoding="utf-8", errors="replace")
+        if hashlib.sha256(text.encode()).hexdigest() != original:
+            sys.exit(f"{rel}: this image's file is not the one the mutant was built from")
+    shutil.copyfile(src, dst)
 """
 
 
@@ -582,13 +594,15 @@ def assemble_context(
         # A VCNP program replays with its rewritten library files over the
         # installed ones, as it was verified (sandbox/docker.py ensure_patched_image),
         # wherever this image installed the library (`_VCNP_INSTALL`).
-        files, _vcnp, _site = library
+        files, vcnp, _site = library
+        originals = (vcnp or {}).get("originals") or {}
         lib = dest / "_vcnp_lib"
         lib.mkdir(exist_ok=True)
         order = sorted(files.items())
         for i, (_rel, text) in enumerate(order):
             (lib / f"{i}.py").write_text(text, encoding="utf-8")
-        (lib / "files.json").write_text(json.dumps([[rel, _sha256(text)] for rel, text in order]))
+        (lib / "files.json").write_text(json.dumps(
+            [[rel, _sha256(text), originals.get(rel)] for rel, text in order]))
         (lib / "install.py").write_text(_VCNP_INSTALL)
         dockerfile = dockerfile.replace(
             "COPY . .\n", "COPY _vcnp_lib /tmp/_vcnp_lib\n"

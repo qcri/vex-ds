@@ -1519,7 +1519,8 @@ def _apply_dummy_function(source: str, location: VulnLocation,
     files = dict(installed["files"])
     targets = dummy_targets(location.vulnerable_functions, tuple(installed["def"]), files)
     ctx.library_files = dummy_in_place(files, targets)
-    ctx.vcnp = vcnp_record(targets, location.fq_call)
+    ctx.vcnp = vcnp_record(targets, location.fq_call,
+                           {rel: files[rel] for rel in ctx.library_files})
     return source, n
 
 
