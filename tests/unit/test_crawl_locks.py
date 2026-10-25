@@ -144,3 +144,25 @@ def test_a_path_with_spaces_is_quoted():
             "html_url": "https://github.com/o/r/blob/abc123/SOLUS%20Source%20Code/poetry.lock"}
     assert raw_url(item) == "https://raw.githubusercontent.com/o/r/abc123/SOLUS%20Source%20Code/poetry.lock"
     assert raw_url(item, "SOLUS Source Code/pyproject.toml").endswith("/SOLUS%20Source%20Code/pyproject.toml")
+
+
+def test_a_dropped_connection_is_retried_once_then_counted(monkeypatch):
+    import http.client
+    from vexds.crawl import lockfiles as LF
+    calls = []
+
+    def flaky(url, headers=None):
+        calls.append(url)
+        raise http.client.IncompleteRead(b"partial", 100)
+    monkeypatch.setattr(LF.sources, "_get", flaky)
+    monkeypatch.setattr(LF.time, "sleep", lambda s: None)
+    assert LF.get("https://example.invalid/x") == (0, None) and len(calls) == 2
+
+
+def test_fetch_text_downloads_once_and_caches(monkeypatch, tmp_path):
+    from vexds.crawl import lockfiles as LF
+    calls = []
+    monkeypatch.setattr(LF, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(LF.sources, "_get", lambda url, headers=None: (calls.append(url), (200, b"name = 1"))[1])
+    assert LF.fetch_text("https://example.invalid/poetry.lock") == "name = 1"
+    assert LF.fetch_text("https://example.invalid/poetry.lock") == "name = 1" and len(calls) == 1

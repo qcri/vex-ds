@@ -97,7 +97,7 @@ def _distribution(name: str, version: str) -> tuple[str, bytes] | str:
         return "no distribution on PyPI"
     if pick[0].get("size", 0) > MAX_MB * 2**20:
         return f"too large ({pick[0]['size'] >> 20} MB)"
-    status, body = sources._get(pick[0]["url"])
+    status, body = lockfiles.get(pick[0]["url"])
     return (pick[0]["filename"], body) if status == 200 and body else "download failed"
 
 

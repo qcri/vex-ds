@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import posixpath
@@ -35,6 +36,19 @@ from . import locks
 CACHE_DIR = Path(os.environ.get("VEXDS_CRAWL_CACHE") or Path.home() / ".cache" / "vexds-crawl")
 SEARCH = "https://api.github.com/search/code?"
 SEARCH_GAP_S = 6.5          # code search: 10 queries a minute
+
+
+def get(url: str, headers: dict | None = None) -> tuple[int, bytes | None]:
+    """`sources._get`, plus a connection dropped mid-body (IncompleteRead, a reset): retried once,
+    then (0, None), so one bad download is counted as not fetched instead of ending the crawl."""
+    for attempt in (1, 2):
+        try:
+            return sources._get(url, headers)
+        except (http.client.HTTPException, OSError):
+            if attempt == 2:
+                return 0, None
+            time.sleep(2)
+    return 0, None
 
 
 def _cached(url: str, fetch) -> bytes | None:
@@ -63,7 +77,7 @@ def search(q: str, per_query: int) -> tuple[int, list[dict]]:
             for _ in range(4):
                 time.sleep(max(0.0, _last_search + SEARCH_GAP_S - time.time()))
                 _last_search = time.time()
-                status, body = sources._get(u, {"Accept": "application/vnd.github+json"})
+                status, body = get(u, {"Accept": "application/vnd.github+json"})
                 if status == 200:
                     return body
                 if status in (403, 429):
@@ -91,10 +105,10 @@ def raw_url(item: dict, path: str | None = None) -> str:
 
 
 def fetch_text(url: str) -> str | None:
-    def get(u):
-        status, body = sources._get(u)
+    def fetch(u):
+        status, body = get(u)
         return body if status == 200 else None
-    body = _cached(url, get)
+    body = _cached(url, fetch)
     return body.decode("utf-8", "replace") if body is not None else None
 
 

@@ -100,7 +100,7 @@ def maintained(info: dict, *, commit_within_days: int, min_commits_year: int, to
 
 def _get_json_cached(url: str):
     def get(u):
-        status, body = sources._get(u, {"Accept": "application/vnd.github+json"})
+        status, body = lockfiles.get(u, {"Accept": "application/vnd.github+json"})
         return body if status == 200 else None
     body = lockfiles._cached(url, get)
     return json.loads(body) if body is not None else None
