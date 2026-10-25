@@ -273,3 +273,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-22] suggestion | the mutation rules page is editable in place | claude
 - The team page now edits itself (Edit, Save, status dropdowns, rows added or removed, comments per edge case); suggestions/mutation-rules and the README point to it instead of the Docs copy.
+
+## [2026-10-25] update | mutation rules: VCNP follows option (b), as built on #57 | claude
+- suggestions/mutation-rules: VCNP replaces the seed's vulnerable_functions in place (#57 at 6d9d07a, pending Mohannad); the rename edge cases are gone, a dummy deeper than the app's call is handled, jinja2 settings get no VCNP; open decision 1 closed.

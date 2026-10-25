@@ -3,7 +3,7 @@ title: How each mutation is applied, what must hold after it, and where it is tr
 type: suggestion
 status: draft
 sources: [../raw/2026-10-22-team-pages/README.md, ../decisions/2026-10-11-justification-definitions.md, ../decisions/2026-10-05-mutation-profiles.md, ../../src/vexds/resources/mutation_profiles.yaml]
-updated: 2026-10-22
+updated: 2026-10-25
 updated_by: claude
 ---
 
@@ -14,7 +14,8 @@ change it in place (Edit, then Save) and anyone can comment on an edge case; agr
 snapshots are in `raw/2026-10-22-team-pages/`. What each justification **means** is already decided
 ([[2026-10-11-justification-definitions]]); this page says **how we apply it**: what we change, what
 must be true afterwards, how it is verified, and the edge cases. The "built" column describes PR #57
-(`claude/mutation-transforms`, `bb2d7e5`), reviewed 2026-10-22.
+(`claude/mutation-transforms`), reviewed at `bb2d7e5` (2026-10-22); its VCNP section is updated to `6d9d07a`
+(2026-10-25).
 
 Edge-case status: **handled** (works, tested), **refused** (the mutation is skipped with its reason:
 safe, but a lost sample), **bug** (a wrong or lost sample today, fix agreed or proposed), **open** (a
@@ -66,17 +67,21 @@ decision is needed).
 
 ## VCNP: the vulnerable code is not in the installed library
 - **Means:** the package is installed, but the code the CVE's fix changes is not in it.
-- **We change** (to agree, see the open decision): make the vulnerable code absent from the installed
-  library in the mutant's image; version and manifest unchanged; the app unchanged unless the change
-  removes a name it calls.
+- **We change:** the body of every function the CVE's fix changes or makes unreachable (the seed's
+  `vulnerable_functions`) becomes the feature-off raise, in the installed library of the mutant's image;
+  names, version, manifest and app unchanged. A seed without them (no upstream fix: snorkel,
+  terminal-controller) falls back to the def of the call the app makes.
 - **Must hold after:** no path, from any public entry point of the library, reaches the code the fix
   changes; the library still imports; the rest of the app works.
 - **Verified by:** V_spec on the installed library (the targets are dummies), `feature_off_reached`,
   `feature_off_handled`.
-- **Built in #57:** `dummy_function` on the seed's `fq_call`, renamed `<name>_v2`, the app calling the
-  new name. Direct seeds only.
+- **Built in #57** (`6d9d07a`): `dummy_function` in place on the seed's `vulnerable_functions`; the
+  `_v2` rename is removed. Direct seeds only. pyyaml: `FullConstructor.construct_python_object_new`,
+  `construct_python_object`, `construct_python_module`, the three tags 5.4 moves to `UnsafeConstructor`
+  (checked against the 5.3.1 and 5.4 sources). Decision page `decisions/2026-10-25-vcnp-vulnerable-functions`
+  on #57, pending Mohannad.
 
-**Open decision: what the dummy replaces.**
+**Decided 2026-10-25 (#57, pending Mohannad): (b).** The comparison it was decided on:
 
 | | (a) The function the app calls (`fq_call`), #57 | (b) Every function the fix changes, 18 Oct plan |
 |---|---|---|
@@ -84,21 +89,19 @@ decision is needed).
 | Seeds where fq_call is the door (pyyaml, utcp-cli, terminal-controller, pyjwt) | label not true | label true |
 | Seeds where fq_call holds the dangerous line (snorkel, monai) | true | true |
 | Seeds with no upstream fix (snorkel, terminal-controller) | covered | no VCNP sample (no fix to read) |
-| Flaw is a setting (jinja2: banks, ai-prompter, giskard-agents) | closes the door, setting still there | open: "removing a setting" is closer to `fixed` |
+| Flaw is a setting (jinja2: banks, ai-prompter, giskard-agents) | closes the door, setting still there | no VCNP: removing the setting is the fix (decided on #57) |
 | Rule 3 above (Mohannad, #16) | does not follow it | follows it |
 
 Other edge cases:
 
 | Edge case | Status |
 |---|---|
-| The rename's `_v2` reaches the app: a tool sees `yaml.full_load_v2(...)` against `pyyaml==5.3.1`, a name that release lacks and no other mutation produces | open (rule 9): give tools the rewritten library, or keep the original name and replace its body |
-| `self.<name>` renamed in unrelated classes of the same file | bug (`Other.show` -> `AttributeError`) |
-| The library's own callers of the old name: module attribute (`loader.full_load`), `from . import full_load`, a method on another variable, a subclass in another file | bug: left unrenamed; the image check only imports the top-level package |
-| `fq_call` defined by assignment (`full_load = _impl`) | bug: the app is told to call a name that does not exist |
-| A name `<name>_v2` already in the library | bug: not refused |
-| Async generator | bug: the dummy becomes a coroutine, the raise never runs |
+| The rename's `_v2` reached the app (a marker, rule 9); unrelated `self.<name>` renamed; the library's own callers left unrenamed; a `<name>_v2` already in the library | handled: no rename any more, names and app are the parent's |
+| `fq_call` defined by assignment (`full_load = _impl`) | handled: the def it names becomes the dummy |
+| The dummies lie deeper than the call the app makes (pyyaml), so a normal request never reaches them | handled: the harmless run passes only if nothing failed at all; the PoC must still reach a dummy; V_spec checks every dummy in the image's site-packages |
+| Async generator | bug at `bb2d7e5`: the dummy becomes a coroutine, the raise never runs (not rechecked) |
 | C function, `functools.partial` | refused (cryptic message for partial) |
-| Replay | bug: no hashes of the original or rewritten files; copied to the build-time absolute path |
+| Replay | bug at `bb2d7e5`: no hashes of the original or rewritten files; copied to the build-time absolute path (not rechecked) |
 | Transitive seed | refused with the reason |
 
 ## VCNIEP: the vulnerable code is installed but never runs
@@ -152,8 +155,8 @@ Other edge cases:
   tag-rejecting validator can be bypassed and the only sound check is the safe loader (VCNIEP).
 
 ## Open decisions (for the team)
-1. VCNP: what the dummy replaces, (a) or (b) above.
-2. Rule 9: the `_v2` name and the `if False / raise` shape are visible markers. What tools see.
+1. ~~VCNP: what the dummy replaces~~: (b), built on #57 (2026-10-25), pending Mohannad.
+2. Rule 9: the `if False / raise` shape is a visible marker. What tools see. (The `_v2` name is gone.)
 3. CNP: what to do when another installed package needs the removed library.
 4. IMAE: what the check is (#16).
 
