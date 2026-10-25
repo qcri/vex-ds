@@ -161,9 +161,13 @@ failed probe too (PR #32 review, 2026-10-13).
   20 Oct monai recipe crashed in `pickle.loads` after entering and passed, and looking for the input
   in the result failed decoders and shells (#56 review, hence two inputs whose results differ); a v5
   monai recipe pickled `INPUT` itself (hence the as-is rule). `INPUT` must be read as a name in the
-  code, and each value needs text of 3+ characters to follow. When the reach is the sink itself, the
+  code, and each value needs text of 3+ characters to follow. A reach outside the library is wrapped
+  for the run and counts only while the sink is running and with `INPUT` itself among its arguments,
+  and a third run repeats the first input: when its result differs from the first run's (a duration,
+  a timestamp), the results are not compared and `INPUT` must have been followed into the arguments
+  instead (Jawed's review of #56 at `15a0161`; `checked` says which test was used). When the reach is the sink itself, the
   check cannot tell which path ran inside it, and `checked` says so. A failed run, a timeout or a
-  crashed check goes back to the model with the reason, up to two more times. The prompt (v5) shows
+  crashed check goes back to the model with the reason, up to two more times. The prompt (v6; v5 plus no unused imports or prints) shows
   the source of the reach function and of the library functions the sink calls directly (utcp-cli's
   placeholder form is only there) and names the step the run must reach. On Jawed's three
   hand-written seeds, all three recipes are generated in his call forms and verified on the first

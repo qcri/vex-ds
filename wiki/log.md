@@ -283,3 +283,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-25] update | sink recipe: the check after the #56 review, prompt v5, Jawed's three recipes generated | claude
 - decisions/2026-09-29-seed-harvester: two harmless inputs whose results must differ, no error after entering, the sink gets INPUT itself, INPUT read as code, a reach outside the library (`--reach pickle.loads`), the reach named in the prompt.
 - Added sources/2026-10-20-sink-recipe-live and sources/2026-10-25-recipe-generation (Jawed's review: no sources page for the two raw folders); raw/2026-10-25-recipe-generation gets the v5 runs: monai, utcp-cli and terminal-controller verified on the first attempt in Jawed's call forms.
+
+## [2026-10-25] fix | sink recipe: follow-ups to Jawed's #56 approval | claude
+- decisions/2026-09-29-seed-harvester: a reach outside the library counts only inside the sink and on INPUT itself; a third run on the first input tells a result that changes by itself, which falls back to following INPUT into the arguments; recipe prompt v6. The sink-recipe handoff is archived (#56 merged).
