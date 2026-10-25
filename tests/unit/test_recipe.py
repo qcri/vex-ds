@@ -16,6 +16,7 @@ from vexds.harvest import emit_legacy, emit_v2, judge, recipe as RC, resolve as 
 from vexds.harvest.facts import harvest
 
 FAKE = '''import pickle
+import time
 from json import (dumps,
                   loads)
 def load(data):
@@ -45,6 +46,12 @@ def ops(d, decode=False):
 def shell(cmd):
     """terminal-controller: returns the command's output, not the command."""
     return {"stdout": cmd.upper()[::-1], "code": 0}
+def timed(cmd):
+    """terminal-controller's real result: the output and how long it took."""
+    return {"stdout": cmd.upper()[::-1], "duration": time.perf_counter_ns()}
+def by_suffix(d, key="_t", decode=False):
+    """monai's real rule: only values under a key ending with the suffix are unpickled."""
+    return {k: (pickle.loads(v) if decode and k.endswith(key) else v) for k, v in d.items()}
 '''
 
 
@@ -67,9 +74,10 @@ def _check(fakelib, qual, rec, harmless, reach=""):
 
 
 def _both(fakelib, qual, rec, one, two, reach=""):
-    """Both runs and the verdict on them, as make_recipe does."""
+    """The three runs (the two inputs, then the first again) and the verdict, as make_recipe does."""
     a, b = _check(fakelib, qual, rec, one, reach), _check(fakelib, qual, rec, two, reach)
-    return a, b, RC.verdict(a, b, (one, two))
+    again = _check(fakelib, qual, rec, one, reach)
+    return a, b, RC.verdict(a, b, (one, two), again=again)
 
 
 @pytest.mark.parametrize("qual, rec, one, two, reach, passes", [
@@ -138,10 +146,38 @@ def test_the_sink_must_get_input_itself_not_a_value_made_from_it(fakelib):
     """monai v5, attempt 2: the recipe pickled INPUT itself, so the app it leads to never unpickles
     what a client sends."""
     dumps = "import demolib, pickle\ndemolib.ops({'t': pickle.dumps(INPUT)}, decode=True)"
-    a, _, why = _both(fakelib, "ops", dumps, '"hello"', '"world"', "pickle.loads")
-    assert a["reach_reached"] and a["input_as_is"] is False and "not given INPUT itself" in why
+    a, _, why = _both(fakelib, "ops", dumps, '"hello"', '"world"')
+    assert a["sink_reached"] and a["input_as_is"] is False and "not given INPUT itself" in why
     fstring = "import demolib\ndemolib.shell(f'echo {INPUT}')"          # #56 review: INPUT made an argument
     assert "not given INPUT itself" in _both(fakelib, "shell", fstring, '"hello"', '"world"')[2]
+
+
+@pytest.mark.parametrize("rec", [
+    # the recipe calls pickle.loads itself, then the sink on the encode path
+    "import demolib, pickle\npickle.loads(pickle.dumps(0))\ndemolib.by_suffix({'x_t': INPUT})",
+    # a decoy: the library unpickles only a constant, INPUT sits under another key
+    "import demolib, pickle\ndemolib.by_suffix({'raw': INPUT, 'x_t': pickle.dumps(1)}, decode=True)",
+])
+def test_a_reach_outside_the_library_counts_only_inside_the_sink_on_input(fakelib, rec):
+    """#56 review of 15a0161, comment 1: a C reach used to count on any call, in any frame."""
+    one, two = repr(__import__("pickle").dumps("hello")), repr(__import__("pickle").dumps("world"))
+    a, _, why = _both(fakelib, "by_suffix", rec, one, two, "pickle.loads")
+    assert not a["reach_reached"] and "pickle.loads never ran" in why
+    good = "import demolib\ndemolib.by_suffix({'x_t': INPUT}, decode=True)"
+    assert _both(fakelib, "by_suffix", good, one, two, "pickle.loads")[2] is None
+    import pickle
+    assert pickle.loads is not None and pickle.loads.__module__ in ("_pickle", "pickle")   # restored
+
+
+def test_a_result_that_changes_by_itself_is_not_compared(fakelib):
+    """#56 review of 15a0161, comment 2: terminal-controller returns a duration."""
+    a, b, why = _both(fakelib, "timed", "import demolib\ndemolib.timed(INPUT)", '"echo hello"', '"echo world"')
+    assert why is None and a["input_reached"] and b["input_reached"]        # followed into the arguments
+    assert not RC.stable(a, {**a, "result": "other"})
+    unfollowed = {"sink_reached": True, "reach_reached": True, "result": "r1", "input_reached": None,
+                  "input_as_is": True}
+    why = RC.verdict(unfollowed, {**unfollowed, "result": "r2"}, again={**unfollowed, "result": "r3"})
+    assert "changes by itself" in why
 
 
 def test_bytes_input_is_followed_too(fakelib):
@@ -170,7 +206,7 @@ def test_the_source_probe_reads_the_signature_and_the_class(fakelib):
     d = _run(fakelib, RC._SOURCE, "demolib", "Proto.call_tool", "6000", "2500")
     assert d["ok"] and d["is_coroutine"] and d["signature"] == "(self, caller, tool, args, template)"
     assert d["owner_class"] == "Proto" and "self.name = name" in d["owner_init_source"]
-    assert d["imports"] == ["import pickle", "from json import (dumps,", "                  loads)"]   # where types come from
+    assert d["imports"] == ["import pickle", "import time", "from json import (dumps,", "                  loads)"]   # where types come from
     assert _run(fakelib, RC._SOURCE, "demolib", "nope", "6000", "2500") == {"ok": False, "why": "name not found"}
 
 
@@ -233,7 +269,7 @@ def test_a_recipe_that_reaches_the_sink_is_verified(sandbox_here, monkeypatch):
     assert "async" in model.prompts[0] and "self.name = name" in model.prompts[0]   # signature and class shown
     assert "Import it as: from demolib import Proto" in model.prompts[0] and "from json import" in model.prompts[0]
     assert "entered demolib.Proto.call_tool and load" in rc["checked"] and "the two results differ" in rc["checked"]
-    assert rc["harmless_input"] == "'okay'" and rc["harmless_input_2"] == "'fine'" and rc["prompt_version"] == 5
+    assert rc["harmless_input"] == "'okay'" and rc["harmless_input_2"] == "'fine'" and rc["prompt_version"] == RC.PROMPT_VERSION
 
 
 def test_a_failed_run_goes_back_to_the_model(sandbox_here, monkeypatch):
