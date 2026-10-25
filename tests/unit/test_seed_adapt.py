@@ -150,3 +150,8 @@ def test_the_bandit_engine_still_needs_its_rule(v_stat, ok):
     else:
         with pytest.raises(ValidationError, match="bandit requires v_stat.bandit_rule"):
             VStatSpec.model_validate(v_stat)
+
+
+def test_one_file_of_a_v2_seed_says_to_pass_the_directory():
+    with pytest.raises(ValueError, match="pass its directory"):
+        load_seed(EXAMPLE / "seed.yaml")

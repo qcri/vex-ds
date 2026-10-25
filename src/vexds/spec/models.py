@@ -593,4 +593,9 @@ def load_seed(path: str | Path) -> Seed:
         return to_seed(SeedBundle.load(Path(path)))
     with open(path) as fh:
         raw = yaml.safe_load(fh)
+    if isinstance(raw, dict) and raw.get("schema_version") == 2:
+        # One file of a v2 seed: as a legacy seed it fails with a page of missing
+        # fields (#58 review), so say what to pass instead.
+        raise ValueError(f"{path} is one file of a schema v2 seed; pass its directory "
+                         f"({Path(path).parent}) instead")
     return Seed.model_validate(raw)

@@ -359,3 +359,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-22] change | one seed per profile end to end: VCCA constructor and inherited sinks, recipes, CNP declared | claude
 - Runs on unsafe_parser (pyyaml, banks, ai-prompter, snorkel, monai) and sanitizable_input (terminal-controller, utcp-cli): VCCA takes a receiver's constructor value; the harmless run records inherited sinks and constructors (3 calls per name); utcp-cli, monai, terminal-controller carry hand-written, run-checked recipes (decision 20 revised: a verified human recipe is used); terminal-controller pins `mcp<2`; the seeds declare CNP. mutation-vcca, 2026-09-30-synth-targets updated.
+
+## [2026-10-22] decision | v2 migration page: step 4 done (#58), what it does not cover yet | claude
+- decisions/2026-10-18-v2-migration: step 4 done; category from the profile; bandit engine still needs its rule; the optional port and `system_deps` refused until #57; `forms:` not read; skip reasons not carried; a v2 seed file passed alone is refused with a hint; the follow-ups after #57.
