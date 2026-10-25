@@ -66,5 +66,12 @@ no longer declare VCNP.
 - `entry_points` (Cathrine's other list on #46: VCNIEP, VCCA and V_spec matching every door) is not
   built.
 
-## Results
-Pending: the 7 seeds on their admitted parents, fresh images (`results/vcnp-b-2026-10-25`).
+## Results (2026-10-25)
+The 7 direct seeds on their admitted parents, fresh images, `vexds build --reuse-app`
+(`results/vcnp-b-2026-10-25`, git-ignored): 7 parents re-admitted, **26/26 mutants** admitted (VCNP on
+the 5 seeds that declare it, dead guard, VCCA, CNP), 56/56 obfuscations preserved.
+- pyyaml: the PoC reached `construct_python_object_new`'s raise; the harmless request reached none
+  of the three dummies and raised nothing (`benign_handled` passes too: it answers like the parent).
+- utcp-cli: the harmless request reaches `_substitute_utcp_args` (every call substitutes its
+  arguments) and fails only there.
+- monai: the dummy is fq_call's def (`door`), the rule of 2026-10-21 unchanged.
