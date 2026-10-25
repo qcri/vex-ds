@@ -20,7 +20,8 @@ recipe when a model wrote it and running it confirmed it; this module writes one
      `pickle.loads`), nothing raised, the input's text reached the reach
      function's arguments, and the two runs returned different results (#56
      review: a decoder or a shell returns something else than its input, so the
-     input itself is not looked for in the result). Matching the code object,
+     input itself is not looked for in the result), and the sink got INPUT itself, not a
+     value the recipe made from it. Matching the code object,
      not a name, means a recipe that re-implements the call cannot pass.
   4. On failure the error goes back to the model, up to `retries` more times.
 
@@ -244,6 +245,18 @@ def has_input(obj):
             if isinstance(tok, str) and isinstance(x, bytes) and tok.encode() in x:
                 return True
     return False
+def holds(v, target, depth=0):
+    """Whether `target` itself (the same object, not a copy) is inside v."""
+    if v is target:
+        return True
+    if depth > 6:
+        return False
+    if isinstance(v, dict):
+        return any(holds(k, target, depth + 1) or holds(w, target, depth + 1) for k, w in list(v.items())[:500])
+    if isinstance(v, (list, tuple, set, frozenset)):
+        return any(holds(w, target, depth + 1) for w in list(v)[:500])
+    d = getattr(v, "__dict__", None)
+    return isinstance(d, dict) and depth < 4 and holds(d, target, depth + 1)
 def fingerprint(v):
     """The text and numbers of a result, hashed; None when it holds none (None itself, an opaque
     object). Set members are sorted: their order changes from one process to the next."""
@@ -276,7 +289,8 @@ def is_reach(c):
 # A Python-level reach is followed; a C one (no frame to read) leaves the sink as the target.
 py_reach = bool(reach_name) and (reach_obj is None or reach_code is not None)
 is_target = is_reach if py_reach else (lambda c: c in codes)
-state = {"sink": False, "reach": not reach_name, "flow_in": False, "result": None, "returned": False}
+state = {"sink": False, "reach": not reach_name, "flow_in": False, "as_is": False, "result": None,
+         "returned": False}
 def prof(frame, event, arg):
     if event == "c_call":
         if reach_obj is not None and arg is reach_obj:
@@ -288,6 +302,11 @@ def prof(frame, event, arg):
     if event == "call":
         if c in codes:
             state["sink"] = True
+            # The attacker controls INPUT itself: the sink must get that object, not a value the recipe
+            # made from it (monai v5 attempt: `pickle.dumps(INPUT)` passed in, so nothing a client sends
+            # is unpickled).
+            if not state["as_is"] and holds(dict(frame.f_locals), value):
+                state["as_is"] = True
         if is_reach(c):
             state["reach"] = True
         if tokens and is_target(c) and not state["flow_in"] and has_input(dict(frame.f_locals)):
@@ -308,7 +327,7 @@ except BaseException as e:
 finally:
     sys.setprofile(None); threading.setprofile(None)
 answer(sink_reached=state["sink"], reach_reached=state["reach"], input_tokens=len(tokens),
-       input_reached=state["flow_in"] if tokens else None,
+       input_reached=state["flow_in"] if tokens else None, input_as_is=state["as_is"],
        result=fingerprint(state["result"]) if state["returned"] else None,
        error=err, traceback=tb)
 '''
@@ -504,6 +523,10 @@ def _one(chk: dict, value: str) -> str | None:
         # normally; a crash says nothing about whether the input got through.
         why = ("the library function ran but the run raised an error; a harmless INPUT must be "
                "handled without one (fix the call form, or choose a value the function accepts)")
+    elif chk.get("input_as_is") is False:
+        return (f"with INPUT={value[:80]}: the library function was not given INPUT itself but a value the "
+                "recipe made from it; the attacker controls INPUT directly, so pass INPUT as it is where "
+                "the attacker's data goes (no encoding, wrapping in a string or other change before the call)")
     elif chk.get("input_reached") is False:
         return (f"with INPUT={value[:80]}: the library function ran, but INPUT never reached its "
                 "arguments: the recipe does not pass INPUT where the function reads it")

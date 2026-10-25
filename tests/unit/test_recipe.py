@@ -133,6 +133,16 @@ def test_a_reach_outside_the_library_tells_which_path_ran(fakelib):
     assert _both(fakelib, "ops", enc, '"hello"', '"world"', "ops")[2] is None    # the old reach could not tell
 
 
+def test_the_sink_must_get_input_itself_not_a_value_made_from_it(fakelib):
+    """monai v5, attempt 2: the recipe pickled INPUT itself, so the app it leads to never unpickles
+    what a client sends."""
+    dumps = "import demolib, pickle\ndemolib.ops({'t': pickle.dumps(INPUT)}, decode=True)"
+    a, _, why = _both(fakelib, "ops", dumps, '"hello"', '"world"', "pickle.loads")
+    assert a["reach_reached"] and a["input_as_is"] is False and "not given INPUT itself" in why
+    fstring = "import demolib\ndemolib.shell(f'echo {INPUT}')"          # #56 review: INPUT made an argument
+    assert "not given INPUT itself" in _both(fakelib, "shell", fstring, '"hello"', '"world"')[2]
+
+
 def test_bytes_input_is_followed_too(fakelib):
     chk = _check(fakelib, "load", "import demolib\ndemolib.load(INPUT)", repr(__import__("pickle").dumps("hello bytes")))
     assert chk["input_reached"] is True and RC.verdict(chk) is None
@@ -140,8 +150,8 @@ def test_bytes_input_is_followed_too(fakelib):
 
 def test_an_input_that_never_reaches_the_function_fails(fakelib):
     chk = _check(fakelib, "load", "import demolib\ndemolib.load('fixed text')\n_ = INPUT", '"hello world"')
-    assert chk["sink_reached"] and chk["input_reached"] is False
-    assert "never reached its arguments" in RC.verdict(chk)
+    assert chk["sink_reached"] and chk["input_reached"] is False and chk["input_as_is"] is False
+    assert "not given INPUT itself" in RC.verdict(chk)
 
 
 def test_the_source_probe_goes_one_level_deeper(fakelib):
