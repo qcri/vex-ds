@@ -1,0 +1,4379 @@
+[
+ {
+  "repo": "1-Xenon/aws-capstone",
+  "stars": 0,
+  "pushed_at": "2026-07-23T06:27:27Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 65,
+  "last_commit": "2026-07-23T06:27:25Z",
+  "files": [
+   "portal/auth.py",
+   "portal/local_auth_gateway.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]<3,>=2.9 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "1RaghavM/dormdish-backend",
+  "stars": 0,
+  "pushed_at": "2026-10-14T16:55:29Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-14T16:55:28Z",
+  "files": [
+   "app.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT==2.10.1"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2.10.1",
+    "how": "pyproject.toml: PyJWT==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "80-hours-a-week/StockBrief-be",
+  "stars": 0,
+  "pushed_at": "2026-07-15T08:54:23Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-07-08T13:37:14Z",
+  "files": [
+   "app/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]<3.0.0,>=2.10.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "AARD-IT/attendance-backend",
+  "stars": 0,
+  "pushed_at": "2026-07-02T08:10:38Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 11,
+  "last_commit": "2026-07-02T08:10:31Z",
+  "files": [
+   "app/core/jwt_validator.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "ATNoG/pei-nwdaf-ml",
+  "stars": 0,
+  "pushed_at": "2026-07-04T01:54:56Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-07-04T01:54:56Z",
+  "files": [
+   "src/auth_middleware.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "AndreiMunteanu2911/Caliper-Calorie-Tracker-Backend",
+  "stars": 0,
+  "pushed_at": "2026-07-25T15:11:21Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "master",
+  "commits_year": 20,
+  "last_commit": "2026-07-25T15:11:06Z",
+  "files": [
+   "app/core/security.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Archit997/CRMX",
+  "stars": 0,
+  "pushed_at": "2026-07-29T15:05:07Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 29,
+  "last_commit": "2026-07-29T15:05:02Z",
+  "files": [
+   "services/auth/dependencies.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: pyjwt[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Ayasource/bird_watch",
+  "stars": 0,
+  "pushed_at": "2026-05-18T15:14:30Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 96,
+  "last_commit": "2026-05-18T15:14:19Z",
+  "files": [
+   "templates/site-packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "BaoT1301/PathAI",
+  "stars": 0,
+  "pushed_at": "2026-08-04T01:12:58Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 34,
+  "last_commit": "2026-08-04T01:14:15Z",
+  "files": [
+   "backend/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Basit-K-A/Nexventory-Mini-IT-Platform-",
+  "stars": 0,
+  "pushed_at": "2026-07-23T15:25:55Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 35,
+  "last_commit": "2026-07-23T15:25:49Z",
+  "files": [
+   "app/.venv/Lib/site-packages/jwt/__init__.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.12.1",
+    "how": "requirements.txt: PyJWT==2.12.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Ben-Tinson/wearhouse",
+  "stars": 0,
+  "pushed_at": "2026-05-14T10:15:56Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 37,
+  "last_commit": "2026-05-14T10:12:26Z",
+  "files": [
+   "services/supabase_auth_service.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.12.1",
+    "how": "requirements.txt: PyJWT==2.12.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Benjamindaoson/zhixiagent",
+  "stars": 2,
+  "pushed_at": "2026-10-21T01:48:20Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-21T01:48:20Z",
+  "files": [
+   "py-src/data_formulator/auth/providers/oidc.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by databricks-sql-connector, msal"
+   },
+   {
+    "file": "requirements.txt",
+    "version": null,
+    "how": "requirements.txt: PyJWT[crypto]>=2.8.0 (not a pin)"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Blueteak/Discord-DotBot",
+  "stars": 0,
+  "pushed_at": "2026-10-02T04:10:29Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 35,
+  "last_commit": "2026-10-02T04:01:50Z",
+  "files": [
+   "dotbot/mcp.py"
+  ],
+  "pins": [
+   {
+    "file": "pyproject.toml",
+    "version": "2.10.1",
+    "how": "pyproject.toml: PyJWT[crypto]==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "ByronWilliamsCPA/python-libs",
+  "stars": 0,
+  "pushed_at": "2026-10-22T00:56:31Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 91,
+  "last_commit": "2026-06-10T13:38:50Z",
+  "files": [
+   "packages/cloudflare-auth/src/cloudflare_auth/validators.py",
+   "packages/cloudflare-auth/tests/test_validators.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.10.1",
+    "how": "uv.lock, required by byronwilliamscpa-cloudflare-auth"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "DATAPACT/inLUMEN",
+  "stars": 0,
+  "pushed_at": "2026-10-20T09:01:45Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-19T14:48:05Z",
+  "files": [
+   "backend/auth_middleware.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.9.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.9.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "DJLougen/hive",
+  "stars": 40,
+  "pushed_at": "2026-10-18T22:52:53Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-21T14:02:45Z",
+  "files": [
+   "hive/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT>=2.10 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "DRG-X/Vaulto",
+  "stars": 3,
+  "pushed_at": "2026-09-21T06:20:37Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 31,
+  "last_commit": "2026-09-20T22:05:21Z",
+  "files": [
+   "backend/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "DawnDevelop/SourceRAG",
+  "stars": 0,
+  "pushed_at": "2026-08-24T09:40:09Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 13,
+  "last_commit": "2026-08-24T09:40:09Z",
+  "files": [
+   "api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "api/requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Devinbedi22/Percepta",
+  "stars": 0,
+  "pushed_at": "2026-08-09T21:36:06Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 61,
+  "last_commit": "2026-08-09T21:35:50Z",
+  "files": [
+   "weights/app.py"
+  ],
+  "pins": [
+   {
+    "file": "weights/requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: pyjwt==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "EO-DataHub/eodh-keycloak",
+  "stars": 0,
+  "pushed_at": "2026-10-16T12:39:00Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 22,
+  "last_commit": "2026-10-16T12:38:45Z",
+  "files": [
+   "workspaces/main.py"
+  ],
+  "pins": [
+   {
+    "file": "workspaces/uv.lock",
+    "version": "2.10.1",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "workspaces/pyproject.toml",
+    "version": "2.10.1",
+    "how": "pyproject.toml: pyjwt[crypto]==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Elape-1/OCR",
+  "stars": 0,
+  "pushed_at": "2026-10-09T07:04:04Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 23,
+  "last_commit": "2026-10-09T07:03:19Z",
+  "files": [
+   "backend/tests/conftest.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT[crypto]==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Elliotcp5/KOLO2",
+  "stars": 0,
+  "pushed_at": "2026-10-01T19:19:17Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-01T19:19:15Z",
+  "files": [
+   "backend/v2_router.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Financas-Empreendedoras/financas-empreendedoras-backend",
+  "stars": 0,
+  "pushed_at": "2026-06-27T21:16:40Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "dev",
+  "commits_year": 100,
+  "last_commit": "2026-06-22T21:47:31Z",
+  "files": [
+   "app/api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by supabase-auth"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.9.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "GOATNINJA10/ThreatSentry",
+  "stars": 0,
+  "pushed_at": "2026-07-11T06:36:37Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 18,
+  "last_commit": "2026-07-11T06:36:37Z",
+  "files": [
+   "backend/app.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "GaneshBamalwa/Nexora",
+  "stars": 0,
+  "pushed_at": "2026-04-29T18:45:48Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "Ganesh",
+  "commits_year": 51,
+  "last_commit": "2026-04-29T18:45:48Z",
+  "files": [
+   "server/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.9.0",
+    "how": "requirements.txt: PyJWT==2.9.0"
+   },
+   {
+    "file": "server/requirements.txt",
+    "version": "2.9.0",
+    "how": "requirements.txt: PyJWT==2.9.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Garry-j-code/Trade_Reconciliation",
+  "stars": 1,
+  "pushed_at": "2026-09-02T05:56:05Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 22,
+  "last_commit": "2026-09-02T05:56:04Z",
+  "files": [
+   "backend/api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.9 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "HawaleShailesh004/coolblock",
+  "stars": 0,
+  "pushed_at": "2026-09-20T13:42:44Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 61,
+  "last_commit": "2026-09-20T13:42:32Z",
+  "files": [
+   "apps/api/src/coolblock_api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by coolblock-api, redis"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Heishigan/Cursiva",
+  "stars": 2,
+  "pushed_at": "2026-10-08T10:31:00Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-22T23:59:06Z",
+  "files": [
+   "backend/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "HoussemFerrani/EnerSight",
+  "stars": 1,
+  "pushed_at": "2026-06-13T17:44:54Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 18,
+  "last_commit": "2026-06-13T17:44:49Z",
+  "files": [
+   "backend/utils/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "HumanityRules/humanityrules",
+  "stars": 1,
+  "pushed_at": "2026-10-06T18:57:02Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-06T18:40:38Z",
+  "files": [
+   "template_repos/policy_proxy/policy_proxy/app.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.10.1",
+    "how": "uv.lock, required by workos"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt>=2.10.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Idun-Group/idun-agent-platform",
+  "stars": 204,
+  "pushed_at": "2026-09-22T12:15:07Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-22T12:15:04Z",
+  "files": [
+   "libs/idun_agent_engine/src/idun_agent_engine/server/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.11.0",
+    "how": "uv.lock, required by botframework-connector, guardrails-ai, idun-agent-engine, mcp"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "JakeC77/hazel-webhook",
+  "stars": 0,
+  "pushed_at": "2026-06-09T18:39:06Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 93,
+  "last_commit": "2026-06-08T06:45:22Z",
+  "files": [
+   "server.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.11.0",
+    "how": "requirements.txt: PyJWT==2.11.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Jkrek/DraftVision",
+  "stars": 0,
+  "pushed_at": "2026-10-20T15:17:19Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-20T15:17:13Z",
+  "files": [
+   "dv_analytics.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: pyjwt[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "KRSaiVarun/Safety-GUARD",
+  "stars": 0,
+  "pushed_at": "2026-07-09T19:59:42Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 10,
+  "last_commit": "2026-07-09T19:59:42Z",
+  "files": [
+   "backend/.venv312/Lib/site-packages/jwt/__init__.py",
+   "backend/.venv312/Lib/site-packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by twilio"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Kipla1412/refactoragent",
+  "stars": 2,
+  "pushed_at": "2026-10-22T02:24:53Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "master",
+  "commits_year": 34,
+  "last_commit": "2026-10-22T02:24:39Z",
+  "files": [
+   "api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "requirements.txt",
+    "version": null,
+    "how": "requirements.txt: PyJWT>=2.0.0 (not a pin)"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT>=2.0.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "KrakenNet/stargraph",
+  "stars": 4,
+  "pushed_at": "2026-10-14T16:55:17Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-14T16:55:08Z",
+  "files": [
+   "tests/unit/serve/test_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp, nautilus-rkm"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.8 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Likyly/likyly-recsys",
+  "stars": 2,
+  "pushed_at": "2026-10-01T13:14:03Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 34,
+  "last_commit": "2026-09-30T21:39:35Z",
+  "files": [
+   "application/api/app.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "MAAP-Project/maap-api-nasa",
+  "stars": 9,
+  "pushed_at": "2026-10-24T00:10:03Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-08-26T23:36:42Z",
+  "files": [
+   "api/auth/security.py"
+  ],
+  "pins": [
+   {
+    "file": "poetry.lock",
+    "version": "2.9.0",
+    "how": "poetry.lock, required by flask-jwt-extended"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "MSFT-AI-Build/entra-auth-app-sample",
+  "stars": 0,
+  "pushed_at": "2026-06-29T11:48:40Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 10,
+  "last_commit": "2026-06-29T11:48:40Z",
+  "files": [
+   "app/main.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "requirements.txt",
+    "version": "2.12.0",
+    "how": "requirements.txt: PyJWT==2.12.0"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2.12.0",
+    "how": "pyproject.toml: PyJWT==2.12.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "MaazAhmed47/Interlock",
+  "stars": 6,
+  "pushed_at": "2026-09-06T06:31:55Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-03T13:05:54Z",
+  "files": [
+   "core/admin.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "MatthewJohn/terrareg",
+  "stars": 348,
+  "pushed_at": "2026-10-22T04:43:25Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-05-10T15:19:13Z",
+  "files": [
+   "terrareg/openid_connect.py"
+  ],
+  "pins": [
+   {
+    "file": "poetry.lock",
+    "version": "2.7.0",
+    "how": "poetry.lock, required by oauthlib, pygithub"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2.7.0",
+    "how": "pyproject.toml: pyjwt==2.7.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "MettaSurendhar/agent-template-document-intel-advanced",
+  "stars": 2,
+  "pushed_at": "2026-07-18T06:55:24Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 5,
+  "last_commit": "2026-07-18T06:55:24Z",
+  "files": [
+   "api/middleware/auth_middleware.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.10.1",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.10.1 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "MushiehEdison/SafeMumAPI",
+  "stars": 0,
+  "pushed_at": "2026-06-06T21:24:07Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 23,
+  "last_commit": "2026-06-06T21:24:07Z",
+  "files": [
+   "Lib/site-packages/jwt/__init__.py",
+   "Lib/site-packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "NVIDIA-AI-Blueprints/vulnerability-analysis",
+  "stars": 247,
+  "pushed_at": "2026-09-09T14:21:09Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "develop",
+  "commits_year": 100,
+  "last_commit": "2026-09-09T14:21:02Z",
+  "files": [
+   "src/vuln_analysis/server/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp, nvidia-nat-core, oci"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>2.12.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "National-Node-Net/node-lib",
+  "stars": 1,
+  "pushed_at": "2026-10-07T20:44:21Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 6,
+  "last_commit": "2026-10-07T12:32:57Z",
+  "files": [
+   "ia_map_lib/middleware/decode_token.py"
+  ],
+  "pins": [
+   {
+    "file": "pyproject.toml",
+    "version": "2.10.1",
+    "how": "pyproject.toml: PyJWT==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "NemesisGhost/dnd_ai",
+  "stars": 1,
+  "pushed_at": "2026-10-25T04:17:36Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-05T03:54:07Z",
+  "files": [
+   "src/dnd_ai/api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Neosofia/sdk",
+  "stars": 0,
+  "pushed_at": "2026-06-19T08:30:05Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 65,
+  "last_commit": "2026-06-19T08:29:56Z",
+  "files": [
+   "python/authentication-middleware/src/authentication_in_the_middle/decorators.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by authentication-in-the-middle"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "NikhilSiddhu/agrisync",
+  "stars": 0,
+  "pushed_at": "2026-10-22T10:37:32Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 23,
+  "last_commit": "2026-10-22T10:37:30Z",
+  "files": [
+   "src/access.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.9.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.9.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "OS2mo/os2mo",
+  "stars": 3,
+  "pushed_at": "2026-10-22T12:14:18Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "master",
+  "commits_year": 100,
+  "last_commit": "2026-10-22T11:45:24Z",
+  "files": [
+   "tests/test_oidc.py"
+  ],
+  "pins": [
+   {
+    "file": "poetry.lock",
+    "version": "2.10.1",
+    "how": "poetry.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "PiyushAryan/samvid.ai",
+  "stars": 0,
+  "pushed_at": "2026-09-30T15:11:33Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-30T15:11:33Z",
+  "files": [
+   "src/contractmate/security/neon_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]<3,>=2.9 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Pooria82/DistributedAuthSecurityAnalysis",
+  "stars": 12,
+  "pushed_at": "2026-06-10T15:22:55Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 32,
+  "last_commit": "2026-06-10T15:22:02Z",
+  "files": [
+   "secure_server/core/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "ReLIFE-Project-EU/relife-forecasting-service",
+  "stars": 0,
+  "pushed_at": "2026-10-20T07:32:44Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 81,
+  "last_commit": "2026-10-20T07:32:31Z",
+  "files": [
+   "src/relife_forecasting/auth/keycloak.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.10.1",
+    "how": "uv.lock, required by gotrue"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "RnltLabs/athletly-backend",
+  "stars": 3,
+  "pushed_at": "2026-05-15T14:53:39Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-05-15T14:52:49Z",
+  "files": [
+   "src/api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.11.0",
+    "how": "uv.lock, required by supabase-auth"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT>=2.8 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "SELISEdigitalplatforms/blocks-genesis-py",
+  "stars": 40,
+  "pushed_at": "2026-10-21T18:41:32Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-04T17:57:04Z",
+  "files": [
+   "blocks_genesis/_auth/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by msal"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "SKukreti0107/ByteKart-BE",
+  "stars": 0,
+  "pushed_at": "2026-05-05T12:27:41Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 31,
+  "last_commit": "2026-05-05T12:23:19Z",
+  "files": [
+   "auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.11.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt>=2.11.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Sadik-Shahriar/MailX-Agent",
+  "stars": 0,
+  "pushed_at": "2026-08-21T06:57:15Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 27,
+  "last_commit": "2026-08-21T06:57:08Z",
+  "files": [
+   "backend/main.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Saksham1367/Whycron",
+  "stars": 0,
+  "pushed_at": "2026-05-30T17:43:15Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 14,
+  "last_commit": "2026-05-30T17:43:10Z",
+  "files": [
+   "apps/api/services/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.9.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Sanskaragrawal2107/streamkit",
+  "stars": 2,
+  "pushed_at": "2026-05-08T15:58:21Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 7,
+  "last_commit": "2026-05-08T15:58:21Z",
+  "files": [
+   "api/core/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by mcp, supabase-auth"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.10.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "SiriSavvasare/NotesApp",
+  "stars": 0,
+  "pushed_at": "2026-06-12T13:01:30Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "master",
+  "commits_year": 5,
+  "last_commit": "2026-06-12T13:01:29Z",
+  "files": [
+   "venv312/Lib/site-packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by mcp"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "SongJok/OpenTrace",
+  "stars": 13,
+  "pushed_at": "2026-10-14T18:11:02Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 85,
+  "last_commit": "2026-08-21T08:53:36Z",
+  "files": [
+   "infra/security/identity.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "requirements.txt",
+    "version": null,
+    "how": "requirements.txt: PyJWT[crypto]>=2.9.0 (not a pin)"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]>=2.9.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Starkkk24/SpendLog",
+  "stars": 1,
+  "pushed_at": "2026-08-27T23:35:59Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 8,
+  "last_commit": "2026-08-27T23:35:58Z",
+  "files": [
+   "backend/middleware.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.12.1",
+    "how": "requirements.txt: PyJWT==2.12.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "SuperNon0/botpanel",
+  "stars": 0,
+  "pushed_at": "2026-10-22T09:04:15Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-22T09:04:15Z",
+  "files": [
+   "app/cloudflare_access.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.9.0",
+    "how": "requirements.txt: PyJWT==2.9.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Team-Auralis/orion",
+  "stars": 0,
+  "pushed_at": "2026-09-27T10:12:27Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-27T10:12:20Z",
+  "files": [
+   "fix_jose.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "TrungKiencding/AgentX-Workmate",
+  "stars": 0,
+  "pushed_at": "2026-10-22T13:13:44Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-16T16:55:36Z",
+  "files": [
+   "plugins/dashboard_auth/nous/__init__.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp, microsoft-teams-api, microsoft-teams-apps, msal"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2.13.0",
+    "how": "pyproject.toml: PyJWT[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Udaykyama/agentic-it-support",
+  "stars": 1,
+  "pushed_at": "2026-09-12T19:46:08Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 11,
+  "last_commit": "2026-09-08T23:45:34Z",
+  "files": [
+   "app/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT[crypto]==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Varunbhat1994/lekka-patra",
+  "stars": 0,
+  "pushed_at": "2026-08-18T06:03:31Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 24,
+  "last_commit": "2026-08-11T18:59:38Z",
+  "files": [
+   "backend/server.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "VeselinL/edgar-rag",
+  "stars": 0,
+  "pushed_at": "2026-09-09T13:37:08Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-09T13:37:06Z",
+  "files": [
+   "src/auth/oidc.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "WealthWing/wealth-wing-data",
+  "stars": 0,
+  "pushed_at": "2026-08-24T01:41:15Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 21,
+  "last_commit": "2026-08-24T01:41:08Z",
+  "files": [
+   "src/middleware/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "YsraEstudos/FiscalConsultas",
+  "stars": 0,
+  "pushed_at": "2026-10-23T19:14:29Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-06-05T18:40:15Z",
+  "files": [
+   "backend/server/middleware.py",
+   "tests/unit/test_middleware_additional.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.12.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Zumud/Zumud",
+  "stars": 6,
+  "pushed_at": "2026-09-02T02:20:58Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-08-08T14:14:29Z",
+  "files": [
+   "backend/core/supabase_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "abdullah-azeemi/Slipstream",
+  "stars": 3,
+  "pushed_at": "2026-10-12T20:47:14Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-12T20:47:12Z",
+  "files": [
+   "apps/backend/src/backend/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.11.0",
+    "how": "uv.lock, required by fastf1, slipstream-backend"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "acaacx/mithrilops",
+  "stars": 0,
+  "pushed_at": "2026-09-10T23:49:01Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 88,
+  "last_commit": "2026-09-10T23:48:56Z",
+  "files": [
+   "apps/api/src/secureflow_api/auth/dependencies.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by secureflow-api"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "adamscarmccoy-boop/Legion_Speed",
+  "stars": 0,
+  "pushed_at": "2026-09-18T11:54:28Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 6,
+  "last_commit": "2026-09-13T11:12:28Z",
+  "files": [
+   ".venv_ui/Lib/site-packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "agakshita5/pozt",
+  "stars": 0,
+  "pushed_at": "2026-09-05T19:53:16Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 22,
+  "last_commit": "2026-09-05T19:53:10Z",
+  "files": [
+   "backend/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: pyjwt[crypto]==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "alezyy/spiritus-ai",
+  "stars": 0,
+  "pushed_at": "2026-07-14T07:17:57Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-07-14T07:17:54Z",
+  "files": [
+   "backend/open_webui/utils/oauth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp, msal"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2.13.0",
+    "how": "pyproject.toml: PyJWT[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "alihassancods/DBVoyager",
+  "stars": 0,
+  "pushed_at": "2026-09-27T14:42:58Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 56,
+  "last_commit": "2026-09-27T14:42:52Z",
+  "files": [
+   "src/api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.10 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "armaandeol/Daily-Nodes-Backend",
+  "stars": 1,
+  "pushed_at": "2026-10-23T16:25:52Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 16,
+  "last_commit": "2026-10-23T16:25:45Z",
+  "files": [
+   "app/middleware/auth.py",
+   "auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "asaduzzamanbheramara-prog/shopnoltd",
+  "stars": 0,
+  "pushed_at": "2026-10-24T20:56:29Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-24T16:28:59Z",
+  "files": [
+   "platform/android-cloud/controller/main.py",
+   "services/vpn-service/api/main.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.lock",
+    "version": "2.7.0",
+    "how": "requirements.lock: PyJWT==2.7.0"
+   },
+   {
+    "file": "platform/android-cloud/controller/requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "austinn11/Wayfinder",
+  "stars": 1,
+  "pushed_at": "2026-09-13T15:31:08Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-13T15:31:07Z",
+  "files": [
+   "src/services/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.9.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.9.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "avihaibinder/limon-backend",
+  "stars": 1,
+  "pushed_at": "2026-09-21T16:17:52Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 53,
+  "last_commit": "2026-09-21T16:07:08Z",
+  "files": [
+   "app/core/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.9 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "bignellrp/footyapp-web",
+  "stars": 0,
+  "pushed_at": "2026-10-11T15:50:40Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "dev",
+  "commits_year": 100,
+  "last_commit": "2026-10-11T15:45:00Z",
+  "files": [
+   "services/watch_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "bookieandco/crispy-waddle",
+  "stars": 0,
+  "pushed_at": "2026-10-25T03:33:17Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-24T21:44:17Z",
+  "files": [
+   "services/jhadina-portable-memory-gateway/vercel_oidc.py"
+  ],
+  "pins": [
+   {
+    "file": "services/jhadina-portable-memory-gateway/requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT[crypto]==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "chaimeleon-eu/dataset-service",
+  "stars": 2,
+  "pushed_at": "2026-06-16T10:31:58Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 28,
+  "last_commit": "2026-06-16T10:31:46Z",
+  "files": [
+   "dataset_service/RESTServer.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.12.1",
+    "how": "requirements.txt: pyjwt[crypto]==2.12.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "clanchatapp-dotcom/Skali.app",
+  "stars": 0,
+  "pushed_at": "2026-10-13T12:40:08Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "Main",
+  "commits_year": 8,
+  "last_commit": "2026-10-03T23:00:53Z",
+  "files": [
+   "backend/server.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: pyjwt==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "cobanov/teslamate-mcp",
+  "stars": 140,
+  "pushed_at": "2026-10-20T06:13:50Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-20T06:13:50Z",
+  "files": [
+   "src/teslamate_mcp/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.8 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "codereyinish/ClassRec",
+  "stars": 1,
+  "pushed_at": "2026-08-13T04:09:33Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-08-13T04:09:14Z",
+  "files": [
+   "src/clerk_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "cohere-ai/north-mcp-python-sdk",
+  "stars": 15,
+  "pushed_at": "2026-07-29T17:13:56Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 19,
+  "last_commit": "2026-07-29T17:13:39Z",
+  "files": [
+   "src/north_mcp_python_sdk/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "poetry.lock",
+    "version": "2.10.1",
+    "how": "poetry.lock, required by the app"
+   },
+   {
+    "file": "uv.lock",
+    "version": "2.10.1",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.10.1 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "compai-mc/pulpo",
+  "stars": 0,
+  "pushed_at": "2026-10-07T12:41:52Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-07T12:41:49Z",
+  "files": [
+   "pulpo/auth/back.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "dared22/mealplanner",
+  "stars": 2,
+  "pushed_at": "2026-09-24T21:39:14Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-24T21:39:12Z",
+  "files": [
+   "Backend/fastapi_app/clerk_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "Backend/fastapi_app/requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "datacharter/datacharter",
+  "stars": 15,
+  "pushed_at": "2026-10-21T03:56:09Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-15T23:27:25Z",
+  "files": [
+   "src/datacharter/mcp/oauth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp, snowflake-connector-python"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]>=2.8 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "datapointchris/ichrisbirch",
+  "stars": 0,
+  "pushed_at": "2026-10-23T01:30:33Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-23T01:30:25Z",
+  "files": [
+   "ichrisbirch/api/oidc_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "dmarchak/Agentic_NMAS",
+  "stars": 1,
+  "pushed_at": "2026-10-25T07:39:41Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-25T07:39:39Z",
+  "files": [
+   "tests/test_identity.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.7.0",
+    "how": "requirements.txt: PyJWT==2.7.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "fgatto13/azure-healthcare-platform",
+  "stars": 0,
+  "pushed_at": "2026-09-08T19:56:59Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-08T19:54:08Z",
+  "files": [
+   "backend/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.11.0",
+    "how": "requirements.txt: PyJWT==2.11.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "fpytloun/mnemory",
+  "stars": 279,
+  "pushed_at": "2026-10-21T06:25:32Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-21T05:53:56Z",
+  "files": [
+   "mnemory/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.11.0",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "gathonimburu5/mini_reward",
+  "stars": 0,
+  "pushed_at": "2026-07-20T13:44:31Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 5,
+  "last_commit": "2026-07-20T13:44:17Z",
+  "files": [
+   "env/Lib/site-packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "geosolutions-it/ckanext-azure-auth",
+  "stars": 6,
+  "pushed_at": "2026-06-25T09:13:27Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 8,
+  "last_commit": "2026-06-25T09:13:25Z",
+  "files": [
+   "ckanext/azure_auth/b2c/backend.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.4.0",
+    "how": "requirements.txt: pyjwt==2.4.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "gilesknap/thoth",
+  "stars": 0,
+  "pushed_at": "2026-08-29T20:59:41Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-08-29T15:59:07Z",
+  "files": [
+   "src/thoth/mcp_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto] (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "hadihassan123/kuri-chitfunds",
+  "stars": 0,
+  "pushed_at": "2026-10-05T17:21:34Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-05T17:21:34Z",
+  "files": [
+   "backend/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT[crypto]==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "hdduong/aws-idp-custom-platform",
+  "stars": 0,
+  "pushed_at": "2026-10-20T02:14:11Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 24,
+  "last_commit": "2026-07-22T01:00:48Z",
+  "files": [
+   "services/azure_api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "services/azure_api/requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "heetsantoki/TaskHub",
+  "stars": 1,
+  "pushed_at": "2026-06-09T10:59:05Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 8,
+  "last_commit": "2026-06-09T10:58:38Z",
+  "files": [
+   "backend/app.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "idolevari/gpxplorer",
+  "stars": 0,
+  "pushed_at": "2026-08-07T22:34:15Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 95,
+  "last_commit": "2026-08-07T22:34:14Z",
+  "files": [
+   "api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "api/uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by supabase-auth"
+   },
+   {
+    "file": "api/pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]<3,>=2.10 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "iliazlobin/events-concierge",
+  "stars": 0,
+  "pushed_at": "2026-10-18T01:45:36Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-18T01:45:36Z",
+  "files": [
+   "tests/unit/test_cloudflare_operator_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by firebase-admin, mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]<3,>=2.13 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "jeffthebever2/agentic-trader",
+  "stars": 0,
+  "pushed_at": "2026-07-22T03:05:58Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-07-22T03:03:33Z",
+  "files": [
+   "web/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "jochenvw/skillcard-generator",
+  "stars": 0,
+  "pushed_at": "2026-08-05T02:28:45Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-05-07T14:45:07Z",
+  "files": [
+   "src/profile_agent/api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by mcp, microsoft-agents-hosting-core, msal"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]>=2.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "johansantri/jakija",
+  "stars": 6,
+  "pushed_at": "2026-05-08T04:24:11Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-05-08T04:24:06Z",
+  "files": [
+   "lti_consumer/utils.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "jomylak/Markyn",
+  "stars": 0,
+  "pushed_at": "2026-08-21T01:36:25Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 19,
+  "last_commit": "2026-08-21T01:36:25Z",
+  "files": [
+   "backend/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.9.0",
+    "how": "requirements.txt: PyJWT==2.9.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "jrx-2136/ET-AI-Hackathon",
+  "stars": 0,
+  "pushed_at": "2026-07-22T18:38:39Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-07-22T18:38:10Z",
+  "files": [
+   "src/api/app.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT[crypto]==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "jscatterplot/Favonius_Backend",
+  "stars": 1,
+  "pushed_at": "2026-07-25T12:08:58Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-06-25T16:02:05Z",
+  "files": [
+   "tests/unit/test_rate_limit_middleware.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by supabase-auth"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "kaiacoati0204/KAIA",
+  "stars": 0,
+  "pushed_at": "2026-10-22T15:15:53Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-22T15:15:47Z",
+  "files": [
+   "Backend/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   },
+   {
+    "file": "Backend/requirements.txt",
+    "version": null,
+    "how": "requirements.txt: pyjwt[crypto] (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "kaisraieb/pressing-saas",
+  "stars": 0,
+  "pushed_at": "2026-10-16T14:37:21Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 7,
+  "last_commit": "2026-10-16T14:37:15Z",
+  "files": [
+   "app/auth/middleware.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "kayaman/mcp-bookmarks",
+  "stars": 1,
+  "pushed_at": "2026-08-09T23:19:44Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 67,
+  "last_commit": "2026-08-09T23:16:36Z",
+  "files": [
+   "src/mcp_bookmarks/bearer_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "keboola/odoo-mcp",
+  "stars": 2,
+  "pushed_at": "2026-07-16T20:30:04Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 8,
+  "last_commit": "2026-06-14T19:09:03Z",
+  "files": [
+   "src/odoo_mcp_server/oauth/token_validator.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt<3,>=2.12.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "khoahuynhanh97/hermes-agent",
+  "stars": 0,
+  "pushed_at": "2026-10-06T17:16:12Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-08-19T02:42:13Z",
+  "files": [
+   "src/hermes/integrations/plugins/dashboard_auth/self_hosted/__init__.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "kirti34n/Trace-bed",
+  "stars": 0,
+  "pushed_at": "2026-09-08T14:36:42Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 17,
+  "last_commit": "2026-09-08T14:36:38Z",
+  "files": [
+   "src/tracebed/adapters/identity.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt>=2.10 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "kjgpta/vectorsmith",
+  "stars": 11,
+  "pushed_at": "2026-10-01T06:48:53Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 20,
+  "last_commit": "2026-09-04T05:50:21Z",
+  "files": [
+   "packages/cli/vectorsmith_cli/http/auth/jwt.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp, vectorsmith"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT>=2.8 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "labonyapal/SDP---3216-Project",
+  "stars": 0,
+  "pushed_at": "2026-07-24T16:45:39Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 5,
+  "last_commit": "2026-07-24T16:45:39Z",
+  "files": [
+   "venv/Lib/site-packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: pyjwt==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "laqaer/junction",
+  "stars": 0,
+  "pushed_at": "2026-10-22T11:13:33Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 75,
+  "last_commit": "2026-10-22T11:13:30Z",
+  "files": [
+   "src/junction/teams/client.py"
+  ],
+  "pins": [
+   {
+    "file": "pyproject.toml",
+    "version": "2.13.0",
+    "how": "pyproject.toml: PyJWT[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "leoalord/spotify-mcp-server",
+  "stars": 0,
+  "pushed_at": "2026-10-19T16:46:12Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 15,
+  "last_commit": "2026-09-10T17:07:26Z",
+  "files": [
+   "src/spotify_mcp_server/server_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]<3.0,>=2.13 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "magenta-aps/os2mo",
+  "stars": 0,
+  "pushed_at": "2026-10-22T12:14:15Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "master",
+  "commits_year": 100,
+  "last_commit": "2026-10-22T11:45:24Z",
+  "files": [
+   "tests/test_oidc.py"
+  ],
+  "pins": [
+   {
+    "file": "poetry.lock",
+    "version": "2.10.1",
+    "how": "poetry.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "maydabbebi-sesame/smart-health-tracker-frontend",
+  "stars": 0,
+  "pushed_at": "2026-07-09T23:09:16Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 10,
+  "last_commit": "2026-06-10T20:46:31Z",
+  "files": [
+   "backend/api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/api/requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "microsoft/data-formulator",
+  "stars": 17586,
+  "pushed_at": "2026-10-22T00:33:44Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-08-15T20:35:31Z",
+  "files": [
+   "py-src/data_formulator/auth/providers/oidc.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by databricks-sql-connector, msal"
+   },
+   {
+    "file": "requirements.txt",
+    "version": null,
+    "how": "requirements.txt: PyJWT[crypto]>=2.8.0 (not a pin)"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "mikeacjones/temporal-demo-agent-harness",
+  "stars": 4,
+  "pushed_at": "2026-08-14T18:56:47Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 65,
+  "last_commit": "2026-07-06T21:18:43Z",
+  "files": [
+   "simple_chat_agent/worker/codec_server.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.12.1 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "mindroom-ai/mindroom",
+  "stars": 348,
+  "pushed_at": "2026-10-25T07:29:17Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-25T07:15:09Z",
+  "files": [
+   "tests/api/test_egress_credentials_api.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by livekit-agents, livekit-api, mcp, openbb-core"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt>=2.13 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "ministryofjustice/analytics-platform-control-panel",
+  "stars": 6,
+  "pushed_at": "2026-10-23T12:16:47Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-23T12:12:07Z",
+  "files": [
+   "controlpanel/jwt.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.0",
+    "how": "uv.lock, required by auth0-python, mozilla-django-oidc, notifications-python-client"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2.12.0",
+    "how": "pyproject.toml: PyJWT==2.12.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "model-united-nations-of-luebeck/CMS-backend",
+  "stars": 0,
+  "pushed_at": "2026-10-01T17:50:11Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-07-02T21:00:03Z",
+  "files": [
+   "api/authentication.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2.13.0",
+    "how": "pyproject.toml: pyjwt==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "najeed/ai-agent-eval-harness",
+  "stars": 44,
+  "pushed_at": "2026-10-24T01:01:19Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-08-14T19:24:30Z",
+  "files": [
+   "eval_runner/console/auth_manager.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2.13.0",
+    "how": "pyproject.toml: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "nastechai/nastech-agent",
+  "stars": 2,
+  "pushed_at": "2026-10-23T06:18:26Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-08-10T08:07:43Z",
+  "files": [
+   "plugins/dashboard_auth/nastechai/__init__.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp, microsoft-teams-api, microsoft-teams-apps, msal"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2.13.0",
+    "how": "pyproject.toml: PyJWT[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "nebari-dev/ravnar",
+  "stars": 1,
+  "pushed_at": "2026-09-30T14:32:04Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 60,
+  "last_commit": "2026-09-18T08:49:22Z",
+  "files": [
+   "src/_ravnar/authenticators.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt<3,>=2 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "neeraj-pola/Comic-Canavas",
+  "stars": 0,
+  "pushed_at": "2026-09-23T21:03:38Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 11,
+  "last_commit": "2026-09-23T21:03:33Z",
+  "files": [
+   "services/api/app/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by comiccanvas-api, redis"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "nguyentrungtin1709/agentic-rag-ecommerce",
+  "stars": 6,
+  "pushed_at": "2026-06-21T15:36:06Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 53,
+  "last_commit": "2026-06-21T15:31:31Z",
+  "files": [
+   "src/app/auth/jwt_verifier.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2.13.0",
+    "how": "pyproject.toml: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "noahjkang/cookie",
+  "stars": 0,
+  "pushed_at": "2026-08-04T04:16:35Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 36,
+  "last_commit": "2026-08-04T04:16:31Z",
+  "files": [
+   "backend/main.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "nxrtezz/betterfleets",
+  "stars": 1,
+  "pushed_at": "2026-10-24T10:46:16Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-24T10:46:10Z",
+  "files": [
+   "accounts/clerk_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT<3,>=2.8.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "ondraz/tidemill",
+  "stars": 0,
+  "pushed_at": "2026-07-23T12:46:18Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-07-23T12:45:44Z",
+  "files": [
+   "tidemill/api/routers/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]>=2.9 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "pborgen/lawagent",
+  "stars": 0,
+  "pushed_at": "2026-06-02T12:31:09Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 32,
+  "last_commit": "2026-06-02T12:30:40Z",
+  "files": [
+   "apps/api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.9 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "pensarai/argus-validation-benchmarks",
+  "stars": 66,
+  "pushed_at": "2026-09-28T21:42:51Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 76,
+  "last_commit": "2026-07-24T19:21:08Z",
+  "files": [
+   "benchmarks/ARGUS-067-26/src/ops-api/app.py"
+  ],
+  "pins": [
+   {
+    "file": "benchmarks/ARGUS-067-26/src/ops-api/requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT[crypto]==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "perpetualadam/Voyagr",
+  "stars": 0,
+  "pushed_at": "2026-10-03T13:11:12Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-03T13:08:12Z",
+  "files": [
+   "voyagr/utils/supabase_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "peterruler/saas",
+  "stars": 5,
+  "pushed_at": "2026-09-04T16:37:59Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 11,
+  "last_commit": "2026-08-23T19:00:24Z",
+  "files": [
+   ".vercel_python_packages/fastapi_clerk_auth/__init__.py",
+   ".vercel_python_packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by fastapi-clerk-auth"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "phillyshah/ingest",
+  "stars": 1,
+  "pushed_at": "2026-09-15T02:10:27Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 82,
+  "last_commit": "2026-09-15T02:09:38Z",
+  "files": [
+   "services/api/moveai_api/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by moveai-api"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "phuclam1908/Cloud-API-Based-Network-Application-Security-for-Small-Company-Services",
+  "stars": 2,
+  "pushed_at": "2026-06-22T07:58:34Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 6,
+  "last_commit": "2026-06-22T07:57:52Z",
+  "files": [
+   "services/shop-api/main.py"
+  ],
+  "pins": [
+   {
+    "file": "services/shop-api/requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "pipelinedave/choretwo",
+  "stars": 0,
+  "pushed_at": "2026-10-01T08:24:20Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-30T22:46:02Z",
+  "files": [
+   "monolith/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.8.0"
+   },
+   {
+    "file": "monolith/requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "plotly/dash-enterprise-auth",
+  "stars": 5,
+  "pushed_at": "2026-05-21T19:05:30Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 6,
+  "last_commit": "2026-05-21T19:05:30Z",
+  "files": [
+   "dash_enterprise_auth/__init__.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.4.0",
+    "how": "requirements.txt: PyJWT==2.4.0; python_version < \"3.7\""
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "pnnl/BEM-AI",
+  "stars": 31,
+  "pushed_at": "2026-10-24T01:11:46Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "master",
+  "commits_year": 100,
+  "last_commit": "2026-09-26T05:11:42Z",
+  "files": [
+   "automa_ai/common/push_notification_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt>=2.11.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "prof-schoenfelder-lab/Strukturmechanik",
+  "stars": 0,
+  "pushed_at": "2026-10-21T09:31:42Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-21T09:31:39Z",
+  "files": [
+   "backend/app.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "pronunt/pronunt-auth-service",
+  "stars": 0,
+  "pushed_at": "2026-04-27T15:50:07Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 33,
+  "last_commit": "2026-04-27T14:48:03Z",
+  "files": [
+   "app/core/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.12.0",
+    "how": "requirements.txt: PyJWT==2.12.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "pymedusa/Medusa",
+  "stars": 1990,
+  "pushed_at": "2026-10-18T22:52:59Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "master",
+  "commits_year": 79,
+  "last_commit": "2026-10-18T22:37:08Z",
+  "files": [
+   "ext/jwt/__init__.py",
+   "ext/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.10.1",
+    "how": "uv.lock, required by pygithub"
+   },
+   {
+    "file": "requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT==2.10.1"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2.10.1",
+    "how": "pyproject.toml: pyjwt==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "rajnishkhatri/AgentsFramework",
+  "stars": 0,
+  "pushed_at": "2026-09-13T17:39:29Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-04T16:39:00Z",
+  "files": [
+   "middleware/adapters/auth/workos_jwt_verifier.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.lock",
+    "version": "2.13.0",
+    "how": "requirements.lock: pyjwt==2.13.0"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]<3,>=2.8 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "recreationaljobs/Aplicacion_web_Sistema_Clinico",
+  "stars": 0,
+  "pushed_at": "2026-10-06T21:13:25Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-06T21:13:10Z",
+  "files": [
+   "src/venv/Lib/site-packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "riteshverma/s18",
+  "stars": 7,
+  "pushed_at": "2026-09-20T09:49:30Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-20T09:36:41Z",
+  "files": [
+   "core/supabase_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.10.1",
+    "how": "uv.lock, required by mcp, msal"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.10.1 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "ronitg1/alpha-terminal",
+  "stars": 14,
+  "pushed_at": "2026-07-15T16:48:13Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-07-15T16:48:09Z",
+  "files": [
+   "app/backend/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "poetry.lock",
+    "version": "2.13.0",
+    "how": "poetry.lock, required by google-auth"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "roomkit-live/roomkit",
+  "stars": 35,
+  "pushed_at": "2026-10-25T06:01:08Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-25T05:55:15Z",
+  "files": [
+   "src/roomkit/providers/teams/bot_framework.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by botframework-connector, livekit-api, mcp, msal"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "sangam-panday/Portfolio-new",
+  "stars": 0,
+  "pushed_at": "2026-06-07T10:41:49Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "master",
+  "commits_year": 9,
+  "last_commit": "2026-06-07T10:41:16Z",
+  "files": [
+   "portfolio/Lib/site-packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "satishsurath/summarizeme.runningdigitally.com",
+  "stars": 0,
+  "pushed_at": "2026-08-28T00:11:09Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 43,
+  "last_commit": "2026-08-23T22:02:20Z",
+  "files": [
+   "auth_utils.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: pyjwt==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "sep-zxy/zhizhi",
+  "stars": 3,
+  "pushed_at": "2026-10-09T07:41:00Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 5,
+  "last_commit": "2026-10-08T13:47:52Z",
+  "files": [
+   "src/ahadiff/growth/cloud/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt<3,>=2.13.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "shane-kercheval/tiddly",
+  "stars": 1,
+  "pushed_at": "2026-10-20T17:00:48Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-20T17:00:43Z",
+  "files": [
+   "backend/tests/core/test_auth_clerk.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.11.0",
+    "how": "uv.lock, required by clerk-backend-api, mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt>=2.11.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "shrey-14/AI-Radar",
+  "stars": 1,
+  "pushed_at": "2026-06-25T10:57:55Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "master",
+  "commits_year": 15,
+  "last_commit": "2026-06-25T10:57:48Z",
+  "files": [
+   "ai_radar/Lib/site-packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "sidxz/Sentinel",
+  "stars": 2,
+  "pushed_at": "2026-08-15T16:52:24Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-08-15T16:52:23Z",
+  "files": [
+   "sdk/src/sentinel_auth/authz_middleware.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by sentinel-auth, sentinel-auth-sdk"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "smitkunpara/tv-mcp",
+  "stars": 5,
+  "pushed_at": "2026-04-27T18:17:00Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 83,
+  "last_commit": "2026-04-27T18:16:58Z",
+  "files": [
+   "src/tv_mcp/mcp/http_server.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.10.1",
+    "how": "uv.lock, required by mcp, tv-scraper"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "snehOP9/Sentinal-Flow",
+  "stars": 0,
+  "pushed_at": "2026-10-18T19:04:34Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 18,
+  "last_commit": "2026-10-15T09:32:57Z",
+  "files": [
+   "backend/src/fraud_platform/auth/service.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by redis"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: PyJWT[crypto]<3,>=2.9 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "souzxxx/prova-projsftw",
+  "stars": 0,
+  "pushed_at": "2026-05-13T14:51:11Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 10,
+  "last_commit": "2026-05-13T14:51:04Z",
+  "files": [
+   "backend/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "sushil0586/Finacc",
+  "stars": 0,
+  "pushed_at": "2026-10-13T04:49:09Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-13T04:48:56Z",
+  "files": [
+   "Lib/site-packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.10.1",
+    "how": "requirements.txt: PyJWT==2.10.1"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "temporal-sa/temporal-demo-advanced-ai-agent",
+  "stars": 1,
+  "pushed_at": "2026-10-20T19:25:22Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-20T19:25:13Z",
+  "files": [
+   "simple_chat_agent/worker/codec_server.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by mcp"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.12.1 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "tirbofish/tppr",
+  "stars": 2,
+  "pushed_at": "2026-07-23T05:08:24Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-07-23T05:08:18Z",
+  "files": [
+   "backend/src/auth/supabase.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by tppr-backend"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "tkubica12/agent-demos",
+  "stars": 1,
+  "pushed_at": "2026-10-13T05:11:48Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-13T05:11:45Z",
+  "files": [
+   "foundry-showcase/bff/app.py"
+  ],
+  "pins": [
+   {
+    "file": "foundry-showcase/bff/uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by msal"
+   },
+   {
+    "file": "foundry-showcase/bff/pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.10.1 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "twalsh55/clientos",
+  "stars": 0,
+  "pushed_at": "2026-06-14T11:39:24Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-06-14T11:39:19Z",
+  "files": [
+   "src/adapters/auth/clerk_auth.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.12.1",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.10.1 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "uLcdia/Phala-ACI-Verification",
+  "stars": 0,
+  "pushed_at": "2026-09-15T03:17:42Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 7,
+  "last_commit": "2026-09-15T03:17:11Z",
+  "files": [
+   "verify_inference.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.7.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.7.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "uvicore/framework",
+  "stars": 10,
+  "pushed_at": "2026-10-01T06:02:41Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "master",
+  "commits_year": 37,
+  "last_commit": "2026-08-28T02:58:05Z",
+  "files": [
+   "uvicore/auth/authenticators/jwt.py"
+  ],
+  "pins": [
+   {
+    "file": "poetry.lock",
+    "version": "2.13.0",
+    "how": "poetry.lock, required by redis"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2.13.0",
+    "how": "pyproject.toml: pyjwt==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "varnit945/AI-POWERED-PERSONAL-DASHBOARD",
+  "stars": 0,
+  "pushed_at": "2026-08-21T15:06:56Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 81,
+  "last_commit": "2026-08-21T15:02:44Z",
+  "files": [
+   "ai-dashboard/backend/venv/Lib/site-packages/jwt/jwks_client.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "veldris-ltd/draupnir",
+  "stars": 0,
+  "pushed_at": "2026-10-12T12:26:23Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 85,
+  "last_commit": "2026-09-17T20:47:01Z",
+  "files": [
+   "draupnir/api/authentication.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2.13.0",
+    "how": "uv.lock, required by the app"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: pyjwt[crypto]>=2.10 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "wegman7/poker-backend",
+  "stars": 0,
+  "pushed_at": "2026-08-07T22:07:06Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 47,
+  "last_commit": "2026-08-07T22:06:58Z",
+  "files": [
+   "app/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.7.0",
+    "how": "requirements.txt: PyJWT==2.7.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "wilplus/backend-cursor",
+  "stars": 0,
+  "pushed_at": "2026-10-25T07:24:42Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-25T07:11:10Z",
+  "files": [
+   "auth.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2.8.0",
+    "how": "requirements.txt: PyJWT==2.8.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "yashgv/praman",
+  "stars": 0,
+  "pushed_at": "2026-08-09T13:05:04Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 5,
+  "last_commit": "2026-08-09T13:04:52Z",
+  "files": [
+   "backend/auth.py"
+  ],
+  "pins": [
+   {
+    "file": "backend/requirements.txt",
+    "version": "2.13.0",
+    "how": "requirements.txt: PyJWT[crypto]==2.13.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ }
+]

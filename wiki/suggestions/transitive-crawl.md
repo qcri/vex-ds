@@ -2,8 +2,8 @@
 title: A systematic crawl for real transitive cases (advisories -> lockfiles -> dependency graph -> taint)
 type: suggestion
 status: draft
-sources: [../raw/2026-10-20-advisory-crawl/README.md, ../raw/2026-10-21-transitive-crawl-pilot/README.md, transitive-discovery.md, ../sources/2026-10-15-transitive-pilot-torch.md, ../sources/2026-10-14-transitive-pilot-ply.md]
-updated: 2026-10-21
+sources: [../raw/2026-10-20-advisory-crawl/README.md, ../raw/2026-10-21-transitive-crawl-pilot/README.md, ../raw/2026-10-25-codefirst-reading/README.md, transitive-discovery.md, ../sources/2026-10-15-transitive-pilot-torch.md, ../sources/2026-10-14-transitive-pilot-ply.md]
+updated: 2026-10-25
 updated_by: claude
 ---
 
@@ -96,6 +96,17 @@ FastAPI, Flask, Streamlit) and search inside them for an input reaching the vuln
 upload and an Arrow reader, 27 maintained, 0 vulnerable today. A two-year-old CVE is fixed in maintained projects;
 those that get pyarrow through pandas were vulnerable at commits before the fix, so for older CVEs stage 3 (the
 version at a commit, resolved as of the commit's date) is where maintained cases come from (asked on #23).
+
+**Activity instead of stars, read by hand (2026-10-25, `raw/2026-10-25-codefirst-reading/`):** maintained means a
+commit within 183 days and 5+ commits in a year (stars recorded only). pyjwt: 171 maintained repos with a vulnerable
+pin; fsspec: 22, plus 50 from a search aimed at web routes. Read without running anything: **0 `affected`**,
+7 VCCA-shaped (six fsspec apps that open references they made; os2mo's JWKS URL from its own settings), the rest
+operator-only or not relevant. pyarrow under the same rule gave one, scout (`raw/2026-10-22-harmless-run-scout/`).
+
+**Lesson: code search finds who uses a library, rarely a place where a stranger controls the input.** The
+feature behind a CVE is often used by people processing their own data (Kerchunk references: climate pipelines)
+or fed from configuration (a JWKS URL). Such searches are a good source of VCCA shapes; `affected` cases need a
+search that starts from the input (a route, an upload, a URL parameter) and a library feature built to take it.
 
 ## Where the dependency graphs come from
 The path P -> M -> L in a dependency graph is the transitive case; each stage reads one graph.

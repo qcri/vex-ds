@@ -1,0 +1,593 @@
+[
+ {
+  "repo": "Arbol-Project/gridded-etl-tools",
+  "stars": 18,
+  "pushed_at": "2026-08-07T17:13:13Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 68,
+  "last_commit": "2026-08-07T17:13:08Z",
+  "files": [
+   "gridded_etl_tools/utils/transform.py",
+   "tests/unit/utils/test_transform.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2026.4.0",
+    "how": "uv.lock, required by dask, kerchunk, s3fs, xarray"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: fsspec (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "BLayman-NOAA/AA-SI_recipe_manager",
+  "stars": 0,
+  "pushed_at": "2026-10-16T16:04:24Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 55,
+  "last_commit": "2026-10-16T16:06:44Z",
+  "files": [
+   "tests/test_raw_inputs_provenance.py"
+  ],
+  "pins": [
+   {
+    "file": "poetry.lock",
+    "version": "2026.4.0",
+    "how": "poetry.lock, required by dask, prefect"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: fsspec>=2024.1 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Cledar/cledar-python-sdk",
+  "stars": 0,
+  "pushed_at": "2026-08-05T02:35:11Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 64,
+  "last_commit": "2026-05-26T11:19:30Z",
+  "files": [
+   "cledar/storage/object_storage.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2026.4.0",
+    "how": "uv.lock, required by adlfs, s3fs"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: fsspec>=2025.9.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Emmi-AI/noether",
+  "stars": 250,
+  "pushed_at": "2026-10-07T11:29:46Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-07T11:29:43Z",
+  "files": [
+   "tests/unit/noether/data/zarr_store/test_zarr_store.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2026.3.0",
+    "how": "uv.lock, required by huggingface-hub, ocifs, torch"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: fsspec>=2025.5.1 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "GhostPeony/bashgym",
+  "stars": 6,
+  "pushed_at": "2026-10-02T05:00:54Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "master",
+  "commits_year": 100,
+  "last_commit": "2026-09-08T15:50:16Z",
+  "files": [
+   "tests/mcp/test_client_runtime.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2025.12.0",
+    "how": "uv.lock, required by data-designer-engine, datasets, huggingface-hub, torch"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "Lhhiep-maxcode/Nemotron",
+  "stars": 0,
+  "pushed_at": "2026-07-31T12:50:23Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-07-31T12:50:11Z",
+  "files": [
+   "src/nemo_runspec/filesystem.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2025.3.0",
+    "how": "uv.lock, required by cudf-cu12, dask, dask-cudf-cu12, data-designer-engine"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: fsspec>=2024.0.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "MoatasimFaroog1111/MyNemotron",
+  "stars": 0,
+  "pushed_at": "2026-09-26T14:38:50Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-09-26T14:38:49Z",
+  "files": [
+   "src/nemo_runspec/filesystem.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2025.3.0",
+    "how": "uv.lock, required by cudf-cu12, dask, dask-cudf-cu12, data-designer-engine"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: fsspec>=2024.0.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "NVIDIA-NeMo/Nemotron",
+  "stars": 2193,
+  "pushed_at": "2026-10-21T17:01:41Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-21T17:01:40Z",
+  "files": [
+   "src/nemo_runspec/filesystem.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2025.3.0",
+    "how": "uv.lock, required by cudf-cu12, dask, dask-cudf-cu12, data-designer-engine"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: fsspec>=2024.0.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "YuigaWada/CaptionEvalKit-for-VLMs",
+  "stars": 9,
+  "pushed_at": "2026-06-22T02:45:39Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 32,
+  "last_commit": "2026-06-22T02:45:19Z",
+  "files": [
+   "capevalkit/infrastructure/benchmarks/legacy.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2025.3.0",
+    "how": "uv.lock, required by datasets, huggingface-hub"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "carbonplan/cmip7-virtualization",
+  "stars": 12,
+  "pushed_at": "2026-08-02T21:12:25Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 24,
+  "last_commit": "2026-08-02T21:12:23Z",
+  "files": [
+   "notebooks/proof-of-concept.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2025.10.0",
+    "how": "uv.lock, required by dask, fastparquet, kerchunk, s3fs"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "climate-federation/legoESM",
+  "stars": 147,
+  "pushed_at": "2026-10-25T07:27:54Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-25T05:10:59Z",
+  "files": [
+   "scripts/plot/plot_aimip_fleet_annual.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2026.4.0",
+    "how": "uv.lock, required by gcsfs"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: fsspec>=2024.2 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "devbyvansh/CHAT-WITH-PDF",
+  "stars": 0,
+  "pushed_at": "2026-08-28T10:46:43Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 6,
+  "last_commit": "2026-08-28T10:46:08Z",
+  "files": [
+   "chat with pdf venv/Lib/site-packages/fsspec/implementations/reference.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2026.3.0",
+    "how": "requirements.txt: fsspec==2026.3.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "hemanthsreeramu-spec/IQEA_refined_version",
+  "stars": 0,
+  "pushed_at": "2026-09-09T05:46:46Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "IQEA_refined_version",
+  "commits_year": 34,
+  "last_commit": "2026-09-09T05:24:19Z",
+  "files": [
+   ".venv1/Lib/site-packages/pyarrow/tests/test_fs.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2026.1.0",
+    "how": "requirements.txt: fsspec==2026.1.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "jakbuczarnecki/intergrax",
+  "stars": 4,
+  "pushed_at": "2026-10-25T07:15:21Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-23T16:07:37Z",
+  "files": [
+   "intergrax/applications/_shared/registry_projection_input_bundle.py",
+   "tests/qualification/prod_q/test_prod_q_r1_r7_q_c_dim2_dim3_artifact_digest_and_serving_attestation.py",
+   "tests/unit/applications/test_production_registry_startup_ac3_final.py",
+   "tests/unit/applications/test_reference_runtime_materialization.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2026.1.0",
+    "how": "uv.lock, required by huggingface-hub, torch"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "jhbravo/mpasviewer",
+  "stars": 10,
+  "pushed_at": "2026-06-17T20:50:13Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 29,
+  "last_commit": "2026-06-17T20:55:06Z",
+  "files": [
+   "src/mpasviewer/main.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2025.9.0",
+    "how": "uv.lock, required by dask, s3fs"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: fsspec>=2025.9.0 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "jkobject/pert-gym",
+  "stars": 1,
+  "pushed_at": "2026-09-09T03:22:24Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-08-12T05:45:45Z",
+  "files": [
+   "tests/test_gcs_native_sparse_zarr.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2025.12.0",
+    "how": "uv.lock, required by gcsfs, s3fs, torch, universal-pathlib"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "oceanmodeling/seanode",
+  "stars": 2,
+  "pushed_at": "2026-09-29T05:28:27Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 25,
+  "last_commit": "2026-09-29T05:28:20Z",
+  "files": [
+   "seanode/kerchunker.py"
+  ],
+  "pins": [
+   {
+    "file": "poetry.lock",
+    "version": "2025.10.0",
+    "how": "poetry.lock, required by dask, kerchunk, pandas, s3fs"
+   },
+   {
+    "file": "requirements.txt",
+    "version": null,
+    "how": "requirements.txt: fsspec (not a pin)"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: fsspec<2026.0.0,>=2025.3.2 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "podaac/virtualzarr-gen",
+  "stars": 4,
+  "pushed_at": "2026-10-22T17:34:04Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "develop",
+  "commits_year": 100,
+  "last_commit": "2026-06-17T16:42:15Z",
+  "files": [
+   "podaac/generate_vds_s3.py"
+  ],
+  "pins": [
+   {
+    "file": "poetry.lock",
+    "version": "2026.2.0",
+    "how": "poetry.lock, required by dask, earthaccess, fastparquet, kerchunk"
+   },
+   {
+    "file": "requirements.txt",
+    "version": "2024.10.0",
+    "how": "requirements.txt: fsspec==2024.10.0"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": "2026.2.0",
+    "how": "pyproject.toml: fsspec==2026.2.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "shanka4003/blqc_new",
+  "stars": 0,
+  "pushed_at": "2026-08-14T00:43:18Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "master",
+  "commits_year": 5,
+  "last_commit": "2026-08-14T00:43:08Z",
+  "files": [
+   "blqc/Lib/site-packages/distributed/client.py",
+   "blqc/Lib/site-packages/fsspec/registry.py"
+  ],
+  "pins": [
+   {
+    "file": "requirements.txt",
+    "version": "2025.7.0",
+    "how": "requirements.txt: fsspec==2025.7.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "spaceml-org/georeader",
+  "stars": 24,
+  "pushed_at": "2026-10-19T11:32:37Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 63,
+  "last_commit": "2026-10-19T11:30:51Z",
+  "files": [
+   "georeader/save.py"
+  ],
+  "pins": [
+   {
+    "file": "poetry.lock",
+    "version": "2025.12.0",
+    "how": "poetry.lock, required by adlfs, fastparquet, gcsfs, imageio"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: fsspec (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "torchgeo/terrakit",
+  "stars": 44,
+  "pushed_at": "2026-10-24T01:18:09Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 100,
+  "last_commit": "2026-10-11T18:53:26Z",
+  "files": [
+   "terrakit/download/raster_file_reader.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2026.4.0",
+    "how": "uv.lock, required by dask, huggingface-hub, s3fs"
+   },
+   {
+    "file": "requirements.txt",
+    "version": "2026.4.0",
+    "how": "requirements.txt: fsspec==2026.4.0"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ },
+ {
+  "repo": "ymiftah/nemdb",
+  "stars": 0,
+  "pushed_at": "2026-10-10T21:07:45Z",
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "commits_year": 57,
+  "last_commit": "2026-10-10T21:05:06Z",
+  "files": [
+   "src/nemdb/nemweb/dbloader.py"
+  ],
+  "pins": [
+   {
+    "file": "uv.lock",
+    "version": "2026.3.0",
+    "how": "uv.lock, required by gcsfs"
+   },
+   {
+    "file": "pyproject.toml",
+    "version": null,
+    "how": "pyproject.toml: fsspec>=2025.3.2 (not a pin)"
+   }
+  ],
+  "vulnerable_pin": true,
+  "deps_checked": true,
+  "maintained": true
+ }
+]
