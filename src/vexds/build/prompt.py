@@ -181,9 +181,9 @@ def _interface(seed: Seed) -> str:
 
 
 def verified_recipe(seed: Seed) -> str | None:
-    """The seed's `sink_recipe` if a model wrote it and running it verified it,
-    else None (decision 20). A hand-written recipe has no provenance and is not
-    used."""
+    """The seed's `sink_recipe` if running it verified it, else None (decision 20).
+    The writer may be a model (`by: llm`) or a person (`by: human`, revised
+    2026-10-22); a recipe with no provenance, or not verified, is not used."""
     recipe = (seed.synth.sink_recipe or "").strip()
     prov = seed.synth.sink_recipe_provenance
     if recipe and prov is not None and prov.by in ("llm", "human") and prov.verified:
