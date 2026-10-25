@@ -1,0 +1,401 @@
+<title>How VEX-DS Works</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800;900&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+/* Layout: a centred reading column. The pipeline figure is the centrepiece: two shaded lanes
+   (build the affected program, then derive the not_affected ones). The five justifications
+   follow as cards, each with a small chain showing the one link it breaks. */
+:root {
+  --bg: #f3f6f8;
+  --surface: #ffffff;
+  --sunk: #e9eef2;
+  --fg: #14202a;
+  --muted: #5a6875;
+  --line: #cfd8df;
+  --accent: #1b6a86;
+  --accent-soft: #dcecf2;
+  --affected: #b23b25;
+  --affected-bg: #fbebe6;
+  --safe: #2a7a4c;
+  --safe-bg: #e5f3ea;
+  --code-bg: #eef2f5;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f161c; --surface: #172129; --sunk: #131c23; --fg: #e4eaef; --muted: #9babb8; --line: #2f3e4a;
+    --accent: #62b6d3; --accent-soft: #1b3440; --affected: #f2896f; --affected-bg: #35211c;
+    --safe: #77cb9c; --safe-bg: #1a3124; --code-bg: #1e2a33; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f161c; --surface: #172129; --sunk: #131c23; --fg: #e4eaef; --muted: #9babb8; --line: #2f3e4a;
+  --accent: #62b6d3; --accent-soft: #1b3440; --affected: #f2896f; --affected-bg: #35211c;
+  --safe: #77cb9c; --safe-bg: #1a3124; --code-bg: #1e2a33; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 17px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 72px;
+}
+main { max-width: 1140px; margin: 0 auto; display: grid; gap: 64px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+p { margin: 0; }
+code { font-family: var(--mono); font-size: 0.86em; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+
+/* hero */
+.hero { padding-block: 56px 8px; display: grid; gap: 22px; }
+.eyebrow { font-family: var(--mono); font-size: 0.76rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: clamp(2.4rem, 6vw, 4.2rem); font-weight: 900; letter-spacing: -0.025em; line-height: 1.02; }
+h1 .vex { color: var(--accent); }
+.lede { font-size: 1.22rem; color: var(--fg); }
+.label-strip { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.chip { font-family: var(--mono); font-size: 0.8rem; padding: 5px 11px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+.chip.a { color: var(--affected); background: var(--affected-bg); border-color: var(--affected); }
+.chip.n { color: var(--safe); background: var(--safe-bg); border-color: var(--safe); }
+.label-strip .or { color: var(--muted); font-size: 0.9rem; }
+
+/* sections */
+section { display: grid; gap: 20px; }
+.sec-head { display: grid; gap: 6px; }
+h2 { font-size: clamp(1.45rem, 2.6vw, 1.85rem); font-weight: 800; letter-spacing: -0.01em; }
+.sec-head p { color: var(--muted); }
+
+.goal { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.goal div { padding: 22px 24px; display: grid; gap: 8px; align-content: start; border-right: 1px solid var(--line); }
+.goal div:last-child { border-right: 0; background: var(--accent-soft); }
+.goal .k { font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.goal b { font-family: var(--display); font-weight: 800; font-size: 1.1rem; }
+@media (max-width: 860px) { .goal div { border-right: 0; border-bottom: 1px solid var(--line); } .goal div:last-child { border-bottom: 0; } }
+
+/* pipeline figure */
+figure { margin: 0; display: grid; gap: 12px; }
+.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.scroll svg { display: block; width: 100%; min-width: 1000px; height: auto; color: var(--fg); }
+figcaption { font-size: 0.95rem; color: var(--muted); }
+svg text { font-family: var(--body); }
+svg .lane { fill: var(--sunk); }
+svg .lanetag { font-family: var(--mono); font-size: 12px; letter-spacing: 0.1em; fill: var(--muted); }
+svg .t { font-size: 16px; font-weight: 800; font-family: var(--display); fill: var(--fg); }
+svg .s { font-size: 13px; fill: var(--muted); }
+svg .m { font-size: 12px; font-family: var(--mono); fill: var(--accent); }
+svg .lbl { font-size: 12px; font-family: var(--mono); fill: var(--fg); }
+svg .box { fill: var(--surface); stroke: var(--line); stroke-width: 1.4; }
+svg .vbox { fill: var(--accent-soft); stroke: none; }
+svg .vframe { fill: var(--surface); stroke: var(--accent); stroke-width: 1.8; }
+svg .aff { fill: var(--affected-bg); stroke: var(--affected); stroke-width: 2; }
+svg .naf { fill: var(--safe-bg); stroke: var(--safe); stroke-width: 2; }
+svg .num { fill: var(--fg); }
+svg .numt { font-family: var(--mono); font-size: 12px; font-weight: 700; fill: var(--bg); }
+svg .arrow { stroke: currentColor; stroke-width: 1.7; fill: none; }
+svg .reject { stroke: var(--muted); stroke-dasharray: 4 4; stroke-width: 1.4; fill: none; }
+
+/* justification cards */
+.card.parent { background: var(--affected-bg); border: 1.5px solid var(--affected); }
+.parent .full { color: var(--affected); }
+.pill.aff { border-color: var(--affected); color: var(--affected); background: var(--surface); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.card .head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.card h3 { font-size: 1.05rem; font-weight: 800; }
+.abbr { font-family: var(--mono); font-weight: 700; font-size: 0.78rem; letter-spacing: 0.05em; color: var(--safe); }
+.parent .abbr { color: var(--affected); }
+pre { margin: 0; font-family: var(--mono); font-size: 0.82rem; line-height: 1.5; background: var(--code-bg); border-radius: 8px; padding: 11px 13px; overflow-x: auto; white-space: pre; }
+.parent pre { background: var(--surface); }
+.card p { font-size: 0.95rem; color: var(--muted); }
+.foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.full { font-size: 0.82rem; color: var(--muted); font-style: italic; }
+.pill { font-family: var(--mono); font-size: 0.72rem; border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; color: var(--muted); white-space: nowrap; }
+.pill.built { border-color: var(--safe); color: var(--safe); background: var(--safe-bg); }
+
+/* mini chain: attacker -> input -> call -> vulnerable code */
+.chain { width: 100%; height: auto; display: block; color: var(--fg); }
+.chain text { font-family: var(--mono); font-size: 10.5px; fill: var(--fg); }
+.chain .node { fill: var(--surface); stroke: var(--line); stroke-width: 1.3; }
+.parent .chain .node { fill: var(--surface); stroke: var(--affected); }
+.chain .link { stroke: var(--muted); stroke-width: 1.6; }
+.parent .chain .link { stroke: var(--affected); stroke-width: 2; }
+.chain .gone { fill: none; stroke: var(--muted); stroke-dasharray: 3 3; }
+.chain .gonet { fill: var(--muted); }
+.chain .cut { stroke: var(--safe); stroke-width: 2.4; stroke-linecap: round; }
+.chain .shield { fill: var(--safe-bg); stroke: var(--safe); stroke-width: 1.6; }
+.chain .shieldt { fill: var(--safe); font-weight: 700; }
+.chain .const { fill: var(--safe-bg); stroke: var(--safe); stroke-width: 1.3; }
+
+/* sources */
+.sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.src { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 6px; align-content: start; }
+.src b { font-family: var(--display); font-weight: 800; }
+.src span { color: var(--muted); font-size: 0.95rem; }
+.src .m { font-family: var(--mono); font-size: 0.78rem; color: var(--accent); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .card, .src { transition: border-color .15s ease, transform .15s ease; }
+  .card:hover, .src:hover { border-color: var(--accent); transform: translateY(-2px); }
+}
+</style>
+
+<main>
+  <header class="hero">
+    <span class="eyebrow">qcri / vex-ds</span>
+    <h1>How <span class="vex">VEX-DS</span> works</h1>
+    <p class="lede">A benchmark of small programs that use a library with a known vulnerability. Every program carries a VEX label, and every label is proven by running and analysing the program, never assumed.</p>
+    <div class="label-strip" aria-label="The labels a program can get">
+      <span class="chip a">affected</span><span class="or">or</span>
+      <span class="chip n">not_affected · CNP</span><span class="chip n">VCNP</span><span class="chip n">VCNIEP</span><span class="chip n">VCCA</span><span class="chip n">IMAE</span>
+    </div>
+  </header>
+
+  <section aria-labelledby="goal">
+    <div class="sec-head"><h2 id="goal">The goal</h2></div>
+    <div class="goal">
+      <div><span class="k">The question</span><b>Is the product exploitable?</b><span>A product depends on a library with a known CVE. Can an attacker actually trigger the bug in this product, and if not, why not?</span></div>
+      <div><span class="k">The gap</span><b>Scanners only check versions</b><span>"You depend on the vulnerable version, so you're affected." Whether the bad code runs, and whether an attacker reaches it, is the real answer, and there is little ground truth for it.</span></div>
+      <div><span class="k">What VEX-DS gives</span><b>Verified labels, in pairs</b><span>Programs that differ by one change, one affected and one not, so a VEX tool is scored on exactly that reasoning.</span></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="pipe">
+    <div class="sec-head">
+      <h2 id="pipe">From a CVE to a scored dataset</h2>
+      <p>Two stages: build one program that is really exploitable, then derive the ones that are not, each by a single change.</p>
+    </div>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 1280 532" role="img" aria-label="A CVE becomes a seed; an LLM writes an app and a PoC; three verifiers must all pass for an affected sample; mutations make not_affected variants, each verified again; both go into the dataset, which scores VEX tools.">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <rect class="lane" x="12" y="12" width="1256" height="250" rx="12"/>
+        <text class="lanetag" x="36" y="40">STAGE 1 · BUILD AN AFFECTED PROGRAM</text>
+        <rect class="lane" x="12" y="302" width="1256" height="218" rx="12"/>
+        <text class="lanetag" x="36" y="330">STAGE 2 · DERIVE THE NOT_AFFECTED ONES</text>
+        <g transform="translate(36,56)">
+          <rect class="box" width="184" height="150" rx="10"/>
+          <circle class="num" cx="26" cy="25" r="11"/><text class="numt" x="26" y="29" text-anchor="middle">1</text>
+          <text class="t" x="44" y="31">Advisory</text>
+          <text class="s" x="16" y="60">CVE, CWE, affected</text>
+          <text class="s" x="16" y="78">versions, the fix</text>
+          <text class="m" x="16" y="132">GHSA · NVD · OSV</text>
+        </g>
+        <g transform="translate(292,56)">
+          <rect class="box" width="184" height="150" rx="10"/>
+          <circle class="num" cx="26" cy="25" r="11"/><text class="numt" x="26" y="29" text-anchor="middle">2</text>
+          <text class="t" x="44" y="31">Seed</text>
+          <text class="s" x="16" y="60">library @ version,</text>
+          <text class="s" x="16" y="78">the vulnerable call,</text>
+          <text class="s" x="16" y="96">how the app is reached</text>
+          <text class="m" x="16" y="132">yacc.yacc</text>
+        </g>
+        <g transform="translate(548,56)">
+          <rect class="box" width="184" height="150" rx="10"/>
+          <circle class="num" cx="26" cy="25" r="11"/><text class="numt" x="26" y="29" text-anchor="middle">3</text>
+          <text class="t" x="44" y="31">SYNTH</text>
+          <text class="s" x="16" y="60">an LLM writes a small</text>
+          <text class="s" x="16" y="78">app that uses the call,</text>
+          <text class="s" x="16" y="96">and a PoC script</text>
+          <text class="m" x="16" y="132">app.py + poc.py</text>
+        </g>
+        <g transform="translate(804,56)">
+          <rect class="vframe" width="184" height="150" rx="10"/>
+          <circle class="num" cx="26" cy="25" r="11"/><text class="numt" x="26" y="29" text-anchor="middle">4</text>
+          <text class="t" x="44" y="31">Verify</text>
+          <rect class="vbox" x="12" y="46" width="160" height="28" rx="6"/>
+          <text class="lbl" x="22" y="65">V_spec</text><text class="s" x="80" y="65">makes the call</text>
+          <rect class="vbox" x="12" y="80" width="160" height="28" rx="6"/>
+          <text class="lbl" x="22" y="99">V_stat</text><text class="s" x="80" y="99">static alert</text>
+          <rect class="vbox" x="12" y="114" width="160" height="28" rx="6"/>
+          <text class="lbl" x="22" y="133">V_dyn</text><text class="s" x="80" y="133">PoC fires</text>
+        </g>
+        <g transform="translate(1060,56)">
+          <rect class="aff" width="184" height="150" rx="10"/>
+          <text class="t" x="16" y="31" style="fill: var(--affected)">affected</text>
+          <text class="s" x="16" y="60">the PoC fires inside</text>
+          <text class="s" x="16" y="78">the library's own code,</text>
+          <text class="s" x="16" y="96">and not on the fixed</text>
+          <text class="s" x="16" y="114">version</text>
+        </g>
+        <line class="arrow" x1="220" y1="131" x2="290" y2="131" marker-end="url(#ah)"/>
+        <text class="lbl" x="255" y="121" text-anchor="middle">harvest</text>
+        <line class="arrow" x1="476" y1="131" x2="546" y2="131" marker-end="url(#ah)"/>
+        <text class="lbl" x="511" y="121" text-anchor="middle">prompt</text>
+        <line class="arrow" x1="732" y1="131" x2="802" y2="131" marker-end="url(#ah)"/>
+        <line class="arrow" x1="988" y1="131" x2="1058" y2="131" marker-end="url(#ah)"/>
+        <text class="lbl" x="1023" y="121" text-anchor="middle">all pass</text>
+        <path class="reject" d="M896,206 L896,222 L640,222 L640,208" marker-end="url(#ah)"/>
+        <text class="s" x="768" y="242" text-anchor="middle">a check fails: retry or reject</text>
+        <g transform="translate(1060,344)">
+          <rect class="box" width="184" height="150" rx="10"/>
+          <circle class="num" cx="26" cy="25" r="11"/><text class="numt" x="26" y="29" text-anchor="middle">5</text>
+          <text class="t" x="44" y="31">Mutations</text>
+          <text class="s" x="16" y="60">one change for each</text>
+          <text class="s" x="16" y="78">reason it could be safe</text>
+          <text class="m" x="16" y="132">VCCA · IMAE</text>
+          <text class="m" x="16" y="114">CNP · VCNP · VCNIEP</text>
+        </g>
+        <g transform="translate(804,344)">
+          <rect class="vframe" width="184" height="150" rx="10"/>
+          <circle class="num" cx="26" cy="25" r="11"/><text class="numt" x="26" y="29" text-anchor="middle">6</text>
+          <text class="t" x="44" y="31">Verify again</text>
+          <text class="s" x="16" y="60">the same PoC must stop</text>
+          <text class="s" x="16" y="78">working; a normal</text>
+          <text class="s" x="16" y="96">request must still work</text>
+          <text class="m" x="16" y="132">benign_handled</text>
+        </g>
+        <g transform="translate(548,344)">
+          <rect class="naf" width="184" height="150" rx="10"/>
+          <text class="t" x="16" y="31" style="fill: var(--safe)">not_affected</text>
+          <text class="s" x="16" y="60">one per change, with</text>
+          <text class="s" x="16" y="78">its justification</text>
+          <text class="m" x="16" y="132">mut-&lt;id&gt;/</text>
+        </g>
+        <g transform="translate(292,344)">
+          <rect class="box" width="184" height="150" rx="10"/>
+          <circle class="num" cx="26" cy="25" r="11"/><text class="numt" x="26" y="29" text-anchor="middle">7</text>
+          <text class="t" x="44" y="31">Dataset</text>
+          <text class="s" x="16" y="60">program + label +</text>
+          <text class="s" x="16" y="78">witness (the proof);</text>
+          <text class="s" x="16" y="96">obfuscated copies</text>
+          <text class="s" x="16" y="114">held out</text>
+        </g>
+        <g transform="translate(36,344)">
+          <rect class="box" width="184" height="150" rx="10"/>
+          <circle class="num" cx="26" cy="25" r="11"/><text class="numt" x="26" y="29" text-anchor="middle">8</text>
+          <text class="t" x="44" y="31">Score</text>
+          <text class="s" x="16" y="60">run a VEX tool on</text>
+          <text class="s" x="16" y="78">each program, compare</text>
+          <text class="s" x="16" y="96">with the label</text>
+          <text class="m" x="16" y="132">vexds score</text>
+        </g>
+        <line class="arrow" x1="1060" y1="419" x2="990" y2="419" marker-end="url(#ah)"/>
+        <line class="arrow" x1="804" y1="419" x2="734" y2="419" marker-end="url(#ah)"/>
+        <text class="lbl" x="769" y="409" text-anchor="middle">pass</text>
+        <line class="arrow" x1="548" y1="419" x2="478" y2="419" marker-end="url(#ah)"/>
+        <line class="arrow" x1="292" y1="419" x2="222" y2="419" marker-end="url(#ah)"/>
+        <path class="arrow" d="M1210,206 L1210,342" marker-end="url(#ah)"/>
+        <text class="lbl" x="1220" y="286">mutate</text>
+        <path class="arrow" d="M1094,206 L1094,282 L384,282 L384,342" marker-end="url(#ah)" style="color: var(--affected)"/>
+        <text class="lbl" x="739" y="275" text-anchor="middle" style="fill: var(--affected)">the affected program goes in too</text>
+        </svg>
+      </div>
+      <figcaption>A program is admitted as affected only when all three verifiers agree (V_stat can be advisory where a file sits between input and call). A mutant is admitted only if the PoC stops working while the program still answers normally. Anything that fails goes back, never into the dataset.</figcaption>
+    </figure>
+  </section>
+
+  <section aria-labelledby="labels">
+    <div class="sec-head">
+      <h2 id="labels">One program, five ways to be safe</h2>
+      <p>For a program to be exploitable, four things must line up: an attacker, input they control, a call into the library, and the vulnerable code itself. Each not_affected justification breaks exactly one of them.</p>
+    </div>
+
+    <div class="cards">
+      <div class="card parent">
+        <div class="head"><h3>The affected program</h3><span class="abbr">AFFECTED</span></div>
+        <svg class="chain" viewBox="0 0 340 52" role="img" aria-label="Attacker, input, call and vulnerable code, all connected.">
+        <rect class="node" x="1" y="10" width="70" height="32" rx="6"/><text x="36" y="30" text-anchor="middle">attacker</text>
+        <line class="link" x1="71" y1="26" x2="89" y2="26"/>
+        <rect class="node" x="89" y="10" width="70" height="32" rx="6"/><text x="124" y="30" text-anchor="middle">input</text>
+        <line class="link" x1="159" y1="26" x2="177" y2="26"/>
+        <rect class="node" x="177" y="10" width="70" height="32" rx="6"/><text x="212" y="30" text-anchor="middle">call</text>
+        <line class="link" x1="247" y1="26" x2="265" y2="26"/>
+        <rect class="node" x="265" y="10" width="74" height="32" rx="6"/><text x="302" y="30" text-anchor="middle">vuln code</text>
+      </svg>
+        <pre>body = request.body
+yaml.load(body)</pre>
+        <div class="foot"><span class="full">attacker input reaches the bug</span><span class="pill aff">the parent</span></div>
+      </div>
+
+      <div class="card">
+        <div class="head"><h3>The call never runs</h3><span class="abbr">VCNIEP</span></div>
+        <svg class="chain" viewBox="0 0 340 52" role="img" aria-label="The call is never reached.">
+          <rect class="node" x="1" y="10" width="70" height="32" rx="6"/><text x="36" y="30" text-anchor="middle">attacker</text>
+          <line class="link" x1="71" y1="26" x2="89" y2="26"/>
+          <rect class="node" x="89" y="10" width="70" height="32" rx="6"/><text x="124" y="30" text-anchor="middle">input</text>
+          <line class="cut" x1="163" y1="16" x2="173" y2="36"/>
+          <rect class="gone" x="177" y="10" width="70" height="32" rx="6"/><text class="gonet" x="212" y="30" text-anchor="middle">call</text>
+          <line class="link" x1="247" y1="26" x2="265" y2="26"/>
+          <rect class="node" x="265" y="10" width="74" height="32" rx="6"/><text x="302" y="30" text-anchor="middle">vuln code</text>
+        </svg>
+        <pre>if False:
+    yaml.load(body)</pre>
+        <div class="foot"><span class="full">vulnerable code not in execute path</span><span class="pill built">built</span></div>
+      </div>
+
+      <div class="card">
+        <div class="head"><h3>The input isn't the attacker's</h3><span class="abbr">VCCA</span></div>
+        <svg class="chain" viewBox="0 0 340 52" role="img" aria-label="The input is a constant the attacker cannot change.">
+          <rect class="node" x="1" y="10" width="70" height="32" rx="6"/><text x="36" y="30" text-anchor="middle">attacker</text>
+          <line class="cut" x1="75" y1="16" x2="85" y2="36"/>
+          <rect class="const" x="89" y="10" width="70" height="32" rx="6"/><text x="124" y="30" text-anchor="middle">constant</text>
+          <line class="link" x1="159" y1="26" x2="177" y2="26"/>
+          <rect class="node" x="177" y="10" width="70" height="32" rx="6"/><text x="212" y="30" text-anchor="middle">call</text>
+          <line class="link" x1="247" y1="26" x2="265" y2="26"/>
+          <rect class="node" x="265" y="10" width="74" height="32" rx="6"/><text x="302" y="30" text-anchor="middle">vuln code</text>
+        </svg>
+        <pre>yaml.load("name: demo")</pre>
+        <div class="foot"><span class="full">cannot be controlled by adversary</span><span class="pill built">built</span></div>
+      </div>
+
+      <div class="card">
+        <div class="head"><h3>A check stops it</h3><span class="abbr">IMAE</span></div>
+        <svg class="chain" viewBox="0 0 340 52" role="img" aria-label="A check between input and call blocks the attack.">
+          <rect class="node" x="1" y="10" width="70" height="32" rx="6"/><text x="36" y="30" text-anchor="middle">attacker</text>
+          <line class="link" x1="71" y1="26" x2="89" y2="26"/>
+          <rect class="node" x="89" y="10" width="70" height="32" rx="6"/><text x="124" y="30" text-anchor="middle">input</text>
+          <rect class="shield" x="160" y="4" width="16" height="44" rx="4"/><text class="shieldt" x="168" y="30" text-anchor="middle">✓</text>
+          <rect class="node" x="177" y="10" width="70" height="32" rx="6"/><text x="212" y="30" text-anchor="middle">call</text>
+          <line class="link" x1="247" y1="26" x2="265" y2="26"/>
+          <rect class="node" x="265" y="10" width="74" height="32" rx="6"/><text x="302" y="30" text-anchor="middle">vuln code</text>
+        </svg>
+        <pre>body = sanitize(body)
+yaml.load(body)</pre>
+        <div class="foot"><span class="full">inline mitigations already exist</span><span class="pill built">built</span></div>
+      </div>
+
+      <div class="card">
+        <div class="head"><h3>The vulnerable code is gone</h3><span class="abbr">VCNP</span></div>
+        <svg class="chain" viewBox="0 0 340 52" role="img" aria-label="The library is installed but its vulnerable function is replaced.">
+          <rect class="node" x="1" y="10" width="70" height="32" rx="6"/><text x="36" y="30" text-anchor="middle">attacker</text>
+          <line class="link" x1="71" y1="26" x2="89" y2="26"/>
+          <rect class="node" x="89" y="10" width="70" height="32" rx="6"/><text x="124" y="30" text-anchor="middle">input</text>
+          <line class="link" x1="159" y1="26" x2="177" y2="26"/>
+          <rect class="node" x="177" y="10" width="70" height="32" rx="6"/><text x="212" y="30" text-anchor="middle">call</text>
+          <line class="cut" x1="251" y1="16" x2="261" y2="36"/>
+          <rect class="gone" x="265" y="10" width="74" height="32" rx="6"/><text class="gonet" x="302" y="30" text-anchor="middle">vuln code</text>
+        </svg>
+        <pre># in the image, the library's
+# vulnerable function is a stub
+# that raises the library's error</pre>
+        <div class="foot"><span class="full">vulnerable code not present</span><span class="pill">PR #57</span></div>
+      </div>
+
+      <div class="card">
+        <div class="head"><h3>The library isn't there</h3><span class="abbr">CNP</span></div>
+        <svg class="chain" viewBox="0 0 340 52" role="img" aria-label="The library is not installed, so neither the call target nor the code exists.">
+          <rect class="node" x="1" y="10" width="70" height="32" rx="6"/><text x="36" y="30" text-anchor="middle">attacker</text>
+          <line class="link" x1="71" y1="26" x2="89" y2="26"/>
+          <rect class="node" x="89" y="10" width="70" height="32" rx="6"/><text x="124" y="30" text-anchor="middle">input</text>
+          <line class="cut" x1="163" y1="16" x2="173" y2="36"/>
+          <rect class="gone" x="177" y="10" width="162" height="32" rx="6"/><text class="gonet" x="258" y="30" text-anchor="middle">library not installed</text>
+        </svg>
+        <pre>try:
+    import yaml
+except ImportError: ...</pre>
+        <div class="foot"><span class="full">component not present</span><span class="pill">PR #57</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="where">
+    <div class="sec-head"><h2 id="where">Where the programs come from</h2></div>
+    <div class="sources">
+      <div class="src"><span class="m">vexds seed harvest</span><b>The harvester</b><span>Turns a CVE id into a draft seed from the advisories and the fix. A person, or a run, checks anything a model proposed.</span></div>
+      <div class="src"><span class="m">vexds build</span><b>Synthesized apps</b><span>SYNTH writes a small app per seed: direct (the app calls the library) or transitive (it calls a package that calls the library).</span></div>
+      <div class="src"><span class="m">vexds crawl · #5, #23</span><b>Real-world apps</b><span>Real projects that reach a vulnerable library, found by crawling advisories and lockfiles, and labelled by the same tests.</span></div>
+    </div>
+  </section>
+</main>

@@ -39,6 +39,7 @@ _none yet_
 
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version
+- [mutation-rules](suggestions/mutation-rules.md) - how each mutation is applied, what must hold after it, how it is verified, and its edge cases (handled / refused / bug / open), to agree on after the #57 review (draft, 2026-10-22)
 - [vdyn-attribution-f4-f5](suggestions/vdyn-attribution-f4-f5.md) - F5: record whether the effect's primitive ran with library code on the stack; F4: blame by whether the PoC's nonce reached the library (draft, awaiting review)
 - [repo-restructure](suggestions/repo-restructure.md) - the target layout proposal (superseded: implemented)
 - [dataset-layout](suggestions/dataset-layout.md) - built datasets named by lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`), code beside its sample.json, no duplicated build files (superseded: decided 2026-09-28)

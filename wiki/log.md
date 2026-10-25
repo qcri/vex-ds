@@ -283,3 +283,15 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-25] update | sink recipe: the check after the #56 review, prompt v5, Jawed's three recipes generated | claude
 - decisions/2026-09-29-seed-harvester: two harmless inputs whose results must differ, no error after entering, the sink gets INPUT itself, INPUT read as code, a reach outside the library (`--reach pickle.loads`), the reach named in the prompt.
 - Added sources/2026-10-20-sink-recipe-live and sources/2026-10-25-recipe-generation (Jawed's review: no sources page for the two raw folders); raw/2026-10-25-recipe-generation gets the v5 runs: monai, utcp-cli and terminal-controller verified on the first attempt in Jawed's call forms.
+
+## [2026-10-22] query | how each mutation is applied: strict rules with their edge cases (#57) | claude
+- Added suggestions/mutation-rules: rules for every mutation, then per justification what we change, what must hold after, how it is verified and the edge cases from the #57 review (handled, refused, bug, open). Its visual version is a team page that edits itself (Edit, Save, comments per edge case), linked from the README.
+
+## [2026-10-22] ingest | team pages: HTML snapshots of "How VEX-DS works" and the mutation rules page | claude
+- Added raw/2026-10-22-team-pages (the HTML of both pages, with their links).
+
+## [2026-10-25] fix | mutation rules brought up to date with #57 at 6d9d07a (#62 review) | claude
+- suggestions/mutation-rules: VCNP is option (b) (the seed's vulnerable_functions, pending Mohannad); about a dozen edge cases now handled (CNP compound statements, transitive feature-off, VCCA keyword expressions, partly guarded dead guards refused, replay hashes); new bugs (an alias next to a direct call, non-parameter taint in VCCA, the VCNP fallback breaking the library's own callers); rules 1, 5, 6, 7 and 9 corrected; rule 10 (merge gate) proposed by Jawed; decisions 2 and 3 settled; one list of rules (concepts/mutations.md to point here).
+
+## [2026-10-25] decision | mutation rules: Mohannad's answers on #57 (VCNP (b) and rule 10 agreed) | claude
+- suggestions/mutation-rules: VCNP option (b) and rule 10 agreed (rule 10 with his caveat: the gate shows nothing broke, not that labels are right); terminal-controller's VCNP target is `run_command`, not `execute_command` (to change on #57); async generators refused and replay's original-file check (#57, e71eafb).

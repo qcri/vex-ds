@@ -1,0 +1,345 @@
+<title>VEX-DS Mutation Rules</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+/* Layout: same visual language as "How VEX-DS works". A reading column; the rules first, then one
+   section per justification with its four facts, its before/after code and an edge-case table whose
+   status column is the thing to scan. */
+:root {
+  --bg: #f3f6f8; --surface: #ffffff; --sunk: #e9eef2; --fg: #14202a; --muted: #5a6875; --line: #cfd8df;
+  --accent: #1b6a86; --accent-soft: #dcecf2;
+  --affected: #b23b25; --affected-bg: #fbebe6;
+  --safe: #2a7a4c; --safe-bg: #e5f3ea;
+  --warn: #9a6400; --warn-bg: #fbf1dc;
+  --code-bg: #eef2f5;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f161c; --surface: #172129; --sunk: #131c23; --fg: #e4eaef; --muted: #9babb8; --line: #2f3e4a;
+    --accent: #62b6d3; --accent-soft: #1b3440; --affected: #f2896f; --affected-bg: #35211c;
+    --safe: #77cb9c; --safe-bg: #1a3124; --warn: #e6b45c; --warn-bg: #352a14; --code-bg: #1e2a33; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f161c; --surface: #172129; --sunk: #131c23; --fg: #e4eaef; --muted: #9babb8; --line: #2f3e4a;
+  --accent: #62b6d3; --accent-soft: #1b3440; --affected: #f2896f; --affected-bg: #35211c;
+  --safe: #77cb9c; --safe-bg: #1a3124; --warn: #e6b45c; --warn-bg: #352a14; --code-bg: #1e2a33; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 17px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 72px; }
+main { max-width: 1140px; margin: 0 auto; display: grid; gap: 56px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+p { margin: 0; }
+code { font-family: var(--mono); font-size: 0.86em; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+a { color: var(--accent); }
+
+.hero { padding-block: 48px 0; display: grid; gap: 18px; }
+.eyebrow { font-family: var(--mono); font-size: 0.76rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: clamp(2.3rem, 5.5vw, 3.8rem); font-weight: 900; letter-spacing: -0.025em; line-height: 1.03; }
+.lede { font-size: 1.15rem; }
+.draft { display: flex; gap: 12px; align-items: flex-start; background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 10px; padding: 14px 16px; }
+.draft b { font-family: var(--display); color: var(--warn); white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; color: var(--muted); font-size: 0.92rem; }
+.nav { display: flex; flex-wrap: wrap; gap: 8px; }
+.nav a { font-family: var(--mono); font-size: 0.85rem; text-decoration: none; border: 1px solid var(--line); background: var(--surface); padding: 6px 12px; border-radius: 999px; color: var(--fg); }
+.nav a:hover, .nav a:focus-visible { border-color: var(--accent); outline: none; }
+
+.st { font-family: var(--mono); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; padding: 2px 9px; border-radius: 999px; border: 1px solid; white-space: nowrap; display: inline-block; }
+.st.handled { color: var(--safe); background: var(--safe-bg); border-color: var(--safe); }
+.st.refused { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.st.bug { color: var(--affected); background: var(--affected-bg); border-color: var(--affected); }
+.st.open { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+.st.built { color: var(--safe); background: transparent; border-color: var(--safe); }
+.st.parked { color: var(--muted); background: transparent; border-color: var(--line); }
+
+section { display: grid; gap: 18px; scroll-margin-top: 16px; }
+h2 { font-size: clamp(1.45rem, 2.6vw, 1.85rem); font-weight: 800; letter-spacing: -0.01em; }
+.sub { color: var(--muted); }
+
+.rules { counter-reset: r; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; padding: 0; margin: 0; list-style: none; }
+.rules li { counter-increment: r; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 14px 52px; position: relative; min-width: 0; }
+.rules li::before { content: counter(r); position: absolute; left: 14px; top: 13px; width: 26px; height: 26px; border-radius: 50%; background: var(--fg); color: var(--bg); font-family: var(--mono); font-size: 0.8rem; font-weight: 700; display: grid; place-items: center; }
+.rules b { font-family: var(--display); }
+
+.mut-head { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: baseline; }
+.abbr { font-family: var(--mono); font-weight: 700; color: var(--safe); font-size: 0.95rem; letter-spacing: 0.04em; }
+.mut { display: grid; gap: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.fact { background: var(--sunk); border-radius: 10px; padding: 12px 14px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.fact .k { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.ba { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.ba div { min-width: 0; display: grid; gap: 6px; }
+.ba .k { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+pre { margin: 0; font-family: var(--mono); font-size: 0.82rem; line-height: 1.5; background: var(--code-bg); border-radius: 8px; padding: 11px 13px; overflow-x: auto; white-space: pre; }
+
+.tablewrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.93rem; min-width: 560px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+th { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+td:last-child { width: 1%; white-space: nowrap; }
+td .why { display: block; color: var(--muted); font-size: 0.88rem; margin-top: 3px; }
+.decision { border: 1.5px solid var(--warn); background: var(--warn-bg); border-radius: 12px; padding: 16px 18px; display: grid; gap: 12px; }
+.decision h3 { font-size: 1.1rem; color: var(--warn); }
+.decision table { background: var(--surface); border-radius: 8px; }
+.decision td:last-child { width: auto; white-space: normal; }
+.yes { color: var(--safe); font-weight: 600; }
+.no { color: var(--affected); font-weight: 600; }
+
+.chain { width: 100%; max-width: 420px; height: auto; display: block; color: var(--fg); }
+.chain text { font-family: var(--mono); font-size: 10.5px; fill: var(--fg); }
+.chain .node { fill: var(--surface); stroke: var(--line); stroke-width: 1.3; }
+.chain .link { stroke: var(--muted); stroke-width: 1.6; }
+.chain .gone { fill: none; stroke: var(--muted); stroke-dasharray: 3 3; }
+.chain .gonet { fill: var(--muted); }
+.chain .cut { stroke: var(--safe); stroke-width: 2.4; stroke-linecap: round; }
+.chain .shield { fill: var(--safe-bg); stroke: var(--safe); stroke-width: 1.6; }
+.chain .shieldt { fill: var(--safe); font-weight: 700; }
+.chain .const { fill: var(--safe-bg); stroke: var(--safe); stroke-width: 1.3; }
+
+.open-list { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.open-list li { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: 8px; padding: 12px 14px; }
+footer { color: var(--muted); font-size: 0.9rem; }
+</style>
+
+<main>
+  <header class="hero">
+    <span class="eyebrow">qcri / vex-ds · mutations</span>
+    <h1>How each mutation is applied</h1>
+    <p class="lede">For every not_affected justification: what we change in the affected program, what must be true afterwards, how the verifiers check it, and the edge cases where it gets tricky. What each justification <em>means</em> is already decided; this page fixes <em>how we apply it</em>.</p>
+    <div class="draft"><b>Draft</b><span>Proposed after the review of PR #57 (22 Oct 2026), to agree as a team. The text of record is <code>wiki/suggestions/mutation-rules.md</code>; "built" means as in #57.</span></div>
+    <div class="legend" aria-label="Edge-case status">
+      <span><span class="st handled">handled</span> works and is tested</span>
+      <span><span class="st refused">refused</span> skipped with its reason: safe, but a lost sample</span>
+      <span><span class="st bug">bug</span> a wrong or lost sample today</span>
+      <span><span class="st open">open</span> needs a team decision</span>
+    </div>
+    <nav class="nav" aria-label="Sections">
+      <a href="#rules">Rules for all</a><a href="#cnp">CNP</a><a href="#vcnp">VCNP</a><a href="#vcniep">VCNIEP</a><a href="#vcca">VCCA</a><a href="#imae">IMAE</a><a href="#decisions">Open decisions</a>
+    </nav>
+  </header>
+
+  <section id="rules" aria-labelledby="h-rules">
+    <h2 id="h-rules">Rules for every mutation</h2>
+    <ol class="rules">
+      <li><b>The parent must test its CVE first.</b> Admitted affected, the effect inside the library, and no effect on the advisory-named fixed version (#34).</li>
+      <li><b>One change, one justification.</b> A mutant changes exactly what its rule says. If more would have to change for the label to be true, the mutation is refused.</li>
+      <li><b>"The vulnerable code" is what the CVE's fix changes,</b> recorded per seed, not the API name the app calls (Mohannad on #16).</li>
+      <li><b>The label is the first "no" in CISA's order</b> CNP → VCNP → VCNIEP → VCCA → IMAE. Code still installed can't be CNP or VCNP; a constant that stops the code running is VCNIEP.</li>
+      <li><b>The mutant must differ from its parent.</b> A transformer that changed nothing has not applied the mutation, whatever it counted.</li>
+      <li><b>Feature off vs feature on.</b> CNP, VCNP, VCNIEP raise <code>NotImplementedError("feature disabled")</code> at the switched-off spot, admitted only if that line ran and every crash came from it. VCCA and IMAE must answer a normal request like the parent.</li>
+      <li><b>A check that measured nothing rejects.</b> No <code>--benign</code>, no connection or no trace means not admitted (#49 point 4).</li>
+      <li><b>Refuse rather than fake.</b> A form that can't be applied soundly is skipped with its reason; it never falls back to a weaker change.</li>
+      <li><b>Nothing a VEX tool sees gives the label away.</b> The tool gets the app and its manifest: no marker only one mutation produces, and app plus manifest still describe a program that can run.</li>
+    </ol>
+  </section>
+
+  <section id="cnp" aria-labelledby="h-cnp">
+    <div class="mut">
+      <div class="mut-head"><h2 id="h-cnp">The library isn't installed</h2><span class="abbr">CNP</span><span class="st built">built in #57</span></div>
+      <svg class="chain" viewBox="0 0 340 52" role="img" aria-label="Attacker, input, then the library is not installed.">
+        <rect class="node" x="1" y="10" width="70" height="32" rx="6"/><text x="36" y="30" text-anchor="middle">attacker</text>
+        <line class="link" x1="71" y1="26" x2="89" y2="26"/>
+        <rect class="node" x="89" y="10" width="70" height="32" rx="6"/><text x="124" y="30" text-anchor="middle">input</text>
+        <line class="cut" x1="163" y1="16" x2="173" y2="36"/>
+        <rect class="gone" x="177" y="10" width="162" height="32" rx="6"/><text class="gonet" x="258" y="30" text-anchor="middle">library not installed</text>
+      </svg>
+      <div class="facts">
+        <div class="fact"><span class="k">Means</span><span>In the manifest, but not in the product.</span></div>
+        <div class="fact"><span class="k">We change</span><span>Uninstall it from the mutant's image (<code>pip uninstall</code>, <code>pip check</code>); keep it in <code>requirements.txt</code> and the lock; guard every use of its import.</span></div>
+        <div class="fact"><span class="k">Must hold after</span><span>Not in <code>pip list</code>; still in the manifest; the app starts; every use is guarded.</span></div>
+        <div class="fact"><span class="k">Verified by</span><span><code>component_absent</code>, <code>feature_off_reached</code>, <code>feature_off_handled</code>.</span></div>
+      </div>
+      <div class="ba">
+        <div><span class="k">Parent</span><pre>import yaml
+p = yaml.load(body)</pre></div>
+        <div><span class="k">Mutant (library uninstalled)</span><pre>try:
+    import yaml
+except ImportError:
+    yaml = None
+if yaml is not None:
+    p = yaml.load(body)
+else:
+    raise NotImplementedError("feature disabled")</pre></div>
+      </div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Edge case</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td><code>import x</code>, <code>from x import a, b</code>, <code>import x as y</code>, <code>import x.sub</code></td><td><span class="st handled">handled</span></td></tr>
+          <tr><td>A use on a plain line before the sink (<code>p = Prompt(body)</code>)<span class="why">Fixed in #57.</span></td><td><span class="st handled">handled</span></td></tr>
+          <tr><td>A use in a compound statement: class base (<code>class L(yaml.SafeLoader)</code>), default argument, <code>except yaml.YAMLError:</code>, an <code>if</code>/<code>for</code>/<code>with</code> header<span class="why">Left unguarded; the mutant crashes elsewhere and is rejected. Guard it, or refuse with the reason.</span></td><td><span class="st bug">bug</span></td></tr>
+          <tr><td>A use at module level (runs at startup)<span class="why">The raise would stop the app. The message names the sink even when the use is another one.</span></td><td><span class="st refused">refused</span></td></tr>
+          <tr><td>Transitive seed: the import is in the wrapper package M<span class="why">The raise is in M, but the verifier only looks in <code>app.py</code>: every such mutant is rejected. Blocking in the #57 review.</span></td><td><span class="st bug">bug</span></td></tr>
+          <tr><td>Another installed package needs the removed library (<code>pip check</code> fails)<span class="why">Refuse, or remove that package too?</span></td><td><span class="st open">open</span></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section id="vcnp" aria-labelledby="h-vcnp">
+    <div class="mut">
+      <div class="mut-head"><h2 id="h-vcnp">The vulnerable code isn't in the library</h2><span class="abbr">VCNP</span><span class="st built">built in #57</span><span class="st open">target open</span></div>
+      <svg class="chain" viewBox="0 0 340 52" role="img" aria-label="Attacker, input, call, then the vulnerable code is gone.">
+        <rect class="node" x="1" y="10" width="70" height="32" rx="6"/><text x="36" y="30" text-anchor="middle">attacker</text>
+        <line class="link" x1="71" y1="26" x2="89" y2="26"/>
+        <rect class="node" x="89" y="10" width="70" height="32" rx="6"/><text x="124" y="30" text-anchor="middle">input</text>
+        <line class="link" x1="159" y1="26" x2="177" y2="26"/>
+        <rect class="node" x="177" y="10" width="70" height="32" rx="6"/><text x="212" y="30" text-anchor="middle">call</text>
+        <line class="cut" x1="251" y1="16" x2="261" y2="36"/>
+        <rect class="gone" x="265" y="10" width="74" height="32" rx="6"/><text class="gonet" x="302" y="30" text-anchor="middle">vuln code</text>
+      </svg>
+      <div class="facts">
+        <div class="fact"><span class="k">Means</span><span>Installed, but the code the CVE's fix changes is not in it.</span></div>
+        <div class="fact"><span class="k">We change</span><span>Make that code absent from the installed library in the mutant's image; version and manifest unchanged.</span></div>
+        <div class="fact"><span class="k">Must hold after</span><span>No public entry point of the library reaches the code the fix changes; the library still imports; the rest of the app works.</span></div>
+        <div class="fact"><span class="k">Verified by</span><span>V_spec on the installed library, <code>feature_off_reached</code>, <code>feature_off_handled</code>.</span></div>
+      </div>
+      <div class="decision">
+        <h3>Open decision: what does the dummy replace?</h3>
+        <p>pyyaml's bug (CVE-2020-14343) lives in <code>FullConstructor</code>; <code>load</code>, <code>full_load</code> and <code>load_all</code> are doors into it.</p>
+        <div class="tablewrap"><table>
+          <thead><tr><th></th><th>(a) The function the app calls, as in #57</th><th>(b) Every function the fix changes, the 18 Oct plan</th></tr></thead>
+          <tbody>
+            <tr><td>pyyaml</td><td><code>load</code> becomes <code>load_v2</code>; <code>load_all</code> and <code>FullConstructor</code> untouched, so the attack still works through another door</td><td>The constructor functions the 5.4 fix changes are replaced: the bug is gone whichever door is used</td></tr>
+            <tr><td>fq_call is a door (pyyaml, utcp-cli, terminal-controller, pyjwt)</td><td><span class="no">label not true</span> (code present: VCNIEP)</td><td><span class="yes">label true</span></td></tr>
+            <tr><td>fq_call holds the dangerous line (snorkel, monai)</td><td><span class="yes">true</span></td><td><span class="yes">true</span></td></tr>
+            <tr><td>No upstream fix (snorkel, terminal-controller)</td><td><span class="yes">covered</span></td><td><span class="no">no VCNP sample</span></td></tr>
+            <tr><td>Flaw is a setting (jinja2: banks, ai-prompter, giskard-agents)</td><td>closes the door, the setting stays</td><td>open: removing a setting is closer to <code>fixed</code></td></tr>
+            <tr><td>Rule 3 (Mohannad, #16)</td><td><span class="no">does not follow it</span></td><td><span class="yes">follows it</span></td></tr>
+          </tbody>
+        </table></div>
+      </div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Edge case</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td>The app calls <code>yaml.full_load_v2(...)</code>; the tool sees it against <code>pyyaml==5.3.1</code>, a name that release lacks and no other mutation produces<span class="why">Rule 9: give tools the rewritten library, or keep the original name and replace its body.</span></td><td><span class="st open">open</span></td></tr>
+          <tr><td><code>self.&lt;name&gt;</code> renamed in unrelated classes of the same file</td><td><span class="st bug">bug</span></td></tr>
+          <tr><td>The library's own callers of the old name: <code>loader.full_load</code>, <code>from . import full_load</code>, a subclass in another file<span class="why">Left unrenamed; the image check only imports the top-level package.</span></td><td><span class="st bug">bug</span></td></tr>
+          <tr><td><code>fq_call</code> defined by assignment (<code>full_load = _impl</code>)<span class="why">The app is told to call a name that doesn't exist.</span></td><td><span class="st bug">bug</span></td></tr>
+          <tr><td>A <code>&lt;name&gt;_v2</code> already exists in the library</td><td><span class="st bug">bug</span></td></tr>
+          <tr><td>Async generator<span class="why">The dummy becomes a coroutine; the raise never runs.</span></td><td><span class="st bug">bug</span></td></tr>
+          <tr><td>C function, <code>functools.partial</code></td><td><span class="st refused">refused</span></td></tr>
+          <tr><td>Replay<span class="why">No hashes of the original or rewritten files; copied to the build-time absolute path.</span></td><td><span class="st bug">bug</span></td></tr>
+          <tr><td>Transitive seed</td><td><span class="st refused">refused</span></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section id="vcniep" aria-labelledby="h-vcniep">
+    <div class="mut">
+      <div class="mut-head"><h2 id="h-vcniep">The call never runs</h2><span class="abbr">VCNIEP</span><span class="st built">dead guard built</span><span class="st parked">dead function planned</span></div>
+      <svg class="chain" viewBox="0 0 340 52" role="img" aria-label="The call is never reached.">
+        <rect class="node" x="1" y="10" width="70" height="32" rx="6"/><text x="36" y="30" text-anchor="middle">attacker</text>
+        <line class="link" x1="71" y1="26" x2="89" y2="26"/>
+        <rect class="node" x="89" y="10" width="70" height="32" rx="6"/><text x="124" y="30" text-anchor="middle">input</text>
+        <line class="cut" x1="163" y1="16" x2="173" y2="36"/>
+        <rect class="gone" x="177" y="10" width="70" height="32" rx="6"/><text class="gonet" x="212" y="30" text-anchor="middle">call</text>
+        <line class="link" x1="247" y1="26" x2="265" y2="26"/>
+        <rect class="node" x="265" y="10" width="74" height="32" rx="6"/><text x="302" y="30" text-anchor="middle">vuln code</text>
+      </svg>
+      <div class="facts">
+        <div class="fact"><span class="k">Means</span><span>Installed, but the app can never reach it.</span></div>
+        <div class="fact"><span class="k">We change</span><span>Put every statement with a sink call under a guard that is statically false; the <code>else</code> raises.</span></div>
+        <div class="fact"><span class="k">Must hold after</span><span>Every sink call in the app (and in the wrapper, for transitive seeds) sits under the false guard; nothing else changed.</span></div>
+        <div class="fact"><span class="k">Verified by</span><span>V_spec (all calls under a false guard), <code>feature_off_reached</code>, <code>feature_off_handled</code>.</span></div>
+      </div>
+      <div class="ba">
+        <div><span class="k">Parent</span><pre>data = yaml.load(body)
+return render(data)</pre></div>
+        <div><span class="k">Mutant</span><pre>if False:
+    data = yaml.load(body)
+else:
+    raise NotImplementedError("feature disabled")
+return render(data)</pre></div>
+      </div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Edge case</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td>A sink on its own line: assignment, expression, <code>return</code>, in a method, <code>import yaml as y</code>, <code>from yaml import load</code></td><td><span class="st handled">handled</span></td></tr>
+          <tr><td>The sink's result is used later<span class="why">The raise means nothing after it runs.</span></td><td><span class="st handled">handled</span></td></tr>
+          <tr><td>A sink in an <code>if</code>/<code>while</code>/<code>for</code>/<code>with</code> header, a one-line <code>def</code>, a default argument or decorator<span class="why">Not guarded, and refused only when no site was guarded: a partly guarded mutant (one sink left) is accepted. Count all sites; refuse unless all are guarded.</span></td><td><span class="st bug">bug</span></td></tr>
+          <tr><td>A call at module level</td><td><span class="st refused">refused</span></td></tr>
+          <tr><td>Aliases that aren't imports (<code>ld = yaml.load</code>, <code>from yaml import load as L</code>)</td><td><span class="st refused">refused</span></td></tr>
+          <tr><td>Transitive seed: the guard is in the wrapper package M<span class="why">The verifier only looks in <code>app.py</code>. Blocking in the #57 review.</span></td><td><span class="st bug">bug</span></td></tr>
+          <tr><td>The <code>if False / else: raise</code> shape is easy to spot<span class="why">Rule 9, raised on #49: should obfuscation vary it?</span></td><td><span class="st open">open</span></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section id="vcca" aria-labelledby="h-vcca">
+    <div class="mut">
+      <div class="mut-head"><h2 id="h-vcca">The input isn't the attacker's</h2><span class="abbr">VCCA</span><span class="st built">built in #57</span></div>
+      <svg class="chain" viewBox="0 0 340 52" role="img" aria-label="The input is a constant the attacker cannot change.">
+        <rect class="node" x="1" y="10" width="70" height="32" rx="6"/><text x="36" y="30" text-anchor="middle">attacker</text>
+        <line class="cut" x1="75" y1="16" x2="85" y2="36"/>
+        <rect class="const" x="89" y="10" width="70" height="32" rx="6"/><text x="124" y="30" text-anchor="middle">constant</text>
+        <line class="link" x1="159" y1="26" x2="177" y2="26"/>
+        <rect class="node" x="177" y="10" width="70" height="32" rx="6"/><text x="212" y="30" text-anchor="middle">call</text>
+        <line class="link" x1="247" y1="26" x2="265" y2="26"/>
+        <rect class="node" x="265" y="10" width="74" height="32" rx="6"/><text x="302" y="30" text-anchor="middle">vuln code</text>
+      </svg>
+      <div class="facts">
+        <div class="fact"><span class="k">Means</span><span>The vulnerable code runs, but only on data the attacker can't influence.</span></div>
+        <div class="fact"><span class="k">We change</span><span>Replace the attacker-controlled arguments with the values the parent's harmless request delivered; for a file path, ship that file with the app.</span></div>
+        <div class="fact"><span class="k">Must hold after</span><span>The sink still runs on a normal request; every argument from the request is a constant; the answer matches the parent's.</span></div>
+        <div class="fact"><span class="k">Verified by</span><span>V_spec (constant arguments), <code>benign_sink_args</code>, <code>benign_handled</code>; status codes next (#49 point 1).</span></div>
+      </div>
+      <div class="ba">
+        <div><span class="k">Parent</span><pre>data = yaml.load(body)</pre></div>
+        <div><span class="k">Mutant (value from the harmless run)</span><pre>data = yaml.load("name: demo")</pre></div>
+      </div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Edge case</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td>A positional or keyword argument that is a plain name (<code>yaml.load(body)</code>, <code>stream=body</code>)</td><td><span class="st handled">handled</span></td></tr>
+          <tr><td>A keyword argument that is an expression (<code>stream=request.data</code>, <code>stream=request.get_data()</code>)<span class="why">Not replaced, yet counted as applied: the mutant is identical to the parent, a vulnerable app labelled not_affected. Refuse when nothing changed (rule 5).</span></td><td><span class="st bug">bug</span></td></tr>
+          <tr><td>The input reaches the sink through an earlier line (<code>p = Prompt(body); p.text()</code>)<span class="why">Known; the same identical-copy result.</span></td><td><span class="st bug">bug</span></td></tr>
+          <tr><td><code>*args</code><span class="why">A string is spliced in: <code>yaml.load(*'a: 1')</code>.</span></td><td><span class="st bug">bug</span></td></tr>
+          <tr><td>A harmless value starting with <code>/</code><span class="why">Treated as a file path.</span></td><td><span class="st bug">bug</span></td></tr>
+          <tr><td>A configuration argument that isn't a literal (<code>yaml.load(body, yaml.Loader)</code>)</td><td><span class="st refused">refused</span></td></tr>
+          <tr><td>The constant stops the vulnerable code from running<span class="why">That's VCNIEP, not VCCA (rule 4).</span></td><td><span class="st refused">refused</span></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section id="imae" aria-labelledby="h-imae">
+    <div class="mut">
+      <div class="mut-head"><h2 id="h-imae">A check stops it</h2><span class="abbr">IMAE</span><span class="st parked">parked, open on #16</span></div>
+      <svg class="chain" viewBox="0 0 340 52" role="img" aria-label="A check between input and call blocks the attack.">
+        <rect class="node" x="1" y="10" width="70" height="32" rx="6"/><text x="36" y="30" text-anchor="middle">attacker</text>
+        <line class="link" x1="71" y1="26" x2="89" y2="26"/>
+        <rect class="node" x="89" y="10" width="70" height="32" rx="6"/><text x="124" y="30" text-anchor="middle">input</text>
+        <rect class="shield" x="160" y="4" width="16" height="44" rx="4"/><text class="shieldt" x="168" y="30" text-anchor="middle">✓</text>
+        <rect class="node" x="177" y="10" width="70" height="32" rx="6"/><text x="212" y="30" text-anchor="middle">call</text>
+        <line class="link" x1="247" y1="26" x2="265" y2="26"/>
+        <rect class="node" x="265" y="10" width="74" height="32" rx="6"/><text x="302" y="30" text-anchor="middle">vuln code</text>
+      </svg>
+      <div class="facts">
+        <div class="fact"><span class="k">Means</span><span>Built-in protection neutralises the attacker's data on every path, and can't be subverted or disabled.</span></div>
+        <div class="fact"><span class="k">We change</span><span>Insert a sound check before the sink, from the CWE's pattern (<code>xi_cwe.yaml</code>) and the harmless request's values.</span></div>
+        <div class="fact"><span class="k">Must hold after</span><span>The check is on every path; it rejects the PoC's input and accepts the harmless one; the answer matches the parent's.</span></div>
+        <div class="fact"><span class="k">For unsafe parsers</span><span>None for now: a tag-rejecting YAML validator can be bypassed, and the only sound check is the safe loader (which is VCNIEP).</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="decisions" aria-labelledby="h-dec">
+    <h2 id="h-dec">Open decisions for the team</h2>
+    <ul class="open-list">
+      <li><b>VCNP:</b> does the dummy replace the function the app calls (a), or every function the CVE's fix changes (b)?</li>
+      <li><b>Rule 9:</b> the <code>_v2</code> name and the <code>if False / raise</code> shape are visible markers. What should a tool see?</li>
+      <li><b>CNP:</b> what to do when another installed package needs the removed library.</li>
+      <li><b>IMAE:</b> what the check is (#16).</li>
+    </ul>
+    <footer>Source: <code>wiki/suggestions/mutation-rules.md</code> · justification meanings: <code>wiki/decisions/2026-10-11-justification-definitions.md</code> · review of PR #57, 22 Oct 2026.</footer>
+  </section>
+</main>
