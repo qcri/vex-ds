@@ -206,8 +206,6 @@ parts = fq.split(".")
 head, last = (parts[-2], parts[-1]) if len(parts) > 1 else (None, parts[-1])
 owner = mod if head is None or head == module.rsplit(".", 1)[-1] else getattr(mod, head)
 obj = inspect.unwrap(getattr(owner, last))
-if getattr(obj, "__name__", last) != last:
-    sys.exit(f"{fq} is bound by assignment to {obj.__qualname__}: the rename would miss it")
 print(json.dumps({"site": sysconfig.get_paths()["purelib"], "file": inspect.getsourcefile(obj),
                   "qualname": obj.__qualname__, "is_class": inspect.isclass(obj)}))
 """

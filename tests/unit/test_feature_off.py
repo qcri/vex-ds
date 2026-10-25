@@ -294,3 +294,37 @@ def test_runner_records_a_crash_in_a_thread_the_app_started(tmp_path):
         "        if self.path == '/elsewhere':\n")
     trace = _serve(tmp_path, app, ["/thread"])
     assert [o["type"] for o in trace["unhandled_origins"]] == ["ZeroDivisionError"]
+
+
+def test_a_harmless_request_need_not_reach_deeper_vcnp_dummies():
+    """VCNP on the fix's functions (option (b) of #62): when no dummy is fq_call's
+    own def (`feature_off_doorless`), a harmless request that does not reach them
+    passes if nothing failed, like the parent's; an error still fails, and so does
+    the same unreached run without the flag (the dead guard, CNP, VCNP on fq_call)."""
+    doorless = {**_trace(reached=False), "feature_off_doorless": True}
+    assert _handled(doorless).triggered
+    assert _handled(doorless, is_http=False, exit_code=0).triggered
+    assert not _handled(doorless, is_http=False, exit_code=1).triggered
+    assert not _handled({**doorless, **_trace(reached=False, origins=[_origin(line=40, type_="KeyError")]),
+                         "feature_off_doorless": True}).triggered
+    assert not _handled(_trace(reached=False)).triggered
+    assert _handled({**_trace(), "feature_off_doorless": True}).triggered     # reaching them is fine too
+
+
+def test_the_runner_marks_doorless_vcnp_dummies(monkeypatch):
+    import ast
+    import json
+    import os
+    from vexds.verify.dyn import _COVERAGE_RUNNER
+    tree = ast.parse(_COVERAGE_RUNNER)
+    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_feature_off_doorless")
+    ns = {"json": json, "os": os}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "runner", "exec"), ns)
+    for defs, want in (([{"file": "y.py", "function": "a", "door": False}], True),
+                       ([{"file": "y.py", "function": "a", "door": False},
+                         {"file": "y.py", "function": "b", "door": True}], False),
+                       ([], False)):
+        monkeypatch.setenv("VEXDS_FEATURE_OFF_DEFS", json.dumps(defs))
+        assert ns["_feature_off_doorless"]() is want
+    monkeypatch.delenv("VEXDS_FEATURE_OFF_DEFS")
+    assert ns["_feature_off_doorless"]() is False

@@ -22,6 +22,14 @@ cve:
     # yaml.safe_load(x) is not vulnerable.
     safe_alternatives:
       - yaml.safe_load
+    # VCNP's dummies (option (b) of #62): 5.4 changes no function body; it moves
+    # the `python/module`, `python/object` and `python/object/new` tags from
+    # FullConstructor to UnsafeConstructor, so these three are what the fix makes
+    # unreachable from full_load, load, load_all, full_load_all and FullLoader.
+    vulnerable_functions:
+      - yaml/constructor.py: FullConstructor.construct_python_object_new
+      - yaml/constructor.py: FullConstructor.construct_python_object
+      - yaml/constructor.py: FullConstructor.construct_python_module
 synth:
   expected_entrypoint: "python app.py"
   expected_port: 8200

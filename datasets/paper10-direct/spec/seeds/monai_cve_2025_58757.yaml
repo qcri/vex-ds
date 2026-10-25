@@ -35,6 +35,9 @@ cve:
     fq_call: "utils.pickle_operations"
     safe_alternatives:
       - json.load
+    # VCNP's dummy (option (b) of #62): the function 1.5.1 deletes, fq_call's own def.
+    vulnerable_functions:
+      - monai/data/utils.py: pickle_operations
 synth:
   expected_entrypoint: "python app.py"
   expected_port: 8231

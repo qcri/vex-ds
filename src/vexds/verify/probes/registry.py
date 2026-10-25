@@ -120,7 +120,7 @@ JUSTIFICATION_BENIGN_ROLES: dict[str, dict[str, str]] = {
           HANDLED_PROBE: ROLE_SUPPORTING},
     # The dead guard (VCNIEP): the same feature-off rule.
     VCNIEP: {FEATURE_OFF_HANDLED_PROBE: ROLE_LIVENESS, HANDLED_PROBE: ROLE_SUPPORTING},
-    # VCNP (wiki/concepts/mutation-vcnp.md): the renamed dummy raises the same
+    # VCNP (wiki/concepts/mutation-vcnp.md): the dummies raise the same
     # feature-off error, decided the same way.
     VCNP: {FEATURE_OFF_HANDLED_PROBE: ROLE_LIVENESS, HANDLED_PROBE: ROLE_SUPPORTING},
 }

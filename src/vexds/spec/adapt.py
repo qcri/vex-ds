@@ -104,6 +104,7 @@ def to_seed(b: SeedBundle) -> Seed:
                 module=s.sink.module, symbol=s.sink.fq_call.split(".", 1)[1],
                 fq_call=s.sink.fq_call, safe_alternatives=s.sink.safe_alternatives,
                 safe_alternatives_note=s.sink.safe_alternatives_note,
+                vulnerable_functions=s.sink.vulnerable_functions,
                 reach_via=b.synth.reach_via, transitive=b.synth.transitive)),
         synth=SynthSpec(
             expected_entrypoint=launch.entrypoint,

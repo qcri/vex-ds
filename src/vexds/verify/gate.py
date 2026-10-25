@@ -213,10 +213,10 @@ def verify(
     when the proposed label is not_affected; it is ignored when
     `expect_affected=True`.
 
-    `vcnp` is a VCNP mutant's record (`verify.vcnp.VCNP_KEYS`: the renamed def in
-    the installed library). V_spec then checks the library first, then the app
+    `vcnp` is a VCNP mutant's record (`verify.vcnp.VCNP_KEYS`: the dummies in the
+    installed library). V_spec then checks the library first, then the app
     (`verify.vcnp.check_installed`), and V_dyn's runner finds the feature-off
-    raise in the library function it names.
+    raises in the library functions it names.
 
     On the docker backend the three oracles run *inside* a per-CVE container
     (see `_verify_docker`); on the default host backend they run in-process /
@@ -271,29 +271,20 @@ def verify(
     vcnp_check = (vcnp is not None and not expect_affected
                   and justification == VexJustification.vulnerable_code_not_present)
     if vcnp_check:
+        # The app is the parent's and still calls fq_call, so the app-side absence
+        # check does not apply; the library check (which also counts the app's
+        # calls) is V_spec.
         from vexds.verify.vcnp import check_installed
         site = _sandbox_site_packages(sandbox)
         lib_ok, lib_detail = (check_installed(vcnp, source, site) if site is not None
                               else (False, "library: no site-packages in this sandbox"))
-        if vcnp.get("old") == vcnp.get("new"):
-            # The in-place dummy (no rename, 2026-10-22): the app is the parent's and
-            # still calls fq_call, so the app-side absence check does not apply; the
-            # library check (which also counts the app's calls) is V_spec.
-            spec_res = VSpecResult(ok=lib_ok, location_calls_found=spec_res.location_calls_found,
-                                   detail=lib_detail)
-        else:
-            spec_res = VSpecResult(ok=lib_ok and spec_res.ok,
-                                   location_calls_found=spec_res.location_calls_found,
-                                   detail=f"{lib_detail}; {spec_res.detail}")
-    # An in-place VCNP mutant's app is its parent's: any analyzer of the app, a
-    # reachability one too, still finds the call, so the alert is expected (the
-    # change is in the library, which V_stat does not read).
-    in_place_vcnp = vcnp_check and vcnp.get("old") == vcnp.get("new")
+        spec_res = VSpecResult(ok=lib_ok, location_calls_found=spec_res.location_calls_found,
+                               detail=lib_detail)
     stat_res = v_stat(
         src_path,
         seed.verification.v_stat,
-        expect_alert=expect_affected or in_place_vcnp,
-        justification=justification if not expect_affected and not in_place_vcnp else None,
+        expect_alert=expect_affected or vcnp_check,
+        justification=justification if not expect_affected and not vcnp_check else None,
         fq_call=seed.cve.location.fq_call,
         source_root=stat_source_root,
         module=seed.cve.location.module,
@@ -303,8 +294,7 @@ def verify(
         sandbox, seed, expect_reached=expect_affected, baseline=baseline,
         parent_output=parent_output,
         justification=justification.value if justification and not expect_affected else None,
-        feature_off_defs=([{"file": vcnp["file"], "function": vcnp["dummy"]}]
-                          if vcnp_check else None))
+        feature_off_defs=(list(vcnp["dummies"]) if vcnp_check else None))
     return VerdictBreakdown(
         v_spec=spec_res, v_stat=stat_res, v_dyn=dyn_res,
         v_stat_required=(seed.verification.v_stat.mode == "hard"),

@@ -258,8 +258,8 @@ def build_harness_spec(
         # parent's answer a mutant's is compared with.
         "baseline": baseline,
         "parent_output": parent_output,
-        # A VCNP mutant's record (verify.vcnp.VCNP_KEYS): where the renamed dummy
-        # is in the installed library. Only present for VCNP.
+        # A VCNP mutant's record (verify.vcnp.VCNP_KEYS): where the dummies are
+        # in the installed library. Only present for VCNP.
         **({"vcnp": vcnp} if vcnp else {}),
     }
 

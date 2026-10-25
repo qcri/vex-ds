@@ -1497,15 +1497,16 @@ def _ctx_for(seed: Seed, manifest: str | None = None,
 
 def _apply_dummy_function(source: str, location: VulnLocation,
                           ctx: "MutationContext | None" = None) -> tuple[str, int]:
-    """VCNP, `dummy_function` (wiki/concepts/mutation-vcnp.md): fq_call's def in
-    the installed library (`ctx.installed`) keeps its name and its body becomes
-    the feature-off raise; the app is the parent's, unchanged, and reaches the
-    dummy through its own calls (Jawed, 2026-10-22: no rename; it replaced the
-    renamed dummy of 2026-10-21). The rewritten library file and the VCNP record
-    go to `ctx.library_files` / `ctx.vcnp`; the caller builds the mutant's image
-    from them (`sandbox.docker.ensure_patched_image`). Returns the app's calls to
+    """VCNP, `dummy_function` (wiki/concepts/mutation-vcnp.md): in the installed
+    library (`ctx.installed`), each vulnerable function keeps its name and its
+    body becomes the feature-off raise: the seed's `vulnerable_functions` (the
+    functions the CVE's fix changes or makes unreachable; Jawed, 2026-10-25,
+    option (b) of #62), else fq_call's own def. The app is the parent's,
+    unchanged. The rewritten library files and the VCNP record go to
+    `ctx.library_files` / `ctx.vcnp`; the caller builds the mutant's image from
+    them (`sandbox.docker.ensure_patched_image`). Returns the app's calls to
     fq_call as the count; none refuses the mutation."""
-    from vexds.build.vcnp_dummy import RenameTarget, dummy_in_place, in_place_record
+    from vexds.build.vcnp_dummy import dummy_in_place, dummy_targets, vcnp_record
     from vexds.verify.spec import _all_location_calls
     installed = (ctx.installed if ctx is not None else None) or {}
     if not installed.get("def") or not installed.get("files"):
@@ -1515,10 +1516,10 @@ def _apply_dummy_function(source: str, location: VulnLocation,
     if not n:
         raise ValueError(f"vulnerable_code_not_present inapplicable: the app has no call to "
                          f"{location.fq_call!r}")
-    file, qualname, is_class = installed["def"]
-    target = RenameTarget(file, qualname, is_class=bool(is_class))
-    ctx.library_files = dummy_in_place(dict(installed["files"]), target)
-    ctx.vcnp = in_place_record(target, location.fq_call)
+    files = dict(installed["files"])
+    targets = dummy_targets(location.vulnerable_functions, tuple(installed["def"]), files)
+    ctx.library_files = dummy_in_place(files, targets)
+    ctx.vcnp = vcnp_record(targets, location.fq_call)
     return source, n
 
 

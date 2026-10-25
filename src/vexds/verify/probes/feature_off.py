@@ -10,7 +10,11 @@ for those mutants, recorded for every other program:
 - `feature_off_handled` (the harmless run): a feature-off raise line ran, and
   every unhandled error was raised AT such a line (its traceback's innermost
   frame), so an error from anywhere else, `NotImplementedError` or not, fails.
-  The app catching the error (an answer of any status) is fine.
+  The app catching the error (an answer of any status) is fine. A VCNP mutant
+  whose dummies all lie deeper than the call the app makes (the runner's
+  `feature_off_doorless`: pyyaml's `construct_python_object_new` behind
+  `yaml.full_load`) may also not reach them: the harmless request must then be
+  handled like the parent's, with no unhandled error at all (Jawed, 2026-10-25).
 
 The runner finds the raise lines itself, in the program it runs
 (`dyn._COVERAGE_RUNNER`, `_feature_off`), and records each unhandled error's
@@ -66,15 +70,19 @@ class FeatureOffHandledProbe(Probe):
         reached = list(trace.get("feature_off_reached") or [])
         origins = list(trace.get("unhandled_origins") or [])
         foreign = _foreign_errors(trace, list(found))
-        evidence = {"reached": reached, "foreign_errors": foreign, "errors": len(origins)}
+        # Deeper VCNP dummies the harmless request did not reach: nothing raised.
+        unreached_ok = bool(trace.get("feature_off_doorless")) and not reached
+        evidence = {"reached": reached, "foreign_errors": foreign, "errors": len(origins),
+                    **({"doorless": True} if trace.get("feature_off_doorless") else {})}
         if ctx.is_http:
             if not ctx.poc_connections:
                 return self.result(False, measured=False, reason="the input never reached the app",
                                    **evidence)
-            return self.result(bool(reached) and not foreign, transport="http", **evidence)
+            return self.result((bool(reached) or unreached_ok) and not foreign, transport="http",
+                               **evidence)
         if not ctx.app_started:
             return self.result(False, measured=False, reason="the app did not start", **evidence)
         code = ctx.server_exit_code
         exited_ok = code == 0 or (code is not None and bool(origins) and not foreign)
-        return self.result(bool(reached) and not foreign and exited_ok, exit_code=code,
-                           transport="cli", **evidence)
+        return self.result((bool(reached) or unreached_ok) and not foreign and exited_ok,
+                           exit_code=code, transport="cli", **evidence)

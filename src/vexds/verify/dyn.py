@@ -418,6 +418,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     "unhandled_origins": list(_origins),
                     "feature_off_found": off_found,
                     "feature_off_reached": off_reached,
+                    "feature_off_doorless": _feature_off_doorless(),
                     **({"sink_calls": list(_sink_calls)} if _SINK_QUALNAMES else {}),
                     **({"component_installed": _installed(_COMPONENT)} if _COMPONENT else {}),
                 }, fh)
@@ -459,7 +460,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 and c.args[0].value == "feature disabled")
 
     def _feature_off_library(defs):
-        # VCNP's renamed dummy (wiki/concepts/mutation-vcnp.md): each entry of
+        # VCNP's dummies (wiki/concepts/mutation-vcnp.md): each entry of
         # VEXDS_FEATURE_OFF_DEFS names a library file (path inside site-packages)
         # and the function whose whole body is the feature-off raise. Named, not
         # searched for: a body that only raises NotImplementedError is common in
@@ -519,6 +520,16 @@ _COVERAGE_RUNNER = textwrap.dedent(
         found = [f + ":" + str(n) for f, n in places]
         reached = [f + ":" + str(n) for f, n in places if n in executed.get(f, set())]
         return found, reached
+
+    def _feature_off_doorless():
+        # VCNP whose dummies all lie deeper than the call the app makes (none is
+        # fq_call's own def, e.g. pyyaml's FullConstructor.construct_python_object_new):
+        # a harmless request need not reach them (`feature_off_handled`).
+        try:
+            defs = json.loads(os.environ.get("VEXDS_FEATURE_OFF_DEFS") or "[]")
+        except Exception:
+            return False
+        return bool(defs) and not any(d.get("door") for d in defs)
 
     def _installed(name):
         try:

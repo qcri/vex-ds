@@ -1,9 +1,9 @@
-"""VCNP's renamed dummy (wiki/concepts/mutation-vcnp.md; Jawed, 2026-10-21): the
+"""VCNP's dummies (wiki/concepts/mutation-vcnp.md): each vulnerable function's
 body becomes the feature-off raise shared with the dead guard and CNP
-(wiki/decisions/2026-10-21-feature-off-expected-error.md); the library-first
-V_spec on the installed file; the runner finding the raise in the library; the
-probes' roles; the `dummy_function` form; the archive and replay records.
-(The rename itself is in test_vcnp_rename.py.)"""
+(wiki/decisions/2026-10-21-feature-off-expected-error.md), in place; the
+library-first V_spec on the installed files; the runner finding the raise in the
+library; the probes' roles; the `dummy_function` form, on fq_call or on the
+seed's `vulnerable_functions`; the archive and replay records."""
 
 from __future__ import annotations
 
@@ -127,8 +127,8 @@ def test_the_real_pyyaml_full_load_becomes_a_dummy():
 # ------------------------------------------------------------------ V_spec on the installed file
 
 def _record(**kw):
-    rec = {"file": "lib/proto.py", "old": "helper", "new": "helper_v2", "dummy": "helper_v2",
-           "fq_call": "proto.helper", "new_fq_call": "proto.helper_v2"}
+    rec = {"fq_call": "proto.helper",
+           "dummies": [{"file": "lib/proto.py", "function": "helper", "door": True}]}
     rec.update(kw)
     return rec
 
@@ -136,13 +136,23 @@ def _record(**kw):
 def test_check_installed_reads_the_library_under_site_packages(tmp_path):
     lib = tmp_path / "lib" / "proto.py"
     lib.parent.mkdir()
-    lib.write_text(apply_dummies(LIB, ["helper"]).replace("def helper(", "def helper_v2("))
-    app = "from lib import proto\nproto.helper_v2(1)\n"
+    lib.write_text(apply_dummies(LIB, ["helper", "Protocol.substitute"]))
+    app = "from lib import proto\nproto.helper(1)\n"
     ok, detail = check_installed(_record(), app, tmp_path)
     assert ok, detail
-    assert not check_installed(_record(file="lib/gone.py"), app, tmp_path)[0]
-    ok, detail = check_installed({k: v for k, v in _record().items() if k != "dummy"}, app, tmp_path)
-    assert not ok and "lacks dummy" in detail
+    two = _record(dummies=[{"file": "lib/proto.py", "function": "helper", "door": True},
+                           {"file": "lib/proto.py", "function": "Protocol.substitute"}])
+    ok, detail = check_installed(two, app, tmp_path)
+    assert ok and "are dummies" in detail, detail
+    assert not check_installed(_record(dummies=[{"file": "lib/gone.py", "function": "helper"}]),
+                               app, tmp_path)[0]
+    ok, detail = check_installed(_record(dummies=[{"file": "lib/proto.py", "function": "Protocol.run"}]),
+                                 app, tmp_path)
+    assert not ok and "not a dummy" in detail
+    ok, detail = check_installed(_record(), "import os\n", tmp_path)   # the app must still call it
+    assert not ok and "no call" in detail
+    ok, detail = check_installed({"fq_call": "proto.helper"}, app, tmp_path)
+    assert not ok and "lacks dummies" in detail
     assert set(_record()) == set(VCNP_KEYS)
 
 
@@ -200,28 +210,93 @@ def _installed_pyyaml(fq_call: str) -> dict:
             "files": {f"yaml/{p.relative_to(pkg)}": p.read_text() for p in pkg.rglob("*.py")}}
 
 
-def test_dummy_function_keeps_the_name_and_the_app():
+def test_dummy_function_keeps_the_name_and_the_app(tmp_path):
     """No rename (Jawed, 2026-10-22): fq_call keeps its name, its body becomes the
     feature-off raise, the app is the parent's; the library's own callers
-    (`full_load`) reach the dummy too."""
+    (`full_load`) reach the dummy too. A seed without `vulnerable_functions`
+    dummies fq_call's own def (the door)."""
     app = "import yaml\n\ndef handle(body):\n    return yaml.load(body, Loader=yaml.Loader)\n"
-    spec = MutationSpec(id="vcnp", description="", form="dummy_function",
-                        target_justification=VexJustification.vulnerable_code_not_present)
-    mut = apply_mutation(app, spec, SEED, installed=_installed_pyyaml("yaml.load"))
+    mut = apply_mutation(app, _VCNP_SPEC, SEED, installed=_installed_pyyaml("yaml.load"))
     assert mut.new_source == app
-    assert mut.vcnp == {"file": "yaml/__init__.py", "old": "load", "new": "load",
-                        "dummy": "load", "fq_call": "yaml.load", "new_fq_call": "yaml.load"}
+    assert mut.vcnp == {"fq_call": "yaml.load",
+                        "dummies": [{"file": "yaml/__init__.py", "function": "load", "door": True}]}
     assert set(mut.library_files) == {"yaml/__init__.py"}
     lib = mut.library_files["yaml/__init__.py"]
     assert is_dummy(find_function(ast.parse(lib), "load"))
     assert "return load(stream, FullLoader)" in lib           # full_load still calls it
-    from vexds.verify.vcnp import renamed_dummy_applied
-    ok, detail = renamed_dummy_applied(lib, app, old="load", new="load", dummy="load",
-                                       fq_call="yaml.load", new_fq_call="yaml.load")
+    (tmp_path / "yaml").mkdir()
+    (tmp_path / "yaml" / "__init__.py").write_text(lib)
+    ok, detail = check_installed(mut.vcnp, app, tmp_path)
     assert ok, detail
-    ok, detail = renamed_dummy_applied(lib, "import yaml\n", old="load", new="load", dummy="load",
-                                       fq_call="yaml.load", new_fq_call="yaml.load")
-    assert not ok and "no call" in detail
+
+
+#: CVE-2020-14343: PyYAML 5.4 moves these three tags off FullConstructor.
+PYYAML_FIX = [{"yaml/constructor.py": f"FullConstructor.{f}"}
+              for f in ("construct_python_object_new", "construct_python_object",
+                        "construct_python_module")]
+
+
+def _seed_with(functions) -> Seed:
+    data = SEED.model_dump(mode="json")
+    data["cve"]["location"]["vulnerable_functions"] = functions
+    return Seed.model_validate(data)
+
+
+def test_dummy_function_replaces_the_seeds_vulnerable_functions(tmp_path):
+    """Option (b) of #62 (Jawed, 2026-10-25): the dummies replace the functions the
+    fix changes, deeper than the call the app makes, so the bug is gone through
+    every door while a normal document still parses."""
+    import subprocess
+    import sys
+    app = "import yaml\n\ndef handle(body):\n    return yaml.load(body, Loader=yaml.FullLoader)\n"
+    installed = _installed_pyyaml("yaml.load")
+    mut = apply_mutation(app, _VCNP_SPEC, _seed_with(PYYAML_FIX), installed=installed)
+    assert mut.new_source == app
+    assert set(mut.library_files) == {"yaml/constructor.py"}
+    assert mut.vcnp["fq_call"] == "yaml.load"
+    assert [(d["function"], d["door"]) for d in mut.vcnp["dummies"]] == [
+        (f"FullConstructor.{f}", False) for f in
+        ("construct_python_object_new", "construct_python_object", "construct_python_module")]
+    pkg = tmp_path / "yaml"
+    for rel, text in {**installed["files"], **mut.library_files}.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    assert check_installed(mut.vcnp, app, tmp_path)[0]
+    probe = textwrap.dedent("""
+        import yaml
+        assert yaml.full_load("a: [1, 2]") == {"a": [1, 2]}
+        try:
+            yaml.unsafe_load("!!python/object/new:os.getcwd []")
+        except NotImplementedError as exc:
+            print("off", exc)
+    """)
+    run = subprocess.run([sys.executable, "-c", probe], cwd=tmp_path, capture_output=True,
+                         text=True, env={**os.environ, "PYTHONPATH": str(tmp_path)})
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == f"off {MESSAGE}"
+    assert pkg.is_dir()
+
+
+def test_dummy_function_refuses_a_vulnerable_function_not_in_the_library():
+    with pytest.raises(ValueError, match="not defined in yaml/constructor.py"):
+        apply_mutation("import yaml\nyaml.load(b)\n", _VCNP_SPEC,
+                       _seed_with([{"yaml/constructor.py": "FullConstructor.gone"}]),
+                       installed=_installed_pyyaml("yaml.load"))
+    with pytest.raises(ValueError, match="not among"):
+        apply_mutation("import yaml\nyaml.load(b)\n", _VCNP_SPEC,
+                       _seed_with([{"file": "yaml/nope.py", "function": "x"}]),
+                       installed=_installed_pyyaml("yaml.load"))
+
+
+def test_vulnerable_functions_take_both_spellings():
+    loc = _seed_with([{"yaml/constructor.py": "A.b"}, {"file": "yaml/x.py", "function": "c"}]).cve.location
+    assert [(f.file, f.function) for f in loc.vulnerable_functions] == [
+        ("yaml/constructor.py", "A.b"), ("yaml/x.py", "c")]
+    assert SEED.cve.location.vulnerable_functions == []
+
+
+_VCNP_SPEC = MutationSpec(id="vcnp", description="", form="dummy_function",
+                          target_justification=VexJustification.vulnerable_code_not_present)
 
 
 def test_dummy_function_refuses_an_app_without_the_call():

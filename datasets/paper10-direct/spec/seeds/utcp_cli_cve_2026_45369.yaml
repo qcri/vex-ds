@@ -41,6 +41,10 @@ cve:
     fq_call: "CliCommunicationProtocol.call_tool"
     safe_alternatives:
       - shlex.quote
+    # VCNP's dummy (option (b) of #62): the function 1.1.2 changes for this
+    # advisory (it also changes _prepare_environment, for GHSA-5v57-8rxj-3p2r).
+    vulnerable_functions:
+      - utcp_cli/cli_communication_protocol.py: CliCommunicationProtocol._substitute_utcp_args
 synth:
   expected_entrypoint: "python app.py"
   expected_port: 8221

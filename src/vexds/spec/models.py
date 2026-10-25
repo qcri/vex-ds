@@ -40,6 +40,22 @@ class VulnCategory(str, Enum):
     # Future: crypto_misuse, dos_unbounded, ...
 
 
+class LibraryFunction(BaseModel):
+    """A def in the installed library: its file inside site-packages and its
+    qualname there. Written `{file: ..., function: ...}` or, as proposed on #46,
+    `yaml/constructor.py: FullConstructor.construct_python_object_new`."""
+    file: str
+    function: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_key_form(cls, v):
+        if isinstance(v, dict) and len(v) == 1 and "file" not in v:
+            ((file, function),) = v.items()
+            return {"file": file, "function": function}
+        return v
+
+
 class VulnLocation(BaseModel):
     module: str
     symbol: str
@@ -75,6 +91,11 @@ class VulnLocation(BaseModel):
     # the transitive profile (see verify.VerdictBreakdown.admitted). Method-disjoint
     # from reach_via: V_stat stays CodeQL reachability, V_spec stays libcst+alias.
     transitive: bool = False
+    # The functions the CVE's fix changes or makes unreachable, in the installed
+    # library (written by hand from the fix, #46). VCNP's dummies replace them, so
+    # the bug is gone through every entry point (Jawed, 2026-10-25, option (b) of
+    # #62); empty = fq_call's own def (no upstream fix, or a flaw in a setting).
+    vulnerable_functions: list[LibraryFunction] = Field(default_factory=list)
 
     @field_validator("fq_call")
     @classmethod
