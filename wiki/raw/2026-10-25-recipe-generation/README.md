@@ -26,6 +26,10 @@ library (`--reach pickle.loads` for monai, detected on its C call). Run on the s
 | `utcp_cli.v5.recipe.json` | `df7a16b` | **verified, attempt 1**: `UTCP_ARG_query_UTCP_END`, the form `_substitute_utcp_args` expects |
 | `terminal_controller.v5.recipe.json` | `df7a16b` | **verified, attempt 1**: `execute_command(command=INPUT)`, Jawed's call form (v3 needed `echo {INPUT}`, which the old check forced) |
 
+Correction to the v3 row above: terminal-controller's attempts 1-2 did not drop the input. Both were
+rejected by the old "what it returned does not contain INPUT" test (a shell returns the command's
+output, not the command), as Jawed suspected on #56; that is why attempt 3 wrapped it in `echo {INPUT}`.
+
 All three of Jawed's hand-written recipes are now generated and verified on the first attempt. Limits:
 for terminal-controller the reach is the sink itself, so which path ran inside it is not checked (said so
 in `checked`); monai needs `--reach pickle.loads`, since its seed's reach is the sink.
