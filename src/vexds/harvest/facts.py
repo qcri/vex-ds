@@ -315,7 +315,7 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
     if recipe and found and purl and version:
         from . import judge as judge_mod
         from .recipe import make_recipe
-        rc = make_recipe(purl=purl, version=version, fq_call=top.name, reach_function=reach_fn,
+        rc = make_recipe(purl=purl, version=version, fq_call=fq_call, reach_function=reach_fn,
                          advisory=judge_mod.dedup_advisory(m.descriptions), use_cache=use_cache)
         if not rc["verified"]:
             gaps.append(f"no verified sink_recipe: {rc.get('error', 'unknown')}"[:300])

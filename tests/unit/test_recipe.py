@@ -39,6 +39,12 @@ class Proto:
         self.name = name
     async def call_tool(self, caller, tool, args, template):
         return load(args.get("cmd"))
+def ops(d, decode=False):
+    """monai's pickle_operations: the encode path pickles, the decode path unpickles."""
+    return {k: (pickle.loads(v) if decode else pickle.dumps(v)) for k, v in d.items()}
+def shell(cmd):
+    """terminal-controller: returns the command's output, not the command."""
+    return {"stdout": cmd.upper()[::-1], "code": 0}
 '''
 
 
@@ -60,19 +66,27 @@ def _check(fakelib, qual, rec, harmless, reach=""):
     return _run(fakelib, RC._CHECK, "demolib", qual, b(rec), b(harmless), reach, "demolib")
 
 
-@pytest.mark.parametrize("qual, rec, harmless, reach, passes", [
-    ("load", "import demolib\ndemolib.load(INPUT)", '"hello"', "", True),
-    ("aload", "import asyncio, demolib\nasyncio.run(demolib.aload(INPUT))", '"hi"', "", True),
+def _both(fakelib, qual, rec, one, two, reach=""):
+    """Both runs and the verdict on them, as make_recipe does."""
+    a, b = _check(fakelib, qual, rec, one, reach), _check(fakelib, qual, rec, two, reach)
+    return a, b, RC.verdict(a, b, (one, two))
+
+
+@pytest.mark.parametrize("qual, rec, one, two, reach, passes", [
+    ("load", "import demolib\ndemolib.load(INPUT)", '"hello"', '"world"', "", True),
+    ("aload", "import asyncio, demolib\nasyncio.run(demolib.aload(INPUT))", '"hi there"', '"bye now"', "", True),
     ("Proto.call_tool", "import asyncio, demolib\np = demolib.Proto('x')\n"
-     "asyncio.run(p.call_tool(None, 't', {'cmd': INPUT}, None))", '"ok"', "load", True),
+     "asyncio.run(p.call_tool(None, 't', {'cmd': INPUT}, None))", '"okay"', '"fine"', "load", True),
     # the call re-implemented instead of going through the library
-    ("load", "import pickle\npickle.loads(INPUT) if isinstance(INPUT, bytes) else INPUT", '"hello"', "", False),
-    ("strict", "import demolib\ndemolib.strict(INPUT.upper())", '{"k": 1}', "", False),   # error before
-    ("strict", "import demolib\ndemolib.strict(INPUT)", '{"k": 1}', "", True),             # error after
-    ("Proto.call_tool", "import demolib\np = demolib.Proto('x')", '"ok"', "load", False),   # never called
+    ("load", "import pickle\npickle.loads(INPUT) if isinstance(INPUT, bytes) else INPUT",
+     '"hello"', '"world"', "", False),
+    ("strict", "import demolib\ndemolib.strict(INPUT.upper())", '{"key": 1}', '{"other": 2}', "", False),
+    # #56 review, 5: an error after entering fails too
+    ("strict", "import demolib\ndemolib.strict(INPUT)", '{"key": 1}', '{"other": 2}', "", False),
+    ("Proto.call_tool", "import demolib\np = demolib.Proto('x')", '"okay"', '"fine"', "load", False),
 ])
-def test_the_check_passes_only_when_the_library_function_runs(fakelib, qual, rec, harmless, reach, passes):
-    assert (RC.verdict(_check(fakelib, qual, rec, harmless, reach)) is None) is passes
+def test_the_check_passes_only_when_the_library_function_runs(fakelib, qual, rec, one, two, reach, passes):
+    assert (_both(fakelib, qual, rec, one, two, reach)[2] is None) is passes
 
 
 @pytest.mark.parametrize("template, passes", [
@@ -81,16 +95,46 @@ def test_the_check_passes_only_when_the_library_function_runs(fakelib, qual, rec
 ])
 def test_the_check_follows_the_input_not_only_the_call(fakelib, template, passes):
     rec = f"import demolib\ndemolib.run_cmd({template!r}, {{'message': INPUT}})"
-    chk = _check(fakelib, "run_cmd", rec, '"hello world"', "substitute")
-    assert chk["sink_reached"] and chk["reach_reached"] and chk["input_reached"]
-    assert chk["input_returned"] is passes
-    assert (RC.verdict(chk) is None) is passes
+    a, b, why = _both(fakelib, "run_cmd", rec, '"hello world"', '"good night"', "substitute")
+    assert a["sink_reached"] and a["reach_reached"] and a["input_reached"]
+    assert (a["result"] != b["result"]) is passes
+    assert (why is None) is passes
     if not passes:
-        assert "dropped on the way" in RC.verdict(chk)
+        assert "same result for two different INPUTs" in why
+
+
+def test_a_recipe_that_crashes_after_entering_fails_with_its_traceback(fakelib):
+    """#56 review, 5: the 20 Oct monai input was a truncated pickle; it raised and still passed."""
+    a, _, why = _both(fakelib, "load", "import demolib\ndemolib.load(INPUT)",
+                      "b'\\x80\\x04\\x95hello'", "b'\\x80\\x04\\x95world'")
+    assert a["sink_reached"] and a["error"]
+    assert "raised an error" in why and "Traceback" in why
+
+
+@pytest.mark.parametrize("qual, rec, one, two", [
+    # #56 review, 6: a decoder returns the decoded value, not its bytes
+    ("ops", "import demolib\ndemolib.ops({'t': INPUT}, decode=True)",
+     repr(__import__("pickle").dumps("hello")), repr(__import__("pickle").dumps("world"))),
+    # a shell returns the output, not the command
+    ("shell", "import demolib\ndemolib.shell(INPUT)", '"echo hello"', '"echo world"'),
+])
+def test_sinks_that_transform_their_input_pass(fakelib, qual, rec, one, two):
+    assert _both(fakelib, qual, rec, one, two)[2] is None
+
+
+def test_a_reach_outside_the_library_tells_which_path_ran(fakelib):
+    """#56 review, 1: monai's reach is the sink itself; `pickle.loads` (C) shows the decode path ran."""
+    dec = "import demolib\ndemolib.ops({'t': INPUT}, decode=True)"
+    enc = "import demolib\ndemolib.ops({'t': INPUT})"
+    one, two = repr(__import__("pickle").dumps("hello")), repr(__import__("pickle").dumps("world"))
+    assert _both(fakelib, "ops", dec, one, two, "pickle.loads")[2] is None
+    a, _, why = _both(fakelib, "ops", enc, '"hello"', '"world"', "pickle.loads")
+    assert not a["reach_reached"] and "reach function never ran" in why
+    assert _both(fakelib, "ops", enc, '"hello"', '"world"', "ops")[2] is None    # the old reach could not tell
 
 
 def test_bytes_input_is_followed_too(fakelib):
-    chk = _check(fakelib, "load", "import demolib\ndemolib.load(INPUT)", "b'hello bytes'")
+    chk = _check(fakelib, "load", "import demolib\ndemolib.load(INPUT)", repr(__import__("pickle").dumps("hello bytes")))
     assert chk["input_reached"] is True and RC.verdict(chk) is None
 
 
@@ -119,11 +163,24 @@ def test_the_source_probe_reads_the_signature_and_the_class(fakelib):
     assert _run(fakelib, RC._SOURCE, "demolib", "nope", "6000", "2500") == {"ok": False, "why": "name not found"}
 
 
+TWO = {"harmless_input": '"hello"', "harmless_input_2": '"world"'}
+
+
 @pytest.mark.parametrize("out, why", [
     ({}, "no recipe"),
-    ({"recipe": "x = 1", "harmless_input": '"a"'}, "does not use INPUT"),
-    ({"recipe": "f(INPUT", "harmless_input": '"a"'}, "not valid Python"),
-    ({"recipe": "f(INPUT)", "harmless_input": "open('/etc/passwd')"}, "not a Python literal"),
+    ({"recipe": "x = 1", **TWO}, "does not use INPUT"),
+    # #56 review, 2: INPUT only in a comment or a string is not a use
+    ({"recipe": "f(1)  # INPUT goes here", **TWO}, "does not use INPUT"),
+    ({"recipe": "f('INPUT')", **TWO}, "does not use INPUT"),
+    ({"recipe": "INPUT = 1\nf(INPUT)", **TWO}, "assigns INPUT"),
+    ({"recipe": "f(INPUT", **TWO}, "not valid Python"),
+    ({"recipe": "f(INPUT)", "harmless_input": "open('/etc/passwd')", "harmless_input_2": '"x"'},
+     "not a Python literal"),
+    ({"recipe": "f(INPUT)", "harmless_input": '"hello"'}, "two different harmless values"),
+    # nothing the check could follow
+    ({"recipe": "f(INPUT)", "harmless_input": "42", "harmless_input_2": "43"}, "no text of at least 3"),
+    ({"recipe": "f(INPUT)", "harmless_input": "'ab'", "harmless_input_2": "'cd'"}, "no text of at least 3"),
+    ({"recipe": "f(INPUT)", "harmless_input": '"hello"', "harmless_input_2": "'hello'"}, "are the same"),
 ])
 def test_an_answer_that_cannot_run_is_refused_before_the_container(out, why):
     assert why in RC.problem(out)
@@ -152,9 +209,9 @@ def sandbox_here(fakelib, monkeypatch, tmp_path):
 
 
 GOOD = {"recipe": "import asyncio, demolib\np = demolib.Proto('x')\n"
-                  "asyncio.run(p.call_tool(None, 't', {'cmd': INPUT}, None))", "harmless_input": '"ok"'}
+                  "asyncio.run(p.call_tool(None, 't', {'cmd': INPUT}, None))", "harmless_inputs": ["okay", "fine"]}
 WRONG = {"recipe": "import asyncio, demolib\nasyncio.run(demolib.Proto('x').call_tool(INPUT))",
-         "harmless_input": '"ok"'}
+         "harmless_inputs": ["okay", "fine"]}
 
 
 def test_a_recipe_that_reaches_the_sink_is_verified(sandbox_here, monkeypatch):
@@ -164,7 +221,8 @@ def test_a_recipe_that_reaches_the_sink_is_verified(sandbox_here, monkeypatch):
     assert rc["verified"] and rc["recipe"] == GOOD["recipe"] and len(rc["attempts"]) == 1
     assert "async" in model.prompts[0] and "self.name = name" in model.prompts[0]   # signature and class shown
     assert "Import it as: from demolib import Proto" in model.prompts[0] and "from json import" in model.prompts[0]
-    assert "entered demolib.Proto.call_tool and load" in rc["checked"]
+    assert "entered demolib.Proto.call_tool and load" in rc["checked"] and "the two results differ" in rc["checked"]
+    assert rc["harmless_input"] == "'okay'" and rc["harmless_input_2"] == "'fine'" and rc["prompt_version"] == 5
 
 
 def test_a_failed_run_goes_back_to_the_model(sandbox_here, monkeypatch):
@@ -182,6 +240,27 @@ def test_no_recipe_is_kept_when_every_attempt_fails(sandbox_here, monkeypatch):
     assert "not verified after 3 attempts" in rc["error"]
 
 
+def test_a_run_that_does_not_finish_goes_back_to_the_model(sandbox_here, monkeypatch):
+    """#56 review, should-fix 5: a timeout or a crashed check is a failed attempt, not the end."""
+    model = _Model(GOOD, GOOD)
+    monkeypatch.setattr(judge, "_client", lambda: (model, "m-recipe"))
+    real, calls = R._probe, []
+    def flaky(*a, **kw):
+        calls.append(a[2])
+        if a[2] == "recipe_check" and calls.count("recipe_check") == 1:
+            raise RuntimeError("probe timed out after 120 s")
+        return real(*a, **kw)
+    monkeypatch.setattr(R, "_probe", flaky)
+    rc = RC.make_recipe(purl="pkg:pypi/demolib", version="1.0", fq_call="Proto.call_tool", reach_function="load")
+    assert rc["verified"] and "did not finish" in rc["attempts"][0]["error"]
+
+
+def test_negative_retries_still_make_one_attempt(sandbox_here, monkeypatch):
+    monkeypatch.setattr(judge, "_client", lambda: (_Model(WRONG), "m-recipe"))
+    rc = RC.make_recipe(purl="pkg:pypi/demolib", version="1.0", fq_call="Proto.call_tool", retries=-1)
+    assert not rc["verified"] and len(rc["attempts"]) == 1
+
+
 def test_no_llm_backend_is_an_error_not_a_crash(sandbox_here, monkeypatch):
     def none():
         raise judge.JudgeUnavailable("no key")
@@ -191,7 +270,7 @@ def test_no_llm_backend_is_an_error_not_a_crash(sandbox_here, monkeypatch):
 
 
 VERIFIED = {"recipe": GOOD["recipe"], "harmless_input": '"ok"', "verified": True, "model": "m-recipe",
-            "prompt_sha": "abc123", "prompt_id": "recipe", "version": 1, "same_model_as_synth": False,
+            "prompt_sha": "abc123", "prompt_id": "recipe", "prompt_version": 1, "same_model_as_synth": False,
             "checked": "ran in the sandbox on demolib==1.1.0 with INPUT=\"ok\"; entered demolib.Proto.call_tool"}
 
 
@@ -235,20 +314,28 @@ def test_the_recipe_command_reads_the_sink_from_both_seed_formats(tmp_path):
                                                   "sink": {"fq_call": "Proto.call_tool"}, "advisory": {"id": CVE}}))
     (v2 / "verification.yaml").write_text(yaml.safe_dump({"v_dyn": {"library_reach_function": "load"}}))
     assert _seed_sink(v2)["reach_function"] == "load" and _seed_sink(v2)["version"] == "1.0"
+    (tmp_path / "bad.yaml").write_text(yaml.safe_dump({"library": {"purl": "pkg:pypi/demolib"}}))
+    with pytest.raises(ValueError, match="no 'version' field"):         # not a raw KeyError traceback
+        _seed_sink(tmp_path / "bad.yaml")
 
 
 @pytest.mark.parametrize("raw, value", [
     # the live utcp-cli reply (2026-10-20): a code block first, whose braces are not the object
-    ('```python\nt = ["echo {message}"]\n```\n{"recipe": "f(INPUT)", "harmless_input": "hello world"}', "hello world"),
-    ('```json\n{"recipe": "f(INPUT)", "harmless_input": {"k": 1}}\n```', {"k": 1}),
-    ('{"recipe": "f(INPUT)", "harmless_input": "b\'\\\\x80abc\'"}', b"\x80abc"),   # bytes as a Python literal
-    ('{"recipe": "f(INPUT)", "harmless_input": 42}', 42),
+    ('```python\nt = ["echo {message}"]\n```\n{"recipe": "f(INPUT)", "harmless_inputs": ["hello world", "bye"]}',
+     "hello world"),
+    ('```json\n{"recipe": "f(INPUT)", "harmless_inputs": [{"key": 1}, {"other": 2}]}\n```', {"key": 1}),
+    ('{"recipe": "f(INPUT)", "harmless_inputs": ["b\'\\\\x80abc\'", "b\'xyz\'"]}', b"\x80abc"),   # bytes literal
 ])
 def test_the_answer_is_read_however_the_model_wraps_it(raw, value):
     import ast
     out = RC._parse(raw)
     assert out["recipe"] == "f(INPUT)" and ast.literal_eval(out["harmless_input"]) == value
-    assert RC.problem(out) is None
+    assert "harmless_input_2" in out and RC.problem(out) is None
+
+
+def test_an_answer_with_one_harmless_value_is_asked_for_two():
+    out = RC._parse('{"recipe": "f(INPUT)", "harmless_input": "hello"}')
+    assert "two different harmless values" in RC.problem(out)
 
 
 def test_an_answer_without_a_recipe_object_is_empty():

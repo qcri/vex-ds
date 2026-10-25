@@ -177,7 +177,7 @@ def build(h: Harvest) -> dict[str, dict]:
         synth["sink_recipe"] = rc["recipe"]
         synth["provenance"]["sink_recipe"] = {
             "by": "llm", "model": rc["model"], "prompt_sha": rc["prompt_sha"], "verified": True,
-            "source": f"prompt {rc['prompt_id']} v{rc['version']}; {rc['checked']}"
+            "source": f"prompt {rc['prompt_id']} v{rc['prompt_version']}; {rc['checked']}"
                       + ("; SAME model as SYNTH: schema v2 model separation not met"
                          if rc.get("same_model_as_synth") else "")}
     v_stat = {"engine": h.vstat_engine, "mode": h.vstat_mode}

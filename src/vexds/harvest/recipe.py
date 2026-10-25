@@ -10,15 +10,18 @@ recipe when a model wrote it and running it confirmed it; this module writes one
   1. `source` probe: the sink's signature and source code (and its class's
      `__init__`), read in the per-CVE image like the resolver's probes.
   2. The harvester's judge model writes the recipe: imports, setup, the call,
-     with `INPUT` where the attacker's data goes, plus one harmless value for
-     `INPUT`. No exploit payload.
+     with `INPUT` where the attacker's data goes, plus two different harmless
+     values for `INPUT`. No exploit payload.
   3. `check` probe: the recipe runs in the same locked-down container (no
-     network, read-only, non-root) with `INPUT` bound to the harmless value,
-     under a profiler. It passes when the sink's own code object was entered,
-     and the library's reach function too when the seed names one; an error
-     after that is allowed (a harmless input may be rejected later in the call),
-     an error before it is not. Matching the code object, not a name, means a
-     recipe that re-implements the call cannot pass.
+     network, read-only, non-root) once with each harmless value bound to
+     `INPUT`, under a profiler. It passes when, in both runs, the sink's own code
+     object was entered, the reach function too when the seed names one (a
+     function of the library by name, or `module.function` outside it, such as
+     `pickle.loads`), nothing raised, the input's text reached the reach
+     function's arguments, and the two runs returned different results (#56
+     review: a decoder or a shell returns something else than its input, so the
+     input itself is not looked for in the result). Matching the code object,
+     not a name, means a recipe that re-implements the call cannot pass.
   4. On failure the error goes back to the model, up to `retries` more times.
 
 Nothing is installed or imported on the host: both probes run in the container,
@@ -37,7 +40,8 @@ from . import resolve as R
 from .safealt import _clean, _fence
 from .sources import CACHE_DIR
 
-PROMPT_ID, PROMPT_VERSION = "recipe", 4   # 4: the reach function and direct callees shown
+PROMPT_ID, PROMPT_VERSION = "recipe", 5   # 4: the reach function and direct callees shown;
+                                          # 5: two harmless inputs, no error allowed
 SOURCE_CHARS = 6000          # the sink's source shown to the model
 INIT_CHARS = 2500            # its class's __init__
 CALLEE_CHARS = 6000          # one level deeper: the reach function and the library functions the
@@ -160,7 +164,7 @@ print(json.dumps(out))
 '''
 
 _CHECK = R._HELPERS + r'''
-import ast, base64, contextlib, io, os, threading, traceback
+import ast, base64, contextlib, hashlib, io, os, threading, traceback
 mod_name, qual = sys.argv[1], sys.argv[2]
 recipe = base64.b64decode(sys.argv[3]).decode()
 benign = base64.b64decode(sys.argv[4]).decode()
@@ -192,11 +196,22 @@ try:
     value = ast.literal_eval(benign)
 except BaseException as e:
     answer(sink_reached=False, reach_reached=False, error=f"the harmless INPUT is not a Python literal: {e}"[:300])
+# A reach outside the library is named with its module (`pickle.loads`, a C function of the stdlib:
+# monai's unpickle step, #56 review); one inside it by its bare name.
+reach_obj = reach_code = None
+if "." in reach_name:
+    m, _, a = reach_name.rpartition(".")
+    try:
+        reach_obj = getattr(importlib.import_module(m), a)
+    except BaseException as e:
+        answer(sink_reached=False, reach_reached=False, error=f"reach {reach_name} not importable: {e}"[:300])
+    reach_code = getattr(inspect.unwrap(reach_obj), "__code__", None)
 
 # Does the INPUT itself get there (#57 review: a recipe can enter the function while the input is
 # dropped on the way, e.g. a placeholder the library never substitutes)? Its text must appear in the
-# arguments of the reach function (else the sink), and in what that function returns, when it
-# returns something.
+# arguments of the reach function (else the sink), and what that function returns is fingerprinted:
+# the host runs the recipe with two different harmless inputs and wants two different results
+# (#56 review: a decoder or a shell returns something else than its input, not the input itself).
 def leaves(v, depth=0):
     """The str and bytes values inside v (containers, and the attributes of plain objects, a few
     levels deep)."""
@@ -226,26 +241,60 @@ def has_input(obj):
                 return True
             if isinstance(tok, bytes) and isinstance(x, str) and tok.decode("latin-1") in x:
                 return True
+            if isinstance(tok, str) and isinstance(x, bytes) and tok.encode() in x:
+                return True
     return False
-state = {"sink": False, "reach": not reach_name, "flow_in": False, "flow_out": None}
-def is_target(c):
-    if reach_name:
-        return c.co_name == reach_name and lib_dir and c.co_filename.startswith(lib_dir)
-    return c in codes
+def fingerprint(v):
+    """The text and numbers of a result, hashed; None when it holds none (None itself, an opaque
+    object). Set members are sorted: their order changes from one process to the next."""
+    parts = []
+    def walk(x, d):
+        if d > 6 or len(parts) > 400:
+            return
+        if x is None or isinstance(x, (str, bytes, int, float, bool)):
+            parts.append(repr(x))
+        elif isinstance(x, (bytearray, memoryview)):
+            parts.append(repr(bytes(x)))
+        elif isinstance(x, dict):
+            for k, w in list(x.items())[:200]:
+                walk(k, d + 1); walk(w, d + 1)
+        elif isinstance(x, (set, frozenset)):
+            parts.extend(sorted(repr(w) for w in list(x)[:200]))
+        elif isinstance(x, (list, tuple)):
+            for w in list(x)[:200]:
+                walk(w, d + 1)
+        elif isinstance(getattr(x, "__dict__", None), dict) and d < 4:
+            walk(vars(x), d + 1)
+    if v is not None:
+        walk(v, 0)
+    return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:16] if parts else None
+def is_reach(c):
+    if reach_code is not None:
+        return c is reach_code
+    return bool(reach_name) and reach_obj is None and c.co_name == reach_name \
+        and bool(lib_dir) and c.co_filename.startswith(lib_dir)
+# A Python-level reach is followed; a C one (no frame to read) leaves the sink as the target.
+py_reach = bool(reach_name) and (reach_obj is None or reach_code is not None)
+is_target = is_reach if py_reach else (lambda c: c in codes)
+state = {"sink": False, "reach": not reach_name, "flow_in": False, "result": None, "returned": False}
 def prof(frame, event, arg):
+    if event == "c_call":
+        if reach_obj is not None and arg is reach_obj:
+            state["reach"] = True
+        return
+    if event not in ("call", "return"):
+        return
     c = frame.f_code
     if event == "call":
         if c in codes:
             state["sink"] = True
-        if reach_name and c.co_name == reach_name and lib_dir and c.co_filename.startswith(lib_dir):
+        if is_reach(c):
             state["reach"] = True
         if tokens and is_target(c) and not state["flow_in"] and has_input(dict(frame.f_locals)):
             state["flow_in"] = True
-    elif event == "return" and tokens and is_target(c) and arg is not None:
-        if has_input(arg):
-            state["flow_out"] = True
-        elif state["flow_out"] is None:
-            state["flow_out"] = False
+    elif is_target(c):
+        # the last return of a target frame: a coroutine also "returns" at each await
+        state["result"], state["returned"] = arg, True
 
 err = tb = None
 out = io.StringIO()
@@ -259,7 +308,8 @@ except BaseException as e:
 finally:
     sys.setprofile(None); threading.setprofile(None)
 answer(sink_reached=state["sink"], reach_reached=state["reach"], input_tokens=len(tokens),
-       input_reached=state["flow_in"] if tokens else None, input_returned=state["flow_out"],
+       input_reached=state["flow_in"] if tokens else None,
+       result=fingerprint(state["result"]) if state["returned"] else None,
        error=err, traceback=tb)
 '''
 
@@ -277,11 +327,13 @@ SYSTEM = (
     "files outside /tmp, and do not call the dangerous primitive yourself: the call must go "
     "through the library function. Import only from the paths shown (the function's own import "
     "line and its module's imports); no unused code. Short comments that say what each argument "
-    "means are welcome. Also give one harmless value for INPUT itself (the value the recipe puts where INPUT "
-    "is, not the structure around it) that the function accepts as normal input: a JSON value, or, "
-    "for a value JSON cannot hold such as bytes, a string with a Python literal (\"b'abc'\"). "
-    "Answer with ONLY the JSON object, no code block or text before or after it: "
-    '{"recipe": "<the snippet>", "harmless_input": <the value>}'
+    "means are welcome. Also give two different harmless values for INPUT itself (the value the recipe "
+    "puts where INPUT is, not the structure around it) that the function accepts as normal input and "
+    "handles without raising: each a JSON value, or, for a value JSON cannot hold such as bytes, a "
+    "string with a Python literal (\"b'abc'\"). Each must contain some readable text of at least 3 "
+    "characters (bytes too), so the run can follow it, and the two must lead to different results. "
+    "The recipe is run once with each. Answer with ONLY the JSON object, no code block or text "
+    'before or after it: {"recipe": "<the snippet>", "harmless_inputs": [<value 1>, <value 2>]}'
 )
 
 
@@ -323,18 +375,39 @@ def _parse(text: str) -> dict:
         if isinstance(cand, dict) and "recipe" in cand:
             out = cand
             break
-    if out is None or not isinstance(out.get("recipe"), str) or "harmless_input" not in out:
+    if out is None or not isinstance(out.get("recipe"), str):
         return {}
-    value = out["harmless_input"]
+    values = out.get("harmless_inputs")
+    if not isinstance(values, list):
+        values = [out["harmless_input"]] if "harmless_input" in out else []
+    lits = [_literal(v) for v in values[:2]]
+    res = {"recipe": out["recipe"].strip("\n")}
+    for key, lit in zip(("harmless_input", "harmless_input_2"), lits):
+        res[key] = lit
+    return res
+
+
+def _literal(value) -> str:
     if isinstance(value, str):
         try:
             ast.literal_eval(value)
-            literal = value.strip()
+            return value.strip()
         except (ValueError, SyntaxError):
-            literal = repr(value)                    # plain text: the string itself
-    else:
-        literal = repr(value)
-    return {"recipe": out["recipe"].strip("\n"), "harmless_input": literal}
+            return repr(value)                       # plain text: the string itself
+    return repr(value)
+
+
+def _text(v, depth=0) -> list:
+    """The str and bytes values inside a harmless input (as the check's `leaves`)."""
+    if depth > 6:
+        return []
+    if isinstance(v, (str, bytes)):
+        return [v]
+    if isinstance(v, dict):
+        return [x for k, w in v.items() for x in _text(k, depth + 1) + _text(w, depth + 1)]
+    if isinstance(v, (list, tuple, set, frozenset)):
+        return [x for w in v for x in _text(w, depth + 1)]
+    return []
 
 
 def problem(out: dict) -> str | None:
@@ -343,16 +416,30 @@ def problem(out: dict) -> str | None:
         return "no recipe in the answer"
     if len(out["recipe"]) > MAX_RECIPE_CHARS:
         return f"the recipe is longer than {MAX_RECIPE_CHARS} characters"
-    if "INPUT" not in out["recipe"]:
-        return "the recipe does not use INPUT"
     try:
-        compile(out["recipe"], "<recipe>", "exec")
+        tree = ast.parse(out["recipe"])
     except SyntaxError as e:
         return f"the recipe is not valid Python: {e}"
-    try:
-        ast.literal_eval(out["harmless_input"])
-    except (ValueError, SyntaxError) as e:
-        return f"the harmless INPUT is not a Python literal: {e}"
+    # INPUT read as a variable in the code, not a word in a comment or a string (#56 review)
+    names = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "INPUT"]
+    if not any(isinstance(n.ctx, ast.Load) for n in names):
+        return "the recipe does not use INPUT"
+    if any(isinstance(n.ctx, (ast.Store, ast.Del)) for n in names):
+        return "the recipe assigns INPUT; it is already defined"
+    if "harmless_input_2" not in out:
+        return "give two different harmless values for INPUT (harmless_inputs: [value 1, value 2])"
+    values = []
+    for key in ("harmless_input", "harmless_input_2"):
+        try:
+            v = ast.literal_eval(out[key])
+        except (ValueError, SyntaxError) as e:
+            return f"the harmless INPUT is not a Python literal: {e}"
+        if not any(len(x.strip()) >= 3 for x in _text(v)):
+            return (f"the harmless INPUT {out[key][:60]} has no text of at least 3 characters to follow; "
+                    "give values with some readable text in them")
+        values.append(v)
+    if values[0] == values[1]:
+        return "the two harmless INPUT values are the same; give two different ones"
     return None
 
 
@@ -399,32 +486,55 @@ def _user(lib: str, fq_call: str, src: dict, advisory: str | None, feedback: lis
     return "\n\n".join(p for p in parts if p)
 
 
-def _check(purl: str, version: str, module: str, qual: str, out: dict, reach: str | None, root: str) -> dict:
+def _check(purl: str, version: str, module: str, qual: str, recipe: str, harmless: str,
+           reach: str | None, root: str) -> dict:
     b64 = lambda s: base64.b64encode(s.encode()).decode()
-    return R._probe(purl, version, "recipe_check", _CHECK, module, qual, b64(out["recipe"]),
-                    b64(out["harmless_input"]), reach or "", root, timeout=120)
+    return R._probe(purl, version, "recipe_check", _CHECK, module, qual, b64(recipe),
+                    b64(harmless), reach or "", root, timeout=120)
 
 
-def verdict(chk: dict) -> str | None:
-    """None when the check passed, else why it failed (in words for the model)."""
-    if chk.get("sink_reached") and chk.get("reach_reached"):
-        if chk.get("input_reached") is False:
-            return ("the library function ran, but the harmless INPUT never reached its arguments: "
-                    "the recipe does not pass INPUT where the function reads it")
-        if chk.get("input_returned") is False:
-            return ("the library function received INPUT, but what it returned does not contain it: "
-                    "the input is dropped on the way (for example a placeholder the library does not "
-                    "substitute); check the exact form the function expects")
-        return None
+def _one(chk: dict, value: str) -> str | None:
+    """Why one run failed, or None."""
     if not chk.get("sink_reached"):
         why = "the library function was never entered"
-    else:
+    elif not chk.get("reach_reached"):
         why = "the library function was entered but its reach function never ran"
+    elif chk.get("error"):
+        # #56 review: an error after entering is no longer allowed. A harmless input is handled
+        # normally; a crash says nothing about whether the input got through.
+        why = ("the library function ran but the run raised an error; a harmless INPUT must be "
+               "handled without one (fix the call form, or choose a value the function accepts)")
+    elif chk.get("input_reached") is False:
+        return (f"with INPUT={value[:80]}: the library function ran, but INPUT never reached its "
+                "arguments: the recipe does not pass INPUT where the function reads it")
+    else:
+        return None
+    why = f"with INPUT={value[:80]}: {why}"
     if chk.get("error"):
         why += f"; the recipe raised {chk['error']}"
         if chk.get("traceback"):
             why += f"\n{chk['traceback'][-800:]}"
     return why
+
+
+def verdict(a: dict, b: dict | None = None, values: tuple[str, str] = ("INPUT 1", "INPUT 2")) -> str | None:
+    """None when both runs passed, else why not (in words for the model). Each run must enter the
+    sink and the reach function without an error, with the input in the reach function's arguments;
+    then the two runs, on two different harmless inputs, must return different results."""
+    for chk, value in ((a, values[0]), (b, values[1])):
+        if chk is not None and (why := _one(chk, value)):
+            return why
+    if b is None:
+        return None
+    ra, rb = a.get("result"), b.get("result")
+    if ra and rb and ra == rb:
+        return ("the library function returned the same result for two different INPUTs, so INPUT does "
+                "not get through (for example a placeholder the library does not substitute); check "
+                "the exact form the function expects")
+    if not (ra and rb) and not (a.get("input_reached") and b.get("input_reached")):
+        return ("nothing showed that INPUT got through: the function returned nothing to compare and "
+                "INPUT could not be followed into its arguments")
+    return None
 
 
 def make_recipe(*, purl: str, version: str, fq_call: str, reach_function: str | None = None,
@@ -435,7 +545,7 @@ def make_recipe(*, purl: str, version: str, fq_call: str, reach_function: str | 
     does not stop a harvest."""
     from . import judge
     base = {"recipe": None, "harmless_input": None, "verified": False, "attempts": [],
-            "prompt_id": PROMPT_ID, "version": PROMPT_VERSION, "temperature": None}
+            "prompt_id": PROMPT_ID, "prompt_version": PROMPT_VERSION, "temperature": None}
     info = R.resolve(purl, version, fq_call)
     if not info.get("found"):
         return {**base, "error": "the resolver probe failed" if info.get("probe_failed")
@@ -461,27 +571,42 @@ def make_recipe(*, purl: str, version: str, fq_call: str, reach_function: str | 
              or judge.DEFAULT_SYNTH_MODEL)
     base.update(target=f"{module}.{qual}", model=model, same_model_as_synth=model == synth)
     feedback: list[str] = []
-    for _ in range(1 + retries):
+    for _ in range(1 + max(0, retries)):
         try:
             out, sha = _ask(client, model, _user(f"{R._dist(purl)}=={version}", fq_call, src, advisory, feedback),
                             use_cache)
         except Exception as e:  # noqa: BLE001 -- an API error must not stop the harvest
             return {**base, "error": f"{type(e).__name__}: {e}"[:300]}
         why = problem(out)
+        runs: list[dict] = []
         if why is None:
+            values = (out["harmless_input"], out["harmless_input_2"])
             try:
-                chk = _check(purl, version, module, qual, out, reach_function, root)
+                for v in values:
+                    runs.append(_check(purl, version, module, qual, out["recipe"], v, reach_function, root))
+                    if _one(runs[-1], v):
+                        break
             except R.SandboxUnavailable:
                 raise
-            except Exception as e:  # noqa: BLE001
-                return {**base, "error": f"check probe failed: {e}"[:300]}
-            why = verdict(chk)
+            except Exception as e:  # noqa: BLE001 -- a timeout or a crashed check is a failed attempt
+                why = f"the run did not finish (a timeout or a crash of the check): {e}"[:400]
+            else:
+                why = verdict(runs[0], runs[1] if len(runs) > 1 else None, values) if len(runs) > 1 \
+                    else _one(runs[0], values[0])
         base["attempts"].append({"prompt_sha": sha, "error": why})
         if why is None:
-            return {**base, **out, "verified": True, "prompt_sha": sha,
-                    "checked": f"ran in the sandbox on {R._dist(purl)}=={version} with INPUT={out['harmless_input'][:80]}; "
+            a, b = runs
+            reach_is_sink = (reach_function or "") == qual.split(".")[-1]
+            return {**base, **out, "verified": True, "prompt_sha": sha, "reach_is_sink": reach_is_sink,
+                    "checked": f"ran in the sandbox on {R._dist(purl)}=={version} with two harmless INPUTs "
+                               f"({out['harmless_input'][:60]}, {out['harmless_input_2'][:60]}); "
                                f"entered {module}.{qual}" + (f" and {reach_function}" if reach_function else "")
-                               + ("; INPUT reached it" if chk.get("input_reached") else
-                                  "; INPUT not traced (no text in it to follow)")}
+                               + ", no error"
+                               + ("; INPUT reached it" if a.get("input_reached") and b.get("input_reached") else "")
+                               + ("; the two results differ" if a.get("result") and b.get("result") else
+                                  "; results not compared (nothing returned)")
+                               + ("; the reach is the sink itself, so which path ran inside it is not checked"
+                                  if reach_is_sink else "")}
         feedback.append(why)
-    return {**base, "error": f"not verified after {len(base['attempts'])} attempts: {feedback[-1][:200]}"}
+    last = feedback[-1][:200] if feedback else "no attempt was made"
+    return {**base, "error": f"not verified after {len(base['attempts'])} attempts: {last}"}
