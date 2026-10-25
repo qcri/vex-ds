@@ -14,8 +14,8 @@ change it in place (Edit, then Save) and anyone can comment on an edge case; agr
 snapshots are in `raw/2026-10-22-team-pages/`. What each justification **means** is already decided
 ([[2026-10-11-justification-definitions]]); this page says **how we apply it**: what we change, what
 must be true afterwards, how it is verified, and the edge cases. "Built" describes PR #57
-(`claude/mutation-transforms`) at `6d9d07a` (2026-10-25), after Jawed's review of this page on #62, whose
-code references were checked against that head.
+(`claude/mutation-transforms`) at `b26be96` (2026-10-25), after Jawed's review of this page on #62 (whose
+code references were checked against `6d9d07a`) and Mohannad's answers on #57.
 
 Edge-case status: **handled** (works, tested), **refused** (the mutation is skipped with its reason:
 safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a decision is needed),
@@ -55,7 +55,10 @@ safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a de
     only when one seed per profile passes end to end on fresh images: the parent re-admitted, then every
     form of that profile admitted and its obfuscations preserved, run with plain
     `vexds build --reuse-app` on the PR's head, the command and the table in the PR. Today: **pyyaml**
-    (`unsafe_parser`) and **utcp-cli** (`sanitizable_input`). Asked to Mohannad on #57.
+    (`unsafe_parser`) and **utcp-cli** (`sanitizable_input`). Agreed by Mohannad on #57, who adds: passing
+    the gate shows that nothing broke, not that the labels are right (on 10-22 the renamed VCNP mutants were
+    all admitted, three with the wrong label), so a PR that changes what a form does still has its labels
+    checked against this page.
 
 ## CNP: the library is not installed
 - **Means:** the package is in the manifest but not in the product.
@@ -83,15 +86,17 @@ safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a de
 - **Means:** the package is installed, but the code the CVE's fix changes is not in it.
 - **We change:** the body of every function in the seed's `vulnerable_functions` (the functions the
   fix changes or makes unreachable) becomes the feature-off raise, in the installed library of the
-  mutant's image; names, version, manifest and app unchanged. Without the list (no upstream fix:
-  snorkel, terminal-controller) the def of the call the app makes. A flaw in a setting gets no VCNP.
+  mutant's image; names, version, manifest and app unchanged. Without an upstream fix, the def that holds
+  the dangerous line: snorkel's fq_call; for terminal-controller that is `run_command` (it makes the
+  `create_subprocess_shell` call), not its fq_call `execute_command` (Mohannad on #57; its seed to be
+  changed on #57). A flaw in a setting gets no VCNP.
 - **Must hold after:** no path, from any public entry point of the library, reaches the code the fix
   changes; the library still imports; the rest of the app works.
 - **Verified by:** V_spec on every dummy in the image's site-packages (and the app still calls
   `fq_call`), `feature_off_reached` (the PoC must reach a dummy), `feature_off_handled` (rule 6). V_stat
   now **expects** the alert: the app is unchanged (`gate.py`).
 - **Built in #57:** `dummy_in_place`, decided 2026-10-25 (option (b),
-  `decisions/2026-10-25-vcnp-vulnerable-functions` on #57, pending Mohannad). pyyaml: the three
+  `decisions/2026-10-25-vcnp-vulnerable-functions` on #57, agreed by Mohannad). pyyaml: the three
   `FullConstructor` functions whose tags 5.4 moves to `UnsafeConstructor` (checked against the 5.3.1
   and 5.4 sources); utcp-cli: `_substitute_utcp_args`; monai: `pickle_operations`. 7 seeds, 26/26
   mutants admitted.
@@ -112,9 +117,10 @@ safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a de
 | The old rename: `_v2` in the app (rule 9), unrelated `self.<name>` renamed, the library's own callers left unrenamed, a `<name>_v2` already there | handled: nothing is renamed any more |
 | `fq_call` defined by assignment (`full_load = _impl`) | handled: the def it names becomes the dummy |
 | The dummies lie deeper than the call the app makes (pyyaml), so a normal request never reaches them | handled (rule 6) |
-| Fallback on fq_call: the library's own functions that call it break too (pyyaml 5.3.1's `safe_load` and `full_load` call `load`) | bug, left only on the seeds without a fix list (snorkel, terminal-controller), where fq_call holds the dangerous line |
-| Replay | handled for the rewritten files (sha256, installed wherever the image has the package, `progstore.py`); open (minor): the original file has no hash, so a different build of the library is overwritten silently |
-| Async generator | bug: the dummy becomes a coroutine; `async for` fails with `TypeError` and the raise never runs. The sample is lost, the label stays right |
+| Fallback on fq_call: the library's own functions that call it break too (pyyaml 5.3.1's `safe_load` and `full_load` call `load`) | bug, left only on seeds without a fix list where fq_call holds the dangerous line (snorkel) |
+| fq_call is a door to the dangerous line, not the line itself (terminal-controller's `execute_command` calls `run_command`) | bug: `run_command` stays installed and importable, the pyyaml case again; fix agreed (list `run_command`, Mohannad on #57) |
+| Replay | handled: the rewritten files carry a sha256, and the record keeps each original file's hash, so replay stops when its image has a different build of the library (`e71eafb`) |
+| Async generator | refused with the reason (`e71eafb`): its dummy would become a coroutine whose raise never runs. No paper seed has one; a sync generator (pyyaml's `construct_python_object`) is fine |
 | C function, `functools.partial` | refused, both with the same cryptic `TypeError` from `inspect.getsourcefile` (message to improve) |
 | Transitive seed | refused, but its reason ("the app calls the wrapper M") no longer holds once the dummy lives in the library: to revisit |
 
@@ -174,14 +180,15 @@ safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a de
   tag-rejecting validator can be bypassed and the only sound check is the safe loader (VCNIEP).
 
 ## Decisions
-1. ~~VCNP: what the dummy replaces~~: (b), built on #57 (2026-10-25), pending Mohannad.
+1. ~~VCNP: what the dummy replaces~~: (b), built on #57 (2026-10-25), agreed by Mohannad (with the
+   terminal-controller fix above).
 2. ~~Markers~~: `_v2` is gone. The `if False / raise` shape and CNP's double guard are a recorded
    limitation, varied in obfuscation (#49). What tools see is settled separately (rule 9). Open: the
    VCCA file name.
 3. ~~CNP when another package needs the library~~: refuse (what the code does: `pip check` fails and the
    mutant is skipped with that reason).
 4. IMAE: still open on #16; does not block this page.
-5. Rule 10 (merge gate): proposed by Jawed, asked to Mohannad on #57.
+5. ~~Rule 10 (merge gate)~~: agreed by Mohannad, with his caveat that the gate does not check labels.
 
 ## One list of rules
 `concepts/mutations.md` on #57 keeps its own "rules for every mutation", which already disagrees with

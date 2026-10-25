@@ -273,3 +273,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-25] fix | mutation rules brought up to date with #57 at 6d9d07a (#62 review) | claude
 - suggestions/mutation-rules: VCNP is option (b) (the seed's vulnerable_functions, pending Mohannad); about a dozen edge cases now handled (CNP compound statements, transitive feature-off, VCCA keyword expressions, partly guarded dead guards refused, replay hashes); new bugs (an alias next to a direct call, non-parameter taint in VCCA, the VCNP fallback breaking the library's own callers); rules 1, 5, 6, 7 and 9 corrected; rule 10 (merge gate) proposed by Jawed; decisions 2 and 3 settled; one list of rules (concepts/mutations.md to point here).
+
+## [2026-10-25] decision | mutation rules: Mohannad's answers on #57 (VCNP (b) and rule 10 agreed) | claude
+- suggestions/mutation-rules: VCNP option (b) and rule 10 agreed (rule 10 with his caveat: the gate shows nothing broke, not that labels are right); terminal-controller's VCNP target is `run_command`, not `execute_command` (to change on #57); async generators refused and replay's original-file check (#57, e71eafb).
