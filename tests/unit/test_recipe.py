@@ -100,6 +100,17 @@ def test_an_input_that_never_reaches_the_function_fails(fakelib):
     assert "never reached its arguments" in RC.verdict(chk)
 
 
+def test_the_source_probe_goes_one_level_deeper(fakelib):
+    """utcp-cli: the placeholder form lives in the function the sink calls, not in the sink."""
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "substitute")
+    assert d["reach_name"] == "substitute" and "UTCP_ARG_" in d["reach_source"]
+    d = _run(fakelib, RC._SOURCE, "demolib", "Proto.call_tool", "6000", "2500", "6000", "")
+    assert "def load" in d["callees"]["load"]                     # a direct callee, no reach named
+    prompt = RC._user("demolib", "run_cmd", {**d, "reach_name": "substitute",
+                      "reach_source": "def substitute(t, a): ...UTCP_ARG_..."}, None, [])
+    assert "Source of substitute, a library function it calls" in prompt and "UTCP_ARG_" in prompt
+
+
 def test_the_source_probe_reads_the_signature_and_the_class(fakelib):
     d = _run(fakelib, RC._SOURCE, "demolib", "Proto.call_tool", "6000", "2500")
     assert d["ok"] and d["is_coroutine"] and d["signature"] == "(self, caller, tool, args, template)"

@@ -159,7 +159,9 @@ failed probe too (PR #32 review, 2026-10-13).
   something. Entering the function is not enough: the 20 Oct utcp-cli recipe used `{message}`,
   which the library never substitutes (its form is `UTCP_ARG_message_UTCP_END`), so the input was
   dropped while the check passed; replayed, it now fails and monai's still passes. A failed run
-  goes back to the model with the reason, up to two more times.
+  goes back to the model with the reason, up to two more times. The prompt (v4) also shows the source
+  of the seed's reach function and of the library functions the sink calls directly: utcp-cli's
+  placeholder form is only there (`raw/2026-10-25-recipe-generation/`).
   Kept recipes go to v2 `synth.yaml` and the current format with `by: llm, verified: true`, which
   decision 20's `verified_recipe()` reads; an unverified one is never written, only named as a gap.
 - **Run a batch with `GITHUB_TOKEN` set.** Without it GitHub's unauthenticated limit (60

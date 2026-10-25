@@ -1,0 +1,32 @@
+{
+ "seed": "terminal_controller_cve_2025_61492.yaml",
+ "purl": "pkg:pypi/terminal-controller",
+ "version": 3,
+ "fq_call": "terminal_controller.execute_command",
+ "advisory_id": "CVE-2025-61492",
+ "reach_function": "execute_command",
+ "recipe": "import asyncio\nimport terminal_controller\n\n# INPUT is the command string to execute\n# The function runs it and returns stdout\nresult = asyncio.run(terminal_controller.execute_command(\n    command=f\"echo {INPUT}\",  # command: shell command whose output will contain INPUT\n    timeout=30               # timeout: seconds before the command is killed\n))\nprint(result)",
+ "harmless_input": "'hello_world'",
+ "verified": true,
+ "attempts": [
+  {
+   "prompt_sha": "058fc05be12b6784",
+   "error": "the library function received INPUT, but what it returned does not contain it: the input is dropped on the way (for example a placeholder the library does not substitute); check the exact form the function expects"
+  },
+  {
+   "prompt_sha": "071c87d3c00e0dbc",
+   "error": "the library function received INPUT, but what it returned does not contain it: the input is dropped on the way (for example a placeholder the library does not substitute); check the exact form the function expects"
+  },
+  {
+   "prompt_sha": "7589fe11787afc8b",
+   "error": null
+  }
+ ],
+ "prompt_id": "recipe",
+ "temperature": null,
+ "target": "terminal_controller.execute_command",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "prompt_sha": "7589fe11787afc8b",
+ "checked": "ran in the sandbox on terminal-controller==0.1.7 with INPUT='hello_world'; entered terminal_controller.execute_command and execute_command; INPUT reached it"
+}

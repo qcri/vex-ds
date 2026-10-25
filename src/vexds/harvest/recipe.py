@@ -37,9 +37,11 @@ from . import resolve as R
 from .safealt import _clean, _fence
 from .sources import CACHE_DIR
 
-PROMPT_ID, PROMPT_VERSION = "recipe", 3
+PROMPT_ID, PROMPT_VERSION = "recipe", 4   # 4: the reach function and direct callees shown
 SOURCE_CHARS = 6000          # the sink's source shown to the model
 INIT_CHARS = 2500            # its class's __init__
+CALLEE_CHARS = 6000          # one level deeper: the reach function and the library functions the
+                             # sink calls (utcp-cli's placeholder form is only in the function it calls)
 ADVISORY_CHARS = 2500
 MAX_RECIPE_CHARS = 3000
 
@@ -86,6 +88,61 @@ def module_imports(m, cap=60):
             break
     return out
 
+def callees(fn, owner, budget):
+    """The library's own functions the sink calls directly (self.x / cls.x on its class, plain
+    names defined in its module): name -> source, within `budget` characters."""
+    import ast, textwrap
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+    except BaseException:
+        return {}
+    mod = inspect.getmodule(fn)
+    found, seen = {}, set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        f, target, name = node.func, None, None
+        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in ("self", "cls") \
+                and inspect.isclass(owner):
+            name, target = f.attr, getattr(owner, f.attr, None)
+        elif isinstance(f, ast.Name):
+            name, target = f.id, getattr(mod, f.id, None)
+        if name is None or name in seen or target is None:
+            continue
+        seen.add(name)
+        target = inspect.unwrap(getattr(target, "__func__", target))
+        if not (inspect.isfunction(target) and inspect.getmodule(target) is not None
+                and getattr(inspect.getmodule(target), "__name__", "").split(".")[0] == mod.__name__.split(".")[0]):
+            continue
+        s = src(target, 2500)
+        if s and budget - len(s) >= 0:
+            found[name] = s
+            budget -= len(s)
+    return found
+
+def reach_source(reach, fn, owner, cap):
+    """The seed's reach function by name: on the sink's class, in its module, else anywhere in
+    the library's already-imported modules."""
+    if not reach:
+        return None
+    root = (inspect.getmodule(fn).__name__ or "").split(".")[0]
+    places = ([owner] if inspect.isclass(owner) else []) + [inspect.getmodule(fn)] + \
+             [m for n, m in sorted(sys.modules.items()) if n.split(".")[0] == root and m is not None]
+    for place in places:
+        cand = getattr(place, reach, None)
+        if cand is None and inspect.ismodule(place):
+            for v in vars(place).values():
+                if inspect.isclass(v) and getattr(v, "__module__", "").split(".")[0] == root and hasattr(v, reach):
+                    cand = getattr(v, reach)
+                    break
+        if cand is not None:
+            s = src(inspect.unwrap(getattr(cand, "__func__", cand)), cap)
+            if s:
+                return s
+    return None
+
+callee_budget = int(sys.argv[5]) if len(sys.argv) > 5 else 0
+reach_arg = sys.argv[6] if len(sys.argv) > 6 else ""
 out = {"ok": True, "kind": "class" if inspect.isclass(fn) else "function",
        "imports": module_imports(inspect.getmodule(fn)),
        "is_coroutine": inspect.iscoroutinefunction(fn), "signature": sig(fn),
@@ -94,6 +151,11 @@ if inspect.isclass(owner):
     out["owner_class"] = owner.__name__
     out["owner_init_signature"] = sig(owner.__init__)
     out["owner_init_source"] = src(owner.__init__, int(sys.argv[4]))
+if callee_budget:
+    rs = reach_source(reach_arg, fn, owner, 3000)
+    if rs:
+        out["reach_name"], out["reach_source"] = reach_arg, rs
+    out["callees"] = {k: v for k, v in callees(fn, owner, callee_budget - len(rs or "")).items() if k != reach_arg}
 print(json.dumps(out))
 '''
 
@@ -321,6 +383,13 @@ def _user(lib: str, fq_call: str, src: dict, advisory: str | None, feedback: lis
         if src.get(key):
             op, cl = _fence(src[key])
             parts.append(f"{label}, between {op} and {cl}:\n{op}\n{src[key]}\n{cl}")
+    deeper = ([(src["reach_name"], src["reach_source"])] if src.get("reach_source") else []) + \
+        sorted((src.get("callees") or {}).items())
+    for name, body in deeper:
+        op, cl = _fence(body)
+        parts.append(f"Source of {name}, a library function it calls (how the input is used further "
+                     f"in, for example the exact placeholder or format it expects), between {op} and "
+                     f"{cl}:\n{op}\n{body}\n{cl}")
     if advisory:
         text = _clean(advisory)[:ADVISORY_CHARS]
         op, cl = _fence(text)
@@ -375,7 +444,8 @@ def make_recipe(*, purl: str, version: str, fq_call: str, reach_function: str | 
     qual = info.get("qualname") or fq_call.split(".")[-1]
     root = (info.get("module") or module).split(".")[0]
     try:
-        src = R._probe(purl, version, "recipe_source", _SOURCE, module, qual, str(SOURCE_CHARS), str(INIT_CHARS))
+        src = R._probe(purl, version, "recipe_source", _SOURCE, module, qual, str(SOURCE_CHARS), str(INIT_CHARS),
+                       str(CALLEE_CHARS), reach_function or "")
     except R.SandboxUnavailable:
         raise
     except Exception as e:  # noqa: BLE001 -- a failed probe is a gap, not a crash

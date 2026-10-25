@@ -276,3 +276,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-25] decision | the recipe check follows the input, not only the call (#56, #57 review) | claude
 - decisions/2026-09-29-seed-harvester: a recipe passes only if the harmless INPUT reaches the reach function's arguments and, when it returns something, its result. Replaying the 20 Oct recipes: utcp-cli (the `{message}` placeholder) now fails, monai passes.
+
+## [2026-10-25] ingest | the recipe generator now writes utcp-cli and terminal-controller itself | claude
+- Added raw/2026-10-25-recipe-generation: with the input-following check and prompt v4 (the reach function's and direct callees' source), utcp-cli is verified on the first attempt and terminal-controller on the third; prompt v3 could not do utcp-cli. Updated decisions/2026-09-29-seed-harvester.

@@ -1,0 +1,24 @@
+{
+ "seed": "utcp_cli_cve_2026_45369.yaml",
+ "purl": "pkg:pypi/utcp-cli",
+ "version": 4,
+ "fq_call": "CliCommunicationProtocol.call_tool",
+ "advisory_id": "CVE-2026-45369",
+ "reach_function": "_substitute_utcp_args",
+ "recipe": "import asyncio\nfrom utcp_cli import CliCommunicationProtocol\nfrom utcp_cli.cli_call_template import CliCallTemplate, CommandStep\n\n# Build the CliCallTemplate with a command that uses a UTCP_ARG placeholder\ncmd_step = CommandStep(\n    command=\"echo UTCP_ARG_filename_UTCP_END\",  # placeholder for the arg\n    append_to_final_output=True\n)\ntemplate = CliCallTemplate(\n    name=\"echo_tool\",\n    commands=[cmd_step]\n)\n\nproto = CliCommunicationProtocol()\n\n# tool_args maps the placeholder name to INPUT (attacker-controlled)\nresult = asyncio.run(proto.call_tool(\n    caller=None,\n    tool_name=\"echo_tool\",\n    tool_args={\"filename\": INPUT},  # INPUT goes into the shell command\n    tool_call_template=template\n))\nprint(result)",
+ "harmless_input": "'hello_world.txt'",
+ "verified": true,
+ "attempts": [
+  {
+   "prompt_sha": "804509f2492c293d",
+   "error": null
+  }
+ ],
+ "prompt_id": "recipe",
+ "temperature": null,
+ "target": "utcp_cli.cli_communication_protocol.CliCommunicationProtocol.call_tool",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "prompt_sha": "804509f2492c293d",
+ "checked": "ran in the sandbox on utcp-cli==1.1.1 with INPUT='hello_world.txt'; entered utcp_cli.cli_communication_protocol.CliCommunicationProtocol.call_tool and _substitute_utcp_args; INPUT reached it"
+}
