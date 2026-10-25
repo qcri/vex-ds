@@ -101,7 +101,8 @@ version at a commit, resolved as of the commit's date) is where maintained cases
 commit within 183 days and 5+ commits in a year (stars recorded only). pyjwt: 171 maintained repos with a vulnerable
 pin; fsspec: 22, plus 50 from a search aimed at web routes. Read without running anything: **0 `affected`**,
 7 VCCA-shaped (six fsspec apps that open references they made; os2mo's JWKS URL from its own settings), the rest
-operator-only or not relevant. pyarrow under the same rule gave one, scout (`raw/2026-10-22-harmless-run-scout/`).
+operator-only or not relevant. pyarrow under the same rule gave one, scout (`raw/2026-10-22-harmless-run-scout/`). A client-supplied reference does exist in titiler-multidim (then titiler-xarray) before 2025-01-09: a
+maintained project at a past commit, so stage 3.
 
 **Lesson: code search finds who uses a library, rarely a place where a stranger controls the input.** The
 feature behind a CVE is often used by people processing their own data (Kerchunk references: climate pipelines)

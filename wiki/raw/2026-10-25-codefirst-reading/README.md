@@ -67,3 +67,22 @@ broad queries matched an unrelated file.
 Code search finds **who uses a library**, rarely a place where **a stranger controls the input**. For fsspec's
 reference feature the users are climate-data pipelines that open references they made; for PyJWKClient the
 JWKS URL is configuration. Both give VCCA shapes, not `affected` cases.
+
+## Follow-up the same day: all of pyjwt, and a client-supplied reference in titiler
+**pyjwt, the other 158.** The matched file of each of the 171 repos fetched (165 outside committed virtualenvs):
+in all 153 non-test files the JWKS URL is a setting, an environment variable or a fixed provider (Supabase, Clerk,
+Cognito, Azure, Apple, Keycloak). Code that reads `iss` from the unverified token first checks it against a fixed list
+or the configured issuer (Cursiva, OpenTrace, crispy-waddle, Cohere's north-mcp SDK, an open-webui fork, ReLIFE).
+0 `affected`. Past-commit lead: Heishigan/Cursiva `backend/auth.py` says an empty allow-list once meant any issuer
+was trusted, so an earlier commit may have fetched keys from a URL in the token.
+
+**titiler: the shape exists, at past commits.** developmentseed/titiler-xarray, renamed titiler-multidim (88 stars,
+maintained), took `?url=...&reference=true` from the client and ran
+`fsspec.filesystem("reference", fo=<the client's url>)` (`titiler/xarray/reader.py` at `c0893d1`, 2024-03-21): a
+client chooses the references document, the input the fsspec advisory needs. Removed by `8e6d222` (2025-01-09, "use
+factory from titiler.xarray"); no `titiler.xarray` release on PyPI has it (0.19.0 to 0.21.0 checked). Today:
+- 7 forks pushed since 2025 (ne4os, garage-tech, christophenoel, maxrjones, curtis18, jbusecke, NOC-OI): none has it.
+- NOC-OI/class_titiler_xarray keeps the old reader, fsspec unpinned; last commit 2024-08-29: not maintained.
+- NASA-IMPACT/veda-deploy pins titiler-multidim as a submodule at `0e0181b` (2025-03-05): after the removal.
+So titiler-multidim before 2025-01-09 is an `affected` case of a maintained project at a past commit (stage 3), the
+question open with Mohannad on #23. Hosted deployments were not contacted.
