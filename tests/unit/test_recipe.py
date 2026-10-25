@@ -350,17 +350,19 @@ def test_an_unverified_recipe_is_never_written(offline, tmp_path):
 def test_the_recipe_command_reads_the_sink_from_both_seed_formats(tmp_path):
     from vexds.harvest.cli import _seed_sink
     legacy = tmp_path / "s.yaml"
-    legacy.write_text(yaml.safe_dump({"library": {"purl": "pkg:pypi/demolib", "version": "1.0"},
+    legacy.write_text(yaml.safe_dump({"library": {"purl": "pkg:pypi/demolib", "version": "1.0",
+                                                  "extra_reqs": ["mcp<2"]},
                                       "cve": {"id": CVE, "location": {"fq_call": "Proto.call_tool"}},
                                       "verification": {"v_dyn": {"library_reach_function": "load"}}}))
     assert _seed_sink(legacy) == {"purl": "pkg:pypi/demolib", "version": "1.0", "fq_call": "Proto.call_tool",
-                                  "advisory_id": CVE, "reach_function": "load"}
+                                  "advisory_id": CVE, "reach_function": "load", "extra_reqs": ["mcp<2"]}
     v2 = tmp_path / "v2"
     v2.mkdir()
     (v2 / "seed.yaml").write_text(yaml.safe_dump({"library": {"purl": "pkg:pypi/demolib", "affected_version": "1.0"},
                                                   "sink": {"fq_call": "Proto.call_tool"}, "advisory": {"id": CVE}}))
     (v2 / "verification.yaml").write_text(yaml.safe_dump({"v_dyn": {"library_reach_function": "load"}}))
     assert _seed_sink(v2)["reach_function"] == "load" and _seed_sink(v2)["version"] == "1.0"
+    assert _seed_sink(v2)["extra_reqs"] == []
     (tmp_path / "bad.yaml").write_text(yaml.safe_dump({"library": {"purl": "pkg:pypi/demolib"}}))
     with pytest.raises(ValueError, match="no 'version' field"):         # not a raw KeyError traceback
         _seed_sink(tmp_path / "bad.yaml")
@@ -397,3 +399,16 @@ def test_an_answer_without_a_recipe_object_is_empty():
 ])
 def test_the_import_line_matches_how_a_consumer_imports_the_head(fq_call, module, line):
     assert RC.import_line(fq_call, module) == line
+
+
+def test_the_seeds_extra_reqs_reach_the_probe_image_and_the_cache_key(monkeypatch):
+    """#57 review: terminal-controller's `mcp<2` must be in the image the recipe probes run in."""
+    built = []
+    monkeypatch.setattr(R, "require_docker", lambda: None)
+    monkeypatch.setattr(R, "ensure_cve_image", lambda purl, version, extra_reqs=None: built.append(extra_reqs) or "img")
+    monkeypatch.setattr(R, "_images", {})
+    plain = R._cache_file("pkg:pypi/terminal-controller", "0.1.7", "resolve", "s", ())
+    monkeypatch.setattr(R, "EXTRA_REQS", ("mcp<2",))
+    R._image("pkg:pypi/terminal-controller", "0.1.7")
+    pinned = R._cache_file("pkg:pypi/terminal-controller", "0.1.7", "resolve", "s", ())
+    assert built == [["mcp<2"]] and pinned != plain

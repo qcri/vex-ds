@@ -163,11 +163,13 @@ def _read_sink(path: Path) -> dict:
         ver = yaml.safe_load((path / "verification.yaml").read_text()) or {}
         return {"purl": seed["library"]["purl"], "version": str(seed["library"]["affected_version"]),
                 "fq_call": seed["sink"]["fq_call"], "advisory_id": seed["advisory"]["id"],
-                "reach_function": (ver.get("v_dyn") or {}).get("library_reach_function")}
+                "reach_function": (ver.get("v_dyn") or {}).get("library_reach_function"),
+                "extra_reqs": list(seed["library"].get("extra_reqs") or [])}
     d = yaml.safe_load(path.read_text()) or {}
     return {"purl": d["library"]["purl"], "version": str(d["library"]["version"]),
             "fq_call": d["cve"]["location"]["fq_call"], "advisory_id": d["cve"]["id"],
-            "reach_function": ((d.get("verification") or {}).get("v_dyn") or {}).get("library_reach_function")}
+            "reach_function": ((d.get("verification") or {}).get("v_dyn") or {}).get("library_reach_function"),
+            "extra_reqs": list(d["library"].get("extra_reqs") or [])}
 
 
 def recipe_main(argv: list[str] | None = None) -> int:
@@ -208,12 +210,14 @@ def recipe_main(argv: list[str] | None = None) -> int:
         print(f"[recipe] advisory text not available ({e}); continuing without it", file=sys.stderr)
         advisory = None
     R.BYPASS_CACHE = a.no_cache
+    R.EXTRA_REQS = tuple(s["extra_reqs"])
     try:
         rc = make_recipe(purl=s["purl"], version=s["version"], fq_call=s["fq_call"],
                          reach_function=s["reach_function"], advisory=advisory,
                          use_cache=not a.no_cache, retries=a.retries)
     finally:
         R.BYPASS_CACHE = False
+        R.EXTRA_REQS = ()
     if a.out:
         a.out.parent.mkdir(parents=True, exist_ok=True)
         a.out.write_text(json.dumps({"seed": str(a.seed), **s, **rc}, indent=1))
