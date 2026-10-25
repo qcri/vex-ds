@@ -241,7 +241,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-14] decision | fixed_version: only an advisory-named fix counts (#42 review) | claude
 - Cathrine's rule revised at her request (Jawed agreed): no "next or latest release" fallback. terminal-controller (0.1.9, still fires, possibly never fixed) and ai-prompter (0.4.0) become null (unavailable, not blocking), like ply and snorkel. Decision 23 in `2026-09-30-synth-targets` and the seed model comment updated.
-
 ## [2026-10-14] decision | harvester follow-ups from the #39/#40/#29/#32 reviews | claude
 - Updated decisions/2026-09-29-seed-harvester: unsettled records refetched after a day, incomplete v2 dates flagged, rejected GHSA aliases excluded, ids checked, bare picks as `<module>.name`, stdlib walks refused, fixes fetched as `.diff`, `--no-cache` reruns the resolver; run batches with `GITHUB_TOKEN`.
 
@@ -251,15 +250,55 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-14] decision | schema v2 takes the mutation profile, not `category` (stage 2 of #16) | claude
 - Updated decisions/2026-10-05-mutation-profiles (stage 2, schema v2 part): `mutation_profile` replaces `category` in v2 seeds; an undecided profile makes a draft not buildable rather than invalid; paper-10 v2 drafts 9 of 10 valid (was 5).
 
-## [2026-10-14] ingest | transitive pilot on ply: runtime trace and advisory check (#23) | claude
-- Added sources/2026-10-14-transitive-pilot-ply (from raw/2026-10-12-transitive-pilot-ply and raw/2026-10-14-transitive-pilot-ply-reach): peddie-hacks-2024 reaches ply's `pickle.load` through abjad, once per process, on a file in `~/.abjad`; label VCCA. CVE-2025-56005: GHSA unreviewed, range 3.2-3.11 from OSV/upstream/Red Hat, no fixed version, disputed.
-- Added suggestions/transitive-discovery: the seven-step method with the pilot's numbers and lessons.
-
 ## [2026-10-15] decision | #43 review: a bare method found in a class keeps its class; settled() refetch is expected | claude
 - Updated decisions/2026-09-29-seed-harvester: the resolver reports `via_class`, and only then the c.api keeps the defining class; a CVE with no GHSA or CWE is refetched daily by design.
 
 ## [2026-10-15] decision | harvester: CVE.org/NVD `disputed` tag excludes a CVE | claude
 - Updated decisions/2026-09-29-seed-harvester: the tag counts like the `** DISPUTED` prefix; ply's CVE-2025-56005 is tagged on both (question on #46).
+
+## [2026-10-18] decision | v2 migration: build reads v2 through an adapter, two phases (#46, step 0) | claude
+- New decisions/2026-10-18-v2-migration (draft, for Cathrine's review): steps 0-8 with owners (loader and `category` removal: Cathrine; `forms:` done on `claude/v2-mutation-forms`), her #46 field list as the adapter's specification with her gap fixes, direct provided apps refused in phase 1 (point 8), ply (CVE-2025-56005, tagged disputed) dropped from the paper set. Handoff `handoff/2026-10-15-v2-migration.md` updated.
+
+## [2026-10-20] decision | v2 migration page: Cathrine's review applied | claude
+- decisions/2026-10-18-v2-migration: steps 1 done (#42, #45 merged), 2 and 3 open as PRs next; step 6 needs both pyjwt seeds to set `mutation_profile` first; what dropping ply touches (Cathrine's PR with #52.4); monai replaces ply as the v2 reference fixture (fixed run reads "unavailable" on 1.5.1; needs a verified sink recipe to build, #54).
+
+## [2026-10-20] lint | duplicated log entry removed; overview handoff brought up to date | claude
+- Removed the second copy of "[2026-10-05] decision | harvester fixes from the PR #27 review", brought back by the #28 rebase (86d2c44); the original (9056707) stays. handoff/2026-10-14-cathrine-open-work.md: state after #42, #45, #47 merged and the next steps on Cathrine's side.
+
+## [2026-10-22] decision | v2 migration page: step 4 done (#58), what it does not cover yet | claude
+- decisions/2026-10-18-v2-migration: step 4 done; category from the profile; bandit engine still needs its rule; the optional port and `system_deps` refused until #57; `forms:` not read; skip reasons not carried; a v2 seed file passed alone is refused with a hint; the follow-ups after #57.
+
+## [2026-10-20] decision | harvester: a run-verified sink_recipe (#54) | claude
+- Updated decisions/2026-09-29-seed-harvester: `--recipe` and `vexds seed recipe` write the sink's call form with the judge's model and keep it only once running it in the sandbox entered the sink; written with `by: llm, verified: true` for decision 20's reader.
+
+## [2026-10-20] ingest | live sink_recipe runs on utcp-cli and monai (#54) | claude
+- Added raw/2026-10-20-sink-recipe-live: three runs; run 3 verified both seeds on the first attempt after two parser fixes and the import paths in the prompt.
+
+## [2026-10-25] decision | the recipe check follows the input, not only the call (#56, #57 review) | claude
+- decisions/2026-09-29-seed-harvester: a recipe passes only if the harmless INPUT reaches the reach function's arguments and, when it returns something, its result. Replaying the 20 Oct recipes: utcp-cli (the `{message}` placeholder) now fails, monai passes.
+
+## [2026-10-25] ingest | the recipe generator now writes utcp-cli and terminal-controller itself | claude
+- Added raw/2026-10-25-recipe-generation: with the input-following check and prompt v4 (the reach function's and direct callees' source), utcp-cli is verified on the first attempt and terminal-controller on the third; prompt v3 could not do utcp-cli. Updated decisions/2026-09-29-seed-harvester.
+
+## [2026-10-25] update | sink recipe: the check after the #56 review, prompt v5, Jawed's three recipes generated | claude
+- decisions/2026-09-29-seed-harvester: two harmless inputs whose results must differ, no error after entering, the sink gets INPUT itself, INPUT read as code, a reach outside the library (`--reach pickle.loads`), the reach named in the prompt.
+- Added sources/2026-10-20-sink-recipe-live and sources/2026-10-25-recipe-generation (Jawed's review: no sources page for the two raw folders); raw/2026-10-25-recipe-generation gets the v5 runs: monai, utcp-cli and terminal-controller verified on the first attempt in Jawed's call forms.
+
+## [2026-10-22] query | how each mutation is applied: strict rules with their edge cases (#57) | claude
+- Added suggestions/mutation-rules: rules for every mutation, then per justification what we change, what must hold after, how it is verified and the edge cases from the #57 review (handled, refused, bug, open). Its visual version is a team page that edits itself (Edit, Save, comments per edge case), linked from the README.
+
+## [2026-10-22] ingest | team pages: HTML snapshots of "How VEX-DS works" and the mutation rules page | claude
+- Added raw/2026-10-22-team-pages (the HTML of both pages, with their links).
+
+## [2026-10-25] fix | mutation rules brought up to date with #57 at 6d9d07a (#62 review) | claude
+- suggestions/mutation-rules: VCNP is option (b) (the seed's vulnerable_functions, pending Mohannad); about a dozen edge cases now handled (CNP compound statements, transitive feature-off, VCCA keyword expressions, partly guarded dead guards refused, replay hashes); new bugs (an alias next to a direct call, non-parameter taint in VCCA, the VCNP fallback breaking the library's own callers); rules 1, 5, 6, 7 and 9 corrected; rule 10 (merge gate) proposed by Jawed; decisions 2 and 3 settled; one list of rules (concepts/mutations.md to point here).
+
+## [2026-10-25] decision | mutation rules: Mohannad's answers on #57 (VCNP (b) and rule 10 agreed) | claude
+- suggestions/mutation-rules: VCNP option (b) and rule 10 agreed (rule 10 with his caveat: the gate shows nothing broke, not that labels are right); terminal-controller's VCNP target is `run_command`, not `execute_command` (to change on #57); async generators refused and replay's original-file check (#57, e71eafb).
+
+## [2026-10-14] ingest | transitive pilot on ply: runtime trace and advisory check (#23) | claude
+- Added sources/2026-10-14-transitive-pilot-ply (from raw/2026-10-12-transitive-pilot-ply and raw/2026-10-14-transitive-pilot-ply-reach): peddie-hacks-2024 reaches ply's `pickle.load` through abjad, once per process, on a file in `~/.abjad`; label VCCA. CVE-2025-56005: GHSA unreviewed, range 3.2-3.11 from OSV/upstream/Red Hat, no fixed version, disputed.
+- Added suggestions/transitive-discovery: the seven-step method with the pilot's numbers and lessons.
 
 ## [2026-10-15] ingest | transitive pilot on PyYAML: no affected case, whispers as a VCNIEP M (#23) | claude
 - Added sources/2026-10-15-transitive-pilot-pyyaml (from raw/2026-10-15-transitive-pilot-pyyaml); updated suggestions/transitive-discovery (metadata pins as an M filter, the time window, why `affected` cases are rare).
@@ -270,8 +309,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-18] ingest | benign runtime checks of LocalAI's guard and WeasyPrint's SVG drop (#23) | claude
 - Added raw/2026-10-18-transitive-runtime-checks; sources/2026-10-15-transitive-pilot-torch and -weasyprint each get a runtime-check section (transformers 4.52 refuses torch.load on torch 2.4.1; WeasyPrint 60.2 never parses the SVG table, 54.3 does).
 
-## [2026-10-20] lint | duplicated log entry removed; overview handoff brought up to date | claude
-- Removed the second copy of "[2026-10-05] decision | harvester fixes from the PR #27 review", brought back by the #28 rebase (86d2c44); the original (9056707) stays. handoff/2026-10-14-cathrine-open-work.md: state after #42, #45, #47 merged and the next steps on Cathrine's side.
 
 ## [2026-10-20] suggestion | a systematic crawl for real transitive cases (#23) | claude
 - Added suggestions/transitive-crawl (advisories, lockfile and resolved dependency graphs, CodeQL taint from user input, installed-SBOM confirmation; a pilot on 20 libraries) and raw/2026-10-20-advisory-crawl (step 1: 2,151 reviewed PyPI advisories ranked by downloads).

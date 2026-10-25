@@ -39,6 +39,10 @@ def harvest_main(argv: list[str] | None = None) -> int:
                     help="ask the same LLM what to call instead of the vulnerable API, from the seed's own fix "
                          "diff (commit, PR, OSV range or PyPI release diff); with --resolve its callables are "
                          "checked against the installed package")
+    ap.add_argument("--recipe", action="store_true",
+                    help="have the same LLM write the sink's exact call form from the library's source, and "
+                         "keep it (synth sink_recipe) only once running it in the Docker sandbox reached the "
+                         "sink (#54); implies --resolve")
     a = ap.parse_args(argv)
 
     ids = list(a.ids)
@@ -48,7 +52,7 @@ def harvest_main(argv: list[str] | None = None) -> int:
     if not ids:
         ap.error("give at least one id, or --from-file")
 
-    if a.resolve or a.judge:
+    if a.resolve or a.judge or a.recipe:
         from .resolve import SandboxUnavailable, require_docker
         try:
             require_docker()
@@ -59,7 +63,7 @@ def harvest_main(argv: list[str] | None = None) -> int:
     for vid in ids:
         try:
             h = harvest(vid, use_cache=not a.no_cache, resolve=a.resolve, judge=a.judge,
-                        safe_alt=a.safe_alt)
+                        safe_alt=a.safe_alt, recipe=a.recipe)
         except Exception as e:  # noqa: BLE001 -- one bad id must not stop a batch
             rows.append({"id": vid, "error": f"{type(e).__name__}: {e}"})
             print(f"[harvest] {vid}: ERROR {type(e).__name__}: {e}", file=sys.stderr)
@@ -139,3 +143,96 @@ def validate_main(argv: list[str] | None = None) -> int:
                 print(f"INVALID    legacy  {f}\n           - {str(e).splitlines()[0]}")
     print(f"\n{total} seed(s), {bad} failing")
     return 1 if bad else 0
+
+
+def _seed_sink(path: Path) -> dict:
+    """purl, version, c.api, reach function and advisory id of a seed: a legacy
+    seed YAML file or a v2 seed directory, read as plain YAML (a draft that does
+    not validate yet can still get a recipe). ValueError names a missing field."""
+    try:
+        return _read_sink(path)
+    except KeyError as e:
+        raise ValueError(f"{path}: the seed has no {e.args[0]!r} field where the sink is read from") from None
+    except (OSError, AttributeError, TypeError, yaml.YAMLError) as e:
+        raise ValueError(f"{path}: not a readable seed ({type(e).__name__}: {e})"[:300]) from None
+
+
+def _read_sink(path: Path) -> dict:
+    if path.is_dir():
+        seed = yaml.safe_load((path / "seed.yaml").read_text()) or {}
+        ver = yaml.safe_load((path / "verification.yaml").read_text()) or {}
+        return {"purl": seed["library"]["purl"], "version": str(seed["library"]["affected_version"]),
+                "fq_call": seed["sink"]["fq_call"], "advisory_id": seed["advisory"]["id"],
+                "reach_function": (ver.get("v_dyn") or {}).get("library_reach_function")}
+    d = yaml.safe_load(path.read_text()) or {}
+    return {"purl": d["library"]["purl"], "version": str(d["library"]["version"]),
+            "fq_call": d["cve"]["location"]["fq_call"], "advisory_id": d["cve"]["id"],
+            "reach_function": ((d.get("verification") or {}).get("v_dyn") or {}).get("library_reach_function")}
+
+
+def recipe_main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="vexds seed recipe",
+        description="Write a verified sink_recipe for an existing seed (#54): the LLM writes the sink's "
+                    "call form from the library's source, and it is kept only once running it in the "
+                    "Docker sandbox reached the sink. Prints the recipe and the YAML to paste into the "
+                    "seed (synth.yaml for v2, the synth block for the current format); the seed file "
+                    "itself is not rewritten.")
+    ap.add_argument("seed", type=Path, help="a seed YAML file (current format) or a v2 seed directory")
+    ap.add_argument("--out", type=Path, help="also write the full result as JSON")
+    ap.add_argument("--no-cache", action="store_true", help="rerun the probes and ask the model again")
+    ap.add_argument("--retries", type=int, default=2, help="corrected attempts after a failed run (default 2)")
+    ap.add_argument("--reach", help="the function the check must see run, instead of the seed's "
+                                    "library_reach_function: a library function by name, or module.function "
+                                    "outside it (pickle.loads) when the seed's reach is the sink itself")
+    a = ap.parse_args(argv)
+    if a.retries < 0:
+        ap.error("--retries must be 0 or more")
+    from . import judge
+    from . import resolve as R
+    from .recipe import make_recipe
+    from .sources import aggregate
+    try:
+        R.require_docker()
+    except R.SandboxUnavailable as e:
+        ap.error(str(e))
+    try:
+        s = _seed_sink(a.seed)
+    except ValueError as e:
+        ap.error(str(e))
+    if a.reach:
+        s["reach_function"] = a.reach
+    try:
+        advisory = judge.dedup_advisory(aggregate(s["advisory_id"], use_cache=not a.no_cache).descriptions)
+    except Exception as e:  # noqa: BLE001 -- the advisory is context, not required
+        print(f"[recipe] advisory text not available ({e}); continuing without it", file=sys.stderr)
+        advisory = None
+    R.BYPASS_CACHE = a.no_cache
+    try:
+        rc = make_recipe(purl=s["purl"], version=s["version"], fq_call=s["fq_call"],
+                         reach_function=s["reach_function"], advisory=advisory,
+                         use_cache=not a.no_cache, retries=a.retries)
+    finally:
+        R.BYPASS_CACHE = False
+    if a.out:
+        a.out.parent.mkdir(parents=True, exist_ok=True)
+        a.out.write_text(json.dumps({"seed": str(a.seed), **s, **rc}, indent=1))
+    if not rc["verified"]:
+        print(f"[recipe] {a.seed}: NOT verified: {rc.get('error')}", file=sys.stderr)
+        return 1
+    prov = {"by": "llm", "model": rc["model"], "prompt_sha": rc["prompt_sha"], "verified": True}
+    print(f"# {a.seed}: {rc['checked']}")
+    # Lines to paste into the seed's existing blocks, not new top-level keys (#56 review).
+    dump = lambda d, indent: "".join(" " * indent + ln + "\n" for ln in
+                                     yaml.safe_dump(d, sort_keys=False, width=100).splitlines())
+    if a.seed.is_dir():
+        print("# synth.yaml, at the top level:")
+        print(dump({"sink_recipe": rc["recipe"] + "\n"}, 0), end="")
+        print("# synth.yaml, inside the existing provenance: block:")
+        print(dump({"sink_recipe": {**prov, "source": f"prompt {rc['prompt_id']} v{rc['prompt_version']}; "
+                                                     f"{rc['checked']}"}}, 2), end="")
+    else:
+        print("# the seed's existing synth: block:")
+        print(dump({"sink_recipe": rc["recipe"] + "\n", "sink_recipe_provenance": prov}, 2), end="")
+    return 0
+

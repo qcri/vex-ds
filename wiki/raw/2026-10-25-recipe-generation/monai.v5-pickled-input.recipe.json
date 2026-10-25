@@ -1,0 +1,31 @@
+{
+ "seed": "/export/home/cshalby/VEXDS-57/datasets/paper10-direct/spec/seeds/monai_cve_2025_58757.yaml",
+ "purl": "pkg:pypi/monai",
+ "version": "1.4.0",
+ "fq_call": "utils.pickle_operations",
+ "advisory_id": "CVE-2025-58757",
+ "reach_function": "pickle.loads",
+ "recipe": "import pickle\nfrom monai.data import utils\n\n# INPUT is the value stored under a key ending with '_transforms'\n# We encode it first to get bytes, then decode to exercise pickle.loads path\npickled_value = pickle.dumps(INPUT, 0)\n\n# Build a dict with a key ending in '_transforms' containing pickled bytes\ndata = {\"my_transforms\": pickled_value}\n\n# Call with is_encode=False so it runs pickle.loads on the bytes value\nresult = utils.pickle_operations(data, key=\"_transforms\", is_encode=False)",
+ "harmless_input": "{'step': 'normalize', 'axis': 0}",
+ "verified": true,
+ "attempts": [
+  {
+   "prompt_sha": "69942f63575f49b7",
+   "error": "with INPUT={'step': 'normalize', 'axis': 0}: the library function was entered but its reach function never ran"
+  },
+  {
+   "prompt_sha": "3f75265b9fd74597",
+   "error": null
+  }
+ ],
+ "prompt_id": "recipe",
+ "prompt_version": 5,
+ "temperature": null,
+ "target": "monai.data.utils.pickle_operations",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "harmless_input_2": "{'step': 'resize', 'scale': 1.5}",
+ "prompt_sha": "3f75265b9fd74597",
+ "reach_is_sink": false,
+ "checked": "ran in the sandbox on monai==1.4.0 with two harmless INPUTs ({'step': 'normalize', 'axis': 0}, {'step': 'resize', 'scale': 1.5}); entered monai.data.utils.pickle_operations and pickle.loads, no error; INPUT reached it; the two results differ"
+}

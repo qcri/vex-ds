@@ -1,0 +1,32 @@
+{
+ "seed": "/export/home/cshalby/VEXDS-57/datasets/paper10-direct/spec/seeds/monai_cve_2025_58757.yaml",
+ "purl": "pkg:pypi/monai",
+ "version": "1.4.0",
+ "fq_call": "utils.pickle_operations",
+ "advisory_id": "CVE-2025-58757",
+ "reach_function": "pickle.loads",
+ "recipe": null,
+ "harmless_input": null,
+ "verified": false,
+ "attempts": [
+  {
+   "prompt_sha": "69942f63575f49b7",
+   "error": "with INPUT={'step': 1, 'name': 'normalize'}: the library function was entered but its reach function never ran"
+  },
+  {
+   "prompt_sha": "c5185651d01ad5b6",
+   "error": "with INPUT={'step': 1, 'name': 'normalize'}: the library function was entered but its reach function never ran"
+  },
+  {
+   "prompt_sha": "1d0fe22dbfe37a0c",
+   "error": "the harmless INPUT [1, 2, 3] has no text of at least 3 characters to follow; give values with some readable text in them"
+  }
+ ],
+ "prompt_id": "recipe",
+ "prompt_version": 5,
+ "temperature": null,
+ "target": "monai.data.utils.pickle_operations",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "error": "not verified after 3 attempts: the harmless INPUT [1, 2, 3] has no text of at least 3 characters to follow; give values with some readable text in them"
+}
