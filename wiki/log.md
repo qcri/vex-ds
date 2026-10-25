@@ -305,3 +305,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-25] ingest | harmless run on titiler-multidim at a past commit: a client's reference file reaches fsspec's jinja2 rendering (#23) | claude
 - Added raw/2026-10-25-harmless-run-titiler-multidim: at 1f31282 (2024-10-16, dependencies as of that date, fsspec 2024.9.0), the app's own `/variables` route opens the client's `url` as a reference file and fsspec renders its `gen` template with jinja2 (`_process_gen`); answers 200. Local copy, no network. A maintained project at a past commit (stage 3).
+
+## [2026-10-25] ingest | titiler-multidim through the pipeline: setup verified, 0 of 4 generated PoCs admitted (#23, #63) | claude
+- raw/2026-10-25-harmless-run-titiler-multidim: the staged real app reaches its call site and fsspec's `_process_gen` inside `vexds build`; no generated PoC triggered the bug and every one failed the audit. Framework points raised on #63.

@@ -29,3 +29,14 @@ Earlier attempts, kept for the record: chunk URLs in `refs` use `str.format` by 
 they never reach jinja2; only `gen` entries (and template values holding `{{`) do.
 
 No PoC: per #23 and Mohannad's rule, a PoC for this case comes from SYNTH, if the past-commit question allows it.
+
+## Through the pipeline (same day, after Mohannad's "let's consider this case" on #23)
+Seed with an `app:` block (the app's code at `1f31282` unchanged, an `app.py` launcher as deployment glue, deps
+resolved as of the commit date; Python 3.11, since the harness needs 3.11+ and the same harmless run gives the same
+result there), PoC from `vexds synth --target poc --app-from`, then `vexds build`. Local only.
+- **Setup verified:** in every run the app started, the request arrived and the app's call site ran
+  (`location_reached`); in 2 of 3 runs the request reached fsspec's `_process_gen` (`library_reach`).
+- **0 of 4 generated PoCs admitted:** no effect in any run, and every PoC failed the audit (it created the watched
+  folder itself; one also wrote its own files). A fourth answer was cut off at the output limit.
+- Raised on #63 (the SYNTH parser, the PoC rules, what the PoC prompt should see for a real app, `system_deps`,
+  V_spec/V_stat reading only `app.py`). The seed, the lock and the generated PoCs are not committed (live project).
