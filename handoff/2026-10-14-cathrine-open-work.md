@@ -22,8 +22,8 @@ that were still open are below.
   - #64 (Cathrine, follow-ups to Jawed's #56 approval): an outside reach (`pickle.loads`) counts only inside
     the sink and on INPUT, a third run tells results that change by themselves, prompt v6, and the seed's
     `extra_reqs` in the probe image (else terminal-controller's sink does not import). Waiting for Jawed.
-  - #60 (Cathrine, how real-world cases are found and labelled) and #59 (this overview): asked Jawed to
-    review them, since Mohannad is ill.
+  - #65 (Cathrine, real-world cases: the `vexds crawl` code and the wiki; replaces #60, closed) and #59
+    (this overview): asked Jawed to review them, since Mohannad is ill.
   - #24 (Jawed, CVE dates vs the model's cutoff): open since 10-04, not reviewed.
 - Decided (10-25): VCNP is option (b), the dummies on the seed's `vulnerable_functions`, agreed by Mohannad;
   rule 10, the merge gate (pyyaml and utcp-cli end to end), agreed with his caveat that it does not check
@@ -32,8 +32,7 @@ that were still open are below.
   `wiki/suggestions/mutation-rules.md` (team page linked from the README).
 - Sink recipes (#54): Jawed's three hand-written recipes are generated and verified on the first attempt
   (prompt v5). After #64 merges, Jawed reruns them and switches his seeds to `by: llm`.
-- Real-world cases (#5, #23), on `claude/transitive-discovery` (crawl code and wiki, no PR yet; it conflicts
-  with #60 in `wiki/log.md` and `suggestions/transitive-crawl.md`):
+- Real-world cases (#5, #23), on `claude/transitive-discovery` (crawl code and wiki), PR #65:
   - "Maintained" is judged by activity: a commit within 183 days, 5+ commits a year, not archived, not a
     fork; stars recorded only.
   - **scout** (pyarrow CVE-2023-47248): live and maintained; an upload reaches pyarrow 11 (harmless run).
@@ -51,7 +50,7 @@ that were still open are below.
    #52.2 `fixed_version` for the transitive seeds and #52.4 old seed keys out, with the ply removal; then
    #48 and #50 (both touch #57's files).
 3. **Real-world:** the scout note once its owners answer, then its seed; titiler's seed once #63 is
-   decided; a PR for `claude/transitive-discovery` (after #60, or folded into it); past commits now count,
+   decided; #65 through review; past commits now count,
    so the crawl's stage 3 (the version at a commit) is worth building.
 4. **#63 points 1, 4, 5** (SYNTH parser, `system_deps`, V_spec/V_stat on multi-file apps) if Jawed agrees.
 5. **#49.2** APP prompt rule; #49.5 / #52.5 counts after a live build. **#19** CAPEC in the c.api judge.
@@ -82,5 +81,5 @@ that were still open are below.
 - wiki/decisions/2026-10-05-mutation-profiles.md, 2026-10-11-justification-definitions.md
 - wiki/decisions/2026-09-29-seed-harvester.md, 2026-10-05-schema-v2-alignment.md
 - wiki/suggestions/mutation-rules.md (rules of record), wiki/sources/2026-10-25-recipe-generation.md
-- wiki/suggestions/transitive-crawl.md, real-world-labelling.md (on `claude/transitive-discovery` / #60)
+- wiki/suggestions/transitive-crawl.md, real-world-labelling.md (on `claude/transitive-discovery`, PR #65)
 - handoff/archive/ (the seven closed handoffs)
