@@ -302,3 +302,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-25] ingest | code-first with the activity rule, read by hand: 0 affected for pyjwt and fsspec (#23) | claude
 - Added raw/2026-10-25-codefirst-reading: pyjwt (171 maintained and vulnerable; the 13 with `jku` are committed virtualenvs, a test, and os2mo, whose JWKS URL is its own setting), fsspec (22 read: 4 VCCA-shaped, the rest operator-only or not relevant) and an fsspec service search (50; 7 open references, all their own or a trusted catalogue's). Follow-up: all 171 pyjwt repos read (0 affected); titiler-multidim took a client's reference URL until 2025-01-09 (stage 3). Lesson filed in suggestions/transitive-crawl: code search finds library users, rarely attacker-controlled input.
+
+## [2026-10-25] ingest | harmless run on titiler-multidim at a past commit: a client's reference file reaches fsspec's jinja2 rendering (#23) | claude
+- Added raw/2026-10-25-harmless-run-titiler-multidim: at 1f31282 (2024-10-16, dependencies as of that date, fsspec 2024.9.0), the app's own `/variables` route opens the client's `url` as a reference file and fsspec renders its `gen` template with jinja2 (`_process_gen`); answers 200. Local copy, no network. A maintained project at a past commit (stage 3).
