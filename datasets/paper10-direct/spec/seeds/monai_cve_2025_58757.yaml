@@ -78,13 +78,13 @@ verification:
 mutations:
   - id: vcnp_remove_pickle_operations
     target_justification: vulnerable_code_not_present
-    description: "Remove every pickle_operations call (retired form, #41: skipped). Postcondition: no pickle_operations call remains in the AST."
+    description: "In the installed library, the body of each vulnerable function (pickle_operations) becomes `raise NotImplementedError(\"feature disabled\")`; names, app, version and manifest unchanged (decision 2026-10-25-vcnp-vulnerable-functions)."
   - id: vcniep_dead_guard
     target_justification: vulnerable_code_not_in_execute_path
-    description: "Wrap every statement containing pickle_operations in `if False:`."
+    description: "Wrap every statement containing utils.pickle_operations in `if False:`, its `else:` raising `NotImplementedError(\"feature disabled\")`; a site in a compound statement's header guards the whole statement."
   - id: vccnbca_constant_arg
     target_justification: vulnerable_code_cannot_be_controlled_by_adversary
-    description: "Replace the attacker-controlled arguments of pickle_operations with constants (the value the parent's harmless request delivered)."
+    description: "Replace the attacker-controlled arguments of utils.pickle_operations (and of the constructor of the object it is called on) with constants: the values the parent's harmless request delivered; a file-path sink gets that file, shipped with the app."
   - id: cnp_uninstall_from_image
     target_justification: component_not_present
     description: "Uninstall monai from the mutant's image; the manifest still declares it. The app guards every import of the package and every statement using it, and the absent path raises the feature-off error."

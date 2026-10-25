@@ -56,13 +56,13 @@ verification:
 mutations:
   - id: vcnp_remove_yaml_load
     target_justification: vulnerable_code_not_present
-    description: "Rewrite every yaml.load call to yaml.safe_load (dropping any Loader= kwarg). Postcondition: no yaml.load call remains in the AST; V_spec checks call-absent on cg(P')."
+    description: "In the installed library, the body of each vulnerable function (FullConstructor.construct_python_object_new, FullConstructor.construct_python_object, FullConstructor.construct_python_module) becomes `raise NotImplementedError(\"feature disabled\")`; names, app, version and manifest unchanged (decision 2026-10-25-vcnp-vulnerable-functions)."
   - id: vcniep_dead_guard
     target_justification: vulnerable_code_not_in_execute_path
-    description: "Wrap every statement containing yaml.full_load in `if False:`. Postcondition: the call remains in the AST but is dominated by a statically-false predicate; V_spec checks every location call sits under a False-guard."
+    description: "Wrap every statement containing yaml.full_load in `if False:`, its `else:` raising `NotImplementedError(\"feature disabled\")`; a site in a compound statement's header guards the whole statement."
   - id: vccnbca_constant_arg
     target_justification: vulnerable_code_cannot_be_controlled_by_adversary
-    description: "Replace every positional argument of every yaml.full_load call with the byte literal b''. Postcondition: every location call takes only constant arguments, so no taint path from an external source reaches the location; V_spec checks all args are literals."
+    description: "Replace the attacker-controlled arguments of yaml.full_load (and of the constructor of the object it is called on) with constants: the values the parent's harmless request delivered; a file-path sink gets that file, shipped with the app."
   - id: cnp_uninstall_from_image
     target_justification: component_not_present
     description: "Uninstall pyyaml from the mutant's image; the manifest still declares it. The app guards every import of the package and every statement using it, and the absent path raises the feature-off error."
