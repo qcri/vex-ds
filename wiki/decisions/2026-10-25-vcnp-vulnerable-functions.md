@@ -32,7 +32,7 @@ as before.
 | pyyaml (CVE-2020-14343) | 5.4 changes no function body: it moves the `python/module`, `python/object`, `python/object/new` tags from `FullConstructor` to `UnsafeConstructor` | the three constructors above (what the fix makes unreachable from `load`, `load_all`, `full_load`, `full_load_all`, `FullLoader`) |
 | utcp-cli (CVE-2026-45369) | 1.1.2 quotes each placeholder in `_substitute_utcp_args` (it also changes `_prepare_environment`, for another advisory) | `CliCommunicationProtocol._substitute_utcp_args` |
 | monai (CVE-2025-58757) | 1.5.1 deletes `pickle_operations` | `pickle_operations` (fq_call's own def) |
-| banks, ai-prompter, giskard-agents | the fix swaps jinja2's `Environment` for `SandboxedEnvironment` at import: a setting, no function | none: fq_call's def (open, see below) |
+| banks, ai-prompter, giskard-agents | the fix swaps jinja2's `Environment` for `SandboxedEnvironment` at import: a setting, no function | **no VCNP sample** (below) |
 | snorkel, terminal-controller | no upstream fix | none: fq_call's def, which holds the dangerous line |
 | pyjwt | not looked at yet | none |
 
@@ -53,11 +53,14 @@ as before.
   unchanged: the attack must reach a dummy.
 - The rename code, dead since 2026-10-22, is removed.
 
+## A flaw in a setting: no VCNP (Jawed, 2026-10-25)
+banks, ai-prompter and giskard-agents: the vulnerable code is jinja2's unsandboxed environment,
+chosen at import. No function holds it, and removing it is applying the fix, the `fixed` status
+([[2026-10-11-justification-definitions]]). A dummy on fq_call (`Prompt.text`) would close one door
+while `AsyncPrompt.text` and `chat_messages` still render unsandboxed: option (a) again. Their seeds
+no longer declare VCNP.
+
 ## Open
-- **A flaw in a setting** (banks, ai-prompter, giskard-agents). The 10-11 decision
-  ([[2026-10-11-justification-definitions]]) says removing code the fix changes inside the library is
-  `fixed`, not VCNP; under (b) these seeds would get no VCNP sample. Today they fall back to fq_call's
-  def (closing the door the app uses). Jawed to decide.
 - The harvester could fill `vulnerable_functions` from the fix diff (Cathrine, #46); today they are
   written by hand.
 - `entry_points` (Cathrine's other list on #46: VCNIEP, VCCA and V_spec matching every door) is not

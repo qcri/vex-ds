@@ -7,8 +7,9 @@ Which functions (Jawed, 2026-10-25, option (b) of the mutation rules, #62): the
 seed's `vulnerable_functions`, the functions the CVE's fix changes or makes
 unreachable (pyyaml 5.4 moves `python/object/new` and two more tags off
 `FullConstructor`), so the bug is gone through every public entry point. A seed
-without them (no upstream fix: snorkel, terminal-controller; a flaw in a
-setting: banks) falls back to fq_call's own def, the call the app makes.
+without them (no upstream fix: snorkel, terminal-controller) falls back to
+fq_call's own def, the call the app makes; a flaw in a setting (jinja2: banks)
+declares no VCNP at all.
 
 `dummy_in_place` rewrites the SOURCE of the installed library's files; building
 the mutant's image around them is a separate step (sandbox/docker.py

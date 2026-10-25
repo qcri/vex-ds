@@ -22,8 +22,8 @@ with the dead guard and CNP ([[2026-10-21-feature-off-expected-error]]).
 The seed lists them (`cve.location.vulnerable_functions`, file inside site-packages + qualname); each
 body becomes the raise, so the bug is gone through every entry point. pyyaml: the three
 `FullConstructor` constructors 5.4 makes unreachable; utcp-cli: `_substitute_utcp_args`; monai:
-`pickle_operations`. A seed without them (no fix: snorkel, terminal-controller; a setting: banks,
-ai-prompter) keeps the dummy on fq_call's def. Record `{fq_call, dummies: [{file, function, door}]}`;
+`pickle_operations`. A seed without them (no fix: snorkel, terminal-controller) keeps the dummy on fq_call's def;
+a flaw in a setting (jinja2: banks, ai-prompter, giskard-agents) gets no VCNP sample. Record `{fq_call, dummies: [{file, function, door}]}`;
 V_spec checks every dummy and that the app still calls fq_call. A harmless request need not reach
 dummies deeper than the app's call, but must then raise nothing. Details, the per-seed table and
 what is open: [[2026-10-25-vcnp-vulnerable-functions]].

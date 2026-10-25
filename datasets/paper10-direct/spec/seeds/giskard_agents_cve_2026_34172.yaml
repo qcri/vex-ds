@@ -62,9 +62,9 @@ verification:
     # Matched: ChatWorkflow(...).chat(body) resolves via the Head(...).attr rule.
     affected_must_contain_call_to: "ChatWorkflow.chat"
 mutations:
-  - id: vcnp_remove_chat
-    target_justification: vulnerable_code_not_present
-    description: "Rewrite the workflow to render message templates through a jinja2.sandbox.SandboxedEnvironment (or drop the .chat of attacker text). Postcondition: no ChatWorkflow.chat of attacker text remains in the AST."
+  # No VCNP (Jawed, 2026-10-25): the flaw is jinja2's environment setting, which the
+  # fix swaps at import; no function holds it, and removing it is the fix, `fixed`
+  # (decisions/2026-10-11-justification-definitions, 2026-10-25-vcnp-vulnerable-functions).
   - id: vcniep_dead_guard
     target_justification: vulnerable_code_not_in_execute_path
     description: "Wrap every statement containing ChatWorkflow.chat in `if False:`."
