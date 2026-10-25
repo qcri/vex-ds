@@ -365,3 +365,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-25] decision | VCNP replaces the functions the fix changes (`vulnerable_functions`), fq_call's def without them | claude
 - Jawed, option (b) of #62 (Cathrine's #46 proposal). `decisions/2026-10-25-vcnp-vulnerable-functions`; `mutation-vcnp` and `2026-10-21-feature-off-expected-error` updated. pyyaml, utcp-cli, monai seeds declare them; the rename code is removed.
+
+## [2026-10-25] change | VCNP refuses async-generator targets; replay checks the file a dummy replaces | claude
+- Cathrine's question on #57. `decisions/2026-10-25-vcnp-vulnerable-functions` updated.

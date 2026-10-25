@@ -52,6 +52,10 @@ as before.
   [[2026-10-21-feature-off-expected-error]] is unchanged. `feature_off_reached` (the PoC run) is
   unchanged: the attack must reach a dummy.
 - The rename code, dead since 2026-10-22, is removed.
+- An async-generator target is refused: its dummy would be a plain coroutine, and `async for` fails
+  before the raise runs (Cathrine, #57; no paper seed has one).
+- The record keeps the hash of each installed file a dummy replaced (`originals`); replay's install
+  step stops when the replay image's file is not the one the mutant was built from (#57 review, 7d).
 
 ## A flaw in a setting: no VCNP (Jawed, 2026-10-25)
 banks, ai-prompter and giskard-agents: the vulnerable code is jinja2's unsandboxed environment,
