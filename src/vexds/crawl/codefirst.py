@@ -23,6 +23,7 @@ import os
 import posixpath
 import re
 import tomllib
+import urllib.parse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
@@ -120,7 +121,7 @@ def repo_info(repo: str, today: date, *, commit_within_days: int) -> dict:
         return info                       # cannot pass; spare the commits call
     since = (today - timedelta(days=365)).isoformat()
     commits = _get_json_cached(f"https://api.github.com/repos/{repo}/commits?"
-                               f"sha={info['default_branch']}&since={since}T00:00:00Z&per_page=100") or []
+                               f"sha={urllib.parse.quote(info['default_branch'] or '', safe='')}&since={since}T00:00:00Z&per_page=100") or []
     info["commits_year"] = len(commits)
     info["last_commit"] = (commits[0].get("commit", {}).get("committer", {}).get("date")
                            if commits else None)

@@ -44,7 +44,7 @@ def get(url: str, headers: dict | None = None) -> tuple[int, bytes | None]:
     for attempt in (1, 2):
         try:
             return sources._get(url, headers)
-        except (http.client.HTTPException, OSError):
+        except (http.client.HTTPException, OSError, ValueError):   # ValueError: a URL that will not encode
             if attempt == 2:
                 return 0, None
             time.sleep(2)
