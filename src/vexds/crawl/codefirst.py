@@ -67,6 +67,23 @@ TARGETS: dict[str, dict] = {
     },
     # A references document or a reference:// URL must come from the attacker: a user-given URL or
     # file passed to fsspec or xarray.
+    # The same CVE, searched for services: a web route that opens a dataset URL a client sends,
+    # as a Kerchunk reference (TiTiler-style tile servers take `reference=true`) or via xarray.
+    "fsspec-services": {
+        "library": "fsspec",
+        "advisory": "GHSA-27vj-qcqg-25rc", "cve": "CVE-2026-104851", "affected": ">=0.9.0,<2026.6.0",
+        "queries": [
+            '"reference://" FastAPI language:python',
+            '"reference://" flask language:python',
+            'kerchunk Query language:python',
+            '"engine=\"kerchunk\"" Query language:python',
+            'reference: bool Query open_dataset language:python',
+            'titiler xarray reference language:python',
+            'open_dataset storage_options "fo" request language:python',
+            'xpublish reference language:python',
+            'open_virtual_dataset request language:python',
+        ],
+    },
     "fsspec": {
         "advisory": "GHSA-27vj-qcqg-25rc", "cve": "CVE-2026-104851", "affected": ">=0.9.0,<2026.6.0",
         "queries": [
@@ -207,6 +224,7 @@ def deps_of(items: list[dict], name: str) -> list[dict]:
 
 def crawl(lib: str, *, per_query: int, rule: dict, today: date, log=print) -> tuple[list[dict], dict]:
     t = TARGETS[lib]
+    lib = t.get("library", lib)             # the package whose pins are checked
     spec = SpecifierSet(t["affected"])
     hits: dict[str, list[dict]] = {}
     funnel: dict = {"library": lib, "advisory": t["advisory"], "queries": []}
