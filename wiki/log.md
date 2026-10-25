@@ -256,8 +256,17 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-15] decision | harvester: CVE.org/NVD `disputed` tag excludes a CVE | claude
 - Updated decisions/2026-09-29-seed-harvester: the tag counts like the `** DISPUTED` prefix; ply's CVE-2025-56005 is tagged on both (question on #46).
 
+## [2026-10-18] decision | v2 migration: build reads v2 through an adapter, two phases (#46, step 0) | claude
+- New decisions/2026-10-18-v2-migration (draft, for Cathrine's review): steps 0-8 with owners (loader and `category` removal: Cathrine; `forms:` done on `claude/v2-mutation-forms`), her #46 field list as the adapter's specification with her gap fixes, direct provided apps refused in phase 1 (point 8), ply (CVE-2025-56005, tagged disputed) dropped from the paper set. Handoff `handoff/2026-10-15-v2-migration.md` updated.
+
+## [2026-10-20] decision | v2 migration page: Cathrine's review applied | claude
+- decisions/2026-10-18-v2-migration: steps 1 done (#42, #45 merged), 2 and 3 open as PRs next; step 6 needs both pyjwt seeds to set `mutation_profile` first; what dropping ply touches (Cathrine's PR with #52.4); monai replaces ply as the v2 reference fixture (fixed run reads "unavailable" on 1.5.1; needs a verified sink recipe to build, #54).
+
 ## [2026-10-20] lint | duplicated log entry removed; overview handoff brought up to date | claude
 - Removed the second copy of "[2026-10-05] decision | harvester fixes from the PR #27 review", brought back by the #28 rebase (86d2c44); the original (9056707) stays. handoff/2026-10-14-cathrine-open-work.md: state after #42, #45, #47 merged and the next steps on Cathrine's side.
+
+## [2026-10-22] decision | v2 migration page: step 4 done (#58), what it does not cover yet | claude
+- decisions/2026-10-18-v2-migration: step 4 done; category from the profile; bandit engine still needs its rule; the optional port and `system_deps` refused until #57; `forms:` not read; skip reasons not carried; a v2 seed file passed alone is refused with a hint; the follow-ups after #57.
 
 ## [2026-10-20] decision | harvester: a run-verified sink_recipe (#54) | claude
 - Updated decisions/2026-09-29-seed-harvester: `--recipe` and `vexds seed recipe` write the sink's call form with the judge's model and keep it only once running it in the sandbox entered the sink; written with `by: llm, verified: true` for decision 20's reader.
