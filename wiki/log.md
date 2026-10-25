@@ -265,14 +265,11 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-20] lint | duplicated log entry removed; overview handoff brought up to date | claude
 - Removed the second copy of "[2026-10-05] decision | harvester fixes from the PR #27 review", brought back by the #28 rebase (86d2c44); the original (9056707) stays. handoff/2026-10-14-cathrine-open-work.md: state after #42, #45, #47 merged and the next steps on Cathrine's side.
 
-## [2026-10-22] suggestion | strict rules for applying each mutation, with edge cases (#57) | claude
-- Added suggestions/mutation-rules: nine rules for every mutation, then per justification what we change, what must hold after, how it is verified and the edge cases from the #57 review (handled, refused, bug, open); the VCNP choice (the function the app calls vs every function the fix changes) laid out for the team.
+## [2026-10-22] query | how each mutation is applied: strict rules with their edge cases (#57) | claude
+- Added suggestions/mutation-rules: rules for every mutation, then per justification what we change, what must hold after, how it is verified and the edge cases from the #57 review (handled, refused, bug, open). Its visual version is a team page that edits itself (Edit, Save, comments per edge case), linked from the README.
 
-## [2026-10-22] ingest | team pages: HTML snapshots and the shared mutation-rules doc | claude
-- Added raw/2026-10-22-team-pages (the HTML of "How VEX-DS works" and the mutation rules page, with their links) and the shared doc for editing the rules; suggestions/mutation-rules and the README point to both.
+## [2026-10-22] ingest | team pages: HTML snapshots of "How VEX-DS works" and the mutation rules page | claude
+- Added raw/2026-10-22-team-pages (the HTML of both pages, with their links).
 
-## [2026-10-22] suggestion | the mutation rules page is editable in place | claude
-- The team page now edits itself (Edit, Save, status dropdowns, rows added or removed, comments per edge case); suggestions/mutation-rules and the README point to it instead of the Docs copy.
-
-## [2026-10-25] update | mutation rules: VCNP follows option (b), as built on #57 | claude
-- suggestions/mutation-rules: VCNP replaces the seed's vulnerable_functions in place (#57 at 6d9d07a, pending Mohannad); the rename edge cases are gone, a dummy deeper than the app's call is handled, jinja2 settings get no VCNP; open decision 1 closed.
+## [2026-10-25] fix | mutation rules brought up to date with #57 at 6d9d07a (#62 review) | claude
+- suggestions/mutation-rules: VCNP is option (b) (the seed's vulnerable_functions, pending Mohannad); about a dozen edge cases now handled (CNP compound statements, transitive feature-off, VCCA keyword expressions, partly guarded dead guards refused, replay hashes); new bugs (an alias next to a direct call, non-parameter taint in VCCA, the VCNP fallback breaking the library's own callers); rules 1, 5, 6, 7 and 9 corrected; rule 10 (merge gate) proposed by Jawed; decisions 2 and 3 settled; one list of rules (concepts/mutations.md to point here).
