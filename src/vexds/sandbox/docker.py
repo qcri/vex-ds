@@ -123,10 +123,17 @@ def _purl_pkg_name(purl: str) -> str:
     return purl[len("pkg:pypi/"):]
 
 
-def cve_image_tag(purl: str, version: str, pyver: str) -> str:
+def cve_image_tag(purl: str, version: str, pyver: str, extra_reqs: list[str] | None = None) -> str:
+    """The per-CVE image's tag. The seed's `extra_reqs` are part of it (a short
+    hash), so a seed that pins a dependency (terminal-controller's `mcp<2`) never
+    reuses an image built without the pin."""
     safe = _purl_pkg_name(purl).lower().replace("-", "_")
     ver = version.replace(".", "_").replace("+", "_")
-    return f"{CVE_REPO}:{safe}_{ver}_py{pyver.replace('.', '_')}_{IMAGE_VERSION}"
+    extra = ""
+    if extra_reqs:
+        import hashlib
+        extra = "_x" + hashlib.sha256("\n".join(sorted(extra_reqs)).encode()).hexdigest()[:8]
+    return f"{CVE_REPO}:{safe}_{ver}_py{pyver.replace('.', '_')}{extra}_{IMAGE_VERSION}"
 
 
 def ensure_cve_image(
@@ -145,7 +152,7 @@ def ensure_cve_image(
     """
     pyver = effective_pyver(python_version)
     base = ensure_harness_base(pyver, build_timeout_s=build_timeout_s)
-    tag = cve_image_tag(purl, version, pyver)
+    tag = cve_image_tag(purl, version, pyver, extra_reqs)
     if _image_exists(tag):
         return tag
 

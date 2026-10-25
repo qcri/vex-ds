@@ -299,3 +299,14 @@ def test_a_rejected_direct_parent_keeps_its_app(tmp_path):
     reject_by_fixed_run(tmp_path, 0, SimpleNamespace(app_py="x = 1\n", poc_py=None, app_files=None),
                         None)
     assert (tmp_path / progstore.REJECTED_DIR / "attempt-0" / progstore.CODE_DIR / "app.py").exists()
+
+
+def test_the_cve_image_tag_carries_the_extra_reqs():
+    """A seed that pins a dependency (terminal-controller's `mcp<2`) must not reuse
+    an image built without the pin: same library, different tag."""
+    from vexds.sandbox import docker as dockersandbox
+    plain = dockersandbox.cve_image_tag("pkg:pypi/terminal-controller", "0.1.7", "3.11")
+    pinned = dockersandbox.cve_image_tag("pkg:pypi/terminal-controller", "0.1.7", "3.11", ["mcp<2"])
+    assert plain == "vexds-cve:terminal_controller_0_1_7_py3_11_v0-2-0"
+    assert pinned != plain and pinned.endswith("_v0-2-0") and "_x" in pinned
+    assert pinned == dockersandbox.cve_image_tag("pkg:pypi/terminal-controller", "0.1.7", "3.11", ["mcp<2"])
