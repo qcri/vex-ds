@@ -405,3 +405,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-26] fix | sink recipe: the outside reach's known limit recorded (#64 review) | claude
 - decisions/2026-09-29-seed-harvester: an outside reach matched on INPUT itself fails closed when the library copies or decodes the input first, or bound the function at import; accepting an equal copy is the follow-up.
+
+## [2026-10-26] code | v2 loader follow-ups after #57: v2 directories in vexds build, optional port, V_stat's recorded rule | claude
+- decisions/2026-10-18-v2-migration: three #58 follow-ups done; system_deps (after #67) and declared skip reasons (a decision first) still open.
