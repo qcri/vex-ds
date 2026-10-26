@@ -405,3 +405,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-26] fix | stale text on CNP and IMAE: `mutate.py` docstring, `relabel/independence.py` notes | claude
 - #11: the module docstring said CNP and IMAE were not in the registry; independence notes described the old VCNP and an unused `xi_cwe.yaml`.
+
+## [2026-10-26] update | rules page brought up to date with main; sanitize vs validate; the forms on the two gate seeds | claude
+- `suggestions/mutation-rules`: the `_v2` row dropped, terminal-controller and the fq_call fallback rows resolved, a setting row and a "switched on by an argument" row, IMAE: why the profiles differ and the candidate checks. `concepts/mutation-imae`: status 2026-10-26 (no IMAE for now: the VCCA overlap) and the sanitize-or-validate section. New `concepts/mutation-examples` (the table from Jawed's artifact, with an IMAE column).
