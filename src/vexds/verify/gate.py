@@ -12,7 +12,8 @@ from vexds.sandbox import Sandbox
 
 from vexds.verify.dyn import VDynResult, v_dyn_baselined
 from vexds.verify.probes import ProbeResult
-from vexds.verify.spec import VSpecResult, _purl_project, resolve_wrapper_file, v_spec
+from vexds.verify.spec import (VSpecResult, _purl_project, resolve_wrapper_file, staged_app_files,
+                                v_spec, v_spec_files)
 from vexds.verify.stat import VStatResult, _sandbox_site_packages, v_stat
 
 
@@ -56,6 +57,21 @@ class VerdictBreakdown:
         # run and recorded, just not gating. Same honest treatment as RQ4/docling.
         v_stat_ok = self.v_stat.ok or not self.v_stat_required
         return self.v_spec.ok and v_stat_ok and self.v_dyn.ok
+
+
+def _v_stat_on(src_path, app_files: dict[str, str] | None, spec, **kwargs):
+    """`v_stat` on app.py, or on a clean copy of a staged app's files (so the PoC
+    and the harness's own files cannot make it alert)."""
+    if not app_files:
+        return v_stat(src_path, spec, **kwargs)
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory(prefix="vexds-vstat-app-") as tmp:
+        for rel, text in app_files.items():
+            dst = Path(tmp) / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(text, encoding="utf-8")
+        return v_stat(Path(tmp), spec, **kwargs)
 
 
 def _verify_docker(
@@ -257,9 +273,7 @@ def verify(
     # transitive lock in the workdir, else the direct seed's requirements.txt);
     # v_spec ignores it for every other justification.
     from vexds.store.progstore import build_manifest
-    spec_res = v_spec(
-        spec_source,
-        seed.verification.v_spec,
+    spec_kwargs = dict(
         expect_present=expect_affected,
         justification=justification if not expect_affected else None,
         reach_via=spec_reach_via,
@@ -268,6 +282,17 @@ def verify(
         library=_purl_project(seed.library.purl),
         location_module=location.module,
     )
+    # A staged real app that calls the library itself (an `app:` seed, not
+    # transitive) may make the call in any of its files, not only app.py
+    # (titiler-multidim: titiler/xarray/reader.py; #63 point 5). Its affected
+    # parent is checked over every file; a mutant keeps the app.py check, since
+    # the mutations rewrite app.py only.
+    app_files = (staged_app_files(sandbox.workdir)
+                 if seed.app is not None and not is_transitive(seed) and expect_affected else None)
+    if app_files:
+        spec_res = v_spec_files(app_files, seed.verification.v_spec, **spec_kwargs)
+    else:
+        spec_res = v_spec(spec_source, seed.verification.v_spec, **spec_kwargs)
     vcnp_check = (vcnp is not None and not expect_affected
                   and justification == VexJustification.vulnerable_code_not_present)
     if vcnp_check:
@@ -280,8 +305,8 @@ def verify(
                               else (False, "library: no site-packages in this sandbox"))
         spec_res = VSpecResult(ok=lib_ok, location_calls_found=spec_res.location_calls_found,
                                detail=lib_detail)
-    stat_res = v_stat(
-        src_path,
+    stat_res = _v_stat_on(
+        src_path, app_files,
         seed.verification.v_stat,
         expect_alert=expect_affected or vcnp_check,
         justification=justification if not expect_affected and not vcnp_check else None,

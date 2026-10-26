@@ -868,3 +868,55 @@ def v_spec(
         location_calls_found=found,
         detail=f"justification {justification.value if justification else '?'} has no specialized V_spec; defaulting to call-absent check",
     )
+
+
+# ---------------------------------------------------------------------------
+# A staged real app with many files (#63 point 5): its sink call need not be in
+# app.py (titiler-multidim's is in titiler/xarray/reader.py; its app.py starts it).
+# ---------------------------------------------------------------------------
+
+#: The harness's own files in a sandbox's workdir, next to the staged app.
+_HARNESS_FILES = frozenset({"run_harness.py"})
+
+
+def staged_app_files(workdir: Path) -> dict[str, str]:
+    """The .py files of a staged real app in `workdir` (path -> source): every one
+    but the harness's own (the PoC scripts and build inputs, as the program store
+    leaves them out, `run_harness.py` and the `_vexds_*` runner files)."""
+    from vexds.store.progstore import _NOT_CODE
+    workdir = Path(workdir)
+    out: dict[str, str] = {}
+    for p in sorted(workdir.rglob("*.py")):
+        rel = p.relative_to(workdir)
+        if rel.as_posix() in _HARNESS_FILES or any(
+                part in _NOT_CODE or part.startswith("_vexds") for part in rel.parts):
+            continue
+        try:
+            out[rel.as_posix()] = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+    return out
+
+
+def v_spec_files(files: dict[str, str], spec: VSpecSpec, **kwargs) -> VSpecResult:
+    """`v_spec` over every file of a staged app (an affected parent): the call must
+    be in at least one, and the detail names each file that holds it. A file that
+    does not parse is named, not fatal."""
+    found: dict[str, int] = {}
+    unparsed: list[str] = []
+    ok = False
+    for rel, source in files.items():
+        try:
+            compile(source, rel, "exec", dont_inherit=True)
+            r = v_spec(source, spec, **kwargs)
+        except Exception:  # noqa: BLE001 -- one unparsable file must not hide the others
+            unparsed.append(rel)
+            continue
+        ok = ok or r.ok
+        if r.location_calls_found:
+            found[rel] = r.location_calls_found
+    n = sum(found.values())
+    where = ", ".join(f"{rel} ({c})" for rel, c in sorted(found.items())) or "none"
+    detail = (f"{n} call(s) of `{spec.affected_must_contain_call_to}` in {len(files)} app file(s): {where}"
+              + (f"; not parsed: {', '.join(unparsed)}" if unparsed else ""))
+    return VSpecResult(ok=ok, location_calls_found=n, detail=detail)
