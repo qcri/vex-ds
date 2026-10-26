@@ -12,50 +12,40 @@ handoffs archived on 2026-10-14 (seed-harvester #27, cwe-labels #26, safe-altern
 resolve-sandbox #32, mutation-profiles #41, v2-align #39, harvester-followups #40); their items
 that were still open are below.
 
-## Current state (2026-10-25)
-- Merged since 2026-10-21: #58 and #51 (10-22); #61, #56, #62 (10-25). #56 ran `make test-slow` on fresh
-  images before merging (1310 passed).
-- Open PRs:
-  - #57 (Jawed, mutation rework): approved by Cathrine (10-25: 1389 passed on fresh images at `37f906b`).
-    Merges once terminal-controller lists `vulnerable_functions: run_command` (Mohannad's condition on
-    VCNP (b)); small point: pyjwt should name `PyJWKClient.__init__` (what 2.13.0's fix changes).
-  - #64 (Cathrine, follow-ups to Jawed's #56 approval): an outside reach (`pickle.loads`) counts only inside
-    the sink and on INPUT, a third run tells results that change by themselves, prompt v6, and the seed's
-    `extra_reqs` in the probe image (else terminal-controller's sink does not import). Waiting for Jawed.
-  - #65 (Cathrine, real-world cases: the `vexds crawl` code and the wiki; replaces #60, closed) and #59
-    (this overview): asked Jawed to review them, since Mohannad is ill.
-  - #24 (Jawed, CVE dates vs the model's cutoff): open since 10-04, not reviewed.
-- Decided (10-25): VCNP is option (b), the dummies on the seed's `vulnerable_functions`, agreed by Mohannad;
-  rule 10, the merge gate (pyyaml and utcp-cli end to end), agreed with his caveat that it does not check
-  labels; jinja2 seeds get no VCNP; CNP refuses when `pip check` fails; a maintained project at a past
-  commit counts (record the commit and the dependency date). The text of record is
-  `wiki/suggestions/mutation-rules.md` (team page linked from the README).
-- Sink recipes (#54): Jawed's three hand-written recipes are generated and verified on the first attempt
-  (prompt v5). After #64 merges, Jawed reruns them and switches his seeds to `by: llm`.
-- Real-world cases (#5, #23), on `claude/transitive-discovery` (crawl code and wiki), PR #65:
-  - "Maintained" is judged by activity: a commit within 183 days, 5+ commits a year, not archived, not a
-    fork; stars recorded only.
-  - **scout** (pyarrow CVE-2023-47248): live and maintained; an upload reaches pyarrow 11 (harmless run).
-    Mohannad: tell the owners privately first, then a seed from a local copy at a fixed commit. Asked for a
-    private channel on urban-toolkit/scout#1 (10-25); the note goes out once they answer.
-  - **titiler-multidim** at `1f31282` (fsspec GHSA-27vj-qcqg-25rc): a client's reference URL reaches
-    fsspec's jinja2 rendering (harmless run). Through the pipeline: setup verified, 0 of 4 generated PoCs
-    admitted; framework points on #63 (assigned to Jawed).
-  - pyjwt (171 maintained repos) and fsspec (72): 0 `affected` today; code search finds users of a
-    library, rarely attacker-controlled input. Jawed's CodeQL queries miss titiler's proven path (told on #23).
+## Current state (2026-10-26)
+- Merged since 2026-10-21: #58, #51 (10-22); #61, #56, #62 (10-25); #57 (Jawed's mutation rework) and #64
+  (10-26). Each ran `make test-slow` on fresh images before merging.
+- Board: Sprint 6 (from 10-25) holds the open issues and every open PR; Sprint 5's open items rolled over.
+- Open PRs, all with Jawed (suggested merge order on #71: #67 -> #70 -> #71; #70 and #71 touch neighbouring
+  import lines in `verify/gate.py`, whichever lands second takes both):
+  - #67 (#63 points 1 and 4): SYNTH's answer parser tries each `{`; the PoC gets a 16,000-token cap;
+    `system_deps` accepts library packages (`command -v || dpkg -s`).
+  - #70 (#58 follow-ups): `vexds build` takes v2 seed directories; the port is optional (CLI-transport v2
+    seeds adapt); V_stat records the engine's own rule. All 28 repo seeds load byte-identically.
+  - #71 (#63 point 5): V_spec and V_stat check every file of a staged real app's affected parent
+    (titiler: 2 calls in `titiler/xarray/reader.py`, semgrep 2 findings; `app.py` alone gave 0).
+  - #65 (real-world cases: `vexds crawl` and the wiki; replaces #60) and #59 (this overview).
+  - Jawed's #66 (pyjwt names `PyJWKClient.__init__`) and #69 (CISA's wording, rules page, IMAE to #68):
+    approved by Cathrine; after #69 merges, the team page gets its rules-page changes.
+- In progress on `claude/container-isolation`: #48, replay runs with the build-time verify's isolation
+  (one `isolation_args`, no `network=` opt-out); then #50 (non-root, cap-drop, no-new-privileges).
+- Decided: VCNP option (b) and rule 10 (with Mohannad's caveat), every VCNP seed naming its functions once
+  #66 merges and ply is dropped; past commits count for real-world cases; IMAE stays open (#68,
+  Mohannad's call, as is point 3 of #63).
+- Sink recipes (#54): #56 and #64 merged; Jawed reruns his three recipes and switches his seeds to `by: llm`.
+- Real-world cases (#5, #23): scout (owners asked for a private channel on urban-toolkit/scout#1, no
+  answer yet) and titiler-multidim at a past commit (pipeline setup verified; 0 of 4 generated PoCs
+  admitted, framework points on #63). pyjwt and fsspec: 0 `affected` today.
 
 ## Next steps (Cathrine)
-1. **#64:** answer Jawed's review; then #54 step 4, recipes for the other seeds.
-2. **After #57 merges:** the #58 follow-ups (optional port, `system_deps`, `vexds build --seeds <v2 dir>`);
-   #52.2 `fixed_version` for the transitive seeds and #52.4 old seed keys out, with the ply removal; then
-   #48 and #50 (both touch #57's files).
-3. **Real-world:** the scout note once its owners answer, then its seed; titiler's seed once #63 is
-   decided; #65 through review; past commits now count,
-   so the crawl's stage 3 (the version at a commit) is worth building.
-4. **#63 points 1, 4, 5** (SYNTH parser, `system_deps`, V_spec/V_stat on multi-file apps) if Jawed agrees.
-5. **#49.2** APP prompt rule; #49.5 / #52.5 counts after a live build. **#19** CAPEC in the c.api judge.
-6. Later: Mohannad's supply-chain CVE list through `vexds seed harvest`; delete `~/.cache/vexds-seedmin`
-   (149 GB, unused since #32).
+1. **#48** (PR after its `make test-slow`), then **#50** on the same isolation function.
+2. After #67 merges: `system_deps` for synthesized v2 seeds (an apt layer in the per-CVE image).
+3. After #69 merges: sync the team page; after #67 and #71: rerun titiler through the pipeline.
+4. After #66 merges: #52.2 / #52.4 and the ply removal (they share seed files with #66).
+5. After #65 merges: the crawl's stage 3 (the version at a past commit).
+6. Decisions to bring: where a v2 seed's declared skip reason is recorded (it feeds the report's counts).
+7. **#49.2** APP prompt rule (after Jawed's PoC-prompt change, #63 point 2); **#19** CAPEC; #54 step 4.
+8. Later: Mohannad's supply-chain CVE list through `vexds seed harvest`; delete `~/.cache/vexds-seedmin`.
 
 ## Gotchas / do not repeat
 - Rebases: every merge makes the open PRs conflict in `wiki/log.md` and often `wiki/index.md`.
