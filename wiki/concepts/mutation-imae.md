@@ -15,10 +15,13 @@ it replaces the 2026-10-12 choice of an LLM seed field `imae_allowlist`, which t
 fill: which commands are normal for terminal-controller, which JWKS URL for pyjwt, depends on the app
 SYNTH writes). Part of [[mutations]].
 
-**Status (2026-10-26): not built for any paper seed.** The reason is the overlap below: a one-value
-allowlist gives VCCA's mutant. Jawed (2026-10-26): no IMAE for now, because of that limitation; the
-two profiles differ in *which kind* of protection exists, written down in the next section, and the
-rejecting checks it suggests are candidates to test, not built.
+**Status (2026-10-26): open, not built for any paper seed.** A one-value allowlist gives VCCA's mutant
+(below), so there is no IMAE for now (Jawed, 2026-10-26). Whether a sound check exists for each profile
+is the question of #68, and it stays open until that issue answers it. The working hypothesis:
+a sanitizer exists for `sanitizable_input` when the attacker's text is one part of another language;
+**no sound check can be made for `unsafe_parser`**, unless one of the rejecting checks below holds
+against the known bypasses. The next section is the reasoning; the checks in it are candidates to
+test, not decisions.
 
 ## Sanitize or validate: why the profiles differ (2026-10-26)
 The question for IMAE (CISA 3.7: built-in protections that "cannot be subverted by the attacker") is
@@ -52,7 +55,8 @@ whether a protection exists that lets every normal input through and stops every
 | Textbook fix | sanitize | change the parser (VCNIEP or `fixed`) |
 | IMAE form | `insert_sanitizer` (built) | `check_before_call` (planned) |
 
-Candidate checks, each to test against the known bypasses before any seed declares IMAE:
+Candidate checks for #68, each to test against a bypass corpus (every attack refused) and a
+harmless corpus (every normal input passes, so the check is not VCCA in disguise):
 - pyyaml: `yaml.safe_load(body)` must succeed, else reject; then `yaml.full_load(body)` as before
   (SafeLoader resolves tags with the same parser, so it should refuse every `python/*` tag however
   spelled; Mohannad's idea on #16).

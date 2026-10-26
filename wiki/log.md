@@ -408,3 +408,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-26] update | rules page brought up to date with main; sanitize vs validate; the forms on the two gate seeds | claude
 - `suggestions/mutation-rules`: the `_v2` row dropped, terminal-controller and the fq_call fallback rows resolved, a setting row and a "switched on by an argument" row, IMAE: why the profiles differ and the candidate checks. `concepts/mutation-imae`: status 2026-10-26 (no IMAE for now: the VCCA overlap) and the sanitize-or-validate section. New `concepts/mutation-examples` (the table from Jawed's artifact, with an IMAE column).
+
+## [2026-10-26] decision | IMAE stays open until #68 answers whether a sound check exists per profile | claude
+- Jawed: no IMAE for now (the one-value allowlist is VCCA); hypothesis on #68: none for `unsafe_parser`. `concepts/mutation-imae`, `suggestions/mutation-rules`, `concepts/mutation-examples` and the 10-11 decision's IMAE row point to it.

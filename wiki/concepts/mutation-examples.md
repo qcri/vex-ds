@@ -151,8 +151,9 @@ one allowed value only that value reaches the sink, which is VCCA's mutant above
              result = yaml.full_load(body)
 ```
 
-So IMAE is parked on #16 (Jawed, 2026-10-26: no IMAE for now, because of this limitation). If it were
-built, the difference from VCCA is that the attacker's input still reaches the call, any normal input
+So there is no IMAE for now (Jawed, 2026-10-26). Whether a sound check exists for each profile is open
+on #68; the hypothesis is that none exists for `unsafe_parser`. If one were built, the
+difference from VCCA is that the attacker's input still reaches the call, any normal input
 passes, and only the malicious part is blocked (CISA 3.7.3). The two profiles get a different kind of
 protection ([[mutation-imae]], "Sanitize or validate"):
 
@@ -163,9 +164,9 @@ protection ([[mutation-imae]], "Sanitize or validate"):
 +                tool_args={"message": shlex.quote(body)},
 ```
 ```diff
-# pyyaml (unsafe_parser): no sanitizer exists, but a rejecting check might (the planned
-# check_before_call form). Any YAML that SafeLoader accepts passes; every python/* tag is refused.
-# To test against the tag bypasses (!<tag:yaml.org,2002:python/...>, %TAG) before relying on it.
+# pyyaml (unsafe_parser): no sanitizer exists; a rejecting check might (the planned
+# check_before_call form), or not (the hypothesis of #68). Any YAML that SafeLoader accepts
+# passes; every python/* tag should be refused. A candidate to test, not a design.
 +            try:
 +                yaml.safe_load(body)
 +            except yaml.YAMLError:

@@ -176,9 +176,10 @@ safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a de
   the values of the parent's harmless request.
 - **Must hold after:** the check is on every path to the sink; it rejects the PoC's input and accepts
   the harmless one; the app answers a normal request as the parent does.
-- **Status:** not built for any paper seed. The allowlist plan (the one value the parent's harmless
-  request sent) makes IMAE the same mutant as VCCA's constant, so it is parked on #16
-  ([[mutation-imae]]). For `unsafe_parser` the profile says none today.
+- **Status:** open, not built for any paper seed. The allowlist plan (the one value the parent's
+  harmless request sent) makes IMAE the same mutant as VCCA's constant. Whether a sound check exists
+  for each profile is open on #68 ([[mutation-imae]]); hypothesis: none for `unsafe_parser`.
+  The profile says none for it today.
 
 **Why the two profiles differ: sanitize or validate.** `sanitizable_input` (command fragment, path,
 SQL, HTML): the attacker's text is mixed into *another* language and the bug is that it escapes its
@@ -193,8 +194,7 @@ is a safer parser, which changes the vulnerable call (VCNIEP or `fixed`, not IMA
 What is left for a parser is a **check that rejects**: parse the input with a restricted grammar first
 and refuse it if that fails, then call the vulnerable function as before. That is CISA's IMAE ("the
 adversary may influence the execution of the code ... but some other control blocks malicious
-execution", 3.7.3), provided the check cannot be subverted. Candidates, to test against the known
-bypasses before relying on them:
+execution", 3.7.3), provided the check cannot be subverted. Candidates, tested on #68:
 
 | Profile | IMAE form | Seed | The check | Status |
 |---|---|---|---|---|
@@ -204,8 +204,9 @@ bypasses before relying on them:
 | `unsafe_parser` | `check_before_call` (planned) | monai, snorkel (pickle) | `pickletools.genops`: reject any opcode that imports or calls (`GLOBAL`, `STACK_GLOBAL`, `REDUCE`, `INST`, `OBJ`, `NEWOBJ`, ...) | to test |
 | `unsafe_parser` | `check_before_call` (planned) | banks, ai-prompter (jinja2) | parse the template; allow only plain text and plain variable names (no attribute access, call or filter) | to test |
 
-So the profiles would decide *which kind* of protection applies (a sanitizer, or a rejecting check),
-not only whether IMAE exists. Until the checks are tested and #16 decides, no paper seed declares IMAE.
+If a rejecting check holds, the profiles would decide *which kind* of protection applies (a
+sanitizer, or a rejecting check), not only whether IMAE exists. Until #68 answers, IMAE stays
+open and no paper seed declares it.
 
 ## Decisions
 1. ~~VCNP: what the dummy replaces~~: (b), built on #57 (2026-10-25), agreed by Mohannad (with the
