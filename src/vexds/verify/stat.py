@@ -71,6 +71,18 @@ def _sink_pattern_block(fq_call: str) -> list[dict]:
     return pats
 
 
+def rule_label(engine: str, bandit_rule: str | None, fq_call: str | None) -> str | None:
+    """The rule a V_stat result is recorded under: Bandit's rule id, or the label the
+    semgrep / codeql engine reports for the seed's sink. The Docker path records it
+    for its result too (it used to record `bandit_rule`, None for semgrep and codeql
+    seeds; #58 follow-up)."""
+    if engine == "codeql":
+        return f"codeql:VstatTaint({fq_call})" if fq_call else "codeql:?"
+    if engine == "semgrep":
+        return f"semgrep:{fq_call}(...)" if fq_call else "semgrep:?"
+    return bandit_rule
+
+
 def _v_stat_semgrep(
     source_path: Path, fq_call: str, *, expect_alert: bool
 ) -> VStatResult:
@@ -81,11 +93,11 @@ def _v_stat_semgrep(
     expected-polarity handling for presence-preserving justifications is applied
     by the caller before we get here.
     """
-    rule_label = f"semgrep:{fq_call}(...)"
+    label = rule_label("semgrep", None, fq_call)
     binp = _semgrep_bin()
     if binp is None:
         return VStatResult(
-            ok=False, rule=rule_label, issues_for_rule=0, raw={},
+            ok=False, rule=label, issues_for_rule=0, raw={},
             detail="semgrep is not on PATH; install with `pip install semgrep`",
         )
     rule = {
@@ -111,14 +123,14 @@ def _v_stat_semgrep(
             data = json.loads(proc.stdout or "{}")
         except json.JSONDecodeError:
             return VStatResult(
-                ok=False, rule=rule_label, issues_for_rule=0, raw={},
+                ok=False, rule=label, issues_for_rule=0, raw={},
                 detail=f"semgrep produced non-JSON output: {proc.stderr[:200]!r}",
             )
     except subprocess.TimeoutExpired:
         # Fail-closed, not fail-crash: a V_stat timeout is a clean not-ok result
         # for this sample, never an exception that aborts verify().
         return VStatResult(
-            ok=False, rule=rule_label, issues_for_rule=0, raw={},
+            ok=False, rule=label, issues_for_rule=0, raw={},
             detail="semgrep timed out",
         )
     finally:
@@ -130,7 +142,7 @@ def _v_stat_semgrep(
     else:
         ok = n == 0
         detail = f"expected Semgrep sink-presence for `{fq_call}` to be silent; saw {n} finding(s)"
-    return VStatResult(ok=ok, rule=rule_label, issues_for_rule=n, raw=data, detail=detail)
+    return VStatResult(ok=ok, rule=label, issues_for_rule=n, raw=data, detail=detail)
 
 
 def _codeql_bin() -> str | None:
@@ -235,18 +247,18 @@ def _v_stat_codeql(
     """
     import tempfile
 
-    rule_label = f"codeql:VstatTaint({fq_call})"
+    label = rule_label("codeql", None, fq_call)
     binp = _codeql_bin()
     if binp is None:
         return VStatResult(
-            ok=False, rule=rule_label, issues_for_rule=0, raw={},
+            ok=False, rule=label, issues_for_rule=0, raw={},
             detail="codeql is not on PATH; install the CodeQL CLI to run the "
                    "reachability V_stat",
         )
     ql = _vstat_codeql_rules_dir() / "VstatTaint.ql"
     if not ql.exists():
         return VStatResult(
-            ok=False, rule=rule_label, issues_for_rule=0, raw={},
+            ok=False, rule=label, issues_for_rule=0, raw={},
             detail=f"codeql taint query not found at {ql}",
         )
     try:
@@ -268,7 +280,7 @@ def _v_stat_codeql(
             )
             if create.returncode != 0:
                 return VStatResult(
-                    ok=False, rule=rule_label, issues_for_rule=0, raw={},
+                    ok=False, rule=label, issues_for_rule=0, raw={},
                     detail=f"codeql db build failed: {create.stderr[:200]!r}",
                 )
             bqrs = wd / "vstat.bqrs"
@@ -300,7 +312,7 @@ def _v_stat_codeql(
                 )
             if run.returncode != 0:
                 return VStatResult(
-                    ok=False, rule=rule_label, issues_for_rule=0, raw={},
+                    ok=False, rule=label, issues_for_rule=0, raw={},
                     detail=f"codeql query failed: {run.stderr[:200]!r}",
                 )
             info = subprocess.run(
@@ -313,14 +325,14 @@ def _v_stat_codeql(
                 n = int(rs[0]["rows"]) if rs else 0
             except (json.JSONDecodeError, KeyError, IndexError, ValueError):
                 return VStatResult(
-                    ok=False, rule=rule_label, issues_for_rule=0, raw={},
+                    ok=False, rule=label, issues_for_rule=0, raw={},
                     detail=f"could not parse codeql bqrs info: {info.stdout[:200]!r}",
                 )
     except subprocess.TimeoutExpired:
         # Fail-closed, not fail-crash: a db-build/query/bqrs timeout is a clean
         # not-ok V_stat for this sample, never an exception out of verify().
         return VStatResult(
-            ok=False, rule=rule_label, issues_for_rule=0, raw={},
+            ok=False, rule=label, issues_for_rule=0, raw={},
             detail="codeql timed out",
         )
     scope = "whole-closure (app+M+L)" if source_root is not None else "app.py"
@@ -330,7 +342,7 @@ def _v_stat_codeql(
     else:
         ok = n == 0
         detail = f"expected NO CodeQL taint path to `{fq_call}` over {scope}; saw {n} path(s)"
-    return VStatResult(ok=ok, rule=rule_label, issues_for_rule=n, raw={"n_taint": n}, detail=detail)
+    return VStatResult(ok=ok, rule=label, issues_for_rule=n, raw={"n_taint": n}, detail=detail)
 
 
 def v_stat(

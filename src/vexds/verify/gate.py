@@ -13,7 +13,7 @@ from vexds.sandbox import Sandbox
 from vexds.verify.dyn import VDynResult, v_dyn_baselined
 from vexds.verify.probes import ProbeResult
 from vexds.verify.spec import VSpecResult, _purl_project, resolve_wrapper_file, v_spec
-from vexds.verify.stat import VStatResult, _sandbox_site_packages, v_stat
+from vexds.verify.stat import VStatResult, _sandbox_site_packages, rule_label, v_stat
 
 
 # --------------------------------------------------------------------------
@@ -98,7 +98,8 @@ def _verify_docker(
     )
     (wd / "harness.json").write_text(json.dumps(harness, indent=2))
 
-    rule = seed.verification.v_stat.bandit_rule
+    rule = rule_label(seed.verification.v_stat.engine, seed.verification.v_stat.bandit_rule,
+                      seed.cve.location.fq_call)
     # The CodeQL V_stat engine builds a taint DB over the whole install closure
     # (transitive seeds), which needs far more scratch space, memory and wall-clock
     # than the fast presence engines (bandit/semgrep). Widen the container envelope
