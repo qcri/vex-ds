@@ -408,3 +408,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-26] ingest | sink recipes for the other paper seeds (#54 step 4): 5 of 6 verified, 2 clearly right | claude
 - Added raw/2026-10-26-recipe-step4: pyyaml and banks right; ai-prompter's input in the wrong parameter, pyjwt catching its own error, snorkel writing the attacker's file itself; giskard-agents' sink does not resolve. The three check gaps are on #54.
+
+## [2026-10-26] fix | sink recipe: refuse try/except and writing INPUT's file before the run (#54 step 4) | claude
+- decisions/2026-09-29-seed-harvester: the two refusals, prompt v7, and the open gap (the attacker's parameter, proposed on #54).

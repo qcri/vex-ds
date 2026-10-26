@@ -412,3 +412,27 @@ def test_the_seeds_extra_reqs_reach_the_probe_image_and_the_cache_key(monkeypatc
     R._image("pkg:pypi/terminal-controller", "0.1.7")
     pinned = R._cache_file("pkg:pypi/terminal-controller", "0.1.7", "resolve", "s", ())
     assert built == [["mcp<2"]] and pinned != plain
+
+
+PYJWT_STEP4 = 'import jwt\n\n# INPUT is the URI passed directly to urllib.request.urlopen inside fetch_data\nclient = jwt.PyJWKClient(\n    uri=INPUT,   # attacker-controlled URI, used dangerously in fetch_data\n    cache_jwk_set=False,  # disable cache so fetch_data is always called\n    timeout=5,\n)\ntry:\n    client.fetch_data()\nexcept Exception:\n    pass'
+SNORKEL_STEP4 = 'import pickle\nimport os\nfrom snorkel.labeling.model import LabelModel\n\n# Create a label model instance\nlabel_model = LabelModel(cardinality=2)\n\n# Save a harmless dict to the file at INPUT path so load can read it\nsave_path = INPUT\nmodel_data = {"cardinality": 2, "lr": 0.01, "description": "harmless model data"}\nwith open(save_path, "wb") as f:\n    pickle.dump(model_data, f)\n\n# Load the model from the user-supplied file path (INPUT is the dangerous source argument)\nlabel_model.load(INPUT)'
+
+
+@pytest.mark.parametrize("recipe, why", [
+    # #54 step 4: the live recipes that passed the check but hid their error or made their input
+    (PYJWT_STEP4, "catches exceptions"),
+    (SNORKEL_STEP4, "writes a file at a path made from INPUT"),
+    ("from pathlib import Path\nimport lib\nPath(INPUT).write_bytes(b'x')\nlib.load(INPUT)", "writes a file"),
+    ("import lib\np = INPUT\nwith open(p, mode='a') as f:\n    f.write('x')\nlib.load(INPUT)", "writes a file"),
+])
+def test_a_recipe_that_hides_an_error_or_makes_its_input_is_refused(recipe, why):
+    assert why in RC.problem({"recipe": recipe, **TWO})
+
+
+@pytest.mark.parametrize("recipe", [
+    "import lib\nwith open(INPUT, 'rb') as f:\n    lib.load(f)",          # reading the attacker's file is the point
+    "import lib\nout = '/tmp/result.json'\nwith open(out, 'w') as f:\n    f.write(lib.load(INPUT))",
+])
+def test_reading_the_input_or_writing_elsewhere_is_allowed(recipe):
+    assert RC.problem({"recipe": recipe, **TWO}) is None
+

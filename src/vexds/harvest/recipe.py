@@ -41,8 +41,9 @@ from . import resolve as R
 from .safealt import _clean, _fence
 from .sources import CACHE_DIR
 
-PROMPT_ID, PROMPT_VERSION = "recipe", 6   # 4: the reach function and direct callees shown;
-                                          # 5: two harmless inputs, no error allowed; 6: no print, no unused import
+PROMPT_ID, PROMPT_VERSION = "recipe", 7   # 4: the reach function and direct callees shown;
+                                          # 5: two harmless inputs, no error allowed; 6: no print, no unused import;
+                                          # 7: no try/except, no writing the input's file
 SOURCE_CHARS = 6000          # the sink's source shown to the model
 INIT_CHARS = 2500            # its class's __init__
 CALLEE_CHARS = 6000          # one level deeper: the reach function and the library functions the
@@ -353,7 +354,9 @@ SYSTEM = (
     "asyncio.run(...); no top-level await. No exploit payload, no network, no shell, no writing "
     "files outside /tmp, and do not call the dangerous primitive yourself: the call must go "
     "through the library function. Import only from the paths shown (the function's own import "
-    "line and its module's imports); no unused imports or other unused code, and no print. Short "
+    "line and its module's imports); no unused imports or other unused code, and no print. Do not "
+    "catch exceptions (no try/except: an error must show), and do not create or write the attacker's "
+    "data yourself (no writing a file at a path INPUT gives): the call must get INPUT as it is. Short "
     "comments that say what each argument "
     "means are welcome. Also give two different harmless values for INPUT itself (the value the recipe "
     "puts where INPUT is, not the structure around it) that the function accepts as normal input and "
@@ -438,6 +441,50 @@ def _text(v, depth=0) -> list:
     return []
 
 
+def _from_input(tree: ast.AST) -> set[str]:
+    """INPUT and every name assigned from an expression that uses it (`save_path = INPUT`)."""
+    names = {"INPUT"}
+    changed = True
+    while changed:
+        changed = False
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+                if any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(node.value)):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    for t in targets:
+                        for n in ast.walk(t):
+                            if isinstance(n, ast.Name) and n.id not in names:
+                                names.add(n.id)
+                                changed = True
+    return names
+
+
+def _writes_input(tree: ast.AST, names: set[str]) -> bool:
+    """The recipe writes a file at a path made from INPUT (#54 step 4: snorkel's recipe wrote the
+    pickle itself, then loaded it): `open(<it>, "w"/"a"/"x"/"+")`, `<it>.write_text/.write_bytes`,
+    `<it>.open("w")`. Reading it (`open(INPUT, "rb")`) is fine."""
+    uses = lambda e: any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(e))
+
+    def writes(mode: ast.AST | None) -> bool:
+        return (isinstance(mode, ast.Constant) and isinstance(mode.value, str)
+                and any(c in mode.value for c in "wax+"))
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        mode = next((k.value for k in node.keywords if k.arg == "mode"), None)
+        f = node.func
+        if isinstance(f, ast.Name) and f.id == "open" and node.args and uses(node.args[0]):
+            if writes(node.args[1] if len(node.args) > 1 else mode):
+                return True
+        if isinstance(f, ast.Attribute) and uses(f.value):
+            if f.attr in ("write_text", "write_bytes"):
+                return True
+            if f.attr == "open" and writes(node.args[0] if node.args else mode):
+                return True
+    return False
+
+
 def problem(out: dict) -> str | None:
     """Why an answer cannot even be run (checked on the host, before the container)."""
     if not out.get("recipe"):
@@ -450,6 +497,12 @@ def problem(out: dict) -> str | None:
         return f"the recipe is not valid Python: {e}"
     # INPUT read as a variable in the code, not a word in a comment or a string (#56 review)
     names = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "INPUT"]
+    if any(isinstance(n, (ast.Try, getattr(ast, "TryStar", ast.Try))) for n in ast.walk(tree)):
+        return ("the recipe catches exceptions (try/except); an error must show, so call the function "
+                "without catching what it raises")
+    if _writes_input(tree, _from_input(tree)):
+        return ("the recipe writes a file at a path made from INPUT; the attacker supplies that data, "
+                "so pass INPUT to the call as it is and do not create its content yourself")
     if not any(isinstance(n.ctx, ast.Load) for n in names):
         return "the recipe does not use INPUT"
     if any(isinstance(n.ctx, (ast.Store, ast.Del)) for n in names):
