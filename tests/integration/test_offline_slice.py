@@ -81,6 +81,7 @@ def test_seed_loads():
 def test_mutator_removes_yaml_load(retired_forms_built):
     seed = load_seed(SEED_PATH)
     spec = next(m for m in seed.mutations if m.target_justification == VexJustification.vulnerable_code_not_present)
+    spec = spec.model_copy(update={"form": "swap_safe_callable"})   # the retired swap's plumbing
     result = apply_mutation(HAND_CRAFTED_VULN_APP, spec, seed)
     assert "yaml.load(" not in result.new_source
     assert "yaml.safe_load(" in result.new_source
@@ -246,20 +247,28 @@ def test_end_to_end_handcrafted():
     assert aff.v_dyn.ok, aff.v_dyn.detail
     assert aff.admitted
 
-    # Then every declared mutation produces an admissible not_affected sample.
+    # Then every declared mutation produces an admissible not_affected sample. VCNP
+    # (dummy_function) reads the installed library from the image and is verified
+    # in its own image, as build/run.py does.
+    from vexds.build.run import patched_sandbox, vcnp_installed
     admitted_justifications, refused = [], {}
     for spec in seed.mutations:
+        vcnp = spec.target_justification == VexJustification.vulnerable_code_not_present
+        installed = vcnp_installed(sandbox, seed) if vcnp else None
         try:
-            mut = apply_mutation(HAND_CRAFTED_VULN_APP, spec, seed)
+            mut = apply_mutation(HAND_CRAFTED_VULN_APP, spec, seed, installed=installed)
         except NotImplementedError as exc:          # a retired or planned form (PR #41)
             refused[spec.target_justification] = str(exc)
             continue
+        vsb = (patched_sandbox(sandbox, seed, mut.library_files, installed["site"])
+               if mut.library_files else sandbox)
         na = verify(
-            sandbox,
+            vsb,
             seed,
             mut.new_source,
             expect_affected=False,
             justification=spec.target_justification,
+            vcnp=mut.vcnp,
         )
         assert na.v_spec.ok, f"{spec.id}: {na.v_spec.detail}"
         assert na.v_stat.ok, f"{spec.id}: {na.v_stat.detail}"
@@ -286,11 +295,11 @@ def test_end_to_end_handcrafted():
         assert "v_dyn_runs" in payload["evidence"]
         assert payload["provenance"]["disagreement"] == []
 
-    # The PyYAML seed declares three mutations: VCNIEP and VCCA are built; the
-    # VCNP swap is retired until strip exists, so it is refused, not faked.
+    # The PyYAML seed declares three mutations, all built: VCNIEP (dead guard),
+    # VCCA, and VCNP (the renamed dummy on fq_call, 2026-10-22).
     assert set(admitted_justifications) == {
         VexJustification.vulnerable_code_not_in_execute_path,
         VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
+        VexJustification.vulnerable_code_not_present,
     }
-    assert set(refused) == {VexJustification.vulnerable_code_not_present}
-    assert "swap_safe_callable is retired" in refused[VexJustification.vulnerable_code_not_present]
+    assert refused == {}

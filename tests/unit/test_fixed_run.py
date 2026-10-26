@@ -164,8 +164,8 @@ def test_the_container_runner_takes_another_driver(monkeypatch, tmp_path):
         stdout='{"fixed": {}}', stderr="", returncode=0))
     dockersandbox.run_verify_container("img", tmp_path, driver="run_fixed.py")
     dockersandbox.run_verify_container("img", tmp_path)
-    assert cmds[0][-2:] == ["python", "run_fixed.py"]
-    assert cmds[1][-2:] == ["python", "run_harness.py"]
+    assert cmds[0][-2:] == [dockersandbox.HARNESS_PYTHON, "run_fixed.py"]
+    assert cmds[1][-2:] == [dockersandbox.HARNESS_PYTHON, "run_harness.py"]
 
 
 # --------------------------------------------------------------------------
@@ -243,6 +243,36 @@ def test_the_poc_is_staged_before_the_fixed_run():
     assert src.index("_stage_poc(sandbox, synth)") < src.index("fixed_run(sandbox, seed)")
 
 
+# ---- CNP: the image without the library (uninstall_from_image) ----
+
+def test_the_uninstall_image_keeps_the_version_suffix_and_runs_pip_check(monkeypatch):
+    built = {}
+    monkeypatch.setattr(dockersandbox, "_image_exists", lambda tag: False)
+
+    def fake_run(cmd, **k):
+        from pathlib import Path as P
+        built["tag"] = cmd[3]
+        built["dockerfile"] = (P(cmd[4]) / "Dockerfile").read_text()
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    tag = dockersandbox.ensure_uninstalled_image("vexds-cve:pyyaml_5_3_1_py3_11_v0-2-0", "PyYAML")
+    assert tag == built["tag"] == "vexds-cve:pyyaml_5_3_1_py3_11_no_pyyaml_v0-2-0"
+    assert built["dockerfile"] == ("FROM vexds-cve:pyyaml_5_3_1_py3_11_v0-2-0\n"
+                                   "RUN pip uninstall -y PyYAML && pip check\n")
+
+
+def test_a_cnp_program_replays_in_an_image_without_the_library():
+    from vexds.store.progstore import _direct_dockerfile
+    assert "RUN pip uninstall -y pyyaml && pip check" in _direct_dockerfile("base", "pyyaml")
+    assert "uninstall" not in _direct_dockerfile("base")
+
+
+def test_cnp_needs_the_docker_backend():
+    from vexds.build.run import uninstalled_sandbox
+    with pytest.raises(ValueError, match="docker backend"):
+        uninstalled_sandbox(SimpleNamespace(backend="host", docker_image=None), "pyyaml")
+
+
 def test_a_rejected_transitive_parent_keeps_its_wrapper_in_rejected(tmp_path):
     """#42 review, second round, point 4: the fixed run's rejection archives every
     file of the app (the wrapper M too) before the promoted closure is dropped."""
@@ -269,3 +299,14 @@ def test_a_rejected_direct_parent_keeps_its_app(tmp_path):
     reject_by_fixed_run(tmp_path, 0, SimpleNamespace(app_py="x = 1\n", poc_py=None, app_files=None),
                         None)
     assert (tmp_path / progstore.REJECTED_DIR / "attempt-0" / progstore.CODE_DIR / "app.py").exists()
+
+
+def test_the_cve_image_tag_carries_the_extra_reqs():
+    """A seed that pins a dependency (terminal-controller's `mcp<2`) must not reuse
+    an image built without the pin: same library, different tag."""
+    from vexds.sandbox import docker as dockersandbox
+    plain = dockersandbox.cve_image_tag("pkg:pypi/terminal-controller", "0.1.7", "3.11")
+    pinned = dockersandbox.cve_image_tag("pkg:pypi/terminal-controller", "0.1.7", "3.11", ["mcp<2"])
+    assert plain == "vexds-cve:terminal_controller_0_1_7_py3_11_v0-2-0"
+    assert pinned != plain and pinned.endswith("_v0-2-0") and "_x" in pinned
+    assert pinned == dockersandbox.cve_image_tag("pkg:pypi/terminal-controller", "0.1.7", "3.11", ["mcp<2"])

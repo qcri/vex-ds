@@ -64,7 +64,9 @@ from vexds.verify.probes.generic import (
     PocDeliveredProbe,
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port
-from vexds.verify.probes.rerun import NoEffectProbe, RequestHandledProbe, SameAnswerProbe
+from vexds.verify.probes.rerun import (
+    ComponentAbsentProbe, NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe)
+from vexds.verify.probes.feature_off import FeatureOffHandledProbe, FeatureOffReachedProbe
 
 CATALOGUE_FILE = "probes.yaml"
 
@@ -75,6 +77,19 @@ BASELINE_PROBE = "benign_no_effect"
 LEGACY_BASELINE_PROBE = "benign_baseline"
 HANDLED_PROBE = "benign_handled"
 ANSWER_PROBE = "benign_answer"
+#: The sink's arguments in the benign run (D5): the value VCCA and IMAE use.
+SINK_ARGS_PROBE = "benign_sink_args"
+#: Whether the library is installed in the run's image (CNP's evidence).
+COMPONENT_PROBE = "component_absent"
+VCNP = "vulnerable_code_not_present"
+#: The feature-off mutations' probes (wiki/decisions/2026-10-21-feature-off-expected-
+#: error.md): the attack reached the deliberate raise (PoC run); the harmless run
+#: raised nothing but it. Decisive for the dead guard, CNP and VCNP, recorded otherwise.
+FEATURE_OFF_REACH_PROBE = "feature_off_reached"
+FEATURE_OFF_HANDLED_PROBE = "feature_off_handled"
+VCNIEP = "vulnerable_code_not_in_execute_path"
+CNP = "component_not_present"
+FEATURE_OFF = frozenset({VCNIEP, CNP, VCNP})
 
 #: The benign run's roles, per direction. `benign_handled` decides both ways: a
 #: parent or a mutant that crashes on a harmless input is rejected. With today's
@@ -86,6 +101,28 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
     BASELINE_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
     HANDLED_PROBE: (ROLE_ATTRIBUTION, ROLE_LIVENESS),
     ANSWER_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
+    SINK_ARGS_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
+    COMPONENT_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
+    FEATURE_OFF_HANDLED_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
+}
+
+#: Roles that one justification's mutants take instead of BENIGN_ROLES' not_affected
+#: role. VCCA (wiki/concepts/mutation-vcca.md, "Evidence the verifier checks"): the
+#: vulnerable code must still RUN on the harmless input, only with a constant, or
+#: the honest label is VCNIEP; so the harmless input must reach the sink (liveness).
+JUSTIFICATION_BENIGN_ROLES: dict[str, dict[str, str]] = {
+    "vulnerable_code_cannot_be_controlled_by_adversary": {SINK_ARGS_PROBE: ROLE_LIVENESS},
+    # CNP (wiki/concepts/mutation-cnp.md): the library must really be absent from
+    # the mutant's image, not just guarded in the app; and the guard's deliberate
+    # raise decides the harmless run instead of `benign_handled`, which stays
+    # recorded (wiki/decisions/2026-10-21-feature-off-expected-error.md).
+    CNP: {COMPONENT_PROBE: ROLE_LIVENESS, FEATURE_OFF_HANDLED_PROBE: ROLE_LIVENESS,
+          HANDLED_PROBE: ROLE_SUPPORTING},
+    # The dead guard (VCNIEP): the same feature-off rule.
+    VCNIEP: {FEATURE_OFF_HANDLED_PROBE: ROLE_LIVENESS, HANDLED_PROBE: ROLE_SUPPORTING},
+    # VCNP (wiki/concepts/mutation-vcnp.md): the dummies raise the same
+    # feature-off error, decided the same way.
+    VCNP: {FEATURE_OFF_HANDLED_PROBE: ROLE_LIVENESS, HANDLED_PROBE: ROLE_SUPPORTING},
 }
 
 #: The fixed run's probe (#34): the effect must not appear with the library at its
@@ -108,7 +145,9 @@ CHECKS: dict[str, type[Probe]] = {
     cls.check_key: cls
     for cls in (FileExistsProbe, DirNewFileProbe, CanaryHttpHitProbe, AppStartedProbe,
                 LibraryReachProbe, PocClientProbe, PocDeliveredProbe, AppAuditProbe,
-                NoEffectProbe, RequestHandledProbe, SameAnswerProbe)
+                NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe,
+                ComponentAbsentProbe,
+                FeatureOffReachedProbe, FeatureOffHandledProbe)
 }
 
 
@@ -147,7 +186,7 @@ def _build(name: str, role: str) -> Probe | None:
     )
 
 
-def _select(seed) -> list[tuple[str, str]]:
+def _select(seed, justification: str | None = None) -> list[tuple[str, str]]:
     """(probe name, role) for one seed, most decisive first.
 
     THE seam for the seed-file split; see the module docstring. Everything
@@ -184,6 +223,10 @@ def _select(seed) -> list[tuple[str, str]]:
     # What the app itself did (spawn, exec, unpickle, connect). Diagnostics only:
     # supporting probes never decide, so admissions cannot move.
     out.append(("app_audit", ROLE_SUPPORTING))
+    # A feature-off mutant's PoC must reach its deliberate raise: the attack got to
+    # the point where the feature is off (liveness for the dead guard, CNP and VCNP).
+    out.append((FEATURE_OFF_REACH_PROBE,
+                ROLE_LIVENESS if justification in FEATURE_OFF else ROLE_SUPPORTING))
     return out
 
 
@@ -252,11 +295,11 @@ def poc_forbidden_ports(seed) -> list[int]:
     return ports
 
 
-def probes_for(seed) -> list[Probe]:
+def probes_for(seed, justification: str | None = None) -> list[Probe]:
     """Instantiate this seed's probes. One fresh instance per call: a probe may
     hold live state between prepare and stop (the canary's server handle), so
     instances must never be shared across runs."""
-    built = [_build(name, role) for name, role in _select(seed)]
+    built = [_build(name, role) for name, role in _select(seed, justification)]
     probes = [p for p in built if p is not None]
     if not any(p.role == ROLE_REQUIRED for p in probes):
         raise ProbeCatalogueError(
@@ -266,14 +309,16 @@ def probes_for(seed) -> list[Probe]:
     return probes
 
 
-def benign_probes_for(*, expect_affected: bool) -> list[Probe]:
+def benign_probes_for(*, expect_affected: bool, justification: str | None = None) -> list[Probe]:
     """The benign run's probes (the catalogue's `benign_run`), each in its role for
-    this direction. Fresh instances per call, like `probes_for`."""
+    this direction, and for a mutant of `justification` the roles that
+    JUSTIFICATION_BENIGN_ROLES gives it. Fresh instances per call, like `probes_for`."""
     names = load_catalogue().get("benign_run") or []
     unknown = [n for n in names if n not in BENIGN_ROLES]
     if unknown:
         raise ProbeCatalogueError(f"benign_run lists probes with no role: {unknown}")
-    built = [_build(n, BENIGN_ROLES[n][0 if expect_affected else 1]) for n in names]
+    override = {} if expect_affected else JUSTIFICATION_BENIGN_ROLES.get(justification or "", {})
+    built = [_build(n, override.get(n, BENIGN_ROLES[n][0 if expect_affected else 1])) for n in names]
     return [p for p in built if p is not None]
 
 

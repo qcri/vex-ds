@@ -54,18 +54,21 @@ def test_the_example_loads_as_its_paper_seed():
     # the descriptions and the retired swap differ in `mutations` (below).
     assert differ == {"cve.location.safe_alternatives", "cve.location.symbol",
                       "verification.v_stat.bandit_rule", "mutations"}
-    valid = load_profiles().valid("unsafe_parser")       # the legacy VCNP entry is the retired swap
-    built = [(m["id"], m["target_justification"]) for m in legacy["mutations"]
-             if m["target_justification"] in valid]
-    assert [(m["id"], m["target_justification"]) for m in v2["mutations"]] == built
-    assert [m["id"] for m in v2["mutations"]] == ["vcniep_dead_guard", "vccnbca_constant_arg"]
+    # v2 takes one mutation per justification whose form the profile builds. The
+    # legacy seed agrees where it names a form still built (dead guard, constant
+    # arg); its VCNP entry is the retired `drop_picklefile`, and it predates CNP.
+    valid = load_profiles().valid("unsafe_parser")
+    assert [m["target_justification"] for m in v2["mutations"]] == valid
+    shared = {m["id"] for m in legacy["mutations"]} & {m["id"] for m in v2["mutations"]}
+    assert shared == {"vcniep_dead_guard", "vccnbca_constant_arg"}
 
 
 def test_mutations_follow_the_justifications_and_skip(seed_dir):
     d, edit = seed_dir
     edit("mutation", lambda m: m.update(
         skip={"vulnerable_code_not_in_execute_path": "the app has no branch to guard"}))
-    assert [m.id for m in load_seed(d).mutations] == ["vccnbca_constant_arg"]
+    assert [m.id for m in load_seed(d).mutations] == [
+        "vcnp_dummy_function", "vccnbca_constant_arg", "cnp_uninstall_from_image"]
     edit("mutation", lambda m: m.update(skip={}, justifications=[]))
     assert load_seed(d).mutations == []
 

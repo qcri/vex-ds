@@ -29,12 +29,13 @@ import yaml
 
 from vexds.build import run
 from vexds.sandbox import Sandbox
-from vexds.spec.models import Seed
+from vexds.spec.models import Seed, VexJustification
 from vexds.store import progstore
 from vexds.verify import dyn, gate
 from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
-    ANSWER_PROBE, BASELINE_PROBE, BENIGN_ROLES, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
+    ANSWER_PROBE, BASELINE_PROBE, BENIGN_ROLES, COMPONENT_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
+    SINK_ARGS_PROBE, FEATURE_OFF_HANDLED_PROBE,
     ROLE_ATTRIBUTION, ROLE_LIVENESS, ROLE_SUPPORTING, NoEffectProbe, ProbeContext,
     ProbeResult, RequestHandledProbe, SameAnswerProbe, benign_probes_for, load_catalogue,
     probes_for)
@@ -45,7 +46,8 @@ HTTP_SEED = Seed.model_validate(yaml.safe_load(
     (REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml").read_text()))
 STDIN_SEED = Seed.model_validate(yaml.safe_load(
     (REPO / "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml").read_text()))
-BENIGN = (BASELINE_PROBE, HANDLED_PROBE, ANSWER_PROBE)
+BENIGN = (BASELINE_PROBE, HANDLED_PROBE, ANSWER_PROBE, SINK_ARGS_PROBE, COMPONENT_PROBE,
+          FEATURE_OFF_HANDLED_PROBE)
 
 
 def _sandbox(tmp_path: Path) -> Sandbox:
@@ -73,8 +75,10 @@ def test_the_follow_up_probes_are_not_part_of_the_exploit_run():
 
 
 @pytest.mark.parametrize("expect_affected,roles", [
-    (True, [ROLE_SUPPORTING, ROLE_ATTRIBUTION, ROLE_SUPPORTING]),
-    (False, [ROLE_SUPPORTING, ROLE_LIVENESS, ROLE_SUPPORTING]),
+    (True, [ROLE_SUPPORTING, ROLE_ATTRIBUTION, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING,
+            ROLE_SUPPORTING]),
+    (False, [ROLE_SUPPORTING, ROLE_LIVENESS, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING,
+             ROLE_SUPPORTING]),
 ])
 def test_roles_per_direction(expect_affected, roles):
     probes = benign_probes_for(expect_affected=expect_affected)
@@ -136,35 +140,17 @@ def test_handled_cli_app_that_did_not_start_is_unmeasured(tmp_path):
     assert not r.measured
 
 
-# C1: a dead-guard mutant whose app catches the sentinel's TypeError and answers
-# with its message raised nothing the runner could see.
-SENTINEL_ANSWER = "error: 'object' object is not subscriptable"
-
-
-@pytest.mark.parametrize("is_http,stdout", [(True, POC_BENIGN_STDOUT), (False, APP_BENIGN_STDOUT)])
-def test_handled_fails_a_mutant_that_answers_with_a_misused_sentinel(tmp_path, is_http, stdout):
-    (tmp_path / stdout).write_text(SENTINEL_ANSWER + "\n")
-    r = _handled(_ctx(tmp_path, is_http=is_http, exit_code=0, expected="ok", mutant=True))
-    assert r.measured and not r.triggered and "sentinel" in r.evidence["reason"]
-
-
-def test_handled_ignores_the_sentinel_text_when_the_parent_says_it_too(tmp_path):
-    (tmp_path / POC_BENIGN_STDOUT).write_text("schema: type 'object'\n")
-    r = _handled(_ctx(tmp_path, expected="schema: type 'object'", mutant=True))
-    assert r.measured and r.triggered
+def test_handled_does_not_read_the_answer_text(tmp_path):
+    """Since 2026-10-21 `benign_handled` sees only errors that reached the
+    server's error handler; it no longer looks for the dead guard's `_UNSET`
+    error texts in the answer. A feature-off mutant is decided by
+    `feature_off_handled` instead (decision 2026-10-21-feature-off-expected-error)."""
+    (tmp_path / POC_BENIGN_STDOUT).write_text("error: 'object' object is not subscriptable\n")
+    assert _handled(_ctx(tmp_path, expected="200 ok", mutant=True)).triggered
 
 
 ERROR_PAGE = ("<!DOCTYPE HTML>\n<html><body>\n<h1>Error response</h1>\n"
               "<p>Message: schema error: expected type 'object'.</p>\n</body></html>\n")
-
-
-def test_a_mutant_printing_the_parents_own_error_page_is_not_rejected(tmp_path):
-    """#42 review, second round, point 2: the sentinel exemption compares with the
-    parent's WHOLE output, not its last line (`</body></html>`)."""
-    (tmp_path / POC_BENIGN_STDOUT).write_text(ERROR_PAGE)
-    assert _handled(_ctx(tmp_path, expected=ERROR_PAGE.strip(), mutant=True)).triggered
-    # The same page from a mutant whose parent answered something else is rejected.
-    assert not _handled(_ctx(tmp_path, expected="200 ok", mutant=True)).triggered
 
 
 def test_the_parent_records_its_whole_output_and_the_answer_is_taken_alike(tmp_path):
@@ -365,6 +351,15 @@ def _seen(effect=False, ran=True, errors=(), answer="200 ok", connections=1, tra
 
 
 _KNOWS_BENIGN = "import sys\nBENIGN = '--benign' in sys.argv\n"
+#: Whether the library is installed in the benign run's image (component_absent).
+INSTALLED = True
+#: What the runner records when the harmless input reaches `yaml.load`.
+SINK_CALLS = [{"qualname": "load", "args": [{"name": "stream", "repr": "'a: 1'", "literal": True}]}]
+#: The runner's feature-off reading: `{}` for a program with no feature-off raise
+#: (a parent); `RAISE_RAN` is what a dead-guard, CNP or VCNP mutant must show.
+FEATURE_OFF_TRACE: dict = {}
+RAISE_RAN = {"feature_off_found": ["/w/app.py:9"], "feature_off_reached": ["/w/app.py:9"],
+             "unhandled_origins": []}
 
 
 class Stub:
@@ -375,7 +370,8 @@ class Stub:
         self.main, self.seen, self.boom, self.calls = main, seen, boom, []
 
     def __call__(self, sandbox, seed, *, expect_reached, benign=False, followup=None,
-                 parent_output=None, checks_mutant=False):
+                 parent_output=None, checks_mutant=False, justification=None,
+                 feature_off_defs=None):
         self.calls.append({"expect_reached": expect_reached, "benign": benign,
                            "parent_output": parent_output})
         self.checks_mutant = checks_mutant
@@ -389,7 +385,8 @@ class Stub:
             sandbox=sandbox, seed=seed, spec=seed.verification.v_dyn, workdir=sandbox.workdir,
             is_http=True, benign=True, parent_output=parent_output,
             checks_mutant=checks_mutant,
-            trace={"unhandled_errors": o["errors"]} if o["trace"] else {},
+            trace={"unhandled_errors": o["errors"], "sink_calls": SINK_CALLS,
+                   "component_installed": INSTALLED, **FEATURE_OFF_TRACE} if o["trace"] else {},
             poc_connections=o["connections"], effect_seen=o["effect"], app_ran=o["ran"])
         return VDynResult(ok=False, location_reached=False, side_effect_observed=o["effect"],
                           runnable=o["ran"], server_exit_code=0, duration_s=0.1,
@@ -410,12 +407,17 @@ def _r(res, name):
     return res.probe(name)
 
 
-def test_a_clean_parent_records_three_readings(monkeypatch, tmp_path):
+def test_a_clean_parent_records_six_readings(monkeypatch, tmp_path):
     stub = Stub(_main(), _seen())
     res = _baselined(monkeypatch, tmp_path, stub)
-    assert [r.name for r in res.probes[-3:]] == list(BENIGN)
-    assert all(r.measured and r.triggered for r in res.probes[-3:])
+    assert [r.name for r in res.probes[-6:]] == list(BENIGN)
+    assert all(r.measured and r.triggered for r in res.probes[-6:-2])
+    off = _r(res, FEATURE_OFF_HANDLED_PROBE)        # decisive for the feature-off mutants only
+    assert off.role == ROLE_SUPPORTING and not off.measured
+    comp = _r(res, COMPONENT_PROBE)                 # the parent's library is installed
+    assert comp.measured and not comp.triggered and comp.role == ROLE_SUPPORTING
     assert _r(res, ANSWER_PROBE).evidence["answer"] == "200 ok"
+    assert _r(res, SINK_ARGS_PROBE).evidence["calls"] == SINK_CALLS
     assert stub.calls[1] == {"expect_reached": False, "benign": True, "parent_output": None}
     assert res.ok and "benign run:" in res.detail
 
@@ -593,9 +595,27 @@ def test_verify_forwards_the_flag_and_the_answer_to_vdyn(monkeypatch, tmp_path):
     sb = SimpleNamespace(workdir=tmp_path, backend="host")
     gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=False, baseline=True,
                 parent_output="200 ok")
-    assert seen == {"expect_reached": False, "baseline": True, "parent_output": "200 ok"}
+    assert seen == {"expect_reached": False, "baseline": True, "parent_output": "200 ok",
+                    "justification": None, "feature_off_defs": None}
+    gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=False, baseline=True,
+                justification=VexJustification.vulnerable_code_cannot_be_controlled_by_adversary)
+    assert seen["justification"] == "vulnerable_code_cannot_be_controlled_by_adversary"
     gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=True)
     assert seen["baseline"] is False and seen["parent_output"] is None
+    assert seen["justification"] is None
+
+
+def test_a_vcca_mutant_must_still_reach_the_sink_on_the_harmless_input():
+    """wiki/concepts/mutation-vcca.md: a VCCA mutant whose harmless input no longer
+    reaches the sink is VCNIEP, not VCCA; `benign_sink_args` decides for it only."""
+    vcca = "vulnerable_code_cannot_be_controlled_by_adversary"
+    roles = {p.name: p.role for p in benign_probes_for(expect_affected=False, justification=vcca)}
+    assert roles[SINK_ARGS_PROBE] == ROLE_LIVENESS
+    for j in (None, "vulnerable_code_not_in_execute_path"):
+        roles = {p.name: p.role for p in benign_probes_for(expect_affected=False, justification=j)}
+        assert roles[SINK_ARGS_PROBE] == ROLE_SUPPORTING
+    roles = {p.name: p.role for p in benign_probes_for(expect_affected=True, justification=vcca)}
+    assert roles[SINK_ARGS_PROBE] == ROLE_SUPPORTING
 
 
 def test_the_harness_spec_carries_the_flag_and_the_answer():
@@ -658,71 +678,53 @@ def test_the_benign_run_does_not_overwrite_the_exploit_runs_audit_records(monkey
     assert dyn._benign_record_name("_vexds_poc_trace.jsonl") == "_vexds_poc_trace.benign.jsonl"
 
 
-_MISUSES = {
-    "json.dumps": lambda u: __import__("json").dumps({"r": u}),
-    "u + str": lambda u: u + "s",
-    "str + u": lambda u: "s" + u,
-    "join": lambda u: "".join([u]),
-    "subscript": lambda u: u["k"],
-    "len": lambda u: len(u),
-    "attr": lambda u: u.text,
-    "call": lambda u: u(),
-    "iter": lambda u: list(iter(u)),
-    "format": lambda u: f"{u:>5}",
-    "bytes": lambda u: bytes(u),
-    "int": lambda u: int(u),
-    "in": lambda u: "a" in u,
-    # #42 review, second round: Cathrine's list, generated on 3.11.
-    "open": lambda u: open(u),
-    "%d": lambda u: "%d" % u,
-    "replace": lambda u: "a".replace(u, "b"),
-    "json.loads": lambda u: __import__("json").loads(u),
-    "index": lambda u: [1][u],
-    "unpack": lambda u: [a for a, b in [u]],
-    "KeyError": lambda u: {}[u],
-}
+@pytest.mark.parametrize("justification,ok", [
+    ("vulnerable_code_cannot_be_controlled_by_adversary", False),   # VCCA: the sink must still run
+    ("vulnerable_code_not_in_execute_path", True),                  # VCNIEP: it rightly does not
+])
+def test_a_harmless_input_that_misses_the_sink_rejects_only_a_vcca_mutant(
+        monkeypatch, tmp_path, justification, ok):
+    monkeypatch.setattr(sys.modules[__name__], "SINK_CALLS", [])    # measured: no call recorded
+    monkeypatch.setattr(sys.modules[__name__], "FEATURE_OFF_TRACE", RAISE_RAN)
+    stub = Stub(_main(expect_reached=False), _seen())
+    (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
+    monkeypatch.setattr(dyn, "v_dyn", stub)
+    res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
+                              baseline=True, parent_output="200 ok", justification=justification)
+    sink = _r(res, SINK_ARGS_PROBE)
+    assert sink.measured and not sink.triggered
+    assert res.ok is ok
 
 
-@pytest.mark.parametrize("misuse", sorted(_MISUSES))
-def test_every_real_misuse_of_the_sentinel_is_recognised(misuse):
-    """#42 review point 3: the messages come from Python itself, not a list typed
-    by hand, so a new interpreter wording fails here."""
-    from vexds.verify.probes.rerun import shows_sentinel_error
-    with pytest.raises(Exception) as err:
-        _MISUSES[misuse](object())
-    assert shows_sentinel_error(str(err.value)), str(err.value)
+@pytest.mark.parametrize("installed,ok", [(False, True), (True, False)])
+def test_a_cnp_mutant_needs_the_library_absent_from_its_image(monkeypatch, tmp_path, installed, ok):
+    """wiki/concepts/mutation-cnp.md: guarding the import is not enough; the
+    library must really be missing from the mutant's image."""
+    monkeypatch.setattr(sys.modules[__name__], "INSTALLED", installed)
+    monkeypatch.setattr(sys.modules[__name__], "FEATURE_OFF_TRACE", RAISE_RAN)
+    stub = Stub(_main(expect_reached=False), _seen())
+    (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
+    monkeypatch.setattr(dyn, "v_dyn", stub)
+    res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
+                              baseline=True, parent_output="200 ok",
+                              justification="component_not_present")
+    assert _r(res, COMPONENT_PROBE).role == ROLE_LIVENESS
+    assert res.ok is ok
 
 
-@pytest.mark.parametrize("misuse", sorted(_MISUSES))
-def test_a_misuse_is_recognised_inside_a_json_answer(misuse):
-    """#42 review, second round: the likeliest app answers in JSON, and
-    json.dumps escapes the message's double quotes."""
-    import json
-    from vexds.verify.probes.rerun import shows_sentinel_error
-    with pytest.raises(Exception) as err:
-        _MISUSES[misuse](object())
-    answer = json.dumps({"error": str(err.value)})
-    assert shows_sentinel_error(answer), answer
-
-
-def test_ordinary_answers_are_not_sentinel_errors():
-    from vexds.verify.probes.rerun import shows_sentinel_error
-    for text in ("200 ok", "{'a': 1}", "rendered: Hello world", "Error: file not found",
-                 "TypeError: unsupported operand type(s) for +: 'int' and 'str'",
-                 # the near misses Cathrine checked: int/str, the NoneType variants, JSON errors
-                 "can only concatenate str (not \"int\") to str",
-                 "expected str, bytes or os.PathLike object, not NoneType",
-                 "'NoneType' object is not subscriptable",
-                 "argument of type 'NoneType' is not iterable",
-                 "Expecting value: line 1 column 1 (char 0)",
-                 "the JSON object must be str, bytes or bytearray, not int"):
-        assert not shows_sentinel_error(text), text
-
-
-def test_the_sentinel_check_reads_the_whole_capture_not_only_the_last_line(tmp_path):
-    """#42 review (small): send_error's HTML page puts the message above the last line."""
-    page = ("<html><body><h1>Error response</h1><p>Message: 'object' object is not "
-            "subscriptable</p>\n</body></html>\n")
-    (tmp_path / POC_BENIGN_STDOUT).write_text(page)
-    r = _handled(_ctx(tmp_path, expected="200 ok", mutant=True))
-    assert not r.triggered and "sentinel" in r.evidence["reason"]
+@pytest.mark.parametrize("justification", [
+    "vulnerable_code_not_in_execute_path", "component_not_present", "vulnerable_code_not_present"])
+def test_an_unmeasured_harmless_run_rejects_a_feature_off_mutant(monkeypatch, tmp_path, justification):
+    """The raise line must run on the harmless request: an unmeasured
+    `feature_off_handled` rejects a feature-off mutant instead of abstaining
+    (#57 review, point 5); for other mutants it still abstains."""
+    monkeypatch.setattr(sys.modules[__name__], "FEATURE_OFF_TRACE", {})
+    monkeypatch.setattr(sys.modules[__name__], "INSTALLED", False)
+    for j, ok in ((justification, False), ("vulnerable_code_cannot_be_controlled_by_adversary", True)):
+        stub = Stub(_main(expect_reached=False), _seen())
+        (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
+        monkeypatch.setattr(dyn, "v_dyn", stub)
+        res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
+                                  baseline=True, parent_output="200 ok", justification=j)
+        assert not _r(res, FEATURE_OFF_HANDLED_PROBE).measured
+        assert res.ok is ok, j
