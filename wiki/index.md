@@ -9,6 +9,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [2026-09-29-mobilecybench-probes](sources/2026-09-29-mobilecybench-probes.md) - arXiv 2609.23980: executable probes (one property each, trusted state vs seeded baseline, CIAA families); inspiration for the V_dyn probe rework
 - [2026-10-01-safe-alternatives-run](sources/2026-10-01-safe-alternatives-run.md) - safe alternatives from each seed's own fix (RESCUE experiment, then `--safe-alt`): most real fixes have no drop-in function
 
+- [2026-10-26-cisa-vex-status-justifications](sources/2026-10-26-cisa-vex-status-justifications.md) - CISA's VEX Status Justifications (June 2022): the primary definitions of the five NOT AFFECTED justifications, quoted on the 10-11 decision page (#8)
 - [2026-10-25-recipe-generation](sources/2026-10-25-recipe-generation.md) - the sink-recipe generator on Jawed's three hand-written seeds: all generated in his call forms and verified on the first attempt (prompt v5, the #56 review's check)
 - [2026-10-20-sink-recipe-live](sources/2026-10-20-sink-recipe-live.md) - first live `vexds seed recipe` runs (utcp-cli, monai): call forms found, both run-3 passes later shown false
 - [2026-10-05-fixed-version-check](sources/2026-10-05-fixed-version-check.md) - each paper10-direct affected sample re-run on a fixed release: PyYAML and utcp-cli still fire (they do not test their CVE), PyJWT to examine
