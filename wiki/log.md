@@ -399,3 +399,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-25] decision | mutation rules: Mohannad's answers on #57 (VCNP (b) and rule 10 agreed) | claude
 - suggestions/mutation-rules: VCNP option (b) and rule 10 agreed (rule 10 with his caveat: the gate shows nothing broke, not that labels are right); terminal-controller's VCNP target is `run_command`, not `execute_command` (to change on #57); async generators refused and replay's original-file check (#57, e71eafb).
+
+## [2026-10-25] fix | sink recipe: follow-ups to Jawed's #56 approval | claude
+- decisions/2026-09-29-seed-harvester: a reach outside the library counts only inside the sink and on INPUT itself; a third run on the first input tells a result that changes by itself, which falls back to following INPUT into the arguments; recipe prompt v6. The sink-recipe handoff is archived (#56 merged).
+
+## [2026-10-26] fix | sink recipe: the outside reach's known limit recorded (#64 review) | claude
+- decisions/2026-09-29-seed-harvester: an outside reach matched on INPUT itself fails closed when the library copies or decodes the input first, or bound the function at import; accepting an equal copy is the follow-up.

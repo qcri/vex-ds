@@ -1,6 +1,6 @@
 ---
 topic: the harvester writes a verified sink_recipe, and SYNTH's app prompt uses it (#54)
-status: in-progress
+status: done
 owner: claude (with Cathrine)
 created: 2026-10-20
 branch: claude/sink-recipe
@@ -33,6 +33,13 @@ offline 1242 passed.
 
 `make test-slow` on fresh images: 1272 passed, 1 skipped. PR #56 opened 2026-10-20 (Jawed
 reviewing); both recipes posted on #54 for his rebuilds.
+
+## Closed 2026-10-25
+#56 merged (2044e34) after Jawed's approval; his follow-up comments are on `claude/recipe-followups`.
+What remains is his: rerun `vexds seed recipe` on monai (`--reach pickle.loads`), utcp-cli and
+terminal-controller, switch the #57 seeds to the generated recipes (`by: llm`), and keep `by: human` where
+a run does not verify. The check and its history: `wiki/decisions/2026-09-29-seed-harvester.md`,
+`wiki/sources/2026-10-25-recipe-generation.md`.
 
 ## Next steps
 - Jawed's review of #56 and his rebuilds of utcp-cli and monai with the recipes.
