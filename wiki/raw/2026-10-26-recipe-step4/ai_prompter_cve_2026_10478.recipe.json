@@ -1,0 +1,28 @@
+{
+ "seed": "datasets/paper10-direct/spec/seeds/ai_prompter_cve_2026_10478.yaml",
+ "purl": "pkg:pypi/ai-prompter",
+ "version": "0.3.2",
+ "fq_call": "Prompter.render",
+ "advisory_id": "CVE-2026-10478",
+ "reach_function": "render",
+ "extra_reqs": [],
+ "recipe": "from ai_prompter import Prompter\n\n# Use template_text so no file is needed; INPUT is the dict data passed to render\nprompter = Prompter(template_text=\"Hello, {{ name }}! Today is {{ current_time }}.\")\n\n# INPUT is the data dict with template variables\nresult = prompter.render(INPUT)",
+ "harmless_input": "{'name': 'Alice'}",
+ "verified": true,
+ "attempts": [
+  {
+   "prompt_sha": "957f25aea18649cb",
+   "error": null
+  }
+ ],
+ "prompt_id": "recipe",
+ "prompt_version": 6,
+ "temperature": null,
+ "target": "ai_prompter.Prompter.render",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "harmless_input_2": "{'name': 'Bob the Builder'}",
+ "prompt_sha": "957f25aea18649cb",
+ "reach_is_sink": true,
+ "checked": "ran in the sandbox on ai-prompter==0.3.2 with two harmless INPUTs ({'name': 'Alice'}, {'name': 'Bob the Builder'}); entered ai_prompter.Prompter.render and render, no error; INPUT reached it; the result changes by itself (same INPUT twice), so INPUT was followed into the arguments instead; the reach is the sink itself, so which path ran inside it is not checked"
+}

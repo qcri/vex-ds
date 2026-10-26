@@ -405,3 +405,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-26] fix | sink recipe: the outside reach's known limit recorded (#64 review) | claude
 - decisions/2026-09-29-seed-harvester: an outside reach matched on INPUT itself fails closed when the library copies or decodes the input first, or bound the function at import; accepting an equal copy is the follow-up.
+
+## [2026-10-26] ingest | sink recipes for the other paper seeds (#54 step 4): 5 of 6 verified, 2 clearly right | claude
+- Added raw/2026-10-26-recipe-step4: pyyaml and banks right; ai-prompter's input in the wrong parameter, pyjwt catching its own error, snorkel writing the attacker's file itself; giskard-agents' sink does not resolve. The three check gaps are on #54.
