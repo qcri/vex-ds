@@ -237,7 +237,9 @@ class SynthSpec(BaseModel):
     # of the seed (build/prompt.py), never from per-seed prose (decision 7). Old
     # seed files that still carry it load; the key is ignored.
     expected_entrypoint: str
-    expected_port: int
+    # The port an HTTP app listens on; a CLI transport (stdin/argv/file/env) binds
+    # none, so it may leave it out (#58 follow-up; older CLI seeds carry an unused one).
+    expected_port: int | None = None
     poc: PocSpec
     # The exact real call form of the sink (constructor keywords, sync vs async,
     # file-mediated input). Read by the APP prompt only when `sink_recipe_provenance`
@@ -247,6 +249,12 @@ class SynthSpec(BaseModel):
     # wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md).
     sink_recipe: str | None = None
     sink_recipe_provenance: RecipeProvenance | None = None
+
+    @model_validator(mode="after")
+    def _http_needs_a_port(self):
+        if self.poc.transport == "http" and self.expected_port is None:
+            raise ValueError("synth.expected_port is required for an HTTP app (poc.transport: http)")
+        return self
 
 
 class VDynSpec(BaseModel):
