@@ -329,7 +329,7 @@ class SandboxUnavailable(ResolveError):
 
 
 _docker_ok = False
-_images: dict[tuple[str, str], str | ResolveError] = {}
+_images: dict[tuple[str, str, tuple[str, ...]], str | ResolveError] = {}
 
 
 def require_docker() -> None:
@@ -361,10 +361,10 @@ def _image(purl: str, version: str) -> str:
     if not _DIST_RE.fullmatch(name) or not _VERSION_RE.fullmatch(version or ""):
         raise ResolveError(f"refusing to build an image for {name or purl!r}=={version!r}: "
                            "not a valid package name and version")
-    key = (purl, version)
+    key = (purl, version, EXTRA_REQS)
     if key not in _images:
         try:
-            _images[key] = ensure_cve_image(purl, version)
+            _images[key] = ensure_cve_image(purl, version, extra_reqs=list(EXTRA_REQS) or None)
         except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as e:
             _images[key] = ResolveError(f"image for {_dist(purl)}=={version} failed: {str(e)[-300:]}")
     got = _images[key]
@@ -439,9 +439,17 @@ def _check_shape(probe: str, result) -> None:
 # probe results are recomputed (and rewritten) instead of read (#32 review).
 BYPASS_CACHE = False
 
+# Set by `vexds seed recipe` for the length of one run: the seed's `library.extra_reqs`
+# (terminal-controller's `mcp<2`), installed in the probe image as the build installs
+# them. Part of the image and of the cache key, so pinned and unpinned answers never mix
+# (#57 review: without them the sink did not import).
+EXTRA_REQS: tuple[str, ...] = ()
+
 
 def _cache_file(purl: str, version: str, probe: str, script: str, args: tuple[str, ...]) -> Path:
     env = f"{_dist(purl).lower()}-{version}-py{effective_pyver(None)}".replace("/", "_")
+    if EXTRA_REQS:
+        env += "-x" + hashlib.sha256("\n".join(sorted(EXTRA_REQS)).encode()).hexdigest()[:8]
     # The probe script is part of the key: fixing a probe must not keep old answers.
     key = hashlib.sha256("\0".join((script, *args)).encode()).hexdigest()[:16]
     return CACHE / IMAGE_VERSION / env / f"{probe}-{key}.json"

@@ -41,8 +41,8 @@ from . import resolve as R
 from .safealt import _clean, _fence
 from .sources import CACHE_DIR
 
-PROMPT_ID, PROMPT_VERSION = "recipe", 5   # 4: the reach function and direct callees shown;
-                                          # 5: two harmless inputs, no error allowed
+PROMPT_ID, PROMPT_VERSION = "recipe", 6   # 4: the reach function and direct callees shown;
+                                          # 5: two harmless inputs, no error allowed; 6: no print, no unused import
 SOURCE_CHARS = 6000          # the sink's source shown to the model
 INIT_CHARS = 2500            # its class's __init__
 CALLEE_CHARS = 6000          # one level deeper: the reach function and the library functions the
@@ -198,15 +198,18 @@ try:
 except BaseException as e:
     answer(sink_reached=False, reach_reached=False, error=f"the harmless INPUT is not a Python literal: {e}"[:300])
 # A reach outside the library is named with its module (`pickle.loads`, a C function of the stdlib:
-# monai's unpickle step, #56 review); one inside it by its bare name.
-reach_obj = reach_code = None
+# monai's unpickle step, #56 review); one inside it by its bare name. The outside one is wrapped for
+# the run (the library looks it up when it calls it, as monai does `pickle.loads`), and a call counts
+# only while the sink is running and with INPUT itself among its arguments: not the recipe calling it
+# on its own, nor the library calling it on a decoy constant (#56 review of 15a0161, comment 1).
+reach_mod = reach_attr = reach_obj = None
 if "." in reach_name:
-    m, _, a = reach_name.rpartition(".")
+    reach_mod, _, reach_attr = reach_name.rpartition(".")
     try:
-        reach_obj = getattr(importlib.import_module(m), a)
+        reach_mod = importlib.import_module(reach_mod)
+        reach_obj = getattr(reach_mod, reach_attr)
     except BaseException as e:
         answer(sink_reached=False, reach_reached=False, error=f"reach {reach_name} not importable: {e}"[:300])
-    reach_code = getattr(inspect.unwrap(reach_obj), "__code__", None)
 
 # Does the INPUT itself get there (#57 review: a recipe can enter the function while the input is
 # dropped on the way, e.g. a placeholder the library never substitutes)? Its text must appear in the
@@ -282,23 +285,24 @@ def fingerprint(v):
         walk(v, 0)
     return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:16] if parts else None
 def is_reach(c):
-    if reach_code is not None:
-        return c is reach_code
     return bool(reach_name) and reach_obj is None and c.co_name == reach_name \
         and bool(lib_dir) and c.co_filename.startswith(lib_dir)
-# A Python-level reach is followed; a C one (no frame to read) leaves the sink as the target.
-py_reach = bool(reach_name) and (reach_obj is None or reach_code is not None)
-is_target = is_reach if py_reach else (lambda c: c in codes)
+# A reach inside the library is followed; for one outside it, the sink is the target.
+is_target = is_reach if reach_name and reach_obj is None else (lambda c: c in codes)
 state = {"sink": False, "reach": not reach_name, "flow_in": False, "as_is": False, "result": None,
-         "returned": False}
+         "returned": False, "depth": 0}
+def reach_wrapper(*args, **kwargs):
+    if state["depth"] > 0 and holds((args, kwargs), value):
+        state["reach"] = True
+    return reach_obj(*args, **kwargs)
 def prof(frame, event, arg):
-    if event == "c_call":
-        if reach_obj is not None and arg is reach_obj:
-            state["reach"] = True
-        return
     if event not in ("call", "return"):
         return
     c = frame.f_code
+    if c in codes:
+        # how many sink frames are running (a coroutine or generator returns at each suspension and is
+        # called again when resumed, so the count stays balanced)
+        state["depth"] += 1 if event == "call" else -1
     if event == "call":
         if c in codes:
             state["sink"] = True
@@ -317,6 +321,8 @@ def prof(frame, event, arg):
 
 err = tb = None
 out = io.StringIO()
+if reach_obj is not None:
+    setattr(reach_mod, reach_attr, reach_wrapper)
 sys.setprofile(prof); threading.setprofile(prof)
 try:
     with contextlib.redirect_stdout(out):
@@ -326,6 +332,8 @@ except BaseException as e:
     tb = traceback.format_exc()[-1500:]
 finally:
     sys.setprofile(None); threading.setprofile(None)
+    if reach_obj is not None:
+        setattr(reach_mod, reach_attr, reach_obj)
 answer(sink_reached=state["sink"], reach_reached=state["reach"], input_tokens=len(tokens),
        input_reached=state["flow_in"] if tokens else None, input_as_is=state["as_is"], reach=reach_name,
        result=fingerprint(state["result"]) if state["returned"] else None,
@@ -345,7 +353,8 @@ SYSTEM = (
     "asyncio.run(...); no top-level await. No exploit payload, no network, no shell, no writing "
     "files outside /tmp, and do not call the dangerous primitive yourself: the call must go "
     "through the library function. Import only from the paths shown (the function's own import "
-    "line and its module's imports); no unused code. Short comments that say what each argument "
+    "line and its module's imports); no unused imports or other unused code, and no print. Short "
+    "comments that say what each argument "
     "means are welcome. Also give two different harmless values for INPUT itself (the value the recipe "
     "puts where INPUT is, not the structure around it) that the function accepts as normal input and "
     "handles without raising: each a JSON value, or, for a value JSON cannot hold such as bytes, a "
@@ -544,15 +553,30 @@ def _one(chk: dict, value: str) -> str | None:
     return why
 
 
-def verdict(a: dict, b: dict | None = None, values: tuple[str, str] = ("INPUT 1", "INPUT 2")) -> str | None:
+def stable(a: dict, again: dict | None) -> bool:
+    """Whether the result can be compared at all: the same INPUT twice gave the same result. A result
+    that changes by itself (terminal-controller's `duration`, a timestamp) makes "the two results
+    differ" mean nothing (#56 review of 15a0161, comment 2)."""
+    return again is None or not (a.get("result") and again.get("result")) or a["result"] == again["result"]
+
+
+def verdict(a: dict, b: dict | None = None, values: tuple[str, str] = ("INPUT 1", "INPUT 2"),
+            again: dict | None = None) -> str | None:
     """None when both runs passed, else why not (in words for the model). Each run must enter the
     sink and the reach function without an error, with the input in the reach function's arguments;
-    then the two runs, on two different harmless inputs, must return different results."""
+    then the two runs, on two different harmless inputs, must return different results. `again` is a
+    third run on the first input: when its result differs from the first run's, the results are not
+    compared and INPUT must have been followed into the arguments instead."""
     for chk, value in ((a, values[0]), (b, values[1])):
         if chk is not None and (why := _one(chk, value)):
             return why
     if b is None:
         return None
+    if not stable(a, again):
+        if a.get("input_reached") and b.get("input_reached"):
+            return None
+        return ("the function's result changes by itself (the same INPUT twice gave two results) and "
+                "INPUT could not be followed into its arguments, so nothing showed that it got through")
     ra, rb = a.get("result"), b.get("result")
     if ra and rb and ra == rb:
         return ("the library function returned the same result for two different INPUTs, so INPUT does "
@@ -609,7 +633,8 @@ def make_recipe(*, purl: str, version: str, fq_call: str, reach_function: str | 
         if why is None:
             values = (out["harmless_input"], out["harmless_input_2"])
             try:
-                for v in values:
+                # the two inputs, then the first again (is the result stable?)
+                for v in (*values, values[0]):
                     runs.append(_check(purl, version, module, qual, out["recipe"], v, reach_function, root))
                     if _one(runs[-1], v):
                         break
@@ -618,11 +643,12 @@ def make_recipe(*, purl: str, version: str, fq_call: str, reach_function: str | 
             except Exception as e:  # noqa: BLE001 -- a timeout or a crashed check is a failed attempt
                 why = f"the run did not finish (a timeout or a crash of the check): {e}"[:400]
             else:
-                why = verdict(runs[0], runs[1] if len(runs) > 1 else None, values) if len(runs) > 1 \
-                    else _one(runs[0], values[0])
+                why = _one(runs[0], values[0]) if len(runs) == 1 else \
+                    _one(runs[1], values[1]) if len(runs) == 2 else \
+                    _one(runs[2], values[0]) or verdict(runs[0], runs[1], values, again=runs[2])
         base["attempts"].append({"prompt_sha": sha, "error": why})
         if why is None:
-            a, b = runs
+            a, b, again = runs
             reach_is_sink = (reach_function or "") == qual.split(".")[-1]
             return {**base, **out, "verified": True, "prompt_sha": sha, "reach_is_sink": reach_is_sink,
                     "checked": f"ran in the sandbox on {R._dist(purl)}=={version} with two harmless INPUTs "
@@ -630,7 +656,9 @@ def make_recipe(*, purl: str, version: str, fq_call: str, reach_function: str | 
                                f"entered {module}.{qual}" + (f" and {reach_function}" if reach_function else "")
                                + ", no error"
                                + ("; INPUT reached it" if a.get("input_reached") and b.get("input_reached") else "")
-                               + ("; the two results differ" if a.get("result") and b.get("result") else
+                               + ("; the result changes by itself (same INPUT twice), so INPUT was followed "
+                                  "into the arguments instead" if not stable(a, again) else
+                                  "; the two results differ" if a.get("result") and b.get("result") else
                                   "; results not compared (nothing returned)")
                                + ("; the reach is the sink itself, so which path ran inside it is not checked"
                                   if reach_is_sink else "")}
