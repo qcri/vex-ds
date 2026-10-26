@@ -1,0 +1,184 @@
+"""D5: the benign run records the arguments the library's sink received.
+
+The coverage runner's profile hook records them (`sink_calls` in the trace) and
+the `benign_sink_args` probe reads them. Run against the real runner with a
+small library under a `site-packages` folder, no Docker needed.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from vexds.spec.models import load_seed
+from vexds.verify import dyn
+from vexds.verify.probes import ROLE_SUPPORTING, ProbeContext, SinkArgsProbe
+
+REPO = Path(__file__).resolve().parents[2]
+
+FAKELIB = '''
+class Client:
+    def __init__(self, url, timeout=5):
+        self.url = url
+
+class Prompt:
+    def __init__(self, text):
+        self.t = text
+    def text(self, data):
+        return self.t + str(data)
+
+def load(stream, Loader=None):
+    return stream
+
+class BaseLabeler:
+    def __init__(self, cardinality=2):
+        self.cardinality = cardinality
+    def load(self, destination):
+        return destination
+
+class LabelModel(BaseLabeler):
+    pass
+'''
+
+
+def _run(tmp_path: Path, app_src: str, quals: str, pkg: str = "fakelib", **extra: str) -> dict:
+    site = tmp_path / "site-packages" / "fakelib"
+    site.mkdir(parents=True, exist_ok=True)
+    (site / "__init__.py").write_text(FAKELIB)
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    (work / "app.py").write_text(app_src)
+    (work / "_runner.py").write_text(dyn._COVERAGE_RUNNER)
+    trace = work / "trace.json"
+    env = dict(os.environ)
+    env.update({
+        "VEXDS_APP_PATH": str(work / "app.py"), "VEXDS_TRACE_PATH": str(trace),
+        "VEXDS_LOCATION_FILE_SUB": "app.py", "VEXDS_LOCATION_FUNC": "main",
+        "PYTHONPATH": str(tmp_path / "site-packages"),
+    })
+    if quals:
+        env.update({"VEXDS_SINK_QUALNAMES": quals, "VEXDS_SINK_PKG": pkg, **extra})
+    subprocess.run([sys.executable, str(work / "_runner.py")], cwd=str(work), env=env,
+                   capture_output=True, text=True, timeout=60)
+    return json.loads(trace.read_text())
+
+
+def test_a_function_sink_records_its_arguments(tmp_path):
+    app = "import fakelib\ndef main():\n    fakelib.load('a: 1', Loader=None)\nmain()\n"
+    calls = _run(tmp_path, app, "load,fakelib.load,load.__init__")["sink_calls"]
+    assert calls == [{"qualname": "load", "args": [
+        {"name": "stream", "repr": "'a: 1'", "literal": True},
+        {"name": "Loader", "repr": "None", "literal": True}]}]
+
+
+def test_a_method_and_a_constructor_sink(tmp_path):
+    app = ("from fakelib import Client, Prompt\ndef main():\n"
+           "    Prompt('hi ').text(b'x')\n    Client('http://127.0.0.1:9400/jwks.json')\nmain()\n")
+    calls = _run(tmp_path, app, "text,Prompt.text,text.__init__")["sink_calls"]
+    assert calls == [{"qualname": "Prompt.text",
+                      "args": [{"name": "data", "repr": "b'x'", "literal": True}]}]
+    calls = _run(tmp_path, app, "Client,fakelib.Client,Client.__init__")["sink_calls"]
+    assert calls[0]["qualname"] == "Client.__init__"
+    assert calls[0]["args"][0] == {"name": "url", "repr": "'http://127.0.0.1:9400/jwks.json'",
+                                   "literal": True}
+
+
+def test_a_call_from_a_thread_is_recorded_and_a_non_literal_is_flagged(tmp_path):
+    app = ("import threading, fakelib\ndef main():\n"
+           "    t = threading.Thread(target=fakelib.load, args=(object(),))\n"
+           "    t.start(); t.join()\nmain()\n")
+    calls = _run(tmp_path, app, "load")["sink_calls"]
+    assert calls[0]["args"][0]["literal"] is False and calls[0]["args"][0]["repr"].startswith("<object")
+
+
+def test_a_function_of_the_same_name_outside_the_library_is_ignored(tmp_path):
+    app = "import fakelib\ndef load(stream):\n    return stream\ndef main():\n    load('x')\nmain()\n"
+    assert _run(tmp_path, app, "load")["sink_calls"] == []
+
+
+def test_without_the_env_nothing_is_captured(tmp_path):
+    app = "import fakelib\ndef main():\n    fakelib.load('a: 1')\nmain()\n"
+    assert "sink_calls" not in _run(tmp_path, app, "")
+
+
+def test_the_sink_env_comes_from_fq_call():
+    seed = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+    env = dyn.sink_capture_env(seed)
+    assert env == {"VEXDS_SINK_PKG": "yaml",
+                   "VEXDS_SINK_QUALNAMES": "load,yaml.load,load.__init__,yaml.__init__",
+                   "VEXDS_SINK_HEAD": "yaml", "VEXDS_SINK_NAME": "load"}
+
+
+def test_an_inherited_method_is_recorded_under_the_seeds_class(tmp_path):
+    """snorkel's `LabelModel.load` is `BaseLabeler.load`'s code: recorded as
+    `LabelModel.load` because `self` is a LabelModel (2026-10-22: VCCA found no
+    recorded value for it)."""
+    app = ("from fakelib import LabelModel, BaseLabeler\ndef main():\n"
+           "    BaseLabeler().load('other.pkl')\n    LabelModel().load('m.pkl')\nmain()\n")
+    calls = _run(tmp_path, app, "load,LabelModel.load,load.__init__,LabelModel.__init__",
+                 VEXDS_SINK_HEAD="LabelModel", VEXDS_SINK_NAME="load")["sink_calls"]
+    assert calls == [
+        {"qualname": "LabelModel.__init__", "args": [{"name": "cardinality", "repr": "2", "literal": True}]},
+        {"qualname": "LabelModel.load", "args": [{"name": "destination", "repr": "'m.pkl'", "literal": True}]}]
+
+
+def test_each_name_keeps_its_first_three_calls(tmp_path):
+    """A sink called on every request does not crowd out its constructor."""
+    app = ("from fakelib import Prompt\ndef main():\n    p = Prompt('a')\n"
+           "    for i in range(5):\n        p.text(i)\n    Prompt('b')\nmain()\n")
+    calls = _run(tmp_path, app, "text,Prompt.text,text.__init__,Prompt.__init__")["sink_calls"]
+    names = [c["qualname"] for c in calls]
+    assert names.count("Prompt.text") == 3 and names.count("Prompt.__init__") == 2
+
+
+def _probe(tmp_path, trace, ran=True):
+    seed = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+    ctx = ProbeContext(sandbox=SimpleNamespace(), seed=seed, spec=seed.verification.v_dyn,
+                       workdir=tmp_path, is_http=True, benign=True, trace=trace, app_ran=ran)
+    return SinkArgsProbe("benign_sink_args", "diagnostics", ROLE_SUPPORTING).check(ctx)
+
+
+@pytest.mark.parametrize("trace,ran,measured,triggered", [
+    ({"sink_calls": [{"qualname": "load", "args": []}]}, True, True, True),
+    ({"sink_calls": []}, True, True, False),        # the harmless input never reached the sink
+    ({"sink_calls": []}, False, False, False),      # the app did not run
+    ({}, True, False, False),                       # the runner captured nothing
+])
+def test_the_probe_reading(tmp_path, trace, ran, measured, triggered):
+    r = _probe(tmp_path, trace, ran)
+    assert (r.measured, r.triggered) == (measured, triggered)
+
+
+def test_the_hook_is_armed_only_after_the_library_has_imported(tmp_path):
+    """Heavy imports (torch under monai) must not run under the profile hook, or
+    the app could miss V_dyn's port wait: a call made while the package imports
+    is not recorded, a call made after is."""
+    lib = tmp_path / "site-packages" / "slowlib"
+    lib.mkdir(parents=True)
+    (lib / "__init__.py").write_text("def load(s):\n    return s\nload('during import')\n")
+    app = "import slowlib\ndef main():\n    slowlib.load('after import')\nmain()\n"
+    calls = _run(tmp_path, app, "load", pkg="slowlib")["sink_calls"]
+    assert [c["args"][0]["repr"] for c in calls] == ["'after import'"]
+
+
+def test_a_path_argument_saves_the_file_beside_the_trace(tmp_path):
+    """D6: the file a path sink receives is saved under a name made from its hash,
+    and only that name, its size and hash go into the trace."""
+    data = b"\x80\x04benign pickle bytes"
+    app = ("import tempfile, os, fakelib\ndef main():\n"
+           "    fd, p = tempfile.mkstemp(suffix='.pkl')\n"
+           f"    os.write(fd, {data!r}); os.close(fd)\n"
+           "    fakelib.load(p)\n    fakelib.load('not a file')\nmain()\n")
+    calls = _run(tmp_path, app, "load")["sink_calls"]
+    f = calls[0]["args"][0]["file"]
+    import hashlib
+    assert f["sha256"] == hashlib.sha256(data).hexdigest() and f["size"] == len(data)
+    assert f["ext"] == ".pkl" and f["saved_as"] == f"_vexds_sink_{f['sha256'][:16]}.pkl"
+    assert (tmp_path / "work" / f["saved_as"]).read_bytes() == data
+    assert "file" not in calls[1]["args"][0]

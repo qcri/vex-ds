@@ -85,6 +85,7 @@ def main():
         justification=justification,
         baseline=bool(spec.get("baseline", False)),
         parent_output=spec.get("parent_output"),
+        vcnp=spec.get("vcnp"),
     )
 
     print(json.dumps({
@@ -127,14 +128,23 @@ if __name__ == "__main__":
 # it carries the pipeline + analyzers, and here we only add the pinned
 # vulnerable library, so the image reproduces the program's exact runtime
 # environment.
-def _direct_dockerfile(base_image: str) -> str:
+def _uninstall_line(uninstall: str | None) -> str:
+    """A component_not_present program replays in an image without the library,
+    as it was verified (sandbox/docker.py ensure_uninstalled_image)."""
+    return f"RUN pip uninstall -y {shlex.quote(uninstall)} && pip check\n" if uninstall else ""
+
+
+def _direct_dockerfile(base_image: str, uninstall: str | None = None) -> str:
     return (
         f"FROM {base_image}\n"
         "WORKDIR /app\n"
         "COPY requirements.txt .\n"
-        "RUN pip install --no-cache-dir -r requirements.txt\n"
+        # coverage for the app's interpreter: the coverage runner runs there,
+        # apart from the pipeline's venv (docker/harness.Dockerfile).
+        "RUN pip install --no-cache-dir -r requirements.txt 'coverage>=7.4'\n"
+        + _uninstall_line(uninstall) +
         "COPY . .\n"
-        'CMD ["python", "run_harness.py"]\n'
+        'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]\n'
     )
 
 
@@ -143,6 +153,7 @@ def _transitive_dockerfile(
     base_image: str,
     system_deps: list[str],
     library_pin: str | None,
+    uninstall: str | None = None,
 ) -> str:
     """Replay Dockerfile for a transitive `app:` program: install the FULL pinned
     closure (requirements.lock) + optional library_pin override, mirroring
@@ -169,7 +180,9 @@ def _transitive_dockerfile(
             "RUN pip install --no-cache-dir --disable-pip-version-check "
             f"{shlex.quote(library_pin)}"
         )
-    lines += ["COPY . .", 'CMD ["python", "run_harness.py"]']
+    if uninstall:
+        lines.append(_uninstall_line(uninstall).rstrip("\n"))
+    lines += ["COPY . .", 'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]']
     return "\n".join(lines) + "\n"
 
 
@@ -205,6 +218,7 @@ def build_harness_spec(
     justification: VexJustification | None,
     baseline: bool = False,
     parent_output: str | None = None,
+    vcnp: dict | None = None,
 ) -> dict:
     """The replay contract for a program derived from `seed`.
 
@@ -244,6 +258,9 @@ def build_harness_spec(
         # parent's answer a mutant's is compared with.
         "baseline": baseline,
         "parent_output": parent_output,
+        # A VCNP mutant's record (verify.vcnp.VCNP_KEYS): where the dummies are
+        # in the installed library. Only present for VCNP.
+        **({"vcnp": vcnp} if vcnp else {}),
     }
 
 
@@ -365,8 +382,88 @@ def materialize(
     for rel, content in (extra_file_overrides or {}).items():
         dst = code / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(content)
+        if isinstance(content, bytes):           # a VCCA mutant's shipped benign file (D6)
+            dst.write_bytes(content)
+        else:
+            dst.write_text(content)
     return program_dir
+
+
+#: A VCNP program's rewritten library files, under `<program_dir>/library/` (path
+#: inside site-packages), and its record (`library.json`: the VCNP record, the
+#: image's site-packages, the files): what replay copies over the installed
+#: library (wiki/concepts/mutation-vcnp.md).
+LIBRARY_DIR = "library"
+LIBRARY_FILE = "library.json"
+
+
+def _sha256(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def write_library(program_dir: Path, files: dict[str, str], vcnp: dict | None, site: str) -> None:
+    """Archive a VCNP program's rewritten library files and its record, with each
+    file's hash (`sha256`), checked when it is read back (#57 review, 7d). `site`
+    is where the build image had the library, kept as a record: replay finds the
+    library in its own image (`_VCNP_INSTALL`)."""
+    root = Path(program_dir) / LIBRARY_DIR
+    if root.exists():
+        shutil.rmtree(root)
+    for rel, text in files.items():
+        dst = root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(text, encoding="utf-8")
+    (Path(program_dir) / LIBRARY_FILE).write_text(json.dumps(
+        {"vcnp": vcnp, "site": site, "files": sorted(files),
+         "sha256": {rel: _sha256(text) for rel, text in sorted(files.items())}}, indent=2))
+
+
+def read_library(program_dir: Path) -> tuple[dict[str, str], dict | None, str] | None:
+    """(files, vcnp record, site-packages) of a VCNP program, or None. Raises
+    ValueError when a file no longer matches its recorded hash."""
+    meta = Path(program_dir) / LIBRARY_FILE
+    if not meta.is_file():
+        return None
+    info = json.loads(meta.read_text())
+    root = Path(program_dir) / LIBRARY_DIR
+    files = {rel: (root / rel).read_text(encoding="utf-8") for rel in info.get("files", [])}
+    for rel, digest in (info.get("sha256") or {}).items():
+        if _sha256(files.get(rel, "")) != digest:
+            raise ValueError(f"{meta}: {rel} does not match its recorded hash")
+    return files, info.get("vcnp"), info.get("site", "")
+
+
+#: Replay's install step for a VCNP program's library files: each goes where the
+#: replay image has that package installed (found by import machinery, not the
+#: build image's site-packages path), after its hash is checked (#57 review, 7d).
+#: The file it replaces must be the one the mutant was built from (its hash in the
+#: record's `originals`, read as `read_installed` reads it), or replay stops: a
+#: different build of the library would otherwise get our file silently.
+_VCNP_INSTALL = r"""
+import hashlib, importlib.util, json, pathlib, shutil, sys
+here = pathlib.Path(__file__).parent
+for i, entry in enumerate(json.loads((here / "files.json").read_text())):
+    rel, digest = entry[0], entry[1]
+    original = entry[2] if len(entry) > 2 else None
+    src = here / f"{i}.py"
+    if hashlib.sha256(src.read_bytes()).hexdigest() != digest:
+        sys.exit(f"{rel}: does not match its recorded hash")
+    top = rel.split("/")[0].removesuffix(".py")
+    spec = importlib.util.find_spec(top)
+    if spec is None:
+        sys.exit(f"{top} is not installed in this image")
+    locations = list(spec.submodule_search_locations or [])
+    site = pathlib.Path(locations[0]).parent if locations else pathlib.Path(spec.origin).parent
+    dst = site / rel
+    if original is not None:
+        if not dst.is_file():
+            sys.exit(f"{rel}: not in this image")
+        text = dst.read_text(encoding="utf-8", errors="replace")
+        if hashlib.sha256(text.encode()).hexdigest() != original:
+            sys.exit(f"{rel}: this image's file is not the one the mutant was built from")
+    shutil.copyfile(src, dst)
+"""
 
 
 def write_rejected(
@@ -408,6 +505,18 @@ def program_requirements(program_dir: Path, seed: Seed) -> tuple[str, str]:
                 return LOCK_FILE, lock.read_text()
     pkg = _purl_pkg_name(seed.library.purl)
     return "requirements.txt", f"{pkg}=={seed.library.version}\n"
+
+
+def build_manifest(seed: Seed, workdir: Path) -> str:
+    """The dependency manifest a program is verified with: the closure lock staged
+    in the workdir for a transitive seed, else the `requirements.txt` that
+    `program_requirements` gives every direct program (the seed's pin), which is
+    also what replay and `nat inputs` show a tool. One source, so the verifier and
+    the tools see the same declaration (component_not_present needs it)."""
+    lock = Path(workdir) / LOCK_FILE
+    if lock.is_file():
+        return lock.read_text()
+    return f"{_purl_pkg_name(seed.library.purl)}=={seed.library.version}\n"
 
 
 #: The last commit whose code replays programs built before the V_dyn rework (PR #33).
@@ -459,20 +568,44 @@ def assemble_context(
     shutil.copytree(code_dir(program_dir), dest, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__"))
     just = VexJustification(justification) if justification else None
+    library = read_library(program_dir)
     harness = build_harness_spec(
-        seed, expect_affected=expect_affected, justification=just)
+        seed, expect_affected=expect_affected, justification=just,
+        vcnp=library[1] if library else None)
     (dest / SEED_FILE).write_text(seed.model_dump_json())
     (dest / "harness.json").write_text(json.dumps(harness, indent=2))
     (dest / "run_harness.py").write_text(RUN_HARNESS)
     name, content = program_requirements(program_dir, seed)
     (dest / name).write_text(content)
+    # Every component_not_present program is built with uninstall_from_image now
+    # (drop_component is retired), so the label says which image it needs.
+    uninstall = (_purl_pkg_name(seed.library.purl)
+                 if just == VexJustification.component_not_present else None)
     if seed.app is not None:
         dockerfile = _transitive_dockerfile(
             base_image=harness["runtime"],
             system_deps=list(seed.app.system_deps),
             library_pin=seed.app.library_pin,
+            uninstall=uninstall,
         )
     else:
-        dockerfile = _direct_dockerfile(harness["runtime"])
+        dockerfile = _direct_dockerfile(harness["runtime"], uninstall)
+    if library:
+        # A VCNP program replays with its rewritten library files over the
+        # installed ones, as it was verified (sandbox/docker.py ensure_patched_image),
+        # wherever this image installed the library (`_VCNP_INSTALL`).
+        files, vcnp, _site = library
+        originals = (vcnp or {}).get("originals") or {}
+        lib = dest / "_vcnp_lib"
+        lib.mkdir(exist_ok=True)
+        order = sorted(files.items())
+        for i, (_rel, text) in enumerate(order):
+            (lib / f"{i}.py").write_text(text, encoding="utf-8")
+        (lib / "files.json").write_text(json.dumps(
+            [[rel, _sha256(text), originals.get(rel)] for rel, text in order]))
+        (lib / "install.py").write_text(_VCNP_INSTALL)
+        dockerfile = dockerfile.replace(
+            "COPY . .\n", "COPY _vcnp_lib /tmp/_vcnp_lib\n"
+            "RUN python /tmp/_vcnp_lib/install.py && rm -rf /tmp/_vcnp_lib\n" "COPY . .\n", 1)
     (dest / "Dockerfile").write_text(dockerfile)
     return dest

@@ -201,3 +201,50 @@ def test_run_seed_refuses_in_place_reuse(tmp_path):
     with pytest.raises(ValueError, match="same dataset"):
         run_rq1.run_seed(SEED_ID, frozen_root, retry_app=1, retry_poc=1, cost_in=0,
                          cost_out=0, reuse_from=frozen_root)
+
+
+# ---- a direct seed's admitted parent (#57 review, point 8) ----
+
+DIRECT_ID = "pyyaml-cve-2020-14343"
+DIRECT_APP = "import yaml\n\ndef handle(body):\n    return yaml.full_load(body)\n"
+
+
+def _make_direct(root: Path) -> Path:
+    code = root / DIRECT_ID / "synth" / "code"
+    code.mkdir(parents=True)
+    (code / "app.py").write_text(DIRECT_APP)
+    (root / DIRECT_ID / "shared").mkdir()
+    (root / DIRECT_ID / "shared" / "poc.py").write_text(FROZEN_POC)
+    return root / DIRECT_ID
+
+
+@pytest.mark.parametrize("admitted", [True, False])
+def test_a_direct_parent_is_restaged_and_reverified(tmp_path, monkeypatch, admitted):
+    """The parent a previous build admitted is staged as is, with its PoC, and
+    verified again under the current gate: admission is not inherited."""
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(run_rq1, "baseline_state", lambda v: "ok")
+    calls = _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=admitted)
+    _make_direct(tmp_path / "frozen")
+    seed = run_rq1.load_seed(run_rq1._seed_path(DIRECT_ID))
+    with run_rq1.open_sandbox(seed.library.purl, seed.library.version) as sb:
+        sr = run_rq1.reuse_affected(seed, sb, tmp_path / "frozen")
+    assert (sb.workdir / "app.py").read_text() == DIRECT_APP
+    assert (sb.workdir / "poc.py").read_text() == FROZEN_POC
+    assert calls["expect_affected"] is True and calls["baseline"] is True
+    assert sr["attempts"][0]["prompt_tokens"] == 0
+    assert sr["attempts"][0]["reused_from"] == f"frozen/{DIRECT_ID}/synth/code"
+    if admitted:
+        assert sr["synth"].provenance() == {
+            "app": {"prompt_id": "reused", "model": None, "from": "frozen"},
+            "poc": {"prompt_id": "reused", "model": None, "from": "frozen"}}
+    else:
+        assert sr["synth"] is None
+
+
+def test_a_direct_seed_without_an_admitted_parent_fails_loudly(tmp_path, monkeypatch):
+    _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=True)
+    seed = run_rq1.load_seed(run_rq1._seed_path(DIRECT_ID))
+    with run_rq1.open_sandbox(seed.library.purl, seed.library.version) as sb:
+        with pytest.raises(FileNotFoundError, match="no admitted parent"):
+            run_rq1.reuse_affected(seed, sb, tmp_path / "nothing-here")

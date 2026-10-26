@@ -30,9 +30,13 @@ from vexds.verify.probes.generic import (
     tcp_passive_opens,
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port, start_ssrf_canary
-from vexds.verify.probes.rerun import NoEffectProbe, RequestHandledProbe, SameAnswerProbe
+from vexds.verify.probes.rerun import (
+    ComponentAbsentProbe, NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe)
+from vexds.verify.probes.feature_off import FeatureOffHandledProbe, FeatureOffReachedProbe
 from vexds.verify.probes.registry import (
     ANSWER_PROBE,
+    SINK_ARGS_PROBE,
+    COMPONENT_PROBE,
     BASELINE_PROBE,
     BENIGN_ROLES,
     CHECKS,
@@ -40,6 +44,7 @@ from vexds.verify.probes.registry import (
     FIXED_PROBE,
     FIXED_ROLES,
     HANDLED_PROBE,
+    JUSTIFICATION_BENIGN_ROLES,
     LEGACY_BASELINE_PROBE,
     LIBRARY_REACH_PROBE,
     ProbeCatalogueError,
@@ -52,6 +57,9 @@ from vexds.verify.probes.registry import (
     fixed_probes_for,
     poc_forbidden_ports,
     probes_for,
+    FEATURE_OFF,
+    FEATURE_OFF_HANDLED_PROBE,
+    FEATURE_OFF_REACH_PROBE,
 )
 
 __all__ = [
@@ -79,10 +87,20 @@ __all__ = [
     "NoEffectProbe",
     "RequestHandledProbe",
     "SameAnswerProbe",
+    "SinkArgsProbe",
     "ANSWER_PROBE",
+    "SINK_ARGS_PROBE",
+    "COMPONENT_PROBE",
+    "ComponentAbsentProbe",
+    "FeatureOffHandledProbe",
+    "FeatureOffReachedProbe",
+    "FEATURE_OFF",
+    "FEATURE_OFF_HANDLED_PROBE",
+    "FEATURE_OFF_REACH_PROBE",
     "BASELINE_PROBE",
     "BENIGN_ROLES",
     "HANDLED_PROBE",
+    "JUSTIFICATION_BENIGN_ROLES",
     "LEGACY_BASELINE_PROBE",
     "benign_probes_for",
     "FIXED_PROBE",

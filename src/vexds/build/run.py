@@ -47,7 +47,7 @@ from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
 from vexds.store import progstore  # noqa: E402
-from vexds.spec.models import VexStatus, is_transitive, load_seed  # noqa: E402
+from vexds.spec.models import VexJustification, VexStatus, is_transitive, load_seed  # noqa: E402
 from vexds.build.mutate import apply_mutation, apply_mutation_transitive  # noqa: E402
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators  # noqa: E402
 from vexds.sandbox import open_sandbox  # noqa: E402
@@ -56,7 +56,8 @@ from vexds.build.synth import SynthResult, TargetProvenance, safe_relpath, synth
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
 from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
 from vexds.verify.probes import (  # noqa: E402
-    ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE, library_reach_missing)
+    ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE, SINK_ARGS_PROBE,
+    library_reach_missing)
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
 log = logging.getLogger("rq1")
@@ -247,6 +248,77 @@ def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None
     files = dict(synth.app_files or {"app.py": synth.app_py})
     progstore.write_rejected(out_dir, attempt, files=files, poc_py=synth.poc_py, verdict=verdict)
     drop_promoted_closure(out_dir)
+
+
+def parent_sink_calls(v) -> list[dict]:
+    """What the admitted parent's benign run recorded at the sink
+    (`benign_sink_args`, D5): the values VCCA's constants come from. [] when it
+    recorded nothing, so VCCA refuses rather than guesses."""
+    reading = _benign_reading(v, SINK_ARGS_PROBE)
+    if reading is None or not reading.measured:
+        return []
+    return list(reading.evidence.get("calls") or [])
+
+
+def parent_sink_files(calls: list[dict], workdir: Path) -> dict[str, bytes]:
+    """D6: the bytes of the files the parent's benign-run sink calls took, which
+    the runner saved beside its trace under a name made from their hash. Read once,
+    right after the parent is admitted; a missing file is simply absent (VCCA then
+    refuses a path sink)."""
+    out: dict[str, bytes] = {}
+    for call in calls:
+        for arg in call.get("args") or []:
+            name = (arg.get("file") or {}).get("saved_as")
+            if name and "/" not in name and (workdir / name).is_file():
+                out[name] = (workdir / name).read_bytes()
+    return out
+
+
+def vcnp_installed(sandbox, seed) -> dict:
+    """The seed's installed library, read from its image, for VCNP's
+    `dummy_function` (`sandbox.docker.read_installed`). Raises ValueError (the
+    mutation is skipped with the reason) without a Docker image or when fq_call
+    cannot be resolved there."""
+    from vexds.sandbox import docker as dockersandbox
+    if getattr(sandbox, "backend", "host") != "docker" or not sandbox.docker_image:
+        raise ValueError("vulnerable_code_not_present needs the docker backend (an image to read)")
+    loc = seed.cve.location
+    try:
+        return dockersandbox.read_installed(sandbox.docker_image, loc.module or "", loc.fq_call)
+    except Exception as exc:  # noqa: BLE001 - skipped with the reason
+        raise ValueError(f"vulnerable_code_not_present: {exc}") from None
+
+
+def patched_sandbox(sandbox, seed, files: dict[str, str], site: str):
+    """The sandbox a VCNP mutant is verified in: the same workdir, the image with
+    the rewritten library files (`sandbox.docker.ensure_patched_image`). Raises
+    ValueError (skipped with the reason) when the image does not build, e.g. the
+    rewrite broke the library's import."""
+    import dataclasses
+    from vexds.sandbox import docker as dockersandbox
+    from vexds.build.vcnp_dummy import _module_of
+    top = (seed.cve.location.module or "").split(".")[0] or _module_of(next(iter(files))).split(".")[0]
+    smoke = [top, *sorted({_module_of(rel) for rel in files} - {top})]
+    try:
+        tag = dockersandbox.ensure_patched_image(sandbox.docker_image, files, site, smoke)
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"vulnerable_code_not_present: {exc}") from None
+    return dataclasses.replace(sandbox, docker_image=tag)
+
+
+def uninstalled_sandbox(sandbox, dist: str):
+    """The sandbox a component_not_present mutant is verified in: the same workdir,
+    the image without `dist`. Raises ValueError (the mutation is skipped with the
+    reason) when there is no Docker image to start from or it does not build."""
+    import dataclasses
+    from vexds.sandbox import docker as dockersandbox
+    if getattr(sandbox, "backend", "host") != "docker" or not sandbox.docker_image:
+        raise ValueError("component_not_present needs the docker backend (an image to uninstall from)")
+    try:
+        tag = dockersandbox.ensure_uninstalled_image(sandbox.docker_image, dist)
+    except Exception as exc:  # noqa: BLE001 - a failed build skips the mutant, with the reason
+        raise ValueError(f"component_not_present: {exc}") from None
+    return dataclasses.replace(sandbox, docker_image=tag)
 
 
 def drop_promoted_closure(out_dir: Path) -> None:
@@ -485,7 +557,8 @@ def _synth_block(attempts: list[dict], synth, cost_in, cost_out) -> dict:
 def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                out_dir, synth, metrics_obfs, recorder=None, run_id=None,
                parent_program_id=None, wrapper_override=None,
-               parent_name: str = "synth") -> list[bool]:
+               parent_name: str = "synth", extra_overrides=None,
+               vcnp: dict | None = None, library=None) -> list[bool]:
     # `parent_name` is the parent program's lineage folder; each obfuscation is
     # written to <out_dir>/<parent_name>.obf-<obfuscator id>/.
     # `wrapper_override` = (rel_path, content) of a transitive mutant's MUTATED
@@ -493,7 +566,12 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     # loop; we archive the same mutated M with each obfuscation program. The
     # mutated M is already staged in sandbox.workdir by the caller, so V_dyn/
     # V_stat/V_spec see it -- this only threads it into the on-disk archive.
-    obf_overrides = {wrapper_override[0]: wrapper_override[1]} if wrapper_override else None
+    # `extra_overrides`: every other file the mutant rewrote or ships (CNP's
+    # manifest, VCCA's benign file), archived with each obfuscation too.
+    # `vcnp` / `library` = (files, site): a VCNP mutant's record and rewritten
+    # library, verified and archived with each obfuscation as with the mutant.
+    obf_overrides = {**({wrapper_override[0]: wrapper_override[1]} if wrapper_override else {}),
+                     **(extra_overrides or {})} or None
     preserved = []
     expect_affected = status == VexStatus.affected
     # For a method-call sink (`receiver.method`, e.g. httpx `client.get`) keep the
@@ -513,7 +591,7 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             continue
         tv = time.monotonic()
         v = verify(sandbox, seed, obf.new_source, expect_affected=expect_affected,
-                   justification=None if expect_affected else justification)
+                   justification=None if expect_affected else justification, vcnp=vcnp)
         vs = round(time.monotonic() - tv, 3)
         sid = fresh_sample_id()
         obf_status = status if v.admitted else VexStatus.under_investigation
@@ -526,6 +604,8 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             justification=None if expect_affected else justification,
             parent_program_id=parent_program_id, transform=obf.obfuscator_id,
             extra_file_overrides=obf_overrides)
+        if library is not None:
+            progstore.write_library(obf_dir, library[0], vcnp, library[1])
         path = write_sample(make_sample(
             seed=seed, sample_id=sid, program_source=obf.new_source,
             poc_py=synth.poc_py,
@@ -724,6 +804,47 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     return {"attempts": [rec], "synth": synth, "aff_verdict": v, "seed": tseed}
 
 
+def reuse_affected(seed, sandbox, reuse_root: Path, seed_dir: Path | None = None) -> dict:
+    """--reuse-app for a direct seed: re-stage the parent admitted in a previous
+    build (<reuse_root>/<seed_id>/synth/code/ + shared/poc.py) instead of calling
+    the model, so the mutations can be rebuilt on the same parents through
+    `vexds build` (#57 review, point 8). Admission is NOT inherited: the copy is
+    re-verified expect_affected under the CURRENT gate. Returns the same shape as
+    synth_with_retry; both targets are recorded as `reused` (decision 6)."""
+    frozen = Path(reuse_root) / seed.seed_id
+    src_code = frozen / progstore.lineage_name("synth") / progstore.CODE_DIR
+    src_poc_py = frozen / progstore.SHARED_DIR / "poc.py"
+    if not ((src_code / "app.py").is_file() and src_poc_py.is_file()):
+        raise FileNotFoundError(
+            f"--reuse-app: no admitted parent under {frozen} (expected synth/code/app.py "
+            f"+ shared/poc.py)")
+    app_files = {str(p.relative_to(src_code)): p.read_text()
+                 for p in sorted(src_code.rglob("*"))
+                 if p.is_file() and "__pycache__" not in p.parts}
+    for rel, text in app_files.items():
+        dst = sandbox.workdir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(text)
+    origin = _recorded_path(reuse_root)
+    synth = SynthResult(
+        app_files=app_files, poc_py=src_poc_py.read_text(),
+        per_target={TARGET_APP: TargetProvenance.reused(origin),
+                    TARGET_POC: TargetProvenance.reused(origin)})
+    _stage_poc(sandbox, synth)
+    t = time.monotonic()
+    v = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
+    if not v.admitted and seed_dir is not None:
+        progstore.write_rejected(seed_dir, 0, files=app_files, poc_py=synth.poc_py,
+                                 verdict=dbmod.verdict_summary(v))
+    rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
+           "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
+           "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
+           "baseline": baseline_state(v), "reused_from": _recorded_path(src_code, reuse_root)}
+    log.info("  reused parent %s: admitted=%s (V %.1fs)", src_code, v.admitted, rec["verify_s"])
+    return {"attempts": [rec], "synth": synth if v.admitted else None,
+            "aff_verdict": v, "seed": seed}
+
+
 def _stage_poc(sandbox, synth) -> None:
     """Put a program's PoC script where V_dyn looks for it: poc.py in the sandbox
     workdir. A sandbox opened over a closure starts without one, and the same
@@ -807,6 +928,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             sr = pre_sr
         elif has_app:
             sr = stage_affected(seed, sandbox, seed_dir=out_dir)
+        elif reuse_from is not None:
+            sr = reuse_affected(seed, sandbox, reuse_from, seed_dir=out_dir)
         else:
             sr = synth_with_retry(seed, sandbox, retry_app, retry_poc, seed_dir=out_dir)
         synth = sr["synth"]
@@ -888,20 +1011,38 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             ("requirements.lock", _manifest_path.read_text())
             if _manifest_path.is_file() else None
         )
+        # What the admitted parent's benign run recorded at the sink (D5) and the
+        # files it took (D6): VCCA builds its constants from them.
+        sink_calls = parent_sink_calls(aff)
+        sink_files = parent_sink_files(sink_calls, sandbox.workdir)
         for spec in seed.mutations:
             entry = {"id": spec.id, "justification": spec.target_justification.value,
                      "applied": False, "admitted": False, "mutate_s": None,
                      "verify_s": None, "skipped": None}
             tm = time.monotonic()
+            installed = None                # the seed's installed library (VCNP only)
             try:
                 if wrapper_pristine is not None:
                     mut = apply_mutation_transitive(
                         seed, spec, synth.app_py, wrapper_pristine[1], wrapper_pristine[0],
-                        manifest=manifest_pristine[1] if manifest_pristine else None)
+                        manifest=progstore.build_manifest(seed, sandbox.workdir),
+                        sink_calls=sink_calls, sink_files=sink_files)
                 else:
+                    installed = (vcnp_installed(sandbox, seed)
+                                 if spec.target_justification == VexJustification.vulnerable_code_not_present
+                                 else None)
                     mut = apply_mutation(
                         synth.app_py, spec, seed,
-                        manifest=manifest_pristine[1] if manifest_pristine else None)
+                        manifest=progstore.build_manifest(seed, sandbox.workdir),
+                        sink_calls=sink_calls, sink_files=sink_files, installed=installed)
+                # CNP verifies in an image without the library, VCNP in one with the
+                # rewritten library files (the mutation names what changes).
+                if mut.uninstall:
+                    vsandbox = uninstalled_sandbox(sandbox, mut.uninstall)
+                elif mut.library_files:
+                    vsandbox = patched_sandbox(sandbox, seed, mut.library_files, installed["site"])
+                else:
+                    vsandbox = sandbox
                 entry["applied"] = True
                 entry["mutate_s"] = round(time.monotonic() - tm, 3)
             except (ValueError, NotImplementedError) as exc:
@@ -915,6 +1056,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             # pristine in `finally` so it never leaks into the next mutation.
             wrapper_override = None
             mut_overrides = None
+            staged_new: list[Path] = []     # files the mutant adds (D6), removed after it
             if mut.wrapper_rel_path is not None:
                 wrapper_override = (mut.wrapper_rel_path, mut.wrapper_new_source)
             # `file_overrides` is the general form: the mutated wrapper M plus, for
@@ -925,12 +1067,17 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 for rel, content in mut.file_overrides.items():
                     dst = sandbox.workdir / rel
                     dst.parent.mkdir(parents=True, exist_ok=True)
-                    dst.write_text(content)
+                    if not dst.exists():
+                        staged_new.append(dst)
+                    if isinstance(content, bytes):
+                        dst.write_bytes(content)
+                    else:
+                        dst.write_text(content)
             try:
                 tv = time.monotonic()
-                na = verify(sandbox, seed, mut.new_source, expect_affected=False,
+                na = verify(vsandbox, seed, mut.new_source, expect_affected=False,
                             justification=spec.target_justification,
-                            baseline=True, parent_output=parent_output(aff))
+                            baseline=True, parent_output=parent_output(aff), vcnp=mut.vcnp)
                 entry["verify_s"] = round(time.monotonic() - tv, 3)
                 entry["admitted"] = na.admitted
                 m["mutants"].append(entry)
@@ -941,6 +1088,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     justification=spec.target_justification,
                     parent_program_id=synth_pid, transform=spec.id,
                     extra_file_overrides=mut_overrides)
+                if mut.library_files:
+                    progstore.write_library(mut_dir, mut.library_files, mut.vcnp, installed["site"])
                 na_id = fresh_sample_id()
                 status = VexStatus.not_affected if na.admitted else VexStatus.under_investigation
                 na_just = spec.target_justification if na.admitted else None
@@ -951,7 +1100,9 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     breakdown=na, synth=synth.provenance(),
                     mutation={"from_sample_id": aff_id, "transformation": spec.id,
                               "transformation_class": mut.transformation_class,
-                              "target_justification": spec.target_justification.value},
+                              "target_justification": spec.target_justification.value,
+                              **({"benign_values": mut.benign_values}
+                                 if mut.benign_values else {})},
                 ), mut_dir)
                 if recorder is not None:
                     vid = recorder.record_verdict(mut_pid, expect_affected=False, breakdown=na)
@@ -960,12 +1111,17 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                                            held_out=False, json_path=na_path)
                 log.info("  %s/%s [%s]", status.value, spec.target_justification.value, na_id)
                 if na.admitted:
-                    _emit_obfs(seed, sandbox, na_id, mut.new_source, synth.poc_py,
+                    _emit_obfs(seed, vsandbox, na_id, mut.new_source, synth.poc_py,
                                VexStatus.not_affected, spec.target_justification,
                                out_dir, synth, m["obfuscations"],
                                recorder=recorder, run_id=run_id, parent_program_id=mut_pid,
-                               wrapper_override=wrapper_override, parent_name=mut_dir.name)
+                               wrapper_override=wrapper_override, parent_name=mut_dir.name,
+                               extra_overrides=mut_overrides, vcnp=mut.vcnp,
+                               library=((mut.library_files, installed["site"])
+                                        if mut.library_files else None))
             finally:
+                for added in staged_new:
+                    added.unlink(missing_ok=True)
                 # Restore pristine M (and the manifest, which a
                 # component_not_present mutant rewrites) for the next mutation.
                 if wrapper_pristine is not None:
@@ -1092,11 +1248,12 @@ def main(argv: list[str] | None = None) -> None:
                          "(app.py + wrapper M + PoC) instead of staging the committed "
                          "fixture. Non-transitive seeds are unaffected.")
     ap.add_argument("--reuse-app", type=Path, default=None, metavar="DATASET",
-                    help="Transitive seeds: re-stage the frozen LLM-synthesized "
-                         "closure from DATASET/<seed>/synth/code/ (+ shared/) instead of calling the "
-                         "model (no LLM key needed; synth provenance carries over). "
-                         "Mutation/obfuscation/verification/archiving still run "
-                         "fresh under the current gate. Mutually exclusive with "
+                    help="Re-stage the parent a previous build admitted instead of "
+                         "calling the model: a transitive seed's frozen closure, a "
+                         "direct seed's app, from DATASET/<seed>/synth/code/ (+ shared/) "
+                         "(no LLM key needed). The parent is re-verified, and "
+                         "mutation/obfuscation/verification/archiving run fresh "
+                         "under the current gate. Mutually exclusive with "
                          "--synthesize.")
     ap.add_argument("--cost-in", type=float, default=DEFAULT_COST_IN)
     ap.add_argument("--cost-out", type=float, default=DEFAULT_COST_OUT)

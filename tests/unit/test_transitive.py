@@ -37,6 +37,7 @@ from vexds.build.mutate import (
     apply_mutation_transitive,
 )
 import libcst as cst
+import pytest
 
 
 HERE = Path(__file__).resolve().parent
@@ -268,10 +269,14 @@ APP_P = (
 
 
 def _vcnp_spec(seed):
-    return next(
+    """The seed's VCNP mutation, on the retired swap: these tests check the
+    wrapper-rewrite plumbing (`retired_forms_built`). VCNP's current form,
+    `dummy_function`, is built for direct seeds only."""
+    spec = next(
         m for m in seed.mutations
         if m.target_justification == VexJustification.vulnerable_code_not_present
     )
+    return spec.model_copy(update={"form": "swap_safe_callable"})
 
 
 def test_resolve_wrapper_file_finds_sink_module(tmp_path):
@@ -355,3 +360,15 @@ def test_transitive_vcnp_vspec_checks_wrapper_not_app(retired_forms_built):
         reach_via=tuple(seed.cve.location.reach_via),
     )
     assert r_app.ok is False
+
+
+def test_transitive_vcnp_dummy_function_is_refused():
+    """VCNP's current form is built for direct seeds only: a transitive seed's
+    VCNP mutation is refused with the reason, not built on the wrapper (#57
+    review, nit: the tests above force the retired swap)."""
+    seed = load_seed(PYYAML_TRANSITIVE)
+    spec = next(m for m in seed.mutations
+                if m.target_justification == VexJustification.vulnerable_code_not_present)
+    spec = spec.model_copy(update={"form": "dummy_function"})
+    with pytest.raises(NotImplementedError, match="direct seeds only"):
+        apply_mutation_transitive(seed, spec, APP_P, WRAPPER_M, "config_ingest/__init__.py")

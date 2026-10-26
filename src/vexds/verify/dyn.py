@@ -180,9 +180,51 @@ _COVERAGE_RUNNER = textwrap.dedent(
     # only, at most 20.
     _unhandled = []
 
-    def _note_error(exc_type):
-        if len(_unhandled) < 20:
+    # The sink's arguments in the benign run (`benign_sink_args`, D5); set up
+    # below, read by _emit (which the SIGTERM handler may call at any time).
+    _SINK_QUALNAMES = frozenset(
+        q for q in os.environ.get("VEXDS_SINK_QUALNAMES", "").split(",") if q)
+    # fq_call's `Head.name`: an inherited method's code is named after the class
+    # that defines it (`BaseLabeler.load` for snorkel's `LabelModel.load`), so a
+    # call is also the sink when its code is `name` and `self` is a `Head`.
+    _SINK_HEAD = os.environ.get("VEXDS_SINK_HEAD", "")
+    _SINK_NAME = os.environ.get("VEXDS_SINK_NAME", "")
+    _SINK_PKG = os.environ.get("VEXDS_SINK_PKG", "")
+    _sink_calls = []
+    # The CVE'd library's import name, in the benign run: whether it is installed
+    # in this image (`component_absent`, decisive for component_not_present).
+    _COMPONENT = os.environ.get("VEXDS_COMPONENT", "")
+
+    # Where each of those errors was raised: the innermost traceback frame's file
+    # and line (the feature-off check accepts only errors raised at its raise
+    # line; wiki/decisions/2026-10-21-feature-off-expected-error.md).
+    _origins = []
+
+    def _note_error(exc_type, tb=None):
+        if len(_unhandled) < 500:
             _unhandled.append(getattr(exc_type, "__name__", str(exc_type)))
+            origin = {"type": _unhandled[-1], "file": "", "line": 0}
+            try:
+                while tb is not None and tb.tb_next is not None:
+                    tb = tb.tb_next
+                if tb is not None:
+                    origin["file"] = os.path.realpath(tb.tb_frame.f_code.co_filename)
+                    origin["line"] = tb.tb_lineno
+            except Exception:
+                pass
+            _origins.append(origin)
+
+    # A crash in a thread the app started (a worker, a ThreadingHTTPServer handler
+    # that bypasses handle_error) is the app failing too (#57 review, nit).
+    import threading
+    _thread_hook = threading.excepthook
+
+    def _recording_thread_hook(args):
+        if args.exc_type is not SystemExit:
+            _note_error(args.exc_type, args.exc_traceback)
+        return _thread_hook(args)
+
+    threading.excepthook = _recording_thread_hook
 
     import socketserver
     _handle_error = socketserver.BaseServer.handle_error
@@ -195,11 +237,11 @@ _COVERAGE_RUNNER = textwrap.dedent(
     _CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
     def _recording_handle_error(self, request, client_address):
-        exc_type = sys.exc_info()[0]
+        exc_type, _exc, exc_tb = sys.exc_info()
         gone = (isinstance(exc_type, type) and issubclass(exc_type, _CLIENT_GONE)
                 and not issubclass(exc_type, http.client.RemoteDisconnected))
         if not gone:
-            _note_error(exc_type)
+            _note_error(exc_type, exc_tb)
         return _handle_error(self, request, client_address)
 
     socketserver.BaseServer.handle_error = _recording_handle_error
@@ -363,6 +405,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 library_files_covered.append(fname)
                 if LIBREACH_FUNC and _func_executed_in(fname, LIBREACH_FUNC, data):
                     library_function_reached = True
+        off_found, off_reached = _feature_off(data, app_real)
         try:
             with open(OUT, "w") as fh:
                 json.dump({
@@ -372,9 +415,128 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     "library_function_reached": bool(library_function_reached),
                     "library_files_covered": library_files_covered,
                     "unhandled_errors": list(_unhandled),
+                    "unhandled_origins": list(_origins),
+                    "feature_off_found": off_found,
+                    "feature_off_reached": off_reached,
+                    "feature_off_doorless": _feature_off_doorless(),
+                    **({"sink_calls": list(_sink_calls)} if _SINK_QUALNAMES else {}),
+                    **({"component_installed": _installed(_COMPONENT)} if _COMPONENT else {}),
                 }, fh)
         except Exception:
             pass
+
+    def _feature_off_lines(src):
+        # The feature-off raises in an app (wiki/decisions/2026-10-21-feature-off-
+        # expected-error.md): the single statement of the `else:` of an
+        # `if False:` (dead guard) or an `if <name> is not None:` (CNP guard),
+        # exactly `raise NotImplementedError("feature disabled")`. The same rule as
+        # vexds.verify.feature_off.raise_lines, kept self-contained (no vexds here).
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            return []
+
+        def guard(t):
+            if isinstance(t, ast.Constant) and t.value is False:
+                return True
+            return (isinstance(t, ast.Compare) and isinstance(t.left, ast.Name)
+                    and len(t.ops) == 1 and isinstance(t.ops[0], ast.IsNot)
+                    and isinstance(t.comparators[0], ast.Constant)
+                    and t.comparators[0].value is None)
+
+        return sorted(n.orelse[0].lineno for n in ast.walk(tree)
+                      if isinstance(n, ast.If) and guard(n.test)
+                      and len(n.orelse) == 1 and _is_off_raise(n.orelse[0]))
+
+    def _is_off_raise(st):
+        # Exactly `raise NotImplementedError("feature disabled")`
+        # (vexds.verify.feature_off.is_feature_off_raise).
+        if not isinstance(st, ast.Raise) or st.cause is not None:
+            return False
+        c = st.exc
+        return (isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+                and c.func.id == "NotImplementedError" and not c.keywords
+                and len(c.args) == 1 and isinstance(c.args[0], ast.Constant)
+                and c.args[0].value == "feature disabled")
+
+    def _feature_off_library(defs):
+        # VCNP's dummies (wiki/concepts/mutation-vcnp.md): each entry of
+        # VEXDS_FEATURE_OFF_DEFS names a library file (path inside site-packages)
+        # and the function whose whole body is the feature-off raise. Named, not
+        # searched for: a body that only raises NotImplementedError is common in
+        # real libraries. [(realpath, line)] of each raise found.
+        out = []
+        for d in defs:
+            rel, qual = d.get("file", ""), d.get("function", "")
+            path = next((os.path.join(p, rel) for p in sys.path
+                         if p and os.path.isfile(os.path.join(p, rel))), None)
+            if not path or not qual:
+                continue
+            try:
+                with open(path) as fh:
+                    tree = ast.parse(fh.read())
+            except (OSError, SyntaxError):
+                continue
+            body, node = tree.body, None
+            for part in qual.split("."):
+                node = next((n for n in body if isinstance(n, (ast.ClassDef, ast.FunctionDef,
+                             ast.AsyncFunctionDef)) and n.name == part), None)
+                if node is None:
+                    break
+                body = node.body
+            if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and len(node.body) == 1):
+                st = node.body[0]
+                if _is_off_raise(st):
+                    out.append((os.path.realpath(path), st.lineno))
+        return out
+
+    def _feature_off(data, app_real):
+        # ([found], [reached]) as "file:line": the feature-off raise lines, in the
+        # app, in the program's other files VEXDS_FEATURE_OFF_FILES names (a
+        # transitive seed's wrapper M, where its mutations put the guard), and in
+        # the library functions VEXDS_FEATURE_OFF_DEFS names, and which of them ran
+        # in this run. Both empty when there is none.
+        places = []
+        files = [app_real]
+        try:
+            for rel in json.loads(os.environ.get("VEXDS_FEATURE_OFF_FILES") or "[]"):
+                files.append(os.path.realpath(os.path.join(os.path.dirname(APP), rel)))
+        except Exception:
+            pass
+        for path in dict.fromkeys(files):
+            try:
+                with open(path) as fh:
+                    places += [(path, n) for n in _feature_off_lines(fh.read())]
+            except OSError:
+                pass
+        try:
+            places += _feature_off_library(json.loads(os.environ.get("VEXDS_FEATURE_OFF_DEFS") or "[]"))
+        except Exception:
+            pass
+        executed = {}
+        for fname in data.measured_files():
+            executed[os.path.realpath(fname)] = set(data.lines(fname) or [])
+        found = [f + ":" + str(n) for f, n in places]
+        reached = [f + ":" + str(n) for f, n in places if n in executed.get(f, set())]
+        return found, reached
+
+    def _feature_off_doorless():
+        # VCNP whose dummies all lie deeper than the call the app makes (none is
+        # fq_call's own def, e.g. pyyaml's FullConstructor.construct_python_object_new):
+        # a harmless request need not reach them (`feature_off_handled`).
+        try:
+            defs = json.loads(os.environ.get("VEXDS_FEATURE_OFF_DEFS") or "[]")
+        except Exception:
+            return False
+        return bool(defs) and not any(d.get("door") for d in defs)
+
+    def _installed(name):
+        try:
+            import importlib.util
+            return importlib.util.find_spec(name) is not None
+        except Exception:
+            return False
 
     def _on_sigterm(signum, frame):
         _emit()
@@ -431,6 +593,137 @@ _COVERAGE_RUNNER = textwrap.dedent(
 
         sys.addaudithook(_audit_hook)
 
+    # The sink's arguments, for the `benign_sink_args` probe (D5): the value the
+    # parent's HARMLESS request delivered to the vulnerable call, which the VCCA
+    # constant and the IMAE allowlist are built from. Set only for the benign
+    # run. A profile hook (independent of coverage's trace hook) records the first
+    # calls of a function whose qualified name is the sink's and whose file is the
+    # library's own: each parameter's repr (capped) and whether it is a plain
+    # literal. A profile hook costs about 2x while active, so it is switched on only
+    # once the library's top package has FINISHED importing: heavy imports (torch
+    # under monai) run without it and the app still binds its port in time.
+    if _SINK_QUALNAMES and _SINK_PKG:
+        import threading
+        _sink_busy = [False]
+
+        def _literal(v):
+            try:
+                return ast.literal_eval(repr(v)) == v
+            except Exception:
+                return False
+
+        def _sink_profile(frame, event, arg):
+            if event != "call" or _sink_busy[0]:
+                return
+            code = frame.f_code
+            qualname = getattr(code, "co_qualname", code.co_name)
+            inherited = (qualname not in _SINK_QUALNAMES and _SINK_HEAD
+                         and code.co_name in (_SINK_NAME, "__init__"))
+            if qualname not in _SINK_QUALNAMES and not inherited:
+                return
+            # The cheap file test first: every `__init__` in the process gets here.
+            if not _is_library_file(code.co_filename, _SINK_PKG):
+                return
+            if inherited:
+                # The method, or the constructor (banks' Prompt.__init__ is
+                # BasePrompt.__init__), defined in a base class of Head.
+                if not _is_head(frame):
+                    return
+                qualname = _SINK_HEAD + "." + code.co_name
+            # The first 3 calls of each name: a sink called on every request must not
+            # crowd out its constructor (banks recorded Prompt.text 3 times).
+            if sum(c["qualname"] == qualname for c in _sink_calls) >= 3:
+                return
+            _sink_busy[0] = True       # repr() below may call Python code
+            try:
+                n = code.co_argcount + code.co_kwonlyargcount
+                n += bool(code.co_flags & 0x04) + bool(code.co_flags & 0x08)   # *args, **kwargs
+                args = []
+                for name in code.co_varnames[:n]:
+                    if name in ("self", "cls"):
+                        continue
+                    v = frame.f_locals.get(name)
+                    r = repr(v)
+                    rec = {"name": name, "repr": r[:2000],
+                           "literal": len(r) <= 2000 and _literal(v)}
+                    f = _sink_file(v)
+                    if f:
+                        rec["file"] = f
+                    args.append(rec)
+                _sink_calls.append({"qualname": qualname, "args": args})
+            except Exception:
+                pass
+            finally:
+                _sink_busy[0] = False
+
+        def _is_head(frame):
+            # `self` (or `cls`) is an instance (a subclass) of a class named Head.
+            try:
+                obj = frame.f_locals.get("self", frame.f_locals.get("cls"))
+                cls = obj if isinstance(obj, type) else type(obj)
+                return any(c.__name__ == _SINK_HEAD for c in cls.__mro__)
+            except Exception:
+                return False
+
+        def _sink_file(v):
+            # D6: an argument that is the path of an existing file. Its bytes are
+            # copied beside the trace under a name made from their hash (so a
+            # later run never overwrites them); the trace records the name, size
+            # and hash, never the bytes. Files over 1 MiB are noted, not copied.
+            try:
+                if not isinstance(v, (str, bytes, os.PathLike)) or not os.path.isfile(v):
+                    return None
+                size = os.path.getsize(v)
+                if size > 1048576:
+                    return {"size": size, "too_big": True}
+                with open(v, "rb") as fh:
+                    data = fh.read()
+                import hashlib
+                digest = hashlib.sha256(data).hexdigest()
+                ext = os.path.splitext(os.fsdecode(v))[1][:10]
+                saved = "_vexds_sink_" + digest[:16] + ext
+                with open(os.path.join(os.path.dirname(OUT), saved), "wb") as out:
+                    out.write(data)
+                return {"saved_as": saved, "size": size, "sha256": digest, "ext": ext}
+            except Exception:
+                return None
+
+        def _arm_sink_profile():
+            sys.setprofile(_sink_profile)
+            threading.setprofile(_sink_profile)
+
+        class _SinkImportWatch:
+            # Arms the profile hook when the library's top package finishes
+            # importing, in whichever thread imports it (the app may import it
+            # lazily, inside a request handler).
+            def find_spec(self, name, path=None, target=None):
+                if name != _SINK_PKG:
+                    return None
+                for finder in sys.meta_path:
+                    if finder is self or not hasattr(finder, "find_spec"):
+                        continue
+                    spec = finder.find_spec(name, path, target)
+                    if spec is not None:
+                        break
+                else:
+                    return None
+                exec_module = getattr(spec.loader, "exec_module", None)
+                if exec_module is None:
+                    return spec
+
+                def _exec_then_arm(module):
+                    try:
+                        exec_module(module)
+                    finally:
+                        _arm_sink_profile()
+                spec.loader.exec_module = _exec_then_arm
+                return spec
+
+        if _SINK_PKG in sys.modules:
+            _arm_sink_profile()
+        else:
+            sys.meta_path.insert(0, _SinkImportWatch())
+
     cov.start()
     try:
         runpy.run_path(APP, run_name="__main__")
@@ -447,12 +740,26 @@ _COVERAGE_RUNNER = textwrap.dedent(
         # only decides runnability when NO app line ran (the broken-mutant case).
         _completed[0] = (_e.code in (0, None))
     except BaseException as _e:
-        _note_error(type(_e))
+        _note_error(type(_e), _e.__traceback__)
         raise
     finally:
         _emit()
     """
 ).strip()
+
+
+def sink_capture_env(seed: Seed) -> dict[str, str]:
+    """What the runner needs to recognise the sink (`fq_call`, `Head.name`): the
+    library's top package, and the qualified names the call can land on: the
+    function `name`, the method `Head.name`, or the class `name`'s constructor;
+    plus `Head`'s constructor, where a fluent `Prompt(body).text()` takes the
+    input (VCCA replaces the constructor's arguments there)."""
+    loc = seed.cve.location
+    head, _, name = loc.fq_call.rpartition(".")
+    quals = ([name, f"{head}.{name}", f"{name}.__init__", f"{head}.__init__"] if head
+             else [name, f"{name}.__init__"])
+    return {"VEXDS_SINK_PKG": loc.module.split(".")[0], "VEXDS_SINK_QUALNAMES": ",".join(quals),
+            "VEXDS_SINK_HEAD": head, "VEXDS_SINK_NAME": name}
 
 
 def _kill_group(proc: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
@@ -892,6 +1199,8 @@ def v_dyn(
     followup: list[Probe] | None = None,
     parent_output: str | None = None,
     checks_mutant: bool = False,
+    justification: str | None = None,
+    feature_off_defs: list[dict] | None = None,
 ) -> VDynResult:
     """One launch-deliver-observe-judge pass. `benign=True` runs the PoC with
     `--benign` (the benign run, see `v_dyn_baselined`); the verdict it returns is
@@ -931,7 +1240,9 @@ def v_dyn(
     # launched: it clears any stale side-effect marker (what an inline unlink
     # did here before) and stands up whatever must already be listening -- for
     # an SSRF seed, the canary HTTP service, so the fetch always lands.
-    probes: list[Probe] = probes_for(seed)
+    # `justification`: a not_affected mutant's, for the probes whose role depends on
+    # it (`feature_off_reached`); None for an affected program.
+    probes: list[Probe] = probes_for(seed, justification)
     ctx = ProbeContext(
         sandbox=sandbox,
         seed=seed,
@@ -966,6 +1277,24 @@ def v_dyn(
         # that far must read as UNMEASURED, not inherit the last program's record.
         "VEXDS_APP_AUDIT_PATH": str(sandbox.workdir / APP_AUDIT_FILE),
     }
+    if feature_off_defs:
+        # Where a VCNP mutant's feature-off raise is in the library (file inside
+        # site-packages + function), read by the runner's `_feature_off`.
+        env["VEXDS_FEATURE_OFF_DEFS"] = json.dumps(feature_off_defs)
+    from vexds.spec.models import is_transitive
+    if is_transitive(seed):
+        # A transitive seed's mutations guard the sink in the wrapper M, not in
+        # app.py, so the runner looks for the feature-off raise there too (#57
+        # review, point 1). Located as V_spec locates it.
+        from vexds.verify.spec import resolve_wrapper_file
+        wrapper = resolve_wrapper_file(seed, sandbox.workdir)
+        if wrapper is not None:
+            env["VEXDS_FEATURE_OFF_FILES"] = json.dumps([wrapper[0]])
+    if benign:
+        # The benign run records the sink's arguments (`benign_sink_args`, D5), and
+        # whether the library is installed (`component_absent`).
+        env.update(sink_capture_env(seed))
+        env["VEXDS_COMPONENT"] = (seed.cve.location.module or "").split(".")[0]
     try:
         (sandbox.workdir / APP_AUDIT_FILE).unlink(missing_ok=True)
     except OSError:
@@ -1251,7 +1580,8 @@ def _knows_benign(script: Path) -> bool:
 
 
 def _benign_run(
-    sandbox: Sandbox, seed: Seed, *, expect_affected: bool, parent_output: str | None
+    sandbox: Sandbox, seed: Seed, *, expect_affected: bool, parent_output: str | None,
+    justification: str | None = None, feature_off_defs: list[dict] | None = None,
 ) -> list[ProbeResult]:
     """Run the PoC once more with `--benign` and read the benign run's probes
     (the catalogue's `benign_run`, in their roles for this direction).
@@ -1265,7 +1595,7 @@ def _benign_run(
     watched directory or the canary port, so it cannot produce the effect by
     accident; a "harmless" input that does is an exploit.
     """
-    probes = benign_probes_for(expect_affected=expect_affected)
+    probes = benign_probes_for(expect_affected=expect_affected, justification=justification)
 
     def unmeasured(reason: str) -> list[ProbeResult]:
         return [p.result(False, measured=False, reason=reason) for p in probes]
@@ -1280,7 +1610,7 @@ def _benign_run(
     try:
         run = v_dyn(sandbox, seed, expect_reached=False, benign=True,
                     followup=probes, parent_output=parent_output,
-                    checks_mutant=not expect_affected)
+                    checks_mutant=not expect_affected, feature_off_defs=feature_off_defs)
     except Exception as exc:  # noqa: BLE001 - the benign run must never take the oracle down
         return unmeasured(f"benign run failed: {type(exc).__name__}")
     finally:
@@ -1295,6 +1625,8 @@ def v_dyn_baselined(
     expect_reached: bool,
     baseline: bool = False,
     parent_output: str | None = None,
+    justification: str | None = None,
+    feature_off_defs: list[dict] | None = None,
 ) -> VDynResult:
     """`v_dyn`, plus the benign run when asked and worth taking.
 
@@ -1310,14 +1642,24 @@ def v_dyn_baselined(
     cannot vouch"), which is right for the exploit run, but a fixture script that
     does not know `--benign` must not reject a program.
     """
-    res = v_dyn(sandbox, seed, expect_reached=expect_reached)
+    res = v_dyn(sandbox, seed, expect_reached=expect_reached,
+                justification=None if expect_reached else justification,
+                feature_off_defs=feature_off_defs)
     if not (baseline and res.ok):
         return res
     readings = _benign_run(sandbox, seed, expect_affected=expect_reached,
-                           parent_output=parent_output)
+                           parent_output=parent_output, justification=justification,
+                           feature_off_defs=feature_off_defs)
     res.probes.extend(readings)
     benign = {r.name for r in readings}
-    judged = [r for r in res.probes if r.name not in benign or r.measured]
+    # A feature-off mutant (dead guard, CNP, VCNP) must show the harmless request
+    # reaching its raise and nothing else failing: there an unmeasured reading
+    # rejects instead of abstaining (#57 review, point 5).
+    from vexds.verify.probes.registry import FEATURE_OFF, FEATURE_OFF_HANDLED_PROBE
+    must_measure = ({FEATURE_OFF_HANDLED_PROBE}
+                    if not expect_reached and justification in FEATURE_OFF else set())
+    judged = [r for r in res.probes
+              if r.name not in benign or r.measured or r.name in must_measure]
     ok, blocking = _probe_verdict(judged, expect_reached=expect_reached)
     res.detail += "; benign run: " + _probe_summary(readings)
     if not ok:

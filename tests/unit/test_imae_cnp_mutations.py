@@ -26,6 +26,7 @@ from vexds.spec.models import (
 from vexds.build.mutate import (
     MutationContext,
     _apply_component_absent,
+    _apply_uninstall_from_image,
     _apply_sanitize,
     apply_mutation,
     apply_mutation_transitive,
@@ -338,17 +339,18 @@ def _cnp_vspec(source, manifest):
 
 
 def test_vspec_accepts_a_complete_cnp_mutant():
-    src, _ = _apply_component_absent(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
-    assert _cnp_vspec(src, drop_from_manifest(MANIFEST, "banks")).ok
+    """uninstall_from_image: the manifest keeps declaring L (the image lacks it)."""
+    src, _ = _apply_uninstall_from_image(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
+    assert _cnp_vspec(src, MANIFEST).ok
 
 
-def test_vspec_rejects_a_guarded_source_whose_manifest_still_pins_l():
-    """Half the mutation is not the claim: CISA's component_not_present is about
-    the manifest."""
-    src, _ = _apply_component_absent(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
-    r = _cnp_vspec(src, MANIFEST)
+def test_vspec_rejects_a_cnp_mutant_whose_manifest_no_longer_declares_l():
+    """A manifest without L makes the sample test nothing: no scanner would match
+    the CVE, so no VEX statement would be needed (wiki/concepts/mutation-cnp.md)."""
+    src, _ = _apply_uninstall_from_image(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
+    r = _cnp_vspec(src, drop_from_manifest(MANIFEST, "banks"))
     assert not r.ok
-    assert "manifest still declares" in r.detail
+    assert "manifest no longer declares" in r.detail
 
 
 def test_vspec_rejects_a_dropped_pin_whose_import_is_unguarded():
@@ -414,7 +416,7 @@ def test_apply_mutation_end_to_end_imae(tmp_path):
 def test_apply_mutation_end_to_end_cnp_emits_both_halves(tmp_path, retired_forms_built):
     seed = _seed(tmp_path, "taint_style", "CWE-94", "banks.Prompt", "banks",
                  "pkg:pypi/banks")
-    spec = MutationSpec(id="cnp_drop_banks", description="drop banks",
+    spec = MutationSpec(id="cnp_drop_banks", description="drop banks", form="drop_component",
                         target_justification=VexJustification.component_not_present)
     mut = apply_mutation(BANKS_WRAPPER, spec, seed, manifest=MANIFEST)
     assert "except ImportError:" in mut.new_source
@@ -425,7 +427,7 @@ def test_apply_mutation_end_to_end_cnp_emits_both_halves(tmp_path, retired_forms
 def test_cnp_without_a_manifest_refuses_rather_than_half_mutating(tmp_path, retired_forms_built):
     seed = _seed(tmp_path, "taint_style", "CWE-94", "banks.Prompt", "banks",
                  "pkg:pypi/banks")
-    spec = MutationSpec(id="cnp_drop_banks", description="drop banks",
+    spec = MutationSpec(id="cnp_drop_banks", description="drop banks", form="drop_component",
                         target_justification=VexJustification.component_not_present)
     with pytest.raises(ValueError, match="needs the build manifest"):
         apply_mutation(BANKS_WRAPPER, spec, seed)
@@ -434,7 +436,7 @@ def test_cnp_without_a_manifest_refuses_rather_than_half_mutating(tmp_path, reti
 def test_cnp_transitive_carries_wrapper_and_manifest(tmp_path, retired_forms_built):
     seed = _seed(tmp_path, "taint_style", "CWE-94", "banks.Prompt", "banks",
                  "pkg:pypi/banks", transitive=True)
-    spec = MutationSpec(id="cnp_drop_banks", description="drop banks",
+    spec = MutationSpec(id="cnp_drop_banks", description="drop banks", form="drop_component",
                         target_justification=VexJustification.component_not_present)
     app = "import svc\nsvc.entry(b'{}')\n"
     mut = apply_mutation_transitive(
@@ -491,3 +493,118 @@ def test_v_stat_polarity_end_to_end_for_cnp(tmp_path):
                fq_call="yaml.load")
     assert r.issues_for_rule > 0      # the call is still there, by design
     assert r.ok                        # ...and that is the expected observation
+
+
+# ---- uninstall_from_image (CNP, Jawed 2026-10-14) ----
+
+def test_uninstall_from_image_keeps_the_manifest_and_names_the_image_change(tmp_path):
+    seed = _seed(tmp_path, "taint_style", "CWE-94", "banks.Prompt", "banks", "pkg:pypi/banks")
+    spec = MutationSpec(id="cnp", description="banks absent from the image",
+                        target_justification=VexJustification.component_not_present)
+    mut = apply_mutation(BANKS_WRAPPER, spec, seed, manifest=MANIFEST)
+    assert "except ImportError:" in mut.new_source
+    assert mut.file_overrides == {}                      # the manifest is not rewritten
+    assert (mut.uninstall, mut.component_import) == ("banks", "banks")
+
+
+def test_uninstall_from_image_raises_the_feature_off_error_on_the_absent_path(tmp_path):
+    """Every guarded line gets `else: raise NotImplementedError("feature disabled")`,
+    whether it binds a name or returns (decision 2026-10-21-feature-off-expected-error)."""
+    from vexds.verify.feature_off import raise_lines
+    binding = BANKS_WRAPPER.replace("    return Prompt(template_str).text()\n",
+                                    "    rendered = Prompt(template_str).text()\n    return rendered\n")
+    for app in (binding, BANKS_WRAPPER):
+        src, n = _apply_uninstall_from_image(app, _loc("banks.Prompt", "banks"))
+        assert n == 1 and len(raise_lines(src)) == 1
+        assert "_UNSET" not in src and "object()" not in src
+        compile(src, "<cnp>", "exec")
+
+
+def test_uninstall_from_image_guards_every_line_that_uses_the_library():
+    """`p = Prompt(body)` before `p.text()` is guarded too, so the absent library is
+    never called as `None` before the feature-off raise (banks, 2026-10-21)."""
+    from vexds.verify.feature_off import MESSAGE
+    app = ("from banks import Prompt\n\ndef render(body):\n    p = Prompt(body)\n"
+           "    other = len(body)\n    return p.text()\n")
+    src, n = _apply_uninstall_from_image(app, _loc("Prompt.text", "banks"))
+    assert n == 2
+    assert "    other = len(body)\n" in src                 # a line not using it is left alone
+    ns: dict = {}
+    exec(compile(src.replace("from banks import Prompt", "import no_such_module_xyz"), "<cnp>", "exec"), ns)
+    with pytest.raises(NotImplementedError, match=MESSAGE):
+        ns["render"]("hi")
+
+
+def test_uninstall_from_image_refuses_a_call_at_startup(tmp_path):
+    app = "from banks import Prompt\nDEFAULT = Prompt('hi').text()\n"
+    with pytest.raises(ValueError, match="at module level call `banks.Prompt` or use `banks`"):
+        _apply_uninstall_from_image(app, _loc("banks.Prompt", "banks"))
+
+
+UTCP_APP = """import asyncio
+from utcp_cli.cli_communication_protocol import CliCommunicationProtocol
+from utcp_cli.cli_call_template import CliCallTemplate, CommandStep
+from utcp.data.tool import Tool
+
+def handle(body):
+    template = CliCallTemplate(commands=[CommandStep(command="echo UTCP_ARG_message_UTCP_END")])
+    proto = CliCommunicationProtocol()
+    return asyncio.run(proto.call_tool(caller=None, tool_name="echo",
+                                       tool_args={"message": body}, tool_call_template=template))
+"""
+
+
+def test_uninstall_from_image_guards_every_import_from_the_package():
+    """The image uninstalls the whole top-level package, so every `utcp_cli.*`
+    import is guarded, not only the sink's module; `utcp` (another package) is not
+    (utcp-cli with the #56 recipe, 2026-10-22)."""
+    from vexds.verify.feature_off import MESSAGE
+    loc = _loc("CliCommunicationProtocol.call_tool", "utcp_cli.cli_communication_protocol")
+    src, n = _apply_uninstall_from_image(UTCP_APP, loc)
+    assert src.count("except ImportError:") == 2
+    assert "\nfrom utcp.data.tool import Tool\n" in src            # not guarded
+    assert n == 3                                                    # template, proto, the call
+    ns: dict = {}
+    stubbed = src.replace("from utcp_cli.", "from no_such_module_xyz.").replace(
+        "from utcp.data.tool import Tool", "Tool = object")
+    exec(compile(stubbed, "<cnp>", "exec"), ns)
+    with pytest.raises(NotImplementedError, match=MESSAGE):
+        ns["handle"]("hi")
+
+
+def test_uninstall_from_image_refuses_a_package_use_at_startup():
+    app = UTCP_APP.replace("def handle(body):\n    template = ",
+                           "TEMPLATE = ").replace("\n    proto = ", "\n\ndef handle(body):\n    proto = ")
+    with pytest.raises(ValueError, match="at module level call .* or use `utcp_cli`"):
+        _apply_uninstall_from_image(
+            app, _loc("CliCommunicationProtocol.call_tool", "utcp_cli.cli_communication_protocol"))
+
+
+def test_uninstall_from_image_refuses_a_manifest_that_does_not_declare_l(tmp_path):
+    seed = _seed(tmp_path, "taint_style", "CWE-94", "banks.Prompt", "banks", "pkg:pypi/banks")
+    spec = MutationSpec(id="cnp", description="x",
+                        target_justification=VexJustification.component_not_present)
+    with pytest.raises(ValueError, match="does not declare"):
+        apply_mutation(BANKS_WRAPPER, spec, seed, manifest=drop_from_manifest(MANIFEST, "banks"))
+    with pytest.raises(ValueError, match="does not declare"):
+        apply_mutation(BANKS_WRAPPER, spec, seed)        # no manifest at all
+
+
+def test_uninstall_from_image_guards_a_header_use_with_its_whole_statement():
+    """`except yaml.YAMLError:` and `for x in Prompt(...)` use the absent library in
+    a header: the whole statement is guarded (#57 review, point 6)."""
+    from vexds.verify.feature_off import MESSAGE
+    app = ("import yaml\n\ndef h(body):\n    try:\n        data = yaml.load(body)\n"
+           "    except yaml.YAMLError:\n        data = None\n    return data\n")
+    src, n = _apply_uninstall_from_image(app, _loc("yaml.load", "yaml"))
+    assert n == 2                       # the load line, then the whole try
+    ns: dict = {}
+    exec(compile(src.replace("import yaml\n", "import no_such_module_xyz\n", 1), "<cnp>", "exec"), ns)
+    with pytest.raises(NotImplementedError, match=MESSAGE):
+        ns["h"]("a: 1")
+
+
+def test_uninstall_from_image_refuses_a_class_base_from_the_package():
+    app = "import yaml\n\nclass Conf(yaml.YAMLObject):\n    pass\n\ndef h(b):\n    return yaml.load(b)\n"
+    with pytest.raises(ValueError, match="at module level"):
+        _apply_uninstall_from_image(app, _loc("yaml.load", "yaml"))

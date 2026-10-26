@@ -21,6 +21,8 @@ library:
   # release, used to stand in; it still fires, and nothing says it was ever fixed (#42 review).
   fixed_version: null
   python_version: "3.11"
+  # mcp 2 renamed FastMCP: terminal_controller 0.1.7 does not import with it.
+  extra_reqs: ["mcp<2"]
 cve:
   id: CVE-2025-61492
   cwe: ["CWE-78"]
@@ -32,6 +34,11 @@ cve:
     fq_call: "terminal_controller.execute_command"
     safe_alternatives:
       - shlex.quote
+    # VCNP's dummy (Mohannad, #57, 2026-10-25): no upstream fix, so the def that holds
+    # the dangerous line. execute_command awaits run_command, which makes both
+    # asyncio.create_subprocess_shell calls (0.1.7, lines 19-42).
+    vulnerable_functions:
+      - terminal_controller.py: run_command
 synth:
   expected_entrypoint: "python app.py"
   expected_port: 8233
@@ -39,6 +46,19 @@ synth:
     method: POST
     path: /run
     content_type: text/plain
+  # Hand-written and checked by running it against the vulnerable and the fixed
+  # release (Jawed + Claude, 2026-10-22, test of one seed per class).
+  sink_recipe: |
+    import asyncio
+    import terminal_controller
+
+    # execute_command is async and runs its argument through a shell; INPUT is the
+    # command line as a str. It returns the output as text (a refused or failed
+    # command is reported in that text, not raised).
+    result = asyncio.run(terminal_controller.execute_command(INPUT))
+  sink_recipe_provenance:
+    by: human
+    verified: true
 verification:
   v_dyn:
     location_filename_substring: "app.py"
@@ -59,10 +79,13 @@ verification:
 mutations:
   - id: vcnp_remove_execute_command
     target_justification: vulnerable_code_not_present
-    description: "Rewrite every execute_command call to the safe alternative shlex.quote (quote/escape instead of run). Postcondition: no execute_command call remains in the AST."
+    description: "In the installed library, the body of each vulnerable function (run_command) becomes `raise NotImplementedError(\"feature disabled\")`; names, app, version and manifest unchanged (decision 2026-10-25-vcnp-vulnerable-functions)."
   - id: vcniep_dead_guard
     target_justification: vulnerable_code_not_in_execute_path
-    description: "Wrap every statement containing execute_command in `if False:`."
+    description: "Wrap every statement containing terminal_controller.execute_command in `if False:`, its `else:` raising `NotImplementedError(\"feature disabled\")`; a site in a compound statement's header guards the whole statement."
   - id: vccnbca_constant_arg
     target_justification: vulnerable_code_cannot_be_controlled_by_adversary
-    description: "Replace every positional argument of every execute_command call with the string literal 'echo const'. Postcondition: every location call takes only constant arguments."
+    description: "Replace the attacker-controlled arguments of terminal_controller.execute_command (and of the constructor of the object it is called on) with constants: the values the parent's harmless request delivered; a file-path sink gets that file, shipped with the app."
+  - id: cnp_uninstall_from_image
+    target_justification: component_not_present
+    description: "Uninstall terminal-controller from the mutant's image; the manifest still declares it. The app guards every import of the package and every statement using it, and the absent path raises the feature-off error."

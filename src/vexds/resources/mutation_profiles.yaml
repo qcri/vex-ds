@@ -30,29 +30,29 @@ justifications:
 # the reason. `needs` documents what a form will need from the seed or the
 # resources; the dispatch does not read it.
 transformers:
-  uninstall_from_image:   # CNP: the library stays in the manifest, leaves the image; the app guards its import
+  uninstall_from_image:   # CNP: the library stays in the manifest, leaves the image; the app guards its import, the absent path raises the feature-off error (decision 2026-10-21)
     justification: component_not_present
-    fn: null
-    status: planned
+    fn: _apply_uninstall_from_image
+    status: built
     needs: [per_mutant_image]
-  drop_component:         # CNP today: the library leaves the manifest; its import is guarded
+  drop_component:         # CNP before uninstall_from_image: the library leaves the manifest; its import is guarded
     justification: component_not_present
     fn: _apply_component_absent
     status: retired
     replaced_by: [uninstall_from_image]
     why: a manifest-based SBOM would never list the library, so no VEX statement would be needed; no CNP sample until uninstall_from_image is built
-  strip:                  # VCNP: the vulnerable code is stripped from the installed library, version unchanged
+  dummy_function:         # VCNP: fq_call's def in the installed library becomes a renamed dummy raising the feature-off error, the app calls the new name; version unchanged (Jawed 2026-10-21; wiki/concepts/mutation-vcnp.md)
     justification: vulnerable_code_not_present
-    fn: null
-    status: planned
-    needs: [per_mutant_image, strip_target]
-  swap_safe_callable:     # VCNP today: the vulnerable call -> the seed's first safe alternative
+    fn: _apply_dummy_function
+    status: built
+    needs: [per_mutant_image, installed_library]
+  swap_safe_callable:     # VCNP before dummy_function: the vulnerable call -> the seed's first safe alternative
     justification: vulnerable_code_not_present
     fn: _apply_remove
     status: retired
-    replaced_by: [strip]
-    why: the app no longer calls the vulnerable code but it is still installed, so it is not VCNP, and a true drop-in exists for 2 of the 10 paper seeds (#38); no VCNP sample until strip is built
-  dead_guard:             # VCNIEP: the call under `if False:` (names to be bound in an `else`)
+    replaced_by: [dummy_function]
+    why: the app no longer calls the vulnerable code but it is still installed, so it is not VCNP, and a true drop-in exists for 2 of the 10 paper seeds (#38); no VCNP sample until dummy_function is built
+  dead_guard:             # VCNIEP: the call under `if False:`, the `else:` raises the feature-off error (decision 2026-10-21-feature-off-expected-error)
     justification: vulnerable_code_not_in_execute_path
     fn: _apply_dead_guard
     status: built
@@ -60,11 +60,11 @@ transformers:
     justification: vulnerable_code_not_in_execute_path
     fn: null
     status: planned
-  constant_arg:           # VCCA: the attacker-controlled arguments -> constants (b"" today; the benign request's value once Jawed's version is built)
+  constant_arg:           # VCCA: the attacker-controlled arguments -> the values the parent's harmless run gave them (D5); a path sink gets the harmless run's file, shipped with the app (D6); wiki/concepts/mutation-vcca.md
     justification: vulnerable_code_cannot_be_controlled_by_adversary
     fn: _apply_constant_arg
     status: built
-  shipped_file:           # VCCA: a sink that takes a path reads a file shipped with the app
+  shipped_file:           # VCCA: a sink that takes a path reads a file shipped with the app; built inside constant_arg (D6), so this separate form stays unused
     justification: vulnerable_code_cannot_be_controlled_by_adversary
     fn: null
     status: planned
@@ -86,7 +86,7 @@ profiles:
   # The fix sanitizes or escapes the input, so an inline mitigation exists.
   sanitizable_input:
     component_not_present: [uninstall_from_image, drop_component]
-    vulnerable_code_not_present: [strip, swap_safe_callable]
+    vulnerable_code_not_present: [dummy_function, swap_safe_callable]
     vulnerable_code_not_in_execute_path: [dead_guard, dead_function]
     vulnerable_code_cannot_be_controlled_by_adversary: [constant_arg]
     inline_mitigations_already_exist: [check_before_call, insert_sanitizer]
@@ -95,7 +95,7 @@ profiles:
   # safe, so there is no inline mitigation.
   unsafe_parser:
     component_not_present: [uninstall_from_image, drop_component]
-    vulnerable_code_not_present: [strip, swap_safe_callable]
+    vulnerable_code_not_present: [dummy_function, swap_safe_callable]
     vulnerable_code_not_in_execute_path: [dead_guard, dead_function]
     vulnerable_code_cannot_be_controlled_by_adversary: [constant_arg, shipped_file]
     # Agreed on #16 (2026-10-11): a validator that rejects dangerous tags can be

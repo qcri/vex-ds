@@ -33,6 +33,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..paths import RESOURCES
+from .models import LibraryFunction
 
 FILES = ("seed", "synth", "verification", "mutation")
 
@@ -195,6 +196,8 @@ class Sink(_Strict):
     fq_call: str | None = None
     safe_alternatives: list[str] = Field(default_factory=list)  # [llm]
     safe_alternatives_note: str | None = None   # LLM-written free text from the fix (#18); provenance only
+    # [human] the functions the fix changes or makes unreachable (#46): VCNP's dummies.
+    vulnerable_functions: list[LibraryFunction] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _fq_call_form(self):

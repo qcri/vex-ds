@@ -8,6 +8,15 @@
 # per-program image (FROM this base) pip-installs its own pinned library, so
 # the base stays small and version-neutral.
 #
+# Two Python environments (2026-10-14, for CNP): the pipeline and its analysers
+# live in their own venv, /opt/vexds-venv (the harness driver runs with
+# /opt/vexds-venv/bin/python); the APP, its pinned library, coverage and the PoC
+# use the system interpreter (/usr/local/bin/python, plain `pip`). So a
+# per-program image may install or UNINSTALL a library (a component_not_present
+# mutant's image runs `pip uninstall`) without touching the oracle, even when the
+# library is one the oracle itself needs (PyYAML). The venv's bin goes LAST on
+# PATH: `python` and `pip` stay the system ones, `semgrep` is still found.
+#
 # The framework builds and tags it itself as vexds-harness:base-py<ver>-v<version>
 # (sandbox/docker.py harness_base_tag); the construction sandbox and
 # store/replay.py share that tag. By hand, from the repo root:
@@ -56,8 +65,11 @@ ENV PATH="/opt/codeql:${PATH}"
 ARG SEMGREP_VERSION=1.161.0
 COPY pyproject.toml ./
 COPY src ./src
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -e . "semgrep==${SEMGREP_VERSION}"
+RUN python -m venv /opt/vexds-venv \
+    && /opt/vexds-venv/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/vexds-venv/bin/pip install --no-cache-dir -e . "semgrep==${SEMGREP_VERSION}" \
+    && pip install --no-cache-dir --upgrade pip
+ENV PATH="${PATH}:/opt/vexds-venv/bin"
 
 # The CodeQL and Semgrep rule files ship inside the package
 # (src/vexds/resources/rules/), so the COPY src above already includes them.

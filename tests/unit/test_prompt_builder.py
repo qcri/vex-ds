@@ -234,8 +234,8 @@ def test_a_verified_llm_recipe_is_given_to_the_app_only():
 
 
 @pytest.mark.parametrize("prov", [
-    None,                                              # hand-written (paper10 seeds)
-    {"by": "human", "verified": True},
+    None,                                              # no provenance (old paper10 seeds)
+    {"by": "human", "verified": False},                # hand-written, not run
     {"by": "llm", "model": "m", "verified": False},    # written, not yet run
 ])
 def test_an_unverified_or_hand_written_recipe_is_not_used(prov):
@@ -244,6 +244,15 @@ def test_an_unverified_or_hand_written_recipe_is_not_used(prov):
     s = _with(seed, recipe=_RECIPE, prov=RecipeProvenance(**prov) if prov else None)
     app = _text(build_messages(s, TARGET_APP))
     assert "HOW TO CALL THE SINK" not in app and "Thing(text=INPUT)" not in app
+
+
+def test_a_hand_written_recipe_checked_by_running_it_is_used():
+    """Test branch (2026-10-22): a recipe written by hand and verified by running it
+    is used like a model-written one."""
+    from vexds.spec.models import RecipeProvenance
+    _, seed = ALL[0]
+    s = _with(seed, recipe=_RECIPE, prov=RecipeProvenance(by="human", verified=True))
+    assert "HOW TO CALL THE SINK" in _text(build_messages(s, TARGET_APP))
 
 
 def test_the_safe_alternatives_note_is_given_to_the_app_only():
