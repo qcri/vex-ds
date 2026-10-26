@@ -1,30 +1,29 @@
-"""Transformer registry implementing the T_Delta catalogue from paper Table 1.
+"""The mutation forms: one transformer per form, for the five VEX justifications.
 
-Each Transformer is registered against the VEX justification it produces.
-Transformers operate on an arbitrary location declared in the seed's CVE
-record; they do not assume a specific library or CWE.
+Which forms a seed gets comes from its mutation profile
+(`resources/mutation_profiles.yaml`, CWE -> profile -> forms per justification,
+#16); `_TRANSFORMER_FNS` binds each built form's `fn` to the function here.
+Transformers work on the location the seed declares (`cve.location`); they do
+not assume a library or a CWE. Built (wiki/concepts/mutations.md, the rules in
+wiki/suggestions/mutation-rules.md):
 
-The current registry covers three justifications:
-
-  - vulnerable_code_not_present                  -> remove the unsafe call
-  - vulnerable_code_not_in_execute_path          -> gate behind `if False:`
+  - component_not_present          `uninstall_from_image`: the library leaves the
+                                   mutant's image, stays in the manifest; the app
+                                   guards every use of it
+  - vulnerable_code_not_present    `dummy_function`: the functions the CVE's fix
+                                   changes become dummies in the installed library
+  - vulnerable_code_not_in_execute_path
+                                   `dead_guard`: the sink's statement under
+                                   `if False:`, the `else:` raising the
+                                   feature-off error
   - vulnerable_code_cannot_be_controlled_by_adversary
-                                                 -> replace tainted arg with
-                                                    a constant literal
-
-`component_not_present` and `inline_mitigations_already_exist` are not in
-the registry yet:
-  - component_not_present is conceptually trivial (drop the dependency
-    from the manifest) but pragmatically out of scope for a single-
-    dependency synthetic seed.
-  - `inline_mitigations_already_exist` is non-artificial only when the
-    seed's CWE admits a pre-location sanitizer distinct from the safer-location
-    replacement (e.g. SQL injection's parameterized queries, path
-    traversal's canonicalization). For CWEs whose only mitigation is a
-    safer parser, this transformation collapses semantically with
-    `vulnerable_code_not_present`. The curated sanitizer set
-    `Xi_cwe` (resources/xi_cwe.yaml) drives the transformation when a
-    non-artificial instance becomes available.
+                                   `constant_arg`: the attacker-controlled
+                                   arguments take the parent's harmless values
+  - inline_mitigations_already_exist
+                                   `insert_sanitizer` (a sanitizer from
+                                   resources/xi_cwe.yaml) is built, but IMAE is
+                                   parked on #16 and no paper seed declares it;
+                                   `unsafe_parser` has none
 """
 
 from __future__ import annotations

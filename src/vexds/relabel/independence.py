@@ -102,14 +102,17 @@ JUSTIFICATION_INDEPENDENCE = {
         "construction_witness": "dependency closure lacks the component",
         "stages": ["V_spec"],
         "independence": UNPOPULATED,
-        "note": "0 samples in the shipped corpus.",
+        "note": "0 samples in the committed datasets (paper10*, built before CNP had "
+                "its own image); built since #57 (`uninstall_from_image`, checked by "
+                "`component_absent`).",
     },
     "vulnerable_code_not_present": {
-        "construction_witness": "Mut removes the sink call; V_spec confirms absence",
+        "construction_witness": "Mut makes the fix's functions dummies in the installed "
+                                "library; V_spec confirms them there",
         "stages": ["V_spec"],
         "independence": STRUCTURAL_DISJOINT,
-        "note": "ast re-scan of the mutated file (wrapper M for transitive) agreeing "
-                "with the libcst mutation -- construction-fidelity, near-tautological.",
+        "note": "ast re-scan of the rewritten library files agreeing with the libcst "
+                "mutation -- construction-fidelity, near-tautological.",
     },
     "vulnerable_code_not_in_execute_path": {
         "construction_witness": "Mut dead-guards the call (`if False:`); V_spec confirms dead",
@@ -129,8 +132,8 @@ JUSTIFICATION_INDEPENDENCE = {
         "construction_witness": "a CWE-specific sanitizer (Xi_cwe / San_cwe) neutralizes the flow",
         "stages": ["V_stat_transitive"],
         "independence": UNPOPULATED,
-        "note": "0 samples: xi_cwe.yaml ships but no MUT transformer / V_spec branch "
-                "consumes it yet (paper-vs-code finding #6).",
+        "note": "0 samples: the transformer (`insert_sanitizer`, xi_cwe.yaml) is built, "
+                "but IMAE is parked on #16 and no paper seed declares it.",
     },
 }
 

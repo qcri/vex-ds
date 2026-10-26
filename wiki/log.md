@@ -399,3 +399,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-25] decision | mutation rules: Mohannad's answers on #57 (VCNP (b) and rule 10 agreed) | claude
 - suggestions/mutation-rules: VCNP option (b) and rule 10 agreed (rule 10 with his caveat: the gate shows nothing broke, not that labels are right); terminal-controller's VCNP target is `run_command`, not `execute_command` (to change on #57); async generators refused and replay's original-file check (#57, e71eafb).
+
+## [2026-10-26] ingest | CISA's VEX Status Justifications (June 2022), quoted per justification | claude
+- #8: `sources/2026-10-26-cisa-vex-status-justifications`, raw PDF and text; `decisions/2026-10-11-justification-definitions` gains CISA's verbatim definitions next to each mutation and where it departs.
+
+## [2026-10-26] fix | stale text on CNP and IMAE: `mutate.py` docstring, `relabel/independence.py` notes | claude
+- #11: the module docstring said CNP and IMAE were not in the registry; independence notes described the old VCNP and an unused `xi_cwe.yaml`.
