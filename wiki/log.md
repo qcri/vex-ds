@@ -405,3 +405,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-26] fix | sink recipe: the outside reach's known limit recorded (#64 review) | claude
 - decisions/2026-09-29-seed-harvester: an outside reach matched on INPUT itself fails closed when the library copies or decodes the input first, or bound the function at import; accepting an equal copy is the follow-up.
+
+## [2026-10-26] code | one form per justification: the retired and the unbuilt planned forms are removed | claude
+- `drop_component`, `swap_safe_callable` (with `_apply_component_absent`, `drop_from_manifest`, `_apply_remove` and its classes), `dead_function`, `shipped_file`. `decisions/2026-10-05-mutation-profiles` (since 2026-10-26), `decisions/2026-10-18-v2-migration` (step 3 dropped; step 5 carries `vulnerable_functions` and the jinja2 `skip:`), `concepts/mutations` updated.
