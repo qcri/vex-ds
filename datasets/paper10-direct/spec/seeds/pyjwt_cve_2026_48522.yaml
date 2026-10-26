@@ -31,6 +31,11 @@ cve:
     fq_call: "jwt.PyJWKClient"
     safe_alternatives:
       - urllib.parse.urlparse
+    # VCNP's dummy (Cathrine, #57 review, 2026-10-25): 2.13.0's fix for this CVE is the
+    # http(s) scheme check added to PyJWKClient.__init__ (its fetch_data change is
+    # the cache, unrelated).
+    vulnerable_functions:
+      - jwt/jwks_client.py: PyJWKClient.__init__
 synth:
   expected_entrypoint: "python app.py"
   expected_port: 8223
@@ -56,7 +61,7 @@ verification:
 mutations:
   - id: vcnp_parse_not_fetch
     target_justification: vulnerable_code_not_present
-    description: "In the installed library, jwt.PyJWKClient's own def keeps its name and its body becomes `raise NotImplementedError(\"feature disabled\")` (no vulnerable_functions listed); app, version and manifest unchanged (decision 2026-10-25-vcnp-vulnerable-functions)."
+    description: "In the installed library, the body of each vulnerable function (PyJWKClient.__init__) becomes `raise NotImplementedError(\"feature disabled\")`; names, app, version and manifest unchanged (decision 2026-10-25-vcnp-vulnerable-functions)."
   - id: vcniep_dead_guard
     target_justification: vulnerable_code_not_in_execute_path
     description: "Wrap every statement containing jwt.PyJWKClient in `if False:`, its `else:` raising `NotImplementedError(\"feature disabled\")`; a site in a compound statement's header guards the whole statement."
