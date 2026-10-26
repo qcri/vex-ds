@@ -438,17 +438,37 @@ def ensure_app_image(
     return tag
 
 
-def isolation_args(*, memory: str = "2g", tmpfs_size: str = "128m") -> list[str]:
+#: The user `vexds replay` runs as: its /app is baked into the image and handed to
+#: this uid there (progstore's Dockerfiles), so nothing else needs to be writable.
+REPLAY_USER = "65534:65534"
+
+
+def isolation_args(*, memory: str = "2g", tmpfs_size: str = "128m", user: str,
+                   read_only: bool = False) -> list[str]:
     """The `docker run` flags every verification container gets, at build time and in
     `vexds replay` (#48): no network, a memory and a process limit, a private tmpfs
-    `/tmp` (where the canary lands) and HOME in it."""
+    `/tmp` (where the canary lands) and HOME in it. Hardening (#50): a non-root `user`,
+    every Linux capability dropped, no privilege gain through setuid binaries, and
+    with `read_only` a read-only root filesystem (only /tmp and the mounted /app are
+    writable). USER/LOGNAME are set so `getpass` works for a uid the image has no
+    account for."""
     return [
         "--network", "none",
         "--memory", memory, "--pids-limit", "512",
         "--tmpfs", f"/tmp:exec,size={tmpfs_size}",
-        "--env", "HOME=/tmp",
+        "--user", user,
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        *(["--read-only"] if read_only else []),
+        "--env", "HOME=/tmp", "--env", "USER=vexds", "--env", "LOGNAME=vexds",
         "--env", "PYTHONDONTWRITEBYTECODE=1",
     ]
+
+
+def host_user() -> str:
+    """This process's uid:gid: the container user that may write the bind-mounted
+    staging folder, which belongs to it."""
+    import os
+    return f"{os.getuid()}:{os.getgid()}"
 
 
 def isolation_limits(engine: str | None) -> dict[str, str]:
@@ -480,7 +500,7 @@ def run_verify_container(
     container = f"vexds-verify-{staging_dir.name}"
     cmd = [
         "docker", "run", "--rm", "--name", container,
-        *isolation_args(memory=memory, tmpfs_size=tmpfs_size),
+        *isolation_args(memory=memory, tmpfs_size=tmpfs_size, user=host_user(), read_only=True),
         "-v", f"{staging_dir}:/app", "-w", "/app",
         image, HARNESS_PYTHON, driver,
     ]

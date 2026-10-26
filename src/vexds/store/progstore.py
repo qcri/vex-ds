@@ -35,7 +35,7 @@ import shlex
 import shutil
 from pathlib import Path
 
-from vexds.sandbox.docker import effective_pyver, harness_base_tag
+from vexds.sandbox.docker import REPLAY_USER, effective_pyver, harness_base_tag
 from vexds.spec.models import Seed, VexJustification, load_stored_seed
 
 
@@ -144,6 +144,7 @@ def _direct_dockerfile(base_image: str, uninstall: str | None = None) -> str:
         "RUN pip install --no-cache-dir -r requirements.txt 'coverage>=7.4'\n"
         + _uninstall_line(uninstall) +
         "COPY . .\n"
+        f"RUN chown -R {REPLAY_USER} /app\n"      # replay runs as this non-root user (#50)
         'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]\n'
     )
 
@@ -182,7 +183,8 @@ def _transitive_dockerfile(
         )
     if uninstall:
         lines.append(_uninstall_line(uninstall).rstrip("\n"))
-    lines += ["COPY . .", 'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]']
+    lines += ["COPY . .", f"RUN chown -R {REPLAY_USER} /app",
+              'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]']
     return "\n".join(lines) + "\n"
 
 

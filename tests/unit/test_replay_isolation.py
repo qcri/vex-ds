@@ -36,10 +36,34 @@ def test_replay_runs_with_the_verify_isolation(monkeypatch, tmp_path, engine, me
     replay.replay_program(None, "prog1", base_dir=tmp_path)
     docker_run = next(c for c in calls if c[:2] == ["docker", "run"])
     assert docker_run[-1] == "vexds-replay:prog1"
-    assert docker_run[5:-1] == dockersandbox.isolation_args(memory=memory, tmpfs_size=tmpfs)
+    assert docker_run[5:-1] == dockersandbox.isolation_args(memory=memory, tmpfs_size=tmpfs,
+                                                             user=dockersandbox.REPLAY_USER)
+    assert "--read-only" not in docker_run          # replay writes its coverage into the image's /app
     assert docker_run[docker_run.index("--network") + 1] == "none"
 
 
 def test_no_verify_container_can_opt_out_of_the_isolation():
     import inspect
     assert "network" not in inspect.signature(dockersandbox.run_verify_container).parameters
+
+
+def test_the_verify_container_is_hardened(monkeypatch, tmp_path):
+    """#50: non-root (the host user, who owns the bind-mounted staging folder), every
+    capability dropped, no privilege gain, a read-only root filesystem."""
+    seen = {}
+    monkeypatch.setattr(dockersandbox.subprocess, "run", lambda cmd, **kw: seen.setdefault("cmd", cmd) and
+                        SimpleNamespace(returncode=0, stdout='{"admitted": true}\n', stderr=""))
+    dockersandbox.run_verify_container("img", tmp_path)
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("--user") + 1] == dockersandbox.host_user() and not cmd[cmd.index("--user") + 1].startswith("0:")
+    assert cmd[cmd.index("--cap-drop") + 1] == "ALL" and "no-new-privileges" in cmd and "--read-only" in cmd
+    assert "USER=vexds" in cmd
+
+
+def test_replays_image_hands_app_to_its_non_root_user():
+    from vexds.store import progstore
+    for df in (progstore._direct_dockerfile("base:img"),
+               progstore._transitive_dockerfile(base_image="base:img", system_deps=[], library_pin=None)):
+        assert f"RUN chown -R {dockersandbox.REPLAY_USER} /app" in df
+        assert df.index("COPY . .") < df.index("chown") < df.index("CMD")
+
