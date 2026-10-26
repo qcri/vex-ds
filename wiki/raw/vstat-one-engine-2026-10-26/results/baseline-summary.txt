@@ -1,0 +1,91 @@
+=== DIRECT (cells: label-following agreements / runs)
+variant                             semgrep(presence)  VstatTaint.ql  boundary.ql
+affected                                        10/10           4/10         5/10
+affected +obf                                   17/18           8/18        10/18
+const_arg(09-28)                                 0/10          10/10        10/10
+const_arg(09-28) +obf                            0/18          18/18        18/18
+dead_guard(09-28)                                0/10          10/10        10/10
+dead_guard(09-28) +obf                           0/18          18/18        18/18
+regen:inline_mitigations_already_exist                0/2            0/2          0/2
+regen:vulnerable_code_not_in_execute_path                0/9            9/9          9/9
+vcnp_swap(09-28,retired)                        10/10          10/10        10/10
+vcnp_swap(09-28,retired) +obf                   18/18          18/18        18/18
+
+=== TRANSITIVE (cells: label-following agreements / runs)
+variant                             semgrep(presence)  VstatTaint.ql  boundary.ql
+affected                                          7/8            4/8          6/8
+affected +obf                                   14/16           8/16        12/16
+const_arg(09-28)                                  0/7            7/7          7/7
+const_arg(09-28) +obf                            0/14          14/14        14/14
+dead_guard(09-28)                                 0/7            7/7          7/7
+dead_guard(09-28) +obf                           0/14          14/14        14/14
+vcnp_swap(09-28,retired)                          6/6            6/6          6/6
+vcnp_swap(09-28,retired) +obf                   12/12          12/12        12/12
+
+=== misses (boundary.ql disagrees with label)
+  ai-prompter-cve-2026-10478 synth affected boundary= 0 taint= 0 semgrep= 1
+  ai-prompter-cve-2026-10478 synth.obf-rename_locals affected boundary= 0 taint= 0 semgrep= 1
+  banks-cve-2026-44209 synth affected boundary= 0 taint= 0 semgrep= 1
+  banks-cve-2026-44209 synth.obf-rename_locals affected boundary= 0 taint= 0 semgrep= 1
+  monai-cve-2025-58757 synth affected boundary= 0 taint= 0 semgrep= 1
+  monai-cve-2025-58757 synth.obf-alias_imports affected boundary= 0 taint= 0 semgrep= 1
+  monai-cve-2025-58757 synth.obf-rename_locals affected boundary= 0 taint= 0 semgrep= 1
+  ply-cve-2025-56005 synth affected boundary= 0 taint= 0 semgrep= 1
+  ply-cve-2025-56005 synth.obf-alias_imports affected boundary= 0 taint= 0 semgrep= 1
+  ply-cve-2025-56005 synth.obf-rename_locals affected boundary= 0 taint= 0 semgrep= 1
+  snorkel-cve-2026-31223 synth affected boundary= 0 taint= 0 semgrep= 1
+  snorkel-cve-2026-31223 synth.obf-alias_imports affected boundary= 0 taint= 0 semgrep= 1
+  snorkel-cve-2026-31223 synth.obf-rename_locals affected boundary= 0 taint= 0 semgrep= 1
+  terminal-controller-cve-2025-61492 regen-inline_mitigations_already_exist not_affected boundary= 6 taint= 3 semgrep= 1
+  utcp-cli-cve-2026-45369 regen-inline_mitigations_already_exist not_affected boundary= 9 taint= 6 semgrep= 1
+  monai-cve-2025-58757-transitive synth affected boundary= 0 taint= 0 semgrep= 0
+  monai-cve-2025-58757-transitive synth.obf-alias_imports affected boundary= 0 taint= 0 semgrep= 0
+  monai-cve-2025-58757-transitive synth.obf-rename_locals affected boundary= 0 taint= 0 semgrep= 0
+  snorkel-cve-2026-31223-transitive synth affected boundary= 0 taint= 0 semgrep= 0
+  snorkel-cve-2026-31223-transitive synth.obf-alias_imports affected boundary= 0 taint= 0 semgrep= 0
+  snorkel-cve-2026-31223-transitive synth.obf-rename_locals affected boundary= 0 taint= 0 semgrep= 0
+
+=== errors
+
+=== skipped regenerated forms
+  ai-prompter-cve-2026-10478 component_not_present | ValueError: component_not_present inapplicable: the manifest does not declare `ai-prompter`, so the sample would test nothin
+  ai-prompter-cve-2026-10478 vulnerable_code_not_present | ValueError: vulnerable_code_not_present (dummy_function) needs the installed library, read from the seed's image
+  ai-prompter-cve-2026-10478 vulnerable_code_cannot_be_controlled_by_adversary | NotImplementedError: vulnerable_code_cannot_be_controlled_by_adversary: the parent's benign run recorded no value for keywor
+  ai-prompter-cve-2026-10478 inline_mitigations_already_exist | NotImplementedError: inline_mitigations_already_exist has no Xi_cwe sanitizer for ['CWE-94']; add one to resources/xi_cwe.ya
+  banks-cve-2026-44209 component_not_present | ValueError: component_not_present inapplicable: the manifest does not declare `banks`, so the sample would test nothing
+  banks-cve-2026-44209 vulnerable_code_not_present | ValueError: vulnerable_code_not_present (dummy_function) needs the installed library, read from the seed's image
+  banks-cve-2026-44209 vulnerable_code_cannot_be_controlled_by_adversary | NotImplementedError: vulnerable_code_cannot_be_controlled_by_adversary: the parent's benign run recorded no value for argume
+  banks-cve-2026-44209 inline_mitigations_already_exist | NotImplementedError: inline_mitigations_already_exist has no Xi_cwe sanitizer for ['CWE-94']; add one to resources/xi_cwe.ya
+  giskard-agents-cve-2026-34172 component_not_present | ValueError: component_not_present inapplicable: the manifest does not declare `giskard-agents`, so the sample would test not
+  giskard-agents-cve-2026-34172 vulnerable_code_not_present | ValueError: vulnerable_code_not_present (dummy_function) needs the installed library, read from the seed's image
+  giskard-agents-cve-2026-34172 vulnerable_code_cannot_be_controlled_by_adversary | NotImplementedError: vulnerable_code_cannot_be_controlled_by_adversary: the parent's benign run recorded no value for argume
+  giskard-agents-cve-2026-34172 inline_mitigations_already_exist | NotImplementedError: inline_mitigations_already_exist has no Xi_cwe sanitizer for ['CWE-94']; add one to resources/xi_cwe.ya
+  monai-cve-2025-58757 component_not_present | ValueError: component_not_present inapplicable: the manifest does not declare `monai`, so the sample would test nothing
+  monai-cve-2025-58757 vulnerable_code_not_present | ValueError: vulnerable_code_not_present (dummy_function) needs the installed library, read from the seed's image
+  monai-cve-2025-58757 vulnerable_code_cannot_be_controlled_by_adversary | NotImplementedError: vulnerable_code_cannot_be_controlled_by_adversary: the parent's benign run recorded no value for argume
+  monai-cve-2025-58757 inline_mitigations_already_exist | NotImplementedError: no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter ex
+  ply-cve-2025-56005 component_not_present | ValueError: component_not_present inapplicable: 2 statement(s) at module level call `yacc.yacc` or use `ply` and run at star
+  ply-cve-2025-56005 vulnerable_code_not_present | ValueError: vulnerable_code_not_present (dummy_function) needs the installed library, read from the seed's image
+  ply-cve-2025-56005 vulnerable_code_not_in_execute_path | ValueError: vulnerable_code_not_in_execute_path inapplicable: 1 `yacc.yacc` call(s) at module level run at startup, where th
+  ply-cve-2025-56005 vulnerable_code_cannot_be_controlled_by_adversary | NotImplementedError: vulnerable_code_cannot_be_controlled_by_adversary: the parent's benign run recorded no value for keywor
+  ply-cve-2025-56005 inline_mitigations_already_exist | NotImplementedError: no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter ex
+  pyjwt-cve-2026-48522 component_not_present | ValueError: component_not_present inapplicable: the manifest does not declare `pyjwt`, so the sample would test nothing
+  pyjwt-cve-2026-48522 vulnerable_code_not_present | ValueError: vulnerable_code_not_present (dummy_function) needs the installed library, read from the seed's image
+  pyjwt-cve-2026-48522 vulnerable_code_cannot_be_controlled_by_adversary | NotImplementedError: vulnerable_code_cannot_be_controlled_by_adversary: the parent's benign run recorded no value for argume
+  pyjwt-cve-2026-48522 inline_mitigations_already_exist | NotImplementedError: inline_mitigations_already_exist has no Xi_cwe sanitizer for ['CWE-918']; add one to resources/xi_cwe.y
+  pyyaml-cve-2020-14343 component_not_present | ValueError: component_not_present inapplicable: the manifest does not declare `pyyaml`, so the sample would test nothing
+  pyyaml-cve-2020-14343 vulnerable_code_not_present | ValueError: vulnerable_code_not_present (dummy_function) needs the installed library, read from the seed's image
+  pyyaml-cve-2020-14343 vulnerable_code_cannot_be_controlled_by_adversary | NotImplementedError: vulnerable_code_cannot_be_controlled_by_adversary: the parent's benign run recorded no value for argume
+  pyyaml-cve-2020-14343 inline_mitigations_already_exist | NotImplementedError: no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter ex
+  snorkel-cve-2026-31223 component_not_present | ValueError: component_not_present inapplicable: the manifest does not declare `snorkel`, so the sample would test nothing
+  snorkel-cve-2026-31223 vulnerable_code_not_present | ValueError: vulnerable_code_not_present (dummy_function) needs the installed library, read from the seed's image
+  snorkel-cve-2026-31223 vulnerable_code_cannot_be_controlled_by_adversary | NotImplementedError: vulnerable_code_cannot_be_controlled_by_adversary: the parent's benign run recorded no value for argume
+  snorkel-cve-2026-31223 inline_mitigations_already_exist | NotImplementedError: no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter ex
+  terminal-controller-cve-2025-61492 component_not_present | ValueError: component_not_present inapplicable: the manifest does not declare `terminal-controller`, so the sample would tes
+  terminal-controller-cve-2025-61492 vulnerable_code_not_present | ValueError: vulnerable_code_not_present (dummy_function) needs the installed library, read from the seed's image
+  terminal-controller-cve-2025-61492 vulnerable_code_cannot_be_controlled_by_adversary | NotImplementedError: vulnerable_code_cannot_be_controlled_by_adversary: the parent's benign run recorded no value for argume
+  utcp-cli-cve-2026-45369 component_not_present | ValueError: component_not_present inapplicable: the manifest does not declare `utcp-cli`, so the sample would test nothing
+  utcp-cli-cve-2026-45369 vulnerable_code_not_present | ValueError: vulnerable_code_not_present (dummy_function) needs the installed library, read from the seed's image
+  utcp-cli-cve-2026-45369 vulnerable_code_cannot_be_controlled_by_adversary | NotImplementedError: vulnerable_code_cannot_be_controlled_by_adversary: the parent's benign run recorded no value for argume
+
+=== timing (s), median / max: db 3.6 5.3 | boundary 4.7 30.9 | semgrep 1.8 | n = 207

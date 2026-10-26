@@ -399,3 +399,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-25] decision | mutation rules: Mohannad's answers on #57 (VCNP (b) and rule 10 agreed) | claude
 - suggestions/mutation-rules: VCNP option (b) and rule 10 agreed (rule 10 with his caveat: the gate shows nothing broke, not that labels are right); terminal-controller's VCNP target is `run_command`, not `execute_command` (to change on #57); async generators refused and replay's original-file check (#57, e71eafb).
+
+## [2026-10-26] suggestion | V_stat with one engine (CodeQL) and one query | claude
+- suggestions/vstat-one-engine: today's three engines compared with one generated CodeQL query on the paper10 samples (09-28 build) and on mutants regenerated with main's mutate.py; raw/vstat-one-engine-2026-10-26 holds the scripts and per-sample results.
+- Found on the way: the transitive staging symlinks site-packages, and CodeQL does not extract them (the "whole closure" database holds app.py and the wrapper only); copying works.

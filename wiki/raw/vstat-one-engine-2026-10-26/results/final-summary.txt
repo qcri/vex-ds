@@ -1,0 +1,21 @@
+DIRECT
+  affected                     12/12
+  affected +obf                18/18
+  const_arg                    10/10
+  const_arg +obf               18/18
+  dead_guard                   12/12
+  dead_guard +obf              18/18
+  imae(regen)                  2/2
+  vcnp_swap(retired)           10/10
+  vcnp_swap(retired) +obf      18/18
+TRANSITIVE
+  affected                     8/8
+  affected +obf                16/16
+  const_arg                    7/7
+  const_arg +obf               14/14
+  dead_guard                   7/7
+  dead_guard +obf              14/14
+  vcnp_swap(retired)           6/6
+  vcnp_swap(retired) +obf      12/12
+misses:
+time/sample (db+query) median 9.2 max 51.3 n 202
