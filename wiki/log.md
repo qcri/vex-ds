@@ -402,3 +402,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-25] fix | sink recipe: follow-ups to Jawed's #56 approval | claude
 - decisions/2026-09-29-seed-harvester: a reach outside the library counts only inside the sink and on INPUT itself; a third run on the first input tells a result that changes by itself, which falls back to following INPUT into the arguments; recipe prompt v6. The sink-recipe handoff is archived (#56 merged).
+
+## [2026-10-26] fix | sink recipe: the outside reach's known limit recorded (#64 review) | claude
+- decisions/2026-09-29-seed-harvester: an outside reach matched on INPUT itself fails closed when the library copies or decodes the input first, or bound the function at import; accepting an equal copy is the follow-up.

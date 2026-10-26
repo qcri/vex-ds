@@ -165,7 +165,10 @@ failed probe too (PR #32 review, 2026-10-13).
   for the run and counts only while the sink is running and with `INPUT` itself among its arguments,
   and a third run repeats the first input: when its result differs from the first run's (a duration,
   a timestamp), the results are not compared and `INPUT` must have been followed into the arguments
-  instead (Jawed's review of #56 at `15a0161`; `checked` says which test was used). When the reach is the sink itself, the
+  instead (Jawed's review of #56 at `15a0161`; `checked` says which test was used). Known limit (Jawed, #64 review): the outside reach is matched on `INPUT` itself, so it fails
+  closed when the library copies or decodes the input before the call (`bytes(bytearray(d))`, base64) or
+  bound the function at import (`from pickle import loads`); none of today's seeds does, and accepting an
+  equal copy is the planned follow-up. When the reach is the sink itself, the
   check cannot tell which path ran inside it, and `checked` says so. A failed run, a timeout or a
   crashed check goes back to the model with the reason, up to two more times. The prompt (v6; v5 plus no unused imports or prints) shows
   the source of the reach function and of the library functions the sink calls directly (utcp-cli's
