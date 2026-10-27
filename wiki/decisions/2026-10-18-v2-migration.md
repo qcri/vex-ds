@@ -30,12 +30,37 @@ Phase 1, direct seeds:
 | 2 | The mutation rework PR (`claude/mutation-transforms`) | Jawed | branch pushed; PR next, #42 is in |
 | 3 | v2 `mutation.yaml` `forms:` (a justification's form and its per-seed settings) | Jawed | **dropped** (2026-10-26): every justification has one form now, and VCNP's per-seed data lives in `seed.yaml` (`sink.vulnerable_functions`, #57). `forms:` comes back only if a justification gets a second built form; `claude/v2-mutation-forms` is closed unmerged |
 | 4 | The v2 loader: adapter `SeedBundle -> Seed`, transitive and direct-provided seeds refused | Cathrine | done: #58 merged 2026-10-22 (`load_seed` takes a v2 directory); follow-ups below |
-| 5 | Migrate the direct seeds (`datasets/paper10-direct`, the direct fixtures) | whoever is free (Cathrine offered) | after 4. Carry over `sink.vulnerable_functions`; the jinja2 seeds (banks, ai-prompter, giskard-agents) get `skip: {vulnerable_code_not_present: "the flaw is a setting: removing it is the fix (fixed), decision 2026-10-25-vcnp-vulnerable-functions"}` |
+| 5 | Migrate the direct seeds (`datasets/paper10-direct`, the direct fixtures) | Cathrine | **paper10-direct, 8 of 10 on `claude/v2-step5`** (2026-10-27): converted from the legacy files, no model call; SYNTH's prompts byte-identical (16/16). Carried over `sink.vulnerable_functions`; the jinja2 seeds get the VCNP `skip:`; the sanitizable_input seeds (pyjwt, terminal-controller, utcp-cli) skip IMAE (open on #68). Left: ai-prompter (CVE-2026-10478 has no public record, so no date: to ask Jawed on #46), ply (dropped, its own PR), the direct fixtures (a second PR). See "Step 5" below |
 | 6 | Remove `category` | Cathrine | after 4 and 5; first, both pyjwt seeds (direct and transitive, CWE-918) set `mutation_profile`, since they still get their profile from `category` (`legacy_category`) |
 
 Phase 2, transitive seeds: 7, answer #37 and give v2 the `app:` block and `reach_via`, then
 migrate `datasets/paper10`; 8, delete the legacy format (the per-seed `mutations:` lists,
 `emit_legacy.py`, `load_seed` as an entry point).
+
+## Step 5: the paper10-direct seeds (2026-10-27)
+
+Converted, not re-harvested: a re-harvest proposes new sinks, and these seeds' sinks are the
+ones their builds were checked with. Each v2 file carries the legacy file's values and notes;
+v2 adds the advisory dates (`vexds seed harvest`, no model call). What the conversion showed:
+
+- **Nothing the pipeline reads moved.** SYNTH's app and PoC prompts are byte-identical to the
+  golden snapshots for all 8 seeds. Through the adapter each seed equals its legacy `Seed`
+  except `cve.location.symbol` (read nowhere), pyyaml's `python_version` (unset, i.e. the
+  host's; now 3.11), pyjwt's advisory link and banks/giskard's `category` (derived from the
+  profile; it only groups RQ1, and goes in step 6). Same justifications and forms; VCNP mutant
+  ids become the adapter's `vcnp_dummy_function`.
+- **v2 now keeps a checked hand-written recipe** (`provenance.sink_recipe: by: human,
+  verified: true`), as `build/prompt.verified_recipe` has read it since 2026-10-22; monai,
+  terminal-controller and utcp-cli carry one.
+- **CWEs kept as the seeds had them**, with the advisories' list beside them, for banks
+  (CWE-1336, CWE-917), giskard-agents (CWE-1336), pyjwt (adds CWE-441), pyyaml (CWE-20 only)
+  and terminal-controller (CWE-77). v2's rule is the advisories' list; switching changes the
+  profile lookup and pyyaml's Xi_cwe sanitizers, so it is a decision of its own.
+- **pyjwt's CVE is real now**: CVE-2026-48522 was a placeholder when the seed was written and
+  was published on 2026-05-28 for this flaw (fixed in 2.13.0).
+- **ai-prompter's is not**: CVE-2026-10478 is on neither CVE.org, NVD nor OSV, and OSV has no
+  advisory for the package. Without a date the seed cannot be checked against a model's cutoff
+  (#9), so it stays legacy until its source is known.
 
 ## The adapter (step 4)
 
