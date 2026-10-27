@@ -271,7 +271,10 @@ def _v_stat_codeql(
                 _stage_transitive_source_root(src, source_path, source_root)
             else:
                 src.mkdir(parents=True, exist_ok=True)
-                shutil.copy(source_path, src / "app.py")
+                if source_path.is_dir():       # a staged app's files (#63 point 5)
+                    shutil.copytree(source_path, src, dirs_exist_ok=True)
+                else:
+                    shutil.copy(source_path, src / "app.py")
             db_dir = wd / "cqldb"
             create = subprocess.run(
                 [binp, "database", "create", str(db_dir), "--language=python",
@@ -425,7 +428,7 @@ def v_stat(
             detail="bandit is not on PATH; install with `pip install bandit`",
         )
     proc = subprocess.run(
-        [bandit, "-q", "-f", "json", str(source_path)],
+        [bandit, "-q", "-f", "json", *(["-r"] if source_path.is_dir() else []), str(source_path)],
         capture_output=True,
         text=True,
     )

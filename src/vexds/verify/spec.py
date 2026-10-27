@@ -868,3 +868,68 @@ def v_spec(
         location_calls_found=found,
         detail=f"justification {justification.value if justification else '?'} has no specialized V_spec; defaulting to call-absent check",
     )
+
+
+# ---------------------------------------------------------------------------
+# A staged real app with many files (#63 point 5): its sink call need not be in
+# app.py (titiler-multidim's is in titiler/xarray/reader.py; its app.py starts it).
+# ---------------------------------------------------------------------------
+
+#: The harness's own files in a sandbox's workdir, next to the staged app (at its
+#: root only: a file of the same name deeper down is the app's).
+_HARNESS_FILES = frozenset({"run_harness.py"})
+
+#: Folders of a real app that do not run when it serves (#71 review): a call there
+#: (a test fixture, an example) is not the app's, and they only add scanning time.
+_NOT_RUNTIME_DIRS = frozenset({"tests", "test", "testing", "docs", "doc", "examples", "example",
+                               "benchmarks", ".tox", ".nox", ".venv", "venv", "build", "dist"})
+
+
+def _not_runtime(rel: Path) -> bool:
+    name = rel.name
+    return (any(part in _NOT_RUNTIME_DIRS for part in rel.parts[:-1])
+            or name == "conftest.py" or name.startswith("test_") or name.endswith("_test.py"))
+
+
+def staged_app_files(workdir: Path) -> dict[str, str]:
+    """The .py files of a staged real app in `workdir` (path -> source): every one
+    but the harness's own (the PoC scripts and build inputs, as the program store
+    leaves them out, `run_harness.py` and the `_vexds_*` runner files) and the
+    app's tests, docs and examples."""
+    from vexds.store.progstore import _NOT_CODE
+    workdir = Path(workdir)
+    out: dict[str, str] = {}
+    for p in sorted(workdir.rglob("*.py")):
+        rel = p.relative_to(workdir)
+        if rel.as_posix() in _HARNESS_FILES or _not_runtime(rel) or any(
+                part in _NOT_CODE or part.startswith("_vexds") for part in rel.parts):
+            continue
+        try:
+            out[rel.as_posix()] = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+    return out
+
+
+def v_spec_files(files: dict[str, str], spec: VSpecSpec, **kwargs) -> VSpecResult:
+    """`v_spec` over every file of a staged app (an affected parent): the call must
+    be in at least one, and the detail names each file that holds it. A file that
+    does not parse is named, not fatal."""
+    found: dict[str, int] = {}
+    unparsed: list[str] = []
+    ok = False
+    for rel, source in files.items():
+        try:
+            compile(source, rel, "exec", dont_inherit=True)
+        except (SyntaxError, ValueError):   # one unparsable file must not hide the others
+            unparsed.append(rel)
+            continue
+        r = v_spec(source, spec, **kwargs)
+        ok = ok or r.ok
+        if r.location_calls_found:
+            found[rel] = r.location_calls_found
+    n = sum(found.values())
+    where = ", ".join(f"{rel} ({c})" for rel, c in sorted(found.items())) or "none"
+    detail = (f"{n} call(s) of `{spec.affected_must_contain_call_to}` in {len(files)} app file(s): {where}"
+              + (f"; not parsed: {', '.join(unparsed)}" if unparsed else ""))
+    return VSpecResult(ok=ok, location_calls_found=n, detail=detail)
