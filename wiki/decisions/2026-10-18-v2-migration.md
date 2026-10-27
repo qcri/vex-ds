@@ -58,6 +58,11 @@ v2 adds the advisory dates (`vexds seed harvest`, no model call). What the conve
   profile lookup and pyyaml's Xi_cwe sanitizers, so it is a decision of its own.
 - **pyjwt's CVE is real now**: CVE-2026-48522 was a placeholder when the seed was written and
   was published on 2026-05-28 for this flaw (fixed in 2.13.0).
+- **One real build, pyyaml, from the v2 seed and, as a control, from its legacy file** (2026-10-27,
+  2 apps x 2 PoCs each, about $0.11 each): 0 of 4 admitted both times, for the same reason. Every
+  app was right (V_spec and V_stat passed, the request reached pyyaml), and every PoC sent
+  `!!python/object/apply`, which pyyaml 5.3.1 already refuses under `full_load`; the CVE needs
+  `python/object/new`. A SYNTH PoC problem that predates the conversion (#63 point 2).
 - **ai-prompter's is not**: CVE-2026-10478 is on neither CVE.org, NVD nor OSV, and OSV has no
   advisory for the package. Without a date the seed cannot be checked against a model's cutoff
   (#9), so it stays legacy until its source is known.
