@@ -30,7 +30,7 @@ Phase 1, direct seeds:
 | 2 | The mutation rework PR (`claude/mutation-transforms`) | Jawed | branch pushed; PR next, #42 is in |
 | 3 | v2 `mutation.yaml` `forms:` (a justification's form and its per-seed settings) | Jawed | **dropped** (2026-10-26): every justification has one form now, and VCNP's per-seed data lives in `seed.yaml` (`sink.vulnerable_functions`, #57). `forms:` comes back only if a justification gets a second built form; `claude/v2-mutation-forms` is closed unmerged |
 | 4 | The v2 loader: adapter `SeedBundle -> Seed`, transitive and direct-provided seeds refused | Cathrine | done: #58 merged 2026-10-22 (`load_seed` takes a v2 directory); follow-ups below |
-| 5 | Migrate the direct seeds (`datasets/paper10-direct`, the direct fixtures) | Cathrine | **paper10-direct, 8 of 10 on `claude/v2-step5`** (2026-10-27): converted from the legacy files, no model call; SYNTH's prompts byte-identical (16/16). Carried over `sink.vulnerable_functions`; the jinja2 seeds get the VCNP `skip:`; the sanitizable_input seeds (pyjwt, terminal-controller, utcp-cli) skip IMAE (open on #68). Left: ai-prompter (CVE-2026-10478 has no public record, so no date: asked on #46), ply (dropped, its own PR), the direct fixtures (a second PR). See "Step 5" below |
+| 5 | Migrate the direct seeds (`datasets/paper10-direct`, the direct fixtures) | Cathrine | **paper10-direct, 8 of 10 on `claude/v2-step5`** (2026-10-27): converted from the legacy files, no model call; SYNTH's prompts byte-identical (16/16). Carried over `sink.vulnerable_functions`; the jinja2 seeds get the VCNP `skip:`; the sanitizable_input seeds (pyjwt, terminal-controller, utcp-cli) skip IMAE (open on #68). Not converted: ai-prompter and ply, both dropped from the paper set (their files go in one PR); the direct fixtures follow in a second PR. See "Step 5" below |
 | 6 | Remove `category` | Cathrine | after 4 and 5; first, both pyjwt seeds (direct and transitive, CWE-918) set `mutation_profile`, since they still get their profile from `category` (`legacy_category`) |
 
 Phase 2, transitive seeds: 7, answer #37 and give v2 the `app:` block and `reach_via`, then
@@ -64,8 +64,9 @@ v2 adds the advisory dates (`vexds seed harvest`, no model call). What the conve
   `!!python/object/apply`, which pyyaml 5.3.1 already refuses under `full_load`; the CVE needs
   `python/object/new`. A SYNTH PoC problem that predates the conversion (#63 point 2).
 - **ai-prompter's is not**: CVE-2026-10478 is on neither CVE.org, NVD nor OSV, and OSV has no
-  advisory for the package. Without a date the seed cannot be checked against a model's cutoff
-  (#9), so it stays legacy until its source is known.
+  advisory for the package. Jawed (#46, 2026-10-27): the id came from Aikido's
+  `AIKIDO-2026-10478` (#10), with no CVE, GHSA or named fix, so the seed can pass neither the
+  model-cutoff check (#9) nor the fixed-version check (#34). Dropped from the paper set.
 
 ## The adapter (step 4)
 
@@ -123,6 +124,9 @@ in the repo load byte-identically before and after. Still open:
   tag the CVE `disputed` (the record notes a third party asking for rejection), there is no
   fixed release, and the harvester now excludes a disputed CVE (#47). No special rule: a
   disputed CVE is not built.
+- **ai-prompter (AIKIDO-2026-10478) is dropped too** (Jawed, #46, 2026-10-27): no CVE, GHSA or
+  named fix, so neither the model-cutoff check (#9) nor the fixed-version check (#34) can pass.
+  Its files go with ply's.
 - **What dropping ply touches** (Cathrine, 2026-10-20): 35 files under `datasets/paper10*`, 4
   golden prompts and `MANIFEST.json`, the v2 reference fixture
   (`tests/fixtures/seeds_v2/ply-cve-2025-56005`), and three tests (`test_seed_v2_example`,

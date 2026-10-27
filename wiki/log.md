@@ -429,3 +429,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-27] code | v2 step 5: eight paper10-direct seeds in schema v2 (#46) | claude
 - decisions/2026-10-18-v2-migration: step 5 row and a "Step 5" section (converted, prompts byte-identical, recipes by a person kept, CWEs kept with the advisories' beside them, pyjwt's CVE now public, ai-prompter's CVE has no record). ply's drop and the direct fixtures follow in their own PRs.
+
+## [2026-10-27] decision | ai-prompter dropped from the paper set (Jawed, #46) | claude
+- decisions/2026-10-18-v2-migration: its id is Aikido's AIKIDO-2026-10478, with no CVE, GHSA or named fix; it cannot pass the cutoff (#9) or fixed-version (#34) check. Removed with ply.
