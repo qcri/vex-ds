@@ -93,7 +93,7 @@ class PocClientProbe(Probe):
     flagged event to a trace; this probe reads it.
 
     `triggered` means the property HOLDS -- no violation. It carries the
-    `attribution` role, which is decisive on the AFFECTED direction only: a
+    `decides_affected` role, decisive on the AFFECTED direction only: a
     not_affected verdict judges the app, not the script.
 
     `measured=False` when the runner left no trace (it never started), which can
@@ -135,7 +135,7 @@ class AppAuditProbe(Probe):
     """`app_audit`: what the APP did that is worth knowing -- spawned a process,
     exec'd, unpickled, or opened a network connection.
 
-    DIAGNOSTIC ONLY: the registry gives it the `supporting` role, so it is
+    DIAGNOSTIC ONLY: the registry gives it the `recorded` role, so it is
     recorded and never decides. It cannot decide: a correct
     `vulnerable_code_cannot_be_controlled_by_adversary` mutant still calls
     subprocess, so requiring it would reject a legitimately not_affected program
@@ -217,11 +217,11 @@ class PocDeliveredProbe(Probe):
     CLI: the payload builder printed a non-empty payload, which V_dyn then placed
     into the app (V_dyn's `poc.build.json`: status `ok`).
 
-    LIVENESS role, like `runnable`: a not_affected verdict needs it, because "no
+    It decides not_affected, like `runnable`: that verdict needs it, because "no
     effect" only means something when the attack was delivered. Before this probe a
     PoC that crashed on its first line, posted to the wrong port, or did not exist
     confirmed every not_affected mutant (PR #33 review). The affected verdict does
-    not read liveness: the effect itself proves delivery.
+    not read it: the effect itself proves delivery.
 
     It does NOT ask whether the script exited cleanly. Against a correct
     not_affected mutant the app may answer 500 and the PoC may rightly exit 1.

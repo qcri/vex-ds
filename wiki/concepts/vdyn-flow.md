@@ -3,7 +3,7 @@ title: V_dyn and the PoC - how the dynamic oracle works today
 type: concept
 status: draft
 sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/, ../../src/vexds/resources/probes.yaml, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/prompt.py, ../../src/vexds/spec/models.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/store/progstore.py, ../../src/vexds/store/replay.py, ../../tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py, ../../tests/fixtures/apps/transitive/banks-cve-2026-44209/poc.py, ../../tests/integration/test_poc_client.py]
-updated: 2026-10-14
+updated: 2026-10-27
 updated_by: claude
 ---
 
@@ -60,7 +60,7 @@ obfuscation. Tags like `[B2]` and `(7)` are stable handles for questions.
 per seed is prose. `synthesize(seed, "app")` is told the CVE, the sink, the topology
 (single file, or P→M→L from `location.reach_via`) and the interface the app must expose.
 `synthesize(seed, "poc", given=app)` is told the interface, the **whole app source** (wrapper
-included), the vulnerability class, and **one effect line**: the required probe's `effect:` in
+included), the vulnerability class, and **one effect line**: the witness probe's `effect:` in
 `resources/probes.yaml`, which names the effect's target (`/tmp/vexds_watch/`, or the canary
 address) and never a file name or how the check works (§C, decision 8). Fixed rules live in one
 tagged list, `prompt.RULES`; `tests/fixtures/golden_prompts/` holds every seed's rendered
@@ -146,22 +146,29 @@ container-private.
 ## 4. Verdict
 
 ```
- affected:      ok = every `required` AND every `attribution` probe triggered   (liveness not checked)
- not_affected:  ok = every `liveness` probe triggered AND no `required` probe did
- `supporting` probes are recorded and never decide
+ affected:      ok = every `decides_both` AND every `decides_affected` probe triggered
+ not_affected:  ok = every `decides_not_affected` probe triggered, every `decides_both`
+                     probe measured, AND no `decides_both` probe triggered
+ `recorded` probes never decide
  location_reached: recorded, never decides
 ```
 
-With one required probe per seed (`fs_marker` or `ssrf_canary_hit`), `library_reach`
-attribution (at the time: iff the seed set `require_library_reach`; since 2026-10-14 for every
-seed the catalogue does not except, §6), and `runnable` as the only liveness probe, this is
-the rule it replaced, restated:
+Role names since 2026-10-27 (#77): `decides_both` was `required`, `decides_affected` was
+`attribution`, `decides_not_affected` was `liveness`, `recorded` was `supporting`. Older
+paragraphs below use the old names. A verdict stored before the rename reads in the new names
+(`probes/base.py::LEGACY_ROLES`), and any other role is refused, because the verdict picks
+probes by their exact role and an unknown one would drop out of every check.
+
+With one witness per seed (`fs_marker` or `ssrf_canary_hit`), `library_reach` deciding the
+affected side (at the time: iff the seed set `require_library_reach`; since 2026-10-14 for every
+seed the catalogue does not except, §6), and `runnable` as the only probe deciding not_affected,
+this is the rule it replaced, restated:
 
 | role | probe | old expression |
 |---|---|---|
-| required | `fs_marker` / `ssrf_canary_hit` | `side_effect` |
-| attribution | `library_reach` (unless excepted, §6) | `library_function_reached` |
-| liveness | `runnable` | http: `port_up or exit==0`; CLI: `app_started` |
+| decides_both | `fs_marker` / `ssrf_canary_hit` | `side_effect` |
+| decides_affected | `library_reach` (unless excepted, §6) | `library_function_reached` |
+| decides_not_affected | `runnable` | http: `port_up or exit==0`; CLI: `app_started` |
 
 `tests/unit/test_vdyn_probes.py` checks the two forms against each other over the whole
 32-row truth table, so the equivalence is asserted rather than argued.
@@ -169,9 +176,10 @@ the rule it replaced, restated:
 Why the exploit witness and not `location_reached`: some libraries route "safe" call sites
 through the same internal function as the unsafe ones (`yaml.safe_load` → `yaml.load(..,
 Loader=SafeLoader)`), so location-reach alone is not a sound proxy for exploitation.
-Why `liveness` is not checked on the affected side: a CLI exploit that crashes the
-interpreter *after* firing is still a successful exploit. Why `attribution` is not checked on
-the not_affected side: a not_affected mutant is *expected* to break the library path.
+Why the `decides_not_affected` probes are not read on the affected side: a CLI exploit that
+crashes the interpreter *after* firing is still a successful exploit. Why the `decides_affected`
+probes are not read on the not_affected side: a not_affected mutant is *expected* to break the
+library path.
 
 ## 5. Config that shapes this flow
 
@@ -207,6 +215,23 @@ seed from a catalogue. Design point 4 of 5; design page [[vdyn-probes]], decisio
                             ProbeResult(name, family, triggered, role, measured, evidence)
                             ProbeContext: seed/spec/workdir/nonce + the run's observations
 ```
+
+**Update 2026-10-27, branch `claude/probe-taxonomy` (#77): roles and families renamed.** Each
+probe has two labels, and they no longer share a word. The **role** (set per seed by the
+registry) says which verdict the probe decides: `decides_both`, `decides_affected`,
+`decides_not_affected`, `recorded` (§4 has the old names). The **family** (fixed per probe, in
+the catalogue) says what the probe looks at; it replaces the CIAA-style families, which nothing
+read. Decision [[2026-10-27-probe-taxonomy]]. The catalogue key `witness_supporting` is now
+`witness_recorded`. The paragraphs below keep the names of their date.
+
+| family | looks at | probes |
+|---|---|---|
+| witness | the attack's effect, in the attack run | `fs_region`, `ssrf_canary_hit` |
+| control | the same effect in a control run (harmless input, fixed library), where it must be absent | `benign_no_effect`, `fixed_no_effect` |
+| liveness | the program and the test: it started, the input arrived, a normal request was answered | `runnable`, `poc_delivered`, `benign_handled`, `benign_answer`, `feature_off_handled` |
+| attribution | the path the effect took: through the real library, made by the app and not the PoC | `library_reach`, `poc_client` |
+| justification | the mutation itself: the library uninstalled, the feature-off raise on the attack's path, the sink still reached with the constant | `component_absent`, `feature_off_reached`, `benign_sink_args` |
+| diagnostic | what the app did, to explain failures | `app_audit` |
 
 **Six probes** (the table below is the original four; `fs_region` and `poc_client` were added
 2026-10-01, see the updates under it).
@@ -303,8 +328,9 @@ reads it.
 
 **Roles, not probes, carry the polarity.** `triggered` is a probe's own reading and means
 only "the property I watch for happened". Whether that is good or bad is the role's job
-(§4). The same check is `attribution` for one seed and `supporting` for another, which is
+(§4). The same check is `decides_affected` for one seed and `recorded` for another, which is
 why the catalogue declares no role — the registry assigns it per seed (asserted by a test).
+What a probe looks at is its family, which the catalogue does fix (#77).
 
 **`measured=False`** is a third state, distinct from a clean negative: the probe could not
 observe at all (`library_reach` on a seed that declares no `library_reach_file`; a canary

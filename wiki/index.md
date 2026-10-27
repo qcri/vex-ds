@@ -49,6 +49,7 @@ _none yet_
 
 - [2026-10-25-vcnp-vulnerable-functions](decisions/2026-10-25-vcnp-vulnerable-functions.md) - VCNP's dummies replace the functions the fix changes (`vulnerable_functions`, option (b) of #62), fq_call's def without them; a harmless request need not reach deeper dummies (agreed by Mohannad, #57)
 - [2026-10-21-feature-off-expected-error](decisions/2026-10-21-feature-off-expected-error.md) - feature-off mutations (dead guard, CNP, VCNP) raise `NotImplementedError("feature disabled")`; accepted only when that line ran and every uncaught crash came from it (replaces `_UNSET`, #49)
+- [2026-10-27-probe-taxonomy](decisions/2026-10-27-probe-taxonomy.md) - probe roles name the verdict they decide (`decides_both` / `decides_affected` / `decides_not_affected` / `recorded`), families name what the probe looks at (witness, control, liveness, attribution, justification, diagnostic); CIAA dropped; unknown roles refused (#77)
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version
 - [mutation-rules](suggestions/mutation-rules.md) - how each mutation is applied, what must hold after it, how it is verified, and its edge cases (handled / refused / bug / open), to agree on after the #57 review (draft, 2026-10-22)

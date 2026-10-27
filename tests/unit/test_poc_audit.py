@@ -15,7 +15,7 @@ import pytest
 
 from vexds.sandbox import Sandbox
 from vexds.verify import dyn
-from vexds.verify.probes import ROLE_ATTRIBUTION, ProbeContext, PocClientProbe
+from vexds.verify.probes import ROLE_DECIDES_AFFECTED, ProbeContext, PocClientProbe
 
 
 def _sandbox(tmp_path: Path) -> Sandbox:
@@ -31,7 +31,7 @@ def _run(tmp_path: Path, source: str, *, args=None, deny_ports=()):
     proc = sb.popen_python(dyn._stage_audit_runner(sb), args=args, cwd=tmp_path,
                            env=dyn._audit_env(sb, script, deny_ports=deny_ports))
     out, err = proc.communicate(timeout=30)
-    probe = PocClientProbe("poc_client", "attribution", role=ROLE_ATTRIBUTION)
+    probe = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED)
     ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: _read(tmp_path / n))
     return probe.check(ctx), out, err
 
@@ -101,13 +101,13 @@ def test_a_script_that_is_killed_still_leaves_its_record(tmp_path):
     import time; time.sleep(1.0)
     proc.kill(); proc.communicate()
     ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: _read(tmp_path / n))
-    r = PocClientProbe("poc_client", "attribution", role=ROLE_ATTRIBUTION).check(ctx)
+    r = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED).check(ctx)
     assert r.measured and not r.triggered and r.evidence["finished"] is False
 
 
 def test_no_trace_is_unmeasured_and_cannot_admit(tmp_path):
     ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: _read(tmp_path / n))
-    r = PocClientProbe("poc_client", "attribution", role=ROLE_ATTRIBUTION).check(ctx)
+    r = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED).check(ctx)
     assert not r.measured and not r.triggered
 
 
