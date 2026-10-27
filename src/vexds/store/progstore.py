@@ -35,7 +35,7 @@ import shlex
 import shutil
 from pathlib import Path
 
-from vexds.sandbox.docker import effective_pyver, harness_base_tag
+from vexds.sandbox.docker import REPLAY_USER, effective_pyver, harness_base_tag
 from vexds.spec.models import Seed, VexJustification, load_stored_seed
 
 
@@ -144,6 +144,7 @@ def _direct_dockerfile(base_image: str, uninstall: str | None = None) -> str:
         "RUN pip install --no-cache-dir -r requirements.txt 'coverage>=7.4'\n"
         + _uninstall_line(uninstall) +
         "COPY . .\n"
+        f"RUN chown -R {REPLAY_USER} /app\n"      # replay runs as this non-root user (#50)
         'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]\n'
     )
 
@@ -182,7 +183,8 @@ def _transitive_dockerfile(
         )
     if uninstall:
         lines.append(_uninstall_line(uninstall).rstrip("\n"))
-    lines += ["COPY . .", 'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]']
+    lines += ["COPY . .", f"RUN chown -R {REPLAY_USER} /app",
+              'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]']
     return "\n".join(lines) + "\n"
 
 
@@ -544,6 +546,14 @@ def refuse_pre_rework_program(program_dir: Path) -> None:
             f"replaces these datasets.")
 
 
+def _with_vcnp_install(dockerfile: str) -> str:
+    """`dockerfile` with the VCNP library install (as root) before the app's COPY,
+    so the chown of /app to `REPLAY_USER` still comes after both."""
+    return dockerfile.replace(
+        "COPY . .\n", "COPY _vcnp_lib /tmp/_vcnp_lib\n"
+        "RUN python /tmp/_vcnp_lib/install.py && rm -rf /tmp/_vcnp_lib\n" "COPY . .\n", 1)
+
+
 def assemble_context(
     program_dir: Path,
     dest: Path,
@@ -604,8 +614,6 @@ def assemble_context(
         (lib / "files.json").write_text(json.dumps(
             [[rel, _sha256(text), originals.get(rel)] for rel, text in order]))
         (lib / "install.py").write_text(_VCNP_INSTALL)
-        dockerfile = dockerfile.replace(
-            "COPY . .\n", "COPY _vcnp_lib /tmp/_vcnp_lib\n"
-            "RUN python /tmp/_vcnp_lib/install.py && rm -rf /tmp/_vcnp_lib\n" "COPY . .\n", 1)
+        dockerfile = _with_vcnp_install(dockerfile)
     (dest / "Dockerfile").write_text(dockerfile)
     return dest
