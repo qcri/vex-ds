@@ -18,9 +18,9 @@ from typing import Iterable
 from vexds.spec.models import POC_ROLE_CLIENT, Seed, VDynSpec, poc_role, poc_time_limit
 from vexds.sandbox import Sandbox, wait_for_port, wait_for_port_free
 from vexds.verify.probes import (
-    ROLE_ATTRIBUTION,
-    ROLE_LIVENESS,
-    ROLE_REQUIRED,
+    ROLE_DECIDES_AFFECTED,
+    ROLE_DECIDES_BOTH,
+    ROLE_DECIDES_NOT_AFFECTED,
     APP_AUDIT_FILE,
     DELIVERY_PROBE,
     POC_TRACE_FILE,
@@ -61,7 +61,7 @@ class VDynResult:
     library_file_reached: bool = False
     library_function_reached: bool = False
     #: One entry per probe that ran, in the order the registry resolved them
-    #: (most decisive first). `side_effect_observed` above is the `required`
+    #: (most decisive first). `side_effect_observed` above is the witness
     #: probe's reading, kept as a top-level field because the DB schema, the
     #: paper tables and every existing caller read it there.
     probes: list[ProbeResult] = field(default_factory=list)
@@ -80,44 +80,45 @@ def _probe_verdict(
 
     Exactly the pre-probe rule, restated over roles (see probes/base.py):
 
-        affected:      every `required` probe triggered, and every
-                       `attribution` probe triggered.   (liveness NOT checked)
-        not_affected:  every `liveness` probe triggered, every `required` probe
-                       MEASURED, and NO `required` probe triggered.
-                                                        (attribution NOT checked)
+        affected:      every `decides_both` probe triggered, and every
+                       `decides_affected` probe triggered.
+        not_affected:  every `decides_not_affected` probe triggered, every
+                       `decides_both` probe MEASURED, and NO `decides_both`
+                       probe triggered.
 
-    A required probe that could not be read (the canary failed to bind, the watch
+    A witness that could not be read (the canary failed to bind, the watch
     directory was never created, `check()` raised) is not "no effect": an unmeasured
     probe is never triggered, so without the `measured` condition it would pass a
     not_affected mutant as clean (PR #33 review).
 
-    `supporting` probes never enter either branch. Returns the verdict and the
-    names of the probes that decided against it, so the detail string can say
-    which property broke instead of just pass/fail.
+    `recorded` probes never enter either branch. Every role is one of the four
+    (`ProbeResult` refuses any other), so no probe can fall out of both branches.
+    Returns the verdict and the names of the probes that decided against it, so
+    the detail string can say which property broke instead of just pass/fail.
     """
     def _by(role: str) -> list[ProbeResult]:
         return [r for r in results if r.role == role]
 
     if expect_reached:
         blocking = [
-            r.name for r in _by(ROLE_REQUIRED) + _by(ROLE_ATTRIBUTION)
+            r.name for r in _by(ROLE_DECIDES_BOTH) + _by(ROLE_DECIDES_AFFECTED)
             if not r.triggered
         ]
         return (not blocking), blocking
-    dead = [r.name for r in _by(ROLE_LIVENESS) if not r.triggered]
+    dead = [r.name for r in _by(ROLE_DECIDES_NOT_AFFECTED) if not r.triggered]
     if dead:
         return False, dead
-    blind = [r.name for r in _by(ROLE_REQUIRED) if not r.measured]
+    blind = [r.name for r in _by(ROLE_DECIDES_BOTH) if not r.measured]
     if blind:
         return False, blind
-    fired = [r.name for r in _by(ROLE_REQUIRED) if r.triggered]
+    fired = [r.name for r in _by(ROLE_DECIDES_BOTH) if r.triggered]
     return (not fired), fired
 
 
 def _check_all(probes: Iterable[Probe], ctx: ProbeContext) -> list[ProbeResult]:
     """Read every probe off `ctx`. A probe that cannot read its own channel is
     unmeasured, never a silent pass: `measured=False` forces `triggered=False`, so a
-    required probe that broke rejects an affected program rather than admitting it."""
+    witness that broke rejects an affected program rather than admitting it."""
     results: list[ProbeResult] = []
     for p in probes:
         try:
@@ -134,16 +135,16 @@ def _check_all(probes: Iterable[Probe], ctx: ProbeContext) -> list[ProbeResult]:
 
 
 def _app_ran(results: list[ProbeResult]) -> bool:
-    """`VDynResult.runnable`: the PROGRAM ran. Every liveness probe except delivery:
-    `poc_delivered` is a liveness probe too, because the not_affected verdict needs
-    it (`_probe_verdict` reads the role), but it says whether the PoC's input arrived,
-    not whether the app ran. Folded into this field it made a started app with a PoC
+    """`VDynResult.runnable`: the PROGRAM ran. Every probe that decides not_affected,
+    except delivery: `poc_delivered` decides not_affected too, because that verdict
+    needs it (`_probe_verdict` reads the role), but it says whether the PoC's input
+    arrived, not whether the app ran. Folded into this field it made a started app with a PoC
     that delivered nothing read as "did not run": `blame()` threw a good app away
     (PR #33 review) and the benign baseline, whose payload is legitimately empty,
     read as "the app did not run". The field is also recorded in sample.json and the
     database, where it has always meant "the app ran"."""
     return all(r.triggered for r in results
-               if r.role == ROLE_LIVENESS and r.name != DELIVERY_PROBE)
+               if r.role == ROLE_DECIDES_NOT_AFFECTED and r.name != DELIVERY_PROBE)
 
 
 def _probe_summary(results: list[ProbeResult]) -> str:
@@ -1461,11 +1462,11 @@ def v_dyn(
 
     results = _check_all(probes, ctx)
 
-    # The `required` probe's reading is what `side_effect_observed` has always
+    # The witness probe's reading is what `side_effect_observed` has always
     # meant: "the seed's exploit witness fired". Kept as a top-level field
     # because the DB schema, the paper tables and every existing caller read it
-    # there; with one required probe per seed this is exactly the old value.
-    side_effect = any(r.triggered for r in results if r.role == ROLE_REQUIRED)
+    # there; with one witness per seed this is exactly the old value.
+    side_effect = any(r.triggered for r in results if r.role == ROLE_DECIDES_BOTH)
     runnable = _app_ran(results)
 
     # The follow-up probes read this run's observations, two of them off the
@@ -1490,7 +1491,7 @@ def v_dyn(
 
     if expect_reached:
         detail = (
-            f"affected: required+attribution probes must all trigger; "
+            f"affected: decides_both and decides_affected probes must all trigger; "
             f"{'all did' if ok else 'not triggered: ' + ', '.join(blocking)}. "
             f"probes: {summary}. location_reached={location_reached}"
             + tail
@@ -1504,10 +1505,12 @@ def v_dyn(
         )
     else:
         detail = (
-            "not_affected: program ran and no required probe triggered"
+            "not_affected: program ran and the witness did not trigger"
             if ok else
-            f"not_affected REJECTED: required probe(s) triggered: "
-            f"{', '.join(blocking)}"
+            # `blocking` is whichever check failed first: a decides_not_affected
+            # probe that did not trigger, a witness not measured, or a witness that
+            # triggered. It used to say "required probe(s) triggered" for all three.
+            f"not_affected REJECTED by: {', '.join(blocking)}"
         ) + f". probes: {summary}. location_reached={location_reached}"
 
     return VDynResult(

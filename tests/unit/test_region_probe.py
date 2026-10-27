@@ -15,8 +15,8 @@ import yaml
 
 from vexds.spec.models import Seed
 from vexds.verify.probes import (
-    ROLE_REQUIRED,
-    ROLE_SUPPORTING,
+    ROLE_DECIDES_BOTH,
+    ROLE_RECORDED,
     DirNewFileProbe,
     effect_for,
     load_catalogue,
@@ -38,7 +38,7 @@ def _seeds():
 
 
 def _probe(tmp_path: Path) -> DirNewFileProbe:
-    return DirNewFileProbe("fs_region", "integrity", role=ROLE_REQUIRED,
+    return DirNewFileProbe("fs_region", "integrity", role=ROLE_DECIDES_BOTH,
                            params={"watch_dir": str(tmp_path / "watch")})
 
 
@@ -97,7 +97,7 @@ def test_check_leaves_the_directory_empty_for_the_next_program(tmp_path):
 def test_a_directory_that_cannot_be_created_is_unmeasured(tmp_path):
     blocker = tmp_path / "blocker"
     blocker.write_text("a file where the directory's parent should be")
-    p = DirNewFileProbe("fs_region", "integrity", role=ROLE_REQUIRED,
+    p = DirNewFileProbe("fs_region", "integrity", role=ROLE_DECIDES_BOTH,
                         params={"watch_dir": str(blocker / "watch")})
     p.prepare(None)
     r = p.check(None)
@@ -121,7 +121,7 @@ def test_filesystem_seeds_require_the_region_and_fs_marker_is_retired():
         if seed.verification.v_dyn.witness != "filesystem":
             continue
         roles = {p.name: p.role for p in probes_for(seed)}
-        assert roles.get("fs_region") == ROLE_REQUIRED, path.name
+        assert roles.get("fs_region") == ROLE_DECIDES_BOTH, path.name
         assert "fs_marker" not in roles, path.name
         seen += 1
     assert seen >= 18

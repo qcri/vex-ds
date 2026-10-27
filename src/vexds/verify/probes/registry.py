@@ -23,16 +23,16 @@ But `spec/models.py` is frozen while the seed YAML is split into app/poc/
 verifier files, so there is nowhere to put an explicit list yet. Until then
 the selection is DERIVED from the field that already encodes it:
 
-    verification.v_dyn.witness: filesystem   -> fs_region         (required)
-                                             -> fs_marker         (supporting)
-    verification.v_dyn.witness: ssrf_canary  -> ssrf_canary_hit   (required)
-    always                                   -> library_reach     (attribution)
+    verification.v_dyn.witness: filesystem   -> fs_region         (decides_both)
+                                             -> fs_marker         (recorded)
+    verification.v_dyn.witness: ssrf_canary  -> ssrf_canary_hit   (decides_both)
+    always                                   -> library_reach     (decides_affected)
       unless the seed is listed in the catalogue's
-      `exceptions: library_reach:`           -> library_reach     (supporting)
-    always                                   -> runnable          (liveness)
+      `exceptions: library_reach:`           -> library_reach     (recorded)
+    always                                   -> runnable          (decides_not_affected)
 
 The filesystem row changed on 2026-09-30 (wiki/decisions/2026-09-30-synth-
-targets.md, decision 5): the required check is now a dedicated watched
+targets.md, decision 5): the witness is now a dedicated watched
 directory, and the old named marker is recorded only. Programs whose PoC still
 writes the old marker are therefore no longer admitted; that was accepted
 (decision 13). `_select` below is the ONE function the seed-file split has to touch: when
@@ -49,10 +49,10 @@ import yaml
 
 from vexds.paths import RESOURCES
 from vexds.verify.probes.base import (
-    ROLE_ATTRIBUTION,
-    ROLE_LIVENESS,
-    ROLE_REQUIRED,
-    ROLE_SUPPORTING,
+    ROLE_DECIDES_AFFECTED,
+    ROLE_DECIDES_BOTH,
+    ROLE_DECIDES_NOT_AFFECTED,
+    ROLE_RECORDED,
     Probe,
 )
 from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe
@@ -92,50 +92,52 @@ CNP = "component_not_present"
 FEATURE_OFF = frozenset({VCNIEP, CNP, VCNP})
 
 #: The benign run's roles, per direction. `benign_handled` decides both ways: a
-#: parent or a mutant that crashes on a harmless input is rejected. With today's
-#: roles that takes `attribution` on the affected side and `liveness` on the
-#: not_affected side. The other two are recorded only: flip a role here to make
-#: one decisive (`v_dyn_baselined` recomputes the verdict).
+#: parent or a mutant that crashes on a harmless input is rejected, so it takes
+#: `decides_affected` on the affected side and `decides_not_affected` on the
+#: not_affected side. The others are recorded only: flip a role here to make one
+#: decisive (`v_dyn_baselined` recomputes the verdict).
 BENIGN_ROLES: dict[str, tuple[str, str]] = {
     #                (affected parent,   not_affected mutant)
-    BASELINE_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
-    HANDLED_PROBE: (ROLE_ATTRIBUTION, ROLE_LIVENESS),
-    ANSWER_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
-    SINK_ARGS_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
-    COMPONENT_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
-    FEATURE_OFF_HANDLED_PROBE: (ROLE_SUPPORTING, ROLE_SUPPORTING),
+    BASELINE_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
+    HANDLED_PROBE: (ROLE_DECIDES_AFFECTED, ROLE_DECIDES_NOT_AFFECTED),
+    ANSWER_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
+    SINK_ARGS_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
+    COMPONENT_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
+    FEATURE_OFF_HANDLED_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
 }
 
 #: Roles that one justification's mutants take instead of BENIGN_ROLES' not_affected
 #: role. VCCA (wiki/concepts/mutation-vcca.md, "Evidence the verifier checks"): the
 #: vulnerable code must still RUN on the harmless input, only with a constant, or
-#: the honest label is VCNIEP; so the harmless input must reach the sink (liveness).
+#: the honest label is VCNIEP; so the harmless input must reach the sink.
 JUSTIFICATION_BENIGN_ROLES: dict[str, dict[str, str]] = {
-    "vulnerable_code_cannot_be_controlled_by_adversary": {SINK_ARGS_PROBE: ROLE_LIVENESS},
+    "vulnerable_code_cannot_be_controlled_by_adversary": {
+        SINK_ARGS_PROBE: ROLE_DECIDES_NOT_AFFECTED},
     # CNP (wiki/concepts/mutation-cnp.md): the library must really be absent from
     # the mutant's image, not just guarded in the app; and the guard's deliberate
     # raise decides the harmless run instead of `benign_handled`, which stays
     # recorded (wiki/decisions/2026-10-21-feature-off-expected-error.md).
-    CNP: {COMPONENT_PROBE: ROLE_LIVENESS, FEATURE_OFF_HANDLED_PROBE: ROLE_LIVENESS,
-          HANDLED_PROBE: ROLE_SUPPORTING},
+    CNP: {COMPONENT_PROBE: ROLE_DECIDES_NOT_AFFECTED,
+          FEATURE_OFF_HANDLED_PROBE: ROLE_DECIDES_NOT_AFFECTED,
+          HANDLED_PROBE: ROLE_RECORDED},
     # The dead guard (VCNIEP): the same feature-off rule.
-    VCNIEP: {FEATURE_OFF_HANDLED_PROBE: ROLE_LIVENESS, HANDLED_PROBE: ROLE_SUPPORTING},
+    VCNIEP: {FEATURE_OFF_HANDLED_PROBE: ROLE_DECIDES_NOT_AFFECTED, HANDLED_PROBE: ROLE_RECORDED},
     # VCNP (wiki/concepts/mutation-vcnp.md): the dummies raise the same
     # feature-off error, decided the same way.
-    VCNP: {FEATURE_OFF_HANDLED_PROBE: ROLE_LIVENESS, HANDLED_PROBE: ROLE_SUPPORTING},
+    VCNP: {FEATURE_OFF_HANDLED_PROBE: ROLE_DECIDES_NOT_AFFECTED, HANDLED_PROBE: ROLE_RECORDED},
 }
 
 #: The fixed run's probe (#34): the effect must not appear with the library at its
 #: fixed version. Decisive for the parent (Jawed, 2026-10-07 Q2: a parent that
 #: still fires is rejected with its whole lineage); unmeasured = recorded only.
 FIXED_PROBE = "fixed_no_effect"
-FIXED_ROLES: dict[str, str] = {FIXED_PROBE: ROLE_ATTRIBUTION}
+FIXED_ROLES: dict[str, str] = {FIXED_PROBE: ROLE_DECIDES_AFFECTED}
 
-#: The attribution probe that the catalogue's `exceptions:` can turn off per seed.
+#: The probe that the catalogue's `exceptions:` can turn from deciding to recorded per seed.
 LIBRARY_REACH_PROBE = "library_reach"
 
-#: The probe that proves the PoC's input reached the app (PR #33 review). A liveness
-#: probe: the not_affected verdict needs it. It is NOT part of `VDynResult.runnable`.
+#: The probe that proves the PoC's input reached the app (PR #33 review). It decides
+#: not_affected: that verdict needs it. It is NOT part of `VDynResult.runnable`.
 DELIVERY_PROBE = "poc_delivered"
 
 #: `check:` in the catalogue -> the class that implements it. A catalogue entry
@@ -201,32 +203,33 @@ def _select(seed, justification: str | None = None) -> list[tuple[str, str]]:
             f"no probe mapped for witness {spec.witness!r} in {CATALOGUE_FILE}"
         )
 
-    out: list[tuple[str, str]] = [(witness_probe, ROLE_REQUIRED)]
-    for name in (load_catalogue().get("witness_supporting") or {}).get(spec.witness, []):
-        out.append((name, ROLE_SUPPORTING))
+    out: list[tuple[str, str]] = [(witness_probe, ROLE_DECIDES_BOTH)]
+    for name in (load_catalogue().get("witness_recorded") or {}).get(spec.witness, []):
+        out.append((name, ROLE_RECORDED))
     # library_reach is decisive on the affected direction for every seed but the
     # catalogue's hand-picked exceptions, which keep it recorded only. A
-    # not_affected mutant is EXPECTED to break the library path, and attribution
-    # is never read on that direction.
+    # not_affected mutant is EXPECTED to break the library path, so it is never
+    # read on that direction.
     out.append((
         LIBRARY_REACH_PROBE,
-        ROLE_SUPPORTING if library_reach_exception(seed.seed_id) else ROLE_ATTRIBUTION,
+        ROLE_RECORDED if library_reach_exception(seed.seed_id) else ROLE_DECIDES_AFFECTED,
     ))
-    out.append(("runnable", ROLE_LIVENESS))
+    out.append(("runnable", ROLE_DECIDES_NOT_AFFECTED))
     # The attack must have reached the app, or "no effect" on a not_affected
-    # program only says nobody attacked it (PR #33 review). Liveness: the
-    # not_affected verdict needs it; the affected verdict never reads liveness.
-    out.append((DELIVERY_PROBE, ROLE_LIVENESS))
+    # program only says nobody attacked it (PR #33 review). The not_affected verdict
+    # needs it; the affected verdict never reads it (the effect proves delivery).
+    out.append((DELIVERY_PROBE, ROLE_DECIDES_NOT_AFFECTED))
     # The PoC must have stayed a client (decision 16). Decisive on the affected
     # direction only. To make it recorded-only instead, change this one role.
-    out.append(("poc_client", ROLE_ATTRIBUTION))
+    out.append(("poc_client", ROLE_DECIDES_AFFECTED))
     # What the app itself did (spawn, exec, unpickle, connect). Diagnostics only:
-    # supporting probes never decide, so admissions cannot move.
-    out.append(("app_audit", ROLE_SUPPORTING))
+    # recorded probes never decide, so admissions cannot move.
+    out.append(("app_audit", ROLE_RECORDED))
     # A feature-off mutant's PoC must reach its deliberate raise: the attack got to
-    # the point where the feature is off (liveness for the dead guard, CNP and VCNP).
+    # the point where the feature is off (decides not_affected for the dead guard,
+    # CNP and VCNP).
     out.append((FEATURE_OFF_REACH_PROBE,
-                ROLE_LIVENESS if justification in FEATURE_OFF else ROLE_SUPPORTING))
+                ROLE_DECIDES_NOT_AFFECTED if justification in FEATURE_OFF else ROLE_RECORDED))
     return out
 
 
@@ -256,15 +259,15 @@ def library_reach_missing(seed) -> list[str]:
 
 
 def effect_for(seed) -> str:
-    """The effect line for this seed's required probe, filled in, for the synth
-    prompt. It states the effect's target and never how the check works
-    (decision 8). Raises if the required probe declares no `effect:`, because a
+    """The effect line for this seed's witness probe (`decides_both`), filled in,
+    for the synth prompt. It states the effect's target and never how the check
+    works (decision 8). Raises if the witness declares no `effect:`, because a
     prompt with no stated effect cannot be satisfied."""
-    name = next(n for n, role in _select(seed) if role == ROLE_REQUIRED)
+    name = next(n for n, role in _select(seed) if role == ROLE_DECIDES_BOTH)
     entry = (load_catalogue().get("probes") or {}).get(name) or {}
     text = entry.get("effect")
     if not text:
-        raise ProbeCatalogueError(f"required probe {name!r} declares no `effect:`")
+        raise ProbeCatalogueError(f"witness probe {name!r} declares no `effect:`")
     params = entry.get("params") or {}
     spec = seed.verification.v_dyn
     values = {
@@ -278,7 +281,7 @@ def poc_forbidden_ports(seed) -> list[int]:
     """Ports the PoC itself must never connect to: the SSRF canary's.
 
     The canary records ANY request, and the PoC is told its URL (the effect line).
-    A PoC that fetched it directly would satisfy the required probe with no SSRF
+    A PoC that fetched it directly would satisfy the witness probe with no SSRF
     in the app, so the PoC audit flags a connection to it (PR #33 review). The
     PoC may still connect anywhere else, the app's own port included."""
     cat = load_catalogue().get("probes") or {}
@@ -301,10 +304,10 @@ def probes_for(seed, justification: str | None = None) -> list[Probe]:
     instances must never be shared across runs."""
     built = [_build(name, role) for name, role in _select(seed, justification)]
     probes = [p for p in built if p is not None]
-    if not any(p.role == ROLE_REQUIRED for p in probes):
+    if not any(p.role == ROLE_DECIDES_BOTH for p in probes):
         raise ProbeCatalogueError(
-            f"seed {seed.seed_id!r} resolved to no required probe; V_dyn would "
-            f"admit anything"
+            f"seed {seed.seed_id!r} resolved to no witness probe ({ROLE_DECIDES_BOTH}); "
+            f"V_dyn would admit anything"
         )
     return probes
 

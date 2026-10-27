@@ -36,7 +36,7 @@ from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
     ANSWER_PROBE, BASELINE_PROBE, BENIGN_ROLES, COMPONENT_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
     SINK_ARGS_PROBE, FEATURE_OFF_HANDLED_PROBE,
-    ROLE_ATTRIBUTION, ROLE_LIVENESS, ROLE_SUPPORTING, NoEffectProbe, ProbeContext,
+    ROLE_DECIDES_AFFECTED, ROLE_DECIDES_NOT_AFFECTED, ROLE_RECORDED, NoEffectProbe, ProbeContext,
     ProbeResult, RequestHandledProbe, SameAnswerProbe, benign_probes_for, load_catalogue,
     probes_for)
 from vexds.verify.probes.rerun import APP_BENIGN_STDOUT, POC_BENIGN_STDOUT
@@ -75,10 +75,10 @@ def test_the_follow_up_probes_are_not_part_of_the_exploit_run():
 
 
 @pytest.mark.parametrize("expect_affected,roles", [
-    (True, [ROLE_SUPPORTING, ROLE_ATTRIBUTION, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING,
-            ROLE_SUPPORTING]),
-    (False, [ROLE_SUPPORTING, ROLE_LIVENESS, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING,
-             ROLE_SUPPORTING]),
+    (True, [ROLE_RECORDED, ROLE_DECIDES_AFFECTED, ROLE_RECORDED, ROLE_RECORDED, ROLE_RECORDED,
+            ROLE_RECORDED]),
+    (False, [ROLE_RECORDED, ROLE_DECIDES_NOT_AFFECTED, ROLE_RECORDED, ROLE_RECORDED, ROLE_RECORDED,
+             ROLE_RECORDED]),
 ])
 def test_roles_per_direction(expect_affected, roles):
     probes = benign_probes_for(expect_affected=expect_affected)
@@ -104,7 +104,7 @@ def _ctx(tmp_path, *, is_http=True, trace=None, connections=1, app_started=True,
 
 
 def _handled(ctx) -> ProbeResult:
-    return RequestHandledProbe(HANDLED_PROBE, "availability", ROLE_LIVENESS).check(ctx)
+    return RequestHandledProbe(HANDLED_PROBE, "availability", ROLE_DECIDES_NOT_AFFECTED).check(ctx)
 
 
 def test_handled_http_clean(tmp_path):
@@ -155,10 +155,10 @@ ERROR_PAGE = ("<!DOCTYPE HTML>\n<html><body>\n<h1>Error response</h1>\n"
 
 def test_the_parent_records_its_whole_output_and_the_answer_is_taken_alike(tmp_path):
     (tmp_path / POC_BENIGN_STDOUT).write_text(ERROR_PAGE)
-    parent = SameAnswerProbe(ANSWER_PROBE, "diagnostics", ROLE_SUPPORTING).check(_ctx(tmp_path))
+    parent = SameAnswerProbe(ANSWER_PROBE, "diagnostics", ROLE_RECORDED).check(_ctx(tmp_path))
     assert parent.evidence["output"] == ERROR_PAGE.strip()
     assert parent.evidence["answer"] == "</body></html>"
-    mutant = SameAnswerProbe(ANSWER_PROBE, "diagnostics", ROLE_SUPPORTING).check(
+    mutant = SameAnswerProbe(ANSWER_PROBE, "diagnostics", ROLE_RECORDED).check(
         _ctx(tmp_path, expected=parent.evidence["output"], mutant=True))
     assert mutant.measured and mutant.triggered and mutant.evidence["expected"] == "</body></html>"
 
@@ -179,7 +179,7 @@ def test_the_benign_run_says_whether_it_checks_a_mutant(monkeypatch, tmp_path):
 
 
 def _answer(ctx) -> ProbeResult:
-    return SameAnswerProbe(ANSWER_PROBE, "availability", ROLE_SUPPORTING).check(ctx)
+    return SameAnswerProbe(ANSWER_PROBE, "availability", ROLE_RECORDED).check(ctx)
 
 
 def test_answer_on_the_parent_is_recorded(tmp_path):
@@ -338,10 +338,11 @@ def test_capture_names(plain, benign):
 
 def _main(ok=True, expect_reached=True):
     """The exploit run's result."""
-    required = ProbeResult("fs_region", "integrity", ok if expect_reached else False, "required")
-    return VDynResult(ok=ok, location_reached=True, side_effect_observed=required.triggered,
+    witness = ProbeResult("fs_region", "integrity", ok if expect_reached else False, "decides_both")
+    return VDynResult(ok=ok, location_reached=True, side_effect_observed=witness.triggered,
                       runnable=True, server_exit_code=0, duration_s=0.1, detail="main run",
-                      probes=[required, ProbeResult("runnable", "liveness", True, "liveness")])
+                      probes=[witness,
+                              ProbeResult("runnable", "liveness", True, "decides_not_affected")])
 
 
 def _seen(effect=False, ran=True, errors=(), answer="200 ok", connections=1, trace=True):
@@ -413,9 +414,9 @@ def test_a_clean_parent_records_six_readings(monkeypatch, tmp_path):
     assert [r.name for r in res.probes[-6:]] == list(BENIGN)
     assert all(r.measured and r.triggered for r in res.probes[-6:-2])
     off = _r(res, FEATURE_OFF_HANDLED_PROBE)        # decisive for the feature-off mutants only
-    assert off.role == ROLE_SUPPORTING and not off.measured
+    assert off.role == ROLE_RECORDED and not off.measured
     comp = _r(res, COMPONENT_PROBE)                 # the parent's library is installed
-    assert comp.measured and not comp.triggered and comp.role == ROLE_SUPPORTING
+    assert comp.measured and not comp.triggered and comp.role == ROLE_RECORDED
     assert _r(res, ANSWER_PROBE).evidence["answer"] == "200 ok"
     assert _r(res, SINK_ARGS_PROBE).evidence["calls"] == SINK_CALLS
     assert stub.calls[1] == {"expect_reached": False, "benign": True, "parent_output": None}
@@ -429,7 +430,7 @@ def test_a_mutant_gets_the_benign_run_with_the_parents_answer(monkeypatch, tmp_p
     ans = _r(res, ANSWER_PROBE)
     assert ans.measured and not ans.triggered          # a different answer is recorded...
     assert res.ok                                      # ...but does not decide (yet)
-    assert _r(res, HANDLED_PROBE).role == ROLE_LIVENESS
+    assert _r(res, HANDLED_PROBE).role == ROLE_DECIDES_NOT_AFFECTED
 
 
 @pytest.mark.parametrize("expect_reached", [True, False])
@@ -503,7 +504,7 @@ def test_a_benign_run_that_blows_up_is_unmeasured_not_an_exception(monkeypatch, 
 
 def test_making_the_no_effect_reading_decisive_is_one_line(monkeypatch, tmp_path):
     from vexds.verify.probes import registry
-    monkeypatch.setitem(registry.BENIGN_ROLES, BASELINE_PROBE, (ROLE_ATTRIBUTION, ROLE_SUPPORTING))
+    monkeypatch.setitem(registry.BENIGN_ROLES, BASELINE_PROBE, (ROLE_DECIDES_AFFECTED, ROLE_RECORDED))
     res = _baselined(monkeypatch, tmp_path, Stub(_main(), _seen(effect=True)))
     assert res.ok is False and BASELINE_PROBE in res.detail
 
@@ -610,12 +611,12 @@ def test_a_vcca_mutant_must_still_reach_the_sink_on_the_harmless_input():
     reaches the sink is VCNIEP, not VCCA; `benign_sink_args` decides for it only."""
     vcca = "vulnerable_code_cannot_be_controlled_by_adversary"
     roles = {p.name: p.role for p in benign_probes_for(expect_affected=False, justification=vcca)}
-    assert roles[SINK_ARGS_PROBE] == ROLE_LIVENESS
+    assert roles[SINK_ARGS_PROBE] == ROLE_DECIDES_NOT_AFFECTED
     for j in (None, "vulnerable_code_not_in_execute_path"):
         roles = {p.name: p.role for p in benign_probes_for(expect_affected=False, justification=j)}
-        assert roles[SINK_ARGS_PROBE] == ROLE_SUPPORTING
+        assert roles[SINK_ARGS_PROBE] == ROLE_RECORDED
     roles = {p.name: p.role for p in benign_probes_for(expect_affected=True, justification=vcca)}
-    assert roles[SINK_ARGS_PROBE] == ROLE_SUPPORTING
+    assert roles[SINK_ARGS_PROBE] == ROLE_RECORDED
 
 
 def test_the_harness_spec_carries_the_flag_and_the_answer():
@@ -708,7 +709,7 @@ def test_a_cnp_mutant_needs_the_library_absent_from_its_image(monkeypatch, tmp_p
     res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
                               baseline=True, parent_output="200 ok",
                               justification="component_not_present")
-    assert _r(res, COMPONENT_PROBE).role == ROLE_LIVENESS
+    assert _r(res, COMPONENT_PROBE).role == ROLE_DECIDES_NOT_AFFECTED
     assert res.ok is ok
 
 

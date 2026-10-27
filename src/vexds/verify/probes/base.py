@@ -39,33 +39,53 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from vexds.spec.models import Seed, VDynSpec
 
 
-#: How a probe's result enters the verdict. Set per seed by the registry, not
-#: by the probe class, because the same check can be decisive for one seed and
-#: informational for another.
+#: How a probe's result enters the verdict: which verdict it decides. Set per seed
+#: by the registry, not by the probe class, because the same check can decide for
+#: one seed and only be recorded for another. The name says the side and nothing
+#: else; what the probe looks at is its `family` (resources/probes.yaml).
 #:
-#:   required     An exploit witness. EVERY required probe must trigger for an
-#:                `affected` program to be admitted, and NO required probe may
-#:                trigger for a `not_affected` one. This is the pair of
-#:                differentials attribution rests on
-#:                (wiki/decisions -- the patched-library differential is rejected).
-#:   attribution  An extra requirement on the AFFECTED direction only: the run
-#:                must have gone through the real library, not a locally
-#:                re-implemented sink. Deliberately NOT applied to
-#:                `not_affected`, where a mutant is expected to break the
-#:                library path (see the `library_reach` probe in probes.yaml).
-#:   liveness     A precondition on the NOT_AFFECTED direction only: a program
-#:                that never ran must not pass as not_affected, or "did not
-#:                exploit" is silently conflated with "did not run".
-#:   supporting   Recorded, never decisive. Audit-style probes live here: a
-#:                correct `vulnerable_code_cannot_be_controlled_by_adversary`
-#:                mutant still calls subprocess, so a required audit probe
-#:                would falsely reject a legitimately not_affected program.
-ROLE_REQUIRED = "required"
-ROLE_ATTRIBUTION = "attribution"
-ROLE_LIVENESS = "liveness"
-ROLE_SUPPORTING = "supporting"
+#:   decides_both          An exploit witness. EVERY such probe must trigger for an
+#:                         `affected` program to be admitted; for a `not_affected`
+#:                         one each must be measured and NONE may trigger. This is
+#:                         the pair of differentials attribution rests on
+#:                         (wiki/decisions -- the patched-library differential is
+#:                         rejected).
+#:   decides_affected      Must trigger, on the AFFECTED direction only: e.g. the
+#:                         run went through the real library, not a locally
+#:                         re-implemented sink. Deliberately NOT applied to
+#:                         `not_affected`, where a mutant is expected to break the
+#:                         library path (see the `library_reach` probe in probes.yaml).
+#:   decides_not_affected  Must trigger, on the NOT_AFFECTED direction only: e.g. a
+#:                         program that never ran must not pass as not_affected, or
+#:                         "did not exploit" is silently conflated with "did not run".
+#:   recorded              Never decisive. Audit-style probes live here: a correct
+#:                         `vulnerable_code_cannot_be_controlled_by_adversary`
+#:                         mutant still calls subprocess, so a deciding audit probe
+#:                         would falsely reject a legitimately not_affected program.
+ROLE_DECIDES_BOTH = "decides_both"
+ROLE_DECIDES_AFFECTED = "decides_affected"
+ROLE_DECIDES_NOT_AFFECTED = "decides_not_affected"
+ROLE_RECORDED = "recorded"
 
-ROLES = (ROLE_REQUIRED, ROLE_ATTRIBUTION, ROLE_LIVENESS, ROLE_SUPPORTING)
+ROLES = (ROLE_DECIDES_BOTH, ROLE_DECIDES_AFFECTED, ROLE_DECIDES_NOT_AFFECTED, ROLE_RECORDED)
+
+#: The names before #77, still in the verdicts recorded before it. Read as the new ones.
+LEGACY_ROLES = {
+    "required": ROLE_DECIDES_BOTH,
+    "attribution": ROLE_DECIDES_AFFECTED,
+    "liveness": ROLE_DECIDES_NOT_AFFECTED,
+    "supporting": ROLE_RECORDED,
+}
+
+
+def canonical_role(role: str) -> str:
+    """`role` as one of ROLES, a pre-#77 name mapped to its new one. Anything else
+    raises: the verdict picks probes by their exact role, so an unknown role would
+    drop out of every check and let the program through unchecked."""
+    role = LEGACY_ROLES.get(role, role)
+    if role not in ROLES:
+        raise ValueError(f"unknown probe role {role!r}; expected one of {', '.join(ROLES)}")
+    return role
 
 
 @dataclass
@@ -83,12 +103,15 @@ class ProbeResult:
     name: str
     family: str
     triggered: bool
-    role: str = ROLE_SUPPORTING
+    role: str = ROLE_RECORDED
     #: False when the probe could not observe at all (not configured for this
     #: seed, its setup failed). `triggered` is then meaningless -- and
     #: deliberately False, so an unmeasured probe never fires.
     measured: bool = True
     evidence: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.role = canonical_role(self.role)
 
     def to_dict(self) -> dict:
         return {
@@ -106,7 +129,7 @@ class ProbeResult:
             name=str(d.get("name", "")),
             family=str(d.get("family", "")),
             triggered=bool(d.get("triggered", False)),
-            role=str(d.get("role", ROLE_SUPPORTING)),
+            role=str(d.get("role", ROLE_RECORDED)),
             measured=bool(d.get("measured", True)),
             evidence=dict(d.get("evidence") or {}),
         )
@@ -160,7 +183,7 @@ class ProbeContext:
     #: unreadable). Read by `poc_delivered`.
     poc_connections: int | None = None
     #: Read off this run's own probes before the follow-up probes are checked:
-    #: whether a `required` witness fired, and whether `runnable` held.
+    #: whether a witness (`decides_both`) fired, and whether `runnable` held.
     effect_seen: bool = False
     app_ran: bool = False
 
@@ -190,13 +213,13 @@ class Probe:
         self,
         name: str,
         family: str,
-        role: str = ROLE_SUPPORTING,
+        role: str = ROLE_RECORDED,
         params: dict | None = None,
         observes: str = "",
     ) -> None:
         self.name = name
         self.family = family
-        self.role = role
+        self.role = canonical_role(role)
         self.params = params or {}
         self.observes = observes
 

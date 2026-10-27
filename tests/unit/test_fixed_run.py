@@ -23,7 +23,7 @@ from vexds.spec.models import AppSpec, Seed
 from vexds.verify import gate
 from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
-    FIXED_PROBE, ROLE_ATTRIBUTION, ProbeResult, fixed_probes_for, load_catalogue)
+    FIXED_PROBE, ROLE_DECIDES_AFFECTED, ProbeResult, fixed_probes_for, load_catalogue)
 
 REPO = Path(__file__).resolve().parents[2]
 SEED = Seed.model_validate(yaml.safe_load(
@@ -46,7 +46,7 @@ def test_fixed_version_is_optional():
 
 def test_the_fixed_run_probe_is_decisive_and_reuses_no_effect():
     (probe,) = fixed_probes_for()
-    assert (probe.name, probe.role) == (FIXED_PROBE, ROLE_ATTRIBUTION)
+    assert (probe.name, probe.role) == (FIXED_PROBE, ROLE_DECIDES_AFFECTED)
     assert load_catalogue()["probes"][FIXED_PROBE]["check"] == "no_effect"
 
 
@@ -113,7 +113,7 @@ def test_unavailable_when_the_container_gives_no_reading(tmp_path, monkeypatch):
 
 
 def _reading(fires: bool) -> dict:
-    return ProbeResult(FIXED_PROBE, "attribution", not fires, ROLE_ATTRIBUTION,
+    return ProbeResult(FIXED_PROBE, "attribution", not fires, ROLE_DECIDES_AFFECTED,
                        evidence={"effect_seen": fires, "app_ran": True}).to_dict()
 
 
@@ -190,7 +190,7 @@ class _Breakdown:
     (False, False, True, "unavailable"),
 ])
 def test_apply_and_state(fires, measured, admitted, state):
-    reading = ProbeResult(FIXED_PROBE, "attribution", not fires, ROLE_ATTRIBUTION,
+    reading = ProbeResult(FIXED_PROBE, "attribution", not fires, ROLE_DECIDES_AFFECTED,
                           measured=measured, evidence={"fixed_version": "6.0.1"})
     v = _Breakdown()
     assert gate.apply_fixed_reading(v, reading) is admitted

@@ -18,7 +18,7 @@ import pytest
 
 from vexds.spec.models import load_seed
 from vexds.verify import dyn
-from vexds.verify.probes import ROLE_SUPPORTING, ProbeContext, SinkArgsProbe
+from vexds.verify.probes import ROLE_RECORDED, ProbeContext, SinkArgsProbe
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -141,7 +141,7 @@ def _probe(tmp_path, trace, ran=True):
     seed = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
     ctx = ProbeContext(sandbox=SimpleNamespace(), seed=seed, spec=seed.verification.v_dyn,
                        workdir=tmp_path, is_http=True, benign=True, trace=trace, app_ran=ran)
-    return SinkArgsProbe("benign_sink_args", "diagnostics", ROLE_SUPPORTING).check(ctx)
+    return SinkArgsProbe("benign_sink_args", "diagnostics", ROLE_RECORDED).check(ctx)
 
 
 @pytest.mark.parametrize("trace,ran,measured,triggered", [

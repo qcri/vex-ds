@@ -21,8 +21,9 @@
 #             wiki/decisions/2026-09-30-synth-targets.md).
 #
 # Roles are NOT declared here. The same check is decisive for one seed and
-# informational for another, so the role is assigned per seed by the registry
-# (required / attribution / liveness / supporting -- see probes/base.py).
+# informational for another, so the role is assigned per seed by the registry.
+# A role says which verdict the probe decides and nothing else (decides_both /
+# decides_affected / decides_not_affected / recorded -- see probes/base.py).
 #
 # Three RUNS of the same PoC against the same app, each changing one thing:
 #
@@ -38,7 +39,7 @@
 # DELIBERATELY SMALL. The speculative catalogue the design page sketched
 # (secret_leak, record_modified, the audit_* family, CWE-22 / CWE-89 profiles)
 # is NOT here: it waits until a seed needs it. The audit_* probes would in any
-# case be supporting-only -- a correct
+# case be recorded only -- a correct
 # vulnerable_code_cannot_be_controlled_by_adversary mutant still calls
 # subprocess, so requiring one would falsely reject a legitimately
 # not_affected program.
@@ -55,7 +56,7 @@ probes:
     check: dir_new_file
     description: >
       A new file appeared in a dedicated watched directory that V_dyn creates
-      empty before the run. The required filesystem witness since 2026-09-30:
+      empty before the run. The filesystem witness since 2026-09-30:
       the prompt names the directory, never a file name. Dedicated rather than
       all of /tmp, because an app may legitimately write its input to a temp
       file, and does so on a correctly not_affected mutant too.
@@ -117,8 +118,8 @@ probes:
       in the kernel's accepted-connection counter, so it holds whatever the app and
       the PoC are written with, and a connection the client later resets still
       counts; an attempt that was refused does not). CLI: the
-      payload builder printed a non-empty payload. Liveness role, like runnable: the
-      not_affected verdict needs it, the affected verdict never reads it (the effect
+      payload builder printed a non-empty payload. It decides not_affected, like
+      runnable: that verdict needs it, the affected verdict never reads it (the effect
       proves delivery). A clean exit is deliberately NOT required: against a correct
       mutant the app may answer 500 and the PoC may rightly exit non-zero.
 
@@ -157,7 +158,7 @@ probes:
     description: >
       What the APP did that is worth knowing: spawned a process, exec'd, unpickled
       or opened a network connection, recorded by an audit hook in the coverage
-      runner. SUPPORTING ONLY (the registry assigns the role): it is recorded and
+      runner. RECORDED ONLY (the registry assigns the role): it is recorded and
       never decides, because a correct vulnerable_code_cannot_be_controlled_by_
       adversary mutant still calls subprocess, so requiring it would reject a
       legitimately not_affected program. It exists to explain failures -- did the
@@ -280,10 +281,10 @@ witness_probes:
   filesystem: fs_region
   ssrf_canary: ssrf_canary_hit
 
-# Recorded-only probes added beside a witness's required probe. None today:
+# Recorded-only probes added beside the witness probe. None today:
 # fs_marker, kept to compare the old named-file reading with fs_region during the
 # switch (decision 5), is retired (P5 of the alignment review).
-witness_supporting: {}
+witness_recorded: {}
 
 # The probes of the two follow-up runs, in order. Their roles are set by the
 # registry (registry.BENIGN_ROLES per direction, registry.FIXED_ROLES).
