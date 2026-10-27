@@ -9,6 +9,7 @@ behind it: wiki/decisions/2026-09-29-vdyn-rework.md.
 from __future__ import annotations
 
 from vexds.verify.probes.base import (
+    FAMILIES,
     LEGACY_ROLES,
     ROLE_DECIDES_AFFECTED,
     ROLE_DECIDES_BOTH,
@@ -75,6 +76,7 @@ __all__ = [
     "ROLE_RECORDED",
     "LEGACY_ROLES",
     "canonical_role",
+    "FAMILIES",
     "FileExistsProbe",
     "DirNewFileProbe",
     "CanaryHttpHitProbe",

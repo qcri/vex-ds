@@ -3,7 +3,7 @@
 Two layers, kept apart on purpose:
 
 * **The catalogue** -- `resources/probes.yaml` -- names every probe that
-  exists, its CIAA family, what it observes, and which Python class implements
+  exists, its family (what it looks at), the channel it observes, and which Python class implements
   it. It ships versioned with the code because it defines the oracle, exactly
   like `xi_cwe.yaml` and `cwe_categories.yaml` beside it.
 

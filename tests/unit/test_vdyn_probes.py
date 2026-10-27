@@ -22,6 +22,7 @@ from vexds.verify.dyn import _probe_verdict, VDynResult
 from vexds.verify.gate import breakdown_from_container
 from vexds.verify.probes import (
     CHECKS,
+    FAMILIES,
     LEGACY_ROLES,
     ROLE_DECIDES_AFFECTED,
     ROLE_DECIDES_NOT_AFFECTED,
@@ -58,8 +59,20 @@ def _seeds():
 def test_every_catalogue_entry_names_a_known_check():
     for name, entry in (load_catalogue()["probes"] or {}).items():
         assert entry.get("check") in CHECKS, f"{name}: unknown check {entry.get('check')!r}"
-        assert entry.get("family"), f"{name}: no family"
         assert entry.get("observes"), f"{name}: no observes"
+
+
+def test_every_probe_is_in_one_of_the_families():
+    """The families are a closed list (#77). The loader does not refuse an unknown
+    one, because nothing branches on a family and a newer catalogue must still
+    load on older code; this test is what keeps the list closed."""
+    for name, entry in (load_catalogue()["probes"] or {}).items():
+        assert entry.get("family") in FAMILIES, f"{name}: family {entry.get('family')!r}"
+
+
+def test_every_family_has_a_probe():
+    used = {entry.get("family") for entry in (load_catalogue()["probes"] or {}).values()}
+    assert used == set(FAMILIES)
 
 
 def test_catalogue_declares_no_roles():

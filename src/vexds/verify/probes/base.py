@@ -88,6 +88,25 @@ def canonical_role(role: str) -> str:
     return role
 
 
+#: What a probe looks at: its `family` in resources/probes.yaml, fixed per probe.
+#: The role (above) says which verdict a probe decides, per seed; the family says
+#: what it observes, so the two never share a word. For reporting only: nothing
+#: branches on it (#77).
+#:
+#:   witness        the attack's effect, in the attack run
+#:   control        the same effect in a control run (harmless input, fixed
+#:                  library), where it must be absent
+#:   liveness       the program and the test: it started, the input arrived, a
+#:                  normal request was answered
+#:   attribution    the path the effect took: through the real library, made by
+#:                  the app and not the PoC
+#:   justification  the mutation itself, which the mutant's VEX justification
+#:                  rests on: the library uninstalled, the feature-off raise on
+#:                  the attack's path, the sink still reached with the constant
+#:   diagnostic     what the app did, to explain failures
+FAMILIES = ("witness", "control", "liveness", "attribution", "justification", "diagnostic")
+
+
 @dataclass
 class ProbeResult:
     """What one probe observed on one run.
