@@ -248,7 +248,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-13] decision | mutations: VCCA and IMAE values come from the parent's benign request | claude
 - `mutation-vcca`, `mutation-imae`, `mutations` updated: the VCCA constant and the IMAE allowlist are taken at build time from the value the parent's benign request (`poc.py --benign`) delivers to the sink, not from LLM seed fields `vcca_constant` / `imae_allowlist` (decided by Jawed with Cathrine on #16, 2026-10-13: the harvester knows the library, not how a given app uses it). Cathrine's profiles PR goes first; the transformers are built on main after it. Open: how the value is captured (probe on the benign run, or read from the PoC).
 
-## [2026-10-13] change | VCNIEP dead guard binds the guarded names to None (option a) | claude
+## [2026-10-13] code | VCNIEP dead guard binds the guarded names to None (option a) | claude
 - `build/mutate.py` `_GuardLocationWithFalse`: `else: <name> = None` for every name or attribute the guarded line binds. On the 10 paper apps: no more NameError; 5 mutants run on a benign request (pyyaml, terminal-controller, monai, snorkel, ply), 5 still fail where the next line uses the value. `mutation-vcniep` records option (b) (guard the dependent lines, neutral value by use) for later, and the gap that errors caught by the app pass `benign_handled`. Tests: `tests/unit/test_dead_guard.py`.
 
 ## [2026-10-14] query | mutations: the open decisions for the next forms | claude
@@ -272,22 +272,22 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-14] decision | VCNP is a patch in the installed library (the patch flow); D9's hand-written strip superseded | claude
 - Agreed in person by Jawed and Cathrine (#16): the CVE's fix, checked by an LLM, or an LLM-written fix, applied to the installed library at the affected version; a backport counts. Jawed answered Cathrine's Q2 (the patch flow covers deletions) and Q4 (LLM fix for seeds with none, recorded); Q1 (check-only library fixes) and Q3 (checking an LLM fix) go to Mohannad. `mutation-vcnp` gains "The patch flow"; `mutations` notes D9 superseded. Merged `claude/code-pass` into this branch (C6).
 
-## [2026-10-14] change | D5 built: the benign run records the sink's arguments (benign_sink_args) | claude
+## [2026-10-14] code | D5 built: the benign run records the sink's arguments (benign_sink_args) | claude
 - `verify/dyn.py` coverage runner: in the benign run only (`sink_capture_env`), a profile hook records the first 3 calls of the sink (`fq_call`'s function, `Head.name` method or constructor, in the library's own files): parameter reprs (capped) and whether each is a literal; armed only once the library's top package has finished importing. New recorded probe `benign_sink_args` (`probes/rerun.py`, catalogue, `benign_run`). Tests: `tests/unit/test_sink_args.py` (real runner, fake library) and two Docker tests (stdin builder; threaded http server). Next: D6 file content for path sinks, then hand the value to VCCA / IMAE. Updated concepts/mutation-vcca, concepts/vdyn-flow.
 
-## [2026-10-14] change | VCCA takes the parent's benign value; a VCCA mutant must still reach the sink | claude
+## [2026-10-14] code | VCCA takes the parent's benign value; a VCCA mutant must still reach the sink | claude
 - `build/mutate.py`: `MutationContext.sink_calls`; the VCCA transformer replaces each attacker-controlled argument with the value the parent's benign run recorded for that parameter (fluent constructors via `Head.__init__`, now also captured), refusing when there is none, it is not a literal, or it is a file path (D6). `MutationResult.benign_values` -> sample `mutation.benign_values`. `build/run.py` and the CLI pipeline pass `parent_sink_calls(aff)`. `registry.JUSTIFICATION_BENIGN_ROLES`: `benign_sink_args` is liveness for VCCA mutants (`verify` -> `v_dyn_baselined` -> `_benign_run` carry the justification). Tests: `test_vcca_benign_value.py`, `test_benign_run.py`. Updated concepts/mutation-vcca.
 
 ## [2026-10-14] lint | mutation pages brought to the current state for readers coming from #16 | claude
 - `mutations` opens with a current-state table (built / agreed / open on #16); Tables 0 and 1 give VCNP as the patch flow and IMAE as open; Table 2 and the backport line marked as history. `mutation-vcnp` leads with the patch flow, the strip design moved under "History"; no recommendation on how to check an LLM fix (Jawed). `mutation-imae` gets a status box: open, the one-value allowlist overlaps VCCA, options (a)-(c). `mutation-vcniep` to-do: C1 and the swap's retirement done.
 
-## [2026-10-14] change | D6: a VCCA mutant of a file-path sink ships the parent's benign file | claude
+## [2026-10-14] code | D6: a VCCA mutant of a file-path sink ships the parent's benign file | claude
 - Runner: a sink argument that is an existing file has its bytes saved beside the trace under a hash name (<= 1 MiB); the reading keeps name/size/hash. `run.py` reads them once after the parent is admitted (`parent_sink_files`); the VCCA transformer ships them beside app.py (`vcca_benign_<hash><ext>`, a literal relative path) via `file_overrides` (bytes now allowed: staging, `progstore.materialize`), removed after the mutant; obfuscations of a mutant now archive all its files (also fixes CNP's manifest). Tests in `test_sink_args.py`, `test_vcca_benign_value.py` (monai paper app). Updated concepts/mutation-vcca.
 
-## [2026-10-14] change | the harness image has two Python environments (for CNP) | claude
+## [2026-10-14] code | the harness image has two Python environments (for CNP) | claude
 - Jawed: separate environments for our tools. `docker/harness.Dockerfile` installs vexds + analysers (bandit, libcst, semgrep) in `/opt/vexds-venv`; the app, its pinned library, coverage and the PoC use the system Python (`pip`, `python` unchanged on PATH; the venv's bin last). The harness driver runs with `/opt/vexds-venv/bin/python` (`sandbox/docker.py` `HARNESS_PYTHON`, replay Dockerfiles); direct replay images install coverage for the app's Python. Effect: a CNP image can `pip uninstall` any library, PyYAML included, without breaking the oracle; `pip check` on the app's environment is clean (vexds no longer shares PyYAML 5.3.1). Full Docker suite on rebuilt images: 1133 passed, 1 skipped.
 
-## [2026-10-14] change | CNP built: uninstall_from_image | claude
+## [2026-10-14] code | CNP built: uninstall_from_image | claude
 - Jawed's choices: `_UNSET` in the absent path; separate envs for our tools (harness venv); direct seeds use the same requirements.txt the tools see (`progstore.build_manifest`). Transformer `_apply_uninstall_from_image`, form marked built in `mutation_profiles.yaml`; manifest kept and required (V_spec flipped: must still declare); image `ensure_uninstalled_image` (pip uninstall + pip check) used by `vexds build`, `vexds run` and replay; benign-run probe `component_absent` decisive for CNP. Docker test on PyYAML passes. Updated concepts/mutation-cnp, concepts/mutations.
 
 ## [2026-10-15] decision | VCNP decided for now, as a test | claude
@@ -296,7 +296,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-18] decision | VCNP is a dummy function (a test) | claude
 - Jawed, from his supervisor's idea: every function the CVE's upstream fix changes is replaced in the mutant's image by a dummy that raises the library's own error (`VEXDS-VCNP: vulnerable code removed`); no upstream fix, no VCNP for now (ply, snorkel, terminal-controller). Targets in the seed's v2 `mutation.yaml`. Two VCNP-only probes: `vcnp_dummy_reached` (PoC run, coverage) and `vcnp_handled` (harmless run; HTTP or CLI; only the dummy's error is accepted); #42's `benign_handled` / `benign_answer` recorded only for VCNP. Replaces the 2026-10-15 patch-flow test; options not chosen kept. Pages: `concepts/mutation-vcnp.md`, `concepts/mutations.md`.
 
-## [2026-10-18] change | VCNP dummy function built as components | claude
+## [2026-10-18] code | VCNP dummy function built as components | claude
 - `build/vcnp_dummy.py` (transformer, libcst, refuses a base error the module cannot see), `verify/vcnp.py` (the dummy's shape, V_spec `dummies_applied`), probes `vcnp_dummy_reached` (PoC run, liveness for VCNP mutants) and `vcnp_handled` (benign run; replaces `benign_handled` as the decisive check for VCNP only), the runner's `_vcnp_dummies` (finds dummies by shape). `v_dyn` now takes the mutant's justification for the exploit run's roles. `strip` renamed `dummy_function` (planned). Not wired: the mutant's image and the build (after #46 step 4). Tests: `tests/unit/test_vcnp_dummy.py`.
 
 ## [2026-10-19] decision | #34: the monai seed's sink is pickle_operations (CVE-2025-58757) | claude
@@ -320,7 +320,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-20] ingest | #34 trial rebuilds of pyyaml, utcp-cli, monai | claude
 - New sources/2026-10-20-34-trial-rebuilds: 0/45 at first; causes: the PoC created `/tmp/vexds_watch` (36/45 flagged by the PoC audit) and the app could not call the new utcp-cli/monai sinks (#54). pyyaml on PoC prompt v4: parent and VCCA admitted, dead guard rejected (sentinel in the answer, #49).
 
-## [2026-10-20] change | PoC prompt v4: the watched directory exists; the script must not touch it | claude
+## [2026-10-20] code | PoC prompt v4: the watched directory exists; the script must not touch it | claude
 - `resources/probes.yaml` `fs_region` effect line; `PROMPT_VERSIONS[poc]` 3 -> 4; golden snapshots regenerated (Jawed, option b).
 
 ## [2026-10-20] decision | pyjwt stays in the paper set; its parent waits on a file-read witness (#53) | claude
@@ -338,26 +338,26 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-21] decision | Feature-off mutations raise a deliberate error, checked by where it was raised | claude
 - Jawed. `decisions/2026-10-21-feature-off-expected-error`; work in `handoff/2026-10-21-feature-off-expected-error.md` (PR #57). Replaces `_UNSET` and `SENTINEL_ERRORS`; to be agreed on #49.
 
-## [2026-10-21] change | Dead guard and CNP raise the feature-off error; `feature_off_*` probes; `_UNSET` and `SENTINEL_ERRORS` removed | claude
+## [2026-10-21] code | Dead guard and CNP raise the feature-off error; `feature_off_*` probes; `_UNSET` and `SENTINEL_ERRORS` removed | claude
 - PR #57 branch. `mutation-vcniep`, `mutation-cnp`, `mutations`, `vdyn-flow` updated (the `_UNSET` text kept as history).
 
-## [2026-10-21] change | CNP guards every line using the guarded import; feature-off tested on 4 parents (8/8 admitted) | claude
+## [2026-10-21] code | CNP guards every line using the guarded import; feature-off tested on 4 parents (8/8 admitted) | claude
 - Found by the new feature-off check: CNP left `p = Prompt(body)` unguarded (banks, ai-prompter, snorkel). Results on the decision page.
 
 ## [2026-10-21] decision | VCNP: renamed dummy on fq_call, app calls the new name; V_spec library first | claude
 - Jawed, after the target test (`sources/2026-10-21-vcnp-target-test`): dummy on fq_call, def renamed to `<name>_v2` (neutral, option b) with the library's own references, app rewritten. `mutation-vcnp` updated (the 10-18 fix-diff target kept as replaced; pyyaml and pyjwt fix targets corrected). Components on `claude/vcnp-rename` (`979c1a5`), not wired. All 4 seeds with a parent admitted in the test.
 
-## [2026-10-22] change | VCNP built in PR #57: renamed dummy raising the feature-off error, wired into the build | claude
+## [2026-10-22] code | VCNP built in PR #57: renamed dummy raising the feature-off error, wired into the build | claude
 - Jawed: VCNP goes in #57 with the dead guard and CNP. `dummy_function` built; `feature_off_*` decide VCNP (the `vcnp_*` probes and `VexdsVcnpRemoved` removed); `harness.json` `vcnp`; library-first V_spec; mutant image; archive + replay. `mutation-vcnp`, `mutations`, the decision page updated.
 
-## [2026-10-22] change | #57 review fixes: CNP imports, VCCA keywords, feature-off checks, whole-statement guards, VCNP rename | claude
+## [2026-10-22] code | #57 review fixes: CNP imports, VCCA keywords, feature-off checks, whole-statement guards, VCNP rename | claude
 - Cathrine's #57 review (points 1, 4-7, 9) and three gaps found with #56's recipes: CNP guards every import of the uninstalled package; VCCA replaces taint inside keyword values, refuses an unchanged mutant, V_spec accepts container constants; the runner reads a transitive wrapper's raise; both runs need the raise and no other error, an unmeasured harmless run rejects a feature-off mutant; dead guard and CNP wrap a whole statement whose header holds the site; VCNP rename stays in its class, follows relative imports and module attributes, refuses aliases, hashes the archived library and replays it in its own image. Pages: mutations, mutation-cnp, mutation-vcca, mutation-vcniep, mutation-vcnp, 2026-10-21-feature-off-expected-error.
 
 ## [2026-10-22] decision | VCNP without rename: fq_call's body becomes the dummy in place | claude
 - Jawed: the renamed dummy (`<name>_v2`, 10-21) is dropped; fq_call keeps its name, the app stays the parent's, the tools get the modified library. Removes the `_v2` mark (#57 review, point 3) and the utcp-cli abstract-method break. V_spec = the library check; V_stat expects the alert. mutation-vcnp, mutations updated.
 - `vexds build --reuse-app` also re-stages a direct seed's admitted parent (#57 review, point 8).
 
-## [2026-10-22] change | one seed per profile end to end: VCCA constructor and inherited sinks, recipes, CNP declared | claude
+## [2026-10-22] code | one seed per profile end to end: VCCA constructor and inherited sinks, recipes, CNP declared | claude
 - Runs on unsafe_parser (pyyaml, banks, ai-prompter, snorkel, monai) and sanitizable_input (terminal-controller, utcp-cli): VCCA takes a receiver's constructor value; the harmless run records inherited sinks and constructors (3 calls per name); utcp-cli, monai, terminal-controller carry hand-written, run-checked recipes (decision 20 revised: a verified human recipe is used); terminal-controller pins `mcp<2`; the seeds declare CNP. mutation-vcca, 2026-09-30-synth-targets updated.
 
 ## [2026-10-22] decision | v2 migration page: step 4 done (#58), what it does not cover yet | claude
@@ -366,7 +366,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-25] decision | VCNP replaces the functions the fix changes (`vulnerable_functions`), fq_call's def without them | claude
 - Jawed, option (b) of #62 (Cathrine's #46 proposal). `decisions/2026-10-25-vcnp-vulnerable-functions`; `mutation-vcnp` and `2026-10-21-feature-off-expected-error` updated. pyyaml, utcp-cli, monai seeds declare them; the rename code is removed.
 
-## [2026-10-25] change | VCNP refuses async-generator targets; replay checks the file a dummy replaces | claude
+## [2026-10-25] code | VCNP refuses async-generator targets; replay checks the file a dummy replaces | claude
 - Cathrine's question on #57. `decisions/2026-10-25-vcnp-vulnerable-functions` updated.
 
 ## [2026-10-20] decision | harvester: a run-verified sink_recipe (#54) | claude
@@ -385,7 +385,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - decisions/2026-09-29-seed-harvester: two harmless inputs whose results must differ, no error after entering, the sink gets INPUT itself, INPUT read as code, a reach outside the library (`--reach pickle.loads`), the reach named in the prompt.
 - Added sources/2026-10-20-sink-recipe-live and sources/2026-10-25-recipe-generation (Jawed's review: no sources page for the two raw folders); raw/2026-10-25-recipe-generation gets the v5 runs: monai, utcp-cli and terminal-controller verified on the first attempt in Jawed's call forms.
 
-## [2026-10-25] change | VCNP: terminal-controller's dummy on run_command, snorkel's named; the decision agreed by Mohannad | claude
+## [2026-10-25] code | VCNP: terminal-controller's dummy on run_command, snorkel's named; the decision agreed by Mohannad | claude
 - Mohannad on #57: option (b) yes; terminal-controller's `execute_command` only awaits `run_command`, which makes the shell call. `decisions/2026-10-25-vcnp-vulnerable-functions` now stable.
 
 ## [2026-10-22] query | how each mutation is applied: strict rules with their edge cases (#57) | claude
@@ -399,6 +399,12 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-25] decision | mutation rules: Mohannad's answers on #57 (VCNP (b) and rule 10 agreed) | claude
 - suggestions/mutation-rules: VCNP option (b) and rule 10 agreed (rule 10 with his caveat: the gate shows nothing broke, not that labels are right); terminal-controller's VCNP target is `run_command`, not `execute_command` (to change on #57); async generators refused and replay's original-file check (#57, e71eafb).
+
+## [2026-10-25] fix | sink recipe: follow-ups to Jawed's #56 approval | claude
+- decisions/2026-09-29-seed-harvester: a reach outside the library counts only inside the sink and on INPUT itself; a third run on the first input tells a result that changes by itself, which falls back to following INPUT into the arguments; recipe prompt v6. The sink-recipe handoff is archived (#56 merged).
+
+## [2026-10-26] fix | sink recipe: the outside reach's known limit recorded (#64 review) | claude
+- decisions/2026-09-29-seed-harvester: an outside reach matched on INPUT itself fails closed when the library copies or decodes the input first, or bound the function at import; accepting an equal copy is the follow-up.
 
 ## [2026-10-26] ingest | CISA's VEX Status Justifications (June 2022), quoted per justification | claude
 - #8: `sources/2026-10-26-cisa-vex-status-justifications`, raw PDF and text; `decisions/2026-10-11-justification-definitions` gains CISA's verbatim definitions next to each mutation and where it departs.
