@@ -112,8 +112,7 @@ def _verify_docker(
         run_timeout_s=(seed.verification.v_dyn.timeout_seconds
                        + (600 if is_codeql else 60)
                        + (seed.verification.v_dyn.timeout_seconds + 30 if baseline else 0)),
-        memory="6g" if is_codeql else "2g",
-        tmpfs_size="4g" if is_codeql else "128m",
+        **dockersandbox.isolation_limits(seed.verification.v_stat.engine),
     )
 
     if "docker_error" in v or v.get("parse_error"):
