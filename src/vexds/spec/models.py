@@ -174,10 +174,11 @@ class AppSpec(BaseModel):
     # the patched pin ("banks==2.4.5") is exactly the version-bump `fixed`
     # mutation (a distinct cache entry). None => take L straight from the lockfile.
     library_pin: str | None = None
-    # Native, non-pip tools the app needs at runtime (apt/dnf binary names, e.g.
-    # ["iverilog"]). Provisioned into the Docker image via an apt layer and
-    # asserted present; on the host backend they are a preflight check that fails
-    # loudly with the missing tool's name. Empty (the default) adds no layer.
+    # Native, non-pip packages the app needs at runtime: apt package names, a tool
+    # (["iverilog"]) or a library (["libexpat1"]). Provisioned into the Docker image
+    # via an apt layer and asserted present (a command on PATH, else an installed
+    # package), failing the build with the missing name. Empty (the default) adds no
+    # layer.
     system_deps: list[str] = Field(default_factory=list)
 
 

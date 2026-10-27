@@ -345,6 +345,15 @@ print("resolved.json:", json.dumps(payload))
 '''
 
 
+def system_dep_check(dep: str) -> str:
+    """The Dockerfile line asserting one `system_deps` entry is there: a command on
+    PATH, or else an installed apt package. A library package (`libexpat1`) is no
+    command, so `command -v` alone always failed it (#63, point 4)."""
+    q = shlex.quote(dep)
+    return (f"RUN command -v {q} >/dev/null 2>&1 || dpkg -s {q} >/dev/null 2>&1 || "
+            f"(echo {shlex.quote('missing system_dep: ' + dep)} >&2; exit 1)")
+
+
 def ensure_app_image(
     app_spec: "AppSpec",
     *,
@@ -404,12 +413,7 @@ def ensure_app_image(
         "RUN python /app/_emit_resolved.py /app/requirements.lock "
         f"{shlex.quote(app_spec.library_pin or '')} /app/resolved.json",
     ]
-    for dep in app_spec.system_deps:
-        q = shlex.quote(dep)
-        lines.append(
-            f"RUN command -v {q} >/dev/null 2>&1 || "
-            f'(echo "missing system_dep: {dep}" >&2; exit 1)'
-        )
+    lines += [system_dep_check(dep) for dep in app_spec.system_deps]
     dockerfile = "\n".join(lines) + "\n"
 
     with tempfile.TemporaryDirectory(prefix="vexds-appimg-") as ctx:
