@@ -5,6 +5,7 @@ on a clean copy of the app's files."""
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 import yaml
 
 from vexds.spec.models import Seed, VSpecSpec
@@ -20,14 +21,16 @@ def _workdir(tmp_path):
                       "poc.py": 'import fsspec\nfsspec.filesystem("memory")\n',   # the PoC: not the app
                       "run_harness.py": "x = 1\n", "_vexds_runner.py": "x = 1\n",
                       "requirements.lock": "fsspec==2024.9.0\n",
-                      "pkg/__pycache__/reader.cpython-311.py": "x = 1\n"}.items():
+                      "pkg/__pycache__/reader.cpython-311.py": "x = 1\n",
+                      "tests/test_reader.py": READER, "pkg/test_io.py": READER,   # the app's tests
+                      "docs/conf.py": "x = 1\n"}.items():
         p = tmp_path / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text)
     return tmp_path
 
 
-def test_the_apps_files_are_every_py_file_but_the_harnesss(tmp_path):
+def test_the_apps_files_are_every_py_file_but_the_harnesss_and_its_tests(tmp_path):
     assert sorted(staged_app_files(_workdir(tmp_path))) == ["app.py", "pkg/__init__.py", "pkg/reader.py"]
 
 
@@ -39,6 +42,14 @@ def test_v_spec_finds_the_call_in_another_file_and_names_it(tmp_path):
     r = v_spec_files({**files, "pkg/broken.py": "def (:\n"}, spec, expect_present=True)
     assert r.ok and "not parsed: pkg/broken.py" in r.detail
     assert not v_spec_files({"app.py": LAUNCHER}, spec, expect_present=True).ok
+
+
+def test_an_error_inside_v_spec_is_raised_not_counted_as_unparsed(tmp_path, monkeypatch):
+    from vexds.verify import spec as vspec
+    monkeypatch.setattr(vspec, "v_spec", lambda *a, **k: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        v_spec_files({"app.py": LAUNCHER}, VSpecSpec(affected_must_contain_call_to="fsspec.filesystem"),
+                      expect_present=True)
 
 
 def _staged_seed():
@@ -78,3 +89,26 @@ def test_a_seed_without_an_app_block_keeps_the_app_py_check(tmp_path, monkeypatc
     v = gate.verify(SimpleNamespace(workdir=_workdir(tmp_path), backend="host"), seed, LAUNCHER,
                     expect_affected=True)
     assert not v.v_spec.ok and v.v_stat.raw["path"].endswith("app.py")
+
+
+def _verify_mutant(tmp_path, monkeypatch, justification):
+    from vexds.verify import gate
+    monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: gate.VStatResult(
+        ok=True, rule="r", issues_for_rule=0, raw={}, detail=""))
+    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
+    return gate.verify(SimpleNamespace(workdir=_workdir(tmp_path), backend="host"), _staged_seed(),
+                       LAUNCHER, expect_affected=False, justification=justification)
+
+
+def test_a_mutant_that_rewrites_app_py_is_refused_when_another_file_keeps_the_call(tmp_path, monkeypatch):
+    """#71 review: the mutation rewrites app.py; reader.py still calls the sink."""
+    from vexds.spec.models import VexJustification
+    v = _verify_mutant(tmp_path, monkeypatch, VexJustification.vulnerable_code_not_in_execute_path)
+    assert not v.v_spec.ok and "rewrote app.py only" in v.v_spec.detail and "pkg/reader.py" in v.v_spec.detail
+
+
+def test_a_library_side_mutant_of_a_staged_app_is_not_refused_by_that_check(tmp_path, monkeypatch):
+    from vexds.spec.models import VexJustification
+    v = _verify_mutant(tmp_path, monkeypatch, VexJustification.component_not_present)
+    assert "rewrote app.py only" not in v.v_spec.detail

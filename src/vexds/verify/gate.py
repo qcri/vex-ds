@@ -59,6 +59,14 @@ class VerdictBreakdown:
         return self.v_spec.ok and v_stat_ok and self.v_dyn.ok
 
 
+#: The not_affected forms that rewrite the app (not the library): VCNIEP, VCCA, IMAE.
+_APP_REWRITE_FORMS = frozenset({
+    VexJustification.vulnerable_code_not_in_execute_path,
+    VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
+    VexJustification.inline_mitigations_already_exist,
+})
+
+
 def _v_stat_on(src_path, app_files: dict[str, str] | None, spec, **kwargs):
     """`v_stat` on app.py, or on a clean copy of a staged app's files (so the PoC
     and the harness's own files cannot make it alert)."""
@@ -293,6 +301,19 @@ def verify(
         spec_res = v_spec_files(app_files, seed.verification.v_spec, **spec_kwargs)
     else:
         spec_res = v_spec(spec_source, seed.verification.v_spec, **spec_kwargs)
+    if (seed.app is not None and not is_transitive(seed) and not expect_affected
+            and justification in _APP_REWRITE_FORMS):
+        # These forms rewrite app.py only (#71 review): a call left in another of
+        # the app's files is still there and reachable, so the mutant is refused
+        # until mutants of a multi-file app exist.
+        others = {rel: text for rel, text in staged_app_files(sandbox.workdir).items()
+                  if rel != "app.py"}
+        left = (v_spec_files(others, seed.verification.v_spec,
+                             **{**spec_kwargs, "expect_present": True, "justification": None})
+                if others else None)
+        if left is not None and left.location_calls_found:
+            spec_res = VSpecResult(ok=False, location_calls_found=left.location_calls_found,
+                                   detail=f"the mutation rewrote app.py only; {left.detail}")
     vcnp_check = (vcnp is not None and not expect_affected
                   and justification == VexJustification.vulnerable_code_not_present)
     if vcnp_check:

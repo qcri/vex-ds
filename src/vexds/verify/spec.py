@@ -875,20 +875,33 @@ def v_spec(
 # app.py (titiler-multidim's is in titiler/xarray/reader.py; its app.py starts it).
 # ---------------------------------------------------------------------------
 
-#: The harness's own files in a sandbox's workdir, next to the staged app.
+#: The harness's own files in a sandbox's workdir, next to the staged app (at its
+#: root only: a file of the same name deeper down is the app's).
 _HARNESS_FILES = frozenset({"run_harness.py"})
+
+#: Folders of a real app that do not run when it serves (#71 review): a call there
+#: (a test fixture, an example) is not the app's, and they only add scanning time.
+_NOT_RUNTIME_DIRS = frozenset({"tests", "test", "testing", "docs", "doc", "examples", "example",
+                               "benchmarks", ".tox", ".nox", ".venv", "venv", "build", "dist"})
+
+
+def _not_runtime(rel: Path) -> bool:
+    name = rel.name
+    return (any(part in _NOT_RUNTIME_DIRS for part in rel.parts[:-1])
+            or name == "conftest.py" or name.startswith("test_") or name.endswith("_test.py"))
 
 
 def staged_app_files(workdir: Path) -> dict[str, str]:
     """The .py files of a staged real app in `workdir` (path -> source): every one
     but the harness's own (the PoC scripts and build inputs, as the program store
-    leaves them out, `run_harness.py` and the `_vexds_*` runner files)."""
+    leaves them out, `run_harness.py` and the `_vexds_*` runner files) and the
+    app's tests, docs and examples."""
     from vexds.store.progstore import _NOT_CODE
     workdir = Path(workdir)
     out: dict[str, str] = {}
     for p in sorted(workdir.rglob("*.py")):
         rel = p.relative_to(workdir)
-        if rel.as_posix() in _HARNESS_FILES or any(
+        if rel.as_posix() in _HARNESS_FILES or _not_runtime(rel) or any(
                 part in _NOT_CODE or part.startswith("_vexds") for part in rel.parts):
             continue
         try:
@@ -908,10 +921,10 @@ def v_spec_files(files: dict[str, str], spec: VSpecSpec, **kwargs) -> VSpecResul
     for rel, source in files.items():
         try:
             compile(source, rel, "exec", dont_inherit=True)
-            r = v_spec(source, spec, **kwargs)
-        except Exception:  # noqa: BLE001 -- one unparsable file must not hide the others
+        except (SyntaxError, ValueError):   # one unparsable file must not hide the others
             unparsed.append(rel)
             continue
+        r = v_spec(source, spec, **kwargs)
         ok = ok or r.ok
         if r.location_calls_found:
             found[rel] = r.location_calls_found
