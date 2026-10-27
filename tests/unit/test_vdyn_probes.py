@@ -163,7 +163,7 @@ def _legacy_ok(
 
 def _results(*, side_effect, runnable, require_library_reach, library_function_reached):
     return [
-        ProbeResult("fs_marker", "integrity", side_effect, ROLE_DECIDES_BOTH),
+        ProbeResult("fs_marker", "witness", side_effect, ROLE_DECIDES_BOTH),
         ProbeResult(
             "library_reach", "attribution", library_function_reached,
             ROLE_DECIDES_AFFECTED if require_library_reach else ROLE_RECORDED,
@@ -216,7 +216,7 @@ def test_decides_affected_is_not_read_on_the_not_affected_direction():
 def test_recorded_probes_never_decide():
     base = _results(side_effect=True, runnable=True,
                     require_library_reach=False, library_function_reached=False)
-    loud = base + [ProbeResult("audit_subprocess", "integrity", True, ROLE_RECORDED)]
+    loud = base + [ProbeResult("audit_subprocess", "diagnostic", True, ROLE_RECORDED)]
     for expect in (True, False):
         assert (
             _probe_verdict(base, expect_reached=expect)[0]
@@ -236,7 +236,7 @@ def test_the_blocking_list_names_what_broke():
 def test_an_unmeasured_probe_cannot_admit_an_affected_program():
     """measured=False forces triggered=False, so a probe that could not read
     its channel rejects rather than silently passes."""
-    r = ProbeResult("fs_marker", "integrity", triggered=False,
+    r = ProbeResult("fs_marker", "witness", triggered=False,
                     role=ROLE_DECIDES_BOTH, measured=False)
     assert _probe_verdict([r], expect_reached=True)[0] is False
 
@@ -340,7 +340,7 @@ def test_probe_results_cross_the_container_hop():
     assert '"probes": [p.to_dict() for p in bd.v_dyn.probes]' in progstore.RUN_HARNESS
 
     payload = ProbeResult(
-        "ssrf_canary_hit", "access_control", True, ROLE_DECIDES_BOTH,
+        "ssrf_canary_hit", "witness", True, ROLE_DECIDES_BOTH,
         evidence={"canary_port": 9302},
     ).to_dict()
     bd = breakdown_from_container(
@@ -357,7 +357,7 @@ def test_a_container_verdict_without_probes_still_parses():
 
 def test_probe_result_round_trips_through_json():
     r = ProbeResult(
-        "ssrf_canary_hit", "access_control", True, ROLE_DECIDES_BOTH,
+        "ssrf_canary_hit", "witness", True, ROLE_DECIDES_BOTH,
         evidence={"canary_port": 9302, "canary_bound": True},
     )
     back = ProbeResult.from_dict(json.loads(json.dumps(r.to_dict())))

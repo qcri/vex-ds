@@ -1472,7 +1472,7 @@ def v_dyn(
     # probes just checked.
     if followup:
         ctx.effect_seen = side_effect
-        ctx.app_ran = any(r.triggered for r in results if r.name == RUNNABLE_PROBE)
+        ctx.app_ran = runnable
         results.extend(_check_all(followup, ctx))
 
     # --- (11) VERDICT ---------------------------------------------------------

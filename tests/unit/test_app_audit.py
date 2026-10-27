@@ -54,7 +54,7 @@ def _run(tmp_path: Path, app_src: str, *, audit: bool = True):
 def _probe(tmp_path: Path) -> ProbeResult:
     ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: (
         (tmp_path / n).read_text() if (tmp_path / n).exists() else ""))
-    return AppAuditProbe("app_audit", "diagnostics", role=ROLE_RECORDED).check(ctx)
+    return AppAuditProbe("app_audit", "diagnostic", role=ROLE_RECORDED).check(ctx)
 
 
 def _events(r: ProbeResult) -> set[str]:

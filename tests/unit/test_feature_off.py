@@ -52,12 +52,12 @@ def _origin(file=APP, line=12, type_="NotImplementedError"):
 
 
 def _handled(trace, **kw):
-    return FeatureOffHandledProbe(FEATURE_OFF_HANDLED_PROBE, "availability", ROLE_DECIDES_NOT_AFFECTED).check(
+    return FeatureOffHandledProbe(FEATURE_OFF_HANDLED_PROBE, "liveness", ROLE_DECIDES_NOT_AFFECTED).check(
         _ctx(trace, **kw))
 
 
 def _reached(trace):
-    return FeatureOffReachedProbe(FEATURE_OFF_REACH_PROBE, "attribution", ROLE_DECIDES_NOT_AFFECTED).check(
+    return FeatureOffReachedProbe(FEATURE_OFF_REACH_PROBE, "justification", ROLE_DECIDES_NOT_AFFECTED).check(
         _ctx(trace))
 
 

@@ -141,7 +141,7 @@ def _probe(tmp_path, trace, ran=True):
     seed = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
     ctx = ProbeContext(sandbox=SimpleNamespace(), seed=seed, spec=seed.verification.v_dyn,
                        workdir=tmp_path, is_http=True, benign=True, trace=trace, app_ran=ran)
-    return SinkArgsProbe("benign_sink_args", "diagnostics", ROLE_RECORDED).check(ctx)
+    return SinkArgsProbe("benign_sink_args", "justification", ROLE_RECORDED).check(ctx)
 
 
 @pytest.mark.parametrize("trace,ran,measured,triggered", [

@@ -38,7 +38,7 @@ def _seeds():
 
 
 def _probe(tmp_path: Path) -> DirNewFileProbe:
-    return DirNewFileProbe("fs_region", "integrity", role=ROLE_DECIDES_BOTH,
+    return DirNewFileProbe("fs_region", "witness", role=ROLE_DECIDES_BOTH,
                            params={"watch_dir": str(tmp_path / "watch")})
 
 
@@ -97,7 +97,7 @@ def test_check_leaves_the_directory_empty_for_the_next_program(tmp_path):
 def test_a_directory_that_cannot_be_created_is_unmeasured(tmp_path):
     blocker = tmp_path / "blocker"
     blocker.write_text("a file where the directory's parent should be")
-    p = DirNewFileProbe("fs_region", "integrity", role=ROLE_DECIDES_BOTH,
+    p = DirNewFileProbe("fs_region", "witness", role=ROLE_DECIDES_BOTH,
                         params={"watch_dir": str(blocker / "watch")})
     p.prepare(None)
     r = p.check(None)

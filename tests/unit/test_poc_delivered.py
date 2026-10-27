@@ -204,10 +204,10 @@ def test_an_unreadable_required_probe_does_not_pass_a_not_affected_mutant():
     probe is unmeasured (never triggered). "No effect" was then read off a probe
     that could not look."""
     alive = [_res("runnable", ROLE_DECIDES_NOT_AFFECTED, True), _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, True)]
-    blind = ProbeResult("fs_region", "integrity", False, ROLE_DECIDES_BOTH, measured=False)
+    blind = ProbeResult("fs_region", "witness", False, ROLE_DECIDES_BOTH, measured=False)
     ok, blocking = _verdict([blind] + alive, reached=False)
     assert not ok and blocking == ["fs_region"]
-    seen_nothing = ProbeResult("fs_region", "integrity", False, ROLE_DECIDES_BOTH, measured=True)
+    seen_nothing = ProbeResult("fs_region", "witness", False, ROLE_DECIDES_BOTH, measured=True)
     assert _verdict([seen_nothing] + alive, reached=False)[0]       # a real "no effect" still passes
 
 

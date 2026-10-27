@@ -104,7 +104,7 @@ def _ctx(tmp_path, *, is_http=True, trace=None, connections=1, app_started=True,
 
 
 def _handled(ctx) -> ProbeResult:
-    return RequestHandledProbe(HANDLED_PROBE, "availability", ROLE_DECIDES_NOT_AFFECTED).check(ctx)
+    return RequestHandledProbe(HANDLED_PROBE, "liveness", ROLE_DECIDES_NOT_AFFECTED).check(ctx)
 
 
 def test_handled_http_clean(tmp_path):
@@ -155,10 +155,10 @@ ERROR_PAGE = ("<!DOCTYPE HTML>\n<html><body>\n<h1>Error response</h1>\n"
 
 def test_the_parent_records_its_whole_output_and_the_answer_is_taken_alike(tmp_path):
     (tmp_path / POC_BENIGN_STDOUT).write_text(ERROR_PAGE)
-    parent = SameAnswerProbe(ANSWER_PROBE, "diagnostics", ROLE_RECORDED).check(_ctx(tmp_path))
+    parent = SameAnswerProbe(ANSWER_PROBE, "liveness", ROLE_RECORDED).check(_ctx(tmp_path))
     assert parent.evidence["output"] == ERROR_PAGE.strip()
     assert parent.evidence["answer"] == "</body></html>"
-    mutant = SameAnswerProbe(ANSWER_PROBE, "diagnostics", ROLE_RECORDED).check(
+    mutant = SameAnswerProbe(ANSWER_PROBE, "liveness", ROLE_RECORDED).check(
         _ctx(tmp_path, expected=parent.evidence["output"], mutant=True))
     assert mutant.measured and mutant.triggered and mutant.evidence["expected"] == "</body></html>"
 
@@ -179,7 +179,7 @@ def test_the_benign_run_says_whether_it_checks_a_mutant(monkeypatch, tmp_path):
 
 
 def _answer(ctx) -> ProbeResult:
-    return SameAnswerProbe(ANSWER_PROBE, "availability", ROLE_RECORDED).check(ctx)
+    return SameAnswerProbe(ANSWER_PROBE, "liveness", ROLE_RECORDED).check(ctx)
 
 
 def test_answer_on_the_parent_is_recorded(tmp_path):
@@ -209,7 +209,7 @@ def test_no_answer_is_unmeasured(tmp_path):
     (False, True, True, True), (True, True, True, False), (True, False, True, False),
     (False, False, False, False)])
 def test_no_effect(tmp_path, effect, ran, measured, passed):
-    r = NoEffectProbe(BASELINE_PROBE, "attribution").check(_ctx(tmp_path, effect=effect, ran=ran))
+    r = NoEffectProbe(BASELINE_PROBE, "control").check(_ctx(tmp_path, effect=effect, ran=ran))
     assert (r.measured, r.triggered) == (measured, passed)
 
 
@@ -338,7 +338,7 @@ def test_capture_names(plain, benign):
 
 def _main(ok=True, expect_reached=True):
     """The exploit run's result."""
-    witness = ProbeResult("fs_region", "integrity", ok if expect_reached else False, "decides_both")
+    witness = ProbeResult("fs_region", "witness", ok if expect_reached else False, "decides_both")
     return VDynResult(ok=ok, location_reached=True, side_effect_observed=witness.triggered,
                       runnable=True, server_exit_code=0, duration_s=0.1, detail="main run",
                       probes=[witness,

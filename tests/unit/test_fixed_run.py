@@ -113,7 +113,7 @@ def test_unavailable_when_the_container_gives_no_reading(tmp_path, monkeypatch):
 
 
 def _reading(fires: bool) -> dict:
-    return ProbeResult(FIXED_PROBE, "attribution", not fires, ROLE_DECIDES_AFFECTED,
+    return ProbeResult(FIXED_PROBE, "control", not fires, ROLE_DECIDES_AFFECTED,
                        evidence={"effect_seen": fires, "app_ran": True}).to_dict()
 
 
@@ -190,7 +190,7 @@ class _Breakdown:
     (False, False, True, "unavailable"),
 ])
 def test_apply_and_state(fires, measured, admitted, state):
-    reading = ProbeResult(FIXED_PROBE, "attribution", not fires, ROLE_DECIDES_AFFECTED,
+    reading = ProbeResult(FIXED_PROBE, "control", not fires, ROLE_DECIDES_AFFECTED,
                           measured=measured, evidence={"fixed_version": "6.0.1"})
     v = _Breakdown()
     assert gate.apply_fixed_reading(v, reading) is admitted
