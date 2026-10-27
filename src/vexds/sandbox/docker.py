@@ -17,9 +17,10 @@ Why this eliminates the run4 bug class *by construction*:
     no process-group kill, no wait_for_port_free.
 
 The whole oracle runs *inside* one container (the app server, the PoC client,
-and the canary check are all on 127.0.0.1 within run_harness.py), so no port is
-published and `--network none` is the default. SSRF-style seeds that need an
-out-of-process witness are the documented exception (see focus on bentoml).
+and the SSRF canary are all on 127.0.0.1 within run_harness.py, `verify/probes/net.py`),
+so no port is published and the container has no network. `isolation_args` is
+the one definition of that isolation; the build-time verify and `vexds replay`
+both use it, and no caller can opt out (#48).
 
 Docker is the only backend: `sandbox.open_sandbox` always builds/uses one of
 these images and runs the oracle in a throwaway container.
@@ -437,12 +438,30 @@ def ensure_app_image(
     return tag
 
 
+def isolation_args(*, memory: str = "2g", tmpfs_size: str = "128m") -> list[str]:
+    """The `docker run` flags every verification container gets, at build time and in
+    `vexds replay` (#48): no network, a memory and a process limit, a private tmpfs
+    `/tmp` (where the canary lands) and HOME in it."""
+    return [
+        "--network", "none",
+        "--memory", memory, "--pids-limit", "512",
+        "--tmpfs", f"/tmp:exec,size={tmpfs_size}",
+        "--env", "HOME=/tmp",
+        "--env", "PYTHONDONTWRITEBYTECODE=1",
+    ]
+
+
+def isolation_limits(engine: str | None) -> dict[str, str]:
+    """The memory and /tmp size for a seed's V_stat engine: CodeQL builds a database
+    over the install closure and needs far more than bandit or semgrep."""
+    return {"memory": "6g", "tmpfs_size": "4g"} if engine == "codeql" else {"memory": "2g", "tmpfs_size": "128m"}
+
+
 def run_verify_container(
     image: str,
     staging_dir: Path,
     *,
     run_timeout_s: int = 120,
-    network: str = "none",
     memory: str = "2g",
     tmpfs_size: str = "128m",
     driver: str = "run_harness.py",
@@ -461,11 +480,7 @@ def run_verify_container(
     container = f"vexds-verify-{staging_dir.name}"
     cmd = [
         "docker", "run", "--rm", "--name", container,
-        "--network", network,
-        "--memory", memory, "--pids-limit", "512",
-        "--tmpfs", f"/tmp:exec,size={tmpfs_size}",
-        "--env", "HOME=/tmp",
-        "--env", "PYTHONDONTWRITEBYTECODE=1",
+        *isolation_args(memory=memory, tmpfs_size=tmpfs_size),
         "-v", f"{staging_dir}:/app", "-w", "/app",
         image, HARNESS_PYTHON, driver,
     ]
