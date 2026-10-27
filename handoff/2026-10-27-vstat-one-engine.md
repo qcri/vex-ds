@@ -1,10 +1,45 @@
 ---
 topic: V_stat with one engine (CodeQL) and one query for every seed
-status: open
+status: blocked   # awaiting human review: no code before Jawed's OK and a decision page
 owner:
 created: 2026-10-27
 branch: claude/vstat-one-engine
+issue: (to be filled when the issue is opened; project 35, Sprint 6)
 ---
+
+## Review gate (read first)
+
+This work is **waiting for human review**. An agent picking it up may:
+- run the unseen-seed check (next step 2) and report the result;
+- edit the wiki pages and this file.
+
+It may not touch `src/`. Code starts only when both of these hold:
+1. Jawed (or the team on the issue) has approved the plan below;
+2. a decision page `wiki/decisions/<date>-vstat-one-engine.md` records it.
+
+Then set `status: in-progress` and claim the file.
+
+### Plan agreed with Jawed (2026-10-27), to be reviewed
+
+- **The query is a deterministic template in the pipeline**, versioned (`vstat-query v1`). No
+  LLM is in the query that decides a label.
+- Per seed the template fills four slots from fields the seed already has:
+  - the sink, from `module` + `fq_call`: any argument, or the object the method is called on;
+  - the seed's own package (a constructor carries the input into the object);
+  - the Xi_cwe sanitizers as barriers (`resources/xi_cwe.yaml`);
+  - the gate keyword (`_GATED_SINKS`).
+- The rest is the same for every seed: the sources (`ThreatModelSource`) and a **step
+  library** (decoders, input through a temp file).
+- **The bank is the template's parts:** the template, the step library and `xi_cwe.yaml`. It is
+  not a store of per-seed queries. Each sample records the template version and the generated
+  query's hash.
+- **An optional per-seed override file** is only for a seed the template cannot express, kept
+  visible and reviewed.
+- **Agents only on misses.** When an affected app gets 0 paths, an agent may propose a new
+  *general* step. A person reviews it, it gets a test, and the template version goes up.
+  Nothing is tuned for one sample.
+- The template was written after looking at the 18 seeds it is scored on, so **198/198 is not
+  independent evidence**. The unseen-seed check comes before any code.
 
 ## Goal
 
