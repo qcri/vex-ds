@@ -9,6 +9,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [2026-09-29-mobilecybench-probes](sources/2026-09-29-mobilecybench-probes.md) - arXiv 2609.23980: executable probes (one property each, trusted state vs seeded baseline, CIAA families); inspiration for the V_dyn probe rework
 - [2026-10-01-safe-alternatives-run](sources/2026-10-01-safe-alternatives-run.md) - safe alternatives from each seed's own fix (RESCUE experiment, then `--safe-alt`): most real fixes have no drop-in function
 
+- [2026-10-26-cisa-vex-status-justifications](sources/2026-10-26-cisa-vex-status-justifications.md) - CISA's VEX Status Justifications (June 2022): the primary definitions of the five NOT AFFECTED justifications, quoted on the 10-11 decision page (#8)
 - [2026-10-25-recipe-generation](sources/2026-10-25-recipe-generation.md) - the sink-recipe generator on Jawed's three hand-written seeds: all generated in his call forms and verified on the first attempt (prompt v5, the #56 review's check)
 - [2026-10-20-sink-recipe-live](sources/2026-10-20-sink-recipe-live.md) - first live `vexds seed recipe` runs (utcp-cli, monai): call forms found, both run-3 passes later shown false
 - [2026-10-05-fixed-version-check](sources/2026-10-05-fixed-version-check.md) - each paper10-direct affected sample re-run on a fixed release: PyYAML and utcp-cli still fire (they do not test their CVE), PyJWT to examine
@@ -23,6 +24,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [mutations](concepts/mutations.md) - how each not_affected sample is made: shared rules (parent must test its CVE, mutant must still work, one label in CISA order), the order of the work, who does what, the per-seed and VCNP-technique tables (design 2026-10-12, not built)
 - [mutation-cnp](concepts/mutation-cnp.md) - CNP: the library stays declared in the manifest but is uninstalled from the image; the app guards its import
 - [mutation-vcnp](concepts/mutation-vcnp.md) - VCNP: the functions the fix changes (the seed's `vulnerable_functions`, else fq_call's def) become dummies in the installed library, names and app unchanged (2026-10-25); V_spec checks the library, then the app. Earlier designs (renamed dummy, fix-diff dummy, patch flow, strip) kept as history
+- [mutation-examples](concepts/mutation-examples.md) - the forms on the two gate seeds (pyyaml, utcp-cli) with each mutant's diff from the 25 Oct run; IMAE not built, with what it would be (a sanitizer for utcp-cli, a rejecting check for pyyaml) and how it differs from VCCA
 - [mutation-vcniep](concepts/mutation-vcniep.md) - VCNIEP: dead guard with the names bound in `else`, or a dead (never called) function; the safe-API swap is retired
 - [mutation-vcca](concepts/mutation-vcca.md) - VCCA: a benign literal from a harvester LLM field `vcca_constant` (a shipped file for path sinks); the vulnerable code must still run
 - [mutation-imae](concepts/mutation-imae.md) - IMAE: a check per CWE pattern, values from a harvester LLM field `imae_allowlist`; 3 of 10 seeds, none for CWE-502/1336
