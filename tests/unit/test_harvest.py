@@ -479,11 +479,16 @@ def test_v2_sink_recipe_is_optional_but_only_kept_verified():
     assert SynthFile(**base).unverified == []                          # builds without a recipe
     with pytest.raises(ValidationError, match="running it confirmed it"):
         SynthFile(**base, sink_recipe="yaml.load(INPUT)")
-    with pytest.raises(ValidationError, match="by: llm, verified: true"):    # decision 20: model-written only
+    with pytest.raises(ValidationError, match="by: llm or human, verified: true"):
         SynthFile(**base, sink_recipe="yaml.load(INPUT)",
-                  provenance={"sink_recipe": {"by": "human", "verified": True}})
-    SynthFile(**base, sink_recipe="yaml.load(INPUT)",
-              provenance={"sink_recipe": {"by": "llm", "verified": True}})
+                  provenance={"sink_recipe": {"by": "human", "verified": False}})
+    with pytest.raises(ValidationError, match="by: llm or human, verified: true"):
+        SynthFile(**base, sink_recipe="yaml.load(INPUT)",
+                  provenance={"sink_recipe": {"by": "auto", "verified": True}})
+    # Written by a model or by a person, as SYNTH reads it (prompt.verified_recipe).
+    for by in ("llm", "human"):
+        SynthFile(**base, sink_recipe="yaml.load(INPUT)",
+                  provenance={"sink_recipe": {"by": by, "verified": True}})
 
 
 def test_v2_refuses_a_seed_that_still_has_poc_yaml(offline):
