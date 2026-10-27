@@ -309,32 +309,77 @@ def _arg_value_is_constant(v: cst.BaseExpression) -> bool:
     """True iff `v` is a literal constant.
 
     Literals accepted: SimpleString (bytes come through as SimpleString with a
-    leading 'b'), Integer, Float, Imaginary, Name 'True'/'False'/'None'.
-    F-strings are conservatively rejected (they may interpolate taint).
+    leading 'b'), Integer, Float, Imaginary, Name 'True'/'False'/'None', a
+    negative number, adjacent strings, and a dict / list / tuple / set whose items
+    are all constants (a harmless value recorded as `{'sample_transforms': b'..'}`,
+    monai). F-strings and unpacking (`*x`, `**x`) are rejected (they may carry taint).
     """
     if isinstance(v, (cst.SimpleString, cst.Integer, cst.Float, cst.Imaginary)):
         return True
     if isinstance(v, cst.Name) and v.value in ("True", "False", "None"):
         return True
+    if isinstance(v, cst.UnaryOperation) and isinstance(v.operator, cst.Minus):
+        return isinstance(v.expression, (cst.Integer, cst.Float, cst.Imaginary))
+    if isinstance(v, cst.ConcatenatedString):
+        return _arg_value_is_constant(v.left) and _arg_value_is_constant(v.right)
+    if isinstance(v, cst.Dict):
+        return all(isinstance(e, cst.DictElement) and _arg_value_is_constant(e.key)
+                   and _arg_value_is_constant(e.value) for e in v.elements)
+    if isinstance(v, (cst.List, cst.Tuple, cst.Set)):
+        return all(isinstance(e, cst.Element) and _arg_value_is_constant(e.value)
+                   for e in v.elements)
     return False
 
 
-def _call_args_all_constant(call: cst.Call, gate_kwarg: str | None = None) -> bool:
+def _carries_taint(value: cst.BaseExpression, tainted: set[str]) -> bool:
+    """The value reads a tainted name anywhere inside it (`body`, `req.data`,
+    `{"message": body}`), `self` / `cls` aside: a parameter, but the object, not
+    the request. Shared by the VCCA mutation and its V_spec check."""
+    return bool((_names_in(value) - {"self", "cls"}) & tainted)
+
+
+def _receiver_constructor_calls(tree: cst.Module, call: cst.Call,
+                                var_to_class: dict[str, str]) -> list[cst.Call]:
+    """For a sink called on a variable (`p.render()`), the constructor calls that
+    built it (`p = Prompter(template_text=body)`): where the request enters, as a
+    fluent call's constructor (VCCA's V_spec checks their arguments too)."""
+    f = call.func
+    if not (isinstance(f, cst.Attribute) and isinstance(f.value, cst.Name)
+            and f.value.value in var_to_class):
+        return []
+    var, cls = f.value.value, var_to_class[f.value.value]
+    found: list[cst.Call] = []
+
+    class _A(cst.CSTVisitor):
+        def visit_Assign(self, node: cst.Assign) -> None:
+            if (len(node.targets) == 1 and isinstance(node.targets[0].target, cst.Name)
+                    and node.targets[0].target.value == var and isinstance(node.value, cst.Call)
+                    and isinstance(node.value.func, cst.Name) and node.value.func.value == cls):
+                found.append(node.value)
+
+    tree.visit(_A())
+    return found
+
+
+def _call_args_all_constant(call: cst.Call, gate_kwarg: str | None = None,
+                            tainted: set[str] | None = None) -> bool:
     """True iff the location call takes only constant-literal adversary inputs.
 
-    Checks the sink call's own POSITIONAL args (keyword args on the sink call are
-    treated as config, not taint, matching the original behaviour), AND -- when
-    the sink is a fluent instance call `Head(...).method()` -- the CONSTRUCTOR's
-    positional AND keyword arg values, because that is where the adversary input
-    actually enters for such sinks. For a keyword-gated sink, the declared
-    `gate_kwarg` value (e.g. `picklefile=`) also carries taint and must be
-    constant.
+    Checks the sink call's own POSITIONAL args, AND its keyword args whose value
+    carries taint (`tool_args={"message": body}`, `stream=req.data`; other keyword
+    args are config: `Loader=yaml.Loader`, `timeout=30`), AND -- when the sink is
+    a fluent instance call `Head(...).method()` -- the CONSTRUCTOR's positional
+    AND keyword arg values, because that is where the adversary input actually
+    enters for such sinks. For a keyword-gated sink, the declared `gate_kwarg`
+    value (e.g. `picklefile=`) also carries taint and must be constant.
     """
     for arg in call.args:
         if arg.keyword is not None:
-            if gate_kwarg and isinstance(arg.keyword, cst.Name) and arg.keyword.value == gate_kwarg:
-                if not _arg_value_is_constant(arg.value):
-                    return False
+            gated = (gate_kwarg and isinstance(arg.keyword, cst.Name)
+                     and arg.keyword.value == gate_kwarg)
+            if (gated or _carries_taint(arg.value, tainted or set())) \
+                    and not _arg_value_is_constant(arg.value):
+                return False
             continue  # other keyword args on the sink call are config, not taint
         if not _arg_value_is_constant(arg.value):
             return False
@@ -736,7 +781,13 @@ def v_spec(
                 detail=f"expected `{target}` present with constant arg; found 0 calls",
             )
         gate = _GATED_SINKS.get(target)
-        constant_only = [c for c in location_calls if _call_args_all_constant(c, gate)]
+        tainted = _tainted_names(tree)
+        _, var_to_class = _receiver_maps(tree)
+        constant_only = [c for c in location_calls
+                         if _call_args_all_constant(c, gate, tainted)
+                         and all(_arg_value_is_constant(a.value)
+                                 for k in _receiver_constructor_calls(tree, c, var_to_class)
+                                 for a in k.args)]
         ok = len(constant_only) == found
         detail = (
             f"expected every `{target}` call to take only constant args"
@@ -775,13 +826,16 @@ def v_spec(
         return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
 
     if justification == VexJustification.component_not_present:
-        # Three conjuncts. The manifest one is the actual CISA claim; the two
-        # structural ones are what keeps the program runnable and honest about it,
-        # so a CNP mutant is never admitted merely because it crashed on import.
+        # Three conjuncts. The manifest must STILL declare the library: the sample
+        # is "declared but not deployed" (uninstall_from_image; its absence from
+        # the image is V_dyn's `component_absent`), and a manifest without it
+        # would make the sample test nothing (wiki/concepts/mutation-cnp.md). The
+        # two structural ones keep the program runnable and honest about it, so a
+        # CNP mutant is never admitted merely because it crashed on import.
         problems: list[str] = []
         if manifest is not None and library:
-            if manifest_mentions(manifest, library):
-                problems.append(f"manifest still declares `{library}`")
+            if not manifest_mentions(manifest, library):
+                problems.append(f"manifest no longer declares `{library}`")
         elif manifest is None:
             problems.append("no manifest supplied to check")
         guarded_names = _guarded_import_names(tree, location_module or "") \
@@ -801,8 +855,8 @@ def v_spec(
                 )
         ok = not problems
         detail = (
-            f"expected `{library or target}` absent from the manifest with a guarded "
-            f"import and no unguarded call; "
+            f"expected `{library or target}` still declared in the manifest, with a "
+            f"guarded import and no unguarded call; "
             + ("all conjuncts satisfied" if ok else "; ".join(problems))
         )
         return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
@@ -814,3 +868,68 @@ def v_spec(
         location_calls_found=found,
         detail=f"justification {justification.value if justification else '?'} has no specialized V_spec; defaulting to call-absent check",
     )
+
+
+# ---------------------------------------------------------------------------
+# A staged real app with many files (#63 point 5): its sink call need not be in
+# app.py (titiler-multidim's is in titiler/xarray/reader.py; its app.py starts it).
+# ---------------------------------------------------------------------------
+
+#: The harness's own files in a sandbox's workdir, next to the staged app (at its
+#: root only: a file of the same name deeper down is the app's).
+_HARNESS_FILES = frozenset({"run_harness.py"})
+
+#: Folders of a real app that do not run when it serves (#71 review): a call there
+#: (a test fixture, an example) is not the app's, and they only add scanning time.
+_NOT_RUNTIME_DIRS = frozenset({"tests", "test", "testing", "docs", "doc", "examples", "example",
+                               "benchmarks", ".tox", ".nox", ".venv", "venv", "build", "dist"})
+
+
+def _not_runtime(rel: Path) -> bool:
+    name = rel.name
+    return (any(part in _NOT_RUNTIME_DIRS for part in rel.parts[:-1])
+            or name == "conftest.py" or name.startswith("test_") or name.endswith("_test.py"))
+
+
+def staged_app_files(workdir: Path) -> dict[str, str]:
+    """The .py files of a staged real app in `workdir` (path -> source): every one
+    but the harness's own (the PoC scripts and build inputs, as the program store
+    leaves them out, `run_harness.py` and the `_vexds_*` runner files) and the
+    app's tests, docs and examples."""
+    from vexds.store.progstore import _NOT_CODE
+    workdir = Path(workdir)
+    out: dict[str, str] = {}
+    for p in sorted(workdir.rglob("*.py")):
+        rel = p.relative_to(workdir)
+        if rel.as_posix() in _HARNESS_FILES or _not_runtime(rel) or any(
+                part in _NOT_CODE or part.startswith("_vexds") for part in rel.parts):
+            continue
+        try:
+            out[rel.as_posix()] = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+    return out
+
+
+def v_spec_files(files: dict[str, str], spec: VSpecSpec, **kwargs) -> VSpecResult:
+    """`v_spec` over every file of a staged app (an affected parent): the call must
+    be in at least one, and the detail names each file that holds it. A file that
+    does not parse is named, not fatal."""
+    found: dict[str, int] = {}
+    unparsed: list[str] = []
+    ok = False
+    for rel, source in files.items():
+        try:
+            compile(source, rel, "exec", dont_inherit=True)
+        except (SyntaxError, ValueError):   # one unparsable file must not hide the others
+            unparsed.append(rel)
+            continue
+        r = v_spec(source, spec, **kwargs)
+        ok = ok or r.ok
+        if r.location_calls_found:
+            found[rel] = r.location_calls_found
+    n = sum(found.values())
+    where = ", ".join(f"{rel} ({c})" for rel, c in sorted(found.items())) or "none"
+    detail = (f"{n} call(s) of `{spec.affected_must_contain_call_to}` in {len(files)} app file(s): {where}"
+              + (f"; not parsed: {', '.join(unparsed)}" if unparsed else ""))
+    return VSpecResult(ok=ok, location_calls_found=n, detail=detail)

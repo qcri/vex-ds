@@ -37,6 +37,7 @@ from vexds.build.mutate import (
     apply_mutation_transitive,
 )
 import libcst as cst
+import pytest
 
 
 HERE = Path(__file__).resolve().parent
@@ -267,10 +268,13 @@ APP_P = (
 )
 
 
-def _vcnp_spec(seed):
+def _vcniep_spec(seed):
+    """The seed's VCNIEP mutation (the dead guard): these tests check the
+    wrapper-rewrite plumbing, which every app-side form shares. VCNP's form,
+    `dummy_function`, rewrites the library and is built for direct seeds only."""
     return next(
         m for m in seed.mutations
-        if m.target_justification == VexJustification.vulnerable_code_not_present
+        if m.target_justification == VexJustification.vulnerable_code_not_in_execute_path
     )
 
 
@@ -319,39 +323,52 @@ def test_resolve_wrapper_file_finds_wrapper_after_sink_removed(tmp_path):
     assert "yaml.load(" not in content and "yaml.safe_load" in content
 
 
-def test_apply_mutation_transitive_rewrites_wrapper_leaves_app_identical(retired_forms_built):
+def test_apply_mutation_transitive_rewrites_wrapper_leaves_app_identical():
     seed = load_seed(PYYAML_TRANSITIVE)
-    spec = _vcnp_spec(seed)
+    spec = _vcniep_spec(seed)
     mut = apply_mutation_transitive(seed, spec, APP_P, WRAPPER_M, "config_ingest/__init__.py")
     # app.py is byte-identical; the mutation lands in the wrapper.
     assert mut.new_source == APP_P
     assert mut.wrapper_rel_path == "config_ingest/__init__.py"
-    assert "yaml.safe_load" in mut.wrapper_new_source
-    assert "yaml.load(" not in mut.wrapper_new_source
+    assert "if False:" in mut.wrapper_new_source
+    assert 'raise NotImplementedError("feature disabled")' in mut.wrapper_new_source
 
 
-def test_transitive_vcnp_vspec_checks_wrapper_not_app(retired_forms_built):
-    """The wrapper-aware V_spec: the postcondition (`yaml.load` absent) holds on
-    the MUTATED wrapper with reach_via cleared, whereas checking app.py with
-    reach_via would WRONGLY reject it (app.py keeps the preserved wrapper call).
+def test_transitive_vspec_checks_wrapper_not_app():
+    """The wrapper-aware V_spec: the postcondition (every sink call under a false
+    guard) holds on the MUTATED wrapper with reach_via cleared, whereas checking
+    app.py with reach_via would WRONGLY reject it (app.py keeps the preserved
+    wrapper call, which no guard covers).
     """
     seed = load_seed(PYYAML_TRANSITIVE)
-    spec = _vcnp_spec(seed)
+    spec = _vcniep_spec(seed)
     vspec = seed.verification.v_spec
     mut = apply_mutation_transitive(seed, spec, APP_P, WRAPPER_M, "config_ingest/__init__.py")
 
-    # NEW path: check the mutated wrapper, reach_via cleared -> sink absent -> ok.
+    # NEW path: check the mutated wrapper, reach_via cleared -> guarded -> ok.
     r_wrapper = v_spec(
         mut.wrapper_new_source, vspec, expect_present=False,
-        justification=VexJustification.vulnerable_code_not_present, reach_via=(),
+        justification=VexJustification.vulnerable_code_not_in_execute_path, reach_via=(),
     )
     assert r_wrapper.ok is True, r_wrapper.detail
 
-    # OLD path (the A1 bug): checking app.py + reach_via still "sees" the sink via
-    # the preserved wrapper call, so it would reject a correctly-mutated sample.
+    # OLD path (the A1 bug): checking app.py + reach_via "sees" the sink via the
+    # unguarded wrapper call, so it would reject a correctly-mutated sample.
     r_app = v_spec(
         APP_P, vspec, expect_present=False,
-        justification=VexJustification.vulnerable_code_not_present,
+        justification=VexJustification.vulnerable_code_not_in_execute_path,
         reach_via=tuple(seed.cve.location.reach_via),
     )
     assert r_app.ok is False
+
+
+def test_transitive_vcnp_dummy_function_is_refused():
+    """VCNP's current form is built for direct seeds only: a transitive seed's
+    VCNP mutation is refused with the reason, not built on the wrapper (#57
+    review, nit)."""
+    seed = load_seed(PYYAML_TRANSITIVE)
+    spec = next(m for m in seed.mutations
+                if m.target_justification == VexJustification.vulnerable_code_not_present)
+    spec = spec.model_copy(update={"form": "dummy_function"})
+    with pytest.raises(NotImplementedError, match="direct seeds only"):
+        apply_mutation_transitive(seed, spec, APP_P, WRAPPER_M, "config_ingest/__init__.py")

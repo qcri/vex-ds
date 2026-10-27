@@ -15,6 +15,14 @@ Vulnerable library (installed and pinned; do NOT install it):
   terminal-controller==0.1.7
 Sink -- the real library call that must execute:
   terminal_controller.execute_command   (in module `terminal_controller`)
+HOW TO CALL THE SINK (written by a model from the installed library and checked by running it; INPUT is the attacker input):
+  import asyncio
+  import terminal_controller
+
+  # execute_command is async and runs its argument through a shell; INPUT is the
+  # command line as a str. It returns the output as text (a refused or failed
+  # command is reported in that text, not raised).
+  result = asyncio.run(terminal_controller.execute_command(INPUT))
 Safe forms to avoid:
   functions: shlex.quote
 

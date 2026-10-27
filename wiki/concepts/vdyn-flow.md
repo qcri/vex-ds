@@ -229,7 +229,9 @@ three runs of the same PoC (exploit, benign, fixed). The benign run's probes are
 with classes (`probes/rerun.py`): `benign_no_effect` (was `benign_baseline`, still recorded),
 `benign_handled` (no unhandled error on the harmless input, from the runner's new
 `unhandled_errors` trace key; `attribution` for a parent, `liveness` for a mutant, so a crash
-rejects either), `benign_answer` (recorded). Roles per direction in `registry.BENIGN_ROLES`.
+rejects either), `benign_answer` (recorded), and since 2026-10-14 `benign_sink_args` (recorded: the
+arguments the sink received, for the VCCA constant and the IMAE allowlist; the runner's profile hook
+is armed only after the library's package has imported). Roles per direction in `registry.BENIGN_ROLES`.
 `fixed_no_effect` is listed for the fixed-version check (#34), not wired yet. Decision 22 of
 [[2026-09-30-synth-targets]].
 
@@ -258,7 +260,9 @@ On the not_affected direction the probe also fails when the benign answer shows 
 `object()` sentinel (`rerun.SENTINEL_ERRORS`: `'object' object`, `type 'object'`) and the parent's
 answer does not. The dead-guard mutation binds the guarded names to such a sentinel; an app that
 catches the resulting TypeError and answers with its message raised nothing the runner sees, so
-the unhandled-error check alone passed it.
+the unhandled-error check alone passed it. **Removed 2026-10-21:** the dead guard and CNP now raise
+a deliberate error, and `feature_off_handled` decides their harmless run by where each unhandled error
+was raised (the runner records `unhandled_origins`); see [[2026-10-21-feature-off-expected-error]].
 
 **Update 2026-10-01, branch `claude/synth-targets`: the app is audited too.** A seventh probe,
 `app_audit` (`probes/generic.py::AppAuditProbe`, family diagnostics), is `supporting` for every

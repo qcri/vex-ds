@@ -63,12 +63,15 @@ verification:
     # Matched: Prompt(body).text() resolves via the Head(...).attr rule.
     affected_must_contain_call_to: "Prompt.text"
 mutations:
-  - id: vcnp_remove_prompt_text
-    target_justification: vulnerable_code_not_present
-    description: "Rewrite every Prompt(...).text() render to use a jinja2.sandbox.SandboxedEnvironment (or drop the render). Postcondition: no Prompt.text render of attacker text remains in the AST."
+  # No VCNP (Jawed, 2026-10-25): the flaw is jinja2's environment setting, which the
+  # fix swaps at import; no function holds it, and removing it is the fix, `fixed`
+  # (decisions/2026-10-11-justification-definitions, 2026-10-25-vcnp-vulnerable-functions).
   - id: vcniep_dead_guard
     target_justification: vulnerable_code_not_in_execute_path
-    description: "Wrap every statement containing the Prompt(...).text() render in `if False:`."
+    description: "Wrap every statement containing Prompt.text in `if False:`, its `else:` raising `NotImplementedError(\"feature disabled\")`; a site in a compound statement's header guards the whole statement."
   - id: vccnbca_constant_arg
     target_justification: vulnerable_code_cannot_be_controlled_by_adversary
-    description: "Replace the template argument passed to Prompt(...) with the string literal 'const'. Postcondition: every location call takes only constant arguments."
+    description: "Replace the attacker-controlled arguments of Prompt.text (and of the constructor of the object it is called on) with constants: the values the parent's harmless request delivered; a file-path sink gets that file, shipped with the app."
+  - id: cnp_uninstall_from_image
+    target_justification: component_not_present
+    description: "Uninstall banks from the mutant's image; the manifest still declares it. The app guards every import of the package and every statement using it, and the absent path raises the feature-off error."

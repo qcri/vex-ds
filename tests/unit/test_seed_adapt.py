@@ -54,18 +54,21 @@ def test_the_example_loads_as_its_paper_seed():
     # the descriptions and the retired swap differ in `mutations` (below).
     assert differ == {"cve.location.safe_alternatives", "cve.location.symbol",
                       "verification.v_stat.bandit_rule", "mutations"}
-    valid = load_profiles().valid("unsafe_parser")       # the legacy VCNP entry is the retired swap
-    built = [(m["id"], m["target_justification"]) for m in legacy["mutations"]
-             if m["target_justification"] in valid]
-    assert [(m["id"], m["target_justification"]) for m in v2["mutations"]] == built
-    assert [m["id"] for m in v2["mutations"]] == ["vcniep_dead_guard", "vccnbca_constant_arg"]
+    # v2 takes one mutation per justification whose form the profile builds. The
+    # legacy seed agrees where it names a form still built (dead guard, constant
+    # arg); its VCNP entry is the retired `drop_picklefile`, and it predates CNP.
+    valid = load_profiles().valid("unsafe_parser")
+    assert [m["target_justification"] for m in v2["mutations"]] == valid
+    shared = {m["id"] for m in legacy["mutations"]} & {m["id"] for m in v2["mutations"]}
+    assert shared == {"vcniep_dead_guard", "vccnbca_constant_arg"}
 
 
 def test_mutations_follow_the_justifications_and_skip(seed_dir):
     d, edit = seed_dir
     edit("mutation", lambda m: m.update(
         skip={"vulnerable_code_not_in_execute_path": "the app has no branch to guard"}))
-    assert [m.id for m in load_seed(d).mutations] == ["vccnbca_constant_arg"]
+    assert [m.id for m in load_seed(d).mutations] == [
+        "vcnp_dummy_function", "vccnbca_constant_arg", "cnp_uninstall_from_image"]
     edit("mutation", lambda m: m.update(skip={}, justifications=[]))
     assert load_seed(d).mutations == []
 
@@ -103,7 +106,7 @@ def _transitive(s):
 
 
 def _cli(s):
-    s["app"]["launch"] = {"transport": "stdin"}
+    s["app"]["launch"] = {"entrypoint": "python app.py", "transport": "stdin"}
 
 
 @pytest.mark.parametrize("name, change, why", [
@@ -113,7 +116,6 @@ def _cli(s):
                                 v.update(unverified=["v_dyn.library_reach_function"])),
      "unverified: verification.v_dyn.library_reach_function"),
     ("synth", _transitive, "phase 2"),
-    ("synth", _cli, "transport 'stdin'"),
     ("seed", lambda s: s["library"].update(system_deps=["lilypond"]), "system_deps"),
 ])
 def test_what_phase_1_cannot_build_is_refused_with_the_reason(seed_dir, name, change, why):
@@ -122,6 +124,22 @@ def test_what_phase_1_cannot_build_is_refused_with_the_reason(seed_dir, name, ch
     with pytest.raises(AdaptError, match="ply-cve-2025-56005: not built from v2") as e:
         load_seed(d)
     assert why in str(e.value)
+
+
+def test_a_cli_seed_loads_with_no_port(seed_dir):
+    """#58 follow-up: the port is optional, so a stdin/argv/file/env seed adapts."""
+    d, edit = seed_dir
+    edit("synth", _cli)
+    s = load_seed(d)
+    assert s.synth.poc.transport == "stdin" and s.synth.expected_port is None
+
+
+def test_an_http_seed_still_needs_its_port():
+    from pydantic import ValidationError
+    from vexds.spec.models import SynthSpec
+    with pytest.raises(ValidationError, match="expected_port is required for an HTTP app"):
+        SynthSpec(expected_entrypoint="python app.py", poc={"transport": "http"})
+    assert SynthSpec(expected_entrypoint="python app.py", poc={"transport": "argv"}).expected_port is None
 
 
 def test_a_legacy_yaml_still_loads_as_before():

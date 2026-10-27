@@ -12,8 +12,9 @@ from vexds.sandbox import Sandbox
 
 from vexds.verify.dyn import VDynResult, v_dyn_baselined
 from vexds.verify.probes import ProbeResult
-from vexds.verify.spec import VSpecResult, _purl_project, resolve_wrapper_file, v_spec
-from vexds.verify.stat import VStatResult, _sandbox_site_packages, v_stat
+from vexds.verify.spec import (VSpecResult, _purl_project, resolve_wrapper_file, staged_app_files,
+                                v_spec, v_spec_files)
+from vexds.verify.stat import VStatResult, _sandbox_site_packages, rule_label, v_stat
 
 
 # --------------------------------------------------------------------------
@@ -58,6 +59,29 @@ class VerdictBreakdown:
         return self.v_spec.ok and v_stat_ok and self.v_dyn.ok
 
 
+#: The not_affected forms that rewrite the app (not the library): VCNIEP, VCCA, IMAE.
+_APP_REWRITE_FORMS = frozenset({
+    VexJustification.vulnerable_code_not_in_execute_path,
+    VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
+    VexJustification.inline_mitigations_already_exist,
+})
+
+
+def _v_stat_on(src_path, app_files: dict[str, str] | None, spec, **kwargs):
+    """`v_stat` on app.py, or on a clean copy of a staged app's files (so the PoC
+    and the harness's own files cannot make it alert)."""
+    if not app_files:
+        return v_stat(src_path, spec, **kwargs)
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory(prefix="vexds-vstat-app-") as tmp:
+        for rel, text in app_files.items():
+            dst = Path(tmp) / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(text, encoding="utf-8")
+        return v_stat(Path(tmp), spec, **kwargs)
+
+
 def _verify_docker(
     sandbox: Sandbox,
     seed: Seed,
@@ -67,6 +91,7 @@ def _verify_docker(
     justification: VexJustification | None,
     baseline: bool = False,
     parent_output: str | None = None,
+    vcnp: dict | None = None,
 ) -> VerdictBreakdown:
     """Docker backend: stage the candidate and run the *whole* oracle inside a
     throwaway per-CVE container via run_harness.py (the exact driver replay.py
@@ -93,10 +118,12 @@ def _verify_docker(
         justification=None if expect_affected else justification,
         baseline=baseline,
         parent_output=parent_output,
+        vcnp=vcnp,
     )
     (wd / "harness.json").write_text(json.dumps(harness, indent=2))
 
-    rule = seed.verification.v_stat.bandit_rule
+    rule = rule_label(seed.verification.v_stat.engine, seed.verification.v_stat.bandit_rule,
+                      seed.cve.location.fq_call)
     # The CodeQL V_stat engine builds a taint DB over the whole install closure
     # (transitive seeds), which needs far more scratch space, memory and wall-clock
     # than the fast presence engines (bandit/semgrep). Widen the container envelope
@@ -109,8 +136,7 @@ def _verify_docker(
         run_timeout_s=(seed.verification.v_dyn.timeout_seconds
                        + (600 if is_codeql else 60)
                        + (seed.verification.v_dyn.timeout_seconds + 30 if baseline else 0)),
-        memory="6g" if is_codeql else "2g",
-        tmpfs_size="4g" if is_codeql else "128m",
+        **dockersandbox.isolation_limits(seed.verification.v_stat.engine),
     )
 
     if "docker_error" in v or v.get("parse_error"):
@@ -197,6 +223,7 @@ def verify(
     justification: VexJustification | None = None,
     baseline: bool = False,
     parent_output: str | None = None,
+    vcnp: dict | None = None,
 ) -> VerdictBreakdown:
     """Run V_spec, V_stat, V_dyn and return the conjunction.
 
@@ -210,6 +237,11 @@ def verify(
     when the proposed label is not_affected; it is ignored when
     `expect_affected=True`.
 
+    `vcnp` is a VCNP mutant's record (`verify.vcnp.VCNP_KEYS`: the dummies in the
+    installed library). V_spec then checks the library first, then the app
+    (`verify.vcnp.check_installed`), and V_dyn's runner finds the feature-off
+    raises in the library functions it names.
+
     On the docker backend the three oracles run *inside* a per-CVE container
     (see `_verify_docker`); on the default host backend they run in-process /
     as host subprocesses, exactly as before.
@@ -218,7 +250,7 @@ def verify(
         return _verify_docker(
             sandbox, seed, source,
             expect_affected=expect_affected, justification=justification,
-            baseline=baseline, parent_output=parent_output,
+            baseline=baseline, parent_output=parent_output, vcnp=vcnp,
         )
     src_path = sandbox.workdir / "app.py"
     src_path.write_text(source)
@@ -245,26 +277,60 @@ def verify(
         wrapper = resolve_wrapper_file(seed, sandbox.workdir)
         if wrapper is not None:
             spec_source, spec_reach_via = wrapper[1], ()
-    # The manifest a component_not_present mutant must have dropped L from. It is
-    # staged into the workdir by the caller alongside the mutated wrapper; absent
-    # for every other justification, where v_spec ignores it.
-    manifest_path = sandbox.workdir / "requirements.lock"
-    spec_res = v_spec(
-        spec_source,
-        seed.verification.v_spec,
+    # The manifest a component_not_present mutant must still declare L in (the
+    # transitive lock in the workdir, else the direct seed's requirements.txt);
+    # v_spec ignores it for every other justification.
+    from vexds.store.progstore import build_manifest
+    spec_kwargs = dict(
         expect_present=expect_affected,
         justification=justification if not expect_affected else None,
         reach_via=spec_reach_via,
         cwes=tuple(seed.cve.cwe),
-        manifest=manifest_path.read_text() if manifest_path.is_file() else None,
+        manifest=build_manifest(seed, sandbox.workdir),
         library=_purl_project(seed.library.purl),
         location_module=location.module,
     )
-    stat_res = v_stat(
-        src_path,
+    # A staged real app that calls the library itself (an `app:` seed, not
+    # transitive) may make the call in any of its files, not only app.py
+    # (titiler-multidim: titiler/xarray/reader.py; #63 point 5). Its affected
+    # parent is checked over every file; a mutant keeps the app.py check, since
+    # the mutations rewrite app.py only.
+    app_files = (staged_app_files(sandbox.workdir)
+                 if seed.app is not None and not is_transitive(seed) and expect_affected else None)
+    if app_files:
+        spec_res = v_spec_files(app_files, seed.verification.v_spec, **spec_kwargs)
+    else:
+        spec_res = v_spec(spec_source, seed.verification.v_spec, **spec_kwargs)
+    if (seed.app is not None and not is_transitive(seed) and not expect_affected
+            and justification in _APP_REWRITE_FORMS):
+        # These forms rewrite app.py only (#71 review): a call left in another of
+        # the app's files is still there and reachable, so the mutant is refused
+        # until mutants of a multi-file app exist.
+        others = {rel: text for rel, text in staged_app_files(sandbox.workdir).items()
+                  if rel != "app.py"}
+        left = (v_spec_files(others, seed.verification.v_spec,
+                             **{**spec_kwargs, "expect_present": True, "justification": None})
+                if others else None)
+        if left is not None and left.location_calls_found:
+            spec_res = VSpecResult(ok=False, location_calls_found=left.location_calls_found,
+                                   detail=f"the mutation rewrote app.py only; {left.detail}")
+    vcnp_check = (vcnp is not None and not expect_affected
+                  and justification == VexJustification.vulnerable_code_not_present)
+    if vcnp_check:
+        # The app is the parent's and still calls fq_call, so the app-side absence
+        # check does not apply; the library check (which also counts the app's
+        # calls) is V_spec.
+        from vexds.verify.vcnp import check_installed
+        site = _sandbox_site_packages(sandbox)
+        lib_ok, lib_detail = (check_installed(vcnp, source, site) if site is not None
+                              else (False, "library: no site-packages in this sandbox"))
+        spec_res = VSpecResult(ok=lib_ok, location_calls_found=spec_res.location_calls_found,
+                               detail=lib_detail)
+    stat_res = _v_stat_on(
+        src_path, app_files,
         seed.verification.v_stat,
-        expect_alert=expect_affected,
-        justification=justification if not expect_affected else None,
+        expect_alert=expect_affected or vcnp_check,
+        justification=justification if not expect_affected and not vcnp_check else None,
         fq_call=seed.cve.location.fq_call,
         source_root=stat_source_root,
         module=seed.cve.location.module,
@@ -272,7 +338,9 @@ def verify(
     )
     dyn_res = v_dyn_baselined(
         sandbox, seed, expect_reached=expect_affected, baseline=baseline,
-        parent_output=parent_output)
+        parent_output=parent_output,
+        justification=justification.value if justification and not expect_affected else None,
+        feature_off_defs=(list(vcnp["dummies"]) if vcnp_check else None))
     return VerdictBreakdown(
         v_spec=spec_res, v_stat=stat_res, v_dyn=dyn_res,
         v_stat_required=(seed.verification.v_stat.mode == "hard"),

@@ -40,6 +40,22 @@ class VulnCategory(str, Enum):
     # Future: crypto_misuse, dos_unbounded, ...
 
 
+class LibraryFunction(BaseModel):
+    """A def in the installed library: its file inside site-packages and its
+    qualname there. Written `{file: ..., function: ...}` or, as proposed on #46,
+    `yaml/constructor.py: FullConstructor.construct_python_object_new`."""
+    file: str
+    function: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_key_form(cls, v):
+        if isinstance(v, dict) and len(v) == 1 and "file" not in v:
+            ((file, function),) = v.items()
+            return {"file": file, "function": function}
+        return v
+
+
 class VulnLocation(BaseModel):
     module: str
     symbol: str
@@ -75,6 +91,11 @@ class VulnLocation(BaseModel):
     # the transitive profile (see verify.VerdictBreakdown.admitted). Method-disjoint
     # from reach_via: V_stat stays CodeQL reachability, V_spec stays libcst+alias.
     transitive: bool = False
+    # The functions the CVE's fix changes or makes unreachable, in the installed
+    # library (written by hand from the fix, #46). VCNP's dummies replace them, so
+    # the bug is gone through every entry point (Jawed, 2026-10-25, option (b) of
+    # #62); empty = fq_call's own def (no upstream fix).
+    vulnerable_functions: list[LibraryFunction] = Field(default_factory=list)
 
     @field_validator("fq_call")
     @classmethod
@@ -153,10 +174,11 @@ class AppSpec(BaseModel):
     # the patched pin ("banks==2.4.5") is exactly the version-bump `fixed`
     # mutation (a distinct cache entry). None => take L straight from the lockfile.
     library_pin: str | None = None
-    # Native, non-pip tools the app needs at runtime (apt/dnf binary names, e.g.
-    # ["iverilog"]). Provisioned into the Docker image via an apt layer and
-    # asserted present; on the host backend they are a preflight check that fails
-    # loudly with the missing tool's name. Empty (the default) adds no layer.
+    # Native, non-pip packages the app needs at runtime: apt package names, a tool
+    # (["iverilog"]) or a library (["libexpat1"]). Provisioned into the Docker image
+    # via an apt layer and asserted present (a command on PATH, else an installed
+    # package), failing the build with the missing name. Empty (the default) adds no
+    # layer.
     system_deps: list[str] = Field(default_factory=list)
 
 
@@ -216,7 +238,9 @@ class SynthSpec(BaseModel):
     # of the seed (build/prompt.py), never from per-seed prose (decision 7). Old
     # seed files that still carry it load; the key is ignored.
     expected_entrypoint: str
-    expected_port: int
+    # The port an HTTP app listens on; a CLI transport (stdin/argv/file/env) binds
+    # none, so it may leave it out (#58 follow-up; older CLI seeds carry an unused one).
+    expected_port: int | None = None
     poc: PocSpec
     # The exact real call form of the sink (constructor keywords, sync vs async,
     # file-mediated input). Read by the APP prompt only when `sink_recipe_provenance`
@@ -226,6 +250,12 @@ class SynthSpec(BaseModel):
     # wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md).
     sink_recipe: str | None = None
     sink_recipe_provenance: RecipeProvenance | None = None
+
+    @model_validator(mode="after")
+    def _http_needs_a_port(self):
+        if self.poc.transport == "http" and self.expected_port is None:
+            raise ValueError("synth.expected_port is required for an HTTP app (poc.transport: http)")
+        return self
 
 
 class VDynSpec(BaseModel):
@@ -337,7 +367,7 @@ class MutationSpec(BaseModel):
     target_justification: VexJustification
     description: str
     # Which form of the justification to apply (resources/mutation_profiles.yaml)
-    # when it has several, e.g. VCNIEP's dead_guard or dead_function. Left out:
+    # when it has several (IMAE's check_before_call or insert_sanitizer). Left out:
     # the first form in use.
     form: str | None = None
 

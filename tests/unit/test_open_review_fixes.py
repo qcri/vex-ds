@@ -4,7 +4,6 @@
 All tests here are PURE PYTHON -- no Docker, no per-CVE venv, no LLM -- so they
 run under the default `make test`. They cover:
 
-  * sink-shape: a no-op VCNP callable-swap fails fast (mutate._apply_remove).
   * B1: the boundary V_stat sink predicate is RECEIVER-ANCHORED (not bare method
         name).           (vstat_boundary.translate_sink / boundary_query)
   * B2: a V_stat subprocess timeout is fail-CLOSED, not fail-crash.
@@ -39,37 +38,6 @@ from vexds.verify.boundary import boundary_query, translate_sink
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
-
-
-# --------------------------------------------------------------------------
-# sink-shape: no-op VCNP callable-swap fails fast
-# --------------------------------------------------------------------------
-
-def test_vcnp_noop_swap_raises():
-    """A safe_alternative that resolves to the SAME call (the `ply` shape) must
-    raise at mutation time, not silently report rewrites while changing nothing."""
-    loc = VulnLocation(
-        module="mymod", symbol="mymod.parse", fq_call="mymod.parse",
-        safe_alternatives=["mymod.parse"],
-    )
-    src = "import mymod\nmymod.parse(user_input)\n"
-    with pytest.raises(ValueError, match="no-op"):
-        from vexds.build.mutate import _apply_remove
-        _apply_remove(src, loc)
-
-
-def test_vcnp_genuine_swap_still_applies():
-    """Control: a DIFFERENT safe alternative rewrites the call and does not raise."""
-    from vexds.build.mutate import _apply_remove
-    loc = VulnLocation(
-        module="mymod", symbol="mymod.parse", fq_call="mymod.parse",
-        safe_alternatives=["mymod.safe_parse"],
-    )
-    src = "import mymod\nmymod.parse(user_input)\n"
-    code, n = _apply_remove(src, loc)
-    assert n == 1
-    assert code != src
-    assert "safe_parse" in code
 
 
 # --------------------------------------------------------------------------

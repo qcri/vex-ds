@@ -315,6 +315,45 @@ def test_stdin_not_affected_mutant_is_admitted():
     assert res.v_dyn.ok, res.v_dyn.detail
 
 
+
+@pytest.mark.slow
+@pytest.mark.parametrize("form", ["dead_guard", "uninstall_from_image", "dummy_function"])
+def test_stdin_feature_off_mutants_are_admitted_by_their_raise(form):
+    """The three feature-off mutations end to end in their own images (decision
+    2026-10-21-feature-off-expected-error): the CLI app exits through the
+    `NotImplementedError("feature disabled")` raise, the attack has no effect,
+    and `feature_off_reached` reads the raise line ran. VCNP reads the installed
+    library from the image, makes `yaml.load` a dummy in place, and V_spec checks
+    the library."""
+    from vexds.build.run import patched_sandbox, uninstalled_sandbox, vcnp_installed
+    from vexds.spec.models import MutationSpec
+    j = {"dead_guard": VexJustification.vulnerable_code_not_in_execute_path,
+         "uninstall_from_image": VexJustification.component_not_present,
+         "dummy_function": VexJustification.vulnerable_code_not_present}[form]
+    seed = load_seed(SEED_STDIN)
+    spec = MutationSpec(id=form, description=form, target_justification=j, form=form)
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.py").write_text(_builder(WATCH_MARKER))
+        installed = vcnp_installed(sb, seed) if form == "dummy_function" else None
+        from vexds.store import progstore
+        mut = apply_mutation(STDIN_APP, spec, seed, installed=installed,
+                             manifest=progstore.build_manifest(seed, sb.workdir))
+        if mut.uninstall:
+            vsb = uninstalled_sandbox(sb, mut.uninstall)
+        elif mut.library_files:
+            vsb = patched_sandbox(sb, seed, mut.library_files, installed["site"])
+        else:
+            vsb = sb
+        res = verify(vsb, seed, mut.new_source, expect_affected=False, justification=j,
+                     vcnp=mut.vcnp)
+    reach = res.v_dyn.probe("feature_off_reached")
+    assert reach is not None and reach.measured and reach.triggered, (reach, res.v_dyn.detail)
+    assert not res.v_dyn.side_effect_observed, res.v_dyn.detail
+    assert res.v_dyn.ok, res.v_dyn.detail
+    assert res.v_spec.ok, res.v_spec.detail
+    if form == "dummy_function":            # in place, no rename (2026-10-22)
+        assert res.v_spec.detail.startswith("library: `load` is a dummy"), res.v_spec.detail
+
 @pytest.mark.slow
 def test_crashing_cli_mutant_is_non_runnable_and_rejected():
     """A CLI app that dies on startup executes no app.py line, so app_started
@@ -362,6 +401,29 @@ def test_benign_baseline_is_clean_for_a_well_behaved_builder():
     base = res.v_dyn.probe("benign_no_effect")
     assert base is not None and base.measured and base.triggered, base
     assert base.evidence["effect_seen"] is False and base.evidence["app_ran"] is True
+    assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
+
+
+@pytest.mark.slow
+def test_the_benign_run_records_the_value_the_sink_received():
+    """D5: in the benign run the runner records what `yaml.load` received (inside
+    the real image, PyYAML at the affected version). That value is what the VCCA
+    constant and the IMAE allowlist are built from."""
+    seed = load_seed(SEED_STDIN)
+    builder = (
+        "import sys\n"
+        f"PAYLOAD = {CANONICAL_POC.format(marker=WATCH_MARKER)!r}\n"
+        "sys.stdout.buffer.write(b'harmless: 1\\n' if '--benign' in sys.argv else PAYLOAD.encode())\n"
+    )
+    with _mk_sandbox(seed) as sb:
+        (sb.workdir / "poc.py").write_text(builder)
+        res = verify(sb, seed, STDIN_APP, expect_affected=True, baseline=True)
+    sink = res.v_dyn.probe("benign_sink_args")
+    assert sink is not None and sink.measured and sink.triggered, sink
+    call = sink.evidence["calls"][0]
+    assert call["qualname"] == "load"
+    stream = call["args"][0]
+    assert stream["name"] == "stream" and "harmless: 1" in stream["repr"] and stream["literal"], call
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
 
 

@@ -125,7 +125,7 @@ def test_harvest_resolve_without_docker_exits_before_any_fetch(monkeypatch, tmp_
 def test_a_failed_image_build_is_not_retried(monkeypatch, tmp_path):
     builds = []
 
-    def build(purl, version):
+    def build(purl, version, extra_reqs=None):
         builds.append(purl)
         raise RuntimeError("pip could not find the version")
 

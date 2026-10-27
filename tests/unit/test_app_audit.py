@@ -156,6 +156,8 @@ def test_the_coverage_trace_and_exit_code_are_the_same_with_and_without_the_hook
     rc_on, trace_on = _run(b, src, audit=True)
     for t in (trace_off, trace_on):
         t.pop("library_files_covered", None)
+        for o in t.get("unhandled_origins", []):    # the two runs sit in different dirs
+            o["file"] = Path(o["file"]).name
     assert (rc_off, trace_off) == (rc_on, trace_on), name
     assert not (a / APP_AUDIT_FILE).exists()           # hook off: nothing written at all
 

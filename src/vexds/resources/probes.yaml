@@ -61,9 +61,15 @@ probes:
       file, and does so on a correctly not_affected mutant too.
     params:
       watch_dir: /tmp/vexds_watch
+    # The directory exists before the script runs. Saying so stops the script
+    # from creating it "to be safe": os.makedirs(..., exist_ok=True) raises the
+    # os.mkdir audit event even on an existing directory, and the PoC audit then
+    # rejects the attempt (#34 rebuilds, 2026-10-20: 36 of 45 attempts).
     effect: >-
       A new file is created inside {watch_dir}/ as a result of the
-      vulnerability being exercised.
+      vulnerability being exercised. That directory already exists (it is
+      created, empty, before your script runs): the script must not create,
+      list, write or delete anything in it.
 
   ssrf_canary_hit:
     family: access_control
@@ -197,6 +203,56 @@ probes:
       or dead function rightly answers differently; decisive for IMAE later.
       measured=false when there is no answer to compare.
 
+  component_absent:
+    family: availability
+    observes: process
+    check: component_absent
+    description: >
+      The CVE'd library cannot be imported in the run's image (find_spec of the
+      seed's import name is None), read in the benign run. Decisive for a
+      component_not_present mutant, whose image uninstalls the library while the
+      manifest keeps declaring it (wiki/concepts/mutation-cnp.md); recorded for
+      every other program, where it is installed. measured=false when the runner
+      did not check.
+
+  benign_sink_args:
+    family: diagnostics
+    observes: process
+    check: sink_args
+    description: >
+      The arguments the library's sink function received while the PoC sent its
+      harmless input: each parameter's repr (capped at 2000 characters) and
+      whether it is a plain literal. Taken on the parent, it is the value the VCCA
+      constant and the IMAE allowlist are built from (D5 of wiki/concepts/mutations.md).
+      The coverage runner's profile hook is switched on only once the library's
+      top package has finished importing, so heavy imports are not slowed.
+      Recorded only. triggered=false when the harmless input never reached the
+      sink; measured=false when the runner captured nothing or the app did not run.
+
+  feature_off_reached:
+    family: attribution
+    observes: process
+    check: feature_off_reached
+    description: >
+      In the PoC run, a feature-off raise line ran: the attack reached the point
+      where a dead guard, a CNP guard or VCNP's renamed dummy turns the feature off with
+      `raise NotImplementedError("feature disabled")` (decision
+      2026-10-21-feature-off-expected-error). The runner finds the raise lines in
+      the app it runs, and VCNP's in the library function harness.json names.
+      measured=false when there is none, i.e. for every program but a dead-guard,
+      CNP or VCNP mutant.
+  feature_off_handled:
+    family: availability
+    observes: process
+    check: feature_off_handled
+    description: >
+      In the benign run, a feature-off raise line ran and every unhandled error was
+      raised at such a line (its traceback's innermost frame): an error from
+      anywhere else fails, whatever its type. The app catching the error and
+      answering it (any status) is fine. HTTP or CLI (a non-zero exit only when all
+      errors come from the raise). For a dead-guard, CNP or VCNP mutant it decides
+      instead of benign_handled, which stays recorded.
+
   # -- fixed run: poc.py, library at the seed's fixed version ----------------
 
   fixed_no_effect:
@@ -231,7 +287,8 @@ witness_supporting: {}
 
 # The probes of the two follow-up runs, in order. Their roles are set by the
 # registry (registry.BENIGN_ROLES per direction, registry.FIXED_ROLES).
-benign_run: [benign_no_effect, benign_handled, benign_answer]
+benign_run: [benign_no_effect, benign_handled, benign_answer, benign_sink_args, component_absent,
+             feature_off_handled]
 fixed_run: [fixed_no_effect]
 
 # Seeds for which a probe that is normally decisive is recorded only, chosen by
@@ -240,10 +297,6 @@ fixed_run: [fixed_no_effect]
 # each reason specific enough that someone can tell when it no longer holds.
 exceptions:
   library_reach:
-    utcp-cli-cve-2026-45369: >-
-      The injected command runs through asyncio.create_subprocess_exec, outside
-      utcp_cli's own code, and the built app never calls the library (#34). Remove
-      once #34 re-keys the sink to CliCommunicationProtocol.call_tool.
     utcp-cli-cve-2026-45369-transitive: >-
       The injected command runs through asyncio.create_subprocess_exec, outside
       utcp_cli's own code, so the library's top module is the wrong place to
