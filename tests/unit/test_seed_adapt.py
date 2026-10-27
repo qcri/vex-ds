@@ -106,7 +106,7 @@ def _transitive(s):
 
 
 def _cli(s):
-    s["app"]["launch"] = {"transport": "stdin"}
+    s["app"]["launch"] = {"entrypoint": "python app.py", "transport": "stdin"}
 
 
 @pytest.mark.parametrize("name, change, why", [
@@ -116,7 +116,6 @@ def _cli(s):
                                 v.update(unverified=["v_dyn.library_reach_function"])),
      "unverified: verification.v_dyn.library_reach_function"),
     ("synth", _transitive, "phase 2"),
-    ("synth", _cli, "transport 'stdin'"),
     ("seed", lambda s: s["library"].update(system_deps=["lilypond"]), "system_deps"),
 ])
 def test_what_phase_1_cannot_build_is_refused_with_the_reason(seed_dir, name, change, why):
@@ -125,6 +124,22 @@ def test_what_phase_1_cannot_build_is_refused_with_the_reason(seed_dir, name, ch
     with pytest.raises(AdaptError, match="ply-cve-2025-56005: not built from v2") as e:
         load_seed(d)
     assert why in str(e.value)
+
+
+def test_a_cli_seed_loads_with_no_port(seed_dir):
+    """#58 follow-up: the port is optional, so a stdin/argv/file/env seed adapts."""
+    d, edit = seed_dir
+    edit("synth", _cli)
+    s = load_seed(d)
+    assert s.synth.poc.transport == "stdin" and s.synth.expected_port is None
+
+
+def test_an_http_seed_still_needs_its_port():
+    from pydantic import ValidationError
+    from vexds.spec.models import SynthSpec
+    with pytest.raises(ValidationError, match="expected_port is required for an HTTP app"):
+        SynthSpec(expected_entrypoint="python app.py", poc={"transport": "http"})
+    assert SynthSpec(expected_entrypoint="python app.py", poc={"transport": "argv"}).expected_port is None
 
 
 def test_a_legacy_yaml_still_loads_as_before():

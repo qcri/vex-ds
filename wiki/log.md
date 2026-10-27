@@ -420,3 +420,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-26] code | one form per justification: the retired and the unbuilt planned forms are removed | claude
 - `drop_component`, `swap_safe_callable` (with `_apply_component_absent`, `drop_from_manifest`, `_apply_remove` and its classes), `dead_function`, `shipped_file`. `decisions/2026-10-05-mutation-profiles` (since 2026-10-26), `decisions/2026-10-18-v2-migration` (step 3 dropped; step 5 carries `vulnerable_functions` and the jinja2 `skip:`), `concepts/mutations` updated.
+
+## [2026-10-26] code | v2 loader follow-ups after #57: v2 directories in vexds build, optional port, V_stat's recorded rule | claude
+- decisions/2026-10-18-v2-migration: three #58 follow-ups done; system_deps (after #67) and declared skip reasons (a decision first) still open.

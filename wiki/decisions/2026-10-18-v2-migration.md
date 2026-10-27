@@ -75,10 +75,17 @@ Decided on her gaps:
 - A v2 seed's single file passed where a seed is expected (`seed.yaml` instead of its directory)
   is refused with that hint, not with the legacy model's missing fields.
 
-Follow-ups after #57 merges (#58 review): the help texts of `vexds build`/`vexds run` (they say
-"a seed .yaml"), the optional port and `system_deps`, `vexds build --seeds <v2 dir>`, and the
-recorded V_stat rule for semgrep/codeql seeds (`verify/gate.py` reads `bandit_rule` whatever the
-engine, so it is recorded as null). With the ply drop: the v2-vs-legacy test moves to monai.
+Follow-ups after #57 merges (#58 review), done 2026-10-26 (`claude/v2-loader-followups-2`):
+`vexds build --seeds`/`--seeds-dir` take v2 seed directories and the help says so (`vexds run` is
+the NAT runner and takes no seed); the port is optional, so a stdin/argv/file/env seed adapts
+(`synth.expected_port` is required only for HTTP); V_stat records the engine's own rule
+(`stat.rule_label`) instead of `bandit_rule`, which was null for semgrep/codeql seeds. All 28 seeds
+in the repo load byte-identically before and after. Still open:
+- `system_deps` for a synthesized seed: an apt layer in the per-CVE image, after #67 (its check
+  helper).
+- A declared skip's reason (`mutation.yaml` `skip:`) in the build's records: the per-mutation
+  records feed the report's counts, so where it goes is a decision first.
+- With the ply drop: the v2-vs-legacy test moves to monai.
 
 ## The paper set
 
