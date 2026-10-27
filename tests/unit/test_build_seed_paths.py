@@ -34,3 +34,15 @@ def test_a_v2_directory_path_is_taken_as_it_is_and_loads(monkeypatch):
     monkeypatch.setattr(run, "SEEDS_DIR", None)
     assert run._seed_path(str(V2)) == V2
     assert load_seed(run._seed_path(str(V2))).seed_id
+
+
+SEED_DIRS = ["datasets/paper10/spec/seeds", "datasets/paper10-direct/spec/seeds",
+             "tests/fixtures/seeds", "tests/fixtures/seeds_v2"]
+
+
+@pytest.mark.parametrize("seed", [(d, s) for d in SEED_DIRS for s in run.discover_seeds(REPO / d)],
+                         ids=lambda ds: ds[1])
+def test_every_committed_seed_loads(seed, monkeypatch):
+    # the port validator (or any later one) must not reject a seed the repo ships
+    monkeypatch.setattr(run, "SEEDS_DIR", REPO / seed[0])
+    load_seed(run._seed_path(seed[1]))
