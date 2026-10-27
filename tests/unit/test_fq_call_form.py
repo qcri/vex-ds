@@ -15,13 +15,13 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from vexds.spec.models import VulnLocation
+from vexds.spec.models import VulnLocation, seed_paths
 from vexds.verify.boundary import translate_sink
 
 REPO = Path(__file__).resolve().parents[2]
 SEED_FILES = sorted(
-    list((REPO / "datasets").glob("paper10*/spec/seeds/*.yaml"))
-    + list((REPO / "tests" / "fixtures" / "seeds").glob("*.yaml")))
+    p for d in [*(REPO / "datasets").glob("paper10*/spec/seeds"), REPO / "tests" / "fixtures" / "seeds"]
+    for p in seed_paths(d))
 
 
 def _chain(module: str, fq_call: str) -> str:
@@ -52,10 +52,11 @@ def test_the_codeql_chain_does_not_repeat_the_head(module, fq_call, expected):
 def test_every_seed_is_two_part_and_its_chain_is_module_then_name(path):
     """The chain is the module, then `fq_call` without the head when the head is
     the module itself (`ply.yacc` + `yacc.yacc` -> `ply.yacc.yacc`, a real path)."""
-    loc = yaml.safe_load(path.read_text())["cve"]["location"]
-    head, name = loc["fq_call"].rsplit(".", 1)
-    rest = name if loc["module"].split(".")[-1] == head else loc["fq_call"]
-    assert _chain(loc["module"], loc["fq_call"]) == f'{loc["module"]}.{rest}'
+    from vexds.spec.models import load_seed
+    loc = load_seed(path).cve.location
+    head, name = loc.fq_call.rsplit(".", 1)
+    rest = name if loc.module.split(".")[-1] == head else loc.fq_call
+    assert _chain(loc.module, loc.fq_call) == f"{loc.module}.{rest}"
 
 
 @pytest.mark.parametrize("bad", ["PyJWKClient", "", ".load", "yaml.", "a..b", "yaml.load()",
@@ -93,7 +94,8 @@ def test_every_seed_says_where_to_look_or_is_excepted(path):
     the reach file and function, or the catalogue excepts it (utcp-cli)."""
     from vexds.spec.models import load_seed
     from vexds.verify.probes import library_reach_missing
-    v = yaml.safe_load(path.read_text())["verification"]["v_dyn"]
+    raw = yaml.safe_load((path / "verification.yaml" if path.is_dir() else path).read_text())
+    v = raw["v_dyn"] if path.is_dir() else raw["verification"]["v_dyn"]
     assert "require_library_reach" not in v, path.name
     assert library_reach_missing(load_seed(path)) == [], path.name
 

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from vexds.spec.models import Seed
+from vexds.spec.models import Seed, load_seed, seed_paths
 from vexds.verify import dyn
 from vexds.verify.probes import (
     ROLE_ATTRIBUTION, ROLE_LIVENESS, ROLE_REQUIRED, PocDeliveredProbe, ProbeResult,
@@ -25,8 +25,7 @@ REPO = Path(__file__).resolve().parents[2]
 SEED_DIRS = [REPO / "datasets" / "paper10-direct" / "spec" / "seeds",
              REPO / "datasets" / "paper10" / "spec" / "seeds",
              REPO / "tests" / "fixtures" / "seeds"]
-SEEDS = [(p.name, Seed.model_validate(yaml.safe_load(p.read_text())))
-         for d in SEED_DIRS for p in sorted(d.glob("*.yaml"))]
+SEEDS = [(p.name, load_seed(p)) for d in SEED_DIRS for p in seed_paths(d)]
 
 SNMP_HEAD = ("Tcp: RtoAlgorithm RtoMin RtoMax MaxConn ActiveOpens PassiveOpens AttemptFails "
              "EstabResets CurrEstab InSegs OutSegs RetransSegs InErrs OutRsts InCsumErrors\n")

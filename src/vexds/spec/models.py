@@ -612,6 +612,13 @@ def load_stored_seed(data: str | bytes | dict) -> Seed:
     return Seed.model_validate(data, context=ctx)
 
 
+def seed_paths(seeds_dir: str | Path) -> list[Path]:
+    """Every seed in `seeds_dir`, in the form `load_seed` takes: a legacy `.yaml`
+    file, or a schema v2 seed directory (its `seed.yaml` inside)."""
+    d = Path(seeds_dir)
+    return sorted([*d.glob("*.yaml"), *(p.parent for p in d.glob("*/seed.yaml"))])
+
+
 def load_seed(path: str | Path) -> Seed:
     """A legacy seed `.yaml`, or a v2 seed directory through the adapter
     (`vexds.spec.adapt`), which refuses what phase 1 cannot build."""

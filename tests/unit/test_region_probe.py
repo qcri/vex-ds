@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from vexds.spec.models import Seed
+from vexds.spec.models import Seed, load_seed, seed_paths
 from vexds.verify.probes import (
     ROLE_REQUIRED,
     ROLE_SUPPORTING,
@@ -33,8 +33,8 @@ SEED_DIRS = [
 
 def _seeds():
     for d in SEED_DIRS:
-        for f in sorted(d.glob("*.yaml")):
-            yield f, Seed.model_validate(yaml.safe_load(f.read_text()))
+        for f in seed_paths(d):
+            yield f, load_seed(f)
 
 
 def _probe(tmp_path: Path) -> DirNewFileProbe:

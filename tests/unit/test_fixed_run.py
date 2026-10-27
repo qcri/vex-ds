@@ -19,7 +19,7 @@ import yaml
 
 from vexds.build import run
 from vexds.sandbox import docker as dockersandbox
-from vexds.spec.models import AppSpec, Seed
+from vexds.spec.models import AppSpec, Seed, load_seed, seed_paths
 from vexds.verify import gate
 from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
@@ -61,8 +61,8 @@ PAPER = {
 
 def test_the_paper10_direct_seeds_carry_their_fixed_version():
     got = {}
-    for p in sorted((REPO / "datasets/paper10-direct/spec/seeds").glob("*.yaml")):
-        s = Seed.model_validate(yaml.safe_load(p.read_text()))
+    for p in seed_paths(REPO / "datasets/paper10-direct/spec/seeds"):
+        s = load_seed(p)
         got[s.seed_id] = s.library.fixed_version
     assert got == PAPER
 
