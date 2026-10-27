@@ -22,7 +22,6 @@ from vexds.verify.probes import (
     ROLE_DECIDES_BOTH,
     ROLE_DECIDES_NOT_AFFECTED,
     APP_AUDIT_FILE,
-    DELIVERY_PROBE,
     POC_TRACE_FILE,
     Probe,
     ProbeContext,
@@ -135,16 +134,16 @@ def _check_all(probes: Iterable[Probe], ctx: ProbeContext) -> list[ProbeResult]:
 
 
 def _app_ran(results: list[ProbeResult]) -> bool:
-    """`VDynResult.runnable`: the PROGRAM ran. Every probe that decides not_affected,
-    except delivery: `poc_delivered` decides not_affected too, because that verdict
-    needs it (`_probe_verdict` reads the role), but it says whether the PoC's input
-    arrived, not whether the app ran. Folded into this field it made a started app with a PoC
-    that delivered nothing read as "did not run": `blame()` threw a good app away
-    (PR #33 review) and the benign baseline, whose payload is legitimately empty,
-    read as "the app did not run". The field is also recorded in sample.json and the
-    database, where it has always meant "the app ran"."""
-    return all(r.triggered for r in results
-               if r.role == ROLE_DECIDES_NOT_AFFECTED and r.name != DELIVERY_PROBE)
+    """`VDynResult.runnable`: the PROGRAM ran, i.e. the `runnable` probe's reading.
+
+    Not derived from the roles. `poc_delivered` and, for a feature-off mutant,
+    `feature_off_reached` decide not_affected too, but they say whether the attack
+    arrived, not whether the app ran: with them, a feature-off mutant whose attack
+    missed the raise read as "did not run" (#77), and a started app with a PoC that
+    delivered nothing made `blame()` throw a good app away (PR #33 review). The field
+    is also recorded in sample.json and the database, where it has always meant "the
+    app ran"."""
+    return all(r.triggered for r in results if r.name == RUNNABLE_PROBE)
 
 
 def _probe_summary(results: list[ProbeResult]) -> str:
