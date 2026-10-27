@@ -4,7 +4,7 @@ status: blocked   # awaiting human review: no code before Jawed's OK and a decis
 owner:
 created: 2026-10-27
 branch: claude/vstat-one-engine
-issue: (to be filled when the issue is opened; project 35, Sprint 6)
+issue: https://github.com/qcri/vex-ds/issues/78 (project 35, Sprint 6, Todo)
 ---
 
 ## Review gate (read first)
