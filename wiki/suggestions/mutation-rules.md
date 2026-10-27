@@ -3,7 +3,7 @@ title: How each mutation is applied, what must hold after it, and where it is tr
 type: suggestion
 status: draft
 sources: [../raw/2026-10-22-team-pages/README.md, ../decisions/2026-10-11-justification-definitions.md, ../decisions/2026-10-05-mutation-profiles.md, ../../src/vexds/resources/mutation_profiles.yaml]
-updated: 2026-10-25
+updated: 2026-10-26
 updated_by: claude
 ---
 
@@ -13,9 +13,8 @@ a team page linked from the README (https://claude.ai/artifact/1Po7HbPaNKyq5XJKN
 change it in place (Edit, then Save) and anyone can comment on an edge case; agreed changes come back here. HTML
 snapshots are in `raw/2026-10-22-team-pages/`. What each justification **means** is already decided
 ([[2026-10-11-justification-definitions]]); this page says **how we apply it**: what we change, what
-must be true afterwards, how it is verified, and the edge cases. "Built" describes PR #57
-(`claude/mutation-transforms`) at `b26be96` (2026-10-25), after Jawed's review of this page on #62 (whose
-code references were checked against `6d9d07a`) and Mohannad's answers on #57.
+must be true afterwards, how it is verified, and the edge cases. "Built" describes main after #57
+merged (`4fdda0f`, 2026-10-26; Jawed's review of this page on #62, Mohannad's answers on #57).
 
 Edge-case status: **handled** (works, tested), **refused** (the mutation is skipped with its reason:
 safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a decision is needed),
@@ -87,9 +86,9 @@ safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a de
 - **We change:** the body of every function in the seed's `vulnerable_functions` (the functions the
   fix changes or makes unreachable) becomes the feature-off raise, in the installed library of the
   mutant's image; names, version, manifest and app unchanged. Without an upstream fix, the def that holds
-  the dangerous line: snorkel's fq_call; for terminal-controller that is `run_command` (it makes the
-  `create_subprocess_shell` call), not its fq_call `execute_command` (Mohannad on #57; its seed to be
-  changed on #57). A flaw in a setting gets no VCNP.
+  the dangerous line: snorkel's fq_call (`BaseLabeler.load`); for terminal-controller `run_command`
+  (it makes the `create_subprocess_shell` call), not its fq_call `execute_command` (Mohannad on #57).
+  Every VCNP seed names its functions. A flaw in a setting gets no VCNP (below).
 - **Must hold after:** no path, from any public entry point of the library, reaches the code the fix
   changes; the library still imports; the rest of the app works.
 - **Verified by:** V_spec on every dummy in the image's site-packages (and the app still calls
@@ -114,11 +113,11 @@ safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a de
 
 | Edge case | Status |
 |---|---|
-| The old rename: `_v2` in the app (rule 9), unrelated `self.<name>` renamed, the library's own callers left unrenamed, a `<name>_v2` already there | handled: nothing is renamed any more |
 | `fq_call` defined by assignment (`full_load = _impl`) | handled: the def it names becomes the dummy |
 | The dummies lie deeper than the call the app makes (pyyaml), so a normal request never reaches them | handled (rule 6) |
-| Fallback on fq_call: the library's own functions that call it break too (pyyaml 5.3.1's `safe_load` and `full_load` call `load`) | bug, left only on seeds without a fix list where fq_call holds the dangerous line (snorkel) |
-| fq_call is a door to the dangerous line, not the line itself (terminal-controller's `execute_command` calls `run_command`) | bug: `run_command` stays installed and importable, the pyyaml case again; fix agreed (list `run_command`, Mohannad on #57) |
+| A dummy also stops the library's own callers of that function | intended: the code is absent for every caller, as in a build without it. Only a dummy on a door the library also uses for safe work (pyyaml's `load`, called by `safe_load`) would be wrong; no seed has one since every VCNP seed names its functions |
+| fq_call is a door to the dangerous line, not the line itself (terminal-controller's `execute_command` calls `run_command`) | handled: the seed lists `run_command` (#57, Mohannad) |
+| The flaw is a setting: the fix changes no function, only a choice made at import (banks 2.4.2 swaps `jinja2.Environment` for `SandboxedEnvironment` in `env.py`; also ai-prompter, giskard-agents) | refused: no function holds the bug, and removing it is the fix (`fixed`, decision 2026-10-11). Decided per seed by diffing the fix function by function: no changed body and no unregistered function means a setting |
 | Replay | handled: the rewritten files carry a sha256, and the record keeps each original file's hash, so replay stops when its image has a different build of the library (`e71eafb`) |
 | Async generator | refused with the reason (`e71eafb`): its dummy would become a coroutine whose raise never runs. No paper seed has one; a sync generator (pyyaml's `construct_python_object`) is fine |
 | C function, `functools.partial` | refused, both with the same cryptic `TypeError` from `inspect.getsourcefile` (message to improve) |
@@ -166,6 +165,7 @@ safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a de
 | `*args` / `**kwargs` carrying taint | refused |
 | A harmless value starting with `/` | handled: a file path only under known filesystem roots (`/tmp`, `/app`, ...), so `/status` stays a string |
 | A configuration argument that is not a literal (`yaml.load(body, yaml.Loader)`) | refused |
+| The vulnerability is switched on by an argument's value (`Loader=yaml.Loader`, ply's `picklefile=`, `shell=True`) rather than by the data | open: VCCA keeps such an argument as configuration (it is not attacker data), so the mutant stays unsafe-by-setting with constant data; what each mutation should do then (and whether "the setting" is the vulnerable code, as for jinja2) is to decide |
 | The constant stops the vulnerable code from running at all | that is VCNIEP, not VCCA (rule 4): refused |
 | The shipped file's name is `vcca_benign_<sha>` beside app.py | open (rule 9): the label is in the file name |
 
@@ -176,8 +176,37 @@ safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a de
   the values of the parent's harmless request.
 - **Must hold after:** the check is on every path to the sink; it rejects the PoC's input and accepts
   the harmless one; the app answers a normal request as the parent does.
-- **Status:** parked (open on #16). For `unsafe_parser` (YAML, pickle, templates): none, because a
-  tag-rejecting validator can be bypassed and the only sound check is the safe loader (VCNIEP).
+- **Status:** open, not built for any paper seed. The allowlist plan (the one value the parent's
+  harmless request sent) makes IMAE the same mutant as VCCA's constant. Whether a sound check exists
+  for each profile is open on #68 ([[mutation-imae]]); hypothesis: none for `unsafe_parser`.
+  The profile says none for it today.
+
+**Why the two profiles differ: sanitize or validate.** `sanitizable_input` (command fragment, path,
+SQL, HTML): the attacker's text is mixed into *another* language and the bug is that it escapes its
+slot. A sanitizer *transforms* it so it stays data (`shlex.quote`, `realpath` + base dir, a
+parameterised query, `html.escape`) and a normal input keeps its meaning. `unsafe_parser` (YAML,
+pickle, templates): the attacker's text *is* a document in the parser's own language, and the danger
+is a legal feature of that language (`!!python/object/new` is valid YAML). No transform keeps every
+normal document and removes every attack: escaping breaks legal documents, and the same tag has other
+spellings (`!<tag:yaml.org,2002:python/...>`, `%TAG`). So a parser has no sanitizer; the textbook fix
+is a safer parser, which changes the vulnerable call (VCNIEP or `fixed`, not IMAE).
+
+What is left for a parser is a **check that rejects**: parse the input with a restricted grammar first
+and refuse it if that fails, then call the vulnerable function as before. That is CISA's IMAE ("the
+adversary may influence the execution of the code ... but some other control blocks malicious
+execution", 3.7.3), provided the check cannot be subverted. Candidates, tested on #68:
+
+| Profile | IMAE form | Seed | The check | Status |
+|---|---|---|---|---|
+| `sanitizable_input` | `insert_sanitizer` (built) | utcp-cli | `tool_args={"message": shlex.quote(body)}`: the text stays one argument of `echo` | sound (the 1.1.2 fix does the same); not declared yet |
+| `sanitizable_input` | `check_before_call` (planned) | terminal-controller | the attacker sends the whole command, so quoting is unsound; only an allowlist of commands | overlaps VCCA with one allowed value |
+| `unsafe_parser` | `check_before_call` (planned) | pyyaml | `yaml.safe_load(body)` must succeed, else reject; then `full_load(body)` as before | to test: SafeLoader should refuse every `python/*` tag however spelled |
+| `unsafe_parser` | `check_before_call` (planned) | monai, snorkel (pickle) | `pickletools.genops`: reject any opcode that imports or calls (`GLOBAL`, `STACK_GLOBAL`, `REDUCE`, `INST`, `OBJ`, `NEWOBJ`, ...) | to test |
+| `unsafe_parser` | `check_before_call` (planned) | banks, ai-prompter (jinja2) | parse the template; allow only plain text and plain variable names (no attribute access, call or filter) | to test |
+
+If a rejecting check holds, the profiles would decide *which kind* of protection applies (a
+sanitizer, or a rejecting check), not only whether IMAE exists. Until #68 answers, IMAE stays
+open and no paper seed declares it.
 
 ## Decisions
 1. ~~VCNP: what the dummy replaces~~: (b), built on #57 (2026-10-25), agreed by Mohannad (with the
@@ -191,11 +220,11 @@ safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a de
 5. ~~Rule 10 (merge gate)~~: agreed by Mohannad, with his caveat that the gate does not check labels.
 
 ## One list of rules
-`concepts/mutations.md` on #57 keeps its own "rules for every mutation", which already disagrees with
+`concepts/mutations.md` keeps its own "rules for every mutation", which already disagrees with
 this page (its rule 2, "must answer without error", contradicts feature-off). When this page moves to
 `decisions/`, `mutations.md` points here instead of keeping a list (Jawed, #62 review).
 
 ## See also
 - [[2026-10-11-justification-definitions]]: what each justification means
-- [[mutations]] and the per-justification pages on `claude/mutation-transforms` (#57)
+- [[mutations]] and the per-justification pages; [[mutation-examples]]: the forms on the two gate seeds, with their diffs
 - [[2026-10-21-feature-off-expected-error]]: the feature-off error (#57)

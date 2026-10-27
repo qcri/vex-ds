@@ -20,7 +20,7 @@ the mutant's image around them is a separate step (sandbox/docker.py
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import libcst as cst
@@ -125,12 +125,14 @@ def dummy_targets(seed_functions: list, fq_def: tuple[str, str, bool], files: di
     """The defs VCNP turns into dummies: the seed's `vulnerable_functions`
     (`{file, function}` each; a class's `__init__` when the name is a class),
     else fq_call's own def `fq_def` (file, qualname, is_class). Each target is
-    marked `door` when it is fq_call's def. ValueError when a seed target is not
-    defined in the installed library."""
+    marked `door` when its raise is in fq_call's def: a class and its `__init__`
+    are the same door (pyjwt's `PyJWKClient`). ValueError when a seed target is
+    not defined in the installed library."""
     from vexds.verify.vcnp import find_def
     fq_file, fq_qual, fq_is_class = fq_def
+    fq = DummyTarget(fq_file, fq_qual, bool(fq_is_class), door=True)
     if not seed_functions:
-        return [DummyTarget(fq_file, fq_qual, bool(fq_is_class), door=True)]
+        return [fq]
     out = []
     for f in seed_functions:
         if f.file not in files:
@@ -139,8 +141,8 @@ def dummy_targets(seed_functions: list, fq_def: tuple[str, str, bool], files: di
         node = find_def(ast.parse(files[f.file]), f.function)
         if node is None:
             raise ValueError(f"vulnerable function {f.function!r} is not defined in {f.file}")
-        out.append(DummyTarget(f.file, f.function, isinstance(node, ast.ClassDef),
-                               door=(f.file, f.function) == (fq_file, fq_qual)))
+        target = DummyTarget(f.file, f.function, isinstance(node, ast.ClassDef))
+        out.append(replace(target, door=(target.file, target.function) == (fq.file, fq.function)))
     return out
 
 
