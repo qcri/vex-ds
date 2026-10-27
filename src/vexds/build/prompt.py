@@ -177,16 +177,16 @@ def _interface(seed: Seed) -> str:
         return f"a CLI program handed the PATH of a file holding the input, via {via}"
     if t == "env":
         return f"a CLI program that reads the attacker input from ${poc.env_var}"
-    return f"transport {t!r} on port {seed.synth.expected_port}"
+    return f"transport {t!r}"
 
 
 def verified_recipe(seed: Seed) -> str | None:
-    """The seed's `sink_recipe` if a model wrote it and running it verified it,
-    else None (decision 20). A hand-written recipe has no provenance and is not
-    used."""
+    """The seed's `sink_recipe` if running it verified it, else None (decision 20).
+    The writer may be a model (`by: llm`) or a person (`by: human`, revised
+    2026-10-22); a recipe with no provenance, or not verified, is not used."""
     recipe = (seed.synth.sink_recipe or "").strip()
     prov = seed.synth.sink_recipe_provenance
-    if recipe and prov is not None and prov.by == "llm" and prov.verified:
+    if recipe and prov is not None and prov.by in ("llm", "human") and prov.verified:
         return recipe
     return None
 

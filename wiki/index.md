@@ -14,15 +14,25 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [2026-09-29-mobilecybench-probes](sources/2026-09-29-mobilecybench-probes.md) - arXiv 2609.23980: executable probes (one property each, trusted state vs seeded baseline, CIAA families); inspiration for the V_dyn probe rework
 - [2026-10-01-safe-alternatives-run](sources/2026-10-01-safe-alternatives-run.md) - safe alternatives from each seed's own fix (RESCUE experiment, then `--safe-alt`): most real fixes have no drop-in function
 
+- [2026-10-26-cisa-vex-status-justifications](sources/2026-10-26-cisa-vex-status-justifications.md) - CISA's VEX Status Justifications (June 2022): the primary definitions of the five NOT AFFECTED justifications, quoted on the 10-11 decision page (#8)
 - [2026-10-25-recipe-generation](sources/2026-10-25-recipe-generation.md) - the sink-recipe generator on Jawed's three hand-written seeds: all generated in his call forms and verified on the first attempt (prompt v5, the #56 review's check)
 - [2026-10-20-sink-recipe-live](sources/2026-10-20-sink-recipe-live.md) - first live `vexds seed recipe` runs (utcp-cli, monai): call forms found, both run-3 passes later shown false
 - [2026-10-05-fixed-version-check](sources/2026-10-05-fixed-version-check.md) - each paper10-direct affected sample re-run on a fixed release: PyYAML and utcp-cli still fire (they do not test their CVE), PyJWT to examine
+- [2026-10-20-34-trial-rebuilds](sources/2026-10-20-34-trial-rebuilds.md) - pyyaml, utcp-cli, monai rebuilt after their #34 sink change: 0/45 at first (the PoC created the watched dir; the app cannot call an unusual sink without a recipe, #54); pyyaml admitted on PoC prompt v4, VCCA admitted, dead guard rejected by the sentinel
+- [2026-10-21-vcnp-target-test](sources/2026-10-21-vcnp-target-test.md) - VCNP dummy on fq_call vs on the fix-diff function (4 seeds run, 9 read): both stop every PoC, fq_call breaks the harmless path; then fq_call renamed + app calling the new name: all 4 admitted. Also: banks parent answers 500 to every request
 - [2026-09-29-paper10-harvest](sources/2026-09-29-paper10-harvest.md) - `vexds seed harvest` on the 10 paper CVEs vs their seeds: facts mostly right, c.api 3/10 exact
 - [2026-09-28-real-app-triage](sources/2026-09-28-real-app-triage.md) - which py-reach real apps fit a no-synthesis build: VEX-Bench set aside (no DoS witness), kubectl's two entry points give two labels
 - [2026-09-28-paper10-direct-rerun](sources/2026-09-28-paper10-direct-rerun.md) - v4 build of the 10 paper CVEs from their direct seeds: 112 samples, clean; pyjwt alias_imports disagreements
 - [2026-09-27-paper10-synth-rerun](sources/2026-09-27-paper10-synth-rerun.md) - first v4 build of the 10 paper seeds with Opus 4.6 synthesis: 84 of 117 samples, causes of the gaps
 
 ## Concepts
+- [mutations](concepts/mutations.md) - how each not_affected sample is made: shared rules (parent must test its CVE, mutant must still work, one label in CISA order), the order of the work, who does what, the per-seed and VCNP-technique tables (design 2026-10-12, not built)
+- [mutation-cnp](concepts/mutation-cnp.md) - CNP: the library stays declared in the manifest but is uninstalled from the image; the app guards its import
+- [mutation-vcnp](concepts/mutation-vcnp.md) - VCNP: the functions the fix changes (the seed's `vulnerable_functions`, else fq_call's def) become dummies in the installed library, names and app unchanged (2026-10-25); V_spec checks the library, then the app. Earlier designs (renamed dummy, fix-diff dummy, patch flow, strip) kept as history
+- [mutation-examples](concepts/mutation-examples.md) - the forms on the two gate seeds (pyyaml, utcp-cli) with each mutant's diff from the 25 Oct run; IMAE not built, with what it would be (a sanitizer for utcp-cli, a rejecting check for pyyaml) and how it differs from VCCA
+- [mutation-vcniep](concepts/mutation-vcniep.md) - VCNIEP: dead guard with the names bound in `else`, or a dead (never called) function; the safe-API swap is retired
+- [mutation-vcca](concepts/mutation-vcca.md) - VCCA: a benign literal from a harvester LLM field `vcca_constant` (a shipped file for path sinks); the vulnerable code must still run
+- [mutation-imae](concepts/mutation-imae.md) - IMAE: a check per CWE pattern, values from a harvester LLM field `imae_allowlist`; 3 of 10 seeds, none for CWE-502/1336
 - [vdyn-flow](concepts/vdyn-flow.md) - how V_dyn and the PoC work today: where the PoC comes from, the Docker hop, v_dyn() step by step, the verdict, the probe registry (§6), every config that shapes it
 
 ## Entities
@@ -42,6 +52,8 @@ _none yet_
 - [2026-09-29-vdyn-rework](decisions/2026-09-29-vdyn-rework.md) - two-call synthesis (app then PoC), the app interface from seed + app analysis, probes as a menu with per-seed expectations, and no patched-library differential
 - [2026-09-30-synth-targets](decisions/2026-09-30-synth-targets.md) - synth targets: PoC sees the whole app dir; no reference payload; prompt from structured seed fields only; declared interface; §C reworded; watched-dir region probe (fs_marker kept as supporting); effect line in probes.yaml; nested per-target provenance; golden prompt snapshots
 
+- [2026-10-25-vcnp-vulnerable-functions](decisions/2026-10-25-vcnp-vulnerable-functions.md) - VCNP's dummies replace the functions the fix changes (`vulnerable_functions`, option (b) of #62), fq_call's def without them; a harmless request need not reach deeper dummies (agreed by Mohannad, #57)
+- [2026-10-21-feature-off-expected-error](decisions/2026-10-21-feature-off-expected-error.md) - feature-off mutations (dead guard, CNP, VCNP) raise `NotImplementedError("feature disabled")`; accepted only when that line ran and every uncaught crash came from it (replaces `_UNSET`, #49)
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version
 - [mutation-rules](suggestions/mutation-rules.md) - how each mutation is applied, what must hold after it, how it is verified, and its edge cases (handled / refused / bug / open), to agree on after the #57 review (draft, 2026-10-22)

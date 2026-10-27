@@ -42,8 +42,9 @@ def _canned(monkeypatch, payload):
     """Replace the model call with a canned response; records the messages."""
     seen = {}
 
-    def fake(messages, model):
+    def fake(messages, model, max_tokens=synth.APP_MAX_TOKENS):
         seen["messages"] = _LAST["messages"] = messages
+        seen["max_tokens"] = max_tokens
         raw = payload if isinstance(payload, str) else json.dumps(payload)
         return raw, "openai", model or "test-model", 11, 7
 
@@ -237,3 +238,47 @@ def test_the_foundry_call_sends_the_setting(monkeypatch):
     sent.clear()
     synth._chat([{"role": "system", "content": "s"}, {"role": "user", "content": "u"}], None)
     assert "temperature" not in sent
+
+
+@pytest.mark.parametrize("raw", [
+    # #63: reasoning with braces of its own before the JSON object
+    'The URL `{u}/x` and a template `{{i}}` are rendered here.\n{"poc_py": "print(1)\\n"}',
+    'Plan: {"step": 1} first.\n```json\n{"poc_py": "print(1)\\n"}\n```',
+    '{"poc_py": "print(1)\\n"} and some prose after it',
+])
+def test_the_answer_is_found_after_braces_in_the_reasoning(raw):
+    assert synth._extract_json_object(raw, key="poc_py") == {"poc_py": "print(1)\n"}
+
+
+def test_a_keyed_example_in_the_reasoning_does_not_win_over_the_answer():
+    """#67 review: the real (multi-file) answer comes after an example in the prose."""
+    raw = ('For example: {"app_py": "stub"}\n'
+           '{"app_py": "REAL", "wrapper_files": {"w.py": "x = 1\\n"}}')
+    assert synth._extract_json_object(raw, key="app_py")["app_py"] == "REAL"
+
+
+def test_a_wrapped_answer_is_an_error_not_its_inner_object():
+    with pytest.raises(ValueError, match="no JSON object with 'poc_py'"):
+        synth._extract_json_object('{"result": {"poc_py": "x", "notes": "y"}}', key="poc_py")
+
+
+def test_an_answer_without_the_key_or_without_json_is_an_error():
+    with pytest.raises(ValueError, match="no JSON object with 'poc_py'"):
+        synth._extract_json_object('{"app_py": "x"}', key="poc_py")
+    with pytest.raises(ValueError, match="could not parse JSON object"):
+        synth._extract_json_object("{not json at all")
+    with pytest.raises(ValueError, match="no JSON object found"):
+        synth._extract_json_object("no braces")
+
+
+def test_the_poc_gets_a_larger_answer_cap(monkeypatch):
+    """#63: real-app PoC answers ran into 8,000 tokens."""
+    seen = _canned(monkeypatch, {"poc_py": "print(1)\n"})
+    synth.synthesize(_seed(DIRECT), synth.TARGET_POC, given={"app.py": "print(0)\n"})
+    assert seen["max_tokens"] == synth.POC_MAX_TOKENS > synth.APP_MAX_TOKENS
+
+
+def test_the_app_keeps_the_app_answer_cap(monkeypatch):
+    seen = _canned(monkeypatch, 'Reasoning {"poc_py": "no"}\n{"app_py": "x = 1\\n"}')
+    r = synthesize(_seed(DIRECT), synth.TARGET_APP)
+    assert seen["max_tokens"] == synth.APP_MAX_TOKENS and r.app_py == "x = 1\n"

@@ -1,36 +1,37 @@
-"""Transformer registry implementing the T_Delta catalogue from paper Table 1.
+"""The mutation forms: one transformer per form, for the five VEX justifications.
 
-Each Transformer is registered against the VEX justification it produces.
-Transformers operate on an arbitrary location declared in the seed's CVE
-record; they do not assume a specific library or CWE.
+Which forms a seed gets comes from its mutation profile
+(`resources/mutation_profiles.yaml`, CWE -> profile -> forms per justification,
+#16); `_TRANSFORMER_FNS` binds each built form's `fn` to the function here.
+Transformers work on the location the seed declares (`cve.location`); they do
+not assume a library or a CWE. Built (wiki/concepts/mutations.md, the rules in
+wiki/suggestions/mutation-rules.md):
 
-The current registry covers three justifications:
-
-  - vulnerable_code_not_present                  -> remove the unsafe call
-  - vulnerable_code_not_in_execute_path          -> gate behind `if False:`
+  - component_not_present          `uninstall_from_image`: the library leaves the
+                                   mutant's image, stays in the manifest; the app
+                                   guards every use of it
+  - vulnerable_code_not_present    `dummy_function`: the functions the CVE's fix
+                                   changes become dummies in the installed library
+  - vulnerable_code_not_in_execute_path
+                                   `dead_guard`: the sink's statement under
+                                   `if False:`, the `else:` raising the
+                                   feature-off error
   - vulnerable_code_cannot_be_controlled_by_adversary
-                                                 -> replace tainted arg with
-                                                    a constant literal
-
-`component_not_present` and `inline_mitigations_already_exist` are not in
-the registry yet:
-  - component_not_present is conceptually trivial (drop the dependency
-    from the manifest) but pragmatically out of scope for a single-
-    dependency synthetic seed.
-  - `inline_mitigations_already_exist` is non-artificial only when the
-    seed's CWE admits a pre-location sanitizer distinct from the safer-location
-    replacement (e.g. SQL injection's parameterized queries, path
-    traversal's canonicalization). For CWEs whose only mitigation is a
-    safer parser, this transformation collapses semantically with
-    `vulnerable_code_not_present`. The curated sanitizer set
-    `Xi_cwe` (resources/xi_cwe.yaml) drives the transformation when a
-    non-artificial instance becomes available.
+                                   `constant_arg`: the attacker-controlled
+                                   arguments take the parent's harmless values
+  - inline_mitigations_already_exist
+                                   `insert_sanitizer` (a sanitizer from
+                                   resources/xi_cwe.yaml) is built, but IMAE is
+                                   open on #68 and no paper seed declares it;
+                                   `unsafe_parser` has none
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Callable
+
+import ast
 
 import libcst as cst
 
@@ -47,11 +48,13 @@ from vexds.verify.spec import (
     _call_matches,
     _fluent_constructor,
     _receiver_maps,
+    _carries_taint,
     _names_in,
     _tainted_names,
     _purl_project,
 )
 from vexds.verify import dotted_expr, manifest_mentions, sanitizers_for
+from vexds.verify.feature_off import RAISE_SOURCE as FEATURE_OFF_RAISE
 
 
 @dataclass
@@ -70,8 +73,22 @@ class MutationResult:
     # Every non-app.py file this mutation rewrote, as {program-relative path:
     # content}. Generalizes the wrapper pair above (which is kept for the existing
     # callers) because `component_not_present` also rewrites the MANIFEST, and a
-    # CNP mutant staged without its manifest would be a no-op claim.
-    file_overrides: dict[str, str] = field(default_factory=dict)
+    # CNP mutant staged without its manifest would be a no-op claim. A VCCA
+    # mutant's shipped benign file (D6) is bytes.
+    file_overrides: dict[str, str | bytes] = field(default_factory=dict)
+    # VCCA: the constants put in place of the attacker's input, each with the
+    # argument it replaced and where the value came from (the parent's benign
+    # run, `benign_sink_args`), so the mutant can be rebuilt and audited.
+    benign_values: list[dict] = field(default_factory=list)
+    # CNP (`uninstall_from_image`): the distribution the mutant's image uninstalls,
+    # and the import name V_dyn checks is absent there. None for every other form.
+    uninstall: str | None = None
+    component_import: str | None = None
+    # VCNP (`dummy_function`): the library files the mutant's image replaces (path
+    # inside site-packages -> source) and the record V_spec and V_dyn read
+    # (`verify.vcnp.VCNP_KEYS`). Empty / None for every other form.
+    library_files: dict[str, str] = field(default_factory=dict)
+    vcnp: dict | None = None
 
 
 # --------------------------------------------------------------------------
@@ -167,229 +184,181 @@ def _gate_kwarg_for(location: VulnLocation) -> str | None:
     return _GATED_SINKS.get(location.fq_call)
 
 
-def _call_has_kwarg(call: cst.Call, name: str) -> bool:
-    return any(
-        isinstance(a.keyword, cst.Name) and a.keyword.value == name
-        for a in call.args
-    )
-
-
-# --------------------------------------------------------------------------
-# Transformer 1: vulnerable_code_not_present
-# --------------------------------------------------------------------------
-
-
-class _RemoveLocationCall(cst.CSTTransformer):
-    """Rewrite every call to the location into the configured safe alternative.
-
-    Postcondition for vulnerable_code_not_present: zero calls to the location
-    remain in the AST. Requires the seed to declare at least one entry in
-    `location.safe_alternatives`; without it the transformation has no
-    target to rewrite to, and we refuse to apply (see `_apply_remove`).
-    """
-
-    def __init__(self, location: VulnLocation,
-                 alias_to_module: dict[str, str] | None = None,
-                 var_to_class: dict[str, str] | None = None) -> None:
-        super().__init__()
-        assert location.safe_alternatives, (
-            "_RemoveLocationCall constructed without a safe_alternative; "
-            "this is a precondition violation and indicates a missing check "
-            "in the caller (use _apply_remove which guards this)."
-        )
-        self.location = location
-        self.alias_to_module = alias_to_module or {}
-        self.var_to_class = var_to_class or {}
-        self.rewrites = 0
-        # Module prefix of the swapped-in callable, when it needs one. `_apply_remove`
-        # emits the import for it; without that the mutant raises NameError, the
-        # app's `except Exception` swallows it, and the sample is admitted as
-        # runnable=True / side_effect=False -- a not_affected sample that passed
-        # only because it crashed (21 of 113 samples in rq1_llm_synth_v3).
-        self.needs_module_import: str | None = None
-
-    def _safe_call(self, original: cst.Call) -> cst.Call:
-        target = self.location.safe_alternatives[0]
-        parts = target.split(".")
-        if isinstance(original.func, cst.Attribute) and len(parts) == 1:
-            # Method sink (`yaml.load`, `LabelModel().load`, `v.load`) with a
-            # bare-name safe alternative: KEEP the receiver, swap only the method
-            # name -> `LabelModel().load_from_json(...)`, not `load_from_json(...)`
-            # (which would drop the instance/module receiver and break the call).
-            new_func: cst.BaseExpression = original.func.with_changes(attr=cst.Name(parts[0]))
-        else:
-            new_func = cst.Name(parts[0])
-            for p in parts[1:]:
-                new_func = cst.Attribute(value=new_func, attr=cst.Name(p))
-            if len(parts) > 1:
-                # The MODULE PREFIX, not the first segment: `json.load` needs
-                # `import json`, but `jinja2.sandbox.SandboxedEnvironment` needs
-                # `import jinja2.sandbox` -- `import jinja2` does not bind the
-                # `sandbox` submodule. A single-segment alternative carries no
-                # module prefix, so there is nothing we could import for it.
-                self.needs_module_import = ".".join(parts[:-1])
-        kept_args = [
-            arg
-            for arg in original.args
-            if not (arg.keyword and isinstance(arg.keyword, cst.Name) and arg.keyword.value == "Loader")
-        ]
-        return original.with_changes(func=new_func, args=kept_args)
-
-    def leave_Call(self, original_node: cst.Call, updated_node: cst.Call) -> cst.BaseExpression:
-        if not _matches_location(updated_node.func, self.location, self.alias_to_module, self.var_to_class):
-            return updated_node
-        self.rewrites += 1
-        return self._safe_call(updated_node)
-
-
-class _NeutralizeShellCall(cst.CSTTransformer):
-    """Turn every `shell=True` subprocess call at the location into a safe
-    argv-form call: flip `shell=True` -> `shell=False` and wrap the command
-    (first positional arg) in `shlex.split(...)`.
-
-    Postcondition for vulnerable_code_not_present on a shell sink: no
-    `shell=True` subprocess call to the location remains -- the callable is
-    preserved (it is benign in argv form), the shell is removed, and the
-    command is tokenised so no shell metacharacters are ever interpreted.
-    Only call sites that actually carry `shell=True` are rewritten; an
-    argv-list subprocess call has nothing to neutralize.
-    """
-
-    def __init__(self, location: VulnLocation,
-                 alias_to_module: dict[str, str] | None = None,
-                 var_to_class: dict[str, str] | None = None) -> None:
-        super().__init__()
-        self.location = location
-        self.alias_to_module = alias_to_module or {}
-        self.var_to_class = var_to_class or {}
-        self.rewrites = 0
-
-    def leave_Call(self, original_node: cst.Call, updated_node: cst.Call) -> cst.BaseExpression:
-        if not _matches_location(updated_node.func, self.location, self.alias_to_module, self.var_to_class):
-            return updated_node
-        if not _call_has_shell_true(updated_node):
-            return updated_node
-        new_args: list[cst.Arg] = []
-        wrapped_command = False
-        for arg in updated_node.args:
-            if _is_shell_true_kwarg(arg):
-                new_args.append(arg.with_changes(value=cst.Name("False")))
-            elif arg.keyword is None and not wrapped_command:
-                # First positional = the command string; tokenise it so the
-                # argv form is safe (shlex.split(cmd)).
-                wrapped = cst.Call(
-                    func=cst.Attribute(value=cst.Name("shlex"), attr=cst.Name("split")),
-                    args=[cst.Arg(value=arg.value)],
-                )
-                new_args.append(arg.with_changes(value=wrapped))
-                wrapped_command = True
-            else:
-                new_args.append(arg)
-        self.rewrites += 1
-        return updated_node.with_changes(args=new_args)
-
-
-class _DropGateKwargCall(cst.CSTTransformer):
-    """Remove the dangerous gate keyword from every matched location call.
-
-    Postcondition for vulnerable_code_not_present on a keyword-gated sink: no
-    location call still carries the gate keyword. The callable is preserved (it
-    is benign without the keyword -- `yacc.yacc()` builds tables from a grammar);
-    only the `picklefile=`-style keyword that triggers the unsafe branch is
-    stripped. Mirrors `_NeutralizeShellCall` (which flips shell=True) for the
-    presence-of-keyword danger shape.
-    """
-
-    def __init__(self, location: VulnLocation, gate_kwarg: str,
-                 alias_to_module: dict[str, str] | None = None,
-                 var_to_class: dict[str, str] | None = None) -> None:
-        super().__init__()
-        self.location = location
-        self.gate_kwarg = gate_kwarg
-        self.alias_to_module = alias_to_module or {}
-        self.var_to_class = var_to_class or {}
-        self.rewrites = 0
-
-    def leave_Call(self, original_node: cst.Call, updated_node: cst.Call) -> cst.BaseExpression:
-        if not _matches_location(updated_node.func, self.location, self.alias_to_module, self.var_to_class):
-            return updated_node
-        if not _call_has_kwarg(updated_node, self.gate_kwarg):
-            return updated_node
-        new_args = [
-            a for a in updated_node.args
-            if not (isinstance(a.keyword, cst.Name) and a.keyword.value == self.gate_kwarg)
-        ]
-        # Drop a now-dangling trailing comma on the last surviving arg.
-        if new_args:
-            new_args[-1] = new_args[-1].with_changes(comma=cst.MaybeSentinel.DEFAULT)
-        self.rewrites += 1
-        return updated_node.with_changes(args=new_args)
-
-
-def _apply_remove(source: str, location: VulnLocation) -> tuple[str, int]:
-    # Shell-aware branch: for a subprocess shell sink the danger is the
-    # `shell=True` keyword, not the callable. Neutralize it in place
-    # (shell=False + shlex.split(cmd)) rather than swapping the callable.
-    if _is_shell_location(location):
-        tree = cst.parse_module(source)
-        alias_map, var_map = _receiver_maps(tree)
-        t = _NeutralizeShellCall(location, alias_map, var_map)
-        new_tree = tree.visit(t)
-        # Ensure `shlex` is bound for the wrapped command. Uses the shared helper
-        # rather than a substring test, which would be fooled by the words
-        # "import shlex" in a comment and would miss `import shlex as sh`.
-        if t.rewrites:
-            new_tree = _ensure_module_import(new_tree, "shlex")
-        return new_tree.code, t.rewrites
-    # Keyword-gated branch: the danger is a specific keyword (e.g. picklefile=);
-    # drop it in place rather than swapping the callable (which the safe-alt path
-    # would leave byte-identical, since the safe alternative IS the same call).
-    gate = _gate_kwarg_for(location)
-    if gate:
-        tree = cst.parse_module(source)
-        alias_map, var_map = _receiver_maps(tree)
-        t = _DropGateKwargCall(location, gate, alias_map, var_map)
-        new_tree = tree.visit(t)
-        return new_tree.code, t.rewrites
-    # Fail fast if the seed didn't declare a safe alternative; otherwise the
-    # transformer would silently leave vulnerable calls in place while
-    # reporting success.
-    if not location.safe_alternatives:
-        raise ValueError(
-            "vulnerable_code_not_present requires `location.safe_alternatives` "
-            "to be non-empty in the seed YAML (the transformer rewrites every "
-            "vulnerability-location call into the first declared safe alternative)."
-        )
-    tree = cst.parse_module(source)
-    alias_map, var_map = _receiver_maps(tree)
-    t = _RemoveLocationCall(location, alias_map, var_map)
-    new_tree = tree.visit(t)
-    # Fail-fast on a no-op callable-swap: if we rewrote call sites yet the source
-    # is byte-identical, the declared safe alternative resolves to the SAME call
-    # (the `ply` sink shape, where the "safe" callable IS the sink). That leaves
-    # the vulnerable call in place while reporting rewrites=1, and is only caught
-    # much later by V_spec. Surface it here with a shape-specific message.
-    if t.rewrites and new_tree.code == source:
-        raise ValueError(
-            f"vcnp callable-swap is a no-op for {location.fq_call}: the declared "
-            f"safe alternative resolves to the same call; this sink is "
-            f"argument-gated and needs a shell/keyword-gated shape, not "
-            f"safe_alternatives."
-        )
-    # Emit the import for the swapped-in callable. Deliberately AFTER the no-op
-    # guard above: adding an import makes the source differ from the original, so
-    # doing it first would mask a byte-identical rewrite.
-    if t.rewrites and t.needs_module_import:
-        new_tree = _ensure_module_import(new_tree, t.needs_module_import)
-    return new_tree.code, t.rewrites
-
-
 # --------------------------------------------------------------------------
 # Transformer 2: vulnerable_code_not_in_execute_path
 # --------------------------------------------------------------------------
 
 
-class _GuardLocationWithFalse(cst.CSTTransformer):
+def _reads_names(node: cst.CSTNode, names: set[str]) -> set[str]:
+    """Which of `names` the node reads; `x.Prompt` is not a read of Prompt."""
+    found: set[str] = set()
+
+    class _V(cst.CSTVisitor):
+        def visit_Attribute(self, n: cst.Attribute) -> bool:
+            n.value.visit(self)
+            return False
+
+        def visit_Name(self, n: cst.Name) -> None:
+            if n.value in names:
+                found.add(n.value)
+
+    node.visit(_V())
+    return found
+
+
+def _params_defaults(params: cst.Parameters) -> list[cst.BaseExpression]:
+    return [p.default for p in (*params.posonly_params, *params.params, *params.kwonly_params)
+            if p.default is not None]
+
+
+def _header_parts(node: cst.CSTNode) -> list[cst.CSTNode]:
+    """The parts of a compound statement that run when the statement is reached,
+    outside its body: an `if`/`elif` or `while` test, a `for` iterable, the `with`
+    items, the `except` types, a `match` subject, and a `def`/`class`'s
+    decorators, default values and bases (evaluated when it is defined). A sink
+    or a use there is guarded by wrapping the whole statement (#57 review, point 6);
+    statements in a body are guarded one by one, as before. Empty for anything
+    else."""
+    if isinstance(node, cst.If):
+        parts: list[cst.CSTNode] = []
+        cur: object = node
+        while isinstance(cur, cst.If):          # the elif chain is one statement
+            parts.append(cur.test)
+            cur = cur.orelse
+        return parts
+    if isinstance(node, cst.While):
+        return [node.test]
+    if isinstance(node, cst.For):
+        return [node.iter]
+    if isinstance(node, cst.With):
+        return [i.item for i in node.items]
+    if isinstance(node, (cst.Try, cst.TryStar)):
+        return [h.type for h in node.handlers if h.type is not None]
+    if isinstance(node, cst.Match):
+        return [node.subject]
+    if isinstance(node, cst.FunctionDef):
+        return [d.decorator for d in node.decorators] + _params_defaults(node.params)
+    if isinstance(node, cst.ClassDef):
+        return ([d.decorator for d in node.decorators]
+                + [a.value for a in (*node.bases, *node.keywords)])
+    return []
+
+
+class _EnclosingStatementGuard(cst.CSTTransformer):
+    """The statement-level guard shared by the dead guard and CNP: a one-line
+    statement holding a site is wrapped (`leave_SimpleStatementLine`, in each
+    subclass), and so is a compound statement whose header holds one
+    (`_header_parts`). Subclasses say what a site is (`_is_site`) and how to wrap
+    (`_wrap`); `guards` counts the wrapped statements, `module_level` those outside
+    any function, which run at startup."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.guards = 0
+        self.module_level = 0
+        self._depth = 0                 # enclosing functions
+        self._elifs: set[int] = set()
+
+    def _is_site(self, node: cst.CSTNode) -> bool:
+        raise NotImplementedError
+
+    def _wrap(self, stmt: cst.BaseStatement) -> cst.BaseStatement:
+        raise NotImplementedError
+
+    def _guard_compound(self, original: cst.CSTNode, updated: cst.BaseStatement) -> cst.BaseStatement:
+        if not any(self._is_site(p) for p in _header_parts(original)):
+            return updated
+        self.guards += 1
+        if self._depth == 0:
+            self.module_level += 1
+        return self._wrap(updated)
+
+    def visit_If(self, node: cst.If) -> bool:
+        if isinstance(node.orelse, cst.If):
+            self._elifs.add(id(node.orelse))
+        return True
+
+    def leave_If(self, original_node, updated_node):
+        if id(original_node) in self._elifs:     # an elif: guarded with its whole `if`
+            return updated_node
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_While(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_For(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_With(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_Try(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_TryStar(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_Match(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def leave_ClassDef(self, original_node, updated_node):
+        return self._guard_compound(original_node, updated_node)
+
+    def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
+        self._depth += 1
+        return True
+
+    def leave_FunctionDef(self, original_node, updated_node):
+        self._depth -= 1                # its decorators and defaults run in the enclosing scope
+        return self._guard_compound(original_node, updated_node)
+
+
+class _Unguarded(cst.CSTVisitor):
+    """Counts the sites (`is_site(node)`, a Call or a Name) that are not inside the
+    body of a guard (`is_guard(if_node)`): the check that no site was left out,
+    run on the mutant (#57 review, point 6). `skip(node)` prunes a subtree (CNP's
+    own import guards); attribute names (`x.Prompt`) are not sites."""
+
+    def __init__(self, is_site: Callable[[cst.CSTNode], bool], is_guard: Callable[[cst.If], bool],
+                 skip: Callable[[cst.CSTNode], bool] = lambda n: False) -> None:
+        super().__init__()
+        self.is_site, self.is_guard, self.skip = is_site, is_guard, skip
+        self.depth = 0
+        self.sites = 0
+        self.unguarded = 0
+        self._in_test = 0
+
+    def on_visit(self, node: cst.CSTNode) -> bool:
+        if self.skip(node):
+            return False
+        if isinstance(node, (cst.Call, cst.Name)) and not self._in_test and self.is_site(node):
+            self.sites += 1
+            if self.depth == 0:
+                self.unguarded += 1
+        return super().on_visit(node)
+
+    def visit_Attribute(self, node: cst.Attribute) -> bool:
+        node.value.visit(self)
+        return False
+
+    def visit_If_test(self, node: cst.If) -> None:
+        if self.is_guard(node):
+            self._in_test += 1
+
+    def leave_If_test(self, node: cst.If) -> None:
+        if self.is_guard(node):
+            self._in_test -= 1
+
+    def visit_If_body(self, node: cst.If) -> None:
+        if self.is_guard(node):
+            self.depth += 1
+
+    def leave_If_body(self, node: cst.If) -> None:
+        if self.is_guard(node):
+            self.depth -= 1
+
+
+class _GuardLocationWithFalse(_EnclosingStatementGuard):
     """Wrap every statement containing a location call inside `if False:`.
 
     Postcondition for vulnerable_code_not_in_execute_path: every call to the
@@ -399,6 +368,15 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
     We operate at the statement level: a SimpleStatementLine that contains
     the location call gets wrapped in `if False: <stmt>`. This is sufficient
     for synthetic apps where the location is invoked at a top-level statement.
+
+    The feature is turned off on purpose: the `else:` raises the feature-off
+    error (`verify/feature_off.py`, `raise NotImplementedError("feature
+    disabled")`), so nothing after the guard runs on the result that was never
+    computed, and the verifier accepts the error only where it was raised
+    (wiki/decisions/2026-10-21-feature-off-expected-error.md). It replaced the
+    `_UNSET = object()` placeholder, whose misuse the app failed on by accident.
+    A call outside any function runs at startup, where the raise would stop the
+    app: those are counted in `module_level` and the mutation is refused.
     """
 
     def __init__(self, location: VulnLocation,
@@ -408,7 +386,17 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
         self.location = location
         self.alias_to_module = alias_to_module or {}
         self.var_to_class = var_to_class or {}
-        self.guards_inserted = 0
+
+    @property
+    def guards_inserted(self) -> int:
+        return self.guards
+
+    def _is_site(self, node: cst.CSTNode) -> bool:
+        return self._contains_location(node)
+
+    def _wrap(self, stmt: cst.BaseStatement) -> cst.BaseStatement:
+        return cst.If(test=cst.Name("False"), body=cst.IndentedBlock(body=[stmt]),
+                      orelse=_feature_off_else())
 
     def _contains_location(self, node: cst.CSTNode) -> bool:
         # Walk the subtree looking for a Call whose func matches the location.
@@ -434,13 +422,15 @@ class _GuardLocationWithFalse(cst.CSTTransformer):
     ) -> cst.BaseStatement:
         if not self._contains_location(updated_node):
             return updated_node
-        self.guards_inserted += 1
-        # Wrap the statement in `if False:` block.
-        guarded = cst.If(
-            test=cst.Name("False"),
-            body=cst.IndentedBlock(body=[updated_node]),
-        )
-        return guarded
+        self.guards += 1
+        if self._depth == 0:
+            self.module_level += 1
+        return self._wrap(updated_node)
+
+
+def _feature_off_else() -> cst.Else:
+    """`else: raise NotImplementedError("feature disabled")` (verify/feature_off.py)."""
+    return cst.Else(body=cst.IndentedBlock(body=[cst.parse_statement(FEATURE_OFF_RAISE)]))
 
 
 def _apply_dead_guard(source: str, location: VulnLocation) -> tuple[str, int]:
@@ -448,6 +438,20 @@ def _apply_dead_guard(source: str, location: VulnLocation) -> tuple[str, int]:
     alias_map, var_map = _receiver_maps(tree)
     t = _GuardLocationWithFalse(location, alias_map, var_map)
     new_tree = tree.visit(t)
+    if t.module_level:
+        raise ValueError(
+            f"vulnerable_code_not_in_execute_path inapplicable: {t.module_level} "
+            f"`{location.fq_call}` call(s) at module level run at startup, where the "
+            f"feature-off raise would stop the app")
+    alias_map, var_map = _receiver_maps(new_tree)
+    left = _Unguarded(
+        lambda n: isinstance(n, cst.Call) and _matches_location(n.func, location, alias_map, var_map),
+        lambda n: isinstance(n.test, cst.Name) and n.test.value == "False")
+    new_tree.visit(left)
+    if left.unguarded:
+        raise ValueError(
+            f"vulnerable_code_not_in_execute_path inapplicable: {left.unguarded} of "
+            f"{left.sites} `{location.fq_call}` call(s) could not be guarded")
     return new_tree.code, t.guards_inserted
 
 
@@ -467,6 +471,27 @@ _CONSTANT_BYTES = cst.SimpleString('b""')
 _CONSTANT_SHELL_COMMAND = cst.SimpleString('"echo ok"')
 
 
+def _pos(args: list[cst.Arg], arg: cst.Arg) -> int:
+    """The position of `arg` among `args`, by identity (libcst nodes compare by
+    value, so `f(x, x)` would give both the same index)."""
+    return next(i for i, a in enumerate(args) if a is arg)
+
+
+#: The first directories of an absolute filesystem path. A harmless value under
+#: one of them is a file the sink reads (D6); another value that starts with "/"
+#: (`/status`, a URL path) is just a string (#57 review, nit).
+_FS_ROOTS = frozenset({"tmp", "var", "home", "app", "root", "usr", "etc", "opt", "srv",
+                       "mnt", "dev", "proc", "run", "data", "workspace", "src"})
+
+
+def _looks_like_file_path(value: object) -> bool:
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    if not isinstance(value, str) or not value.startswith("/"):
+        return False
+    return value[1:].split("/", 1)[0] in _FS_ROOTS
+
+
 class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
     """Replace every positional argument of every location call with a constant.
 
@@ -483,7 +508,9 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
     def __init__(self, location: VulnLocation,
                  alias_to_module: dict[str, str] | None = None,
                  var_to_class: dict[str, str] | None = None,
-                 tainted_names: set[str] | None = None) -> None:
+                 tainted_names: set[str] | None = None,
+                 sink_calls: list[dict] | None = None,
+                 sink_files: dict[str, bytes] | None = None) -> None:
         super().__init__()
         self.location = location
         self.alias_to_module = alias_to_module or {}
@@ -491,40 +518,116 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         self.tainted_names = tainted_names or set()
         self.replacements = 0
         self._shell = _is_shell_location(location)
+        # The parent's benign-run record (D5). None = the caller gave none (the
+        # old fixed constant, kept for direct callers); a list = take each value
+        # from it, or refuse.
+        self.sink_calls = sink_calls
+        self.benign_values: list[dict] = []
+        # D6: captured file bytes by their capture name, and the files this
+        # mutant ships beside app.py (name -> bytes).
+        self.sink_files = sink_files or {}
+        self.shipped: dict[str, bytes] = {}
+        # Variables a location call is made on, with their class (`p` -> `Prompter`
+        # for `p.render()` after `p = Prompter(...)`): `leave_Assign` replaces that
+        # constructor's arguments. Set by `_apply_constant_arg`.
+        self.receiver_vars: dict[str, str] = {}
+
+    def _value(self, quals: set[str], position: int | None, keyword: str | None,
+               default: cst.BaseExpression) -> cst.BaseExpression:
+        """The constant for one argument: the value the parent's benign run gave
+        that parameter (by position, or by keyword name), as a literal."""
+        if self.sink_calls is None:
+            return default
+        call = next((c for c in self.sink_calls if c.get("qualname") in quals), None)
+        args = (call or {}).get("args") or []
+        rec = (next((a for a in args if a.get("name") == keyword), None) if keyword
+               else (args[position] if position is not None and position < len(args) else None))
+        which = f"keyword `{keyword}`" if keyword else f"argument {position}"
+        if rec is None:
+            raise NotImplementedError(
+                f"vulnerable_code_cannot_be_controlled_by_adversary: the parent's benign run "
+                f"recorded no value for {which} of {'/'.join(sorted(quals))}")
+        try:
+            value = ast.literal_eval(rec["repr"]) if rec.get("literal") else None
+        except (ValueError, SyntaxError):
+            value = None
+        if not rec.get("literal") or value is None and rec["repr"] != "None":
+            raise NotImplementedError(
+                f"vulnerable_code_cannot_be_controlled_by_adversary: the benign value of "
+                f"{which} is not a plain literal ({rec['repr'][:60]})")
+        captured = rec.get("file") or {}
+        if captured.get("saved_as") in self.sink_files:
+            # D6: the sink took a file path. The mutant ships the file the parent's
+            # benign run passed, beside app.py, and the constant is its name (the
+            # app runs in its own directory). The request's bytes may still be
+            # written to a temp file; the sink never reads them.
+            shipped = f"vcca_benign_{captured['sha256'][:12]}{captured.get('ext', '')}"
+            self.shipped[shipped] = self.sink_files[captured["saved_as"]]
+            self.benign_values.append({
+                "argument": keyword or position, "value": repr(shipped), "call": call["qualname"],
+                "source": "parent benign run", "file_sha256": captured["sha256"],
+                "file_size": captured.get("size")})
+            return cst.SimpleString(repr(shipped))
+        if captured.get("too_big") or _looks_like_file_path(value):
+            raise NotImplementedError(
+                "vulnerable_code_cannot_be_controlled_by_adversary: the sink takes a file path "
+                "and the parent's benign run left no file to ship with the mutant (D6)")
+        self.benign_values.append({"argument": keyword or position, "value": rec["repr"],
+                                   "call": call["qualname"], "source": "parent benign run"})
+        return cst.parse_expression(rec["repr"])
 
     def leave_Call(self, original_node: cst.Call, updated_node: cst.Call) -> cst.BaseExpression:
         if not _matches_location(updated_node.func, self.location, self.alias_to_module, self.var_to_class):
             return updated_node
         constant = _CONSTANT_SHELL_COMMAND if self._shell else _CONSTANT_BYTES
         gate = _gate_kwarg_for(self.location)
+        head, _, name = self.location.fq_call.rpartition(".")
+        sink_quals = {name, f"{head}.{name}", f"{name}.__init__"}
+        ctor_quals = {f"{head}.__init__"}
+        positional = [a for a in updated_node.args if a.keyword is None]
 
         def _is_taint_shaped_kwarg_value(value: cst.BaseExpression) -> bool:
-            # A bare variable that carries data derived from the wrapper's
-            # untrusted input (`content_template=user_input`). Gated on the
-            # precomputed taint set so a benign non-literal kwarg -- a config var
-            # like ply's `outputdir=tables_dir` (a tempfile.mkdtemp() path) or an
-            # attribute like `Loader=yaml.Loader` -- is NEVER nulled.
-            return isinstance(value, cst.Name) and value.value in self.tainted_names
+            # A value that reads data derived from the wrapper's untrusted input,
+            # anywhere inside it: `content_template=user_input`, `stream=req.data`,
+            # `tool_args={"message": body}` (utcp-cli). Gated on the precomputed
+            # taint set (V_spec's own rule, `_carries_taint`) so a benign
+            # non-literal kwarg -- a config var like ply's `outputdir=tables_dir`
+            # (a tempfile.mkdtemp() path) or an attribute like
+            # `Loader=yaml.Loader` -- is NEVER nulled.
+            return _carries_taint(value, self.tainted_names)
         new_args: list[cst.Arg] = []
         for arg in updated_node.args:
+            if arg.star:
+                # `*args` / `**kwargs` maps to no single recorded parameter; spliced
+                # in, a value gives `yaml.load(*'a: 1')` (#57 review, nit).
+                if _carries_taint(arg.value, self.tainted_names):
+                    raise NotImplementedError(
+                        "vulnerable_code_cannot_be_controlled_by_adversary: the request reaches "
+                        f"{self.location.fq_call} through `{arg.star}`, which maps to no single "
+                        "recorded parameter")
+                new_args.append(arg)
+                continue
             if arg.keyword is None:
                 # Positional: replace with constant.
-                new_args.append(arg.with_changes(value=constant))
+                new_args.append(arg.with_changes(value=self._value(
+                    sink_quals, _pos(positional, arg), None, constant)))
             elif gate and isinstance(arg.keyword, cst.Name) and arg.keyword.value == gate:
                 # Keyword-gated sink: the adversary input rides the gate keyword
                 # (`picklefile=<x>`), so make its VALUE constant -- the sink still
                 # runs but reads a fixed file, not attacker input.
-                new_args.append(arg.with_changes(value=constant))
+                new_args.append(arg.with_changes(value=self._value(
+                    sink_quals, None, arg.keyword.value, constant)))
             elif _is_taint_shaped_kwarg_value(arg.value):
-                # Keyword-passed taint: the attacker value commonly rides a keyword
-                # as a bare local variable (`template_text=raw_input`,
-                # `content_template=user_input`). Constant-ify those too, mirroring
-                # the positional branch -- else the mutant leaves the taint in place
-                # and stays affected (review C-MED). Attribute/Call/literal values
-                # (`Loader=yaml.Loader`, `role="user"`, `timeout=30`) are benign
-                # config, NOT a bare variable, so they are kept untouched and a
-                # legitimately non-tainted kwarg is never broken.
-                new_args.append(arg.with_changes(value=constant))
+                # Keyword-passed taint: the attacker value rides a keyword, as a
+                # bare local (`template_text=raw_input`), an attribute or call on
+                # the request (`stream=req.data`), or inside a container
+                # (`tool_args={"message": body}`). Constant-ify those too,
+                # mirroring the positional branch -- else the mutant leaves the
+                # taint in place and stays affected (review C-MED, #57 review 4).
+                # Values that read no tainted name (`Loader=yaml.Loader`,
+                # `role="user"`, `timeout=30`) are config and kept untouched.
+                new_args.append(arg.with_changes(value=self._value(
+                    sink_quals, None, arg.keyword.value, constant)))
             else:
                 new_args.append(arg)
         new_func = updated_node.func
@@ -535,20 +638,86 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         # keyword NAMES), or the mutation is a no-op and the sample stays affected.
         ctor = _fluent_constructor(updated_node)
         if ctor is not None:
-            ctor_args = [a.with_changes(value=constant) for a in ctor.args]
             new_func = updated_node.func.with_changes(
-                value=ctor.with_changes(args=ctor_args)
+                value=ctor.with_changes(args=self._ctor_args(ctor))
             )
-        self.replacements += 1
-        return updated_node.with_changes(func=new_func, args=new_args)
+        new_node = updated_node.with_changes(func=new_func, args=new_args)
+        if not new_node.deep_equals(updated_node):  # a call left as it was is not mutated
+            self.replacements += 1
+        return new_node
+
+    def _ctor_args(self, ctor: cst.Call) -> list[cst.Arg]:
+        """The constructor's arguments, each the value the parent's harmless run gave
+        it (`Head.__init__`'s record), keyword names kept."""
+        head = self.location.fq_call.rpartition(".")[0]
+        quals = {f"{head}.__init__"}
+        constant = _CONSTANT_SHELL_COMMAND if self._shell else _CONSTANT_BYTES
+        ctor_pos = [a for a in ctor.args if a.keyword is None]
+        if any(a.star and _carries_taint(a.value, self.tainted_names) for a in ctor.args):
+            raise NotImplementedError(
+                "vulnerable_code_cannot_be_controlled_by_adversary: the request reaches "
+                f"{self.location.fq_call}'s constructor through `*`/`**`, which maps to no "
+                "single recorded parameter")
+        return [a if a.star else a.with_changes(value=self._value(
+            quals, _pos(ctor_pos, a) if a.keyword is None else None,
+            a.keyword.value if a.keyword is not None else None, constant))
+            for a in ctor.args]
+
+    def leave_Assign(self, original_node: cst.Assign, updated_node: cst.Assign) -> cst.Assign:
+        # `p = Prompter(template_text=body)` then `p.render()`: the request enters at
+        # the constructor of the object the sink is called on, built on another line
+        # (banks, ai-prompter). Its arguments take the recorded values, as a fluent
+        # `Prompter(...).render()`'s do.
+        target = updated_node.targets[0].target if len(updated_node.targets) == 1 else None
+        value = updated_node.value
+        if not (isinstance(target, cst.Name) and target.value in self.receiver_vars
+                and isinstance(value, cst.Call) and isinstance(value.func, cst.Name)
+                and value.func.value == self.receiver_vars[target.value]):
+            return updated_node
+        new_value = value.with_changes(args=self._ctor_args(value))
+        if not new_value.deep_equals(value):
+            self.replacements += 1
+        return updated_node.with_changes(value=new_value)
 
 
-def _apply_constant_arg(source: str, location: VulnLocation) -> tuple[str, int]:
+def _receiver_vars(tree: cst.Module, location: VulnLocation, alias_map: dict[str, str],
+                   var_map: dict[str, str]) -> dict[str, str]:
+    """The variables a location call is made on (`p.render()`), with the class
+    `p = Head(...)` built them from."""
+    found: dict[str, str] = {}
+
+    class _V(cst.CSTVisitor):
+        def visit_Call(self, node: cst.Call) -> None:
+            f = node.func
+            if (isinstance(f, cst.Attribute) and isinstance(f.value, cst.Name)
+                    and f.value.value in var_map
+                    and _matches_location(f, location, alias_map, var_map)):
+                found[f.value.value] = var_map[f.value.value]
+
+    tree.visit(_V())
+    return found
+
+
+def _apply_constant_arg(source: str, location: VulnLocation,
+                        ctx: "MutationContext | None" = None) -> tuple[str, int]:
     tree = cst.parse_module(source)
     alias_map, var_map = _receiver_maps(tree)
     t = _ReplaceLocationArgsWithConstant(
-        location, alias_map, var_map, tainted_names=_tainted_names(tree))
+        location, alias_map, var_map, tainted_names=_tainted_names(tree),
+        sink_calls=ctx.sink_calls if ctx is not None else None,
+        sink_files=ctx.sink_files if ctx is not None else None)
+    t.receiver_vars = _receiver_vars(tree, location, alias_map, var_map)
     new_tree = tree.visit(t)
+    if new_tree.code == source:
+        # Every location call kept its arguments (a taint shape the transformer
+        # does not reach, or a parent that already passes constants): the mutant
+        # would be its parent under another label (#57 review, point 4).
+        raise ValueError(
+            f"vulnerable_code_cannot_be_controlled_by_adversary inapplicable: no argument of "
+            f"{location.fq_call} changed, so the mutant would be identical to its parent")
+    if ctx is not None:
+        ctx.benign_values.extend(t.benign_values)
+        ctx.shipped.update(t.shipped)
     return new_tree.code, t.replacements
 
 
@@ -560,9 +729,8 @@ def _apply_constant_arg(source: str, location: VulnLocation) -> tuple[str, int]:
 # import must ALSO emit that import, or the mutant raises `NameError` at call
 # time. Because synthesized apps wrap the sink in `except Exception`, such a
 # mutant still reports runnable=True / side_effect=False and is admitted by the
-# gate -- a not_affected sample that "passes" only because it crashed. The shell
-# branch of `_apply_remove` has always done this inline; `_apply_sanitize` needs
-# the same thing, so it lives here as one helper both can call.
+# gate -- a not_affected sample that "passes" only because it crashed.
+# `_apply_sanitize` emits the import through this helper.
 
 
 def _module_already_importable(tree: cst.Module, dotted_module: str) -> bool:
@@ -830,8 +998,11 @@ class _GuardOptionalImport(cst.CSTTransformer):
         )
 
 
-class _GuardCallsOnAbsence(cst.CSTTransformer):
-    """Wrap each statement holding a location call in `if <name> is not None:`."""
+class _GuardCallsOnAbsence(_EnclosingStatementGuard):
+    """Wrap each statement holding a location call, or using a name the guarded
+    imports bind, in `if <name> is not None:`, and a compound statement whose
+    header holds either (`_EnclosingStatementGuard`); the absent path raises the
+    feature-off error (wiki/decisions/2026-10-21-feature-off-expected-error.md)."""
 
     def __init__(self, location: VulnLocation, names: list[str],
                  alias_to_module: dict[str, str] | None = None,
@@ -841,7 +1012,18 @@ class _GuardCallsOnAbsence(cst.CSTTransformer):
         self.names = names
         self.alias_to_module = alias_to_module or {}
         self.var_to_class = var_to_class or {}
-        self.guards = 0
+
+    def _guard_test(self) -> cst.BaseExpression:
+        return cst.Comparison(left=cst.Name(self.names[0]), comparisons=[
+            cst.ComparisonTarget(operator=cst.IsNot(), comparator=cst.Name("None"))])
+
+    def _is_site(self, node: cst.CSTNode) -> bool:
+        return bool(self.names) and (
+            self._contains_location(node) or bool(_reads_names(node, set(self.names))))
+
+    def _wrap(self, stmt: cst.BaseStatement) -> cst.BaseStatement:
+        return cst.If(test=self._guard_test(), body=cst.IndentedBlock(body=[stmt]),
+                      orelse=_feature_off_else())
 
     def _contains_location(self, node: cst.CSTNode) -> bool:
         found = [False]
@@ -856,108 +1038,83 @@ class _GuardCallsOnAbsence(cst.CSTTransformer):
         node.visit(_V())
         return found[0]
 
+    def _uses_import(self, stmt: cst.SimpleStatementLine) -> bool:
+        """The statement reads a name the guarded import binds (`p = Prompt(body)`),
+        other than the import guard's own lines (the import, `Prompt = None`)."""
+        names = set(self.names)
+        for small in stmt.body:
+            if isinstance(small, (cst.Import, cst.ImportFrom)):
+                return False
+            if (isinstance(small, cst.Assign) and isinstance(small.value, cst.Name)
+                    and small.value.value == "None"
+                    and all(isinstance(t.target, cst.Name) and t.target.value in names
+                            for t in small.targets)):
+                return False
+        return bool(_reads_names(stmt, names))
+
     def leave_SimpleStatementLine(self, original_node, updated_node):
-        if not self.names or not self._contains_location(updated_node):
+        if not self.names:
+            return updated_node
+        # Every line that uses the absent library is guarded, not only the sink's:
+        # `p = Prompt(body)` before `p.text()` would otherwise fail on `None` before
+        # the feature-off raise is reached (banks, ai-prompter and snorkel, 2026-10-21).
+        if not (self._contains_location(updated_node) or self._uses_import(updated_node)):
             return updated_node
         self.guards += 1
-        test: cst.BaseExpression = cst.Comparison(
-            left=cst.Name(self.names[0]),
-            comparisons=[cst.ComparisonTarget(
-                operator=cst.IsNot(), comparator=cst.Name("None"))],
-        )
-        # If the guarded statement BINDS names (`rendered = Prompt(t).text()`),
-        # bind them to None on the absent path too. Without the else-branch the
-        # wrapper raises UnboundLocalError at the later `return rendered` -- which
-        # the app's `except Exception` would swallow, producing exactly the
-        # "admitted because it crashed" sample this transformer exists to avoid.
-        bound = self._assigned_names(updated_node)
-        orelse = None
-        if bound:
-            orelse = cst.Else(body=cst.IndentedBlock(body=[
-                cst.SimpleStatementLine(body=[
-                    cst.Assign(targets=[cst.AssignTarget(target=cst.Name(n))],
-                               value=cst.Name("None"))
-                ])
-                for n in bound
-            ]))
-        return cst.If(test=test, body=cst.IndentedBlock(body=[updated_node]),
-                      orelse=orelse)
-
-    @staticmethod
-    def _assigned_names(stmt: cst.SimpleStatementLine) -> list[str]:
-        """Bare names this statement binds, in order, de-duplicated.
-
-        Only plain `Name` targets: a subscript or attribute target
-        (`d["k"] = ...`) binds nothing that a later read could find unbound.
-        """
-        out: list[str] = []
-        for small in stmt.body:
-            targets: list[cst.BaseExpression] = []
-            if isinstance(small, cst.Assign):
-                targets = [t.target for t in small.targets]
-            elif isinstance(small, (cst.AnnAssign, cst.AugAssign)):
-                targets = [small.target]
-            for t in targets:
-                if isinstance(t, cst.Name) and t.value not in out:
-                    out.append(t.value)
-                elif isinstance(t, (cst.Tuple, cst.List)):
-                    for el in t.elements:
-                        if isinstance(el.value, cst.Name) and el.value.value not in out:
-                            out.append(el.value.value)
-        return out
+        if self._depth == 0:
+            self.module_level += 1
+        return cst.If(test=self._guard_test(), body=cst.IndentedBlock(body=[updated_node]),
+                      orelse=_feature_off_else())
 
 
-def drop_from_manifest(manifest: str, library: str) -> str:
-    """Remove `library`'s pin from a pinned-requirements manifest.
-
-    Matches on the PEP-503 normalized project name, drops that line, and leaves a
-    comment in its place so the archived manifest SHOWS the removal rather than
-    silently omitting it (the claim is auditable, not implicit).
+def _apply_uninstall_from_image(source: str, location: VulnLocation,
+                                ctx: "MutationContext | None" = None) -> tuple[str, int]:
+    """CNP, `uninstall_from_image` (wiki/concepts/mutation-cnp.md): the library
+    stays in the manifest and leaves the mutant's IMAGE (the caller builds it from
+    `MutationResult.uninstall`); the app guards every import from the package the
+    image uninstalls (`utcp_cli.*`, not only the sink's module) and every line
+    using a name they bind, and the absent path raises the feature-off error, as
+    the dead guard does (wiki/decisions/2026-10-21-feature-off-expected-error.md).
+    A guarded line at module level (it runs at startup) is refused: the raise
+    would stop the app.
     """
-    from vexds.verify.spec import _normalize_project
-
-    want = _normalize_project(library)
-    out: list[str] = []
-    for raw in manifest.splitlines():
-        body = raw.split("#", 1)[0].strip()
-        name = body.split(";")[0]
-        for sep in ("===", "==", ">=", "<=", "~=", "!=", ">", "<"):
-            if sep in name:
-                name = name.split(sep)[0]
-                break
-        name = name.split("[")[0].strip()
-        if body and not body.startswith("-") and name and _normalize_project(name) == want:
-            out.append(f"# component_not_present: {library} removed from the manifest")
-            continue
-        out.append(raw)
-    return "\n".join(out) + ("\n" if manifest.endswith("\n") else "")
-
-
-def _apply_component_absent(source: str, location: VulnLocation,
-                            ctx: "MutationContext | None" = None) -> tuple[str, int]:
-    """Rewrite the module into the optional-dependency shape. The MANIFEST half
-    is done by the caller (`apply_mutation*`), which owns the manifest text."""
     if not location.module:
         raise ValueError(
             "component_not_present requires `location.module` in the seed YAML "
-            "(the import to guard)"
-        )
+            "(the import to guard)")
+    package = location.module.split(".")[0]        # what `_image_change` uninstalls
     tree = cst.parse_module(source)
-    guard = _GuardOptionalImport(location.module)
+    guard = _GuardOptionalImport(package)
     tree = tree.visit(guard)
     if guard.rewrote == 0:
         raise ValueError(
-            f"component_not_present inapplicable: no import of `{location.module}` "
-            f"found to guard"
-        )
+            f"component_not_present inapplicable: no import of `{package}` found to guard")
     alias_map, var_map = _receiver_maps(tree)
     calls = _GuardCallsOnAbsence(location, guard.bound, alias_map, var_map)
     tree = tree.visit(calls)
     if calls.guards == 0:
         raise ValueError(
-            f"component_not_present inapplicable: no {location.fq_call} call site "
-            f"to guard"
-        )
+            f"component_not_present inapplicable: no {location.fq_call} call site to guard")
+    if calls.module_level:
+        raise ValueError(
+            f"component_not_present inapplicable: {calls.module_level} statement(s) at module "
+            f"level call `{location.fq_call}` or use `{package}` and run at startup, where the "
+            f"feature-off raise would stop the app")
+    names = set(guard.bound)
+    alias_map, var_map = _receiver_maps(tree)
+    left = _Unguarded(
+        lambda n: ((isinstance(n, cst.Call)
+                    and _matches_location(n.func, location, alias_map, var_map))
+                   or (isinstance(n, cst.Name) and n.value in names)),
+        lambda n: (isinstance(n.test, cst.Comparison) and isinstance(n.test.left, cst.Name)
+                   and n.test.left.value in names),
+        skip=lambda n: isinstance(n, cst.Try) and any(
+            isinstance(h.type, cst.Name) and h.type.value == "ImportError" for h in n.handlers))
+    tree.visit(left)
+    if left.unguarded:
+        raise ValueError(
+            f"component_not_present inapplicable: {left.unguarded} of {left.sites} call(s) of "
+            f"`{location.fq_call}` or use(s) of `{package}` could not be guarded")
     return tree.code, calls.guards
 
 
@@ -982,14 +1139,65 @@ class MutationContext:
     library: str | None = None
     manifest: str | None = None
     manifest_rel_path: str = "requirements.lock"
+    # VCCA (D5): the sink calls the parent's benign run recorded
+    # (`benign_sink_args`); None when the caller has none (direct callers).
+    sink_calls: list[dict] | None = None
+    # D6: the bytes of the files those calls took, by their capture name.
+    sink_files: dict[str, bytes] = field(default_factory=dict)
+    # Filled by the transformer: the benign constants it used, and the files the
+    # mutant ships beside app.py (name -> bytes).
+    benign_values: list[dict] = field(default_factory=list)
+    shipped: dict[str, bytes] = field(default_factory=dict)
+    # VCNP (`dummy_function`): the installed library, read from the seed's image by
+    # the caller (`sandbox.docker.read_installed`): {"def": [file, qualname,
+    # is_class], "files": {path inside site-packages: source}}. Filled by the
+    # transformer: the library files it rewrote and the mutant's VCNP record.
+    installed: dict | None = None
+    library_files: dict[str, str] = field(default_factory=dict)
+    vcnp: dict | None = None
 
 
-def _ctx_for(seed: Seed, manifest: str | None = None) -> MutationContext:
+def _ctx_for(seed: Seed, manifest: str | None = None,
+            sink_calls: list[dict] | None = None,
+            sink_files: dict[str, bytes] | None = None,
+            installed: dict | None = None) -> MutationContext:
     return MutationContext(
         cwes=tuple(seed.cve.cwe),
         library=_purl_project(seed.library.purl),
         manifest=manifest,
+        sink_calls=sink_calls,
+        sink_files=dict(sink_files or {}),
+        installed=installed,
     )
+
+
+def _apply_dummy_function(source: str, location: VulnLocation,
+                          ctx: "MutationContext | None" = None) -> tuple[str, int]:
+    """VCNP, `dummy_function` (wiki/concepts/mutation-vcnp.md): in the installed
+    library (`ctx.installed`), each vulnerable function keeps its name and its
+    body becomes the feature-off raise: the seed's `vulnerable_functions` (the
+    functions the CVE's fix changes or makes unreachable; Jawed, 2026-10-25,
+    option (b) of #62), else fq_call's own def. The app is the parent's,
+    unchanged. The rewritten library files and the VCNP record go to
+    `ctx.library_files` / `ctx.vcnp`; the caller builds the mutant's image from
+    them (`sandbox.docker.ensure_patched_image`). Returns the app's calls to
+    fq_call as the count; none refuses the mutation."""
+    from vexds.build.vcnp_dummy import dummy_in_place, dummy_targets, vcnp_record
+    from vexds.verify.spec import _all_location_calls
+    installed = (ctx.installed if ctx is not None else None) or {}
+    if not installed.get("def") or not installed.get("files"):
+        raise ValueError("vulnerable_code_not_present (dummy_function) needs the installed "
+                         "library, read from the seed's image")
+    n = len(_all_location_calls(cst.parse_module(source), location.fq_call))
+    if not n:
+        raise ValueError(f"vulnerable_code_not_present inapplicable: the app has no call to "
+                         f"{location.fq_call!r}")
+    files = dict(installed["files"])
+    targets = dummy_targets(location.vulnerable_functions, tuple(installed["def"]), files)
+    ctx.library_files = dummy_in_place(files, targets)
+    ctx.vcnp = vcnp_record(targets, location.fq_call,
+                           {rel: files[rel] for rel in ctx.library_files})
+    return source, n
 
 
 _ApplyFn = Callable[..., tuple[str, int]]
@@ -1003,8 +1211,8 @@ _ApplyFn = Callable[..., tuple[str, int]]
 # planned (no function yet) or retired (refused with the reason, no fallback). The
 # file names forms; this table binds their `fn` to the functions above.
 _TRANSFORMER_FNS: dict[str, _ApplyFn] = {f.__name__: f for f in (
-    _apply_remove, _apply_dead_guard, _apply_constant_arg, _apply_sanitize,
-    _apply_component_absent,
+    _apply_dead_guard, _apply_constant_arg, _apply_sanitize,
+    _apply_uninstall_from_image, _apply_dummy_function,
 )}
 
 
@@ -1063,7 +1271,10 @@ def _lookup_transform(seed: Seed, spec: MutationSpec):
 
 
 def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
-                   manifest: str | None = None) -> MutationResult:
+                   manifest: str | None = None,
+                   sink_calls: list[dict] | None = None,
+                   sink_files: dict[str, bytes] | None = None,
+                   installed: dict | None = None) -> MutationResult:
     """Apply a status-changing transformation, dispatched by (profile,
     justification, form) through resources/mutation_profiles.yaml.
 
@@ -1075,9 +1286,16 @@ def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
     `manifest` is the pinned-requirements text, needed only by
     `component_not_present`, which must drop L's pin as well as guard the import.
     Omitting it for CNP is an error rather than a silent half-mutation.
+
+    `sink_calls` is what the parent's benign run recorded at the sink
+    (`benign_sink_args`, D5); VCCA takes its constants from it, and `sink_files`
+    holds the bytes of the files those calls took (D6), which a VCCA mutant ships.
+
+    `installed` is the seed's installed library (`sandbox.docker.read_installed`),
+    needed only by VCNP's `dummy_function`.
     """
     fn = _lookup_transform(seed, spec)
-    ctx = _ctx_for(seed, manifest)
+    ctx = _ctx_for(seed, manifest, sink_calls, sink_files, installed)
     new_source, n = _invoke(fn, source, seed.cve.location, ctx)
     if n == 0:
         raise ValueError(
@@ -1088,7 +1306,11 @@ def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
         description=spec.description,
         transformation_class="T_Delta",
         target_justification=spec.target_justification,
-        file_overrides=_manifest_override(spec, ctx),
+        file_overrides={**_manifest_override(spec, ctx, fn), **ctx.shipped},
+        **_image_change(fn, seed, ctx),
+        benign_values=list(ctx.benign_values),
+        library_files=dict(ctx.library_files),
+        vcnp=ctx.vcnp,
     )
 
 
@@ -1106,32 +1328,35 @@ def _invoke(fn: _ApplyFn, source: str, location: VulnLocation,
     return fn(source, location)
 
 
-def _manifest_override(spec: MutationSpec, ctx: MutationContext) -> dict[str, str]:
-    """The manifest half of `component_not_present`; {} for every other j."""
+def _image_change(fn: _ApplyFn, seed: Seed, ctx: MutationContext) -> dict:
+    """For `uninstall_from_image`: what the mutant's image must lack."""
+    if fn is not _apply_uninstall_from_image:
+        return {}
+    return {"uninstall": ctx.library,
+            "component_import": (seed.cve.location.module or "").split(".")[0] or None}
+
+
+def _manifest_override(spec: MutationSpec, ctx: MutationContext,
+                       fn: _ApplyFn | None = None) -> dict[str, str]:
+    """The manifest half of `component_not_present`: none. `uninstall_from_image`
+    keeps the manifest as it is (a manifest that no longer declared the library
+    would make the sample test nothing), so it only checks that the manifest
+    declares it. {} for every justification."""
     if spec.target_justification != VexJustification.component_not_present:
         return {}
-    if not ctx.library:
+    if not ctx.library or ctx.manifest is None or not manifest_mentions(ctx.manifest, ctx.library):
         raise ValueError(
-            "component_not_present requires a parseable library purl on the seed"
-        )
-    if ctx.manifest is None:
-        raise ValueError(
-            f"mutation {spec.id} (component_not_present) needs the build manifest: "
-            f"pass `manifest=` so the pin for `{ctx.library}` can be dropped. The "
-            f"source guard alone does not make the component absent."
-        )
-    if not manifest_mentions(ctx.manifest, ctx.library):
-        raise ValueError(
-            f"component_not_present inapplicable: `{ctx.library}` is not pinned in "
-            f"the manifest, so there is nothing to remove"
-        )
-    return {ctx.manifest_rel_path: drop_from_manifest(ctx.manifest, ctx.library)}
+            f"component_not_present inapplicable: the manifest does not declare "
+            f"`{ctx.library}`, so the sample would test nothing")
+    return {}
 
 
 def apply_mutation_transitive(
     seed: Seed, spec: MutationSpec, app_source: str,
     wrapper_source: str, wrapper_rel_path: str,
     manifest: str | None = None,
+    sink_calls: list[dict] | None = None,
+    sink_files: dict[str, bytes] | None = None,
 ) -> MutationResult:
     """Transitive analogue of `apply_mutation`: mutate the WRAPPER file M.
 
@@ -1143,7 +1368,10 @@ def apply_mutation_transitive(
     Raises the same ValueError/NotImplementedError as `apply_mutation`.
     """
     fn = _lookup_transform(seed, spec)
-    ctx = _ctx_for(seed, manifest)
+    if fn is _apply_dummy_function:
+        raise NotImplementedError("vulnerable_code_not_present (dummy_function) is built for "
+                                  "direct seeds only; a transitive seed's app calls the wrapper M")
+    ctx = _ctx_for(seed, manifest, sink_calls, sink_files)
     # Match only the direct sink inside M; reach_via is an app-side alias.
     wrapper_location = seed.cve.location.model_copy(update={"reach_via": []})
     new_wrapper, n = _invoke(fn, wrapper_source, wrapper_location, ctx)
@@ -1159,5 +1387,8 @@ def apply_mutation_transitive(
         target_justification=spec.target_justification,
         wrapper_rel_path=wrapper_rel_path,
         wrapper_new_source=new_wrapper,
-        file_overrides={wrapper_rel_path: new_wrapper, **_manifest_override(spec, ctx)},
+        file_overrides={wrapper_rel_path: new_wrapper, **_manifest_override(spec, ctx, fn),
+                        **ctx.shipped},
+        **_image_change(fn, seed, ctx),
+        benign_values=list(ctx.benign_values),
     )

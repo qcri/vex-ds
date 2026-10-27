@@ -57,11 +57,9 @@ def refusals(b: SeedBundle) -> list[str]:
     if b.synth.transitive or b.synth.consumer == "provided":
         out.append("transitive seeds and provided apps are phase 2 of the v2 migration "
                    "(#37 decides the `app:` block); build them from their legacy file")
-    if b.synth.app.launch.transport != "http":
-        out.append(f"transport {b.synth.app.launch.transport!r}: only http seeds load until the "
-                   "optional port lands (after #57)")
     if b.seed.library.system_deps:
-        out.append("library.system_deps: not carried for a synthesized seed until after #57")
+        out.append("library.system_deps: not carried for a synthesized seed yet (the per-CVE image "
+                   "gets its apt layer after #67)")
     return out
 
 
@@ -104,14 +102,15 @@ def to_seed(b: SeedBundle) -> Seed:
                 module=s.sink.module, symbol=s.sink.fq_call.split(".", 1)[1],
                 fq_call=s.sink.fq_call, safe_alternatives=s.sink.safe_alternatives,
                 safe_alternatives_note=s.sink.safe_alternatives_note,
+                vulnerable_functions=s.sink.vulnerable_functions,
                 reach_via=b.synth.reach_via, transitive=b.synth.transitive)),
         synth=SynthSpec(
             expected_entrypoint=launch.entrypoint,
-            expected_port=launch.http.port,
+            expected_port=launch.http.port if launch.http else None,
             poc=PocSpec(
-                transport=launch.transport, method=launch.http.method, path=launch.http.path,
-                content_type=launch.http.content_type, argv_template=launch.argv_template,
-                env_var=launch.env_var),
+                transport=launch.transport, argv_template=launch.argv_template, env_var=launch.env_var,
+                **({"method": launch.http.method, "path": launch.http.path,
+                    "content_type": launch.http.content_type} if launch.http else {})),
             sink_recipe=b.synth.sink_recipe,
             sink_recipe_provenance=None if rp is None else RecipeProvenance(
                 by=rp.by, model=rp.model, prompt_sha=rp.prompt_sha, verified=rp.verified)),

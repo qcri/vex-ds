@@ -17,9 +17,10 @@ Why this eliminates the run4 bug class *by construction*:
     no process-group kill, no wait_for_port_free.
 
 The whole oracle runs *inside* one container (the app server, the PoC client,
-and the canary check are all on 127.0.0.1 within run_harness.py), so no port is
-published and `--network none` is the default. SSRF-style seeds that need an
-out-of-process witness are the documented exception (see focus on bentoml).
+and the SSRF canary are all on 127.0.0.1 within run_harness.py, `verify/probes/net.py`),
+so no port is published and the container has no network. `isolation_args` is
+the one definition of that isolation; the build-time verify and `vexds replay`
+both use it, and no caller can opt out (#48).
 
 Docker is the only backend: `sandbox.open_sandbox` always builds/uses one of
 these images and runs the oracle in a throwaway container.
@@ -28,6 +29,7 @@ these images and runs the oracle in a throwaway container.
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -88,6 +90,12 @@ def harness_base_tag(pyver: str) -> str:
     return f"{BASE_REPO}:base-py{pyver}-{IMAGE_VERSION}"
 
 
+#: The pipeline's own interpreter inside every image (docker/harness.Dockerfile):
+#: a venv apart from the system Python the app and its library use, so a mutant
+#: image can uninstall the library without breaking the oracle.
+HARNESS_PYTHON = "/opt/vexds-venv/bin/python"
+
+
 def ensure_harness_base(pyver: str, *, build_timeout_s: int = 1800) -> str:
     """Build vexds-harness:base-py<pyver> (pipeline + analyzers on python:<pyver>)
     if it is not already present. Idempotent; returns the tag."""
@@ -116,10 +124,17 @@ def _purl_pkg_name(purl: str) -> str:
     return purl[len("pkg:pypi/"):]
 
 
-def cve_image_tag(purl: str, version: str, pyver: str) -> str:
+def cve_image_tag(purl: str, version: str, pyver: str, extra_reqs: list[str] | None = None) -> str:
+    """The per-CVE image's tag. The seed's `extra_reqs` are part of it (a short
+    hash), so a seed that pins a dependency (terminal-controller's `mcp<2`) never
+    reuses an image built without the pin."""
     safe = _purl_pkg_name(purl).lower().replace("-", "_")
     ver = version.replace(".", "_").replace("+", "_")
-    return f"{CVE_REPO}:{safe}_{ver}_py{pyver.replace('.', '_')}_{IMAGE_VERSION}"
+    extra = ""
+    if extra_reqs:
+        import hashlib
+        extra = "_x" + hashlib.sha256("\n".join(sorted(extra_reqs)).encode()).hexdigest()[:8]
+    return f"{CVE_REPO}:{safe}_{ver}_py{pyver.replace('.', '_')}{extra}_{IMAGE_VERSION}"
 
 
 def ensure_cve_image(
@@ -138,7 +153,7 @@ def ensure_cve_image(
     """
     pyver = effective_pyver(python_version)
     base = ensure_harness_base(pyver, build_timeout_s=build_timeout_s)
-    tag = cve_image_tag(purl, version, pyver)
+    tag = cve_image_tag(purl, version, pyver, extra_reqs)
     if _image_exists(tag):
         return tag
 
@@ -162,6 +177,126 @@ def ensure_cve_image(
         raise RuntimeError(
             f"cve image build for {pkg}=={version} (py{pyver}) failed:\n{build.stderr[-2000:]}"
         )
+    return tag
+
+
+def ensure_uninstalled_image(base_tag: str, dist: str, *, build_timeout_s: int = 600) -> str:
+    """A component_not_present mutant's image (wiki/concepts/mutation-cnp.md): the
+    seed's image with `dist` uninstalled from the app's interpreter, then `pip
+    check`, so nothing else installed needed it. The pipeline's own venv is not
+    touched (docker/harness.Dockerfile). The tag keeps the base's version suffix,
+    so the usual `docker rmi` of `*-v<version>` images refreshes it too. Raises
+    when the build fails (e.g. `pip check` finds a package that needed `dist`)."""
+    head, _, ver = base_tag.rpartition("_")
+    safe = re.sub(r"[^a-z0-9]+", "_", dist.lower()).strip("_")
+    tag = f"{head}_no_{safe}_{ver}"
+    if _image_exists(tag):
+        return tag
+    dockerfile = (f"FROM {base_tag}\n"
+                  f"RUN pip uninstall -y {shlex.quote(dist)} && pip check\n")
+    with tempfile.TemporaryDirectory(prefix="vexds-cnpimg-") as ctx:
+        (Path(ctx) / "Dockerfile").write_text(dockerfile)
+        build = subprocess.run(["docker", "build", "-t", tag, ctx],
+                               capture_output=True, text=True, timeout=build_timeout_s)
+    if build.returncode != 0:
+        raise RuntimeError(f"image without {dist} failed to build: {build.stderr[-600:]}")
+    return tag
+
+
+#: Run in a seed's image with the app's interpreter: where fq_call is defined
+#: (vexds.build.vcnp_dummy.resolve_fq_call, kept self-contained: the app's Python
+#: has no vexds) and the image's site-packages, as one JSON line.
+_RESOLVE_SCRIPT = r"""
+import importlib, inspect, json, sys, sysconfig
+module, fq = sys.argv[1], sys.argv[2]
+mod = importlib.import_module(module)
+parts = fq.split(".")
+head, last = (parts[-2], parts[-1]) if len(parts) > 1 else (None, parts[-1])
+owner = mod if head is None or head == module.rsplit(".", 1)[-1] else getattr(mod, head)
+obj = inspect.unwrap(getattr(owner, last))
+print(json.dumps({"site": sysconfig.get_paths()["purelib"], "file": inspect.getsourcefile(obj),
+                  "qualname": obj.__qualname__, "is_class": inspect.isclass(obj)}))
+"""
+
+
+def read_installed(image: str, module: str, fq_call: str, *, timeout_s: int = 300) -> dict:
+    """VCNP (`dummy_function`): the seed's installed library, read from its image.
+    Returns {"def": [file inside site-packages, qualname, is_class], "files": {path
+    inside site-packages: source}} for every .py file of fq_call's top-level
+    package (or its single module), the shape `apply_mutation(installed=...)`
+    takes. Raises RuntimeError when fq_call cannot be resolved there."""
+    run = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "python",
+                          image, "-c", _RESOLVE_SCRIPT, module, fq_call],
+                         capture_output=True, text=True, timeout=timeout_s)
+    if run.returncode != 0:
+        raise RuntimeError(f"cannot resolve {fq_call} in {image}: {run.stderr[-400:]}")
+    info = json.loads(run.stdout.strip().splitlines()[-1])
+    site = info["site"].rstrip("/") + "/"
+    if not info["file"].startswith(site):
+        raise RuntimeError(f"{fq_call} is defined outside site-packages: {info['file']}")
+    rel = info["file"][len(site):]
+    top = rel.split("/", 1)[0]
+    cid = subprocess.run(["docker", "create", image], capture_output=True, text=True,
+                         check=True).stdout.strip()
+    try:
+        with tempfile.TemporaryDirectory(prefix="vexds-vcnp-lib-") as tmp:
+            subprocess.run(["docker", "cp", f"{cid}:{site}{top}", tmp], capture_output=True,
+                           check=True, timeout=timeout_s)
+            root = Path(tmp)
+            files = {str(p.relative_to(root)): p.read_text(encoding="utf-8", errors="replace")
+                     for p in sorted(root.rglob("*.py")) if "__pycache__" not in p.parts}
+    finally:
+        subprocess.run(["docker", "rm", cid], capture_output=True)
+    return {"def": [rel, info["qualname"], bool(info["is_class"])], "files": files,
+            "site": info["site"]}
+
+
+#: The VCNP image's import check: the first module must import; every other one
+#: too, unless it needs another package that is not installed (an optional
+#: dependency fails the same way without the rewrite).
+_SMOKE_SCRIPT = r"""
+import importlib, sys
+mods = sys.argv[1:]
+importlib.import_module(mods[0])
+for m in mods[1:]:
+    try:
+        importlib.import_module(m)
+    except ModuleNotFoundError as e:
+        if (e.name or "").split(".")[0] == m.split(".")[0]:
+            raise
+"""
+
+
+def ensure_patched_image(base_tag: str, files: dict[str, str], site: str,
+                         smoke_import: str | list[str], *, build_timeout_s: int = 600) -> str:
+    """A VCNP mutant's image (wiki/concepts/mutation-vcnp.md): the seed's image with
+    `files` (path inside site-packages -> source) copied over the installed
+    library, version unchanged, then the import check (`_SMOKE_SCRIPT`): the
+    package, then each changed module (a list), so a rewrite that breaks the
+    library's import fails here, in a submodule too (#57 review, 7b). The tag
+    keeps the base's version suffix (the usual `docker rmi` refreshes it) and
+    names the files' hash."""
+    smoke = [smoke_import] if isinstance(smoke_import, str) else list(smoke_import)
+    import hashlib
+    digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()[:10]
+    head, _, ver = base_tag.rpartition("_")
+    tag = f"{head}_vcnp_{digest}_{ver}"
+    if _image_exists(tag):
+        return tag
+    with tempfile.TemporaryDirectory(prefix="vexds-vcnpimg-") as ctx:
+        lines = [f"FROM {base_tag}"]
+        for i, (rel, text) in enumerate(sorted(files.items())):
+            (Path(ctx) / f"f{i}.py").write_text(text)
+            lines.append(f"COPY f{i}.py {site.rstrip('/')}/{rel}")
+        (Path(ctx) / "_vexds_smoke.py").write_text(_SMOKE_SCRIPT)
+        lines.append("COPY _vexds_smoke.py /tmp/_vexds_smoke.py")
+        lines.append("RUN python /tmp/_vexds_smoke.py " + " ".join(shlex.quote(m) for m in smoke)
+                     + " && rm /tmp/_vexds_smoke.py")
+        (Path(ctx) / "Dockerfile").write_text("\n".join(lines) + "\n")
+        build = subprocess.run(["docker", "build", "-t", tag, ctx],
+                               capture_output=True, text=True, timeout=build_timeout_s)
+    if build.returncode != 0:
+        raise RuntimeError(f"VCNP image failed to build: {build.stderr[-600:]}")
     return tag
 
 
@@ -208,6 +343,15 @@ if pin:
 json.dump(payload, open(out, "w"), indent=2)
 print("resolved.json:", json.dumps(payload))
 '''
+
+
+def system_dep_check(dep: str) -> str:
+    """The Dockerfile line asserting one `system_deps` entry is there: a command on
+    PATH, or else an installed apt package. A library package (`libexpat1`) is no
+    command, so `command -v` alone always failed it (#63, point 4)."""
+    q = shlex.quote(dep)
+    return (f"RUN command -v {q} >/dev/null 2>&1 || dpkg -s {q} >/dev/null 2>&1 || "
+            f"(echo {shlex.quote('missing system_dep: ' + dep)} >&2; exit 1)")
 
 
 def ensure_app_image(
@@ -269,12 +413,7 @@ def ensure_app_image(
         "RUN python /app/_emit_resolved.py /app/requirements.lock "
         f"{shlex.quote(app_spec.library_pin or '')} /app/resolved.json",
     ]
-    for dep in app_spec.system_deps:
-        q = shlex.quote(dep)
-        lines.append(
-            f"RUN command -v {q} >/dev/null 2>&1 || "
-            f'(echo "missing system_dep: {dep}" >&2; exit 1)'
-        )
+    lines += [system_dep_check(dep) for dep in app_spec.system_deps]
     dockerfile = "\n".join(lines) + "\n"
 
     with tempfile.TemporaryDirectory(prefix="vexds-appimg-") as ctx:
@@ -303,12 +442,57 @@ def ensure_app_image(
     return tag
 
 
+#: The user `vexds replay` runs as: its /app is baked into the image and handed to
+#: this uid there (progstore's Dockerfiles), so nothing else needs to be writable.
+REPLAY_USER = "65534:65534"
+
+
+def isolation_args(*, memory: str = "2g", tmpfs_size: str = "128m", user: str,
+                   read_only: bool = False) -> list[str]:
+    """The `docker run` flags of every container that runs a model-written program,
+    at build time and in `vexds replay` (#48): no network, a memory and a process
+    limit, a private tmpfs `/tmp` (where the canary lands) and HOME in it. Hardening
+    (#50): a non-root `user`, every Linux capability dropped, no privilege gain
+    through setuid binaries, and with `read_only` a read-only root filesystem (only
+    /tmp and the mounted /app are writable). For `REPLAY_USER`, which the image has
+    no account for, USER/LOGNAME are set so `getpass` works."""
+    return [
+        "--network", "none",
+        "--memory", memory, "--pids-limit", "512",
+        "--tmpfs", f"/tmp:exec,size={tmpfs_size}",
+        "--user", user,
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        *(["--read-only"] if read_only else []),
+        "--env", "HOME=/tmp",
+        *(["--env", "USER=vexds", "--env", "LOGNAME=vexds"] if user == REPLAY_USER else []),
+        "--env", "PYTHONDONTWRITEBYTECODE=1",
+    ]
+
+
+def host_user() -> str:
+    """This process's uid:gid: the container user that may write the bind-mounted
+    staging folder, which belongs to it. The verify container is non-root only when
+    vexds is: run as root, it gets 0:0 (the other hardening still holds), with a
+    warning."""
+    import os
+    if os.getuid() == 0:
+        import warnings
+        warnings.warn("vexds runs as root, so the verify container does too (--user 0:0)",
+                      stacklevel=2)
+    return f"{os.getuid()}:{os.getgid()}"
+
+
+def isolation_limits(engine: str | None) -> dict[str, str]:
+    """The memory and /tmp size for a seed's V_stat engine: CodeQL builds a database
+    over the install closure and needs far more than bandit or semgrep."""
+    return {"memory": "6g", "tmpfs_size": "4g"} if engine == "codeql" else {"memory": "2g", "tmpfs_size": "128m"}
+
+
 def run_verify_container(
     image: str,
     staging_dir: Path,
     *,
     run_timeout_s: int = 120,
-    network: str = "none",
     memory: str = "2g",
     tmpfs_size: str = "128m",
     driver: str = "run_harness.py",
@@ -327,13 +511,9 @@ def run_verify_container(
     container = f"vexds-verify-{staging_dir.name}"
     cmd = [
         "docker", "run", "--rm", "--name", container,
-        "--network", network,
-        "--memory", memory, "--pids-limit", "512",
-        "--tmpfs", f"/tmp:exec,size={tmpfs_size}",
-        "--env", "HOME=/tmp",
-        "--env", "PYTHONDONTWRITEBYTECODE=1",
+        *isolation_args(memory=memory, tmpfs_size=tmpfs_size, user=host_user(), read_only=True),
         "-v", f"{staging_dir}:/app", "-w", "/app",
-        image, "python", driver,
+        image, HARNESS_PYTHON, driver,
     ]
     try:
         run = subprocess.run(cmd, capture_output=True, text=True, timeout=run_timeout_s)

@@ -1,18 +1,14 @@
-# FAITHFUL 1=2 seed (branch jkhelif/faithful-1eq2), authored 2026-07-04.
-# CVE-2025-58757 (MONAI): monai.auto3dseg.utils.algo_from_pickle deserializes an
-# attacker-controlled file with pickle.loads (CWE-502). Confirmed by inspecting
-# the installed package (monai==1.4.0):
-#   monai/auto3dseg/utils.py  def algo_from_pickle(pkl_filename, template_path=None, **kwargs):
-#     with open(pkl_filename,"rb") as f_pi: data_bytes = f_pi.read()
-#     data = pickle.loads(data_bytes)          # <- the buried sink, UNGUARDED on 1.4.0
-# c.loc = the PUBLIC module-level function algo_from_pickle; the buried sink is
-# pickle.loads. Exploit VERIFIED to fire as-shipped: a malicious pickle whose
-# __reduce__ = os.system(...) executes during pickle.loads (before the downstream
-# "Dict is expected" ValueError).
-# PIN RATIONALE: 1.4.0 (< 1.5.0) predates the MONAI_ALLOW_PICKLE env gate; the
-# pickle.loads here has NO guard, so the affected witness fires.
-# V_spec: algo_from_pickle is a bare module-level function -> the call
-# `algo_from_pickle(path)` is matched by _all_location_calls. No instance gap.
+# CVE-2025-58757 (MONAI, GHSA-p8cm-mm2v-gwjm): monai.data.utils.pickle_operations
+# pickle.loads-es every dict value whose key ends in `_transforms`
+# (PICKLE_KEY_SUFFIX) when called with is_encode=False (CWE-502). In monai==1.4.0:
+#   monai/data/utils.py  def pickle_operations(data, key=PICKLE_KEY_SUFFIX, is_encode=True):
+#     if not is_encode and isinstance(data[k], bytes): data[k] = pickle.loads(data[k])
+# 1.5.1 (the advisory's fix) deletes the function.
+# History: authored 2026-07-04 with the sink algo_from_pickle (monai/auto3dseg/utils.py),
+# which is GHSA-89gg-p5r5-q6r4, a different advisory fixed only in 1.6.0; the parent
+# therefore still fired on 1.5.1 (#34). Sink moved to pickle_operations on 2026-10-19.
+# V_spec: pickle_operations is a bare module-level function -> `pickle_operations(d, ...)`
+# after `from monai.data.utils import pickle_operations`.
 seed_id: monai-cve-2025-58757
 language: python
 category: deserialization
@@ -27,12 +23,21 @@ cve:
   cwe: ["CWE-502"]
   advisory_uri: "https://nvd.nist.gov/vuln/detail/CVE-2025-58757"
   location:
-    module: monai.auto3dseg.utils
-    symbol: utils.algo_from_pickle
-    # After `from monai.auto3dseg.utils import algo_from_pickle`.
-    fq_call: "utils.algo_from_pickle"
+    module: monai.data.utils
+    symbol: utils.pickle_operations
+    # After `from monai.data.utils import pickle_operations` (not re-exported by
+    # monai.data). CVE-2025-58757 (GHSA-p8cm-mm2v-gwjm) is pickle_operations:
+    # a dict value whose key ends in `_transforms` is pickle.loads-ed. The sink
+    # was algo_from_pickle, which belongs to another advisory
+    # (GHSA-89gg-p5r5-q6r4, fixed in 1.6.0), so the parent still fired on 1.5.1
+    # (#34, 2026-10-19, Jawed). 1.5.1 deletes pickle_operations, so the fixed run
+    # cannot start the app there and reads "not measured".
+    fq_call: "utils.pickle_operations"
     safe_alternatives:
       - json.load
+    # VCNP's dummy (option (b) of #62): the function 1.5.1 deletes, fq_call's own def.
+    vulnerable_functions:
+      - monai/data/utils.py: pickle_operations
 synth:
   expected_entrypoint: "python app.py"
   expected_port: 8231
@@ -40,6 +45,22 @@ synth:
     method: POST
     path: /load
     content_type: text/plain
+  # Hand-written and checked by running it against the vulnerable and the fixed
+  # release (Jawed + Claude, 2026-10-22, test of one seed per class).
+  sink_recipe: |
+    from monai.data import utils
+
+    # INPUT is the request's raw bytes (a pickle). pickle_operations unpickles the
+    # bytes value of every key ending in `key` when is_encode=False; a path or a
+    # str is returned untouched (nothing is unpickled).
+    result = utils.pickle_operations(
+        {"sample_transforms": INPUT},
+        key="_transforms",
+        is_encode=False,
+    )
+  sink_recipe_provenance:
+    by: human
+    verified: true
 verification:
   v_dyn:
     location_filename_substring: "app.py"
@@ -47,20 +68,23 @@ verification:
     side_effect_path: "/tmp/vexds_pwned"
     timeout_seconds: 10
     witness: filesystem
-    library_reach_file: "monai"
-    library_reach_function: "algo_from_pickle"
+    library_reach_file: "monai/data/utils.py"
+    library_reach_function: "pickle_operations"
   v_stat:
     engine: semgrep
     bandit_rule: B301
   v_spec:
-    affected_must_contain_call_to: "utils.algo_from_pickle"
+    affected_must_contain_call_to: "utils.pickle_operations"
 mutations:
-  - id: vcnp_remove_algo_from_pickle
+  - id: vcnp_remove_pickle_operations
     target_justification: vulnerable_code_not_present
-    description: "Remove every algo_from_pickle call (replace with a no-op / trusted json.load). Postcondition: no algo_from_pickle call remains in the AST."
+    description: "In the installed library, the body of each vulnerable function (pickle_operations) becomes `raise NotImplementedError(\"feature disabled\")`; names, app, version and manifest unchanged (decision 2026-10-25-vcnp-vulnerable-functions)."
   - id: vcniep_dead_guard
     target_justification: vulnerable_code_not_in_execute_path
-    description: "Wrap every statement containing algo_from_pickle in `if False:`."
+    description: "Wrap every statement containing utils.pickle_operations in `if False:`, its `else:` raising `NotImplementedError(\"feature disabled\")`; a site in a compound statement's header guards the whole statement."
   - id: vccnbca_constant_arg
     target_justification: vulnerable_code_cannot_be_controlled_by_adversary
-    description: "Replace every positional argument of every algo_from_pickle call with the string literal 'const.pkl'. Postcondition: every location call takes only constant arguments."
+    description: "Replace the attacker-controlled arguments of utils.pickle_operations (and of the constructor of the object it is called on) with constants: the values the parent's harmless request delivered; a file-path sink gets that file, shipped with the app."
+  - id: cnp_uninstall_from_image
+    target_justification: component_not_present
+    description: "Uninstall monai from the mutant's image; the manifest still declares it. The app guards every import of the package and every statement using it, and the absent path raises the feature-off error."
