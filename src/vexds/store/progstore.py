@@ -546,6 +546,14 @@ def refuse_pre_rework_program(program_dir: Path) -> None:
             f"replaces these datasets.")
 
 
+def _with_vcnp_install(dockerfile: str) -> str:
+    """`dockerfile` with the VCNP library install (as root) before the app's COPY,
+    so the chown of /app to `REPLAY_USER` still comes after both."""
+    return dockerfile.replace(
+        "COPY . .\n", "COPY _vcnp_lib /tmp/_vcnp_lib\n"
+        "RUN python /tmp/_vcnp_lib/install.py && rm -rf /tmp/_vcnp_lib\n" "COPY . .\n", 1)
+
+
 def assemble_context(
     program_dir: Path,
     dest: Path,
@@ -606,8 +614,6 @@ def assemble_context(
         (lib / "files.json").write_text(json.dumps(
             [[rel, _sha256(text), originals.get(rel)] for rel, text in order]))
         (lib / "install.py").write_text(_VCNP_INSTALL)
-        dockerfile = dockerfile.replace(
-            "COPY . .\n", "COPY _vcnp_lib /tmp/_vcnp_lib\n"
-            "RUN python /tmp/_vcnp_lib/install.py && rm -rf /tmp/_vcnp_lib\n" "COPY . .\n", 1)
+        dockerfile = _with_vcnp_install(dockerfile)
     (dest / "Dockerfile").write_text(dockerfile)
     return dest

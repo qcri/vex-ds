@@ -39,6 +39,7 @@ def test_replay_runs_with_the_verify_isolation(monkeypatch, tmp_path, engine, me
     assert docker_run[5:-1] == dockersandbox.isolation_args(memory=memory, tmpfs_size=tmpfs,
                                                              user=dockersandbox.REPLAY_USER)
     assert "--read-only" not in docker_run          # replay writes its coverage into the image's /app
+    assert "USER=vexds" in docker_run               # 65534 has no account in the image
     assert docker_run[docker_run.index("--network") + 1] == "none"
 
 
@@ -57,13 +58,24 @@ def test_the_verify_container_is_hardened(monkeypatch, tmp_path):
     cmd = seen["cmd"]
     assert cmd[cmd.index("--user") + 1] == dockersandbox.host_user() and not cmd[cmd.index("--user") + 1].startswith("0:")
     assert cmd[cmd.index("--cap-drop") + 1] == "ALL" and "no-new-privileges" in cmd and "--read-only" in cmd
-    assert "USER=vexds" in cmd
+    assert "USER=vexds" not in cmd                  # the host user has an account
+
+
+def test_a_root_vexds_is_warned_that_its_verify_container_is_root(monkeypatch):
+    import os
+    monkeypatch.setattr(os, "getuid", lambda: 0)
+    monkeypatch.setattr(os, "getgid", lambda: 0)
+    with pytest.warns(UserWarning, match="runs as root"):
+        assert dockersandbox.host_user() == "0:0"
 
 
 def test_replays_image_hands_app_to_its_non_root_user():
     from vexds.store import progstore
-    for df in (progstore._direct_dockerfile("base:img"),
-               progstore._transitive_dockerfile(base_image="base:img", system_deps=[], library_pin=None)):
+    plain = (progstore._direct_dockerfile("base:img"),
+             progstore._transitive_dockerfile(base_image="base:img", system_deps=[], library_pin=None))
+    for df in plain:
         assert f"RUN chown -R {dockersandbox.REPLAY_USER} /app" in df
         assert df.index("COPY . .") < df.index("chown") < df.index("CMD")
+    for df in map(progstore._with_vcnp_install, plain):   # a VCNP program's image (#74 review)
+        assert df.index("install.py") < df.index("COPY . .") < df.index("chown") < df.index("CMD")
 
