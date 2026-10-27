@@ -22,7 +22,7 @@ wiki/suggestions/mutation-rules.md):
   - inline_mitigations_already_exist
                                    `insert_sanitizer` (a sanitizer from
                                    resources/xi_cwe.yaml) is built, but IMAE is
-                                   parked on #16 and no paper seed declares it;
+                                   open on #68 and no paper seed declares it;
                                    `unsafe_parser` has none
 """
 

@@ -133,7 +133,7 @@ JUSTIFICATION_INDEPENDENCE = {
         "stages": ["V_stat_transitive"],
         "independence": UNPOPULATED,
         "note": "0 samples: the transformer (`insert_sanitizer`, xi_cwe.yaml) is built, "
-                "but IMAE is parked on #16 and no paper seed declares it.",
+                "but IMAE is open on #68 and no paper seed declares it.",
     },
 }
 
