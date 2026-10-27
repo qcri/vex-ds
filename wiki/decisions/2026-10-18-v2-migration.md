@@ -3,7 +3,7 @@ title: vexds build reads seed schema v2, direct seeds first; the legacy format g
 type: decision
 status: draft
 sources: [../../handoff/2026-10-15-v2-migration.md, ../../src/vexds/spec/v2.py, ../../src/vexds/spec/models.py, ../../src/vexds/build/run.py]
-updated: 2026-10-22
+updated: 2026-10-26
 updated_by: claude
 ---
 
@@ -28,9 +28,9 @@ Phase 1, direct seeds:
 | 0 | This page | Jawed | Cathrine's review 2026-10-20: four edits, made |
 | 1 | Merge #42, then #45 (rebased) | Cathrine merges | done: #42 and #45 merged 2026-10-20 (#47 too) |
 | 2 | The mutation rework PR (`claude/mutation-transforms`) | Jawed | branch pushed; PR next, #42 is in |
-| 3 | v2 `mutation.yaml` `forms:` (a justification's form and its per-seed settings) | Jawed | done on `claude/v2-mutation-forms`; PR next, #45 is in |
+| 3 | v2 `mutation.yaml` `forms:` (a justification's form and its per-seed settings) | Jawed | **dropped** (2026-10-26): every justification has one form now, and VCNP's per-seed data lives in `seed.yaml` (`sink.vulnerable_functions`, #57). `forms:` comes back only if a justification gets a second built form; `claude/v2-mutation-forms` is closed unmerged |
 | 4 | The v2 loader: adapter `SeedBundle -> Seed`, transitive and direct-provided seeds refused | Cathrine | done: #58 merged 2026-10-22 (`load_seed` takes a v2 directory); follow-ups below |
-| 5 | Migrate the direct seeds (`datasets/paper10-direct`, the direct fixtures) | whoever is free (Cathrine offered) | after 4 |
+| 5 | Migrate the direct seeds (`datasets/paper10-direct`, the direct fixtures) | whoever is free (Cathrine offered) | after 4. Carry over `sink.vulnerable_functions`; the jinja2 seeds (banks, ai-prompter, giskard-agents) get `skip: {vulnerable_code_not_present: "the flaw is a setting: removing it is the fix (fixed), decision 2026-10-25-vcnp-vulnerable-functions"}` |
 | 6 | Remove `category` | Cathrine | after 4 and 5; first, both pyjwt seeds (direct and transitive, CWE-918) set `mutation_profile`, since they still get their profile from `category` (`legacy_category`) |
 
 Phase 2, transitive seeds: 7, answer #37 and give v2 the `app:` block and `reach_via`, then
@@ -75,10 +75,17 @@ Decided on her gaps:
 - A v2 seed's single file passed where a seed is expected (`seed.yaml` instead of its directory)
   is refused with that hint, not with the legacy model's missing fields.
 
-Follow-ups after #57 merges (#58 review): the help texts of `vexds build`/`vexds run` (they say
-"a seed .yaml"), the optional port and `system_deps`, `vexds build --seeds <v2 dir>`, and the
-recorded V_stat rule for semgrep/codeql seeds (`verify/gate.py` reads `bandit_rule` whatever the
-engine, so it is recorded as null). With the ply drop: the v2-vs-legacy test moves to monai.
+Follow-ups after #57 merges (#58 review), done 2026-10-26 (`claude/v2-loader-followups-2`):
+`vexds build --seeds`/`--seeds-dir` take v2 seed directories and the help says so (`vexds run` is
+the NAT runner and takes no seed); the port is optional, so a stdin/argv/file/env seed adapts
+(`synth.expected_port` is required only for HTTP); V_stat records the engine's own rule
+(`stat.rule_label`) instead of `bandit_rule`, which was null for semgrep/codeql seeds. All 28 seeds
+in the repo load byte-identically before and after. Still open:
+- `system_deps` for a synthesized seed: an apt layer in the per-CVE image, after #67 (its check
+  helper).
+- A declared skip's reason (`mutation.yaml` `skip:`) in the build's records: the per-mutation
+  records feed the report's counts, so where it goes is a decision first.
+- With the ply drop: the v2-vs-legacy test moves to monai.
 
 ## The paper set
 

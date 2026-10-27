@@ -183,7 +183,8 @@ Decided, not built:
 - VCNP: the strip, one form; spec in the seed's mutation file, by hand (ply first); a second image
   built on the code pass; V_spec and V_stat (CodeQL) read the modified library; functionality tested
   per seed. CNP: uninstall from the image, same machinery (D8).
-- Retired: the safe-API swap and `drop_component` (asked on #41, Cathrine agreed 2026-10-13).
+- Retired: the safe-API swap and `drop_component` (asked on #41, Cathrine agreed 2026-10-13);
+  removed with their code on 2026-10-26, with the planned `dead_function` and `shipped_file`.
 
 Recommended for later (each also on its page):
 - **VCNIEP option (b)**: guard the lines that depend on the guarded value too, neutral value by use,
