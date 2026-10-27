@@ -25,7 +25,7 @@ import yaml
 from vexds.spec.models import Seed, load_seed, seed_paths
 from vexds.verify import dyn
 from vexds.verify.probes import (
-    APP_AUDIT_FILE, ROLE_SUPPORTING, AppAuditProbe, ProbeResult, load_catalogue, probes_for)
+    APP_AUDIT_FILE, ROLE_RECORDED, AppAuditProbe, ProbeResult, load_catalogue, probes_for)
 
 pytest.importorskip("coverage")
 
@@ -54,7 +54,7 @@ def _run(tmp_path: Path, app_src: str, *, audit: bool = True):
 def _probe(tmp_path: Path) -> ProbeResult:
     ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: (
         (tmp_path / n).read_text() if (tmp_path / n).exists() else ""))
-    return AppAuditProbe("app_audit", "diagnostics", role=ROLE_SUPPORTING).check(ctx)
+    return AppAuditProbe("app_audit", "diagnostic", role=ROLE_RECORDED).check(ctx)
 
 
 def _events(r: ProbeResult) -> set[str]:
@@ -193,8 +193,9 @@ def _res(name, role, triggered, measured=True):
 @pytest.mark.parametrize("audit_triggered", [True, False])
 @pytest.mark.parametrize("audit_measured", [True, False])
 def test_the_audit_never_changes_a_verdict(expect_reached, audit_triggered, audit_measured):
-    base = [_res("fs_region", "required", expect_reached), _res("runnable", "liveness", True)]
-    audit = _res("app_audit", ROLE_SUPPORTING, audit_triggered and audit_measured, audit_measured)
+    base = [_res("fs_region", "decides_both", expect_reached),
+            _res("runnable", "decides_not_affected", True)]
+    audit = _res("app_audit", ROLE_RECORDED, audit_triggered and audit_measured, audit_measured)
     assert dyn._probe_verdict(base + [audit], expect_reached=expect_reached) == \
         dyn._probe_verdict(base, expect_reached=expect_reached)
 
@@ -205,7 +206,7 @@ def test_every_committed_seed_gets_it_as_supporting():
         for f in seed_paths(REPO / d):
             seed = load_seed(f)
             roles = {p.name: p.role for p in probes_for(seed)}
-            assert roles.get("app_audit") == ROLE_SUPPORTING, f.name
+            assert roles.get("app_audit") == ROLE_RECORDED, f.name
             seen += 1
     assert seen >= 20
 

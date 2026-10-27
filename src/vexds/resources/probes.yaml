@@ -8,7 +8,10 @@
 # shaped it: wiki/suggestions/vdyn-probes.md.
 #
 # Fields
-#   family    CIAA-style grouping, for reporting. Free text; nothing branches on it.
+#   family    what the probe looks at: witness / control / liveness / attribution /
+#             justification / diagnostic (defined in probes/base.py FAMILIES).
+#             Fixed per probe, unlike the role. For reporting; nothing branches
+#             on it, so an unknown one is caught by the unit tests, not at load.
 #   observes  the channel the probe watches (filesystem / network / process / coverage).
 #   check     the Python class that implements it (Probe.check_key). An entry
 #             naming a check this interpreter does not know is SKIPPED, not
@@ -21,8 +24,9 @@
 #             wiki/decisions/2026-09-30-synth-targets.md).
 #
 # Roles are NOT declared here. The same check is decisive for one seed and
-# informational for another, so the role is assigned per seed by the registry
-# (required / attribution / liveness / supporting -- see probes/base.py).
+# informational for another, so the role is assigned per seed by the registry.
+# A role says which verdict the probe decides and nothing else (decides_both /
+# decides_affected / decides_not_affected / recorded -- see probes/base.py).
 #
 # Three RUNS of the same PoC against the same app, each changing one thing:
 #
@@ -38,7 +42,7 @@
 # DELIBERATELY SMALL. The speculative catalogue the design page sketched
 # (secret_leak, record_modified, the audit_* family, CWE-22 / CWE-89 profiles)
 # is NOT here: it waits until a seed needs it. The audit_* probes would in any
-# case be supporting-only -- a correct
+# case be recorded only -- a correct
 # vulnerable_code_cannot_be_controlled_by_adversary mutant still calls
 # subprocess, so requiring one would falsely reject a legitimately
 # not_affected program.
@@ -50,12 +54,12 @@ probes:
   # -- exploit witnesses ----------------------------------------------------
 
   fs_region:
-    family: integrity
+    family: witness
     observes: filesystem
     check: dir_new_file
     description: >
       A new file appeared in a dedicated watched directory that V_dyn creates
-      empty before the run. The required filesystem witness since 2026-09-30:
+      empty before the run. The filesystem witness since 2026-09-30:
       the prompt names the directory, never a file name. Dedicated rather than
       all of /tmp, because an app may legitimately write its input to a temp
       file, and does so on a correctly not_affected mutant too.
@@ -72,7 +76,7 @@ probes:
       list, write or delete anything in it.
 
   ssrf_canary_hit:
-    family: access_control
+    family: witness
     observes: network
     check: canary_http_hit
     description: >
@@ -117,8 +121,8 @@ probes:
       in the kernel's accepted-connection counter, so it holds whatever the app and
       the PoC are written with, and a connection the client later resets still
       counts; an attempt that was refused does not). CLI: the
-      payload builder printed a non-empty payload. Liveness role, like runnable: the
-      not_affected verdict needs it, the affected verdict never reads it (the effect
+      payload builder printed a non-empty payload. It decides not_affected, like
+      runnable: that verdict needs it, the affected verdict never reads it (the effect
       proves delivery). A clean exit is deliberately NOT required: against a correct
       mutant the app may answer 500 and the PoC may rightly exit non-zero.
 
@@ -151,13 +155,13 @@ probes:
       is hooked, never the app. measured=false when the runner left no trace.
 
   app_audit:
-    family: diagnostics
+    family: diagnostic
     observes: process
     check: app_audit
     description: >
       What the APP did that is worth knowing: spawned a process, exec'd, unpickled
       or opened a network connection, recorded by an audit hook in the coverage
-      runner. SUPPORTING ONLY (the registry assigns the role): it is recorded and
+      runner. RECORDED ONLY (the registry assigns the role): it is recorded and
       never decides, because a correct vulnerable_code_cannot_be_controlled_by_
       adversary mutant still calls subprocess, so requiring it would reject a
       legitimately not_affected program. It exists to explain failures -- did the
@@ -167,7 +171,7 @@ probes:
   # -- benign run: poc.py --benign, same app --------------------------------
 
   benign_no_effect:
-    family: attribution
+    family: control
     observes: filesystem / network
     check: no_effect
     description: >
@@ -178,7 +182,7 @@ probes:
       run in that run: no effect from a program that never ran proves nothing.
 
   benign_handled:
-    family: availability
+    family: liveness
     observes: process
     check: request_handled
     description: >
@@ -192,7 +196,7 @@ probes:
       reached the app or the runner left no trace.
 
   benign_answer:
-    family: availability
+    family: liveness
     observes: process
     check: same_answer
     description: >
@@ -204,7 +208,7 @@ probes:
       measured=false when there is no answer to compare.
 
   component_absent:
-    family: availability
+    family: justification
     observes: process
     check: component_absent
     description: >
@@ -216,7 +220,7 @@ probes:
       did not check.
 
   benign_sink_args:
-    family: diagnostics
+    family: justification
     observes: process
     check: sink_args
     description: >
@@ -230,7 +234,7 @@ probes:
       sink; measured=false when the runner captured nothing or the app did not run.
 
   feature_off_reached:
-    family: attribution
+    family: justification
     observes: process
     check: feature_off_reached
     description: >
@@ -242,7 +246,7 @@ probes:
       measured=false when there is none, i.e. for every program but a dead-guard,
       CNP or VCNP mutant.
   feature_off_handled:
-    family: availability
+    family: liveness
     observes: process
     check: feature_off_handled
     description: >
@@ -256,7 +260,7 @@ probes:
   # -- fixed run: poc.py, library at the seed's fixed version ----------------
 
   fixed_no_effect:
-    family: attribution
+    family: control
     observes: filesystem / network
     check: no_effect
     description: >
@@ -280,10 +284,10 @@ witness_probes:
   filesystem: fs_region
   ssrf_canary: ssrf_canary_hit
 
-# Recorded-only probes added beside a witness's required probe. None today:
+# Recorded-only probes added beside the witness probe. None today:
 # fs_marker, kept to compare the old named-file reading with fs_region during the
 # switch (decision 5), is retired (P5 of the alignment review).
-witness_supporting: {}
+witness_recorded: {}
 
 # The probes of the two follow-up runs, in order. Their roles are set by the
 # registry (registry.BENIGN_ROLES per direction, registry.FIXED_ROLES).

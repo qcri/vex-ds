@@ -23,9 +23,9 @@ from vexds.build.mutate import _apply_dead_guard
 from vexds.spec.models import Seed, VulnLocation
 from vexds.verify import dyn
 from vexds.verify.probes import (
-    FEATURE_OFF_HANDLED_PROBE, FEATURE_OFF_REACH_PROBE, HANDLED_PROBE, ROLE_LIVENESS,
-    ROLE_SUPPORTING, FeatureOffHandledProbe, FeatureOffReachedProbe, ProbeContext,
-    benign_probes_for, probes_for)
+    FEATURE_OFF_HANDLED_PROBE, FEATURE_OFF_REACH_PROBE, HANDLED_PROBE, ROLE_DECIDES_BOTH,
+    ROLE_DECIDES_NOT_AFFECTED, ROLE_RECORDED, FeatureOffHandledProbe, FeatureOffReachedProbe,
+    ProbeContext, ProbeResult, benign_probes_for, probes_for)
 
 REPO = Path(__file__).resolve().parents[2]
 SEED = Seed.model_validate(yaml.safe_load(
@@ -52,12 +52,12 @@ def _origin(file=APP, line=12, type_="NotImplementedError"):
 
 
 def _handled(trace, **kw):
-    return FeatureOffHandledProbe(FEATURE_OFF_HANDLED_PROBE, "availability", ROLE_LIVENESS).check(
+    return FeatureOffHandledProbe(FEATURE_OFF_HANDLED_PROBE, "liveness", ROLE_DECIDES_NOT_AFFECTED).check(
         _ctx(trace, **kw))
 
 
 def _reached(trace):
-    return FeatureOffReachedProbe(FEATURE_OFF_REACH_PROBE, "attribution", ROLE_LIVENESS).check(
+    return FeatureOffReachedProbe(FEATURE_OFF_REACH_PROBE, "justification", ROLE_DECIDES_NOT_AFFECTED).check(
         _ctx(trace))
 
 
@@ -135,19 +135,31 @@ def _roles(probes):
 
 @pytest.mark.parametrize("justification", [VCNIEP, CNP, "vulnerable_code_not_present"])
 def test_the_feature_off_probes_decide_for_the_feature_off_mutations(justification):
-    assert _roles(probes_for(SEED, justification))[FEATURE_OFF_REACH_PROBE] == ROLE_LIVENESS
+    assert _roles(probes_for(SEED, justification))[FEATURE_OFF_REACH_PROBE] == ROLE_DECIDES_NOT_AFFECTED
     benign = _roles(benign_probes_for(expect_affected=False, justification=justification))
-    assert benign[FEATURE_OFF_HANDLED_PROBE] == ROLE_LIVENESS
-    assert benign[HANDLED_PROBE] == ROLE_SUPPORTING
+    assert benign[FEATURE_OFF_HANDLED_PROBE] == ROLE_DECIDES_NOT_AFFECTED
+    assert benign[HANDLED_PROBE] == ROLE_RECORDED
 
 
 @pytest.mark.parametrize("justification", [
     None, "vulnerable_code_cannot_be_controlled_by_adversary", "inline_mitigations_already_exist"])
 def test_they_are_recorded_only_for_everything_else(justification):
-    assert _roles(probes_for(SEED, justification))[FEATURE_OFF_REACH_PROBE] == ROLE_SUPPORTING
+    assert _roles(probes_for(SEED, justification))[FEATURE_OFF_REACH_PROBE] == ROLE_RECORDED
     assert _roles(benign_probes_for(expect_affected=False, justification=justification))[
-        FEATURE_OFF_HANDLED_PROBE] == ROLE_SUPPORTING
-    assert _roles(benign_probes_for(expect_affected=True))[FEATURE_OFF_HANDLED_PROBE] == ROLE_SUPPORTING
+        FEATURE_OFF_HANDLED_PROBE] == ROLE_RECORDED
+    assert _roles(benign_probes_for(expect_affected=True))[FEATURE_OFF_HANDLED_PROBE] == ROLE_RECORDED
+
+
+def test_an_attack_that_missed_the_raise_is_rejected_but_the_app_still_ran():
+    """`feature_off_reached` decides not_affected for a feature-off mutant, but it is not
+    the app running: the mutant is rejected for the missed raise, and `runnable` stays
+    True, so the detail says what broke instead of "program did not run" (#77)."""
+    results = [ProbeResult("fs_region", "witness", False, ROLE_DECIDES_BOTH),
+               ProbeResult("runnable", "liveness", True, ROLE_DECIDES_NOT_AFFECTED),
+               ProbeResult(FEATURE_OFF_REACH_PROBE, "justification", False,
+                           ROLE_DECIDES_NOT_AFFECTED)]
+    assert dyn._probe_verdict(results, expect_reached=False) == (False, [FEATURE_OFF_REACH_PROBE])
+    assert dyn._app_ran(results) is True
 
 
 # ------------------------------------------------------------------ the runner, end to end

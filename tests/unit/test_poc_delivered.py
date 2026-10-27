@@ -18,7 +18,7 @@ import yaml
 from vexds.spec.models import Seed, load_seed, seed_paths
 from vexds.verify import dyn
 from vexds.verify.probes import (
-    ROLE_ATTRIBUTION, ROLE_LIVENESS, ROLE_REQUIRED, PocDeliveredProbe, ProbeResult,
+    ROLE_DECIDES_AFFECTED, ROLE_DECIDES_NOT_AFFECTED, ROLE_DECIDES_BOTH, PocDeliveredProbe, ProbeResult,
     probes_for, tcp_passive_opens)
 
 REPO = Path(__file__).resolve().parents[2]
@@ -101,7 +101,7 @@ def test_the_counter_moves_when_a_listener_accepts_a_connection():
 
 
 def _probe() -> PocDeliveredProbe:
-    return PocDeliveredProbe("poc_delivered", "liveness", role=ROLE_LIVENESS)
+    return PocDeliveredProbe("poc_delivered", "liveness", role=ROLE_DECIDES_NOT_AFFECTED)
 
 
 def _ctx(tmp_path: Path, *, http: bool, connections: int | None = None,
@@ -176,10 +176,10 @@ def _res(name, role, ok):
 
 
 def test_not_affected_needs_the_attack_to_have_been_delivered():
-    effect_absent = _res("fs_region", ROLE_REQUIRED, False)
-    alive = _res("runnable", ROLE_LIVENESS, True)
-    assert _verdict([effect_absent, alive, _res("poc_delivered", ROLE_LIVENESS, True)], reached=False)[0]
-    ok, blocking = _verdict([effect_absent, alive, _res("poc_delivered", ROLE_LIVENESS, False)], reached=False)
+    effect_absent = _res("fs_region", ROLE_DECIDES_BOTH, False)
+    alive = _res("runnable", ROLE_DECIDES_NOT_AFFECTED, True)
+    assert _verdict([effect_absent, alive, _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, True)], reached=False)[0]
+    ok, blocking = _verdict([effect_absent, alive, _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, False)], reached=False)
     assert not ok and blocking == ["poc_delivered"]
 
 
@@ -188,12 +188,12 @@ def test_runnable_is_the_apps_liveness_not_delivery():
     meant "the app ran". `poc_delivered` is a liveness probe for the VERDICT but not part
     of that field (PR #33 review: blame() threw a running app away, and the benign
     baseline, whose payload is legitimately empty, read "the app did not run")."""
-    started = _res("runnable", ROLE_LIVENESS, True)
-    nothing_sent = _res("poc_delivered", ROLE_LIVENESS, False)
+    started = _res("runnable", ROLE_DECIDES_NOT_AFFECTED, True)
+    nothing_sent = _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, False)
     assert dyn._app_ran([started, nothing_sent]) is True
-    assert dyn._app_ran([_res("runnable", ROLE_LIVENESS, False), _res("poc_delivered", ROLE_LIVENESS, True)]) is False
+    assert dyn._app_ran([_res("runnable", ROLE_DECIDES_NOT_AFFECTED, False), _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, True)]) is False
     # ...while the not_affected verdict still needs the delivery
-    effect_absent = _res("fs_region", ROLE_REQUIRED, False)
+    effect_absent = _res("fs_region", ROLE_DECIDES_BOTH, False)
     ok, blocking = _verdict([effect_absent, started, nothing_sent], reached=False)
     assert not ok and blocking == ["poc_delivered"]
 
@@ -202,22 +202,22 @@ def test_an_unreadable_required_probe_does_not_pass_a_not_affected_mutant():
     """PR #33 review: with the canary unbound or the check raising, the required
     probe is unmeasured (never triggered). "No effect" was then read off a probe
     that could not look."""
-    alive = [_res("runnable", ROLE_LIVENESS, True), _res("poc_delivered", ROLE_LIVENESS, True)]
-    blind = ProbeResult("fs_region", "integrity", False, ROLE_REQUIRED, measured=False)
+    alive = [_res("runnable", ROLE_DECIDES_NOT_AFFECTED, True), _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, True)]
+    blind = ProbeResult("fs_region", "witness", False, ROLE_DECIDES_BOTH, measured=False)
     ok, blocking = _verdict([blind] + alive, reached=False)
     assert not ok and blocking == ["fs_region"]
-    seen_nothing = ProbeResult("fs_region", "integrity", False, ROLE_REQUIRED, measured=True)
+    seen_nothing = ProbeResult("fs_region", "witness", False, ROLE_DECIDES_BOTH, measured=True)
     assert _verdict([seen_nothing] + alive, reached=False)[0]       # a real "no effect" still passes
 
 
 def test_affected_does_not_read_delivery():
     """The effect proves delivery; liveness is never checked on the affected side."""
-    parts = [_res("fs_region", ROLE_REQUIRED, True), _res("poc_client", ROLE_ATTRIBUTION, True),
-             _res("poc_delivered", ROLE_LIVENESS, False)]
+    parts = [_res("fs_region", ROLE_DECIDES_BOTH, True), _res("poc_client", ROLE_DECIDES_AFFECTED, True),
+             _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, False)]
     assert _verdict(parts, reached=True)[0]
 
 
 @pytest.mark.parametrize("name,seed", SEEDS, ids=[n for n, _ in SEEDS])
 def test_every_seed_gets_the_probe_as_liveness(name, seed):
     roles = {p.name: p.role for p in probes_for(seed)}
-    assert roles.get("poc_delivered") == ROLE_LIVENESS
+    assert roles.get("poc_delivered") == ROLE_DECIDES_NOT_AFFECTED

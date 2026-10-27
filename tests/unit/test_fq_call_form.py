@@ -124,7 +124,7 @@ def test_build_refuses_a_seed_that_does_not_say_where_to_look(tmp_path, capsys):
 
 def test_a_seed_the_catalogue_excepts_needs_no_reach_fields(tmp_path, monkeypatch):
     from vexds.spec.models import load_seed
-    from vexds.verify.probes import ROLE_SUPPORTING, library_reach_missing, probes_for, registry
+    from vexds.verify.probes import ROLE_RECORDED, library_reach_missing, probes_for, registry
     seed = load_seed(_reachless_seed(tmp_path))
     assert library_reach_missing(seed) == ["verification.v_dyn.library_reach_file",
                                            "verification.v_dyn.library_reach_function"]
@@ -133,7 +133,7 @@ def test_a_seed_the_catalogue_excepts_needs_no_reach_fields(tmp_path, monkeypatc
     monkeypatch.setattr(registry, "load_catalogue", lambda: cat)
     assert library_reach_missing(seed) == []
     lr = next(p for p in probes_for(seed) if p.name == "library_reach")
-    assert lr.role == ROLE_SUPPORTING
+    assert lr.role == ROLE_RECORDED
 
 
 # ---- frozen seed.json copies (#42 review point 4) ----
