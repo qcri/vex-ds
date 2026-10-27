@@ -417,3 +417,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-26] decision | IMAE stays open until #68 answers whether a sound check exists per profile | claude
 - Jawed: no IMAE for now (the one-value allowlist is VCCA); hypothesis on #68: none for `unsafe_parser`. `concepts/mutation-imae`, `suggestions/mutation-rules`, `concepts/mutation-examples` and the 10-11 decision's IMAE row point to it.
+
+## [2026-10-26] code | one form per justification: the retired and the unbuilt planned forms are removed | claude
+- `drop_component`, `swap_safe_callable` (with `_apply_component_absent`, `drop_from_manifest`, `_apply_remove` and its classes), `dead_function`, `shipped_file`. `decisions/2026-10-05-mutation-profiles` (since 2026-10-26), `decisions/2026-10-18-v2-migration` (step 3 dropped; step 5 carries `vulnerable_functions` and the jinja2 `skip:`), `concepts/mutations` updated.
