@@ -3,7 +3,7 @@ title: Mutation profiles replace the category in the mutation registry (stage 1)
 type: decision
 status: stable
 sources: [../../src/vexds/resources/mutation_profiles.yaml, ../../src/vexds/spec/profiles.py, ../../src/vexds/build/mutate.py, ../../tests/unit/test_mutation_profiles.py]
-updated: 2026-10-14
+updated: 2026-10-26
 updated_by: claude
 ---
 
@@ -73,6 +73,13 @@ preference:
 | VCNIEP | `dead_guard`, `dead_function` | built; planned |
 | VCCA | `constant_arg` (+ `shipped_file` for `unsafe_parser`) | built; planned |
 | IMAE | `check_before_call`, `insert_sanitizer` (`none` for `unsafe_parser`) | planned; built |
+
+**Since 2026-10-26** (Jawed): one form per justification. `uninstall_from_image` (CNP),
+`dummy_function` (VCNP, the old `strip`), `dead_guard` (VCNIEP) and `constant_arg` (VCCA, which ships
+a path sink's file itself) are built; IMAE keeps `check_before_call` (planned) and `insert_sanitizer`
+(built), open on #68. The retired `drop_component` and `swap_safe_callable`, and the planned
+`dead_function` and `shipped_file` nobody will build, are removed from `mutation_profiles.yaml` with
+their code; the table above is their history.
 
 - Only a **built** form is applied. A **planned** form has no function yet. A **retired** form is
   refused with its reason (`why`) and names what replaces it (`replaced_by`); there is no fallback

@@ -78,15 +78,6 @@ def test_seed_loads():
     assert seed.library.version == "5.3.1"
 
 
-def test_mutator_removes_yaml_load(retired_forms_built):
-    seed = load_seed(SEED_PATH)
-    spec = next(m for m in seed.mutations if m.target_justification == VexJustification.vulnerable_code_not_present)
-    spec = spec.model_copy(update={"form": "swap_safe_callable"})   # the retired swap's plumbing
-    result = apply_mutation(HAND_CRAFTED_VULN_APP, spec, seed)
-    assert "yaml.load(" not in result.new_source
-    assert "yaml.safe_load(" in result.new_source
-
-
 def test_mutator_dead_guards_yaml_load():
     seed = load_seed(SEED_PATH)
     spec = next(m for m in seed.mutations if m.target_justification == VexJustification.vulnerable_code_not_in_execute_path)
@@ -153,19 +144,6 @@ else:
         f"expected [dead, live]; got {flags} -- else-branch must not inherit "
         f"the false-guard depth"
     )
-
-
-def test_mutator_fails_fast_without_safe_alternative():
-    """Regression: _apply_remove used to silently leave the vulnerable call
-    in place when safe_alternatives was empty, while still reporting a
-    rewrite. Now it must raise so the caller can route the sample to
-    disagreement."""
-    from vexds.build.mutate import _apply_remove
-    from vexds.spec.models import VulnLocation
-
-    loc_empty = VulnLocation(module="yaml", symbol="load", fq_call="yaml.load", safe_alternatives=[])
-    with pytest.raises(ValueError, match="safe_alternatives"):
-        _apply_remove(HAND_CRAFTED_VULN_APP, loc_empty)
 
 
 def test_alias_imports_rewrites_bare_module_references():

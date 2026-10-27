@@ -577,8 +577,8 @@ def assemble_context(
     (dest / "run_harness.py").write_text(RUN_HARNESS)
     name, content = program_requirements(program_dir, seed)
     (dest / name).write_text(content)
-    # Every component_not_present program is built with uninstall_from_image now
-    # (drop_component is retired), so the label says which image it needs.
+    # Every component_not_present program is built with uninstall_from_image (its
+    # only form), so the label says which image it needs.
     uninstall = (_purl_pkg_name(seed.library.purl)
                  if just == VexJustification.component_not_present else None)
     if seed.app is not None:

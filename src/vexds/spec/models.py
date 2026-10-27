@@ -366,7 +366,7 @@ class MutationSpec(BaseModel):
     target_justification: VexJustification
     description: str
     # Which form of the justification to apply (resources/mutation_profiles.yaml)
-    # when it has several, e.g. VCNIEP's dead_guard or dead_function. Left out:
+    # when it has several (IMAE's check_before_call or insert_sanitizer). Left out:
     # the first form in use.
     form: str | None = None
 
