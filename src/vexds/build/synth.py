@@ -139,27 +139,46 @@ def _client() -> tuple[OpenAI | AzureOpenAI, str, str]:
     return client, "openai", model
 
 
-def _extract_json_object(text: str) -> dict:
-    """Tolerate models that wrap JSON in markdown fences or trailing prose."""
+#: The answer's token cap (Anthropic backends). A real app's PoC answers ran into
+#: 8,000 (#63: 2 of 3 read answers, a third cut off), so the PoC gets more room.
+APP_MAX_TOKENS = 8000
+POC_MAX_TOKENS = 16000
+
+
+def _extract_json_object(text: str, key: str | None = None) -> dict:
+    """Tolerate models that wrap JSON in markdown fences, or write prose before or
+    after it. Each `{` is tried in turn, because reasoning before the JSON can hold
+    braces of its own (#63: `could not parse JSON object ... line 1 column 23` on
+    replies whose JSON object came later). Only top-level objects count (the inside
+    of one that decoded is skipped), and the last one holding `key` is the answer:
+    an example object in the reasoning comes before it (#67 review), and a wrapped
+    answer fails loudly rather than losing its siblings."""
     stripped = text.strip()
     if stripped.startswith("```"):
         # ```json ... ``` or ``` ... ```
         stripped = re.sub(r"^```[a-zA-Z]*\n", "", stripped)
         stripped = re.sub(r"\n```\s*$", "", stripped)
-    lo = stripped.find("{")
-    if lo < 0:
+    if "{" not in stripped:
         raise ValueError(f"no JSON object found in response: {text[:200]!r}")
-    # Decode just the first JSON object and ignore any trailing data. The greedy
-    # first-'{'-to-last-'}' approach breaks when the model emits a valid object
-    # followed by extra content (a second object or trailing prose) -> json.loads
-    # raises "Extra data". raw_decode parses one value and stops.
-    try:
-        obj, _ = json.JSONDecoder().raw_decode(stripped[lo:])
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"could not parse JSON object from response: {exc}") from exc
-    if not isinstance(obj, dict):
-        raise ValueError(f"expected a JSON object, got {type(obj).__name__}")
-    return obj
+    decoder, first_error, found, answer = json.JSONDecoder(), None, False, None
+    lo = stripped.find("{")
+    while lo != -1:
+        try:
+            # raw_decode parses one value and stops, so trailing data is ignored
+            obj, end = decoder.raw_decode(stripped, lo)
+        except json.JSONDecodeError as exc:
+            first_error = first_error or exc
+            lo = stripped.find("{", lo + 1)
+            continue
+        found = True
+        if key is None or key in obj:
+            answer = obj
+        lo = stripped.find("{", end)
+    if answer is not None:
+        return answer
+    if found:
+        raise ValueError(f"the response holds no JSON object with {key!r}")
+    raise ValueError(f"could not parse JSON object from response: {first_error}")
 
 
 # ===========================================================================
@@ -343,9 +362,11 @@ def read_app_dir(app_dir: Path) -> dict[str, str]:
     return out
 
 
-def _chat(messages: list[dict], model: str | None) -> tuple[str, str, str, int | None, int | None]:
+def _chat(messages: list[dict], model: str | None,
+          max_tokens: int = APP_MAX_TOKENS) -> tuple[str, str, str, int | None, int | None]:
     """One model call. Returns (raw text, backend, model id, prompt tokens,
-    completion tokens). The three backends `_client` selects."""
+    completion tokens). The three backends `_client` selects; `max_tokens` caps the
+    answer where the backend takes a cap (Anthropic)."""
     client, backend, default_id = _client()
     target_id = model or default_id
     if not target_id:
@@ -359,7 +380,7 @@ def _chat(messages: list[dict], model: str | None) -> tuple[str, str, str, int |
         user = next(m["content"] for m in messages if m["role"] == "user")
         temperature = synth_temperature(backend)
         resp = client.messages.create(
-            model=target_id, max_tokens=8000, system=system,
+            model=target_id, max_tokens=max_tokens, system=system,
             messages=[{"role": "user", "content": user}],
             **({"temperature": temperature} if temperature is not None else {}),
         )
@@ -452,8 +473,9 @@ def synthesize(
             raise ValueError("the poc target needs `given`: the concrete app to exploit")
         messages = build_messages(seed, TARGET_POC, app_files=app_files)
 
-    raw, backend, model_id, ptok, ctok = _chat(messages, model)
-    parsed = _extract_json_object(raw)
+    raw, backend, model_id, ptok, ctok = _chat(
+        messages, model, max_tokens=POC_MAX_TOKENS if target == TARGET_POC else APP_MAX_TOKENS)
+    parsed = _extract_json_object(raw, key="app_py" if target == TARGET_APP else "poc_py")
     prov = TargetProvenance(
         prompt_id=pid, model=model_id, backend=backend,
         prompt_tokens=ptok, completion_tokens=ctok,

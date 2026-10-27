@@ -3,7 +3,7 @@ title: IMAE mutation (inline_mitigations_already_exist): a CWE-patterned check w
 type: concept
 status: draft
 sources: [../../src/vexds/build/mutate.py, ../../src/vexds/resources/xi_cwe.yaml, ../../handoff/2026-10-12-mutation-transforms.md]
-updated: 2026-10-14
+updated: 2026-10-26
 updated_by: claude
 ---
 
@@ -14,6 +14,58 @@ the parent's **benign request**, taken at build time (decided 2026-10-13, Jawed 
 it replaces the 2026-10-12 choice of an LLM seed field `imae_allowlist`, which the harvester could not
 fill: which commands are normal for terminal-controller, which JWKS URL for pyjwt, depends on the app
 SYNTH writes). Part of [[mutations]].
+
+**Status (2026-10-26): open, not built for any paper seed.** A one-value allowlist gives VCCA's mutant
+(below), so there is no IMAE for now (Jawed, 2026-10-26). Whether a sound check exists for each profile
+is the question of #68, and it stays open until that issue answers it. The working hypothesis:
+a sanitizer exists for `sanitizable_input` when the attacker's text is one part of another language;
+**no sound check can be made for `unsafe_parser`**, unless one of the rejecting checks below holds
+against the known bypasses. The next section is the reasoning; the checks in it are candidates to
+test, not decisions.
+
+## Sanitize or validate: why the profiles differ (2026-10-26)
+The question for IMAE (CISA 3.7: built-in protections that "cannot be subverted by the attacker") is
+whether a protection exists that lets every normal input through and stops every attack.
+
+- **`sanitizable_input`** (CWE-78 fragment, 22, 79, 89): the attacker's text is placed into *another*
+  language (a shell command, a path, a SQL query, HTML), and the bug is that it escapes its slot.
+  A **sanitizer** transforms the text so it stays data, and a normal input keeps its meaning:
+  ```
+  utcp-cli: echo UTCP_ARG_message_UTCP_END
+  normal  "hello"             -> echo hello                -> prints hello
+  attack  "hi; touch /tmp/x"  -> echo hi; touch /tmp/x     -> runs touch
+  quoted  shlex.quote(attack) -> echo 'hi; touch /tmp/x'   -> prints the text
+  ```
+- **`unsafe_parser`** (CWE-502, 1336, 94 templates): the attacker's text *is* a document in the
+  parser's own language, and the danger is a legal feature of it (`!!python/object/new:os.system`
+  is valid YAML; a pickle's `REDUCE` is a valid opcode). There is no slot to escape, so no
+  transform works: escaping the feature breaks legal documents (`!!binary`), and the same tag has
+  other spellings (`!<tag:yaml.org,2002:python/...>`, `%TAG`). The textbook fix is a safer parser,
+  which replaces the vulnerable call: VCNIEP or `fixed`, not IMAE.
+- What a parser still allows is a **check that rejects**: parse with a restricted grammar first, refuse
+  the input if that fails, then call the vulnerable function as before. The attacker still influences
+  the call, and the check blocks the malicious part, which is CISA's IMAE (3.7.3), if the check
+  cannot be subverted.
+
+| | `sanitizable_input` | `unsafe_parser` |
+|---|---|---|
+| Where the danger is | text escaping its slot into another language | a legal feature of the input's own language |
+| Sanitizer (transform, keep the input) | yes | no |
+| Rejecting check (validate, refuse bad input) | possible, rarely needed | the only option |
+| Textbook fix | sanitize | change the parser (VCNIEP or `fixed`) |
+| IMAE form | `insert_sanitizer` (built) | `check_before_call` (planned) |
+
+Candidate checks for #68, each to test against a bypass corpus (every attack refused) and a
+harmless corpus (every normal input passes, so the check is not VCCA in disguise):
+- pyyaml: `yaml.safe_load(body)` must succeed, else reject; then `yaml.full_load(body)` as before
+  (SafeLoader resolves tags with the same parser, so it should refuse every `python/*` tag however
+  spelled; Mohannad's idea on #16).
+- pickle (monai, snorkel): `pickletools.genops` over the bytes; reject any opcode that imports or
+  calls (`GLOBAL`, `STACK_GLOBAL`, `REDUCE`, `INST`, `OBJ`, `NEWOBJ`, `NEWOBJ_EX`, `BUILD`).
+- jinja2 (banks, ai-prompter): parse the template; allow only plain text and plain variable names
+  (no `Getattr`, `Getitem`, `Call` or `Filter` node), which rules out the sandbox escapes.
+- CWE-78 whole command (terminal-controller): only an allowlist, which is VCCA with one value; no
+  sound IMAE yet.
 
 **Status (2026-10-14 evening): open, nothing built.** With one allowed value, only the benign value
 ever reaches the sink, which is what VCCA's constant gives, so the two labels would overlap (Jawed).
