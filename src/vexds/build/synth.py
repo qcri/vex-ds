@@ -149,9 +149,10 @@ def _extract_json_object(text: str, key: str | None = None) -> dict:
     """Tolerate models that wrap JSON in markdown fences, or write prose before or
     after it. Each `{` is tried in turn, because reasoning before the JSON can hold
     braces of its own (#63: `could not parse JSON object ... line 1 column 23` on
-    replies whose JSON object came later); the first object that decodes, and holds
-    `key` when one is given, is the answer. raw_decode parses one value and stops,
-    so trailing data after it is ignored."""
+    replies whose JSON object came later). Only top-level objects count (the inside
+    of one that decoded is skipped), and the last one holding `key` is the answer:
+    an example object in the reasoning comes before it (#67 review), and a wrapped
+    answer fails loudly rather than losing its siblings."""
     stripped = text.strip()
     if stripped.startswith("```"):
         # ```json ... ``` or ``` ... ```
@@ -159,19 +160,24 @@ def _extract_json_object(text: str, key: str | None = None) -> dict:
         stripped = re.sub(r"\n```\s*$", "", stripped)
     if "{" not in stripped:
         raise ValueError(f"no JSON object found in response: {text[:200]!r}")
-    decoder, first_error, other = json.JSONDecoder(), None, None
-    for lo in (i for i, ch in enumerate(stripped) if ch == "{"):
+    decoder, first_error, found, answer = json.JSONDecoder(), None, False, None
+    lo = stripped.find("{")
+    while lo != -1:
         try:
-            obj, _ = decoder.raw_decode(stripped[lo:])
+            # raw_decode parses one value and stops, so trailing data is ignored
+            obj, end = decoder.raw_decode(stripped, lo)
         except json.JSONDecodeError as exc:
             first_error = first_error or exc
+            lo = stripped.find("{", lo + 1)
             continue
-        if isinstance(obj, dict) and (key is None or key in obj):
-            return obj
-        other = other or obj
-    if other is not None:
-        raise ValueError(f"the response holds no JSON object with {key!r}" if key else
-                         f"expected a JSON object, got {type(other).__name__}")
+        found = True
+        if key is None or key in obj:
+            answer = obj
+        lo = stripped.find("{", end)
+    if answer is not None:
+        return answer
+    if found:
+        raise ValueError(f"the response holds no JSON object with {key!r}")
     raise ValueError(f"could not parse JSON object from response: {first_error}")
 
 
@@ -357,7 +363,7 @@ def read_app_dir(app_dir: Path) -> dict[str, str]:
 
 
 def _chat(messages: list[dict], model: str | None,
-          max_tokens: int = 8000) -> tuple[str, str, str, int | None, int | None]:
+          max_tokens: int = APP_MAX_TOKENS) -> tuple[str, str, str, int | None, int | None]:
     """One model call. Returns (raw text, backend, model id, prompt tokens,
     completion tokens). The three backends `_client` selects; `max_tokens` caps the
     answer where the backend takes a cap (Anthropic)."""

@@ -18,7 +18,7 @@ SEED = REPO / "datasets/paper10-direct/spec/seeds/pyyaml_cve_2020_14343.yaml"
 def canned(monkeypatch):
     seen = {}
 
-    def fake(messages, model, max_tokens=8000):
+    def fake(messages, model, max_tokens=synth.APP_MAX_TOKENS):
         seen["messages"] = messages
         return seen["response"], "openai", "test-model", 5, 3
 
