@@ -432,3 +432,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-27] decision | ai-prompter dropped from the paper set (Jawed, #46) | claude
 - decisions/2026-10-18-v2-migration: its id is Aikido's AIKIDO-2026-10478, with no CVE, GHSA or named fix; it cannot pass the cutoff (#9) or fixed-version (#34) check. Removed with ply.
+
+## [2026-10-28] fix | v2 step 5 after Jawed's #81 review | claude
+- decisions/2026-10-18-v2-migration: pyjwt's CVE is the URI-scheme flaw, which the http canary does not exercise (#53); until step 6 no RQ1 numbers from a v2 build; VCNP ids are not kept. decisions/2026-10-25-vcnp-vulnerable-functions: source link to the v2 pyyaml seed.
