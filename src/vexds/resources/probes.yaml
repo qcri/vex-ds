@@ -192,7 +192,11 @@ probes:
       also shows no effect; a parent that crashes on it is equally broken. The
       coverage runner records exceptions that reach `socketserver`'s
       `handle_error` (every http.server app) or escape the app's module; for a
-      CLI app a nonzero exit counts too. measured=false when the input never
+      CLI app a nonzero exit counts too. An http app must also answer without a
+      server error (#49 point 1): the runner records every status sent through
+      `send_response`, and a 5xx other than 501 (http.server's own answer to a
+      method with no handler) fails, which catches an app that catches its
+      error and answers it with a 500. measured=false when the input never
       reached the app or the runner left no trace.
 
   benign_answer:
