@@ -424,6 +424,15 @@ SNORKEL_STEP4 = 'import pickle\nimport os\nfrom snorkel.labeling.model import La
     (SNORKEL_STEP4, "writes a file at a path made from INPUT"),
     ("from pathlib import Path\nimport lib\nPath(INPUT).write_bytes(b'x')\nlib.load(INPUT)", "writes a file"),
     ("import lib\np = INPUT\nwith open(p, mode='a') as f:\n    f.write('x')\nlib.load(INPUT)", "writes a file"),
+    # #76 review: the next spellings of each
+    ("import contextlib, lib\nwith contextlib.suppress(Exception):\n    lib.load(INPUT)", "suppresses exceptions"),
+    ("from contextlib import suppress as quiet\nimport lib\nwith quiet(Exception):\n    lib.load(INPUT)",
+     "suppresses exceptions"),
+    ("import lib\nwith open(file=INPUT, mode='wb') as f:\n    f.write(b'x')\nlib.load(INPUT)", "writes a file"),
+    ("import io, lib\nio.open(INPUT, 'wb').write(b'x')\nlib.load(INPUT)", "writes a file"),
+    ("import codecs, lib\ncodecs.open(INPUT, 'w').write('x')\nlib.load(INPUT)", "writes a file"),
+    ("import lib\nif (p := INPUT):\n    open(p, 'w').write('x')\nlib.load(INPUT)", "writes a file"),
+    ("import lib\nfor p in [INPUT]:\n    open(p, 'w').write('x')\nlib.load(INPUT)", "writes a file"),
 ])
 def test_a_recipe_that_hides_an_error_or_makes_its_input_is_refused(recipe, why):
     assert why in RC.problem({"recipe": recipe, **TWO})
@@ -432,7 +441,33 @@ def test_a_recipe_that_hides_an_error_or_makes_its_input_is_refused(recipe, why)
 @pytest.mark.parametrize("recipe", [
     "import lib\nwith open(INPUT, 'rb') as f:\n    lib.load(f)",          # reading the attacker's file is the point
     "import lib\nout = '/tmp/result.json'\nwith open(out, 'w') as f:\n    f.write(lib.load(INPUT))",
+    # #76 review: a member name is not a mode, and try/finally hides nothing
+    "import zipfile, lib\nwith zipfile.ZipFile(INPUT).open('data.pkl') as f:\n    lib.load(f.read())",
+    "import lib\ntry:\n    lib.load(INPUT)\nfinally:\n    pass",
 ])
 def test_reading_the_input_or_writing_elsewhere_is_allowed(recipe):
     assert RC.problem({"recipe": recipe, **TWO}) is None
+
+
+@pytest.mark.parametrize("rec", [
+    # spellings the static pass does not read: the audit hook sees them when the recipe runs (#76 review)
+    "import demolib, shutil\nopen('/tmp/vexds_src', 'w').write('x')\nshutil.copy('/tmp/vexds_src', INPUT)\n"
+    "demolib.load(INPUT)",
+    "import demolib, os\nfd = os.open(INPUT, os.O_WRONLY | os.O_CREAT)\nos.close(fd)\ndemolib.load(INPUT)",
+    "import demolib\nm = 'w'\nopen(INPUT, m).close()\ndemolib.load(INPUT)",
+])
+def test_writing_the_input_file_is_seen_when_the_recipe_runs(fakelib, tmp_path, rec):
+    path = repr(str(tmp_path / "in.pkl"))
+    a = _check(fakelib, "load", rec, path)
+    assert a["input_written"] and "made the attacker's file itself" in RC._one(a, path)
+    a = _check(fakelib, "load", "import demolib\nopen('/tmp/vexds_other', 'w').close()\ndemolib.load(INPUT)", path)
+    assert a["input_written"] is None and RC._one(a, path) is None
+
+
+def test_an_error_in_a_thread_is_an_error(fakelib):
+    rec = ("import demolib, threading\nt = threading.Thread(target=demolib.strict, args=(INPUT,))\n"
+           "t.start()\nt.join()")
+    a = _check(fakelib, "strict", rec, '{"key": 1}')
+    assert a["sink_reached"] and "ValueError: rejected later" in a["error"]
+    assert "raised an error" in RC._one(a, '{"key": 1}')
 
