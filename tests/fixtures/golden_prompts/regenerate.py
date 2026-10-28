@@ -38,9 +38,9 @@ def render(seed_file: str, target: str) -> str:
     return render_seed(load_seed(REPO / seed_file), target)
 
 
-def render_seed(seed, target: str) -> str:
+def render_seed(seed, target: str, feedback: list[str] | None = None) -> str:
     kwargs = {"app_files": PLACEHOLDER_APP} if target == TARGET_POC else {}
-    msgs = build_messages(seed, target, **kwargs)
+    msgs = build_messages(seed, target, feedback=feedback, **kwargs)
     return "===SYSTEM===\n" + msgs[0]["content"] + "\n===USER===\n" + msgs[1]["content"]
 
 
@@ -106,6 +106,9 @@ FINGERPRINT_VARIANTS = (
     ("tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml", {"verification.v_dyn.witness": "ssrf_canary"}),
     ("tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml", {"cve.location.safe_alternatives": []}),
 )
+#: A retry's prompt (#80): the feedback section, which no first attempt renders.
+FINGERPRINT_FEEDBACK = ("tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml",
+                        ["<<< why attempt 1 was rejected >>>", "<<< why attempt 2 was rejected >>>"])
 VERSIONS = OUT / "VERSIONS.json"
 
 
@@ -124,8 +127,10 @@ def variant(seed_file: str, changes: dict):
 
 def fingerprint(target: str) -> str:
     import hashlib
+    sf, feedback = FINGERPRINT_FEEDBACK
     text = "\n".join([render(sf, target) for sf in FINGERPRINT_SEEDS]
-                     + [render_seed(variant(sf, ch), target) for sf, ch in FINGERPRINT_VARIANTS])
+                     + [render_seed(variant(sf, ch), target) for sf, ch in FINGERPRINT_VARIANTS]
+                     + [render_seed(load_seed(REPO / sf), target, feedback)])
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 

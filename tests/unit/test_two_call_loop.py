@@ -111,13 +111,17 @@ def script(monkeypatch):
     def make(verdicts, **kw):
         s = Script(verdicts, **kw)
         monkeypatch.setattr(run, "synthesize", s.synthesize)
+        # The canned PoCs are not Python; the --benign check has its own tests below.
+        monkeypatch.setattr(run, "knows_benign_source", lambda src: True)
         return s
     return make
 
 
+SEED = SimpleNamespace(seed_id="x", cve=SimpleNamespace(location=SimpleNamespace(fq_call="yaml.full_load")))
+
+
 def _loop(s, retry_app, retry_poc):
-    return run.two_call_loop(SimpleNamespace(seed_id="x"), retry_app, retry_poc,
-                             candidate=s.candidate)
+    return run.two_call_loop(SEED, retry_app, retry_poc, candidate=s.candidate)
 
 
 def test_first_pair_admitted(script):
@@ -256,7 +260,7 @@ def test_a_candidate_that_cannot_be_staged_is_an_app_attempt(script):
 def test_rejected_pairs_are_archived_with_their_script(script, tmp_path, monkeypatch):
     monkeypatch.setattr(run.dbmod, "verdict_summary", lambda v: {"admitted": v.admitted})
     s = script([_breakdown(), _breakdown(admitted=True)])
-    run.two_call_loop(SimpleNamespace(seed_id="x"), 2, 2, candidate=s.candidate,
+    run.two_call_loop(SEED, 2, 2, candidate=s.candidate,
                       seed_dir=tmp_path)
     rejected = tmp_path / "rejected" / "attempt-0"
     assert (rejected / "poc.py").read_text() == "poc1\n"

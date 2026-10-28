@@ -64,6 +64,13 @@ class VDynResult:
     #: probe's reading, kept as a top-level field because the DB schema, the
     #: paper tables and every existing caller read it there.
     probes: list[ProbeResult] = field(default_factory=list)
+    #: What the program reported in each run, for SYNTH's retry feedback (#80):
+    #: `stderr` (the app's error output) and `answer` (what the PoC printed, which
+    #: holds the app's response; a CLI app's own stdout), each its last
+    #: OUTPUT_TAIL_LINES lines and OUTPUT_TAIL_CHARS characters, with the workdir
+    #: and the run's nonce removed. Keys `benign_stderr` / `benign_answer` hold
+    #: the benign run's. Never part of the verdict.
+    app_output: dict = field(default_factory=dict)
 
     def probe(self, name: str) -> ProbeResult | None:
         for p in self.probes:
@@ -798,6 +805,9 @@ def _kill_group(proc: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
 POC_CLIENT = "poc.py"
 #: What the client saw, captured beside it in the workdir (design point D).
 POC_STDOUT = "poc.stdout"
+#: How much of the app's output a verdict carries (`VDynResult.app_output`, #80).
+OUTPUT_TAIL_LINES = 20
+OUTPUT_TAIL_CHARS = 2000
 POC_STDERR = "poc.stderr"
 POC_NONCE = "poc.nonce"
 #: What the app printed (a CLI app's answer, read by `benign_answer`).
@@ -1332,6 +1342,7 @@ def v_dyn(
     location_reached = False
     app_started = False
     stderr_tail = ""
+    app_stderr = ""
     t0 = time.monotonic()
 
     # Liveness signal (http only). A server that binds its port has demonstrably
@@ -1414,7 +1425,8 @@ def v_dyn(
             except OSError:
                 pass
             if _err:
-                lines = [ln for ln in _err.strip().splitlines() if ln.strip()]
+                app_stderr = _as_text(_err)
+                lines = [ln for ln in app_stderr.strip().splitlines() if ln.strip()]
                 stderr_tail = lines[-1][:200] if lines else ""
         except Exception:
             pass
@@ -1525,7 +1537,20 @@ def v_dyn(
         library_file_reached=library_file_reached,
         library_function_reached=library_function_reached,
         probes=results,
+        app_output=_app_output(sandbox.workdir, is_http, benign, app_stderr, nonce),
     )
+
+
+def _app_output(workdir: Path, is_http: bool, benign: bool, stderr: str, nonce: str) -> dict:
+    """`VDynResult.app_output` for one run: the app's stderr and its answer (the
+    PoC client's stdout for http, the app's own stdout for a CLI)."""
+    name = _capture_name(POC_STDOUT if is_http else APP_STDOUT, benign)
+    try:
+        answer = (workdir / name).read_text(errors="replace")
+    except OSError:
+        answer = ""
+    return {"stderr": output_tail(stderr, workdir=workdir, nonce=nonce),
+            "answer": output_tail(answer, workdir=workdir, nonce=nonce)}
 
 
 #: The audit records a run writes into the workdir. The benign run writes them
@@ -1561,13 +1586,34 @@ def _restore(sandbox: Sandbox, kept: dict[str, bytes | None]) -> None:
             pass
 
 
+def output_tail(text: str, *, workdir: Path | str | None = None, nonce: str = "") -> str:
+    """The last OUTPUT_TAIL_LINES non-empty lines of `text`, at most
+    OUTPUT_TAIL_CHARS characters, with the workdir path and the nonce removed
+    (`VDynResult.app_output`, #80)."""
+    if workdir:
+        text = text.replace(str(workdir).rstrip("/") + "/", "").replace(str(workdir), ".")
+    if nonce:
+        text = text.replace(nonce, "")
+    lines = [ln.rstrip() for ln in text.splitlines() if ln.strip()]
+    return "\n".join(lines[-OUTPUT_TAIL_LINES:])[-OUTPUT_TAIL_CHARS:]
+
+
 def _knows_benign(script: Path) -> bool:
-    """Whether the script handles `--benign`: the flag appears as a string in
-    its code. A comment or docstring mentioning it does not count."""
+    """Whether the script handles `--benign` (`knows_benign_source`)."""
+    try:
+        return knows_benign_source(script.read_text())
+    except OSError:
+        return False
+
+
+def knows_benign_source(source: str) -> bool:
+    """Whether a PoC handles `--benign`: the flag appears as a string in its
+    code. A comment or docstring mentioning it does not count. SYNTH checks a
+    new PoC with it before verifying (#80)."""
     import ast
     try:
-        tree = ast.parse(script.read_text())
-    except (OSError, SyntaxError, ValueError):
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
         return False
     docstrings = {
         id(node.body[0].value) for node in ast.walk(tree)
@@ -1584,7 +1630,7 @@ def _knows_benign(script: Path) -> bool:
 def _benign_run(
     sandbox: Sandbox, seed: Seed, *, expect_affected: bool, parent_output: str | None,
     justification: str | None = None, feature_off_defs: list[dict] | None = None,
-) -> list[ProbeResult]:
+) -> tuple[list[ProbeResult], dict]:
     """Run the PoC once more with `--benign` and read the benign run's probes
     (the catalogue's `benign_run`, in their roles for this direction).
 
@@ -1599,8 +1645,8 @@ def _benign_run(
     """
     probes = benign_probes_for(expect_affected=expect_affected, justification=justification)
 
-    def unmeasured(reason: str) -> list[ProbeResult]:
-        return [p.result(False, measured=False, reason=reason) for p in probes]
+    def unmeasured(reason: str) -> tuple[list[ProbeResult], dict]:
+        return [p.result(False, measured=False, reason=reason) for p in probes], {}
 
     script = _poc_script(sandbox)
     if script is None:
@@ -1617,7 +1663,8 @@ def _benign_run(
         return unmeasured(f"benign run failed: {type(exc).__name__}")
     finally:
         _restore(sandbox, kept)
-    return [r for r in run.probes if r.name in names]
+    return ([r for r in run.probes if r.name in names],
+            dict(getattr(run, "app_output", None) or {}))
 
 
 def v_dyn_baselined(
@@ -1649,10 +1696,11 @@ def v_dyn_baselined(
                 feature_off_defs=feature_off_defs)
     if not (baseline and res.ok):
         return res
-    readings = _benign_run(sandbox, seed, expect_affected=expect_reached,
-                           parent_output=parent_output, justification=justification,
-                           feature_off_defs=feature_off_defs)
+    readings, output = _benign_run(sandbox, seed, expect_affected=expect_reached,
+                                   parent_output=parent_output, justification=justification,
+                                   feature_off_defs=feature_off_defs)
     res.probes.extend(readings)
+    res.app_output.update({f"benign_{k}": v for k, v in output.items()})
     benign = {r.name for r in readings}
     # A feature-off mutant (dead guard, CNP, VCNP) must show the harmless request
     # reaching its raise and nothing else failing: there an unmeasured reading
