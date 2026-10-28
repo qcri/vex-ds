@@ -22,7 +22,7 @@ Results for the team: the "End to end" section of the team page
   builds. That alone did not fix the transitive seeds: their recipes have no provenance, so SYNTH never
   saw them. With the direct twin's verified recipe (local copies in
   `~/vexds-work/e2e-2026-10-28/transitive-recipe-seeds/`), terminal-controller and utcp-cli transitive
-  were admitted on the first attempt (17:02, 17:16; utcp-cli's mutants were still building at 17:20).
+  were admitted on the first attempt (17:02, 17:16). Mutants: terminal-controller 2/3 (9 samples); utcp-cli 0/3 (5 samples: VCNIEP and VCCA applied but not admitted, to look into).
   Transitive now 7 of 8 (giskard left).
 - Real world: titiler affected (10-27). Crawl over 6,000+ repos pinning our libraries: one lead,
   Merrick1307/identity-access-management-system (pyjwt 2.12.1, a tenant admin sets the JWKS URL).
