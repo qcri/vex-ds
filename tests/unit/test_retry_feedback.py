@@ -24,7 +24,7 @@ from vexds.verify.probes.registry import load_catalogue
 from vexds.store.progstore import RUN_HARNESS
 
 SEED = SimpleNamespace(seed_id="x", cve=SimpleNamespace(location=SimpleNamespace(fq_call="yaml.full_load")))
-#: What PyYAML 5.3.1 printed for every PoC of the 2026-10-20 pyyaml run (#63): 0/8.
+#: What PyYAML 5.3.1 printed for every PoC of the 2026-10-20 pyyaml run (#63): 8 rejected, the 9th admitted.
 CONSTRUCTOR_ERROR = (
     "Traceback (most recent call last):\n"
     '  File "app.py", line 9, in do_POST\n'

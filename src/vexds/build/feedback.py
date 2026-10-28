@@ -1,7 +1,7 @@
 """SYNTH's retry feedback (#80): why the last attempt was rejected, in words for the model.
 
 A rejected attempt used to teach the next one nothing: `two_call_loop` regenerated
-the app or the PoC with the same prompt. pyyaml (#63) built 0/8: every PoC sent
+the app or the PoC with the same prompt. pyyaml (#63) needed 9 attempts: the 8 rejected PoCs all sent
 `!!python/object/apply`, which PyYAML 5.3.1's FullLoader refuses; the app said so in
 its traceback, and no attempt saw it.
 

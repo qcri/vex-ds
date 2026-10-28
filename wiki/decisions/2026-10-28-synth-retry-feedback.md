@@ -13,8 +13,8 @@ the next attempt at the blamed target is told why, in fixed sentences built from
 fields plus what the app itself printed, and never how a check works (decision 8 of
 [[2026-09-30-synth-targets]]). Draft until Cathrine has reviewed it.
 
-**The case that showed it.** The pyyaml run of 2026-10-20 (#63) built 0/8 over two apps: every
-PoC sent `!!python/object/apply:builtins.open`, which PyYAML 5.3.1's `FullLoader` refuses (the CVE
+**The case that showed it.** The pyyaml run of 2026-10-20 (#63) rejected 8 attempts over three apps before the 9th and last (of a
+3 x 3 budget) was admitted: every rejected PoC sent `!!python/object/apply:builtins.open`, which PyYAML 5.3.1's `FullLoader` refuses (the CVE
 needs `python/object/new`). Each time the app's traceback said `ConstructorError: could not
 determine a constructor for the tag '...python/object/apply...'`; the verdict kept only stderr's
 last line (an http.server separator), and no attempt saw it. titiler-multidim (#63) is the same
