@@ -56,7 +56,8 @@ def test_every_seed_gets_the_built_forms_of_its_profile(path: Path):
     profile = mutate.profile_for(seed)
     if path.name.replace("-", "_").startswith(TEMPLATE_INJECTION):
         assert profile == "unsafe_parser"                       # Table 0 on #16
-    else:
+    elif path.is_file():
+        # a v2 seed's category is derived from its profile, so only a legacy file can disagree (#81 review)
         assert profile == CATEGORY[seed.category.value]
     for j in VexJustification:
         want = NOW[profile][j.value]

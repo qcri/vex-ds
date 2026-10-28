@@ -87,7 +87,8 @@ def discover_seeds(seeds_dir: Path) -> list[str]:
 
     The framework ships no seeds; a seed set belongs to a dataset spec.
     """
-    return sorted({p.stem for p in seed_paths(seeds_dir)})
+    # a v2 folder by its whole name: `p.stem` would cut `ruamel.yaml-cve-...` at the dot (#81 review)
+    return sorted({p.name if p.is_dir() else p.stem for p in seed_paths(seeds_dir)})
 
 # $ per million tokens. Recorded in the output so the rate is transparent and
 # the $ figures can be recomputed under a different price. Override with
