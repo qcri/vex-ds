@@ -71,10 +71,29 @@ change. It lands before the new-seed build of 2026-10-30, so every number from t
 from one prompt version; earlier runs are reported separately (their records carry the old
 `version`).
 
+## 4. First live run (2026-10-28)
+
+pyyaml direct seed, same budget (3 apps x 3 PoCs) and model (`claude-opus-4-6`, Foundry) as the
+10-20 run, outputs in the worktree's git-ignored `results/80-pyyaml-feedback-2026-10-28/`:
+**admitted at the 5th attempt (10-20: the 9th)**, $0.145 for SYNTH (10-20: $0.206). One run each,
+so this is a sign, not a measurement.
+
+| attempt | PoC payload | feedback it got |
+|---|---|---|
+| 1 (app 1) | `python/object/apply:subprocess.check_output` | none |
+| 2 | `python/object/new:str`, `new:Warning` | `ConstructorError: could not determine a constructor for the tag ...` |
+| 3 | `python/object/apply:os.system` | + a `SyntaxError` in the string its payload evaluated |
+| 4 (app 2) | `python/object/apply:subprocess.check_output` | none (new app) |
+| 5 | `python/object/new:tuple [new:map [eval, ...]]`, admitted | the app's 400 answer with the same `ConstructorError` |
+
+It found a bug that the unit tests missed: the container's workdir is `/app`, and removing it as
+a plain substring turned `python/object/apply` into `python/object.ly` in the feedback, mangling
+the one tag the model needed to read. `dyn.output_tail` now removes it only as a whole path.
+
 ## Not decided here
 
 - Feedback for a model response that could not be used at all (JSON parse failures, e.g. monai's
   nine on 10-22): those raise before a verdict exists and are not fed back yet.
 - The not_affected side of #49 point 4 (an unmeasured `benign_handled` rejecting a mutant): mutants
   reuse the admitted parent's PoC, which now always handles `--benign`.
-- The rerun of titiler-multidim and paper10-direct to compare attempts to first admission (#80 step 3).
+- The reruns on titiler-multidim and the other paper10-direct seeds (#80 step 3); pyyaml is in section 4.
