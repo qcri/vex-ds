@@ -169,12 +169,17 @@ failed probe too (PR #32 review, 2026-10-13).
   closed when the library copies or decodes the input before the call (`bytes(bytearray(d))`, base64) or
   bound the function at import (`from pickle import loads`); none of today's seeds does, and accepting an
   equal copy is the planned follow-up. Before the run, a recipe is also refused when it catches exceptions (`try`/`except` hid
-  pyjwt's error from the no-error rule) or writes a file at a path made from `INPUT` (snorkel's recipe
-  wrote the pickle itself); prompt v7 says both (#54 step 4, `raw/2026-10-26-recipe-step4/`). Not
-  covered yet: `INPUT` in the wrong parameter (ai-prompter), which needs the seed to name the
-  attacker's parameter (proposed on #54). When the reach is the sink itself, the
+  pyjwt's error from the no-error rule; `contextlib.suppress` too, while `try`/`finally` alone hides
+  nothing and is allowed) or writes a file at a path made from `INPUT` (snorkel's recipe wrote the
+  pickle itself); prompt v7 says both (#54 step 4, `raw/2026-10-26-recipe-step4/`). That static pass is
+  only the fast first check (Jawed's #76 review: `os.open`, `shutil.copy`, `torch.save` or a mode held in
+  a variable get past any list): during the run, an audit hook flags any open for writing at `INPUT`'s
+  path outside the sink, and an error raised in a thread the recipe starts counts as the run's error. Not
+  covered yet: `INPUT` in the wrong parameter, which needs the seed to name the attacker's parameter
+  (`taint_param`, agreed on #54). The step-4 example was ai-prompter, since dropped; banks has the same
+  shape (the attacker's text is `Prompt.__init__`'s, not `.text()`'s). When the reach is the sink itself, the
   check cannot tell which path ran inside it, and `checked` says so. A failed run, a timeout or a
-  crashed check goes back to the model with the reason, up to two more times. The prompt (v6; v5 plus no unused imports or prints) shows
+  crashed check goes back to the model with the reason, up to two more times. The prompt (v7; v5 plus no unused imports or prints, then no try/except and no writing INPUT's file) shows
   the source of the reach function and of the library functions the sink calls directly (utcp-cli's
   placeholder form is only there) and names the step the run must reach. On Jawed's three
   hand-written seeds, all three recipes are generated in his call forms and verified on the first

@@ -10,6 +10,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [2026-10-01-safe-alternatives-run](sources/2026-10-01-safe-alternatives-run.md) - safe alternatives from each seed's own fix (RESCUE experiment, then `--safe-alt`): most real fixes have no drop-in function
 
 - [2026-10-26-cisa-vex-status-justifications](sources/2026-10-26-cisa-vex-status-justifications.md) - CISA's VEX Status Justifications (June 2022): the primary definitions of the five NOT AFFECTED justifications, quoted on the 10-11 decision page (#8)
+- [2026-10-26-recipe-step4](sources/2026-10-26-recipe-step4.md) - recipes for the other paper seeds (#54 step 4): 5 of 6 verified but only pyyaml and banks right (wrong argument, a hidden error, a self-made input file); the refusals and `taint_param` that followed
 - [2026-10-25-recipe-generation](sources/2026-10-25-recipe-generation.md) - the sink-recipe generator on Jawed's three hand-written seeds: all generated in his call forms and verified on the first attempt (prompt v5, the #56 review's check)
 - [2026-10-20-sink-recipe-live](sources/2026-10-20-sink-recipe-live.md) - first live `vexds seed recipe` runs (utcp-cli, monai): call forms found, both run-3 passes later shown false
 - [2026-10-05-fixed-version-check](sources/2026-10-05-fixed-version-check.md) - each paper10-direct affected sample re-run on a fixed release: PyYAML and utcp-cli still fire (they do not test their CVE), PyJWT to examine
