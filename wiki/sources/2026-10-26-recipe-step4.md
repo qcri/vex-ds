@@ -38,8 +38,15 @@ path ran inside it, and `checked` says so.
 4. ai-prompter was dropped from the paper set afterwards (#46: its id is Aikido's, with no CVE or fix). Its
    record stays; banks has the same constructor-parameter shape.
 
-**pyjwt and snorkel on the current check** (2026-10-28, prompt v7 with the #76 review fixes):
-_to be filled in from the rerun._
+**pyjwt and snorkel on the current check** (2026-10-28, prompt v7 with the #76 review fixes; Jawed
+asked whether either can verify once a recipe may not make its input file):
+- **pyjwt verifies**, on the 2nd attempt. The 1st used `file:///etc/hostname` and failed on the error rule;
+  the 2nd used `data:application/json,...` URLs, which need no file. A URL-type input can verify as it is.
+- **snorkel does not**, after 3 attempts: `LabelModel.load(source)` needs a pickle at that path, so every
+  recipe made it. The 1st was refused by the static pass; the 2nd and 3rd wrote it in ways that pass
+  does not read and were caught by the run's audit hook ("opened '/tmp/model_a.pkl' for writing"). A
+  path-type input needs the checker to create the harmless file before the run, outside the recipe
+  (Jawed's suggestion: a `kind: path` beside `taint_param`), which goes with `taint_param`.
 
 ## See also
 - [[2026-10-25-recipe-generation]], [[2026-10-20-sink-recipe-live]]
