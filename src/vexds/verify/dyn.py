@@ -6,6 +6,7 @@ Split out of the former single verify.py; see vexds.verify for the full contract
 from __future__ import annotations
 
 import json
+import re
 import os
 import secrets
 import signal
@@ -1591,7 +1592,11 @@ def output_tail(text: str, *, workdir: Path | str | None = None, nonce: str = ""
     OUTPUT_TAIL_CHARS characters, with the workdir path and the nonce removed
     (`VDynResult.app_output`, #80)."""
     if workdir:
-        text = text.replace(str(workdir).rstrip("/") + "/", "").replace(str(workdir), ".")
+        # A whole path only: the container's workdir is `/app`, and a bare replace
+        # turned `python/object/apply` into `python/object.ly` (#80 live run).
+        root = re.escape(str(workdir).rstrip("/"))
+        text = re.sub(rf"{root}/", "", text)
+        text = re.sub(rf"{root}(?![\w.-])", ".", text)
     if nonce:
         text = text.replace(nonce, "")
     lines = [ln.rstrip() for ln in text.splitlines() if ln.strip()]

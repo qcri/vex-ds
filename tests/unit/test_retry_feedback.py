@@ -151,6 +151,17 @@ def test_the_output_tail_drops_the_workdir_and_the_nonce(tmp_path):
     assert len(dyn.output_tail("y" * 9000)) == dyn.OUTPUT_TAIL_CHARS
 
 
+def test_the_workdir_is_removed_only_as_a_whole_path():
+    """The container's workdir is /app: `python/object/apply` must survive (#80 live run,
+    where it came out as `python/object.ly`)."""
+    text = ('File "/app/app.py", line 9\n'
+            "ConstructorError: tag 'tag:yaml.org,2002:python/object/apply:os.system'\n"
+            "cwd /app")
+    tail = dyn.output_tail(text, workdir="/app")
+    assert 'File "app.py"' in tail and "python/object/apply:os.system" in tail
+    assert tail.endswith("cwd .")
+
+
 def test_app_output_reads_the_runs_captures(tmp_path):
     (tmp_path / "poc.stdout").write_text("500 boom\n")
     (tmp_path / "poc.benign.stdout").write_text("200 ok\n")
