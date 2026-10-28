@@ -19,15 +19,20 @@ Results for the team: the "End to end" section of the team page
   its fixed-version run, giskard fails). Transitive: 5 admitted (VCNP not built for transitive; VCCA
   skipped on monai and snorkel: path sink, no file to ship). PyYAML CVE-2017-18342 admitted on 3.13.
 - This branch: app prompt v3 (a coroutine sink runs to completion, wrapper included) and one-hour image
-  builds. Rerunning terminal-controller and utcp-cli transitive with it.
+  builds. That alone did not fix the transitive seeds: their recipes have no provenance, so SYNTH never
+  saw them. With the direct twin's verified recipe (local copies in
+  `~/vexds-work/e2e-2026-10-28/transitive-recipe-seeds/`), terminal-controller and utcp-cli transitive
+  were admitted on the first attempt (17:02, 17:16; utcp-cli's mutants were still building at 17:20).
+  Transitive now 7 of 8 (giskard left).
 - Real world: titiler affected (10-27). Crawl over 6,000+ repos pinning our libraries: one lead,
   Merrick1307/identity-access-management-system (pyjwt 2.12.1, a tenant admin sets the JWKS URL).
 
 ## Next steps
 1. Read the transitive reruns; update the team page.
-2. 10-29 morning: file-path inputs (app takes content; VCCA ships the file), harvester skips
+2. Give every transitive paper seed its direct twin's verified recipe (provenance), in a PR.
+3. 10-29 morning: file-path inputs (app takes content; VCCA ships the file), harvester skips
    pre-releases; rerun nltk and the transitive VCCA mutants. The IAM case locally (owners first).
-3. PR for this branch after `make test-slow`.
+4. PR for this branch after `make test-slow`.
 
 ## Improvements we control (after the deadline, as issues)
 1. Harness image tag carries a code hash: no stale or cross-branch image (sandbox/docker.py).
