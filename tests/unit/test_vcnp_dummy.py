@@ -18,13 +18,13 @@ import pytest
 import yaml
 
 from vexds.build.mutate import apply_mutation
-from vexds.build.vcnp_dummy import apply_dummies, resolve_fq_call
+from vexds.build.vcnp_dummy import apply_dummies, dummy_targets, resolve_fq_call
 from vexds.spec.models import MutationSpec, Seed, VexJustification
 from vexds.store import progstore
 from vexds.verify.feature_off import MESSAGE
 from vexds.verify.probes import (
-    FEATURE_OFF_HANDLED_PROBE, FEATURE_OFF_REACH_PROBE, HANDLED_PROBE, ROLE_LIVENESS,
-    ROLE_SUPPORTING, benign_probes_for, probes_for)
+    FEATURE_OFF_HANDLED_PROBE, FEATURE_OFF_REACH_PROBE, HANDLED_PROBE, ROLE_DECIDES_NOT_AFFECTED,
+    ROLE_RECORDED, benign_probes_for, probes_for)
 from vexds.verify.vcnp import VCNP_KEYS, check_installed, find_function, is_dummy
 
 REPO = Path(__file__).resolve().parents[2]
@@ -191,10 +191,10 @@ def test_the_runner_finds_the_named_library_raise(tmp_path, monkeypatch):
 
 def test_the_feature_off_probes_decide_for_vcnp():
     roles = lambda probes: {p.name: p.role for p in probes}
-    assert roles(probes_for(SEED, VCNP))[FEATURE_OFF_REACH_PROBE] == ROLE_LIVENESS
+    assert roles(probes_for(SEED, VCNP))[FEATURE_OFF_REACH_PROBE] == ROLE_DECIDES_NOT_AFFECTED
     benign = roles(benign_probes_for(expect_affected=False, justification=VCNP))
-    assert benign[FEATURE_OFF_HANDLED_PROBE] == ROLE_LIVENESS
-    assert benign[HANDLED_PROBE] == ROLE_SUPPORTING
+    assert benign[FEATURE_OFF_HANDLED_PROBE] == ROLE_DECIDES_NOT_AFFECTED
+    assert benign[HANDLED_PROBE] == ROLE_RECORDED
     assert "vcnp_dummy_reached" not in roles(probes_for(SEED, VCNP))
 
 
@@ -278,6 +278,25 @@ def test_dummy_function_replaces_the_seeds_vulnerable_functions(tmp_path):
     assert run.returncode == 0, run.stderr
     assert run.stdout.strip() == f"off {MESSAGE}"
     assert pkg.is_dir()
+
+
+_JWKS = {"jwt/jwks_client.py": "class PyJWKClient:\n    def __init__(self, uri):\n"
+                                "        self.uri = uri\n\n    def get_jwk_set(self):\n"
+                                "        return {}\n"}
+
+
+@pytest.mark.parametrize("function, door", [
+    ("PyJWKClient.__init__", True), ("PyJWKClient", True), ("PyJWKClient.get_jwk_set", False)])
+def test_a_class_and_its_init_are_the_same_door(function, door):
+    """fq_call `jwt.PyJWKClient` is a class: the app's call runs its `__init__`, so a
+    seed naming the constructor (or the class) names the door, as the fallback
+    does; another method lies deeper (Cathrine on #66, 2026-10-26)."""
+    seed_fn = _seed_with([{"jwt/jwks_client.py": function}]).cve.location.vulnerable_functions
+    fq_def = ("jwt/jwks_client.py", "PyJWKClient", True)
+    [target] = dummy_targets(seed_fn, fq_def, _JWKS)
+    assert target.door is door
+    [fallback] = dummy_targets([], fq_def, _JWKS)
+    assert (fallback.function, fallback.door) == ("PyJWKClient.__init__", True)
 
 
 def test_dummy_function_refuses_a_vulnerable_function_not_in_the_library():

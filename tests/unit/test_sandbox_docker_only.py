@@ -47,3 +47,12 @@ def test_shared_and_docker_surface_kept():
     # takes verify()'s in-process branch.
     assert "backend" in sandbox.Sandbox.__dataclass_fields__
     assert sandbox.Sandbox.__dataclass_fields__["backend"].default == "host"
+
+
+def test_a_system_dep_may_be_a_library_package():
+    """#63 point 4: `command -v libexpat1` always failed; an installed apt package counts too."""
+    from vexds.sandbox.docker import system_dep_check
+    line = system_dep_check("libexpat1")
+    assert line.startswith("RUN command -v libexpat1 ") and "dpkg -s libexpat1" in line
+    assert "missing system_dep: libexpat1" in line
+    assert "dpkg -s 'a;b'" in system_dep_check("a;b")              # quoted, never run as shell

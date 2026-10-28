@@ -267,6 +267,6 @@ def test_a_cnp_mutant_is_admitted_in_an_image_without_the_library():
                     parent_output=parent_output(parent))
     comp = na.v_dyn.probe("component_absent")
     assert comp is not None and comp.measured and comp.triggered, comp
-    assert comp.role == "liveness"
+    assert comp.role == "decides_not_affected"
     assert na.v_spec.ok, na.v_spec.detail
     assert na.admitted, (na.v_spec.detail, na.v_stat.detail, na.v_dyn.detail)

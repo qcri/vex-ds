@@ -17,9 +17,10 @@ Why this eliminates the run4 bug class *by construction*:
     no process-group kill, no wait_for_port_free.
 
 The whole oracle runs *inside* one container (the app server, the PoC client,
-and the canary check are all on 127.0.0.1 within run_harness.py), so no port is
-published and `--network none` is the default. SSRF-style seeds that need an
-out-of-process witness are the documented exception (see focus on bentoml).
+and the SSRF canary are all on 127.0.0.1 within run_harness.py, `verify/probes/net.py`),
+so no port is published and the container has no network. `isolation_args` is
+the one definition of that isolation; the build-time verify and `vexds replay`
+both use it, and no caller can opt out (#48).
 
 Docker is the only backend: `sandbox.open_sandbox` always builds/uses one of
 these images and runs the oracle in a throwaway container.
@@ -344,6 +345,15 @@ print("resolved.json:", json.dumps(payload))
 '''
 
 
+def system_dep_check(dep: str) -> str:
+    """The Dockerfile line asserting one `system_deps` entry is there: a command on
+    PATH, or else an installed apt package. A library package (`libexpat1`) is no
+    command, so `command -v` alone always failed it (#63, point 4)."""
+    q = shlex.quote(dep)
+    return (f"RUN command -v {q} >/dev/null 2>&1 || dpkg -s {q} >/dev/null 2>&1 || "
+            f"(echo {shlex.quote('missing system_dep: ' + dep)} >&2; exit 1)")
+
+
 def ensure_app_image(
     app_spec: "AppSpec",
     *,
@@ -403,12 +413,7 @@ def ensure_app_image(
         "RUN python /app/_emit_resolved.py /app/requirements.lock "
         f"{shlex.quote(app_spec.library_pin or '')} /app/resolved.json",
     ]
-    for dep in app_spec.system_deps:
-        q = shlex.quote(dep)
-        lines.append(
-            f"RUN command -v {q} >/dev/null 2>&1 || "
-            f'(echo "missing system_dep: {dep}" >&2; exit 1)'
-        )
+    lines += [system_dep_check(dep) for dep in app_spec.system_deps]
     dockerfile = "\n".join(lines) + "\n"
 
     with tempfile.TemporaryDirectory(prefix="vexds-appimg-") as ctx:
@@ -437,12 +442,57 @@ def ensure_app_image(
     return tag
 
 
+#: The user `vexds replay` runs as: its /app is baked into the image and handed to
+#: this uid there (progstore's Dockerfiles), so nothing else needs to be writable.
+REPLAY_USER = "65534:65534"
+
+
+def isolation_args(*, memory: str = "2g", tmpfs_size: str = "128m", user: str,
+                   read_only: bool = False) -> list[str]:
+    """The `docker run` flags of every container that runs a model-written program,
+    at build time and in `vexds replay` (#48): no network, a memory and a process
+    limit, a private tmpfs `/tmp` (where the canary lands) and HOME in it. Hardening
+    (#50): a non-root `user`, every Linux capability dropped, no privilege gain
+    through setuid binaries, and with `read_only` a read-only root filesystem (only
+    /tmp and the mounted /app are writable). For `REPLAY_USER`, which the image has
+    no account for, USER/LOGNAME are set so `getpass` works."""
+    return [
+        "--network", "none",
+        "--memory", memory, "--pids-limit", "512",
+        "--tmpfs", f"/tmp:exec,size={tmpfs_size}",
+        "--user", user,
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        *(["--read-only"] if read_only else []),
+        "--env", "HOME=/tmp",
+        *(["--env", "USER=vexds", "--env", "LOGNAME=vexds"] if user == REPLAY_USER else []),
+        "--env", "PYTHONDONTWRITEBYTECODE=1",
+    ]
+
+
+def host_user() -> str:
+    """This process's uid:gid: the container user that may write the bind-mounted
+    staging folder, which belongs to it. The verify container is non-root only when
+    vexds is: run as root, it gets 0:0 (the other hardening still holds), with a
+    warning."""
+    import os
+    if os.getuid() == 0:
+        import warnings
+        warnings.warn("vexds runs as root, so the verify container does too (--user 0:0)",
+                      stacklevel=2)
+    return f"{os.getuid()}:{os.getgid()}"
+
+
+def isolation_limits(engine: str | None) -> dict[str, str]:
+    """The memory and /tmp size for a seed's V_stat engine: CodeQL builds a database
+    over the install closure and needs far more than bandit or semgrep."""
+    return {"memory": "6g", "tmpfs_size": "4g"} if engine == "codeql" else {"memory": "2g", "tmpfs_size": "128m"}
+
+
 def run_verify_container(
     image: str,
     staging_dir: Path,
     *,
     run_timeout_s: int = 120,
-    network: str = "none",
     memory: str = "2g",
     tmpfs_size: str = "128m",
     driver: str = "run_harness.py",
@@ -461,11 +511,7 @@ def run_verify_container(
     container = f"vexds-verify-{staging_dir.name}"
     cmd = [
         "docker", "run", "--rm", "--name", container,
-        "--network", network,
-        "--memory", memory, "--pids-limit", "512",
-        "--tmpfs", f"/tmp:exec,size={tmpfs_size}",
-        "--env", "HOME=/tmp",
-        "--env", "PYTHONDONTWRITEBYTECODE=1",
+        *isolation_args(memory=memory, tmpfs_size=tmpfs_size, user=host_user(), read_only=True),
         "-v", f"{staging_dir}:/app", "-w", "/app",
         image, HARNESS_PYTHON, driver,
     ]

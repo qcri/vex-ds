@@ -83,11 +83,13 @@ log = logging.getLogger("rq1")
 # TCPServer TIME_WAIT port race (now fixed in verify.py/sandbox.py), not the
 # exec mutation.
 def discover_seeds(seeds_dir: Path) -> list[str]:
-    """Every seed in a seed directory, by file stem (the dataset's seed set).
+    """Every seed in a seed directory, by file stem or v2 directory name (the dataset's seed set).
 
     The framework ships no seeds; a seed set belongs to a dataset spec.
     """
-    return sorted(p.stem for p in seeds_dir.glob("*.yaml"))
+    # a seed .yaml (current format), or a schema v2 seed directory (its seed.yaml inside)
+    return sorted({p.stem for p in seeds_dir.glob("*.yaml")}
+                  | {p.parent.name for p in seeds_dir.glob("*/seed.yaml")})
 
 # $ per million tokens. Recorded in the output so the rate is transparent and
 # the $ figures can be recomputed under a different price. Override with
@@ -105,18 +107,22 @@ SEEDS_DIR: Path | None = (Path(os.environ["VEXDS_SEEDS_DIR"])
 
 
 def _seed_path(seed_id: str) -> Path:
-    """Resolve a seed id (or a direct path to a seed .yaml) to its file."""
+    """Resolve a seed id, or a direct path to a seed .yaml or a schema v2 seed
+    directory, to what `load_seed` reads (#58 follow-up)."""
     direct = Path(seed_id)
     if direct.suffix in (".yaml", ".yml") and direct.exists():
+        return direct
+    if direct.is_dir() and (direct / "seed.yaml").is_file():
         return direct
     if SEEDS_DIR is None:
         raise FileNotFoundError(
             f"seed {seed_id!r}: no seeds directory (pass --seeds-dir or set VEXDS_SEEDS_DIR)")
-    p = SEEDS_DIR / f"{seed_id.replace('-', '_')}.yaml"
-    if not p.exists():
-        alt = SEEDS_DIR / f"{seed_id}.yaml"
-        p = alt if alt.exists() else p
-    return p
+    for name in (seed_id.replace("-", "_"), seed_id):
+        if (SEEDS_DIR / f"{name}.yaml").exists():
+            return SEEDS_DIR / f"{name}.yaml"
+        if (SEEDS_DIR / name / "seed.yaml").is_file():
+            return SEEDS_DIR / name
+    return SEEDS_DIR / f"{seed_id.replace('-', '_')}.yaml"
 
 
 def _cost(prompt_tokens, completion_tokens, cost_in, cost_out) -> float | None:
@@ -1231,12 +1237,12 @@ def main(argv: list[str] | None = None) -> None:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--seeds", default=None,
-                    help="comma-separated seed ids or seed .yaml paths "
-                         "(default: every *.yaml in --seeds-dir)")
+                    help="comma-separated seed ids, seed .yaml paths or schema v2 seed directories "
+                         "(default: every seed in --seeds-dir)")
     ap.add_argument("--seeds-dir", type=Path, default=None,
-                    help="directory holding the seed .yaml files "
+                    help="directory holding the seed .yaml files and v2 seed directories "
                          "(default: $VEXDS_SEEDS_DIR; one of the two is required "
-                         "unless --seeds gives .yaml paths)")
+                         "unless --seeds gives paths)")
     ap.add_argument("--limit", type=int, default=None, help="run only the first N seeds")
     ap.add_argument("--retry-app", type=int, default=5,
                     help="App generations per seed (default 5)")
@@ -1282,10 +1288,10 @@ def main(argv: list[str] | None = None) -> None:
     if args.seeds_dir is not None:
         SEEDS_DIR = args.seeds_dir
     if not args.seeds and SEEDS_DIR is None:
-        ap.error("pass --seeds-dir (or set VEXDS_SEEDS_DIR), or --seeds with .yaml paths")
+        ap.error("pass --seeds-dir (or set VEXDS_SEEDS_DIR), or --seeds with seed paths")
     seeds = [s.strip() for s in args.seeds.split(",")] if args.seeds else discover_seeds(SEEDS_DIR)
     if not seeds:
-        ap.error(f"no seeds: pass --seeds, or put seed .yaml files in {SEEDS_DIR}")
+        ap.error(f"no seeds: pass --seeds, or put seed .yaml files or v2 seed directories in {SEEDS_DIR}")
     if args.limit:
         seeds = seeds[:args.limit]
     args.out.mkdir(parents=True, exist_ok=True)

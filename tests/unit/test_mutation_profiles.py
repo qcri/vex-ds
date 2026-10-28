@@ -13,9 +13,9 @@ from vexds.paths import REPO_ROOT, RESOURCES
 from vexds.spec.models import MutationSpec, Seed, VexJustification
 from vexds.spec.profiles import PROFILES_FILE, ProfileError, load, parse
 
-# What each profile dispatches today. Before profiles, both categories also gave
-# VCNP (the swap, `_apply_remove`) and CNP (`_apply_component_absent`); those
-# forms are retired (PR #41) until dummy_function and the image transformer are built.
+# What each profile dispatches today: one built form per justification (the
+# retired swap and drop_component, and the planned dead_function and shipped_file,
+# were removed on 2026-10-26).
 NOW = {
     "unsafe_parser": {
         "vulnerable_code_not_present": "_apply_dummy_function",
@@ -139,9 +139,6 @@ def _seed():
 
 @pytest.mark.parametrize("j, form, want", [
     ("vulnerable_code_not_in_execute_path", "dead_guard", "_apply_dead_guard"),
-    ("vulnerable_code_not_in_execute_path", "dead_function", "planned"),
-    ("vulnerable_code_not_present", "swap_safe_callable", "retired"),          # no fallback (#41)
-    ("component_not_present", "drop_component", "retired"),
     ("vulnerable_code_not_present", "dummy_function", "_apply_dummy_function"),
     ("component_not_present", "uninstall_from_image", "_apply_uninstall_from_image"),
     ("vulnerable_code_not_present", "dead_guard", "not one of"),
@@ -155,16 +152,30 @@ def test_a_mutation_can_name_its_form(j, form, want):
             mutate._lookup_transform(_seed(), spec)
 
 
+def _with_retired(r):
+    """A retired VCNP form listed after the built one (none is left in the file)."""
+    r["transformers"]["old_swap"] = {
+        "justification": "vulnerable_code_not_present", "fn": "_apply_dead_guard",
+        "status": "retired", "replaced_by": ["dummy_function"], "why": "not VCNP"}
+    r["profiles"]["sanitizable_input"]["vulnerable_code_not_present"] = ["dummy_function", "old_swap"]
+
+
 def test_a_retired_form_is_refused_with_its_reason_and_no_fallback():
     vcnp = "vulnerable_code_not_present"
-    table = load()
-    assert table.form_for("sanitizable_input", vcnp) == "dummy_function"   # built 2026-10-21
-    with pytest.raises(ProfileError, match="swap_safe_callable is retired .*not VCNP.*replaced by dummy_function"):
-        table.form_for("sanitizable_input", vcnp, "swap_safe_callable")
-    def retire_dummy_function(r):                   # no built form left: refused, no fallback
+    assert load().form_for("sanitizable_input", vcnp) == "dummy_function"
+    table = parse(_broken(_with_retired))
+    with pytest.raises(ProfileError, match="old_swap is retired .*not VCNP.*replaced by dummy_function"):
+        table.form_for("sanitizable_input", vcnp, "old_swap")
+    def and_no_built_form(r):                       # no built form left: refused, no fallback
+        _with_retired(r)
         r["transformers"]["dummy_function"].update(status="planned", fn=None)
-    with pytest.raises(ProfileError, match="swap_safe_callable is retired"):
-        parse(_broken(retire_dummy_function)).form_for("sanitizable_input", vcnp)
+    with pytest.raises(ProfileError, match="old_swap is retired"):
+        parse(_broken(and_no_built_form)).form_for("sanitizable_input", vcnp)
+
+
+def test_a_planned_form_is_refused():
+    with pytest.raises(ProfileError, match="check_before_call is planned"):
+        load().form_for("sanitizable_input", "inline_mitigations_already_exist", "check_before_call")
 
 
 @pytest.mark.parametrize("cwes, category, want", [
@@ -218,17 +229,19 @@ def _broken(edit):
     (lambda r: r["generic"].append("CWE-502"), "generic and mapped"),
     (lambda r: r["transformers"]["dead_guard"].pop("fn"), "needs `fn`"),
     (lambda r: r["transformers"]["dead_guard"].update(status="done"), "status must be one of"),
-    (lambda r: r["transformers"]["dead_function"].update(fn="_apply_remove"), "planned but names `fn`"),
-    (lambda r: r["transformers"]["swap_safe_callable"].update(replaced_by=[]), "needs `replaced_by` and `why`"),
-    (lambda r: r["transformers"]["swap_safe_callable"].pop("why"), "needs `replaced_by` and `why`"),
-    (lambda r: r["transformers"]["dead_guard"].update(replaced_by=["dead_function"]), "built but has `replaced_by`"),
+    (lambda r: r["transformers"]["check_before_call"].update(fn="_apply_dead_guard"), "planned but names `fn`"),
+    (lambda r: (_with_retired(r), r["transformers"]["old_swap"].update(replaced_by=[])),
+     "needs `replaced_by` and `why`"),
+    (lambda r: (_with_retired(r), r["transformers"]["old_swap"].pop("why")), "needs `replaced_by` and `why`"),
+    (lambda r: r["transformers"]["dead_guard"].update(replaced_by=["constant_arg"]), "built but has `replaced_by`"),
     (lambda r: r["transformers"]["dead_guard"].pop("justification"), "`justification` must be one of"),
     (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present={"none": None}), "none: <reason>"),
     (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present=["dead_guard"]),
      "'dead_guard' makes vulnerable_code_not_in_execute_path samples"),
     (lambda r: r["profiles"]["unsafe_parser"].update(
         vulnerable_code_not_in_execute_path=["dead_guard", "dead_guard"]), "listed twice"),
-    (lambda r: r["transformers"]["swap_safe_callable"].update(replaced_by=["nope"]), "unknown forms"),
+    (lambda r: (_with_retired(r), r["transformers"]["old_swap"].update(replaced_by=["nope"])),
+     "unknown forms"),
     (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present=[]), "none: <reason>"),
     (lambda r: r["profiles"]["unsafe_parser"].update(component_not_present=["dummy_function", "nope"]),
      "unknown transformer"),

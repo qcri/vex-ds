@@ -45,7 +45,7 @@ from pathlib import Path
 from vexds.store import db as db
 from vexds.store import progstore
 
-from vexds.sandbox.docker import ensure_harness_base
+from vexds.sandbox.docker import REPLAY_USER, ensure_harness_base, isolation_args, isolation_limits
 
 
 class ReplayError(RuntimeError):
@@ -132,8 +132,12 @@ def replay_program(
     container = f"vexds-replay-{program_id}"
     t0 = time.monotonic()
     try:
+        # The same isolation as the build-time verify (#48): no network, the limits,
+        # a private /tmp; CodeQL seeds get its larger envelope there too.
+        limits = isolation_limits(((seed.get("verification") or {}).get("v_stat") or {}).get("engine"))
         run = subprocess.run(
-            ["docker", "run", "--rm", "--name", container, image],
+            ["docker", "run", "--rm", "--name", container,
+             *isolation_args(**limits, user=REPLAY_USER), image],
             capture_output=True,
             text=True,
             timeout=run_timeout_s,

@@ -177,7 +177,7 @@ def _interface(seed: Seed) -> str:
         return f"a CLI program handed the PATH of a file holding the input, via {via}"
     if t == "env":
         return f"a CLI program that reads the attacker input from ${poc.env_var}"
-    return f"transport {t!r} on port {seed.synth.expected_port}"
+    return f"transport {t!r}"
 
 
 def verified_recipe(seed: Seed) -> str | None:
