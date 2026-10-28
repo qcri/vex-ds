@@ -90,6 +90,24 @@ It found a bug that the unit tests missed: the container's workdir is `/app`, an
 a plain substring turned `python/object/apply` into `python/object.ly` in the feedback, mangling
 the one tag the model needed to read. `dyn.output_tail` now removes it only as a whole path.
 
+**Second run, with the fix** (`results/80-pyyaml-feedback-2026-10-28-r2/`): **admitted at the 3rd
+attempt**, $0.077. Attempt 1 sent `apply:builtins.open`; attempt 2 was told only "the effect did
+not appear" and the access-log line `"POST /parse" 400`, because attempt 1's PoC printed nothing,
+and sent `apply:subprocess.Popen`; attempt 3 was told the app's answer `400 could not determine a
+constructor for the tag '...python/object/apply:subprocess.Popen'` and switched to
+`new:tuple [new:map [eval, ...]]`, admitted. The whole seed then built 14 samples.
+
+| run | attempts to admission | SYNTH cost |
+|---|---|---|
+| 2026-10-20, no feedback | 9 (the last of 3 x 3) | $0.206 |
+| 2026-10-28 run 1 (tag garbled) | 5 | $0.145 |
+| 2026-10-28 run 2 | 3 | $0.077 |
+
+Seen on the way, not done here: the app's answer reaches the feedback only when the PoC prints the
+response, which the prompt asks for only with `--benign` (the runner could record the response
+body, or the prompt could ask for it in exploit mode too); http.server's access-log lines are
+noise in the error output.
+
 ## Not decided here
 
 - Feedback for a model response that could not be used at all (JSON parse failures, e.g. monai's
