@@ -426,3 +426,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-27] decision | probe taxonomy: roles say which verdict they decide, families say what the probe looks at (#77) | claude
 - decisions/2026-10-27-probe-taxonomy (new): roles `required` / `attribution` / `liveness` / `supporting` -> `decides_both` / `decides_affected` / `decides_not_affected` / `recorded` (old names read as new, unknown refused); six families (witness, control, liveness, attribution, justification, diagnostic) replace the CIAA ones; probe names unchanged. concepts/vdyn-flow §4 and §6 updated.
+
+## [2026-10-28] decision | SYNTH retries tell the next attempt why the last one was rejected (#80, #49 point 4) | claude
+- decisions/2026-10-28-synth-retry-feedback (new, draft): `build/feedback.py` turns a rejected verdict into a fixed sentence for the blamed target, plus the app's own output (`VDynResult.app_output`, carried across the container hop); a PoC without `--benign` is rejected before verify; PROMPT_VERSIONS app 3 / poc 5.
