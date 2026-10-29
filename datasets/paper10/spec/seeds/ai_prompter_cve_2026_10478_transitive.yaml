@@ -55,11 +55,9 @@ verification:
   v_spec:
     affected_must_contain_call_to: ai_prompter.Prompter
 mutations:
-- id: vcnp_remove_render
-  target_justification: vulnerable_code_not_present
-  description: 'Rewrite the render to use a jinja2.sandbox.SandboxedEnvironment (or
-    drop the render of attacker text). Postcondition: no Prompter.render of attacker
-    text remains in the AST.'
+# No VCNP (Jawed, 2026-10-25, as on the direct twin): the flaw is jinja2's
+# environment setting, which the fix swaps; no function holds it, and removing
+# it is the fix (decision 2026-10-25-vcnp-vulnerable-functions).
 - id: vcniep_dead_guard
   target_justification: vulnerable_code_not_in_execute_path
   description: Wrap every statement containing Prompter.render in `if False:`.

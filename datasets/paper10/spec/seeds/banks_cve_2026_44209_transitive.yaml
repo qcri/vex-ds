@@ -55,11 +55,9 @@ verification:
   v_spec:
     affected_must_contain_call_to: banks.Prompt
 mutations:
-- id: vcnp_remove_prompt_text
-  target_justification: vulnerable_code_not_present
-  description: 'Rewrite every Prompt(...).text() render to use a jinja2.sandbox.SandboxedEnvironment
-    (or drop the render). Postcondition: no Prompt.text render of attacker text remains
-    in the AST.'
+# No VCNP (Jawed, 2026-10-25, as on the direct twin): the flaw is jinja2's
+# environment setting, which the fix swaps; no function holds it, and removing
+# it is the fix (decision 2026-10-25-vcnp-vulnerable-functions).
 - id: vcniep_dead_guard
   target_justification: vulnerable_code_not_in_execute_path
   description: Wrap every statement containing the Prompt(...).text() render in `if

@@ -20,6 +20,10 @@ cve:
     reach_via:
     - tool_gateway.execute_tool
     transitive: true
+    # The functions the CVE's fix changes (VCNP's dummies), as on the direct twin
+    # (decision 2026-10-25-vcnp-vulnerable-functions): same library version.
+    vulnerable_functions:
+    - utcp_cli/cli_communication_protocol.py: CliCommunicationProtocol._substitute_utcp_args
 synth:
   # The direct seed's recipe, hand-written and checked by running it (Jawed + Claude, 2026-10-22).
   # The seed's own recipe had no provenance, so SYNTH never saw it; with this one, the 10-28 run
