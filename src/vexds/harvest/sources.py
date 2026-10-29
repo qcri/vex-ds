@@ -150,6 +150,35 @@ def _vkey(v: str) -> list[int]:
     return [int(p) if p.isdigit() else 0 for p in re.split(r"[.\-]", v)]
 
 
+def _prerelease(v: str) -> bool:
+    """An alpha, beta, release candidate or dev release (`5.1b1`, `2.0rc1`). Such a release can
+    already carry the fix's behaviour (PyYAML 5.1b1 made yaml.load default to FullLoader before 5.1
+    fixed CVE-2017-18342), so the pin to build against is a stable release when there is one."""
+    from packaging.version import InvalidVersion, Version
+    try:
+        return Version(v).is_prerelease
+    except InvalidVersion:
+        return False
+
+
+def _latest(versions: list[str], *, stable: bool = False) -> str | None:
+    """The highest of `versions` in PEP 440 order (`_vkey` reads `1.0b2` as 1.0, so it cannot rank
+    pre-releases); with `stable`, among the stable releases only. None when there is none."""
+    from packaging.version import InvalidVersion, Version
+    ranked = []
+    for v in versions:
+        try:
+            if not (stable and Version(v).is_prerelease):
+                ranked.append((Version(v), v))
+        except InvalidVersion:
+            continue
+    return max(ranked)[1] if ranked else None
+
+
+def _latest_stable(versions: list[str]) -> str | None:
+    return _latest(versions, stable=True)
+
+
 @dataclass
 class MultiAdvisory:
     vuln_id: str
@@ -348,8 +377,9 @@ def _parse_osv(m: MultiAdvisory, rec: dict):
                     m.last_affected = ev["last_affected"]
         vers = [v for v in aff.get("versions", []) if _is_semver(v)] if eco == "PyPI" else []
         if vers and m.last_affected is None:
-            m.last_affected = max(vers, key=_vkey)
-            m.version_source = "osv: newest listed affected version"
+            stable = _latest_stable(vers)
+            m.last_affected = stable or _latest(vers) or max(vers, key=_vkey)
+            m.version_source = "osv: newest listed affected version" + ("" if stable else " (a pre-release)")
     for r in rec.get("references", []):
         m._add_ref(r.get("url"))
 
@@ -506,6 +536,13 @@ def _resolve_pin(m: MultiAdvisory):
         m.version_source = "osv: last affected version (git range)"
     if m.last_affected and fixed and _vkey(m.last_affected) >= _vkey(fixed):
         m.last_affected = m.version_source = None      # a pin at or above the fix is not affected
+    if m.last_affected and _prerelease(m.last_affected) and releases:
+        # a pre-release may already behave like the fix: the highest stable release at or below it
+        from packaging.version import Version
+        stable = _latest_stable([v for v in releases if Version(v) <= Version(m.last_affected)])
+        if stable:
+            m.version_source = f"{m.version_source or 'osv'}: the stable release below the pre-release {m.last_affected}"
+            m.last_affected = stable
     if m.last_affected:
         m.version_source = m.version_source or "osv: last affected version"
         return
@@ -514,8 +551,9 @@ def _resolve_pin(m: MultiAdvisory):
     if fixed:
         below = [v for v in releases if _vkey(v) < _vkey(fixed)]
         if below:
-            m.last_affected = max(below, key=_vkey)
-            m.version_source = f"pypi: highest release below fixed {fixed}"
+            stable = _latest_stable(below)
+            m.last_affected = stable or _latest(below) or max(below, key=_vkey)
+            m.version_source = f"pypi: highest {'stable ' if stable else ''}release below fixed {fixed}"
     elif m.introduced and releases:
         m.last_affected = max(releases, key=_vkey)
         m.version_source = "pypi: latest release (provisional, no fix boundary)"

@@ -343,6 +343,36 @@ def test_a_git_range_from_another_repo_does_not_set_the_version(monkeypatch):
     assert only_git.last_affected == "5.3.1" and "below fixed 5.4" in only_git.version_source
 
 
+def test_a_pre_release_is_not_the_version_to_build_against(monkeypatch):
+    """CVE-2017-18342 (2026-10-28): OSV's newest listed affected PyYAML is 5.1b1, a beta that already
+    defaults yaml.load to FullLoader, so no PoC could fire; 3.13, the last stable release, does."""
+    from vexds.harvest import sources as S
+    m = S.MultiAdvisory(vuln_id="CVE-2017-18342")
+    S._parse_osv(m, {"id": "CVE-2017-18342", "affected": [{
+        "package": {"ecosystem": "PyPI", "name": "pyyaml"},
+        "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "5.1"}]}],
+        "versions": ["3.12", "3.13", "4.2b1", "4.2b4", "5.1b1"]}]})
+    assert m.last_affected == "3.13" and "(a pre-release)" not in m.version_source
+    # an explicit last_affected that is a pre-release: the stable release at or below it
+    m = S.MultiAdvisory(vuln_id="CVE-0000-0002", pypi_name="pyyaml", last_affected="5.1b1", fixed="5.1",
+                        version_source="osv: last affected version")
+    monkeypatch.setattr(S, "_pypi_json", lambda name: {"releases": {v: [] for v in ("3.12", "3.13", "4.2b4", "5.1b1", "5.1")}})
+    S._resolve_pin(m)
+    assert m.last_affected == "3.13" and "below the pre-release 5.1b1" in m.version_source
+    # below the fix, from PyPI: stable first
+    m = S.MultiAdvisory(vuln_id="CVE-0000-0003", pypi_name="pyyaml", fixed="5.1")
+    S._resolve_pin(m)
+    assert m.last_affected == "3.13" and "highest stable release below fixed 5.1" in m.version_source
+
+
+def test_only_pre_releases_affected_keeps_one():
+    from vexds.harvest import sources as S
+    m = S.MultiAdvisory(vuln_id="CVE-0000-0004")
+    S._parse_osv(m, {"id": "CVE-0000-0004", "affected": [{
+        "package": {"ecosystem": "PyPI", "name": "newlib"}, "versions": ["1.0a1", "1.0b2"]}]})
+    assert m.last_affected == "1.0b2" and "(a pre-release)" in m.version_source
+
+
 # ------------------------------------------------------------------ review of PR #27 (Jawed)
 
 def test_related_osv_ids_are_not_followed_as_aliases():
