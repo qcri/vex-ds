@@ -439,5 +439,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-28] code | benign_handled fails an http app that answers the harmless input with a 5xx (#49 point 1) | claude
 - concepts/vdyn-flow: the runner records `response_statuses` (wraps `send_response`); a 5xx other than 501 fails `benign_handled`, the same rule for parent and mutant; feature-off mutants unchanged.
 
+## [2026-10-28] decision | SYNTH retries tell the next attempt why the last one was rejected (#80, #49 point 4) | claude
+- decisions/2026-10-28-synth-retry-feedback (new, draft): `build/feedback.py` turns a rejected verdict into a fixed sentence for the blamed target, plus the app's own output (`VDynResult.app_output`, carried across the container hop); a PoC without `--benign` is rejected before verify; PROMPT_VERSIONS app 3 / poc 5.
+
 ## [2026-10-29] code | VCNP builds on transitive seeds (the library is rewritten, M's call is counted) | claude
 - concepts/mutation-vcnp: new section "Transitive seeds"; the transitive seeds take the direct twin's `vulnerable_functions`, the jinja2 ones drop VCNP; the transitive fixtures' PoCs handle `--benign`.

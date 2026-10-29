@@ -209,6 +209,8 @@ def breakdown_from_container(
             # reports it, so it has to survive the hop.
             library_file_reached=bool(v.get("library_file_reached")),
             probes=[ProbeResult.from_dict(p) for p in (v.get("probes") or [])],
+            # SYNTH's retry feedback reads it (#80); a harness from before it has none.
+            app_output=dict(v.get("app_output") or {}),
         ),
         v_stat_required=v_stat_required,
     )
