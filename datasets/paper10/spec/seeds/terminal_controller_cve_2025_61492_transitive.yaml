@@ -26,13 +26,20 @@ cve:
     - ops_console.run_command
     transitive: true
 synth:
+  # The direct seed's recipe, hand-written and checked by running it (Jawed + Claude, 2026-10-22).
+  # The seed's own recipe had no provenance, so SYNTH never saw it; with this one, the 10-28 run
+  # was admitted on the first attempt (terminal-controller, utcp-cli: 0 of 15 before).
   sink_recipe: |
-    import asyncio, terminal_controller
-    result = asyncio.run(terminal_controller.execute_command(CMD))
-    # terminal_controller.execute_command is an ASYNC coroutine: drive it with
-    # asyncio.run(...) (or await inside an async handler). CMD is the raw attacker
-    # string; it reaches a shell via asyncio.create_subprocess_shell INSIDE the library.
-    # Do NOT run the command yourself (no os.system/subprocess in the wrapper).
+    import asyncio
+    import terminal_controller
+
+    # execute_command is async and runs its argument through a shell; INPUT is the
+    # command line as a str. It returns the output as text (a refused or failed
+    # command is reported in that text, not raised).
+    result = asyncio.run(terminal_controller.execute_command(INPUT))
+  sink_recipe_provenance:
+    by: human
+    verified: true
   expected_entrypoint: python app.py
   expected_port: 9119
   poc:
