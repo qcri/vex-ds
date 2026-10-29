@@ -444,3 +444,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-28] fix | sink recipe: #76 review (suppress, thread errors, a run-time check for writes at INPUT's path, real mode strings) | claude
 - decisions/2026-09-29-seed-harvester: the refusals as the first pass, the audit hook during the run, try/finally allowed, the wrong-parameter gap with banks as its example, prompt v7. sources/2026-10-26-recipe-step4 added (it was missing); raw README: giskard's sink is right (the resolver missed it), ai-prompter dropped after the run.
+
+## [2026-10-29] fix | sink recipe: a recipe that uses unittest.mock is refused | claude
+- decisions/2026-09-29-seed-harvester: the mock refusal (pydantic-ai CVE-2026-25580 patched its http client), and Pillow and py7zr as two more cases of INPUT in the wrong parameter.

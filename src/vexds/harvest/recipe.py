@@ -544,6 +544,21 @@ def _suppresses(tree: ast.AST) -> bool:
     return False
 
 
+def _mocks(tree: ast.AST) -> bool:
+    """An import of `unittest.mock` or the `mock` package, in any spelling."""
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import) and any(a.name in ("mock", "unittest.mock") or
+                                             a.name.startswith(("mock.", "unittest.mock.")) for a in n.names):
+            return True
+        if isinstance(n, ast.ImportFrom) and (n.module in ("mock", "unittest.mock") or (
+                n.module == "unittest" and any(a.name == "mock" for a in n.names))):
+            return True
+        if isinstance(n, ast.Attribute) and n.attr == "mock" and isinstance(n.value, ast.Name) \
+                and n.value.id == "unittest":
+            return True
+    return False
+
+
 def problem(out: dict) -> str | None:
     """Why an answer cannot even be run (checked on the host, before the container)."""
     if not out.get("recipe"):
@@ -563,6 +578,11 @@ def problem(out: dict) -> str | None:
     if _suppresses(tree):
         return ("the recipe suppresses exceptions (contextlib.suppress); an error must show, so call the "
                 "function without hiding what it raises")
+    # A faked client or response keeps the library's I/O from happening, so the flaw
+    # cannot show (2026-10-29: pydantic-ai's download_item behind a patched http client)
+    if _mocks(tree):
+        return ("the recipe uses unittest.mock; the library must do its own work, so call the real "
+                "function without replacing any part of it")
     if _writes_input(tree, _from_input(tree)):
         return ("the recipe writes a file at a path made from INPUT; the attacker supplies that data, "
                 "so pass INPUT to the call as it is and do not create its content yourself")

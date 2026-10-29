@@ -174,10 +174,15 @@ failed probe too (PR #32 review, 2026-10-13).
   pickle itself); prompt v7 says both (#54 step 4, `raw/2026-10-26-recipe-step4/`). That static pass is
   only the fast first check (Jawed's #76 review: `os.open`, `shutil.copy`, `torch.save` or a mode held in
   a variable get past any list): during the run, an audit hook flags any open for writing at `INPUT`'s
-  path outside the sink, and an error raised in a thread the recipe starts counts as the run's error. Not
+  path outside the sink, and an error raised in a thread the recipe starts counts as the run's error. A
+  recipe that imports `unittest.mock` (or `mock`) is refused too: pydantic-ai CVE-2026-25580's recipe
+  patched the http client (the sandbox has no network), SYNTH copied it, and no request could leave the
+  app (2026-10-29). Not
   covered yet: `INPUT` in the wrong parameter, which needs the seed to name the attacker's parameter
   (`taint_param`, agreed on #54). The step-4 example was ai-prompter, since dropped; banks has the same
-  shape (the attacker's text is `Prompt.__init__`'s, not `.text()`'s). When the reach is the sink itself, the
+  shape (the attacker's text is `Prompt.__init__`'s, not `.text()`'s). 2026-10-29 adds Pillow
+  CVE-2023-50447 (`INPUT` only in `ImageMath.eval`'s environment, the expression fixed) and py7zr
+  CVE-2022-44900 (`INPUT` as the extraction folder, not the archive). When the reach is the sink itself, the
   check cannot tell which path ran inside it, and `checked` says so. A failed run, a timeout or a
   crashed check goes back to the model with the reason, up to two more times. The prompt (v7; v5 plus no unused imports or prints, then no try/except and no writing INPUT's file) shows
   the source of the reach function and of the library functions the sink calls directly (utcp-cli's
