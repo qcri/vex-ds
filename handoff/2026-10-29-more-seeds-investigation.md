@@ -145,7 +145,7 @@ Per-run totals are in `aggregates.md`.
 |---|---|---|---|---|---|
 | CVE-2026-42563 | dulwich 1.2.4 | command injection | **admitted 4/4** | | |
 | CVE-2023-39631 | numexpr 2.8.4 | code injection | **admitted 3/4** (attempt 3, with #83) | obvious payloads do not run in 2.8.4; the retry fixed it. CNP: bug 19 | #83; answer on bug 19 |
-| CVE-2026-8838 | redshift-connector 2.1.13 | code injection (`eval`) | V_dyn and V_spec pass; V_stat fails | `vector_in` turns spaces into commas: PoCs failed until the prompt showed the source. Then CodeQL found 0 paths | bug 21 |
+| CVE-2026-8838 | redshift-connector 2.1.13 | code injection (`eval`) | V_dyn and V_spec pass; V_stat fails | `vector_in` turns spaces into commas: PoCs failed until the prompt showed the source. Then V_stat ran CodeQL (the harvester's pick) and found 0 paths; Semgrep passes on the same app | rerun with Semgrep (bug 21) |
 | CVE-2022-24439 | GitPython 3.1.29 | command injection | app runs, PoC reaches `clone_from`, no effect | first bug 17 (crash at start), then git 2.47 blocks the transport the classic exploit uses (bug 18) | option-injection form, or a git that allows it |
 | CVE-2026-33752 | curl_cffi 0.14.0 | SSRF | reaches `requests.get`, canary not hit | the app answers the attack with a 500; the error is not recorded (bug 22) | record the attack run's app output |
 | CVE-2023-26145 | pydash 5.1.2 | code injection | reaches `invoke`, no effect | generic payloads; failed with feedback and with the source too | open |
@@ -242,7 +242,7 @@ Status: **PR** = a PR is open; **fixed** = on a branch or main; **open** = nothi
 | 18 | git ≥ 2.12 blocks the transport CVE-2022-24439's classic exploit uses | environment | GitPython | open (option injection, or drop) |
 | 19 | #82's 5xx rule rejects a CNP mutant whose library is uninstalled, when the app answers 500 | `verify/dyn.py` (#82) | numexpr CNP | open question for Jawed: exempt CNP, as feature-off is? |
 | 20 | #83's feedback passes on only the end of the app's output; the first error line can fall off | `build/feedback.py` (#83) | redshift-connector's clue lost from attempt 2 on | open suggestion for #83 |
-| 21 | CodeQL V_stat finds 0 taint paths to `type_utils.vector_in` (module `redshift_connector.utils`) from `self.rfile.read`, with all three import forms; the same app shape passes for dulwich and numexpr | `verify/stat.py`, `verify/boundary.py` | redshift-connector rejected although its exploit fires | **open, under investigation** |
+| 21 | **Harvested direct seeds run CodeQL, not Semgrep.** The harvester's `CWE_PROFILE` (`harvest/classify.py`) gives `vstat="semgrep"` only to CWE-78, and `codeql` to every other CWE and to an unknown one; `emit_v2.py` copies it into the draft. The paper direct seeds use Semgrep (set by hand). On redshift-connector's real app, Semgrep passes (1 finding) and CodeQL finds 0 taint paths to `type_utils.vector_in` (module `redshift_connector.utils`) with all three import forms. 12 of the 14 harvested direct seeds of 10-29 ran CodeQL (all but dulwich and pydash), so other V_stat rejections may have the same cause. Found with Jawed | `harvest/classify.py`; `verify/boundary.py` for the CodeQL miss | redshift-connector rejected although its exploit fires | **seeds switched to Semgrep by hand (10-29); harvester default open (ties into #78); the CodeQL miss on this sink is open, and matters for transitive seeds** |
 | 22 | The attack run's app output and error are not kept in the verdict | V_dyn evidence | curl_cffi's 500 cannot be diagnosed | open |
 | 23 | The model endpoint timed out from both nodes from about 15:40 on 10-29 | environment | batch 3 recipe checks invalid | rerun |
 | 24 | `srun` from srv037 cannot resolve some node names; `sbatch` works. GPU nodes are not for CPU work | cluster | | known |
@@ -253,8 +253,10 @@ Status: **PR** = a PR is open; **fixed** = on a branch or main; **open** = nothi
 
 Ordered by the seeds each would gain, for the effort:
 
-1. **Fix bug 21 (V_stat on redshift-connector).** It would admit a seed whose exploit already
-   fires. Small, and it may hide a wider CodeQL gap for submodule sinks.
+1. **Bug 21: run harvested direct seeds on Semgrep,** as the paper direct seeds do. It would most
+   likely admit redshift-connector, whose exploit already fires, and it may explain other V_stat
+   rejections. Then decide the harvester's default with #78. Separately, find out why CodeQL misses
+   `redshift_connector.utils.type_utils.vector_in`, because transitive seeds do use CodeQL.
 2. **Decide decision 4 and show the PoC the library source** (`claude/poc-source-exp`). It was the
    only change today that turned a library-detail failure into a working exploit. After that, rerun
    numexpr, PyYAML 5.1.2, pydash and the escape-style CVEs with it.
@@ -280,8 +282,9 @@ Ordered by the seeds each would gain, for the effort:
 
 - [ ] Rerun batch 3's recipe checks once the endpoint answers. Fix the donfig, langgraph and
   searchor sink paths first.
-- [ ] Bug 21: run the CodeQL query by hand on redshift-connector's app (CodeQL is in the harness
-  image at `/opt/codeql/codeql`, run with `/opt/vexds-venv/bin/python`).
+- [ ] Bug 21: rerun redshift-connector (and the other seeds that failed V_stat) with Semgrep, once
+  the endpoint answers. For the CodeQL miss, run the query by hand on its app (CodeQL is in the
+  harness image at `/opt/codeql/codeql`, run with `/opt/vexds-venv/bin/python`).
 - [ ] Decision 4: take the source-experiment numbers to the team.
 - [ ] Slow suites for #85 and #86 (fresh images), then merge.
 - [ ] Questions for Jawed: bug 19 (CNP and #82), bug 20 (#83's feedback), and the exploit
