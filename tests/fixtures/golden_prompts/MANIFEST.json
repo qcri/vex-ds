@@ -256,7 +256,7 @@
     "seed_id": "terminal-controller-cve-2025-61492-transitive",
     "target": "app",
     "snapshot": "terminal_controller_cve_2025_61492_transitive.app.txt",
-    "bytes": 2835
+    "bytes": 3284
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/terminal_controller_cve_2025_61492_transitive.yaml",
@@ -270,7 +270,7 @@
     "seed_id": "utcp-cli-cve-2026-45369-transitive",
     "target": "app",
     "snapshot": "utcp_cli_cve_2026_45369_transitive.app.txt",
-    "bytes": 2820
+    "bytes": 3671
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/utcp_cli_cve_2026_45369_transitive.yaml",
