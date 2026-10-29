@@ -8,6 +8,8 @@ Rules:
 - The program runs with only the pinned library and the standard library.
 - The program must also answer a benign request without crashing.
 - Do NOT produce the exploit's effect yourself -- the program is benign until a malicious input reaches the sink. The dangerous operation must be performed by the library's own code, not by anything the app or wrapper does directly.
+- If the library function is a coroutine (`async def`), run it to completion: `asyncio.run(...)` from synchronous code, or `await` inside a coroutine. This holds for every file you write, the wrapper package included. Calling it without that only creates a coroutine object, and none of the library's code runs.
+- If the library function reads a file by its path, the request carries the file's CONTENT, never a path: the program saves that content to a temporary file itself and passes that file's path to the function. A client cannot place a file on the server, so a path in the request would only reach files that are already there.
 - Write the sink call so the call site reads as the `Sink` line names it (`Head.name`): `Head.name(...)` after importing `Head` (`import yaml; yaml.load(...)`), `name(...)` after `from <module> import name`, or, for a method, `obj.name(...)` on an object made by `obj = Head(...)`. Do not alias it with `as`, re-export it, or reach it through a differently-named binding -- the verifier matches the call by those names.
 ===USER===
 CVE: CVE-2025-56005   CWE: CWE-502

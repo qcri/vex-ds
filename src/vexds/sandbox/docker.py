@@ -143,7 +143,8 @@ def ensure_cve_image(
     *,
     extra_reqs: list[str] | None = None,
     python_version: str | None = None,
-    build_timeout_s: int = 1200,
+    # torch-sized libraries (monai, snorkel) took 20-40 minutes to install on 2026-10-28
+    build_timeout_s: int = 3600,
 ) -> str:
     """Build (once) and return the per-CVE image tag: the pinned vulnerable
     library on top of the pipeline+analyzer base for the seed's interpreter.
@@ -358,7 +359,7 @@ def ensure_app_image(
     app_spec: "AppSpec",
     *,
     python_version: str | None = None,
-    build_timeout_s: int = 1800,
+    build_timeout_s: int = 3600,
 ) -> str:
     """Build (once) a per-closure image standing up the app's FULL pinned
     closure (app.py + wrapper M + library L) plus its native system_deps.

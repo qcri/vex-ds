@@ -84,6 +84,16 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "Do NOT produce the exploit's effect yourself -- the program is benign until a "
      "malicious input reaches the sink. The dangerous operation must be performed by "
      "the library's own code, not by anything the app or wrapper does directly."),
+    (APP, "e2e-2026-10-28",
+     "If the library function is a coroutine (`async def`), run it to completion: "
+     "`asyncio.run(...)` from synchronous code, or `await` inside a coroutine. This holds "
+     "for every file you write, the wrapper package included. Calling it without that "
+     "only creates a coroutine object, and none of the library's code runs."),
+    (APP, "e2e-2026-10-29",
+     "If the library function reads a file by its path, the request carries the file's CONTENT, "
+     "never a path: the program saves that content to a temporary file itself and passes that "
+     "file's path to the function. A client cannot place a file on the server, so a path in the "
+     "request would only reach files that are already there."),
     (APP, "D19",
      "Write the sink call so the call site reads as the `Sink` line names it "
      "(`Head.name`): `Head.name(...)` after importing `Head` (`import yaml; "
