@@ -16,17 +16,17 @@ import yaml
 from vexds.build import synth
 from vexds.build.synth import (
     PROMPT_IDS, PROMPT_VERSIONS, SynthResult, TargetProvenance, read_app_dir, synthesize)
-from vexds.spec.models import Seed
+from vexds.spec.models import Seed, load_seed
 
 REPO = Path(__file__).resolve().parents[2]
 SEEDS = REPO / "datasets"
 
 
 def _seed(rel: str) -> Seed:
-    return Seed.model_validate(yaml.safe_load((SEEDS / rel).read_text()))
+    return load_seed(SEEDS / rel)
 
 
-DIRECT = "paper10-direct/spec/seeds/pyyaml_cve_2020_14343.yaml"
+DIRECT = "paper10-direct/spec/seeds/pyyaml-cve-2020-14343"
 TRANSITIVE = "paper10/spec/seeds/banks_cve_2026_44209_transitive.yaml"
 CLI = REPO / "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml"
 

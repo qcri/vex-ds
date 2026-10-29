@@ -170,7 +170,9 @@ def test_every_paper_guard_has_its_raise(seed_dir):
     raise as its `else:`. The location comes from the current seed spec."""
     if seed_dir.name in STALE_BUILDS:
         pytest.skip(STALE_BUILDS[seed_dir.name])
-    seed = load_seed(PAPER / "spec" / "seeds" / f"{seed_dir.name.replace('-', '_')}.yaml")
+    seeds = PAPER / "spec" / "seeds"
+    seed = load_seed(seeds / seed_dir.name if (seeds / seed_dir.name).is_dir()
+                     else seeds / f"{seed_dir.name.replace('-', '_')}.yaml")
     app = next(p for p in (seed_dir / "synth/code/app.py", seed_dir / "synth/app.py") if p.exists())
     if seed_dir.name in AT_STARTUP:
         with pytest.raises(ValueError, match="module level"):

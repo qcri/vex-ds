@@ -294,10 +294,11 @@ class App(_Strict):
 class SynthFile(_File):
     transitive: bool
     consumer: Literal["synthesized", "provided"]
-    # Optional: an executable call form (INPUT marks the attacker slot), written
-    # by a model and kept only when running it fired the effect and reached the
-    # library function. Since decision 20 (#33) SYNTH's app prompt shows it, and
-    # only when its provenance says `by: llm` and verified. A seed builds without one.
+    # Optional: an executable call form (INPUT marks the attacker slot), kept only
+    # when running it fired the effect and reached the library function. Since
+    # decision 20 (#33) SYNTH's app prompt shows it, when its provenance says a model
+    # or a person wrote it (`by: llm` or `by: human`, as `build/prompt.verified_recipe`
+    # reads it since 2026-10-22) and verified. A seed builds without one.
     sink_recipe: str | None = None
     reach_via: list[str] = Field(default_factory=list)  # [synth] or fact of a provided app
     app: App
@@ -315,10 +316,10 @@ class SynthFile(_File):
     def _recipe_is_verified(self):
         if self.sink_recipe is not None:
             p = self.provenance.get("sink_recipe")
-            if p is None or p.by != "llm" or not p.verified:
-                raise ValueError("sink_recipe is kept only when a model wrote it and running it "
-                                 "confirmed it (provenance.sink_recipe: by: llm, verified: true), "
-                                 "as SYNTH reads it (decision 20); otherwise leave it out")
+            if p is None or p.by not in ("llm", "human") or not p.verified:
+                raise ValueError("sink_recipe is kept only when a model or a person wrote it and "
+                                 "running it confirmed it (provenance.sink_recipe: by: llm or human, "
+                                 "verified: true), as SYNTH reads it (decision 20); otherwise leave it out")
         return self
 
 

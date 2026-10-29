@@ -16,13 +16,15 @@ def seeds_dir(tmp_path, monkeypatch):
     (tmp_path / "pyyaml_cve_2020_14343.yaml").write_text("seed_id: x\n")
     (tmp_path / "ply-cve-2025-56005").mkdir()
     (tmp_path / "ply-cve-2025-56005" / "seed.yaml").write_text("x: 1\n")
+    (tmp_path / "ruamel.yaml-cve-2020-1").mkdir()                 # a package name with a dot
+    (tmp_path / "ruamel.yaml-cve-2020-1" / "seed.yaml").write_text("x: 1\n")
     (tmp_path / "notes").mkdir()                                  # a folder without seed.yaml
     monkeypatch.setattr(run, "SEEDS_DIR", tmp_path)
     return tmp_path
 
 
 def test_a_seeds_dir_lists_yaml_seeds_and_v2_directories(seeds_dir):
-    assert run.discover_seeds(seeds_dir) == ["ply-cve-2025-56005", "pyyaml_cve_2020_14343"]
+    assert run.discover_seeds(seeds_dir) == ["ply-cve-2025-56005", "pyyaml_cve_2020_14343", "ruamel.yaml-cve-2020-1"]
 
 
 def test_a_seed_id_resolves_to_its_yaml_or_its_v2_directory(seeds_dir):

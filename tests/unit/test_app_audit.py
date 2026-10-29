@@ -22,7 +22,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from vexds.spec.models import Seed
+from vexds.spec.models import Seed, load_seed, seed_paths
 from vexds.verify import dyn
 from vexds.verify.probes import (
     APP_AUDIT_FILE, ROLE_RECORDED, AppAuditProbe, ProbeResult, load_catalogue, probes_for)
@@ -203,8 +203,8 @@ def test_the_audit_never_changes_a_verdict(expect_reached, audit_triggered, audi
 def test_every_committed_seed_gets_it_as_supporting():
     seen = 0
     for d in ("datasets/paper10-direct/spec/seeds", "datasets/paper10/spec/seeds", "tests/fixtures/seeds"):
-        for f in sorted((REPO / d).glob("*.yaml")):
-            seed = Seed.model_validate(yaml.safe_load(f.read_text()))
+        for f in seed_paths(REPO / d):
+            seed = load_seed(f)
             roles = {p.name: p.role for p in probes_for(seed)}
             assert roles.get("app_audit") == ROLE_RECORDED, f.name
             seen += 1

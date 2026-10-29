@@ -214,23 +214,19 @@ def test_without_a_canary_no_connection_is_flagged(tmp_path):
 
 
 def test_the_canary_port_is_forbidden_only_for_ssrf_seeds():
-    import yaml
-    from vexds.spec.models import Seed
+    from vexds.spec.models import load_seed
     from vexds.verify.probes import poc_forbidden_ports
     seeds = Path(__file__).resolve().parents[2] / "datasets" / "paper10-direct" / "spec" / "seeds"
-    load = lambda n: Seed.model_validate(yaml.safe_load((seeds / n).read_text()))
-    pyjwt = load("pyjwt_cve_2026_48522.yaml")
+    pyjwt = load_seed(seeds / "pyjwt-cve-2026-48522")
     assert poc_forbidden_ports(pyjwt) == [9301]          # the catalogue's, not the seed's (P5)
-    assert poc_forbidden_ports(load("pyyaml_cve_2020_14343.yaml")) == []
+    assert poc_forbidden_ports(load_seed(seeds / "pyyaml-cve-2020-14343")) == []
 
 
 def test_an_app_on_the_canary_port_is_refused():
-    import yaml
-    from vexds.spec.models import Seed
+    from vexds.spec.models import load_seed
     from vexds.verify.probes import ProbeCatalogueError, poc_forbidden_ports
-    path = (Path(__file__).resolve().parents[2] / "datasets" / "paper10-direct" / "spec"
-            / "seeds" / "pyjwt_cve_2026_48522.yaml")
-    seed = Seed.model_validate(yaml.safe_load(path.read_text()))
+    seed = load_seed(Path(__file__).resolve().parents[2] / "datasets" / "paper10-direct" / "spec"
+                     / "seeds" / "pyjwt-cve-2026-48522")
     seed.synth.expected_port = 9301
     with pytest.raises(ProbeCatalogueError, match="canary"):
         poc_forbidden_ports(seed)

@@ -14,7 +14,7 @@ import re
 import pytest
 import yaml
 
-from vexds.spec.models import Seed
+from vexds.spec.models import Seed, load_seed, seed_paths
 from vexds.build.prompt import TARGET_APP, TARGET_POC, build_messages
 
 REPO = Path(__file__).resolve().parents[2]
@@ -27,8 +27,8 @@ SEED_DIRS = [
 
 def _seeds():
     for d in SEED_DIRS:
-        for f in sorted(d.glob("*.yaml")):
-            yield f.name, Seed.model_validate(yaml.safe_load(f.read_text()))
+        for f in seed_paths(d):
+            yield f.name, load_seed(f)
 
 
 ALL = list(_seeds())
