@@ -93,12 +93,6 @@ def harvest_main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _v2_dirs(p: Path) -> list[Path]:
-    if (p / "seed.yaml").exists():
-        return [p]
-    return sorted(d for d in p.iterdir() if d.is_dir() and (d / "seed.yaml").exists())
-
-
 def validate_main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="vexds seed validate",
@@ -109,7 +103,7 @@ def validate_main(argv: list[str] | None = None) -> int:
                     help="v2: count seeds that are valid but not buildable as failures")
     a = ap.parse_args(argv)
 
-    from ..spec.models import Seed
+    from ..spec.models import Seed, seed_paths
     bad = total = 0
     for p in a.paths:
         if not p.exists():
@@ -117,8 +111,10 @@ def validate_main(argv: list[str] | None = None) -> int:
             total += 1
             print(f"NOT FOUND          {p}")
             continue
-        v2 = _v2_dirs(p) if p.is_dir() else []
-        legacy = [] if v2 else ([p] if p.is_file() else sorted(p.glob("*.yaml")))
+        # one v2 seed, one legacy file, or a folder of either or both (seed_paths, #81 review)
+        found = [p] if p.is_file() or (p / "seed.yaml").exists() else seed_paths(p)
+        v2 = [s for s in found if s.is_dir()]
+        legacy = [s for s in found if s.is_file()]
         for d in v2:
             total += 1
             r = emit_v2.check(d)

@@ -38,8 +38,10 @@ def test_build_catalog_reads_consequences_and_capec_names():
 
 
 def test_the_shipped_catalog_covers_every_cwe_our_seeds_use():
-    seeds = [*REPO_ROOT.glob("datasets/paper10*/spec/seeds/*.yaml"), *REPO_ROOT.glob("tests/fixtures/seeds/*.yaml")]
-    used = {c for p in seeds for c in yaml.safe_load(p.read_text())["cve"]["cwe"]}
+    from vexds.spec.models import load_seed, seed_paths
+    seeds = [p for d in [*REPO_ROOT.glob("datasets/paper10*/spec/seeds"), REPO_ROOT / "tests/fixtures/seeds"]
+             for p in seed_paths(d)]
+    used = {c for p in seeds for c in load_seed(p).cve.cwe}
     assert used and used <= set(catalog()["cwe"])
 
 
