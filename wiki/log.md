@@ -426,3 +426,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-27] decision | probe taxonomy: roles say which verdict they decide, families say what the probe looks at (#77) | claude
 - decisions/2026-10-27-probe-taxonomy (new): roles `required` / `attribution` / `liveness` / `supporting` -> `decides_both` / `decides_affected` / `decides_not_affected` / `recorded` (old names read as new, unknown refused); six families (witness, control, liveness, attribution, justification, diagnostic) replace the CIAA ones; probe names unchanged. concepts/vdyn-flow §4 and §6 updated.
+
+## [2026-10-29] fix | harvester: a pre-release is not the version to build against | claude
+- decisions/2026-09-29-seed-harvester: the highest stable affected release (PEP 440 order), from the 10-28 end-to-end run (CVE-2017-18342: 5.1b1 -> 3.13); re-harvest of the paper CVEs unchanged.
