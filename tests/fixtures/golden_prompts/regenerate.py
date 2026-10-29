@@ -27,7 +27,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "src"))
 
-from vexds.spec.models import load_seed  # noqa: E402
+from vexds.spec.models import load_seed, seed_paths  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC, build_messages  # noqa: E402
 
 OUT = REPO / "tests" / "fixtures" / "golden_prompts"
@@ -45,11 +45,9 @@ def render_seed(seed, target: str) -> str:
 
 
 def seed_files() -> list[str]:
-    return sorted(
-        str(Path(p).relative_to(REPO))
-        for p in glob.glob(str(REPO / "datasets" / "paper10*" / "spec" / "seeds" / "*.yaml"))
-        + glob.glob(str(REPO / "tests" / "fixtures" / "seeds" / "*.yaml"))
-    )
+    dirs = [*glob.glob(str(REPO / "datasets" / "paper10*" / "spec" / "seeds")),
+            REPO / "tests" / "fixtures" / "seeds"]
+    return sorted(str(p.relative_to(REPO)) for d in dirs for p in seed_paths(d))
 
 
 def snapshot_name(seed_file: str, target: str, files: list[str]) -> str:

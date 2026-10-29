@@ -2,7 +2,7 @@
 title: VCNP replaces the functions the fix changes (the seed's vulnerable_functions), fq_call's def when there are none
 type: decision
 status: stable
-sources: [../../src/vexds/build/vcnp_dummy.py, ../../src/vexds/verify/vcnp.py, ../../datasets/paper10-direct/spec/seeds/pyyaml_cve_2020_14343.yaml]
+sources: [../../src/vexds/build/vcnp_dummy.py, ../../src/vexds/verify/vcnp.py, ../../datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343/seed.yaml]
 updated: 2026-10-25
 updated_by: claude
 ---

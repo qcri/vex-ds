@@ -16,7 +16,7 @@ from typing import get_args
 import pytest
 import yaml
 
-from vexds.spec.models import Seed, VDynSpec
+from vexds.spec.models import Seed, VDynSpec, load_seed, seed_paths
 from vexds.store import progstore
 from vexds.verify.dyn import _probe_verdict, VDynResult
 from vexds.verify.gate import breakdown_from_container
@@ -47,8 +47,8 @@ def _seeds():
     for d in SEED_DIRS:
         if not d.is_dir():
             continue
-        for f in sorted(d.glob("*.yaml")):
-            yield f, Seed.model_validate(yaml.safe_load(f.read_text()))
+        for f in seed_paths(d):
+            yield f, load_seed(f)
 
 
 # --------------------------------------------------------------------------
@@ -293,8 +293,9 @@ def test_canary_port_is_the_catalogues_not_the_seed_or_the_payload(tmp_path, mon
     of the attacker payload, so the program under test chose where the witness
     listened; then the seed declared it. Since P5 it is one catalogue value,
     and a seed file's leftover `canary_port: 9302` is ignored."""
-    path = REPO / "datasets" / "paper10-direct" / "spec" / "seeds" / "pyjwt_cve_2026_48522.yaml"
-    raw = yaml.safe_load(path.read_text())
+    raw = load_seed(REPO / "datasets" / "paper10-direct" / "spec" / "seeds"
+                    / "pyjwt-cve-2026-48522").model_dump(mode="json")
+    raw["verification"]["v_dyn"]["canary_port"] = 9302    # what the legacy file carried
     seed = Seed.model_validate(raw)
     assert not hasattr(seed.verification.v_dyn, "canary_port")
 

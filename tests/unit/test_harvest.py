@@ -163,6 +163,18 @@ def test_v2_draft_is_valid_but_not_buildable(offline):
     assert validate_main([str(offline / "v2"), "--buildable"]) == 1
 
 
+def test_validate_reads_both_kinds_of_seed_in_one_folder(tmp_path, capsys):
+    """A folder with v2 seeds and legacy files (paper10-direct after #81): both are read (#81 review)."""
+    import shutil
+    from vexds.paths import REPO_ROOT
+    shutil.copytree(REPO_ROOT / "tests/fixtures/seeds_v2/ply-cve-2025-56005", tmp_path / "ply-cve-2025-56005")
+    shutil.copy(REPO_ROOT / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml", tmp_path)
+    (tmp_path / "broken.yaml").write_text("seed_id: x\n")
+    assert validate_main([str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "v2      " in out and "VALID      legacy" in out and "broken.yaml" in out and "3 seed(s), 1 failing" in out
+
+
 def _v2_with(offline, edit_seed=None, edit_mutation=None):
     h = harvest(CVE, use_cache=False)
     seed_dir, _ = emit_v2.write(h, offline / "v2")
@@ -479,11 +491,16 @@ def test_v2_sink_recipe_is_optional_but_only_kept_verified():
     assert SynthFile(**base).unverified == []                          # builds without a recipe
     with pytest.raises(ValidationError, match="running it confirmed it"):
         SynthFile(**base, sink_recipe="yaml.load(INPUT)")
-    with pytest.raises(ValidationError, match="by: llm, verified: true"):    # decision 20: model-written only
+    with pytest.raises(ValidationError, match="by: llm or human, verified: true"):
         SynthFile(**base, sink_recipe="yaml.load(INPUT)",
-                  provenance={"sink_recipe": {"by": "human", "verified": True}})
-    SynthFile(**base, sink_recipe="yaml.load(INPUT)",
-              provenance={"sink_recipe": {"by": "llm", "verified": True}})
+                  provenance={"sink_recipe": {"by": "human", "verified": False}})
+    with pytest.raises(ValidationError, match="by: llm or human, verified: true"):
+        SynthFile(**base, sink_recipe="yaml.load(INPUT)",
+                  provenance={"sink_recipe": {"by": "auto", "verified": True}})
+    # Written by a model or by a person, as SYNTH reads it (prompt.verified_recipe).
+    for by in ("llm", "human"):
+        SynthFile(**base, sink_recipe="yaml.load(INPUT)",
+                  provenance={"sink_recipe": {"by": by, "verified": True}})
 
 
 def test_v2_refuses_a_seed_that_still_has_poc_yaml(offline):
