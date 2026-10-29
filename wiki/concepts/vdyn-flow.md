@@ -3,7 +3,7 @@ title: V_dyn and the PoC - how the dynamic oracle works today
 type: concept
 status: draft
 sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/, ../../src/vexds/resources/probes.yaml, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/prompt.py, ../../src/vexds/spec/models.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/store/progstore.py, ../../src/vexds/store/replay.py, ../../tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py, ../../tests/fixtures/apps/transitive/banks-cve-2026-44209/poc.py, ../../tests/integration/test_poc_client.py]
-updated: 2026-10-27
+updated: 2026-10-28
 updated_by: claude
 ---
 
@@ -279,6 +279,21 @@ fixtures) name `yaml/__init__.py` / `load` like the CLI fixtures; the 2 utcp-cli
 first exceptions (the command runs in `asyncio`, outside `utcp_cli`; #34). Schema v2 (`spec/v2.py`)
 drops the flag too (Cathrine on #12: in our PR); a v2 seed without `library_reach_function` lists
 it in `unverified`, so it loads but is not buildable.
+
+**Update 2026-10-28, branch `claude/benign-status` (#49 point 1): `benign_handled` reads the status
+codes.** An app that catches its own error and answers it with a 500 never reaches `handle_error`,
+so the unhandled-error check passed it (the banks parent answered 500 to every request and was
+admitted on 10-20). The runner now wraps `http.server.BaseHTTPRequestHandler.send_response` and
+records every status in the trace's `response_statuses` (http.server's `send_error` and werkzeug's
+dev server both go through it). For http, `benign_handled` also fails on a 5xx (`rerun.server_errors`),
+except 501, which http.server sends by itself to a method the handler has no `do_<METHOD>` for (a
+PoC's GET health check against a POST-only app; 8 of 113 local PoCs do one). One rule for parent
+and mutant: a parent that sent a 5xx is rejected, so every admitted parent sent none and a
+mutant's "5xx the parent did not send" is any 5xx; no parent reading is handed down. A server that
+does not use `send_response` (uvicorn) records no status and is judged on its errors only. The
+feature-off mutants, which answer 500 on purpose, keep `benign_handled` recorded and
+`feature_off_handled` deciding. Not in this change: a PoC without `--benign` (#49 point 4, with
+#80) and the APP prompt rule "answer a failed request with a 5xx" (Cathrine's, #49 point 2).
 
 **Update 2026-10-14, branch `claude/code-pass`: `benign_handled` reads the mutant's answer (C1).**
 On the not_affected direction the probe also fails when the benign answer shows a misused
