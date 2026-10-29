@@ -25,5 +25,8 @@ each program stores its exploit as `shared/poc.txt`, which the current code no l
 `vexds replay` refuses them. Until the step-10 rebuild replaces them, **replay them with the
 code at commit `05e1120`** (`git worktree add ../pre-rework 05e1120`), and cite that commit
 for any number taken from these datasets (see decision 21 in
-`wiki/decisions/2026-09-30-synth-targets.md`).
+`wiki/decisions/2026-09-30-synth-targets.md`). Their specs have also moved on since: in
+`paper10-direct` the seeds are schema v2 (#81), whose VCNP mutant is `mut-vcnp_dummy_function`,
+while the committed outputs carry the old hand-named `mut-vcnp_remove_*`; the transitive `paper10`
+seeds keep the old names, so one CVE's VCNP mutant has two names across the two datasets.
 

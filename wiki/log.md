@@ -426,3 +426,12 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-27] decision | probe taxonomy: roles say which verdict they decide, families say what the probe looks at (#77) | claude
 - decisions/2026-10-27-probe-taxonomy (new): roles `required` / `attribution` / `liveness` / `supporting` -> `decides_both` / `decides_affected` / `decides_not_affected` / `recorded` (old names read as new, unknown refused); six families (witness, control, liveness, attribution, justification, diagnostic) replace the CIAA ones; probe names unchanged. concepts/vdyn-flow §4 and §6 updated.
+
+## [2026-10-27] code | v2 step 5: eight paper10-direct seeds in schema v2 (#46) | claude
+- decisions/2026-10-18-v2-migration: step 5 row and a "Step 5" section (converted, prompts byte-identical, recipes by a person kept, CWEs kept with the advisories' beside them, pyjwt's CVE now public, ai-prompter's CVE has no record). ply's drop and the direct fixtures follow in their own PRs.
+
+## [2026-10-27] decision | ai-prompter dropped from the paper set (Jawed, #46) | claude
+- decisions/2026-10-18-v2-migration: its id is Aikido's AIKIDO-2026-10478, with no CVE, GHSA or named fix; it cannot pass the cutoff (#9) or fixed-version (#34) check. Removed with ply.
+
+## [2026-10-28] fix | v2 step 5 after Jawed's #81 review | claude
+- decisions/2026-10-18-v2-migration: pyjwt's CVE is the URI-scheme flaw, which the http canary does not exercise (#53); until step 6 no RQ1 numbers from a v2 build; VCNP ids are not kept. decisions/2026-10-25-vcnp-vulnerable-functions: source link to the v2 pyyaml seed.
