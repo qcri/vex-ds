@@ -195,7 +195,7 @@ PROMPT_IDS = {TARGET_APP: "rho_app_v1", TARGET_POC: "rho_poc_v1"}
 #: bump it whenever build/prompt.py changes what a target is asked. The golden
 #: test fingerprints each template and fails until the version moves with it
 #: (tests/fixtures/golden_prompts/VERSIONS.json). Seed data edits do not count.
-PROMPT_VERSIONS = {TARGET_APP: 2, TARGET_POC: 4}
+PROMPT_VERSIONS = {TARGET_APP: 3, TARGET_POC: 5}
 
 #: SYNTH's sampling temperature (P13 of the alignment review). Unset = each
 #: backend's own default: Foundry sends none, the OpenAI/Azure path keeps the
@@ -445,6 +445,7 @@ def synthesize(
     given: "SynthResult | Mapping[str, str] | Path | None" = None,
     model: str | None = None,
     prompt_id: str | None = None,
+    feedback: list[str] | None = None,
 ) -> SynthResult:
     """Make ONE model call for ONE target.
 
@@ -452,14 +453,15 @@ def synthesize(
     passed as `given`: a SynthResult from the app call, a path-to-source mapping,
     or a directory to read (decision 1: the PoC prompt sees the whole app dir).
     Raises ValueError for a response that cannot be used, so the caller counts it
-    as a failed attempt.
+    as a failed attempt. `feedback`: why earlier attempts at this target were
+    rejected (#80, build/feedback.py), shown to the model.
     """
     if target not in TARGETS:
         raise ValueError(f"unknown target {target!r}; expected one of {TARGETS}")
     pid = prompt_id or PROMPT_IDS[target]
 
     if target == TARGET_APP:
-        messages = build_messages(seed, TARGET_APP)
+        messages = build_messages(seed, TARGET_APP, feedback=feedback)
     else:
         if isinstance(given, SynthResult):
             app_files = given.app_files
@@ -471,7 +473,7 @@ def synthesize(
             app_files = None
         if not app_files:
             raise ValueError("the poc target needs `given`: the concrete app to exploit")
-        messages = build_messages(seed, TARGET_POC, app_files=app_files)
+        messages = build_messages(seed, TARGET_POC, app_files=app_files, feedback=feedback)
 
     raw, backend, model_id, ptok, ctok = _chat(
         messages, model, max_tokens=POC_MAX_TOKENS if target == TARGET_POC else APP_MAX_TOKENS)
