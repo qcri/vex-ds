@@ -254,6 +254,24 @@ _COVERAGE_RUNNER = textwrap.dedent(
 
     socketserver.BaseServer.handle_error = _recording_handle_error
 
+    # The status of every response the app sent (`benign_handled`, #49 point 1): an
+    # app that catches its own error and answers it with a 500 never reaches
+    # handle_error. http.server's send_error and werkzeug's dev server both go
+    # through send_response. At most 500.
+    import http.server
+    _statuses = []
+    _send_response = http.server.BaseHTTPRequestHandler.send_response
+
+    def _recording_send_response(self, code, message=None):
+        if len(_statuses) < 500:
+            try:
+                _statuses.append(int(code))
+            except (TypeError, ValueError):
+                pass
+        return _send_response(self, code, message)
+
+    http.server.BaseHTTPRequestHandler.send_response = _recording_send_response
+
     # Reconstruct sys.argv for the argv/file CLI transports. Absent env (the http
     # and stdin/env transports never set it) => leave sys.argv untouched, so
     # those paths stay byte-identical to before. run_name="__main__" below makes
@@ -424,6 +442,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     "library_files_covered": library_files_covered,
                     "unhandled_errors": list(_unhandled),
                     "unhandled_origins": list(_origins),
+                    "response_statuses": list(_statuses),
                     "feature_off_found": off_found,
                     "feature_off_reached": off_reached,
                     "feature_off_doorless": _feature_off_doorless(),

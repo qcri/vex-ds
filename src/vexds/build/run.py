@@ -47,7 +47,7 @@ from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
 from vexds.store import progstore  # noqa: E402
-from vexds.spec.models import VexJustification, VexStatus, is_transitive, load_seed  # noqa: E402
+from vexds.spec.models import VexJustification, VexStatus, is_transitive, load_seed, seed_paths  # noqa: E402
 from vexds.build.mutate import apply_mutation, apply_mutation_transitive  # noqa: E402
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators  # noqa: E402
 from vexds.sandbox import open_sandbox  # noqa: E402
@@ -89,9 +89,8 @@ def discover_seeds(seeds_dir: Path) -> list[str]:
 
     The framework ships no seeds; a seed set belongs to a dataset spec.
     """
-    # a seed .yaml (current format), or a schema v2 seed directory (its seed.yaml inside)
-    return sorted({p.stem for p in seeds_dir.glob("*.yaml")}
-                  | {p.parent.name for p in seeds_dir.glob("*/seed.yaml")})
+    # a v2 folder by its whole name: `p.stem` would cut `ruamel.yaml-cve-...` at the dot (#81 review)
+    return sorted({p.name if p.is_dir() else p.stem for p in seed_paths(seeds_dir)})
 
 # $ per million tokens. Recorded in the output so the rate is transparent and
 # the $ figures can be recomputed under a different price. Override with

@@ -10,7 +10,7 @@ import yaml
 
 from vexds.build import mutate
 from vexds.paths import REPO_ROOT, RESOURCES
-from vexds.spec.models import MutationSpec, Seed, VexJustification
+from vexds.spec.models import MutationSpec, Seed, VexJustification, load_seed, seed_paths
 from vexds.spec.profiles import PROFILES_FILE, ProfileError, load, parse
 
 # What each profile dispatches today: one built form per justification (the
@@ -39,7 +39,7 @@ TEMPLATE_INJECTION = ("banks", "giskard_agents", "ai_prompter")
 
 SEED_FILES = sorted(
     p for d in ("datasets/paper10/spec/seeds", "datasets/paper10-direct/spec/seeds", "tests/fixtures/seeds")
-    for p in (REPO_ROOT / d).glob("*.yaml"))
+    for p in seed_paths(REPO_ROOT / d))
 
 
 def _raw():
@@ -52,13 +52,13 @@ def test_there_are_seed_files_to_check():
 
 @pytest.mark.parametrize("path", SEED_FILES, ids=lambda p: f"{p.parent.parent.parent.name}/{p.stem}")
 def test_every_seed_gets_the_built_forms_of_its_profile(path: Path):
-    doc = yaml.safe_load(path.read_text())
-    seed = Seed.model_validate(doc)
+    seed = load_seed(path)
     profile = mutate.profile_for(seed)
-    if path.stem.startswith(TEMPLATE_INJECTION):
+    if path.name.replace("-", "_").startswith(TEMPLATE_INJECTION):
         assert profile == "unsafe_parser"                       # Table 0 on #16
-    else:
-        assert profile == CATEGORY[doc["category"]]
+    elif path.is_file():
+        # a v2 seed's category is derived from its profile, so only a legacy file can disagree (#81 review)
+        assert profile == CATEGORY[seed.category.value]
     for j in VexJustification:
         want = NOW[profile][j.value]
         spec = MutationSpec(id="t", description="t", target_justification=j)
