@@ -186,14 +186,14 @@
     "seed_id": "monai-cve-2025-58757-transitive",
     "target": "app",
     "snapshot": "monai_cve_2025_58757_transitive.app.txt",
-    "bytes": 2765
+    "bytes": 3257
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/monai_cve_2025_58757_transitive.yaml",
     "seed_id": "monai-cve-2025-58757-transitive",
     "target": "poc",
     "snapshot": "monai_cve_2025_58757_transitive.poc.txt",
-    "bytes": 2801
+    "bytes": 2797
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/ply_cve_2025_56005_transitive.yaml",
