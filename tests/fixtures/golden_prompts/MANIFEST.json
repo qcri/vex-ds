@@ -32,7 +32,7 @@
     "seed_id": "giskard-agents-cve-2026-34172",
     "target": "app",
     "snapshot": "giskard-agents-cve-2026-34172.app.txt",
-    "bytes": 2279
+    "bytes": 3057
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/giskard-agents-cve-2026-34172",
