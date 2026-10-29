@@ -58,7 +58,7 @@ def test_the_verify_container_is_hardened(monkeypatch, tmp_path):
     cmd = seen["cmd"]
     assert cmd[cmd.index("--user") + 1] == dockersandbox.host_user() and not cmd[cmd.index("--user") + 1].startswith("0:")
     assert cmd[cmd.index("--cap-drop") + 1] == "ALL" and "no-new-privileges" in cmd and "--read-only" in cmd
-    assert "USER=vexds" not in cmd                  # the host user has an account
+    assert "USER=vexds" in cmd                      # the host user may have no account in the image
 
 
 def test_a_root_vexds_is_warned_that_its_verify_container_is_root(monkeypatch):

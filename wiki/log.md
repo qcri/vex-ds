@@ -438,3 +438,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-28] code | benign_handled fails an http app that answers the harmless input with a 5xx (#49 point 1) | claude
 - concepts/vdyn-flow: the runner records `response_statuses` (wraps `send_response`); a 5xx other than 501 fails `benign_handled`, the same rule for parent and mutant; feature-off mutants unchanged.
+
+## [2026-10-29] fix | sandbox: USER/LOGNAME for every container | claude
+- No page change: the host user is often an LDAP account the image has no entry for, so getpass died on getpwuid (GitPython CVE-2022-24439, all 5 attempts on 10-29). The docstring of sandbox/docker.py says why.

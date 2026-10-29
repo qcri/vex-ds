@@ -454,8 +454,10 @@ def isolation_args(*, memory: str = "2g", tmpfs_size: str = "128m", user: str,
     limit, a private tmpfs `/tmp` (where the canary lands) and HOME in it. Hardening
     (#50): a non-root `user`, every Linux capability dropped, no privilege gain
     through setuid binaries, and with `read_only` a read-only root filesystem (only
-    /tmp and the mounted /app are writable). For `REPLAY_USER`, which the image has
-    no account for, USER/LOGNAME are set so `getpass` works."""
+    /tmp and the mounted /app are writable). USER/LOGNAME are set so `getpass` works:
+    neither `REPLAY_USER` nor the host user (an LDAP account on a cluster) has an
+    account in the image, and a library asking for the user name (GitPython's
+    commit author) otherwise dies on getpwuid (2026-10-29)."""
     return [
         "--network", "none",
         "--memory", memory, "--pids-limit", "512",
@@ -464,7 +466,7 @@ def isolation_args(*, memory: str = "2g", tmpfs_size: str = "128m", user: str,
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
         *(["--read-only"] if read_only else []),
         "--env", "HOME=/tmp",
-        *(["--env", "USER=vexds", "--env", "LOGNAME=vexds"] if user == REPLAY_USER else []),
+        "--env", "USER=vexds", "--env", "LOGNAME=vexds",
         "--env", "PYTHONDONTWRITEBYTECODE=1",
     ]
 
