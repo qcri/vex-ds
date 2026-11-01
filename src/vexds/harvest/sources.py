@@ -48,7 +48,8 @@ CACHE_DIR = Path(os.environ.get("VEXDS_HARVEST_CACHE")
                  or Path.home() / ".cache" / "vexds-harvest")
 # Part of every cache key: bump it when what is cached changes meaning, so old
 # entries (e.g. ones written after a failed fetch, before #30) are not read.
-CACHE_VERSION = 4   # 3: records carry `alias_states`; 4: `disputed_by`
+CACHE_VERSION = 5   # 3: records carry `alias_states`; 4: `disputed_by`; 5: the pin prefers a stable
+                    # release at or after `introduced`, in PEP 440 order (#84)
 # A record not settled yet (some advisory database has not ingested the CVE, or
 # no CWE is assigned yet) is reused for this long, then fetched again: a fresh
 # CVE must not stay `rejected_buildable` until someone passes --no-cache (#40).
@@ -148,6 +149,54 @@ def _is_semver(v: str) -> bool:
 
 def _vkey(v: str) -> list[int]:
     return [int(p) if p.isdigit() else 0 for p in re.split(r"[.\-]", v)]
+
+
+def _prerelease(v: str) -> bool:
+    """An alpha, beta, release candidate or dev release (`5.1b1`, `2.0rc1`). Such a release can
+    already carry the fix's behaviour (PyYAML 5.1b1 made yaml.load default to FullLoader before 5.1
+    fixed CVE-2017-18342), so the pin to build against is a stable release when there is one."""
+    from packaging.version import InvalidVersion, Version
+    try:
+        return Version(v).is_prerelease
+    except InvalidVersion:
+        return False
+
+
+def _latest(versions: list[str], *, stable: bool = False) -> str | None:
+    """The highest of `versions` in PEP 440 order (`_vkey` reads `1.0b2` as 1.0, so it cannot rank
+    pre-releases); with `stable`, among the stable releases only. None when there is none."""
+    from packaging.version import InvalidVersion, Version
+    ranked = []
+    for v in versions:
+        try:
+            if not (stable and Version(v).is_prerelease):
+                ranked.append((Version(v), v))
+        except InvalidVersion:
+            continue
+    return max(ranked)[1] if ranked else None
+
+
+def _latest_stable(versions: list[str]) -> str | None:
+    return _latest(versions, stable=True)
+
+
+def _below(a: str, b: str, *, or_equal: bool = False) -> bool:
+    """`a` before `b` (or the same release, with `or_equal`): in PEP 440 order when both parse,
+    so `5.1b1 < 5.1` and `2.1post1 > 2.0.1`; else by `_vkey`, as before (#84 review)."""
+    from packaging.version import InvalidVersion, Version
+    try:
+        va, vb = Version(a), Version(b)
+    except InvalidVersion:
+        va, vb = _vkey(a), _vkey(b)
+    return va <= vb if or_equal else va < vb
+
+
+def _since(versions: list[str], introduced: str | None) -> list[str]:
+    """The versions at or after `introduced` (all of them when it is unset or `0`): a release from
+    before the flaw is not affected (#84 review)."""
+    if not introduced or introduced == "0":
+        return list(versions)
+    return [v for v in versions if _below(introduced, v, or_equal=True)]
 
 
 @dataclass
@@ -348,8 +397,9 @@ def _parse_osv(m: MultiAdvisory, rec: dict):
                     m.last_affected = ev["last_affected"]
         vers = [v for v in aff.get("versions", []) if _is_semver(v)] if eco == "PyPI" else []
         if vers and m.last_affected is None:
-            m.last_affected = max(vers, key=_vkey)
-            m.version_source = "osv: newest listed affected version"
+            stable = _latest_stable(vers)
+            m.last_affected = stable or _latest(vers) or max(vers, key=_vkey)
+            m.version_source = "osv: newest listed affected version" + ("" if stable else " (a pre-release)")
     for r in rec.get("references", []):
         m._add_ref(r.get("url"))
 
@@ -504,18 +554,28 @@ def _resolve_pin(m: MultiAdvisory):
     if m.last_affected is None and git.get("last_affected"):
         m.last_affected = git["last_affected"]
         m.version_source = "osv: last affected version (git range)"
-    if m.last_affected and fixed and _vkey(m.last_affected) >= _vkey(fixed):
+    if m.last_affected and fixed and not _below(m.last_affected, fixed):
         m.last_affected = m.version_source = None      # a pin at or above the fix is not affected
+    if m.last_affected and _prerelease(m.last_affected) and releases:
+        # a pre-release may already behave like the fix: the highest stable release at or below it,
+        # not one from before the flaw; none left keeps the pre-release
+        stable = _latest_stable(_since([v for v in releases if _below(v, m.last_affected, or_equal=True)],
+                                       m.introduced))
+        if stable:
+            m.version_source = (f"{m.version_source or 'osv: last affected version'} {m.last_affected}, a "
+                                f"pre-release; the highest stable release at or below it")
+            m.last_affected = stable
     if m.last_affected:
         m.version_source = m.version_source or "osv: last affected version"
         return
     if not m.pypi_name:
         return
     if fixed:
-        below = [v for v in releases if _vkey(v) < _vkey(fixed)]
+        below = _since([v for v in releases if _below(v, fixed)], m.introduced)
         if below:
-            m.last_affected = max(below, key=_vkey)
-            m.version_source = f"pypi: highest release below fixed {fixed}"
+            stable = _latest_stable(below)
+            m.last_affected = stable or _latest(below) or max(below, key=_vkey)
+            m.version_source = f"pypi: highest {'stable ' if stable else ''}release below fixed {fixed}"
     elif m.introduced and releases:
         m.last_affected = max(releases, key=_vkey)
         m.version_source = "pypi: latest release (provisional, no fix boundary)"

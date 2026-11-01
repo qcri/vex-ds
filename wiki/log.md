@@ -468,3 +468,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-29] code | VCNP builds on transitive seeds (the library is rewritten, M's call is counted) | claude
 - concepts/mutation-vcnp: new section "Transitive seeds"; the transitive seeds take the direct twin's `vulnerable_functions`, the jinja2 ones drop VCNP; the transitive fixtures' PoCs handle `--benign`.
+
+## [2026-10-29] fix | harvester: a pre-release is not the version to build against | claude
+- decisions/2026-09-29-seed-harvester: the highest stable affected release (PEP 440 order), from the 10-28 end-to-end run (CVE-2017-18342: 5.1b1 -> 3.13); re-harvest of the paper CVEs unchanged.
+
+## [2026-11-01] fix | harvester pin: respects `introduced`, PEP 440 fix boundary, cache v5 (#84 review) | claude
+- decisions/2026-09-29-seed-harvester: the review's four points; re-harvest of 12 CVEs, only CVE-2017-18342 moves.
