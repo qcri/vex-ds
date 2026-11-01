@@ -176,7 +176,7 @@ def test_without_a_record_the_old_constant_stays_for_direct_callers():
 
 @pytest.mark.skipif(not PAPER.exists(), reason="paper10-direct is not in this checkout")
 def test_the_terminal_controller_paper_app_gets_its_benign_command():
-    seed = load_seed(PAPER / "spec/seeds/terminal_controller_cve_2025_61492.yaml")
+    seed = load_seed(PAPER / "spec/seeds/terminal-controller-cve-2025-61492")
     app = (PAPER / "terminal-controller-cve-2025-61492/synth/code/app.py").read_text()
     spec = MutationSpec(id="vcca_benign", description="the benign command", target_justification=VCCA)
     calls = [{"qualname": "execute_command", "args": [_arg("command", "'pwd'"), _arg("timeout", "30")]}]
@@ -209,10 +209,10 @@ def test_the_monai_paper_app_ships_the_parents_benign_file():
     # The committed monai app was built for the file-path sink algo_from_pickle; the
     # seed spec moved to pickle_operations on 2026-10-19 (#34). D6 is checked on that
     # real app with the sink it was built for, until the seed is rebuilt.
-    data = load_seed(PAPER / "spec/seeds/monai_cve_2025_58757.yaml").model_dump()
+    data = load_seed(PAPER / "spec/seeds/monai-cve-2025-58757").model_dump()
     data["cve"]["location"].update(module="monai.auto3dseg.utils", symbol="utils.algo_from_pickle",
                                    fq_call="utils.algo_from_pickle")
-    seed = type(load_seed(PAPER / "spec/seeds/monai_cve_2025_58757.yaml")).model_validate(data)
+    seed = type(load_seed(PAPER / "spec/seeds/monai-cve-2025-58757")).model_validate(data)
     app = (PAPER / "monai-cve-2025-58757/synth/code/app.py").read_text()
     spec = MutationSpec(id="vcca_file", description="a shipped benign file", target_justification=VCCA)
     calls = [{"qualname": "algo_from_pickle",
