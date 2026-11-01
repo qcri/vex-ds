@@ -254,6 +254,23 @@ def wait_for_port(host: str, port: int, *, timeout_s: float = 5.0) -> bool:
     return False
 
 
+def _listening(port: int) -> bool | None:
+    """Whether any socket listens on `port`, from the kernel's tables; None when they
+    cannot be read (not Linux), so the caller keeps its old behaviour."""
+    found = None
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            rows = Path(table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        found = bool(found)
+        for row in rows:
+            f = row.split()
+            if len(f) > 3 and f[3] == "0A" and int(f[1].rsplit(":", 1)[1], 16) == port:
+                return True
+    return found
+
+
 def wait_for_port_free(host: str, port: int, *, timeout_s: float = 10.0) -> bool:
     """Block until a TCP port can actually be bound, or timeout. Inverse of
     wait_for_port: guards against a prior run's server whose socket has not yet
@@ -266,7 +283,12 @@ def wait_for_port_free(host: str, port: int, *, timeout_s: float = 10.0) -> bool
     is no longer listening, so connect() is refused and the port looks "free",
     yet bind() still raises EADDRINUSE. We deliberately do NOT set SO_REUSEADDR
     on the probe socket, so its bindability matches exactly what the child's
-    default TCPServer will experience."""
+    default TCPServer will experience.
+
+    Only a live listener is waited out. When the kernel lists no socket
+    listening on the port, what blocks the bind is TIME_WAIT, which lasts ~60 s,
+    longer than any timeout here: return False at once instead of running the
+    timeout out (every benign run paid 10 s for it)."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -277,5 +299,7 @@ def wait_for_port_free(host: str, port: int, *, timeout_s: float = 10.0) -> bool
                 return True  # bind succeeded -> genuinely free
             except OSError:
                 pass
+        if _listening(port) is False:
+            return False  # no listener, only TIME_WAIT: waiting cannot help
         time.sleep(0.1)
     return False
