@@ -29,8 +29,9 @@ path ran inside it, and `checked` says so.
 1. Two refusals before the run (prompt v7): a recipe that catches exceptions, and one that writes a file at
    a path made from `INPUT`. Jawed's #76 review showed the next spelling of each still passed
    (`contextlib.suppress`, a call in a thread, `os.open`, `shutil.copy`, a mode in a variable), so
-   `suppress` is refused too, a thread's error counts, and an audit hook in the run flags any write at
-   `INPUT`'s path; the static pass is only the first check. Only a real mode string counts, so
+   `suppress` is refused too, a thread's error counts, and an audit hook in the run flags any open for
+   writing at `INPUT`'s path (a file moved or linked onto it is not seen yet: #76 review, follow-up);
+   the static pass is only the first check. Only a real mode string counts, so
    `ZipFile(INPUT).open("data.pkl")` is allowed.
 2. The wrong argument needs the seed to name the attacker's parameter: `sink.taint_param`, agreed on #54
    (2026-10-27), with Jawed's value for every seed.
