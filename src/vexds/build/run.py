@@ -1058,15 +1058,16 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             tm = time.monotonic()
             installed = None                # the seed's installed library (VCNP only)
             try:
+                # VCNP rewrites the installed library, the same for a direct and a
+                # transitive seed: read it from the seed's image first.
+                if spec.target_justification == VexJustification.vulnerable_code_not_present:
+                    installed = vcnp_installed(sandbox, seed)
                 if wrapper_pristine is not None:
                     mut = apply_mutation_transitive(
                         seed, spec, synth.app_py, wrapper_pristine[1], wrapper_pristine[0],
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
-                        sink_calls=sink_calls, sink_files=sink_files)
+                        sink_calls=sink_calls, sink_files=sink_files, installed=installed)
                 else:
-                    installed = (vcnp_installed(sandbox, seed)
-                                 if spec.target_justification == VexJustification.vulnerable_code_not_present
-                                 else None)
                     mut = apply_mutation(
                         synth.app_py, spec, seed,
                         manifest=progstore.build_manifest(seed, sandbox.workdir),

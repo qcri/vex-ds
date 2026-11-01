@@ -21,6 +21,10 @@ cve:
     - model_registry.load_model
     - model_registry.health_check
     transitive: true
+    # The functions the CVE's fix changes (VCNP's dummies), as on the direct twin
+    # (decision 2026-10-25-vcnp-vulnerable-functions): same library version.
+    vulnerable_functions:
+    - snorkel/labeling/model/base_labeler.py: BaseLabeler.load
 synth:
   sink_recipe: |
     from snorkel.labeling.model.label_model import LabelModel

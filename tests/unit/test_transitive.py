@@ -271,7 +271,7 @@ APP_P = (
 def _vcniep_spec(seed):
     """The seed's VCNIEP mutation (the dead guard): these tests check the
     wrapper-rewrite plumbing, which every app-side form shares. VCNP's form,
-    `dummy_function`, rewrites the library and is built for direct seeds only."""
+    `dummy_function`, rewrites the library instead (tested below)."""
     return next(
         m for m in seed.mutations
         if m.target_justification == VexJustification.vulnerable_code_not_in_execute_path
@@ -362,13 +362,75 @@ def test_transitive_vspec_checks_wrapper_not_app():
     assert r_app.ok is False
 
 
-def test_transitive_vcnp_dummy_function_is_refused():
-    """VCNP's current form is built for direct seeds only: a transitive seed's
-    VCNP mutation is refused with the reason, not built on the wrapper (#57
-    review, nit)."""
-    seed = load_seed(PYYAML_TRANSITIVE)
+def _installed_pyyaml(fq_call: str) -> dict:
+    """What `sandbox.docker.read_installed` returns, read from this venv's PyYAML."""
+    import yaml as real
+    from vexds.build.vcnp_dummy import resolve_fq_call
+    pkg = Path(real.__file__).parent
+    file, qual, is_class = resolve_fq_call("yaml", fq_call)
+    site = str(pkg.parent)
+    return {"def": [str(Path(file).relative_to(site)), qual, is_class], "site": site,
+            "files": {f"yaml/{p.relative_to(pkg)}": p.read_text() for p in pkg.rglob("*.py")}}
+
+
+def _vcnp_spec(seed):
     spec = next(m for m in seed.mutations
                 if m.target_justification == VexJustification.vulnerable_code_not_present)
-    spec = spec.model_copy(update={"form": "dummy_function"})
-    with pytest.raises(NotImplementedError, match="direct seeds only"):
-        apply_mutation_transitive(seed, spec, APP_P, WRAPPER_M, "config_ingest/__init__.py")
+    return spec.model_copy(update={"form": "dummy_function"})
+
+
+def test_transitive_vcnp_rewrites_the_library_not_the_app_or_the_wrapper():
+    """VCNP on a transitive seed (was refused): app.py and M stay the parent's; the
+    installed library gets the dummies, as for a direct seed, and M's call to
+    fq_call is the one counted."""
+    from vexds.verify.vcnp import find_function, is_dummy
+    import ast
+    seed = load_seed(PYYAML_TRANSITIVE)
+    mut = apply_mutation_transitive(seed, _vcnp_spec(seed), APP_P, WRAPPER_M,
+                                    "config_ingest/__init__.py",
+                                    installed=_installed_pyyaml(seed.cve.location.fq_call))
+    assert mut.new_source == APP_P and mut.wrapper_new_source == WRAPPER_M
+    assert mut.vcnp["fq_call"] == "yaml.load" and mut.library_files
+    lib = mut.library_files[mut.vcnp["dummies"][0]["file"]]
+    assert is_dummy(find_function(ast.parse(lib), mut.vcnp["dummies"][0]["function"]))
+
+
+def test_transitive_vcnp_needs_the_installed_library_and_the_call_in_the_wrapper():
+    seed = load_seed(PYYAML_TRANSITIVE)
+    with pytest.raises(ValueError, match="installed"):
+        apply_mutation_transitive(seed, _vcnp_spec(seed), APP_P, WRAPPER_M,
+                                  "config_ingest/__init__.py")
+    no_call = "import yaml\n\ndef parse_config(raw):\n    return yaml.safe_load(raw)\n"
+    with pytest.raises(ValueError, match="no call"):
+        apply_mutation_transitive(seed, _vcnp_spec(seed), APP_P, no_call,
+                                  "config_ingest/__init__.py",
+                                  installed=_installed_pyyaml(seed.cve.location.fq_call))
+
+
+def test_transitive_vcnp_vspec_counts_the_call_in_the_wrapper(tmp_path, monkeypatch):
+    """The gate checks the library, then the calls to fq_call in M: app.py calls M,
+    not fq_call, so counting app.py rejected every transitive VCNP mutant."""
+    from types import SimpleNamespace
+    from vexds.verify import gate
+    from vexds.verify.vcnp import check_installed
+    seed = load_seed(PYYAML_TRANSITIVE)
+    mut = apply_mutation_transitive(seed, _vcnp_spec(seed), APP_P, WRAPPER_M,
+                                    "config_ingest/__init__.py",
+                                    installed=_installed_pyyaml(seed.cve.location.fq_call))
+    site = tmp_path / "site"
+    for rel, text in mut.library_files.items():
+        (site / rel).parent.mkdir(parents=True, exist_ok=True)
+        (site / rel).write_text(text)
+    assert not check_installed(mut.vcnp, APP_P, site)[0]           # app.py has no call
+    assert check_installed(mut.vcnp, WRAPPER_M, site)[0]           # M does
+    work = tmp_path / "work"
+    (work / "config_ingest").mkdir(parents=True)
+    (work / "config_ingest" / "__init__.py").write_text(WRAPPER_M)
+    monkeypatch.setattr(gate, "_sandbox_site_packages", lambda sb: site)
+    monkeypatch.setattr(gate, "_v_stat_on", lambda *a, **k: SimpleNamespace(ok=True, detail="stub"))
+    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True, detail="stub"))
+    bd = gate.verify(SimpleNamespace(workdir=work, backend="host"), seed, APP_P,
+                     expect_affected=False, justification=VexJustification.vulnerable_code_not_present,
+                     vcnp=mut.vcnp)
+    assert bd.v_spec.ok, bd.v_spec.detail
+    assert "1 call(s) to `yaml.load`" in bd.v_spec.detail
