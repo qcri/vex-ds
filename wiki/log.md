@@ -424,6 +424,12 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-26] code | v2 loader follow-ups after #57: v2 directories in vexds build, optional port, V_stat's recorded rule | claude
 - decisions/2026-10-18-v2-migration: three #58 follow-ups done; system_deps (after #67) and declared skip reasons (a decision first) still open.
 
+## [2026-10-26] ingest | sink recipes for the other paper seeds (#54 step 4): 5 of 6 verified, 2 clearly right | claude
+- Added raw/2026-10-26-recipe-step4: pyyaml and banks right; ai-prompter's input in the wrong parameter, pyjwt catching its own error, snorkel writing the attacker's file itself; giskard-agents not run (the resolver misses its sink, #54). The three check gaps are on #54.
+
+## [2026-10-26] fix | sink recipe: refuse try/except and writing INPUT's file before the run (#54 step 4) | claude
+- decisions/2026-09-29-seed-harvester: the two refusals, prompt v7, and the open gap (the attacker's parameter, proposed on #54).
+
 ## [2026-10-27] decision | probe taxonomy: roles say which verdict they decide, families say what the probe looks at (#77) | claude
 - decisions/2026-10-27-probe-taxonomy (new): roles `required` / `attribution` / `liveness` / `supporting` -> `decides_both` / `decides_affected` / `decides_not_affected` / `recorded` (old names read as new, unknown refused); six families (witness, control, liveness, attribution, justification, diagnostic) replace the CIAA ones; probe names unchanged. concepts/vdyn-flow §4 and §6 updated.
 
@@ -444,3 +450,12 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-29] fix | sandbox: USER/LOGNAME for every container (#85) | claude
 - No page change: the verify container runs as the host uid (#50), and the `python:<ver>-slim` image has no account for an ordinary host uid (1000 on a laptop, an LDAP uid on the cluster), so `getpass.getuser()` raised in it (GitPython CVE-2022-24439, all 5 attempts on 10-29). Verify and replay now report the same user name. The docstring of `sandbox/docker.py` says why.
+
+## [2026-10-28] fix | sink recipe: #76 review (suppress, thread errors, a run-time check for writes at INPUT's path, real mode strings) | claude
+- decisions/2026-09-29-seed-harvester: the refusals as the first pass, the audit hook during the run, try/finally allowed, the wrong-parameter gap with banks as its example, prompt v7. sources/2026-10-26-recipe-step4 added (it was missing); raw README: giskard's sink is right (the resolver missed it), ai-prompter dropped after the run.
+
+## [2026-10-28] ingest | pyjwt and snorkel rerun on the current recipe check (#76 review point 4) | claude
+- sources/2026-10-26-recipe-step4: the two reruns after the review's fixes (b720d9f, logged late, 2026-11-01).
+
+## [2026-11-01] fix | #76 second review: wording | claude
+- sources/2026-10-26-recipe-step4: the audit hook flags an open for writing at INPUT's path, not any write; a moved or linked file is a follow-up.

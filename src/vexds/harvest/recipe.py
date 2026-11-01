@@ -41,8 +41,9 @@ from . import resolve as R
 from .safealt import _clean, _fence
 from .sources import CACHE_DIR
 
-PROMPT_ID, PROMPT_VERSION = "recipe", 6   # 4: the reach function and direct callees shown;
-                                          # 5: two harmless inputs, no error allowed; 6: no print, no unused import
+PROMPT_ID, PROMPT_VERSION = "recipe", 7   # 4: the reach function and direct callees shown;
+                                          # 5: two harmless inputs, no error allowed; 6: no print, no unused import;
+                                          # 7: no try/except, no writing the input's file
 SOURCE_CHARS = 6000          # the sink's source shown to the model
 INIT_CHARS = 2500            # its class's __init__
 CALLEE_CHARS = 6000          # one level deeper: the reach function and the library functions the
@@ -319,11 +320,42 @@ def prof(frame, event, arg):
         # the last return of a target frame: a coroutine also "returns" at each await
         state["result"], state["returned"] = arg, True
 
+# An error in a thread the recipe starts is an error too: it never leaves exec (#76 review).
+thread_err = []
+def thread_hook(a):
+    thread_err.append((f"{a.exc_type.__name__}: {a.exc_value}"[:500],
+                       "".join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback))[-1500:]))
+threading.excepthook = thread_hook
+# The recipe must not make the attacker's file itself (#54 step 4, snorkel). The static check sees
+# some spellings; the audit hook sees every open for writing, however it is spelled (open(file=...),
+# io.open, os.open, Path.open, shutil.copy, torch.save, #76 review). Only outside the sink: the
+# library may write where its caller says.
+def as_path(p):
+    try:
+        p = os.fspath(p)
+        return os.path.abspath(p.decode() if isinstance(p, bytes) else p)
+    except BaseException:
+        return None
+input_path = as_path(value) if isinstance(value, (str, bytes)) and value else None
+WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+state["running"] = False
+def audit(event, args):
+    if event != "open" or not state["running"] or state["depth"] > 0 or input_path is None \
+            or state.get("written") or len(args) < 3:
+        return
+    path, mode, flags = args[0], args[1], args[2]
+    writes = (isinstance(mode, str) and any(c in mode for c in "wax+")) or \
+        (isinstance(flags, int) and bool(flags & WRITE_FLAGS))
+    if writes and as_path(path) == input_path:
+        state["written"] = f"opened {path!r} for writing" + (f" (mode {mode!r})" if isinstance(mode, str) else "")
+sys.addaudithook(audit)
+
 err = tb = None
 out = io.StringIO()
 if reach_obj is not None:
     setattr(reach_mod, reach_attr, reach_wrapper)
 sys.setprofile(prof); threading.setprofile(prof)
+state["running"] = True
 try:
     with contextlib.redirect_stdout(out):
         exec(compile(recipe, "<recipe>", "exec"), {"__name__": "__recipe__", "INPUT": value})
@@ -331,13 +363,16 @@ except BaseException as e:
     err = f"{type(e).__name__}: {e}"[:500]
     tb = traceback.format_exc()[-1500:]
 finally:
+    state["running"] = False
     sys.setprofile(None); threading.setprofile(None)
     if reach_obj is not None:
         setattr(reach_mod, reach_attr, reach_obj)
+if err is None and thread_err:
+    err, tb = thread_err[0]
 answer(sink_reached=state["sink"], reach_reached=state["reach"], input_tokens=len(tokens),
        input_reached=state["flow_in"] if tokens else None, input_as_is=state["as_is"], reach=reach_name,
        result=fingerprint(state["result"]) if state["returned"] else None,
-       error=err, traceback=tb)
+       input_written=state.get("written"), error=err, traceback=tb)
 '''
 
 SYSTEM = (
@@ -353,7 +388,9 @@ SYSTEM = (
     "asyncio.run(...); no top-level await. No exploit payload, no network, no shell, no writing "
     "files outside /tmp, and do not call the dangerous primitive yourself: the call must go "
     "through the library function. Import only from the paths shown (the function's own import "
-    "line and its module's imports); no unused imports or other unused code, and no print. Short "
+    "line and its module's imports); no unused imports or other unused code, and no print. Do not "
+    "catch exceptions (no try/except: an error must show), and do not create or write the attacker's "
+    "data yourself (no writing a file at a path INPUT gives): the call must get INPUT as it is. Short "
     "comments that say what each argument "
     "means are welcome. Also give two different harmless values for INPUT itself (the value the recipe "
     "puts where INPUT is, not the structure around it) that the function accepts as normal input and "
@@ -438,6 +475,75 @@ def _text(v, depth=0) -> list:
     return []
 
 
+def _from_input(tree: ast.AST) -> set[str]:
+    """INPUT and every name bound from an expression that uses it: `save_path = INPUT`, a walrus,
+    `for p in [INPUT]`, `with Path(INPUT) as p` (#76 review)."""
+    names = {"INPUT"}
+    changed = True
+    while changed:
+        changed = False
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+                source, targets = node.value, (node.targets if isinstance(node, ast.Assign) else [node.target])
+            elif isinstance(node, (ast.For, ast.AsyncFor)):
+                source, targets = node.iter, [node.target]
+            elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+                source, targets = node.context_expr, [node.optional_vars]
+            else:
+                continue
+            if any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(source)):
+                for t in targets:
+                    for n in ast.walk(t):
+                        if isinstance(n, ast.Name) and n.id not in names:
+                            names.add(n.id)
+                            changed = True
+    return names
+
+
+def _writes_input(tree: ast.AST, names: set[str]) -> bool:
+    """The recipe writes a file at a path made from INPUT (#54 step 4: snorkel's recipe wrote the
+    pickle itself, then loaded it): `open(<it>, "w"/"a"/"x"/"+")` (or `file=<it>`), `io.open` and
+    `codecs.open` the same, `<it>.write_text/.write_bytes`, `<it>.open("w")`. Reading it
+    (`open(INPUT, "rb")`) is fine. A fast first pass only: the check's audit hook sees every other
+    spelling (`os.open`, `shutil.copy`, a mode in a variable) when the recipe runs."""
+    uses = lambda e: e is not None and any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(e))
+
+    def writes(mode: ast.AST | None) -> bool:
+        # a real mode string only: `ZipFile(INPUT).open("data.pkl")` opens a member (#76 review)
+        return (isinstance(mode, ast.Constant) and isinstance(mode.value, str) and bool(mode.value)
+                and set(mode.value) <= set("rwaxbt+") and any(c in mode.value for c in "wax+"))
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        kw = {k.arg: k.value for k in node.keywords}
+        f = node.func
+        target = node.args[0] if node.args else kw.get("file")
+        mode = node.args[1] if len(node.args) > 1 else kw.get("mode")
+        opener = (isinstance(f, ast.Name) and f.id == "open") or \
+            (isinstance(f, ast.Attribute) and f.attr == "open" and isinstance(f.value, ast.Name)
+             and f.value.id in ("io", "codecs"))
+        if opener and uses(target) and writes(mode):
+            return True
+        if isinstance(f, ast.Attribute) and uses(f.value) and not opener:
+            if f.attr in ("write_text", "write_bytes"):
+                return True
+            if f.attr == "open" and writes(node.args[0] if node.args else kw.get("mode")):
+                return True
+    return False
+
+
+def _suppresses(tree: ast.AST) -> bool:
+    """`with contextlib.suppress(...)` or `with suppress(...)`, under any name it was imported as."""
+    names = {"suppress"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+                            and n.module == "contextlib" for a in n.names if a.name == "suppress" and a.asname}
+    for item in (w for n in ast.walk(tree) if isinstance(n, ast.withitem) for w in [n]):
+        f = item.context_expr.func if isinstance(item.context_expr, ast.Call) else None
+        if (isinstance(f, ast.Name) and f.id in names) or (isinstance(f, ast.Attribute) and f.attr == "suppress"):
+            return True
+    return False
+
+
 def problem(out: dict) -> str | None:
     """Why an answer cannot even be run (checked on the host, before the container)."""
     if not out.get("recipe"):
@@ -450,6 +556,16 @@ def problem(out: dict) -> str | None:
         return f"the recipe is not valid Python: {e}"
     # INPUT read as a variable in the code, not a word in a comment or a string (#56 review)
     names = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "INPUT"]
+    # try/finally alone hides nothing; an except clause or contextlib.suppress does (#76 review)
+    if any(isinstance(n, (ast.Try, getattr(ast, "TryStar", ast.Try))) and n.handlers for n in ast.walk(tree)):
+        return ("the recipe catches exceptions (try/except); an error must show, so call the function "
+                "without catching what it raises")
+    if _suppresses(tree):
+        return ("the recipe suppresses exceptions (contextlib.suppress); an error must show, so call the "
+                "function without hiding what it raises")
+    if _writes_input(tree, _from_input(tree)):
+        return ("the recipe writes a file at a path made from INPUT; the attacker supplies that data, "
+                "so pass INPUT to the call as it is and do not create its content yourself")
     if not any(isinstance(n.ctx, ast.Load) for n in names):
         return "the recipe does not use INPUT"
     if any(isinstance(n.ctx, (ast.Store, ast.Del)) for n in names):
@@ -526,6 +642,9 @@ def _check(purl: str, version: str, module: str, qual: str, recipe: str, harmles
 
 def _one(chk: dict, value: str) -> str | None:
     """Why one run failed, or None."""
+    if chk.get("input_written"):
+        return (f"with INPUT={value[:80]}: the recipe {chk['input_written']}, i.e. made the attacker's file "
+                "itself; pass INPUT to the call as it is and do not create its content")
     if not chk.get("sink_reached"):
         why = "the library function was never entered"
     elif not chk.get("reach_reached"):
