@@ -177,7 +177,14 @@ failed probe too (PR #32 review, 2026-10-13).
   path outside the sink, and an error raised in a thread the recipe starts counts as the run's error. A
   recipe that imports `unittest.mock` (or `mock`) is refused too: pydantic-ai CVE-2026-25580's recipe
   patched the http client (the sandbox has no network), SYNTH copied it, and no request could leave the
-  app (2026-10-29). Not
+  app (2026-10-29). So is any other faking of an imported module (Jawed's #86 review): an assignment to
+  an attribute or item of an imported name, `setattr`/`delattr` on one, or a write to `sys.modules`;
+  attributes of an object the recipe built itself stay allowed. owlmixin CVE-2017-16618's verified
+  recipe replaced `yaml.load` with one forcing `yaml.Loader` (owlmixin 1.2.0 cannot run on a current
+  PyYAML), SYNTH copied it, and the seed was admitted on 1 Nov for a flaw the app made: the rule refuses
+  that recipe, and the seed needs the PyYAML of its time instead. A fake passed as an argument is not
+  seen statically; for SSRF seeds the structural fix is a reach on the network call itself. Prompt v8
+  says so. Not
   covered yet: `INPUT` in the wrong parameter, which needs the seed to name the attacker's parameter
   (`taint_param`, agreed on #54). The step-4 example was ai-prompter, since dropped; banks has the same
   shape (the attacker's text is `Prompt.__init__`'s, not `.text()`'s). 2026-10-29 adds Pillow

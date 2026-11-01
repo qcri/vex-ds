@@ -462,3 +462,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-29] fix | sink recipe: a recipe that uses unittest.mock is refused | claude
 - decisions/2026-09-29-seed-harvester: the mock refusal (pydantic-ai CVE-2026-25580 patched its http client), and Pillow and py7zr as two more cases of INPUT in the wrong parameter.
+
+## [2026-11-01] fix | sink recipe: refuse faking an imported module, not only mock imports (#86 review) | claude
+- decisions/2026-09-29-seed-harvester: assignment, setattr/delattr and sys.modules writes refused; prompt v8; owlmixin CVE-2017-16618 as the case that got admitted with an app-made flaw (withdrawn).

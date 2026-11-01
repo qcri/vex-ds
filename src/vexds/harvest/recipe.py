@@ -41,9 +41,10 @@ from . import resolve as R
 from .safealt import _clean, _fence
 from .sources import CACHE_DIR
 
-PROMPT_ID, PROMPT_VERSION = "recipe", 7   # 4: the reach function and direct callees shown;
+PROMPT_ID, PROMPT_VERSION = "recipe", 8   # 4: the reach function and direct callees shown;
                                           # 5: two harmless inputs, no error allowed; 6: no print, no unused import;
-                                          # 7: no try/except, no writing the input's file
+                                          # 7: no try/except, no writing the input's file;
+                                          # 8: no faking any part of the library (#86)
 SOURCE_CHARS = 6000          # the sink's source shown to the model
 INIT_CHARS = 2500            # its class's __init__
 CALLEE_CHARS = 6000          # one level deeper: the reach function and the library functions the
@@ -390,7 +391,9 @@ SYSTEM = (
     "through the library function. Import only from the paths shown (the function's own import "
     "line and its module's imports); no unused imports or other unused code, and no print. Do not "
     "catch exceptions (no try/except: an error must show), and do not create or write the attacker's "
-    "data yourself (no writing a file at a path INPUT gives): the call must get INPUT as it is. Short "
+    "data yourself (no writing a file at a path INPUT gives): the call must get INPUT as it is. Do not "
+    "fake or replace any part of the library (no mock, no assigning to its attributes); for a URL, "
+    "use one the sandbox can serve. Short "
     "comments that say what each argument "
     "means are welcome. Also give two different harmless values for INPUT itself (the value the recipe "
     "puts where INPUT is, not the structure around it) that the function accepts as normal input and "
@@ -545,7 +548,10 @@ def _suppresses(tree: ast.AST) -> bool:
 
 
 def _mocks(tree: ast.AST) -> bool:
-    """An import of `unittest.mock` or the `mock` package, in any spelling."""
+    """An import of `unittest.mock` or the `mock` package, in any spelling, `unittest`
+    imported under another name included."""
+    unittest = {"unittest"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import)
+                               for a in n.names if a.name == "unittest" and a.asname}
     for n in ast.walk(tree):
         if isinstance(n, ast.Import) and any(a.name in ("mock", "unittest.mock") or
                                              a.name.startswith(("mock.", "unittest.mock.")) for a in n.names):
@@ -554,8 +560,42 @@ def _mocks(tree: ast.AST) -> bool:
                 n.module == "unittest" and any(a.name == "mock" for a in n.names))):
             return True
         if isinstance(n, ast.Attribute) and n.attr == "mock" and isinstance(n.value, ast.Name) \
-                and n.value.id == "unittest":
+                and n.value.id in unittest:
             return True
+    return False
+
+
+def _root(node: ast.AST) -> str | None:
+    """The name an attribute or subscript chain starts from: `a` for `a.b[0].c`."""
+    while isinstance(node, (ast.Attribute, ast.Subscript)):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def _fakes(tree: ast.AST) -> bool:
+    """A part of an imported module replaced by the recipe (#86 review): an assignment to an
+    attribute or item of an imported name (`models.client = fake`), `setattr`/`delattr` on one,
+    or a write to `sys.modules`. Attributes of an object the recipe built itself stay allowed
+    (`c = lib.Client(); c.timeout = 5`)."""
+    imported = {(a.asname or a.name).split(".")[0] for n in ast.walk(tree)
+                if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    def into_import(t):
+        return isinstance(t, (ast.Attribute, ast.Subscript)) and _root(t) in imported
+    for n in ast.walk(tree):
+        targets = (n.targets if isinstance(n, ast.Assign) else
+                   [n.target] if isinstance(n, (ast.AugAssign, ast.AnnAssign)) else
+                   n.targets if isinstance(n, ast.Delete) else [])
+        if any(into_import(t) for t in targets):
+            return True
+        if isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Name) and f.id in ("setattr", "delattr") and n.args \
+                    and _root(n.args[0]) in imported:
+                return True
+            # sys.modules.update(...), .setdefault(...), .pop(...), ...
+            if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Attribute) \
+                    and f.value.attr == "modules" and _root(f.value) == "sys":
+                return True
     return False
 
 
@@ -581,8 +621,12 @@ def problem(out: dict) -> str | None:
     # A faked client or response keeps the library's I/O from happening, so the flaw
     # cannot show (2026-10-29: pydantic-ai's download_item behind a patched http client)
     if _mocks(tree):
-        return ("the recipe uses unittest.mock; the library must do its own work, so call the real "
+        return ("the recipe uses a mock library; the library must do its own work, so call the real "
                 "function without replacing any part of it")
+    if _fakes(tree):
+        return ("the recipe replaces part of an imported module (assigning to its attributes, setattr "
+                "or sys.modules); the library must do its own work, so call the real function without "
+                "replacing any part of it")
     if _writes_input(tree, _from_input(tree)):
         return ("the recipe writes a file at a path made from INPUT; the attacker supplies that data, "
                 "so pass INPUT to the call as it is and do not create its content yourself")
