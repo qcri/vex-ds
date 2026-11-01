@@ -441,3 +441,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-28] decision | SYNTH retries tell the next attempt why the last one was rejected (#80, #49 point 4) | claude
 - decisions/2026-10-28-synth-retry-feedback (new, draft): `build/feedback.py` turns a rejected verdict into a fixed sentence for the blamed target, plus the app's own output (`VDynResult.app_output`, carried across the container hop); a PoC without `--benign` is rejected before verify; PROMPT_VERSIONS app 3 / poc 5.
+
+## [2026-10-29] fix | sandbox: USER/LOGNAME for every container (#85) | claude
+- No page change: the verify container runs as the host uid (#50), and the `python:<ver>-slim` image has no account for an ordinary host uid (1000 on a laptop, an LDAP uid on the cluster), so `getpass.getuser()` raised in it (GitPython CVE-2022-24439, all 5 attempts on 10-29). Verify and replay now report the same user name. The docstring of `sandbox/docker.py` says why.
