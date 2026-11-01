@@ -27,7 +27,31 @@ Generated detail sits next to this file in `handoff/2026-10-29-more-seeds/`:
 The build folders themselves are in Cathrine's `~/vexds-work/` (not readable by others: home is mode
 700). PoC payloads are left out of every table on purpose; the verdicts say what failed.
 
-## Tally
+## Update, 1 Nov: 3 more new seeds
+
+With direct seeds on Semgrep (bug 21) and the library source in the PoC prompt
+(`claude/poc-source-exp`, which also has #83 and #85):
+
+| Seed | Result |
+|---|---|
+| **redshift-connector** CVE-2026-8838 | admitted on the 1st attempt, 4/4 mutants, fixed 2.1.14 clean, 10 samples (10-29 evening) |
+| curl_cffi CVE-2026-33752 | rejected by the fixed run: the attack also works on 0.15.0, so the canary does not exercise what the fix closes (like pyjwt, #53) |
+| GitPython CVE-2022-24439 | 15/15 failed (bug 18) |
+| **owlmixin** CVE-2017-16618 (batch 3) | admitted on the 1st attempt, 4/4 mutants, fixed clean |
+| **templated_dictionary** CVE-2023-6395 (batch 3) | admitted on the 1st attempt, 3/4 mutants (VCCA: no harmless value recorded), 11 samples. Fixed run **unavailable**, to look into |
+| yamale CVE-2021-38305 (batch 3) | rejected by the fixed run: the attack also works on 3.0.8 |
+| python-statemachine CVE-2026-47103, pyanyapi CVE-2017-16616 (batch 3) | 15/15 failed: the app runs, no effect |
+
+Batch 3 recipe checks (rerun on 1 Nov, after the hub's firewall was fixed): 5 of 12 verified. donfig
+0.3.0 cannot import on Python 3.11 (`collections.Mapping`), and searchor's sink is a click command,
+so both were dropped. pypickle and skops (the same harmless input twice), pyfory, reportlab, pyxdg
+(it wrote INPUT's file), gdown and langgraph (no recipe) failed: they get one retry.
+
+**New CVEs now: 5 admitted** (dulwich, numexpr, redshift-connector, owlmixin,
+templated_dictionary). Before the fixes, 2 of 15 builds were admitted; with them, 3 of 7, each on
+its first attempt.
+
+## Tally (as of 10-29 afternoon; see the update above)
 
 **About 167 samples from 17 admitted seeds**, counting each seed once (142 old, 23 new, 2
 real-world). The run totals further down add up to 189, because they count reruns of the same seed
@@ -248,6 +272,8 @@ Status: **PR** = a PR is open; **fixed** = on a branch or main; **open** = nothi
 | 24 | `srun` from srv037 cannot resolve some node names; `sbatch` works. GPU nodes are not for CPU work | cluster | | known |
 | 25 | Escape-style CVEs: SYNTH writes textbook payloads that the sandboxes block by design | SYNTH | asteval, simpleeval, RestrictedPython, PyYAML 5.1.2 | open (source in prompt did not cover these yet) |
 | 26 | An app can give the PoC more power than the CVE (RestrictedPython: `exec` with full builtins) | SYNTH app | the fixed run fires, correctly rejected | open: an app rule |
+| 27 | `vexds seed recipe` reads only the seed's two-part `fq_call` and ignores `sink.module`, so the resolver cannot find a sink inside a namespace package (`langgraph.checkpoint.serde.jsonplus.JsonPlusSerializer.loads_typed`) | `harvest/cli.py` `_read_sink` | langgraph-checkpoint's check needed `make_recipe` with the full name | open |
+| 28 | The recon model's private endpoint was unreachable from the cluster from about 13:15 to 15:26 on 10-29 until 1 Nov (a firewall policy; IT fixed it). Only the recipe check uses it; SYNTH's endpoint is public | network | batch 3 waited | fixed |
 
 ## Where we can improve, to admit more samples
 
