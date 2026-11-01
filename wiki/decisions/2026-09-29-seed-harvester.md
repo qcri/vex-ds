@@ -202,6 +202,21 @@ failed probe too (PR #32 review, 2026-10-13).
   requests an hour) is reached within a few CVEs; its 403 counts as a failed fetch, so every CVE
   after that is `incomplete` and must be harvested again.
 
+## Fixed after the end-to-end run (2026-10-28)
+- **A pre-release is not the version to build against.** OSV's newest listed affected PyYAML for
+  CVE-2017-18342 is 5.1b1, a beta that already makes `yaml.load` default to FullLoader, so no PoC
+  could fire (0 of 15); on 3.13, the last stable release, the parent was admitted on its first
+  attempt. Both ways of choosing the pin (OSV's newest listed version, PyPI's highest release below
+  the fix) now take the highest stable release, in PEP 440 order, and keep a pre-release only when
+  nothing stable is affected; an explicit `last_affected` that is a pre-release becomes the stable
+  release at or below it. Re-harvest of the 10 paper CVEs, main vs the branch: identical (versions,
+  dates, fq_call, disposition); only CVE-2017-18342 moves, 5.1b1 -> 3.13. After Jawed's #84 review:
+  no candidate comes from before `introduced` (a flaw only in pre-releases keeps its pre-release);
+  the fix boundary is compared in PEP 440 order too (`5.1b1 < 5.1`, `2.1post1 > 2.0.1`), with `_vkey`
+  only for a string PEP 440 cannot read, which no longer crashes the harvest; and `CACHE_VERSION` is 5,
+  so a record cached before the change is fetched again. Re-harvest of 12 CVEs (the paper ones, two
+  older and two of 10-29's), main vs the branch: only CVE-2017-18342 moves.
+
 ## See also
 - [[2026-09-29-paper10-harvest]] - the first run, on the 10 paper CVEs
 - [[2026-09-27-src-layout]]
