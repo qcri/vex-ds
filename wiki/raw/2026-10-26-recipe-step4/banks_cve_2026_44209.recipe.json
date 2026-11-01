@@ -1,0 +1,28 @@
+{
+ "seed": "datasets/paper10-direct/spec/seeds/banks_cve_2026_44209.yaml",
+ "purl": "pkg:pypi/banks",
+ "version": "2.4.1",
+ "fq_call": "Prompt.text",
+ "advisory_id": "CVE-2026-44209",
+ "reach_function": "text",
+ "extra_reqs": [],
+ "recipe": "from banks import Prompt\n\n# INPUT is the attacker-controlled template text passed to Prompt()\np = Prompt(INPUT)  # text argument is where dangerous data goes\nresult = p.text()  # render the template with no extra data",
+ "harmless_input": "'Hello, world! This is a safe prompt.'",
+ "verified": true,
+ "attempts": [
+  {
+   "prompt_sha": "9536754680290136",
+   "error": null
+  }
+ ],
+ "prompt_id": "recipe",
+ "prompt_version": 6,
+ "temperature": null,
+ "target": "banks.prompt.Prompt.text",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "harmless_input_2": "'Tell me about {{ topic }} in simple terms.'",
+ "prompt_sha": "9536754680290136",
+ "reach_is_sink": true,
+ "checked": "ran in the sandbox on banks==2.4.1 with two harmless INPUTs ('Hello, world! This is a safe prompt.', 'Tell me about {{ topic }} in simple terms.'); entered banks.prompt.Prompt.text and text, no error; INPUT reached it; the two results differ; the reach is the sink itself, so which path ran inside it is not checked"
+}

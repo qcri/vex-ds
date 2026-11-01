@@ -1,0 +1,17 @@
+{
+ "seed": "datasets/paper10-direct/spec/seeds/giskard_agents_cve_2026_34172.yaml",
+ "purl": "pkg:pypi/giskard-agents",
+ "version": "0.3.3",
+ "fq_call": "ChatWorkflow.chat",
+ "advisory_id": "CVE-2026-34172",
+ "reach_function": "chat",
+ "extra_reqs": [],
+ "recipe": null,
+ "harmless_input": null,
+ "verified": false,
+ "attempts": [],
+ "prompt_id": "recipe",
+ "prompt_version": 6,
+ "temperature": null,
+ "error": "ChatWorkflow.chat not found in giskard-agents==0.3.3"
+}
