@@ -500,7 +500,8 @@ def write_rejected(
 def program_requirements(program_dir: Path, seed: Seed) -> tuple[str, str]:
     """(file name, content) of the program's dependency manifest: the closure
     lock file for a transitive seed (the program's own override first), else
-    the single pinned vulnerable library."""
+    the pinned vulnerable library and the seed's `extra_reqs`, the same set the
+    per-CVE image installs (sandbox/docker.py ensure_cve_image)."""
     program_dir = Path(program_dir)
     if seed.app is not None:
         for lock in (code_dir(program_dir) / LOCK_FILE,
@@ -508,7 +509,8 @@ def program_requirements(program_dir: Path, seed: Seed) -> tuple[str, str]:
             if lock.is_file():
                 return LOCK_FILE, lock.read_text()
     pkg = _purl_pkg_name(seed.library.purl)
-    return "requirements.txt", f"{pkg}=={seed.library.version}\n"
+    return "requirements.txt", "".join(
+        f"{r}\n" for r in (f"{pkg}=={seed.library.version}", *seed.library.extra_reqs))
 
 
 def build_manifest(seed: Seed, workdir: Path) -> str:
