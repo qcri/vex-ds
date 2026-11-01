@@ -442,5 +442,17 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-28] fix | v2 step 5 after Jawed's #81 review | claude
 - decisions/2026-10-18-v2-migration: pyjwt's CVE is the URI-scheme flaw, which the http canary does not exercise (#53); until step 6 no RQ1 numbers from a v2 build; VCNP ids are not kept. decisions/2026-10-25-vcnp-vulnerable-functions: source link to the v2 pyyaml seed.
 
+## [2026-10-28] code | benign_handled fails an http app that answers the harmless input with a 5xx (#49 point 1) | claude
+- concepts/vdyn-flow: the runner records `response_statuses` (wraps `send_response`); a 5xx other than 501 fails `benign_handled`, the same rule for parent and mutant; feature-off mutants unchanged.
+
+## [2026-10-28] decision | SYNTH retries tell the next attempt why the last one was rejected (#80, #49 point 4) | claude
+- decisions/2026-10-28-synth-retry-feedback (new, draft): `build/feedback.py` turns a rejected verdict into a fixed sentence for the blamed target, plus the app's own output (`VDynResult.app_output`, carried across the container hop); a PoC without `--benign` is rejected before verify; PROMPT_VERSIONS app 3 / poc 5.
+
 ## [2026-10-28] fix | sink recipe: #76 review (suppress, thread errors, a run-time check for writes at INPUT's path, real mode strings) | claude
 - decisions/2026-09-29-seed-harvester: the refusals as the first pass, the audit hook during the run, try/finally allowed, the wrong-parameter gap with banks as its example, prompt v7. sources/2026-10-26-recipe-step4 added (it was missing); raw README: giskard's sink is right (the resolver missed it), ai-prompter dropped after the run.
+
+## [2026-10-28] ingest | pyjwt and snorkel rerun on the current recipe check (#76 review point 4) | claude
+- sources/2026-10-26-recipe-step4: the two reruns after the review's fixes (b720d9f, logged late, 2026-11-01).
+
+## [2026-11-01] fix | #76 second review: wording | claude
+- sources/2026-10-26-recipe-step4: the audit hook flags an open for writing at INPUT's path, not any write; a moved or linked file is a follow-up.

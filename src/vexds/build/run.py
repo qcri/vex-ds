@@ -52,8 +52,10 @@ from vexds.build.mutate import apply_mutation, apply_mutation_transitive  # noqa
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators  # noqa: E402
 from vexds.sandbox import open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
+from vexds.build import feedback as fb  # noqa: E402
 from vexds.build.synth import SynthResult, TargetProvenance, safe_relpath, synthesize  # noqa: E402
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
+from vexds.verify.dyn import knows_benign_source  # noqa: E402
 from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
 from vexds.verify.probes import (  # noqa: E402
     ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE, SINK_ARGS_PROBE,
@@ -369,7 +371,7 @@ def _new_rec(i: int, app_try: int, poc_try: int | None) -> dict:
             "prompt_tokens": 0, "completion_tokens": 0,
             "app_tokens": [0, 0], "poc_tokens": [0, 0], "app_synth_s": None,
             "poc_synth_s": None, "poc_kind": None, "blame": None, "baseline": None,
-            "error": None}
+            "error": None, "feedback": {"app": [], "poc": []}}
 
 
 def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
@@ -385,17 +387,29 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
     count pairs plus failed calls, and are NOT comparable with the previous
     single-call runs (decision 21 of wiki/decisions/2026-09-30-synth-targets.md).
 
+    A rejected attempt tells the next attempt at the blamed target why
+    (`build/feedback.py`, #80): the app's prompt carries the last `fb.KEEP` app
+    failures, the PoC's the last `fb.KEEP` PoC failures against the same app
+    (a new app starts the PoC's with none). Each record keeps the feedback its
+    prompts carried (`feedback`). A PoC that does not handle `--benign` is
+    rejected before it is verified, so no parent is admitted without the
+    harmless check (#49 point 4).
+
     `candidate(app)` is a context manager yielding `(attempt, state)`:
     `attempt(result)` stages the PoC script and verifies the pair, returning a
     VerdictBreakdown; `state` is whatever the caller needs back for the winner.
     """
     attempts: list[dict] = []
+    app_fb: list[str] = []
     for a in range(retry_app):
         rec = _new_rec(len(attempts), a, None)
         rec["target"] = TARGET_APP
+        rec["feedback"]["app"] = list(app_fb)
+        given_app_fb = list(app_fb)
+        poc_fb: list[str] = []
         t0 = time.monotonic()
         try:
-            app = synthesize(seed, TARGET_APP)
+            app = synthesize(seed, TARGET_APP, feedback=app_fb or None)
         except (ValueError, RuntimeError) as exc:
             rec["synth_s"] = rec["app_synth_s"] = round(time.monotonic() - t0, 3)
             rec["error"] = f"app: {type(exc).__name__}: {exc}"[:200]
@@ -422,12 +436,13 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
             for b in range(retry_poc):
                 rec = _new_rec(len(attempts), a, b)
                 rec["target"] = TARGET_POC
+                rec["feedback"] = {"app": given_app_fb, "poc": list(poc_fb)}
                 if not app_charged:
                     rec["app_tokens"], rec["app_synth_s"] = app_tokens, app_s
                     app_charged = True
                 t1 = time.monotonic()
                 try:
-                    poc = synthesize(seed, TARGET_POC, given=app)
+                    poc = synthesize(seed, TARGET_POC, given=app, feedback=poc_fb or None)
                 except (ValueError, RuntimeError) as exc:
                     rec["poc_synth_s"] = round(time.monotonic() - t1, 3)
                     rec["error"] = f"poc: {type(exc).__name__}: {exc}"[:200]
@@ -444,6 +459,19 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                 rec["completion_tokens"] = rec["app_tokens"][1] + rec["poc_tokens"][1]
                 pair = app.with_poc(poc)
                 rec["poc_kind"] = pair.poc_kind
+                if not knows_benign_source(pair.poc_py):
+                    # Without `--benign` the harmless run cannot measure, and an
+                    # unmeasured reading abstains: the pair would be admitted
+                    # unchecked. Not worth a verify run (#49 point 4).
+                    rec["error"], rec["blame"] = "poc: does not handle --benign", TARGET_POC
+                    attempts.append(rec)
+                    if seed_dir is not None:
+                        progstore.write_rejected(
+                            seed_dir, rec["attempt"], files=app.app_files,
+                            poc_py=pair.poc_py, verdict=None, error=rec["error"])
+                    poc_fb = fb.keep(poc_fb, fb.POC_NO_BENIGN)
+                    log.warning("  poc attempt %d.%d does not handle --benign", a, b)
+                    continue
                 tv = time.monotonic()
                 v, error = _verify_with_one_retry(attempt, pair, a, b)
                 if v is None:
@@ -475,8 +503,11 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                     progstore.write_rejected(
                         seed_dir, rec["attempt"], files=app.app_files,
                         poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v))
+                why = fb.retry_feedback(v, rec["blame"], seed)
                 if rec["blame"] == TARGET_APP:
+                    app_fb = fb.keep(app_fb, why)
                     break   # the app is at fault: regenerate it, not the PoC
+                poc_fb = fb.keep(poc_fb, why)
     return {"attempts": attempts, "synth": None, "aff_verdict": None, "state": None}
 
 
