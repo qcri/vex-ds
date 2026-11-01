@@ -38,6 +38,12 @@ RUNNABLE_PROBE = "runnable"
 
 _SIGTERM_TRACE_GRACE_S = 15
 
+#: How long a server gets after its PoC client returns, before V_dyn stops it. A
+#: server never exits on its own, so waiting `v_dyn.timeout_seconds` for it only
+#: idled the run; the client has its response by now, and the reach-trace is
+#: written on SIGTERM.
+_HTTP_SETTLE_S = 2.0
+
 
 # --------------------------------------------------------------------------
 # V_dyn -- run-the-PoC trace witness
@@ -1350,7 +1356,7 @@ def v_dyn(
         if placement.stdin is not None:
             stdin_mode = subprocess.PIPE
 
-    # (B) Pre-launch guard (http only): a prior verify in the same sandbox reuses
+    # Pre-launch guard (http only): a prior verify in the same sandbox reuses
     # the same fixed port; if its listening socket has not been released yet, this
     # launch would fail with EADDRINUSE and be misjudged "did not run". A CLI app
     # binds no port, so this guard is skipped for CLI transports.
@@ -1413,7 +1419,7 @@ def v_dyn(
 
         # Give the trace a moment to land, then end the run.
         try:
-            proc.wait(timeout=spec.timeout_seconds)
+            proc.wait(timeout=_HTTP_SETTLE_S if is_http else spec.timeout_seconds)
         except subprocess.TimeoutExpired:
             _kill_group(proc)
             try:
@@ -1450,11 +1456,6 @@ def v_dyn(
                 stderr_tail = lines[-1][:200] if lines else ""
         except Exception:
             pass
-        # (A) Block until the server's listening socket is actually released, so
-        # a rapid next verify in the same sandbox doesn't race it (EADDRINUSE).
-        # CLI transports bind no port, so this wait is skipped for them.
-        if is_http:
-            wait_for_port_free("127.0.0.1", seed.synth.expected_port, timeout_s=10.0)
         # Stop observing. This is where the SSRF canary's shutdown used to sit,
         # and it stays BEFORE the reading below on purpose: closing the window
         # first means no late straggler can land between observation and
