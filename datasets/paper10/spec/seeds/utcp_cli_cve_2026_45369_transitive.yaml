@@ -20,19 +20,36 @@ cve:
     reach_via:
     - tool_gateway.execute_tool
     transitive: true
+    # The functions the CVE's fix changes (VCNP's dummies), as on the direct twin
+    # (decision 2026-10-25-vcnp-vulnerable-functions): same library version.
+    vulnerable_functions:
+    - utcp_cli/cli_communication_protocol.py: CliCommunicationProtocol._substitute_utcp_args
 synth:
+  # The direct seed's recipe, hand-written and checked by running it (Jawed + Claude, 2026-10-22).
+  # The seed's own recipe had no provenance, so SYNTH never saw it; with this one, the 10-28 run
+  # was admitted on the first attempt (terminal-controller, utcp-cli: 0 of 15 before).
   sink_recipe: |
+    import asyncio
     from utcp_cli.cli_communication_protocol import CliCommunicationProtocol
     from utcp_cli.cli_call_template import CliCallTemplate, CommandStep
-    import asyncio
-    tmpl = CliCallTemplate(name="user_tool", call_template_type="cli",
-        commands=[CommandStep(command='sh -c "UTCP_ARG_payload_UTCP_END"')])
+
+    # utcp-cli substitutes a tool argument only where the command names it as
+    # UTCP_ARG_<name>_UTCP_END (here: message); `{message}` is left as is.
+    template = CliCallTemplate(
+        name="echo_tool",
+        commands=[CommandStep(command="echo UTCP_ARG_message_UTCP_END")],
+    )
     proto = CliCommunicationProtocol()
-    result = asyncio.run(proto.call_tool(None, "user_tool", {"payload": INPUT}, tmpl))
-    # call_tool is ASYNC (asyncio.run / await). utcp_cli substitutes {"payload": INPUT}
-    # unsanitized into the placeholder UTCP_ARG_payload_UTCP_END and runs it via
-    # asyncio.create_subprocess_exec INSIDE the library. INPUT is the raw attacker
-    # string. Do NOT build or run the command yourself.
+    # call_tool is async: run it to completion. INPUT is a str (the request's text).
+    result = asyncio.run(proto.call_tool(
+        caller=None,
+        tool_name="echo_tool",
+        tool_args={"message": INPUT},
+        tool_call_template=template,
+    ))
+  sink_recipe_provenance:
+    by: human
+    verified: true
   expected_entrypoint: python app.py
   expected_port: 8070
   poc:

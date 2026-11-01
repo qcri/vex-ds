@@ -465,3 +465,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-01] fix | sink recipe: refuse faking an imported module, not only mock imports (#86 review) | claude
 - decisions/2026-09-29-seed-harvester: assignment, setattr/delattr and sys.modules writes refused; prompt v8; owlmixin CVE-2017-16618 as the case that got admitted with an app-made flaw (withdrawn).
+
+## [2026-10-29] code | VCNP builds on transitive seeds (the library is rewritten, M's call is counted) | claude
+- concepts/mutation-vcnp: new section "Transitive seeds"; the transitive seeds take the direct twin's `vulnerable_functions`, the jinja2 ones drop VCNP; the transitive fixtures' PoCs handle `--benign`.
