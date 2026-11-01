@@ -114,6 +114,8 @@ def main():
         "v_spec_detail": bd.v_spec.detail,
         "v_stat_detail": bd.v_stat.detail,
         "v_dyn_detail": bd.v_dyn.detail,
+        # What the app reported (stderr, answer), for SYNTH's retry feedback (#80).
+        "app_output": bd.v_dyn.app_output,
     }))
 
 
