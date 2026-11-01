@@ -48,7 +48,8 @@ CACHE_DIR = Path(os.environ.get("VEXDS_HARVEST_CACHE")
                  or Path.home() / ".cache" / "vexds-harvest")
 # Part of every cache key: bump it when what is cached changes meaning, so old
 # entries (e.g. ones written after a failed fetch, before #30) are not read.
-CACHE_VERSION = 4   # 3: records carry `alias_states`; 4: `disputed_by`
+CACHE_VERSION = 5   # 3: records carry `alias_states`; 4: `disputed_by`; 5: the pin prefers a stable
+                    # release at or after `introduced`, in PEP 440 order (#84)
 # A record not settled yet (some advisory database has not ingested the CVE, or
 # no CWE is assigned yet) is reused for this long, then fetched again: a fresh
 # CVE must not stay `rejected_buildable` until someone passes --no-cache (#40).
@@ -177,6 +178,25 @@ def _latest(versions: list[str], *, stable: bool = False) -> str | None:
 
 def _latest_stable(versions: list[str]) -> str | None:
     return _latest(versions, stable=True)
+
+
+def _below(a: str, b: str, *, or_equal: bool = False) -> bool:
+    """`a` before `b` (or the same release, with `or_equal`): in PEP 440 order when both parse,
+    so `5.1b1 < 5.1` and `2.1post1 > 2.0.1`; else by `_vkey`, as before (#84 review)."""
+    from packaging.version import InvalidVersion, Version
+    try:
+        va, vb = Version(a), Version(b)
+    except InvalidVersion:
+        va, vb = _vkey(a), _vkey(b)
+    return va <= vb if or_equal else va < vb
+
+
+def _since(versions: list[str], introduced: str | None) -> list[str]:
+    """The versions at or after `introduced` (all of them when it is unset or `0`): a release from
+    before the flaw is not affected (#84 review)."""
+    if not introduced or introduced == "0":
+        return list(versions)
+    return [v for v in versions if _below(introduced, v, or_equal=True)]
 
 
 @dataclass
@@ -534,14 +554,16 @@ def _resolve_pin(m: MultiAdvisory):
     if m.last_affected is None and git.get("last_affected"):
         m.last_affected = git["last_affected"]
         m.version_source = "osv: last affected version (git range)"
-    if m.last_affected and fixed and _vkey(m.last_affected) >= _vkey(fixed):
+    if m.last_affected and fixed and not _below(m.last_affected, fixed):
         m.last_affected = m.version_source = None      # a pin at or above the fix is not affected
     if m.last_affected and _prerelease(m.last_affected) and releases:
-        # a pre-release may already behave like the fix: the highest stable release at or below it
-        from packaging.version import Version
-        stable = _latest_stable([v for v in releases if Version(v) <= Version(m.last_affected)])
+        # a pre-release may already behave like the fix: the highest stable release at or below it,
+        # not one from before the flaw; none left keeps the pre-release
+        stable = _latest_stable(_since([v for v in releases if _below(v, m.last_affected, or_equal=True)],
+                                       m.introduced))
         if stable:
-            m.version_source = f"{m.version_source or 'osv'}: the stable release below the pre-release {m.last_affected}"
+            m.version_source = (f"{m.version_source or 'osv: last affected version'} {m.last_affected}, a "
+                                f"pre-release; the highest stable release at or below it")
             m.last_affected = stable
     if m.last_affected:
         m.version_source = m.version_source or "osv: last affected version"
@@ -549,7 +571,7 @@ def _resolve_pin(m: MultiAdvisory):
     if not m.pypi_name:
         return
     if fixed:
-        below = [v for v in releases if _vkey(v) < _vkey(fixed)]
+        below = _since([v for v in releases if _below(v, fixed)], m.introduced)
         if below:
             stable = _latest_stable(below)
             m.last_affected = stable or _latest(below) or max(below, key=_vkey)
