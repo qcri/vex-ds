@@ -27,7 +27,7 @@ Generated detail sits next to this file in `handoff/2026-10-29-more-seeds/`:
 The build folders themselves are in Cathrine's `~/vexds-work/` (not readable by others: home is mode
 700). PoC payloads are left out of every table on purpose; the verdicts say what failed.
 
-## Update, 1 Nov: 3 more new seeds
+## Update, 1 Nov: 2 more new seeds (owlmixin withdrawn)
 
 With direct seeds on Semgrep (bug 21) and the library source in the PoC prompt
 (`claude/poc-source-exp`, which also has #83 and #85):
@@ -37,7 +37,7 @@ With direct seeds on Semgrep (bug 21) and the library source in the PoC prompt
 | **redshift-connector** CVE-2026-8838 | admitted on the 1st attempt, 4/4 mutants, fixed 2.1.14 clean, 10 samples (10-29 evening) |
 | curl_cffi CVE-2026-33752 | rejected by the fixed run: the attack also works on 0.15.0, so the canary does not exercise what the fix closes (like pyjwt, #53) |
 | GitPython CVE-2022-24439 | 15/15 failed (bug 18) |
-| **owlmixin** CVE-2017-16618 (batch 3) | admitted on the 1st attempt, 4/4 mutants, fixed clean |
+| ~~owlmixin~~ CVE-2017-16618 (batch 3) | **withdrawn.** Admitted on the 1st attempt (4/4, fixed clean), but its recipe replaced `yaml.load` with one forcing `yaml.Loader` (owlmixin 1.2.0 cannot run on a current PyYAML), SYNTH copied the patch into the app, and the flaw was the app's. #86's rule now refuses that recipe. Being redone with PyYAML 3.13 (pool 1) |
 | **templated_dictionary** CVE-2023-6395 (batch 3) | admitted on the 1st attempt, 3/4 mutants (VCCA: no harmless value recorded), 11 samples. Fixed run **unavailable**, to look into |
 | yamale CVE-2021-38305 (batch 3) | rejected by the fixed run: the attack also works on 3.0.8 |
 | python-statemachine CVE-2026-47103, pyanyapi CVE-2017-16616 (batch 3) | 15/15 failed: the app runs, no effect |
@@ -47,9 +47,10 @@ Batch 3 recipe checks (rerun on 1 Nov, after the hub's firewall was fixed): 5 of
 so both were dropped. pypickle and skops (the same harmless input twice), pyfory, reportlab, pyxdg
 (it wrote INPUT's file), gdown and langgraph (no recipe) failed: they get one retry.
 
-**New CVEs now: 5 admitted** (dulwich, numexpr, redshift-connector, owlmixin,
-templated_dictionary). Before the fixes, 2 of 15 builds were admitted; with them, 3 of 7, each on
-its first attempt.
+**New CVEs now: 4 admitted** (dulwich, numexpr, redshift-connector, templated_dictionary).
+Before the fixes, 2 of 15 builds were admitted; with them, 2 of 7 (redshift-connector and
+templated_dictionary), each on its first attempt. A scan of all 24 apps admitted between 10-28 and
+11-01 found no other app that changes a library.
 
 ## Tally (as of 10-29 afternoon; see the update above)
 
