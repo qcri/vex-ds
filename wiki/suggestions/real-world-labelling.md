@@ -25,8 +25,8 @@ Ask in order; the first "no" gives the label.
 |---|---|---|---|---|
 | 1 | Is L installed? | install the app as locked in a container; list what is installed | SBOM (Syft, pipdeptree) | CNP |
 | 2 | Is the vulnerable code in the installed L? | the functions the advisory's fix changes, compared with the same version's PyPI release | file hash, function body diff | VCNP |
-| 3 | Can it run in this app? | static: a path from an app entry point through M's public function to L's; dynamic: ordinary requests to every route, tracing whether L's function is entered | CodeQL by layers; a call trace (`sys.setprofile`) | VCNIEP |
-| 4 | Does an attacker control its input? | marker test: the same request twice, a different harmless marker in each input field; record the argument L's function receives | the trace, recording arguments | VCCA |
+| 3 | Can it run in this app? | static: a path from an app entry point through M's public function to L's; dynamic: ordinary requests to every route, tracing whether L's function is entered, or whether the call to it is reached and a check right before it stops it (see the IMAE rule) | CodeQL by layers; a call trace (`sys.setprofile`) | VCNIEP |
+| 4 | Does an attacker control its input? | marker test: the same request twice, a different harmless marker in each input field; record the argument L's function receives (or, when a check stops the call, the argument at that call site) | the trace, recording arguments | VCCA |
 | 5 | Is there no check that stops it? | the input reaches M, a check runs, and L's function is not entered | the trace | IMAE |
 | 6 | Otherwise | a PoC that fires in vex-ds (Mohannad's rule, #23) | V_dyn | `affected` |
 
@@ -44,6 +44,10 @@ Ask in order; the first "no" gives the label.
   read), which static taint loses.
 - **IMAE vs VCNIEP:** in IMAE the path is reachable and a check on the input or the environment
   blocks it (transformers 4.52's `check_torch_load_is_safe` on LocalAI); in VCNIEP nothing reaches it.
+  A check that stops the call means L's function is never entered, so steps 3 and 4 cannot wait for
+  that: they use the call site instead. Step 3 passes when the trace reaches the line that would
+  call L and the check runs there; step 4 records the argument at that line; step 5 then gives IMAE
+  (#65 review). Only a path on which nothing, not even the check, is reached stays VCNIEP or unknown.
   A runtime patch that disables the code (`pyarrow-hotfix`) is IMAE, not VCNP: the code is present.
 - **Configuration decides some cases.** python-multipart's bug runs only with `UPLOAD_KEEP_FILENAME`;
   hard-coded off is VCNIEP, read from the environment is unknown (it depends on the deployment).

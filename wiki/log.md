@@ -535,3 +535,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-02] update | #65 reviews: `affected` candidates, the activity rule on every page, crawl follow-ups | claude
 - suggestions/transitive-crawl, real-world-labelling, transitive-discovery, sources/2026-10-15-transitive-pilot-torch, index: scout, titiler-multidim and the torch apps are `affected` candidates (no PoC has fired); the maintained rule is activity without bot commits; callers counts are upper bounds; the 10-22 stars run cannot be re-run by HEAD.
 - handoff/2026-10-12-transitive-discovery: Next steps rewritten to the current state.
+
+## [2026-11-02] update | real-world-labelling: a check that stops the call before L (#65 review) | claude
+- suggestions/real-world-labelling: steps 3 and 4 use the call site when a check stops the call, so a guard-blocked case (LocalAI) reaches step 5 and IMAE instead of stopping as unknown.
