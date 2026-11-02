@@ -98,7 +98,10 @@ HARNESS_PYTHON = "/opt/vexds-venv/bin/python"
 #: Every `pip install` in a build keeps its downloads in one BuildKit cache, outside the
 #: image: a rebuild (fresh images after a code change, #88) installs from local disk
 #: instead of fetching again, and the image is the same as without it. `docker rmi`
-#: leaves the cache; `docker builder prune --filter id=...` or `docker builder prune` drops it.
+#: leaves the cache. To drop only this cache on a shared daemon (a bare `docker builder
+#: prune` clears everyone's), prune its record by ID:
+#:   docker builder prune -f --filter "id=$(docker buildx du --verbose |
+#:       awk 'BEGIN{RS=""} /with id "\/vexds-pip"/' | awk '/^ID:/{print $2}')"
 PIP_CACHE = "--mount=type=cache,id=vexds-pip,target=/root/.cache/pip"
 
 
