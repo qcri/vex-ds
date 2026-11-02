@@ -20,9 +20,10 @@ def test_no_build_turns_the_pip_cache_off():
 
 def test_the_dockerfiles_on_disk_mount_the_same_cache():
     for rel in ("docker/harness.Dockerfile", "docker/relabel.Dockerfile"):
-        text = (REPO_ROOT / rel).read_text()
-        runs = re.findall(r"^RUN [^\n]*(?:\\\n[^\n]*)*", text, flags=re.M)
-        for run in (r for r in runs if "pip install" in r):
+        text = re.sub(r"\\[ \t]*\n", " ", (REPO_ROOT / rel).read_text())   # one line per instruction
+        runs = [line for line in text.splitlines() if line.startswith("RUN ") and "pip install" in line]
+        assert runs, f"{rel}: no pip install found"     # the check must not pass on nothing (#95 review)
+        for run in runs:
             assert PIP_CACHE in run, f"{rel}: {run[:80]}"
 
 
