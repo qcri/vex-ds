@@ -102,6 +102,8 @@ DEP_FILES = ("poetry.lock", "uv.lock", "pdm.lock", "Pipfile.lock",
              "requirements.txt", "requirements.lock", "pyproject.toml")
 # "Maintained" is activity, not popularity (Cathrine, 2026-10-22): a commit on the default branch
 # within 6 months, at least 5 commits in 12 months, not archived, not a fork. Stars are recorded only.
+# Bot commits do not count (Mohannad, #65): a repo whose only commits are dependency bumps or
+# scheduled updates is not maintained by anyone.
 RULE = {"commit_within_days": 183, "min_commits_year": 5}
 
 
@@ -114,6 +116,21 @@ def maintained(info: dict, *, commit_within_days: int, min_commits_year: int, to
     if last is None or date.fromisoformat(last[:10]) < today - timedelta(days=commit_within_days):
         return False
     return (info.get("commits_year") or 0) >= min_commits_year
+
+
+BOTS = ("dependabot", "renovate", "github-actions")
+
+
+def human_commits(commits: list[dict]) -> list[dict]:
+    """The commits not made by a bot: GitHub marks app accounts `Bot` and names them `x[bot]`;
+    the named bots are also caught by their commit author name when no account is linked."""
+    def bot(c):
+        acct = c.get("author") or {}
+        login = (acct.get("login") or "").lower()
+        name = ((c.get("commit") or {}).get("author") or {}).get("name", "").lower()
+        return acct.get("type") == "Bot" or login.endswith("[bot]") or \
+            any(b in login or b in name for b in BOTS)
+    return [c for c in commits if not bot(c)]
 
 
 def _get_json_cached(url: str):
@@ -139,6 +156,9 @@ def repo_info(repo: str, today: date, *, commit_within_days: int) -> dict:
     since = (today - timedelta(days=365)).isoformat()
     commits = _get_json_cached(f"https://api.github.com/repos/{repo}/commits?"
                                f"sha={urllib.parse.quote(info['default_branch'] or '', safe='')}&since={since}T00:00:00Z&per_page=100") or []
+    info["bot_commits_year"] = len(commits)
+    commits = human_commits(commits)
+    info["bot_commits_year"] -= len(commits)
     info["commits_year"] = len(commits)
     info["last_commit"] = (commits[0].get("commit", {}).get("committer", {}).get("date")
                            if commits else None)
@@ -169,7 +189,10 @@ def _requirements(kind: str, text: str) -> list[str]:
                 elif isinstance(v, str):
                     reqs.append(n)
         return reqs
-    return [line.split("#", 1)[0].strip() for line in text.splitlines()
+    # pip-compile --generate-hashes writes `name==1.0 \` and then `--hash=...` lines: join the
+    # continuation lines, then drop the per-requirement options (Mohannad, #65).
+    text = re.sub(r"\\[ \t]*\r?\n", " ", text)
+    return [re.split(r"\s--?[A-Za-z]", line.split("#", 1)[0])[0].strip() for line in text.splitlines()
             if line.strip() and not line.lstrip().startswith(("#", "-"))]
 
 
@@ -204,6 +227,15 @@ def pinned(name: str, kind: str, text: str) -> tuple[str | None, str]:
     return None, ""
 
 
+VENDORED = ("site-packages", "dist-packages")
+
+
+def vendored(path: str) -> bool:
+    """A hit inside an installed environment committed to the repo (`venv/Lib/site-packages/...`)
+    is the library's own code, not the app's (Mohannad, #65)."""
+    return any(part in VENDORED for part in path.split("/"))
+
+
 def deps_of(items: list[dict], name: str) -> list[dict]:
     """Every exact pin of `name` in the dependency files at the repo root and in the
     folders of the matching files, at the commit the search saw."""
@@ -234,6 +266,12 @@ def crawl(lib: str, *, per_query: int, rule: dict, today: date, log=print) -> tu
         for i in items:
             hits.setdefault(i["repository"]["full_name"], []).append(i)
         log(f"{q}: {total} files, read {len(items)}", flush=True)
+    # Hits in a committed site-packages/ are dropped; a repo left with none is counted, not crawled.
+    vendored_only = sorted(r for r, items in hits.items() if all(vendored(i["path"]) for i in items))
+    funnel["vendored_hits"] = sum(1 for items in hits.values() for i in items if vendored(i["path"]))
+    funnel["vendored_only_repos"] = len(vendored_only)
+    hits = {r: [i for i in items if not vendored(i["path"])] for r, items in hits.items()
+            if r not in vendored_only}
 
     def one(repo):
         info = repo_info(repo, today, commit_within_days=rule["commit_within_days"])
@@ -270,11 +308,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="maintained: at least this many commits in the last 12 months (default 5)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--refilter", action="store_true", help="re-apply the bar to an earlier --out, no searches")
+    ap.add_argument("--on", type=date.fromisoformat, default=None,
+                    help="judge the rule as on this date (YYYY-MM-DD); with the same cache, an earlier crawl "
+                         "is redone without new GitHub calls (default: today)")
     args = ap.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     rows_file, funnel_file = args.out / "codefirst.jsonl", args.out / "funnel.json"
     rule = {"commit_within_days": args.commit_within_days, "min_commits_year": args.min_commits_year}
-    today = datetime.now(timezone.utc).date()
+    today = args.on or datetime.now(timezone.utc).date()
     if args.refilter:
         rows = [json.loads(x) for x in rows_file.read_text().splitlines() if x.strip()]
         funnel = json.loads(funnel_file.read_text())
