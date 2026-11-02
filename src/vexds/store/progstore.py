@@ -35,7 +35,7 @@ import shlex
 import shutil
 from pathlib import Path
 
-from vexds.sandbox.docker import REPLAY_USER, effective_pyver, harness_base_tag
+from vexds.sandbox.docker import PIP_CACHE, REPLAY_USER, effective_pyver, harness_base_tag
 from vexds.spec.models import Seed, VexJustification, load_stored_seed
 
 
@@ -143,7 +143,7 @@ def _direct_dockerfile(base_image: str, uninstall: str | None = None) -> str:
         "COPY requirements.txt .\n"
         # coverage for the app's interpreter: the coverage runner runs there,
         # apart from the pipeline's venv (docker/harness.Dockerfile).
-        "RUN pip install --no-cache-dir -r requirements.txt 'coverage>=7.4'\n"
+        f"RUN {PIP_CACHE} pip install -r requirements.txt 'coverage>=7.4'\n"
         + _uninstall_line(uninstall) +
         "COPY . .\n"
         f"RUN chown -R {REPLAY_USER} /app\n"      # replay runs as this non-root user (#50)
@@ -175,12 +175,12 @@ def _transitive_dockerfile(
         )
     lines += [
         "COPY requirements.lock .",
-        "RUN pip install --no-cache-dir --disable-pip-version-check --no-deps "
+        f"RUN {PIP_CACHE} pip install --disable-pip-version-check --no-deps "
         "-r requirements.lock 'coverage>=7.4'",
     ]
     if library_pin:
         lines.append(
-            "RUN pip install --no-cache-dir --disable-pip-version-check "
+            f"RUN {PIP_CACHE} pip install --disable-pip-version-check "
             f"{shlex.quote(library_pin)}"
         )
     if uninstall:

@@ -95,6 +95,12 @@ def harness_base_tag(pyver: str) -> str:
 #: image can uninstall the library without breaking the oracle.
 HARNESS_PYTHON = "/opt/vexds-venv/bin/python"
 
+#: Every `pip install` in a build keeps its downloads in one BuildKit cache, outside the
+#: image: a rebuild (fresh images after a code change, #88) installs from local disk
+#: instead of fetching again, and the image is the same as without it. `docker rmi`
+#: leaves the cache; `docker builder prune --filter id=...` or `docker builder prune` drops it.
+PIP_CACHE = "--mount=type=cache,id=vexds-pip,target=/root/.cache/pip"
+
 
 def ensure_harness_base(pyver: str, *, build_timeout_s: int = 1800) -> str:
     """Build vexds-harness:base-py<pyver> (pipeline + analyzers on python:<pyver>)
@@ -165,7 +171,7 @@ def ensure_cve_image(
     dockerfile = (
         f"FROM {base}\n"
         f"WORKDIR /app\n"
-        f"RUN pip install --no-cache-dir --disable-pip-version-check {req_str}\n"
+        f"RUN {PIP_CACHE} pip install --disable-pip-version-check {req_str}\n"
     )
     with tempfile.TemporaryDirectory(prefix="vexds-cveimg-") as ctx:
         (Path(ctx) / "Dockerfile").write_text(dockerfile)
@@ -399,12 +405,12 @@ def ensure_app_image(
         # can be un-resolvable by pip's resolver (e.g. giskard-agents), and re-
         # resolution would also drift versions away from the pinned closure. coverage
         # has no runtime deps, so --no-deps is safe for it too.
-        "RUN pip install --no-cache-dir --disable-pip-version-check --no-deps "
+        f"RUN {PIP_CACHE} pip install --disable-pip-version-check --no-deps "
         "-r /app/requirements.lock 'coverage>=7.4'",
     ]
     if app_spec.library_pin:
         lines.append(
-            "RUN pip install --no-cache-dir --disable-pip-version-check "
+            f"RUN {PIP_CACHE} pip install --disable-pip-version-check "
             f"{shlex.quote(app_spec.library_pin)}"
         )
     lines += [
