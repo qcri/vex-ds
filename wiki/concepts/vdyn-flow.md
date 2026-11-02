@@ -111,7 +111,7 @@ container-private.
      CLI: VEXDS_APP_ARGV ({payload}/{payload_path}), env_var, poc.input, stdin pipe; the
      payload bytes come from (3'). argv and env need UTF-8 without NUL, else the payload is
      empty there; stdin and the file take any bytes
- (6) http: wait while a server still LISTENS on the port (TIME_WAIT alone: go at once)
+ (6) http: wait while anything but TIME_WAIT holds the port (TIME_WAIT alone: go at once)
      → launch runner in its own process group
        runner: coverage.start → runpy(app.py,"__main__"); on exit or SIGTERM _emit() writes
        _vexds_trace.json {location_reached, app_started, library_file_reached,

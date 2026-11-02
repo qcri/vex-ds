@@ -483,3 +483,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-02] update | vdyn-flow: the 2 s settle and the listener-only port guard (#93 review) | claude
 - concepts/vdyn-flow: steps 6, 8 and 9 follow #93; dyn.py notes the settle's assumption (the effect has landed once the client has its answer).
+
+## [2026-11-02] fix | port guard: return early only on TIME_WAIT (#93 review) | claude
+- concepts/vdyn-flow step 6 still holds; sandbox.wait_for_port_free goes on at once only when every socket on the port is in TIME_WAIT.

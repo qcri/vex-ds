@@ -61,3 +61,12 @@ def test_time_wait_alone_returns_at_once(reuse):
     t = time.monotonic()
     assert wait_for_port_free(HOST, port, timeout_s=5.0) is False
     assert time.monotonic() - t < 1.0
+
+
+def test_a_socket_bound_but_not_listening_is_waited_out():
+    """Not TIME_WAIT: it may be released any moment, so the guard keeps trying (#93 review)."""
+    with socket.socket() as held:
+        held.bind((HOST, 0))
+        t = time.monotonic()
+        assert wait_for_port_free(HOST, held.getsockname()[1], timeout_s=0.5) is False
+        assert time.monotonic() - t >= 0.5
