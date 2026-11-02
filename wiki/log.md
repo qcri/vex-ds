@@ -475,5 +475,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-01] fix | harvester pin: respects `introduced`, PEP 440 fix boundary, cache v5 (#84 review) | claude
 - decisions/2026-09-29-seed-harvester: the review's four points; re-harvest of 12 CVEs, only CVE-2017-18342 moves.
 
+## [2026-11-01] test | the live harvester reference is snorkel CVE-2026-31223, not ply (#84 follow-up) | claude
+- tests/unit/test_seed_v2_example: ply's advisory data no longer names a package; snorkel matches every MUST_MATCH field. The ply example seed and its offline tests stay.
+
 ## [2026-11-01] fix | a direct program's manifest lists the seed's extra_reqs (replay, nat inputs) | claude
 - store/progstore.program_requirements: the pinned library and `library.extra_reqs`, as the per-CVE image installs them; replay of transmute-core (cattrs<23.2) and terminal-controller (mcp<2) failed without them.
