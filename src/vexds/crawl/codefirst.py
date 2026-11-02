@@ -38,7 +38,10 @@ from . import lockfiles, locks
 
 # Per library: the advisory, its affected range, and code searches for an
 # outside input in the same file as the call that reaches the bug. Read from the
-# advisory and its fix (2026-10-21, Claude, for a person to check).
+# advisory and its fix (2026-10-21, Claude). Each range is checked against stage 1's
+# advisories_ranked.json by tests/unit/test_crawl_codefirst.py; a target with two
+# advisories keeps one range each (`ranges`), so a pin is tagged only with the
+# advisories that cover it (#65 review).
 TARGETS: dict[str, dict] = {
     "pyarrow": {
         "advisory": "GHSA-5wvp-7f3h-6wmm", "cve": "CVE-2023-47248", "affected": ">=0.14.0,<14.0.1",
@@ -56,7 +59,7 @@ TARGETS: dict[str, dict] = {
     # it is verified (jku, iss). A URL from configuration is a VCCA shape.
     "pyjwt": {
         "advisory": "GHSA-993g-76c3-p5m4, GHSA-9v7f-9g4p-ffgj", "cve": "CVE-2026-48522, CVE-2026-102267",
-        "affected": ">=2.0.0,<2.14.0",
+        "ranges": {"GHSA-993g-76c3-p5m4": ">=2.0.0,<=2.12.1", "GHSA-9v7f-9g4p-ffgj": "<=2.13.0"},
         "queries": [
             "PyJWKClient jku language:python",
             "PyJWKClient get_unverified_header language:python",
@@ -121,6 +124,11 @@ def maintained(info: dict, *, commit_within_days: int, min_commits_year: int, to
 BOTS = ("dependabot", "renovate", "github-actions")
 
 
+def ranges(t: dict) -> dict[str, str]:
+    """{advisory: affected range} of a target: its `ranges`, else its one advisory's `affected`."""
+    return t.get("ranges") or {t["advisory"]: t["affected"]}
+
+
 def human_commits(commits: list[dict]) -> list[dict]:
     """The commits not made by a bot: GitHub marks app accounts `Bot` and names them `x[bot]`;
     the named bots are also caught by their commit author name when no account is linked."""
@@ -146,7 +154,7 @@ def repo_info(repo: str, today: date, *, commit_within_days: int) -> dict:
     window, the default branch's commits of the last 12 months (one more call, up to 100 counted)."""
     d = _get_json_cached(f"https://api.github.com/repos/{repo}")
     if not d:
-        return {}
+        return {"lookup_failed": "repo"}      # its own funnel class, not "not maintained" (#65 review)
     info = {"stars": d.get("stargazers_count"), "pushed_at": d.get("pushed_at"),
             "archived": d.get("archived"), "fork": d.get("fork"), "default_branch": d.get("default_branch")}
     pushed = info["pushed_at"]
@@ -155,7 +163,9 @@ def repo_info(repo: str, today: date, *, commit_within_days: int) -> dict:
         return info                       # cannot pass; spare the commits call
     since = (today - timedelta(days=365)).isoformat()
     commits = _get_json_cached(f"https://api.github.com/repos/{repo}/commits?"
-                               f"sha={urllib.parse.quote(info['default_branch'] or '', safe='')}&since={since}T00:00:00Z&per_page=100") or []
+                               f"sha={urllib.parse.quote(info['default_branch'] or '', safe='')}&since={since}T00:00:00Z&per_page=100")
+    if commits is None:
+        return {**info, "lookup_failed": "commits"}
     info["bot_commits_year"] = len(commits)
     commits = human_commits(commits)
     info["bot_commits_year"] -= len(commits)
@@ -254,10 +264,17 @@ def deps_of(items: list[dict], name: str) -> list[dict]:
     return out
 
 
+def in_range(v: str, spec: SpecifierSet) -> bool:
+    try:
+        return Version(v) in spec
+    except InvalidVersion:
+        return False
+
+
 def crawl(lib: str, *, per_query: int, rule: dict, today: date, log=print) -> tuple[list[dict], dict]:
     t = TARGETS[lib]
     lib = t.get("library", lib)             # the package whose pins are checked
-    spec = SpecifierSet(t["affected"])
+    specs = {a: SpecifierSet(r) for a, r in ranges(t).items()}
     hits: dict[str, list[dict]] = {}
     funnel: dict = {"library": lib, "advisory": t["advisory"], "queries": []}
     for q in t["queries"]:
@@ -279,21 +296,21 @@ def crawl(lib: str, *, per_query: int, rule: dict, today: date, log=print) -> tu
             return {"repo": repo, **info, "files": sorted({i["path"] for i in hits[repo]}),
                     "pins": [], "vulnerable_pin": False, "deps_checked": False}
         pins = deps_of(hits[repo], lib)
-
-        def vuln(v):
-            try:
-                return Version(v) in spec
-            except InvalidVersion:
-                return False
+        matched = sorted(a for a, sp in specs.items()
+                         if any(p["version"] and in_range(p["version"], sp) for p in pins))
         return {"repo": repo, **info, "files": sorted({i["path"] for i in hits[repo]}),
-                "pins": pins, "vulnerable_pin": any(p["version"] and vuln(p["version"]) for p in pins),
+                "pins": pins, "vulnerable_pin": bool(matched), "advisories_matched": matched,
                 "deps_checked": True}
     with ThreadPoolExecutor(8) as pool:
         rows = list(pool.map(one, sorted(hits)))
     funnel["repos"] = len(rows)
+    funnel["lookup_failed"] = sum(1 for r in rows if r.get("lookup_failed"))
     funnel["deps_checked"] = {"rule": rule, "repos": sum(1 for r in rows if r["deps_checked"])}
     funnel["with_a_pin"] = sum(1 for r in rows if any(p["version"] for p in r["pins"]))
     funnel["vulnerable_pin"] = sum(1 for r in rows if r["vulnerable_pin"])
+    if len(specs) > 1:
+        funnel["vulnerable_pin_by_advisory"] = {a: sum(1 for r in rows if a in r.get("advisories_matched", []))
+                                                for a in specs}
     funnel["stars_of_vulnerable"] = sorted((r.get("stars") or 0 for r in rows if r["vulnerable_pin"]), reverse=True)
     return rows, funnel
 
@@ -336,8 +353,9 @@ def main(argv: list[str] | None = None) -> int:
     funnel["vulnerable_and_maintained"] = len(kept)
     funnel_file.write_text(json.dumps(funnel, indent=1))
     (args.out / "candidates.json").write_text(json.dumps(kept, indent=1))
-    print(json.dumps({k: funnel[k] for k in ("repos", "deps_checked", "with_a_pin", "vulnerable_pin", "maintained",
-                                             "vulnerable_and_maintained", "rule")}, indent=1))
+    print(json.dumps({k: funnel.get(k) for k in ("repos", "lookup_failed", "deps_checked", "with_a_pin",
+                                                 "vulnerable_pin", "maintained", "vulnerable_and_maintained",
+                                                 "rule")}, indent=1))
     for r in kept:
         print(f"  {r['repo']} ★{r['stars']}, {r.get('commits_year')} commits/yr, last {(r.get('last_commit') or '')[:10]}: "
               + "; ".join(f"{p['version']} ({p['how']})" for p in r["pins"] if p["version"]))

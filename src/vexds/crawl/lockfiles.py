@@ -33,6 +33,8 @@ from packaging.version import InvalidVersion, Version
 from ..harvest import sources
 from . import locks
 
+# Every GitHub answer is kept here (a first full crawl filled 13 GB): on a cluster, point
+# VEXDS_CRAWL_CACHE at local disk (/local/<you>/...) rather than the NFS home.
 CACHE_DIR = Path(os.environ.get("VEXDS_CRAWL_CACHE") or Path.home() / ".cache" / "vexds-crawl")
 SEARCH = "https://api.github.com/search/code?"
 SEARCH_GAP_S = 6.5          # code search: 10 queries a minute
@@ -65,8 +67,9 @@ def _cached(url: str, fetch) -> bytes | None:
 _last_search = 0.0
 
 
-def search(q: str, per_query: int) -> tuple[int, list[dict]]:
-    """(total GitHub reports, the first `per_query` items) for a code search."""
+def search(q: str, per_query: int) -> tuple[int | None, list[dict]]:
+    """(total GitHub reports, the first `per_query` items) for a code search. The total is
+    None when the first page could not be fetched (rate limit, error): not checked, not 0."""
     global _last_search
     items, total = [], 0
     for page in range(1, (per_query + 99) // 100 + 1):
@@ -87,6 +90,8 @@ def search(q: str, per_query: int) -> tuple[int, list[dict]]:
             return None
         body = _cached(url, fetch)
         if body is None:
+            if page == 1:
+                total = None
             break
         doc = json.loads(body)
         total = doc.get("total_count", 0)

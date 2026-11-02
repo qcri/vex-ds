@@ -83,3 +83,51 @@ def test_bot_commits_do_not_make_a_repo_maintained():
 ])
 def test_hits_in_a_committed_environment_are_the_library_not_the_app(path, is_vendored):
     assert vendored(path) is is_vendored
+
+
+# --- #65 review: lookups that fail are not "not maintained"; ranges are checked against stage 1
+
+def test_a_failed_repo_lookup_is_its_own_class(monkeypatch):
+    from vexds.crawl import codefirst
+    monkeypatch.setattr(codefirst, "_get_json_cached", lambda url: None)
+    info = codefirst.repo_info("o/r", TODAY, commit_within_days=183)
+    assert info == {"lookup_failed": "repo"}
+    assert maintained(info, commit_within_days=183, min_commits_year=5, today=TODAY) is False
+
+
+def test_a_failed_commits_lookup_is_its_own_class(monkeypatch):
+    from vexds.crawl import codefirst
+    repo = {"stargazers_count": 3, "pushed_at": "2026-10-01T00:00:00Z", "archived": False, "fork": False,
+            "default_branch": "main"}
+    monkeypatch.setattr(codefirst, "_get_json_cached", lambda url: repo if url.endswith("/repos/o/r") else None)
+    info = codefirst.repo_info("o/r", TODAY, commit_within_days=183)
+    assert info["lookup_failed"] == "commits" and info["stars"] == 3 and "commits_year" not in info
+
+
+def test_a_search_that_cannot_be_fetched_is_not_zero_results(monkeypatch):
+    from vexds.crawl import lockfiles
+    monkeypatch.setattr(lockfiles, "_cached", lambda url, fetch: None)
+    assert lockfiles.search("PyJWKClient jku language:python", 100) == (None, [])
+
+
+def test_every_target_range_is_the_advisorys_own():
+    """TARGETS is checked against stage 1's advisories_ranked.json, not only by a person."""
+    from packaging.specifiers import SpecifierSet
+    from vexds.crawl.codefirst import TARGETS, ranges
+    from vexds.paths import REPO_ROOT
+    stage1 = json.loads((REPO_ROOT / "wiki/raw/2026-10-20-advisory-crawl/advisories_ranked.json").read_text())
+    stage1 = {a["ghsa"]: a for a in (stage1 if isinstance(stage1, list) else stage1["advisories"])}
+    for name, t in TARGETS.items():
+        for ghsa, rng in ranges(t).items():
+            assert ghsa in stage1, f"{name}: {ghsa} not in stage 1"
+            assert SpecifierSet(rng) == SpecifierSet(stage1[ghsa]["range"].replace(" ", "")), (name, ghsa)
+
+
+def test_a_pin_is_tagged_only_with_the_advisories_that_cover_it():
+    from vexds.crawl.codefirst import TARGETS, in_range, ranges
+    from packaging.specifiers import SpecifierSet
+    def tagged(v):
+        return sorted(a for a, r in ranges(TARGETS["pyjwt"]).items() if in_range(v, SpecifierSet(r)))
+    assert tagged("2.13.0") == ["GHSA-9v7f-9g4p-ffgj"]
+    assert tagged("2.12.1") == ["GHSA-993g-76c3-p5m4", "GHSA-9v7f-9g4p-ffgj"]
+    assert tagged("2.14.0") == []
