@@ -69,7 +69,7 @@ No `affected` case. whispers 1.3.3-1.4.3 pins PyYAML ==5.3.1 and only calls `saf
 VCNIEP M, but no P in its 2020-21 window (code search sees default branches now). Wiki:
 `sources/2026-10-15-transitive-pilot-pyyaml.md`; raw: `wiki/raw/2026-10-15-transitive-pilot-pyyaml/`.
 
-## torch pilot, 2026-10-15: an `affected` case (disclosure pending)
+## torch pilot, 2026-10-15: an `affected` candidate (code reading, no PoC; discarded on 10-21 under the stars bar)
 - L: torch < 2.6.0, CVE-2025-32434 (GHSA-53q9-r3pm-6pq6, reviewed): `torch.load(weights_only=True)`
   bypassed through the legacy .tar format (fix 8d4b8a92 refuses legacy tar under weights_only).
 - M: transformers 4.37/4.38-4.51 call `torch.load(.bin, weights_only=True)` with no guard; 4.52+
@@ -108,33 +108,21 @@ VCNIEP M, but no P in its 2020-21 window (code search sees default branches now)
 (The draft private report to RWS was retired on 2026-10-21, never sent: Mohannad's rule on #23 discards unmaintained projects, and RWS has 0 stars. It is in this file's git history.)
 
 ## Next steps
-- **Maintained only (Mohannad, #23, 2026-10-21):** discard anything not maintained, judged by stars. Proposed bar
-  on #23: 50+ stars, a commit in the last 12 months, not archived (answer pending). Discarded under it: RWS,
-  resume-analysis (0 stars, so no report), peddie-hacks (1), all 7 pyarrow candidates of the crawl (0-2). Kept:
-  LocalAI and SAP-samples (both not_affected). Next: the filter as a crawl stage, and code-first search starting
-  from popular apps (FastAPI/Flask/Streamlit repos above the bar) instead of from code-search hits.
-- **Systematic crawl (agreed with Cathrine 2026-10-20):** design in `wiki/suggestions/transitive-crawl.md`
-  (advisories -> lockfile/resolved dependency graphs -> CodeQL taint from user input -> confirm),
-  step 1 done (`wiki/raw/2026-10-20-advisory-crawl/`). Proposed on #23
-  (https://github.com/qcri/vex-ds/issues/23#issuecomment-6292313734); the pilot (20 most-downloaded
-  libraries, a `vexds` subcommand) starts after Mohannad's and Jawed's feedback.
-- Mohannad on #23 covers both live `affected` cases (RWS, and resume-analysis added 2026-10-15:
-  https://github.com/qcri/vex-ds/issues/23#issuecomment-6193752859). Nothing sent to either.
-- Mohannad (Teams, 2026-10-18): findings are static only; anything that cannot go through vex-ds with
-  a working PoC is dropped. Cathrine told him she starts running them through vex-ds this week and
-  checks with him before telling the owners or using them publicly. Open: do real `not_affected`
-  cases count without a firing PoC?
-- Harmless runtime checks of the not_affected cases (LocalAI IMAE, SAP WeasyPrint 60.2) need no
-  disclosure.
-- torch: wait for Mohannad on disclosure (#23); then a harmless runtime trace of the RWS mount route
-  (benign local `.bin`, no network, no exploit) and the write-up.
-- Wait for Jawed's py-reach run on the ply case (#23); fold it into the ply source page.
-- For an `affected` case: an L whose sink processes data by nature (GitPython `clone_from` behind a
-  wrapper library, Jinja2 templates behind a templating library), or a historical source for P
-  (old lockfiles / commits in the vulnerable window).
-- Optional: the other 76 abjad dependents.
-- ply CVE-2025-56005 is tagged disputed on CVE.org and NVD; keep-or-drop asked on #46; PR #47 makes
-  the harvester exclude it.
+(Rewritten 2026-11-02 after the #65 reviews; the 10-14 to 10-21 state is in this file's git history.)
+- **The rule:** maintained = a commit on the default branch within 183 days, 5+ non-bot commits in 12 months,
+  not archived, not a fork; stars recorded (Mohannad, #65, 2026-11-02). RWS, resume-analysis and Convolve were
+  discarded on 10-21 under the earlier stars bar (0 stars) and have not been checked against this rule; nothing
+  was sent to any of them.
+- **Two `affected` candidates** (steps 1-5 of `wiki/suggestions/real-world-labelling.md` passed, step 6 open: no
+  PoC has fired): scout (pyarrow, live; owners asked for a private channel, scout#1; its PoC hits the
+  `poc_client` blocker, #5) and titiler-multidim (fsspec, at a past commit; 0 of 4 generated PoCs admitted,
+  #63). A PoC that fires in vex-ds makes either one `affected`.
+- **The crawl** (`vexds crawl locks|callers|codefirst`) is built; corrected funnels in
+  `wiki/raw/2026-11-02-codefirst-rerun/`. Follow-ups from the #65 reviews: a decision page for the case rules;
+  a `vexds` command for stage 1 (`advisories_ranked.json`); funnel numbers for the paper from a `vexds report`;
+  the titiler harmless run with `ref.json` served from loopback; sources/ pages for scout and titiler.
+- Open: do real `not_affected` cases count without a firing PoC (Mohannad, 10-18)?
+- ply CVE-2025-56005 left the paper set (disputed on CVE.org and NVD).
 
 ## Gotchas / do not repeat
 - deps.dev `:dependents` counts PyPI packages only; GitHub apps need code search.

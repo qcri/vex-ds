@@ -14,7 +14,7 @@ direct dependencies only, because the app's manifest never names a transitive L.
 attacker (VCCA). Then on PyYAML ([[2026-10-15-transitive-pilot-pyyaml]]): no `affected` case; one
 real M for a VCNIEP case (whispers pins PyYAML 5.3.1 and only calls `safe_load`), no P found in its
 2020-21 window. Then on torch through transformers ([[2026-10-15-transitive-pilot-torch]]): two
-`affected` cases from code reading (live, disclosure pending on #23) and an IMAE one (LocalAI). Then on
+`affected` candidates from code reading, no PoC (live; both discarded on 10-21 under the stars bar, #23) and an IMAE one (LocalAI). Then on
 fontTools through WeasyPrint ([[2026-10-15-transitive-pilot-weasyprint]]): no `affected` case, three
 `not_affected` shapes. None has a PoC yet; Mohannad (2026-10-18): a case that cannot go through vex-ds
 with a working PoC is dropped.
@@ -47,10 +47,10 @@ with a working PoC is dropped.
   lock must overlap (PyYAML: 2019 to early 2021); GitHub code search only sees default branches now.
 - **`affected` needs an app that lets its user choose M's input.** For ply and PyYAML the library
   loaded its own cache or configuration (real `not_affected` cases come easily); for torch the app
-  lets its user pick the model transformers loads, and that gave the two `affected` cases.
+  lets its user pick the model transformers loads, and that gave the two `affected` candidates.
 - **One M often gives both labels by version** (transformers 4.38-4.51 vs 4.52+, WeasyPrint 54.x vs
   55+), and L's optional dependencies matter (fontTools' XXE needs lxml in P).
-- **A live `affected` case is a disclosure question first** (#23).
+- **A live `affected` case (a PoC fired) is a disclosure question first** (#23).
 - **Check the CVE before the search.** ply's advisory is unreviewed (no range or fix in the GHSA)
   and disputed; OSV and the upstream history gave the range.
 
@@ -59,7 +59,8 @@ with a working PoC is dropped.
   unavailable.
 - The v2 loader for `consumer: provided`: phase 2 of #46 (Cathrine has the loader, step 4).
 - Whether real `not_affected` cases count without a firing PoC, given Mohannad's vex-ds rule.
-- Disclosure of the two live `affected` cases (#23), then whether they go through vex-ds.
+- The two torch candidates were discarded on 10-21 under the stars bar (0 stars); nothing was sent. Not yet
+  checked against the activity rule that replaced it.
 
 ## See also
 - [[transitive-crawl]] - the systematic version of this method (agreed 2026-10-20)

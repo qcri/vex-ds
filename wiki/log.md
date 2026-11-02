@@ -531,3 +531,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-02] ingest | code-first crawl rerun with the #65 review fixes | claude
 - Added raw/2026-11-02-codefirst-rerun: virtualenv hits dropped, hashed requirement files read, bot commits not counted; pyjwt 171 -> 167, fsspec 22 -> 19, the others unchanged.
 - suggestions/transitive-crawl: the corrected counts next to the 10-22 and 10-25 ones.
+
+## [2026-11-02] update | #65 reviews: `affected` candidates, the activity rule on every page, crawl follow-ups | claude
+- suggestions/transitive-crawl, real-world-labelling, transitive-discovery, sources/2026-10-15-transitive-pilot-torch, index: scout, titiler-multidim and the torch apps are `affected` candidates (no PoC has fired); the maintained rule is activity without bot commits; callers counts are upper bounds; the 10-22 stars run cannot be re-run by HEAD.
+- handoff/2026-10-12-transitive-discovery: Next steps rewritten to the current state.

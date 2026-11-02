@@ -47,7 +47,9 @@ VCCA.
    downloaded from PyPI and searched for the advisory's vulnerable call (tests apart). A dependency
    edge alone says little: nearly everything requires setuptools without calling `PackageIndex`.
    Checked by hand: pandas calls pyarrow's readers, langchain-core uses Jinja2's sandbox, whispers
-   calls only `safe_load` (as in the PyYAML pilot).
+   calls only `safe_load` (as in the PyYAML pilot). The patterns match broadly (every `yaml.load(`,
+   `Loader=SafeLoader` included; pyarrow's `dataset(`; fsspec's `"reference"`), so the "M calls the
+   bug" counts are upper bounds (#65 review).
 3. **Versions at a commit.** The lockfile's git history gives when the path P -> M -> L first
    resolved L into the affected range, and when an upgrade cut it: the commit to analyse.
 4. **Attacker input reaches it: CodeQL over the whole closure (Jawed, #23, 2026-10-21).** Jawed's test
@@ -86,6 +88,11 @@ VCCA.
 - Nothing run yet; the next test is the harmless run with a marker. Live projects: disclosure rule (#23).
 
 ## Maintained projects only (Mohannad, #23, 2026-10-21)
+**The rule now (Mohannad, #65, 2026-11-02):** activity, not stars. A commit on the default branch within 183 days,
+5+ commits in 12 months, bot commits (dependabot, renovate, github-actions, `[bot]` accounts) not counted, not
+archived, not a fork; stars recorded so the report can say how widely each case is used. What follows is how the
+rule got there.
+
 "Discard anything that isn't maintained; filter through the number of stars." Proposed bar (pending): 50+ stars,
 a commit in the last 12 months, not archived; checked with one API call per repo, before any analysis. Every
 candidate of the first runs fails it (the 7 pyarrow apps have 0-2 stars, RWS and resume-analysis 0). Code search
@@ -93,7 +100,8 @@ mostly returns small projects, so code-first should start from popular apps (rep
 FastAPI, Flask, Streamlit) and search inside them for an input reaching the vulnerable call.
 
 **First run with the bar (2026-10-22, `raw/2026-10-22-codefirst-maintained/`):** pyarrow, 1,580 repos with an
-upload and an Arrow reader, 27 maintained, 0 vulnerable today. A two-year-old CVE is fixed in maintained projects;
+upload and an Arrow reader, 27 maintained, 0 vulnerable today. (Made by the stars version of the code, `be5177d`:
+HEAD cannot re-run it, and `--refilter` refuses its funnel, which has no `deps_checked.rule`.) A two-year-old CVE is fixed in maintained projects;
 those that get pyarrow through pandas were vulnerable at commits before the fix, so for older CVEs stage 3 (the
 version at a commit, resolved as of the commit's date) is where maintained cases come from (asked on #23).
 
@@ -101,8 +109,11 @@ version at a commit, resolved as of the commit's date) is where maintained cases
 commit within 183 days and 5+ commits in a year (stars recorded only). pyjwt: 171 maintained repos with a vulnerable
 pin; fsspec: 22, plus 50 from a search aimed at web routes. Read without running anything: **0 `affected`**,
 7 VCCA-shaped (six fsspec apps that open references they made; os2mo's JWKS URL from its own settings), the rest
-operator-only or not relevant. pyarrow under the same rule gave one, scout (`raw/2026-10-22-harmless-run-scout/`). A client-supplied reference does exist in titiler-multidim (then titiler-xarray) before 2025-01-09: a
-maintained project at a past commit, so stage 3.
+operator-only or not relevant. pyarrow under the same rule gave one, scout (`raw/2026-10-22-harmless-run-scout/`):
+an `affected` candidate (steps 1-5 of [[real-world-labelling]] passed, step 6 open: no PoC has fired in vex-ds); its PoC hits the same `poc_client` blocker as Convolve (#5). A client-supplied reference does exist in
+titiler-multidim (then titiler-xarray) before 2025-01-09: a maintained project at a past commit, so stage 3; also
+an `affected` candidate, step 6 open (0 of 4 generated PoCs admitted, #63). A harmless marker run shows the data
+flow, not that the exploit works.
 
 **Corrected counts (2026-11-02, `raw/2026-11-02-codefirst-rerun/`, #65 review).** The 10-22 and 10-25 counts
 above include hits in committed virtualenvs (`site-packages/`, the library's own code), miss pins in hashed

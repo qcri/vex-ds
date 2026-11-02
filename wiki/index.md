@@ -6,7 +6,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
-- [2026-10-15-transitive-pilot-torch](sources/2026-10-15-transitive-pilot-torch.md) - third #23 pilot: two affected apps through transformers 4.38-4.51 -> torch < 2.6 (live, disclosure pending), LocalAI as IMAE (transformers 4.52 guard)
+- [2026-10-15-transitive-pilot-torch](sources/2026-10-15-transitive-pilot-torch.md) - third #23 pilot: two affected candidates (code reading, no PoC) through transformers 4.38-4.51 -> torch < 2.6 (live, disclosure pending), LocalAI as IMAE (transformers 4.52 guard)
 - [2026-10-15-transitive-pilot-weasyprint](sources/2026-10-15-transitive-pilot-weasyprint.md) - fourth #23 pilot: fontTools XXE through WeasyPrint; 54.x reachable, 55+ drops the SVG table; SAP sample and Foodstah not_affected; the XXE needs lxml
 - [2026-10-21-real-app-pyarrow-poc-audit](sources/2026-10-21-real-app-pyarrow-poc-audit.md) - a real app (Convolve) through the pipeline with a generated PoC: pyarrow reached, not admitted; a file-format CVE cannot pass the poc_client audit (F07 allow-list asked on #5)
 - [2026-10-15-transitive-pilot-pyyaml](sources/2026-10-15-transitive-pilot-pyyaml.md) - second #23 pilot: no affected case; whispers 1.3.3-1.4.3 pins PyYAML 5.3.1 and only calls safe_load (a VCNIEP M), no P found in its 2020-21 window

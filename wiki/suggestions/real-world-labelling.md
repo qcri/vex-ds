@@ -13,8 +13,10 @@ judging. Proposed by Cathrine and Claude, 2026-10-21, for the transitive crawl
 ([[transitive-crawl]], stage 5) and Jawed's layered CodeQL (stage 4); not yet agreed with the team.
 
 ## Before the procedure
-Only maintained projects are labelled (Mohannad, #23, 2026-10-21: judged by stars; proposed 50+, a commit in the
-last 12 months, not archived). An unmaintained project is discarded, whatever its label would be.
+Only maintained projects are labelled. The rule (Mohannad, #65, 2026-11-02; it replaced the stars bar proposed on
+#23 on 10-21): a commit on the default branch within 183 days, 5+ commits in 12 months not made by bots, not
+archived, not a fork; stars are recorded, not required. An unmaintained project is discarded, whatever its label
+would be. Until step 6 passes, a case that passed steps 1-5 is an **`affected` candidate**, not `affected`.
 
 ## The procedure
 Ask in order; the first "no" gives the label.

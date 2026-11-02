@@ -1,5 +1,5 @@
 ---
-title: Transitive pilot on torch (CVE-2025-32434) through transformers - two affected cases, one IMAE
+title: Transitive pilot on torch (CVE-2025-32434) through transformers - two affected candidates (no PoC), one IMAE
 type: source
 status: draft
 sources: [../raw/2026-10-15-transitive-torch-weasyprint/README.md, ../raw/2026-10-18-transitive-runtime-checks/README.md, ../raw/2026-10-15-transitive-torch-weasyprint/torch/screen_request_attr.json, ../raw/2026-10-15-transitive-torch-weasyprint/torch/screen_routes_ui.json, ../../handoff/2026-10-12-transitive-discovery.md]
