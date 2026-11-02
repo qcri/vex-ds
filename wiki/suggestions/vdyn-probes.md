@@ -3,7 +3,7 @@ title: V_dyn probes - a per-CWE probe catalogue instead of one marker file
 type: suggestion
 status: draft
 sources: [../concepts/vdyn-flow.md, ../sources/2026-09-29-mobilecybench-probes.md, ../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/, ../../src/vexds/resources/probes.yaml, ../../src/vexds/spec/models.py, ../../src/vexds/resources/xi_cwe.yaml]
-updated: 2026-09-30
+updated: 2026-10-27
 updated_by: claude
 ---
 
@@ -11,6 +11,8 @@ updated_by: claude
 > not. Read the "Review (2026-09-30)" section at the end for what was built, what was
 > deliberately left out, and the answers to every question below. Behaviour as built:
 > [[vdyn-flow]] §6. The proposal text is kept unedited as the record of what was proposed.
+> **2026-10-27:** the CIAA families proposed here and the role names are replaced; see
+> [[2026-10-27-probe-taxonomy]] (#77).
 
 **Idea.** Replace V_dyn's single hard-coded observable (does `side_effect_path` exist) with a
 **catalogue of named probes** in a data file. Each probe checks one security property, has a

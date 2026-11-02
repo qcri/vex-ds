@@ -20,6 +20,10 @@ cve:
     reach_via:
     - token_verifier.verify_token
     transitive: true
+    # The functions the CVE's fix changes (VCNP's dummies), as on the direct twin
+    # (decision 2026-10-25-vcnp-vulnerable-functions): same library version.
+    vulnerable_functions:
+    - jwt/jwks_client.py: PyJWKClient.__init__
 synth:
   sink_recipe: |
     from jwt import PyJWKClient

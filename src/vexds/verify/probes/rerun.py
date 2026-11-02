@@ -36,6 +36,13 @@ class NoEffectProbe(Probe):
             **({} if measured else {"reason": "the app did not run"}))
 
 
+def server_errors(statuses: list[int]) -> list[int]:
+    """The 5xx answers among `statuses`, without 501: http.server sends 501 by
+    itself for a method the handler has no `do_<METHOD>` for, e.g. a PoC's GET
+    health check against a POST-only app, which is not the app failing."""
+    return [s for s in statuses if 500 <= s <= 599 and s != 501]
+
+
 class RequestHandledProbe(Probe):
     """`benign_handled`: the app handled the harmless input without an unhandled error.
 
@@ -43,8 +50,15 @@ class RequestHandledProbe(Probe):
     that reached `socketserver.BaseServer.handle_error` (how http.server reports a
     handler that raised) or escaped the app's module. A CLI app must also exit 0.
 
-    It does not see an error the app catches and answers itself (#49): for the
-    feature-off mutations `feature_off_handled` decides instead (decision
+    An http app must also answer without a server error (#49 point 1): the runner
+    records, in `response_statuses`, every status sent through
+    `BaseHTTPRequestHandler.send_response`, which sees an error the app catches
+    and answers itself with a 500. A 5xx fails the parent and a mutant alike; a
+    parent that sent one is rejected, so every admitted parent sent none, and
+    comparing a mutant with its parent would add nothing. A server that does not
+    go through `send_response` (uvicorn) records no status and is judged on its
+    errors only. For the feature-off mutations, which answer a 500 on purpose,
+    `feature_off_handled` decides instead (decision
     2026-10-21-feature-off-expected-error).
     """
 
@@ -55,10 +69,15 @@ class RequestHandledProbe(Probe):
             return self.result(False, measured=False, reason="the runner left no trace")
         errors = list(ctx.trace.get("unhandled_errors") or [])
         if ctx.is_http:
+            statuses = list(ctx.trace.get("response_statuses") or [])
             if not ctx.poc_connections:
-                return self.result(False, measured=False, errors=errors,
+                return self.result(False, measured=False, errors=errors, statuses=statuses,
                                    reason="the input never reached the app")
-            return self.result(not errors, errors=errors, transport="http")
+            failed = server_errors(statuses)
+            return self.result(not errors and not failed, errors=errors, statuses=statuses,
+                               transport="http",
+                               **({"reason": f"the app answered with a server error ({failed[0]})"}
+                                  if failed else {}))
         if not ctx.app_started:
             return self.result(False, measured=False, errors=errors,
                                reason="the app did not start")

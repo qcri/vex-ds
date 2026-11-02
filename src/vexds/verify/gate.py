@@ -209,6 +209,8 @@ def breakdown_from_container(
             # reports it, so it has to survive the hop.
             library_file_reached=bool(v.get("library_file_reached")),
             probes=[ProbeResult.from_dict(p) for p in (v.get("probes") or [])],
+            # SYNTH's retry feedback reads it (#80); a harness from before it has none.
+            app_output=dict(v.get("app_output") or {}),
         ),
         v_stat_required=v_stat_required,
     )
@@ -318,11 +320,12 @@ def verify(
                   and justification == VexJustification.vulnerable_code_not_present)
     if vcnp_check:
         # The app is the parent's and still calls fq_call, so the app-side absence
-        # check does not apply; the library check (which also counts the app's
-        # calls) is V_spec.
+        # check does not apply; the library check (which also counts the calls to
+        # fq_call) is V_spec. The calls are in `spec_source`: app.py for a direct
+        # seed, the wrapper M for a transitive one (app.py calls M, not fq_call).
         from vexds.verify.vcnp import check_installed
         site = _sandbox_site_packages(sandbox)
-        lib_ok, lib_detail = (check_installed(vcnp, source, site) if site is not None
+        lib_ok, lib_detail = (check_installed(vcnp, spec_source, site) if site is not None
                               else (False, "library: no site-packages in this sandbox"))
         spec_res = VSpecResult(ok=lib_ok, location_calls_found=spec_res.location_calls_found,
                                detail=lib_detail)

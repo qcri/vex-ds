@@ -14,7 +14,18 @@ CVE: CVE-2025-58757   CWE: CWE-502
 Vulnerable library (installed and pinned; do NOT install it):
   monai==1.4.0
 Sink -- the real library call that must execute:
-  utils.algo_from_pickle   (in module `monai.auto3dseg.utils`)
+  utils.pickle_operations   (in module `monai.data.utils`)
+HOW TO CALL THE SINK (written by a model from the installed library and checked by running it; INPUT is the attacker input):
+  from monai.data import utils
+
+  # INPUT is the request's raw bytes (a pickle). pickle_operations unpickles the
+  # bytes value of every key ending in `key` when is_encode=False; a path or a
+  # str is returned untouched (nothing is unpickled).
+  result = utils.pickle_operations(
+      {"sample_transforms": INPUT},
+      key="_transforms",
+      is_encode=False,
+  )
 Safe forms to avoid:
   functions: json.load
 
@@ -25,7 +36,7 @@ TOPOLOGY -- P -> M -> L (the vulnerable call is reached transitively):
     first-party wrapper. It MUST NOT import `monai`.
   - a wrapper package M you write, importable as `algo_loader`, is the ONLY
     module that imports `monai`. It defines `algo_loader.load_algo`, which app.py
-    calls with the raw input and which forwards it into utils.algo_from_pickle
+    calls with the raw input and which forwards it into utils.pickle_operations
     with no sanitization.
   - L is the pinned library; its own code must perform the dangerous
     operation.

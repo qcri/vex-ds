@@ -39,7 +39,7 @@ def test_replay_runs_with_the_verify_isolation(monkeypatch, tmp_path, engine, me
     assert docker_run[5:-1] == dockersandbox.isolation_args(memory=memory, tmpfs_size=tmpfs,
                                                              user=dockersandbox.REPLAY_USER)
     assert "--read-only" not in docker_run          # replay writes its coverage into the image's /app
-    assert "USER=vexds" in docker_run               # 65534 has no account in the image
+    assert "USER=vexds" in docker_run               # the same user name as verify
     assert docker_run[docker_run.index("--network") + 1] == "none"
 
 
@@ -58,7 +58,14 @@ def test_the_verify_container_is_hardened(monkeypatch, tmp_path):
     cmd = seen["cmd"]
     assert cmd[cmd.index("--user") + 1] == dockersandbox.host_user() and not cmd[cmd.index("--user") + 1].startswith("0:")
     assert cmd[cmd.index("--cap-drop") + 1] == "ALL" and "no-new-privileges" in cmd and "--read-only" in cmd
-    assert "USER=vexds" not in cmd                  # the host user has an account
+    assert "USER=vexds" in cmd                      # the host uid has no account in the image
+
+
+def test_every_container_gets_a_user_name_whatever_its_uid():
+    """#85: getpass needs USER or LOGNAME when the uid has no account in the image."""
+    for user in ("1234:1234", dockersandbox.REPLAY_USER, "0:0"):
+        args = dockersandbox.isolation_args(user=user)
+        assert "USER=vexds" in args and "LOGNAME=vexds" in args
 
 
 def test_a_root_vexds_is_warned_that_its_verify_container_is_root(monkeypatch):

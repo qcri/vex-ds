@@ -412,3 +412,83 @@ def test_the_seeds_extra_reqs_reach_the_probe_image_and_the_cache_key(monkeypatc
     R._image("pkg:pypi/terminal-controller", "0.1.7")
     pinned = R._cache_file("pkg:pypi/terminal-controller", "0.1.7", "resolve", "s", ())
     assert built == [["mcp<2"]] and pinned != plain
+
+
+PYJWT_STEP4 = 'import jwt\n\n# INPUT is the URI passed directly to urllib.request.urlopen inside fetch_data\nclient = jwt.PyJWKClient(\n    uri=INPUT,   # attacker-controlled URI, used dangerously in fetch_data\n    cache_jwk_set=False,  # disable cache so fetch_data is always called\n    timeout=5,\n)\ntry:\n    client.fetch_data()\nexcept Exception:\n    pass'
+SNORKEL_STEP4 = 'import pickle\nimport os\nfrom snorkel.labeling.model import LabelModel\n\n# Create a label model instance\nlabel_model = LabelModel(cardinality=2)\n\n# Save a harmless dict to the file at INPUT path so load can read it\nsave_path = INPUT\nmodel_data = {"cardinality": 2, "lr": 0.01, "description": "harmless model data"}\nwith open(save_path, "wb") as f:\n    pickle.dump(model_data, f)\n\n# Load the model from the user-supplied file path (INPUT is the dangerous source argument)\nlabel_model.load(INPUT)'
+
+PYDANTIC_AI_MOCKED = "import asyncio\nfrom unittest.mock import AsyncMock, MagicMock, patch\nfrom pydantic_ai import models\nfrom pydantic_ai.messages import ImageUrl\n\n# Build a FileUrl subclass instance with the attacker-controlled URL\nitem = ImageUrl(url=INPUT)\n\n# Mock the HTTP client to avoid real network calls\nmock_response = MagicMock()\nmock_response.headers = {'content-type': 'image/png'}\nmock_response.content = INPUT.encode('utf-8')  # response body contains the URL text\nmock_response.raise_for_status = MagicMock()\n\nmock_client = AsyncMock()\nmock_client.get = AsyncMock(return_value=mock_response)\n\nwith patch('pydantic_ai.models.cached_async_http_client', return_value=mock_client):\n    result = asyncio.run(models.download_item(item, data_format='bytes', type_format='mime'))"
+
+
+@pytest.mark.parametrize("recipe, why", [
+    # #54 step 4: the live recipes that passed the check but hid their error or made their input
+    (PYJWT_STEP4, "catches exceptions"),
+    (SNORKEL_STEP4, "writes a file at a path made from INPUT"),
+    ("from pathlib import Path\nimport lib\nPath(INPUT).write_bytes(b'x')\nlib.load(INPUT)", "writes a file"),
+    ("import lib\np = INPUT\nwith open(p, mode='a') as f:\n    f.write('x')\nlib.load(INPUT)", "writes a file"),
+    # #76 review: the next spellings of each
+    ("import contextlib, lib\nwith contextlib.suppress(Exception):\n    lib.load(INPUT)", "suppresses exceptions"),
+    ("from contextlib import suppress as quiet\nimport lib\nwith quiet(Exception):\n    lib.load(INPUT)",
+     "suppresses exceptions"),
+    ("import lib\nwith open(file=INPUT, mode='wb') as f:\n    f.write(b'x')\nlib.load(INPUT)", "writes a file"),
+    ("import io, lib\nio.open(INPUT, 'wb').write(b'x')\nlib.load(INPUT)", "writes a file"),
+    ("import codecs, lib\ncodecs.open(INPUT, 'w').write('x')\nlib.load(INPUT)", "writes a file"),
+    ("import lib\nif (p := INPUT):\n    open(p, 'w').write('x')\nlib.load(INPUT)", "writes a file"),
+    ("import lib\nfor p in [INPUT]:\n    open(p, 'w').write('x')\nlib.load(INPUT)", "writes a file"),
+    # 2026-10-29: a faked client keeps the flaw from happening
+    (PYDANTIC_AI_MOCKED, "uses a mock library"),
+    ("import lib\nfrom unittest import mock\nwith mock.patch('lib.fetch'):\n    lib.load(INPUT)", "uses a mock library"),
+    ("import lib, unittest.mock\nwith unittest.mock.patch('lib.fetch'):\n    lib.load(INPUT)", "uses a mock library"),
+    ("import lib, unittest\nlib.fetch = unittest.mock.MagicMock()\nlib.load(INPUT)", "uses a mock library"),
+    ("import lib\nfrom mock import MagicMock\nlib.fetch = MagicMock()\nlib.load(INPUT)", "uses a mock library"),
+    ("import lib, unittest as ut\nwith ut.mock.patch('lib.fetch'):\n    lib.load(INPUT)", "uses a mock library"),
+    # #86 review: the same faking without a mock library
+    ("from pydantic_ai import models\nmodels.cached_async_http_client = lambda **k: None\nmodels.download_item(INPUT)",
+     "replaces part of an imported module"),
+    ("import lib\nsetattr(lib, 'fetch', lambda u: b'')\nlib.load(INPUT)", "replaces part of an imported module"),
+    ("import lib, sys\nsys.modules['httpx'] = object()\nlib.load(INPUT)", "replaces part of an imported module"),
+    ("import lib, sys\nsys.modules.update(httpx=None)\nlib.load(INPUT)", "replaces part of an imported module"),
+    ("import lib\nlib.config['client'] = None\nlib.load(INPUT)", "replaces part of an imported module"),
+    ("import lib\ndel lib.fetch\nlib.load(INPUT)", "replaces part of an imported module"),
+])
+def test_a_recipe_that_hides_an_error_or_makes_its_input_is_refused(recipe, why):
+    assert why in RC.problem({"recipe": recipe, **TWO})
+
+
+@pytest.mark.parametrize("recipe", [
+    "import lib\nwith open(INPUT, 'rb') as f:\n    lib.load(f)",          # reading the attacker's file is the point
+    "import lib\nout = '/tmp/result.json'\nwith open(out, 'w') as f:\n    f.write(lib.load(INPUT))",
+    # #76 review: a member name is not a mode, and try/finally hides nothing
+    "import zipfile, lib\nwith zipfile.ZipFile(INPUT).open('data.pkl') as f:\n    lib.load(f.read())",
+    "import lib\ntry:\n    lib.load(INPUT)\nfinally:\n    pass",
+    # #86 review: an object the recipe built itself may be configured; names that only look like mock
+    "import lib\nc = lib.Client()\nc.timeout = 5\nc.load(INPUT)",
+    "import lib\nmock = 1\nlib.load(INPUT, 'mock')",
+    "from lib import mock\nmock.load(INPUT)",
+])
+def test_reading_the_input_or_writing_elsewhere_is_allowed(recipe):
+    assert RC.problem({"recipe": recipe, **TWO}) is None
+
+
+@pytest.mark.parametrize("rec", [
+    # spellings the static pass does not read: the audit hook sees them when the recipe runs (#76 review)
+    "import demolib, shutil\nopen('/tmp/vexds_src', 'w').write('x')\nshutil.copy('/tmp/vexds_src', INPUT)\n"
+    "demolib.load(INPUT)",
+    "import demolib, os\nfd = os.open(INPUT, os.O_WRONLY | os.O_CREAT)\nos.close(fd)\ndemolib.load(INPUT)",
+    "import demolib\nm = 'w'\nopen(INPUT, m).close()\ndemolib.load(INPUT)",
+])
+def test_writing_the_input_file_is_seen_when_the_recipe_runs(fakelib, tmp_path, rec):
+    path = repr(str(tmp_path / "in.pkl"))
+    a = _check(fakelib, "load", rec, path)
+    assert a["input_written"] and "made the attacker's file itself" in RC._one(a, path)
+    a = _check(fakelib, "load", "import demolib\nopen('/tmp/vexds_other', 'w').close()\ndemolib.load(INPUT)", path)
+    assert a["input_written"] is None and RC._one(a, path) is None
+
+
+def test_an_error_in_a_thread_is_an_error(fakelib):
+    rec = ("import demolib, threading\nt = threading.Thread(target=demolib.strict, args=(INPUT,))\n"
+           "t.start()\nt.join()")
+    a = _check(fakelib, "strict", rec, '{"key": 1}')
+    assert a["sink_reached"] and "ValueError: rejected later" in a["error"]
+    assert "raised an error" in RC._one(a, '{"key": 1}')
+

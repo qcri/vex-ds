@@ -163,6 +163,18 @@ def test_v2_draft_is_valid_but_not_buildable(offline):
     assert validate_main([str(offline / "v2"), "--buildable"]) == 1
 
 
+def test_validate_reads_both_kinds_of_seed_in_one_folder(tmp_path, capsys):
+    """A folder with v2 seeds and legacy files (paper10-direct after #81): both are read (#81 review)."""
+    import shutil
+    from vexds.paths import REPO_ROOT
+    shutil.copytree(REPO_ROOT / "tests/fixtures/seeds_v2/ply-cve-2025-56005", tmp_path / "ply-cve-2025-56005")
+    shutil.copy(REPO_ROOT / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml", tmp_path)
+    (tmp_path / "broken.yaml").write_text("seed_id: x\n")
+    assert validate_main([str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "v2      " in out and "VALID      legacy" in out and "broken.yaml" in out and "3 seed(s), 1 failing" in out
+
+
 def _v2_with(offline, edit_seed=None, edit_mutation=None):
     h = harvest(CVE, use_cache=False)
     seed_dir, _ = emit_v2.write(h, offline / "v2")
@@ -331,6 +343,65 @@ def test_a_git_range_from_another_repo_does_not_set_the_version(monkeypatch):
     assert only_git.last_affected == "5.3.1" and "below fixed 5.4" in only_git.version_source
 
 
+def test_a_pre_release_is_not_the_version_to_build_against(monkeypatch):
+    """CVE-2017-18342 (2026-10-28): OSV's newest listed affected PyYAML is 5.1b1, a beta that already
+    defaults yaml.load to FullLoader, so no PoC could fire; 3.13, the last stable release, does."""
+    from vexds.harvest import sources as S
+    m = S.MultiAdvisory(vuln_id="CVE-2017-18342")
+    S._parse_osv(m, {"id": "CVE-2017-18342", "affected": [{
+        "package": {"ecosystem": "PyPI", "name": "pyyaml"},
+        "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "5.1"}]}],
+        "versions": ["3.12", "3.13", "4.2b1", "4.2b4", "5.1b1"]}]})
+    assert m.last_affected == "3.13" and "(a pre-release)" not in m.version_source
+    # an explicit last_affected that is a pre-release: the stable release at or below it
+    m = S.MultiAdvisory(vuln_id="CVE-0000-0002", pypi_name="pyyaml", last_affected="5.1b1", fixed="5.1",
+                        version_source="osv: last affected version")
+    monkeypatch.setattr(S, "_pypi_json", lambda name: {"releases": {v: [] for v in ("3.12", "3.13", "4.2b4", "5.1b1", "5.1")}})
+    S._resolve_pin(m)
+    assert m.last_affected == "3.13" and "5.1b1, a pre-release; the highest stable release at or below it" \
+        in m.version_source
+    # below the fix, from PyPI: stable first
+    m = S.MultiAdvisory(vuln_id="CVE-0000-0003", pypi_name="pyyaml", fixed="5.1")
+    S._resolve_pin(m)
+    assert m.last_affected == "3.13" and "highest stable release below fixed 5.1" in m.version_source
+
+
+def test_only_pre_releases_affected_keeps_one():
+    from vexds.harvest import sources as S
+    m = S.MultiAdvisory(vuln_id="CVE-0000-0004")
+    S._parse_osv(m, {"id": "CVE-0000-0004", "affected": [{
+        "package": {"ecosystem": "PyPI", "name": "newlib"}, "versions": ["1.0a1", "1.0b2"]}]})
+    assert m.last_affected == "1.0b2" and "(a pre-release)" in m.version_source
+
+
+@pytest.mark.parametrize("releases, kw, pin", [
+    # #84 review 2: never a release from before the flaw; no stable one left keeps the pre-release
+    (["2.0", "2.0.1b1", "2.0.1"], dict(introduced="2.0.1b1", fixed="2.0.1"), "2.0.1b1"),
+    (["2.9", "3.0b1", "3.0b4", "3.0.1"], dict(last_affected="3.0b4", introduced="3.0b1", fixed="3.0.1"), "3.0b4"),
+    # #84 review 3: a release string PEP 440 cannot read does not crash the harvest
+    (["1.0", "1.0.x", "1.1b1"], dict(last_affected="1.1b1", fixed="1.1"), "1.0"),
+    # #84 review 4: the fix boundary in PEP 440 order too
+    (["2.0", "2.1post1", "2.0.1"], dict(fixed="2.0.1"), "2.0"),
+    (["4.9", "5.0.1", "5.1b1"], dict(fixed="5.1b1"), "5.0.1"),
+    (["1.9", "1.10rc1"], dict(fixed="1.10rc1"), "1.9"),
+    (["1.9", "2.0b3", "2.0"], dict(last_affected="2.0b3", fixed="2.0"), "1.9"),
+])
+def test_the_pin_respects_introduced_and_pep_440(monkeypatch, releases, kw, pin):
+    from vexds.harvest import sources as S
+    monkeypatch.setattr(S, "_pypi_json", lambda name: {"releases": {v: [] for v in releases}})
+    m = S.MultiAdvisory(vuln_id="CVE-0000-0005", pypi_name="lib",
+                        version_source="osv: last affected version" if "last_affected" in kw else None, **kw)
+    S._resolve_pin(m)
+    assert m.last_affected == pin, m.version_source
+
+
+def test_the_cache_key_changed_with_the_pin_rule():
+    """#84 review 1: a cached record is returned before the pin is resolved again, so the cache
+    version moves with the rule; otherwise CVE-2017-18342 stays on 5.1b1 until --no-cache."""
+    from vexds.harvest import sources as S
+    assert S.CACHE_VERSION >= 5 and S._cache_file("CVE-2017-18342").name.endswith(f".v{S.CACHE_VERSION}.json")
+
+
 # ------------------------------------------------------------------ review of PR #27 (Jawed)
 
 def test_related_osv_ids_are_not_followed_as_aliases():
@@ -479,11 +550,16 @@ def test_v2_sink_recipe_is_optional_but_only_kept_verified():
     assert SynthFile(**base).unverified == []                          # builds without a recipe
     with pytest.raises(ValidationError, match="running it confirmed it"):
         SynthFile(**base, sink_recipe="yaml.load(INPUT)")
-    with pytest.raises(ValidationError, match="by: llm, verified: true"):    # decision 20: model-written only
+    with pytest.raises(ValidationError, match="by: llm or human, verified: true"):
         SynthFile(**base, sink_recipe="yaml.load(INPUT)",
-                  provenance={"sink_recipe": {"by": "human", "verified": True}})
-    SynthFile(**base, sink_recipe="yaml.load(INPUT)",
-              provenance={"sink_recipe": {"by": "llm", "verified": True}})
+                  provenance={"sink_recipe": {"by": "human", "verified": False}})
+    with pytest.raises(ValidationError, match="by: llm or human, verified: true"):
+        SynthFile(**base, sink_recipe="yaml.load(INPUT)",
+                  provenance={"sink_recipe": {"by": "auto", "verified": True}})
+    # Written by a model or by a person, as SYNTH reads it (prompt.verified_recipe).
+    for by in ("llm", "human"):
+        SynthFile(**base, sink_recipe="yaml.load(INPUT)",
+                  provenance={"sink_recipe": {"by": by, "verified": True}})
 
 
 def test_v2_refuses_a_seed_that_still_has_poc_yaml(offline):

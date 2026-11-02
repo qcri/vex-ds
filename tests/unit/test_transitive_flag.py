@@ -17,16 +17,18 @@ from pydantic import ValidationError
 
 from vexds.build.prompt import TARGET_APP, build_messages
 from vexds.build.synth import parse_app_response
-from vexds.spec.models import Seed, is_transitive
+from vexds.spec.models import Seed, is_transitive, load_seed, seed_paths
 
 REPO = Path(__file__).resolve().parents[2]
-SEED_FILES = sorted(list((REPO / "datasets").glob("paper10*/spec/seeds/*.yaml"))
-                    + list((REPO / "tests" / "fixtures" / "seeds").glob("*.yaml")))
-DIRECT = REPO / "datasets/paper10-direct/spec/seeds/pyyaml_cve_2020_14343.yaml"
+SEED_FILES = sorted(p for d in [*(REPO / "datasets").glob("paper10*/spec/seeds"),
+                                REPO / "tests" / "fixtures" / "seeds"] for p in seed_paths(d))
+DIRECT = REPO / "datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343"
 TRANSITIVE = REPO / "datasets/paper10/spec/seeds/banks_cve_2026_44209_transitive.yaml"
 
 
 def _doc(path: Path) -> dict:
+    if path.is_dir():                                    # a schema v2 seed
+        return load_seed(path).model_dump(mode="json")
     return yaml.safe_load(path.read_text())
 
 

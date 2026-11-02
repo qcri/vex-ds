@@ -424,6 +424,60 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-26] code | v2 loader follow-ups after #57: v2 directories in vexds build, optional port, V_stat's recorded rule | claude
 - decisions/2026-10-18-v2-migration: three #58 follow-ups done; system_deps (after #67) and declared skip reasons (a decision first) still open.
 
+## [2026-10-26] ingest | sink recipes for the other paper seeds (#54 step 4): 5 of 6 verified, 2 clearly right | claude
+- Added raw/2026-10-26-recipe-step4: pyyaml and banks right; ai-prompter's input in the wrong parameter, pyjwt catching its own error, snorkel writing the attacker's file itself; giskard-agents not run (the resolver misses its sink, #54). The three check gaps are on #54.
+
+## [2026-10-26] fix | sink recipe: refuse try/except and writing INPUT's file before the run (#54 step 4) | claude
+- decisions/2026-09-29-seed-harvester: the two refusals, prompt v7, and the open gap (the attacker's parameter, proposed on #54).
+
+## [2026-10-27] decision | probe taxonomy: roles say which verdict they decide, families say what the probe looks at (#77) | claude
+- decisions/2026-10-27-probe-taxonomy (new): roles `required` / `attribution` / `liveness` / `supporting` -> `decides_both` / `decides_affected` / `decides_not_affected` / `recorded` (old names read as new, unknown refused); six families (witness, control, liveness, attribution, justification, diagnostic) replace the CIAA ones; probe names unchanged. concepts/vdyn-flow §4 and §6 updated.
+
+## [2026-10-27] code | v2 step 5: eight paper10-direct seeds in schema v2 (#46) | claude
+- decisions/2026-10-18-v2-migration: step 5 row and a "Step 5" section (converted, prompts byte-identical, recipes by a person kept, CWEs kept with the advisories' beside them, pyjwt's CVE now public, ai-prompter's CVE has no record). ply's drop and the direct fixtures follow in their own PRs.
+
+## [2026-10-27] decision | ai-prompter dropped from the paper set (Jawed, #46) | claude
+- decisions/2026-10-18-v2-migration: its id is Aikido's AIKIDO-2026-10478, with no CVE, GHSA or named fix; it cannot pass the cutoff (#9) or fixed-version (#34) check. Removed with ply.
+
+## [2026-10-28] fix | v2 step 5 after Jawed's #81 review | claude
+- decisions/2026-10-18-v2-migration: pyjwt's CVE is the URI-scheme flaw, which the http canary does not exercise (#53); until step 6 no RQ1 numbers from a v2 build; VCNP ids are not kept. decisions/2026-10-25-vcnp-vulnerable-functions: source link to the v2 pyyaml seed.
+
+## [2026-10-28] code | benign_handled fails an http app that answers the harmless input with a 5xx (#49 point 1) | claude
+- concepts/vdyn-flow: the runner records `response_statuses` (wraps `send_response`); a 5xx other than 501 fails `benign_handled`, the same rule for parent and mutant; feature-off mutants unchanged.
+
+## [2026-10-28] decision | SYNTH retries tell the next attempt why the last one was rejected (#80, #49 point 4) | claude
+- decisions/2026-10-28-synth-retry-feedback (new, draft): `build/feedback.py` turns a rejected verdict into a fixed sentence for the blamed target, plus the app's own output (`VDynResult.app_output`, carried across the container hop); a PoC without `--benign` is rejected before verify; PROMPT_VERSIONS app 3 / poc 5.
+
+## [2026-10-29] fix | sandbox: USER/LOGNAME for every container (#85) | claude
+- No page change: the verify container runs as the host uid (#50), and the `python:<ver>-slim` image has no account for an ordinary host uid (1000 on a laptop, an LDAP uid on the cluster), so `getpass.getuser()` raised in it (GitPython CVE-2022-24439, all 5 attempts on 10-29). Verify and replay now report the same user name. The docstring of `sandbox/docker.py` says why.
+
+## [2026-10-28] fix | sink recipe: #76 review (suppress, thread errors, a run-time check for writes at INPUT's path, real mode strings) | claude
+- decisions/2026-09-29-seed-harvester: the refusals as the first pass, the audit hook during the run, try/finally allowed, the wrong-parameter gap with banks as its example, prompt v7. sources/2026-10-26-recipe-step4 added (it was missing); raw README: giskard's sink is right (the resolver missed it), ai-prompter dropped after the run.
+
+## [2026-10-28] ingest | pyjwt and snorkel rerun on the current recipe check (#76 review point 4) | claude
+- sources/2026-10-26-recipe-step4: the two reruns after the review's fixes (b720d9f, logged late, 2026-11-01).
+
+## [2026-11-01] fix | #76 second review: wording | claude
+- sources/2026-10-26-recipe-step4: the audit hook flags an open for writing at INPUT's path, not any write; a moved or linked file is a follow-up.
+
+## [2026-10-29] fix | sink recipe: a recipe that uses unittest.mock is refused | claude
+- decisions/2026-09-29-seed-harvester: the mock refusal (pydantic-ai CVE-2026-25580 patched its http client), and Pillow and py7zr as two more cases of INPUT in the wrong parameter.
+
+## [2026-11-01] fix | sink recipe: refuse faking an imported module, not only mock imports (#86 review) | claude
+- decisions/2026-09-29-seed-harvester: assignment, setattr/delattr and sys.modules writes refused; prompt v8; owlmixin CVE-2017-16618 as the case that got admitted with an app-made flaw (withdrawn).
+
+## [2026-10-29] code | VCNP builds on transitive seeds (the library is rewritten, M's call is counted) | claude
+- concepts/mutation-vcnp: new section "Transitive seeds"; the transitive seeds take the direct twin's `vulnerable_functions`, the jinja2 ones drop VCNP; the transitive fixtures' PoCs handle `--benign`.
+
+## [2026-10-29] fix | harvester: a pre-release is not the version to build against | claude
+- decisions/2026-09-29-seed-harvester: the highest stable affected release (PEP 440 order), from the 10-28 end-to-end run (CVE-2017-18342: 5.1b1 -> 3.13); re-harvest of the paper CVEs unchanged.
+
+## [2026-11-01] fix | harvester pin: respects `introduced`, PEP 440 fix boundary, cache v5 (#84 review) | claude
+- decisions/2026-09-29-seed-harvester: the review's four points; re-harvest of 12 CVEs, only CVE-2017-18342 moves.
+
+## [2026-11-01] test | the live harvester reference is snorkel CVE-2026-31223, not ply (#84 follow-up) | claude
+- tests/unit/test_seed_v2_example: ply's advisory data no longer names a package; snorkel matches every MUST_MATCH field. The ply example seed and its offline tests stay.
+
 ## [2026-10-14] ingest | transitive pilot on ply: runtime trace and advisory check (#23) | claude
 - Added sources/2026-10-14-transitive-pilot-ply (from raw/2026-10-12-transitive-pilot-ply and raw/2026-10-14-transitive-pilot-ply-reach): peddie-hacks-2024 reaches ply's `pickle.load` through abjad, once per process, on a file in `~/.abjad`; label VCCA. CVE-2025-56005: GHSA unreviewed, range 3.2-3.11 from OSV/upstream/Red Hat, no fixed version, disputed.
 - Added suggestions/transitive-discovery: the seven-step method with the pilot's numbers and lessons.

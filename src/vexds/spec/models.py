@@ -244,8 +244,8 @@ class SynthSpec(BaseModel):
     poc: PocSpec
     # The exact real call form of the sink (constructor keywords, sync vs async,
     # file-mediated input). Read by the APP prompt only when `sink_recipe_provenance`
-    # says a model wrote it and running it verified it (decision 20); the hand-written
-    # recipes the paper10 seeds carry have no provenance and are not read. Without a
+    # says a model or a person wrote it and running it verified it (decision 20,
+    # `build/prompt.verified_recipe`); a recipe with no provenance is not read. Without a
     # usable recipe, transitive admission drops (1/3 in the 2026-10-04 live run; see
     # wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md).
     sink_recipe: str | None = None
@@ -610,6 +610,13 @@ def load_stored_seed(data: str | bytes | dict) -> Seed:
     if isinstance(data, (str, bytes)):
         return Seed.model_validate_json(data, context=ctx)
     return Seed.model_validate(data, context=ctx)
+
+
+def seed_paths(seeds_dir: str | Path) -> list[Path]:
+    """Every seed in `seeds_dir`, in the form `load_seed` takes: a legacy `.yaml`
+    file, or a schema v2 seed directory (its `seed.yaml` inside)."""
+    d = Path(seeds_dir)
+    return sorted([*d.glob("*.yaml"), *(p.parent for p in d.glob("*/seed.yaml"))])
 
 
 def load_seed(path: str | Path) -> Seed:

@@ -15,6 +15,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [2026-10-01-safe-alternatives-run](sources/2026-10-01-safe-alternatives-run.md) - safe alternatives from each seed's own fix (RESCUE experiment, then `--safe-alt`): most real fixes have no drop-in function
 
 - [2026-10-26-cisa-vex-status-justifications](sources/2026-10-26-cisa-vex-status-justifications.md) - CISA's VEX Status Justifications (June 2022): the primary definitions of the five NOT AFFECTED justifications, quoted on the 10-11 decision page (#8)
+- [2026-10-26-recipe-step4](sources/2026-10-26-recipe-step4.md) - recipes for the other paper seeds (#54 step 4): 5 of 6 verified but only pyyaml and banks right (wrong argument, a hidden error, a self-made input file); the refusals and `taint_param` that followed
 - [2026-10-25-recipe-generation](sources/2026-10-25-recipe-generation.md) - the sink-recipe generator on Jawed's three hand-written seeds: all generated in his call forms and verified on the first attempt (prompt v5, the #56 review's check)
 - [2026-10-20-sink-recipe-live](sources/2026-10-20-sink-recipe-live.md) - first live `vexds seed recipe` runs (utcp-cli, monai): call forms found, both run-3 passes later shown false
 - [2026-10-05-fixed-version-check](sources/2026-10-05-fixed-version-check.md) - each paper10-direct affected sample re-run on a fixed release: PyYAML and utcp-cli still fire (they do not test their CVE), PyJWT to examine
@@ -54,6 +55,8 @@ _none yet_
 
 - [2026-10-25-vcnp-vulnerable-functions](decisions/2026-10-25-vcnp-vulnerable-functions.md) - VCNP's dummies replace the functions the fix changes (`vulnerable_functions`, option (b) of #62), fq_call's def without them; a harmless request need not reach deeper dummies (agreed by Mohannad, #57)
 - [2026-10-21-feature-off-expected-error](decisions/2026-10-21-feature-off-expected-error.md) - feature-off mutations (dead guard, CNP, VCNP) raise `NotImplementedError("feature disabled")`; accepted only when that line ran and every uncaught crash came from it (replaces `_UNSET`, #49)
+- [2026-10-27-probe-taxonomy](decisions/2026-10-27-probe-taxonomy.md) - probe roles name the verdict they decide (`decides_both` / `decides_affected` / `decides_not_affected` / `recorded`), families name what the probe looks at (witness, control, liveness, attribution, justification, diagnostic); CIAA dropped; unknown roles refused (#77)
+- [2026-10-28-synth-retry-feedback](decisions/2026-10-28-synth-retry-feedback.md) - a rejected attempt tells the next attempt at the blamed target why: fixed sentences from verdict fields + the app's own stderr/answer, never probe names or `detail`; last 3 per target; a PoC without `--benign` is rejected before verify (#80, #49 pt 4); prompt versions app 3 / poc 5 (draft)
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version
 - [mutation-rules](suggestions/mutation-rules.md) - how each mutation is applied, what must hold after it, how it is verified, and its edge cases (handled / refused / bug / open), to agree on after the #57 review (draft, 2026-10-22)

@@ -160,10 +160,12 @@ def test_transitive_pyyaml_fixture_is_admitted_through_the_real_gate():
     # the fixture's own script ran under the audit hook and stayed a client
     pc = res.v_dyn.probe("poc_client")
     assert pc is not None and pc.measured and pc.triggered, pc
-    # The fixture's script does not know `--benign`, so its "benign" run would just
-    # exploit again: the baseline must ABSTAIN (unmeasured), never fail it.
+    # The fixture's script handles `--benign` (2026-10-29): the harmless run is
+    # measured, shows no effect, and the app handles the request.
     base = res.v_dyn.probe("benign_no_effect")
-    assert base is not None and not base.measured, base
+    assert base is not None and base.measured and base.triggered, base
+    handled = res.v_dyn.probe("benign_handled")
+    assert handled is not None and handled.measured and handled.triggered, handled
     assert res.v_dyn.location_reached, res.v_dyn.detail
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
@@ -267,6 +269,6 @@ def test_a_cnp_mutant_is_admitted_in_an_image_without_the_library():
                     parent_output=parent_output(parent))
     comp = na.v_dyn.probe("component_absent")
     assert comp is not None and comp.measured and comp.triggered, comp
-    assert comp.role == "liveness"
+    assert comp.role == "decides_not_affected"
     assert na.v_spec.ok, na.v_spec.detail
     assert na.admitted, (na.v_spec.detail, na.v_stat.detail, na.v_dyn.detail)
