@@ -475,5 +475,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-01] fix | harvester pin: respects `introduced`, PEP 440 fix boundary, cache v5 (#84 review) | claude
 - decisions/2026-09-29-seed-harvester: the review's four points; re-harvest of 12 CVEs, only CVE-2017-18342 moves.
 
+## [2026-11-01] test | the live harvester reference is snorkel CVE-2026-31223, not ply (#84 follow-up) | claude
+- tests/unit/test_seed_v2_example: ply's advisory data no longer names a package; snorkel matches every MUST_MATCH field. The ply example seed and its offline tests stay.
+
 ## [2026-11-01] fix | V_dyn: a server is stopped 2 s after its PoC client; no trailing port wait | claude
 - verify/dyn.py: every http verify idled ~20 of ~23 s (a 10 s wait for a server to exit, a 10 s port-free wait that TIME_WAIT always runs out). Replay of 228 admitted post-rework samples: no verdict changes against 58b1539.
