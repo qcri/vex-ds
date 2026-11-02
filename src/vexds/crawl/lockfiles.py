@@ -221,8 +221,10 @@ def crawl(advisories: list[dict], *, top: int, newest: int, per_query: int,
                     if g is None:
                         cls, parents, locked = why, [], None
                     else:
-                        cls, parents, locked = g.classify(lib), g.parents(lib), g.packages.get(lib)
-                        if locked != version and cls != "absent":
+                        cls, parents = g.classify(lib), g.parents(lib)
+                        held = g.versions.get(locks.norm(lib), [])
+                        locked = version if version in held else g.packages.get(lib)
+                        if version not in held and cls != "absent":
                             cls = "other version"       # the version string was another package's
                     f["classes"][cls] += 1
                     funnel["totals"][cls] += 1

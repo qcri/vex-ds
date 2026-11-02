@@ -36,7 +36,10 @@ def _req_name(spec: str) -> str | None:
 @dataclass
 class Graph:
     kind: str
-    packages: dict[str, str] = field(default_factory=dict)          # name -> version
+    packages: dict[str, str] = field(default_factory=dict)          # name -> version (the last one listed)
+    # name -> every version the lock lists: a universal lock (uv) can hold one per Python or
+    # platform, and `packages` alone would keep whichever came last (#65 review)
+    versions: dict[str, list[str]] = field(default_factory=dict)
     requires: dict[str, set[str]] = field(default_factory=dict)     # name -> names it requires
     direct: set[str] | None = None      # the app's own dependencies; None = unknown
 
@@ -91,6 +94,8 @@ def parse_lock(kind: str, text: str) -> Graph:
             g.direct = deps
             continue        # the app itself is not a dependency
         g.packages[name] = ver
+        if ver not in g.versions.setdefault(name, []):
+            g.versions[name].append(ver)
         g.requires.setdefault(name, set()).update(deps)
     return g
 

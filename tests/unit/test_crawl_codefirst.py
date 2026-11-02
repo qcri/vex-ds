@@ -131,3 +131,27 @@ def test_a_pin_is_tagged_only_with_the_advisories_that_cover_it():
     assert tagged("2.13.0") == ["GHSA-9v7f-9g4p-ffgj"]
     assert tagged("2.12.1") == ["GHSA-993g-76c3-p5m4", "GHSA-9v7f-9g4p-ffgj"]
     assert tagged("2.14.0") == []
+
+
+TWO_PYARROWS = '''[[package]]
+name = "pyarrow"
+version = "{a}"
+source = {{ registry = "https://pypi.org/simple" }}
+
+[[package]]
+name = "pyarrow"
+version = "{b}"
+source = {{ registry = "https://pypi.org/simple" }}
+'''
+
+
+@pytest.mark.parametrize("a, b", [("13.0.0", "14.0.1"), ("14.0.1", "13.0.0")])
+def test_a_universal_lock_keeps_every_version_whatever_the_order(a, b):
+    """A uv lock can list a package once per Python version: neither is dropped (#65 review)."""
+    from vexds.crawl import locks
+    from vexds.crawl.codefirst import locked_pins
+    text = TWO_PYARROWS.format(a=a, b=b)
+    assert sorted(locks.parse_lock("uv.lock", text).versions["pyarrow"]) == ["13.0.0", "14.0.1"]
+    assert sorted(v for v, _ in locked_pins("pyarrow", "uv.lock", text)) == ["13.0.0", "14.0.1"]
+    v, how = pinned("pyarrow", "uv.lock", text)
+    assert v is None and "2 versions locked" in how      # no arbitrary single answer

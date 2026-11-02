@@ -101,6 +101,7 @@ TARGETS: dict[str, dict] = {
     },
 }
 
+LOCKS = ("poetry.lock", "uv.lock", "pdm.lock")
 DEP_FILES = ("poetry.lock", "uv.lock", "pdm.lock", "Pipfile.lock",
              "requirements.txt", "requirements.lock", "pyproject.toml")
 # "Maintained" is activity, not popularity (Cathrine, 2026-10-22): a commit on the default branch
@@ -206,16 +207,25 @@ def _requirements(kind: str, text: str) -> list[str]:
             if line.strip() and not line.lstrip().startswith(("#", "-"))]
 
 
+def locked_pins(name: str, kind: str, text: str) -> list[tuple[str, str]] | None:
+    """Every (version, how) a lockfile holds for `name`: a universal lock can list one per
+    Python or platform. None when the lock does not parse."""
+    try:
+        g = locks.parse_lock(kind, text)
+    except Exception:
+        return None
+    how = f"{kind}, required by {', '.join(g.parents(name)[:4]) or 'the app'}"
+    return [(v, how) for v in g.versions.get(locks.norm(name), [])]
+
+
 def pinned(name: str, kind: str, text: str) -> tuple[str | None, str]:
     """(the exactly pinned version of `name`, how) from one dependency file; a bound
     such as `>=12` is not a pin (installing today gets the newest release)."""
     if kind in ("poetry.lock", "uv.lock", "pdm.lock"):
-        try:
-            g = locks.parse_lock(kind, text)
-        except Exception:
-            return None, "lock not parsed"
-        v = g.packages.get(locks.norm(name))
-        return (v, f"{kind}, required by {', '.join(g.parents(name)[:4]) or 'the app'}") if v else (None, "")
+        pins = locked_pins(name, kind, text)
+        if len(pins) > 1:      # one per Python or platform: no single answer (#65 review)
+            return None, f"{kind}: {len(pins)} versions locked ({', '.join(v for v, _ in pins)})"
+        return pins[0] if pins else (None, "lock not parsed" if pins is None else "")
     if kind == "Pipfile.lock":
         try:
             d = json.loads(text).get("default", {})
@@ -257,10 +267,15 @@ def deps_of(items: list[dict], name: str) -> list[dict]:
                 text = lockfiles.fetch_text(lockfiles.raw_url(it, path))
             except Exception:
                 text = None
-            if text:
-                v, how = pinned(name, kind, text)
-                if v or how:
-                    out.append({"file": path, "version": v, "how": how})
+            if not text:
+                continue
+            pins = locked_pins(name, kind, text) if kind in LOCKS else None
+            if pins and len(pins) > 1:     # each locked version is a pin: one of them may be vulnerable
+                out += [{"file": path, "version": v, "how": h} for v, h in pins]
+                continue
+            v, how = pinned(name, kind, text)
+            if v or how:
+                out.append({"file": path, "version": v, "how": how})
     return out
 
 
