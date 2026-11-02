@@ -104,6 +104,14 @@ pin; fsspec: 22, plus 50 from a search aimed at web routes. Read without running
 operator-only or not relevant. pyarrow under the same rule gave one, scout (`raw/2026-10-22-harmless-run-scout/`). A client-supplied reference does exist in titiler-multidim (then titiler-xarray) before 2025-01-09: a
 maintained project at a past commit, so stage 3.
 
+**Corrected counts (2026-11-02, `raw/2026-11-02-codefirst-rerun/`, #65 review).** The 10-22 and 10-25 counts
+above include hits in committed virtualenvs (`site-packages/`, the library's own code), miss pins in hashed
+requirement files, and count bot commits as activity. Rerun from the same cache with all three fixed:
+pyjwt 171 → **167** (−13 virtualenv-only, +6 hashed pins, +3 whose lookup failed on 10-25), fsspec 22 → **19**,
+fsspec-services 50 and pyarrow 1 unchanged. The earlier funnel steps shrink more: pyjwt 2,415 → 1,275 repos found,
+1,029 → 818 maintained; fsspec 1,496 → 278 and 238 → 127. The 10-25 reading (0 `affected`) stands: the 13 pyjwt
+repos removed are the virtualenv `jku` hits it had already set aside.
+
 **Lesson: code search finds who uses a library, rarely a place where a stranger controls the input.** The
 feature behind a CVE is often used by people processing their own data (Kerchunk references: climate pipelines)
 or fed from configuration (a JWKS URL). Such searches are a good source of VCCA shapes; `affected` cases need a

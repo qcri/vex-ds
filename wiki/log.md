@@ -527,3 +527,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-25] ingest | titiler-multidim through the pipeline: setup verified, 0 of 4 generated PoCs admitted (#23, #63) | claude
 - raw/2026-10-25-harmless-run-titiler-multidim: the staged real app reaches its call site and fsspec's `_process_gen` inside `vexds build`; no generated PoC triggered the bug and every one failed the audit. Framework points raised on #63.
+
+## [2026-11-02] ingest | code-first crawl rerun with the #65 review fixes | claude
+- Added raw/2026-11-02-codefirst-rerun: virtualenv hits dropped, hashed requirement files read, bot commits not counted; pyjwt 171 -> 167, fsspec 22 -> 19, the others unchanged.
+- suggestions/transitive-crawl: the corrected counts next to the 10-22 and 10-25 ones.
