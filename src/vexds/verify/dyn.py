@@ -41,7 +41,10 @@ _SIGTERM_TRACE_GRACE_S = 15
 #: How long a server gets after its PoC client returns, before V_dyn stops it. A
 #: server never exits on its own, so waiting `v_dyn.timeout_seconds` for it only
 #: idled the run; the client has its response by now, and the reach-trace is
-#: written on SIGTERM.
+#: written on SIGTERM. This assumes the effect has landed once the client has its
+#: answer: true for every replayed sample, not for a handler that answers first
+#: and does the work in a thread, or a client that gives up before a slow sink
+#: finishes (a per-seed setting can come when a seed needs one; #93 review).
 _HTTP_SETTLE_S = 2.0
 
 

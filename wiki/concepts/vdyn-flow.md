@@ -111,7 +111,8 @@ container-private.
      CLI: VEXDS_APP_ARGV ({payload}/{payload_path}), env_var, poc.input, stdin pipe; the
      payload bytes come from (3'). argv and env need UTF-8 without NUL, else the payload is
      empty there; stdin and the file take any bytes
- (6) http: wait port free → launch runner in its own process group
+ (6) http: wait while a server still LISTENS on the port (TIME_WAIT alone: go at once)
+     → launch runner in its own process group
        runner: coverage.start → runpy(app.py,"__main__"); on exit or SIGTERM _emit() writes
        _vexds_trace.json {location_reached, app_started, library_file_reached,
        library_function_reached (site-packages/<pkg>/ only)}
@@ -135,8 +136,9 @@ container-private.
      ways), `benign_answer` (recorded; a mutant's vs the parent's). Appended to the exploit
      run's probes (decisions 18 and 22). Skipped for obfuscations and when the exploit run
      failed.
- (8) wait timeout_seconds (10) → SIGTERM group → 15 s grace → SIGKILL
- (9) drain stderr tail; wait port free; probe.stop() each (this is where the canary
+ (8) http: wait 2 s (_HTTP_SETTLE_S) / cli: wait timeout_seconds (10) → SIGTERM group
+     → 15 s grace → SIGKILL
+ (9) drain stderr tail; probe.stop() each (this is where the canary
      shutdown lives) -- BEFORE the reading, so no late straggler lands between the two
 (10) read _vexds_trace.json into the ProbeContext, then probe.check() each
      fs_marker / ssrf_canary_hit: exists(side_effect_path), then delete it
