@@ -508,9 +508,14 @@ def program_requirements(program_dir: Path, seed: Seed) -> tuple[str, str]:
                      program_dir.parent / SHARED_DIR / LOCK_FILE):
             if lock.is_file():
                 return LOCK_FILE, lock.read_text()
+    return "requirements.txt", _direct_requirements(seed)
+
+
+def _direct_requirements(seed: Seed) -> str:
+    """A direct seed's manifest: the pinned library and its `extra_reqs`, as the per-CVE image
+    installs them. The one copy behind program_requirements and build_manifest (#94 review)."""
     pkg = _purl_pkg_name(seed.library.purl)
-    return "requirements.txt", "".join(
-        f"{r}\n" for r in (f"{pkg}=={seed.library.version}", *seed.library.extra_reqs))
+    return "".join(f"{r}\n" for r in (f"{pkg}=={seed.library.version}", *seed.library.extra_reqs))
 
 
 def build_manifest(seed: Seed, workdir: Path) -> str:
@@ -522,7 +527,7 @@ def build_manifest(seed: Seed, workdir: Path) -> str:
     lock = Path(workdir) / LOCK_FILE
     if lock.is_file():
         return lock.read_text()
-    return f"{_purl_pkg_name(seed.library.purl)}=={seed.library.version}\n"
+    return _direct_requirements(seed)
 
 
 #: The last commit whose code replays programs built before the V_dyn rework (PR #33).
