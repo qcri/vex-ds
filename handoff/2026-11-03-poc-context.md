@@ -1,7 +1,7 @@
 ---
 topic: PoC prompt context + titiler-eopf admission
-status: open
-owner:
+status: in-progress
+owner: claude (Cathrine's session)
 created: 2026-11-03
 branch: claude/poc-context (stacked on claude/reach-lazy-module)
 ---
@@ -31,18 +31,36 @@ prompt more context as framework code. Decision page: wiki/decisions/2026-11-03-
   feedback). Fixed run (fsspec 2026.6.0): clean. V_dyn: fs_region + library_reach (_process_gen)
   triggered. V_spec: 1 call in titiler/eopf/main.py (the fallback). V_stat: 0 alerts, advisory mode
   on this seed (as titiler-multidim). PoC provenance: rho_poc_v1 v6, claude-opus-4-6.
-  Output: pipeline/build-12b/. Sample status shows "Incomplete" somewhere in sample.json: not yet
-  checked what that field means; check before reporting the admission as final.
+  Output: pipeline/build-12b/. Checked 2026-11-03 evening, admission stands:
+  - "Incomplete" is the CWE catalog's entry status (CWE-1336/CWE-94 maturity), not the sample's.
+    VEX status: affected.
+  - The witness file is written only by the Jinja payload inside fsspec `_process_gen` (server side);
+    poc.py only sends HTTP and checks for the file. benign_handled, benign_no_effect, fixed_no_effect,
+    poc_client all true.
+  - V_spec "1 call of fsspec.url_to_fs in main.py" is the reach_via alias: TilerFactory( at main.py:67.
+    Semgrep's 0 is consistent (no direct fsspec call; recorded only in transitive mode).
+  - Minor: v_dyn_runs duration_s is 0.0 (timing not recorded); not looked into.
+- The wt-eopf-ctx staged gate diff is IDENTICAL to commit 923015a on claude/realapp-transitive-spec
+  (that branch is committed, clean, unit suite passed).
 - Rounds 1-11 (no context) all rejected; hand-written PoC and partial build-8 set aside in
   realapps/titiler-eopf-208a4ce/not-counted-handwritten/ (not counted).
 
 ## Next steps
-1. Check the "Incomplete" status in build-12b's sample.json; confirm the PoC's benign run.
-2. `make test-slow` on claude/reach-lazy-module and claude/poc-context (fresh images: rmi `-v0-2-0`
-   tags first; nothing else may use Docker at the same time).
-3. Commit the gate fallback on claude/realapp-transitive-spec.
+1. DONE: "Incomplete" and the benign run checked (above).
+2. RUNNING (started 2026-11-03 evening, nohup, srv024): ~/vexds-work/slow-2026-11-03.sh runs
+   `make test-slow` on VEXDS-reachlazy then VEXDS-pocctx, rmi of `-v0-2-0` images before each.
+   Logs: ~/vexds-work/slow-VEXDS-{reachlazy,pocctx}-2026-11-03.log (each ends "exit N", then a grep
+   count of the new recipe.py code in the image: must be > 0). Do not use Docker on srv024 from other
+   code until both logs end. /var had 5.7 GB free at start; if a log shows "no space left", prune
+   vexds build cache as in Gotchas and rerun. Not yet run: test-slow on claude/realapp-transitive-spec.
+3. DONE: gate fallback is commit 923015a on claude/realapp-transitive-spec.
 4. Show Cathrine PR drafts (reach-lazy-module, poc-context, realapp-transitive-spec) before pushing.
-   Clash: claude/e2e-for-jawed also edits the PROMPT_VERSIONS line in build/synth.py (one-line conflict).
+   Clash check 2026-11-03 (after fetch), files overlapping open remote branches:
+   e2e-for-jawed: build/prompt.py, build/synth.py, golden_prompts/VERSIONS.json;
+   exploit-kinds: harvest/facts.py, spec/models.py, spec/v2.py;
+   issue-9-contamination: cli/commands.py, spec/models.py; transitive-discovery (#65): cli/commands.py;
+   witness-rules (#97, Jawed): build/run.py. gate.py and test_staged_app_verify.py: no overlap.
+   Rerun the check before pushing.
 5. Wiki: add the eopf result to the decision page and a source page for the run.
 
 ## Gotchas / do not repeat
