@@ -42,8 +42,9 @@ STRUCT_RULES: dict[VexJustification, tuple[frozenset[str], str]] = {
     ),
     VexJustification.vulnerable_code_not_present: (
         frozenset({"dummy_function"}),
-        "every function in vulnerable_functions has a body that only raises in the "
-        "installed library, and the manifest still declares the library",
+        "every function in vulnerable_functions -- or fq_call's own definition when that "
+        "list is empty -- has a body that only raises in the installed library, and the "
+        "manifest still declares the library",
     ),
     VexJustification.vulnerable_code_not_in_execute_path: (
         frozenset({"dead_guard"}),
@@ -51,7 +52,8 @@ STRUCT_RULES: dict[VexJustification, tuple[frozenset[str], str]] = {
     ),
     VexJustification.vulnerable_code_cannot_be_controlled_by_adversary: (
         frozenset({"constant_arg"}),
-        "every call to the vulnerability location takes only constant arguments",
+        "every adversary-controllable argument to the vulnerability location is a constant "
+        "literal (non-tainted configuration arguments are left as they are)",
     ),
     VexJustification.inline_mitigations_already_exist: (
         frozenset({"insert_sanitizer"}),
