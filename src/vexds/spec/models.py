@@ -187,6 +187,10 @@ class CveRecord(BaseModel):
     cwe: list[str]
     advisory_uri: str
     location: VulnLocation
+    # The advisory's description (GHSA/OSV/NVD, deduplicated by the harvester), shown
+    # to the PoC model as data (wiki/decisions/2026-11-03-poc-context.md). None for a
+    # seed written before it existed: `vexds seed advisory` prints it for one.
+    advisory_text: str | None = None
     # No `exploit` block: the hand-written `kind` / `expected_effect` went with
     # #19 (labels come from MITRE's catalogues, vexds.spec.cwe) and the reference
     # `canonical_payload` with the script PoC (decision 7 of

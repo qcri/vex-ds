@@ -109,6 +109,8 @@ class Harvest:
     safe_alt: dict | None = None       # {note, alternatives: [{name, verified, where}], fix_sources, model, ...}
     safe_alternatives_from: str = "class default"
     recipe: dict | None = None          # make_recipe()'s result (#54); used only when verified
+    # the advisories' descriptions, deduplicated: the seed's advisory.description
+    advisory_text: str = ""
 
     @property
     def top(self) -> Candidate | None:
@@ -198,6 +200,12 @@ def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | Non
     order = [by_name[n] for n in v.ranking if n in by_name]
     order += [c for c in ranked if c.name not in set(v.ranking)]
     return order, v
+
+
+def _advisory_text(m) -> str:
+    """The advisories' descriptions, deduplicated and capped (`judge.dedup_advisory`)."""
+    from . import judge
+    return judge.dedup_advisory(m.descriptions)
 
 
 def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
@@ -353,6 +361,7 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         gaps=gaps,
         sources=list(m.sources),
         fix_commits=list(m.fix_commits),
+        advisory_text=_advisory_text(m),
         resolved=resolved,
         resolve_failed=resolve_failed,
         fq_call=fq_call,

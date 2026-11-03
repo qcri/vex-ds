@@ -167,6 +167,9 @@ class Advisory(_Strict):
     disclosed: date | None = None       # [derived] min(dates)
     disclosed_by: str | None = None     # [derived] the key of that date
     dates: dict[str, date] = Field(default_factory=dict)  # [auto]
+    # The advisories' descriptions, deduplicated (harvest/judge.py `dedup_advisory`),
+    # shown to the PoC model as data (wiki/decisions/2026-11-03-poc-context.md).
+    description: str | None = None      # [auto]
 
     @model_validator(mode="after")
     def _disclosed_is_earliest(self):
