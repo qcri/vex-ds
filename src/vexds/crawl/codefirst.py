@@ -173,6 +173,22 @@ TARGETS: dict[str, dict] = {
             "AutoModelForCausalLM.from_pretrained model_name Form language:python",
         ],
     },
+    # Transitive (P -> M -> L): the app hands a user's repository URL to a loader that clones it with
+    # GitPython (langchain's GitLoader, gitingest); the repository's own content is the attack.
+    "gitpython-loaders": {
+        "library": "gitpython",
+        "advisory": "GHSA-239g-whfq-7xj9", "cve": "CVE-2026-87817", "affected": "<=3.1.59",
+        "queries": [
+            "GitLoader(clone_url language:python",
+            "GitLoader clone_url request language:python",
+            "GitLoader clone_url st.text_input language:python",
+            "from gitingest import ingest language:python",
+            "ingest_async gitingest request language:python",
+            "gitingest ingest st.text_input language:python",
+            "GitLoader repo_path clone_url Form language:python",
+            "clone_url=repo_url GitLoader language:python",
+        ],
+    },
     "fsspec": {
         "advisory": "GHSA-27vj-qcqg-25rc", "cve": "CVE-2026-104851", "affected": ">=0.9.0,<2026.6.0",
         "queries": [
