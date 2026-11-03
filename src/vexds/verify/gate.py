@@ -303,6 +303,15 @@ def verify(
         spec_res = v_spec_files(app_files, seed.verification.v_spec, **spec_kwargs)
     else:
         spec_res = v_spec(spec_source, seed.verification.v_spec, **spec_kwargs)
+        # A staged real app reached transitively (titiler-eopf: app.py only starts
+        # uvicorn, titiler/eopf/main.py calls TilerFactory) makes the call to M in its
+        # own files. Its affected parent falls back to every file only when app.py has
+        # no call, so a fixture whose app.py makes the call keeps its verdict as is.
+        if (seed.app is not None and is_transitive(seed) and expect_affected
+                and not spec_res.location_calls_found):
+            files = staged_app_files(sandbox.workdir)
+            if len(files) > 1:
+                spec_res = v_spec_files(files, seed.verification.v_spec, **spec_kwargs)
     if (seed.app is not None and not is_transitive(seed) and not expect_affected
             and justification in _APP_REWRITE_FORMS):
         # These forms rewrite app.py only (#71 review): a call left in another of

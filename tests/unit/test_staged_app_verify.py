@@ -111,3 +111,50 @@ def test_a_library_side_mutant_of_a_staged_app_is_not_refused_by_that_check(tmp_
     from vexds.spec.models import VexJustification
     v = _verify_mutant(tmp_path, monkeypatch, VexJustification.component_not_present)
     assert "rewrote app.py only" not in v.v_spec.detail
+
+
+# A real app reached transitively (P -> M -> L): app.py only starts the app, and the
+# call to M is in the app's own package (titiler-eopf: titiler/eopf/main.py calls
+# titiler.xarray's TilerFactory).
+FACTORY_MAIN = "from mlib.factory import TilerFactory\n\nmd = TilerFactory()\n"
+
+
+def _transitive_seed():
+    d = _staged_seed().model_dump(mode="json")
+    d["cve"]["location"].update(reach_via=["TilerFactory"], transitive=True)
+    d["verification"]["v_spec"] = {"affected_must_contain_call_to": "mlib.factory.TilerFactory"}
+    return Seed.model_validate(d)
+
+
+def _verify_transitive(tmp_path, monkeypatch, app_py, *, expect_affected=True):
+    from vexds.verify import gate
+    wd = _workdir(tmp_path)
+    (wd / "app.py").write_text(app_py)
+    (wd / "pkg/main.py").write_text(FACTORY_MAIN)
+    monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: gate.VStatResult(
+        ok=True, rule="r", issues_for_rule=1, raw={"path": str(path)}, detail=""))
+    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
+    return gate.verify(SimpleNamespace(workdir=wd, backend="host"), _transitive_seed(), app_py,
+                       expect_affected=expect_affected)
+
+
+def test_a_transitive_staged_app_whose_app_py_only_starts_it_is_checked_over_its_files(tmp_path, monkeypatch):
+    v = _verify_transitive(tmp_path, monkeypatch, LAUNCHER)
+    assert v.v_spec.ok and "pkg/main.py (1)" in v.v_spec.detail
+    assert v.v_stat.raw["path"].endswith("app.py")          # V_stat is unchanged
+
+
+def test_a_transitive_app_py_that_makes_the_call_keeps_the_app_py_check(tmp_path, monkeypatch):
+    v = _verify_transitive(tmp_path, monkeypatch, FACTORY_MAIN)
+    assert v.v_spec.ok and "app file(s)" not in v.v_spec.detail
+
+
+def test_a_transitive_mutant_does_not_fall_back_to_the_apps_files(tmp_path, monkeypatch):
+    from vexds.verify import spec as vspec
+    called = []
+    monkeypatch.setattr(vspec, "v_spec_files", lambda *a, **k: called.append(1))
+    from vexds.verify import gate
+    monkeypatch.setattr(gate, "v_spec_files", lambda *a, **k: called.append(1))
+    _verify_transitive(tmp_path, monkeypatch, LAUNCHER, expect_affected=False)
+    assert called == []
