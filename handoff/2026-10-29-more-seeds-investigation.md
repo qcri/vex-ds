@@ -27,6 +27,12 @@ Generated detail sits next to this file in `handoff/2026-10-29-more-seeds/`:
 The build folders themselves are in Cathrine's `~/vexds-work/` (not readable by others: home is mode
 700). PoC payloads are left out of every table on purpose; the verdicts say what failed.
 
+## Update, 3 Nov: the current seed table
+`2026-10-29-more-seeds/seed-table-2026-11-03.md`: every seed admitted end to end (24 seeds, 18 CVEs,
+245 samples; 9 CVEs per mutation profile), with its profile, type, samples, fixed run, build folder,
+code and whether it needs a rebuild; what each field means; and everything tried 1-3 Nov that was not
+admitted. Generated from the build records by `seed_table.py`. The tallies below are older.
+
 ## Update, 1 Nov: 3 more new seeds
 
 With direct seeds on Semgrep (bug 21) and the library source in the PoC prompt
