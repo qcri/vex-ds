@@ -23,7 +23,10 @@ import os
 import posixpath
 import re
 import tomllib
+import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
@@ -87,6 +90,89 @@ TARGETS: dict[str, dict] = {
             'open_virtual_dataset request language:python',
         ],
     },
+    # Transitive (P -> M -> L): the app hands a user's prompt template to a package that renders
+    # it with Jinja2's sandbox; the breakout is in Jinja2. M: langchain-core (template_format
+    # "jinja2"), Haystack's PromptBuilder. The template must come from the user, not the code.
+    "jinja2-templates": {
+        "library": "jinja2",
+        "advisory": "GHSA-cpwx-vrp4-4pq7", "cve": "CVE-2025-27516", "affected": "<=3.1.5",
+        "queries": [
+            'template_format="jinja2" request language:python',
+            'template_format="jinja2" st.text_area language:python',
+            'template_format="jinja2" gr.Textbox language:python',
+            'PromptTemplate jinja2 request.json language:python',
+            'ChatPromptTemplate template_format jinja2 language:python',
+            'PromptBuilder template request language:python',
+            'PromptBuilder template st.text_area language:python',
+            'from_template template_format="jinja2" language:python',
+        ],
+    },
+    # Transitive (P -> M -> L): the app lets a user pick the model transformers loads; transformers
+    # calls torch.load on its weights (the torch pilot, 2026-10-15). The model id must come from
+    # the user, not a constant.
+    "torch-transformers": {
+        "library": "torch",
+        "advisory": "GHSA-53q9-r3pm-6pq6", "cve": "CVE-2025-32434", "affected": "<2.6.0",
+        "queries": [
+            "from_pretrained st.text_input language:python",
+            "from_pretrained gr.Textbox model language:python",
+            "from_pretrained request.form model language:python",
+            "from_pretrained request.json model_name language:python",
+            "from_pretrained UploadFile language:python",
+            "AutoModel.from_pretrained model_path request language:python",
+            "pipeline model= st.selectbox language:python",
+            "from_pretrained gr.Dropdown language:python",
+        ],
+    },
+    # Transitive (P -> M -> L), the shape of the one admitted real app (titiler-multidim): a service
+    # opens a dataset from a URL a client sends, and the reference file there is rendered by fsspec's
+    # ReferenceFileSystem. M: the titiler-xarray package, xarray, kerchunk.
+    "fsspec-via-titiler": {
+        "library": "fsspec",
+        "advisory": "GHSA-27vj-qcqg-25rc", "cve": "CVE-2026-104851", "affected": ">=0.9.0,<2026.6.0",
+        "queries": [
+            "from titiler.xarray language:python",
+            "titiler.xarray.factory language:python",
+            "titiler.xarray.io language:python",
+            'xarray.open_dataset "reference" request language:python',
+            'open_dataset engine="kerchunk" language:python',
+            "kerchunk open_dataset Query language:python",
+            "xr.open_dataset url Query language:python",
+            "xr.open_zarr request.args language:python",
+        ],
+    },
+    # A wider net for user-supplied Jinja2 templates through langchain-core / Haystack: the template
+    # built from a request, form or a stored, user-edited pipeline.
+    "jinja2-user-templates": {
+        "library": "jinja2",
+        "advisory": "GHSA-cpwx-vrp4-4pq7", "cve": "CVE-2025-27516", "affected": "<=3.1.5",
+        "queries": [
+            "from_template(request language:python",
+            "PromptTemplate(template=request language:python",
+            "ChatPromptTemplate.from_template(body language:python",
+            'template_format="jinja2" Body language:python',
+            'template_format="jinja2" user_template language:python',
+            "PromptBuilder(template=request language:python",
+            "Pipeline.loads request haystack language:python",
+            "SandboxedEnvironment from_string request language:python",
+        ],
+    },
+    # More user-chosen models through other wrappers of torch.load (transformers' pipeline,
+    # sentence-transformers, diffusers).
+    "torch-more-models": {
+        "library": "torch",
+        "advisory": "GHSA-53q9-r3pm-6pq6", "cve": "CVE-2025-32434", "affected": "<2.6.0",
+        "queries": [
+            "SentenceTransformer(model_name request language:python",
+            "SentenceTransformer st.text_input language:python",
+            "DiffusionPipeline.from_pretrained request language:python",
+            "pipeline(model=request language:python",
+            "pipeline(task model= gr.Textbox language:python",
+            "from_pretrained Query model_id language:python",
+            "from_pretrained hf_hub_download request language:python",
+            "AutoModelForCausalLM.from_pretrained model_name Form language:python",
+        ],
+    },
     "fsspec": {
         "advisory": "GHSA-27vj-qcqg-25rc", "cve": "CVE-2026-104851", "affected": ">=0.9.0,<2026.6.0",
         "queries": [
@@ -137,7 +223,7 @@ def human_commits(commits: list[dict]) -> list[dict]:
         acct = c.get("author") or {}
         login = (acct.get("login") or "").lower()
         name = ((c.get("commit") or {}).get("author") or {}).get("name", "").lower()
-        return acct.get("type") == "Bot" or login.endswith("[bot]") or \
+        return acct.get("type") == "Bot" or login.endswith("[bot]") or name.endswith("[bot]") or \
             any(b in login or b in name for b in BOTS)
     return [c for c in commits if not bot(c)]
 
@@ -148,6 +234,102 @@ def _get_json_cached(url: str):
         return body if status == 200 else None
     body = lockfiles._cached(url, get)
     return json.loads(body) if body is not None else None
+
+
+GRAPHQL = "https://api.github.com/graphql"
+GRAPHQL_FIRST = os.environ.get("VEXDS_CRAWL_GRAPHQL", "1") != "0"   # 0: the REST path only
+GQL_BATCH = 25          # repos per query: ~1 point of the 5,000-point hour, against 1-2 REST calls each
+
+
+def _graphql(query: str) -> dict | None:
+    """One GraphQL query, cached like the REST answers. A spent budget is waited out (until the
+    reset GitHub reports), not turned into failed lookups; another error is None."""
+    body = json.dumps({"query": query})
+
+    def fetch(_key):
+        for _ in range(3):
+            req = urllib.request.Request(GRAPHQL, data=body.encode(), method="POST",
+                                         headers=sources._headers(GRAPHQL, {"Content-Type": "application/json"}))
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    raw = r.read()
+            except urllib.error.HTTPError as e:
+                if e.code in (403, 429):
+                    _wait_for_reset(e.headers)
+                    continue
+                return None
+            except (OSError, ValueError):
+                time.sleep(5)
+                continue
+            doc = json.loads(raw)
+            if any(err.get("type") == "RATE_LIMITED" for err in doc.get("errors") or []):
+                _wait_for_reset({})
+                continue
+            return raw if "data" in doc else None
+        return None
+    raw = lockfiles._cached("graphql:" + body, fetch)
+    return json.loads(raw)["data"] if raw else None
+
+
+def _wait_for_reset(headers) -> None:
+    """Sleep until GitHub's rate-limit reset (from the response, else asked for), at most an hour."""
+    reset = headers.get("x-ratelimit-reset") if headers else None
+    if reset is None:
+        d = _get_json_cached_live("https://api.github.com/rate_limit")
+        reset = ((d or {}).get("resources", {}).get("graphql") or {}).get("reset")
+    wait = min(3600, max(30, int(reset or 0) - int(time.time()) + 5)) if reset else 60
+    time.sleep(wait)
+
+
+def _get_json_cached_live(url: str):
+    status, body = lockfiles.get(url, {"Accept": "application/vnd.github+json"})
+    return json.loads(body) if status == 200 and body else None
+
+
+def _gql_repos(repos: list[str], since: str) -> str:
+    parts = []
+    for i, repo in enumerate(repos):
+        owner, _, name = repo.partition("/")
+        parts.append(
+            f"r{i}: repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ stargazerCount pushedAt "
+            f"isArchived isFork defaultBranchRef {{ name target {{ ... on Commit {{ history(since: \"{since}\", "
+            f"first: 100) {{ nodes {{ committedDate author {{ name user {{ login }} }} }} }} }} }} }} }}")
+    return "query {\n" + "\n".join(parts) + "\n}"
+
+
+def prefetch_repo_info(repos: list[str], today: date, *, commit_within_days: int, log=print) -> dict[str, dict]:
+    """repo_info for many repos through GraphQL, GQL_BATCH at a time: the same fields and the same
+    rule as the REST path (commits only for a repo pushed within the window, the last 100 of the
+    year on the default branch, bots left out). A repo GitHub does not return is lookup_failed."""
+    since = f"{(today - timedelta(days=365)).isoformat()}T00:00:00Z"
+    out: dict[str, dict] = {}
+    for k in range(0, len(repos), GQL_BATCH):
+        batch = repos[k:k + GQL_BATCH]
+        data = _graphql(_gql_repos(batch, since)) or {}
+        for i, repo in enumerate(batch):
+            d = data.get(f"r{i}")
+            if not d:
+                out[repo] = {"lookup_failed": "repo"}
+                continue
+            ref = d.get("defaultBranchRef") or {}
+            info = {"stars": d.get("stargazerCount"), "pushed_at": d.get("pushedAt"), "archived": d.get("isArchived"),
+                    "fork": d.get("isFork"), "default_branch": ref.get("name")}
+            pushed = info["pushed_at"]
+            if info["archived"] or info["fork"] or not pushed or \
+                    date.fromisoformat(pushed[:10]) < today - timedelta(days=commit_within_days):
+                out[repo] = info
+                continue
+            nodes = (((ref.get("target") or {}).get("history") or {}).get("nodes")) or []
+            commits = [{"author": ({"login": (n.get("author") or {}).get("user", {}).get("login"), "type": "User"}
+                                   if (n.get("author") or {}).get("user") else None),
+                        "commit": {"author": {"name": (n.get("author") or {}).get("name") or ""},
+                                   "committer": {"date": n.get("committedDate")}}} for n in nodes]
+            humans = human_commits(commits)
+            out[repo] = {**info, "bot_commits_year": len(commits) - len(humans), "commits_year": len(humans),
+                         "last_commit": humans[0]["commit"]["committer"]["date"] if humans else None}
+        if k and k % (GQL_BATCH * 20) == 0:
+            log(f"repo facts: {k}/{len(repos)}", flush=True)
+    return out
 
 
 def repo_info(repo: str, today: date, *, commit_within_days: int) -> dict:
@@ -305,8 +487,11 @@ def crawl(lib: str, *, per_query: int, rule: dict, today: date, log=print) -> tu
     hits = {r: [i for i in items if not vendored(i["path"])] for r, items in hits.items()
             if r not in vendored_only}
 
+    facts = prefetch_repo_info(sorted(hits), today, commit_within_days=rule["commit_within_days"], log=log) \
+        if GRAPHQL_FIRST else {}
+
     def one(repo):
-        info = repo_info(repo, today, commit_within_days=rule["commit_within_days"])
+        info = facts.get(repo) or repo_info(repo, today, commit_within_days=rule["commit_within_days"])
         if not maintained(info, today=today, **rule):      # Mohannad: discard what is not maintained
             return {"repo": repo, **info, "files": sorted({i["path"] for i in hits[repo]}),
                     "pins": [], "vulnerable_pin": False, "deps_checked": False}

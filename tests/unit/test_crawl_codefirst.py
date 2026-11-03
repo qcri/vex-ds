@@ -155,3 +155,35 @@ def test_a_universal_lock_keeps_every_version_whatever_the_order(a, b):
     assert sorted(v for v, _ in locked_pins("pyarrow", "uv.lock", text)) == ["13.0.0", "14.0.1"]
     v, how = pinned("pyarrow", "uv.lock", text)
     assert v is None and "2 versions locked" in how      # no arbitrary single answer
+
+
+# --- GraphQL batch repo facts: the same answer as the REST path, many repos a query ---
+
+def _gql_repo(pushed="2026-10-01T00:00:00Z", archived=False, authors=()):
+    return {"stargazerCount": 7, "pushedAt": pushed, "isArchived": archived, "isFork": False,
+            "defaultBranchRef": {"name": "main", "target": {"history": {"nodes": [
+                {"committedDate": f"2026-09-{i + 1:02d}T00:00:00Z",
+                 "author": {"name": n, "user": ({"login": n} if not n.endswith("[bot]") else None)}}
+                for i, n in enumerate(authors)]}}}}
+
+
+def test_graphql_facts_follow_the_rest_rule(monkeypatch):
+    from vexds.crawl import codefirst
+    data = {"r0": _gql_repo(authors=["jane"] * 4 + ["dependabot[bot]", "someapp[bot]"] + ["jo"]),
+            "r1": _gql_repo(archived=True),
+            "r2": None}
+    seen = []
+    monkeypatch.setattr(codefirst, "_graphql", lambda q: seen.append(q) or data)
+    got = codefirst.prefetch_repo_info(["o/active", "o/archived", "o/gone"], TODAY, commit_within_days=183,
+                                       log=lambda *a, **k: None)
+    assert len(seen) == 1                                      # one query for the batch
+    a = got["o/active"]
+    assert (a["commits_year"], a["bot_commits_year"], a["stars"]) == (5, 2, 7)
+    assert a["last_commit"].startswith("2026-09-01")
+    assert maintained(a, commit_within_days=183, min_commits_year=5, today=TODAY) is True
+    assert "commits_year" not in got["o/archived"]             # no commit history read, as on REST
+    assert got["o/gone"] == {"lookup_failed": "repo"}
+
+
+def test_a_bot_without_an_account_is_still_a_bot():
+    assert human_commits([{"author": None, "commit": {"author": {"name": "pre-commit-ci[bot]"}}}]) == []
