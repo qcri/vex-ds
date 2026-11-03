@@ -477,3 +477,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-01] test | the live harvester reference is snorkel CVE-2026-31223, not ply (#84 follow-up) | claude
 - tests/unit/test_seed_v2_example: ply's advisory data no longer names a package; snorkel matches every MUST_MATCH field. The ply example seed and its offline tests stay.
+
+## [2026-11-03] fix | witness rules for CNP, VCNP and VCCA describe the #57 mutations; `dominators_verified` dropped (#96) | claude
+- build/writer.py: `STRUCT_RULES` gives each justification its rule and the built forms it was written for; tests/unit/test_witness_rules fails when a justification's built forms in mutation_profiles.yaml change. `struct.dominators_verified` (always False) removed: only VCNIEP has a dominator check, an admitted sample has passed it, and V_spec's result is in `evidence.v_spec_findings`. Committed datasets (paper10*, built before #57) keep their old rules. No admission change.
