@@ -202,6 +202,23 @@ def test_the_source_probe_goes_one_level_deeper(fakelib):
     assert "Source of substitute, a library function it calls" in prompt and "UTCP_ARG_" in prompt
 
 
+def test_the_source_probe_finds_a_reach_in_a_module_the_library_has_not_imported(fakelib):
+    """fsspec: url_to_fs is the sink; ReferenceFileSystem._process_gen sits in
+    fsspec.implementations.reference, imported only when a URL names that protocol."""
+    impl = fakelib / "demolib" / "impl"
+    impl.mkdir()
+    (impl / "__init__.py").write_text("")
+    (impl / "reference.py").write_text(
+        "class RefFS:\n    def _process_gen(self, gens):\n        return jinja_render(gens)  # GEN_MARK\n")
+    (impl / "broken.py").write_text("raise ImportError('optional extra')\ndef _process_gen(): pass\n")
+    (impl / "other.py").write_text("SIDE = open('imported-other', 'w')\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "_process_gen")
+    assert d["reach_name"] == "_process_gen" and "GEN_MARK" in d["reach_source"]
+    assert not (fakelib / "imported-other").exists()            # only a file defining it is imported
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "no_such_fn")
+    assert "reach_name" not in d and "substitute" in d["callees"]
+
+
 def test_the_source_probe_reads_the_signature_and_the_class(fakelib):
     d = _run(fakelib, RC._SOURCE, "demolib", "Proto.call_tool", "6000", "2500")
     assert d["ok"] and d["is_coroutine"] and d["signature"] == "(self, caller, tool, args, template)"

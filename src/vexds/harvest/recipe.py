@@ -127,26 +127,59 @@ def callees(fn, owner, budget):
             budget -= len(s)
     return found
 
+def unimported_modules_defining(root, reach, limit=5):
+    """The library's modules not imported yet whose file defines `reach`, imported now.
+    fsspec imports fsspec.implementations.reference (ReferenceFileSystem._process_gen)
+    only when a URL names that protocol, so the sink's import never brings it in."""
+    import importlib.util, os, re
+    spec = importlib.util.find_spec(root)
+    bases = list(spec.submodule_search_locations or []) if spec else []
+    pattern = re.compile(r"^\s*(?:async\s+)?def " + re.escape(reach) + r"\s*\(", re.M)
+    found = []
+    for base in bases:
+        for d, subdirs, files in os.walk(base):
+            subdirs[:] = sorted(s for s in subdirs if s.isidentifier())
+            for f in sorted(files):
+                if not f.endswith(".py") or len(found) >= limit:
+                    continue
+                parts = os.path.relpath(os.path.join(d, f[:-3]), base).split(os.sep)
+                name = ".".join([root] + [p for p in parts if p != "__init__"])
+                if name in sys.modules:
+                    continue
+                try:
+                    with open(os.path.join(d, f), encoding="utf-8", errors="replace") as fh:
+                        if not pattern.search(fh.read()):
+                            continue
+                    found.append(importlib.import_module(name))
+                except BaseException:
+                    continue
+    return found
+
 def reach_source(reach, fn, owner, cap):
     """The seed's reach function by name: on the sink's class, in its module, else anywhere in
-    the library's already-imported modules."""
+    the library's already-imported modules, else in a library module not imported yet whose
+    file defines it."""
     if not reach:
         return None
     root = (inspect.getmodule(fn).__name__ or "").split(".")[0]
+
+    def look(places):
+        for place in places:
+            cand = getattr(place, reach, None)
+            if cand is None and inspect.ismodule(place):
+                for v in vars(place).values():
+                    if inspect.isclass(v) and getattr(v, "__module__", "").split(".")[0] == root and hasattr(v, reach):
+                        cand = getattr(v, reach)
+                        break
+            if cand is not None:
+                s = src(inspect.unwrap(getattr(cand, "__func__", cand)), cap)
+                if s:
+                    return s
+        return None
+
     places = ([owner] if inspect.isclass(owner) else []) + [inspect.getmodule(fn)] + \
              [m for n, m in sorted(sys.modules.items()) if n.split(".")[0] == root and m is not None]
-    for place in places:
-        cand = getattr(place, reach, None)
-        if cand is None and inspect.ismodule(place):
-            for v in vars(place).values():
-                if inspect.isclass(v) and getattr(v, "__module__", "").split(".")[0] == root and hasattr(v, reach):
-                    cand = getattr(v, reach)
-                    break
-        if cand is not None:
-            s = src(inspect.unwrap(getattr(cand, "__func__", cand)), cap)
-            if s:
-                return s
-    return None
+    return look(places) or look(unimported_modules_defining(root, reach))
 
 callee_budget = int(sys.argv[5]) if len(sys.argv) > 5 else 0
 reach_arg = sys.argv[6] if len(sys.argv) > 6 else ""
