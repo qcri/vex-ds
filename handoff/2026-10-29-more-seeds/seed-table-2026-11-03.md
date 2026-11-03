@@ -74,6 +74,23 @@ When a seed was built more than once, the run with the most samples is shown.
   reports of "0 of 4" came from a summary script that looked for a verdict file admitted programs do
   not have. titiler calls fsspec in its own code, so it is a real direct case, not transitive.
 
+## Why rebuild before the numbers are used
+
+Each seed passed end to end on the code it was built with. The rebuild is about what that code was:
+
+1. **A verdict can differ on today's code.** banks CVE-2026-44209 and pyyaml CVE-2017-18342 were built
+   on 10-28; on current code (#82's `benign_handled`: an app that answers a harmless input with a 5xx
+   fails) all their affected programs are rejected (#93's benign-run comparison, 6 programs). So the
+   table counts samples the current pipeline would not admit.
+2. **The samples change.** #87 builds the transitive seeds' VCNP mutants differently (mutant counts
+   move); #94 adds `extra_reqs` to the manifest every direct sample carries, which is what VEX tools see
+   when they are scored.
+3. **One dataset, one code.** Paper numbers come from a `vexds report` over one dataset (AGENTS.md); 24
+   seeds built on 8 code states cannot say which rules a sample passed.
+
+The rebuild is cheap with #93 and #95 (minutes and cents a seed); best done once #93-#95 are on main,
+so every seed runs on main.
+
 ## Tried this week and not admitted (2026-11-01 to 2026-11-03)
 
 | Seed | Where it stopped | Why |
