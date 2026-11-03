@@ -358,3 +358,63 @@ def test_a_memory_kill_is_blamed_on_the_app_and_regenerates_it(monkeypatch, tmp_
 
     run.two_call_loop(seed, 2, 3, candidate=candidate)
     assert s.calls == ["app", "poc", "app", "poc"]   # blamed on the app: the app is redone
+
+
+# --------------------------------------------------------------------------
+# a staged app (given_app) and the PoC context (2026-11-03-poc-context)
+# --------------------------------------------------------------------------
+
+
+STAGED = SynthResult(app_files={"app.py": "staged\n", "pkg/main.py": "x\n"},
+                     per_target={"app": TargetProvenance.staged()})
+
+
+def _with_contexts(s):
+    seen = []
+    inner = s.synthesize
+
+    def synthesize(seed, target, given=None, **kw):
+        seen.append(kw.get("context"))
+        return inner(seed, target, given=given, **kw)
+    return synthesize, seen
+
+
+def test_a_staged_app_is_never_generated_and_each_poc_learns_why(script, monkeypatch):
+    s = script([_breakdown(), _breakdown(admitted=True)])
+    feedback = []
+    inner = s.synthesize
+    monkeypatch.setattr(run, "synthesize", lambda seed, target, given=None, **kw: (
+        feedback.append(kw.get("feedback")), inner(seed, target, given=given, **kw))[1])
+    out = run.two_call_loop(SEED, 5, 3, candidate=s.candidate, given_app=STAGED)
+    assert s.calls == ["poc", "poc"]                       # no app call at all
+    assert s.staged == ["staged+poc1", "staged+poc2"]
+    assert feedback[0] is None and feedback[1] and "did not appear" in feedback[1][0]
+    assert out["synth"].app_files == STAGED.app_files and out["synth"].poc_py == "poc2\n"
+    assert out["attempts"][0]["app_tokens"] == [0, 0]       # the staged app costs nothing
+
+
+def test_a_staged_app_at_fault_stops_the_loop(script):
+    s = script([_breakdown(spec=False)])                    # blame -> app
+    out = run.two_call_loop(SEED, 5, 3, candidate=s.candidate, given_app=STAGED)
+    assert s.calls == ["poc"] and out["synth"] is None and len(out["attempts"]) == 1
+
+
+def test_the_poc_context_is_read_once_and_given_to_every_poc(script, monkeypatch):
+    s = script([_breakdown(), _breakdown(), _breakdown(admitted=True)])
+    synthesize, seen = _with_contexts(s)
+    monkeypatch.setattr(run, "synthesize", synthesize)
+    reads = []
+    ctx = object()
+    run.two_call_loop(SEED, 5, 3, candidate=s.candidate,
+                      poc_context=lambda: reads.append(1) or ctx)
+    assert reads == [1]                                     # read once, after staging
+    assert seen == [None, ctx, ctx, ctx]                    # the app call gets none
+
+
+def test_a_poc_context_value_is_passed_as_is(script, monkeypatch):
+    s = script([_breakdown(admitted=True)])
+    synthesize, seen = _with_contexts(s)
+    monkeypatch.setattr(run, "synthesize", synthesize)
+    ctx = SimpleNamespace(library_source="src")
+    run.two_call_loop(SEED, 5, 3, candidate=s.candidate, poc_context=ctx)
+    assert seen[1] is ctx

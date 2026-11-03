@@ -151,21 +151,24 @@ def _archive_program(recorder, run_id, step, program_dir: Path, *, seed, source,
     return None
 
 
-def stage_affected(seed, sandbox, seed_dir: Path | None = None) -> dict:
-    """app: (transitive) mode — the affected sample is the STAGED app.py (a faithful
-    P->M->L fixture); no Synth. Read it, run the fixture's own poc.py, verify affected.
-    Returns the same shape as synth_with_retry with a staged 'synth' stand-in.
+def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int = 0) -> dict:
+    """app: (transitive) mode — the affected sample is the STAGED app (a faithful
+    P->M->L fixture, or a real app); no app Synth. Returns the same shape as
+    synth_with_retry with a staged 'synth' stand-in.
 
-    The PoC is the script the fixture ships (staged into the workdir with the app).
-    A fixture without one has no PoC: `canonical_payload` is no longer read
-    (decision 2 of wiki/decisions/2026-09-30-synth-targets.md), so generate one
-    with `vexds synth --target poc --app-from <dir>`."""
+    The PoC is the script the fixture ships (staged into the workdir with the app),
+    run and verified once. An app that ships none gets its PoC from SYNTH, with
+    `retry_poc` attempts that each learn why the last was rejected (#80) and see the
+    installed code around the sink (`staged_poc_loop`). With `retry_poc` 0 it has no
+    PoC (`canonical_payload` is no longer read, decision 2 of
+    wiki/decisions/2026-09-30-synth-targets.md)."""
     app_py = (sandbox.workdir / "app.py").read_text()
     script = sandbox.workdir / "poc.py"
     poc_py = script.read_text() if script.is_file() else None
+    if poc_py is None and retry_poc > 0:
+        return staged_poc_loop(seed, sandbox, retry_poc, seed_dir=seed_dir)
     if poc_py is None:
-        log.warning("  staged app ships no poc.py: nothing will exploit it "
-                    "(vexds synth --target poc --app-from <dir>)")
+        log.warning("  staged app ships no poc.py and --retry-poc is 0: nothing will exploit it")
     synth = SynthResult(
         app_files={"app.py": app_py}, poc_py=poc_py,
         per_target={TARGET_APP: TargetProvenance.staged(),
@@ -183,6 +186,29 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None) -> dict:
              v.admitted, rec["baseline"], rec["verify_s"])
     return {"attempts": [rec], "synth": synth if v.admitted else None,
             "aff_verdict": v if v.admitted else None}
+
+
+def staged_poc_loop(seed, sandbox, retry_poc: int, seed_dir: Path | None = None) -> dict:
+    """A staged app without a PoC: SYNTH writes one, up to `retry_poc` times, each
+    attempt told why the last was rejected (two_call_loop with the staged app as
+    `given_app`). The prompt shows the app's files and the installed code around the
+    sink, both read from this sandbox (build/context.py)."""
+    from vexds.build.context import gather
+    from vexds.verify.spec import staged_app_files
+    files = staged_app_files(sandbox.workdir)
+    app = SynthResult(app_files=files, per_target={TARGET_APP: TargetProvenance.staged()})
+
+    @contextmanager
+    def candidate(app):
+        def attempt(pair):
+            (sandbox.workdir / "poc.py").write_text(pair.poc_py)
+            return verify(sandbox, seed, app.app_py, expect_affected=True, baseline=True)
+        yield attempt, None
+
+    out = two_call_loop(seed, 1, retry_poc, candidate=candidate, seed_dir=seed_dir,
+                        given_app=app, poc_context=lambda: gather(seed, sandbox, app_files=files))
+    out.pop("state", None)
+    return out
 
 
 def blame(v) -> str:
@@ -375,7 +401,7 @@ def _new_rec(i: int, app_try: int, poc_try: int | None) -> dict:
 
 
 def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
-                  seed_dir: Path | None = None) -> dict:
+                  seed_dir: Path | None = None, given_app=None, poc_context=None) -> dict:
     """Generate the app, then the PoC given that app, until a pair is admitted.
 
     `retry_app` bounds app generations and `retry_poc` bounds PoC generations
@@ -398,10 +424,25 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
     `candidate(app)` is a context manager yielding `(attempt, state)`:
     `attempt(result)` stages the PoC script and verifies the pair, returning a
     VerdictBreakdown; `state` is whatever the caller needs back for the winner.
+
+    `given_app`: an app that is not generated (a staged real app, SynthResult):
+    no app call is made, and a rejection blamed on the app ends the loop, since
+    nothing can regenerate it. `poc_context`: what the PoC prompt is shown of the
+    installed code (build/context.py): a PocContext, or a function returning one,
+    called once the first candidate is staged (its sandbox is the one to read).
     """
     attempts: list[dict] = []
     app_fb: list[str] = []
-    for a in range(retry_app):
+    ctx_box: list = []
+
+    def context():
+        if not callable(poc_context):
+            return poc_context
+        if not ctx_box:
+            ctx_box.append(poc_context())
+        return ctx_box[0]
+
+    for a in range(1 if given_app is not None else retry_app):
         rec = _new_rec(len(attempts), a, None)
         rec["target"] = TARGET_APP
         rec["feedback"]["app"] = list(app_fb)
@@ -409,7 +450,7 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
         poc_fb: list[str] = []
         t0 = time.monotonic()
         try:
-            app = synthesize(seed, TARGET_APP, feedback=app_fb or None)
+            app = given_app or synthesize(seed, TARGET_APP, feedback=app_fb or None)
         except (ValueError, RuntimeError) as exc:
             rec["synth_s"] = rec["app_synth_s"] = round(time.monotonic() - t0, 3)
             rec["error"] = f"app: {type(exc).__name__}: {exc}"[:200]
@@ -442,7 +483,8 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                     app_charged = True
                 t1 = time.monotonic()
                 try:
-                    poc = synthesize(seed, TARGET_POC, given=app, feedback=poc_fb or None)
+                    poc = synthesize(seed, TARGET_POC, given=app, feedback=poc_fb or None,
+                                     context=context())
                 except (ValueError, RuntimeError) as exc:
                     rec["poc_synth_s"] = round(time.monotonic() - t1, 3)
                     rec["error"] = f"poc: {type(exc).__name__}: {exc}"[:200]
@@ -505,6 +547,9 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                         poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v))
                 why = fb.retry_feedback(v, rec["blame"], seed)
                 if rec["blame"] == TARGET_APP:
+                    if given_app is not None:
+                        log.warning("  attempt %d.%d: the staged app is at fault; it cannot be "
+                                    "regenerated, so the seed stops", a, b)
                     app_fb = fb.keep(app_fb, why)
                     break   # the app is at fault: regenerate it, not the PoC
                 poc_fb = fb.keep(poc_fb, why)
@@ -547,7 +592,9 @@ def synth_with_retry(seed, sandbox, retry_app: int, retry_poc: int,
             return verify(sandbox, seed, app.app_py, expect_affected=True, baseline=True)
         yield attempt, None
 
-    out = two_call_loop(seed, retry_app, retry_poc, candidate=candidate, seed_dir=seed_dir)
+    from vexds.build.context import gather
+    out = two_call_loop(seed, retry_app, retry_poc, candidate=candidate, seed_dir=seed_dir,
+                        poc_context=lambda: gather(seed, sandbox))
     out.pop("state", None)
     return out
 
@@ -748,7 +795,9 @@ def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc:
     the program archive all operate on the model's output rather than a staged
     fixture. Rejected attempts are archived under <seed>/rejected/. On total
     failure `synth` is None and `seed` is unchanged."""
+    from vexds.build.context import gather
     stage_root = Path(tempfile.mkdtemp(prefix="vexds-closure-"))
+    sandboxes: list = []        # the open candidate's sandbox, read for the PoC context
 
     @contextmanager
     def candidate(app):
@@ -761,11 +810,14 @@ def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc:
             def attempt(pair):
                 (sb.workdir / "poc.py").write_text(pair.poc_py)
                 return verify(sb, tseed, app.app_py, expect_affected=True, baseline=True)
+            sandboxes[:] = [sb]
             yield attempt, (code, lock)
 
     try:
+        # The wrapper M is one of the generated files, which the prompt shows; the
+        # library source is the same over every candidate closure, so it is read once.
         out = two_call_loop(seed, retry_app, retry_poc, candidate=candidate,
-                            seed_dir=out_dir)
+                            seed_dir=out_dir, poc_context=lambda: gather(seed, sandboxes[0]))
         if out["synth"] is None:
             return {**out, "seed": seed}
         code, lock = out["state"]
@@ -963,7 +1015,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         if pre_sr is not None:
             sr = pre_sr
         elif has_app:
-            sr = stage_affected(seed, sandbox, seed_dir=out_dir)
+            sr = stage_affected(seed, sandbox, seed_dir=out_dir, retry_poc=retry_poc)
         elif reuse_from is not None:
             sr = reuse_affected(seed, sandbox, reuse_from, seed_dir=out_dir)
         else:
