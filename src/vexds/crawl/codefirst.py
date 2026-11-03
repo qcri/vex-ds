@@ -239,6 +239,7 @@ def _get_json_cached(url: str):
 GRAPHQL = "https://api.github.com/graphql"
 GRAPHQL_FIRST = os.environ.get("VEXDS_CRAWL_GRAPHQL", "1") != "0"   # 0: the REST path only
 GQL_BATCH = 25          # repos per query: ~1 point of the 5,000-point hour, against 1-2 REST calls each
+GQL_PARALLEL = 4        # queries at a time
 
 
 def _graphql(query: str) -> dict | None:
@@ -303,33 +304,38 @@ def prefetch_repo_info(repos: list[str], today: date, *, commit_within_days: int
     year on the default branch, bots left out). A repo GitHub does not return is lookup_failed."""
     since = f"{(today - timedelta(days=365)).isoformat()}T00:00:00Z"
     out: dict[str, dict] = {}
-    for k in range(0, len(repos), GQL_BATCH):
-        batch = repos[k:k + GQL_BATCH]
-        data = _graphql(_gql_repos(batch, since)) or {}
-        for i, repo in enumerate(batch):
-            d = data.get(f"r{i}")
-            if not d:
-                out[repo] = {"lookup_failed": "repo"}
-                continue
-            ref = d.get("defaultBranchRef") or {}
-            info = {"stars": d.get("stargazerCount"), "pushed_at": d.get("pushedAt"), "archived": d.get("isArchived"),
-                    "fork": d.get("isFork"), "default_branch": ref.get("name")}
-            pushed = info["pushed_at"]
-            if info["archived"] or info["fork"] or not pushed or \
-                    date.fromisoformat(pushed[:10]) < today - timedelta(days=commit_within_days):
-                out[repo] = info
-                continue
-            nodes = (((ref.get("target") or {}).get("history") or {}).get("nodes")) or []
-            commits = [{"author": ({"login": (n.get("author") or {}).get("user", {}).get("login"), "type": "User"}
-                                   if (n.get("author") or {}).get("user") else None),
-                        "commit": {"author": {"name": (n.get("author") or {}).get("name") or ""},
-                                   "committer": {"date": n.get("committedDate")}}} for n in nodes]
-            humans = human_commits(commits)
-            out[repo] = {**info, "bot_commits_year": len(commits) - len(humans), "commits_year": len(humans),
-                         "last_commit": humans[0]["commit"]["committer"]["date"] if humans else None}
-        if k and k % (GQL_BATCH * 20) == 0:
-            log(f"repo facts: {k}/{len(repos)}", flush=True)
+    batches = [repos[k:k + GQL_BATCH] for k in range(0, len(repos), GQL_BATCH)]
+    with ThreadPoolExecutor(GQL_PARALLEL) as pool:       # a big repo's history is slow to answer
+        answers = pool.map(lambda b: _graphql(_gql_repos(b, since)) or {}, batches)
+        for n, (batch, data) in enumerate(zip(batches, answers), 1):
+            _facts(batch, data, out, today, commit_within_days)
+            if n % 20 == 0:
+                log(f"repo facts: {n * GQL_BATCH}/{len(repos)}", flush=True)
     return out
+
+
+def _facts(batch: list[str], data: dict, out: dict, today: date, commit_within_days: int) -> None:
+    for i, repo in enumerate(batch):
+        d = data.get(f"r{i}")
+        if not d:
+            out[repo] = {"lookup_failed": "repo"}
+            continue
+        ref = d.get("defaultBranchRef") or {}
+        info = {"stars": d.get("stargazerCount"), "pushed_at": d.get("pushedAt"), "archived": d.get("isArchived"),
+                "fork": d.get("isFork"), "default_branch": ref.get("name")}
+        pushed = info["pushed_at"]
+        if info["archived"] or info["fork"] or not pushed or \
+                date.fromisoformat(pushed[:10]) < today - timedelta(days=commit_within_days):
+            out[repo] = info
+            continue
+        nodes = (((ref.get("target") or {}).get("history") or {}).get("nodes")) or []
+        commits = [{"author": ({"login": (n.get("author") or {}).get("user", {}).get("login"), "type": "User"}
+                               if (n.get("author") or {}).get("user") else None),
+                    "commit": {"author": {"name": (n.get("author") or {}).get("name") or ""},
+                               "committer": {"date": n.get("committedDate")}}} for n in nodes]
+        humans = human_commits(commits)
+        out[repo] = {**info, "bot_commits_year": len(commits) - len(humans), "commits_year": len(humans),
+                     "last_commit": humans[0]["commit"]["committer"]["date"] if humans else None}
 
 
 def repo_info(repo: str, today: date, *, commit_within_days: int) -> dict:
