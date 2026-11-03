@@ -478,5 +478,14 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-01] test | the live harvester reference is snorkel CVE-2026-31223, not ply (#84 follow-up) | claude
 - tests/unit/test_seed_v2_example: ply's advisory data no longer names a package; snorkel matches every MUST_MATCH field. The ply example seed and its offline tests stay.
 
+## [2026-11-01] fix | V_dyn: a server is stopped 2 s after its PoC client; no trailing port wait | claude
+- verify/dyn.py: every http verify idled ~20 of ~23 s (a 10 s wait for a server to exit, a 10 s port-free wait that TIME_WAIT always runs out). Replay of 228 admitted post-rework samples: no verdict changes against 58b1539.
+
+## [2026-11-02] update | vdyn-flow: the 2 s settle and the listener-only port guard (#93 review) | claude
+- concepts/vdyn-flow: steps 6, 8 and 9 follow #93; dyn.py notes the settle's assumption (the effect has landed once the client has its answer).
+
+## [2026-11-02] fix | port guard: return early only on TIME_WAIT (#93 review) | claude
+- concepts/vdyn-flow step 6 still holds; sandbox.wait_for_port_free goes on at once only when every socket on the port is in TIME_WAIT.
+
 ## [2026-11-01] fix | a direct program's manifest lists the seed's extra_reqs (replay, nat inputs) | claude
 - store/progstore.program_requirements: the pinned library and `library.extra_reqs`, as the per-CVE image installs them; replay of transmute-core (cattrs<23.2) and terminal-controller (mcp<2) failed without them.
