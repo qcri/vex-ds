@@ -387,7 +387,7 @@ def _requirements(kind: str, text: str) -> list[str]:
                     reqs.append(f"{n}=={v.strip()}")        # poetry's bare version is an exact pin
                 elif isinstance(v, str):
                     reqs.append(n)
-        return reqs
+        return [r for r in reqs if isinstance(r, str)]      # a malformed file can list a table there
     # pip-compile --generate-hashes writes `name==1.0 \` and then `--hash=...` lines: join the
     # continuation lines, then drop the per-requirement options (Mohannad, #65).
     text = re.sub(r"\\[ \t]*\r?\n", " ", text)
@@ -424,7 +424,7 @@ def pinned(name: str, kind: str, text: str) -> tuple[str | None, str]:
     for line in _requirements(kind, text):
         try:
             r = Requirement(line)
-        except InvalidRequirement:
+        except (InvalidRequirement, TypeError):
             continue
         if locks.norm(r.name) != locks.norm(name):
             continue

@@ -187,3 +187,9 @@ def test_graphql_facts_follow_the_rest_rule(monkeypatch):
 
 def test_a_bot_without_an_account_is_still_a_bot():
     assert human_commits([{"author": None, "commit": {"author": {"name": "pre-commit-ci[bot]"}}}]) == []
+
+
+def test_a_malformed_pyproject_does_not_stop_the_crawl():
+    """A table where a requirement string belongs (seen in the torch crawl) is skipped, not a crash."""
+    text = '[project]\ndependencies = ["torch==2.4.0", {name = "odd"}]\n[project.optional-dependencies]\nx = [{a = 1}]\n'
+    assert pinned("torch", "pyproject.toml", text)[0] == "2.4.0"
