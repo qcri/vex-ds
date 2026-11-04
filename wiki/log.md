@@ -562,3 +562,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-04] decision | poc-context: titiler-eopf round 12b result added | claude
 - Admission checked (CWE "Incomplete" is the catalog status; witness written server side only).
+
+## [2026-11-04] decision | poc-context: a big staged app shows only the files on the route's path; nested reach source; 60 s start wait | claude
+- decisions/2026-11-03-poc-context: new section. text-generation-webui's 867,000-character app buried the torch source; above 150,000 characters the PoC prompt shows the files on the route's call path, the rest by name. Smaller apps unchanged.

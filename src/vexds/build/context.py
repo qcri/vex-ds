@@ -43,14 +43,24 @@ PATH_FUNCTION_CAP = 3000
 TIMEOUT_S = 300
 
 
+#: A staged app whose files add up to more than this is shown to the PoC prompt only
+#: along the route's call path (`app_files_on_path`); a smaller one is shown whole.
+APP_FILES_CAP = 150_000
+#: How many calls deep the path is followed from the route's handler.
+APP_PATH_DEPTH = 6
+
+
 @dataclass(frozen=True)
 class PocContext:
     library_source: str | None = None
     dependency_path: str | None = None
+    #: The staged app's files the PoC prompt shows, when not all of them (None: all).
+    app_files: dict[str, str] | None = None
 
     def sizes(self) -> dict[str, int]:
         return {"library_source": len(self.library_source or ""),
-                "dependency_path": len(self.dependency_path or "")}
+                "dependency_path": len(self.dependency_path or ""),
+                "app_files": sum(len(v) for v in (self.app_files or {}).values())}
 
 
 def _cap(text: str, cap: int) -> str:
@@ -232,6 +242,79 @@ def dependency_path(seed, image: str, app_files: dict[str, str]) -> str | None:
     return format_dependency_path(out.get("functions") or [])
 
 
+def _functions(tree: ast.AST):
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield node
+
+
+def _called_names(fn) -> set[str]:
+    out = set()
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call):
+            f = node.func
+            if isinstance(f, ast.Name):
+                out.add(f.id)
+            elif isinstance(f, ast.Attribute):
+                out.add(f.attr)
+    return out
+
+
+def app_files_on_path(seed, files: dict[str, str], cap: int = APP_FILES_CAP,
+                      depth: int = APP_PATH_DEPTH) -> dict[str, str] | None:
+    """The staged app's files on the path from the PoC's route to the sink, for an app
+    too big to show whole (text-generation-webui: 97 files, 867,000 characters, which
+    buried the library source). None when the app fits under `cap` (shown whole, as
+    before) or no function names the route. Read with ast, nothing run: the functions
+    whose source (decorators included) holds the route's path, then every app function
+    they call by name, `depth` calls deep; whole files, app.py first, the files nearest
+    the route next, while they fit under `cap`."""
+    if sum(len(v) for v in files.values()) <= cap:
+        return None
+    poc = getattr(getattr(seed, "synth", None), "poc", None)
+    route = getattr(poc, "path", None) if getattr(poc, "transport", None) == "http" else None
+    if not route or route == "/":
+        return None
+    defs: dict[str, set[str]] = {}
+    calls: dict[tuple[str, str], set[str]] = {}
+    starts = []
+    for path, text in files.items():
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            continue
+        for fn in _functions(tree):
+            defs.setdefault(fn.name, set()).add(path)
+            calls[(path, fn.name)] = _called_names(fn)
+            seg = "".join(ast.get_source_segment(text, d) or "" for d in fn.decorator_list)
+            if route in seg + (ast.get_source_segment(text, fn) or ""):
+                starts.append((path, fn.name))
+    if not starts:
+        return None
+    order, seen, frontier = [], set(starts), list(starts)
+    for _ in range(depth + 1):
+        nxt = []
+        for path, name in frontier:
+            if path not in order:
+                order.append(path)
+            for callee in sorted(calls.get((path, name), ())):
+                for p in sorted(defs.get(callee, ())):
+                    if (p, callee) not in seen:
+                        seen.add((p, callee))
+                        nxt.append((p, callee))
+        frontier = nxt
+    loc = getattr(getattr(seed, "cve", None), "location", None)
+    for wrapper in getattr(loc, "reach_via", None) or []:
+        order += sorted(p for p in defs.get(wrapper.split(".")[-1], ()) if p not in order)
+    shown, used = {}, 0
+    for path in (["app.py"] if "app.py" in files else []) + order:
+        if path in shown or used + len(files[path]) > cap:
+            continue
+        shown[path] = files[path]
+        used += len(files[path])
+    return shown
+
+
 def gather(seed, sandbox, app_files: dict[str, str] | None = None) -> PocContext:
     """The PoC context for `seed` from `sandbox`'s image; empty without a Docker image
     (the host backend: the tests, the in-container driver). The dependency path is read
@@ -242,7 +325,8 @@ def gather(seed, sandbox, app_files: dict[str, str] | None = None) -> PocContext
         return PocContext()
     ctx = PocContext(
         library_source=library_source(seed, image),
-        dependency_path=dependency_path(seed, image, app_files) if app_files else None)
+        dependency_path=dependency_path(seed, image, app_files) if app_files else None,
+        app_files=app_files_on_path(seed, app_files) if app_files else None)
     log.info("  PoC context: %s", ctx.sizes())
     return ctx
 

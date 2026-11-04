@@ -3,7 +3,7 @@ title: The PoC prompt shows the advisory and the installed code around the sink
 type: decision
 status: draft
 sources: [../../src/vexds/build/context.py, ../../src/vexds/build/prompt.py, ../../src/vexds/build/run.py, ../../src/vexds/harvest/recipe.py, ../../src/vexds/harvest/cli.py, ../../src/vexds/spec/models.py, ../../src/vexds/spec/v2.py, 2026-10-28-synth-retry-feedback.md, 2026-09-30-synth-targets.md]
-updated: 2026-11-03
+updated: 2026-11-04
 updated_by: claude
 ---
 
@@ -92,6 +92,24 @@ to `/tiles`, and fsspec's `_process_gen` rendered the `gen` template, which wrot
 the `TilerFactory(` call in `titiler/eopf/main.py` through `reach_via`, which needs the staged-app
 fallback on `claude/realapp-transitive-spec`. Code: this branch + that fallback + #93 #94 #95.
 Output: `~/vexds-work/realapps/titiler-eopf-208a4ce/pipeline/build-12b/` (not committed).
+
+## A big staged app: the files on the route's path (2026-11-04, Cathrine: "try a")
+
+text-generation-webui 0b9ab143 (torch GHSA-53q9-r3pm-6pq6 through transformers) has 97 Python
+files, 867,000 characters: the PoC prompt was about 895,000 characters, the torch source about
+12,000 of it, and 18 PoCs over three rounds built the wrong file (zip, never the tar format the
+bug needs). A staged app whose files add up to more than 150,000 characters (`APP_FILES_CAP`) is
+now shown along the route's call path only (`build/context.py app_files_on_path`, read with ast):
+the functions whose source or decorators hold the PoC's route, every app function they call by
+name, six calls deep, the files defining the seed's `reach_via` names, app.py first; the other
+files are listed by name. A smaller app, or one where no function names the route, is shown whole
+as decision 1 of [[2026-09-30-synth-targets]] says (titiler-eopf, 9,000 characters, and
+titiler-multidim, 41,000, get the prompt they had). text-generation-webui: 15 files, 149,000.
+
+Same day, same branch (`claude/staged-heavy-apps`): the source probe finds a reach function defined
+inside another (torch's `legacy_load`, inside `_legacy_load`) and shows up to 5000 characters of it
+(was 3000), and V_dyn waits up to 60 s for an http app to bind (was 8 s), ending at once if the app
+exits.
 
 ## See also
 - [[2026-10-28-synth-retry-feedback]] - the feedback the staged loop now uses

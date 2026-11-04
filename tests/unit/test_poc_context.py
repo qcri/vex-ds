@@ -127,6 +127,55 @@ def test_an_unreadable_image_gives_no_library_source(monkeypatch):
     assert C.dependency_path(load_seed(SEED), "img", APP) is None
 
 
+# ---- a big staged app: the files on the route's path ---------------------------------
+
+def _route_seed(path="/v1/internal/model/load", reach_via=("load_model",)):
+    return NS(synth=NS(poc=NS(transport="http", path=path)),
+              cve=NS(location=NS(reach_via=list(reach_via))))
+
+
+BIG = {
+    "app.py": "import runpy\nrunpy.run_path('server.py')\n",
+    "api/script.py": ('@app.post("/v1/internal/model/load")\n'
+                      "def handle_load(req):\n    return _load_model(req)\n"),
+    "api/models.py": "def _load_model(d):\n    return load_model(d['model_name'])\n",
+    "modules/models.py": "def load_model(name):\n    return huggingface_loader(name)\n"
+                         "def huggingface_loader(name):\n    return AutoModel.from_pretrained(name)\n",
+    "modules/ui_chat.py": "def chat():\n    return 'unrelated'\n" + "# padding\n" * 4000,
+    "training.py": "def train():\n    torch.load('x')\n" + "# padding\n" * 4000,
+}
+
+
+def test_a_small_staged_app_is_shown_whole():
+    small = {k: v[:200] for k, v in BIG.items()}
+    assert C.app_files_on_path(_route_seed(), small) is None
+
+
+def test_a_big_staged_app_shows_the_files_from_the_route_to_the_sink():
+    shown = C.app_files_on_path(_route_seed(), BIG, cap=5000)
+    assert sorted(shown) == ["api/models.py", "api/script.py", "app.py", "modules/models.py"]
+
+
+def test_no_function_naming_the_route_means_the_whole_app():
+    assert C.app_files_on_path(_route_seed(path="/nowhere"), BIG, cap=5000) is None
+    assert C.app_files_on_path(NS(synth=NS(poc=NS(transport="stdin", path=None)), cve=NS(location=None)),
+                               BIG, cap=5000) is None
+
+
+def test_the_shown_files_keep_to_the_cap():
+    shown = C.app_files_on_path(_route_seed(), BIG, cap=300)
+    assert sum(len(v) for v in shown.values()) <= 300 and "app.py" in shown
+
+
+def test_the_poc_prompt_shows_the_path_files_and_names_the_others():
+    seed = load_seed(SEED)
+    files = {"app.py": "APP_PY_MARK", "on_path.py": "ON_PATH_MARK", "other.py": "OTHER_MARK"}
+    ctx = C.PocContext(app_files={"app.py": "APP_PY_MARK", "on_path.py": "ON_PATH_MARK"})
+    user = P.build_messages(seed, P.TARGET_POC, app_files=files, context=ctx)[1]["content"]
+    assert "ON_PATH_MARK" in user and "OTHER_MARK" not in user
+    assert "The app's other files, not shown (not on the path from the route to the sink): other.py" in user
+
+
 # ---- the prompt ----------------------------------------------------------------------
 
 def _poc_user(seed, context=None):
