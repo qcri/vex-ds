@@ -29,6 +29,7 @@ these images and runs the oracle in a throwaway container.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import shutil
@@ -105,6 +106,14 @@ HARNESS_PYTHON = "/opt/vexds-venv/bin/python"
 PIP_CACHE = "--mount=type=cache,id=vexds-pip,target=/root/.cache/pip"
 
 
+def docker_build(args: list[str], **kwargs) -> subprocess.CompletedProcess:
+    """`docker build <args>` with BuildKit on. PIP_CACHE's `RUN --mount` needs it: the legacy
+    builder (an engine before 23.0, or DOCKER_BUILDKIT=0) reads the mount as a command and the
+    build fails (#95 review). Every image vexds builds goes through here."""
+    return subprocess.run(["docker", "build", *args],
+                          env={**os.environ, "DOCKER_BUILDKIT": "1"}, **kwargs)
+
+
 def ensure_harness_base(pyver: str, *, build_timeout_s: int = 1800) -> str:
     """Build vexds-harness:base-py<pyver> (pipeline + analyzers on python:<pyver>)
     if it is not already present. Idempotent; returns the tag."""
@@ -117,8 +126,8 @@ def ensure_harness_base(pyver: str, *, build_timeout_s: int = 1800) -> str:
     dockerfile = repo / "docker" / "harness.Dockerfile"
     if not dockerfile.exists():
         raise RuntimeError(f"base Dockerfile missing at {dockerfile}")
-    build = subprocess.run(
-        ["docker", "build", "--build-arg", f"PYVER={pyver}",
+    build = docker_build(
+        ["--build-arg", f"PYVER={pyver}",
          "-f", str(dockerfile), "-t", tag, str(repo)],
         capture_output=True, text=True, timeout=build_timeout_s,
     )
@@ -178,8 +187,8 @@ def ensure_cve_image(
     )
     with tempfile.TemporaryDirectory(prefix="vexds-cveimg-") as ctx:
         (Path(ctx) / "Dockerfile").write_text(dockerfile)
-        build = subprocess.run(
-            ["docker", "build", "-t", tag, ctx],
+        build = docker_build(
+            ["-t", tag, ctx],
             capture_output=True, text=True, timeout=build_timeout_s,
         )
     if build.returncode != 0:
@@ -205,8 +214,8 @@ def ensure_uninstalled_image(base_tag: str, dist: str, *, build_timeout_s: int =
                   f"RUN pip uninstall -y {shlex.quote(dist)} && pip check\n")
     with tempfile.TemporaryDirectory(prefix="vexds-cnpimg-") as ctx:
         (Path(ctx) / "Dockerfile").write_text(dockerfile)
-        build = subprocess.run(["docker", "build", "-t", tag, ctx],
-                               capture_output=True, text=True, timeout=build_timeout_s)
+        build = docker_build(["-t", tag, ctx],
+                              capture_output=True, text=True, timeout=build_timeout_s)
     if build.returncode != 0:
         raise RuntimeError(f"image without {dist} failed to build: {build.stderr[-600:]}")
     return tag
@@ -302,8 +311,8 @@ def ensure_patched_image(base_tag: str, files: dict[str, str], site: str,
         lines.append("RUN python /tmp/_vexds_smoke.py " + " ".join(shlex.quote(m) for m in smoke)
                      + " && rm /tmp/_vexds_smoke.py")
         (Path(ctx) / "Dockerfile").write_text("\n".join(lines) + "\n")
-        build = subprocess.run(["docker", "build", "-t", tag, ctx],
-                               capture_output=True, text=True, timeout=build_timeout_s)
+        build = docker_build(["-t", tag, ctx],
+                              capture_output=True, text=True, timeout=build_timeout_s)
     if build.returncode != 0:
         raise RuntimeError(f"VCNP image failed to build: {build.stderr[-600:]}")
     return tag
@@ -439,8 +448,8 @@ def ensure_app_image(
         else:
             appsrc.mkdir()
             shutil.copy(app_src, appsrc / "app.py")
-        build = subprocess.run(
-            ["docker", "build", "-t", tag, str(ctxp)],
+        build = docker_build(
+            ["-t", tag, str(ctxp)],
             capture_output=True, text=True, timeout=build_timeout_s,
         )
     if build.returncode != 0:

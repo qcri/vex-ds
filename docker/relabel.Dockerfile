@@ -30,7 +30,8 @@
 #
 # ---------------------------------------------------------------------------
 # Build (from repo root):
-#   docker build -f docker/relabel.Dockerfile -t vexds-relabel:all .
+#   DOCKER_BUILDKIT=1 docker build -f docker/relabel.Dockerfile -t vexds-relabel:all .
+# (BuildKit is needed for the pip cache mount; it is the default on Docker >= 23.0.)
 #
 # Run the SEMGREP re-labeler over the direct cohort (results cache into the
 # dataset's own vexds.db, so kappa lives WITH the dataset):

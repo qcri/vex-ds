@@ -32,3 +32,21 @@ def test_a_replayed_program_installs_through_the_cache():
                        progstore._direct_dockerfile("base", uninstall="pyyaml")):
         pip = [line for line in dockerfile.splitlines() if "pip install" in line]
         assert pip and all(line.startswith(f"RUN {PIP_CACHE} pip install") for line in pip)
+
+
+def test_every_image_build_turns_buildkit_on(monkeypatch):
+    # The cache mount needs BuildKit; the legacy builder would fail on it (#95 review).
+    from vexds.sandbox import docker
+    seen = {}
+    monkeypatch.setattr(docker.subprocess, "run", lambda cmd, **kw: seen.update(cmd=cmd, **kw))
+    monkeypatch.setenv("DOCKER_BUILDKIT", "0")
+    docker.docker_build(["-t", "x", "."], text=True)
+    assert seen["cmd"] == ["docker", "build", "-t", "x", "."]
+    assert seen["env"]["DOCKER_BUILDKIT"] == "1" and seen["text"] is True
+
+
+def test_no_build_bypasses_the_buildkit_helper():
+    for path in (REPO_ROOT / "src/vexds").rglob("*.py"):
+        text = path.read_text()
+        n = len(re.findall(r'"docker",\s*"build"', text))
+        assert n == (1 if path.name == "docker.py" and path.parent.name == "sandbox" else 0), path
