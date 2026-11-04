@@ -12,38 +12,52 @@ handoffs archived on 2026-10-14 (seed-harvester #27, cwe-labels #26, safe-altern
 resolve-sandbox #32, mutation-profiles #41, v2-align #39, harvester-followups #40); their items
 that were still open are below.
 
-## Current state (2026-10-27)
-- Merged on 10-27, each after `make test-slow` on fresh images with the latest main merged in:
-  #72 (replay runs with the build-time verify's isolation, closes #48), #70 (v2 seed directories in
-  `vexds build`, optional port, V_stat's recorded rule), #67 (SYNTH's parser takes the last top-level
-  object holding the key; PoC cap 16,000; `system_deps` accepts library packages), #71 (V_spec and
-  V_stat over every file of a staged app, tests/docs skipped; an app.py-only mutant of a multi-file
-  app is refused), #74 (non-root, cap-drop, no-new-privileges, read-only verify; closes #50).
-  Jawed's #69 (CISA's wording, rules page) and #73 (one form per justification) also merged.
-- Reopened after a merge closed them whole: #63 (points 2 and 3 open), #46 (steps 5 and 6, Jawed).
-  #9 reopened (Todo, no sprint): contamination counts wait for the final seed set; the code is on
-  `claude/issue-9-contamination` (#24, closed by Jawed).
-- Open PRs: #76 (#54 step 4, Jawed reviewing), #65 (real-world cases, `vexds crawl`) and #59 (this
-  overview), both with Mohannad (light reviews only while he is ill).
-- Decided: VCNP option (b) and rule 10 (with Mohannad's caveat); past commits count for real-world
-  cases; IMAE stays open (#68, Mohannad's call, as is point 3 of #63).
-- Sink recipes (#54): Jawed reruns his three recipes and switches his seeds to `by: llm`; open on #54:
-  giskard's sink, `sink.taint_param`.
-- Real-world cases (#5, #23): scout (owners asked for a private channel on urban-toolkit/scout#1, no
-  answer yet) and titiler-multidim at a past commit (0 of 4 PoCs admitted before #67/#71; rerun due).
+## Current state (2026-11-04)
+- Merged since 10-27 (each after `make test-slow` on fresh images with main merged in):
+  - #81 v2 step 5: the eight paper10-direct seeds in schema v2 (#46; step-5 handoff archived).
+  - #76 sink recipes, step 4 of #54 (11-01); #86 a recipe that uses `unittest.mock` is refused.
+  - #82 (Jawed) `benign_handled` fails an http app that answers the harmless input with a 5xx (#49.1).
+  - #83 (Jawed) SYNTH retries tell the next attempt why the last one was rejected (#80).
+  - #84 harvester: build against the highest stable affected release; #92 the live harvester
+    reference is snorkel CVE-2026-31223, not ply.
+  - #85 USER/LOGNAME set in every container; #87 (Jawed) VCNP builds on transitive seeds.
+  - #93 V_dyn stops a server 2 s after its PoC client, no trailing port wait (verify 23 s -> 5 s).
+  - #94 a direct program's manifest lists the seed's `extra_reqs` (all 30 replay failures of #93's parity).
+  - #97 (Jawed) witness rules describe the #57 mutations; `dominators_verified` dropped.
+  - #65 the transitive crawl (`vexds crawl`) and the labelling procedure: `wiki/suggestions/
+    transitive-crawl.md` and `real-world-labelling.md` are on main.
+- Open PRs: #95 pip downloads in BuildKit caches, our tooling's apart from one per seed (#88; Jawed's
+  BuildKit point and Copilot's cache-isolation point done); #100 the source probe finds a reach function
+  in a library module not imported yet; #101 V_spec over a transitive staged app's files; the PoC-context
+  PR (stacked on #100, opening 11-04); #59 (this overview). Jawed reviews; handoff-only PRs need his
+  approval only (Mohannad, #59).
+- Decided: IMAE (`inline_mitigations_already_exist`) is out of scope for this version (Mohannad, #68,
+  11-04; Jawed switches it off in `mutation_profiles.yaml`). VCNP option (b), rule 10, past commits count
+  for real-world cases (10-25) stand.
+- Real-world cases (#5, #23): **2 admitted with a SYNTH-written PoC**: titiler-eopf at 208a4ce (transitive,
+  fsspec via titiler-xarray, round 12b on 11-03) and titiler-multidim at a past commit (11-04, first
+  attempt; its code calls fsspec itself, so direct). Both on the PoC-context branch + #100 + #101
+  (`~/VEXDS-pocctx/handoff/2026-11-03-poc-context.md`). Affected candidates not staged: open-webui
+  v0.3.7 (lxml via unstructured), LocalAI and text-generation-webui (torch via transformers). scout:
+  owners asked privately (urban-toolkit/scout#1), no answer.
+- Issues still open: #63 (points 2 and 3), #46 (step 6), #9 (contamination counts wait for the final
+  seed set; code on `claude/issue-9-contamination`), #54, #88.
 
 ## Next steps (Cathrine)
-1. Rerun titiler-multidim through the pipeline (#67 and #71 merged).
-2. Sync the team page with #69's rules-page changes.
-3. `system_deps` for synthesized v2 seeds: an apt layer in the per-CVE image.
-4. #52.2 / #52.4 and the ply removal (they share seed files with #66, merged).
-5. After #65 merges: the crawl's stage 3 (the version at a past commit).
-6. Review follow-ups (one issue): `harvest/resolve.py` onto `REPLAY_USER` + `isolation_args`; one
+1. Get the PoC-context PR, #100, #101 and #95 reviewed and merged; then the poc-context handoff closes.
+2. Two more real-world apps admitted (target 4): stage the candidates above or harvest new ones.
+3. The crawl's stage 3 (the version at a past commit): #65 is merged, nothing blocks it.
+4. Left from v2 step 5: the ply + ai-prompter drop PR (the v2 reference fixture moves to monai); then the
+   direct fixtures (pyyaml HTTP and CLI) in v2.
+5. Sync the team page with #69's rules-page changes.
+6. `system_deps` for synthesized v2 seeds: an apt layer in the per-CVE image.
+7. #52.2 / #52.4.
+8. Review follow-ups (one issue): `harvest/resolve.py` onto `REPLAY_USER` + `isolation_args`; one
    engine lookup for replay and the gate; a slow test that runs a replay container; a null-port CLI
    seed fixture through `_delivery_declaration`/`exposed_port`.
-7. Decisions to bring: where a v2 seed's declared skip reason is recorded (it feeds the report's counts).
-8. **#49.2** APP prompt rule (after Jawed's PoC-prompt change, #63 point 2); **#19** CAPEC.
-9. Later: Mohannad's supply-chain CVE list through `vexds seed harvest`; delete `~/.cache/vexds-seedmin`.
+9. Decisions to bring: where a v2 seed's declared skip reason is recorded (it feeds the report's counts).
+10. **#49.2** APP prompt rule (#63 point 2); **#19** CAPEC.
+11. Later: Mohannad's supply-chain CVE list through `vexds seed harvest`; delete `~/.cache/vexds-seedmin`.
 
 ## Gotchas / do not repeat
 - Rebases: every merge makes the open PRs conflict in `wiki/log.md` and often `wiki/index.md`.
@@ -64,6 +78,8 @@ that were still open are below.
   result).
 - A PR linked to an issue closes the whole issue on merge, even for one point of it: check the
   issue after merging (#63, #46 on 10-27).
+- Before any `docker rmi`, `docker builder prune`, `rm` or move of run outputs, write what will go to a
+  log or the handoff first (Cathrine, 11-04). The pip caches are pruned by record ID only (`sandbox/docker.py`).
 - Live projects (scout, titiler): local copies only, nothing sent to a hosted service; PoCs come from SYNTH,
   never written by hand, and are not committed; anything reported goes to the owners privately first.
 
@@ -71,5 +87,6 @@ that were still open are below.
 - wiki/decisions/2026-10-05-mutation-profiles.md, 2026-10-11-justification-definitions.md
 - wiki/decisions/2026-09-29-seed-harvester.md, 2026-10-05-schema-v2-alignment.md
 - wiki/suggestions/mutation-rules.md (rules of record), wiki/sources/2026-10-25-recipe-generation.md
-- wiki/suggestions/transitive-crawl.md, real-world-labelling.md (on `claude/transitive-discovery`, PR #65)
+- wiki/suggestions/transitive-crawl.md, real-world-labelling.md (on main since #65)
+- wiki/decisions/2026-11-03-poc-context.md (on the PoC-context PR)
 - handoff/archive/ (the seven closed handoffs)
