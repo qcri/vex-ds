@@ -47,6 +47,10 @@ _SIGTERM_TRACE_GRACE_S = 15
 #: finishes (a per-seed setting can come when a seed needs one; #93 review).
 _HTTP_SETTLE_S = 2.0
 
+#: How long V_dyn waits for an http app to bind its port. The wait ends as soon as the
+#: app's process exits, so only a live app that never binds pays the whole budget.
+APP_START_TIMEOUT_S = 60.0
+
 
 # --------------------------------------------------------------------------
 # V_dyn -- run-the-PoC trace witness
@@ -1379,10 +1383,14 @@ def v_dyn(
     # sent, so this is independent of whether the exploit fires. The budget is
     # generous because a cold first launch pays for importing coverage + the
     # target library before it can bind; too short a window turns a slow start
-    # into a spurious "did not run". For CLI transports there is no port; the
-    # "runnable" signal comes from the app_started coverage breadcrumb instead.
+    # into a spurious "did not run". A real app importing torch + transformers +
+    # gradio under coverage takes ~8 s (text-generation-webui, 2026-11-04), so the
+    # budget is APP_START_TIMEOUT_S; the wait ends at once if the server exits.
+    # For CLI transports there is no port; the "runnable" signal comes from the
+    # app_started coverage breadcrumb instead.
     port_up = (
-        wait_for_port("127.0.0.1", seed.synth.expected_port, timeout_s=8.0)
+        wait_for_port("127.0.0.1", seed.synth.expected_port,
+                      timeout_s=APP_START_TIMEOUT_S, alive=lambda: proc.poll() is None)
         if is_http else False
     )
 

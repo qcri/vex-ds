@@ -21,6 +21,7 @@ import socket
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -240,10 +241,15 @@ def open_sandbox(
     )
 
 
-def wait_for_port(host: str, port: int, *, timeout_s: float = 5.0) -> bool:
-    """Block until a TCP port accepts connections, or timeout."""
+def wait_for_port(host: str, port: int, *, timeout_s: float = 5.0,
+                  alive: Callable[[], bool] | None = None) -> bool:
+    """Block until a TCP port accepts connections, or timeout. With `alive` (e.g. "the
+    server process has not exited"), stop as soon as it returns False: a server that died
+    will never bind, so a long budget costs nothing when the start fails."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
+        if alive is not None and not alive():
+            return False
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.settimeout(0.2)
             try:
