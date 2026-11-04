@@ -16,16 +16,18 @@ from typing import get_args
 import pytest
 import yaml
 
-from vexds.spec.models import Seed, VDynSpec
+from vexds.spec.models import Seed, VDynSpec, load_seed, seed_paths
 from vexds.store import progstore
 from vexds.verify.dyn import _probe_verdict, VDynResult
 from vexds.verify.gate import breakdown_from_container
 from vexds.verify.probes import (
     CHECKS,
-    ROLE_ATTRIBUTION,
-    ROLE_LIVENESS,
-    ROLE_REQUIRED,
-    ROLE_SUPPORTING,
+    FAMILIES,
+    LEGACY_ROLES,
+    ROLE_DECIDES_AFFECTED,
+    ROLE_DECIDES_NOT_AFFECTED,
+    ROLE_DECIDES_BOTH,
+    ROLE_RECORDED,
     ROLES,
     ProbeContext,
     ProbeResult,
@@ -45,8 +47,8 @@ def _seeds():
     for d in SEED_DIRS:
         if not d.is_dir():
             continue
-        for f in sorted(d.glob("*.yaml")):
-            yield f, Seed.model_validate(yaml.safe_load(f.read_text()))
+        for f in seed_paths(d):
+            yield f, load_seed(f)
 
 
 # --------------------------------------------------------------------------
@@ -57,8 +59,20 @@ def _seeds():
 def test_every_catalogue_entry_names_a_known_check():
     for name, entry in (load_catalogue()["probes"] or {}).items():
         assert entry.get("check") in CHECKS, f"{name}: unknown check {entry.get('check')!r}"
-        assert entry.get("family"), f"{name}: no family"
         assert entry.get("observes"), f"{name}: no observes"
+
+
+def test_every_probe_is_in_one_of_the_families():
+    """The families are a closed list (#77). The loader does not refuse an unknown
+    one, because nothing branches on a family and a newer catalogue must still
+    load on older code; this test is what keeps the list closed."""
+    for name, entry in (load_catalogue()["probes"] or {}).items():
+        assert entry.get("family") in FAMILIES, f"{name}: family {entry.get('family')!r}"
+
+
+def test_every_family_has_a_probe():
+    used = {entry.get("family") for entry in (load_catalogue()["probes"] or {}).values()}
+    assert used == set(FAMILIES)
 
 
 def test_catalogue_declares_no_roles():
@@ -85,14 +99,14 @@ def test_the_catalogue_ships_with_the_package():
 # --------------------------------------------------------------------------
 
 
-def test_every_committed_seed_resolves_to_exactly_one_required_probe():
+def test_every_committed_seed_resolves_to_exactly_one_witness_probe():
     seen = 0
     for path, seed in _seeds():
         probes = probes_for(seed)
-        required = [p for p in probes if p.role == ROLE_REQUIRED]
-        assert len(required) == 1, f"{path.name}: {[p.name for p in required]}"
+        witness = [p for p in probes if p.role == ROLE_DECIDES_BOTH]
+        assert len(witness) == 1, f"{path.name}: {[p.name for p in witness]}"
         expected = load_catalogue()["witness_probes"][seed.verification.v_dyn.witness]
-        assert required[0].name == expected, path.name
+        assert witness[0].name == expected, path.name
         assert {p.role for p in probes} <= set(ROLES)
         seen += 1
     assert seen >= 10, "no seeds found; the parity claim would be vacuous"
@@ -102,7 +116,7 @@ def test_library_reach_is_decisive_unless_the_catalogue_excepts_the_seed():
     excepted = (load_catalogue().get("exceptions") or {}).get("library_reach") or {}
     for path, seed in _seeds():
         lr = next(p for p in probes_for(seed) if p.name == "library_reach")
-        want = ROLE_SUPPORTING if seed.seed_id in excepted else ROLE_ATTRIBUTION
+        want = ROLE_RECORDED if seed.seed_id in excepted else ROLE_DECIDES_AFFECTED
         assert lr.role == want, path.name
 
 
@@ -112,10 +126,10 @@ def test_every_reach_exception_names_a_reason():
         assert isinstance(reason, str) and len(reason.split()) >= 5, seed_id
 
 
-def test_runnable_is_liveness_for_every_seed():
+def test_runnable_decides_not_affected_for_every_seed():
     for _path, seed in _seeds():
         r = next(p for p in probes_for(seed) if p.name == "runnable")
-        assert r.role == ROLE_LIVENESS
+        assert r.role == ROLE_DECIDES_NOT_AFFECTED
 
 
 def test_probes_are_fresh_instances_per_call():
@@ -149,12 +163,12 @@ def _legacy_ok(
 
 def _results(*, side_effect, runnable, require_library_reach, library_function_reached):
     return [
-        ProbeResult("fs_marker", "integrity", side_effect, ROLE_REQUIRED),
+        ProbeResult("fs_marker", "witness", side_effect, ROLE_DECIDES_BOTH),
         ProbeResult(
             "library_reach", "attribution", library_function_reached,
-            ROLE_ATTRIBUTION if require_library_reach else ROLE_SUPPORTING,
+            ROLE_DECIDES_AFFECTED if require_library_reach else ROLE_RECORDED,
         ),
-        ProbeResult("runnable", "liveness", runnable, ROLE_LIVENESS),
+        ProbeResult("runnable", "liveness", runnable, ROLE_DECIDES_NOT_AFFECTED),
     ]
 
 
@@ -178,7 +192,7 @@ def test_role_verdict_equals_the_rule_it_replaced(
     )
 
 
-def test_liveness_is_not_checked_on_the_affected_direction():
+def test_decides_not_affected_is_not_read_on_the_affected_direction():
     """A CLI exploit that crashes the interpreter after firing is still a
     successful exploit; the affected verdict never looked at runnable."""
     ok, _ = _probe_verdict(
@@ -189,7 +203,7 @@ def test_liveness_is_not_checked_on_the_affected_direction():
     assert ok is True
 
 
-def test_attribution_is_not_checked_on_the_not_affected_direction():
+def test_decides_affected_is_not_read_on_the_not_affected_direction():
     """A not_affected mutant is EXPECTED to break the library path."""
     ok, _ = _probe_verdict(
         _results(side_effect=False, runnable=True,
@@ -199,10 +213,10 @@ def test_attribution_is_not_checked_on_the_not_affected_direction():
     assert ok is True
 
 
-def test_supporting_probes_never_decide():
+def test_recorded_probes_never_decide():
     base = _results(side_effect=True, runnable=True,
                     require_library_reach=False, library_function_reached=False)
-    loud = base + [ProbeResult("audit_subprocess", "integrity", True, ROLE_SUPPORTING)]
+    loud = base + [ProbeResult("audit_subprocess", "diagnostic", True, ROLE_RECORDED)]
     for expect in (True, False):
         assert (
             _probe_verdict(base, expect_reached=expect)[0]
@@ -222,9 +236,45 @@ def test_the_blocking_list_names_what_broke():
 def test_an_unmeasured_probe_cannot_admit_an_affected_program():
     """measured=False forces triggered=False, so a probe that could not read
     its channel rejects rather than silently passes."""
-    r = ProbeResult("fs_marker", "integrity", triggered=False,
-                    role=ROLE_REQUIRED, measured=False)
+    r = ProbeResult("fs_marker", "witness", triggered=False,
+                    role=ROLE_DECIDES_BOTH, measured=False)
     assert _probe_verdict([r], expect_reached=True)[0] is False
+
+
+# --------------------------------------------------------------------------
+# Role names (#77): an old name reads as the new one, an unknown one is refused
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("old,new", sorted(LEGACY_ROLES.items()))
+def test_a_verdict_recorded_before_the_rename_reads_in_the_new_names(old, new):
+    stored = {"name": "fs_region", "family": "integrity", "triggered": True,
+              "role": old, "measured": True, "evidence": {}}
+    assert ProbeResult.from_dict(stored).role == new
+
+
+def test_old_and_new_role_names_judge_alike():
+    """Old and new names can meet in one list (an old record, an image built
+    before the rename); the verdict must not depend on which spelling it got."""
+    legacy = {new: old for old, new in LEGACY_ROLES.items()}
+    for se, ran, req_lr, lfr in itertools.product([True, False], repeat=4):
+        new = _results(side_effect=se, runnable=ran,
+                       require_library_reach=req_lr, library_function_reached=lfr)
+        old = [ProbeResult(r.name, r.family, r.triggered, legacy[r.role]) for r in new]
+        for expect in (True, False):
+            assert _probe_verdict(old, expect_reached=expect) == \
+                _probe_verdict(new, expect_reached=expect)
+
+
+def test_an_unknown_role_is_refused_not_dropped():
+    """The verdict picks probes by their exact role: an unknown one would fall out
+    of both branches and let a not_affected program through without its checks."""
+    with pytest.raises(ValueError, match="unknown probe role"):
+        ProbeResult("runnable", "liveness", False, "alive")
+    with pytest.raises(ValueError, match="unknown probe role"):
+        ProbeResult.from_dict({"name": "runnable", "role": "alive"})
+    with pytest.raises(ValueError, match="unknown probe role"):
+        CHECKS["app_started"]("runnable", "liveness", role="alive")
 
 
 # --------------------------------------------------------------------------
@@ -243,8 +293,9 @@ def test_canary_port_is_the_catalogues_not_the_seed_or_the_payload(tmp_path, mon
     of the attacker payload, so the program under test chose where the witness
     listened; then the seed declared it. Since P5 it is one catalogue value,
     and a seed file's leftover `canary_port: 9302` is ignored."""
-    path = REPO / "datasets" / "paper10-direct" / "spec" / "seeds" / "pyjwt_cve_2026_48522.yaml"
-    raw = yaml.safe_load(path.read_text())
+    raw = load_seed(REPO / "datasets" / "paper10-direct" / "spec" / "seeds"
+                    / "pyjwt-cve-2026-48522").model_dump(mode="json")
+    raw["verification"]["v_dyn"]["canary_port"] = 9302    # what the legacy file carried
     seed = Seed.model_validate(raw)
     assert not hasattr(seed.verification.v_dyn, "canary_port")
 
@@ -290,7 +341,7 @@ def test_probe_results_cross_the_container_hop():
     assert '"probes": [p.to_dict() for p in bd.v_dyn.probes]' in progstore.RUN_HARNESS
 
     payload = ProbeResult(
-        "ssrf_canary_hit", "access_control", True, ROLE_REQUIRED,
+        "ssrf_canary_hit", "witness", True, ROLE_DECIDES_BOTH,
         evidence={"canary_port": 9302},
     ).to_dict()
     bd = breakdown_from_container(
@@ -307,7 +358,7 @@ def test_a_container_verdict_without_probes_still_parses():
 
 def test_probe_result_round_trips_through_json():
     r = ProbeResult(
-        "ssrf_canary_hit", "access_control", True, ROLE_REQUIRED,
+        "ssrf_canary_hit", "witness", True, ROLE_DECIDES_BOTH,
         evidence={"canary_port": 9302, "canary_bound": True},
     )
     back = ProbeResult.from_dict(json.loads(json.dumps(r.to_dict())))

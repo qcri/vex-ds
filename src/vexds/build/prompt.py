@@ -271,7 +271,17 @@ def _launch_requirement(seed: Seed) -> str:
     )
 
 
-def _app_messages(seed: Seed) -> list[dict]:
+def feedback_section(feedback: list[str] | None) -> str:
+    """The rejected attempts' feedback (#80, build/feedback.py), most recent last.
+    "" without any, so a first attempt's prompt is unchanged."""
+    if not feedback:
+        return ""
+    attempts = "\n\n".join(f"Attempt {i}:\n{text}" for i, text in enumerate(feedback, 1))
+    return ("YOUR PREVIOUS ATTEMPTS WERE REJECTED (most recent last). Do not repeat "
+            "what went wrong:\n\n" + attempts)
+
+
+def _app_messages(seed: Seed, feedback: list[str] | None = None) -> list[dict]:
     system = (
         "You build small Python programs for a software-supply-chain security "
         "benchmark. Each program intentionally exercises one known-vulnerable "
@@ -311,16 +321,18 @@ def _app_messages(seed: Seed) -> list[dict]:
         )
         output = 'OUTPUT -- strict JSON: {"app_py": "<contents of app.py>"}'
 
-    user = "\n\n".join([
+    user = "\n\n".join(part for part in [
         _target_facts(seed, for_app=True),
         " ".join(x for x in (f"THE APP MUST BE: {_interface(seed)}.", _launch_requirement(seed)) if x),
         topology,
+        feedback_section(feedback),
         output,
-    ])
+    ] if part)
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
-def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
+def _poc_messages(seed: Seed, *, app_files: dict[str, str],
+                  feedback: list[str] | None = None) -> list[dict]:
     client = poc_role(seed) == POC_ROLE_CLIENT
     role_tag = "poc:client" if client else "poc:builder"
     what = (
@@ -358,6 +370,7 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str]) -> list[dict]:
         "THE EFFECT YOU MUST CAUSE: " + effect_for(seed),
         _time_limit(seed, client=client),
         "THE APP'S SOURCE (read it to shape your payload):\n\n" + sources,
+        feedback_section(feedback),
         'OUTPUT -- strict JSON: {"poc_py": "<contents of poc.py>"}',
     ] if part)
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
@@ -373,19 +386,21 @@ def _time_limit(seed: Seed, *, client: bool) -> str:
 
 
 def build_messages(
-    seed: Seed, target: str, *, app_files: dict[str, str] | None = None
+    seed: Seed, target: str, *, app_files: dict[str, str] | None = None,
+    feedback: list[str] | None = None,
 ) -> list[dict]:
     """The synth prompt for one target.
 
     `app`: a function of the seed alone. `poc`: needs the concrete app, so
     `app_files` (relative path -> source) is required -- the PoC reads it to
     learn the body format and the real call, which the seed does not declare
-    (decision 3).
+    (decision 3). `feedback`: why earlier attempts at this target were rejected
+    (#80), one paragraph each; none on a first attempt.
     """
     if target == TARGET_APP:
-        return _app_messages(seed)
+        return _app_messages(seed, feedback)
     if target == TARGET_POC:
         if not app_files:
             raise ValueError("the poc target needs app_files (the concrete app to exploit)")
-        return _poc_messages(seed, app_files=app_files)
+        return _poc_messages(seed, app_files=app_files, feedback=feedback)
     raise ValueError(f"unknown target {target!r}; expected one of {TARGETS}")

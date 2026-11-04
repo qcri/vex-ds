@@ -423,3 +423,134 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-26] code | v2 loader follow-ups after #57: v2 directories in vexds build, optional port, V_stat's recorded rule | claude
 - decisions/2026-10-18-v2-migration: three #58 follow-ups done; system_deps (after #67) and declared skip reasons (a decision first) still open.
+
+## [2026-10-26] ingest | sink recipes for the other paper seeds (#54 step 4): 5 of 6 verified, 2 clearly right | claude
+- Added raw/2026-10-26-recipe-step4: pyyaml and banks right; ai-prompter's input in the wrong parameter, pyjwt catching its own error, snorkel writing the attacker's file itself; giskard-agents not run (the resolver misses its sink, #54). The three check gaps are on #54.
+
+## [2026-10-26] fix | sink recipe: refuse try/except and writing INPUT's file before the run (#54 step 4) | claude
+- decisions/2026-09-29-seed-harvester: the two refusals, prompt v7, and the open gap (the attacker's parameter, proposed on #54).
+
+## [2026-10-27] decision | probe taxonomy: roles say which verdict they decide, families say what the probe looks at (#77) | claude
+- decisions/2026-10-27-probe-taxonomy (new): roles `required` / `attribution` / `liveness` / `supporting` -> `decides_both` / `decides_affected` / `decides_not_affected` / `recorded` (old names read as new, unknown refused); six families (witness, control, liveness, attribution, justification, diagnostic) replace the CIAA ones; probe names unchanged. concepts/vdyn-flow §4 and §6 updated.
+
+## [2026-10-27] code | v2 step 5: eight paper10-direct seeds in schema v2 (#46) | claude
+- decisions/2026-10-18-v2-migration: step 5 row and a "Step 5" section (converted, prompts byte-identical, recipes by a person kept, CWEs kept with the advisories' beside them, pyjwt's CVE now public, ai-prompter's CVE has no record). ply's drop and the direct fixtures follow in their own PRs.
+
+## [2026-10-27] decision | ai-prompter dropped from the paper set (Jawed, #46) | claude
+- decisions/2026-10-18-v2-migration: its id is Aikido's AIKIDO-2026-10478, with no CVE, GHSA or named fix; it cannot pass the cutoff (#9) or fixed-version (#34) check. Removed with ply.
+
+## [2026-10-28] fix | v2 step 5 after Jawed's #81 review | claude
+- decisions/2026-10-18-v2-migration: pyjwt's CVE is the URI-scheme flaw, which the http canary does not exercise (#53); until step 6 no RQ1 numbers from a v2 build; VCNP ids are not kept. decisions/2026-10-25-vcnp-vulnerable-functions: source link to the v2 pyyaml seed.
+
+## [2026-10-28] code | benign_handled fails an http app that answers the harmless input with a 5xx (#49 point 1) | claude
+- concepts/vdyn-flow: the runner records `response_statuses` (wraps `send_response`); a 5xx other than 501 fails `benign_handled`, the same rule for parent and mutant; feature-off mutants unchanged.
+
+## [2026-10-28] decision | SYNTH retries tell the next attempt why the last one was rejected (#80, #49 point 4) | claude
+- decisions/2026-10-28-synth-retry-feedback (new, draft): `build/feedback.py` turns a rejected verdict into a fixed sentence for the blamed target, plus the app's own output (`VDynResult.app_output`, carried across the container hop); a PoC without `--benign` is rejected before verify; PROMPT_VERSIONS app 3 / poc 5.
+
+## [2026-10-29] fix | sandbox: USER/LOGNAME for every container (#85) | claude
+- No page change: the verify container runs as the host uid (#50), and the `python:<ver>-slim` image has no account for an ordinary host uid (1000 on a laptop, an LDAP uid on the cluster), so `getpass.getuser()` raised in it (GitPython CVE-2022-24439, all 5 attempts on 10-29). Verify and replay now report the same user name. The docstring of `sandbox/docker.py` says why.
+
+## [2026-10-28] fix | sink recipe: #76 review (suppress, thread errors, a run-time check for writes at INPUT's path, real mode strings) | claude
+- decisions/2026-09-29-seed-harvester: the refusals as the first pass, the audit hook during the run, try/finally allowed, the wrong-parameter gap with banks as its example, prompt v7. sources/2026-10-26-recipe-step4 added (it was missing); raw README: giskard's sink is right (the resolver missed it), ai-prompter dropped after the run.
+
+## [2026-10-28] ingest | pyjwt and snorkel rerun on the current recipe check (#76 review point 4) | claude
+- sources/2026-10-26-recipe-step4: the two reruns after the review's fixes (b720d9f, logged late, 2026-11-01).
+
+## [2026-11-01] fix | #76 second review: wording | claude
+- sources/2026-10-26-recipe-step4: the audit hook flags an open for writing at INPUT's path, not any write; a moved or linked file is a follow-up.
+
+## [2026-10-29] fix | sink recipe: a recipe that uses unittest.mock is refused | claude
+- decisions/2026-09-29-seed-harvester: the mock refusal (pydantic-ai CVE-2026-25580 patched its http client), and Pillow and py7zr as two more cases of INPUT in the wrong parameter.
+
+## [2026-11-01] fix | sink recipe: refuse faking an imported module, not only mock imports (#86 review) | claude
+- decisions/2026-09-29-seed-harvester: assignment, setattr/delattr and sys.modules writes refused; prompt v8; owlmixin CVE-2017-16618 as the case that got admitted with an app-made flaw (withdrawn).
+
+## [2026-10-29] code | VCNP builds on transitive seeds (the library is rewritten, M's call is counted) | claude
+- concepts/mutation-vcnp: new section "Transitive seeds"; the transitive seeds take the direct twin's `vulnerable_functions`, the jinja2 ones drop VCNP; the transitive fixtures' PoCs handle `--benign`.
+
+## [2026-10-29] fix | harvester: a pre-release is not the version to build against | claude
+- decisions/2026-09-29-seed-harvester: the highest stable affected release (PEP 440 order), from the 10-28 end-to-end run (CVE-2017-18342: 5.1b1 -> 3.13); re-harvest of the paper CVEs unchanged.
+
+## [2026-11-01] fix | harvester pin: respects `introduced`, PEP 440 fix boundary, cache v5 (#84 review) | claude
+- decisions/2026-09-29-seed-harvester: the review's four points; re-harvest of 12 CVEs, only CVE-2017-18342 moves.
+
+## [2026-11-01] test | the live harvester reference is snorkel CVE-2026-31223, not ply (#84 follow-up) | claude
+- tests/unit/test_seed_v2_example: ply's advisory data no longer names a package; snorkel matches every MUST_MATCH field. The ply example seed and its offline tests stay.
+
+## [2026-11-01] fix | V_dyn: a server is stopped 2 s after its PoC client; no trailing port wait | claude
+- verify/dyn.py: every http verify idled ~20 of ~23 s (a 10 s wait for a server to exit, a 10 s port-free wait that TIME_WAIT always runs out). Replay of 228 admitted post-rework samples: no verdict changes against 58b1539.
+
+## [2026-11-02] update | vdyn-flow: the 2 s settle and the listener-only port guard (#93 review) | claude
+- concepts/vdyn-flow: steps 6, 8 and 9 follow #93; dyn.py notes the settle's assumption (the effect has landed once the client has its answer).
+
+## [2026-11-02] fix | port guard: return early only on TIME_WAIT (#93 review) | claude
+- concepts/vdyn-flow step 6 still holds; sandbox.wait_for_port_free goes on at once only when every socket on the port is in TIME_WAIT.
+
+## [2026-11-03] fix | witness rules for CNP, VCNP and VCCA describe the #57 mutations; `dominators_verified` dropped (#96) | claude
+- build/writer.py: `STRUCT_RULES` gives each justification its rule and the built forms it was written for; tests/unit/test_witness_rules fails when a justification's built forms in mutation_profiles.yaml change. `struct.dominators_verified` (always False) removed: only VCNIEP has a dominator check, an admitted sample has passed it, and V_spec's result is in `evidence.v_spec_findings`. Committed datasets (paper10*, built before #57) keep their old rules. No admission change.
+- Same old CNP wording fixed in relabel/independence.py (`construction_witness`) and in a build/run.py comment (`file_overrides` never carries a manifest).
+
+## [2026-11-01] fix | a direct program's manifest lists the seed's extra_reqs (replay, nat inputs) | claude
+- store/progstore.program_requirements: the pinned library and `library.extra_reqs`, as the per-CVE image installs them; replay of transmute-core (cattrs<23.2) and terminal-controller (mcp<2) failed without them.
+
+## [2026-10-14] ingest | transitive pilot on ply: runtime trace and advisory check (#23) | claude
+- Added sources/2026-10-14-transitive-pilot-ply (from raw/2026-10-12-transitive-pilot-ply and raw/2026-10-14-transitive-pilot-ply-reach): peddie-hacks-2024 reaches ply's `pickle.load` through abjad, once per process, on a file in `~/.abjad`; label VCCA. CVE-2025-56005: GHSA unreviewed, range 3.2-3.11 from OSV/upstream/Red Hat, no fixed version, disputed.
+- Added suggestions/transitive-discovery: the seven-step method with the pilot's numbers and lessons.
+
+## [2026-10-15] ingest | transitive pilot on PyYAML: no affected case, whispers as a VCNIEP M (#23) | claude
+- Added sources/2026-10-15-transitive-pilot-pyyaml (from raw/2026-10-15-transitive-pilot-pyyaml); updated suggestions/transitive-discovery (metadata pins as an M filter, the time window, why `affected` cases are rare).
+
+## [2026-10-18] ingest | transitive pilots on torch and fontTools (#23) | claude
+- Added sources/2026-10-15-transitive-pilot-torch (two affected cases through transformers, live, disclosure pending; LocalAI IMAE) and sources/2026-10-15-transitive-pilot-weasyprint (no affected case; SAP sample and Foodstah not_affected; the XXE needs lxml), from raw/2026-10-15-transitive-torch-weasyprint. Updated suggestions/transitive-discovery with the four pilots and Mohannad's vex-ds rule.
+
+## [2026-10-18] ingest | benign runtime checks of LocalAI's guard and WeasyPrint's SVG drop (#23) | claude
+- Added raw/2026-10-18-transitive-runtime-checks; sources/2026-10-15-transitive-pilot-torch and -weasyprint each get a runtime-check section (transformers 4.52 refuses torch.load on torch 2.4.1; WeasyPrint 60.2 never parses the SVG table, 54.3 does).
+
+
+## [2026-10-20] suggestion | a systematic crawl for real transitive cases (#23) | claude
+- Added suggestions/transitive-crawl (advisories, lockfile and resolved dependency graphs, CodeQL taint from user input, installed-SBOM confirmation; a pilot on 20 libraries) and raw/2026-10-20-advisory-crawl (step 1: 2,151 reviewed PyPI advisories ranked by downloads).
+
+## [2026-10-21] suggestion | the transitive crawl: stages 2 and 2b built, advisories sorted, CodeQL by layers (#23) | claude
+- Updated suggestions/transitive-crawl: step 1b (advisories sorted into hunt affected / hunt not_affected / out: 7, 4, 9 of the top 20), stage 2 numbers (4,935 locks, 2,948 transitive), stage 2b (M calls the vulnerable function), stage 4 as Jawed's layered CodeQL (no path = unknown), the harmless run deciding in stage 5.
+
+## [2026-10-21] suggestion | labelling a real-world case by a fixed sequence of tests | claude
+- Added suggestions/real-world-labelling: CNP, VCNP, VCNIEP, VCCA, IMAE, affected decided in order, each by a named test (SBOM, installed-code diff, static path plus runtime trace, marker test on the sink's argument, a blocking check, the vex-ds PoC); VCNIEP needs both static and runtime evidence, otherwise unknown. The four pilots placed under it.
+
+## [2026-10-21] suggestion | transitive crawl stage 4: CodeQL over app, M and L, with all threat models (Jawed, #23) | claude
+- Updated suggestions/transitive-crawl stage 4 from Jawed's test (0 of 3 known routes found out of the box; the misses and the rules that fix three of them; peddie-hacks' VCCA reproduced with abjad and ply in the database). Replaces the layered models-as-data idea.
+
+## [2026-10-21] ingest | transitive crawl pilot: lockfile-first 0 upload routes of 220, code-first 7 candidates of 15 (#23) | claude
+- Added raw/2026-10-21-transitive-crawl-pilot (funnels, the lock and caller rows, the 15 code-first pyarrow repos read by hand; live projects under the disclosure rule). Updated suggestions/transitive-crawl with a "First results" section: code-first leads for affected cases.
+
+## [2026-10-21] ingest | a real app through the pipeline with a generated PoC: the PoC audit blocks file-format CVEs (#5) | claude
+- Added raw/2026-10-21-real-app-convolve-pyarrow (seed, lock, verdict, metrics; PoC not committed) and sources/2026-10-21-real-app-pyarrow-poc-audit: pyarrow reached, not admitted; poc_client fails on the dlopen the PoC needs to write a Parquet file (F07's allow-list question on #5).
+
+## [2026-10-21] decision | real-world cases: maintained projects only, judged by stars (Mohannad, #23) | claude
+- Added raw/2026-10-21-maintained-check (stars and activity of every candidate). Updated sources/2026-10-15-transitive-pilot-torch (RWS and resume-analysis discarded, no report), suggestions/transitive-crawl (the filter, and code-first starting from popular apps) and suggestions/real-world-labelling (the gate before the procedure). Proposed bar on #23: 50+ stars, a commit within 12 months, not archived.
+
+## [2026-10-22] ingest | code-first with the maintained bar: 0 maintained apps vulnerable today (pyarrow, #23) | claude
+- Added raw/2026-10-22-codefirst-maintained: 1,580 repos, 27 maintained, 0 with a vulnerable pyarrow pinned today; maintained apps that get pyarrow through pandas were vulnerable at commits before November 2023 (stage 3). Asked on #23 whether a past commit counts.
+
+## [2026-10-22] ingest | harmless run on scout: a maintained, live app where an upload reaches pyarrow 11 (#23) | claude
+- Added raw/2026-10-22-harmless-run-scout: through scout's own routes, an uploaded Feather file reaches pyarrow 11.0.0's feather reader via geopandas. Maintained by activity; hosted; its run-python route already runs user code. Local copy only.
+
+## [2026-10-25] ingest | code-first with the activity rule, read by hand: 0 affected for pyjwt and fsspec (#23) | claude
+- Added raw/2026-10-25-codefirst-reading: pyjwt (171 maintained and vulnerable; the 13 with `jku` are committed virtualenvs, a test, and os2mo, whose JWKS URL is its own setting), fsspec (22 read: 4 VCCA-shaped, the rest operator-only or not relevant) and an fsspec service search (50; 7 open references, all their own or a trusted catalogue's). Follow-up: all 171 pyjwt repos read (0 affected); titiler-multidim took a client's reference URL until 2025-01-09 (stage 3). Lesson filed in suggestions/transitive-crawl: code search finds library users, rarely attacker-controlled input.
+
+## [2026-10-25] ingest | harmless run on titiler-multidim at a past commit: a client's reference file reaches fsspec's jinja2 rendering (#23) | claude
+- Added raw/2026-10-25-harmless-run-titiler-multidim: at 1f31282 (2024-10-16, dependencies as of that date, fsspec 2024.9.0), the app's own `/variables` route opens the client's `url` as a reference file and fsspec renders its `gen` template with jinja2 (`_process_gen`); answers 200. Local copy, no network. A maintained project at a past commit (stage 3).
+
+## [2026-10-25] ingest | titiler-multidim through the pipeline: setup verified, 0 of 4 generated PoCs admitted (#23, #63) | claude
+- raw/2026-10-25-harmless-run-titiler-multidim: the staged real app reaches its call site and fsspec's `_process_gen` inside `vexds build`; no generated PoC triggered the bug and every one failed the audit. Framework points raised on #63.
+
+## [2026-11-02] ingest | code-first crawl rerun with the #65 review fixes | claude
+- Added raw/2026-11-02-codefirst-rerun: virtualenv hits dropped, hashed requirement files read, bot commits not counted; pyjwt 171 -> 167, fsspec 22 -> 19, the others unchanged.
+- suggestions/transitive-crawl: the corrected counts next to the 10-22 and 10-25 ones.
+
+## [2026-11-02] update | #65 reviews: `affected` candidates, the activity rule on every page, crawl follow-ups | claude
+- suggestions/transitive-crawl, real-world-labelling, transitive-discovery, sources/2026-10-15-transitive-pilot-torch, index: scout, titiler-multidim and the torch apps are `affected` candidates (no PoC has fired); the maintained rule is activity without bot commits; callers counts are upper bounds; the 10-22 stars run cannot be re-run by HEAD.
+- handoff/2026-10-12-transitive-discovery: Next steps rewritten to the current state.
+
+## [2026-11-02] update | real-world-labelling: a check that stops the call before L (#65 review) | claude
+- suggestions/real-world-labelling: steps 3 and 4 use the call site when a check stops the call, so a guard-blocked case (LocalAI) reaches step 5 and IMAE instead of stopping as unknown.

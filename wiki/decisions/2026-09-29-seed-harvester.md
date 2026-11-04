@@ -168,9 +168,30 @@ failed probe too (PR #32 review, 2026-10-13).
   instead (Jawed's review of #56 at `15a0161`; `checked` says which test was used). Known limit (Jawed, #64 review): the outside reach is matched on `INPUT` itself, so it fails
   closed when the library copies or decodes the input before the call (`bytes(bytearray(d))`, base64) or
   bound the function at import (`from pickle import loads`); none of today's seeds does, and accepting an
-  equal copy is the planned follow-up. When the reach is the sink itself, the
+  equal copy is the planned follow-up. Before the run, a recipe is also refused when it catches exceptions (`try`/`except` hid
+  pyjwt's error from the no-error rule; `contextlib.suppress` too, while `try`/`finally` alone hides
+  nothing and is allowed) or writes a file at a path made from `INPUT` (snorkel's recipe wrote the
+  pickle itself); prompt v7 says both (#54 step 4, `raw/2026-10-26-recipe-step4/`). That static pass is
+  only the fast first check (Jawed's #76 review: `os.open`, `shutil.copy`, `torch.save` or a mode held in
+  a variable get past any list): during the run, an audit hook flags any open for writing at `INPUT`'s
+  path outside the sink, and an error raised in a thread the recipe starts counts as the run's error. A
+  recipe that imports `unittest.mock` (or `mock`) is refused too: pydantic-ai CVE-2026-25580's recipe
+  patched the http client (the sandbox has no network), SYNTH copied it, and no request could leave the
+  app (2026-10-29). So is any other faking of an imported module (Jawed's #86 review): an assignment to
+  an attribute or item of an imported name, `setattr`/`delattr` on one, or a write to `sys.modules`;
+  attributes of an object the recipe built itself stay allowed. owlmixin CVE-2017-16618's verified
+  recipe replaced `yaml.load` with one forcing `yaml.Loader` (owlmixin 1.2.0 cannot run on a current
+  PyYAML), SYNTH copied it, and the seed was admitted on 1 Nov for a flaw the app made: the rule refuses
+  that recipe, and the seed needs the PyYAML of its time instead. A fake passed as an argument is not
+  seen statically; for SSRF seeds the structural fix is a reach on the network call itself. Prompt v8
+  says so. Not
+  covered yet: `INPUT` in the wrong parameter, which needs the seed to name the attacker's parameter
+  (`taint_param`, agreed on #54). The step-4 example was ai-prompter, since dropped; banks has the same
+  shape (the attacker's text is `Prompt.__init__`'s, not `.text()`'s). 2026-10-29 adds Pillow
+  CVE-2023-50447 (`INPUT` only in `ImageMath.eval`'s environment, the expression fixed) and py7zr
+  CVE-2022-44900 (`INPUT` as the extraction folder, not the archive). When the reach is the sink itself, the
   check cannot tell which path ran inside it, and `checked` says so. A failed run, a timeout or a
-  crashed check goes back to the model with the reason, up to two more times. The prompt (v6; v5 plus no unused imports or prints) shows
+  crashed check goes back to the model with the reason, up to two more times. The prompt (v7; v5 plus no unused imports or prints, then no try/except and no writing INPUT's file) shows
   the source of the reach function and of the library functions the sink calls directly (utcp-cli's
   placeholder form is only there) and names the step the run must reach. On Jawed's three
   hand-written seeds, all three recipes are generated in his call forms and verified on the first
@@ -180,6 +201,21 @@ failed probe too (PR #32 review, 2026-10-13).
 - **Run a batch with `GITHUB_TOKEN` set.** Without it GitHub's unauthenticated limit (60
   requests an hour) is reached within a few CVEs; its 403 counts as a failed fetch, so every CVE
   after that is `incomplete` and must be harvested again.
+
+## Fixed after the end-to-end run (2026-10-28)
+- **A pre-release is not the version to build against.** OSV's newest listed affected PyYAML for
+  CVE-2017-18342 is 5.1b1, a beta that already makes `yaml.load` default to FullLoader, so no PoC
+  could fire (0 of 15); on 3.13, the last stable release, the parent was admitted on its first
+  attempt. Both ways of choosing the pin (OSV's newest listed version, PyPI's highest release below
+  the fix) now take the highest stable release, in PEP 440 order, and keep a pre-release only when
+  nothing stable is affected; an explicit `last_affected` that is a pre-release becomes the stable
+  release at or below it. Re-harvest of the 10 paper CVEs, main vs the branch: identical (versions,
+  dates, fq_call, disposition); only CVE-2017-18342 moves, 5.1b1 -> 3.13. After Jawed's #84 review:
+  no candidate comes from before `introduced` (a flaw only in pre-releases keeps its pre-release);
+  the fix boundary is compared in PEP 440 order too (`5.1b1 < 5.1`, `2.1post1 > 2.0.1`), with `_vkey`
+  only for a string PEP 440 cannot read, which no longer crashes the harvest; and `CACHE_VERSION` is 5,
+  so a record cached before the change is fetched again. Re-harvest of 12 CVEs (the paper ones, two
+  older and two of 10-29's), main vs the branch: only CVE-2017-18342 moves.
 
 ## See also
 - [[2026-09-29-paper10-harvest]] - the first run, on the 10 paper CVEs

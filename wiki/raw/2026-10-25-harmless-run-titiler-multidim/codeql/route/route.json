@@ -1,0 +1,6 @@
+[
+  {"file": "titiler/xarray/factory.py", "qualname": "variable_endpoint", "line": 56, "edge": "runtime"},
+  {"file": "titiler/xarray/reader.py", "qualname": "list_variables", "line": 262, "edge": "runtime"},
+  {"file": "titiler/xarray/reader.py", "qualname": "xarray_open_dataset", "line": 100, "edge": "runtime"},
+  {"file": "titiler/xarray/reader.py", "qualname": "get_filesystem", "line": 71, "edge": "runtime"}
+]

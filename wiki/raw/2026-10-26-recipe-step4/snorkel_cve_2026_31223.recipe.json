@@ -1,0 +1,28 @@
+{
+ "seed": "datasets/paper10-direct/spec/seeds/snorkel_cve_2026_31223.yaml",
+ "purl": "pkg:pypi/snorkel",
+ "version": "0.10.0",
+ "fq_call": "LabelModel.load",
+ "advisory_id": "CVE-2026-31223",
+ "reach_function": "load",
+ "extra_reqs": [],
+ "recipe": "import pickle\nimport os\nfrom snorkel.labeling.model import LabelModel\n\n# Create a label model instance\nlabel_model = LabelModel(cardinality=2)\n\n# Save a harmless dict to the file at INPUT path so load can read it\nsave_path = INPUT\nmodel_data = {\"cardinality\": 2, \"lr\": 0.01, \"description\": \"harmless model data\"}\nwith open(save_path, \"wb\") as f:\n    pickle.dump(model_data, f)\n\n# Load the model from the user-supplied file path (INPUT is the dangerous source argument)\nlabel_model.load(INPUT)",
+ "harmless_input": "'/tmp/label_model_alpha.pkl'",
+ "verified": true,
+ "attempts": [
+  {
+   "prompt_sha": "732921e906addebf",
+   "error": null
+  }
+ ],
+ "prompt_id": "recipe",
+ "prompt_version": 6,
+ "temperature": null,
+ "target": "snorkel.labeling.model.base_labeler.BaseLabeler.load",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "harmless_input_2": "'/tmp/label_model_beta.pkl'",
+ "prompt_sha": "732921e906addebf",
+ "reach_is_sink": true,
+ "checked": "ran in the sandbox on snorkel==0.10.0 with two harmless INPUTs ('/tmp/label_model_alpha.pkl', '/tmp/label_model_beta.pkl'); entered snorkel.labeling.model.base_labeler.BaseLabeler.load and load, no error; INPUT reached it; results not compared (nothing returned); the reach is the sink itself, so which path ran inside it is not checked"
+}

@@ -23,8 +23,8 @@ from vexds.spec.models import MutationSpec, Seed, VexJustification
 from vexds.store import progstore
 from vexds.verify.feature_off import MESSAGE
 from vexds.verify.probes import (
-    FEATURE_OFF_HANDLED_PROBE, FEATURE_OFF_REACH_PROBE, HANDLED_PROBE, ROLE_LIVENESS,
-    ROLE_SUPPORTING, benign_probes_for, probes_for)
+    FEATURE_OFF_HANDLED_PROBE, FEATURE_OFF_REACH_PROBE, HANDLED_PROBE, ROLE_DECIDES_NOT_AFFECTED,
+    ROLE_RECORDED, benign_probes_for, probes_for)
 from vexds.verify.vcnp import VCNP_KEYS, check_installed, find_function, is_dummy
 
 REPO = Path(__file__).resolve().parents[2]
@@ -191,10 +191,10 @@ def test_the_runner_finds_the_named_library_raise(tmp_path, monkeypatch):
 
 def test_the_feature_off_probes_decide_for_vcnp():
     roles = lambda probes: {p.name: p.role for p in probes}
-    assert roles(probes_for(SEED, VCNP))[FEATURE_OFF_REACH_PROBE] == ROLE_LIVENESS
+    assert roles(probes_for(SEED, VCNP))[FEATURE_OFF_REACH_PROBE] == ROLE_DECIDES_NOT_AFFECTED
     benign = roles(benign_probes_for(expect_affected=False, justification=VCNP))
-    assert benign[FEATURE_OFF_HANDLED_PROBE] == ROLE_LIVENESS
-    assert benign[HANDLED_PROBE] == ROLE_SUPPORTING
+    assert benign[FEATURE_OFF_HANDLED_PROBE] == ROLE_DECIDES_NOT_AFFECTED
+    assert benign[HANDLED_PROBE] == ROLE_RECORDED
     assert "vcnp_dummy_reached" not in roles(probes_for(SEED, VCNP))
 
 

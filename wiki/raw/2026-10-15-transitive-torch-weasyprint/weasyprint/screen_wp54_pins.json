@@ -1,0 +1,1184 @@
+[
+ {
+  "repo": "99percentcocoa/box_extractor",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "ABHIJEET-KUMAR-XdYZg/Road-Safety",
+  "files": [
+   "1_Pothole-Detection/requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.28.5",
+  "fonttools_vuln": true,
+  "lxml": "4.7.1"
+ },
+ {
+  "repo": "ANANDAPADMANABHA/shoplifter-shopingsite",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.27.1",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "Afeez1131/inventory-management",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.27.1",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "ArturStar3/DjangoBook-Shop_old",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": "4.47.2",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "Biswa-23032004/web-vulnerability-scanner",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": "4.57.0",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "BlueSquareTechSolutions/Workflow-pipeline",
+  "files": [
+   "saleor/requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": "4.7.1"
+ },
+ {
+  "repo": "CrownKira/confused-backend",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "DarthDS4711/proyect_modular_university",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "Epersea/freelancerhelperLEGACY",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "ErfanPY/Django-CRM",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": "4.27.1",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "FalseHuman/yandex_market_parser",
+  "files": [
+   "docker/requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": "4.29.0",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "Foodstah/foodstah",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.32.0",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "GlebOlegovich/foodgram-project-react",
+  "files": [
+   "backend/requirements.txt"
+  ],
+  "weasyprint": "52.5",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "IIT-M-Data-Science/Certify",
+  "files": [
+   "pyproject.toml"
+  ],
+  "weasyprint": null,
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "IMGIITRoorkee/omniport-backend",
+  "files": [
+   "pyproject.toml"
+  ],
+  "weasyprint": null,
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "IntuitiveSoft-net/exed-devops",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "Invigilo-AI/software-invigilo",
+  "files": [
+   "backend/invigilo-main-backend/backend/app/pyproject.toml"
+  ],
+  "weasyprint": null,
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "JeremyMeissner/mkdocs-eduge-template",
+  "files": [
+   "requirements.txt",
+   "requirements_min.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.30.0",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "JoelBorrero/bienestar_api",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": "4.29.0",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "JorgeDuranAlcala/sign_language_project",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.31.2",
+  "fonttools_vuln": true,
+  "lxml": "5.2.2"
+ },
+ {
+  "repo": "Kartleth/TrueBeauty",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "KennyDaktyl/miktel_shop",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.31.2",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "Kozea/WeasyPerf",
+  "files": [
+   "versions/54.0",
+   "versions/54.1",
+   "versions/54.2",
+   "versions/54.3"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "Maloy-Baroi/sdds",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": "4.9.0"
+ },
+ {
+  "repo": "MusicFeast/backend",
+  "files": [
+   "django/requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "NEAR-Hispano/home-delivery",
+  "files": [
+   "backend/django/requerimientos.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "Nempickaxe/udacity-devops",
+  "files": [
+   "src/eda/wandb/run-20230226_164816-n9ft9ibv/files/requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.25.0",
+  "fonttools_vuln": false,
+  "lxml": "4.9.1"
+ },
+ {
+  "repo": "Nidal1211/Buchungssystem",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.54.1",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "RahulsaravananS/POTHOLE-DETECTION",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.28.5",
+  "fonttools_vuln": true,
+  "lxml": "4.7.1"
+ },
+ {
+  "repo": "RobertGoodman08/budget-planner-django",
+  "files": [
+   "README.md",
+   "expense_website/requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "Romario1615/pastoreo",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "SLINGhub/MSOrganiser",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.34.4",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "SonarSource/python-test-sources",
+  "files": [
+   "saleor/requirements.txt",
+   "saleor/requirements_dev.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": "4.7.1"
+ },
+ {
+  "repo": "Team-Breakfast-Analytica/breakfast",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.25.2",
+  "fonttools_vuln": false,
+  "lxml": "4.6.1"
+ },
+ {
+  "repo": "TeeblaQ1/flowerstalk",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "Terralego/GeoCRUD",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": "4.9.1"
+ },
+ {
+  "repo": "Void-Monarch/IMS",
+  "files": [
+   "require.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": "4.39.4",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "X0re4ik/Weld-Data-Analysis-converters",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.27.1",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "YIMBYdata/rhna-apr-emails",
+  "files": [
+   "pyproject.toml"
+  ],
+  "weasyprint": null,
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "abby-cyber/abby-cyber.github.io",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "abumusasakib/api_controller_for_MagicVilla",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "adriengraux/pass-culture-api",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "alejandro-lozano-dev/GetTextFromImage",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.30.0",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "alizada-hadi/mis",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.32.0",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "alperenugurlu/mewtw0_WebApp_Hack00",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "ambatieswar/shopping-hub",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.27.1",
+  "fonttools_vuln": false,
+  "lxml": "5.4.0"
+ },
+ {
+  "repo": "amthedev/Gerador-de-contratos-juridicos",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "ankitrana2709/CS50",
+  "files": [
+   "CS50X/finance/requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "augustompm/pycommend-private",
+  "files": [
+   "pycommend-code/data/github/dependencies/6032_airbnb-knowledge-repo_requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "bcash10/FSDgroupproject",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.32.0",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "blacklanternsecurity/bls-bible",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "blezin2205/DMDX_Django",
+  "files": [
+   "requirements original.txt",
+   "requirements.txt",
+   "requirements_docker.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.53.1",
+  "fonttools_vuln": false,
+  "lxml": "5.2.2"
+ },
+ {
+  "repo": "bossjones/sandbox",
+  "files": [
+   "html_to_markdown_cli/requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "bumblesquashs/flynet-api",
+  "files": [
+   "pyproject.toml"
+  ],
+  "weasyprint": null,
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "charrrrls/yolo_evaluation",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "chrisgathuthi/scripts",
+  "files": [
+   "opencv/requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.31.2",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "crhea93/Valence",
+  "files": [
+   "environment.yml",
+   "requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "cseshahriar/healthcare-management-system",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.27.1",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "decorouz/online-shop",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "deeplab-ai/SelfSupervisedVRD",
+  "files": [
+   "mbbr.yml"
+  ],
+  "weasyprint": null,
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "didymusne/confused-pwa",
+  "files": [
+   "confused-backend/requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "disaa0/PetCenter",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "dkkundu/AI_Based_Patient_Management_System",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.27.1",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "elithaxxor/Wi-Fi_Reconnaissance-Toolkit-",
+  "files": [
+   "updated/wifi_auditor/requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "elunico/WikiText",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "ep-infosec/24_airbnb_knowledge-repo",
+  "files": [
+   "knowledge_repo/_version.py"
+  ],
+  "weasyprint": null,
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "estaudere/ktp-bot",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": "4.25.0",
+  "fonttools_vuln": false,
+  "lxml": "4.6.3"
+ },
+ {
+  "repo": "fardthakh-admin/techcare-store",
+  "files": [
+   "requirements.txt",
+   "requirements_dev.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.2",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "fplgames/league-bot",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.27.1",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "hmbarotov/bookshop",
+  "files": [
+   "app/requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.53.1",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "hreikin/simple-python-project-template",
+  "files": [
+   "requirements-dev.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.31.2",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "hreikin/tkintermd",
+  "files": [
+   "requirements-dev.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.31.2",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "iOchando/defix3_admin_testnet",
+  "files": [
+   "mysite/requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "iOchando/nearbase-django",
+  "files": [
+   "mysite/requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "ifsc-lased/composicao-paf-sef",
+  "files": [
+   "paf/app/requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": "4.9.2"
+ },
+ {
+  "repo": "imRohitSahu/inno-doctor",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": "4.28.5",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "ivyduk/sialex",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.27.1",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "jmathur011/Finance_main",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "jrtlaguna/harpoon_web",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "jugleni/Epud2PDF",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "kin-922/saleor-main",
+  "files": [
+   "requirements.txt",
+   "requirements_dev.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "kusiLaw/laky-phone-POS",
+  "files": [
+   "required.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "kzborisov/SoftUni",
+  "files": [
+   "4_Python_Web_January_2022/4_1_Python_Web_Basics_January_2022/library/requirements.txt",
+   "4_Python_Web_January_2022/4_1_Python_Web_Basics_January_2022/recipes/requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "liorsal/spun-tech",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "livecvebench/CVE-Factory",
+  "files": [
+   "cve_tasks/trainset_0313_part2/cve-2022-3355/task-deps/requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "manya23/foodgram-project-react",
+  "files": [
+   "backend/api_foodgram/requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "marqueewinq/steesh",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "moonrabbit29/academic-transcript-sc",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "mugabosam/Inventory",
+  "files": [
+   "inventory/README.md"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.56.0",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "mynorgc79/skynet-backend",
+  "files": [
+   "requirements/requirements.txt"
+  ],
+  "weasyprint": null,
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "myonathanlinkedin/python_app_ppt_generator",
+  "files": [
+   "README.md"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "ncusi/secret_life_of_CVEs",
+  "files": [
+   "examples/jelitox_apitest_requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": "4.7.1"
+ },
+ {
+  "repo": "nehemie-n/Caju-Dashboard-v3",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.31.2",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "noorkhokhar99/Pothole-Detection-Pothole-Detection-using-python-and-deep-learning",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.28.5",
+  "fonttools_vuln": true,
+  "lxml": "4.7.1"
+ },
+ {
+  "repo": "okwareddevnest/Disease_Predict_Django",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.32.0",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "osw4l/django-docker-full",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": "4.29.0",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "raraniva/cobrox",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.27.1",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "rcybulski1122012/hogwarts_school",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "reyanlee/attendance-tracker",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": "4.25.0",
+  "fonttools_vuln": false,
+  "lxml": "4.6.3"
+ },
+ {
+  "repo": "robertzhangwenjie/gitbook2pdf",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": "4.9.1"
+ },
+ {
+  "repo": "roock3r/myshop",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "ryLAn3404/GcvtS6MEgaY",
+  "files": [
+   "ce172R/t3UT/knowledge-sharing_fdhuzR_1747635510.log.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "suyogojha/Django-Photo-Sharing-Site",
+  "files": [
+   "re.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.31.2",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "szegedai/robust-stitching",
+  "files": [
+   "environment.yml"
+  ],
+  "weasyprint": null,
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "tekwallaws1/wento",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": "4.7.1"
+ },
+ {
+  "repo": "tobytwigger/dynamic-fields",
+  "files": [
+   "docs/requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.30.0",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "tobytwigger/laravel-job-status",
+  "files": [
+   "docs/requirements.txt"
+  ],
+  "weasyprint": "54.2",
+  "fonttools": "4.30.0",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "tomaszczuba95/shopDjango",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.1",
+  "fonttools": "4.29.1",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "udistrital/syllabus_crud",
+  "files": [
+   "src/handlers/html_2_pdf/requirements.txt"
+  ],
+  "weasyprint": "54.0",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "ushergodwin/cvms",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "vatsasree/Reading-Order-using-Language-Properties",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.27.1",
+  "fonttools_vuln": false,
+  "lxml": null
+ },
+ {
+  "repo": "vesoft-inc/nebula-docs-cn",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "xl3ehindTim/Virtual-Humans",
+  "files": [
+   "backend/requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.38.0",
+  "fonttools_vuln": true,
+  "lxml": null
+ },
+ {
+  "repo": "xl3ehindTim/design-challenge",
+  "files": [
+   "api/requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": null,
+  "fonttools_vuln": null,
+  "lxml": null
+ },
+ {
+  "repo": "yoel10Spartan/femecot_backend",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ },
+ {
+  "repo": "yoel10Spartan/system-email",
+  "files": [
+   "requirements.txt"
+  ],
+  "weasyprint": "54.3",
+  "fonttools": "4.33.3",
+  "fonttools_vuln": true,
+  "lxml": "4.8.0"
+ }
+]

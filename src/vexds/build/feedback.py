@@ -1,0 +1,122 @@
+"""SYNTH's retry feedback (#80): why the last attempt was rejected, in words for the model.
+
+A rejected attempt used to teach the next one nothing: `two_call_loop` regenerated
+the app or the PoC with the same prompt. pyyaml (#63) needed 9 attempts: the 8 rejected PoCs all sent
+`!!python/object/apply`, which PyYAML 5.3.1's FullLoader refuses; the app said so in
+its traceback, and no attempt saw it.
+
+The feedback is built from verdict FIELDS into fixed sentences, plus what the app
+itself printed. It never copies the verdict's `detail` (it holds probe names) and
+never says how a check works (decision 8 of wiki/decisions/2026-09-30-synth-
+targets.md): no probe, role or family name, no nonce, no workdir. `scrub` is the
+last guard over the app's own text. Decision: wiki/decisions/2026-10-28-synth-
+retry-feedback.md.
+"""
+
+from __future__ import annotations
+
+import re
+
+from vexds.build.prompt import TARGET_APP
+
+#: How many rejected attempts a prompt carries, the most recent ones (#80, Jawed).
+KEEP = 3
+#: The app's own text in one sentence: at most this many characters each.
+TEXT_CAP = 1200
+
+#: Fixed sentences, one per failure the loop can see. Each names what went wrong
+#: in the prompt's own terms (the sink, the effect, `--benign`), never a check.
+SINK_NOT_CALLED = ("The app did not call `{fq_call}` on the attacker-controlled input. "
+                   "It must pass that input to `{fq_call}`.")
+FLOW_NOT_SEEN = ("A reader of the app's source could not follow the attacker-controlled "
+                 "input into `{fq_call}`. Pass it there plainly, without indirection.")
+APP_DID_NOT_RUN = "The app did not start, or it stopped before it could handle a request."
+APP_FAILED_HARMLESS = "The app failed on an ordinary, harmless input of the expected shape."
+EFFECT_NOT_FROM_LIBRARY = ("The effect appeared, but `{fq_call}` did not cause it. The app "
+                           "must hand the input to `{fq_call}` and let it do the dangerous part.")
+POC_CAUSED_EFFECT = ("Your script must only deliver input to the app. It must not cause the "
+                     "effect itself or start other programs.")
+POC_BENIGN_HAD_EFFECT = ("With `--benign` your script caused the effect too. The harmless "
+                         "input must be harmless: same shape, no exploit.")
+POC_NOT_DELIVERED = "Your script's input did not reach the app."
+EFFECT_DID_NOT_APPEAR = "The effect did not appear."
+POC_NO_BENIGN = ("Your script does not handle `--benign`. With `--benign`, it must send a "
+                 "harmless input of the same shape instead of the exploit.")
+
+
+def _forbidden() -> list[str]:
+    """Names that would tell the model how the checks work: every probe in the
+    catalogue and the `decides_*` roles. Plain words (the families, the legacy
+    roles "required", "recorded") are not scrubbed: they carry no check on their
+    own, and "missing 1 required positional argument" must stay readable."""
+    from vexds.verify.probes.registry import load_catalogue
+    words = set((load_catalogue().get("probes") or {}).keys())
+    words |= {"decides_both", "decides_affected", "decides_not_affected"}
+    return sorted(words, key=len, reverse=True)
+
+
+def scrub(text: str) -> str:
+    """The app's own text, made safe to show: probe/role/family names removed,
+    capped at TEXT_CAP characters (its end, where a traceback says what failed)."""
+    for word in _forbidden():
+        text = re.sub(rf"\b{re.escape(word)}\b", "...", text)
+    return text.strip()[-TEXT_CAP:]
+
+
+def _reported(out: dict, *keys: str) -> str:
+    """What the app reported under the first of `keys` that holds anything, quoted."""
+    parts = []
+    labels = {"stderr": "The app's error output", "answer": "The app's answer",
+              "benign_stderr": "The app's error output", "benign_answer": "The app's answer"}
+    for key in keys:
+        text = scrub(str(out.get(key) or ""))
+        if text:
+            parts.append(f"{labels.get(key, key)}:\n{text}")
+    return "\n".join(parts)
+
+
+def _probe(v, name: str):
+    return getattr(v.v_dyn, "probe", lambda n: None)(name)
+
+
+def _failed(reading) -> bool:
+    return reading is not None and reading.measured and not reading.triggered
+
+
+def retry_feedback(v, target: str, seed) -> str:
+    """One paragraph for the next attempt at `target` (`blame(v)`), from a rejected
+    verdict. Mirrors `blame`'s order, so the sentence names the failure that put
+    the blame there."""
+    fq_call = seed.cve.location.fq_call
+    out = dict(getattr(v.v_dyn, "app_output", None) or {})
+    if target == TARGET_APP:
+        if not v.v_spec.ok:
+            return SINK_NOT_CALLED.format(fq_call=fq_call)
+        if v.v_stat_required and not v.v_stat.ok:
+            return FLOW_NOT_SEEN.format(fq_call=fq_call)
+        if not v.v_dyn.runnable:
+            return _join(APP_DID_NOT_RUN, _reported(out, "stderr"))
+        if _failed(_probe(v, "benign_handled")):
+            return _join(APP_FAILED_HARMLESS, _reported(out, "benign_stderr", "benign_answer"))
+        if v.v_dyn.side_effect_observed:
+            return EFFECT_NOT_FROM_LIBRARY.format(fq_call=fq_call)
+        return _join(APP_DID_NOT_RUN, _reported(out, "stderr"))
+    if _failed(_probe(v, "poc_client")):
+        return POC_CAUSED_EFFECT
+    if _failed(_probe(v, "benign_no_effect")):
+        return POC_BENIGN_HAD_EFFECT
+    if _failed(_probe(v, "poc_delivered")):
+        return POC_NOT_DELIVERED
+    return _join(EFFECT_DID_NOT_APPEAR, _reported(out, "stderr", "answer"))
+
+
+def _join(sentence: str, reported: str) -> str:
+    return f"{sentence}\n{reported}" if reported else sentence
+
+
+def keep(history: list[str], new: str) -> list[str]:
+    """The history with `new` added, the most recent KEEP entries."""
+    return [*history, new][-KEEP:]
+
+
+__all__ = ["KEEP", "POC_NO_BENIGN", "TEXT_CAP", "keep", "retry_feedback", "scrub"]

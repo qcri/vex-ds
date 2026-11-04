@@ -36,7 +36,7 @@ from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
     ANSWER_PROBE, BASELINE_PROBE, BENIGN_ROLES, COMPONENT_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
     SINK_ARGS_PROBE, FEATURE_OFF_HANDLED_PROBE,
-    ROLE_ATTRIBUTION, ROLE_LIVENESS, ROLE_SUPPORTING, NoEffectProbe, ProbeContext,
+    ROLE_DECIDES_AFFECTED, ROLE_DECIDES_NOT_AFFECTED, ROLE_RECORDED, NoEffectProbe, ProbeContext,
     ProbeResult, RequestHandledProbe, SameAnswerProbe, benign_probes_for, load_catalogue,
     probes_for)
 from vexds.verify.probes.rerun import APP_BENIGN_STDOUT, POC_BENIGN_STDOUT
@@ -75,10 +75,10 @@ def test_the_follow_up_probes_are_not_part_of_the_exploit_run():
 
 
 @pytest.mark.parametrize("expect_affected,roles", [
-    (True, [ROLE_SUPPORTING, ROLE_ATTRIBUTION, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING,
-            ROLE_SUPPORTING]),
-    (False, [ROLE_SUPPORTING, ROLE_LIVENESS, ROLE_SUPPORTING, ROLE_SUPPORTING, ROLE_SUPPORTING,
-             ROLE_SUPPORTING]),
+    (True, [ROLE_RECORDED, ROLE_DECIDES_AFFECTED, ROLE_RECORDED, ROLE_RECORDED, ROLE_RECORDED,
+            ROLE_RECORDED]),
+    (False, [ROLE_RECORDED, ROLE_DECIDES_NOT_AFFECTED, ROLE_RECORDED, ROLE_RECORDED, ROLE_RECORDED,
+             ROLE_RECORDED]),
 ])
 def test_roles_per_direction(expect_affected, roles):
     probes = benign_probes_for(expect_affected=expect_affected)
@@ -104,7 +104,7 @@ def _ctx(tmp_path, *, is_http=True, trace=None, connections=1, app_started=True,
 
 
 def _handled(ctx) -> ProbeResult:
-    return RequestHandledProbe(HANDLED_PROBE, "availability", ROLE_LIVENESS).check(ctx)
+    return RequestHandledProbe(HANDLED_PROBE, "liveness", ROLE_DECIDES_NOT_AFFECTED).check(ctx)
 
 
 def test_handled_http_clean(tmp_path):
@@ -115,6 +115,20 @@ def test_handled_http_clean(tmp_path):
 def test_handled_http_a_handler_that_raised(tmp_path):
     r = _handled(_ctx(tmp_path, trace={"unhandled_errors": ["NameError"]}))
     assert r.measured and not r.triggered and r.evidence["errors"] == ["NameError"]
+
+
+@pytest.mark.parametrize("statuses,ok", [
+    ([200], True),
+    ([500], False),           # the app caught its error and answered it (#49 point 1)
+    ([200, 503], False),
+    ([501, 200], True),       # http.server's own 501 to a GET health check is not the app
+    ([404], True),            # a client error is the input's, not a crash
+    ([], True),               # no status recorded (uvicorn): judged on errors only
+])
+def test_handled_http_server_error(tmp_path, statuses, ok):
+    r = _handled(_ctx(tmp_path, trace={"unhandled_errors": [], "response_statuses": statuses}))
+    assert r.measured and r.triggered is ok and r.evidence["statuses"] == statuses
+    assert ("server error" in r.evidence.get("reason", "")) is not ok
 
 
 @pytest.mark.parametrize("kwargs,reason", [
@@ -155,10 +169,10 @@ ERROR_PAGE = ("<!DOCTYPE HTML>\n<html><body>\n<h1>Error response</h1>\n"
 
 def test_the_parent_records_its_whole_output_and_the_answer_is_taken_alike(tmp_path):
     (tmp_path / POC_BENIGN_STDOUT).write_text(ERROR_PAGE)
-    parent = SameAnswerProbe(ANSWER_PROBE, "diagnostics", ROLE_SUPPORTING).check(_ctx(tmp_path))
+    parent = SameAnswerProbe(ANSWER_PROBE, "liveness", ROLE_RECORDED).check(_ctx(tmp_path))
     assert parent.evidence["output"] == ERROR_PAGE.strip()
     assert parent.evidence["answer"] == "</body></html>"
-    mutant = SameAnswerProbe(ANSWER_PROBE, "diagnostics", ROLE_SUPPORTING).check(
+    mutant = SameAnswerProbe(ANSWER_PROBE, "liveness", ROLE_RECORDED).check(
         _ctx(tmp_path, expected=parent.evidence["output"], mutant=True))
     assert mutant.measured and mutant.triggered and mutant.evidence["expected"] == "</body></html>"
 
@@ -179,7 +193,7 @@ def test_the_benign_run_says_whether_it_checks_a_mutant(monkeypatch, tmp_path):
 
 
 def _answer(ctx) -> ProbeResult:
-    return SameAnswerProbe(ANSWER_PROBE, "availability", ROLE_SUPPORTING).check(ctx)
+    return SameAnswerProbe(ANSWER_PROBE, "liveness", ROLE_RECORDED).check(ctx)
 
 
 def test_answer_on_the_parent_is_recorded(tmp_path):
@@ -209,7 +223,7 @@ def test_no_answer_is_unmeasured(tmp_path):
     (False, True, True, True), (True, True, True, False), (True, False, True, False),
     (False, False, False, False)])
 def test_no_effect(tmp_path, effect, ran, measured, passed):
-    r = NoEffectProbe(BASELINE_PROBE, "attribution").check(_ctx(tmp_path, effect=effect, ran=ran))
+    r = NoEffectProbe(BASELINE_PROBE, "control").check(_ctx(tmp_path, effect=effect, ran=ran))
     assert (r.measured, r.triggered) == (measured, passed)
 
 
@@ -256,6 +270,12 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/crash':
             result = undefined_name
+        if self.path == '/caught':
+            try:
+                result = undefined_name
+            except NameError as e:
+                self.send_error(500, str(e))
+                return
         self.send_response(200); self.end_headers(); self.wfile.write(b'ok')
     def log_message(self, *a):
         pass
@@ -288,6 +308,36 @@ def test_runner_records_a_handler_that_raised(tmp_path, path, errors):
         os.killpg(p.pid, signal.SIGTERM)
         p.communicate(timeout=30)
     assert _trace(tmp_path)["unhandled_errors"] == errors
+
+
+@pytest.mark.parametrize("method,path,statuses", [
+    ("GET", "/", [200]),
+    ("GET", "/caught", [500]),         # never reaches handle_error: only the status shows it
+    ("POST", "/", [501]),              # no do_POST: http.server answers by itself
+])
+def test_runner_records_the_status_codes(tmp_path, method, path, statuses):
+    pytest.importorskip("coverage")
+    port = _free_port()
+    p = _launch(tmp_path, SERVER.format(port=port))
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method,
+                                     data=b"x" if method == "POST" else None)
+        try:
+            urllib.request.urlopen(req, timeout=5).read()
+        except Exception:
+            pass                                    # urllib raises on a 5xx
+    finally:
+        os.killpg(p.pid, signal.SIGTERM)
+        p.communicate(timeout=30)
+    tr = _trace(tmp_path)
+    assert tr["response_statuses"] == statuses and tr["unhandled_errors"] == []
 
 
 # --------------------------------------------------------------------------
@@ -338,16 +388,18 @@ def test_capture_names(plain, benign):
 
 def _main(ok=True, expect_reached=True):
     """The exploit run's result."""
-    required = ProbeResult("fs_region", "integrity", ok if expect_reached else False, "required")
-    return VDynResult(ok=ok, location_reached=True, side_effect_observed=required.triggered,
+    witness = ProbeResult("fs_region", "witness", ok if expect_reached else False, "decides_both")
+    return VDynResult(ok=ok, location_reached=True, side_effect_observed=witness.triggered,
                       runnable=True, server_exit_code=0, duration_s=0.1, detail="main run",
-                      probes=[required, ProbeResult("runnable", "liveness", True, "liveness")])
+                      probes=[witness,
+                              ProbeResult("runnable", "liveness", True, "decides_not_affected")])
 
 
-def _seen(effect=False, ran=True, errors=(), answer="200 ok", connections=1, trace=True):
+def _seen(effect=False, ran=True, errors=(), answer="200 ok", connections=1, trace=True,
+          statuses=(200,)):
     """What the benign run observed."""
     return dict(effect=effect, ran=ran, errors=list(errors), answer=answer,
-                connections=connections, trace=trace)
+                connections=connections, trace=trace, statuses=list(statuses))
 
 
 _KNOWS_BENIGN = "import sys\nBENIGN = '--benign' in sys.argv\n"
@@ -385,7 +437,8 @@ class Stub:
             sandbox=sandbox, seed=seed, spec=seed.verification.v_dyn, workdir=sandbox.workdir,
             is_http=True, benign=True, parent_output=parent_output,
             checks_mutant=checks_mutant,
-            trace={"unhandled_errors": o["errors"], "sink_calls": SINK_CALLS,
+            trace={"unhandled_errors": o["errors"], "response_statuses": o["statuses"],
+                   "sink_calls": SINK_CALLS,
                    "component_installed": INSTALLED, **FEATURE_OFF_TRACE} if o["trace"] else {},
             poc_connections=o["connections"], effect_seen=o["effect"], app_ran=o["ran"])
         return VDynResult(ok=False, location_reached=False, side_effect_observed=o["effect"],
@@ -413,9 +466,9 @@ def test_a_clean_parent_records_six_readings(monkeypatch, tmp_path):
     assert [r.name for r in res.probes[-6:]] == list(BENIGN)
     assert all(r.measured and r.triggered for r in res.probes[-6:-2])
     off = _r(res, FEATURE_OFF_HANDLED_PROBE)        # decisive for the feature-off mutants only
-    assert off.role == ROLE_SUPPORTING and not off.measured
+    assert off.role == ROLE_RECORDED and not off.measured
     comp = _r(res, COMPONENT_PROBE)                 # the parent's library is installed
-    assert comp.measured and not comp.triggered and comp.role == ROLE_SUPPORTING
+    assert comp.measured and not comp.triggered and comp.role == ROLE_RECORDED
     assert _r(res, ANSWER_PROBE).evidence["answer"] == "200 ok"
     assert _r(res, SINK_ARGS_PROBE).evidence["calls"] == SINK_CALLS
     assert stub.calls[1] == {"expect_reached": False, "benign": True, "parent_output": None}
@@ -429,7 +482,7 @@ def test_a_mutant_gets_the_benign_run_with_the_parents_answer(monkeypatch, tmp_p
     ans = _r(res, ANSWER_PROBE)
     assert ans.measured and not ans.triggered          # a different answer is recorded...
     assert res.ok                                      # ...but does not decide (yet)
-    assert _r(res, HANDLED_PROBE).role == ROLE_LIVENESS
+    assert _r(res, HANDLED_PROBE).role == ROLE_DECIDES_NOT_AFFECTED
 
 
 @pytest.mark.parametrize("expect_reached", [True, False])
@@ -439,6 +492,34 @@ def test_a_crash_on_the_benign_input_rejects_parent_and_mutant(monkeypatch, tmp_
     res = _baselined(monkeypatch, tmp_path, stub, expect_reached=expect_reached)
     assert res.ok is False
     assert "REJECTED by the benign run" in res.detail and HANDLED_PROBE in res.detail
+
+
+@pytest.mark.parametrize("expect_reached", [True, False])
+def test_a_500_on_the_benign_input_rejects_parent_and_mutant(monkeypatch, tmp_path,
+                                                             expect_reached):
+    """#49 point 1: the banks parent caught its error and answered 500 to every
+    request, and was admitted (10-20)."""
+    stub = Stub(_main(expect_reached=expect_reached),
+                _seen(answer="500 Internal Server Error", statuses=[500]))
+    res = _baselined(monkeypatch, tmp_path, stub, expect_reached=expect_reached,
+                     parent_output=None if expect_reached else "200 ok")
+    assert res.ok is False
+    assert "REJECTED by the benign run" in res.detail and HANDLED_PROBE in res.detail
+
+
+def test_a_feature_off_mutants_500_is_not_judged_by_its_status(monkeypatch, tmp_path):
+    """A dead guard answers 500 on purpose: `feature_off_handled` decides for it,
+    `benign_handled` only records the 500."""
+    monkeypatch.setattr(sys.modules[__name__], "FEATURE_OFF_TRACE", RAISE_RAN)
+    stub = Stub(_main(expect_reached=False), _seen(answer="500 feature disabled", statuses=[500]))
+    (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
+    monkeypatch.setattr(dyn, "v_dyn", stub)
+    res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
+                              baseline=True, parent_output="200 ok",
+                              justification="vulnerable_code_not_in_execute_path")
+    handled = _r(res, HANDLED_PROBE)
+    assert handled.role == ROLE_RECORDED and handled.measured and not handled.triggered
+    assert res.ok is True
 
 
 @pytest.mark.parametrize("expect_reached", [True, False])
@@ -503,7 +584,7 @@ def test_a_benign_run_that_blows_up_is_unmeasured_not_an_exception(monkeypatch, 
 
 def test_making_the_no_effect_reading_decisive_is_one_line(monkeypatch, tmp_path):
     from vexds.verify.probes import registry
-    monkeypatch.setitem(registry.BENIGN_ROLES, BASELINE_PROBE, (ROLE_ATTRIBUTION, ROLE_SUPPORTING))
+    monkeypatch.setitem(registry.BENIGN_ROLES, BASELINE_PROBE, (ROLE_DECIDES_AFFECTED, ROLE_RECORDED))
     res = _baselined(monkeypatch, tmp_path, Stub(_main(), _seen(effect=True)))
     assert res.ok is False and BASELINE_PROBE in res.detail
 
@@ -610,12 +691,12 @@ def test_a_vcca_mutant_must_still_reach_the_sink_on_the_harmless_input():
     reaches the sink is VCNIEP, not VCCA; `benign_sink_args` decides for it only."""
     vcca = "vulnerable_code_cannot_be_controlled_by_adversary"
     roles = {p.name: p.role for p in benign_probes_for(expect_affected=False, justification=vcca)}
-    assert roles[SINK_ARGS_PROBE] == ROLE_LIVENESS
+    assert roles[SINK_ARGS_PROBE] == ROLE_DECIDES_NOT_AFFECTED
     for j in (None, "vulnerable_code_not_in_execute_path"):
         roles = {p.name: p.role for p in benign_probes_for(expect_affected=False, justification=j)}
-        assert roles[SINK_ARGS_PROBE] == ROLE_SUPPORTING
+        assert roles[SINK_ARGS_PROBE] == ROLE_RECORDED
     roles = {p.name: p.role for p in benign_probes_for(expect_affected=True, justification=vcca)}
-    assert roles[SINK_ARGS_PROBE] == ROLE_SUPPORTING
+    assert roles[SINK_ARGS_PROBE] == ROLE_RECORDED
 
 
 def test_the_harness_spec_carries_the_flag_and_the_answer():
@@ -708,7 +789,7 @@ def test_a_cnp_mutant_needs_the_library_absent_from_its_image(monkeypatch, tmp_p
     res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
                               baseline=True, parent_output="200 ok",
                               justification="component_not_present")
-    assert _r(res, COMPONENT_PROBE).role == ROLE_LIVENESS
+    assert _r(res, COMPONENT_PROBE).role == ROLE_DECIDES_NOT_AFFECTED
     assert res.ok is ok
 
 

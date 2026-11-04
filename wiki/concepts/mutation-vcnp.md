@@ -3,7 +3,7 @@ title: VCNP mutation (vulnerable_code_not_present): the functions the fix change
 type: concept
 status: draft
 sources: [../decisions/2026-10-25-vcnp-vulnerable-functions.md, ../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
-updated: 2026-10-25
+updated: 2026-10-29
 updated_by: claude
 ---
 
@@ -28,6 +28,29 @@ a flaw in a setting (jinja2: banks, ai-prompter, giskard-agents) gets no VCNP sa
 V_spec checks every dummy and that the app still calls fq_call. A harmless request need not reach
 dummies deeper than the app's call, but must then raise nothing. Details, the per-seed table and
 what is open: [[2026-10-25-vcnp-vulnerable-functions]].
+
+## Transitive seeds (2026-10-29)
+
+Until 2026-10-29 VCNP was built for direct seeds only, and every transitive build skipped it
+silently (`apply_mutation_transitive` refused `dummy_function`; the loop read the installed
+library for direct seeds only; and the gate's V_spec counted calls to fq_call in app.py, which in a
+transitive seed calls the wrapper M). It is now the same mutation for both topologies:
+
+```
+ app.py (P) -- reach_via --> M (wrapper) -- fq_call --> L (installed library)
+ unchanged                   unchanged                  vulnerable functions -> dummies
+```
+
+- V_spec: the dummies are in L, and **M** still calls fq_call (`spec_source`).
+- V_stat: expects the path, as for a direct seed (the call is still reached).
+- V_dyn: the attack reaches a dummy's raise; the harmless run raises nothing but it.
+
+The transitive seeds take their direct twin's `vulnerable_functions` (same library version): pyjwt,
+snorkel, terminal-controller, utcp-cli, and monai with its corrected sink (`pickle_operations`). The
+jinja2 seeds (banks, ai-prompter, giskard) have no VCNP, as on the direct side. pyyaml is left
+out until its fixture uses the CVE's FullLoader path (its M calls `yaml.load(..., Loader=yaml.Loader)`).
+First end-to-end result: the pyyaml transitive fixture, with a `--benign`-aware PoC, admitted its
+parent and 3/3 mutants (VCNP, VCNIEP, VCCA), 4/4 obfuscations.
 
 ## The dummy in place, no rename (Jawed, 2026-10-22; target replaced 2026-10-25)
 fq_call's def in the installed library **keeps its name**; only its body becomes the feature-off raise

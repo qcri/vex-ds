@@ -94,7 +94,7 @@ def test_the_builder_is_judged_by_the_poc_client_probe_too(tmp_path):
     """The builder goes through the same audit runner as the client, so a
     builder that writes a file is caught the same way."""
     from types import SimpleNamespace
-    from vexds.verify.probes import ROLE_ATTRIBUTION, PocClientProbe
+    from vexds.verify.probes import ROLE_DECIDES_AFFECTED, PocClientProbe
 
     (payload, status), sb = _build(
         tmp_path, f"open({str(tmp_path / 'x')!r}, 'w').write('1')\n"
@@ -102,7 +102,7 @@ def test_the_builder_is_judged_by_the_poc_client_probe_too(tmp_path):
     assert payload == b"payload-anyway" and status == "ok"   # the builder still "worked"
     ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: (
         (tmp_path / n).read_text() if (tmp_path / n).exists() else ""))
-    r = PocClientProbe("poc_client", "attribution", role=ROLE_ATTRIBUTION).check(ctx)
+    r = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED).check(ctx)
     assert r.measured and not r.triggered   # flagged, so blame() sends it back to the PoC
 
 

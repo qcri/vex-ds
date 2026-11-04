@@ -1357,6 +1357,7 @@ def apply_mutation_transitive(
     manifest: str | None = None,
     sink_calls: list[dict] | None = None,
     sink_files: dict[str, bytes] | None = None,
+    installed: dict | None = None,
 ) -> MutationResult:
     """Transitive analogue of `apply_mutation`: mutate the WRAPPER file M.
 
@@ -1366,12 +1367,13 @@ def apply_mutation_transitive(
     direct `fq_call` with reach_via cleared, so only the real sink is rewritten.
 
     Raises the same ValueError/NotImplementedError as `apply_mutation`.
+
+    VCNP (`dummy_function`) changes neither app.py nor M: it rewrites the
+    installed library (`installed`, as for a direct seed), and M's calls to
+    fq_call are the ones it counts.
     """
     fn = _lookup_transform(seed, spec)
-    if fn is _apply_dummy_function:
-        raise NotImplementedError("vulnerable_code_not_present (dummy_function) is built for "
-                                  "direct seeds only; a transitive seed's app calls the wrapper M")
-    ctx = _ctx_for(seed, manifest, sink_calls, sink_files)
+    ctx = _ctx_for(seed, manifest, sink_calls, sink_files, installed)
     # Match only the direct sink inside M; reach_via is an app-side alias.
     wrapper_location = seed.cve.location.model_copy(update={"reach_via": []})
     new_wrapper, n = _invoke(fn, wrapper_source, wrapper_location, ctx)
@@ -1391,4 +1393,6 @@ def apply_mutation_transitive(
                         **ctx.shipped},
         **_image_change(fn, seed, ctx),
         benign_values=list(ctx.benign_values),
+        library_files=dict(ctx.library_files),
+        vcnp=ctx.vcnp,
     )

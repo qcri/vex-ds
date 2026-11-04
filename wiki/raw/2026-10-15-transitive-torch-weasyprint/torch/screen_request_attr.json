@@ -1,0 +1,1416 @@
+[
+ {
+  "repo": "104221795/Medical_Record_Summarization",
+  "meta": "1\t2026-06-26\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.4,<3"
+   ],
+   "transformers": [
+    ">=4.48,<6"
+   ]
+  },
+  "lines": [
+   "backend/app/services/background_jobs.py:777: AutoTokenizer.from_pretrained(item.model_name, cache_dir=cache_dir, local_files_only=True)",
+   "backend/app/services/background_jobs.py:778: model = AutoModel.from_pretrained(item.model_name, cache_dir=cache_dir, local_files_only=True)"
+  ]
+ },
+ {
+  "repo": "4gatepylon/SAEScopingMiniproject",
+  "meta": "0\t2026-03-05\tfalse",
+  "pins": {
+   "torch": [
+    "==2.7.1"
+   ],
+   "transformers": [
+    "==4.56.1"
+   ],
+   "peft": [
+    "==0.16.0"
+   ]
+  },
+  "lines": [
+   "sae_scoping/servers/hf_openai_server.py:574: _validate_chat_template(AutoTokenizer.from_pretrained(request.model_name_or_path), request)"
+  ]
+ },
+ {
+  "repo": "AlignmentResearch/tuned-lens",
+  "meta": "619\t2025-08-07\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    ">=2.0,!=2.3.0"
+   ],
+   "transformers": [
+    ">=4.38.1"
+   ]
+  },
+  "lines": [
+   "tests/conftest.py:76: return tr.AutoTokenizer.from_pretrained(request.param, use_fast=True)"
+  ]
+ },
+ {
+  "repo": "Azteczek/LocalAI-On-NixOS",
+  "meta": "3\t2026-05-16\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    "==2.10.0+rocm7.0"
+   ],
+   "transformers": [
+    ">=4.51.0,<4.58.0"
+   ],
+   "peft": [
+    ">=0.7.0"
+   ]
+  },
+  "lines": [
+   "sources/backend/python/trl/backend.py:279: model = AutoModelForCausalLM.from_pretrained(request.model, **model_kwargs)",
+   "sources/backend/python/trl/backend.py:280: tokenizer = AutoTokenizer.from_pretrained(request.model, token=hf_token)"
+  ]
+ },
+ {
+  "repo": "Balasekhar26/Projects",
+  "meta": "0\t2026-07-23\tfalse",
+  "pins": {
+   "torch": [
+    "==2.12.0",
+    ">=2.0.0"
+   ],
+   "transformers": [
+    "==5.12.1",
+    ">=4.40.0"
+   ]
+  },
+  "lines": [
+   "kattappa/backend/labs/airllm_lab/adapter.py:75: model = AutoModel.from_pretrained(request.model_id, **model_kwargs)"
+  ]
+ },
+ {
+  "repo": "BenjaminBossan/pytest-guide",
+  "meta": "8\t2024-02-20\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "code/test_parametrize.py:35: return AutoModelForCausalLM.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "Biswanathdas1996/local-olama",
+  "meta": "0\t2025-11-16\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    ">=2.0.0"
+   ],
+   "transformers": [
+    ">=4.30.0"
+   ],
+   "peft": [
+    ">=0.7.0"
+   ]
+  },
+  "lines": [
+   "services/training_service.py:123: tokenizer = AutoTokenizer.from_pretrained(request.base_model)"
+  ]
+ },
+ {
+  "repo": "CarsonBurke/tts",
+  "meta": "0\t2026-07-25\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.6"
+   ]
+  },
+  "lines": [
+   "src/tts/backends/omnivoice.py:29: model = OmniVoice.from_pretrained(request.model or DEFAULT_MODEL, device_map=device, dtype=dtype)"
+  ]
+ },
+ {
+  "repo": "ColorfulAIWave/TideAI",
+  "meta": "2\t2025-01-20\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ],
+   "peft": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "Backend/trainmodel.py:334: tokenizer = AutoTokenizer.from_pretrained(request.model_name)",
+   "Backend/trainmodel.py:674: tokenizer = AutoTokenizer.from_pretrained(request.model_name)"
+  ]
+ },
+ {
+  "repo": "DevelopedBy-Siva/incident-lens",
+  "meta": "0\t2026-09-29\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.1.0",
+    ">=2.4,<3"
+   ],
+   "transformers": [
+    "==5.17.0",
+    ">=4.36.0"
+   ],
+   "peft": [
+    "==0.21.0",
+    ">=0.7.0"
+   ]
+  },
+  "lines": [
+   "log-analyzer/app/training/lora_trainer.py:60: tokenizer = dependencies[\"AutoTokenizer\"].from_pretrained(request.base_model, token=os.getenv(\"HF_TOKEN\") or None)"
+  ]
+ },
+ {
+  "repo": "DunaSpice/JetsonMind",
+  "meta": "0\t2025-09-21\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.0.0"
+   ],
+   "transformers": [
+    ">=4.30.0"
+   ]
+  },
+  "lines": [
+   "legacy/web-system/from_jetson_web/phase1/working_server.py:96: tokenizer = AutoTokenizer.from_pretrained(request.model_name)",
+   "legacy/web-system/from_jetson_web/phase1/working_server.py:100: model = AutoModelForCausalLM.from_pretrained(request.model_name)",
+   "legacy/web-system/from_jetson_web/phase2/src/integrated_server.py:175: tokenizer = AutoTokenizer.from_pretrained(request.model_name)",
+   "legacy/web-system/from_jetson_web/phase2/src/integrated_server.py:179: model = AutoModelForCausalLM.from_pretrained(request.model_name)"
+  ]
+ },
+ {
+  "repo": "FabienRoger/concistency-lenses",
+  "meta": "3\t2023-05-15\tfalse",
+  "pins": {
+   "torch": [
+    ">=1.13.0"
+   ],
+   "transformers": [
+    ">=4.28.1"
+   ]
+  },
+  "lines": [
+   "tests/conftest.py:66: return tr.AutoTokenizer.from_pretrained(request.param, use_fast=True)"
+  ]
+ },
+ {
+  "repo": "Familyye/local-ai-master",
+  "meta": "0\t2025-06-18\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    "==2.3.1+cxx11.abi",
+    "==2.4.1",
+    "==2.4.1+cu118",
+    "==2.4.1+rocm6.0"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "LocalAI-master/backend/python/diffusers/backend.py:209: self.pipe = StableDiffusionImg2ImgPipeline.from_pretrained(request.Model,",
+   "LocalAI-master/backend/python/diffusers/backend.py:213: self.pipe = StableDiffusionDepth2ImgPipeline.from_pretrained(request.Model,"
+  ]
+ },
+ {
+  "repo": "Gemma-Garage/gemma-garage-inference",
+  "meta": "2\t2026-01-26\tfalse",
+  "pins": {
+   "torch": [
+    "==2.6.0"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ],
+   "peft": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "endpoints/inference.py:41: base = AutoModelForCausalLM.from_pretrained(request.base_model)",
+   "endpoints/inference.py:42: model = PeftModel.from_pretrained(base, request.model_name)"
+  ]
+ },
+ {
+  "repo": "HarishNandhan/harish-finetuning-lab",
+  "meta": "0\t2026-03-22\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.4.0"
+   ],
+   "transformers": [
+    "==4.46.3"
+   ],
+   "peft": [
+    "==0.13.2"
+   ]
+  },
+  "lines": [
+   "backend/app/services/training.py:68: tokenizer = AutoTokenizer.from_pretrained(request.model_id, use_fast=True, token=hf_token)",
+   "backend/app/services/training.py:85: model = AutoModelForCausalLM.from_pretrained(request.model_id, token=hf_token, **model_kwargs)"
+  ]
+ },
+ {
+  "repo": "MareSerenitatis12/LocalAI",
+  "meta": "0\t2025-11-24\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    "==2.3.1+cxx11.abi",
+    "==2.4.1",
+    "==2.4.1+cu118",
+    "==2.4.1+rocm6.0"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "backend/python/diffusers/backend.py:209: self.pipe = StableDiffusionImg2ImgPipeline.from_pretrained(request.Model,",
+   "backend/python/diffusers/backend.py:213: self.pipe = StableDiffusionDepth2ImgPipeline.from_pretrained(request.Model,"
+  ]
+ },
+ {
+  "repo": "MrMoDDoM/LLM-Visualizer",
+  "meta": "1\t2026-02-06\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.0.0"
+   ],
+   "transformers": [
+    ">=4.35.0"
+   ]
+  },
+  "lines": [
+   "backend/main.py:236: model_state.tokenizer = AutoTokenizer.from_pretrained(request.model_name)"
+  ]
+ },
+ {
+  "repo": "NAVER-Cloud-HyperCLOVA-X/OmniServe",
+  "meta": "69\t2025-12-29\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    "==2.5.1",
+    "==2.6.0"
+   ],
+   "transformers": [
+    "==4.52.4",
+    "==4.57.0"
+   ],
+   "peft": [
+    "==0.18.0"
+   ]
+  },
+  "lines": [
+   "vllm/tests/tokenization/test_mistral_tokenizer.py:251: return MistralTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "NVIDIA-NeMo/Automodel",
+  "meta": "1018\t2026-10-15\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    ">=2.6.0"
+   ],
+   "transformers": [
+    "(unpinned)",
+    "==5.18.0"
+   ],
+   "peft": [
+    "(unpinned)",
+    ">=0.20.0"
+   ]
+  },
+  "lines": [
+   "tests/functional_tests/data/llm/_test_pad_eos_overlap.py:105: return NeMoAutoTokenizer.from_pretrained(request.param, trust_remote_code=True, add_eos_token=True)"
+  ]
+ },
+ {
+  "repo": "Not-ML/Ltched",
+  "meta": "0\t2026-05-11\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ],
+   "peft": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "backend/services/ltched_engine.py:533: model = AutoModelForCausalLM.from_pretrained(request.model_id, **load_kwargs)",
+   "backend/services/ltched_engine.py:536: model = AutoModelForCausalLM.from_pretrained(request.model_id, **load_kwargs)"
+  ]
+ },
+ {
+  "repo": "OpenBlatam/AI-Models-Clone",
+  "meta": "1\t2026-05-28\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    "==2.1.0",
+    ">=2.0.0",
+    ">=2.1.0"
+   ],
+   "transformers": [
+    ">=4.30.0",
+    ">=4.35.0"
+   ],
+   "peft": [
+    ">=0.4.0",
+    ">=0.5.0",
+    ">=0.6.0"
+   ]
+  },
+  "lines": [
+   "microservices_framework/services/training_service/main.py:126: tokenizer = AutoTokenizer.from_pretrained(request.model_name)"
+  ]
+ },
+ {
+  "repo": "OpenMOSE/RWKV-LM-RLHF",
+  "meta": "65\t2025-09-19\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "main/HFDistillerAPI/hf_distiller_api.py:113: Tokenizer = AutoTokenizer.from_pretrained(request.modelname)"
+  ]
+ },
+ {
+  "repo": "POINTYTHRUNDRA654/Mossy-Desktop-AI.",
+  "meta": "1\t2026-05-20\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    ">=2.2.0"
+   ],
+   "transformers": [
+    ">=4.40.0"
+   ],
+   "peft": [
+    ">=0.10.0"
+   ]
+  },
+  "lines": [
+   "python/gemma_service_enhanced.py:1204: ft_tokenizer = AT.from_pretrained(request.model_name)",
+   "python/gemma_service_enhanced.py:1205: ft_model = AMCL.from_pretrained(request.model_name, torch_dtype=torch.float16,"
+  ]
+ },
+ {
+  "repo": "QAGIw3/Q",
+  "meta": "0\t2025-07-09\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "QuantumPulse/app/api/endpoints/fine_tuning.py:61: model = AutoModelForCausalLM.from_pretrained(request.model_to_fine_tune)",
+   "QuantumPulse/app/api/endpoints/fine_tuning.py:62: tokenizer = AutoTokenizer.from_pretrained(request.model_to_fine_tune)"
+  ]
+ },
+ {
+  "repo": "QAGIw3/Q2",
+  "meta": "2\t2025-09-30\tfalse",
+  "pins": {},
+  "lines": [
+   "QuantumPulse/app/api/endpoints/fine_tuning.py:70: model = AutoModelForCausalLM.from_pretrained(request.model_to_fine_tune)",
+   "QuantumPulse/app/api/endpoints/fine_tuning.py:71: tokenizer = AutoTokenizer.from_pretrained(request.model_to_fine_tune)"
+  ]
+ },
+ {
+  "repo": "QAGIw3/Q_v1.0.0",
+  "meta": "0\t2025-07-11\tfalse",
+  "pins": {},
+  "lines": [
+   "QAGI/QuantumPulse/app/api/endpoints/fine_tuning.py:61: model = AutoModelForCausalLM.from_pretrained(request.model_to_fine_tune)",
+   "QAGI/QuantumPulse/app/api/endpoints/fine_tuning.py:62: tokenizer = AutoTokenizer.from_pretrained(request.model_to_fine_tune)"
+  ]
+ },
+ {
+  "repo": "RWS/Hugging-Face-Transformers-Service",
+  "meta": "0\t2026-04-01\tfalse",
+  "pins": {
+   "torch": [
+    "==2.4.1"
+   ],
+   "transformers": [
+    "==4.48.0"
+   ]
+  },
+  "lines": [
+   "src/api.py:851: model = get_model_type(requested_model_type).from_pretrained(",
+   "src/api.py:1441: tokenizer = AutoTokenizer.from_pretrained(request.model_path)"
+  ]
+ },
+ {
+  "repo": "RaffaelSchaefer/podcast-llm",
+  "meta": "0\t2026-06-05\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    ">=2.11.0"
+   ],
+   "transformers": [
+    ">=4.52.0"
+   ]
+  },
+  "lines": [
+   "src/podcast_llm/tts.py:58: self.model = Qwen3TTSModel.from_pretrained(request.qwen_tts_model, **kwargs)"
+  ]
+ },
+ {
+  "repo": "Schaka/rocm-gfx803",
+  "meta": "39\t2026-10-06\tfalse",
+  "pins": {
+   "transformers": [
+    ">=4.46"
+   ],
+   "torch": [
+    "==2.11.0"
+   ]
+  },
+  "lines": [
+   "vllm/tests/tokenizers_/test_mistral.py:49: return MistralTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "TransformerLensOrg/TransformerLens",
+  "meta": "3968\t2026-10-14\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.6"
+   ],
+   "transformers": [
+    "(unpinned)",
+    ">=5.9.0"
+   ]
+  },
+  "lines": [
+   "tests/unit/utilities/test_get_input_with_manually_prepended_bos.py:30: tokenizer = AutoTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "Veeraraju-E/next-token-prediction-monitor",
+  "meta": "0\t2025-12-30\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.2.0"
+   ],
+   "transformers": [
+    "==4.35.0"
+   ]
+  },
+  "lines": [
+   "backend/main.py:97: tokenizer = AutoTokenizer.from_pretrained(request.model_path)",
+   "backend/main.py:104: model = AutoModelForCausalLM.from_pretrained(request.model_path,"
+  ]
+ },
+ {
+  "repo": "Yuan-lab-LLM/Yuan3.0-Ultra",
+  "meta": "235\t2026-04-07\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "vllm/tests/tokenizers_/test_mistral.py:363: return MistralTokenizer.from_pretrained(request.param)",
+   "vllm/tests/reasoning/test_qwen3_reasoning_parser.py:28: return AutoTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "arelath/NanoQuant",
+  "meta": "0\t2026-08-13\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.6"
+   ],
+   "transformers": [
+    "==4.51.3"
+   ]
+  },
+  "lines": [
+   "src/nanoquant/quality_evaluation.py:282: tokenizer = AutoTokenizer.from_pretrained(request.snapshot, local_files_only=False)",
+   "src/nanoquant/quality_evaluation.py:606: model_config = AutoConfig.from_pretrained(request.snapshot, local_files_only=False)",
+   "src/nanoquant/short_decode_benchmark.py:347: tokenizer = cast(_Tokenizer, AutoTokenizer.from_pretrained(request.snapshot, local_files_only=False))"
+  ]
+ },
+ {
+  "repo": "arvind-elayappan/localAI",
+  "meta": "0\t2023-11-26\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "backend/python/autogptq/autogptq.py:31: tokenizer = AutoTokenizer.from_pretrained(request.Model, use_fast=request.UseFastTokenizer)",
+   "backend/python/diffusers/backend_diffusers.py:176: self.pipe = StableDiffusionImg2ImgPipeline.from_pretrained(request.Model,",
+   "backend/python/diffusers/backend_diffusers.py:181: self.pipe = StableDiffusionDepth2ImgPipeline.from_pretrained(request.Model,"
+  ]
+ },
+ {
+  "repo": "avesed/vllm-ampere-optimized",
+  "meta": "24\t2026-10-09\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "vllm/tests/tokenizers_/test_mistral.py:50: return MistralTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "avinashreddydev/SO101Flux",
+  "meta": "0\t2026-09-29\tfalse",
+  "pins": {},
+  "lines": [
+   "remote_inference/flux3_lerobot_server.py:178: config = Flux3Config.from_pretrained(request.checkpoint, revision=request.revision)",
+   "remote_inference/flux3_lerobot_server.py:180: policy = Flux3Policy.from_pretrained(request.checkpoint, revision=request.revision, config=config)"
+  ]
+ },
+ {
+  "repo": "boduare/boddu-list-repo",
+  "meta": "0\t2024-12-02\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "backend/python/diffusers/backend.py:193: self.pipe = StableDiffusionImg2ImgPipeline.from_pretrained(request.Model,",
+   "backend/python/diffusers/backend.py:197: self.pipe = StableDiffusionDepth2ImgPipeline.from_pretrained(request.Model,"
+  ]
+ },
+ {
+  "repo": "collintfr/SPARBackdoor",
+  "meta": "0\t2026-05-30\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    "==2.8.0",
+    ">=2.10.0"
+   ],
+   "transformers": [
+    "(unpinned)",
+    ">=4.56.0,<6"
+   ],
+   "peft": [
+    ">=0.11.1,<=0.12.0",
+    ">=0.18.1"
+   ]
+  },
+  "lines": [
+   "tests/test_pls_single_token.py:22: return cast(PreTrainedTokenizerBase, AutoTokenizer.from_pretrained(request.param))"
+  ]
+ },
+ {
+  "repo": "dirkbattenfeld/dgx-spark-ki",
+  "meta": "0\t2026-10-14\tfalse",
+  "pins": {},
+  "lines": [
+   "ki-services/docling/app/main.py:343: tokenizer = AutoTokenizer.from_pretrained(request.config.tokenizer_name)",
+   "ki-services/docling/app/main_alt.py:309: tokenizer = AutoTokenizer.from_pretrained(request.config.tokenizer_name)"
+  ]
+ },
+ {
+  "repo": "dorucioclea/LocalAIPlatform",
+  "meta": "0\t2023-08-25\tfalse",
+  "pins": {},
+  "lines": [
+   "extra/grpc/autogptq/autogptq.py:28: tokenizer = AutoTokenizer.from_pretrained(request.Model, use_fast=request.UseFastTokenizer)",
+   "extra/grpc/diffusers/backend_diffusers.py:167: self.pipe = StableDiffusionImg2ImgPipeline.from_pretrained(request.Model,",
+   "extra/grpc/diffusers/backend_diffusers.py:172: self.pipe = StableDiffusionDepth2ImgPipeline.from_pretrained(request.Model,"
+  ]
+ },
+ {
+  "repo": "dphnAI/sonar",
+  "meta": "1874\t2026-09-11\tfalse",
+  "pins": {
+   "transformers": [
+    "(unpinned)",
+    ">=4.46"
+   ],
+   "torch": [
+    "==2.13.0"
+   ]
+  },
+  "lines": [
+   "tests/tokenizers_/test_mistral.py:47: return MistralTokenizer.from_pretrained(request.param)",
+   "tests/reasoning/test_qwen3_reasoning_parser.py:28: return AutoTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "drussell23/JARVIS",
+  "meta": "33\t2026-10-15\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    "==2.1.2"
+   ]
+  },
+  "lines": [
+   "backend/models/training_interface.py:331: model = CustomChatbotModel.from_pretrained(request.model_path)",
+   "backend/models/training_interface.py:335: model = AutoModelForCausalLM.from_pretrained(request.model_path)"
+  ]
+ },
+ {
+  "repo": "eliasab16/vt-src",
+  "meta": "0\t2026-05-02\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "remote_inference/server.py:65: policy = PI05Policy.from_pretrained(request.policy_path)"
+  ]
+ },
+ {
+  "repo": "fkodom/simple-bert-pytorch",
+  "meta": "7\t2024-09-21\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.0,<3"
+   ],
+   "transformers": [
+    "==4.44.2"
+   ]
+  },
+  "lines": [
+   "tests/test_tokenizer.py:18: return BertTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "flexflow/flexflow-serve",
+  "meta": "89\t2025-09-15\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    ">=4.47.1"
+   ],
+   "peft": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "inference/python/streamlit/fastapi_incr.py:389: tokenizer = AutoTokenizer.from_pretrained(request.peft_model_id)"
+  ]
+ },
+ {
+  "repo": "gbenson/dom-tokenizers",
+  "meta": "3\t2024-07-09\tfalse",
+  "pins": {
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "tests/conftest.py:19: tokenizer = AutoTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "guqiong96/Lvllm",
+  "meta": "467\t2026-09-22\tfalse",
+  "pins": {
+   "transformers": [
+    "(unpinned)",
+    ">=4.46"
+   ],
+   "torch": [
+    "==2.13.0"
+   ]
+  },
+  "lines": [
+   "tests/tokenizers_/test_mistral.py:50: return MistralTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "hitomi-team/sukima",
+  "meta": "65\t2023-02-14\tfalse",
+  "pins": {
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "app/api/v1/endpoints/models.py:43: if is_decoder(AutoConfig.from_pretrained(request.model)):"
+  ]
+ },
+ {
+  "repo": "hopsparser/hopsparser",
+  "meta": "17\t2026-10-15\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    ">=2.0.0,<2.15.0"
+   ],
+   "transformers": [
+    ">=4.19.0,!=4.23.0"
+   ]
+  },
+  "lines": [
+   "tests/test_lexers.py:141: model = transformers.AutoModel.from_pretrained(request.param)",
+   "tests/test_lexers.py:142: tokenizer = transformers.AutoTokenizer.from_pretrained(request.param, use_fast=True)"
+  ]
+ },
+ {
+  "repo": "huawei-csl/KVarN",
+  "meta": "510\t2026-06-22\tfalse",
+  "pins": {
+   "transformers": [
+    ">=4.46"
+   ],
+   "torch": [
+    "==2.11.0"
+   ]
+  },
+  "lines": [
+   "tests/tokenizers_/test_mistral.py:47: return MistralTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "iamDicun/Public_service_quality_portal",
+  "meta": "0\t2026-04-15\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "models/model_videberta_fine-tune/infer.py:47: tokenizer = AutoTokenizer.from_pretrained(payload.get(\"tokenizer_name\", cfg.model_name))",
+   "models/model_videberta_fine-tune/evaluate.py:65: tokenizer = AutoTokenizer.from_pretrained(payload.get(\"tokenizer_name\", cfg.model_name))"
+  ]
+ },
+ {
+  "repo": "imaginateit/ai-binary-builder",
+  "meta": "0\t2025-02-14\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    "==2.3.1+cxx11.abi",
+    "==2.4.1",
+    "==2.4.1+cu118",
+    "==2.4.1+rocm6.0"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "repositories/LocalAI/backend/python/diffusers/backend.py:205: self.pipe = StableDiffusionImg2ImgPipeline.from_pretrained(request.Model,",
+   "repositories/LocalAI/backend/python/diffusers/backend.py:209: self.pipe = StableDiffusionDepth2ImgPipeline.from_pretrained(request.Model,"
+  ]
+ },
+ {
+  "repo": "instructlab/training",
+  "meta": "58\t2026-08-21\tfalse",
+  "pins": {},
+  "lines": [
+   "tests/unit/test_unmask_messages.py:491: tokenizer = AutoTokenizer.from_pretrained(request.param, cache_dir=\".cache\")"
+  ]
+ },
+ {
+  "repo": "jacob2804-stack/Ai-image",
+  "meta": "1\t2026-04-09\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "backend/python/petals/backend.py:52: self.tokenizer = AutoTokenizer.from_pretrained(request.Model, use_fast=False, add_bos_token=False)",
+   "backend/python/petals/backend.py:53: self.model = AutoDistributedModelForCausalLM.from_pretrained(request.Model)",
+   "backend/python/diffusers/backend.py:191: self.pipe = StableDiffusionImg2ImgPipeline.from_pretrained(request.Model,",
+   "backend/python/diffusers/backend.py:195: self.pipe = StableDiffusionDepth2ImgPipeline.from_pretrained(request.Model,"
+  ]
+ },
+ {
+  "repo": "javakishore-veleti/PyTorch-Enterprise-Lab-CXA-2026",
+  "meta": "0\t2026-04-06\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.3.0"
+   ],
+   "transformers": [
+    ">=4.40.0"
+   ],
+   "peft": [
+    ">=0.10.0"
+   ]
+  },
+  "lines": [
+   "src/quantedge_services/services/wfs/domain_adaptation/tasks/domain_adapt_eval_task.py:41: tokenizer = AutoTokenizer.from_pretrained(request.model_name)",
+   "src/quantedge_services/services/wfs/cfpb_complaints/tasks/preprocess_task.py:50: tokenizer = AutoTokenizer.from_pretrained(request.model_name)"
+  ]
+ },
+ {
+  "repo": "jay-1799/ModelPlayground",
+  "meta": "0\t2025-07-17\tfalse",
+  "pins": {
+   "transformers": [
+    "(unpinned)"
+   ],
+   "peft": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "backend/app/services/trainer.py:22: model = AutoModelForCausalLM.from_pretrained(payload.model_name)",
+   "backend/app/services/trainer.py:23: tokenizer = AutoTokenizer.from_pretrained(payload.model_name)"
+  ]
+ },
+ {
+  "repo": "jkznx/ai-ecosystem-workspace",
+  "meta": "1\t2026-09-13\tfalse",
+  "pins": {
+   "transformers": [
+    ">=4.45,<5.15"
+   ]
+  },
+  "lines": [
+   "backend/workers/tasks/train_token_classifier.py:475: tokenizer = AutoTokenizer.from_pretrained(request.base_model)"
+  ]
+ },
+ {
+  "repo": "johntnanney/gradience",
+  "meta": "2\t2026-10-14\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.0.0"
+   ],
+   "transformers": [
+    "(unpinned)",
+    ">=4.35.0,<6"
+   ],
+   "peft": [
+    "(unpinned)",
+    ">=0.7.0,<1"
+   ]
+  },
+  "lines": [
+   "scripts/decoder_triage_study/train_cohort.py:137: tok = AutoTokenizer.from_pretrained(item.base_model)",
+   "scripts/decoder_triage_study/train_cohort.py:165: base = AutoModelForSequenceClassification.from_pretrained(item.base_model, num_labels=num_labels)",
+   "scripts/decoder_triage_study/evaluate_merges.py:143: tok = AutoTokenizer.from_pretrained(item.base_model)",
+   "scripts/decoder_triage_study/evaluate_merges.py:165: model = AutoModelForSequenceClassification.from_pretrained(item.base_model, num_labels=num_labels)"
+  ]
+ },
+ {
+  "repo": "kabir-999/Twinformer",
+  "meta": "0\t2026-10-14\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.2,<3.0"
+   ],
+   "transformers": [
+    ">=4.40,<5.0"
+   ]
+  },
+  "lines": [
+   "backend/app/benchmark/engine.py:60: tokenizer = AutoTokenizer.from_pretrained(request.resolved_model_id, local_files_only=not request.allow_model_download)",
+   "backend/app/benchmark/engine.py:62: model = AutoModel.from_pretrained(request.resolved_model_id, torch_dtype=dtype, local_files_only=not request.allow_model"
+  ]
+ },
+ {
+  "repo": "krshsl/sql_to_text",
+  "meta": "0\t2025-09-19\tfalse",
+  "pins": {
+   "torch": [
+    "==2.8.0"
+   ],
+   "transformers": [
+    "==4.53.0"
+   ]
+  },
+  "lines": [
+   "src/training/hf_train.py:20: self.tokenizer = AutoTokenizer.from_pretrained(payload.value)",
+   "src/training/hf_train.py:21: self.model = AutoModelForCausalLM.from_pretrained(payload.value)"
+  ]
+ },
+ {
+  "repo": "ksugar/cellsparse-api",
+  "meta": "9\t2025-03-02\tfalse",
+  "pins": {},
+  "lines": [
+   "src/cellsparse_api/routers/stardist_router.py:61: model = StarDist2D.from_pretrained(body.pretrained)"
+  ]
+ },
+ {
+  "repo": "leobumjin/llm-korean-neuron-attribution",
+  "meta": "1\t2025-12-16\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.0.0"
+   ],
+   "transformers": [
+    ">=4.30.0"
+   ]
+  },
+  "lines": [
+   "LKN/server.py:118: tokenizer = AutoTokenizer.from_pretrained(request.model_name)"
+  ]
+ },
+ {
+  "repo": "ltaljaard/LocalAI",
+  "meta": "0\t2025-11-24\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    "==2.3.1+cxx11.abi",
+    "==2.4.1",
+    "==2.4.1+cu118",
+    "==2.4.1+rocm6.0"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "backend/python/diffusers/backend.py:207: self.pipe = StableDiffusionImg2ImgPipeline.from_pretrained(request.Model,",
+   "backend/python/diffusers/backend.py:211: self.pipe = StableDiffusionDepth2ImgPipeline.from_pretrained(request.Model,"
+  ]
+ },
+ {
+  "repo": "lwashington3/cs595-2-project",
+  "meta": "0\t2026-05-08\tfalse",
+  "pins": {
+   "torch": [
+    "==2.11.0"
+   ],
+   "transformers": [
+    "==5.8.0"
+   ]
+  },
+  "lines": [
+   "washLTH/evaluation/__main__.py:22: tokenizer = AutoTokenizer.from_pretrained(item.tokenizer_directory)",
+   "washLTH/evaluation/__main__.py:29: model = AutoModelForCausalLM.from_pretrained(item.base_model)"
+  ]
+ },
+ {
+  "repo": "marin-community/marin",
+  "meta": "3954\t2026-10-15\tfalse",
+  "pins": {},
+  "lines": [
+   "experiments/grug/moe_hero_ep/ops/vibe_check/sample.py:104: tokenizer = AutoTokenizer.from_pretrained(request.spec.tokenizer, revision=request.spec.tokenizer_revision)"
+  ]
+ },
+ {
+  "repo": "masahiroid/ruri-coreml",
+  "meta": "1\t2026-10-10\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    ">=4.48"
+   ]
+  },
+  "lines": [
+   "ruri_coreml/ruri_coreml_convert/quantization.py:47: tokenizer = AutoTokenizer.from_pretrained(request.tokenizer_huggingface_id)",
+   "ruri_coreml/ruri_coreml_convert/conversion.py:51: tokenizer = AutoTokenizer.from_pretrained(request.huggingface_model_id)"
+  ]
+ },
+ {
+  "repo": "migueldeguzman/sequential-training-platform",
+  "meta": "0\t2026-07-07\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.0.0"
+   ],
+   "transformers": [
+    ">=4.36.0"
+   ]
+  },
+  "lines": [
+   "backend/main.py:1884: tokenizer = AutoTokenizer.from_pretrained(request.model_path, trust_remote_code=True, fix_mistral_regex=True)",
+   "backend/main.py:1887: tokenizer = AutoTokenizer.from_pretrained(request.model_path, trust_remote_code=True)"
+  ]
+ },
+ {
+  "repo": "morganstanley/MSML",
+  "meta": "179\t2026-10-09\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    "==1.13.1",
+    "==2.6.0+cu124",
+    "==2.9.1",
+    ">=2.0.0"
+   ],
+   "transformers": [
+    "==4.53.1",
+    "==4.57.3",
+    ">=4.57.2"
+   ],
+   "peft": [
+    "==0.15.2",
+    "==0.18.0"
+   ]
+  },
+  "lines": [
+   "papers/Online_Tokenization_with_Optimal_Delay_in_Near_Linear_Time/tools/benchmark_suites.py:587: return Tokenizer.from_pretrained(item.repo_id())"
+  ]
+ },
+ {
+  "repo": "mudler/LocalAI",
+  "meta": "49554\t2026-10-15\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    "==2.10.0+rocm7.0"
+   ],
+   "transformers": [
+    ">=4.51.0,<4.58.0"
+   ],
+   "peft": [
+    ">=0.7.0"
+   ]
+  },
+  "lines": [
+   "backend/python/trl/backend.py:279: model = AutoModelForCausalLM.from_pretrained(request.model, **model_kwargs)",
+   "backend/python/trl/backend.py:280: tokenizer = AutoTokenizer.from_pretrained(request.model, token=hf_token)"
+  ]
+ },
+ {
+  "repo": "orbital-materials/orb-models",
+  "meta": "621\t2026-09-26\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    ">=2.8.0,<3.0.0"
+   ]
+  },
+  "lines": [
+   "tests/expensive_tests/test_orb_nvalchemi.py:33: return OrbWrapper.from_pretrained(request.param, compile=True)",
+   "tests/expensive_tests/test_orb_nvalchemi.py:38: return OrbWrapper.from_pretrained(request.param, compile=True)"
+  ]
+ },
+ {
+  "repo": "psytz123/CPU1234",
+  "meta": "0\t2025-09-09\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.0.0"
+   ],
+   "transformers": [
+    ">=4.21.0"
+   ]
+  },
+  "lines": [
+   "src/cloud/runpod_template_manager.py:561: tokenizer = AutoTokenizer.from_pretrained(request.model_name, cache_dir=\"/workspace/models/.transformers\")",
+   "src/cloud/runpod_template_manager.py:562: model = AutoModelForCausalLM.from_pretrained(request.model_name, cache_dir=\"/workspace/models/.transformers\")"
+  ]
+ },
+ {
+  "repo": "ralphreid/SANDBOX",
+  "meta": "2\t2024-11-02\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    ">=1.1.0"
+   ]
+  },
+  "lines": [
+   "bird_dog/references/techstack/localAI/repo/extra/grpc/autogptq/autogptq.py:28: tokenizer = AutoTokenizer.from_pretrained(request.Model, use_fast=request.UseFastTokenizer)",
+   "bird_dog/references/techstack/localAI/repo/extra/grpc/diffusers/backend_diffusers.py:168: self.pipe = StableDiffusionImg2ImgPipeline.from_pretrained(request.Model,",
+   "bird_dog/references/techstack/localAI/repo/extra/grpc/diffusers/backend_diffusers.py:173: self.pipe = StableDiffusionDepth2ImgPipeline.from_pretrained(request.Model,"
+  ]
+ },
+ {
+  "repo": "rdmurugan/causal-neural",
+  "meta": "0\t2026-05-19\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    ">=2.0.0"
+   ],
+   "transformers": [
+    "(unpinned)",
+    ">=4.38.0"
+   ]
+  },
+  "lines": [
+   "cans/api/server.py:305: bert = BertModel.from_pretrained(request.model_config.text_model)"
+  ]
+ },
+ {
+  "repo": "rightlyfound/qr-lanczos-governor-production",
+  "meta": "0\t2026-08-06\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.0.0"
+   ],
+   "transformers": [
+    ">=4.30.0"
+   ]
+  },
+  "lines": [
+   "qr_lanczos/api/server.py:77: tokenizer = AutoTokenizer.from_pretrained(request.model_name)"
+  ]
+ },
+ {
+  "repo": "riverfog7/v2a-sam",
+  "meta": "0\t2026-04-01\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    "==2.7.1"
+   ]
+  },
+  "lines": [
+   "packages/gpu_server/src/v2a_gpu_server/backend.py:222: self.sam_audio_processor = SAMAudioProcessor.from_pretrained(request.sam_audio_model_id)"
+  ]
+ },
+ {
+  "repo": "ryyhan/embeddian",
+  "meta": "0\t2025-08-25\tfalse",
+  "pins": {
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "backend/main.py:55: tokenizer = AutoTokenizer.from_pretrained(request.model)"
+  ]
+ },
+ {
+  "repo": "samarthshukla6/Model_Export",
+  "meta": "0\t2026-08-18\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "model_exporter/api/routes/export_routes.py:43: model = AutoModelForCausalLM.from_pretrained(request.model_name)"
+  ]
+ },
+ {
+  "repo": "samibegg/hf-backend",
+  "meta": "0\t2025-05-20\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ],
+   "peft": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "main.py:474: tokenizer = AutoTokenizer.from_pretrained(request.model_name)",
+   "main.py:590: base_model = ModelClass.from_pretrained(request.model_name, **base_model_args)"
+  ]
+ },
+ {
+  "repo": "sparkdoc/lfa-anchoring",
+  "meta": "0\t2026-10-12\tfalse",
+  "pins": {},
+  "lines": [
+   "tests/test_model_tokenizers.py:19: tok = AutoTokenizer.from_pretrained(request.param)",
+   "tests/test_model_tokenizers.py:20: model = types.SimpleNamespace(generation_config=GenerationConfig.from_pretrained(request.param))"
+  ]
+ },
+ {
+  "repo": "stefan-it/llms-meet-ner",
+  "meta": "4\t2026-07-10\tfalse",
+  "pins": {
+   "transformers": [
+    ">=4.40"
+   ]
+  },
+  "lines": [
+   "tests/test_utils.py:31: return AutoTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "suryansh00001/Sudarshan-AI",
+  "meta": "0\t2026-03-06\tfalse",
+  "pins": {
+   "torch": [
+    "==2.1.1"
+   ],
+   "transformers": [
+    "==4.36.0"
+   ]
+  },
+  "lines": [
+   "app/api/routes.py:1187: tokenizer = AutoTokenizer.from_pretrained(request.model_name, trust_remote_code=True)"
+  ]
+ },
+ {
+  "repo": "terryye/llm_ops",
+  "meta": "0\t2026-09-28\tfalse",
+  "pins": {
+   "torch": [
+    ">=2.2"
+   ],
+   "transformers": [
+    ">=4.40"
+   ]
+  },
+  "lines": [
+   "neu_llmops_homework02/src/generate.py:53: tokenizer = AutoTokenizer.from_pretrained(payload.get(\"tokenizer\", \"gpt2\"))"
+  ]
+ },
+ {
+  "repo": "tingyunaiai9/345-ai-assistant",
+  "meta": "7\t2025-09-13\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "LocalAI/extra/grpc/autogptq/autogptq.py:28: tokenizer = AutoTokenizer.from_pretrained(request.Model, use_fast=request.UseFastTokenizer)",
+   "LocalAI/extra/grpc/diffusers/backend_diffusers.py:168: self.pipe = StableDiffusionImg2ImgPipeline.from_pretrained(request.Model,",
+   "LocalAI/extra/grpc/diffusers/backend_diffusers.py:173: self.pipe = StableDiffusionDepth2ImgPipeline.from_pretrained(request.Model,"
+  ]
+ },
+ {
+  "repo": "tsinghua-fib-lab/AutoSOTA",
+  "meta": "697\t2026-10-12\tfalse",
+  "pins": {
+   "transformers": [
+    "(unpinned)",
+    "==4.40.0.dev0",
+    "==4.51.3"
+   ],
+   "peft": [
+    "==0.18.1",
+    "==0.4.0",
+    "==0.9.0"
+   ],
+   "torch": [
+    "(unpinned)",
+    "==2.6.0+cu124"
+   ]
+  },
+  "lines": [
+   "ICML-2026/paper-4242-TEB/best_code/tests/tokenizers_/test_mistral.py:363: return MistralTokenizer.from_pretrained(request.param)",
+   "ICML-2026/paper-6248-SlideSparse/best_code/tests/tokenizers_/test_mistral.py:363: return MistralTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "tunank/Humanizer",
+  "meta": "0\t2025-05-24\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)"
+   ],
+   "transformers": [
+    "(unpinned)"
+   ],
+   "peft": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "backend/main.py:66: tokenizer = AutoTokenizer.from_pretrained(request.model_id, token=HF_TOKEN)"
+  ]
+ },
+ {
+  "repo": "vllm-project/vllm",
+  "meta": "93846\t2026-10-15\tfalse",
+  "pins": {
+   "transformers": [
+    "(unpinned)",
+    ">=4.46"
+   ],
+   "torch": [
+    "==2.14.0"
+   ]
+  },
+  "lines": [
+   "tests/tokenizers_/test_mistral.py:55: return MistralTokenizer.from_pretrained(request.param)",
+   "tests/reasoning/test_qwen3_reasoning_parser.py:28: return AutoTokenizer.from_pretrained(request.param)"
+  ]
+ },
+ {
+  "repo": "vltmedia/uaiDiffusers",
+  "meta": "0\t2024-06-03\tfalse",
+  "pins": {
+   "transformers": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "uaiDiffusers/pipelines/video.py:231: pipe = AnimateDiffPipeline.from_pretrained(request.model, motion_adapter=adapter, torch_dtype=torch.float32)"
+  ]
+ },
+ {
+  "repo": "whs24/2025-Python",
+  "meta": "2\t2025-07-04\tfalse",
+  "pins": {},
+  "lines": [
+   "project/aiiiii-group-project/main project/LocalAI/extra/grpc/autogptq/autogptq.py:28: tokenizer = AutoTokenizer.from_pretrained(request.Model, use_fast=request.UseFastTokenizer)",
+   "project/aiiiii-group-project/main project/LocalAI/extra/grpc/diffusers/backend_diffusers.py:168: self.pipe = StableDiffusionImg2ImgPipeline.from_pretrained(request.Model,",
+   "project/aiiiii-group-project/main project/LocalAI/extra/grpc/diffusers/backend_diffusers.py:173: self.pipe = StableDiffusionDepth2ImgPipeline.from_pretrained(request.Model,"
+  ]
+ },
+ {
+  "repo": "xdit-project/xDiT",
+  "meta": "2738\t2026-10-15\tfalse",
+  "pins": {
+   "torch": [
+    "(unpinned)",
+    ">=2.4.1"
+   ],
+   "transformers": [
+    ">=4.39.1"
+   ],
+   "peft": [
+    "(unpinned)"
+   ]
+  },
+  "lines": [
+   "tests/integration/cpu/model_executor/loading/test_offline_checkpoint.py:96: loaded = TinyShardedModel.from_pretrained(request.model_name_or_path, **request.from_pretrained_kwargs())"
+  ]
+ }
+]

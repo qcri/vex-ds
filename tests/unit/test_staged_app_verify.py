@@ -6,9 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
-from vexds.spec.models import Seed, VSpecSpec
+from vexds.spec.models import Seed, VSpecSpec, load_seed
 from vexds.verify.spec import staged_app_files, v_spec_files
 
 REPO = Path(__file__).resolve().parents[2]
@@ -53,7 +52,7 @@ def test_an_error_inside_v_spec_is_raised_not_counted_as_unparsed(tmp_path, monk
 
 
 def _staged_seed():
-    d = yaml.safe_load((REPO / "datasets/paper10-direct/spec/seeds/pyyaml_cve_2020_14343.yaml").read_text())
+    d = load_seed(REPO / "datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343").model_dump(mode="json")
     d["cve"]["location"].update(module="fsspec", symbol="filesystem", fq_call="fsspec.filesystem")
     d["verification"]["v_spec"] = {"affected_must_contain_call_to": "fsspec.filesystem"}
     d["app"] = {"source": "app/", "lockfile": "app/requirements.lock"}

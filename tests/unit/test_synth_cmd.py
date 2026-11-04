@@ -11,7 +11,7 @@ import pytest
 from vexds.build import synth, synth_cmd
 
 REPO = Path(__file__).resolve().parents[2]
-SEED = REPO / "datasets/paper10-direct/spec/seeds/pyyaml_cve_2020_14343.yaml"
+SEED = REPO / "datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343"
 
 
 @pytest.fixture

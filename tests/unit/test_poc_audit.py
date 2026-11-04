@@ -15,7 +15,7 @@ import pytest
 
 from vexds.sandbox import Sandbox
 from vexds.verify import dyn
-from vexds.verify.probes import ROLE_ATTRIBUTION, ProbeContext, PocClientProbe
+from vexds.verify.probes import ROLE_DECIDES_AFFECTED, ProbeContext, PocClientProbe
 
 
 def _sandbox(tmp_path: Path) -> Sandbox:
@@ -31,7 +31,7 @@ def _run(tmp_path: Path, source: str, *, args=None, deny_ports=()):
     proc = sb.popen_python(dyn._stage_audit_runner(sb), args=args, cwd=tmp_path,
                            env=dyn._audit_env(sb, script, deny_ports=deny_ports))
     out, err = proc.communicate(timeout=30)
-    probe = PocClientProbe("poc_client", "attribution", role=ROLE_ATTRIBUTION)
+    probe = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED)
     ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: _read(tmp_path / n))
     return probe.check(ctx), out, err
 
@@ -101,13 +101,13 @@ def test_a_script_that_is_killed_still_leaves_its_record(tmp_path):
     import time; time.sleep(1.0)
     proc.kill(); proc.communicate()
     ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: _read(tmp_path / n))
-    r = PocClientProbe("poc_client", "attribution", role=ROLE_ATTRIBUTION).check(ctx)
+    r = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED).check(ctx)
     assert r.measured and not r.triggered and r.evidence["finished"] is False
 
 
 def test_no_trace_is_unmeasured_and_cannot_admit(tmp_path):
     ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: _read(tmp_path / n))
-    r = PocClientProbe("poc_client", "attribution", role=ROLE_ATTRIBUTION).check(ctx)
+    r = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED).check(ctx)
     assert not r.measured and not r.triggered
 
 
@@ -214,23 +214,19 @@ def test_without_a_canary_no_connection_is_flagged(tmp_path):
 
 
 def test_the_canary_port_is_forbidden_only_for_ssrf_seeds():
-    import yaml
-    from vexds.spec.models import Seed
+    from vexds.spec.models import load_seed
     from vexds.verify.probes import poc_forbidden_ports
     seeds = Path(__file__).resolve().parents[2] / "datasets" / "paper10-direct" / "spec" / "seeds"
-    load = lambda n: Seed.model_validate(yaml.safe_load((seeds / n).read_text()))
-    pyjwt = load("pyjwt_cve_2026_48522.yaml")
+    pyjwt = load_seed(seeds / "pyjwt-cve-2026-48522")
     assert poc_forbidden_ports(pyjwt) == [9301]          # the catalogue's, not the seed's (P5)
-    assert poc_forbidden_ports(load("pyyaml_cve_2020_14343.yaml")) == []
+    assert poc_forbidden_ports(load_seed(seeds / "pyyaml-cve-2020-14343")) == []
 
 
 def test_an_app_on_the_canary_port_is_refused():
-    import yaml
-    from vexds.spec.models import Seed
+    from vexds.spec.models import load_seed
     from vexds.verify.probes import ProbeCatalogueError, poc_forbidden_ports
-    path = (Path(__file__).resolve().parents[2] / "datasets" / "paper10-direct" / "spec"
-            / "seeds" / "pyjwt_cve_2026_48522.yaml")
-    seed = Seed.model_validate(yaml.safe_load(path.read_text()))
+    seed = load_seed(Path(__file__).resolve().parents[2] / "datasets" / "paper10-direct" / "spec"
+                     / "seeds" / "pyjwt-cve-2026-48522")
     seed.synth.expected_port = 9301
     with pytest.raises(ProbeCatalogueError, match="canary"):
         poc_forbidden_ports(seed)

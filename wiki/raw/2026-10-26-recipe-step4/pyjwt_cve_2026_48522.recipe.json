@@ -1,0 +1,28 @@
+{
+ "seed": "datasets/paper10-direct/spec/seeds/pyjwt_cve_2026_48522.yaml",
+ "purl": "pkg:pypi/pyjwt",
+ "version": "2.12.1",
+ "fq_call": "jwt.PyJWKClient",
+ "advisory_id": "CVE-2026-48522",
+ "reach_function": "fetch_data",
+ "extra_reqs": [],
+ "recipe": "import jwt\n\n# INPUT is the URI passed directly to urllib.request.urlopen inside fetch_data\nclient = jwt.PyJWKClient(\n    uri=INPUT,   # attacker-controlled URI, used dangerously in fetch_data\n    cache_jwk_set=False,  # disable cache so fetch_data is always called\n    timeout=5,\n)\ntry:\n    client.fetch_data()\nexcept Exception:\n    pass",
+ "harmless_input": "'file:///tmp/jwks_test_one.json'",
+ "verified": true,
+ "attempts": [
+  {
+   "prompt_sha": "d6c8a8d4b3d3d2a6",
+   "error": null
+  }
+ ],
+ "prompt_id": "recipe",
+ "prompt_version": 6,
+ "temperature": null,
+ "target": "jwt.jwks_client.PyJWKClient",
+ "model": "claude-sonnet-4-6-cyberxpert",
+ "same_model_as_synth": false,
+ "harmless_input_2": "'file:///tmp/jwks_test_two.json'",
+ "prompt_sha": "d6c8a8d4b3d3d2a6",
+ "reach_is_sink": false,
+ "checked": "ran in the sandbox on pyjwt==2.12.1 with two harmless INPUTs ('file:///tmp/jwks_test_one.json', 'file:///tmp/jwks_test_two.json'); entered jwt.jwks_client.PyJWKClient and fetch_data, no error; INPUT reached it; results not compared (nothing returned)"
+}

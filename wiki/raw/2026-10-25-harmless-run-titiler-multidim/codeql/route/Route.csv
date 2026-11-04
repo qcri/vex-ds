@@ -1,0 +1,4 @@
+"snk","URL for snk","label"
+"ControlFlowNode for protocol","titiler/xarray/reader.py:73:40:73:47","get_filesystem(protocol)"
+"ControlFlowNode for protocol","titiler/xarray/reader.py:73:40:73:47","xarray_open_dataset(src_path)"
+"ControlFlowNode for protocol","titiler/xarray/reader.py:73:40:73:47","list_variables(src_path)"

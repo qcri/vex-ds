@@ -254,6 +254,25 @@ def wait_for_port(host: str, port: int, *, timeout_s: float = 5.0) -> bool:
     return False
 
 
+def _only_time_wait(port: int) -> bool:
+    """Whether every socket the kernel lists on local `port` is in TIME_WAIT (state 06): a
+    closed connection, which no wait here outlasts. Anything else on the port (a listener, a
+    socket bound but not yet listening, a live connection) may still go, so it is waited
+    out (#93 review). False when the tables cannot be read (not Linux): wait as before."""
+    states, read = set(), False
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            rows = Path(table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        read = True
+        for row in rows:
+            f = row.split()
+            if len(f) > 3 and int(f[1].rsplit(":", 1)[1], 16) == port:
+                states.add(f[3])
+    return read and states == {"06"}
+
+
 def wait_for_port_free(host: str, port: int, *, timeout_s: float = 10.0) -> bool:
     """Block until a TCP port can actually be bound, or timeout. Inverse of
     wait_for_port: guards against a prior run's server whose socket has not yet
@@ -266,7 +285,12 @@ def wait_for_port_free(host: str, port: int, *, timeout_s: float = 10.0) -> bool
     is no longer listening, so connect() is refused and the port looks "free",
     yet bind() still raises EADDRINUSE. We deliberately do NOT set SO_REUSEADDR
     on the probe socket, so its bindability matches exactly what the child's
-    default TCPServer will experience."""
+    default TCPServer will experience.
+
+    TIME_WAIT is not waited out. When every socket on the port is in TIME_WAIT,
+    which lasts ~60 s, longer than any timeout here, return False at once instead
+    of running the timeout out (every benign run paid 10 s for it); anything else
+    holding the port is waited for as before."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -277,5 +301,7 @@ def wait_for_port_free(host: str, port: int, *, timeout_s: float = 10.0) -> bool
                 return True  # bind succeeded -> genuinely free
             except OSError:
                 pass
+        if _only_time_wait(port):
+            return False  # only TIME_WAIT: waiting cannot help
         time.sleep(0.1)
     return False

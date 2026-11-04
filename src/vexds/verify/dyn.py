@@ -6,6 +6,7 @@ Split out of the former single verify.py; see vexds.verify for the full contract
 from __future__ import annotations
 
 import json
+import re
 import os
 import secrets
 import signal
@@ -18,11 +19,10 @@ from typing import Iterable
 from vexds.spec.models import POC_ROLE_CLIENT, Seed, VDynSpec, poc_role, poc_time_limit
 from vexds.sandbox import Sandbox, wait_for_port, wait_for_port_free
 from vexds.verify.probes import (
-    ROLE_ATTRIBUTION,
-    ROLE_LIVENESS,
-    ROLE_REQUIRED,
+    ROLE_DECIDES_AFFECTED,
+    ROLE_DECIDES_BOTH,
+    ROLE_DECIDES_NOT_AFFECTED,
     APP_AUDIT_FILE,
-    DELIVERY_PROBE,
     POC_TRACE_FILE,
     Probe,
     ProbeContext,
@@ -37,6 +37,15 @@ from vexds.verify.probes import (
 RUNNABLE_PROBE = "runnable"
 
 _SIGTERM_TRACE_GRACE_S = 15
+
+#: How long a server gets after its PoC client returns, before V_dyn stops it. A
+#: server never exits on its own, so waiting `v_dyn.timeout_seconds` for it only
+#: idled the run; the client has its response by now, and the reach-trace is
+#: written on SIGTERM. This assumes the effect has landed once the client has its
+#: answer: true for every replayed sample, not for a handler that answers first
+#: and does the work in a thread, or a client that gives up before a slow sink
+#: finishes (a per-seed setting can come when a seed needs one; #93 review).
+_HTTP_SETTLE_S = 2.0
 
 
 # --------------------------------------------------------------------------
@@ -61,10 +70,17 @@ class VDynResult:
     library_file_reached: bool = False
     library_function_reached: bool = False
     #: One entry per probe that ran, in the order the registry resolved them
-    #: (most decisive first). `side_effect_observed` above is the `required`
+    #: (most decisive first). `side_effect_observed` above is the witness
     #: probe's reading, kept as a top-level field because the DB schema, the
     #: paper tables and every existing caller read it there.
     probes: list[ProbeResult] = field(default_factory=list)
+    #: What the program reported in each run, for SYNTH's retry feedback (#80):
+    #: `stderr` (the app's error output) and `answer` (what the PoC printed, which
+    #: holds the app's response; a CLI app's own stdout), each its last
+    #: OUTPUT_TAIL_LINES lines and OUTPUT_TAIL_CHARS characters, with the workdir
+    #: and the run's nonce removed. Keys `benign_stderr` / `benign_answer` hold
+    #: the benign run's. Never part of the verdict.
+    app_output: dict = field(default_factory=dict)
 
     def probe(self, name: str) -> ProbeResult | None:
         for p in self.probes:
@@ -80,44 +96,45 @@ def _probe_verdict(
 
     Exactly the pre-probe rule, restated over roles (see probes/base.py):
 
-        affected:      every `required` probe triggered, and every
-                       `attribution` probe triggered.   (liveness NOT checked)
-        not_affected:  every `liveness` probe triggered, every `required` probe
-                       MEASURED, and NO `required` probe triggered.
-                                                        (attribution NOT checked)
+        affected:      every `decides_both` probe triggered, and every
+                       `decides_affected` probe triggered.
+        not_affected:  every `decides_not_affected` probe triggered, every
+                       `decides_both` probe MEASURED, and NO `decides_both`
+                       probe triggered.
 
-    A required probe that could not be read (the canary failed to bind, the watch
+    A witness that could not be read (the canary failed to bind, the watch
     directory was never created, `check()` raised) is not "no effect": an unmeasured
     probe is never triggered, so without the `measured` condition it would pass a
     not_affected mutant as clean (PR #33 review).
 
-    `supporting` probes never enter either branch. Returns the verdict and the
-    names of the probes that decided against it, so the detail string can say
-    which property broke instead of just pass/fail.
+    `recorded` probes never enter either branch. Every role is one of the four
+    (`ProbeResult` refuses any other), so no probe can fall out of both branches.
+    Returns the verdict and the names of the probes that decided against it, so
+    the detail string can say which property broke instead of just pass/fail.
     """
     def _by(role: str) -> list[ProbeResult]:
         return [r for r in results if r.role == role]
 
     if expect_reached:
         blocking = [
-            r.name for r in _by(ROLE_REQUIRED) + _by(ROLE_ATTRIBUTION)
+            r.name for r in _by(ROLE_DECIDES_BOTH) + _by(ROLE_DECIDES_AFFECTED)
             if not r.triggered
         ]
         return (not blocking), blocking
-    dead = [r.name for r in _by(ROLE_LIVENESS) if not r.triggered]
+    dead = [r.name for r in _by(ROLE_DECIDES_NOT_AFFECTED) if not r.triggered]
     if dead:
         return False, dead
-    blind = [r.name for r in _by(ROLE_REQUIRED) if not r.measured]
+    blind = [r.name for r in _by(ROLE_DECIDES_BOTH) if not r.measured]
     if blind:
         return False, blind
-    fired = [r.name for r in _by(ROLE_REQUIRED) if r.triggered]
+    fired = [r.name for r in _by(ROLE_DECIDES_BOTH) if r.triggered]
     return (not fired), fired
 
 
 def _check_all(probes: Iterable[Probe], ctx: ProbeContext) -> list[ProbeResult]:
     """Read every probe off `ctx`. A probe that cannot read its own channel is
     unmeasured, never a silent pass: `measured=False` forces `triggered=False`, so a
-    required probe that broke rejects an affected program rather than admitting it."""
+    witness that broke rejects an affected program rather than admitting it."""
     results: list[ProbeResult] = []
     for p in probes:
         try:
@@ -134,16 +151,16 @@ def _check_all(probes: Iterable[Probe], ctx: ProbeContext) -> list[ProbeResult]:
 
 
 def _app_ran(results: list[ProbeResult]) -> bool:
-    """`VDynResult.runnable`: the PROGRAM ran. Every liveness probe except delivery:
-    `poc_delivered` is a liveness probe too, because the not_affected verdict needs
-    it (`_probe_verdict` reads the role), but it says whether the PoC's input arrived,
-    not whether the app ran. Folded into this field it made a started app with a PoC
-    that delivered nothing read as "did not run": `blame()` threw a good app away
-    (PR #33 review) and the benign baseline, whose payload is legitimately empty,
-    read as "the app did not run". The field is also recorded in sample.json and the
-    database, where it has always meant "the app ran"."""
-    return all(r.triggered for r in results
-               if r.role == ROLE_LIVENESS and r.name != DELIVERY_PROBE)
+    """`VDynResult.runnable`: the PROGRAM ran, i.e. the `runnable` probe's reading.
+
+    Not derived from the roles. `poc_delivered` and, for a feature-off mutant,
+    `feature_off_reached` decide not_affected too, but they say whether the attack
+    arrived, not whether the app ran: with them, a feature-off mutant whose attack
+    missed the raise read as "did not run" (#77), and a started app with a PoC that
+    delivered nothing made `blame()` throw a good app away (PR #33 review). The field
+    is also recorded in sample.json and the database, where it has always meant "the
+    app ran"."""
+    return all(r.triggered for r in results if r.name == RUNNABLE_PROBE)
 
 
 def _probe_summary(results: list[ProbeResult]) -> str:
@@ -245,6 +262,24 @@ _COVERAGE_RUNNER = textwrap.dedent(
         return _handle_error(self, request, client_address)
 
     socketserver.BaseServer.handle_error = _recording_handle_error
+
+    # The status of every response the app sent (`benign_handled`, #49 point 1): an
+    # app that catches its own error and answers it with a 500 never reaches
+    # handle_error. http.server's send_error and werkzeug's dev server both go
+    # through send_response. At most 500.
+    import http.server
+    _statuses = []
+    _send_response = http.server.BaseHTTPRequestHandler.send_response
+
+    def _recording_send_response(self, code, message=None):
+        if len(_statuses) < 500:
+            try:
+                _statuses.append(int(code))
+            except (TypeError, ValueError):
+                pass
+        return _send_response(self, code, message)
+
+    http.server.BaseHTTPRequestHandler.send_response = _recording_send_response
 
     # Reconstruct sys.argv for the argv/file CLI transports. Absent env (the http
     # and stdin/env transports never set it) => leave sys.argv untouched, so
@@ -416,6 +451,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     "library_files_covered": library_files_covered,
                     "unhandled_errors": list(_unhandled),
                     "unhandled_origins": list(_origins),
+                    "response_statuses": list(_statuses),
                     "feature_off_found": off_found,
                     "feature_off_reached": off_reached,
                     "feature_off_doorless": _feature_off_doorless(),
@@ -798,6 +834,9 @@ def _kill_group(proc: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
 POC_CLIENT = "poc.py"
 #: What the client saw, captured beside it in the workdir (design point D).
 POC_STDOUT = "poc.stdout"
+#: How much of the app's output a verdict carries (`VDynResult.app_output`, #80).
+OUTPUT_TAIL_LINES = 20
+OUTPUT_TAIL_CHARS = 2000
 POC_STDERR = "poc.stderr"
 POC_NONCE = "poc.nonce"
 #: What the app printed (a CLI app's answer, read by `benign_answer`).
@@ -1320,7 +1359,7 @@ def v_dyn(
         if placement.stdin is not None:
             stdin_mode = subprocess.PIPE
 
-    # (B) Pre-launch guard (http only): a prior verify in the same sandbox reuses
+    # Pre-launch guard (http only): a prior verify in the same sandbox reuses
     # the same fixed port; if its listening socket has not been released yet, this
     # launch would fail with EADDRINUSE and be misjudged "did not run". A CLI app
     # binds no port, so this guard is skipped for CLI transports.
@@ -1332,6 +1371,7 @@ def v_dyn(
     location_reached = False
     app_started = False
     stderr_tail = ""
+    app_stderr = ""
     t0 = time.monotonic()
 
     # Liveness signal (http only). A server that binds its port has demonstrably
@@ -1382,7 +1422,7 @@ def v_dyn(
 
         # Give the trace a moment to land, then end the run.
         try:
-            proc.wait(timeout=spec.timeout_seconds)
+            proc.wait(timeout=_HTTP_SETTLE_S if is_http else spec.timeout_seconds)
         except subprocess.TimeoutExpired:
             _kill_group(proc)
             try:
@@ -1414,15 +1454,11 @@ def v_dyn(
             except OSError:
                 pass
             if _err:
-                lines = [ln for ln in _err.strip().splitlines() if ln.strip()]
+                app_stderr = _as_text(_err)
+                lines = [ln for ln in app_stderr.strip().splitlines() if ln.strip()]
                 stderr_tail = lines[-1][:200] if lines else ""
         except Exception:
             pass
-        # (A) Block until the server's listening socket is actually released, so
-        # a rapid next verify in the same sandbox doesn't race it (EADDRINUSE).
-        # CLI transports bind no port, so this wait is skipped for them.
-        if is_http:
-            wait_for_port_free("127.0.0.1", seed.synth.expected_port, timeout_s=10.0)
         # Stop observing. This is where the SSRF canary's shutdown used to sit,
         # and it stays BEFORE the reading below on purpose: closing the window
         # first means no late straggler can land between observation and
@@ -1461,18 +1497,18 @@ def v_dyn(
 
     results = _check_all(probes, ctx)
 
-    # The `required` probe's reading is what `side_effect_observed` has always
+    # The witness probe's reading is what `side_effect_observed` has always
     # meant: "the seed's exploit witness fired". Kept as a top-level field
     # because the DB schema, the paper tables and every existing caller read it
-    # there; with one required probe per seed this is exactly the old value.
-    side_effect = any(r.triggered for r in results if r.role == ROLE_REQUIRED)
+    # there; with one witness per seed this is exactly the old value.
+    side_effect = any(r.triggered for r in results if r.role == ROLE_DECIDES_BOTH)
     runnable = _app_ran(results)
 
     # The follow-up probes read this run's observations, two of them off the
     # probes just checked.
     if followup:
         ctx.effect_seen = side_effect
-        ctx.app_ran = any(r.triggered for r in results if r.name == RUNNABLE_PROBE)
+        ctx.app_ran = runnable
         results.extend(_check_all(followup, ctx))
 
     # --- (11) VERDICT ---------------------------------------------------------
@@ -1490,7 +1526,7 @@ def v_dyn(
 
     if expect_reached:
         detail = (
-            f"affected: required+attribution probes must all trigger; "
+            f"affected: decides_both and decides_affected probes must all trigger; "
             f"{'all did' if ok else 'not triggered: ' + ', '.join(blocking)}. "
             f"probes: {summary}. location_reached={location_reached}"
             + tail
@@ -1504,10 +1540,12 @@ def v_dyn(
         )
     else:
         detail = (
-            "not_affected: program ran and no required probe triggered"
+            "not_affected: program ran and the witness did not trigger"
             if ok else
-            f"not_affected REJECTED: required probe(s) triggered: "
-            f"{', '.join(blocking)}"
+            # `blocking` is whichever check failed first: a decides_not_affected
+            # probe that did not trigger, a witness not measured, or a witness that
+            # triggered. It used to say "required probe(s) triggered" for all three.
+            f"not_affected REJECTED by: {', '.join(blocking)}"
         ) + f". probes: {summary}. location_reached={location_reached}"
 
     return VDynResult(
@@ -1523,7 +1561,20 @@ def v_dyn(
         library_file_reached=library_file_reached,
         library_function_reached=library_function_reached,
         probes=results,
+        app_output=_app_output(sandbox.workdir, is_http, benign, app_stderr, nonce),
     )
+
+
+def _app_output(workdir: Path, is_http: bool, benign: bool, stderr: str, nonce: str) -> dict:
+    """`VDynResult.app_output` for one run: the app's stderr and its answer (the
+    PoC client's stdout for http, the app's own stdout for a CLI)."""
+    name = _capture_name(POC_STDOUT if is_http else APP_STDOUT, benign)
+    try:
+        answer = (workdir / name).read_text(errors="replace")
+    except OSError:
+        answer = ""
+    return {"stderr": output_tail(stderr, workdir=workdir, nonce=nonce),
+            "answer": output_tail(answer, workdir=workdir, nonce=nonce)}
 
 
 #: The audit records a run writes into the workdir. The benign run writes them
@@ -1559,13 +1610,38 @@ def _restore(sandbox: Sandbox, kept: dict[str, bytes | None]) -> None:
             pass
 
 
+def output_tail(text: str, *, workdir: Path | str | None = None, nonce: str = "") -> str:
+    """The last OUTPUT_TAIL_LINES non-empty lines of `text`, at most
+    OUTPUT_TAIL_CHARS characters, with the workdir path and the nonce removed
+    (`VDynResult.app_output`, #80)."""
+    if workdir:
+        # A whole path only: the container's workdir is `/app`, and a bare replace
+        # turned `python/object/apply` into `python/object.ly` (#80 live run).
+        root = re.escape(str(workdir).rstrip("/"))
+        text = re.sub(rf"{root}/", "", text)
+        text = re.sub(rf"{root}(?![\w.-])", ".", text)
+    if nonce:
+        text = text.replace(nonce, "")
+    lines = [ln.rstrip() for ln in text.splitlines() if ln.strip()]
+    return "\n".join(lines[-OUTPUT_TAIL_LINES:])[-OUTPUT_TAIL_CHARS:]
+
+
 def _knows_benign(script: Path) -> bool:
-    """Whether the script handles `--benign`: the flag appears as a string in
-    its code. A comment or docstring mentioning it does not count."""
+    """Whether the script handles `--benign` (`knows_benign_source`)."""
+    try:
+        return knows_benign_source(script.read_text())
+    except OSError:
+        return False
+
+
+def knows_benign_source(source: str) -> bool:
+    """Whether a PoC handles `--benign`: the flag appears as a string in its
+    code. A comment or docstring mentioning it does not count. SYNTH checks a
+    new PoC with it before verifying (#80)."""
     import ast
     try:
-        tree = ast.parse(script.read_text())
-    except (OSError, SyntaxError, ValueError):
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
         return False
     docstrings = {
         id(node.body[0].value) for node in ast.walk(tree)
@@ -1582,7 +1658,7 @@ def _knows_benign(script: Path) -> bool:
 def _benign_run(
     sandbox: Sandbox, seed: Seed, *, expect_affected: bool, parent_output: str | None,
     justification: str | None = None, feature_off_defs: list[dict] | None = None,
-) -> list[ProbeResult]:
+) -> tuple[list[ProbeResult], dict]:
     """Run the PoC once more with `--benign` and read the benign run's probes
     (the catalogue's `benign_run`, in their roles for this direction).
 
@@ -1597,8 +1673,8 @@ def _benign_run(
     """
     probes = benign_probes_for(expect_affected=expect_affected, justification=justification)
 
-    def unmeasured(reason: str) -> list[ProbeResult]:
-        return [p.result(False, measured=False, reason=reason) for p in probes]
+    def unmeasured(reason: str) -> tuple[list[ProbeResult], dict]:
+        return [p.result(False, measured=False, reason=reason) for p in probes], {}
 
     script = _poc_script(sandbox)
     if script is None:
@@ -1615,7 +1691,8 @@ def _benign_run(
         return unmeasured(f"benign run failed: {type(exc).__name__}")
     finally:
         _restore(sandbox, kept)
-    return [r for r in run.probes if r.name in names]
+    return ([r for r in run.probes if r.name in names],
+            dict(getattr(run, "app_output", None) or {}))
 
 
 def v_dyn_baselined(
@@ -1647,10 +1724,11 @@ def v_dyn_baselined(
                 feature_off_defs=feature_off_defs)
     if not (baseline and res.ok):
         return res
-    readings = _benign_run(sandbox, seed, expect_affected=expect_reached,
-                           parent_output=parent_output, justification=justification,
-                           feature_off_defs=feature_off_defs)
+    readings, output = _benign_run(sandbox, seed, expect_affected=expect_reached,
+                                   parent_output=parent_output, justification=justification,
+                                   feature_off_defs=feature_off_defs)
     res.probes.extend(readings)
+    res.app_output.update({f"benign_{k}": v for k, v in output.items()})
     benign = {r.name for r in readings}
     # A feature-off mutant (dead guard, CNP, VCNP) must show the harmless request
     # reaching its raise and nothing else failing: there an unmeasured reading
