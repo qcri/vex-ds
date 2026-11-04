@@ -1,0 +1,41 @@
+{
+ "peterruler/saas": [
+  ".vercel_python_packages/jwt/jwks_client.py"
+ ],
+ "MushiehEdison/SafeMumAPI": [
+  "Lib/site-packages/jwt/jwks_client.py"
+ ],
+ "SiriSavvasare/NotesApp": [
+  "venv312/Lib/site-packages/jwt/jwks_client.py"
+ ],
+ "adamscarmccoy-boop/Legion_Speed": [
+  ".venv_ui/Lib/site-packages/jwt/jwks_client.py"
+ ],
+ "recreationaljobs/Aplicacion_web_Sistema_Clinico": [
+  "src/venv/Lib/site-packages/jwt/jwks_client.py"
+ ],
+ "shrey-14/AI-Radar": [
+  "ai_radar/Lib/site-packages/jwt/jwks_client.py"
+ ],
+ "sangam-panday/Portfolio-new": [
+  "portfolio/Lib/site-packages/jwt/jwks_client.py"
+ ],
+ "labonyapal/SDP---3216-Project": [
+  "venv/Lib/site-packages/jwt/jwks_client.py"
+ ],
+ "varnit945/AI-POWERED-PERSONAL-DASHBOARD": [
+  "ai-dashboard/backend/venv/Lib/site-packages/jwt/jwks_client.py"
+ ],
+ "iliazlobin/events-concierge": [
+  "tests/unit/test_cloudflare_operator_auth.py"
+ ],
+ "gathonimburu5/mini_reward": [
+  "env/Lib/site-packages/jwt/jwks_client.py"
+ ],
+ "OS2mo/os2mo": [
+  "tests/test_oidc.py"
+ ],
+ "magenta-aps/os2mo": [
+  "tests/test_oidc.py"
+ ]
+}

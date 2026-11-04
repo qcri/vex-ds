@@ -1,0 +1,558 @@
+{
+ "libraries": {
+  "pyyaml": {
+   "rank": 13,
+   "advisories": 2,
+   "versions": {
+    "5.1.2": [
+     "GHSA-3pqx-4fqf-j49f"
+    ],
+    "5.1.1": [
+     "GHSA-3pqx-4fqf-j49f"
+    ],
+    "5.1": [
+     "GHSA-3pqx-4fqf-j49f"
+    ]
+   },
+   "queries": [
+    {
+     "kind": "poetry.lock",
+     "version": "5.1.2",
+     "github_total": 766,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "5.1.2",
+     "github_total": 682,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "5.1.2",
+     "github_total": 29,
+     "read": 29
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "5.1.1",
+     "github_total": 14880,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "5.1.1",
+     "github_total": 3616,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "5.1.1",
+     "github_total": 784,
+     "read": 100
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "5.1",
+     "github_total": 451,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "5.1",
+     "github_total": 161,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "5.1",
+     "github_total": 19,
+     "read": 19
+    }
+   ],
+   "classes": {
+    "transitive": 94,
+    "direct": 46,
+    "other version": 557,
+    "unknown": 3
+   }
+  },
+  "pyjwt": {
+   "rank": 37,
+   "advisories": 2,
+   "versions": {
+    "2.13.0": [
+     "GHSA-9v7f-9g4p-ffgj"
+    ],
+    "2.12.1": [
+     "GHSA-9v7f-9g4p-ffgj",
+     "GHSA-993g-76c3-p5m4"
+    ],
+    "2.12.0": [
+     "GHSA-9v7f-9g4p-ffgj",
+     "GHSA-993g-76c3-p5m4"
+    ]
+   },
+   "queries": [
+    {
+     "kind": "poetry.lock",
+     "version": "2.13.0",
+     "github_total": 1632,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "2.13.0",
+     "github_total": 13920,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "2.13.0",
+     "github_total": 52,
+     "read": 52
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "2.12.1",
+     "github_total": 1372,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "2.12.1",
+     "github_total": 9088,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "2.12.1",
+     "github_total": 55,
+     "read": 55
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "2.12.0",
+     "github_total": 1030,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "2.12.0",
+     "github_total": 6880,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "2.12.0",
+     "github_total": 25,
+     "read": 25
+    }
+   ],
+   "classes": {
+    "transitive": 433,
+    "direct": 124,
+    "unknown": 1,
+    "lock not fetched": 1,
+    "other version": 152
+   }
+  },
+  "fsspec": {
+   "rank": 39,
+   "advisories": 1,
+   "versions": {
+    "2026.4.0": [
+     "GHSA-27vj-qcqg-25rc"
+    ],
+    "2026.3.0": [
+     "GHSA-27vj-qcqg-25rc"
+    ],
+    "2026.2.0": [
+     "GHSA-27vj-qcqg-25rc"
+    ]
+   },
+   "queries": [
+    {
+     "kind": "poetry.lock",
+     "version": "2026.4.0",
+     "github_total": 189,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "2026.4.0",
+     "github_total": 5192,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "2026.4.0",
+     "github_total": 18,
+     "read": 18
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "2026.3.0",
+     "github_total": 192,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "2026.3.0",
+     "github_total": 4128,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "2026.3.0",
+     "github_total": 11,
+     "read": 11
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "2026.2.0",
+     "github_total": 266,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "2026.2.0",
+     "github_total": 5336,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "2026.2.0",
+     "github_total": 30,
+     "read": 30
+    }
+   ],
+   "classes": {
+    "transitive": 639,
+    "unknown": 4,
+    "direct": 8,
+    "other version": 2
+   }
+  },
+  "jinja2": {
+   "rank": 41,
+   "advisories": 1,
+   "versions": {
+    "3.1.5": [
+     "GHSA-cpwx-vrp4-4pq7"
+    ],
+    "3.1.4": [
+     "GHSA-cpwx-vrp4-4pq7"
+    ],
+    "3.1.3": [
+     "GHSA-cpwx-vrp4-4pq7"
+    ]
+   },
+   "queries": [
+    {
+     "kind": "poetry.lock",
+     "version": "3.1.5",
+     "github_total": 6208,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "3.1.5",
+     "github_total": 11680,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "3.1.5",
+     "github_total": 288,
+     "read": 100
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "3.1.4",
+     "github_total": 17568,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "3.1.4",
+     "github_total": 6672,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "3.1.4",
+     "github_total": 1070,
+     "read": 100
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "3.1.3",
+     "github_total": 11328,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "3.1.3",
+     "github_total": 20352,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "3.1.3",
+     "github_total": 537,
+     "read": 100
+    }
+   ],
+   "classes": {
+    "transitive": 680,
+    "direct": 93,
+    "unknown": 2,
+    "absent": 1,
+    "other version": 78
+   }
+  },
+  "aiohttp": {
+   "rank": 51,
+   "advisories": 4,
+   "versions": {
+    "3.13.5": [
+     "GHSA-jg22-mg44-37j8"
+    ],
+    "3.13.4": [
+     "GHSA-jg22-mg44-37j8"
+    ],
+    "3.13.3": [
+     "GHSA-jg22-mg44-37j8",
+     "GHSA-p998-jp59-783m"
+    ]
+   },
+   "queries": [
+    {
+     "kind": "poetry.lock",
+     "version": "3.13.5",
+     "github_total": 337,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "3.13.5",
+     "github_total": 4168,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "3.13.5",
+     "github_total": 30,
+     "read": 30
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "3.13.4",
+     "github_total": 230,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "3.13.4",
+     "github_total": 275,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "3.13.4",
+     "github_total": 17,
+     "read": 17
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "3.13.3",
+     "github_total": 698,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "3.13.3",
+     "github_total": 4104,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "3.13.3",
+     "github_total": 58,
+     "read": 58
+    }
+   ],
+   "classes": {
+    "direct": 228,
+    "transitive": 396,
+    "other version": 76,
+    "unknown": 1
+   }
+  },
+  "python-multipart": {
+   "rank": 83,
+   "advisories": 1,
+   "versions": {
+    "0.0.21": [
+     "GHSA-wp53-j4wj-2cfg"
+    ],
+    "0.0.20": [
+     "GHSA-wp53-j4wj-2cfg"
+    ],
+    "0.0.19": [
+     "GHSA-wp53-j4wj-2cfg"
+    ]
+   },
+   "queries": [
+    {
+     "kind": "poetry.lock",
+     "version": "0.0.21",
+     "github_total": 357,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "0.0.21",
+     "github_total": 3080,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "0.0.21",
+     "github_total": 16,
+     "read": 16
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "0.0.20",
+     "github_total": 5792,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "0.0.20",
+     "github_total": 27840,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "0.0.20",
+     "github_total": 183,
+     "read": 100
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "0.0.19",
+     "github_total": 460,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "0.0.19",
+     "github_total": 1030,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "0.0.19",
+     "github_total": 19,
+     "read": 19
+    }
+   ],
+   "classes": {
+    "transitive": 486,
+    "direct": 221,
+    "unknown": 1,
+    "other version": 17,
+    "lock not parsed: TOMLDecodeError": 1
+   }
+  },
+  "pyarrow": {
+   "rank": 86,
+   "advisories": 1,
+   "versions": {
+    "14.0.0": [
+     "GHSA-5wvp-7f3h-6wmm"
+    ],
+    "13.0.0": [
+     "GHSA-5wvp-7f3h-6wmm"
+    ],
+    "12.0.1": [
+     "GHSA-5wvp-7f3h-6wmm"
+    ]
+   },
+   "queries": [
+    {
+     "kind": "poetry.lock",
+     "version": "14.0.0",
+     "github_total": 250,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "14.0.0",
+     "github_total": 1172,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "14.0.0",
+     "github_total": 32,
+     "read": 32
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "13.0.0",
+     "github_total": 578,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "13.0.0",
+     "github_total": 318,
+     "read": 100
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "13.0.0",
+     "github_total": 33,
+     "read": 33
+    },
+    {
+     "kind": "poetry.lock",
+     "version": "12.0.1",
+     "github_total": 471,
+     "read": 100
+    },
+    {
+     "kind": "uv.lock",
+     "version": "12.0.1",
+     "github_total": 20,
+     "read": 20
+    },
+    {
+     "kind": "pdm.lock",
+     "version": "12.0.1",
+     "github_total": 16,
+     "read": 16
+    }
+   ],
+   "classes": {
+    "transitive": 220,
+    "other version": 279,
+    "direct": 89,
+    "unknown": 2
+   }
+  }
+ },
+ "totals": {
+  "transitive": 2948,
+  "direct": 809,
+  "other version": 1161,
+  "unknown": 14,
+  "lock not fetched": 1,
+  "absent": 1,
+  "lock not parsed: TOMLDecodeError": 1
+ }
+}
