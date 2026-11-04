@@ -1148,9 +1148,11 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             staged_new: list[Path] = []     # files the mutant adds (D6), removed after it
             if mut.wrapper_rel_path is not None:
                 wrapper_override = (mut.wrapper_rel_path, mut.wrapper_new_source)
-            # `file_overrides` is the general form: the mutated wrapper M plus, for
-            # component_not_present, the manifest with L's pin dropped. Staging all
-            # of them (not just M) is what lets V_spec see the manifest claim.
+            # `file_overrides` is the general form: the mutated wrapper M plus the
+            # files the mutant ships (constant_arg's harmless-run file, D6). The
+            # manifest is never among them: component_not_present keeps it as it is
+            # and uninstalls L from the image. Staging all of them (not just M) is
+            # what lets the verifiers see the mutant's files.
             if mut.file_overrides:
                 mut_overrides = dict(mut.file_overrides)
                 for rel, content in mut.file_overrides.items():
