@@ -63,9 +63,30 @@ ENV PATH="/opt/codeql:${PATH}"
 # asyncio.create_subprocess_exec, bentoml httpx client.get). Pinned to match the
 # re-labeler image so in-container V_stat and the re-labeler agree.
 ARG SEMGREP_VERSION=1.161.0
+
+# The pipeline needs Python >= 3.11 (pyproject). An app on an older Python (a past
+# commit: PYVER 3.8-3.10; 3.8 is the floor, V_dyn's audit hook needs it) keeps this
+# image's system interpreter like any other; only the pipeline's venv is built from a
+# separate CPython 3.11, a standalone build fetched by uv into /opt/vexds-python (uv
+# itself goes to a throwaway --target dir, not the app's site-packages). On 3.11+
+# nothing changes: the venv is made from the system interpreter as before.
+ARG UV_VERSION=0.13.7
+ARG PIPELINE_PYVER=3.11
+RUN if python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then \
+        ln -s "$(command -v python)" /opt/vexds-python-bin; \
+    else \
+        python -m pip install --no-cache-dir --disable-pip-version-check --target /opt/uv "uv==${UV_VERSION}" \
+        && export UV_PYTHON_INSTALL_DIR=/opt/vexds-python \
+        && PYTHONPATH=/opt/uv /opt/uv/bin/uv python install "${PIPELINE_PYVER}" \
+        && ln -s "$(PYTHONPATH=/opt/uv /opt/uv/bin/uv python find --python-preference only-managed "${PIPELINE_PYVER}")" \
+               /opt/vexds-python-bin \
+        && rm -rf /opt/uv; \
+    fi \
+    && /opt/vexds-python-bin -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
+
 COPY pyproject.toml ./
 COPY src ./src
-RUN python -m venv /opt/vexds-venv \
+RUN /opt/vexds-python-bin -m venv /opt/vexds-venv \
     && /opt/vexds-venv/bin/pip install --no-cache-dir --upgrade pip \
     && /opt/vexds-venv/bin/pip install --no-cache-dir -e . "semgrep==${SEMGREP_VERSION}" \
     && pip install --no-cache-dir --upgrade pip
