@@ -1,4 +1,8 @@
-"""V_stat: static reachability via Semgrep or CodeQL (with the c.loc boundary query).
+"""V_stat: static reachability via CodeQL (with the c.loc boundary query) and Pysa.
+
+A seed on the "codeql" or "semgrep" engine runs both reachability engines, and V_stat
+passes when at least one gives the verdict the label expects (#78). Bandit stays for
+the pyyaml CLI fixtures.
 
 Split out of the former single verify.py; see vexds.verify for the full contract.
 """
@@ -13,8 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from vexds.spec.models import VStatSpec, VexJustification
 from vexds.sandbox import Sandbox
-
-from vexds.verify.spec import _GATED_SINKS
 
 
 # --------------------------------------------------------------------------
@@ -31,118 +33,18 @@ class VStatResult:
     detail: str
 
 
-def _semgrep_bin() -> str | None:
-    sib = Path(sys.prefix) / "bin" / "semgrep"
-    return str(sib) if sib.exists() else shutil.which("semgrep")
-
-
-def _sink_pattern_block(fq_call: str) -> list[dict]:
-    """Semgrep pattern-either matching the sink in dotted + bare form.
-
-    Identical construction to the re-labeler's `sink_pattern_block`, so the
-    Semgrep V_stat sees the sink the same way the independent re-labeler does.
-    The dotted form covers `import X as Y; Y.f(...)` (Semgrep resolves aliases);
-    the bare form covers `from mod import f`.
-
-    faithful-verifiers addition: when the sink is a `Class.method` (the head is
-    capitalized, i.e. a class rather than a module), also emit `$X.<method>(...)`
-    so an INSTANCE-method call like `Prompt(body).text()` is detected -- the same
-    gap the V_spec matcher `_all_location_calls` was extended for. This extra
-    pattern is NOT added for module sinks (`yaml.load`), so their behaviour is
-    unchanged.
-    """
-    last = fq_call.rsplit(".", 1)[-1]
-    head = fq_call.rsplit(".", 1)[0] if "." in fq_call else None
-    # Keyword-gated sink: the sink is dangerous ONLY with the gate keyword present
-    # (`yacc.yacc(picklefile=...)`). Require it in the pattern so a vcnp mutant
-    # that DROPS the keyword (`yacc.yacc()`) no longer matches -> V_stat goes
-    # silent for the not_affected twin, exactly like Bandit's shell=True rule.
-    gate = _GATED_SINKS.get(fq_call)
-    if gate:
-        pats = [{"pattern": f"{fq_call}(..., {gate}=$V, ...)"}]
-        if last != fq_call:
-            pats.append({"pattern": f"{last}(..., {gate}=$V, ...)"})
-        return pats
-    pats = [{"pattern": f"{fq_call}(...)"}]
-    if last != fq_call:
-        pats.append({"pattern": f"{last}(...)"})
-    if head and head[:1].isupper():
-        pats.append({"pattern": f"$X.{last}(...)"})
-    return pats
+#: The engines whose seeds run the two reachability engines, CodeQL and Pysa (#78).
+#: "semgrep" seeds used to get a sink-presence check; they now get reachability too.
+REACH_ENGINES = frozenset({"codeql", "semgrep"})
 
 
 def rule_label(engine: str, bandit_rule: str | None, fq_call: str | None) -> str | None:
-    """The rule a V_stat result is recorded under: Bandit's rule id, or the label the
-    semgrep / codeql engine reports for the seed's sink. The Docker path records it
-    for its result too (it used to record `bandit_rule`, None for semgrep and codeql
-    seeds; #58 follow-up)."""
-    if engine == "codeql":
-        return f"codeql:VstatTaint({fq_call})" if fq_call else "codeql:?"
-    if engine == "semgrep":
-        return f"semgrep:{fq_call}(...)" if fq_call else "semgrep:?"
+    """The rule a V_stat result is recorded under: Bandit's rule id, or the label of
+    the two reachability engines for the seed's sink. The Docker path records it for
+    its result too (#58 follow-up)."""
+    if engine in REACH_ENGINES:
+        return f"codeql+pysa:{fq_call}" if fq_call else "codeql+pysa:?"
     return bandit_rule
-
-
-def _v_stat_semgrep(
-    source_path: Path, fq_call: str, *, expect_alert: bool
-) -> VStatResult:
-    """Presence-based V_stat via Semgrep, for sinks Bandit cannot detect.
-
-    Runs a seed-parameterized sink-presence pattern over `fq_call`. Like the
-    Bandit path this is presence-based (fires on every sink call site), so the
-    expected-polarity handling for presence-preserving justifications is applied
-    by the caller before we get here.
-    """
-    label = rule_label("semgrep", None, fq_call)
-    binp = _semgrep_bin()
-    if binp is None:
-        return VStatResult(
-            ok=False, rule=label, issues_for_rule=0, raw={},
-            detail="semgrep is not on PATH; install with `pip install semgrep`",
-        )
-    rule = {
-        "rules": [{
-            "id": "vexds-vstat-presence",
-            "languages": ["python"],
-            "message": "seed sink call site present",
-            "severity": "INFO",
-            "patterns": [{"pattern-either": _sink_pattern_block(fq_call)}],
-        }]
-    }
-    import tempfile
-    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as fh:
-        json.dump(rule, fh)  # JSON is valid YAML; avoids a yaml dependency here
-        rule_path = fh.name
-    try:
-        proc = subprocess.run(
-            [binp, "scan", "--config", rule_path, "--json", "--quiet",
-             "--disable-version-check", "--no-git-ignore", str(source_path)],
-            capture_output=True, text=True, timeout=120,
-        )
-        try:
-            data = json.loads(proc.stdout or "{}")
-        except json.JSONDecodeError:
-            return VStatResult(
-                ok=False, rule=label, issues_for_rule=0, raw={},
-                detail=f"semgrep produced non-JSON output: {proc.stderr[:200]!r}",
-            )
-    except subprocess.TimeoutExpired:
-        # Fail-closed, not fail-crash: a V_stat timeout is a clean not-ok result
-        # for this sample, never an exception that aborts verify().
-        return VStatResult(
-            ok=False, rule=label, issues_for_rule=0, raw={},
-            detail="semgrep timed out",
-        )
-    finally:
-        Path(rule_path).unlink(missing_ok=True)
-    n = len(data.get("results", []))
-    if expect_alert:
-        ok = n > 0
-        detail = f"expected Semgrep sink-presence for `{fq_call}`; saw {n} finding(s)"
-    else:
-        ok = n == 0
-        detail = f"expected Semgrep sink-presence for `{fq_call}` to be silent; saw {n} finding(s)"
-    return VStatResult(ok=ok, rule=label, issues_for_rule=n, raw=data, detail=detail)
 
 
 def _codeql_bin() -> str | None:
@@ -247,7 +149,7 @@ def _v_stat_codeql(
     """
     import tempfile
 
-    label = rule_label("codeql", None, fq_call)
+    label = f"codeql:VstatTaint({fq_call})"
     binp = _codeql_bin()
     if binp is None:
         return VStatResult(
@@ -348,6 +250,35 @@ def _v_stat_codeql(
     return VStatResult(ok=ok, rule=label, issues_for_rule=n, raw={"n_taint": n}, detail=detail)
 
 
+def _v_stat_reach(
+    source_path: Path, fq_call: str, *, expect_alert: bool,
+    source_root: Path | None, module: str | None, cwe: list | None,
+    site_packages: Path | None, python: Path | None,
+) -> VStatResult:
+    """CodeQL and Pysa on the same program; ok when at least one gives the verdict the
+    label expects (#78). Both verdicts are recorded, and so is a disagreement. A Pysa
+    run with no verdict (see `stat_pysa`) never decides: CodeQL does.
+
+    Example, a dead-guard mutant (`if False: yaml.full_load(body)`): CodeQL sees the
+    guard and finds no path, Pysa ignores it and finds one; one engine follows the
+    label, so V_stat passes and records that Pysa disagrees."""
+    from vexds.verify.stat_pysa import run_pysa
+    cq = _v_stat_codeql(source_path, fq_call, expect_alert=expect_alert,
+                        source_root=source_root, module=module, cwe=cwe)
+    py = run_pysa(source_path, fq_call, module=module, cwe=cwe, site_packages=site_packages,
+                  python=python, with_local_packages=source_root is not None)
+    py_ok = None if py.issues is None else ((py.issues > 0) == expect_alert)
+    ok = cq.ok or bool(py_ok)
+    agree = None if py_ok is None else (py_ok == cq.ok)
+    detail = f"{cq.detail}; {py.detail}"
+    if agree is False:
+        detail += f"; the engines disagree, {'codeql' if cq.ok else 'pysa'} follows the label"
+    raw = {"n_taint": cq.issues_for_rule, "codeql_ok": cq.ok,
+           "pysa_issues": py.issues, "pysa_ok": py_ok, "engines_agree": agree}
+    return VStatResult(ok=ok, rule=rule_label("codeql", None, fq_call),
+                       issues_for_rule=cq.issues_for_rule, raw=raw, detail=detail)
+
+
 def v_stat(
     source_path: Path,
     spec: VStatSpec,
@@ -358,17 +289,20 @@ def v_stat(
     source_root: Path | None = None,
     module: str | None = None,
     cwe: list | None = None,
+    site_packages: Path | None = None,
+    python: Path | None = None,
 ) -> VStatResult:
-    """Bandit-based V_stat.
+    """V_stat for one program.
 
-    The paper §2.4 describes V_stat as a *reachability* analyzer. Bandit
-    is presence-based (it fires on every call to the unsafe location), so for
-    justifications that leave the location call in the AST
-    (not_in_execute_path, cannot_be_controlled_by_adversary) Bandit
-    correctly still alerts. We treat that alert as expected for those
-    justifications: V_spec is the oracle that distinguishes presence from
-    reachability in the reference implementation. A future CodeQL-based
-    V_stat would resolve the distinction natively.
+    Reachability engines (`spec.engine` in REACH_ENGINES): CodeQL and Pysa, see
+    `_v_stat_reach`. The expected verdict follows the label (a path for affected,
+    no path for not_affected), except component_not_present: its change is in the
+    image (the library is uninstalled) and the app keeps its call, so a path is
+    expected (#78 point 2; VCNP's call-kept case is set by the caller).
+
+    Bandit (the pyyaml CLI fixtures) is presence-based: it fires on every call to
+    the unsafe location, so for the justifications that leave the call in the AST
+    its alert is expected, and V_spec tells presence from reachability.
     """
     presence_only_justifications = {
         VexJustification.vulnerable_code_not_in_execute_path,
@@ -376,43 +310,25 @@ def v_stat(
         VexJustification.inline_mitigations_already_exist,
         # component_not_present belongs here too: the CNP transform guards the
         # import and the call, but the call site STAYS in the AST, so a presence
-        # analyzer alerts exactly as it does for the other three. Without this a
-        # CNP mutant can never pass V_stat on bandit/semgrep -- not because the
-        # claim is false, but because the oracle was asking the wrong question.
-        # (The codeql path below is unaffected and stays label-following.)
+        # analyzer alerts exactly as it does for the other three.
         VexJustification.component_not_present,
     }
-    # For these justifications the call site remains; a PRESENCE analyzer
-    # (bandit/semgrep) alerts as expected, so admission should treat the alert as
-    # agreement. This override is presence semantics ONLY -- the CodeQL engine is
-    # a reachability analyzer, where a dead-guarded / constant-arg / removed sink
-    # correctly yields NO taint path, so for codeql expect_alert must follow the
-    # proposed label (False for not_affected) and the override must NOT apply.
-    if justification in presence_only_justifications and spec.engine != "codeql":
-        expect_alert = True
-
-    # CodeQL engine: genuine taint reachability (RemoteFlowSource -> fq_call).
-    # Needs the seed's sink symbol (fq_call), not the Bandit rule id.
-    if spec.engine == "codeql":
+    if spec.engine in REACH_ENGINES:
         if fq_call is None:
             return VStatResult(
-                ok=False, rule="codeql:?", issues_for_rule=0, raw={},
-                detail="codeql V_stat requires fq_call (seed.cve.location.fq_call)",
+                ok=False, rule=rule_label(spec.engine, None, None), issues_for_rule=0, raw={},
+                detail="the reachability V_stat requires fq_call (seed.cve.location.fq_call)",
             )
-        return _v_stat_codeql(
+        if justification == VexJustification.component_not_present:
+            expect_alert = True
+        return _v_stat_reach(
             source_path, fq_call, expect_alert=expect_alert, source_root=source_root,
-            module=module, cwe=cwe,
+            module=module, cwe=cwe, site_packages=site_packages, python=python,
         )
 
-    # Semgrep engine: for sinks Bandit has no rule for. Needs the seed's sink
-    # symbol (fq_call), not the Bandit rule id.
-    if spec.engine == "semgrep":
-        if fq_call is None:
-            return VStatResult(
-                ok=False, rule="semgrep:?", issues_for_rule=0, raw={},
-                detail="semgrep V_stat requires fq_call (seed.cve.location.fq_call)",
-            )
-        return _v_stat_semgrep(source_path, fq_call, expect_alert=expect_alert)
+    # Bandit: presence semantics, so the call-keeping justifications expect the alert.
+    if justification in presence_only_justifications:
+        expect_alert = True
 
     # Prefer the bandit installed in the same venv as the current Python,
     # then fall back to whatever's on PATH. Use sys.prefix (venv-aware) rather

@@ -11,7 +11,8 @@ from vexds.sandbox import docker as dockersandbox
 from vexds.store import replay
 
 
-@pytest.mark.parametrize("engine, memory, tmpfs", [("semgrep", "2g", "128m"), ("codeql", "6g", "4g")])
+@pytest.mark.parametrize("engine, memory, tmpfs", [("bandit", "2g", "128m"), ("semgrep", "6g", "4g"),
+                                                    ("codeql", "6g", "4g")])
 def test_replay_runs_with_the_verify_isolation(monkeypatch, tmp_path, engine, memory, tmpfs):
     seed = {"library": {"python_version": "3.11"}, "verification": {"v_stat": {"engine": engine}}}
 

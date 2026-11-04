@@ -487,9 +487,11 @@ def host_user() -> str:
 
 
 def isolation_limits(engine: str | None) -> dict[str, str]:
-    """The memory and /tmp size for a seed's V_stat engine: CodeQL builds a database
-    over the install closure and needs far more than bandit or semgrep."""
-    return {"memory": "6g", "tmpfs_size": "4g"} if engine == "codeql" else {"memory": "2g", "tmpfs_size": "128m"}
+    """The memory and /tmp size for a seed's V_stat engine: the reachability engines
+    (CodeQL over the install closure, then Pysa) need far more than Bandit."""
+    from vexds.verify.stat import REACH_ENGINES
+    return ({"memory": "6g", "tmpfs_size": "4g"} if engine in REACH_ENGINES
+            else {"memory": "2g", "tmpfs_size": "128m"})
 
 
 def run_verify_container(

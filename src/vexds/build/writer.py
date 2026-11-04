@@ -79,11 +79,16 @@ def _struct_rule_for_justification(
 
 # V_stat engine versions, as pinned in docker/harness.Dockerfile (bandit comes
 # from the vexds dependency floor in pyproject.toml).
-VSTAT_TOOL_VERSIONS = {"bandit": "1.7.x", "semgrep": "1.161.0", "codeql": "2.25.6"}
+VSTAT_TOOL_VERSIONS = {"bandit": "1.7.x", "codeql": "2.25.6", "pysa": "0.9.25"}
 
 
 def vstat_tool(engine: str) -> dict:
-    """The witness `tool` entry for the V_stat engine a seed ran."""
+    """The witness `tool` entry for the V_stat engine a seed ran. A "codeql" or
+    "semgrep" seed runs CodeQL and Pysa (#78)."""
+    from vexds.verify.stat import REACH_ENGINES
+    if engine in REACH_ENGINES:
+        return {"name": "codeql+pysa",
+                "version": f"codeql {VSTAT_TOOL_VERSIONS['codeql']}, pysa {VSTAT_TOOL_VERSIONS['pysa']}"}
     return {"name": engine, "version": VSTAT_TOOL_VERSIONS.get(engine, "unknown")}
 
 
