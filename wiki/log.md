@@ -493,3 +493,4 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-01] fix | a direct program's manifest lists the seed's extra_reqs (replay, nat inputs) | claude
 - store/progstore.program_requirements: the pinned library and `library.extra_reqs`, as the per-CVE image installs them; replay of transmute-core (cattrs<23.2) and terminal-controller (mcp<2) failed without them.
+- #100 review: the source probe looks again at every loaded library module after its fallback imports (a candidate that failed may have loaded the defining module).
