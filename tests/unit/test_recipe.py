@@ -233,6 +233,21 @@ def test_the_source_probe_finds_a_reach_loaded_by_a_module_that_then_failed(fake
     assert d.get("reach_name") == "_process_gen" and "REAL_MARK" in d["reach_source"]
 
 
+def test_the_source_probe_finds_a_reach_defined_inside_another_function(fakelib):
+    """torch: legacy_load (the tar-format loader of CVE-2025-32434) is defined inside
+    serialization._legacy_load, so no attribute lookup finds it; read it with ast."""
+    (fakelib / "demolib" / "serial.py").write_text(
+        "def _legacy_load(f):\n    x = 1\n    def legacy_load(f):\n"
+        "        return tar_open(f)  # NESTED_MARK\n" + "        pass\n" * 700 + "    return legacy_load(f)\n")
+    (fakelib / "demolib" / "__init__.py").write_text(
+        (fakelib / "demolib" / "__init__.py").read_text() + "\nfrom demolib import serial\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "legacy_load")
+    assert d["reach_name"] == "legacy_load" and "NESTED_MARK" in d["reach_source"]
+    assert d["reach_source"].startswith("# defined inside demolib.serial._legacy_load\n    def legacy_load(f):")
+    assert "x = 1" not in d["reach_source"]                     # the inner function only
+    assert 3000 < len(d["reach_source"]) <= 5100                 # past the old 3000 cut, capped
+
+
 def test_the_source_probe_reads_the_signature_and_the_class(fakelib):
     d = _run(fakelib, RC._SOURCE, "demolib", "Proto.call_tool", "6000", "2500")
     assert d["ok"] and d["is_coroutine"] and d["signature"] == "(self, caller, tool, args, template)"

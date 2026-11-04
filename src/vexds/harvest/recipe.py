@@ -187,8 +187,34 @@ def reach_source(reach, fn, owner, cap):
     # A candidate that fails to import may have loaded the defining module first (#100
     # review): look at every library module loaded now, not only the imports that succeeded.
     new = unimported_modules_defining(root, reach)
-    return look(new + [m for m in loaded() if all(m is not p for p in places + new)])
+    rest = new + [m for m in loaded() if all(m is not p for p in places + new)]
+    return look(rest) or nested(reach, places + rest, cap)
 
+def nested(reach, places, cap):
+    """`reach` defined inside another function (torch's legacy_load, inside
+    serialization._legacy_load), which no attribute lookup finds: the first module among
+    `places` whose source has such a def, read with ast (nothing run)."""
+    import ast
+    for place in places:
+        if not inspect.ismodule(place):
+            continue
+        try:
+            text = inspect.getsource(place)
+            tree = ast.parse(text)
+        except (OSError, TypeError, SyntaxError, ValueError):
+            continue
+        for outer in ast.walk(tree):
+            if not isinstance(outer, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for inner in ast.walk(outer):
+                if inner is not outer and isinstance(inner, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                        and inner.name == reach:
+                    seg = ast.get_source_segment(text, inner, padded=True) or ""
+                    if seg:
+                        return f"# defined inside {place.__name__}.{outer.name}\n" + seg[:cap]
+    return None
+
+REACH_CHARS = 5000   # torch's legacy_load is 3477 (the 3000 before cut it)
 callee_budget = int(sys.argv[5]) if len(sys.argv) > 5 else 0
 reach_arg = sys.argv[6] if len(sys.argv) > 6 else ""
 out = {"ok": True, "kind": "class" if inspect.isclass(fn) else "function",
@@ -200,7 +226,7 @@ if inspect.isclass(owner):
     out["owner_init_signature"] = sig(owner.__init__)
     out["owner_init_source"] = src(owner.__init__, int(sys.argv[4]))
 if callee_budget:
-    rs = reach_source(reach_arg, fn, owner, 3000)
+    rs = reach_source(reach_arg, fn, owner, REACH_CHARS)
     if rs:
         out["reach_name"], out["reach_source"] = reach_arg, rs
     out["callees"] = {k: v for k, v in callees(fn, owner, callee_budget - len(rs or "")).items() if k != reach_arg}
