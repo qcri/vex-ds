@@ -480,3 +480,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-03] decision | the PoC prompt shows the advisory and the installed code around the sink; staged apps get a PoC loop | claude
 - decisions/2026-11-03-poc-context (draft): titiler-eopf's 11 rejected PoCs; build/context.py, `vexds seed advisory`, staged_poc_loop; the recipe source probe now finds a reach function in a module not imported yet.
+
+## [2026-11-04] decision | poc-context: titiler-eopf round 12b result added | claude
+- Admission checked (CWE "Incomplete" is the catalog status; witness written server side only).

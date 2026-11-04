@@ -80,7 +80,18 @@ once, as before. `vexds synth --app-from` is unchanged and shows no context (it 
 - Whether this counts as more help than the paper's method describes: the advisory and the
   library source are what a human exploit writer reads first; the dependency path is derived
   from the installed code alone. To be stated in the paper's SYNTH section.
-- The eopf result with it: see the run records above (round 12 on, `run-ctx.sh`).
+
+## Result on titiler-eopf (2026-11-03, round 12b)
+
+Admitted: the first Synth-written PoC admitted for this seed (rounds 1-11, without this context,
+were all rejected; round 12 stopped at an image build error before any PoC). Attempt 0 was rejected (a 422 from `/info`: neither the
+witness nor the library reach fired); attempt 1, told why, sent `reference://::http://.../evil.json`
+to `/tiles`, and fsspec's `_process_gen` rendered the `gen` template, which wrote the witness file
+(the only write; the PoC script itself only sends HTTP). Decided by: fs_region, library_reach
+(`_process_gen`), poc_client, benign_handled, fixed_no_effect (fsspec 2026.6.0: clean). V_spec counted
+the `TilerFactory(` call in `titiler/eopf/main.py` through `reach_via`, which needs the staged-app
+fallback on `claude/realapp-transitive-spec`. Code: this branch + that fallback + #93 #94 #95.
+Output: `~/vexds-work/realapps/titiler-eopf-208a4ce/pipeline/build-12b/` (not committed).
 
 ## See also
 - [[2026-10-28-synth-retry-feedback]] - the feedback the staged loop now uses
