@@ -31,26 +31,49 @@ def _sha(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
+# Per justification: the built mutation forms (resources/mutation_profiles.yaml)
+# and the property their samples have (paper Table 2). A rule describes what its
+# forms do, so tests/unit/test_witness_rules.py fails when a justification's
+# built forms change, until the rule here is checked against the new ones (#96).
+STRUCT_RULES: dict[VexJustification, tuple[frozenset[str], str]] = {
+    VexJustification.component_not_present: (
+        frozenset({"uninstall_from_image"}),
+        "the manifest declares the library, and the library is not installed in the image",
+    ),
+    VexJustification.vulnerable_code_not_present: (
+        frozenset({"dummy_function"}),
+        "every function in vulnerable_functions -- or fq_call's own definition when that "
+        "list is empty -- has a body that only raises in the installed library, and the "
+        "manifest still declares the library",
+    ),
+    VexJustification.vulnerable_code_not_in_execute_path: (
+        frozenset({"dead_guard"}),
+        "every call to the vulnerability location is dominated by a statically-false predicate",
+    ),
+    VexJustification.vulnerable_code_cannot_be_controlled_by_adversary: (
+        frozenset({"constant_arg"}),
+        "every adversary-controllable argument to the vulnerability location is a constant "
+        "literal (non-tainted configuration arguments are left as they are)",
+    ),
+    VexJustification.inline_mitigations_already_exist: (
+        frozenset({"insert_sanitizer"}),
+        "every external taint path to the vulnerability location traverses a sanitizer in Xi_cwe",
+    ),
+}
+
+
 def _struct_rule_for_justification(
     justification: VexJustification | None,
 ) -> str:
     """Structural-property rule string for the witness, dispatched per
-    justification (paper Table 1). Each not_affected justification
-    leaves the AST in a different shape; the witness must reflect
+    justification (STRUCT_RULES). Each not_affected justification
+    leaves the program in a different shape; the witness must reflect
     that shape, not a one-size-fits-all rule.
     """
     if justification is None:
         return "no structural check performed"
-    if justification == VexJustification.vulnerable_code_not_present:
-        return "no call graph edge into the vulnerability location remains"
-    if justification == VexJustification.vulnerable_code_not_in_execute_path:
-        return "every call to the vulnerability location is dominated by a statically-false predicate"
-    if justification == VexJustification.vulnerable_code_cannot_be_controlled_by_adversary:
-        return "every call to the vulnerability location takes only constant-literal positional arguments"
-    if justification == VexJustification.inline_mitigations_already_exist:
-        return "every external taint path to the vulnerability location traverses a sanitizer in Xi_cwe"
-    if justification == VexJustification.component_not_present:
-        return "the affected library is absent from the build manifest"
+    if justification in STRUCT_RULES:
+        return STRUCT_RULES[justification][1]
     return f"unknown justification {justification.value}"
 
 
@@ -104,7 +127,6 @@ def _build_witness(
         struct={
             "rule": _struct_rule_for_justification(justification),
             "location_calls_found": breakdown.v_spec.location_calls_found,
-            "dominators_verified": False,
         },
     )
 
