@@ -486,3 +486,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-02] fix | port guard: return early only on TIME_WAIT (#93 review) | claude
 - concepts/vdyn-flow step 6 still holds; sandbox.wait_for_port_free goes on at once only when every socket on the port is in TIME_WAIT.
+
+## [2026-11-03] fix | witness rules for CNP, VCNP and VCCA describe the #57 mutations; `dominators_verified` dropped (#96) | claude
+- build/writer.py: `STRUCT_RULES` gives each justification its rule and the built forms it was written for; tests/unit/test_witness_rules fails when a justification's built forms in mutation_profiles.yaml change. `struct.dominators_verified` (always False) removed: only VCNIEP has a dominator check, an admitted sample has passed it, and V_spec's result is in `evidence.v_spec_findings`. Committed datasets (paper10*, built before #57) keep their old rules. No admission change.
+- Same old CNP wording fixed in relabel/independence.py (`construction_witness`) and in a build/run.py comment (`file_overrides` never carries a manifest).
