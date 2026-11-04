@@ -60,8 +60,16 @@ prompt more context as framework code. Decision page: wiki/decisions/2026-11-03-
 - Slow suites, fresh images: reach-lazy 1584 passed, poc-context 1608, realapp-transitive-spec 1586 (all exit 0).
 - PR drafts written (session scratchpad), not shown/pushed yet.
 - titiler-multidim round 1 with the PoC context started ~10:26: realapps/titiler-multidim/pipeline-ctx/
-  (seed = old seed + advisory_text; old round-4 poc.py set aside). Result in its run.out.
+  (seed = old seed + advisory_text; old round-4 poc.py set aside). **ADMITTED 10:35, attempt 0.0**
+  (PoC by SYNTH, rho_poc_v1 v6). Deciding probes all true (fs_region, library_reach _process_gen,
+  poc_client, benign_handled, fixed_no_effect: fsspec 2026.6.0 clean); the witness is written only by the
+  jinja payload server side. Note: multidim at that commit carries titiler-xarray's reader in its own
+  repo, so the fsspec.filesystem call is the app's own (direct, not transitive): V_spec 2 calls, semgrep 2.
+  Real-world apps admitted: 2 (eopf transitive, multidim direct).
 - open-webui / LocalAI / text-generation-webui: NOT staged (the staging attempt was stopped).
+- PRs: #94 #97 merged 11-04. #95: main merged (0badfa8, log conflict) + Jawed's BuildKit point
+  (d398563, docker_build helper, 6 sites); #65: main merged (7e037a7). Both unit suites pass; slow
+  suites running (~/vexds-work/slow-2026-11-04-prs.sh), NOT pushed yet.
 
 ## Next steps
 1. DONE: "Incomplete" and the benign run checked (above).
