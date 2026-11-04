@@ -1,0 +1,797 @@
+[
+ {
+  "stars": 11942,
+  "repo": "robotframework/robotframework",
+  "fork": false,
+  "paths": [
+   "src/robot/variables/filesetter.py"
+  ]
+ },
+ {
+  "stars": 5150,
+  "repo": "mathesar-foundation/mathesar",
+  "fork": false,
+  "paths": [
+   "config/login_page_config.py"
+  ]
+ },
+ {
+  "stars": 2932,
+  "repo": "kylecorry31/Trail-Sense",
+  "fork": false,
+  "paths": [
+   "site/build.py"
+  ]
+ },
+ {
+  "stars": 2247,
+  "repo": "zhu-xlab/GlobalBuildingAtlas",
+  "fork": false,
+  "paths": [
+   "infer_height/utils.py"
+  ]
+ },
+ {
+  "stars": 2142,
+  "repo": "chainreactors/gogo",
+  "fork": false,
+  "paths": [
+   "tools/yaml2json.py"
+  ]
+ },
+ {
+  "stars": 1939,
+  "repo": "Audio-AGI/AudioSep",
+  "fork": false,
+  "paths": [
+   "utils.py"
+  ]
+ },
+ {
+  "stars": 1908,
+  "repo": "snap-stanford/GraphGym",
+  "fork": false,
+  "paths": [
+   "run/configs_gen.py"
+  ]
+ },
+ {
+  "stars": 1586,
+  "repo": "NVlabs/FUNIT",
+  "fork": false,
+  "paths": [
+   "utils.py"
+  ]
+ },
+ {
+  "stars": 1502,
+  "repo": "CyberPunkMetalHead/binance-trading-bot-new-coins",
+  "fork": false,
+  "paths": [
+   "load_config.py"
+  ]
+ },
+ {
+  "stars": 1493,
+  "repo": "wondertrader/wtpy",
+  "fork": false,
+  "paths": [
+   "wtpy/monitor/DataMgr.py"
+  ]
+ },
+ {
+  "stars": 1291,
+  "repo": "X-Square-Robot/wall-x",
+  "fork": false,
+  "paths": [
+   "wall_x/_vendor/harrix/eval_config.py"
+  ]
+ },
+ {
+  "stars": 1135,
+  "repo": "jertel/elastalert2",
+  "fork": false,
+  "paths": [
+   "elastalert/yaml.py"
+  ]
+ },
+ {
+  "stars": 1096,
+  "repo": "AcademySoftwareFoundation/rez",
+  "fork": false,
+  "paths": [
+   "src/rez/serialise.py",
+   "src/rez/utils/yaml.py"
+  ]
+ },
+ {
+  "stars": 1074,
+  "repo": "knownsec/Kunyu",
+  "fork": false,
+  "paths": [
+   "kunyu/core/rule.py"
+  ]
+ },
+ {
+  "stars": 1039,
+  "repo": "howie6879/weekly",
+  "fork": false,
+  "paths": [
+   "main.py"
+  ]
+ },
+ {
+  "stars": 1013,
+  "repo": "robotframework/RIDE",
+  "fork": false,
+  "paths": [
+   "src/robotide/lib/robot/variables/filesetter.py"
+  ]
+ },
+ {
+  "stars": 738,
+  "repo": "zou-group/sleepfm-clinical",
+  "fork": false,
+  "paths": [
+   "sleepfm/utils.py"
+  ]
+ },
+ {
+  "stars": 697,
+  "repo": "tsinghua-fib-lab/AutoSOTA",
+  "fork": false,
+  "paths": [
+   "ICML-2026/paper-1445-M-DESIGN/best_code/GraphGym/run/configs_gen.py"
+  ]
+ },
+ {
+  "stars": 652,
+  "repo": "DataDog/dd-trace-py",
+  "fork": false,
+  "paths": [
+   "benchmarks/base/run.py"
+  ]
+ },
+ {
+  "stars": 601,
+  "repo": "liuyuan-pal/NeRO",
+  "fork": false,
+  "paths": [
+   "utils/base_utils.py"
+  ]
+ },
+ {
+  "stars": 475,
+  "repo": "Z-yq/TensorflowASR",
+  "fork": false,
+  "paths": [
+   "utils/user_config.py"
+  ]
+ },
+ {
+  "stars": 471,
+  "repo": "openmaptiles/openmaptiles-tools",
+  "fork": false,
+  "paths": [
+   "openmaptiles/tileset.py"
+  ]
+ },
+ {
+  "stars": 427,
+  "repo": "RaptorMai/online-continual-learning",
+  "fork": false,
+  "paths": [
+   "utils/io.py"
+  ]
+ },
+ {
+  "stars": 419,
+  "repo": "liuyuan-pal/NeuRay",
+  "fork": false,
+  "paths": [
+   "utils/base_utils.py"
+  ]
+ },
+ {
+  "stars": 411,
+  "repo": "PersiaML/PERSIA",
+  "fork": false,
+  "paths": [
+   "persia/utils.py"
+  ]
+ },
+ {
+  "stars": 410,
+  "repo": "arthurdouillard/incremental_learning.pytorch",
+  "fork": false,
+  "paths": [
+   "inclearn/train.py"
+  ]
+ },
+ {
+  "stars": 401,
+  "repo": "diningphil/gnn-comparison",
+  "fork": false,
+  "paths": [
+   "config/utils.py"
+  ]
+ },
+ {
+  "stars": 391,
+  "repo": "lhh737/LangChain-ReAct-Agent",
+  "fork": false,
+  "paths": [
+   "utils/config_handler.py"
+  ]
+ },
+ {
+  "stars": 347,
+  "repo": "Jianghuchengphilip/Generate-NFT",
+  "fork": false,
+  "paths": [
+   "Generate-NFT/nft.py"
+  ]
+ },
+ {
+  "stars": 332,
+  "repo": "haidog-yaqub/EzAudio",
+  "fork": false,
+  "paths": [
+   "src/utils/utils.py"
+  ]
+ },
+ {
+  "stars": 291,
+  "repo": "haoheliu/voicefixer_main",
+  "fork": false,
+  "paths": [
+   "tools/file/io.py"
+  ]
+ },
+ {
+  "stars": 275,
+  "repo": "davekats/canvas-student-data-export",
+  "fork": false,
+  "paths": [
+   "export.py"
+  ]
+ },
+ {
+  "stars": 260,
+  "repo": "eladrich/pyrallis",
+  "fork": false,
+  "paths": [
+   "pyrallis/parsers/config_parsers.py"
+  ]
+ },
+ {
+  "stars": 253,
+  "repo": "deepjavalibrary/djl-serving",
+  "fork": false,
+  "paths": [
+   "engines/python/setup/djl_python/sagemaker.py"
+  ]
+ },
+ {
+  "stars": 238,
+  "repo": "aeasringnar/django-RESTfulAPI",
+  "fork": false,
+  "paths": [
+   "utils/ReadYaml.py"
+  ]
+ },
+ {
+  "stars": 236,
+  "repo": "bcmi/CaGNet-Zero-Shot-Semantic-Segmentation",
+  "fork": false,
+  "paths": [
+   "tools.py"
+  ]
+ },
+ {
+  "stars": 225,
+  "repo": "ckczzj/PDAE",
+  "fork": false,
+  "paths": [
+   "utils/utils.py"
+  ]
+ },
+ {
+  "stars": 221,
+  "repo": "yoraish/mmd",
+  "fork": false,
+  "paths": [
+   "mmd/utils/loading.py"
+  ]
+ },
+ {
+  "stars": 202,
+  "repo": "dssg/triage",
+  "fork": false,
+  "paths": [
+   "src/triage/cli.py"
+  ]
+ },
+ {
+  "stars": 192,
+  "repo": "zju3dv/GIFT",
+  "fork": false,
+  "paths": [
+   "train/evaluation.py"
+  ]
+ },
+ {
+  "stars": 192,
+  "repo": "ksOAn6g5/TaiSu",
+  "fork": false,
+  "paths": [
+   "eval/utils/util.py",
+   "train/utils/util.py"
+  ]
+ },
+ {
+  "stars": 189,
+  "repo": "DecaYale/RNNPose",
+  "fork": false,
+  "paths": [
+   "utils/config_io.py"
+  ]
+ },
+ {
+  "stars": 183,
+  "repo": "neoteai/N0-Foundation",
+  "fork": false,
+  "paths": [
+   "neosim/eval/_common.py"
+  ]
+ },
+ {
+  "stars": 177,
+  "repo": "polarofficial/accesslink-example-python",
+  "fork": false,
+  "paths": [
+   "utils.py"
+  ]
+ },
+ {
+  "stars": 174,
+  "repo": "scragnog/HOT-Step-CPP",
+  "fork": false,
+  "paths": [
+   "tools/supersep/convert_models.py"
+  ]
+ },
+ {
+  "stars": 172,
+  "repo": "Pinafore/qb",
+  "fork": false,
+  "paths": [
+   "qanta/config.py"
+  ]
+ },
+ {
+  "stars": 170,
+  "repo": "CyberPunkMetalHead/reddit-cryptocurrency-trading",
+  "fork": false,
+  "paths": [
+   "auth/reddit_auth.py"
+  ]
+ },
+ {
+  "stars": 167,
+  "repo": "ivansaul/personal-portfolio",
+  "fork": false,
+  "paths": [
+   "main.py"
+  ]
+ },
+ {
+  "stars": 166,
+  "repo": "TerboucheHacene/visual_localization",
+  "fork": false,
+  "paths": [
+   "src/svl/utils/io.py"
+  ]
+ },
+ {
+  "stars": 163,
+  "repo": "zhu327/doge",
+  "fork": false,
+  "paths": [
+   "doge/config/config.py"
+  ]
+ },
+ {
+  "stars": 160,
+  "repo": "axelera-ai-hub/voyager-sdk",
+  "fork": false,
+  "paths": [
+   "axelera/app/utils.py"
+  ]
+ },
+ {
+  "stars": 147,
+  "repo": "RPM-Robotics-Lab/sRGB-TIR",
+  "fork": false,
+  "paths": [
+   "utils.py"
+  ]
+ },
+ {
+  "stars": 146,
+  "repo": "snap-stanford/roland",
+  "fork": false,
+  "paths": [
+   "run/configs_gen.py"
+  ]
+ },
+ {
+  "stars": 135,
+  "repo": "adobe/himl",
+  "fork": false,
+  "paths": [
+   "himl/simplesops.py"
+  ]
+ },
+ {
+  "stars": 134,
+  "repo": "qiuqiangkong/audioflow",
+  "fork": false,
+  "paths": [
+   "audio_flow/utils.py"
+  ]
+ },
+ {
+  "stars": 132,
+  "repo": "kreshuklab/panseg",
+  "fork": false,
+  "paths": [
+   "panseg/utils.py"
+  ]
+ },
+ {
+  "stars": 129,
+  "repo": "revantteotia/clip-training",
+  "fork": false,
+  "paths": [
+   "utils/util.py"
+  ]
+ },
+ {
+  "stars": 123,
+  "repo": "kdeldycke/click-extra",
+  "fork": false,
+  "paths": [
+   "click_extra/config/formats.py"
+  ]
+ },
+ {
+  "stars": 123,
+  "repo": "DK-Jang/motion_puzzle",
+  "fork": false,
+  "paths": [
+   "etc/utils.py"
+  ]
+ },
+ {
+  "stars": 122,
+  "repo": "Z-yq/TensorflowTTS",
+  "fork": false,
+  "paths": [
+   "utils/user_config.py"
+  ]
+ },
+ {
+  "stars": 109,
+  "repo": "goranjovic55/Binance-Trading-Bot",
+  "fork": false,
+  "paths": [
+   "helpers/parameters.py"
+  ]
+ },
+ {
+  "stars": 101,
+  "repo": "bing-li-ai/AniGAN",
+  "fork": false,
+  "paths": [
+   "src/utils.py"
+  ]
+ },
+ {
+  "stars": 95,
+  "repo": "gvwilson/sdxjs",
+  "fork": false,
+  "paths": [
+   "bin/utils.py"
+  ]
+ },
+ {
+  "stars": 92,
+  "repo": "dongfanger/tep",
+  "fork": false,
+  "paths": [
+   "tep/file.py"
+  ]
+ },
+ {
+  "stars": 92,
+  "repo": "connor-lab/ncov2019-artic-nf",
+  "fork": false,
+  "paths": [
+   "bin/type_vcf.py"
+  ]
+ },
+ {
+  "stars": 91,
+  "repo": "liuzuxin/MPC_template-model_predictive_control_for_reinforcement_learning",
+  "fork": false,
+  "paths": [
+   "utils/utils.py"
+  ]
+ },
+ {
+  "stars": 91,
+  "repo": "darkguy2008/hotplugger",
+  "fork": false,
+  "paths": [
+   "hotplugger.py"
+  ]
+ },
+ {
+  "stars": 89,
+  "repo": "atlassian/dc-app-performance-toolkit",
+  "fork": false,
+  "paths": [
+   "app/util/conf.py"
+  ]
+ },
+ {
+  "stars": 88,
+  "repo": "intezer/MoP",
+  "fork": false,
+  "paths": [
+   "stage_props/utils.py"
+  ]
+ },
+ {
+  "stars": 88,
+  "repo": "EnterpriseDB/tpa",
+  "fork": false,
+  "paths": [
+   "lib/tpaexec/architecture.py"
+  ]
+ },
+ {
+  "stars": 80,
+  "repo": "omnia-postech/CarM",
+  "fork": false,
+  "paths": [
+   "main.py"
+  ]
+ },
+ {
+  "stars": 80,
+  "repo": "linuxfoundation/easycla",
+  "fork": false,
+  "paths": [
+   "cla-backend-go/swagger/multi-file-swagger.py"
+  ]
+ },
+ {
+  "stars": 73,
+  "repo": "paletteml/mlsync",
+  "fork": false,
+  "paths": [
+   "mlsync/utils/utils.py"
+  ]
+ },
+ {
+  "stars": 73,
+  "repo": "llm-d/llm-d-benchmark",
+  "fork": false,
+  "paths": [
+   "llmdbenchmark/parser/render_plans.py"
+  ]
+ },
+ {
+  "stars": 73,
+  "repo": "BigRedT/info-ground",
+  "fork": false,
+  "paths": [
+   "utils/io.py"
+  ]
+ },
+ {
+  "stars": 72,
+  "repo": "harrytea/Detect-AnyShadow",
+  "fork": false,
+  "paths": [
+   "lstn/eval/util.py"
+  ]
+ },
+ {
+  "stars": 71,
+  "repo": "BrickSchema/py-brickschema",
+  "fork": false,
+  "paths": [
+   "brickschema/brickify/util.py"
+  ]
+ },
+ {
+  "stars": 70,
+  "repo": "FoundationAgents/AutoEnv",
+  "fork": false,
+  "paths": [
+   "benchmarks/29_LogisticsPuzzle/calculate_max_rewards.py"
+  ]
+ },
+ {
+  "stars": 69,
+  "repo": "jgaz/pid_reader",
+  "fork": false,
+  "paths": [
+   "src/generator/training_storage.py"
+  ]
+ },
+ {
+  "stars": 69,
+  "repo": "PWZER/swagger-ui-py",
+  "fork": false,
+  "paths": [
+   "swagger_ui/utils.py"
+  ]
+ },
+ {
+  "stars": 69,
+  "repo": "HKU-MMLab/Macro",
+  "fork": false,
+  "paths": [
+   "bagel/inference/run.py"
+  ]
+ },
+ {
+  "stars": 66,
+  "repo": "plos-clan/Plant-OS",
+  "fork": false,
+  "paths": [
+   "build.plos"
+  ]
+ },
+ {
+  "stars": 65,
+  "repo": "Techainer/mlchain-python",
+  "fork": false,
+  "paths": [
+   "mlchain/config.py"
+  ]
+ },
+ {
+  "stars": 63,
+  "repo": "qiuqiangkong/music_source_separation",
+  "fork": false,
+  "paths": [
+   "mss/utils.py"
+  ]
+ },
+ {
+  "stars": 61,
+  "repo": "reseval/reseval",
+  "fork": false,
+  "paths": [
+   "reseval/load.py"
+  ]
+ },
+ {
+  "stars": 61,
+  "repo": "janelia-cellmap/dacapo",
+  "fork": false,
+  "paths": [
+   "dacapo/store/file_config_store.py"
+  ]
+ },
+ {
+  "stars": 61,
+  "repo": "anguyen8/gScoreCAM",
+  "fork": false,
+  "paths": [
+   "tools/io.py"
+  ]
+ },
+ {
+  "stars": 60,
+  "repo": "fomalhautb/3D-RETR",
+  "fork": false,
+  "paths": [
+   "src/utils.py"
+  ]
+ },
+ {
+  "stars": 59,
+  "repo": "apulis/Apulis-AI-Platform",
+  "fork": false,
+  "paths": [
+   "src/ClusterManager/dist_pod_template.py",
+   "src/ClusterManager/pod_template.py"
+  ]
+ },
+ {
+  "stars": 58,
+  "repo": "JHU-LCAP/FlexSED",
+  "fork": false,
+  "paths": [
+   "src/utils/utils.py"
+  ]
+ },
+ {
+  "stars": 57,
+  "repo": "Vilijan/NFTMarketplace",
+  "fork": false,
+  "paths": [
+   "src/blockchain_utils/credentials.py"
+  ]
+ },
+ {
+  "stars": 57,
+  "repo": "5starkarma/face-smoothing",
+  "fork": false,
+  "paths": [
+   "infer.py"
+  ]
+ },
+ {
+  "stars": 56,
+  "repo": "qiuqiangkong/music_llm",
+  "fork": false,
+  "paths": [
+   "music_llm/utils.py"
+  ]
+ },
+ {
+  "stars": 56,
+  "repo": "blackeangel/UKA",
+  "fork": false,
+  "paths": [
+   "local/binary/OppoDecrypt-main/__main__.py"
+  ]
+ },
+ {
+  "stars": 56,
+  "repo": "ahoho/topics",
+  "fork": false,
+  "paths": [
+   "runs/hyper.py"
+  ]
+ },
+ {
+  "stars": 54,
+  "repo": "nikosT/Gisola",
+  "fork": false,
+  "paths": [
+   "src/config.py"
+  ]
+ },
+ {
+  "stars": 53,
+  "repo": "yaxingwang/SEMIT",
+  "fork": false,
+  "paths": [
+   "utils.py"
+  ]
+ },
+ {
+  "stars": 52,
+  "repo": "velocirobbie/make-graphitics",
+  "fork": false,
+  "paths": [
+   "makegraphitics/sim.py"
+  ]
+ },
+ {
+  "stars": 52,
+  "repo": "ibell/pdsim",
+  "fork": false,
+  "paths": [
+   "GUI/default_configs.py"
+  ]
+ }
+]

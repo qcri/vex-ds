@@ -1,0 +1,44 @@
+{
+ "versions": {
+  "pandas": "2.0.3",
+  "pyarrow": "13.0.0"
+ },
+ "app": "hemanthm1234/Convolve app.py (unchanged)",
+ "request": "POST /api/upload (multipart, Flask test client)",
+ "status": 200,
+ "response": {
+  "columns": [
+   "note"
+  ],
+  "filename": "upload.parquet",
+  "message": "File uploaded successfully",
+  "records": 1
+ },
+ "pyarrow_reader_calls": 4,
+ "first_calls": [
+  {
+   "fn": "parquet/core.py:read_table",
+   "source_type": "BufferedReader",
+   "marker_in_source": true
+  },
+  {
+   "fn": "parquet/core.py:__init__",
+   "source_type": null,
+   "marker_in_source": null
+  },
+  {
+   "fn": "parquet/core.py:read",
+   "source_type": null,
+   "marker_in_source": null
+  },
+  {
+   "fn": "parquet/core.py:schema",
+   "source_type": null,
+   "marker_in_source": null
+  }
+ ],
+ "calls_with_marker": [
+  "parquet/core.py:read_table"
+ ],
+ "marker_reached_pyarrow": true
+}

@@ -1,0 +1,47 @@
+    Loading data from: data/catalog/osm/marker/buildings.feather
+[ERROR] Layer A:buildings → TypeError: cannot unpack non-iterable NoneType object
+{
+ "versions": {
+  "pandas": "2.3.1",
+  "pyarrow": "11.0.0"
+ },
+ "app": "urban-toolkit/scout backend/server.py (unchanged; osmnx, cv2, rasterio, matplotlib stood in)",
+ "steps": {
+  "create": 200,
+  "upload": [
+   200,
+   {
+    "datasets": [
+     {
+      "format": "Feather",
+      "group": "osm",
+      "id": "osm/marker/buildings.feather",
+      "modifiedAt": "2026-10-22T12:28:59.664206+00:00",
+      "name": "buildings",
+      "size": "7.9 KB",
+      "sizeBytes": 8130
+     }
+    ],
+    "status": "ok"
+   }
+  ],
+  "add_to_project": 200,
+  "extract": [
+   207,
+   "{'computed': [], 'problems': [{'data_layer_id': 'A', 'error': 'cannot unpack non-iterable NoneType object', 'feature': 'buildings'}], 'status': 'partial'}"
+  ]
+ },
+ "pyarrow_reader_calls": 1,
+ "first_calls": [
+  {
+   "fn": "feather.py:read_table",
+   "source_type": "PosixPath",
+   "marker_in_source": true
+  }
+ ],
+ "calls_with_marker": [
+  "feather.py:read_table"
+ ],
+ "marker_reached_pyarrow": true
+}
+[CLEANUP] Removed data/served

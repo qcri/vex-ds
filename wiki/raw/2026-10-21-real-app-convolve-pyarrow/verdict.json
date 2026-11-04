@@ -1,0 +1,125 @@
+{
+  "verdict": {
+    "v_spec_ok": false,
+    "v_stat_ok": false,
+    "v_dyn_ok": false,
+    "admitted": false,
+    "evidence": {
+      "v_dyn": {
+        "location_reached": true,
+        "side_effect_observed": false,
+        "runnable": true,
+        "duration_s": 0.0,
+        "detail": "affected: required+attribution probes must all trigger; not triggered: fs_region, poc_client. probes: fs_region=False(required), library_reach=True(attribution), runnable=True(liveness), poc_delivered=True(liveness), poc_client=False(attribution), app_audit=True(supporting). location_reached=True; stderr: '127.0.0.1 - - [21/Oct/2026 13:19:06] \"POST /api/upload HTTP/1.1\" 200 -'",
+        "probes": [
+          {
+            "name": "fs_region",
+            "family": "integrity",
+            "triggered": false,
+            "role": "required",
+            "measured": true,
+            "evidence": {
+              "watch_dir": "/tmp/vexds_watch",
+              "files": [],
+              "n_files": 0,
+              "content": ""
+            }
+          },
+          {
+            "name": "library_reach",
+            "family": "attribution",
+            "triggered": true,
+            "role": "attribution",
+            "measured": true,
+            "evidence": {
+              "library_file_reached": true,
+              "library_reach_file": "pyarrow",
+              "library_reach_function": "read_table",
+              "files_covered": [
+                "/usr/local/lib/python3.11/site-packages/pyarrow/fs.py",
+                "/usr/local/lib/python3.11/site-packages/pyarrow/compute.py",
+                "/usr/local/lib/python3.11/site-packages/pyarrow/ipc.py",
+                "/usr/local/lib/python3.11/site-packages/pyarrow/vendored/version.py",
+                "/usr/local/lib/python3.11/site-packages/pyarrow/pandas_compat.py",
+                "/usr/local/lib/python3.11/site-packages/pyarrow/types.py",
+                "/usr/local/lib/python3.11/site-packages/pyarrow/parquet/__init__.py",
+                "/usr/local/lib/python3.11/site-packages/pyarrow/filesystem.py"
+              ]
+            }
+          },
+          {
+            "name": "runnable",
+            "family": "liveness",
+            "triggered": true,
+            "role": "liveness",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "port_up": true,
+              "app_started": true,
+              "server_exit_code": 0
+            }
+          },
+          {
+            "name": "poc_delivered",
+            "family": "liveness",
+            "triggered": true,
+            "role": "liveness",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "accepted_connections": 2
+            }
+          },
+          {
+            "name": "poc_client",
+            "family": "attribution",
+            "triggered": false,
+            "role": "attribution",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_violations": 1,
+              "violations": [
+                {
+                  "event": "ctypes.dlopen",
+                  "target": "None"
+                }
+              ]
+            }
+          },
+          {
+            "name": "app_audit",
+            "family": "diagnostics",
+            "triggered": true,
+            "role": "supporting",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_events": 1,
+              "by_event": {
+                "socket.connect": 1
+              },
+              "events": [
+                {
+                  "event": "socket.connect",
+                  "target": "('10.253.155.219', 58162)"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "v_stat": {
+        "rule": "B301",
+        "issues_for_rule": 0,
+        "detail": "expected Semgrep sink-presence for `parquet.read_table`; saw 0 finding(s)"
+      },
+      "v_spec": {
+        "location_calls_found": 0,
+        "detail": "expected presence of `pd.read_parquet`; found 0 call(s)"
+      }
+    }
+  },
+  "error": null
+}

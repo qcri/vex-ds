@@ -6,6 +6,11 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
+- [2026-10-15-transitive-pilot-torch](sources/2026-10-15-transitive-pilot-torch.md) - third #23 pilot: two affected candidates (code reading, no PoC) through transformers 4.38-4.51 -> torch < 2.6 (live, disclosure pending), LocalAI as IMAE (transformers 4.52 guard)
+- [2026-10-15-transitive-pilot-weasyprint](sources/2026-10-15-transitive-pilot-weasyprint.md) - fourth #23 pilot: fontTools XXE through WeasyPrint; 54.x reachable, 55+ drops the SVG table; SAP sample and Foodstah not_affected; the XXE needs lxml
+- [2026-10-21-real-app-pyarrow-poc-audit](sources/2026-10-21-real-app-pyarrow-poc-audit.md) - a real app (Convolve) through the pipeline with a generated PoC: pyarrow reached, not admitted; a file-format CVE cannot pass the poc_client audit (F07 allow-list asked on #5)
+- [2026-10-15-transitive-pilot-pyyaml](sources/2026-10-15-transitive-pilot-pyyaml.md) - second #23 pilot: no affected case; whispers 1.3.3-1.4.3 pins PyYAML 5.3.1 and only calls safe_load (a VCNIEP M), no P found in its 2020-21 window
+- [2026-10-14-transitive-pilot-ply](sources/2026-10-14-transitive-pilot-ply.md) - first real one-hop transitive case (#23): peddie-hacks-2024 -> abjad -> ply's `pickle.load`, runtime-traced, VCCA; CVE-2025-56005 unreviewed, no fixed version, disputed
 - [2026-09-29-mobilecybench-probes](sources/2026-09-29-mobilecybench-probes.md) - arXiv 2609.23980: executable probes (one property each, trusted state vs seeded baseline, CIAA families); inspiration for the V_dyn probe rework
 - [2026-10-01-safe-alternatives-run](sources/2026-10-01-safe-alternatives-run.md) - safe alternatives from each seed's own fix (RESCUE experiment, then `--safe-alt`): most real fixes have no drop-in function
 
@@ -56,12 +61,15 @@ _none yet_
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version
 - [mutation-rules](suggestions/mutation-rules.md) - how each mutation is applied, what must hold after it, how it is verified, and its edge cases (handled / refused / bug / open), to agree on after the #57 review (draft, 2026-10-22)
+- [real-world-labelling](suggestions/real-world-labelling.md) - how a real app's VEX label is decided: one named test per question (installed, code present, runs, attacker controls the argument, a check stops it), unknown allowed (draft, 2026-10-21)
 - [vdyn-attribution-f4-f5](suggestions/vdyn-attribution-f4-f5.md) - F5: record whether the effect's primitive ran with library code on the stack; F4: blame by whether the PoC's nonce reached the library (draft, awaiting review)
 - [repo-restructure](suggestions/repo-restructure.md) - the target layout proposal (superseded: implemented)
 - [dataset-layout](suggestions/dataset-layout.md) - built datasets named by lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`), code beside its sample.json, no duplicated build files (superseded: decided 2026-09-28)
 - [vdyn-probes](suggestions/vdyn-probes.md) - V_dyn as a per-CWE probe catalogue in `resources/probes.yaml` (**phase 3 implemented and verified 2026-09-30**: parity identical on paper10-direct; full review added, every question answered; phases 4-6 held until a seed needs them)
 - [poc-form](suggestions/poc-form.md) - the PoC becomes an executable `poc.py` client that builds its own payload; `PocSpec.transport` splits into `app.launch` + the script (draft, awaiting review)
 - [synth-targets](suggestions/synth-targets.md) - one seed-driven synthesizer, `app` and `poc` as separate targets, prompt states the effect and never the check (draft, awaiting review)
+- [transitive-discovery](suggestions/transitive-discovery.md) - finding real P -> M -> L apps: L from the harvester, M by deps.dev + code search for the sink, P by code search, SBOM from installed metadata, py-reach (draft, piloted on ply)
+- [transitive-crawl](suggestions/transitive-crawl.md) - a systematic crawl for real transitive cases: advisories, lockfile graphs (app -> M -> L), taint from user input, confirmation; pilot on 20 libraries (draft)
 
 ## Open issues
 - **Harvester c.api accuracy** (3/10 exact on the paper CVEs; with `--judge`, 2/10 exact but mostly the right function or class in another form). Settle what counts as a match (class vs method, alias vs full path) and re-measure; `--judge` still needs offline tests. `--resolve` runs in the Docker sandbox (#28, PR #32). See the paper10-harvest source page.

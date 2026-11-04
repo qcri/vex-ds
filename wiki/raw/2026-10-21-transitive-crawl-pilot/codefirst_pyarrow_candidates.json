@@ -1,0 +1,122 @@
+[
+ {
+  "repo": "Sivolc2/auto_wing_hacks",
+  "pyarrow": "12.0.1",
+  "pinned_in": "poetry.lock (required by pandas, streamlit, fsspec)",
+  "route": "transitive",
+  "evidence": "Streamlit file_uploader -> pd.read_parquet / pd.read_feather (chat_pandas_df.py)",
+  "label": "affected candidate"
+ },
+ {
+  "repo": "arsnfreitas/pipeline-para-analise-de-credito",
+  "pyarrow": "10.0.1",
+  "pinned_in": "Pipfile.lock; Pipfile names pandas, not pyarrow",
+  "route": "transitive",
+  "evidence": "Streamlit file_uploader (csv, ftr) -> pd.read_feather (app_pycaret.py:39-43)",
+  "label": "affected candidate"
+ },
+ {
+  "repo": "kylm-art/Vesta_transaction_fraud_detection",
+  "pyarrow": "12.0.0",
+  "pinned_in": "requirements.txt ==",
+  "route": "direct",
+  "evidence": "Streamlit file_uploader -> pd.read_parquet (dashboard/Predictions.py:70-75); FastAPI UploadFile -> pd.read_parquet (api/api.py:58-63)",
+  "label": "affected candidate"
+ },
+ {
+  "repo": "boostcampaitech4lv23cv1/final-project-level3-cv-06",
+  "pyarrow": "11.0.0",
+  "pinned_in": "Pipfile.lock; Pipfile names pyarrow",
+  "route": "direct",
+  "evidence": "FastAPI UploadFile -> pd.read_feather(BytesIO(...)) (backend/api/api_v1/meta/meta_db.py:63-77, 88-102)",
+  "label": "affected candidate"
+ },
+ {
+  "repo": "hemanthm1234/Convolve",
+  "pyarrow": "13.0.0",
+  "pinned_in": "requirements.txt ==",
+  "route": "direct",
+  "evidence": "Flask /api/upload saves the file, then pd.read_parquet(filepath) (app.py:256-280)",
+  "label": "affected candidate"
+ },
+ {
+  "repo": "DaliaSmirnov/vistool",
+  "pyarrow": "9.0.0",
+  "pinned_in": "requirements.txt ==",
+  "route": "direct",
+  "evidence": "Flask /uploader saves edgesfile, then pd.read_parquet (app.py:57-61)",
+  "label": "affected candidate"
+ },
+ {
+  "repo": "fabianocastello/fca2web",
+  "pyarrow": "12.0.1",
+  "pinned_in": "requirements.txt ==",
+  "route": "direct",
+  "evidence": "Streamlit file_uploader (feather) written to datain, then pd.read_feather (fca2web.py:124, 401)",
+  "label": "affected candidate"
+ },
+ {
+  "repo": "argmaxml/hiring_challenge_2023",
+  "pyarrow": "7.0.0",
+  "pinned_in": "requirements.txt ==",
+  "route": "direct",
+  "evidence": "upload is an image; read_parquet reads the app's own product file",
+  "label": "VCCA candidate"
+ },
+ {
+  "repo": "one-shot-learning/shots",
+  "pyarrow": "7.0.0",
+  "pinned_in": "requirements.txt ==",
+  "route": "direct",
+  "evidence": "same app as argmaxml/hiring_challenge_2023",
+  "label": "VCCA candidate"
+ },
+ {
+  "repo": "titusss/Dataframe-Playground",
+  "pyarrow": "1.0.1",
+  "pinned_in": "backend/requirements.txt ==",
+  "route": "direct",
+  "evidence": "uploads are CSV/Excel/text; read_parquet reads Parquet the app stored itself",
+  "label": "VCCA candidate"
+ },
+ {
+  "repo": "sethkimmel3/regrail",
+  "pyarrow": "10.0.0",
+  "pinned_in": "backend/requirements.txt ==",
+  "route": "direct",
+  "evidence": "writes its own Parquet from the uploaded CSV/Excel, then reads it back",
+  "label": "VCCA candidate"
+ },
+ {
+  "repo": "cordeiromarcelo/UerjML",
+  "pyarrow": "12.0.0",
+  "pinned_in": "Pipfile.lock",
+  "route": "unknown",
+  "evidence": "upload is a CSV; read_parquet reads the app's own history.parquet",
+  "label": "VCCA candidate"
+ },
+ {
+  "repo": "gyan42/spark-streaming-playground",
+  "pyarrow": "0.16.0",
+  "pinned_in": "requirements.txt ==",
+  "route": "direct",
+  "evidence": "the upload routes are commented out; reads its own data",
+  "label": "VCCA candidate"
+ },
+ {
+  "repo": "ml4ai/skema",
+  "pyarrow": "13.0.0",
+  "pinned_in": "pyproject.toml ==",
+  "route": "direct",
+  "evidence": "Parquet comes from a remote service's response (COSMOS)",
+  "label": "unknown"
+ },
+ {
+  "repo": "atomicai/patronus",
+  "pyarrow": "11.0.0",
+  "pinned_in": "requirements.txt ==",
+  "route": "direct",
+  "evidence": "reads with polars (pl.read_parquet), not through pyarrow",
+  "label": "not through pyarrow"
+ }
+]
