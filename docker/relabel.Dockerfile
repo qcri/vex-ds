@@ -70,7 +70,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #                         disjoint from the construction's libcst than stdlib ast.
 ARG PYRE_VERSION=0.9.25
 ARG SEMGREP_VERSION=1.161.0
-RUN --mount=type=cache,id=vexds-pip,target=/root/.cache/pip \
+RUN --mount=type=cache,id=vexds-pip-tooling,target=/root/.cache/pip \
     pip install --upgrade pip \
     && pip install \
         "pyre-check==${PYRE_VERSION}" \
