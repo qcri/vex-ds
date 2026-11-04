@@ -177,9 +177,17 @@ def reach_source(reach, fn, owner, cap):
                     return s
         return None
 
-    places = ([owner] if inspect.isclass(owner) else []) + [inspect.getmodule(fn)] + \
-             [m for n, m in sorted(sys.modules.items()) if n.split(".")[0] == root and m is not None]
-    return look(places) or look(unimported_modules_defining(root, reach))
+    def loaded():
+        return [m for n, m in sorted(sys.modules.items()) if n.split(".")[0] == root and m is not None]
+
+    places = ([owner] if inspect.isclass(owner) else []) + [inspect.getmodule(fn)] + loaded()
+    found = look(places)
+    if found:
+        return found
+    # A candidate that fails to import may have loaded the defining module first (#100
+    # review): look at every library module loaded now, not only the imports that succeeded.
+    new = unimported_modules_defining(root, reach)
+    return look(new + [m for m in loaded() if all(m is not p for p in places + new)])
 
 callee_budget = int(sys.argv[5]) if len(sys.argv) > 5 else 0
 reach_arg = sys.argv[6] if len(sys.argv) > 6 else ""

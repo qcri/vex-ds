@@ -219,6 +219,20 @@ def test_the_source_probe_finds_a_reach_in_a_module_the_library_has_not_imported
     assert "reach_name" not in d and "substitute" in d["callees"]
 
 
+def test_the_source_probe_finds_a_reach_loaded_by_a_module_that_then_failed(fakelib):
+    """#100 review: a shim that defines the name, imports the real module and then fails
+    leaves the real module loaded; the walk skips loaded modules, so look again at all."""
+    impl = fakelib / "demolib" / "impl"
+    impl.mkdir()
+    (impl / "__init__.py").write_text("")
+    (impl / "a_shim.py").write_text(
+        "from demolib.impl.z_real import RefFS\nraise ImportError('extra')\ndef _process_gen(): pass\n")
+    (impl / "z_real.py").write_text(
+        "class RefFS:\n    def _process_gen(self, gens):\n        return gens  # REAL_MARK\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "_process_gen")
+    assert d.get("reach_name") == "_process_gen" and "REAL_MARK" in d["reach_source"]
+
+
 def test_the_source_probe_reads_the_signature_and_the_class(fakelib):
     d = _run(fakelib, RC._SOURCE, "demolib", "Proto.call_tool", "6000", "2500")
     assert d["ok"] and d["is_coroutine"] and d["signature"] == "(self, caller, tool, args, template)"
