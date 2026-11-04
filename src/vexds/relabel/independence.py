@@ -99,7 +99,8 @@ JUSTIFICATION_INDEPENDENCE = {
                 "-- the dynamic leg rides on construction V_dyn only.",
     },
     "component_not_present": {
-        "construction_witness": "dependency closure lacks the component",
+        "construction_witness": "the manifest declares the component; the mutant's image "
+                                "does not install it",
         "stages": ["V_spec"],
         "independence": UNPOPULATED,
         "note": "0 samples in the committed datasets (paper10*, built before CNP had "
