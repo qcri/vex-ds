@@ -71,7 +71,12 @@ prompt more context as framework code. Decision page: wiki/decisions/2026-11-03-
   (d398563, docker_build helper, 6 sites); #65: main merged (7e037a7). Both unit suites pass; slow
   suites running (~/vexds-work/slow-2026-11-04-prs.sh), NOT pushed yet.
 
-## Next steps
+- 11:55 all up for review (Jawed): #100 = reach-lazy-module (+ Copilot fix 7e57203, slow 1604),
+  #101 = realapp-transitive-spec (slow 1605), #102 = poc-context stacked on #100 (slow 1670, retarget
+  to main after #100 merges). #95 pushed with the split pip caches (slow 1609); #65 merged (706305d);
+  #59 updated for Mohannad (4f6f155). Old shared /vexds-pip cache record pruned (logged in
+  ~/vexds-work/prune-old-vexds-pip-2026-11-04.log).
+
 1. DONE: "Incomplete" and the benign run checked (above).
 2. RUNNING (started 2026-11-03 evening, nohup, srv024): ~/vexds-work/slow-2026-11-03.sh runs
    `make test-slow` on VEXDS-reachlazy then VEXDS-pocctx, rmi of `-v0-2-0` images before each.
