@@ -189,6 +189,41 @@ TARGETS: dict[str, dict] = {
             "clone_url=repo_url GitLoader language:python",
         ],
     },
+    # Direct or transitive: user text or HTML reaches reportlab's markup parser, whose color
+    # attribute is evaluated by rl_safe_eval (CVE-2023-33733, a public payload in <font color=...>).
+    # Direct: the app builds a Paragraph from the user's text. Transitive (P -> xhtml2pdf -> L):
+    # the app hands user HTML to pisa.CreatePDF. Text the app escapes first is a VCCA shape.
+    "reportlab-markup": {
+        "library": "reportlab",
+        "advisory": "GHSA-9q9m-c65c-37pq", "cve": "CVE-2023-33733", "affected": "<=3.6.12",
+        "queries": [
+            "Paragraph request.form reportlab language:python",
+            "Paragraph request.json reportlab language:python",
+            "Paragraph st.text_area reportlab language:python",
+            "Paragraph gr.Textbox reportlab language:python",
+            "pisa.CreatePDF request language:python",
+            "pisa.CreatePDF request.form language:python",
+            "pisa.CreatePDF st.text_area language:python",
+            "pisa.CreatePDF UploadFile language:python",
+        ],
+    },
+    # Transitive (P -> pdfplumber / langchain's PDF loaders -> L): an uploaded PDF names its own
+    # CMap file, and pdfminer.six unpickles any *.pickle.gz path it gives (CVE-2025-64512). The
+    # pickle must already be on the server (another upload kept at a known path).
+    "pdfminer-uploads": {
+        "library": "pdfminer.six",
+        "advisory": "GHSA-wf5f-4jwr-ppcp", "cve": "CVE-2025-64512", "affected": "<20251107",
+        "queries": [
+            "pdfplumber.open UploadFile language:python",
+            "pdfplumber.open request.files language:python",
+            "pdfplumber.open st.file_uploader language:python",
+            "pdfminer extract_text UploadFile language:python",
+            "pdfminer extract_text request.files language:python",
+            "PDFMinerLoader UploadFile language:python",
+            "PDFPlumberLoader UploadFile language:python",
+            "PDFPlumberLoader st.file_uploader language:python",
+        ],
+    },
     "fsspec": {
         "advisory": "GHSA-27vj-qcqg-25rc", "cve": "CVE-2026-104851", "affected": ">=0.9.0,<2026.6.0",
         "queries": [
