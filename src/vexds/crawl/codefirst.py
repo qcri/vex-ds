@@ -525,6 +525,67 @@ def in_range(v: str, spec: SpecifierSet) -> bool:
         return False
 
 
+# ---- --history: a vulnerable pin at a past commit -------------------------------------------
+# A maintained app usually upgrades after an advisory, so its pin today is fixed while a past
+# commit of the same app (the call already there) is the case to stage (Cathrine, 2026-11-04).
+
+API = "https://api.github.com"
+
+
+def file_commits(repo: str, path: str, limit: int) -> list[tuple[str, str]] | None:
+    """The newest `limit` commits that touched `path` (sha, committer date), newest first;
+    None when the lookup failed (rate limit, network), [] when no commit touched it."""
+    data = _get_json_cached(f"{API}/repos/{repo}/commits?path={urllib.parse.quote(path)}"
+                            f"&per_page={min(limit, 100)}")
+    if not isinstance(data, list):
+        return None
+    return [(c["sha"], c["commit"]["committer"]["date"]) for c in data][:limit]
+
+
+def raw_at(repo: str, sha: str, path: str) -> str | None:
+    return lockfiles.fetch_text(f"https://raw.githubusercontent.com/{repo}/{sha}/{urllib.parse.quote(path)}")
+
+
+def _versions(name: str, kind: str, text: str) -> list[tuple[str, str]]:
+    pins = locked_pins(name, kind, text) if kind in LOCKS else None
+    if pins and len(pins) > 1:
+        return pins
+    v, how = pinned(name, kind, text)
+    return [(v, how)] if v else []
+
+
+def past_pin(row: dict, name: str, specs: dict[str, SpecifierSet], limit: int) -> dict | None:
+    """The newest past commit at which a dependency file of the repo (at its root or beside a
+    matching file, as `deps_of` reads them) pins `name` inside an advisory's range, walking
+    each file's last `limit` commits newest first. With it: which of the matching files
+    (the call) already existed at that commit. None when no such commit is found;
+    {"lookup_failed": True} when the history could not be read."""
+    repo, best, failed = row["repo"], None, False
+    for d in sorted({""} | {posixpath.dirname(f) for f in row.get("files") or []}):
+        for kind in DEP_FILES:
+            path = posixpath.join(d, kind) if d else kind
+            commits = file_commits(repo, path, limit)
+            if commits is None:
+                failed = True
+                continue
+            for sha, when in commits:
+                text = raw_at(repo, sha, path)
+                hit = [(v, h) for v, h in (_versions(name, kind, text) if text else [])
+                       if any(in_range(v, sp) for sp in specs.values())]
+                if not hit:
+                    continue
+                if best is None or when > best["date"]:
+                    v, how = hit[0]
+                    best = {"file": path, "version": v, "how": how, "commit": sha, "date": when,
+                            "advisories": sorted(a for a, sp in specs.items() if in_range(v, sp)),
+                            "call_files_at_commit": [f for f in row.get("files") or []
+                                                     if raw_at(repo, sha, f) is not None]}
+                break                       # the newest vulnerable commit of this file
+    if best is None and failed:
+        return {"lookup_failed": True}
+    return best
+
+
 def crawl(lib: str, *, per_query: int, rule: dict, today: date, log=print) -> tuple[list[dict], dict]:
     t = TARGETS[lib]
     lib = t.get("library", lib)             # the package whose pins are checked
@@ -585,6 +646,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--on", type=date.fromisoformat, default=None,
                     help="judge the rule as on this date (YYYY-MM-DD); with the same cache, an earlier crawl "
                          "is redone without new GitHub calls (default: today)")
+    ap.add_argument("--history", type=int, default=0, metavar="N",
+                    help="also look for a vulnerable pin at a past commit: walk the last N commits of each "
+                         "dependency file of a maintained repo whose pin today is not vulnerable; writes "
+                         "past_candidates.json (default 0: off). Works with --refilter")
+    ap.add_argument("--history-min-stars", type=int, default=5,
+                    help="--history only for repos with at least this many stars (GitHub API budget; default 5)")
     args = ap.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     rows_file, funnel_file = args.out / "codefirst.jsonl", args.out / "funnel.json"
@@ -608,12 +675,37 @@ def main(argv: list[str] | None = None) -> int:
     funnel["rule"] = {**rule, "on": str(today)}
     funnel["maintained"] = sum(1 for r in rows if r["maintained"])
     funnel["vulnerable_and_maintained"] = len(kept)
+    if args.history:
+        t = TARGETS[args.library]
+        if funnel.get("advisory") not in (None, t["advisory"]):
+            ap.error(f"--library {args.library} is not the crawl's ({funnel.get('advisory')})")
+        name = t.get("library", args.library)
+        specs = {a: SpecifierSet(r) for a, r in ranges(t).items()}
+        todo = [r for r in rows if r["maintained"] and r.get("deps_checked") and not r["vulnerable_pin"]
+                and (r.get("stars") or 0) >= args.history_min_stars]
+        with ThreadPoolExecutor(8) as pool:
+            for r, p in zip(todo, pool.map(lambda r: past_pin(r, name, specs, args.history), todo)):
+                r["past_pin"] = p
+        past = [r for r in todo if r.get("past_pin") and r["past_pin"].get("commit")]
+        funnel["history"] = {"commits_per_file": args.history, "min_stars": args.history_min_stars,
+                             "repos": len(todo), "past_vulnerable_pin": len(past),
+                             "with_the_call_then": sum(1 for r in past if r["past_pin"]["call_files_at_commit"]),
+                             "lookup_failed": sum(1 for r in todo if (r.get("past_pin") or {}).get("lookup_failed"))}
+        past.sort(key=lambda r: -(r.get("stars") or 0))
+        (args.out / "past_candidates.json").write_text(json.dumps(past, indent=1))
+        rows_file.write_text("".join(json.dumps(r) + "\n" for r in rows))
     funnel_file.write_text(json.dumps(funnel, indent=1))
     (args.out / "candidates.json").write_text(json.dumps(kept, indent=1))
     print(json.dumps({k: funnel.get(k) for k in ("repos", "lookup_failed", "deps_checked", "with_a_pin",
                                                  "vulnerable_pin", "maintained", "vulnerable_and_maintained",
-                                                 "rule")}, indent=1))
+                                                 "rule", "history")}, indent=1))
     for r in kept:
         print(f"  {r['repo']} ★{r['stars']}, {r.get('commits_year')} commits/yr, last {(r.get('last_commit') or '')[:10]}: "
               + "; ".join(f"{p['version']} ({p['how']})" for p in r["pins"] if p["version"]))
+    if args.history:
+        print("past commits (a vulnerable pin then, not today):")
+        for r in past:
+            p = r["past_pin"]
+            print(f"  {r['repo']} ★{r['stars']}: {p['version']} at {p['commit'][:10]} ({p['date'][:10]}, {p['how']}); "
+                  f"call then: {', '.join(p['call_files_at_commit']) or 'no'}")
     return 0

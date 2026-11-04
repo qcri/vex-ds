@@ -193,3 +193,63 @@ def test_a_malformed_pyproject_does_not_stop_the_crawl():
     """A table where a requirement string belongs (seen in the torch crawl) is skipped, not a crash."""
     text = '[project]\ndependencies = ["torch==2.4.0", {name = "odd"}]\n[project.optional-dependencies]\nx = [{a = 1}]\n'
     assert pinned("torch", "pyproject.toml", text)[0] == "2.4.0"
+
+
+# ---- --history: a vulnerable pin at a past commit ------------------------------------------
+
+def _history(monkeypatch, commits, files):
+    """commits: path -> [(sha, date)] newest first (None: lookup failed); files: (sha, path) -> text."""
+    from vexds.crawl import codefirst as C
+    monkeypatch.setattr(C, "file_commits", lambda repo, path, limit: commits.get(path, [])[:limit]
+                        if commits.get(path, []) is not None else None)
+    monkeypatch.setattr(C, "raw_at", lambda repo, sha, path: files.get((sha, path)))
+    return C
+
+
+def test_the_newest_vulnerable_past_commit_is_found_with_the_call(monkeypatch):
+    from packaging.specifiers import SpecifierSet
+    C = _history(monkeypatch,
+                 {"requirements.txt": [("c3", "2024-01-01T00:00:00Z"), ("c2", "2023-03-01T00:00:00Z"),
+                                       ("c1", "2022-01-01T00:00:00Z")]},
+                 {("c3", "requirements.txt"): "reportlab==3.6.13\n",
+                  ("c2", "requirements.txt"): "reportlab==3.6.12\n",
+                  ("c1", "requirements.txt"): "reportlab==3.5.0\n",
+                  ("c2", "app.py"): "Paragraph(request.form['x'])"})
+    row = {"repo": "o/r", "files": ["app.py", "lib/pdf.py"]}
+    p = C.past_pin(row, "reportlab", {"GHSA-9q9m-c65c-37pq": SpecifierSet("<=3.6.12")}, 10)
+    assert (p["commit"], p["version"], p["file"]) == ("c2", "3.6.12", "requirements.txt")
+    assert p["call_files_at_commit"] == ["app.py"]          # lib/pdf.py did not exist then
+    assert p["advisories"] == ["GHSA-9q9m-c65c-37pq"]
+
+
+def test_no_vulnerable_pin_in_the_walked_commits_is_none(monkeypatch):
+    from packaging.specifiers import SpecifierSet
+    C = _history(monkeypatch, {"requirements.txt": [("c2", "2024-01-01T00:00:00Z"), ("c1", "2023-03-01T00:00:00Z")]},
+                 {("c2", "requirements.txt"): "reportlab==4.0\n", ("c1", "requirements.txt"): "reportlab==3.6.12\n"})
+    spec = {"A": SpecifierSet("<=3.6.12")}
+    assert C.past_pin({"repo": "o/r", "files": ["app.py"]}, "reportlab", spec, 1) is None   # only c2 walked
+    assert C.past_pin({"repo": "o/r", "files": ["app.py"]}, "reportlab", spec, 2)["commit"] == "c1"
+
+
+def test_a_failed_history_lookup_is_recorded(monkeypatch):
+    from packaging.specifiers import SpecifierSet
+    C = _history(monkeypatch, {k: None for k in ("requirements.txt", "pyproject.toml", "poetry.lock", "uv.lock",
+                                                  "pdm.lock", "Pipfile.lock", "requirements.lock")}, {})
+    assert C.past_pin({"repo": "o/r", "files": ["app.py"]}, "reportlab",
+                      {"A": SpecifierSet("<=3.6.12")}, 5) == {"lookup_failed": True}
+
+
+def test_history_runs_on_an_earlier_crawl_and_writes_past_candidates(monkeypatch, tmp_path):
+    C = _history(monkeypatch, {"requirements.txt": [("c1", "2023-03-01T00:00:00Z")]},
+                 {("c1", "requirements.txt"): "reportlab==3.6.12\n", ("c1", "app.py"): "x"})
+    row = {"repo": "o/r", "stars": 20, "files": ["app.py"], "pins": [{"file": "requirements.txt", "version": "4.0",
+           "how": "x"}], "vulnerable_pin": False, "deps_checked": True, "archived": False, "fork": False,
+           "commits_year": 50, "bot_commits_year": 0, "last_commit": "2026-10-01T00:00:00Z"}
+    (tmp_path / "codefirst.jsonl").write_text(json.dumps(row) + "\n")
+    (tmp_path / "funnel.json").write_text(json.dumps({"advisory": C.TARGETS["reportlab-markup"]["advisory"],
+                                                      "deps_checked": {"rule": C.RULE}}))
+    assert C.main(["--library", "reportlab-markup", "--out", str(tmp_path), "--refilter", "--history", "5",
+                   "--on", "2026-11-04"]) == 0
+    past = json.loads((tmp_path / "past_candidates.json").read_text())
+    assert [r["repo"] for r in past] == ["o/r"] and past[0]["past_pin"]["commit"] == "c1"
+    assert json.loads((tmp_path / "funnel.json").read_text())["history"]["with_the_call_then"] == 1
