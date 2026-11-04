@@ -45,6 +45,24 @@ prompt more context as framework code. Decision page: wiki/decisions/2026-11-03-
 - Rounds 1-11 (no context) all rejected; hand-written PoC and partial build-8 set aside in
   realapps/titiler-eopf-208a4ce/not-counted-handwritten/ (not counted).
 
+## Removed (images only, all rebuilt by vexds from their locks; no files deleted)
+- 2026-11-03 17:05, before reach-lazy slow suite: vexds-cve app_app_7d8c8531 fsspec 2025.7.0 + 2026.6.0
+  (the eopf round 12b images), vexds-harness base-py3.11. Recorded in slow-VEXDS-reachlazy-2026-11-03.log.
+- Before pocctx (11-03) and rtspec (11-04) suites: the suite's pyyaml test images + harness; in their logs.
+- 2026-11-04 ~10:26, before multidim round 1: 6 image IDs, output NOT logged at the time; from
+  `docker events`: 495c7688, 85e19f4f, 4d82068f, bc75a127 (= the pyyaml test images listed at 10:22),
+  8c8c2874, 34dd00e9 (presumed pyyaml_5_3_1 test image + harness from the rtspec suite).
+- Moved, not deleted: realapps/titiler-multidim/pipeline-ctx/app/poc.py -> pipeline-ctx/poc-from-round4-not-counted.py
+  (a copy; originals in pipeline/app and /local/cshalby-vexds/... untouched).
+- From now on: list what will be removed into a log before every rmi/prune/move.
+
+## 2026-11-04
+- Slow suites, fresh images: reach-lazy 1584 passed, poc-context 1608, realapp-transitive-spec 1586 (all exit 0).
+- PR drafts written (session scratchpad), not shown/pushed yet.
+- titiler-multidim round 1 with the PoC context started ~10:26: realapps/titiler-multidim/pipeline-ctx/
+  (seed = old seed + advisory_text; old round-4 poc.py set aside). Result in its run.out.
+- open-webui / LocalAI / text-generation-webui: NOT staged (the staging attempt was stopped).
+
 ## Next steps
 1. DONE: "Incomplete" and the benign run checked (above).
 2. RUNNING (started 2026-11-03 evening, nohup, srv024): ~/vexds-work/slow-2026-11-03.sh runs
