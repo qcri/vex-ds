@@ -992,3 +992,46 @@ def v_spec_files(files: dict[str, str], spec: VSpecSpec, **kwargs) -> VSpecResul
               + (f"; not parsed: {', '.join(unparsed)}" if unparsed else ""))
     return VSpecResult(ok=ok, location_calls_found=n, detail=detail)
 
+
+def v_spec_through_wrapper(app_source: str, wrapper: tuple[str, str] | None, fq_call: str,
+                           reach_via: tuple[str, ...] | list[str]) -> VSpecResult:
+    """`v_spec` of a synthesized transitive app's affected parent (P -> M -> L, with M
+    in the workdir). Three facts, all needed:
+
+      1. app.py calls a `reach_via` wrapper (P -> M);
+      2. app.py does not call `fq_call` (L's entry point) itself: an app.py that
+         does is direct, or half direct, not transitive;
+      3. M's file (`wrapper`, from `resolve_wrapper_file`) calls `fq_call` (M -> L).
+
+    `fq_call` is the seed's `location.fq_call`, not the V_spec target: a seed may
+    name a call deeper in L there (utcp-cli: M calls `CliCommunicationProtocol.
+    call_tool`, the target is `asyncio.create_subprocess_exec`, inside utcp_cli).
+    `location_calls_found` counts the `fq_call` calls in M."""
+    target = fq_call
+
+    def calls(source: str, sym: str, via) -> int | None:
+        try:
+            return len(_all_location_calls(cst.parse_module(source), sym, via))
+        except cst.ParserSyntaxError:
+            return None
+
+    wrapper_calls = calls(app_source, reach_via[0], reach_via[1:]) if reach_via else 0
+    direct_calls = calls(app_source, target, ())
+    if wrapper_calls is None or direct_calls is None:
+        return VSpecResult(ok=False, location_calls_found=0, detail="app.py does not parse")
+    in_m = calls(wrapper[1], target, ()) if wrapper is not None else None
+    problems = []
+    if not wrapper_calls:
+        problems.append(f"app.py calls no wrapper ({', '.join(reach_via)})")
+    if direct_calls:
+        problems.append(f"app.py calls `{target}` itself ({direct_calls} call(s)), not only through M")
+    if wrapper is None:
+        problems.append("the wrapper's file M is not in the workdir")
+    elif in_m is None:
+        problems.append(f"{wrapper[0]} (M) does not parse")
+    elif not in_m:
+        problems.append(f"{wrapper[0]} (M) does not call `{target}`")
+    ok = not problems
+    detail = (f"app.py calls the wrapper {wrapper_calls} time(s); {wrapper[0]} (M) calls `{target}` "
+              f"{in_m} time(s)" if ok else "; ".join(problems))
+    return VSpecResult(ok=ok, location_calls_found=in_m or 0, detail=detail)

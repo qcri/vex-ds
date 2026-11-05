@@ -113,48 +113,120 @@ def test_a_library_side_mutant_of_a_staged_app_is_not_refused_by_that_check(tmp_
     assert "rewrote app.py only" not in v.v_spec.detail
 
 
-# A real app reached transitively (P -> M -> L): app.py only starts the app, and the
-# call to M is in the app's own package (titiler-eopf: titiler/eopf/main.py calls
-# titiler.xarray's TilerFactory).
-FACTORY_MAIN = "from mlib.factory import TilerFactory\n\nmd = TilerFactory()\n"
+# A transitive seed (P -> M -> L) in the real seed shape (#101 review): the V_spec
+# target is L's call (`yaml.load`), `reach_via` is M's wrapper, and M is a local
+# package in the workdir. Who wrote the app decides the check (`is_provided_app`).
+PARSE_APP = ("from flask import Flask, request\nfrom config_ingest import parse_config\n\n"
+             "app = Flask(__name__)\n\n@app.route('/ingest', methods=['POST'])\ndef ingest():\n"
+             "    return str(parse_config(request.get_data(as_text=True)))\n")
+NO_WRAPPER_APP = ("from flask import Flask, request\n\napp = Flask(__name__)\n\n"
+                  "@app.route('/ingest', methods=['POST'])\ndef ingest():\n    return request.get_data()\n")
+DIRECT_APP = ("import yaml\nfrom flask import Flask, request\n\napp = Flask(__name__)\n\n"
+              "@app.route('/ingest', methods=['POST'])\ndef ingest():\n"
+              "    return str(yaml.load(request.get_data(as_text=True), Loader=yaml.Loader))\n")
+M_INIT = "import yaml\n\ndef parse_config(text):\n    return yaml.load(text, Loader=yaml.Loader)\n"
 
 
-def _transitive_seed():
-    d = _staged_seed().model_dump(mode="json")
-    d["cve"]["location"].update(reach_via=["TilerFactory"], transitive=True)
-    d["verification"]["v_spec"] = {"affected_must_contain_call_to": "mlib.factory.TilerFactory"}
+def _transitive_seed(consumer=None):
+    d = load_seed(REPO / "datasets/paper10/spec/seeds/pyyaml_cve_2020_14343_transitive.yaml").model_dump(mode="json")
+    assert d["verification"]["v_spec"]["affected_must_contain_call_to"] == "yaml.load"
+    assert d["cve"]["location"]["reach_via"] == ["config_ingest.parse_config"]
+    d["app"].update(source="app/", lockfile="app/requirements.lock", consumer=consumer)
+    d["verification"]["v_stat"]["engine"] = "semgrep"     # no CodeQL closure scan in a unit test
     return Seed.model_validate(d)
 
 
-def _verify_transitive(tmp_path, monkeypatch, app_py, *, expect_affected=True):
+def _verify_transitive(tmp_path, monkeypatch, files, *, consumer=None, expect_affected=True):
+    from vexds.spec.models import VexJustification
     from vexds.verify import gate
-    wd = _workdir(tmp_path)
-    (wd / "app.py").write_text(app_py)
-    (wd / "pkg/main.py").write_text(FACTORY_MAIN)
+    for rel, text in {"config_ingest/__init__.py": M_INIT, "poc.py": "x = 1\n",
+                      "run_harness.py": "x = 1\n", **files}.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
     monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: gate.VStatResult(
         ok=True, rule="r", issues_for_rule=1, raw={"path": str(path)}, detail=""))
     monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
-    return gate.verify(SimpleNamespace(workdir=wd, backend="host"), _transitive_seed(), app_py,
-                       expect_affected=expect_affected)
+    monkeypatch.setattr("vexds.store.progstore.build_manifest", lambda *a, **k: "pyyaml==5.3.1\n")
+    return gate.verify(SimpleNamespace(workdir=tmp_path, backend="host"), _transitive_seed(consumer),
+                       files["app.py"], expect_affected=expect_affected,
+                       justification=None if expect_affected else VexJustification.vulnerable_code_not_present)
 
 
-def test_a_transitive_staged_app_whose_app_py_only_starts_it_is_checked_over_its_files(tmp_path, monkeypatch):
-    v = _verify_transitive(tmp_path, monkeypatch, LAUNCHER)
-    assert v.v_spec.ok and "pkg/main.py (1)" in v.v_spec.detail
+def test_b_passes_when_app_py_calls_the_wrapper(tmp_path, monkeypatch):
+    v = _verify_transitive(tmp_path, monkeypatch, {"app.py": PARSE_APP})
+    assert v.v_spec.ok, v.v_spec.detail
+    assert v.v_spec.location_calls_found == 1 and "config_ingest/__init__.py (M)" in v.v_spec.detail
+
+
+def test_b_fails_when_app_py_never_calls_the_wrapper(tmp_path, monkeypatch):
+    """Jawed's example: M's own call to L must not stand in for the app -> M link."""
+    v = _verify_transitive(tmp_path, monkeypatch, {"app.py": NO_WRAPPER_APP})
+    assert not v.v_spec.ok and "app.py calls no wrapper" in v.v_spec.detail
+
+
+def test_b_fails_when_app_py_calls_the_library_itself(tmp_path, monkeypatch):
+    v = _verify_transitive(tmp_path, monkeypatch, {"app.py": DIRECT_APP})
+    assert not v.v_spec.ok and "app.py calls `yaml.load` itself" in v.v_spec.detail
+    both = PARSE_APP.replace("import parse_config", "import parse_config\nfrom yaml import load as l") \
+        + "\ndef other(b):\n    return l(b)\n"
+    v = _verify_transitive(tmp_path, monkeypatch, {"app.py": both})
+    assert not v.v_spec.ok and "itself (1 call(s))" in v.v_spec.detail          # half direct
+
+
+def test_b_fails_when_m_does_not_call_the_library(tmp_path, monkeypatch):
+    v = _verify_transitive(tmp_path, monkeypatch, {
+        "app.py": PARSE_APP,
+        "config_ingest/__init__.py": "import json\n\ndef parse_config(text):\n    return json.loads(text)\n"})
+    assert not v.v_spec.ok and "(M) does not call `yaml.load`" in v.v_spec.detail
+
+
+def test_b_follows_an_aliased_wrapper_import(tmp_path, monkeypatch):
+    app = PARSE_APP.replace("import parse_config", "import parse_config as pc").replace("parse_config(request", "pc(request")
+    assert _verify_transitive(tmp_path, monkeypatch, {"app.py": app}).v_spec.ok
+
+
+def test_d_passes_when_another_file_calls_the_wrapper_and_app_py_only_starts_the_server(tmp_path, monkeypatch):
+    """A real app (titiler-eopf's shape): app.py starts the server, main.py calls M."""
+    launcher = "import uvicorn\nfrom svc.main import app\n\nuvicorn.run(app)\n"
+    main = ("from fastapi import FastAPI, Request\nfrom config_ingest import parse_config\n\n"
+            "app = FastAPI()\n\n@app.post('/ingest')\nasync def ingest(r: Request):\n"
+            "    return str(parse_config((await r.body()).decode()))\n")
+    files = {"app.py": launcher, "svc/__init__.py": "", "svc/main.py": main,
+             "config_ingest/__init__.py": "def parse_config(text):\n    return text\n"}   # M is not checked
+    v = _verify_transitive(tmp_path, monkeypatch, files, consumer="provided")
+    assert v.v_spec.ok and "svc/main.py (1)" in v.v_spec.detail, v.v_spec.detail
     assert v.v_stat.raw["path"].endswith("app.py")          # V_stat is unchanged
+    # The same files as a synthesized app (B) fail: app.py calls no wrapper.
+    assert not _verify_transitive(tmp_path, monkeypatch, files).v_spec.ok
 
 
-def test_a_transitive_app_py_that_makes_the_call_keeps_the_app_py_check(tmp_path, monkeypatch):
-    v = _verify_transitive(tmp_path, monkeypatch, FACTORY_MAIN)
-    assert v.v_spec.ok and "app file(s)" not in v.v_spec.detail
+def test_d_does_not_count_the_librarys_own_call(tmp_path, monkeypatch):
+    """D checks the app -> M link only: a call to L in the app's files is not a call to M."""
+    v = _verify_transitive(tmp_path, monkeypatch, {"app.py": DIRECT_APP}, consumer="provided")
+    assert not v.v_spec.ok and "0 call(s) of `config_ingest.parse_config`" in v.v_spec.detail
 
 
-def test_a_transitive_mutant_does_not_fall_back_to_the_apps_files(tmp_path, monkeypatch):
-    from vexds.verify import spec as vspec
-    called = []
-    monkeypatch.setattr(vspec, "v_spec_files", lambda *a, **k: called.append(1))
+def test_a_transitive_mutant_keeps_the_check_on_m(tmp_path, monkeypatch):
+    """Mutants are unchanged: B's mutant is checked on M's mutated file, not by the cases."""
+    from vexds.spec.models import VexJustification
     from vexds.verify import gate
+    called = []
     monkeypatch.setattr(gate, "v_spec_files", lambda *a, **k: called.append(1))
-    _verify_transitive(tmp_path, monkeypatch, LAUNCHER, expect_affected=False)
-    assert called == []
+    monkeypatch.setattr(gate, "v_spec_through_wrapper", lambda *a, **k: called.append(1))
+    mutated_m = "import yaml\n\ndef parse_config(text):\n    return yaml.safe_load(text)\n"
+    v = _verify_transitive(tmp_path, monkeypatch, {"app.py": PARSE_APP, "config_ingest/__init__.py": mutated_m},
+                           expect_affected=False)
+    assert called == [] and v.v_spec.ok and "absence of `yaml.load`" in v.v_spec.detail
+
+
+def test_who_wrote_the_app_follows_the_seed_unless_it_says():
+    from vexds.spec.models import is_provided_app
+    assert not is_provided_app(_transitive_seed())               # committed transitive seeds: synthesized
+    assert is_provided_app(_transitive_seed("provided"))
+    assert is_provided_app(_staged_seed())                       # a direct `app:` seed: a real app
+    direct = _staged_seed().model_dump(mode="json")
+    direct["app"]["consumer"] = "synthesized"
+    assert not is_provided_app(Seed.model_validate(direct))
+    assert not is_provided_app(_staged_seed().model_copy(update={"app": None}))
