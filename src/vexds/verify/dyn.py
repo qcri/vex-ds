@@ -626,8 +626,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 _seed_dirs = []
         _via_n = [0]
 
-        def _via_lib():
-            f = sys._getframe(2)
+        def _in_seed_lib(f):
             while f is not None:
                 fn = f.f_code.co_filename
                 if fn and any(os.path.realpath(fn).startswith(d) for d in _seed_dirs):
@@ -635,13 +634,34 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 f = f.f_back
             return False
 
+        def _via_lib():
+            try:
+                f = sys._getframe(2)
+            except ValueError:
+                f = None
+            if f is not None:
+                return _in_seed_lib(f)
+            # No Python frame at all: a native thread calling back into Python. pyarrow
+            # unpickles an extension type in one of Arrow's C++ pool threads (openml.org,
+            # evidently, 2026-11-05: the exploit's events were counted but never written).
+            # It is the library's doing when another thread is inside the library's
+            # Python code right now (the request thread, in read_table).
+            import threading as _th
+            me = _th.get_ident()
+            return any(_in_seed_lib(fr) for tid, fr in sys._current_frames().items() if tid != me)
+
         def _audit_hook(event, args):
             if event not in _AUDITED or _audit_busy[0]:
                 return
             _audit_busy[0] = True
             try:
                 _audit_n[0] += 1
-                via = bool(_seed_dirs) and event != "socket.connect" and _via_lib()
+                try:
+                    via = bool(_seed_dirs) and event != "socket.connect" and _via_lib()
+                except Exception:
+                    # An attribution failure must not drop the event: it is written, not
+                    # marked (a dropped event once hid an exploit's unpickle).
+                    via = False
                 if via:
                     _via_n[0] += 1
                 # Events from inside the library get their own cap, so a chatty app
@@ -947,7 +967,12 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
             NATIVE_DIRS = []
 
     def _from_native_lib():
-        f = sys._getframe(2)
+        # A load from a native thread has no Python frame: it is not the library's own
+        # Python code, so it stays a violation (and the hook must not raise).
+        try:
+            f = sys._getframe(2)
+        except ValueError:
+            return False
         while f is not None:
             fn = f.f_code.co_filename
             if fn and any(os.path.realpath(fn).startswith(d) for d in NATIVE_DIRS):

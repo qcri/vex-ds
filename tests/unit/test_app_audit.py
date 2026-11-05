@@ -264,3 +264,47 @@ def test_an_event_raised_from_inside_the_seed_library_is_marked(tmp_path):
 def test_without_the_seed_library_nothing_is_marked(tmp_path):
     recs = _via_records(tmp_path, "")
     assert recs and not any(r.get("via_lib") for r in recs)
+
+
+def _frameless_records(tmp_path: Path, in_lib: bool) -> tuple[list[dict], dict]:
+    """An event raised from a thread with no Python frame, as Arrow's C++ pool raises
+    pyarrow's unpickle (openml.org, evidently, 2026-11-05). `_thread.start_new_thread`
+    on a builtin runs it with no Python frame. `in_lib`: the starting thread waits
+    inside the seed library's code (as the request waits in read_table) or outside it."""
+    site = tmp_path / "site"
+    pkg = site / "seedlib"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text(
+        "import _thread, sys, time\n"
+        "def fire():\n"
+        "    _thread.start_new_thread(sys.audit, ('pickle.find_class', 'posix', 'system'))\n"
+        "def read():\n    fire(); time.sleep(0.5)\n")
+    info = site / "seedlib-1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: seedlib\nVersion: 1.0\n")
+    (info / "RECORD").write_text("seedlib/__init__.py,,\nseedlib-1.0.dist-info/METADATA,,\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    body = "    seedlib.read()\n" if in_lib else "    seedlib.fire(); time.sleep(0.5)\n"
+    (work / "app.py").write_text("import time, seedlib\ndef main():\n" + body + "main()\n")
+    (work / "_vexds_runner.py").write_text(dyn._COVERAGE_RUNNER)
+    env = dict(os.environ, VEXDS_APP_PATH=str(work / "app.py"), VEXDS_TRACE_PATH=str(work / "trace.json"),
+               VEXDS_LOCATION_FILE_SUB="app.py", VEXDS_LOCATION_FUNC="main",
+               VEXDS_APP_AUDIT_PATH=str(work / APP_AUDIT_FILE), VEXDS_APP_SEED_DIST="seedlib",
+               PYTHONPATH=str(site))
+    subprocess.run([sys.executable, str(work / "_vexds_runner.py")], cwd=work, env=env,
+                   capture_output=True, timeout=60)
+    lines = [json.loads(l) for l in (work / APP_AUDIT_FILE).read_text().splitlines() if l.strip()]
+    return [r for r in lines if "event" in r], next((r for r in lines if "finished" in r), {})
+
+
+def test_an_event_from_a_frameless_thread_is_written_and_marked_when_the_library_runs(tmp_path):
+    recs, _ = _frameless_records(tmp_path, in_lib=True)
+    hits = [r for r in recs if r["event"] == "pickle.find_class"]
+    assert hits and all(r.get("via_lib") for r in hits)
+
+
+def test_a_frameless_event_outside_the_library_is_written_but_not_marked(tmp_path):
+    recs, _ = _frameless_records(tmp_path, in_lib=False)
+    hits = [r for r in recs if r["event"] == "pickle.find_class"]
+    assert hits and not any(r.get("via_lib") for r in hits)
