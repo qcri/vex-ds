@@ -248,15 +248,18 @@ def wait_for_port(host: str, port: int, *, timeout_s: float = 5.0,
     will never bind, so a long budget costs nothing when the start fails."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        if alive is not None and not alive():
-            return False
+        # Connect first, then ask `alive`: an app that forks its server and exits 0 has
+        # a bound port and no live parent (#104 review).
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.settimeout(0.2)
             try:
                 sock.connect((host, port))
                 return True
             except OSError:
-                time.sleep(0.1)
+                pass
+        if alive is not None and not alive():
+            return False
+        time.sleep(0.1)
     return False
 
 

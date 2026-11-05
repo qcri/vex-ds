@@ -397,8 +397,8 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str],
     if left_out:
         # A staged app too big to show whole: the files on the route's call path
         # (build/context.py app_files_on_path), the others by name.
-        sources += ("\n\nThe app's other files, not shown (not on the path from the route "
-                    "to the sink): " + ", ".join(left_out))
+        sources += ("\n\nThe app's other files, not shown (off the route's call path, or "
+                    "did not fit): " + ", ".join(left_out))
     # Both roles BUILD the payload -- that rule is shared (the POC-tagged "Build
     # the payload yourself"). The role only switches DELIVERY: a client reaches
     # the app itself, a builder prints bytes the harness places. Keep delivery

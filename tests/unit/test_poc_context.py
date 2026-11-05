@@ -173,7 +173,7 @@ def test_the_poc_prompt_shows_the_path_files_and_names_the_others():
     ctx = C.PocContext(app_files={"app.py": "APP_PY_MARK", "on_path.py": "ON_PATH_MARK"})
     user = P.build_messages(seed, P.TARGET_POC, app_files=files, context=ctx)[1]["content"]
     assert "ON_PATH_MARK" in user and "OTHER_MARK" not in user
-    assert "The app's other files, not shown (not on the path from the route to the sink): other.py" in user
+    assert "The app's other files, not shown (off the route's call path, or did not fit): other.py" in user
 
 
 # ---- the prompt ----------------------------------------------------------------------
@@ -375,4 +375,47 @@ def test_a_route_file_too_big_to_show_whole_is_excerpted():
     assert key in shown and "ROUTE_MARK" in shown[key] and "# pad" not in shown[key]
     user = P.build_messages(load_seed(SEED), P.TARGET_POC, app_files=files,
                             context=C.PocContext(app_files=shown))[1]["content"]
-    assert "not shown (not on the path from the route to the sink): pkg/views.py" not in user
+    assert "did not fit): pkg/views.py" not in user
+
+
+# ---- #104 review: the path picker ------------------------------------------------------
+
+def test_a_wrapper_file_reached_only_through_reach_via_is_kept_before_the_walks_files():
+    # The route reaches `get` helpers through x.get(...); the wrapper calling the sink is
+    # reached by no call the walk follows, only by reach_via. With the cap it used to drop.
+    files = {"app.py": "x = 1\n",
+             "api/route.py": '@app.post("/api/run")\ndef handle(req):\n    return cfg.get(req)\n',
+             "a/getters.py": "def get(x):\n    return 1\n" + "# pad\n" * 30,
+             "b/getters.py": "def get(x):\n    return 2\n" + "# pad\n" * 30,
+             "big/other.py": "# pad\n" * 3000,
+             "mod/wrap.py": "def load_model(p):\n    return torch.load(p)  # WRAP_MARK\n"}
+    shown = C.app_files_on_path(_route_seed(path="/api/run", reach_via=("load_model",)), files, cap=500)
+    assert "mod/wrap.py" in shown and "a/getters.py" not in shown and "b/getters.py" not in shown
+
+
+def test_a_wrapper_file_too_big_to_show_whole_becomes_an_excerpt():
+    files = {"app.py": "x = 1\n",
+             "api/route.py": '@app.post("/api/run")\ndef handle(req):\n    return 1\n',
+             "mod/big.py": "def load_model(p):\n    return torch.load(p)  # WRAP_MARK\n" + "# pad\n" * 3000}
+    shown = C.app_files_on_path(_route_seed(path="/api/run", reach_via=("load_model",)), files, cap=2000)
+    key = "mod/big.py (excerpt: its functions on the route)"
+    assert key in shown and "WRAP_MARK" in shown[key] and "# pad" not in shown[key]
+
+
+def test_two_methods_of_one_name_in_a_file_are_both_followed_and_shown():
+    files = {"app.py": "x = 1\n",
+             "views.py": ('class UploadView:\n    @app.post("/upload")\n    def post(self):\n        return helper()  # UPLOAD_MARK\n'
+                          'class OtherView:\n    def post(self):\n        return other()\n'
+                          "def helper():\n    return 1\n" + "# pad\n" * 3000),
+             "h.py": "def other():\n    return 2\n"}
+    seed = _route_seed(path="/upload", reach_via=())
+    assert ("views.py", "helper") in C.path_functions(seed, files)
+    shown = C.app_files_on_path(seed, files, cap=2000)
+    assert "UPLOAD_MARK" in shown["views.py (excerpt: its functions on the route)"]
+
+
+def test_the_route_matches_a_whole_path_only():
+    assert C._route_in("/upload", '@app.post("/upload")')
+    assert C._route_in("/upload", "'/upload?x=1'")
+    assert not C._route_in("/upload", '@app.post("/upload_file")')
+    assert not C._route_in("/upload", '@app.post("/upload/<id>")')

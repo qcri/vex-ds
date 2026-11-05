@@ -538,3 +538,47 @@ def test_an_error_in_a_thread_is_an_error(fakelib):
     assert a["sink_reached"] and "ValueError: rejected later" in a["error"]
     assert "raised an error" in RC._one(a, '{"key": 1}')
 
+
+
+def test_a_nested_reach_shows_past_3000_characters(fakelib):
+    # #104 review: the length check passed with the old cut (header added after it); a
+    # marker near character 4000 is there only with the 5000 nested budget.
+    (fakelib / "demolib" / "serial.py").write_text(
+        "def _legacy_load(f):\n    def legacy_load(f):\n" + "        pass\n" * 300
+        + "        return 1  # DEEP_MARK\n" + "        pass\n" * 400 + "    return legacy_load(f)\n")
+    (fakelib / "demolib" / "__init__.py").write_text(
+        (fakelib / "demolib" / "__init__.py").read_text() + "\nfrom demolib import serial\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "legacy_load")
+    assert "DEEP_MARK" in d["reach_source"]
+
+
+def test_a_reach_found_by_lookup_keeps_the_3000_cut(fakelib):
+    # #104 review: only the nested fallback gets 5000; ordinary seeds' prompts are as before.
+    (fakelib / "demolib" / "serial.py").write_text(
+        "def legacy_load(f):\n" + "    pass\n" * 400 + "    return 1  # LATE_MARK\n" + "    pass\n" * 400)
+    (fakelib / "demolib" / "__init__.py").write_text(
+        (fakelib / "demolib" / "__init__.py").read_text() + "\nfrom demolib import serial\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "legacy_load")
+    assert d["reach_name"] == "legacy_load" and "LATE_MARK" not in d["reach_source"]
+
+
+def test_a_nested_name_defined_twice_outside_the_sinks_module_gives_none(fakelib):
+    # #104 review: torch's persistent_load sits in both _load and _legacy_load; first-match
+    # picked one silently.
+    (fakelib / "demolib" / "serial.py").write_text(
+        "def _load(f):\n    def persistent_load(s):\n        return 1  # A_MARK\n    return 0\n"
+        "def _legacy_load(f):\n    def persistent_load(s):\n        return 2  # B_MARK\n    return 0\n")
+    (fakelib / "demolib" / "__init__.py").write_text(
+        (fakelib / "demolib" / "__init__.py").read_text() + "\nfrom demolib import serial\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "persistent_load")
+    assert "reach_name" not in d
+
+
+def test_a_nested_def_is_labelled_with_its_direct_parent(fakelib):
+    (fakelib / "demolib" / "serial.py").write_text(
+        "def outer(f):\n    def middle(g):\n        def legacy_load(h):\n            return h  # MID_MARK\n"
+        "        return legacy_load\n    return middle\n")
+    (fakelib / "demolib" / "__init__.py").write_text(
+        (fakelib / "demolib" / "__init__.py").read_text() + "\nfrom demolib import serial\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "legacy_load")
+    assert d["reach_source"].startswith("# defined inside demolib.serial.middle\n")

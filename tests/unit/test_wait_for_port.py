@@ -95,3 +95,29 @@ def test_v_dyn_waits_for_the_port_as_long_as_the_seed_says(tmp_path, monkeypatch
     with pytest.raises(_Stop):
         dyn.v_dyn(sb, seed, expect_reached=True)
     assert seen == [42.0]
+
+
+def test_a_bound_port_counts_even_when_the_parent_has_exited():
+    # #104 review: an app that forks its server and exits 0 was read as "not started".
+    with socket.socket() as srv:
+        srv.bind((HOST, 0)); srv.listen()
+        assert wait_for_port(HOST, srv.getsockname()[1], timeout_s=2.0, alive=lambda: False) is True
+
+
+def test_a_chatty_app_binds_while_its_output_is_drained(tmp_path):
+    # #104 review: nothing read the app's pipes until teardown, so an app printing more
+    # than a pipe holds before binding blocked and never bound.
+    port = _free_port()
+    script = tmp_path / "chatty.py"
+    script.write_text(
+        "import socket, sys, time\n"
+        "sys.stderr.write('w' * 300_000); sys.stderr.flush()\n"
+        f"s = socket.socket(); s.bind(('{HOST}', {port})); s.listen(); time.sleep(30)\n")
+    proc = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    drain = dyn._PipeDrain(proc)
+    try:
+        assert wait_for_port(HOST, port, timeout_s=10.0, alive=lambda: proc.poll() is None) is True
+    finally:
+        proc.kill(); proc.wait()
+    out, err = drain.collect(timeout=5)
+    assert len(err) >= 300_000 and out == b""

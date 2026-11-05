@@ -314,6 +314,13 @@ def _django_views_for(route: str, files: dict[str, str]) -> set[str]:
     return out
 
 
+#: Attribute-call names too common to follow on the route's walk: `x.get(...)` would pull
+#: in every app function named get (#104 review). The same list as _PATH_SCRIPT's GENERIC.
+_GENERIC_CALLS = frozenset({"open", "read", "write", "get", "set", "run", "call", "load", "dump", "main",
+                            "close", "start", "stop", "send", "fetch", "update", "init", "setup", "parse",
+                            "process"})
+
+
 def app_files_on_path(seed, files: dict[str, str], cap: int = APP_FILES_CAP,
                       depth: int = APP_PATH_DEPTH) -> dict[str, str] | None:
     """The staged app's files on the path from the PoC's route to the sink, for an app
@@ -321,44 +328,79 @@ def app_files_on_path(seed, files: dict[str, str], cap: int = APP_FILES_CAP,
     buried the library source). None when the app fits under `cap` (shown whole, as
     before) or no function names the route. Read with ast, nothing run: the functions
     whose source (decorators included) holds the route's path, then every app function
-    they call by name, `depth` calls deep; whole files, app.py first, the files nearest
-    the route next, while they fit under `cap`."""
+    they call by name, `depth` calls deep. Whole files while they fit under `cap`, in
+    this order (#104 review): app.py, the route's own files, the files defining a
+    `reach_via` wrapper, the files calling the sink by name, then the rest of the walk.
+    A file too big to show whole becomes an excerpt of its functions on the route and
+    its wrappers."""
     if sum(len(v) for v in files.values()) <= cap:
         return None
-    reached = path_functions(seed, files, depth)
+    starts, reached = _path_walk(seed, files, depth)
     if not reached:
+        log.warning("  PoC context: a big staged app (%d files) and no function names the route: "
+                    "the prompt shows it whole", len(files))
         return None
-    order: list[str] = []
-    for path, _ in reached:
-        if path not in order:
-            order.append(path)
-    defs: dict[str, set[str]] = {}
-    for path, text in files.items():
+    loc = getattr(getattr(seed, "cve", None), "location", None)
+    wrappers = {w.split(".")[-1] for w in (getattr(loc, "reach_via", None) or [])}
+    sink = (getattr(loc, "fq_call", "") or "").rsplit(".", 1)[-1]
+    wrapper_fns: list[tuple[str, str]] = []
+    sink_files: list[str] = []
+    for path, text in sorted(files.items()):
         try:
             tree = ast.parse(text)
         except (SyntaxError, ValueError):
             continue
         for fn in _functions(tree):
-            defs.setdefault(fn.name, set()).add(path)
-    loc = getattr(getattr(seed, "cve", None), "location", None)
-    for wrapper in getattr(loc, "reach_via", None) or []:
-        order += sorted(p for p in defs.get(wrapper.split(".")[-1], ()) if p not in order)
+            if fn.name in wrappers:
+                wrapper_fns.append((path, fn.name))
+            if sink and sink in _called_names(fn) and path not in sink_files:
+                sink_files.append(path)
+    order: list[str] = []
+    for path in ((["app.py"] if "app.py" in files else []) + [p for p, _ in starts]
+                 + [p for p, _ in wrapper_fns] + sink_files + [p for p, _ in reached]):
+        if path not in order:
+            order.append(path)
     shown, used = {}, 0
-    for path in (["app.py"] if "app.py" in files else []) + order:
-        if path in shown:
-            continue
+    for path in order:
         if used + len(files[path]) <= cap:
             shown[path] = files[path]
             used += len(files[path])
             continue
         # Too big to show whole (dtale/views.py, 166,607 characters, holds the route): its
-        # functions on the route only, so the route's own file is never the one left out.
-        mine = [(p, n) for p, n in reached if p == path]
-        excerpt = "\n\n".join(s for s in _function_sources(files, mine) if s)
+        # functions on the route and its wrappers only, so neither the route's own file
+        # nor a wrapper's is the one left out.
+        mine = [(p, n) for p, n in reached + wrapper_fns if p == path]
+        excerpt = "\n\n".join(dict.fromkeys(s for s in _function_sources(files, mine) if s))
         if excerpt and used + len(excerpt) <= cap:
             shown[f"{path} (excerpt: its functions on the route)"] = excerpt
             used += len(excerpt)
     return shown
+
+
+def _walk_calls(fn) -> set[str]:
+    """The names `fn` calls, for the route's walk: a plain call by name (`load(r)`) always,
+    an attribute call (`x.get(...)`) unless its name is generic, since `requests.get` or
+    `dict.get` would otherwise pull in every app function named get (#104 review)."""
+    out = set()
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call):
+            f = node.func
+            if isinstance(f, ast.Name):
+                out.add(f.id)
+            elif isinstance(f, ast.Attribute) and f.attr not in _GENERIC_CALLS:
+                out.add(f.attr)
+    return out
+
+
+def _route_in(route: str, text: str) -> bool:
+    """`route` in `text` as a whole path: `/upload` is not in "/upload_file" (#104 review)."""
+    i = text.find(route)
+    while i >= 0:
+        nxt = text[i + len(route): i + len(route) + 1]
+        if not nxt or not (nxt.isalnum() or nxt in "_-./"):
+            return True
+        i = text.find(route, i + 1)
+    return False
 
 
 def path_functions(seed, files: dict[str, str], depth: int = APP_PATH_DEPTH) -> list[tuple[str, str]]:
@@ -366,10 +408,15 @@ def path_functions(seed, files: dict[str, str], depth: int = APP_PATH_DEPTH) -> 
     source or decorators hold the route (else the Django views routed to it), then every app
     function they call by name, `depth` calls deep. Empty when the seed has no http route or
     nothing names it. Read with ast, nothing run."""
+    return _path_walk(seed, files, depth)[1]
+
+
+def _path_walk(seed, files: dict[str, str], depth: int) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """(the route's own functions, every function reached), for `path_functions`."""
     poc = getattr(getattr(seed, "synth", None), "poc", None)
     route = getattr(poc, "path", None) if getattr(poc, "transport", None) == "http" else None
     if not route or route == "/":
-        return []
+        return [], []
     defs: dict[str, set[str]] = {}
     calls: dict[tuple[str, str], set[str]] = {}
     starts, tails = [], []
@@ -380,12 +427,16 @@ def path_functions(seed, files: dict[str, str], depth: int = APP_PATH_DEPTH) -> 
             continue
         for fn in _functions(tree):
             defs.setdefault(fn.name, set()).add(path)
-            calls[(path, fn.name)] = _called_names(fn)
+            # Two methods of one name in a file (UploadView.post, OtherView.post): both
+            # callee sets are followed, not the last one's only (#104 review).
+            calls.setdefault((path, fn.name), set()).update(_walk_calls(fn))
             seg = "".join(ast.get_source_segment(text, d) or "" for d in fn.decorator_list)
-            if route in seg + (ast.get_source_segment(text, fn) or ""):
-                starts.append((path, fn.name))
+            if _route_in(route, seg + (ast.get_source_segment(text, fn) or "")):
+                if (path, fn.name) not in starts:
+                    starts.append((path, fn.name))
             elif any(_route_tail(d, route) for d in fn.decorator_list):
-                tails.append((path, fn.name))
+                if (path, fn.name) not in tails:
+                    tails.append((path, fn.name))
     if not starts:
         # A blueprint/router prefix keeps the full route out of the source (dtale:
         # @dtale.route("/upload") under /dtale; FastAPI @router.post("/analyze") under /api/v1).
@@ -397,7 +448,7 @@ def path_functions(seed, files: dict[str, str], depth: int = APP_PATH_DEPTH) -> 
         views = _django_views_for(route, files)
         starts = [(p, v) for v in sorted(views) for p in sorted(defs.get(v, ()))]
     if not starts:
-        return []
+        return [], []
     reached, seen, frontier = [], set(starts), list(starts)
     for _ in range(depth + 1):
         nxt = []
@@ -409,26 +460,28 @@ def path_functions(seed, files: dict[str, str], depth: int = APP_PATH_DEPTH) -> 
                         seen.add((p, callee))
                         nxt.append((p, callee))
         frontier = nxt
-    return reached
+    return starts, reached
 
 
 def _function_sources(files: dict[str, str], fns: list[tuple[str, str]]) -> list[str]:
-    """The source of each (file, name) in `fns`, in that order."""
-    by_file: dict[str, dict[str, str]] = {}
+    """The source of each (file, name) in `fns`, in that order; every definition of that
+    name in the file, so a same-named method elsewhere in it does not replace the one on
+    the route (#104 review)."""
+    by_file: dict[str, dict[str, list[str]]] = {}
     out = []
     for path, name in fns:
         if path not in by_file:
+            by_file[path] = {}
             try:
                 tree = ast.parse(files[path])
                 lines = files[path].splitlines()
                 # Whole lines, decorators included (they hold the route), comments kept.
-                by_file[path] = {
-                    fn.name: "\n".join(lines[min([fn.lineno] + [d.lineno for d in fn.decorator_list]) - 1:
-                                             fn.end_lineno])
-                    for fn in _functions(tree)}
+                for fn in sorted(_functions(tree), key=lambda f: f.lineno):
+                    start = min([fn.lineno] + [d.lineno for d in fn.decorator_list])
+                    by_file[path].setdefault(fn.name, []).append("\n".join(lines[start - 1:fn.end_lineno]))
             except (KeyError, SyntaxError, ValueError):
-                by_file[path] = {}
-        out.append(by_file[path].get(name, ""))
+                pass
+        out.append("\n\n".join(by_file[path].get(name, [])))
     return out
 
 

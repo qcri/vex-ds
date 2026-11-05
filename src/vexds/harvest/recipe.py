@@ -188,33 +188,53 @@ def reach_source(reach, fn, owner, cap):
     # review): look at every library module loaded now, not only the imports that succeeded.
     new = unimported_modules_defining(root, reach)
     rest = new + [m for m in loaded() if all(m is not p for p in places + new)]
-    return look(rest) or nested(reach, places + rest, cap)
+    return look(rest) or nested(reach, places + rest, NESTED_REACH_CHARS, inspect.getmodule(fn))
 
-def nested(reach, places, cap):
+def nested(reach, places, cap, sink_module=None):
     """`reach` defined inside another function (torch's legacy_load, inside
-    serialization._legacy_load), which no attribute lookup finds: the first module among
-    `places` whose source has such a def, read with ast (nothing run)."""
+    serialization._legacy_load), which no attribute lookup finds, read with ast (nothing
+    run). Labelled with its DIRECT parent. One def among `places` is the answer; with
+    several (torch's persistent_load sits in both _load and _legacy_load), the sink
+    module's only one, else none: a guess would show the wrong function (#104 review)."""
     import ast
+    fns = (ast.FunctionDef, ast.AsyncFunctionDef)
+    found, seen = [], set()
     for place in places:
-        if not inspect.ismodule(place):
+        if not inspect.ismodule(place) or id(place) in seen:
             continue
+        seen.add(id(place))
         try:
             text = inspect.getsource(place)
-            tree = ast.parse(text)
-        except (OSError, TypeError, SyntaxError, ValueError):
+        except (OSError, TypeError):
             continue
-        for outer in ast.walk(tree):
-            if not isinstance(outer, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            for inner in ast.walk(outer):
-                if inner is not outer and isinstance(inner, (ast.FunctionDef, ast.AsyncFunctionDef)) \
-                        and inner.name == reach:
-                    seg = ast.get_source_segment(text, inner, padded=True) or ""
-                    if seg:
-                        return f"# defined inside {place.__name__}.{outer.name}\n" + seg[:cap]
-    return None
+        # Most of a big library's modules cannot hold it: skip the parse (#104 review).
+        if ("def " + reach + "(") not in text:
+            continue
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            continue
 
-REACH_CHARS = 5000   # torch's legacy_load is 3477 (the 3000 before cut it)
+        def visit(node, parent):
+            for ch in ast.iter_child_nodes(node):
+                if isinstance(ch, fns):
+                    if parent is not None and ch.name == reach:
+                        seg = ast.get_source_segment(text, ch, padded=True) or ""
+                        if seg:
+                            found.append((place, parent, seg))
+                    visit(ch, ch.name)
+                else:
+                    visit(ch, parent)
+        visit(tree, None)
+    if len(found) > 1:
+        found = [f for f in found if f[0] is sink_module]
+    if len(found) != 1:
+        return None
+    place, parent, seg = found[0]
+    return f"# defined inside {place.__name__}.{parent}\n" + seg[:cap]
+
+REACH_CHARS = 3000          # a reach found by attribute lookup: as before #104
+NESTED_REACH_CHARS = 5000   # a nested one (torch's legacy_load is 3477; 3000 cut it)
 callee_budget = int(sys.argv[5]) if len(sys.argv) > 5 else 0
 reach_arg = sys.argv[6] if len(sys.argv) > 6 else ""
 out = {"ok": True, "kind": "class" if inspect.isclass(fn) else "function",
