@@ -85,6 +85,26 @@ TARGETS: dict[str, dict] = {
             "geopandas read_parquet request.files language:python",
         ],
     },
+    # pyarrow-readers' three searches that hit the 1000-result cap (2026-11-05: "read_parquet
+    # Query url" 35,968 files, "read_parquet b64decode" 2,736, "dd.read_parquet request" 1,058),
+    # split by the files routes and Dash callbacks live in, and by size, so each stays under it.
+    "pyarrow-readers-split": {
+        "library": "pyarrow",
+        "advisory": "GHSA-5wvp-7f3h-6wmm", "cve": "CVE-2023-47248", "affected": ">=0.14.0,<14.0.1",
+        "queries": [
+            *[f"read_parquet Query url filename:{f} language:python"
+              for f in ("main.py", "app.py", "api.py", "routes.py", "router.py", "views.py",
+                        "server.py", "endpoints.py")],
+            "read_parquet Query url path:routers language:python",
+            "read_parquet Query url path:api language:python",
+            *[f"read_parquet b64decode filename:{f} language:python"
+              for f in ("app.py", "callbacks.py", "index.py", "dashboard.py", "main.py", "utils.py")],
+            *[f"read_parquet b64decode size:{s} language:python"
+              for s in ("<3000", "3000..8000", "8000..20000", ">20000")],
+            *[f"dd.read_parquet request filename:{f} language:python"
+              for f in ("app.py", "main.py", "api.py", "views.py", "server.py")],
+        ],
+    },
     # Transitive (P -> M -> L) through other readers whose own code opens the file with pyarrow:
     # Hugging Face datasets (load_dataset("parquet"), Dataset.from_parquet), polars with
     # use_pyarrow=True, Ray Data's read_parquet.
