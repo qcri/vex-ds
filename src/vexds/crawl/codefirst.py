@@ -58,6 +58,33 @@ TARGETS: dict[str, dict] = {
             "gr.File read_parquet language:python",
         ],
     },
+    # Transitive (P -> M -> L), the shape of the admitted dtale and featurebyte: the app hands an
+    # upload or a client-given URL to a reader whose own code calls pyarrow (pandas.read_parquet /
+    # read_feather, dask.dataframe.read_parquet, geopandas.read_parquet). Input shapes the first
+    # pyarrow pass did not search: Dash uploads (base64 contents), Django request.FILES, Panel and
+    # Gradio widgets, a URL from the request (the attacker hosts the file).
+    "pyarrow-readers": {
+        "library": "pyarrow",
+        "advisory": "GHSA-5wvp-7f3h-6wmm", "cve": "CVE-2023-47248", "affected": ">=0.14.0,<14.0.1",
+        "queries": [
+            "dcc.Upload read_parquet language:python",
+            "dcc.Upload read_feather language:python",
+            "read_parquet b64decode language:python",
+            "read_feather b64decode language:python",
+            "request.FILES read_parquet language:python",
+            "request.FILES read_feather language:python",
+            "FileStorage read_parquet language:python",
+            "pn.widgets.FileInput read_parquet language:python",
+            "gr.UploadButton read_parquet language:python",
+            "read_parquet request.args language:python",
+            "read_parquet request.json language:python",
+            "read_parquet Query url language:python",
+            "read_feather request.args language:python",
+            "dd.read_parquet request language:python",
+            "gpd.read_parquet UploadFile language:python",
+            "geopandas read_parquet request.files language:python",
+        ],
+    },
     # The JWKS URL must come from the attacker: built from the token's own header or claims before
     # it is verified (jku, iss). A URL from configuration is a VCCA shape.
     "pyjwt": {
