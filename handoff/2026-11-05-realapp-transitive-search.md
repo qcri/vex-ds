@@ -1,0 +1,102 @@
+---
+topic: real-world transitive cases (4 needed), the overnight screens, and the PR follow-ups of 2026-11-05
+status: open
+owner: CathrineShalby
+created: 2026-11-05
+branch: claude/crawl-transitive-targets (crawler), claude/poc-native-lib (#105), claude/staged-heavy-apps (#104)
+---
+
+## Goal
+
+Four admitted **transitive** real-world apps for the paper, where transitive means exactly two hops
+(app -> M -> L: the app calls M, M's own code calls the vulnerable library L; Cathrine, 2026-11-05).
+Three hops do not count, and neither does a lockfile "required by" with no call chain.
+
+## Current state (verified)
+
+Admitted transitive (3): dtale 650a746 and featurebyte 43650b9 (both app -> pandas.read_parquet ->
+pyarrow), and **openml.org 0961cb8** (round 4 on 2026-11-05, 2 samples:
+`server/data/views.py:213` `pd.read_parquet`, `find_class -> builtins.exec` in the app, benign and
+pyarrow-14.0.1 runs clean). Admitted direct: titiler-multidim, plagiarism-detection, cirrocumulus
+6347bc1 (pyarrow, 2 samples). The #23 status comment (2026-11-05 11:07) has an edit block with this.
+
+Not counted:
+- **titiler-eopf 208a4ce** is 3 hops (app -> titiler.xarray -> zarr 3 -> fsspec, via
+  `zarr.storage.FsspecStore.from_url`). A zarr < 3 restage is not exploitable
+  (`fsspec.filesystem("reference")` needs `fo`) and breaks the app's `zarr>=3.0.9`. Dropping it from
+  the count is still to be confirmed.
+- **evidently 5d36007** is stopped. In rounds 3 and 4 an attempt passed V_dyn, but the pyarrow 14.0.1
+  run fired too: the PoCs set the collector's `reference_path` into the watched folder and the app
+  wrote its own parquet there.
+
+Screened NO (details in `~/vexds-work/realapps/NOTES.md`):
+- reportlab: camper is Python 2; PratoAberto-API's input never becomes a color.
+- GitPython: the clone-and-read loaders (langchain GitLoader, gitingest) never commit. Tested with
+  GitPython 3.1.58/3.1.59: GHSA-239g alone and chained with GHSA-284h; no hook ran.
+- transformers CVE-2026-4372: needs the optional `kernels` package; 164 leads, none had it together
+  with a user-chosen model.
+- pyarrow-readers: 4 live, 6 past-commit and 30 unpinned leads, all NO; one direct case,
+  bluesky/tiled, not staged.
+
+PRs, all on 2026-11-05:
+- **#105:** Copilot's two points fixed in de416b9 (RECORD files rather than top-level folders; a
+  `find_class` counts only for a code-running global), plus 5320cb9 (frameless native threads). Pushed
+  c62aaf2, reply posted, slow suite 1673 passed.
+- **#104:** all 11 of Jawed's points (2ccf9ed, f8eebb2), reply posted, description fixed, slow suite
+  1699 passed.
+- **#103:** follow-up posted listing the 5 points still open at b6eb3ea.
+- **#102:** answered "option A" (every seed gets `advisory_text` for the rebuild, and the paper says
+  the PoC model sees the advisory). **Not done yet**: see Next steps.
+
+Disclosure: Mohannad OK'd private contact for plagiarism-detection (#23, 13:11). Cathrine opened
+meshackbahati/plagiarism-detection#25 asking for a private channel; it gives no details.
+
+## Running overnight (started 2026-11-05 ~16:00-16:50)
+
+Status lines are appended to `~/vexds-work/crawl-2026-11-05-wide/done`.
+
+| What | Output | Done when |
+|---|---|---|
+| pyarrow-datasets crawl, then the transformers-wrappers crawl (`queue2.sh`) | `crawl-2026-11-05-wide/pyarrow-datasets/` | `pyarrow-datasets rc=` |
+| crash watcher: re-runs pyarrow-datasets with `--refilter` if `candidates.json` is missing (`watch-datasets.sh`) | same | `pyarrow-datasets ok` or `pyarrow-datasets refilter rc=` |
+| pyarrow-readers-split crawl: the 3 capped searches split into 25 (`run-split.sh`) | `crawl-2026-11-05-wide/pyarrow-readers-split/` | `pyarrow-readers-split rc=... candidates=yes/NO` |
+| screener agents (read code, no Docker) | `~/vexds-work/screen-{pdfminer,pyarrow-datasets,pyarrow-split}-2026-11-05/REPORT.md`, plus `stage/<repo>-<sha7>/` drafts for each STAGE lead | the REPORT.md exists |
+
+The agents live in the 2026-11-05 Claude session. If that session is gone, read the REPORT.md files
+and do the screens that never finished by hand, with the same checks.
+
+## Next steps
+
+1. Read the three REPORT.md files. For each STAGE lead, check the hop chain yourself (file:line per
+   hop), then copy its `stage/` draft to `~/vexds-work/realapps/<repo>-<sha7>/pipeline/` and add
+   `run.sh` and `run.out`, modelled on `openml.org-0961cb8/pipeline/`.
+2. Build on `~/VEXDS-run38` at 4920a60 (= ad8a806 + the #105 review fix; local branch
+   `claude/run-py38-apps`). First `docker rmi` every `*-v0-2-0` image and record it in
+   `~/vexds-work/realapps/rmi-log.txt`. Run in parallel only from that same code.
+   `run.sh <round> 8`.
+3. Count samples (`find build-N -name sample.json`), not run.out's `admitted=N`, which counts an
+   attempt the fixed-version run later rejects (evidently, rounds 3 and 4).
+4. #102 option A: fill `advisory_text` with `vexds seed advisory <seed>` (it prints YAML to paste) for
+   the seeds in `datasets/paper10/spec/seeds` and `datasets/paper10-direct/spec/seeds`. That is 20
+   seeds; Jawed said 24, so ask which 4 are missing. Run a clash check first: the seed files are
+   shared, and Jawed's `claude/transitive-m-dependency` may touch them. Then add the paper sentence.
+5. If no transitive lead is left: past commits from 2025-06 to 2026-02 that had both `kernels` and a
+   user-chosen SentenceTransformer model (the only untried transformers route), and repos with fewer
+   than 2 stars.
+
+## Gotchas / do not repeat
+
+- The crawler's `rc=0` in `done` did not mean success: pyarrow-readers died in its history pass
+  (`pinned()` called len(None); fixed in 97dea0b). Check that `candidates.json` exists.
+- When #104 lands, the local real-app seeds that need a long start (dtale, lnldb,
+  text-generation-webui) need `verification.v_dyn.start_timeout_seconds: 60`. The default is 8 s now.
+- Auto mode refuses `gh issue create` on other people's repos: give Cathrine the link and the text.
+- One harness image tag for every worktree (`vexds-harness:base-py*-v0-2-0`): never run Docker from
+  two different code versions at once.
+
+## Relevant wiki pages and files
+
+- `wiki/decisions/2026-11-05-poc-native-lib.md` (on #105): the native-load rule and its #105 tightening
+- `wiki/suggestions/transitive-crawl.md`, `wiki/suggestions/real-world-labelling.md`
+- `~/vexds-work/realapps/NOTES.md`: every screen and NO above, and the disclosure list
+- `src/vexds/crawl/codefirst.py` (crawler targets) on `claude/crawl-transitive-targets`
