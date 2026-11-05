@@ -554,3 +554,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-02] update | real-world-labelling: a check that stops the call before L (#65 review) | claude
 - suggestions/real-world-labelling: steps 3 and 4 use the call site when a check stops the call, so a guard-blocked case (LocalAI) reaches step 5 and IMAE instead of stopping as unknown.
+
+## [2026-11-05] decision | poc-native-lib: the seed library's native loads in the PoC, with code execution required in the app | claude
+- decisions/2026-11-05-poc-native-lib (draft): unblocks file-format CVEs (pyarrow CVE-2023-47248).

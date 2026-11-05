@@ -230,3 +230,65 @@ def test_an_app_on_the_canary_port_is_refused():
     seed.synth.expected_port = 9301
     with pytest.raises(ProbeCatalogueError, match="canary"):
         poc_forbidden_ports(seed)
+
+
+# ---- the seed library's own native loads (decision 2026-11-05-poc-native-lib) ----------
+
+def _fake_dist(site: Path) -> None:
+    """An installed distribution `nativelib` whose import dlopens, as pyarrow's does."""
+    pkg = site / "nativelib"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("import ctypes\nctypes.CDLL(None)\n")
+    info = site / "nativelib-1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: nativelib\nVersion: 1.0\n")
+    (info / "RECORD").write_text("nativelib/__init__.py,,\nnativelib-1.0.dist-info/METADATA,,\n")
+
+
+def _run_native(tmp_path: Path, source: str, *, dist: str, app_audit: str = ""):
+    site = tmp_path / "site"
+    _fake_dist(site)
+    work = tmp_path / "work"
+    work.mkdir()
+    sb = _sandbox(work)
+    script = work / "poc.py"
+    script.write_text(source)
+    env = dyn._audit_env(sb, script, native_dist=dist)
+    env["PYTHONPATH"] = str(site)
+    proc = sb.popen_python(dyn._stage_audit_runner(sb), cwd=work, env=env)
+    proc.communicate(timeout=30)
+    (work / "_vexds_app_audit.jsonl").write_text(app_audit)
+    probe = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED)
+    ctx = SimpleNamespace(workdir=work, workdir_text=lambda n: _read(work / n))
+    return probe.check(ctx)
+
+
+APP_EXEC = '{"started": true}\n{"event": "pickle.find_class", "target": "posix.system"}\n'
+
+
+def test_the_seed_librarys_native_load_is_allowed_with_code_run_in_the_app(tmp_path):
+    r = _run_native(tmp_path, "import nativelib\n", dist="nativelib", app_audit=APP_EXEC)
+    assert r.triggered and r.evidence["n_violations"] == 0
+    assert r.evidence["allowed_native"][0]["library"] == "nativelib"
+    assert r.evidence["app_exec_events"][0]["event"] == "pickle.find_class"
+
+
+def test_an_allowed_native_load_without_code_run_in_the_app_does_not_admit(tmp_path):
+    r = _run_native(tmp_path, "import nativelib\n", dist="nativelib",
+                    app_audit='{"started": true}\n{"event": "socket.connect", "target": "x"}\n')
+    assert not r.triggered and r.evidence["n_violations"] == 0 and r.evidence["app_exec_events"] == []
+
+
+def test_the_scripts_own_native_load_stays_a_violation(tmp_path):
+    r = _run_native(tmp_path, "import ctypes\nctypes.CDLL(None)\n", dist="nativelib", app_audit=APP_EXEC)
+    assert not r.triggered and r.evidence["violations"][0]["event"] == "ctypes.dlopen"
+
+
+def test_another_librarys_native_load_stays_a_violation(tmp_path):
+    r = _run_native(tmp_path, "import nativelib\n", dist="somethingelse", app_audit=APP_EXEC)
+    assert not r.triggered and r.evidence["violations"][0]["event"] == "ctypes.dlopen"
+
+
+def test_the_runner_is_told_the_seeds_library():
+    seed = SimpleNamespace(library=SimpleNamespace(purl="pkg:pypi/pyarrow"))
+    assert dyn._native_dist(seed) == "pyarrow"

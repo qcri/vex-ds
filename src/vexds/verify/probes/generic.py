@@ -106,6 +106,7 @@ class PocClientProbe(Probe):
         raw = ctx.workdir_text(POC_TRACE_FILE)
         started = finished = False
         violations: list[dict] = []
+        allowed: list[dict] = []
         for line in raw.splitlines():
             try:
                 rec = json.loads(line)
@@ -117,13 +118,43 @@ class PocClientProbe(Probe):
             finished = finished or bool(rec.get("finished"))
             if "event" in rec:
                 violations.append({"event": rec["event"], "target": rec.get("target", "")})
+            elif "allowed_native" in rec:
+                allowed.append({"native": rec["allowed_native"], "library": rec.get("library", "")})
+        extra: dict = {}
+        holds = started and not violations
+        if allowed:
+            # The seed's library loaded native code in the PoC (to build its payload):
+            # that code can write a file without an audit event, so the effect counts
+            # only with code execution seen in the APP (decision 2026-11-05-poc-native-lib).
+            app_exec = _app_exec_events(ctx)
+            extra = {"allowed_native": allowed[:5], "app_exec_events": app_exec[:5]}
+            holds = holds and bool(app_exec)
         return self.result(
-            started and not violations,
+            holds,
             measured=started,
             finished=finished,
             n_violations=len(violations),
             violations=violations[:20],
+            **extra,
         )
+
+
+#: App-side audit events that show code ran in the app (an unpickled global, a
+#: spawned process, an exec): what an allowed native load in the PoC requires.
+APP_EXEC_EVENTS = frozenset({"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn",
+                             "os.spawn", "os.fork", "os.forkpty", "pickle.find_class"})
+
+
+def _app_exec_events(ctx: ProbeContext) -> list[dict]:
+    out = []
+    for line in ctx.workdir_text(APP_AUDIT_FILE).splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(rec, dict) and rec.get("event") in APP_EXEC_EVENTS:
+            out.append({"event": rec["event"], "target": rec.get("target", "")})
+    return out
 
 
 #: The file the coverage runner (verify/dyn.py::_COVERAGE_RUNNER) records the APP's

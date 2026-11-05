@@ -891,6 +891,33 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
     EXEMPT = {os.path.realpath(SCRIPT), os.path.realpath(__file__)}
     DENY_PORTS = {int(p) for p in os.environ.get("VEXDS_POC_DENY_PORTS", "").split(",") if p.strip()}
 
+    # The seed's own library may load native code while the PoC BUILDS its payload
+    # (a Parquet/Arrow file needs pyarrow, which dlopens on import; Cathrine,
+    # 2026-11-05). Such a load is recorded as allowed, not as a violation, only when
+    # a frame of that library's own package files is on the stack; the probe then
+    # requires the APP to show code execution (wiki/decisions/2026-11-05-poc-native-lib).
+    NATIVE_DIRS = []
+    _dist = os.environ.get("VEXDS_POC_NATIVE_DIST", "")
+    if _dist:
+        try:
+            from importlib import metadata as _md
+            _d = _md.distribution(_dist)
+            _tops = {str(f).split("/")[0] for f in (_d.files or ())
+                     if str(f).endswith((".py", ".so", ".pyd")) and "/" in str(f)
+                     and not str(f).split("/")[0].endswith((".dist-info", ".data", ".libs"))}
+            NATIVE_DIRS = sorted(os.path.realpath(str(_d.locate_file(t))) + os.sep for t in _tops)
+        except Exception:
+            NATIVE_DIRS = []
+
+    def _from_native_lib():
+        f = sys._getframe(2)
+        while f is not None:
+            fn = f.f_code.co_filename
+            if fn and any(os.path.realpath(fn).startswith(d) for d in NATIVE_DIRS):
+                return True
+            f = f.f_back
+        return False
+
     # Opened BEFORE the hook is installed and written with os.write, which raises
     # no audit event, so the runner's own bookkeeping is never flagged.
     _fd = os.open(TRACE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
@@ -941,6 +968,11 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
                     event, target = "read_app_source", path
                 else:
                     return
+            elif event == "ctypes.dlopen" and NATIVE_DIRS and _from_native_lib():
+                line = json.dumps({"allowed_native": str(args[0] if args else "")[:200],
+                                   "library": _dist})
+                os.write(_fd, (line + "\\n").encode("utf-8", "replace"))
+                return
             elif event in _FLAGGED:
                 target = args[0] if args else ""
             elif event == "socket.connect" and DENY_PORTS:
@@ -1009,7 +1041,7 @@ def _stage_audit_runner(sandbox: Sandbox) -> Path:
 
 
 def _audit_env(
-    sandbox: Sandbox, script: Path, *, deny_ports: Iterable[int] = ()
+    sandbox: Sandbox, script: Path, *, deny_ports: Iterable[int] = (), native_dist: str = ""
 ) -> dict[str, str]:
     """Which script the audit runner runs, where it records, and which ports the
     script must not connect to (`registry.poc_forbidden_ports`). The previous
@@ -1025,7 +1057,15 @@ def _audit_env(
         "VEXDS_POC_TRACE": str(trace),
         "VEXDS_POC_WORKDIR": str(sandbox.workdir),
         "VEXDS_POC_DENY_PORTS": ",".join(str(p) for p in deny_ports),
+        # The seed's own library, whose native loads the runner records as allowed.
+        "VEXDS_POC_NATIVE_DIST": native_dist,
     }
+
+
+def _native_dist(seed: Seed) -> str:
+    """The distribution whose native loads the PoC may make (the seed's library)."""
+    purl = getattr(getattr(seed, "library", None), "purl", "") or ""
+    return purl[len("pkg:pypi/"):] if purl.startswith("pkg:pypi/") else ""
 
 
 def has_poc_script(sandbox: Sandbox) -> bool:
@@ -1066,7 +1106,8 @@ def _run_poc_payload(
                 _stage_audit_runner(sandbox),
                 args=["--benign"] if benign else None,
                 env={
-                    **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed)),
+                    **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed),
+                                 native_dist=_native_dist(seed)),
                     "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
                     "VEXDS_POC_PORT_UP": "0",
                     "VEXDS_NONCE": nonce,
@@ -1173,7 +1214,8 @@ def _run_poc_client(
         if script is None:
             return          # no PoC: nothing runs, no trace, nothing is vouched for
         env = {
-            **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed)),
+            **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed),
+                                 native_dist=_native_dist(seed)),
             "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
             "VEXDS_POC_PORT_UP": "1" if port_up else "0",
             # (C) Run-time nonce. A script can embed it in the payload it builds,
