@@ -82,6 +82,16 @@ Studlyf) on `~/VEXDS-run38` 4920a60 only, after an rmi recorded in `rmi-log.txt`
 Results go in `~/vexds-work/realapps/<name>/pipeline/STATUS.md` (ADMITTED / NOT ADMITTED / BLOCKED).
 Nothing else uses Docker overnight.
 
+**17:25 status:**
+- **Studlyf is BLOCKED:** it needs a real MongoDB at startup. See its `STATUS.md`.
+- **LegalAssistant and ATS-Resume-Analyzer** are building, round 1 since 17:08.
+- **pyarrow-datasets:** the rerun succeeded (17:08), giving 1 live lead and 0 past leads with the call. Its screen is also
+  checking unpinned apps that had a call file before 2023-11-08.
+- **pyarrow-readers-split:** finished at 17:22 (5 live, 1 past with the call), but 236 of its 377 history lookups
+  failed on quota. `split-r2.sh` reruns that pass on a copy (`pyarrow-readers-split-r2/`) once the quota is back,
+  and the split screener also screens r2's new leads.
+- **Do not trust `rc=`** in `done` lines written by `queue2.sh`: it does not capture the exit code. Check the files.
+
 ## Next steps
 
 1. Read the three REPORT.md files. For each STAGE lead, check the hop chain yourself (file:line per
