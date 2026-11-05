@@ -7,6 +7,8 @@ import sys
 import threading
 import time
 
+import pytest
+
 from vexds.sandbox import wait_for_port
 from vexds.verify import dyn
 
@@ -59,5 +61,37 @@ def test_without_alive_the_wait_runs_to_its_timeout():
     assert time.monotonic() - t0 >= 0.5
 
 
-def test_the_budget_covers_a_heavy_app():
-    assert dyn.APP_START_TIMEOUT_S >= 30
+def test_the_start_wait_is_8_s_unless_the_seed_sets_more():
+    # #104 review: generated seeds keep their old timing; a staged heavy app sets more.
+    from vexds.spec.models import VDynSpec
+    assert VDynSpec().start_timeout_seconds == 8.0
+    assert VDynSpec(start_timeout_seconds=60).start_timeout_seconds == 60.0
+
+
+def test_v_dyn_waits_for_the_port_as_long_as_the_seed_says(tmp_path, monkeypatch):
+    # #104 review: the constant was checked, the call was not. Stop at the wait and read it.
+    import yaml
+    from vexds.sandbox import Sandbox
+    from vexds.spec.models import Seed
+    import sys
+    from pathlib import Path
+    repo = Path(__file__).resolve().parents[2]
+    seed = Seed.model_validate(yaml.safe_load(
+        (repo / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml").read_text()))
+    seed.verification.v_dyn.start_timeout_seconds = 42.0
+    (tmp_path / "app.py").write_text("pass\n")
+    (tmp_path / "poc.py").write_text("pass\n")
+    seen = []
+
+    class _Stop(Exception):
+        pass
+
+    def fake_wait(host, port, *, timeout_s, alive=None):
+        seen.append(timeout_s)
+        raise _Stop
+
+    monkeypatch.setattr(dyn, "wait_for_port", fake_wait)
+    sb = Sandbox(library_purl="pkg:pypi/x", library_version="1", venv_dir=Path(sys.prefix), workdir=tmp_path)
+    with pytest.raises(_Stop):
+        dyn.v_dyn(sb, seed, expect_reached=True)
+    assert seen == [42.0]

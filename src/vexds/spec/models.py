@@ -269,6 +269,11 @@ class VDynSpec(BaseModel):
     location_filename_substring: str = "app.py"
     location_function_name: str = "do_POST"
     timeout_seconds: int = 10
+    # How long V_dyn waits for an http app to bind its port (the wait ends at once if
+    # the app exits). 8 s fits every generated seed; a staged real app that imports
+    # torch/transformers/gradio under coverage sets more (#104 review). The container
+    # envelopes grow by the excess, per launch (gate.start_wait_extra_s).
+    start_timeout_seconds: float = 8.0
     # Which KIND of effect the exploit has. Where it is looked for is the probe
     # catalogue's (resources/probes.yaml), the same for every seed (P5 of the
     # alignment review): the seed names no path and no port.

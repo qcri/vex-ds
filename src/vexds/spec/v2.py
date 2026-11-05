@@ -341,6 +341,8 @@ class VDyn(_Strict):
     # 2026-10-14). A seed without `library_reach_function` lists it in
     # `unverified`, so it loads but is not buildable.
     timeout_seconds: int = 10
+    # The http app's port-bind wait; more only for staged heavy real apps (#104 review).
+    start_timeout_seconds: float = 8.0
 
 
 class VStat(_Strict):

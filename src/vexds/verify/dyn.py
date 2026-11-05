@@ -47,9 +47,9 @@ _SIGTERM_TRACE_GRACE_S = 15
 #: finishes (a per-seed setting can come when a seed needs one; #93 review).
 _HTTP_SETTLE_S = 2.0
 
-#: How long V_dyn waits for an http app to bind its port. The wait ends as soon as the
-#: app's process exits, so only a live app that never binds pays the whole budget.
-APP_START_TIMEOUT_S = 60.0
+#: How long V_dyn waits for an http app to bind its port is the seed's
+#: `v_dyn.start_timeout_seconds` (default 8 s; a staged heavy app sets more). The wait
+#: ends as soon as the app's process exits, so only a live app that never binds pays it.
 
 
 # --------------------------------------------------------------------------
@@ -1384,13 +1384,15 @@ def v_dyn(
     # generous because a cold first launch pays for importing coverage + the
     # target library before it can bind; too short a window turns a slow start
     # into a spurious "did not run". A real app importing torch + transformers +
-    # gradio under coverage takes ~8 s (text-generation-webui, 2026-11-04), so the
-    # budget is APP_START_TIMEOUT_S; the wait ends at once if the server exits.
+    # gradio under coverage takes ~8 s (text-generation-webui, 2026-11-04), so such a
+    # seed sets a longer v_dyn.start_timeout_seconds; the wait ends at once if the
+    # server exits.
     # For CLI transports there is no port; the "runnable" signal comes from the
     # app_started coverage breadcrumb instead.
     port_up = (
         wait_for_port("127.0.0.1", seed.synth.expected_port,
-                      timeout_s=APP_START_TIMEOUT_S, alive=lambda: proc.poll() is None)
+                      timeout_s=seed.verification.v_dyn.start_timeout_seconds,
+                      alive=lambda: proc.poll() is None)
         if is_http else False
     )
 

@@ -120,6 +120,7 @@ def to_seed(b: SeedBundle) -> Seed:
                 location_filename_substring=v.v_dyn.entry_file,
                 location_function_name=v.v_dyn.entry_function,
                 timeout_seconds=v.v_dyn.timeout_seconds, witness=v.v_dyn.witness,
+                start_timeout_seconds=v.v_dyn.start_timeout_seconds,
                 library_reach_file=b.library_reach_file,
                 library_reach_function=v.v_dyn.library_reach_function),
             v_stat=VStatSpec(bandit_rule=v.v_stat.rule, engine=v.v_stat.engine, mode=v.v_stat.mode),
