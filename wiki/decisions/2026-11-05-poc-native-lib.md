@@ -29,6 +29,11 @@ file, which a PoC writes with pyarrow, and `import pyarrow` dlopens. So no PoC f
   unpickles). Events from inside the library have their own cap (20), so a chatty app cannot crowd them out.
 - Both are recorded in the probe's evidence (`allowed_native`, `app_exec_events`).
 
+**Python 3.8 interpreters.** On 3.8, `platform.uname()` runs `uname -p` in a subprocess and the stdlib `uuid` module
+calls it on import (pandas imports uuid), so every PoC on a 3.8 app's interpreter was flagged for that spawn and its
+`/dev/null` open (featurebyte and openml.org rounds, 2026-11-05: 2 violations in every attempt). The runner now asks
+`platform.uname()` once before installing its hook; the answer is cached, so no later call spawns. 3.9+ never spawns.
+
 **Not covered.** A payload whose effect needs no code execution in the app (a plain file write by the library, an SSRF)
 gets no help from this; the PoC-faithfulness redesign (the PoC as a user that cannot write the watched directory) is the
 general fix and is still open.

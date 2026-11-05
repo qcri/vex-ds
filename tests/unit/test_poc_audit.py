@@ -302,3 +302,16 @@ def test_helper_processes_the_app_starts_itself_do_not_admit(tmp_path):
            '{"event": "subprocess.Popen", "target": "[\'fc-list\', \'--help\']"}\n')
     r = _run_native(tmp_path, "import nativelib\n", dist="nativelib", app_audit=own)
     assert not r.triggered and r.evidence["n_violations"] == 0 and r.evidence["app_exec_events"] == []
+
+
+def test_the_interpreters_own_uname_lookup_is_not_the_scripts(tmp_path):
+    # On Python 3.8, `import uuid` (pandas imports it) runs `uname -p` through
+    # platform.uname(); the runner asks for it before installing the hook, so a PoC
+    # that imports uuid or calls platform.uname() is not flagged for a spawn.
+    r, _, _ = _run(tmp_path, "import uuid, platform\nplatform.uname(); platform.system()\n")
+    assert r.triggered and r.evidence["n_violations"] == 0
+
+
+def test_the_runner_asks_for_uname_before_its_hook():
+    src = dyn._POC_AUDIT_RUNNER
+    assert src.index("_platform.uname()") < src.index("sys.addaudithook(")

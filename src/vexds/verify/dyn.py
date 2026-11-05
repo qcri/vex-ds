@@ -955,6 +955,17 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
             f = f.f_back
         return False
 
+    # Python 3.8's platform.uname() runs `uname -p` in a subprocess, and the stdlib
+    # `uuid` module calls it on import (pandas imports uuid), so every PoC on a 3.8
+    # app's interpreter was flagged for a spawn it never made (featurebyte, openml.org,
+    # 2026-11-05). Asked once here, before the hook, its answer is cached and no
+    # later call spawns (3.9+ reads os.uname() and never spawns).
+    try:
+        import platform as _platform
+        _platform.uname()
+    except Exception:
+        pass
+
     # Opened BEFORE the hook is installed and written with os.write, which raises
     # no audit event, so the runner's own bookkeeping is never flagged.
     _fd = os.open(TRACE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
