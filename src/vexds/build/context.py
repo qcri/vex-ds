@@ -276,6 +276,16 @@ def _view_name(node) -> str | None:
     return None
 
 
+def _route_tail(decorator, route: str) -> bool:
+    """A decorator call whose first argument is a literal path that is the tail of `route`
+    at a segment boundary (`@bp.route("/upload")`, `@router.post("/analyze")`)."""
+    if not (isinstance(decorator, ast.Call) and decorator.args
+            and isinstance(decorator.args[0], ast.Constant) and isinstance(decorator.args[0].value, str)):
+        return False
+    pat, want = decorator.args[0].value.strip("/"), route.strip("/")
+    return bool(pat) and "<" not in pat and "{" not in pat and (want == pat or want.endswith("/" + pat))
+
+
 def _django_views_for(route: str, files: dict[str, str]) -> set[str]:
     """Views of url()/path()/re_path() entries whose literal pattern (anchors stripped, no
     regex group) is the tail of `route`, at a segment boundary. Include prefixes are not
@@ -335,10 +345,19 @@ def app_files_on_path(seed, files: dict[str, str], cap: int = APP_FILES_CAP,
         order += sorted(p for p in defs.get(wrapper.split(".")[-1], ()) if p not in order)
     shown, used = {}, 0
     for path in (["app.py"] if "app.py" in files else []) + order:
-        if path in shown or used + len(files[path]) > cap:
+        if path in shown:
             continue
-        shown[path] = files[path]
-        used += len(files[path])
+        if used + len(files[path]) <= cap:
+            shown[path] = files[path]
+            used += len(files[path])
+            continue
+        # Too big to show whole (dtale/views.py, 166,607 characters, holds the route): its
+        # functions on the route only, so the route's own file is never the one left out.
+        mine = [(p, n) for p, n in reached if p == path]
+        excerpt = "\n\n".join(s for s in _function_sources(files, mine) if s)
+        if excerpt and used + len(excerpt) <= cap:
+            shown[f"{path} (excerpt: its functions on the route)"] = excerpt
+            used += len(excerpt)
     return shown
 
 
@@ -353,7 +372,7 @@ def path_functions(seed, files: dict[str, str], depth: int = APP_PATH_DEPTH) -> 
         return []
     defs: dict[str, set[str]] = {}
     calls: dict[tuple[str, str], set[str]] = {}
-    starts = []
+    starts, tails = [], []
     for path, text in files.items():
         try:
             tree = ast.parse(text)
@@ -365,6 +384,12 @@ def path_functions(seed, files: dict[str, str], depth: int = APP_PATH_DEPTH) -> 
             seg = "".join(ast.get_source_segment(text, d) or "" for d in fn.decorator_list)
             if route in seg + (ast.get_source_segment(text, fn) or ""):
                 starts.append((path, fn.name))
+            elif any(_route_tail(d, route) for d in fn.decorator_list):
+                tails.append((path, fn.name))
+    if not starts:
+        # A blueprint/router prefix keeps the full route out of the source (dtale:
+        # @dtale.route("/upload") under /dtale; FastAPI @router.post("/analyze") under /api/v1).
+        starts = tails
     if not starts:
         # A Django URLconf names the view apart from its function, by a regex or path piece
         # under include() prefixes (lnldb: url(r'^checkout/$', views.snipe_checkout) under
@@ -395,8 +420,12 @@ def _function_sources(files: dict[str, str], fns: list[tuple[str, str]]) -> list
         if path not in by_file:
             try:
                 tree = ast.parse(files[path])
-                by_file[path] = {fn.name: ast.get_source_segment(files[path], fn) or ""
-                                 for fn in _functions(tree)}
+                lines = files[path].splitlines()
+                # Whole lines, decorators included (they hold the route), comments kept.
+                by_file[path] = {
+                    fn.name: "\n".join(lines[min([fn.lineno] + [d.lineno for d in fn.decorator_list]) - 1:
+                                             fn.end_lineno])
+                    for fn in _functions(tree)}
             except (KeyError, SyntaxError, ValueError):
                 by_file[path] = {}
         out.append(by_file[path].get(name, ""))

@@ -392,7 +392,8 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str],
     sources = "\n\n".join(
         f"--- {name} ---\n{content}" for name, content in sorted(shown.items())
     )
-    left_out = sorted(set(app_files) - set(shown))
+    excerpted = {k.split(" (excerpt:", 1)[0] for k in shown if " (excerpt:" in k}
+    left_out = sorted(set(app_files) - set(shown) - excerpted)
     if left_out:
         # A staged app too big to show whole: the files on the route's call path
         # (build/context.py app_files_on_path), the others by name.

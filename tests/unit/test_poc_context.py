@@ -356,3 +356,23 @@ def test_the_templates_named_on_the_route_come_first(tmp_path):
 
 def test_an_app_naming_no_template_gets_none(tmp_path):
     assert C.referenced_templates(tmp_path, {"app.py": "x = 1\n"}) == {}
+
+
+def test_a_route_under_a_blueprint_prefix_is_found_by_its_tail():
+    files = {"app.py": "x = 1\n",
+             "pkg/views.py": '@bp.route("/upload", methods=["POST"])\ndef upload():\n    return load(request)\n'
+                             "def load(r):\n    return pd.read_parquet(r)\n" + "# pad\n" * 30000}
+    seed = _route_seed(path="/dtale/upload", reach_via=())
+    assert C.path_functions(seed, files)[:2] == [("pkg/views.py", "upload"), ("pkg/views.py", "load")]
+
+
+def test_a_route_file_too_big_to_show_whole_is_excerpted():
+    files = {"app.py": "x = 1\n",
+             "pkg/views.py": '@bp.route("/upload")\ndef upload():\n    return load(request)  # ROUTE_MARK\n'
+                             "def load(r):\n    return 1\n" + "# pad\n" * 30000}
+    shown = C.app_files_on_path(_route_seed(path="/dtale/upload", reach_via=()), files, cap=5000)
+    key = "pkg/views.py (excerpt: its functions on the route)"
+    assert key in shown and "ROUTE_MARK" in shown[key] and "# pad" not in shown[key]
+    user = P.build_messages(load_seed(SEED), P.TARGET_POC, app_files=files,
+                            context=C.PocContext(app_files=shown))[1]["content"]
+    assert "not shown (not on the path from the route to the sink): pkg/views.py" not in user
