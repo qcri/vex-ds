@@ -77,6 +77,11 @@ are in its `stage/`. Before a build: write the app/ glue and a lock; decide the 
 pins pdfminer exactly, so either pdfminer 20251107 with a `pip check` failure, or pdfplumber 0.11.8); check
 the hop chain by hand. All three are live, so they go on the disclosure list once admitted.
 
+**Queued ~17:15:** one agent stages and builds all three in order (LegalAssistant, ATS-Resume-Analyzer, then
+Studlyf) on `~/VEXDS-run38` 4920a60 only, after an rmi recorded in `rmi-log.txt`. It runs up to 4 rounds each.
+Results go in `~/vexds-work/realapps/<name>/pipeline/STATUS.md` (ADMITTED / NOT ADMITTED / BLOCKED).
+Nothing else uses Docker overnight.
+
 ## Next steps
 
 1. Read the three REPORT.md files. For each STAGE lead, check the hop chain yourself (file:line per
