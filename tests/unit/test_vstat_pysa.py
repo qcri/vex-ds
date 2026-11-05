@@ -241,3 +241,43 @@ def test_the_engine_verdicts_cross_the_container_hop(monkeypatch, tmp_path):
 def test_only_the_engine_fields_are_stored():
     """Bandit's raw is its whole report: none of it is kept."""
     assert stat.engine_verdicts({"results": [1], "metrics": {}}) == {}
+
+
+# --------------------------------------------------------------------------
+# What CodeQL is given: the boundary query, direct seeds included (#103 review)
+# --------------------------------------------------------------------------
+
+def test_a_direct_query_takes_the_receiver_and_the_direct_steps():
+    from vexds.verify.boundary import boundary_query
+    q = boundary_query("Prompt.text", "banks", ["CWE-94"], direct=True)
+    assert 'getMember("Prompt").getMember("text")' in q   # not module `Prompt`
+    assert "k = m.getObject()" in q                         # Prompt(body).text()
+    assert 'API::moduleImport("banks").getAMember*().getACall()' in q   # through banks
+    assert '"mkstemp"' in q                                 # a temp file's path
+
+
+def test_a_transitive_query_is_unchanged():
+    from vexds.verify.boundary import boundary_query
+    q = boundary_query("Prompt.text", "banks", ["CWE-94"])
+    assert "k = m.getObject()" not in q and "mkstemp" not in q
+
+
+def test_codeql_runs_the_boundary_query_for_a_direct_seed(monkeypatch, tmp_path):
+    """No more VstatTaint.ql with --external seedSink: the query file is boundary.ql,
+    built with direct=True when there is no source root."""
+    seen = {}
+    monkeypatch.setattr(stat, "_codeql_bin", lambda: "codeql")
+
+    def fake_run(cmd, **kw):
+        import subprocess as sp
+        if cmd[1:3] == ["query", "run"]:
+            seen["query"] = Path(cmd[3]).read_text()
+            seen["external"] = any(c.startswith("--external") for c in cmd)
+        out = '{"result-sets": [{"rows": 2}]}' if cmd[1:3] == ["bqrs", "info"] else ""
+        return sp.CompletedProcess(cmd, 0, out, "")
+    monkeypatch.setattr(stat.subprocess, "run", fake_run)
+    (tmp_path / "app.py").write_text("")
+    res = stat._v_stat_codeql(tmp_path / "app.py", "LabelModel.load", expect_alert=True,
+                              module="snorkel.labeling.model.label_model", cwe=["CWE-502"])
+    assert res.ok and res.raw == {"n_taint": 2}
+    assert not seen["external"] and '"mkstemp"' in seen["query"]

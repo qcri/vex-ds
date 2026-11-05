@@ -5,8 +5,11 @@
 # for an app that does not use Flask. A plain model naming a module that is not on
 # the search path would stop the run (Pysa verifies every model).
 
-# http.server: the request body read from the handler's rfile.
+# http.server: the request body read from the handler's rfile, and the request line's
+# path and the headers, which CodeQL's RemoteFlowSource also covers.
 socketserver.StreamRequestHandler.rfile: TaintSource[UserControlled] = ...
+http.server.BaseHTTPRequestHandler.path: TaintSource[UserControlled] = ...
+http.server.BaseHTTPRequestHandler.headers: TaintSource[UserControlled] = ...
 
 # Flask: the request proxy itself (request.get_data(), .form[...], .args, .json ...).
 ModelQuery(

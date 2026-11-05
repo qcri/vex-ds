@@ -127,16 +127,14 @@ def _v_stat_codeql(
 ) -> VStatResult:
     """Reachability-based V_stat via CodeQL taint tracking.
 
-    Creates a CodeQL database from a source-root, then runs VstatTaint.ql (a
-    RemoteFlowSource -> seed-sink taint query, construction-owned under
-    resources/rules/codeql -- see review A4 note there) with the sink SYMBOL
-    bound through the external `seedSink` predicate (a one-line CSV). The
-    finding count is the number of source->sink taint paths. This is a genuine
-    call-graph/taint REACHABILITY check (paper §2.4 / Table 2 ζ), not the
-    presence proxy bandit and semgrep provide.
+    Creates a CodeQL database from a source-root, then runs the c.loc-boundary
+    query (`verify/boundary.py`: a RemoteFlowSource -> seed-sink taint query with
+    the sink inline). The finding count is the number of source->sink taint paths.
+    This is a genuine call-graph/taint REACHABILITY check (paper §2.4 / Table 2 ζ),
+    not the presence proxy bandit and semgrep provide.
 
     Direct-dep (default, `source_root=None`): the DB is built from a copy of
-    app.py alone -- unchanged from before, so 1=2 seeds are byte-identical.
+    app.py alone, and the query gets the direct steps (`boundary_query(direct=True)`).
 
     Transitive (`source_root` = the sandbox's site-packages): the DB is built
     over app.py PLUS the app's whole installed closure (`M` and `L`), so the
@@ -146,23 +144,17 @@ def _v_stat_codeql(
     (companion handoff); a single-purl install has no `M` to analyze.
 
     If the `codeql` CLI is not on PATH we return ok=False with a clear detail
-    (do NOT crash); likewise for a db-build/query error or a missing query file.
+    (do NOT crash); likewise for a db-build or query error.
     """
     import tempfile
 
-    label = f"codeql:VstatTaint({fq_call})"
+    label = f"codeql:boundary({fq_call})"
     binp = _codeql_bin()
     if binp is None:
         return VStatResult(
             ok=False, rule=label, issues_for_rule=0, raw={},
             detail="codeql is not on PATH; install the CodeQL CLI to run the "
                    "reachability V_stat",
-        )
-    ql = _vstat_codeql_rules_dir() / "VstatTaint.ql"
-    if not ql.exists():
-        return VStatResult(
-            ok=False, rule=label, issues_for_rule=0, raw={},
-            detail=f"codeql taint query not found at {ql}",
         )
     try:
         with tempfile.TemporaryDirectory() as td:
@@ -190,32 +182,24 @@ def _v_stat_codeql(
                     detail=f"codeql db build failed: {create.stderr[:200]!r}",
                 )
             bqrs = wd / "vstat.bqrs"
-            if source_root is not None:
-                # Transitive: the c.loc-BOUNDARY query (proves app -> the library's
-                # vulnerable ENTRY API). This is the query that makes all classes pass
-                # V_stat -- VstatTaint's narrower sink misses deserialization. Sink is
-                # inline (arg-agnostic), so no --external seedSink is needed.
-                from vexds.verify.boundary import boundary_query
-                qdir = wd / "bq"
-                qdir.mkdir(parents=True, exist_ok=True)
-                (qdir / "qlpack.yml").write_text(
-                    'name: vexds/boundary\nversion: 0.0.1\n'
-                    'dependencies:\n  codeql/python-all: "*"\n')
-                (qdir / "boundary.ql").write_text(
-                    boundary_query(fq_call, module or "", cwe or []))
-                run = subprocess.run(
-                    [binp, "query", "run", str(qdir / "boundary.ql"),
-                     f"--database={db_dir}", f"--output={bqrs}"],
-                    capture_output=True, text=True, timeout=600,
-                )
-            else:
-                sink_file = wd / "sink.csv"
-                sink_file.write_text(f'"{fq_call}"\n')
-                run = subprocess.run(
-                    [binp, "query", "run", str(ql), f"--database={db_dir}",
-                     f"--external=seedSink={sink_file}", f"--output={bqrs}"],
-                    capture_output=True, text=True, timeout=600,
-                )
+            # The c.loc-BOUNDARY query (proves app -> the library's vulnerable ENTRY
+            # API), for transitive and direct seeds alike. VstatTaint.ql's sink read
+            # `Prompt.text` as module `Prompt`, so 6 of the 10 paper10 direct parents
+            # had no path (#103 review); a direct seed's query gets the steps that stand
+            # in for the library code its app-only database lacks (`direct=True`).
+            from vexds.verify.boundary import boundary_query
+            qdir = wd / "bq"
+            qdir.mkdir(parents=True, exist_ok=True)
+            (qdir / "qlpack.yml").write_text(
+                'name: vexds/boundary\nversion: 0.0.1\n'
+                'dependencies:\n  codeql/python-all: "*"\n')
+            (qdir / "boundary.ql").write_text(
+                boundary_query(fq_call, module or "", cwe or [], direct=source_root is None))
+            run = subprocess.run(
+                [binp, "query", "run", str(qdir / "boundary.ql"),
+                 f"--database={db_dir}", f"--output={bqrs}"],
+                capture_output=True, text=True, timeout=600,
+            )
             if run.returncode != 0:
                 return VStatResult(
                     ok=False, rule=label, issues_for_rule=0, raw={},

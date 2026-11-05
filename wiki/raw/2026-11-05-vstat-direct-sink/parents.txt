@@ -1,0 +1,14 @@
+# CodeQL taint paths per paper10-direct parent (datasets/paper10-direct/<seed>/synth/code/app.py)
+# v0 = VstatTaint.ql + --external seedSink (as on cea22c3), v1 = boundary sink (translate_sink),
+# v2 = v1 + method receiver as sink, v3 = v2 + taint through the seed library's calls (args -> result),
+# v4 = v3 + data written to a temp file taints its path (= boundary_query(direct=True))
+ai-prompter-cve-2026-10478 v0=0 v1=0 v2=0 v3=6 v4=6
+banks-cve-2026-44209 v0=0 v1=0 v2=0 v3=6 v4=6
+giskard-agents-cve-2026-34172 v0=0 v1=5 v2=5 v3=5 v4=5
+monai-cve-2025-58757 v0=0 v1=0 v2=0 v3=0 v4=17
+ply-cve-2025-56005 v0=0 v1=0 v2=0 v3=0 v4=23
+pyjwt-cve-2026-48522 v0=3 v1=6 v2=6 v3=6 v4=6
+pyyaml-cve-2020-14343 v0=2 v1=7 v2=7 v3=7 v4=7
+snorkel-cve-2026-31223 v0=0 v1=0 v2=0 v3=0 v4=17
+terminal-controller-cve-2025-61492 v0=2 v1=5 v2=5 v3=5 v4=5
+utcp-cli-cve-2026-45369 v0=5 v1=8 v2=8 v3=8 v4=8

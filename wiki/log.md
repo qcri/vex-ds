@@ -567,3 +567,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-05] decision | V_stat rule made asymmetric after the #103 review | claude
 - decisions/2026-11-04-vstat-codeql-pysa: either engine finds a path; for "no path" CodeQL decides when it has a verdict, Pysa only stands in when CodeQL has none. Pysa's cheap "no path" (a lost call behind a guarded import, an unmodelled FastAPI source) could pass a wrong mutant under "at least one".
 - Also from the review: a failed or unstartable pyre is no verdict; class-relative sinks (banks `Prompt.text`) resolve; the per-engine verdicts are now stored (container hop, DB evidence, witness).
+
+## [2026-11-05] decision | V_stat: direct seeds on the boundary query; Pysa sources; re-labeler guard (#103 review) | claude
+- decisions/2026-11-04-vstat-codeql-pysa: direct seeds run the c.loc-boundary query with three direct-mode steps (sink receiver, taint through the seed library's calls, temp-file path). VstatTaint.ql gave a path on 4/10 paper10-direct parents; the new query 10/10, and 0/84 of their not_affected mutants. Transitive queries unchanged.
+- Added raw/2026-11-05-vstat-direct-sink: per-parent counts for each query variant, the mutant run, the generated queries and scripts.
+- Pysa sources: http.server `path` and `headers`. Re-labeling: `run_tool` refuses Pysa/CodeQL raters on a `codeql+pysa` verdict, allows Semgrep/OpenGrep; relabel/independence.py updated.

@@ -55,16 +55,37 @@ CodeQL has no verdict. The recorded disagreements are what to read for wrong lab
 
 | | the same for every seed | per seed (generated) | per sample |
 |---|---|---|---|
-| CodeQL | `VstatTaint.ql` (direct) / `boundary.ql` (transitive), `RemoteFlowSource` | `seedSink` = `fq_call` | database over app.py (+ M + the closure, transitive) |
-| Pysa | `taint.config`, `sources.pysa` (`http.server` rfile, Flask's `request`) | `seed.pysa`: the sink query on `fq_call` (and where it is defined), the Xi_cwe sanitizers | app.py (+ local packages M, transitive); search path = the installed packages it imports |
+| CodeQL | the c.loc-boundary query (`verify/boundary.py`), `RemoteFlowSource`; direct seeds add three steps (below) | the sink, inline: `translate_sink(module, fq_call)` | database over app.py (+ M + the closure, transitive) |
+| Pysa | `taint.config`, `sources.pysa` (`http.server` rfile, path and headers; Flask's `request`) | `seed.pysa`: the sink query on `fq_call` (and where it is defined), the Xi_cwe sanitizers | app.py (+ local packages M, transitive); search path = the installed packages it imports |
+
+**Direct seeds use the boundary query too** (2026-11-05, #103 review). `VstatTaint.ql` read a dotted
+sink as `module.member`, so `Prompt.text`, `Prompter.render`, `ChatWorkflow.chat`, `LabelModel.load`
+and `yacc.yacc` (via `from ply import yacc`) matched nothing: 6 of the 10 paper10 direct parents had no
+CodeQL path (4/10 passed). A direct seed's database is app.py alone, with no library code to follow,
+so its query adds three things: the receiver of a sink method is a sink (`Prompt(body).text()` takes
+no argument), taint passes through a call into the seed's library (arguments to result), and data
+written to a temp file taints that file's path (`mkstemp`, `write(raw)`, `LabelModel().load(tmp_path)`:
+monai, ply, snorkel). On the paper10-direct programs, run in the harness image:
+
+| | parents with a path | not_affected mutants with a path |
+|---|---|---|
+| `VstatTaint.ql` (before) | 4 / 10 | |
+| boundary sink alone | 5 / 10 | |
+| boundary + the three direct steps | **10 / 10** | **0 / 84** (VCCA, VCNIEP and VCNP, obfuscated ones included) |
+
+Transitive seeds' queries are byte-identical to before. Evidence:
+[raw/2026-11-05-vstat-direct-sink](../raw/2026-11-05-vstat-direct-sink/README.md).
 
 Seeds on the `semgrep` and `codeql` engines both run this pair; `bandit` (the pyyaml CLI fixtures) is
 unchanged. The Semgrep presence check is gone from V_stat (#78 point 3).
 
 ## Open
 
-- Pysa leaves the re-labeler list for samples built this way (`relabel/independence.py` still lists it).
-  Whether independent re-labeling stays is a separate question.
+- Re-labeling: since 2026-11-05 `run_tool` refuses a Pysa or CodeQL rater on a sample whose verdict
+  rule is `codeql+pysa:*` and allows Semgrep/OpenGrep there; samples built before #78 keep the old
+  rule. `relabel/independence.py` says the same. So samples built after #78 have no disjoint static
+  re-labeler for the transitive cohort (Semgrep CE cannot trace cross-file taint). Whether
+  independent re-labeling stays is a separate question.
 - Pysa's sources cover `http.server` and Flask. A FastAPI, Starlette or Django app gets no Pysa source,
   so its parents rest on CodeQL alone (its mutants already do, under the rule above).
 - The gate keyword of a gated sink (`yacc.yacc(picklefile=...)`) was in the Semgrep pattern; neither
