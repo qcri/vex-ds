@@ -31,32 +31,61 @@ class VSpecResult:
     detail: str
 
 
+def _dotted_name(node: cst.BaseExpression) -> str | None:
+    """`a.b.c` for a Name / Attribute chain, else None."""
+    if isinstance(node, cst.Name):
+        return node.value
+    if isinstance(node, cst.Attribute):
+        head = _dotted_name(node.value)
+        return None if head is None else f"{head}.{node.attr.value}"
+    return None
+
+
 def _receiver_maps(tree: cst.Module) -> tuple[dict[str, str], dict[str, str]]:
     """Pre-scan a module for the two receiver-resolution maps the sink matcher
     (`_call_matches`) uses:
 
-      * alias_to_module : ``import X as Y``  -> {Y: X}   (so ``Y.load`` resolves to ``X.load``)
+      * alias_to_module : each imported local name -> the real dotted name it binds
+                          ``import X as Y``          -> {Y: X}     (``import a.b as Y`` -> {Y: a.b})
+                          ``from X import f as g``   -> {g: X.f}
+                          ``from X import f``        -> {f: X.f}
+                          so ``Y.load`` resolves to ``X.load`` and ``g(...)`` to ``X.f``
       * var_to_class    : ``v = Head(...)``  -> {v: Head} (so ``v.attr`` resolves to
                           ``Head.attr`` -- an instance-method call via a local var)
 
-    Aliases are scoped to top-level imports (order-independent; ignores
-    function-local rebindings). Constructor vars are collected tree-wide but only
-    for single-name ``v = Name(...)`` assignments -- a cheap local heuristic, no
-    general data-flow.
+    Imports are collected tree-wide (a function-local ``from yaml import load as l``
+    counts); a local name bound to two different real names is left out, so it
+    resolves as before (by its own name). Relative imports (``from . import f``)
+    and ``import *`` name no module and are left out too. Constructor vars are
+    collected tree-wide but only for single-name ``v = Name(...)`` assignments --
+    a cheap local heuristic, no general data-flow.
     """
-    alias_to_module: dict[str, str] = {}
-    for stmt in tree.body:
-        if not isinstance(stmt, cst.SimpleStatementLine):
-            continue
-        for line in stmt.body:
-            if isinstance(line, cst.Import):
-                for alias in line.names:
-                    if (
-                        alias.asname is not None
-                        and isinstance(alias.name, cst.Name)
-                        and isinstance(alias.asname.name, cst.Name)
-                    ):
-                        alias_to_module[alias.asname.name.value] = alias.name.value
+    bound: dict[str, set[str]] = {}
+
+    class _Imports(cst.CSTVisitor):
+        def visit_Import(self, node: cst.Import) -> None:
+            for alias in node.names:
+                if alias.asname is not None and isinstance(alias.asname.name, cst.Name):
+                    real = _dotted_name(alias.name)
+                    if real is not None:
+                        bound.setdefault(alias.asname.name.value, set()).add(real)
+
+        def visit_ImportFrom(self, node: cst.ImportFrom) -> None:
+            if node.relative or node.module is None or isinstance(node.names, cst.ImportStar):
+                return
+            module = _dotted_name(node.module)
+            if module is None:
+                return
+            for alias in node.names:
+                if not isinstance(alias.name, cst.Name):
+                    continue
+                local = (alias.asname.name.value
+                         if alias.asname is not None and isinstance(alias.asname.name, cst.Name)
+                         else alias.name.value)
+                bound.setdefault(local, set()).add(f"{module}.{alias.name.value}")
+
+    tree.visit(_Imports())
+    alias_to_module = {local: next(iter(reals)) for local, reals in bound.items() if len(reals) == 1}
 
     var_to_class: dict[str, str] = {}
 
@@ -74,6 +103,17 @@ def _receiver_maps(tree: cst.Module) -> tuple[dict[str, str], dict[str, str]]:
     return alias_to_module, var_to_class
 
 
+def _consistent(real: str, target: str) -> bool:
+    """Whether an imported real dotted name can be `target`'s: they share a
+    component at the front of one of them (``ply.yacc`` / ``yacc.yacc``,
+    ``config_ingest.parse_config`` / itself, ``pandas.io.parquet.read_parquet`` /
+    ``pandas.read_parquet``, ``titiler.xarray.factory.TilerFactory`` /
+    ``TilerFactory``). ``json.load`` is not ``yaml.load``. A re-export may live
+    under another module path, so the rest of the path is not compared."""
+    r, t = real.split("."), target.split(".")
+    return t[0] in r or r[0] in t
+
+
 def _call_matches_symbol(
     func: cst.BaseExpression,
     target: str,
@@ -84,32 +124,50 @@ def _call_matches_symbol(
 
     Matched forms for a two-part ``Head.attr`` target:
       Head.attr(...)        module fn / classmethod on the class name
-      alias.attr(...)       ``import Head as alias``
+      alias.attr(...)       ``import Head as alias`` (or ``import pkg.Head as alias``)
       v.attr(...)           ``v = Head(...)`` then ``v.attr(...)``  (instance via var)
       Head(...).attr(...)   instance method on a fresh object       (instance chain)
-    plus bare ``attr(...)`` (after ``from mod import attr``). Instance forms are
-    gated on the receiver resolving to ``Head`` -- an unrelated ``foo.attr(...)``
-    is NOT matched, so module/classmethod checks are not loosened.
+    plus bare ``attr(...)``. Instance forms are gated on the receiver resolving to
+    ``Head`` -- an unrelated ``foo.attr(...)`` is NOT matched, so module/classmethod
+    checks are not loosened.
+
+    A name the module imports is followed to the real dotted name it binds
+    (`_receiver_maps`): ``from yaml import load as l; l(x)`` is ``yaml.load``,
+    ``from config_ingest import parse_config as pc; pc(x)`` is
+    ``config_ingest.parse_config``, and ``from json import load; load(f)`` is NOT
+    ``yaml.load`` (`_consistent`). A bare name the module does not import (a
+    local def, a star import) still matches by its last component.
 
     A many-part dotted symbol (``pkg.mod.Cls.method`` -- the fully-qualified shape
     a ``reach_via`` wrapper is declared as) is resolved by its LAST two components
     (``Cls.method``): an app references an imported wrapper by that local shape,
     never by its full package path. For the two-part targets every existing seed
-    uses, ``parts[-2]`` is ``parts[0]`` so behaviour is byte-identical.
+    uses, ``parts[-2]`` is ``parts[0]``.
     """
     parts = target.split(".")
     last = parts[-1]
     head = parts[-2] if len(parts) >= 2 else None
+    prefix = ".".join(parts[:-1])
+
+    def receiver_is_head(name: str) -> bool:
+        real = alias_to_module.get(name, name)
+        return real.split(".")[-1] == head and _consistent(real, prefix)
+
     if isinstance(func, cst.Attribute) and func.attr.value == last and head is not None:
         base = func.value
         if isinstance(base, cst.Name):
-            resolved = alias_to_module.get(base.value) or var_to_class.get(base.value) or base.value
-            return resolved == head
+            name = base.value
+            if name not in alias_to_module and name in var_to_class:
+                name = var_to_class[name]
+            return receiver_is_head(name)
         if isinstance(base, cst.Call) and isinstance(base.func, cst.Name):
-            return base.func.value == head
+            return receiver_is_head(base.func.value)
         return False
     if isinstance(func, cst.Name):
-        return func.value == last
+        real = alias_to_module.get(func.value)
+        if real is None:
+            return func.value == last
+        return real.split(".")[-1] == last and _consistent(real, target)
     return False
 
 
@@ -933,3 +991,4 @@ def v_spec_files(files: dict[str, str], spec: VSpecSpec, **kwargs) -> VSpecResul
     detail = (f"{n} call(s) of `{spec.affected_must_contain_call_to}` in {len(files)} app file(s): {where}"
               + (f"; not parsed: {', '.join(unparsed)}" if unparsed else ""))
     return VSpecResult(ok=ok, location_calls_found=n, detail=detail)
+
