@@ -308,3 +308,34 @@ def test_a_frameless_event_outside_the_library_is_written_but_not_marked(tmp_pat
     recs, _ = _frameless_records(tmp_path, in_lib=False)
     hits = [r for r in recs if r["event"] == "pickle.find_class"]
     assert hits and not any(r.get("via_lib") for r in hits)
+
+
+def test_another_distribution_in_the_seed_librarys_namespace_is_not_marked(tmp_path):
+    # #105 review: `nsother` shares the namespace folder `ns/` with the seed library
+    # `nsseed`; its unpickle is not the seed library's doing, the seed's own one is.
+    site = tmp_path / "site"
+    for name, sub in (("nsseed", "seed"), ("nsother", "other")):
+        pkg = site / "ns" / sub
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").write_text(
+            "import pickle, collections\n"
+            "def read():\n    return pickle.loads(pickle.dumps(collections.Counter() if %r == 'seed' else collections.OrderedDict()))\n" % sub)
+        info = site / f"{name}-1.0.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n")
+        (info / "RECORD").write_text(f"ns/{sub}/__init__.py,,\n{name}-1.0.dist-info/METADATA,,\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "app.py").write_text("import ns.seed, ns.other\ndef main():\n    ns.other.read()\n    ns.seed.read()\nmain()\n")
+    (work / "_vexds_runner.py").write_text(dyn._COVERAGE_RUNNER)
+    env = dict(os.environ, VEXDS_APP_PATH=str(work / "app.py"), VEXDS_TRACE_PATH=str(work / "trace.json"),
+               VEXDS_LOCATION_FILE_SUB="app.py", VEXDS_LOCATION_FUNC="main",
+               VEXDS_APP_AUDIT_PATH=str(work / APP_AUDIT_FILE), VEXDS_APP_SEED_DIST="nsseed",
+               PYTHONPATH=str(site))
+    subprocess.run([sys.executable, str(work / "_vexds_runner.py")], cwd=work, env=env,
+                   capture_output=True, timeout=60)
+    recs = [json.loads(l) for l in (work / APP_AUDIT_FILE).read_text().splitlines() if l.strip() and "event" in l]
+    other = [r for r in recs if r["event"] == "pickle.find_class" and r["target"] == "collections.OrderedDict"]
+    seed = [r for r in recs if r["event"] == "pickle.find_class" and r["target"] == "collections.Counter"]
+    assert other and not any(r.get("via_lib") for r in other)
+    assert seed and all(r.get("via_lib") for r in seed)

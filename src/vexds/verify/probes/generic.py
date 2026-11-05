@@ -148,6 +148,24 @@ APP_EXEC_EVENTS = frozenset({"subprocess.Popen", "os.system", "os.exec", "os.pos
                              "os.spawn", "os.fork", "os.forkpty", "pickle.find_class"})
 
 
+#: A `pickle.find_class` is only a global LOOKUP: unpickling an OrderedDict raises one
+#: too. It counts as code execution only when the global it resolves runs code or a
+#: process (#105 review): a builtin of this set, or anything from these modules.
+EXEC_BUILTINS = frozenset({"exec", "eval", "compile", "__import__", "getattr", "setattr",
+                           "delattr", "globals", "vars", "open", "breakpoint", "input"})
+EXEC_MODULES = frozenset({"os", "posix", "nt", "subprocess", "pty", "runpy", "importlib",
+                          "ctypes", "code", "codeop", "commands", "popen2", "multiprocessing"})
+
+
+def _runs_code(event: str, target: str) -> bool:
+    if event != "pickle.find_class":
+        return True
+    module, _, name = str(target).rpartition(".")
+    if module in ("builtins", "__builtin__"):
+        return name in EXEC_BUILTINS
+    return module.split(".")[0] in EXEC_MODULES
+
+
 def _app_exec_events(ctx: ProbeContext) -> list[dict]:
     out = []
     for line in ctx.workdir_text(APP_AUDIT_FILE).splitlines():
@@ -155,7 +173,8 @@ def _app_exec_events(ctx: ProbeContext) -> list[dict]:
             rec = json.loads(line)
         except ValueError:
             continue
-        if isinstance(rec, dict) and rec.get("event") in APP_EXEC_EVENTS and rec.get("via_lib"):
+        if (isinstance(rec, dict) and rec.get("event") in APP_EXEC_EVENTS and rec.get("via_lib")
+                and _runs_code(rec["event"], rec.get("target", ""))):
             out.append({"event": rec["event"], "target": rec.get("target", "")})
     return out
 

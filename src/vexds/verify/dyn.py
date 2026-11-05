@@ -609,27 +609,28 @@ _COVERAGE_RUNNER = textwrap.dedent(
         # vulnerable library (pyarrow unpickling a schema), not a helper process the
         # app starts on its own (dtale's lscpu). The PoC's allowed native loads need
         # such an event (decision 2026-11-05-poc-native-lib).
-        _seed_dirs = []
+        # The distribution's own files, from its RECORD, not its top-level folders: a
+        # namespace folder (google/, azure/) is shared with other distributions, whose
+        # frames must not count as the seed library's (#105 review).
+        _seed_files = set()
         _seed_dist = os.environ.get("VEXDS_APP_SEED_DIST", "")
         if _seed_dist:
             try:
                 from importlib import metadata as _md
                 _d = _md.distribution(_seed_dist)
-                _tops = set()
                 for _f in (_d.files or ()):
-                    _f = str(_f)
-                    _top = _f.split("/")[0]
-                    if "/" in _f and _f.endswith((".py", ".so", ".pyd")) and not _top.endswith((".dist-info", ".data", ".libs")):
-                        _tops.add(_top)
-                _seed_dirs = sorted(os.path.realpath(str(_d.locate_file(t))) + os.sep for t in _tops)
+                    _s = str(_f)
+                    if _s.startswith("..") or _s.split("/")[0].endswith((".dist-info", ".data")):
+                        continue
+                    _seed_files.add(os.path.realpath(str(_d.locate_file(_f))))
             except Exception:
-                _seed_dirs = []
+                _seed_files = set()
         _via_n = [0]
 
         def _in_seed_lib(f):
             while f is not None:
                 fn = f.f_code.co_filename
-                if fn and any(os.path.realpath(fn).startswith(d) for d in _seed_dirs):
+                if fn and os.path.realpath(fn) in _seed_files:
                     return True
                 f = f.f_back
             return False
@@ -657,7 +658,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
             try:
                 _audit_n[0] += 1
                 try:
-                    via = bool(_seed_dirs) and event != "socket.connect" and _via_lib()
+                    via = bool(_seed_files) and event != "socket.connect" and _via_lib()
                 except Exception:
                     # An attribution failure must not drop the event: it is written, not
                     # marked (a dropped event once hid an exploit's unpickle).
@@ -953,18 +954,21 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
     # 2026-11-05). Such a load is recorded as allowed, not as a violation, only when
     # a frame of that library's own package files is on the stack; the probe then
     # requires the APP to show code execution (wiki/decisions/2026-11-05-poc-native-lib).
-    NATIVE_DIRS = []
+    # The distribution's own files from its RECORD, not its top-level folders, which a
+    # namespace package shares with other distributions (#105 review).
+    NATIVE_FILES = set()
     _dist = os.environ.get("VEXDS_POC_NATIVE_DIST", "")
     if _dist:
         try:
             from importlib import metadata as _md
             _d = _md.distribution(_dist)
-            _tops = {str(f).split("/")[0] for f in (_d.files or ())
-                     if str(f).endswith((".py", ".so", ".pyd")) and "/" in str(f)
-                     and not str(f).split("/")[0].endswith((".dist-info", ".data", ".libs"))}
-            NATIVE_DIRS = sorted(os.path.realpath(str(_d.locate_file(t))) + os.sep for t in _tops)
+            for _f in (_d.files or ()):
+                _s = str(_f)
+                if _s.startswith("..") or _s.split("/")[0].endswith((".dist-info", ".data")):
+                    continue
+                NATIVE_FILES.add(os.path.realpath(str(_d.locate_file(_f))))
         except Exception:
-            NATIVE_DIRS = []
+            NATIVE_FILES = set()
 
     def _from_native_lib():
         # A load from a native thread has no Python frame: it is not the library's own
@@ -975,7 +979,7 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
             return False
         while f is not None:
             fn = f.f_code.co_filename
-            if fn and any(os.path.realpath(fn).startswith(d) for d in NATIVE_DIRS):
+            if fn and os.path.realpath(fn) in NATIVE_FILES:
                 return True
             f = f.f_back
         return False
@@ -1041,7 +1045,7 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
                     event, target = "read_app_source", path
                 else:
                     return
-            elif event == "ctypes.dlopen" and NATIVE_DIRS and _from_native_lib():
+            elif event == "ctypes.dlopen" and NATIVE_FILES and _from_native_lib():
                 line = json.dumps({"allowed_native": str(args[0] if args else "")[:200],
                                    "library": _dist})
                 os.write(_fd, (line + "\\n").encode("utf-8", "replace"))

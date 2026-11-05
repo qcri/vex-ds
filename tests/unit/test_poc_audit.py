@@ -315,3 +315,76 @@ def test_the_interpreters_own_uname_lookup_is_not_the_scripts(tmp_path):
 def test_the_runner_asks_for_uname_before_its_hook():
     src = dyn._POC_AUDIT_RUNNER
     assert src.index("_platform.uname()") < src.index("sys.addaudithook(")
+
+
+# #105 review: a find_class is a lookup; only one that resolves a code-running global counts.
+
+def test_a_harmless_unpickle_in_the_app_does_not_admit_an_allowed_native_load(tmp_path):
+    harmless = '{"started": true}\n{"event": "pickle.find_class", "target": "collections.OrderedDict", "via_lib": true}\n'
+    r = _run_native(tmp_path, "import nativelib\n", dist="nativelib", app_audit=harmless)
+    assert not r.triggered and r.evidence["n_violations"] == 0 and r.evidence["app_exec_events"] == []
+
+
+def test_an_unpickled_exec_in_the_app_admits_an_allowed_native_load(tmp_path):
+    rec = '{"started": true}\n{"event": "pickle.find_class", "target": "builtins.exec", "via_lib": true}\n'
+    r = _run_native(tmp_path, "import nativelib\n", dist="nativelib", app_audit=rec)
+    assert r.triggered and r.evidence["app_exec_events"][0]["target"] == "builtins.exec"
+
+
+@pytest.mark.parametrize("event,target,runs", [
+    ("pickle.find_class", "builtins.exec", True),
+    ("pickle.find_class", "__builtin__.eval", True),
+    ("pickle.find_class", "posix.system", True),
+    ("pickle.find_class", "os.popen", True),
+    ("pickle.find_class", "subprocess.check_output", True),
+    ("pickle.find_class", "importlib.import_module", True),
+    ("pickle.find_class", "collections.OrderedDict", False),
+    ("pickle.find_class", "builtins.dict", False),
+    ("pickle.find_class", "pyarrow.lib.UuidType", False),
+    ("pickle.find_class", "osmnx.graph", False),          # a module named like os, not os
+    ("os.system", "touch x", True),
+    ("subprocess.Popen", "['sh']", True),
+])
+def test_which_app_events_count_as_code_execution(event, target, runs):
+    from vexds.verify.probes.generic import _runs_code
+    assert _runs_code(event, target) is runs
+
+
+def _namespace_dists(site: Path) -> None:
+    """Two distributions sharing the namespace folder `ns/`, as google-cloud-* do: `nsseed`
+    (the seed library, ns/seed) and `nsother` (ns/other), each dlopening on import."""
+    for name, sub in (("nsseed", "seed"), ("nsother", "other")):
+        pkg = site / "ns" / sub
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").write_text("import ctypes\nctypes.CDLL(None)\n")
+        info = site / f"{name}-1.0.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n")
+        (info / "RECORD").write_text(f"ns/{sub}/__init__.py,,\n{name}-1.0.dist-info/METADATA,,\n")
+
+
+def _run_namespace(tmp_path: Path, source: str):
+    site = tmp_path / "site"
+    _namespace_dists(site)
+    work = tmp_path / "work"
+    work.mkdir()
+    sb = _sandbox(work)
+    script = work / "poc.py"
+    script.write_text(source)
+    env = dyn._audit_env(sb, script, native_dist="nsseed")
+    env["PYTHONPATH"] = str(site)
+    proc = sb.popen_python(dyn._stage_audit_runner(sb), cwd=work, env=env)
+    proc.communicate(timeout=30)
+    (work / "_vexds_app_audit.jsonl").write_text(APP_EXEC)
+    probe = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED)
+    return probe.check(SimpleNamespace(workdir=work, workdir_text=lambda n: _read(work / n)))
+
+
+def test_the_seed_librarys_own_file_in_a_shared_namespace_is_allowed(tmp_path):
+    r = _run_namespace(tmp_path, "import ns.seed\n")
+    assert r.triggered and r.evidence["allowed_native"][0]["library"] == "nsseed"
+
+
+def test_another_distribution_in_the_same_namespace_stays_a_violation(tmp_path):
+    r = _run_namespace(tmp_path, "import ns.other\n")
+    assert not r.triggered and r.evidence["violations"][0]["event"] == "ctypes.dlopen"
