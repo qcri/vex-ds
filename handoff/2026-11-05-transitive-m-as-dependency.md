@@ -148,8 +148,15 @@ side effect and the benign run are unchanged.
   the image install? If so, the two must agree.
 - VEX input: are the dependency sources capped in size, and is the list the packages on the
   path only (proposed) or the whole closure?
-- `app.origin: staged | generated` in the seed still decides how the app is built. Today it's
-  the `--synthesize` flag. V_spec and mutation no longer need it.
+- Who wrote the app: #101 adds `app.consumer: synthesized | provided` to the seed (the same field
+  v2 has in synth.yaml). The build still routes on the `--synthesize` flag; it should read this
+  field too. V_spec and mutation no longer need it once M is a dependency.
+- CNP/VCNP mutants of crafted-file CVEs (pyarrow apps: dtale, featurebyte, openml.org; #105). The
+  PoC builds its payload with L in the same image as the app. A CNP mutant uninstalls L, so the
+  PoC crashes before sending anything, and `poc_delivered` (which decides not_affected) refuses the
+  mutant every time. The same goes for VCNP if L's writer uses the dummied function. Options: build
+  the payload once on the parent's image and replay the bytes for the mutants, or run the PoC in
+  its own environment (pairs with the PoC-faithfulness redesign).
 
 ## Relevant files
 
