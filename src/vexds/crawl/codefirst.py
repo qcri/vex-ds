@@ -527,9 +527,11 @@ def pinned(name: str, kind: str, text: str) -> tuple[str | None, str]:
     such as `>=12` is not a pin (installing today gets the newest release)."""
     if kind in ("poetry.lock", "uv.lock", "pdm.lock"):
         pins = locked_pins(name, kind, text)
+        if pins is None:       # a lock that does not parse (the deep crawl's history pass crashed here)
+            return None, "lock not parsed"
         if len(pins) > 1:      # one per Python or platform: no single answer (#65 review)
             return None, f"{kind}: {len(pins)} versions locked ({', '.join(v for v, _ in pins)})"
-        return pins[0] if pins else (None, "lock not parsed" if pins is None else "")
+        return pins[0] if pins else (None, "")
     if kind == "Pipfile.lock":
         try:
             d = json.loads(text).get("default", {})
@@ -734,6 +736,9 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("GitHub code search needs GITHUB_TOKEN")
         rows, funnel = crawl(args.library, per_query=args.per_query, rule=rule, today=today)
         rows_file.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        # Written now too, so a failure in the history pass below can be resumed with
+        # --refilter instead of searching again.
+        funnel_file.write_text(json.dumps(funnel, indent=2))
     for r in rows:
         r["maintained"] = maintained(r, today=today, **rule)
     kept = [r for r in rows if r["vulnerable_pin"] and r["maintained"]]

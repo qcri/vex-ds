@@ -253,3 +253,8 @@ def test_history_runs_on_an_earlier_crawl_and_writes_past_candidates(monkeypatch
     past = json.loads((tmp_path / "past_candidates.json").read_text())
     assert [r["repo"] for r in past] == ["o/r"] and past[0]["past_pin"]["commit"] == "c1"
     assert json.loads((tmp_path / "funnel.json").read_text())["history"]["with_the_call_then"] == 1
+
+
+def test_a_lock_that_does_not_parse_is_not_a_crash():
+    # The 2026-11-05 pyarrow-readers history pass died here: locked_pins() gave None.
+    assert pinned("pyarrow", "poetry.lock", "this is [[[ not toml") == (None, "lock not parsed")
