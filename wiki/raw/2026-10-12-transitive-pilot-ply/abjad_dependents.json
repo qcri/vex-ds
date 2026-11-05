@@ -1,0 +1,264 @@
+{
+ "josiah-wolf-oberholtzer/discograph": [
+  "requirements.txt"
+ ],
+ "UHHRobotics22-23/MarimbaBot": [
+  "requirements.txt"
+ ],
+ "munshkr/AbjadScore.sc": [
+  "requirements.txt"
+ ],
+ "josiah-wolf-oberholtzer/consort": [
+  "requirements.txt"
+ ],
+ "terryyz/X-Repo2Run": [
+  "pipreqs_requirements.txt",
+  "requirements.txt"
+ ],
+ "gilbertohasnofb/auxjad": [
+  "pyproject.toml",
+  "requirements.txt"
+ ],
+ "orgurar/recognotes": [
+  "backend/requirements.txt",
+  "recognotes-cli/requirements.txt"
+ ],
+ "levinericzimmermann/ot2": [
+  "requirements.txt"
+ ],
+ "quesebifurcan/melos": [
+  "example/scripts/requirements.txt",
+  "py/requirements.txt"
+ ],
+ "xiaoxiae/Vimvaldi": [
+  "requirements.txt"
+ ],
+ "Jellevanderwerff/rhythmic_universals_in_brain_network_organization": [
+  "python_requirements.txt"
+ ],
+ "nickpeck/composerstoolkitv2": [
+  "requirements.txt"
+ ],
+ "gilbertohasnofb/auxjad-project-template": [
+  "pyproject.toml",
+  "requirements.txt"
+ ],
+ "adithyabsk/music_dev": [
+  "requirements.txt"
+ ],
+ "davidecommone/instrumentor": [
+  "requirements.txt"
+ ],
+ "Adri6336/text-to-sound": [
+  "requirements.txt"
+ ],
+ "nickswalker/counterpoint-reinforcement-learning": [
+  "requirements.txt"
+ ],
+ "shubham-gupta-30/humming_transcription": [
+  "requirements.txt"
+ ],
+ "hlm628/chord-striker": [
+  "docker/requirements.txt",
+  "pyproject.toml"
+ ],
+ "mmilunicmobile/peddie-hacks-2024": [
+  "backend/requirements.txt"
+ ],
+ "forestma1014/FourPartWriter": [
+  "requirements.txt"
+ ],
+ "jonathanmarmor/animalplay": [
+  "requirements.txt"
+ ],
+ "msnidal/brazen-score": [
+  "requirements.txt",
+  "serve/requirements.txt"
+ ],
+ "LeoQiu981112/pi_2_piano": [
+  "requirements.txt"
+ ],
+ "DucDuyLe/AI-Musisc-Tutor": [
+  "requirements.txt"
+ ],
+ "albertqi/miniclef": [
+  "requirements.txt"
+ ],
+ "RayyanMinhaj/Circle-Of-Fifth-Multi-Agent-Semantic-Music-Score-Generator": [
+  "requirements.txt"
+ ],
+ "TimKenobi/ScoreForge": [
+  "pyproject.toml",
+  "requirements.txt"
+ ],
+ "mphbuis/python_onsight_app": [
+  "requirements.txt"
+ ],
+ "marqrdt/pc-set-theory": [
+  "src/main/python/compositions/Mobiles/requirements.txt",
+  "src/main/python/requirements.txt"
+ ],
+ "Abjad/presentations": [
+  "stanford/lessons/day-4/trio_score/requirements.txt"
+ ],
+ "levinericzimmermann/ba-thesis-mutwo": [
+  "jupyter/requirements.txt"
+ ],
+ "Chrisharnett/DailyShed": [
+  "backend/dailyShedBackend/requirements.txt"
+ ],
+ "bartjal879/RecordingToSheetMusicConverter": [
+  "backend/requirements.txt"
+ ],
+ "HackerBschor/dl-music-scores-restoration": [
+  "requirements.txt"
+ ],
+ "yhslai/anki_music": [
+  "requirements.txt"
+ ],
+ "craqu/GPH-3001": [
+  "requirements.txt"
+ ],
+ "PanosMavromatis/pfsmgraph": [
+  ".scratch/py-rudimentary/SegAlign-Draft/requirements.txt",
+  ".scratch/py-rudimentary/segalign/pyproject.toml"
+ ],
+ "HasanBGit/KSAA2026-Fine-Tashkeel": [
+  "requirements.txt"
+ ],
+ "MarcTheSpark/scamp": [
+  "pyproject.toml"
+ ],
+ "Jellevanderwerff/thebeat": [
+  "pyproject.toml"
+ ],
+ "twardoch/gimeltra": [
+  "pyproject.toml"
+ ],
+ "jacopogrecodalceo/CORDELIA": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/baca": [
+  "pyproject.toml"
+ ],
+ "Abjad/nauert": [
+  "pyproject.toml"
+ ],
+ "Abjad/rmakers": [
+  "pyproject.toml"
+ ],
+ "tymbalodeon/agni": [
+  "pyproject.toml"
+ ],
+ "nivlekp/pang": [
+  "pang/templates/repository/pyproject.toml",
+  "pyproject.toml"
+ ],
+ "trevorbaca/harmony": [
+  "pyproject.toml"
+ ],
+ "The-Thought-Magician/music-gen-lib": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/wttc": [
+  "pyproject.toml"
+ ],
+ "gkthiruvathukal/jazz-patterns": [
+  "common/pyproject.toml",
+  "projects/blues/pyproject.toml",
+  "projects/scales/pyproject.toml"
+ ],
+ "trevorbaca/faberge": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/khamr": [
+  "pyproject.toml"
+ ],
+ "coconuthead-Sentinel-core/historical-numeral-systems": [
+  "pyproject.toml"
+ ],
+ "ramSeraph/nisaba-tools": [
+  "pyproject.toml"
+ ],
+ "anosatsuk124/music-scratch-scamp": [
+  "pyproject.toml"
+ ],
+ "tanerijun/veloma": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/mraz": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/hijinks": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/huitzil": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/dornen": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/recursif": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/myrkr": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/akasha": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/ikribu": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/stirrings_still": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/animales": [
+  "pyproject.toml"
+ ],
+ "trevorbaca/naehte": [
+  "pyproject.toml"
+ ],
+ "nivlekp/minamidera": [
+  "pyproject.toml"
+ ],
+ "nivlekp/unicorns": [
+  "pyproject.toml"
+ ],
+ "nivlekp/sisyphus": [
+  "pyproject.toml"
+ ],
+ "gkthiruvathukal/compositions-abjad": [
+  "pyproject.toml"
+ ],
+ "kentang2017/bintang_duabelas": [
+  "pyproject.toml"
+ ],
+ "tanerijun/scamp-experiments": [
+  "pyproject.toml"
+ ],
+ "anarchivist/flagday": [
+  "pyproject.toml"
+ ],
+ "000alen/tonnetz": [
+  "pyproject.toml"
+ ],
+ "jacopogrecodalceo/CORDELIA-REBORN": [
+  "pyproject.toml"
+ ],
+ "ahmetabdullahgultekin/Mizan": [
+  "pyproject.toml"
+ ],
+ "kureta/psy": [
+  "pyproject.toml"
+ ],
+ "Bietola/muquiz-boy": [
+  "pyproject.toml"
+ ],
+ "DStauffman/dstauffman2": [
+  "pyproject.toml"
+ ],
+ "Halvani/Alphabetic": [
+  "pyproject.toml"
+ ]
+}

@@ -1,0 +1,2430 @@
+[
+ {
+  "repo": "17-313-Fall-2021/homework2-NadaSolimann",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "3dgehog/transmission_helper",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "transmission_helper",
+  "depsdev": {
+   "versions": 3,
+   "latest": "0.5.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "3dgehog/video-file-organizer",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "72nd/deck-cli",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "deck_cli",
+  "depsdev": null
+ },
+ {
+  "repo": "Adlik/model_optimizer_tf",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "model_optimizer_tf",
+  "depsdev": null
+ },
+ {
+  "repo": "AlexWanghaoming/ComplexOvercooked",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "complexovercooked",
+  "depsdev": null
+ },
+ {
+  "repo": "AndreaPellizzari/marlXAI",
+  "file": "marlXAI/pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "rwareXAI",
+  "depsdev": null
+ },
+ {
+  "repo": "ArtifactDB/artifactdb-backend",
+  "file": "setup.cfg",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "artifactdb-backend",
+  "depsdev": null
+ },
+ {
+  "repo": "AustinDevsNumberOne/paraser_to_sms",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "parser_to_sms",
+  "depsdev": null
+ },
+ {
+  "repo": "BitcoinQ/pyBTQ-core",
+  "file": "setup.cfg",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "btq",
+  "depsdev": {
+   "versions": 1,
+   "latest": "0.0.1",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "CMU-313/fall-2021-hw2-451-unavailable-for-legal-reasons",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "CMU-313/fall-2021-hw2-a-mama",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "CMU-313/fall-2021-hw2-hammer",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "CMU-313/fall-2021-hw2-shrimp-gang",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "CMU-313/fall-2021-hw2-team-name",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "CMU-313/fall-2021-hw2-the-brogrammers",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "CMU-313/fall-2021-hw5-redfox",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "CMU-313/fall-2021-hw5-shrimp-gang",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "CMU-313/fall-2021-hw5-smart",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "CMU-313/fall-2021-hw5-staff-test-team",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "CMU-313/fall-2021-hw5-team-name",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "Cray-HPE/keycloak-rsa-cli",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "keycloak_cli",
+  "depsdev": null
+ },
+ {
+  "repo": "DiamondLightSource/dls-response-matrix",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyYAML==5.3.1"
+  ],
+  "name": "dls-response-matrix",
+  "depsdev": null
+ },
+ {
+  "repo": "Efficient-Computing-Lab/Converter",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "converter_package",
+  "depsdev": {
+   "versions": 32,
+   "latest": "3.3.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "ExpediaDotCom/adaptive-alerting-detector-build",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "adaptive-alerting-detector-build",
+  "depsdev": null
+ },
+ {
+  "repo": "Ezhvsalate/rasa-storyteller",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "rasa-storyteller",
+  "depsdev": {
+   "versions": 3,
+   "latest": "0.2.1",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "Flou21/Redpanda-Flou-Fork",
+  "file": "tests/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "rptest",
+  "depsdev": null
+ },
+ {
+  "repo": "Isla-lab/XAI",
+  "file": "activation_rate_lab/pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "rwareXAI",
+  "depsdev": null
+ },
+ {
+  "repo": "JHibbard/mlflow-vizmod-vegalite",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "JHibbard/rest-api-base",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "JoelKGage/beer",
+  "file": "src/app/setup.py",
+  "pin": [
+   "pyyaml<5.4"
+  ],
+  "name": "beer_garden",
+  "depsdev": {
+   "versions": 83,
+   "latest": "3.9.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "KostyaTolok/Isp-4-semester",
+  "file": "Lab2/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "Serializers",
+  "depsdev": {
+   "versions": 10,
+   "latest": "0.2.4",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "LGAI-Research/acac",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "acac_marl",
+  "depsdev": null
+ },
+ {
+  "repo": "LPZ-SY/git-yolov11",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "ultralytics",
+  "depsdev": {
+   "versions": 852,
+   "latest": "8.4.99",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "LouisStAmour/notifications-utils",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "notifications-utils",
+  "depsdev": null
+ },
+ {
+  "repo": "MLflow-Vismod/mlflow-vismod-altair",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "MLflow-Vizmod/mlflow-vizmod-altair",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "MRQIUSENL/CRAC-Falling-Detect",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "ultralytics",
+  "depsdev": {
+   "versions": 852,
+   "latest": "8.4.99",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "Malga-Vision/VisionTool",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "VisionTool",
+  "depsdev": null
+ },
+ {
+  "repo": "NeotomaDB/DataBUS",
+  "file": "pyproject.toml",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "DataBUS",
+  "depsdev": {
+   "versions": 1,
+   "latest": "0.1.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "OblivionCloudControl/opvault",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "opvault",
+  "depsdev": {
+   "versions": 17,
+   "latest": "0.4.9",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "OpertusMundi/geospatial-kg-as-a-service",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "geospatial-kg-as-a-service",
+  "depsdev": null
+ },
+ {
+  "repo": "PICTEC/PGS",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "parkkihubi",
+  "depsdev": null
+ },
+ {
+  "repo": "Paperspace/gradient-cli",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "gradient",
+  "depsdev": {
+   "versions": 166,
+   "latest": "3.9.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "Paritosh2681/H26_Lexacore_Exit-Capsule-Generator",
+  "file": "backend/tests/fixtures/sample_project/pyproject.toml",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "sample-service",
+  "depsdev": null
+ },
+ {
+  "repo": "PgS-Toolbox/pgs-data-hub",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "parkkihubi",
+  "depsdev": null
+ },
+ {
+  "repo": "PoHsuanLai/RQE-MAPPO",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "rqe-mappo",
+  "depsdev": null
+ },
+ {
+  "repo": "PosthumanMarket/Posthuman.py",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "ocean-lib",
+  "depsdev": {
+   "versions": 94,
+   "latest": "3.1.2",
+   "dependents": 2
+  }
+ },
+ {
+  "repo": "RENCI/tx-parallex",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "tx-parallex",
+  "depsdev": {
+   "versions": 112,
+   "latest": "0.1.9",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "ROSHAN0230/vulntrace",
+  "file": "real_world_eval/repo_cloud_config/pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "cloud-config-parser",
+  "depsdev": null
+ },
+ {
+  "repo": "Raf4morim/MIECT",
+  "file": "3y/Peci/Cam/reolinkapipyV5/setup.py",
+  "pin": [
+   "PyYaml==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "RafaelPBPinto/Gym-Home",
+  "file": "Cam/reolinkapipyV5/setup.py",
+  "pin": [
+   "PyYaml==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "Rijan-Joshi/ResumeGPT",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "ResumeGPT",
+  "depsdev": {
+   "versions": 3,
+   "latest": "2.1.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "RijunLiao/InvoiceNet",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "test.cu",
+  "depsdev": null
+ },
+ {
+  "repo": "RomanoLab/comptox_ai",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "comptox_ai",
+  "depsdev": null
+ },
+ {
+  "repo": "SadeghHayeri/xSim",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "xsim",
+  "depsdev": {
+   "versions": 3,
+   "latest": "1.0.3",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "SathyaBhat/folding-aws",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "aws_stack",
+  "depsdev": null
+ },
+ {
+  "repo": "SebGr/fml-wright",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "fmlwright",
+  "depsdev": null
+ },
+ {
+  "repo": "Sekigan/4G-5G-3GGP-RAN",
+  "file": "orc8r/gateway/python/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "orc8r",
+  "depsdev": null
+ },
+ {
+  "repo": "Selutario/videogram",
+  "file": "src/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "videogram",
+  "depsdev": {
+   "versions": 2,
+   "latest": "0.0.2",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "Sepehr79h/AdaS-private",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "adas",
+  "depsdev": {
+   "versions": 12,
+   "latest": "1.1.3",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "Shane07p/Vulnpath",
+  "file": "tests/fixtures/sample_project/pyproject.toml",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "sample-project",
+  "depsdev": null
+ },
+ {
+  "repo": "SynthSys/omero-toolkit",
+  "file": "pyOmeroUpload/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "pyomero-upload",
+  "depsdev": null
+ },
+ {
+  "repo": "SynthSys/pyOmeroUpload",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "pyomero-upload",
+  "depsdev": null
+ },
+ {
+  "repo": "TeodoraS/packetFabric",
+  "file": "setup.py",
+  "pin": [
+   "Pyyaml==5.3.1"
+  ],
+  "name": "TinyPacketFabricFramework",
+  "depsdev": null
+ },
+ {
+  "repo": "UM-iRaL/SSI-MPC",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "UbuhingaVizion/mayan-edms",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "Usamaahmad06/XAI_Labs",
+  "file": "activation_rate_lab/pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "rwareXAI",
+  "depsdev": null
+ },
+ {
+  "repo": "Vedantsahai18/Leveraging-Conversational-AI-for-Secure-Healthcare-Assistance",
+  "file": "bigchaindb/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "BigchainDB",
+  "depsdev": {
+   "versions": 55,
+   "latest": "2.2.2",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "Wikia/jira-reporter",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "reporter",
+  "depsdev": {
+   "versions": 3,
+   "latest": "0.1.2",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "WindhoverLabs/auto-yamcs",
+  "file": "src/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "auto-yamcs",
+  "depsdev": null
+ },
+ {
+  "repo": "WindhoverLabs/tlm_cmd_merger",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "tlmd_cmd_merger",
+  "depsdev": null
+ },
+ {
+  "repo": "WindhoverLabs/union_mapper",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "union_mapper",
+  "depsdev": null
+ },
+ {
+  "repo": "Zewang0217/skill-construction",
+  "file": "generator/output/skill-dependency_manip-target_agnostic-c353129fcf/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "calm-mind-assistant",
+  "depsdev": null
+ },
+ {
+  "repo": "a-poor/configleaf",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "configleaf",
+  "depsdev": {
+   "versions": 1,
+   "latest": "0.0.1",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "allenerocha/pysky",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "almet/copanier",
+  "file": "setup.cfg",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "copanier",
+  "depsdev": null
+ },
+ {
+  "repo": "anushreejangid/condoor",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "aodn/python-aodncore",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "areeburrub/Flask-Student",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "flask-student",
+  "depsdev": null
+ },
+ {
+  "repo": "arista-netdevops-community/runAM",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "runAM-evpn",
+  "depsdev": {
+   "versions": 5,
+   "latest": "0.1.5",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "arshinmar/AdaS-private",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "adas",
+  "depsdev": {
+   "versions": 12,
+   "latest": "1.1.3",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "ayushpallav/anthill",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "anthill",
+  "depsdev": {
+   "versions": 7,
+   "latest": "1.0.3",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "bacor/chant21",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "chant21",
+  "depsdev": {
+   "versions": 1,
+   "latest": "0.4.6",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "bacox/Catalyst",
+  "file": "setup.cfg",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "asyncfl",
+  "depsdev": null
+ },
+ {
+  "repo": "baumanab/mlflow_vegastyle",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "baumanab/mlflow_viz_flavour",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "boycetsang/mapyllary",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "mapyllary",
+  "depsdev": {
+   "versions": 6,
+   "latest": "0.0.6",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "butsugiri/shape",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "OpenNMT-py",
+  "depsdev": {
+   "versions": 33,
+   "latest": "3.5.1",
+   "dependents": 8
+  }
+ },
+ {
+  "repo": "cdobru/Python-goof-imported",
+  "file": "pyproject.toml",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "python-vuln-demo",
+  "depsdev": null
+ },
+ {
+  "repo": "chipsbear/finance-OCR",
+  "file": "old/fast_cmd/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "mark-ocr",
+  "depsdev": null
+ },
+ {
+  "repo": "code-watch/meltano",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "meltano",
+  "depsdev": {
+   "versions": 336,
+   "latest": "4.4.1",
+   "dependents": 2
+  }
+ },
+ {
+  "repo": "coding-to-music/weather-canada-telegraf-influxdb-grafana",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "sampleproject",
+  "depsdev": {
+   "versions": 6,
+   "latest": "4.0.0",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "cog-rob-spring-2020/distributed-planning",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "distributed_planning",
+  "depsdev": null
+ },
+ {
+  "repo": "confluentinc/confluent-kafka-python",
+  "file": "pyproject.toml",
+  "pin": [
+   "PyYAML==5.3.1",
+   "PyYAML>=6.0.0"
+  ],
+  "name": "confluent-kafka",
+  "depsdev": {
+   "versions": 67,
+   "latest": "2.9.0",
+   "dependents": 11
+  }
+ },
+ {
+  "repo": "crywolfe/rapid-shield-test-vulnerable",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "vulnerable-test-app",
+  "depsdev": null
+ },
+ {
+  "repo": "cta-observatory/pybkgmodel",
+  "file": "pyproject.toml",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "pybkgmodel",
+  "depsdev": null
+ },
+ {
+  "repo": "cta-observatory/srcsim",
+  "file": "pyproject.toml",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "srcsim",
+  "depsdev": null
+ },
+ {
+  "repo": "cyberxml/oai-rayhunter",
+  "file": "magma/orc8r/gateway/python/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "orc8r",
+  "depsdev": null
+ },
+ {
+  "repo": "czwiessler/sq-llm-docstring-gen-kt",
+  "file": "downloaded_files/roscisz/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "tensorhive",
+  "depsdev": {
+   "versions": 12,
+   "latest": "1.1.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "dacker-team/pygads",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "pygads",
+  "depsdev": {
+   "versions": 8,
+   "latest": "0.0.7",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "daomanlet/freesea",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "freesea",
+  "depsdev": null
+ },
+ {
+  "repo": "dfdunda/TestSkyMagma",
+  "file": "orc8r/gateway/python/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "orc8r",
+  "depsdev": null
+ },
+ {
+  "repo": "dpanangian/video-style-transfer",
+  "file": "few-shot-patch-based-training/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "few-shot-patch-based-training",
+  "depsdev": null
+ },
+ {
+  "repo": "dpstart/genbci",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "genbci",
+  "depsdev": null
+ },
+ {
+  "repo": "dwertent/utils-cve-test",
+  "file": "python/pyproject.toml",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "cve-test-utils",
+  "depsdev": null
+ },
+ {
+  "repo": "dwisniewski/SeeQuery",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "seequery",
+  "depsdev": null
+ },
+ {
+  "repo": "dyavadi8769/Indian_Celebrity_Look_Alike_Predictor_Using_Computer_Vision",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "src",
+  "depsdev": {
+   "versions": 6,
+   "latest": "0.0.7",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "egordm/NotionSy",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "notionsy",
+  "depsdev": null
+ },
+ {
+  "repo": "ejson03/Medical-Analytica",
+  "file": "bigchaindb/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "BigchainDB",
+  "depsdev": {
+   "versions": 55,
+   "latest": "2.2.2",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "ekimetrics/pyepidemics",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "pyepidemics",
+  "depsdev": {
+   "versions": 10,
+   "latest": "0.0.9",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "epam/cloud-pipeline",
+  "file": "workflows/pipe-common/setup.py",
+  "pin": [
+   "PyYAML==5.3.1",
+   "PyYAML==6.0.3"
+  ],
+  "name": "pipeline",
+  "depsdev": {
+   "versions": 2,
+   "latest": "0.1.0",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "ervand7/Summary",
+  "file": "Python/Modules/\u043c\u043e\u0434\u0443\u043b\u044c setuptools /setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "evemorgen/akttym",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "akttym",
+  "depsdev": {
+   "versions": 4,
+   "latest": "1.0.2",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "faccenda-org/vulndjangoapp",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "vulndjangoapp",
+  "depsdev": null
+ },
+ {
+  "repo": "fhk/globeloc",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "globeloc",
+  "depsdev": null
+ },
+ {
+  "repo": "flyingcircusio/fc.agent",
+  "file": "setup.py",
+  "pin": [
+   "PyYaml==5.3.1"
+  ],
+  "name": "fc.agent",
+  "depsdev": {
+   "versions": 41,
+   "latest": "1.9.9",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "foobuzz/statify",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "statify",
+  "depsdev": {
+   "versions": 4,
+   "latest": "1.3.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "ftpsolutions/python-third-party-license-file-generator",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML>=5.4",
+   "PyYAML<5.4"
+  ],
+  "name": "third-party-license-file-generator",
+  "depsdev": {
+   "versions": 26,
+   "latest": "2025.9.8",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "getpopper/popper",
+  "file": "src/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "popper",
+  "depsdev": {
+   "versions": 19,
+   "latest": "2020.9.1",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "gsakkis/twitpred",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "twitpred",
+  "depsdev": null
+ },
+ {
+  "repo": "gustcol/Canivete",
+  "file": "whispers/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "whispers",
+  "depsdev": {
+   "versions": 58,
+   "latest": "2.4.0",
+   "dependents": 6
+  }
+ },
+ {
+  "repo": "hanzehogeschool-groningen/questioned",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "Questioned",
+  "depsdev": {
+   "versions": 12,
+   "latest": "0.4.4",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "hashmapinc/cloudy_warehouses",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "cloudy_warehouses",
+  "depsdev": {
+   "versions": 9,
+   "latest": "0.1.0.1",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "huit/pyconfig",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "pyconfig",
+  "depsdev": {
+   "versions": 20,
+   "latest": "3.3.0",
+   "dependents": 6
+  }
+ },
+ {
+  "repo": "idemia/multigit",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "multigit-gx",
+  "depsdev": {
+   "versions": 6,
+   "latest": "1.8.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "imfht/djangoapps",
+  "file": "Mayan-EDMS-master/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "imfht/flaskapp1",
+  "file": "betanin-master/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "imfht/flaskapps",
+  "file": "betanin-master/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "inxware/ert-contrib-middleware",
+  "file": "contrib/aws-lc/aws-lc-2.2022/tests/ci/cdk/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "cdk",
+  "depsdev": {
+   "versions": 15,
+   "latest": "1.0.9",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "irishlab-io/ibc",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "insecure-bank-corp",
+  "depsdev": null
+ },
+ {
+  "repo": "irishlab-io/vb-app",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "vuln-bank",
+  "depsdev": null
+ },
+ {
+  "repo": "irishlab-io/yul-agentic",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "vulnerable-todo-app",
+  "depsdev": null
+ },
+ {
+  "repo": "jdpena/rec-room",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "rec_room",
+  "depsdev": null
+ },
+ {
+  "repo": "jessedhillon/vocal",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "vocal",
+  "depsdev": {
+   "versions": 4,
+   "latest": "0.0.5",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "jfjlaros/ordered-map",
+  "file": "setup.cfg",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "ordered-map",
+  "depsdev": {
+   "versions": 3,
+   "latest": "1.0.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "jfrog/jfrog-cli-security",
+  "file": "tests/testdata/projects/package-managers/python/uv/uv/pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "xray-uv-vuln-test",
+  "depsdev": null
+ },
+ {
+  "repo": "jim-schwoebel/allie",
+  "file": "features/text_features/helpers/blabla/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "blabla",
+  "depsdev": {
+   "versions": 5,
+   "latest": "0.2.2-py3.6",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "jim-schwoebel/voiceome",
+  "file": "data/test/allie/features/text_features/helpers/blabla/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "blabla",
+  "depsdev": {
+   "versions": 5,
+   "latest": "0.2.2-py3.6",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "jvonhacht/BachNet",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "trainer",
+  "depsdev": {
+   "versions": 32,
+   "latest": "0.0.9",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "kbrajwani/invoicenet",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "test.cu",
+  "depsdev": null
+ },
+ {
+  "repo": "kishorprajapati1/magma",
+  "file": "orc8r/gateway/python/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "orc8r",
+  "depsdev": null
+ },
+ {
+  "repo": "kitnil/nixpkgs",
+  "file": "pkgs/servers/home-assistant/0001-setup.py-relax-dependencies.patch",
+  "pin": [
+   "pyyaml==5.3.1",
+   "pyyaml>=5.2"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "laddge/tanuky",
+  "file": "setup.cfg",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "tanuky",
+  "depsdev": {
+   "versions": 11,
+   "latest": "1.3.1",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "lbryio/lbry-sdk",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "leandroolgomes/flincli",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "flincli",
+  "depsdev": null
+ },
+ {
+  "repo": "logansbacca/Asl-Dectection",
+  "file": "workspace/models/research/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "object_detection",
+  "depsdev": {
+   "versions": 1,
+   "latest": "0.0.3",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "lorenzo8769/syntropy-agent",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "syntropy-agent",
+  "depsdev": {
+   "versions": 9,
+   "latest": "0.0.95",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "lottepy/star",
+  "file": "research/quantcycle/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "quantcycle",
+  "depsdev": null
+ },
+ {
+  "repo": "lsankar4033/stethoscope",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "stethoscope",
+  "depsdev": null
+ },
+ {
+  "repo": "luslab/ChromWave",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "ChromWave",
+  "depsdev": null
+ },
+ {
+  "repo": "m0dd0/ContactGraspnetBenchmark",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1",
+   "pyyaml==5.3.1"
+  ],
+  "name": "contact_graspnet",
+  "depsdev": null
+ },
+ {
+  "repo": "m3ttiw/orange_cb_recsys",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "orange_cb_recsys",
+  "depsdev": {
+   "versions": 1,
+   "latest": "3.0.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "made-ml-in-prod-2021/asv715",
+  "file": "ml_project/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "ml_project",
+  "depsdev": null
+ },
+ {
+  "repo": "made-ml-in-prod-2021/liliyamakhmutova",
+  "file": "ml_project/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "src",
+  "depsdev": {
+   "versions": 6,
+   "latest": "0.0.7",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "made-ml-in-prod-2021/muzaffarsoliyev",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "src",
+  "depsdev": {
+   "versions": 6,
+   "latest": "0.0.7",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "made-ml-in-prod-2021/panda1987ds",
+  "file": "ml_project/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "ml_example",
+  "depsdev": {
+   "versions": 1,
+   "latest": "0.1.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "manastasova/aws-lc_22",
+  "file": "tests/ci/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "marco-pacini/xbad",
+  "file": "setup.cfg",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "SMBD",
+  "depsdev": null
+ },
+ {
+  "repo": "markfinal/cruiz",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1",
+   "pyyaml==5.3.1"
+  ],
+  "name": "cruiz",
+  "depsdev": {
+   "versions": 17,
+   "latest": "1.4.1",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "mat-rumian/the-coffee-bar-app",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "the-coffee-bar",
+  "depsdev": null
+ },
+ {
+  "repo": "mateoespinosa/rem",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "dnn_rem",
+  "depsdev": null
+ },
+ {
+  "repo": "mateoespinosa/remix",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "remix",
+  "depsdev": {
+   "versions": 10,
+   "latest": "2.4.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "matiasandina/send_ip",
+  "file": "pyproject.toml",
+  "pin": [
+   "PyYAML >= 5.3.1",
+   "PyYAML==5.3.1"
+  ],
+  "name": "send_ip",
+  "depsdev": {
+   "versions": 11,
+   "latest": "0.0.9",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "medalilahmar/InvisiThreat",
+  "file": "projects/nova/pyproject.toml",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "nova",
+  "depsdev": {
+   "versions": 145,
+   "latest": "34.0.0.0rc1",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "medvidov/stooltool",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "stooltool",
+  "depsdev": null
+ },
+ {
+  "repo": "mighty-muffin/ibc",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "insecure-bank-corp",
+  "depsdev": null
+ },
+ {
+  "repo": "mike-fam/mikelint",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "mikelint",
+  "depsdev": {
+   "versions": 22,
+   "latest": "1.2.6",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "mitre/ilpyt",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "monologid/blockchain-asset-tracker",
+  "file": "bigchaindb/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "BigchainDB",
+  "depsdev": {
+   "versions": 55,
+   "latest": "2.2.2",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "natsutan/blueoil",
+  "file": "setup.cfg",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "blueoil",
+  "depsdev": null
+ },
+ {
+  "repo": "ndbeals/weathercanada-influxdb",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "sampleproject",
+  "depsdev": {
+   "versions": 6,
+   "latest": "4.0.0",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "nitinrajput1997/magma-v1.9",
+  "file": "orc8r/gateway/python/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "orc8r",
+  "depsdev": null
+ },
+ {
+  "repo": "okfn-brasil/querido-diario",
+  "file": "querido_diario_raspadores/pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "querido-diario-raspadores",
+  "depsdev": null
+ },
+ {
+  "repo": "osipov-andrey/control_bot_actuator",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "panoramichq/panoramic-cli",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "pano",
+  "depsdev": {
+   "versions": 2,
+   "latest": "2.1.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "paulokuong/airflow-run",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "airflow-run",
+  "depsdev": {
+   "versions": 28,
+   "latest": "0.4.9",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "pmartincalvo/traffic-autoencoder",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "traffic_autoencoder",
+  "depsdev": null
+ },
+ {
+  "repo": "prathapreddy123/GoogleCloud",
+  "file": "dataflow/templates/flex/multipipeline/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "prod_deployment",
+  "depsdev": null
+ },
+ {
+  "repo": "qbic-pipelines/numorph_3dunet",
+  "file": "setup.cfg",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "numorph_3dunet",
+  "depsdev": {
+   "versions": 15,
+   "latest": "1.0.9",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "quartzbio/quartzbio-python",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "quartzbio",
+  "depsdev": {
+   "versions": 12,
+   "latest": "1.6.0rc0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "ranking-agent/aragorn-ranker",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "ranker",
+  "depsdev": {
+   "versions": 1,
+   "latest": "0.0.1",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "rbavishi/autopandas",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "autopandas_v2",
+  "depsdev": null
+ },
+ {
+  "repo": "rhseung/ps",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "ps",
+  "depsdev": {
+   "versions": 17,
+   "latest": "0.1.9",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "rkfrog/node-goat",
+  "file": "services/insights/pyproject.toml",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "node-goat-insights",
+  "depsdev": null
+ },
+ {
+  "repo": "roccen/sonic-buildimage",
+  "file": "src/sonic-bgpcfgd/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "sonic-bgpcfgd",
+  "depsdev": null
+ },
+ {
+  "repo": "rogercyyu/cligon-url-checker",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "cligon",
+  "depsdev": {
+   "versions": 2,
+   "latest": "1.0.2",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "roscisz/TensorHive",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "tensorhive",
+  "depsdev": {
+   "versions": 12,
+   "latest": "1.1.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "rseng/rsepedia-analysis",
+  "file": "_repos/github/SynthSys/pyOmeroUpload/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "pyomero-upload",
+  "depsdev": null
+ },
+ {
+  "repo": "sampou/homeassistant",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "samuelphy/energy-meter-logger",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "energy_meter_logger",
+  "depsdev": null
+ },
+ {
+  "repo": "samupl/python-ksef",
+  "file": "pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "ksef",
+  "depsdev": {
+   "versions": 10,
+   "latest": "0.2.8",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "scmsqhn/ivystar",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "ivystar",
+  "depsdev": {
+   "versions": 31,
+   "latest": "0.2.9",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "seekshreyas/abracadabra",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "abracadabra",
+  "depsdev": {
+   "versions": 10,
+   "latest": "0.0.7.macosx-10.14-x86_64",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "shadowwa1k3r/hikvision-isapi-wrapper",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "hikvision_isapi_wrapper",
+  "depsdev": {
+   "versions": 16,
+   "latest": "0.3.4",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "shivammittal274/openNMT-py",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "OpenNMT-py",
+  "depsdev": {
+   "versions": 33,
+   "latest": "3.5.1",
+   "dependents": 8
+  }
+ },
+ {
+  "repo": "sig-chakrava/dvsca_sarif_ungrouped",
+  "file": "python-app/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "damn-vulnerable-sca-python",
+  "depsdev": null
+ },
+ {
+  "repo": "ska-sa/katsdpk8spoc",
+  "file": "setup.cfg",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "katsdpk8spoc",
+  "depsdev": null
+ },
+ {
+  "repo": "smartharora/Job-Application-Pipeline-AI",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "ResumeGPT",
+  "depsdev": {
+   "versions": 3,
+   "latest": "2.1.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "snowflakedb/SnowAlert",
+  "file": "src/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "snowalert-runners",
+  "depsdev": null
+ },
+ {
+  "repo": "sobolt-anieuwland/gorgan",
+  "file": "setup.cfg",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "gorgan",
+  "depsdev": null
+ },
+ {
+  "repo": "soloidx/cv-parser",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "cv_parser",
+  "depsdev": {
+   "versions": 5,
+   "latest": "0.5.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "solvebio/solvebio-python",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "solvebio",
+  "depsdev": {
+   "versions": 130,
+   "latest": "2.9.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "speechLabBcCuny/nnaAudiosetClassification",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1",
+   "pyyaml>=5.3.1"
+  ],
+  "name": "nna",
+  "depsdev": null
+ },
+ {
+  "repo": "suddenabnormalsecrets/grr",
+  "file": "grr/core/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "grr-response-core",
+  "depsdev": {
+   "versions": 32,
+   "latest": "4.0.0.post0",
+   "dependents": 2
+  }
+ },
+ {
+  "repo": "sumantam/hikvision_isapi",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "hikvision_isapi_wrapper",
+  "depsdev": {
+   "versions": 16,
+   "latest": "0.3.4",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "svpino/leiah",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "leiah",
+  "depsdev": null
+ },
+ {
+  "repo": "takemotoooo-eeic/ddspmm-aplication",
+  "file": "backend/pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "backend",
+  "depsdev": {
+   "versions": 8,
+   "latest": "0.2.4.1",
+   "dependents": 3
+  }
+ },
+ {
+  "repo": "teamhide/confparser",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "confparser",
+  "depsdev": {
+   "versions": 8,
+   "latest": "0.1.7",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "techindicium/metabase_vcs",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "metabase_vcs",
+  "depsdev": null
+ },
+ {
+  "repo": "thatguysimon/configuration-clients",
+  "file": "python/setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "configuration_client",
+  "depsdev": null
+ },
+ {
+  "repo": "theQRL/QRL",
+  "file": "setup.cfg",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "qrl",
+  "depsdev": {
+   "versions": 105,
+   "latest": "4.0.9",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "tpiekarski/derl",
+  "file": "setup.cfg",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "derl",
+  "depsdev": null
+ },
+ {
+  "repo": "trueilorp/XAI-lab-sol",
+  "file": "XAI/5_activation_rate_lab/pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "rwareXAI",
+  "depsdev": null
+ },
+ {
+  "repo": "ucinlp/null-prompts",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "nullprompt",
+  "depsdev": null
+ },
+ {
+  "repo": "uribench/software-engineering-handbook-tools",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "handbook-tools",
+  "depsdev": {
+   "versions": 6,
+   "latest": "0.4.2",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "uzh-rpg/data_driven_mpc",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "viktor-svirsky/swagger2locustio",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "swagger2locustio",
+  "depsdev": {
+   "versions": 3,
+   "latest": "0.0.4",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "vsuzdaltsev/arranger",
+  "file": "python3/packages/arranger_automation/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "arranger_automation",
+  "depsdev": null
+ },
+ {
+  "repo": "vtpl1/temp",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "videonetics.temp",
+  "depsdev": null
+ },
+ {
+  "repo": "wang397178767/seldon",
+  "file": "python/setup.py",
+  "pin": [
+   "PyYAML<5.4"
+  ],
+  "name": "seldon-core",
+  "depsdev": {
+   "versions": 54,
+   "latest": "1.9.1",
+   "dependents": 1
+  }
+ },
+ {
+  "repo": "wazo-platform/wazo-tools",
+  "file": "openapi-synthesize/pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "openapi-tools",
+  "depsdev": null
+ },
+ {
+  "repo": "wesql/wesql",
+  "file": "extra/aws-sdk-cpp/crt/aws-crt-cpp/crt/aws-lc/tests/ci/setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ },
+ {
+  "repo": "wgnet/vsptools",
+  "file": "deformer/pyproject.toml",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": "deformer",
+  "depsdev": null
+ },
+ {
+  "repo": "xalphonseinbaraj/FRS1",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "FRS1",
+  "depsdev": {
+   "versions": 1,
+   "latest": "0.0.1",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "xalphonseinbaraj/grmrcnn",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "grmrcnn",
+  "depsdev": {
+   "versions": 3,
+   "latest": "0.1.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "y11en/bbq",
+  "file": "setup.py",
+  "pin": [
+   "PyYAML==5.3.1"
+  ],
+  "name": "bbq",
+  "depsdev": {
+   "versions": 2,
+   "latest": "0.2.0",
+   "dependents": 0
+  }
+ },
+ {
+  "repo": "zillow/hyper-kube-config",
+  "file": "setup.py",
+  "pin": [
+   "pyyaml==5.3.1"
+  ],
+  "name": null,
+  "depsdev": null
+ }
+]

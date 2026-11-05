@@ -494,6 +494,66 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-01] fix | a direct program's manifest lists the seed's extra_reqs (replay, nat inputs) | claude
 - store/progstore.program_requirements: the pinned library and `library.extra_reqs`, as the per-CVE image installs them; replay of transmute-core (cattrs<23.2) and terminal-controller (mcp<2) failed without them.
 
+## [2026-10-14] ingest | transitive pilot on ply: runtime trace and advisory check (#23) | claude
+- Added sources/2026-10-14-transitive-pilot-ply (from raw/2026-10-12-transitive-pilot-ply and raw/2026-10-14-transitive-pilot-ply-reach): peddie-hacks-2024 reaches ply's `pickle.load` through abjad, once per process, on a file in `~/.abjad`; label VCCA. CVE-2025-56005: GHSA unreviewed, range 3.2-3.11 from OSV/upstream/Red Hat, no fixed version, disputed.
+- Added suggestions/transitive-discovery: the seven-step method with the pilot's numbers and lessons.
+
+## [2026-10-15] ingest | transitive pilot on PyYAML: no affected case, whispers as a VCNIEP M (#23) | claude
+- Added sources/2026-10-15-transitive-pilot-pyyaml (from raw/2026-10-15-transitive-pilot-pyyaml); updated suggestions/transitive-discovery (metadata pins as an M filter, the time window, why `affected` cases are rare).
+
+## [2026-10-18] ingest | transitive pilots on torch and fontTools (#23) | claude
+- Added sources/2026-10-15-transitive-pilot-torch (two affected cases through transformers, live, disclosure pending; LocalAI IMAE) and sources/2026-10-15-transitive-pilot-weasyprint (no affected case; SAP sample and Foodstah not_affected; the XXE needs lxml), from raw/2026-10-15-transitive-torch-weasyprint. Updated suggestions/transitive-discovery with the four pilots and Mohannad's vex-ds rule.
+
+## [2026-10-18] ingest | benign runtime checks of LocalAI's guard and WeasyPrint's SVG drop (#23) | claude
+- Added raw/2026-10-18-transitive-runtime-checks; sources/2026-10-15-transitive-pilot-torch and -weasyprint each get a runtime-check section (transformers 4.52 refuses torch.load on torch 2.4.1; WeasyPrint 60.2 never parses the SVG table, 54.3 does).
+
+
+## [2026-10-20] suggestion | a systematic crawl for real transitive cases (#23) | claude
+- Added suggestions/transitive-crawl (advisories, lockfile and resolved dependency graphs, CodeQL taint from user input, installed-SBOM confirmation; a pilot on 20 libraries) and raw/2026-10-20-advisory-crawl (step 1: 2,151 reviewed PyPI advisories ranked by downloads).
+
+## [2026-10-21] suggestion | the transitive crawl: stages 2 and 2b built, advisories sorted, CodeQL by layers (#23) | claude
+- Updated suggestions/transitive-crawl: step 1b (advisories sorted into hunt affected / hunt not_affected / out: 7, 4, 9 of the top 20), stage 2 numbers (4,935 locks, 2,948 transitive), stage 2b (M calls the vulnerable function), stage 4 as Jawed's layered CodeQL (no path = unknown), the harmless run deciding in stage 5.
+
+## [2026-10-21] suggestion | labelling a real-world case by a fixed sequence of tests | claude
+- Added suggestions/real-world-labelling: CNP, VCNP, VCNIEP, VCCA, IMAE, affected decided in order, each by a named test (SBOM, installed-code diff, static path plus runtime trace, marker test on the sink's argument, a blocking check, the vex-ds PoC); VCNIEP needs both static and runtime evidence, otherwise unknown. The four pilots placed under it.
+
+## [2026-10-21] suggestion | transitive crawl stage 4: CodeQL over app, M and L, with all threat models (Jawed, #23) | claude
+- Updated suggestions/transitive-crawl stage 4 from Jawed's test (0 of 3 known routes found out of the box; the misses and the rules that fix three of them; peddie-hacks' VCCA reproduced with abjad and ply in the database). Replaces the layered models-as-data idea.
+
+## [2026-10-21] ingest | transitive crawl pilot: lockfile-first 0 upload routes of 220, code-first 7 candidates of 15 (#23) | claude
+- Added raw/2026-10-21-transitive-crawl-pilot (funnels, the lock and caller rows, the 15 code-first pyarrow repos read by hand; live projects under the disclosure rule). Updated suggestions/transitive-crawl with a "First results" section: code-first leads for affected cases.
+
+## [2026-10-21] ingest | a real app through the pipeline with a generated PoC: the PoC audit blocks file-format CVEs (#5) | claude
+- Added raw/2026-10-21-real-app-convolve-pyarrow (seed, lock, verdict, metrics; PoC not committed) and sources/2026-10-21-real-app-pyarrow-poc-audit: pyarrow reached, not admitted; poc_client fails on the dlopen the PoC needs to write a Parquet file (F07's allow-list question on #5).
+
+## [2026-10-21] decision | real-world cases: maintained projects only, judged by stars (Mohannad, #23) | claude
+- Added raw/2026-10-21-maintained-check (stars and activity of every candidate). Updated sources/2026-10-15-transitive-pilot-torch (RWS and resume-analysis discarded, no report), suggestions/transitive-crawl (the filter, and code-first starting from popular apps) and suggestions/real-world-labelling (the gate before the procedure). Proposed bar on #23: 50+ stars, a commit within 12 months, not archived.
+
+## [2026-10-22] ingest | code-first with the maintained bar: 0 maintained apps vulnerable today (pyarrow, #23) | claude
+- Added raw/2026-10-22-codefirst-maintained: 1,580 repos, 27 maintained, 0 with a vulnerable pyarrow pinned today; maintained apps that get pyarrow through pandas were vulnerable at commits before November 2023 (stage 3). Asked on #23 whether a past commit counts.
+
+## [2026-10-22] ingest | harmless run on scout: a maintained, live app where an upload reaches pyarrow 11 (#23) | claude
+- Added raw/2026-10-22-harmless-run-scout: through scout's own routes, an uploaded Feather file reaches pyarrow 11.0.0's feather reader via geopandas. Maintained by activity; hosted; its run-python route already runs user code. Local copy only.
+
+## [2026-10-25] ingest | code-first with the activity rule, read by hand: 0 affected for pyjwt and fsspec (#23) | claude
+- Added raw/2026-10-25-codefirst-reading: pyjwt (171 maintained and vulnerable; the 13 with `jku` are committed virtualenvs, a test, and os2mo, whose JWKS URL is its own setting), fsspec (22 read: 4 VCCA-shaped, the rest operator-only or not relevant) and an fsspec service search (50; 7 open references, all their own or a trusted catalogue's). Follow-up: all 171 pyjwt repos read (0 affected); titiler-multidim took a client's reference URL until 2025-01-09 (stage 3). Lesson filed in suggestions/transitive-crawl: code search finds library users, rarely attacker-controlled input.
+
+## [2026-10-25] ingest | harmless run on titiler-multidim at a past commit: a client's reference file reaches fsspec's jinja2 rendering (#23) | claude
+- Added raw/2026-10-25-harmless-run-titiler-multidim: at 1f31282 (2024-10-16, dependencies as of that date, fsspec 2024.9.0), the app's own `/variables` route opens the client's `url` as a reference file and fsspec renders its `gen` template with jinja2 (`_process_gen`); answers 200. Local copy, no network. A maintained project at a past commit (stage 3).
+
+## [2026-10-25] ingest | titiler-multidim through the pipeline: setup verified, 0 of 4 generated PoCs admitted (#23, #63) | claude
+- raw/2026-10-25-harmless-run-titiler-multidim: the staged real app reaches its call site and fsspec's `_process_gen` inside `vexds build`; no generated PoC triggered the bug and every one failed the audit. Framework points raised on #63.
+
+## [2026-11-02] ingest | code-first crawl rerun with the #65 review fixes | claude
+- Added raw/2026-11-02-codefirst-rerun: virtualenv hits dropped, hashed requirement files read, bot commits not counted; pyjwt 171 -> 167, fsspec 22 -> 19, the others unchanged.
+- suggestions/transitive-crawl: the corrected counts next to the 10-22 and 10-25 ones.
+
+## [2026-11-02] update | #65 reviews: `affected` candidates, the activity rule on every page, crawl follow-ups | claude
+- suggestions/transitive-crawl, real-world-labelling, transitive-discovery, sources/2026-10-15-transitive-pilot-torch, index: scout, titiler-multidim and the torch apps are `affected` candidates (no PoC has fired); the maintained rule is activity without bot commits; callers counts are upper bounds; the 10-22 stars run cannot be re-run by HEAD.
+- handoff/2026-10-12-transitive-discovery: Next steps rewritten to the current state.
+
+## [2026-11-02] update | real-world-labelling: a check that stops the call before L (#65 review) | claude
+- suggestions/real-world-labelling: steps 3 and 4 use the call site when a check stops the call, so a guard-blocked case (LocalAI) reaches step 5 and IMAE instead of stopping as unknown.
 ## [2026-11-02] code | image builds keep pip downloads in one BuildKit cache (#88) | claude
 - sandbox/docker.PIP_CACHE: every pip install (harness, relabel, per-CVE, app, replay images) mounts it; --no-cache-dir dropped. A rebuild after a code change installs from local disk; the images are the same.
 - #95 review: every `docker build` goes through `sandbox.docker.docker_build`, which sets DOCKER_BUILDKIT=1 (the cache mount needs BuildKit).

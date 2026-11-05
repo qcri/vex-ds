@@ -1,0 +1,10 @@
+INFO:     Started server process [10]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:5000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:42602 - "GET / HTTP/1.1" 200 OK
+WARNING: yacc table file version is out of date
+c4 r8 c8 c4 c4
+INFO:     127.0.0.1:42608 - "GET /api/set/image/?q=c4%20r8%20c8%20c4%20c4 HTTP/1.1" 200 OK
+c8 c8 r4 c4 c4
+INFO:     127.0.0.1:42610 - "GET /api/set/image/?q=c8%20c8%20r4%20c4%20c4 HTTP/1.1" 200 OK
