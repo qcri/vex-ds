@@ -12,10 +12,13 @@ Per sample, Pysa gets:
     (`resources/xi_cwe.yaml`, as V_spec and Mut use), through which taint stops.
 
 The result is the number of rule-5001 issues (request input reaches the sink), or
-None when Pysa could not give a verdict: pyre is missing, it failed or timed out, or
-the sink query matched nothing (the library is not in the image, e.g. a
-component_not_present mutant, or the sink name did not resolve). An unresolved run
-never counts as "no path": the caller records it and lets CodeQL decide.
+None when Pysa could not give a verdict: pyre is missing, could not start, failed (a
+non-zero exit or output that is not a list of issues) or timed out, or the sink query
+matched nothing (the sink name did not resolve). A run with no verdict never counts
+as "no path". Matching the sink does not mean every call site resolved: with the
+library uninstalled (component_not_present), Pyre's bundled stubs still match
+`yaml.load` while a guarded import loses the call, so Pysa reports 0. That is why its
+"no path" never overrides a CodeQL path (`stat._v_stat_reach`).
 """
 
 from __future__ import annotations
@@ -43,10 +46,20 @@ import importlib, json, sys
 module, fq_call = sys.argv[1], sys.argv[2]
 out = {"ok": False}
 try:
-    obj = importlib.import_module(module)
-    rest = fq_call[len(module) + 1:] if fq_call.startswith(module + ".") else fq_call.split(".")[-1]
-    for part in rest.split("."):
-        obj = getattr(obj, part)
+    mod = importlib.import_module(module)
+    # `fq_call` under `module` (yaml.load), or relative to it: a class path first
+    # (banks `Prompt.text`), then the last name (ply.yacc `yacc.yacc`).
+    rests = ([fq_call[len(module) + 1:]] if fq_call.startswith(module + ".")
+             else [fq_call, fq_call.split(".")[-1]])
+    for rest in rests:
+        obj = mod
+        try:
+            for part in rest.split("."):
+                obj = getattr(obj, part)
+            break
+        except AttributeError:
+            if rest == rests[-1]:
+                raise
     defmod, qual = getattr(obj, "__module__", None), getattr(obj, "__qualname__", None)
     if defmod and qual:
         out = {"ok": True, "fqn": defmod + "." + qual}
@@ -167,12 +180,16 @@ def stage_project(dst: Path, source_path: Path, *, with_local_packages: bool) ->
 
 
 def _sink_matched(dump: Path) -> bool:
-    """Did a generated sink query match a callable? (`--dump-model-query-results`)"""
+    """Did a generated sink query match a callable? pyre 0.9.25 writes
+    `--dump-model-query-results` as a list of `{"<models file>/<query name>": [match, ...]}`,
+    and `[]` when nothing matched."""
     try:
-        text = dump.read_text()
-    except OSError:
+        data = json.loads(dump.read_text() or "[]")
+    except (OSError, json.JSONDecodeError):
         return False
-    return SINK_QUERY in text and json.loads(text or "[]") not in ([], {})
+    groups = data if isinstance(data, list) else [data]
+    return any(SINK_QUERY in name and matches
+               for g in groups if isinstance(g, dict) for name, matches in g.items())
 
 
 def run_pysa(source_path: Path, fq_call: str, *, module: str | None = None,
@@ -204,9 +221,14 @@ def run_pysa(source_path: Path, fq_call: str, *, module: str | None = None,
                 cwd=proj, capture_output=True, text=True, timeout=ANALYZE_TIMEOUT)
         except subprocess.TimeoutExpired:
             return PysaRun(None, "pysa timed out")
+        except OSError as exc:
+            return PysaRun(None, f"pysa could not start ({binp}): {exc}")
         try:
             issues = json.loads(proc.stdout or "")
         except json.JSONDecodeError:
+            issues = None
+        # A failed run never counts as "no path": only a list from a clean exit does.
+        if proc.returncode != 0 or not isinstance(issues, list):
             tail = (proc.stdout or proc.stderr or "").strip()[-200:]
             return PysaRun(None, f"pysa failed (exit {proc.returncode}): {tail!r}")
         if not _sink_matched(dump):

@@ -25,6 +25,7 @@ from vexds.spec.models import (
 )
 from vexds.spec.cwe import labels as cwe_labels
 from vexds.verify import VerdictBreakdown
+from vexds.verify.stat import engine_verdicts
 
 
 def _sha(text: str) -> str:
@@ -153,7 +154,8 @@ def _build_evidence(breakdown: VerdictBreakdown, *, poc_py: str | None) -> Evide
             }
         ],
         v_stat_alerts=[
-            {"rule": breakdown.v_stat.rule, "count": breakdown.v_stat.issues_for_rule}
+            {"rule": breakdown.v_stat.rule, "count": breakdown.v_stat.issues_for_rule,
+             **({"engines": e} if (e := engine_verdicts(breakdown.v_stat.raw)) else {})}
         ],
         v_spec_findings={
             "detail": breakdown.v_spec.detail,

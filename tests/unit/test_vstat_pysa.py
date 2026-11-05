@@ -1,7 +1,9 @@
 """V_stat runs CodeQL and Pysa, and passes when at least one gives the verdict the
-label expects (#78). Pure Python: CodeQL and Pysa are stubbed, except the last test,
+label expects, with CodeQL deciding a not_affected mutant when it gives a verdict
+(#78). Pure Python: CodeQL and Pysa are stubbed, except the last test,
 which runs a real pyre when one is on PATH."""
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -65,8 +67,66 @@ def test_no_pyre_gives_no_verdict(monkeypatch, tmp_path):
     assert stat_pysa.run_pysa(tmp_path / "app.py", "yaml.load").issues is None
 
 
+def test_a_class_relative_sink_resolves_to_where_it_is_defined(monkeypatch, tmp_path):
+    """banks' `Prompt.text`: the class path is followed, not just the last name."""
+    pkg = tmp_path / "fakebanks"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("from .prompt import Prompt\n")
+    (pkg / "prompt.py").write_text("class Prompt:\n    def text(self):\n        pass\n")
+    (tmp_path / "fakeply").mkdir()
+    (tmp_path / "fakeply" / "__init__.py").write_text("")
+    (tmp_path / "fakeply" / "yacc.py").write_text("def yacc():\n    pass\n")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    py = Path(sys.executable)
+    assert "fakebanks.prompt.Prompt.text" in stat_pysa.resolve_sink(py, "fakebanks", "Prompt.text")
+    # ply's `yacc.yacc` under module `ply.yacc`: the last name.
+    assert "fakeply.yacc.yacc" in stat_pysa.resolve_sink(py, "fakeply.yacc", "yacc.yacc")
+
+
+@pytest.mark.parametrize("dump, matched", [
+    # pyre 0.9.25's format, seen on a real run.
+    ('[{"/m/seed.pysa/vexds_seed_sink_functions": [{"callable": "yaml.load"}]}]', True),
+    ("[]", False),                                         # nothing matched
+    ('[{"/m/seed.pysa/vexds_seed_sink_functions": []}]', False),
+    ('[{"/m/seed.pysa/vexds_xi_cwe_functions": [{"callable": "shlex.quote"}]}]', False),
+    ('[{"vexds_seed_sink_functions": ', False),            # truncated
+])
+def test_the_sink_counts_as_matched_only_with_a_match(tmp_path, dump, matched):
+    (tmp_path / "q.json").write_text(dump)
+    assert stat_pysa._sink_matched(tmp_path / "q.json") is matched
+
+
+_MATCH = '[{"/m/seed.pysa/vexds_seed_sink_functions": [{"callable": "yaml.load"}]}]'
+
+
+@pytest.mark.parametrize("stdout, code, issues", [
+    ("[]", 0, 0),                          # a clean run with no issue: no path
+    ("[]", 1, None),                       # a failed run is no verdict, whatever it printed
+    ('{"error": "crash"}', 0, None),       # not a list of issues
+    ("null", 0, None),
+    ("pyre: command failed", 2, None),
+])
+def test_a_failed_pyre_run_gives_no_verdict(monkeypatch, tmp_path, stdout, code, issues):
+    fake = tmp_path / "pyre"
+    fake.write_text("#!/bin/sh\n"
+                    'for a; do [ "$prev" = --dump-model-query-results ] && '
+                    f"printf '%s' '{_MATCH}' > \"$a\"; prev=$a; done\n"
+                    f"printf '%s' '{stdout}'\nexit {code}\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("VEXDS_PYRE_BIN", str(fake))
+    (tmp_path / "app.py").write_text("")
+    assert stat_pysa.run_pysa(tmp_path / "app.py", "yaml.load").issues == issues
+
+
+def test_a_pyre_that_cannot_start_gives_no_verdict(monkeypatch, tmp_path):
+    monkeypatch.setenv("VEXDS_PYRE_BIN", str(tmp_path / "missing" / "pyre"))
+    (tmp_path / "app.py").write_text("")
+    run = stat_pysa.run_pysa(tmp_path / "app.py", "yaml.load")
+    assert run.issues is None and "could not start" in run.detail
+
+
 # --------------------------------------------------------------------------
-# The rule: at least one engine follows the label
+# The rule: either engine for a path; CodeQL first for "no path"
 # --------------------------------------------------------------------------
 
 def _engines(monkeypatch, codeql_paths, pysa_issues):
@@ -74,9 +134,12 @@ def _engines(monkeypatch, codeql_paths, pysa_issues):
 
     def codeql(source_path, fq_call, *, expect_alert, **kw):
         seen["expect_alert"] = expect_alert
+        if codeql_paths is None:   # every CodeQL failure: not ok, raw={}
+            return VStatResult(ok=False, rule="codeql", issues_for_rule=0, raw={},
+                               detail="codeql timed out")
         ok = (codeql_paths > 0) == expect_alert
-        return VStatResult(ok=ok, rule="codeql", issues_for_rule=codeql_paths, raw={},
-                           detail=f"codeql: {codeql_paths}")
+        return VStatResult(ok=ok, rule="codeql", issues_for_rule=codeql_paths,
+                           raw={"n_taint": codeql_paths}, detail=f"codeql: {codeql_paths}")
     monkeypatch.setattr(stat, "_v_stat_codeql", codeql)
     monkeypatch.setattr(stat_pysa, "run_pysa",
                         lambda *a, **k: stat_pysa.PysaRun(pysa_issues, f"pysa: {pysa_issues}"))
@@ -90,11 +153,14 @@ def _run(tmp_path, *, expect_alert, justification=None, engine="codeql"):
 
 
 @pytest.mark.parametrize("codeql_paths, pysa_issues, ok, agree", [
-    (0, 1, True, False),     # dead guard: CodeQL sees `if False:`, Pysa does not
-    (1, 1, False, True),     # both find a path to a "not affected" call: refused
-    (1, 0, True, False),     # Pysa alone follows the label: still admitted
+    (0, 1, True, False),        # dead guard: CodeQL sees `if False:`, Pysa does not
+    (1, 1, False, True),        # both find a path to a "not affected" call: refused
+    (1, 0, False, False),       # Pysa lost the call CodeQL sees: CodeQL's path refuses
     (0, 0, True, True),
-    (1, None, False, None),  # no Pysa verdict: CodeQL decides
+    (1, None, False, None),     # no Pysa verdict: CodeQL decides
+    (None, 0, True, None),      # no CodeQL verdict: Pysa decides
+    (None, 1, False, None),
+    (None, None, False, None),  # neither engine: refused
 ])
 def test_a_not_affected_mutant(monkeypatch, tmp_path, codeql_paths, pysa_issues, ok, agree):
     _engines(monkeypatch, codeql_paths, pysa_issues)
@@ -104,6 +170,7 @@ def test_a_not_affected_mutant(monkeypatch, tmp_path, codeql_paths, pysa_issues,
     assert res.raw["engines_agree"] is agree
     assert res.rule == "codeql+pysa:yaml.full_load"
     assert ("disagree" in res.detail) is (agree is False)
+    assert ("holds the mutant back" in res.detail) is (agree is False and not ok)
 
 
 @pytest.mark.parametrize("codeql_paths, pysa_issues, ok", [
@@ -111,6 +178,8 @@ def test_a_not_affected_mutant(monkeypatch, tmp_path, codeql_paths, pysa_issues,
     (2, 0, True),
     (0, 0, False),
     (0, None, False),
+    (None, 1, True),            # no CodeQL verdict, Pysa finds the path
+    (None, 0, False),
 ])
 def test_an_affected_parent(monkeypatch, tmp_path, codeql_paths, pysa_issues, ok):
     _engines(monkeypatch, codeql_paths, pysa_issues)
@@ -152,3 +221,23 @@ def test_real_pysa_follows_a_helper_and_stops_at_a_constant(tmp_path):
     (tmp_path / "app.py").write_text(app.replace("parse(body)", "parse('a: 1')"))
     assert stat_pysa.run_pysa(tmp_path / "app.py", "yaml.load", module="yaml",
                               site_packages=site).issues == 0
+
+
+# --------------------------------------------------------------------------
+# Both verdicts are stored
+# --------------------------------------------------------------------------
+
+def test_the_engine_verdicts_cross_the_container_hop(monkeypatch, tmp_path):
+    from vexds.verify.gate import breakdown_from_container
+    _engines(monkeypatch, 1, 0)
+    res = _run(tmp_path, expect_alert=False,
+               justification=VexJustification.vulnerable_code_not_in_execute_path)
+    sent = {"v_stat_ok": res.ok, "v_stat_raw": stat.engine_verdicts(res.raw)}
+    got = breakdown_from_container(sent, rule=res.rule, v_stat_required=True).v_stat.raw
+    assert got == {"n_taint": 1, "codeql_ok": False, "pysa_issues": 0, "pysa_ok": True,
+                   "engines_agree": False}
+
+
+def test_only_the_engine_fields_are_stored():
+    """Bandit's raw is its whole report: none of it is kept."""
+    assert stat.engine_verdicts({"results": [1], "metrics": {}}) == {}

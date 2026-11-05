@@ -55,6 +55,7 @@ from pathlib import Path
 from vexds.spec.models import Seed, VexJustification, load_stored_seed
 from vexds.sandbox import Sandbox
 from vexds.verify import verify
+from vexds.verify.stat import engine_verdicts
 
 
 def main():
@@ -113,6 +114,8 @@ def main():
         "v_spec_calls_found": bd.v_spec.location_calls_found,
         "v_spec_detail": bd.v_spec.detail,
         "v_stat_detail": bd.v_stat.detail,
+        # Each engine's verdict (codeql_ok, pysa_ok, engines_agree, ...), #78.
+        "v_stat_raw": engine_verdicts(bd.v_stat.raw),
         "v_dyn_detail": bd.v_dyn.detail,
         # What the app reported (stderr, answer), for SYNTH's retry feedback (#80).
         "app_output": bd.v_dyn.app_output,

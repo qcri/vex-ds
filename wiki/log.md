@@ -558,3 +558,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-04] decision | V_stat runs CodeQL and Pysa (#78) | claude
 - decisions/2026-11-04-vstat-codeql-pysa (draft): Pysa is V_stat's second reachability engine, Joern is not; V_stat passes when at least one engine follows the label; "semgrep" and "codeql" seeds both run the pair.
 - Added raw/2026-11-04-vstat-pysa-joern: the 42-sample scores of 11-01, the new Pysa engine on the same samples (29/42 alone, 40/42 with CodeQL), the 8 demo apps.
+
+## [2026-11-05] decision | V_stat rule made asymmetric after the #103 review | claude
+- decisions/2026-11-04-vstat-codeql-pysa: either engine finds a path; for "no path" CodeQL decides when it has a verdict, Pysa only stands in when CodeQL has none. Pysa's cheap "no path" (a lost call behind a guarded import, an unmodelled FastAPI source) could pass a wrong mutant under "at least one".
+- Also from the review: a failed or unstartable pyre is no verdict; class-relative sinks (banks `Prompt.text`) resolve; the per-engine verdicts are now stored (container hop, DB evidence, witness).

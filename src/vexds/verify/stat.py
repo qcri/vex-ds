@@ -1,8 +1,9 @@
 """V_stat: static reachability via CodeQL (with the c.loc boundary query) and Pysa.
 
-A seed on the "codeql" or "semgrep" engine runs both reachability engines, and V_stat
-passes when at least one gives the verdict the label expects (#78). Bandit stays for
-the pyyaml CLI fixtures.
+A seed on the "codeql" or "semgrep" engine runs both reachability engines (#78). When
+a path is expected, either engine finding one is enough; when no path is expected,
+CodeQL decides whenever it gives a verdict (see `_v_stat_reach`). Bandit stays for the
+pyyaml CLI fixtures.
 
 Split out of the former single verify.py; see vexds.verify for the full contract.
 """
@@ -250,30 +251,54 @@ def _v_stat_codeql(
     return VStatResult(ok=ok, rule=label, issues_for_rule=n, raw={"n_taint": n}, detail=detail)
 
 
+#: The per-engine fields `_v_stat_reach` puts in `raw`, the ones that are stored
+#: (Bandit's `raw` is its whole report, which is not).
+ENGINE_FIELDS = ("n_taint", "codeql_ok", "pysa_issues", "pysa_ok", "engines_agree")
+
+
+def engine_verdicts(raw: dict) -> dict:
+    return {k: raw[k] for k in ENGINE_FIELDS if k in raw}
+
+
 def _v_stat_reach(
     source_path: Path, fq_call: str, *, expect_alert: bool,
     source_root: Path | None, module: str | None, cwe: list | None,
     site_packages: Path | None, python: Path | None,
 ) -> VStatResult:
-    """CodeQL and Pysa on the same program; ok when at least one gives the verdict the
-    label expects (#78). Both verdicts are recorded, and so is a disagreement. A Pysa
-    run with no verdict (see `stat_pysa`) never decides: CodeQL does.
+    """CodeQL and Pysa on the same program (#78). Both verdicts are recorded, and so is
+    a disagreement. An engine with no verdict (CodeQL failed or timed out; Pysa, see
+    `stat_pysa`) never decides.
 
-    Example, a dead-guard mutant (`if False: yaml.full_load(body)`): CodeQL sees the
-    guard and finds no path, Pysa ignores it and finds one; one engine follows the
-    label, so V_stat passes and records that Pysa disagrees."""
+    The rule is asymmetric, because Pysa's "no path" is cheap: it also comes from a
+    call Pysa lost (a `try: import yaml / except ImportError` guard) or a source it
+    does not model (FastAPI).
+      * A path is expected (an affected parent, a component_not_present mutant): ok
+        when either engine finds one.
+      * No path is expected (the other not_affected mutants): CodeQL decides when it
+        gives a verdict; Pysa's "no path" counts only when CodeQL gave none.
+
+    Examples, not_affected mutants: a dead guard (`if False: yaml.full_load(body)`),
+    CodeQL finds no path and Pysa ignores the guard and finds one: ok, Pysa disagrees.
+    A missed call behind a guarded import, CodeQL finds the path and Pysa loses it:
+    refused, CodeQL's path holds the mutant back."""
     from vexds.verify.stat_pysa import run_pysa
     cq = _v_stat_codeql(source_path, fq_call, expect_alert=expect_alert,
                         source_root=source_root, module=module, cwe=cwe)
     py = run_pysa(source_path, fq_call, module=module, cwe=cwe, site_packages=site_packages,
                   python=python, with_local_packages=source_root is not None)
+    # Every CodeQL failure returns raw={}; a verdict carries the path count.
+    cq_ok = cq.ok if "n_taint" in cq.raw else None
     py_ok = None if py.issues is None else ((py.issues > 0) == expect_alert)
-    ok = cq.ok or bool(py_ok)
-    agree = None if py_ok is None else (py_ok == cq.ok)
+    if expect_alert or cq_ok is None:
+        ok = bool(cq_ok) or bool(py_ok)
+    else:
+        ok = cq_ok
+    agree = None if cq_ok is None or py_ok is None else (py_ok == cq_ok)
     detail = f"{cq.detail}; {py.detail}"
     if agree is False:
-        detail += f"; the engines disagree, {'codeql' if cq.ok else 'pysa'} follows the label"
-    raw = {"n_taint": cq.issues_for_rule, "codeql_ok": cq.ok,
+        detail += (f"; the engines disagree, {'codeql' if cq_ok else 'pysa'} follows the label"
+                   if ok else "; the engines disagree, codeql's path holds the mutant back")
+    raw = {"n_taint": cq.issues_for_rule, "codeql_ok": cq_ok,
            "pysa_issues": py.issues, "pysa_ok": py_ok, "engines_agree": agree}
     return VStatResult(ok=ok, rule=rule_label("codeql", None, fq_call),
                        issues_for_rule=cq.issues_for_rule, raw=raw, detail=detail)

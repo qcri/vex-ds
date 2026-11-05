@@ -190,7 +190,7 @@ def breakdown_from_container(
             ok=bool(v.get("v_stat_ok")),
             rule=rule,
             issues_for_rule=int(v.get("v_stat_issues", 0)),
-            raw={},
+            raw=dict(v.get("v_stat_raw") or {}),
             detail=v.get("v_stat_detail", ""),
         ),
         v_dyn=VDynResult(
