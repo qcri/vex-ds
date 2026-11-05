@@ -103,6 +103,15 @@ product uses it**. So:
 - Mostly free on main: once M is no longer in the workdir, `resolve_wrapper_file` returns None
   (`spec.py:202-204`). The build then mutates app.py (`build/run.py:646-665`), with `reach_via`
   treated as an alias of `fq_call`.
+- **Except CNP, which is not free.** M imports L at the top (`import yaml`), so in the CNP image
+  `from config_ingest import parse_config` fails and the app never starts. Today the transitive
+  CNP guards M's `import yaml`, but M is now frozen. On app.py, `_apply_uninstall_from_image`
+  (`build/mutate.py:1070`) looks for an import of L to guard, finds none (P must not import L)
+  and refuses: "no import of `yaml` found to guard". Fix: for a transitive seed, guard the app's
+  import **of M** (`try: from config_ingest import parse_config / except ImportError:`, the
+  absent path raising the feature-off error), with every use of the names it binds, as CNP's
+  rule already says. A small transformer change. The same holds for real apps (uninstalling
+  fsspec breaks titiler's import chain).
 - VCCA for titiler-eopf: the attacker's URL enters inside titiler's route, not through the app's
   call. The honest form is the app pinning the path, if titiler's factory takes a
   `path_dependency` (not yet verified). A real app with no such hook gets no VCCA mutant.
@@ -145,7 +154,11 @@ side effect and the benign run are unchanged.
 ## Open questions
 
 - Graph lock: is `uv.lock` the manifest the tools get? And do we still keep the flat freeze for
-  the image install? If so, the two must agree.
+  the image install? If so, the two must agree. Decided (Jawed, 11-05): the lock records M as a
+  local source (`source = { directory = "deps/config-ingest" }`), as a real project ships an
+  internal package, so no tool looks M up online. M's names come from the seeds' `reach_via` and
+  are generic: snorkel's `model_registry` is a real PyPI project (Kubeflow's `model-registry`),
+  the other 8 are not on PyPI. No name check or rename needed.
 - VEX input: are the dependency sources capped in size, and is the list the packages on the
   path only (proposed) or the whole closure?
 - Who wrote the app: #101 adds `app.consumer: synthesized | provided` to the seed (the same field

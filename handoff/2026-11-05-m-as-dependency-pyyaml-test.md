@@ -38,7 +38,11 @@ This is evidence for an issue, not a PR. Prototype changes stay on your branch.
    `pip install --no-deps` each package. Keep the change minimal. It is a prototype, not the
    final design.
 3. **Build the seed** with `vexds build` (staged mode, no `--synthesize`). Record for the parent:
-   V_spec, V_stat, V_dyn and the benign run.
+   V_spec, V_stat, V_dyn and the benign run. Also check that the image runs this build's own M:
+   hash `site-packages/config_ingest/` against `deps/config-ingest/config_ingest/`. Every SYNTH
+   attempt names its M `config-ingest 1.0` with different code, and #95 shares one pip cache
+   across image builds, so a reused wheel would put an older attempt's M in the image silently.
+   If you can, build twice with two different M's under the same name and version.
 4. **Check the mutants.** For each of CNP, VCNP, VCNIEP and VCCA:
    - which file was mutated: expected app.py for VCNIEP/VCCA, the library or manifest for
      VCNP/CNP;
@@ -50,6 +54,12 @@ This is evidence for an issue, not a PR. Prototype changes stay on your branch.
    Expected routing: `resolve_wrapper_file` returns None, because there is no
    `<workdir>/config_ingest`. So `build/run.py:646-665` calls `apply_mutation` on app.py, with
    `reach_via` treated as an alias of `fq_call`. Report anything else.
+
+   **Expected exception, CNP:** read from the code, not run. `_apply_uninstall_from_image`
+   (`build/mutate.py:1070`) looks for an import of `yaml` in app.py, finds none and refuses the
+   mutant. Confirm this, then prototype the fix from the plan (section 3): guard app.py's import
+   of `config_ingest` instead, and check that the CNP mutant runs, answers the benign request and
+   reaches the feature-off raise.
 5. **V_dyn library reach:** confirm the reach is recorded in `site-packages/yaml/` and that a hit
    in `site-packages/config_ingest/` does not count (`verify/dyn.py:108-127`).
 6. **V_stat:** report CodeQL's verdict (transitive mode, database over site-packages,
