@@ -493,4 +493,12 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-01] fix | a direct program's manifest lists the seed's extra_reqs (replay, nat inputs) | claude
 - store/progstore.program_requirements: the pinned library and `library.extra_reqs`, as the per-CVE image installs them; replay of transmute-core (cattrs<23.2) and terminal-controller (mcp<2) failed without them.
+
+## [2026-11-03] fix | source probe: a reach function in a library module not imported yet (#100) | claude
+- harvest/recipe.reach_source: when the sink's class, its module and the library's loaded modules miss the seed's reach function, the probe reads the library's files and imports only those that define it, then looks again. fsspec imports fsspec.implementations.reference (ReferenceFileSystem._process_gen, GHSA-27vj-qcqg-25rc) only when a URL names that protocol, so url_to_fs had no reach source before.
 - #100 review: the source probe looks again at every loaded library module after its fallback imports (a candidate that failed may have loaded the defining module).
+
+## [2026-11-05] fix | source probe fallback: reach_module, hits-only limit, skips and a time limit (#100 review follow-ups) | claude
+- The probe gives `reach_module` (the module defining the function shown). For a reach found only by the fallback (`reach_lazy`), the recipe prompt names that module and the other modules that define it (`reach_also_in`); a reach found on the first pass keeps the old prompt text, so its recipe cache key is unchanged. `make_recipe` puts `reach_module` in its result and its attempts.
+- Which file wins: candidates are files that define the name at module level or as a method of a module-level class (by `ast`; a nested def or a def in a string does not count), in path order (a package's own files before its subfolders); the first where the name is found is shown.
+- The limit of 5 counts modules where the name is found, not imports. tests/, test/, testing/, examples/, example/, `__main__.py`, `conftest.py` and `test_*.py` are not imported; each fallback import has a time limit (SIGALRM, 10 s, 30 s for all), so a blocking candidate gives no reach source instead of a failed probe; package attributes a fallback import rebinds to a submodule are put back. Known misses are in the docstring.
