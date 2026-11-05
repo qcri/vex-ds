@@ -559,3 +559,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - decisions/2026-11-05-poc-native-lib (draft): unblocks file-format CVEs (pyarrow CVE-2023-47248).
 - poc-native-lib: the app's code execution must be raised from inside the seed library (`via_lib`); dtale's lscpu/fc-list met the first version.
 - poc-native-lib: on Python 3.8 the runner caches platform.uname() before its hook (uuid's import spawned `uname -p`).
+
+## [2026-11-05] decision | poc-native-lib: RECORD files, and only code-running unpickles count (#105 review) | claude
+- decisions/2026-11-05-poc-native-lib: two bullets for Copilot's points (shared namespaces; find_class is a lookup).

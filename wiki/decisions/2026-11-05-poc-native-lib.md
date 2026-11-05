@@ -28,6 +28,16 @@ file, which a PoC writes with pyarrow, and `import pyarrow` dlopens. So no PoC f
   raised from pyarrow's reader (`pyarrow/parquet/core.py` is Python, so its frame is on the stack when pyarrow
   unpickles). Events from inside the library have their own cap (20), so a chatty app cannot crowd them out.
 - Both are recorded in the probe's evidence (`allowed_native`, `app_exec_events`).
+- **"The library's own files" are its RECORD files**, not its top-level folders, in both runners: a namespace folder
+  (`google/`, `azure/`) is shared with other distributions, whose frames must not count (Copilot on #105).
+- **An unpickle counts only when it resolves a code-running global** (Copilot on #105). `pickle.find_class` is a lookup:
+  unpickling an `OrderedDict` raises one, so a PoC writing the witness natively next to a harmless app-side unpickle
+  passed. It now counts only for a `builtins`/`__builtin__` `exec`, `eval`, `compile`, `__import__`, `getattr`,
+  `setattr`, `delattr`, `globals`, `vars`, `open`, `breakpoint`, `input`, or any global of `os`, `posix`, `nt`,
+  `subprocess`, `pty`, `runpy`, `importlib`, `ctypes`, `code`, `codeop`, `multiprocessing` (`probes/generic.py`
+  `_runs_code`). Spawns and `os.system` count as before. The runner still records every lookup. The admitted real apps
+  resolved `builtins.exec`, `__builtin__.exec` or `posix.system`. Left open: a gadget through a global outside these
+  lists; the PoC-as-another-user redesign (below) closes it in general.
 
 **Python 3.8 interpreters.** On 3.8, `platform.uname()` runs `uname -p` in a subprocess and the stdlib `uuid` module
 calls it on import (pandas imports uuid), so every PoC on a 3.8 app's interpreter was flagged for that spawn and its
