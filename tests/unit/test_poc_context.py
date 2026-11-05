@@ -313,3 +313,46 @@ def test_vexds_seed_advisory_fails_when_no_source_has_text(tmp_path, monkeypatch
     monkeypatch.setattr(sources, "aggregate", lambda vid, use_cache=True: NS(descriptions={}, sources=[]))
     assert cli.advisory_main([str(seed)]) == 1
     assert "no advisory text" in capsys.readouterr().err
+
+
+# ---- Django URLconfs and the templates on the route -------------------------------------
+
+DJANGO = {
+    "app.py": "import runpy\n",
+    "shop/urls.py": "from django.conf.urls import url\nfrom . import views\n"
+                    "urlpatterns = [url(r'^checkout/$', views.checkout_view, name='co'),\n"
+                    "               url(r'^list/$', views.listing)]\n",
+    "shop/views.py": "def checkout_view(request):\n    return make_receipt(request)\n\n"
+                     "def make_receipt(request):\n    return render_to_string('pdf/receipt.html', {})\n\n"
+                     "def listing(request):\n    return render(request, 'shop/list.html')\n",
+    "big.py": "def other():\n    pass\n" + "# pad\n" * 4000,
+}
+
+
+def test_a_django_view_is_found_through_its_urlconf():
+    seed = _route_seed(path="/db/shop/checkout/", reach_via=())
+    assert C._django_views_for("/db/shop/checkout/", DJANGO) == {"checkout_view"}
+    fns = C.path_functions(seed, DJANGO)
+    assert fns[:2] == [("shop/views.py", "checkout_view"), ("shop/views.py", "make_receipt")]
+    assert "shop/views.py" in C.app_files_on_path(seed, DJANGO, cap=3000)
+
+
+def test_a_pattern_is_matched_at_a_segment_boundary_only():
+    assert C._django_views_for("/db/shop/precheckout/", DJANGO) == set()
+
+
+def test_the_templates_named_on_the_route_come_first(tmp_path):
+    (tmp_path / "tmpl" / "pdf").mkdir(parents=True)
+    (tmp_path / "tmpl" / "shop").mkdir(parents=True)
+    (tmp_path / "tmpl" / "pdf" / "receipt.html").write_text("<td>{{ item.name|safe }}</td>")
+    (tmp_path / "tmpl" / "shop" / "list.html").write_text("L" * 500)
+    seed = _route_seed(path="/db/shop/checkout/", reach_via=())
+    first = C._function_sources(DJANGO, C.path_functions(seed, DJANGO))
+    t = C.referenced_templates(tmp_path, DJANGO, first=first)
+    assert list(t) == ["tmpl/pdf/receipt.html", "tmpl/shop/list.html"]
+    assert "|safe" in t["tmpl/pdf/receipt.html"]
+    assert list(C.referenced_templates(tmp_path, DJANGO, first=first, total=100)) == ["tmpl/pdf/receipt.html"]
+
+
+def test_an_app_naming_no_template_gets_none(tmp_path):
+    assert C.referenced_templates(tmp_path, {"app.py": "x = 1\n"}) == {}

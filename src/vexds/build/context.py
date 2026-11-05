@@ -29,7 +29,9 @@ import ast
 import json
 import logging
 import subprocess
+import textwrap
 from dataclasses import dataclass
+from pathlib import Path
 
 log = logging.getLogger(__name__)
 
@@ -260,6 +262,48 @@ def _called_names(fn) -> set[str]:
     return out
 
 
+_URLCONF_CALLS = {"url", "path", "re_path"}
+
+
+def _view_name(node) -> str | None:
+    """The function a URLconf entry routes to: `views.f`, `f`, or `views.C.as_view()`."""
+    if isinstance(node, ast.Call):
+        node = node.func.value if isinstance(node.func, ast.Attribute) else node.func
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Name):
+        return node.id
+    return None
+
+
+def _django_views_for(route: str, files: dict[str, str]) -> set[str]:
+    """Views of url()/path()/re_path() entries whose literal pattern (anchors stripped, no
+    regex group) is the tail of `route`, at a segment boundary. Include prefixes are not
+    resolved, so a short pattern may match in several apps: every match is kept."""
+    want = route.strip("/")
+    out: set[str] = set()
+    for text in files.values():
+        if "url(" not in text and "path(" not in text:
+            continue
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and len(node.args) >= 2
+                    and _view_name(node.func) in _URLCONF_CALLS
+                    and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+                continue
+            pat = node.args[0].value.lstrip("^").rstrip("$").strip("/")
+            if not pat or any(c in pat for c in "()[]*+?\\|{}"):
+                continue
+            if want == pat or want.endswith("/" + pat):
+                name = _view_name(node.args[1])
+                if name:
+                    out.add(name)
+    return out
+
+
 def app_files_on_path(seed, files: dict[str, str], cap: int = APP_FILES_CAP,
                       depth: int = APP_PATH_DEPTH) -> dict[str, str] | None:
     """The staged app's files on the path from the PoC's route to the sink, for an app
@@ -271,10 +315,42 @@ def app_files_on_path(seed, files: dict[str, str], cap: int = APP_FILES_CAP,
     the route next, while they fit under `cap`."""
     if sum(len(v) for v in files.values()) <= cap:
         return None
+    reached = path_functions(seed, files, depth)
+    if not reached:
+        return None
+    order: list[str] = []
+    for path, _ in reached:
+        if path not in order:
+            order.append(path)
+    defs: dict[str, set[str]] = {}
+    for path, text in files.items():
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            continue
+        for fn in _functions(tree):
+            defs.setdefault(fn.name, set()).add(path)
+    loc = getattr(getattr(seed, "cve", None), "location", None)
+    for wrapper in getattr(loc, "reach_via", None) or []:
+        order += sorted(p for p in defs.get(wrapper.split(".")[-1], ()) if p not in order)
+    shown, used = {}, 0
+    for path in (["app.py"] if "app.py" in files else []) + order:
+        if path in shown or used + len(files[path]) > cap:
+            continue
+        shown[path] = files[path]
+        used += len(files[path])
+    return shown
+
+
+def path_functions(seed, files: dict[str, str], depth: int = APP_PATH_DEPTH) -> list[tuple[str, str]]:
+    """The app functions on the PoC's route, (file, name) in the order reached: the ones whose
+    source or decorators hold the route (else the Django views routed to it), then every app
+    function they call by name, `depth` calls deep. Empty when the seed has no http route or
+    nothing names it. Read with ast, nothing run."""
     poc = getattr(getattr(seed, "synth", None), "poc", None)
     route = getattr(poc, "path", None) if getattr(poc, "transport", None) == "http" else None
     if not route or route == "/":
-        return None
+        return []
     defs: dict[str, set[str]] = {}
     calls: dict[tuple[str, str], set[str]] = {}
     starts = []
@@ -290,29 +366,41 @@ def app_files_on_path(seed, files: dict[str, str], cap: int = APP_FILES_CAP,
             if route in seg + (ast.get_source_segment(text, fn) or ""):
                 starts.append((path, fn.name))
     if not starts:
-        return None
-    order, seen, frontier = [], set(starts), list(starts)
+        # A Django URLconf names the view apart from its function, by a regex or path piece
+        # under include() prefixes (lnldb: url(r'^checkout/$', views.snipe_checkout) under
+        # ^db/equipment/): start from every view whose pattern is the route's tail.
+        views = _django_views_for(route, files)
+        starts = [(p, v) for v in sorted(views) for p in sorted(defs.get(v, ()))]
+    if not starts:
+        return []
+    reached, seen, frontier = [], set(starts), list(starts)
     for _ in range(depth + 1):
         nxt = []
         for path, name in frontier:
-            if path not in order:
-                order.append(path)
+            reached.append((path, name))
             for callee in sorted(calls.get((path, name), ())):
                 for p in sorted(defs.get(callee, ())):
                     if (p, callee) not in seen:
                         seen.add((p, callee))
                         nxt.append((p, callee))
         frontier = nxt
-    loc = getattr(getattr(seed, "cve", None), "location", None)
-    for wrapper in getattr(loc, "reach_via", None) or []:
-        order += sorted(p for p in defs.get(wrapper.split(".")[-1], ()) if p not in order)
-    shown, used = {}, 0
-    for path in (["app.py"] if "app.py" in files else []) + order:
-        if path in shown or used + len(files[path]) > cap:
-            continue
-        shown[path] = files[path]
-        used += len(files[path])
-    return shown
+    return reached
+
+
+def _function_sources(files: dict[str, str], fns: list[tuple[str, str]]) -> list[str]:
+    """The source of each (file, name) in `fns`, in that order."""
+    by_file: dict[str, dict[str, str]] = {}
+    out = []
+    for path, name in fns:
+        if path not in by_file:
+            try:
+                tree = ast.parse(files[path])
+                by_file[path] = {fn.name: ast.get_source_segment(files[path], fn) or ""
+                                 for fn in _functions(tree)}
+            except (KeyError, SyntaxError, ValueError):
+                by_file[path] = {}
+        out.append(by_file[path].get(name, ""))
+    return out
 
 
 def gather(seed, sandbox, app_files: dict[str, str] | None = None) -> PocContext:
@@ -323,12 +411,59 @@ def gather(seed, sandbox, app_files: dict[str, str] | None = None) -> PocContext
     image = getattr(sandbox, "docker_image", None)
     if not image:
         return PocContext()
+    shown = app_files_on_path(seed, app_files) if app_files else None
+    if app_files and getattr(sandbox, "workdir", None):
+        # Templates named on the route's own functions first (lnldb's generate_receipt names
+        # the PDF template), then those named anywhere in the shown files.
+        on_path = _function_sources(app_files, path_functions(seed, app_files))
+        templates = referenced_templates(Path(sandbox.workdir), shown or app_files, first=on_path)
+        if templates:
+            shown = {**(shown or app_files), **templates}
     ctx = PocContext(
         library_source=library_source(seed, image),
         dependency_path=dependency_path(seed, image, app_files) if app_files else None,
-        app_files=app_files_on_path(seed, app_files) if app_files else None)
+        app_files=shown)
     log.info("  PoC context: %s", ctx.sizes())
     return ctx
+
+
+#: Templates the PoC prompt adds to a staged app's .py files, and their caps.
+TEMPLATE_SUFFIXES = (".html", ".htm", ".jinja", ".jinja2", ".j2")
+TEMPLATE_CAP, TEMPLATE_TOTAL_CAP = 8000, 30000
+
+
+def referenced_templates(workdir: Path, py_files: dict[str, str], first: list[str] = (),
+                         cap: int = TEMPLATE_CAP, total: int = TEMPLATE_TOTAL_CAP) -> dict[str, str]:
+    """The app's template files that a string literal in `py_files` names, by path suffix
+    (lnldb: 'pdf_templates/checkout_receipt.html' -> site_tmpl/pdf_templates/checkout_receipt.html,
+    where `{{ asset_info.name|safe }}` decides what reaches xhtml2pdf). The .py files alone
+    never show how a field is rendered. Read as text, each cut at `cap`, `total` in all."""
+    names: list[str] = []          # `first` (the route's functions), then the shown files
+    for text in [*first, *py_files.values()]:
+        try:
+            tree = ast.parse(textwrap.dedent(text))
+        except (SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                    and node.value.endswith(TEMPLATE_SUFFIXES) and len(node.value) < 200
+                    and node.value.lstrip("/") not in names):
+                names.append(node.value.lstrip("/"))
+    if not names:
+        return {}
+    found = sorted(p.relative_to(workdir).as_posix() for p in workdir.rglob("*")
+                   if p.is_file() and p.suffix in TEMPLATE_SUFFIXES)
+    out, used = {}, 0
+    for n in names:
+        for rel in (r for r in found if (r == n or r.endswith("/" + n)) and r not in out):
+            try:
+                text = (workdir / rel).read_text(encoding="utf-8", errors="replace")[:cap]
+            except OSError:
+                continue
+            if used + len(text) > total:
+                return out
+            out[rel], used = text, used + len(text)
+    return out
 
 
 __all__ = ["LIBRARY_CAP", "PATH_CAP", "PocContext", "app_imports", "dependency_path",
