@@ -1,4 +1,4 @@
-"""The seed table (2026-11-03): every admitted seed from the build records under ~/vexds-work, its
+"""The seed table (2026-11-03, real apps added 2026-11-05): every admitted seed from the build records under ~/vexds-work, its
 profile, samples and where it came from. Usage: python3 seed_table.py > seed-table.md"""
 import glob, json, os, re, time, collections, sys
 import yaml
@@ -7,7 +7,12 @@ W = os.path.expanduser("~/vexds-work")
 PROFILES = yaml.safe_load(open(sys.argv[1]))["cwe"]          # resources/mutation_profiles.yaml
 GENERIC = {"CWE-20"}
 # Which code each build family ran (by its folder), for "needs a rebuild to count"
-CODE = [("realapps/", "VEXDS-run, 2026-10-27 (before #82-#87)", True),
+CODE = [("realapps/titiler-eopf-208a4ce/", "wt-eopf-ctx: poc-context + #93-#95 + transitive-spec (local), 2026-11-03", False),
+        ("realapps/titiler-multidim/pipeline-ctx/", "poc-context on reach-lazy-module (#102 on #100), 2026-11-04", False),
+        ("realapps/dtale-650a746/", "run-native-dtale: #104 + #101 + #105 first commit (local), 2026-11-05", False),
+        ("realapps/plagiarism-detection-c6aa6fa/", "run-native-dtale 9bc662e: #104 + route-tail commits + #101 + #105 + poc-feedback-files (local), 2026-11-05", False),
+        ("realapps/featurebyte-43650b9/", "run-py38-apps f24deb1: run-native-dtale + harness-older-python + the 3.8 uname fix (local), 2026-11-05", False),
+        ("realapps/", "VEXDS-run, 2026-10-27 (before #82-#87)", True),
         ("e2e-2026-10-28", "main of 2026-10-28 (before #82-#87)", True),
         ("e2e-2026-10-29", "main of 2026-10-29 + async rule", True),
         ("harvest-older-2026-10-28", "main of 2026-10-28", True),
@@ -39,6 +44,13 @@ best = {}
 for f in glob.glob(f"{W}/**/metrics.json", recursive=True):
     if any(x in f.lower() for x in ("stale", "/main-check/", "/rejected/")):
         continue
+    # Real-app builds that do not count: titiler-multidim's pipeline/ builds used the round-4 PoC that was set
+    # aside (pipeline-ctx/ is the counted run); dtale's replay-via-lib re-verifies build-2's program (same sample).
+    if "realapps/titiler-multidim/pipeline/" in f or "/replay-via-lib/" in f:
+        continue
+    # A worktree's checkout of the committed datasets (datasets/paper10*) is not a build (2026-11-05: wt-lnldb-run).
+    if re.search(r"/(wt-[^/]+|VEXDS[^/]*)/datasets/", f):
+        continue
     try:
         m = json.load(open(f))
     except Exception:
@@ -58,8 +70,9 @@ for sid, (m, f) in sorted(best.items()):
     prof, how = profile(sj, cwes)
     if prof == "?" and sid.endswith("-transitive") and sid[:-len("-transitive")] in DIRECT_PROFILE:
         prof, how = DIRECT_PROFILE[sid[:-len("-transitive")]], "from its direct paper seed"
-    kind = ("real app" if "realapps/" in f else "transitive (synthetic app)" if sid.endswith("-transitive")
-            else "direct (synthetic app)")
+    real_transitive = bool(((sj.get("cve") or {}).get("location") or {}).get("transitive"))
+    kind = (("real app, transitive" if real_transitive else "real app, direct") if "realapps/" in f
+            else "transitive (synthetic app)" if sid.endswith("-transitive") else "direct (synthetic app)")
     muts = [x for x in m.get("mutants", []) if isinstance(x, dict)]
     code, old = code_of(f)
     rows.append({"seed": sid, "cve": m.get("cve"), "cwe": ", ".join(cwes), "profile": prof, "profile_how": how,
