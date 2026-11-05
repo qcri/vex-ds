@@ -85,6 +85,44 @@ TARGETS: dict[str, dict] = {
             "geopandas read_parquet request.files language:python",
         ],
     },
+    # Transitive (P -> M -> L) through other readers whose own code opens the file with pyarrow:
+    # Hugging Face datasets (load_dataset("parquet"), Dataset.from_parquet), polars with
+    # use_pyarrow=True, Ray Data's read_parquet.
+    "pyarrow-datasets": {
+        "library": "pyarrow",
+        "advisory": "GHSA-5wvp-7f3h-6wmm", "cve": "CVE-2023-47248", "affected": ">=0.14.0,<14.0.1",
+        "queries": [
+            'load_dataset "parquet" data_files UploadFile language:python',
+            'load_dataset "parquet" data_files file_uploader language:python',
+            'load_dataset "parquet" data_files request language:python',
+            "Dataset.from_parquet UploadFile language:python",
+            "Dataset.from_parquet file_uploader language:python",
+            "Dataset.from_parquet request language:python",
+            "read_parquet use_pyarrow file_uploader language:python",
+            "read_parquet use_pyarrow UploadFile language:python",
+            "ray.data.read_parquet request language:python",
+        ],
+    },
+    # Transitive (P -> M -> L): a user-chosen model loaded through a wrapper whose own code calls
+    # transformers' from_pretrained; the model's config.json sets _attn_implementation_internal to
+    # an attacker's Hub kernel (CVE-2026-4372, fix a7f8e7f). Needs transformers' hub_kernels
+    # integration and the `kernels` package installed: check both when screening. Apps calling
+    # from_pretrained themselves are direct, so not searched here.
+    "transformers-wrappers": {
+        "library": "transformers",
+        "advisory": "GHSA-29pf-2h5f-8g72", "cve": "CVE-2026-4372", "affected": "<5.3.0",
+        "queries": [
+            "SentenceTransformer(model_name request language:python",
+            "SentenceTransformer st.text_input language:python",
+            "SentenceTransformer gr.Textbox language:python",
+            "SentenceTransformer model_name Query language:python",
+            "CrossEncoder model_name request language:python",
+            "DiffusionPipeline.from_pretrained request language:python",
+            "DiffusionPipeline.from_pretrained gr.Textbox language:python",
+            "PeftModel.from_pretrained request language:python",
+            "AutoPeftModelForCausalLM request language:python",
+        ],
+    },
     # The JWKS URL must come from the attacker: built from the token's own header or claims before
     # it is verified (jku, iss). A URL from configuration is a VCCA shape.
     "pyjwt": {
