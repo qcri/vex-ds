@@ -493,3 +493,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-01] fix | a direct program's manifest lists the seed's extra_reqs (replay, nat inputs) | claude
 - store/progstore.program_requirements: the pinned library and `library.extra_reqs`, as the per-CVE image installs them; replay of transmute-core (cattrs<23.2) and terminal-controller (mcp<2) failed without them.
+
+## [2026-11-05] decision | V_spec by case A-D; `app.consumer`; the matcher follows imports (#101 review) | claude
+- decisions/2026-11-05-vspec-cases (new): replaces #101's fallback to every staged file. verify/gate.py picks the case from `is_provided_app` and `is_transitive`; verify/spec.py `v_spec_through_wrapper` (B) and `_receiver_maps` (imports followed to the real name). A real transitive seed needs `app.consumer: provided`.
