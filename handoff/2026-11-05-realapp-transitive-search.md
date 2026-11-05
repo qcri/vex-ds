@@ -65,6 +65,18 @@ Status lines are appended to `~/vexds-work/crawl-2026-11-05-wide/done`.
 The agents live in the 2026-11-05 Claude session. If that session is gone, read the REPORT.md files
 and do the screens that never finished by hand, with the same checks.
 
+## Update 2026-11-05 ~17:05: the pdfminer screen found 3 transitive STAGE leads (all live)
+
+app -> pdfplumber -> pdfminer (2 hops), uploads kept under client-chosen names:
+- akashkumar-1808/Studlyf_v2 @ 7e87d88: pdfplumber 0.11.4; needs MongoDB at start
+- Manemax937/LegalAssistant @ f410a2d: pdfplumber 0.11.5; SQLite
+- Nikhilp29/ATS-Resume-Analyzer @ d9700a1: pdfplumber 0.11.7; needs model files via Git LFS
+
+Summary: `~/vexds-work/screen-pdfminer-2026-11-05/REPORT.md`. Drafts (seed.yaml and requirements.in only)
+are in its `stage/`. Before a build: write the app/ glue and a lock; decide the fixed-version run (pdfplumber
+pins pdfminer exactly, so either pdfminer 20251107 with a `pip check` failure, or pdfplumber 0.11.8); check
+the hop chain by hand. All three are live, so they go on the disclosure list once admitted.
+
 ## Next steps
 
 1. Read the three REPORT.md files. For each STAGE lead, check the hop chain yourself (file:line per
