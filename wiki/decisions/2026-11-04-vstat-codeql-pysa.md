@@ -76,6 +76,11 @@ monai, ply, snorkel). On the paper10-direct programs, run in the harness image:
 Transitive seeds' queries are byte-identical to before. Evidence:
 [raw/2026-11-05-vstat-direct-sink](../raw/2026-11-05-vstat-direct-sink/README.md).
 
+Pysa runs under the verify container's user (checked 2026-11-05 on this branch's harness image with
+`isolation_args`' flags: host uid 1000, which has no passwd entry there, `--read-only`, `HOME=/tmp`,
+`USER=vexds`, `--cap-drop ALL`, no network): it finds the path of a tainted `yaml.load`. `USER` and
+`LOGNAME`, which every container gets, are enough for pyre.
+
 Seeds on the `semgrep` and `codeql` engines both run this pair; `bandit` (the pyyaml CLI fixtures) is
 unchanged. The Semgrep presence check is gone from V_stat (#78 point 3).
 
