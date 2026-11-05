@@ -20,8 +20,13 @@ file, which a PoC writes with pyarrow, and `import pyarrow` dlopens. So no PoC f
   a frame of that distribution's own package files is on the stack is recorded as `allowed_native`, not as a violation.
   A load the script makes itself, or another library's, stays a violation.
 - The compensating rule: when the trace has an allowed load, `poc_client` holds only if the APP's audit trace shows code
-  execution (`pickle.find_class`, a spawn, `os.system`, an exec). A PoC that wrote the witness itself through the
-  library's native file API leaves no such event in the app.
+  execution (`pickle.find_class`, a spawn, `os.system`, an exec) **raised while a frame of the seed library's own
+  package files is on the app's stack** (the app runner marks such events `via_lib`, from `VEXDS_APP_SEED_DIST`). A PoC
+  that wrote the witness itself through the library's native file API leaves no such event in the app.
+- Why "from inside the library": in the first version any code execution counted, and dtale 650a746 (round 2, attempt 0,
+  2026-11-05) satisfied it with `lscpu` and `fc-list`, helper processes its own libraries start. The exploit's events are
+  raised from pyarrow's reader (`pyarrow/parquet/core.py` is Python, so its frame is on the stack when pyarrow
+  unpickles). Events from inside the library have their own cap (20), so a chatty app cannot crowd them out.
 - Both are recorded in the probe's evidence (`allowed_native`, `app_exec_events`).
 
 **Not covered.** A payload whose effect needs no code execution in the app (a plain file write by the library, an SSRF)

@@ -604,6 +604,36 @@ _COVERAGE_RUNNER = textwrap.dedent(
             "os.fork", "os.forkpty", "pickle.find_class", "socket.connect",
         ])
         _audit_busy = [False]
+        # The seed library's own package dirs. An event raised while one of its
+        # frames is on the stack is marked `via_lib`: code run from INSIDE the
+        # vulnerable library (pyarrow unpickling a schema), not a helper process the
+        # app starts on its own (dtale's lscpu). The PoC's allowed native loads need
+        # such an event (decision 2026-11-05-poc-native-lib).
+        _seed_dirs = []
+        _seed_dist = os.environ.get("VEXDS_APP_SEED_DIST", "")
+        if _seed_dist:
+            try:
+                from importlib import metadata as _md
+                _d = _md.distribution(_seed_dist)
+                _tops = set()
+                for _f in (_d.files or ()):
+                    _f = str(_f)
+                    _top = _f.split("/")[0]
+                    if "/" in _f and _f.endswith((".py", ".so", ".pyd")) and not _top.endswith((".dist-info", ".data", ".libs")):
+                        _tops.add(_top)
+                _seed_dirs = sorted(os.path.realpath(str(_d.locate_file(t))) + os.sep for t in _tops)
+            except Exception:
+                _seed_dirs = []
+        _via_n = [0]
+
+        def _via_lib():
+            f = sys._getframe(2)
+            while f is not None:
+                fn = f.f_code.co_filename
+                if fn and any(os.path.realpath(fn).startswith(d) for d in _seed_dirs):
+                    return True
+                f = f.f_back
+            return False
 
         def _audit_hook(event, args):
             if event not in _AUDITED or _audit_busy[0]:
@@ -611,7 +641,12 @@ _COVERAGE_RUNNER = textwrap.dedent(
             _audit_busy[0] = True
             try:
                 _audit_n[0] += 1
-                if _audit_n[0] <= 50:
+                via = bool(_seed_dirs) and event != "socket.connect" and _via_lib()
+                if via:
+                    _via_n[0] += 1
+                # Events from inside the library get their own cap, so a chatty app
+                # cannot push the exploit's own event out of the record.
+                if _audit_n[0] <= 50 or (via and _via_n[0] <= 20):
                     if event == "pickle.find_class":
                         target = "%s.%s" % (args[0], args[1])
                     elif event == "socket.connect":
@@ -620,8 +655,10 @@ _COVERAGE_RUNNER = textwrap.dedent(
                         target = repr(args[1])
                     else:
                         target = str(args[0]) if args else ""
-                    line = json.dumps({"event": event, "target": target[:200]})
-                    os.write(_audit_fd, (line + chr(10)).encode("utf-8", "replace"))
+                    rec = {"event": event, "target": target[:200]}
+                    if via:
+                        rec["via_lib"] = True
+                    os.write(_audit_fd, (json.dumps(rec) + chr(10)).encode("utf-8", "replace"))
             except Exception:
                 pass
             finally:
@@ -1357,6 +1394,8 @@ def v_dyn(
         # previous program's file is removed first: a run whose runner never got
         # that far must read as UNMEASURED, not inherit the last program's record.
         "VEXDS_APP_AUDIT_PATH": str(sandbox.workdir / APP_AUDIT_FILE),
+        # The seed's library, whose frames mark an app event `via_lib`.
+        "VEXDS_APP_SEED_DIST": _native_dist(seed),
     }
     if feature_off_defs:
         # Where a VCNP mutant's feature-off raise is in the library (file inside

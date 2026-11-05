@@ -214,3 +214,53 @@ def test_every_committed_seed_gets_it_as_supporting():
 def test_the_catalogue_entry_declares_no_role():
     entry = load_catalogue()["probes"]["app_audit"]
     assert "role" not in entry and entry["check"] == "app_audit"
+
+
+# --------------------------------------------------------------------------
+# Events raised from inside the seed's library (decision 2026-11-05-poc-native-lib)
+# --------------------------------------------------------------------------
+
+
+def _seedlib(site: Path) -> None:
+    """An installed distribution `seedlib` whose reader unpickles, as pyarrow 13 does."""
+    pkg = site / "seedlib"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text(
+        "import pickle, collections\n"
+        "def read():\n    return pickle.loads(pickle.dumps(collections.OrderedDict()))\n")
+    info = site / "seedlib-1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: seedlib\nVersion: 1.0\n")
+    (info / "RECORD").write_text("seedlib/__init__.py,,\nseedlib-1.0.dist-info/METADATA,,\n")
+
+
+def _via_records(tmp_path: Path, dist: str) -> list[dict]:
+    site = tmp_path / "site"
+    _seedlib(site)
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "app.py").write_text(
+        "import subprocess, seedlib\ndef main():\n"
+        "    subprocess.run(['true'])\n    seedlib.read()\nmain()\n")
+    (work / "_vexds_runner.py").write_text(dyn._COVERAGE_RUNNER)
+    env = dict(os.environ, VEXDS_APP_PATH=str(work / "app.py"), VEXDS_TRACE_PATH=str(work / "trace.json"),
+               VEXDS_LOCATION_FILE_SUB="app.py", VEXDS_LOCATION_FUNC="main",
+               VEXDS_APP_AUDIT_PATH=str(work / APP_AUDIT_FILE), VEXDS_APP_SEED_DIST=dist,
+               PYTHONPATH=str(site))
+    subprocess.run([sys.executable, str(work / "_vexds_runner.py")], cwd=work, env=env,
+                   capture_output=True, timeout=60)
+    return [json.loads(l) for l in (work / APP_AUDIT_FILE).read_text().splitlines()
+            if l.strip() and "event" in l]
+
+
+def test_an_event_raised_from_inside_the_seed_library_is_marked(tmp_path):
+    recs = _via_records(tmp_path, "seedlib")
+    unpickle = [r for r in recs if r["event"] == "pickle.find_class"]
+    spawn = [r for r in recs if r["event"] == "subprocess.Popen"]
+    assert unpickle and all(r.get("via_lib") for r in unpickle)
+    assert spawn and not any(r.get("via_lib") for r in spawn)   # the app's own helper process
+
+
+def test_without_the_seed_library_nothing_is_marked(tmp_path):
+    recs = _via_records(tmp_path, "")
+    assert recs and not any(r.get("via_lib") for r in recs)

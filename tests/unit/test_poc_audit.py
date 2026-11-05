@@ -263,7 +263,7 @@ def _run_native(tmp_path: Path, source: str, *, dist: str, app_audit: str = ""):
     return probe.check(ctx)
 
 
-APP_EXEC = '{"started": true}\n{"event": "pickle.find_class", "target": "posix.system"}\n'
+APP_EXEC = '{"started": true}\n{"event": "pickle.find_class", "target": "posix.system", "via_lib": true}\n'
 
 
 def test_the_seed_librarys_native_load_is_allowed_with_code_run_in_the_app(tmp_path):
@@ -292,3 +292,13 @@ def test_another_librarys_native_load_stays_a_violation(tmp_path):
 def test_the_runner_is_told_the_seeds_library():
     seed = SimpleNamespace(library=SimpleNamespace(purl="pkg:pypi/pyarrow"))
     assert dyn._native_dist(seed) == "pyarrow"
+
+
+def test_helper_processes_the_app_starts_itself_do_not_admit(tmp_path):
+    # dtale 650a746 (2026-11-05, round 2 attempt 0): lscpu and fc-list, spawned by the app's
+    # own libraries, satisfied the first version of this rule. Only events raised with the
+    # seed library on the app's stack (`via_lib`) count.
+    own = ('{"started": true}\n{"event": "subprocess.Popen", "target": "[\'lscpu\']"}\n'
+           '{"event": "subprocess.Popen", "target": "[\'fc-list\', \'--help\']"}\n')
+    r = _run_native(tmp_path, "import nativelib\n", dist="nativelib", app_audit=own)
+    assert not r.triggered and r.evidence["n_violations"] == 0 and r.evidence["app_exec_events"] == []

@@ -125,7 +125,9 @@ class PocClientProbe(Probe):
         if allowed:
             # The seed's library loaded native code in the PoC (to build its payload):
             # that code can write a file without an audit event, so the effect counts
-            # only with code execution seen in the APP (decision 2026-11-05-poc-native-lib).
+            # only with code execution seen in the APP, raised from inside the seed's
+            # library (`via_lib`): a helper process the app starts on its own (dtale's
+            # lscpu, fc-list) does not count (decision 2026-11-05-poc-native-lib).
             app_exec = _app_exec_events(ctx)
             extra = {"allowed_native": allowed[:5], "app_exec_events": app_exec[:5]}
             holds = holds and bool(app_exec)
@@ -140,7 +142,8 @@ class PocClientProbe(Probe):
 
 
 #: App-side audit events that show code ran in the app (an unpickled global, a
-#: spawned process, an exec): what an allowed native load in the PoC requires.
+#: spawned process, an exec): what an allowed native load in the PoC requires, when
+#: the runner marked them `via_lib` (raised with the seed library on the stack).
 APP_EXEC_EVENTS = frozenset({"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn",
                              "os.spawn", "os.fork", "os.forkpty", "pickle.find_class"})
 
@@ -152,7 +155,7 @@ def _app_exec_events(ctx: ProbeContext) -> list[dict]:
             rec = json.loads(line)
         except ValueError:
             continue
-        if isinstance(rec, dict) and rec.get("event") in APP_EXEC_EVENTS:
+        if isinstance(rec, dict) and rec.get("event") in APP_EXEC_EVENTS and rec.get("via_lib"):
             out.append({"event": rec["event"], "target": rec.get("target", "")})
     return out
 

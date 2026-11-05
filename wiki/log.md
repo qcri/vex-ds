@@ -557,3 +557,4 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-05] decision | poc-native-lib: the seed library's native loads in the PoC, with code execution required in the app | claude
 - decisions/2026-11-05-poc-native-lib (draft): unblocks file-format CVEs (pyarrow CVE-2023-47248).
+- poc-native-lib: the app's code execution must be raised from inside the seed library (`via_lib`); dtale's lscpu/fc-list met the first version.
