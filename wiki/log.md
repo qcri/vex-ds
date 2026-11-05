@@ -555,6 +555,11 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-02] update | real-world-labelling: a check that stops the call before L (#65 review) | claude
 - suggestions/real-world-labelling: steps 3 and 4 use the call site when a check stops the call, so a guard-blocked case (LocalAI) reaches step 5 and IMAE instead of stopping as unknown.
 
+## [2026-11-02] code | image builds keep pip downloads in one BuildKit cache (#88) | claude
+- sandbox/docker.PIP_CACHE: every pip install (harness, relabel, per-CVE, app, replay images) mounts it; --no-cache-dir dropped. A rebuild after a code change installs from local disk; the images are the same.
+- #95 review: every `docker build` goes through `sandbox.docker.docker_build`, which sets DOCKER_BUILDKIT=1 (the cache mount needs BuildKit).
+- #95 review (Copilot): pip caches kept apart: `vexds-pip-tooling` for the harness and relabel images, and one `vexds-pip-seed-<hash>` per dependency set for seed, app and replay builds (a source build could otherwise plant a wheel for another build).
+
 ## [2026-11-04] decision | V_stat runs CodeQL and Pysa (#78) | claude
 - decisions/2026-11-04-vstat-codeql-pysa (draft): Pysa is V_stat's second reachability engine, Joern is not; V_stat passes when at least one engine follows the label; "semgrep" and "codeql" seeds both run the pair.
 - Added raw/2026-11-04-vstat-pysa-joern: the 42-sample scores of 11-01, the new Pysa engine on the same samples (29/42 alone, 40/42 with CodeQL), the 8 demo apps.

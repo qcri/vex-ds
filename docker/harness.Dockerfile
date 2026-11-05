@@ -65,10 +65,13 @@ ENV PATH="/opt/codeql:${PATH}"
 ARG PYRE_VERSION=0.9.25
 COPY pyproject.toml ./
 COPY src ./src
-RUN python -m venv /opt/vexds-venv \
-    && /opt/vexds-venv/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/vexds-venv/bin/pip install --no-cache-dir -e . "pyre-check==${PYRE_VERSION}" \
-    && pip install --no-cache-dir --upgrade pip
+# The pip downloads stay in a BuildKit cache outside the image, our tooling's own: no seed
+# or app build mounts it (sandbox/docker.py PIP_CACHE_TOOLING_ID).
+RUN --mount=type=cache,id=vexds-pip-tooling,target=/root/.cache/pip \
+    python -m venv /opt/vexds-venv \
+    && /opt/vexds-venv/bin/pip install --upgrade pip \
+    && /opt/vexds-venv/bin/pip install -e . "pyre-check==${PYRE_VERSION}" \
+    && pip install --upgrade pip
 ENV PATH="${PATH}:/opt/vexds-venv/bin"
 
 # The CodeQL and Pysa rule files ship inside the package

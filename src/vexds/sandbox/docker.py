@@ -28,7 +28,9 @@ these images and runs the oracle in a throwaway container.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import shlex
 import shutil
@@ -95,6 +97,41 @@ def harness_base_tag(pyver: str) -> str:
 #: image can uninstall the library without breaking the oracle.
 HARNESS_PYTHON = "/opt/vexds-venv/bin/python"
 
+#: Every `pip install` in a build keeps its downloads in a BuildKit cache, outside the
+#: image: a rebuild (fresh images after a code change, #88) installs from local disk
+#: instead of fetching again, and the image is the same as without it. `docker rmi`
+#: leaves the cache.
+#:
+#: The caches are kept apart (#95 review). A seed's or app's dependencies may come from
+#: source distributions, whose build code runs with write access to the cache: in a cache
+#: shared with our tooling or with another seed it could plant a wheel that a later build
+#: installs. So our tooling (docker/harness.Dockerfile, docker/relabel.Dockerfile) has its
+#: own cache, `vexds-pip-tooling`, and every build that installs a seed's or app's
+#: dependencies has one keyed by what it installs (`pip_cache`). A first build of a new
+#: seed downloads again; a rebuild of the same image does not.
+#:
+#: To drop only these caches on a shared daemon (a bare `docker builder prune` clears
+#: everyone's), prune their records by ID:
+#:   for id in $(docker buildx du --verbose |
+#:       awk 'BEGIN{RS=""} /with id "\/vexds-pip-/' | awk '/^ID:/{print $2}'); do
+#:     docker builder prune -f --filter "id=$id"; done
+PIP_CACHE_TOOLING_ID = "vexds-pip-tooling"
+
+
+def pip_cache(key: str) -> str:
+    """The `RUN --mount` for a build that installs a seed's or app's dependencies: a cache of
+    its own, keyed by `key` (what the build installs, e.g. its image tag or its lockfile)."""
+    digest = hashlib.sha256(key.encode()).hexdigest()[:16]
+    return f"--mount=type=cache,id=vexds-pip-seed-{digest},target=/root/.cache/pip"
+
+
+def docker_build(args: list[str], **kwargs) -> subprocess.CompletedProcess:
+    """`docker build <args>` with BuildKit on. The pip caches' `RUN --mount` needs it: the legacy
+    builder (an engine before 23.0, or DOCKER_BUILDKIT=0) reads the mount as a command and the
+    build fails (#95 review). Every image vexds builds goes through here."""
+    return subprocess.run(["docker", "build", *args],
+                          env={**os.environ, "DOCKER_BUILDKIT": "1"}, **kwargs)
+
 
 def ensure_harness_base(pyver: str, *, build_timeout_s: int = 1800) -> str:
     """Build vexds-harness:base-py<pyver> (pipeline + analyzers on python:<pyver>)
@@ -108,8 +145,8 @@ def ensure_harness_base(pyver: str, *, build_timeout_s: int = 1800) -> str:
     dockerfile = repo / "docker" / "harness.Dockerfile"
     if not dockerfile.exists():
         raise RuntimeError(f"base Dockerfile missing at {dockerfile}")
-    build = subprocess.run(
-        ["docker", "build", "--build-arg", f"PYVER={pyver}",
+    build = docker_build(
+        ["--build-arg", f"PYVER={pyver}",
          "-f", str(dockerfile), "-t", tag, str(repo)],
         capture_output=True, text=True, timeout=build_timeout_s,
     )
@@ -165,12 +202,12 @@ def ensure_cve_image(
     dockerfile = (
         f"FROM {base}\n"
         f"WORKDIR /app\n"
-        f"RUN pip install --no-cache-dir --disable-pip-version-check {req_str}\n"
+        f"RUN {pip_cache(tag)} pip install --disable-pip-version-check {req_str}\n"
     )
     with tempfile.TemporaryDirectory(prefix="vexds-cveimg-") as ctx:
         (Path(ctx) / "Dockerfile").write_text(dockerfile)
-        build = subprocess.run(
-            ["docker", "build", "-t", tag, ctx],
+        build = docker_build(
+            ["-t", tag, ctx],
             capture_output=True, text=True, timeout=build_timeout_s,
         )
     if build.returncode != 0:
@@ -196,8 +233,8 @@ def ensure_uninstalled_image(base_tag: str, dist: str, *, build_timeout_s: int =
                   f"RUN pip uninstall -y {shlex.quote(dist)} && pip check\n")
     with tempfile.TemporaryDirectory(prefix="vexds-cnpimg-") as ctx:
         (Path(ctx) / "Dockerfile").write_text(dockerfile)
-        build = subprocess.run(["docker", "build", "-t", tag, ctx],
-                               capture_output=True, text=True, timeout=build_timeout_s)
+        build = docker_build(["-t", tag, ctx],
+                              capture_output=True, text=True, timeout=build_timeout_s)
     if build.returncode != 0:
         raise RuntimeError(f"image without {dist} failed to build: {build.stderr[-600:]}")
     return tag
@@ -293,8 +330,8 @@ def ensure_patched_image(base_tag: str, files: dict[str, str], site: str,
         lines.append("RUN python /tmp/_vexds_smoke.py " + " ".join(shlex.quote(m) for m in smoke)
                      + " && rm /tmp/_vexds_smoke.py")
         (Path(ctx) / "Dockerfile").write_text("\n".join(lines) + "\n")
-        build = subprocess.run(["docker", "build", "-t", tag, ctx],
-                               capture_output=True, text=True, timeout=build_timeout_s)
+        build = docker_build(["-t", tag, ctx],
+                              capture_output=True, text=True, timeout=build_timeout_s)
     if build.returncode != 0:
         raise RuntimeError(f"VCNP image failed to build: {build.stderr[-600:]}")
     return tag
@@ -399,12 +436,12 @@ def ensure_app_image(
         # can be un-resolvable by pip's resolver (e.g. giskard-agents), and re-
         # resolution would also drift versions away from the pinned closure. coverage
         # has no runtime deps, so --no-deps is safe for it too.
-        "RUN pip install --no-cache-dir --disable-pip-version-check --no-deps "
+        f"RUN {pip_cache(tag)} pip install --disable-pip-version-check --no-deps "
         "-r /app/requirements.lock 'coverage>=7.4'",
     ]
     if app_spec.library_pin:
         lines.append(
-            "RUN pip install --no-cache-dir --disable-pip-version-check "
+            f"RUN {pip_cache(tag)} pip install --disable-pip-version-check "
             f"{shlex.quote(app_spec.library_pin)}"
         )
     lines += [
@@ -430,8 +467,8 @@ def ensure_app_image(
         else:
             appsrc.mkdir()
             shutil.copy(app_src, appsrc / "app.py")
-        build = subprocess.run(
-            ["docker", "build", "-t", tag, str(ctxp)],
+        build = docker_build(
+            ["-t", tag, str(ctxp)],
             capture_output=True, text=True, timeout=build_timeout_s,
         )
     if build.returncode != 0:

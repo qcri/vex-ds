@@ -35,7 +35,7 @@ import shlex
 import shutil
 from pathlib import Path
 
-from vexds.sandbox.docker import REPLAY_USER, effective_pyver, harness_base_tag
+from vexds.sandbox.docker import REPLAY_USER, pip_cache, effective_pyver, harness_base_tag
 from vexds.spec.models import Seed, VexJustification, load_stored_seed
 
 
@@ -139,14 +139,15 @@ def _uninstall_line(uninstall: str | None) -> str:
     return f"RUN pip uninstall -y {shlex.quote(uninstall)} && pip check\n" if uninstall else ""
 
 
-def _direct_dockerfile(base_image: str, uninstall: str | None = None) -> str:
+def _direct_dockerfile(base_image: str, uninstall: str | None = None, *, deps: str) -> str:
+    """`deps`: the requirements.txt text, the key of this build's pip cache."""
     return (
         f"FROM {base_image}\n"
         "WORKDIR /app\n"
         "COPY requirements.txt .\n"
         # coverage for the app's interpreter: the coverage runner runs there,
         # apart from the pipeline's venv (docker/harness.Dockerfile).
-        "RUN pip install --no-cache-dir -r requirements.txt 'coverage>=7.4'\n"
+        f"RUN {pip_cache(deps)} pip install -r requirements.txt 'coverage>=7.4'\n"
         + _uninstall_line(uninstall) +
         "COPY . .\n"
         f"RUN chown -R {REPLAY_USER} /app\n"      # replay runs as this non-root user (#50)
@@ -160,6 +161,7 @@ def _transitive_dockerfile(
     system_deps: list[str],
     library_pin: str | None,
     uninstall: str | None = None,
+    deps: str,
 ) -> str:
     """Replay Dockerfile for a transitive `app:` program: install the FULL pinned
     closure (requirements.lock) + optional library_pin override, mirroring
@@ -168,7 +170,10 @@ def _transitive_dockerfile(
 
     --no-deps: the lockfile is a full pip-freeze closure (every transitive dep
     already pinned), so install it verbatim without re-resolving (a frozen set
-    can be un-resolvable by pip's resolver). Matches ensure_app_image."""
+    can be un-resolvable by pip's resolver). Matches ensure_app_image.
+
+    `deps`: the requirements.lock text; with library_pin, the key of this build's pip cache."""
+    cache = pip_cache(deps + "\n" + (library_pin or ""))
     lines = [f"FROM {base_image}", "WORKDIR /app"]
     if system_deps:
         deps = " ".join(shlex.quote(d) for d in system_deps)
@@ -178,12 +183,12 @@ def _transitive_dockerfile(
         )
     lines += [
         "COPY requirements.lock .",
-        "RUN pip install --no-cache-dir --disable-pip-version-check --no-deps "
+        f"RUN {cache} pip install --disable-pip-version-check --no-deps "
         "-r requirements.lock 'coverage>=7.4'",
     ]
     if library_pin:
         lines.append(
-            "RUN pip install --no-cache-dir --disable-pip-version-check "
+            f"RUN {cache} pip install --disable-pip-version-check "
             f"{shlex.quote(library_pin)}"
         )
     if uninstall:
@@ -609,9 +614,10 @@ def assemble_context(
             system_deps=list(seed.app.system_deps),
             library_pin=seed.app.library_pin,
             uninstall=uninstall,
+            deps=content,
         )
     else:
-        dockerfile = _direct_dockerfile(harness["runtime"], uninstall)
+        dockerfile = _direct_dockerfile(harness["runtime"], uninstall, deps=content)
     if library:
         # A VCNP program replays with its rewritten library files over the
         # installed ones, as it was verified (sandbox/docker.py ensure_patched_image),

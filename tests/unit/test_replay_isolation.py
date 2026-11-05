@@ -79,8 +79,8 @@ def test_a_root_vexds_is_warned_that_its_verify_container_is_root(monkeypatch):
 
 def test_replays_image_hands_app_to_its_non_root_user():
     from vexds.store import progstore
-    plain = (progstore._direct_dockerfile("base:img"),
-             progstore._transitive_dockerfile(base_image="base:img", system_deps=[], library_pin=None))
+    plain = (progstore._direct_dockerfile("base:img", deps="x==1\n"),
+             progstore._transitive_dockerfile(base_image="base:img", system_deps=[], library_pin=None, deps="x==1\n"))
     for df in plain:
         assert f"RUN chown -R {dockersandbox.REPLAY_USER} /app" in df
         assert df.index("COPY . .") < df.index("chown") < df.index("CMD")
