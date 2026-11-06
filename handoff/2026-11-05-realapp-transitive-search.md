@@ -92,6 +92,28 @@ Nothing else uses Docker overnight.
   and the split screener also screens r2's new leads.
 - **Do not trust `rc=`** in `done` lines written by `queue2.sh`: it does not capture the exit code. Check the files.
 
+## Update 2026-11-06 ~15:55
+
+**pdfminer builds: 2 admitted, each with 2 samples** (round 1, `~/VEXDS-run38` 4920a60):
+- Manemax937/LegalAssistant f410a2d
+- Nikhilp29/ATS-Resume-Analyzer d9700a1
+
+Both passed the effect, reach, client-audit, benign and fixed-version (20251107) checks. **Two checks are still open
+before they count as transitive** (details in `realapps/NOTES.md`):
+- **LegalAssistant:** confirm the effect came through the 2-hop path. The build keeps no app trace, so rerun with one.
+- **ATS:** `benign_handled` was unmeasured; this is a gap in the record, not a failure.
+
+Both are live apps. The private-channel request texts are in `realapps/DISCLOSURE-DRAFTS-2026-11-06.md` (Cathrine posts
+them). Studlyf is BLOCKED: it needs MongoDB. The staging/build agent was stopped by Anthropic's safeguards ([cyber]).
+
+**Screens finished overnight, 0 STAGE each:**
+- pyarrow-datasets: `screen-pyarrow-datasets-2026-11-05/REPORT.md`
+- transformers-wrappers: summary in NOTES.md; only 4 apps install kernels, all one SageMaker template, DIRECT
+
+**Re-queued 11-06 ~15:50:**
+- the split crawl's second history pass (`split-r2.sh` into `pyarrow-readers-split-r2/`)
+- a new split screener for both passes, reusing the stopped one's work: `screen-pyarrow-split-2026-11-05/REPORT.md`
+
 ## Next steps
 
 1. Read the three REPORT.md files. For each STAGE lead, check the hop chain yourself (file:line per
