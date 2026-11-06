@@ -140,8 +140,12 @@ site-packages; the app code was untouched. Files are in `/local/cshalby-vexds/ch
 
 ## Next steps
 
-0. ATS round 2: count `find build-2 -name sample.json`, and check that `benign_handled` is `measured: true` and
-   triggered in the parent's sample.json. If it is admitted, use build-2's samples instead of build-1's.
+0. Done 11-06 16:25. **ATS round 2 is ADMITTED** with 2 samples (synth and obf-alias_imports, attempt 0.2). The parent
+   has `benign_handled` measured and clean (no errors; statuses 200 and 302), plus `benign_no_effect` and
+   `fixed_no_effect` (20251107) clean. The app has one pdfplumber call site (`ats/app.py:162`), so the new PoC goes
+   through the same stack-checked 2 hops. **Use build-2's samples, not build-1's.** That makes 5 transitive: dtale,
+   featurebyte, openml.org, LegalAssistant and ATS. Both new apps are live, so they go on the disclosure list
+   (`realapps/DISCLOSURE-DRAFTS-2026-11-06.md`).
 
 1. Read the three REPORT.md files. For each STAGE lead, check the hop chain yourself (file:line per
    hop), then copy its `stage/` draft to `~/vexds-work/realapps/<repo>-<sha7>/pipeline/` and add
