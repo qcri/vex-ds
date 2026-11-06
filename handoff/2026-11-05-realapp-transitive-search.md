@@ -114,7 +114,34 @@ them). Studlyf is BLOCKED: it needs MongoDB. The staging/build agent was stopped
 - the split crawl's second history pass (`split-r2.sh` into `pyarrow-readers-split-r2/`)
 - a new split screener for both passes, reusing the stopped one's work: `screen-pyarrow-split-2026-11-05/REPORT.md`
 
+## Update 2026-11-06 ~16:45: the two pdfminer checks
+
+These checks ran on `~/VEXDS-run38` 4920a60, with the 11-05 images built from that code. Each admitted parent was
+exported (`vexds export`) and run with replay's isolation. The only diagnostics were a `sitecustomize` in
+site-packages; the app code was untouched. Files are in `/local/cshalby-vexds/check-1106/` and the details in
+`realapps/NOTES.md`, under "two open checks (2026-11-06)".
+
+- **LegalAssistant f410a2d: 2 hops confirmed, counts as transitive.** The PoC fires pdfminer twice:
+  - on upload, through the app's `index_pdf` → langchain `PDFPlumberLoader` → pdfplumber → pdfminer: 3 hops;
+  - on `/risk-analysis`, through `extract_pdf_text` (api_server.py:499) → pdfplumber → pdfminer: 2 hops.
+
+  With only `PDFPlumberLoader.load` made to raise, the same PoC is still admitted. The 2-hop unpickle is then the
+  only one, and the benign checks are clean.
+- **ATS-Resume-Analyzer d9700a1: 2 hops confirmed** (app.py:171 → :164 → pdfplumber `extract_text` → pdfminer
+  `_load_data`, one exploit unpickle). `benign_handled` was unmeasured because of the setup, not the app:
+  - the harmless resume makes NLTK load WordNet on the first request;
+  - under coverage, that load outlasts the PoC client's 10 s timeout;
+  - the runner is then SIGKILLed while it is still writing its trace.
+
+  The fix is in the glue: `app/app.py` calls `utils.preprocess_text("warm up")` before `app.run`, and the app code is
+  unchanged. A test copy gave `benign_handled` measured and clean. **Round 2 rebuild started 11-06 ~16:45**
+  (`run.sh 2 8`, backup of the round-1 glue in `pipeline/app.py.r1-backup`). Round 1's samples stay until round 2
+  is checked.
+
 ## Next steps
+
+0. ATS round 2: count `find build-2 -name sample.json`, and check that `benign_handled` is `measured: true` and
+   triggered in the parent's sample.json. If it is admitted, use build-2's samples instead of build-1's.
 
 1. Read the three REPORT.md files. For each STAGE lead, check the hop chain yourself (file:line per
    hop), then copy its `stage/` draft to `~/vexds-work/realapps/<repo>-<sha7>/pipeline/` and add
@@ -140,6 +167,12 @@ them). Studlyf is BLOCKED: it needs MongoDB. The staging/build agent was stopped
 - When #104 lands, the local real-app seeds that need a long start (dtale, lnldb,
   text-generation-webui) need `verification.v_dyn.start_timeout_seconds: 60`. The default is 8 s now.
 - Auto mode refuses `gh issue create` on other people's repos: give Cathrine the link and the text.
+- `vexds replay` does not run the benign pass (`harness.json` has `"baseline": false`). To measure the benign
+  probes on a stored program, `vexds export` it, set `baseline` to true, then `docker build` and run it with
+  replay's isolation flags.
+- A real app that loads something lazily on its first request (NLTK corpora, models) can exceed the PoC
+  client's 10 s timeout under coverage, and the runner is then killed before it writes its trace. Warm the
+  load up in the staging glue.
 - One harness image tag for every worktree (`vexds-harness:base-py*-v0-2-0`): never run Docker from
   two different code versions at once.
 
