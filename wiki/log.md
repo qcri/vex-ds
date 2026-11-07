@@ -561,3 +561,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-05] decision | V_spec by case A-D; `app.consumer`; the matcher follows imports (#101 review) | claude
 - decisions/2026-11-05-vspec-cases (new): replaces #101's fallback to every staged file. verify/gate.py picks the case from `is_provided_app` and `is_transitive`; verify/spec.py `v_spec_through_wrapper` (B) and `_receiver_maps` (imports followed to the real name). A real transitive seed needs `app.consumer: provided`.
+
+## [2026-11-07] decision | V_spec: one transitive check, M left out; the matcher skips the app's own defs (#101) | claude
+- decisions/2026-11-05-vspec-cases: B and D merged into T, as the transitive plan (handoff/2026-11-05-transitive-m-as-dependency) makes M a dependency for SYNTH's apps too. verify/spec.py `v_spec_through_m` replaces `v_spec_through_wrapper`; `wrapper_package` finds M in the workdir so its files are not counted as the app's. M is no longer checked; "never `fq_call`" now holds for real apps too.
+- verify/spec._receiver_maps: a function or class the module defines binds its name to `<local>.<name>`, so an app's own `def load(path)` is not `yaml.load` (#101 re-review). No call count changes over the committed programs (6440 checks); all 24 paper10 transitive parents and obfuscations pass T.
