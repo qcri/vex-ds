@@ -1,0 +1,1239 @@
+[
+ {
+  "stars": 187584,
+  "repo": "Significant-Gravitas/AutoGPT",
+  "fork": false,
+  "paths": [
+   "classic/forge/forge/utils/file_operations.py"
+  ]
+ },
+ {
+  "stars": 11942,
+  "repo": "robotframework/robotframework",
+  "fork": false,
+  "paths": [
+   "src/robot/variables/filesetter.py"
+  ]
+ },
+ {
+  "stars": 8829,
+  "repo": "mage-ai/mage-ai",
+  "fork": false,
+  "paths": [
+   "mage_ai/command_center/settings.py",
+   "mage_ai/data_preparation/models/block/data_integration/mixins.py",
+   "mage_ai/settings/platform/__init__.py"
+  ]
+ },
+ {
+  "stars": 4629,
+  "repo": "TingsongYu/PyTorch-Tutorial-2nd",
+  "fork": false,
+  "paths": [
+   "code/chapter-8/04_tracking/deep_sort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 3834,
+  "repo": "pipeshub-ai/pipeshub-ai",
+  "fork": false,
+  "paths": [
+   "backend/python/app/modules/parsers/yaml/yaml_parser.py"
+  ]
+ },
+ {
+  "stars": 3430,
+  "repo": "luigifreda/pyslam",
+  "fork": false,
+  "paths": [
+   "pyslam/config.py"
+  ]
+ },
+ {
+  "stars": 2653,
+  "repo": "enpeizhao/CVprojects",
+  "fork": false,
+  "paths": [
+   "codes/18.deepsort \u9053\u8def\u8f66\u8f86\u5206\u6790/deep_sort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 1977,
+  "repo": "Tencent/ObjectDetection-OneStageDet",
+  "fork": false,
+  "paths": [
+   "brambox/boxes/annotations/yaml.py",
+   "brambox/boxes/detections/yaml.py"
+  ]
+ },
+ {
+  "stars": 1784,
+  "repo": "kalliope-project/kalliope",
+  "fork": false,
+  "paths": [
+   "kalliope/neurons/ansible_playbook/ansible_playbook.py"
+  ]
+ },
+ {
+  "stars": 1707,
+  "repo": "zai-org/ImageReward",
+  "fork": false,
+  "paths": [
+   "train/src/config/options.py"
+  ]
+ },
+ {
+  "stars": 1630,
+  "repo": "sendgrid/sendgrid-python",
+  "fork": false,
+  "paths": [
+   "sendgrid/helpers/inbound/config.py"
+  ]
+ },
+ {
+  "stars": 1586,
+  "repo": "NVlabs/FUNIT",
+  "fork": false,
+  "paths": [
+   "utils.py"
+  ]
+ },
+ {
+  "stars": 1493,
+  "repo": "wondertrader/wtpy",
+  "fork": false,
+  "paths": [
+   "demos/json2yaml.py",
+   "wtpy/ContractMgr.py",
+   "wtpy/ProductMgr.py",
+   "wtpy/SessionMgr.py",
+   "wtpy/WtBtEngine.py",
+   "wtpy/WtEngine.py",
+   "wtpy/apps/WtCtaGAOptimizer.py",
+   "wtpy/apps/WtCtaOptimizer.py",
+   "wtpy/apps/WtHftOptimizer.py",
+   "wtpy/monitor/DataMgr.py",
+   "wtpy/monitor/WtMonSvr.py",
+   "wtpy/wrapper/TraderDumper.py"
+  ]
+ },
+ {
+  "stars": 1480,
+  "repo": "Sharpiless/Yolov5-deepsort-inference",
+  "fork": false,
+  "paths": [
+   "deep_sort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 1153,
+  "repo": "Sharpiless/Yolov5-Deepsort",
+  "fork": false,
+  "paths": [
+   "deep_sort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 1091,
+  "repo": "cisco-ai-defense/mcp-scanner",
+  "fork": false,
+  "paths": [
+   "evals/behavioral-analysis/data/unauthorized-code-execution/yaml_unsafe_load_code_execution.py"
+  ]
+ },
+ {
+  "stars": 1034,
+  "repo": "sonic-net/sonic-buildimage",
+  "fork": false,
+  "paths": [
+   "src/sonic-config-engine/sonic-cfggen",
+   "src/sonic-py-common/sonic_py_common/device_info.py"
+  ]
+ },
+ {
+  "stars": 1031,
+  "repo": "ligurio/awesome-ttygames",
+  "fork": false,
+  "paths": [
+   "md-generate.py"
+  ]
+ },
+ {
+  "stars": 1013,
+  "repo": "robotframework/RIDE",
+  "fork": false,
+  "paths": [
+   "src/robotide/lib/robot/variables/filesetter.py"
+  ]
+ },
+ {
+  "stars": 925,
+  "repo": "f4pga/prjxray",
+  "fork": false,
+  "paths": [
+   "prjxray/util.py"
+  ]
+ },
+ {
+  "stars": 915,
+  "repo": "marcwebbie/passpie",
+  "fork": false,
+  "paths": [
+   "passpie/config.py"
+  ]
+ },
+ {
+  "stars": 819,
+  "repo": "njouanin/hbmqtt",
+  "fork": false,
+  "paths": [
+   "hbmqtt/utils.py"
+  ]
+ },
+ {
+  "stars": 768,
+  "repo": "kiwigrid/k8s-sidecar",
+  "fork": false,
+  "paths": [
+   "src/logger.py"
+  ]
+ },
+ {
+  "stars": 730,
+  "repo": "openhwfoundation/core-v-verif",
+  "fork": false,
+  "paths": [
+   "bin/cfgyaml2make",
+   "bin/yaml2make"
+  ]
+ },
+ {
+  "stars": 729,
+  "repo": "opendr-eu/opendr",
+  "fork": false,
+  "paths": [
+   "src/opendr/perception/object_tracking_2d/deep_sort/algorithm/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 717,
+  "repo": "Juniper/py-junos-eznc",
+  "fork": false,
+  "paths": [
+   "lib/jnpr/junos/op/__init__.py"
+  ]
+ },
+ {
+  "stars": 697,
+  "repo": "tsinghua-fib-lab/AutoSOTA",
+  "fork": false,
+  "paths": [
+   "ICML-2026/paper-3573-AdaptiveGenerationBias/best_code/src/utils/initialization.py"
+  ]
+ },
+ {
+  "stars": 693,
+  "repo": "layumi/University1652-Baseline",
+  "fork": false,
+  "paths": [
+   "utils.py"
+  ]
+ },
+ {
+  "stars": 692,
+  "repo": "bbc/brave",
+  "fork": false,
+  "paths": [
+   "brave/config.py"
+  ]
+ },
+ {
+  "stars": 608,
+  "repo": "augmentedstartups/AS-One",
+  "fork": false,
+  "paths": [
+   "asone/trackers/deep_sort/tracker/parser.py",
+   "asone/trackers/strong_sort/tracker/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 559,
+  "repo": "wufan-tb/yolo_slowfast",
+  "fork": false,
+  "paths": [
+   "deep_sort/configs/parser.py"
+  ]
+ },
+ {
+  "stars": 548,
+  "repo": "meta-soul/MetaSpore",
+  "fork": false,
+  "paths": [
+   "demo/dataset/criteo/fg.py",
+   "demo/dataset/ml_1m/fg.py",
+   "demo/dataset/ml_1m/match_dataset_cf.py",
+   "demo/dataset/ml_25m/fg.py",
+   "demo/dataset/pokec/pokec.py",
+   "demo/graph/jaccard/jaccard.py",
+   "demo/movielens/offline/simplex.py",
+   "demo/movielens/offline/tuner/swing_tuner.py",
+   "demo/movielens/offline/tuner/widedeep_tuner.py",
+   "demo/riskmodels/fraud_detection/spark_lgbm.py",
+   "demo/sequential/gru4rec/gru4rec.py",
+   "demo/sequential/hrm/hrm.py",
+   "demo/twotower/baseline/swing.py",
+   "demo/twotower/dssm/dssm.py"
+  ]
+ },
+ {
+  "stars": 547,
+  "repo": "papermerge/papermerge-core",
+  "fork": false,
+  "paths": [
+   "papermerge/app.py"
+  ]
+ },
+ {
+  "stars": 541,
+  "repo": "cloudbase/cloudbase-init",
+  "fork": false,
+  "paths": [
+   "cloudbaseinit/utils/serialization.py"
+  ]
+ },
+ {
+  "stars": 532,
+  "repo": "sophgo/sophon-demo",
+  "fork": false,
+  "paths": [
+   "sample/ByteTrack/python/tracker/utils/parser.py",
+   "sample/DeepSORT/python/deep_sort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 471,
+  "repo": "openmaptiles/openmaptiles-tools",
+  "fork": false,
+  "paths": [
+   "openmaptiles/tileset.py"
+  ]
+ },
+ {
+  "stars": 456,
+  "repo": "holmescao/TOPICTrack",
+  "fork": false,
+  "paths": [
+   "src/deep_sort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 451,
+  "repo": "ROCm/rocm-libraries",
+  "fork": false,
+  "paths": [
+   "projects/hipblaslt/utilities/geko/geko/config_generator/load_input_config.py"
+  ]
+ },
+ {
+  "stars": 436,
+  "repo": "axelspringer/DeepPhonemizer",
+  "fork": false,
+  "paths": [
+   "dp/utils/io.py"
+  ]
+ },
+ {
+  "stars": 427,
+  "repo": "RaptorMai/online-continual-learning",
+  "fork": false,
+  "paths": [
+   "utils/io.py"
+  ]
+ },
+ {
+  "stars": 370,
+  "repo": "nightsnack/YOLObile",
+  "fork": false,
+  "paths": [
+   "admm.py",
+   "train.py"
+  ]
+ },
+ {
+  "stars": 357,
+  "repo": "0ssamaak0/DLTA-AI",
+  "fork": false,
+  "paths": [
+   "DLTA_AI_app/trackers/strongsort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 356,
+  "repo": "snap-stanford/MLAgentBench",
+  "fork": false,
+  "paths": [
+   "MLAgentBench/agents/Auto-GPT/autogpt/commands/file_operations_utils.py"
+  ]
+ },
+ {
+  "stars": 355,
+  "repo": "smathot/academicmarkdown",
+  "fork": false,
+  "paths": [
+   "academicmarkdown/_YAMLParser.py"
+  ]
+ },
+ {
+  "stars": 352,
+  "repo": "YZY-stack/DF40",
+  "fork": false,
+  "paths": [
+   "DeepfakeBench_DF40/training/detectors/utils/slowfast/config/defaults.py"
+  ]
+ },
+ {
+  "stars": 348,
+  "repo": "keiffster/program-y",
+  "fork": false,
+  "paths": [
+   "src/programy/config/file/yaml_file.py"
+  ]
+ },
+ {
+  "stars": 294,
+  "repo": "91DarioDev/forwardscoverbot",
+  "fork": false,
+  "paths": [
+   "forwardscoverbot/config.py"
+  ]
+ },
+ {
+  "stars": 277,
+  "repo": "flojoy-ai/studio",
+  "fork": false,
+  "paths": [
+   "pkgs/flojoy/flojoy/utils.py"
+  ]
+ },
+ {
+  "stars": 264,
+  "repo": "hailoc12/docbao",
+  "fork": false,
+  "paths": [
+   "src/backend/lib/config.py"
+  ]
+ },
+ {
+  "stars": 262,
+  "repo": "joaoamcarvalho/mpd-public",
+  "fork": false,
+  "paths": [
+   "mpd/utils/loading.py"
+  ]
+ },
+ {
+  "stars": 260,
+  "repo": "eladrich/pyrallis",
+  "fork": false,
+  "paths": [
+   "pyrallis/parsers/config_parsers.py"
+  ]
+ },
+ {
+  "stars": 255,
+  "repo": "artseyio/artsey",
+  "fork": false,
+  "paths": [
+   "artsey/artsey.py"
+  ]
+ },
+ {
+  "stars": 251,
+  "repo": "bdtinc/maskcam",
+  "fork": false,
+  "paths": [
+   "yolo/config.py"
+  ]
+ },
+ {
+  "stars": 247,
+  "repo": "onnx/turnkeyml",
+  "fork": false,
+  "paths": [
+   "src/turnkeyml/tools/report.py"
+  ]
+ },
+ {
+  "stars": 246,
+  "repo": "awslabs/aws-iam-generator",
+  "fork": false,
+  "paths": [
+   "bin/lib/config_helper.py"
+  ]
+ },
+ {
+  "stars": 242,
+  "repo": "ShuhangGu/DASR",
+  "fork": false,
+  "paths": [
+   "codes/Auto_Reproduce.py",
+   "codes/DSN/train.py"
+  ]
+ },
+ {
+  "stars": 240,
+  "repo": "fangzhou2000/DrivingForward",
+  "fork": false,
+  "paths": [
+   "utils/misc.py"
+  ]
+ },
+ {
+  "stars": 236,
+  "repo": "bcmi/CaGNet-Zero-Shot-Semantic-Segmentation",
+  "fork": false,
+  "paths": [
+   "tools.py"
+  ]
+ },
+ {
+  "stars": 229,
+  "repo": "WeileiZeng/Open-Source-COVID-19",
+  "fork": false,
+  "paths": [
+   "src/counting.py",
+   "src/heroes/search_hero.py",
+   "src/heroes/search_repo.py",
+   "src/shields.py",
+   "src/tags.py"
+  ]
+ },
+ {
+  "stars": 223,
+  "repo": "FutureSharks/rpi-security",
+  "fork": false,
+  "paths": [
+   "rpisec/rpis_security.py"
+  ]
+ },
+ {
+  "stars": 223,
+  "repo": "FootballAnalysis/footballanalysis",
+  "fork": false,
+  "paths": [
+   "Bird's eye view/deep_sort_pytorch/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 221,
+  "repo": "yoraish/mmd",
+  "fork": false,
+  "paths": [
+   "mmd/utils/loading.py"
+  ]
+ },
+ {
+  "stars": 219,
+  "repo": "Yakifo/amqtt",
+  "fork": false,
+  "paths": [
+   "amqtt/utils.py"
+  ]
+ },
+ {
+  "stars": 219,
+  "repo": "RanKKI/BangumiBot",
+  "fork": false,
+  "paths": [
+   "bangumi/util/logger.py"
+  ]
+ },
+ {
+  "stars": 211,
+  "repo": "kadirnar/torchyolo",
+  "fork": false,
+  "paths": [
+   "torchyolo/utils/config_utils.py"
+  ]
+ },
+ {
+  "stars": 211,
+  "repo": "Sharpiless/YOLOv11-DeepSort",
+  "fork": false,
+  "paths": [
+   "deep_sort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 211,
+  "repo": "MarcoMeter/episodic-transformer-memory-ppo",
+  "fork": false,
+  "paths": [
+   "yaml_parser.py"
+  ]
+ },
+ {
+  "stars": 208,
+  "repo": "yzqxy/Yolov8_obb_Prune_Track",
+  "fork": false,
+  "paths": [
+   "YoloObbTrack/strong_sort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 207,
+  "repo": "vapor-ware/kubetest",
+  "fork": false,
+  "paths": [
+   "kubetest/manifest.py"
+  ]
+ },
+ {
+  "stars": 207,
+  "repo": "johnhillross/YOLOv5_DeepSORT-HelmetDetection",
+  "fork": false,
+  "paths": [
+   "EB_Helmet/deep_sort/utils/parser.py",
+   "EB_Helmet/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 203,
+  "repo": "YangLing0818/IterComp",
+  "fork": false,
+  "paths": [
+   "train/config/options.py"
+  ]
+ },
+ {
+  "stars": 202,
+  "repo": "dssg/triage",
+  "fork": false,
+  "paths": [
+   "src/triage/component/postmodeling/crosstabs.py"
+  ]
+ },
+ {
+  "stars": 191,
+  "repo": "epam/OSCI",
+  "fork": false,
+  "paths": [
+   "osci/datalake/local/staging.py"
+  ]
+ },
+ {
+  "stars": 188,
+  "repo": "polca/premise",
+  "fork": false,
+  "paths": [
+   "premise/electricity.py"
+  ]
+ },
+ {
+  "stars": 187,
+  "repo": "lightforever/mlcomp",
+  "fork": false,
+  "paths": [
+   "mlcomp/utils/io.py"
+  ]
+ },
+ {
+  "stars": 184,
+  "repo": "cong/yolov5_deepsort_tensorrt",
+  "fork": false,
+  "paths": [
+   "deep_sort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 180,
+  "repo": "andreyglauzer/VigilantOnion",
+  "fork": false,
+  "paths": [
+   "observer.py"
+  ]
+ },
+ {
+  "stars": 172,
+  "repo": "RedHatInsights/insights-core",
+  "fork": false,
+  "paths": [
+   "insights/core/__init__.py"
+  ]
+ },
+ {
+  "stars": 169,
+  "repo": "thu-nics/ViDiT-Q",
+  "fork": false,
+  "paths": [
+   "eval/image/evaluation/metrics/ImageReward/train/src/config/options.py"
+  ]
+ },
+ {
+  "stars": 168,
+  "repo": "jamesaphoenix/Python_For_SEO",
+  "fork": false,
+  "paths": [
+   "Course/in_progress_modules/data_wrangling_screaming_frog/src/utils.py"
+  ]
+ },
+ {
+  "stars": 166,
+  "repo": "TerboucheHacene/visual_localization",
+  "fork": false,
+  "paths": [
+   "src/svl/utils/io.py"
+  ]
+ },
+ {
+  "stars": 160,
+  "repo": "axelera-ai-hub/voyager-sdk",
+  "fork": false,
+  "paths": [
+   "axelera/app/utils.py"
+  ]
+ },
+ {
+  "stars": 156,
+  "repo": "Stephenfang51/tracklite",
+  "fork": false,
+  "paths": [
+   "utils/parser.py"
+  ]
+ },
+ {
+  "stars": 147,
+  "repo": "RPM-Robotics-Lab/sRGB-TIR",
+  "fork": false,
+  "paths": [
+   "utils.py"
+  ]
+ },
+ {
+  "stars": 142,
+  "repo": "shivasurya/code-pathfinder",
+  "fork": false,
+  "paths": [
+   "python-sdk/codepathfinder/python_rule_meta.py"
+  ]
+ },
+ {
+  "stars": 134,
+  "repo": "HewlettPackard/monkeyble",
+  "fork": false,
+  "paths": [
+   "monkeyble/cli/monkeyble_cli.py"
+  ]
+ },
+ {
+  "stars": 133,
+  "repo": "Whiffe/Custom-ava-dataset_Custom-Spatio-Temporally-Action-Video-Dataset",
+  "fork": false,
+  "paths": [
+   "yolovDeepsort/deep_sort_pytorch/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 130,
+  "repo": "EricTan7/Veritas",
+  "fork": false,
+  "paths": [
+   "DeepfakeBench/training/detectors/utils/slowfast/config/defaults.py"
+  ]
+ },
+ {
+  "stars": 128,
+  "repo": "xiwang-online/People-Detection-System",
+  "fork": false,
+  "paths": [
+   "PeopleDetectionSystem_Pytorch/deep_sort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 126,
+  "repo": "yinglinzheng/FTCN",
+  "fork": false,
+  "paths": [
+   "config.py",
+   "slowfast/config/defaults.py"
+  ]
+ },
+ {
+  "stars": 126,
+  "repo": "andrewekhalel/edafa",
+  "fork": false,
+  "paths": [
+   "edafa/utils.py"
+  ]
+ },
+ {
+  "stars": 124,
+  "repo": "ietf-tools/xml2rfc",
+  "fork": false,
+  "paths": [
+   "xml2rfc/writers/doc.py"
+  ]
+ },
+ {
+  "stars": 123,
+  "repo": "kdeldycke/click-extra",
+  "fork": false,
+  "paths": [
+   "click_extra/config/formats.py"
+  ]
+ },
+ {
+  "stars": 123,
+  "repo": "fengzhang427/LLF-LUT",
+  "fork": false,
+  "paths": [
+   "flops.py",
+   "speed.py"
+  ]
+ },
+ {
+  "stars": 123,
+  "repo": "DK-Jang/motion_puzzle",
+  "fork": false,
+  "paths": [
+   "etc/utils.py"
+  ]
+ },
+ {
+  "stars": 120,
+  "repo": "PanJinquan/pytorch-learning-notes",
+  "fork": false,
+  "paths": [
+   "modules/utils/json_utils.py"
+  ]
+ },
+ {
+  "stars": 114,
+  "repo": "analogdevicesinc/ai8x-training",
+  "fork": false,
+  "paths": [
+   "datasets/kinetics.py"
+  ]
+ },
+ {
+  "stars": 114,
+  "repo": "FlexTRKR/PyFLEXTRKR",
+  "fork": false,
+  "paths": [
+   "pyflextrkr/ft_utilities.py"
+  ]
+ },
+ {
+  "stars": 113,
+  "repo": "John1liu/YOLOV5-DeepSORT-Vehicle-Tracking-Master",
+  "fork": false,
+  "paths": [
+   "deep_sort_pytorch/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 112,
+  "repo": "pooya-mohammadi/deep_utils",
+  "fork": false,
+  "paths": [
+   "deep_utils/vision/object_tracker/deep_sort/torch/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 109,
+  "repo": "sola-st/RepairAgent",
+  "fork": false,
+  "paths": [
+   "repair_agent/autogpt/commands/file_operations_utils.py"
+  ]
+ },
+ {
+  "stars": 108,
+  "repo": "christiangoltz/shaape",
+  "fork": false,
+  "paths": [
+   "shaape/yamlparser.py"
+  ]
+ },
+ {
+  "stars": 106,
+  "repo": "totokunda/apex-studio",
+  "fork": false,
+  "paths": [
+   "apps/api/src/manifest/shared_loader.py",
+   "apps/api/src/mixins/loader_mixin.py",
+   "apps/api/src/quantize/base.py",
+   "apps/api/src/utils/yaml.py"
+  ]
+ },
+ {
+  "stars": 106,
+  "repo": "dc3ea9f/vico_challenge_baseline",
+  "fork": false,
+  "paths": [
+   "vico/utils_parallel.py"
+  ]
+ },
+ {
+  "stars": 106,
+  "repo": "42dot/VFDepth",
+  "fork": false,
+  "paths": [
+   "utils/misc.py"
+  ]
+ },
+ {
+  "stars": 105,
+  "repo": "tudelft/event_flow",
+  "fork": false,
+  "paths": [
+   "configs/parser.py"
+  ]
+ },
+ {
+  "stars": 104,
+  "repo": "automl/DeepCAVE",
+  "fork": false,
+  "paths": [
+   "deepcave/utils/logs.py"
+  ]
+ },
+ {
+  "stars": 101,
+  "repo": "bing-li-ai/AniGAN",
+  "fork": false,
+  "paths": [
+   "src/utils.py"
+  ]
+ },
+ {
+  "stars": 100,
+  "repo": "ML4ITS/TimeVQVAE-AnomalyDetection",
+  "fork": false,
+  "paths": [
+   "utils/__init__.py"
+  ]
+ },
+ {
+  "stars": 97,
+  "repo": "ZhendongWang6/AltFreezing",
+  "fork": false,
+  "paths": [
+   "config.py",
+   "slowfast/config/defaults.py"
+  ]
+ },
+ {
+  "stars": 95,
+  "repo": "netboxlabs/netbox-custom-objects",
+  "fork": false,
+  "paths": [
+   "netbox_custom_objects/api/parsers.py"
+  ]
+ },
+ {
+  "stars": 95,
+  "repo": "marin-community/draccus",
+  "fork": false,
+  "paths": [
+   "draccus/parsers/config_parsers.py"
+  ]
+ },
+ {
+  "stars": 95,
+  "repo": "Valuebai/Text-Auto-Summarization",
+  "fork": false,
+  "paths": [
+   "conf/dbConf.py"
+  ]
+ },
+ {
+  "stars": 94,
+  "repo": "comtihon/catcher",
+  "fork": false,
+  "paths": [
+   "catcher/utils/file_utils.py"
+  ]
+ },
+ {
+  "stars": 93,
+  "repo": "lanmengyiyu/yolov5-deepmar",
+  "fork": false,
+  "paths": [
+   "utils/parser.py"
+  ]
+ },
+ {
+  "stars": 92,
+  "repo": "SystemCraftsman/strimzi-kafka-cli",
+  "fork": false,
+  "paths": [
+   "kfk/commands/clusters.py",
+   "kfk/commands/configs.py",
+   "kfk/commands/connect/clusters.py",
+   "kfk/commands/connect/connectors.py",
+   "kfk/commands/topics.py",
+   "kfk/commands/users.py"
+  ]
+ },
+ {
+  "stars": 91,
+  "repo": "anil2k/YOLOv5-DeepSort-Object-Tracking-PyTorch",
+  "fork": false,
+  "paths": [
+   "yolov5/deep_sort_pytorch/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 90,
+  "repo": "pasqal-io/qadence",
+  "fork": false,
+  "paths": [
+   "qadence/__init__.py"
+  ]
+ },
+ {
+  "stars": 90,
+  "repo": "netscaler/netscaler-adc-metrics-exporter",
+  "fork": false,
+  "paths": [
+   "exporter.py"
+  ]
+ },
+ {
+  "stars": 88,
+  "repo": "EnterpriseDB/tpa",
+  "fork": false,
+  "paths": [
+   "lib/tpa/architecture.py",
+   "lib/tpaexec/architecture.py"
+  ]
+ },
+ {
+  "stars": 81,
+  "repo": "tudelft/ssl_e2vid",
+  "fork": false,
+  "paths": [
+   "configs/parser.py"
+  ]
+ },
+ {
+  "stars": 81,
+  "repo": "geerlingguy/pi-bell-slapper",
+  "fork": false,
+  "paths": [
+   "email_check.py"
+  ]
+ },
+ {
+  "stars": 80,
+  "repo": "siegelz/core-bench",
+  "fork": false,
+  "paths": [
+   "agents/AutoGPT-CORE/forge/forge/utils/file_operations.py"
+  ]
+ },
+ {
+  "stars": 80,
+  "repo": "omnia-postech/CarM",
+  "fork": false,
+  "paths": [
+   "main.py"
+  ]
+ },
+ {
+  "stars": 80,
+  "repo": "chenkang455/Spike-Zoo",
+  "fork": false,
+  "paths": [
+   "spikezoo/archs/ssir/configs/yml_parser.py",
+   "spikezoo/archs/stir/configs/yml_parser.py"
+  ]
+ },
+ {
+  "stars": 80,
+  "repo": "BioSTEAMDevelopmentGroup/thermosteam",
+  "fork": false,
+  "paths": [
+   "thermosteam/_preferences.py",
+   "thermosteam/_thermo_data.py"
+  ]
+ },
+ {
+  "stars": 79,
+  "repo": "Imageomics/Prompt_CAM",
+  "fork": false,
+  "paths": [
+   "utils/misc.py"
+  ]
+ },
+ {
+  "stars": 78,
+  "repo": "mrossinek/cobib",
+  "fork": false,
+  "paths": [
+   "src/cobib/parsers/yaml.py"
+  ]
+ },
+ {
+  "stars": 77,
+  "repo": "meowcat/MSNovelist",
+  "fork": false,
+  "paths": [
+   "smiles_config.py"
+  ]
+ },
+ {
+  "stars": 76,
+  "repo": "jedimatt42/tipi",
+  "fork": false,
+  "paths": [
+   "services/TipiService.py"
+  ]
+ },
+ {
+  "stars": 72,
+  "repo": "apache/dolphinscheduler-sdk-python",
+  "fork": false,
+  "paths": [
+   "src/pydolphinscheduler/utils/yaml_parser.py"
+  ]
+ },
+ {
+  "stars": 70,
+  "repo": "sejaldua/music-clustering",
+  "fork": false,
+  "paths": [
+   "spotipy_token.py"
+  ]
+ },
+ {
+  "stars": 69,
+  "repo": "niftylab/laygo2",
+  "fork": false,
+  "paths": [
+   "laygo2/interface/bag.py",
+   "laygo2/interface/yaml.py"
+  ]
+ },
+ {
+  "stars": 68,
+  "repo": "linjie98/obj-detection",
+  "fork": false,
+  "paths": [
+   "deep_sort_pytorch/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 67,
+  "repo": "lturing/qd_3dt_modified",
+  "fork": false,
+  "paths": [
+   "tracker/config_utils.py"
+  ]
+ },
+ {
+  "stars": 67,
+  "repo": "ZJU-DAILY/S3",
+  "fork": false,
+  "paths": [
+   "utils/config.py"
+  ]
+ },
+ {
+  "stars": 65,
+  "repo": "Yangqun123456/Yolov8-UCMCTrack-DeepSort-MOT",
+  "fork": false,
+  "paths": [
+   "tracker/DeepSortTracker/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 62,
+  "repo": "gy65896/DeepSORVF",
+  "fork": false,
+  "paths": [
+   "deep_sort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 61,
+  "repo": "theherk/figgypy",
+  "fork": false,
+  "paths": [
+   "figgypy/config.py"
+  ]
+ },
+ {
+  "stars": 61,
+  "repo": "Alore111/Monocular_Camera_Speed_Measurement",
+  "fork": false,
+  "paths": [
+   "deep_sort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 59,
+  "repo": "Transformer-man/yolo-deepsort-flask",
+  "fork": false,
+  "paths": [
+   "deepsort/utils/parser.py"
+  ]
+ },
+ {
+  "stars": 56,
+  "repo": "umutseven92/apyr",
+  "fork": false,
+  "paths": [
+   "apyr/dependencies.py"
+  ]
+ },
+ {
+  "stars": 56,
+  "repo": "blackeangel/UKA",
+  "fork": false,
+  "paths": [
+   "local/binary/OppoDecrypt-main/__main__.py"
+  ]
+ },
+ {
+  "stars": 54,
+  "repo": "the-matter-lab/atlas",
+  "fork": false,
+  "paths": [
+   "benchmarks/config_parser.py"
+  ]
+ },
+ {
+  "stars": 54,
+  "repo": "lawrennd/old_talks",
+  "fork": false,
+  "paths": [
+   "maketalk/mdpp.py"
+  ]
+ },
+ {
+  "stars": 53,
+  "repo": "yaxingwang/SEMIT",
+  "fork": false,
+  "paths": [
+   "utils.py"
+  ]
+ },
+ {
+  "stars": 53,
+  "repo": "OpenNebula/one-deploy",
+  "fork": false,
+  "paths": [
+   "plugins/module_utils/cfgtool.py"
+  ]
+ },
+ {
+  "stars": 51,
+  "repo": "MJ-Bench/MJ-Bench",
+  "fork": false,
+  "paths": [
+   "reward_models/ImageReward/train/src/config/options.py"
+  ]
+ }
+]

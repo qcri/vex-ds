@@ -1,0 +1,182 @@
+{
+ "prancer-io/cloud-validation-framework": [
+  "src/processor/helper/hcl/parser.py",
+  "src/processor/helper/hcl/yacc.py"
+ ],
+ "bugengine/BugEngine": [
+  "mak/libs/cpp/parser.py",
+  "mak/libs/ircc/ir_parser.py",
+  "mak/libs/typeshed/ply/yacc.pyi"
+ ],
+ "wireshark/wireshark": [
+  "tools/dissector_generators/yacc.py"
+ ],
+ "boundary/wireshark": [
+  "tools/yacc.py"
+ ],
+ "TellinaTool/nl2bash": [
+  "bashlint/yacc.py"
+ ],
+ "guildai/guildai": [
+  "guild/_yacc.py"
+ ],
+ "seemoo-lab/wireshark-awdl": [
+  "tools/yacc.py"
+ ],
+ "fract4d/gnofract4d": [
+  "fract4d_compiler/yacc.py"
+ ],
+ "ganeshutah/Jove": [
+  "BDD/python/PyBool/include/ply/yacc.py",
+  "jove/yacc.py"
+ ],
+ "P1sec/LTE_monitor_c2xx": [
+  "wireshark/tools/yacc.py"
+ ],
+ "SystemsBioinformatics/stochpy": [
+  "stochpy/core2/yacc.py",
+  "stochpy/lib/yacc.py"
+ ],
+ "fginter/dep_search": [
+  "yacc.py"
+ ],
+ "asset-group/U-Fuzz": [
+  "libs/wireshark/tools/yacc.py"
+ ],
+ "miguelob/ICS-Hacking": [
+  "wireshark + s7comm_plus/tools/yacc.py"
+ ],
+ "PySCeS/pysces": [
+  "pysces/core2/yacc.py",
+  "pysces/lib/yacc.py"
+ ],
+ "Abjad/abjad": [
+  "source/abjad/parsers/base.py"
+ ],
+ "rmottola/Arctic-Fox": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "classilla/tenfourfox": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "heuer/mappa": [
+  "tm/tm/plyutils.py"
+ ],
+ "IEMLdev/ieml": [
+  "ieml/dictionary/script/parser/parser.py",
+  "ieml/usl/parser/parser.py"
+ ],
+ "roytam1/palemoon27": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "IEMLdev/ieml-dictionary": [
+  "ieml/dictionary/script/parser/parser.py",
+  "ieml/lexicon/paths/parser/parser.py"
+ ],
+ "roytam1/UXP": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "akamai/js2esi": [
+  "js2esi/tools/main.py"
+ ],
+ "HaxeFoundation/html-externs": [
+  "bin/WebIDL.py"
+ ],
+ "qcri/vex-ds-old": [
+  "pipeline/vexds/mutate.py",
+  "pipeline/vexds/verify.py"
+ ],
+ "roytam1/basilisk55": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "scslab/cowl": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "jesusode/Bridge": [
+  "expr_parser.py",
+  "expr_parser__.py",
+  "minimal.py"
+ ],
+ "minersoft/miner": [
+  "m/compiler.py"
+ ],
+ "nwjs/blink": [
+  "Source/bindings/scripts/blink_idl_parser.py"
+ ],
+ "roytam1/palemoon26": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "arthuredelstein/tor-browser": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "juj/webgl-debugger": [
+  "idl/WebIDL.py"
+ ],
+ "i4/site-attestation": [
+  "firefox/dom/bindings/parser/WebIDL.py"
+ ],
+ "neonux/mozilla-all": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "my-archive-ws/moteesh-reddy-cocos2d-jsc-decompiler": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "matthew-brett/babybib": [
+  "babybib/btparse.py"
+ ],
+ "hechengjin/ExMail": [
+  "mozilla/dom/bindings/parser/WebIDL.py"
+ ],
+ "redpanda321/Icefox": [
+  "mozilla-central/dom/bindings/parser/WebIDL.py"
+ ],
+ "oe-lite-rpi/core": [
+  "lib/oelite/parse/expandparse.py"
+ ],
+ "PLSysSec/icarus-firefox": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "yoavweiss/Blink": [
+  "Source/bindings/scripts/blink_idl_parser.py"
+ ],
+ "nearai/program_synthesis": [
+  "program_synthesis/karel/dataset/yacc.py"
+ ],
+ "OpenSXCE-org/FireFox-43-port-for-all-OpenSolaris-distros": [
+  "firefox-beta/dom/bindings/parser/WebIDL.py"
+ ],
+ "wunderfox/wunderfox": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "fx-dev-playground/gecko": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "roytam1/palemoon-source-tracking": [
+  "platform/dom/bindings/parser/WebIDL.py"
+ ],
+ "gilleswaeber/Deterfox": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "jgraham/gecko": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "ut-osa/earp": [
+  "gecko-dev/dom/bindings/parser/WebIDL.py"
+ ],
+ "Atry/lift-tutorial": [
+  "lift1/parser.py",
+  "lift2/parser.py",
+  "lift3/parser.py",
+  "lift4/parser.py",
+  "lift5/parser.py"
+ ],
+ "EnjoyLifeFund/macHighSierra-py36-pkgs": [
+  "bento/parser/parser.py"
+ ],
+ "deepin-community/thunderbird": [
+  "dom/bindings/parser/WebIDL.py"
+ ],
+ "kierandrewett/browser-chrome-experiment": [
+  "dom/bindings/parser/WebIDL.py"
+ ]
+}

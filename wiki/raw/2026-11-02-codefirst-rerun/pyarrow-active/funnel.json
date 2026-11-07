@@ -1,0 +1,63 @@
+{
+ "library": "pyarrow",
+ "advisory": "GHSA-5wvp-7f3h-6wmm",
+ "queries": [
+  {
+   "q": "file_uploader read_parquet language:python",
+   "github_total": 962,
+   "read": 961
+  },
+  {
+   "q": "file_uploader read_feather language:python",
+   "github_total": 96,
+   "read": 96
+  },
+  {
+   "q": "UploadFile read_parquet language:python",
+   "github_total": 1056,
+   "read": 1000
+  },
+  {
+   "q": "UploadFile read_feather language:python",
+   "github_total": 38,
+   "read": 38
+  },
+  {
+   "q": "\"request.files\" read_parquet language:python",
+   "github_total": 543,
+   "read": 543
+  },
+  {
+   "q": "\"request.files\" read_feather language:python",
+   "github_total": 32,
+   "read": 32
+  },
+  {
+   "q": "gr.File read_parquet language:python",
+   "github_total": 44,
+   "read": 44
+  }
+ ],
+ "vendored_hits": 22,
+ "vendored_only_repos": 21,
+ "repos": 1559,
+ "deps_checked": {
+  "rule": {
+   "commit_within_days": 183,
+   "min_commits_year": 5
+  },
+  "repos": 554
+ },
+ "with_a_pin": 120,
+ "vulnerable_pin": 1,
+ "stars_of_vulnerable": [
+  2
+ ],
+ "rule": {
+  "commit_within_days": 183,
+  "min_commits_year": 5,
+  "on": "2026-10-22"
+ },
+ "maintained": 554,
+ "vulnerable_and_maintained": 1
+}

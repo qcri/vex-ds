@@ -1,0 +1,377 @@
+"""`vexds crawl codefirst`: the code-first route of the transitive crawl
+(wiki/suggestions/transitive-crawl.md), with the maintained-projects filter.
+
+Lockfile-first found apps that have the vulnerable library but never feed it
+attacker data (0 of 220 for pyarrow, 2026-10-21); code-first starts from code
+where an outside input meets the call that reaches the bug, then checks the
+version. Only maintained repos are kept (Mohannad, #23, 2026-10-21: discard what
+is not maintained), where maintained means activity, not popularity (Cathrine,
+2026-10-22): a commit on the default branch within 6 months, 5+ commits in 12
+months, not archived, not a fork. Stars, last push and commit counts are
+recorded for every repo; a stricter rule is a `--refilter`, not a new crawl.
+
+A candidate here is a lead from search hits, not a label: whether the input
+really reaches the call is the harmless run's question
+(wiki/suggestions/real-world-labelling.md).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import posixpath
+import re
+import tomllib
+import urllib.parse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.specifiers import SpecifierSet
+from packaging.version import InvalidVersion, Version
+
+from ..harvest import sources
+from . import lockfiles, locks
+
+# Per library: the advisory, its affected range, and code searches for an
+# outside input in the same file as the call that reaches the bug. Read from the
+# advisory and its fix (2026-10-21, Claude). Each range is checked against stage 1's
+# advisories_ranked.json by tests/unit/test_crawl_codefirst.py; a target with two
+# advisories keeps one range each (`ranges`), so a pin is tagged only with the
+# advisories that cover it (#65 review).
+TARGETS: dict[str, dict] = {
+    "pyarrow": {
+        "advisory": "GHSA-5wvp-7f3h-6wmm", "cve": "CVE-2023-47248", "affected": ">=0.14.0,<14.0.1",
+        "queries": [
+            "file_uploader read_parquet language:python",
+            "file_uploader read_feather language:python",
+            "UploadFile read_parquet language:python",
+            "UploadFile read_feather language:python",
+            '"request.files" read_parquet language:python',
+            '"request.files" read_feather language:python',
+            "gr.File read_parquet language:python",
+        ],
+    },
+    # The JWKS URL must come from the attacker: built from the token's own header or claims before
+    # it is verified (jku, iss). A URL from configuration is a VCCA shape.
+    "pyjwt": {
+        "advisory": "GHSA-993g-76c3-p5m4, GHSA-9v7f-9g4p-ffgj", "cve": "CVE-2026-48522, CVE-2026-102267",
+        "ranges": {"GHSA-993g-76c3-p5m4": ">=2.0.0,<=2.12.1", "GHSA-9v7f-9g4p-ffgj": "<=2.13.0"},
+        "queries": [
+            "PyJWKClient jku language:python",
+            "PyJWKClient get_unverified_header language:python",
+            "PyJWKClient get_unverified_claims language:python",
+            'PyJWKClient "verify_signature": False language:python',
+            "PyJWKClient request.headers language:python",
+        ],
+    },
+    # A references document or a reference:// URL must come from the attacker: a user-given URL or
+    # file passed to fsspec or xarray.
+    # The same CVE, searched for services: a web route that opens a dataset URL a client sends,
+    # as a Kerchunk reference (TiTiler-style tile servers take `reference=true`) or via xarray.
+    "fsspec-services": {
+        "library": "fsspec",
+        "advisory": "GHSA-27vj-qcqg-25rc", "cve": "CVE-2026-104851", "affected": ">=0.9.0,<2026.6.0",
+        "queries": [
+            '"reference://" FastAPI language:python',
+            '"reference://" flask language:python',
+            'kerchunk Query language:python',
+            '"engine=\"kerchunk\"" Query language:python',
+            'reference: bool Query open_dataset language:python',
+            'titiler xarray reference language:python',
+            'open_dataset storage_options "fo" request language:python',
+            'xpublish reference language:python',
+            'open_virtual_dataset request language:python',
+        ],
+    },
+    "fsspec": {
+        "advisory": "GHSA-27vj-qcqg-25rc", "cve": "CVE-2026-104851", "affected": ">=0.9.0,<2026.6.0",
+        "queries": [
+            '"reference://" request language:python',
+            'fsspec.filesystem "reference" fo language:python',
+            "ReferenceFileSystem request language:python",
+            "ReferenceFileSystem UploadFile language:python",
+            'open_dataset "reference://" language:python',
+            "fsspec.open request.args language:python",
+            "fsspec.open UploadFile language:python",
+        ],
+    },
+}
+
+LOCKS = ("poetry.lock", "uv.lock", "pdm.lock")
+DEP_FILES = ("poetry.lock", "uv.lock", "pdm.lock", "Pipfile.lock",
+             "requirements.txt", "requirements.lock", "pyproject.toml")
+# "Maintained" is activity, not popularity (Cathrine, 2026-10-22): a commit on the default branch
+# within 6 months, at least 5 commits in 12 months, not archived, not a fork. Stars are recorded only.
+# Bot commits do not count (Mohannad, #65): a repo whose only commits are dependency bumps or
+# scheduled updates is not maintained by anyone.
+RULE = {"commit_within_days": 183, "min_commits_year": 5}
+
+
+def maintained(info: dict, *, commit_within_days: int, min_commits_year: int, today: date) -> bool:
+    """Someone is working on it: recent and repeated commits on the default branch, not archived,
+    not a fork (a fork is usually someone's copy of the project)."""
+    if not info or info.get("archived") or info.get("fork"):
+        return False
+    last = info.get("last_commit")
+    if last is None or date.fromisoformat(last[:10]) < today - timedelta(days=commit_within_days):
+        return False
+    return (info.get("commits_year") or 0) >= min_commits_year
+
+
+BOTS = ("dependabot", "renovate", "github-actions")
+
+
+def ranges(t: dict) -> dict[str, str]:
+    """{advisory: affected range} of a target: its `ranges`, else its one advisory's `affected`."""
+    return t.get("ranges") or {t["advisory"]: t["affected"]}
+
+
+def human_commits(commits: list[dict]) -> list[dict]:
+    """The commits not made by a bot: GitHub marks app accounts `Bot` and names them `x[bot]`;
+    the named bots are also caught by their commit author name when no account is linked."""
+    def bot(c):
+        acct = c.get("author") or {}
+        login = (acct.get("login") or "").lower()
+        name = ((c.get("commit") or {}).get("author") or {}).get("name", "").lower()
+        return acct.get("type") == "Bot" or login.endswith("[bot]") or \
+            any(b in login or b in name for b in BOTS)
+    return [c for c in commits if not bot(c)]
+
+
+def _get_json_cached(url: str):
+    def get(u):
+        status, body = lockfiles.get(u, {"Accept": "application/vnd.github+json"})
+        return body if status == 200 else None
+    body = lockfiles._cached(url, get)
+    return json.loads(body) if body is not None else None
+
+
+def repo_info(repo: str, today: date, *, commit_within_days: int) -> dict:
+    """Stars, last push, archived and fork flags (one call), then, for a repo pushed within the
+    window, the default branch's commits of the last 12 months (one more call, up to 100 counted)."""
+    d = _get_json_cached(f"https://api.github.com/repos/{repo}")
+    if not d:
+        return {"lookup_failed": "repo"}      # its own funnel class, not "not maintained" (#65 review)
+    info = {"stars": d.get("stargazers_count"), "pushed_at": d.get("pushed_at"),
+            "archived": d.get("archived"), "fork": d.get("fork"), "default_branch": d.get("default_branch")}
+    pushed = info["pushed_at"]
+    if info["archived"] or info["fork"] or not pushed or \
+            date.fromisoformat(pushed[:10]) < today - timedelta(days=commit_within_days):
+        return info                       # cannot pass; spare the commits call
+    since = (today - timedelta(days=365)).isoformat()
+    commits = _get_json_cached(f"https://api.github.com/repos/{repo}/commits?"
+                               f"sha={urllib.parse.quote(info['default_branch'] or '', safe='')}&since={since}T00:00:00Z&per_page=100")
+    if commits is None:
+        return {**info, "lookup_failed": "commits"}
+    info["bot_commits_year"] = len(commits)
+    commits = human_commits(commits)
+    info["bot_commits_year"] -= len(commits)
+    info["commits_year"] = len(commits)
+    info["last_commit"] = (commits[0].get("commit", {}).get("committer", {}).get("date")
+                           if commits else None)
+    return info
+
+
+def _requirements(kind: str, text: str) -> list[str]:
+    """The requirement strings of a requirements file or a pyproject.toml."""
+    if kind == "pyproject.toml":
+        try:
+            doc = tomllib.loads(text)
+        except tomllib.TOMLDecodeError:
+            return []
+        proj = doc.get("project") or {}
+        reqs = list(proj.get("dependencies") or [])
+        for extra in (proj.get("optional-dependencies") or {}).values():
+            reqs += extra
+        for group in (doc.get("dependency-groups") or {}).values():
+            reqs += [r for r in group if isinstance(r, str)]
+        poetry = (doc.get("tool") or {}).get("poetry") or {}
+        tables = [poetry.get("dependencies") or {}, poetry.get("dev-dependencies") or {}]
+        tables += [g.get("dependencies") or {} for g in (poetry.get("group") or {}).values()]
+        for table in tables:
+            for n, v in table.items():
+                v = v.get("version") if isinstance(v, dict) else v
+                if isinstance(v, str) and re.fullmatch(r"[0-9][0-9A-Za-z.+!-]*", v.strip()):
+                    reqs.append(f"{n}=={v.strip()}")        # poetry's bare version is an exact pin
+                elif isinstance(v, str):
+                    reqs.append(n)
+        return reqs
+    # pip-compile --generate-hashes writes `name==1.0 \` and then `--hash=...` lines: join the
+    # continuation lines, then drop the per-requirement options (Mohannad, #65).
+    text = re.sub(r"\\[ \t]*\r?\n", " ", text)
+    return [re.split(r"\s--?[A-Za-z]", line.split("#", 1)[0])[0].strip() for line in text.splitlines()
+            if line.strip() and not line.lstrip().startswith(("#", "-"))]
+
+
+def locked_pins(name: str, kind: str, text: str) -> list[tuple[str, str]] | None:
+    """Every (version, how) a lockfile holds for `name`: a universal lock can list one per
+    Python or platform. None when the lock does not parse."""
+    try:
+        g = locks.parse_lock(kind, text)
+    except Exception:
+        return None
+    how = f"{kind}, required by {', '.join(g.parents(name)[:4]) or 'the app'}"
+    return [(v, how) for v in g.versions.get(locks.norm(name), [])]
+
+
+def pinned(name: str, kind: str, text: str) -> tuple[str | None, str]:
+    """(the exactly pinned version of `name`, how) from one dependency file; a bound
+    such as `>=12` is not a pin (installing today gets the newest release)."""
+    if kind in ("poetry.lock", "uv.lock", "pdm.lock"):
+        pins = locked_pins(name, kind, text)
+        if len(pins) > 1:      # one per Python or platform: no single answer (#65 review)
+            return None, f"{kind}: {len(pins)} versions locked ({', '.join(v for v, _ in pins)})"
+        return pins[0] if pins else (None, "lock not parsed" if pins is None else "")
+    if kind == "Pipfile.lock":
+        try:
+            d = json.loads(text).get("default", {})
+        except ValueError:
+            return None, "lock not parsed"
+        v = next((p.get("version", "") for n, p in d.items() if locks.norm(n) == locks.norm(name)), "")
+        return (v[2:], "Pipfile.lock") if v.startswith("==") else (None, "")
+    for line in _requirements(kind, text):
+        try:
+            r = Requirement(line)
+        except InvalidRequirement:
+            continue
+        if locks.norm(r.name) != locks.norm(name):
+            continue
+        specs = list(r.specifier)
+        if len(specs) == 1 and specs[0].operator in ("==", "===") and "*" not in specs[0].version:
+            return specs[0].version, f"{kind}: {r}"
+        return None, f"{kind}: {r} (not a pin)"
+    return None, ""
+
+
+VENDORED = ("site-packages", "dist-packages")
+
+
+def vendored(path: str) -> bool:
+    """A hit inside an installed environment committed to the repo (`venv/Lib/site-packages/...`)
+    is the library's own code, not the app's (Mohannad, #65)."""
+    return any(part in VENDORED for part in path.split("/"))
+
+
+def deps_of(items: list[dict], name: str) -> list[dict]:
+    """Every exact pin of `name` in the dependency files at the repo root and in the
+    folders of the matching files, at the commit the search saw."""
+    out, it = [], items[0]
+    for d in sorted({""} | {posixpath.dirname(i["path"]) for i in items}):
+        for kind in DEP_FILES:
+            path = posixpath.join(d, kind) if d else kind
+            try:
+                text = lockfiles.fetch_text(lockfiles.raw_url(it, path))
+            except Exception:
+                text = None
+            if not text:
+                continue
+            pins = locked_pins(name, kind, text) if kind in LOCKS else None
+            if pins and len(pins) > 1:     # each locked version is a pin: one of them may be vulnerable
+                out += [{"file": path, "version": v, "how": h} for v, h in pins]
+                continue
+            v, how = pinned(name, kind, text)
+            if v or how:
+                out.append({"file": path, "version": v, "how": how})
+    return out
+
+
+def in_range(v: str, spec: SpecifierSet) -> bool:
+    try:
+        return Version(v) in spec
+    except InvalidVersion:
+        return False
+
+
+def crawl(lib: str, *, per_query: int, rule: dict, today: date, log=print) -> tuple[list[dict], dict]:
+    t = TARGETS[lib]
+    lib = t.get("library", lib)             # the package whose pins are checked
+    specs = {a: SpecifierSet(r) for a, r in ranges(t).items()}
+    hits: dict[str, list[dict]] = {}
+    funnel: dict = {"library": lib, "advisory": t["advisory"], "queries": []}
+    for q in t["queries"]:
+        total, items = lockfiles.search(q, per_query)
+        funnel["queries"].append({"q": q, "github_total": total, "read": len(items)})
+        for i in items:
+            hits.setdefault(i["repository"]["full_name"], []).append(i)
+        log(f"{q}: {total} files, read {len(items)}", flush=True)
+    # Hits in a committed site-packages/ are dropped; a repo left with none is counted, not crawled.
+    vendored_only = sorted(r for r, items in hits.items() if all(vendored(i["path"]) for i in items))
+    funnel["vendored_hits"] = sum(1 for items in hits.values() for i in items if vendored(i["path"]))
+    funnel["vendored_only_repos"] = len(vendored_only)
+    hits = {r: [i for i in items if not vendored(i["path"])] for r, items in hits.items()
+            if r not in vendored_only}
+
+    def one(repo):
+        info = repo_info(repo, today, commit_within_days=rule["commit_within_days"])
+        if not maintained(info, today=today, **rule):      # Mohannad: discard what is not maintained
+            return {"repo": repo, **info, "files": sorted({i["path"] for i in hits[repo]}),
+                    "pins": [], "vulnerable_pin": False, "deps_checked": False}
+        pins = deps_of(hits[repo], lib)
+        matched = sorted(a for a, sp in specs.items()
+                         if any(p["version"] and in_range(p["version"], sp) for p in pins))
+        return {"repo": repo, **info, "files": sorted({i["path"] for i in hits[repo]}),
+                "pins": pins, "vulnerable_pin": bool(matched), "advisories_matched": matched,
+                "deps_checked": True}
+    with ThreadPoolExecutor(8) as pool:
+        rows = list(pool.map(one, sorted(hits)))
+    funnel["repos"] = len(rows)
+    funnel["lookup_failed"] = sum(1 for r in rows if r.get("lookup_failed"))
+    funnel["deps_checked"] = {"rule": rule, "repos": sum(1 for r in rows if r["deps_checked"])}
+    funnel["with_a_pin"] = sum(1 for r in rows if any(p["version"] for p in r["pins"]))
+    funnel["vulnerable_pin"] = sum(1 for r in rows if r["vulnerable_pin"])
+    if len(specs) > 1:
+        funnel["vulnerable_pin_by_advisory"] = {a: sum(1 for r in rows if a in r.get("advisories_matched", []))
+                                                for a in specs}
+    funnel["stars_of_vulnerable"] = sorted((r.get("stars") or 0 for r in rows if r["vulnerable_pin"]), reverse=True)
+    return rows, funnel
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="vexds crawl codefirst", description=__doc__.split("\n\n")[0])
+    ap.add_argument("--library", default="pyarrow", choices=sorted(TARGETS))
+    ap.add_argument("--per-query", type=int, default=1000, help="results read per search (max 1000)")
+    ap.add_argument("--commit-within-days", type=int, default=RULE["commit_within_days"],
+                    help="maintained: a commit on the default branch within this many days (default 183)")
+    ap.add_argument("--min-commits-year", type=int, default=RULE["min_commits_year"],
+                    help="maintained: at least this many commits in the last 12 months (default 5)")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--refilter", action="store_true", help="re-apply the bar to an earlier --out, no searches")
+    ap.add_argument("--on", type=date.fromisoformat, default=None,
+                    help="judge the rule as on this date (YYYY-MM-DD); with the same cache, an earlier crawl "
+                         "is redone without new GitHub calls (default: today)")
+    args = ap.parse_args(argv)
+    args.out.mkdir(parents=True, exist_ok=True)
+    rows_file, funnel_file = args.out / "codefirst.jsonl", args.out / "funnel.json"
+    rule = {"commit_within_days": args.commit_within_days, "min_commits_year": args.min_commits_year}
+    today = args.on or datetime.now(timezone.utc).date()
+    if args.refilter:
+        rows = [json.loads(x) for x in rows_file.read_text().splitlines() if x.strip()]
+        funnel = json.loads(funnel_file.read_text())
+        crawled = funnel.get("deps_checked", {}).get("rule", {})
+        if (rule["commit_within_days"] > crawled.get("commit_within_days", 0)
+                or rule["min_commits_year"] < crawled.get("min_commits_year", 10**6)):
+            ap.error(f"the rule is looser than the crawl's ({crawled}); crawl again")
+    else:
+        if not os.environ.get("GITHUB_TOKEN"):
+            ap.error("GitHub code search needs GITHUB_TOKEN")
+        rows, funnel = crawl(args.library, per_query=args.per_query, rule=rule, today=today)
+        rows_file.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    for r in rows:
+        r["maintained"] = maintained(r, today=today, **rule)
+    kept = [r for r in rows if r["vulnerable_pin"] and r["maintained"]]
+    funnel["rule"] = {**rule, "on": str(today)}
+    funnel["maintained"] = sum(1 for r in rows if r["maintained"])
+    funnel["vulnerable_and_maintained"] = len(kept)
+    funnel_file.write_text(json.dumps(funnel, indent=1))
+    (args.out / "candidates.json").write_text(json.dumps(kept, indent=1))
+    print(json.dumps({k: funnel.get(k) for k in ("repos", "lookup_failed", "deps_checked", "with_a_pin",
+                                                 "vulnerable_pin", "maintained", "vulnerable_and_maintained",
+                                                 "rule")}, indent=1))
+    for r in kept:
+        print(f"  {r['repo']} ★{r['stars']}, {r.get('commits_year')} commits/yr, last {(r.get('last_commit') or '')[:10]}: "
+              + "; ".join(f"{p['version']} ({p['how']})" for p in r["pins"] if p["version"]))
+    return 0

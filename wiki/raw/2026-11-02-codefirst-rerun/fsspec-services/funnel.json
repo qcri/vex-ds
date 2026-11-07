@@ -1,0 +1,122 @@
+{
+ "library": "fsspec",
+ "advisory": "GHSA-27vj-qcqg-25rc",
+ "queries": [
+  {
+   "q": "\"reference://\" FastAPI language:python",
+   "github_total": 7,
+   "read": 7
+  },
+  {
+   "q": "\"reference://\" flask language:python",
+   "github_total": 2,
+   "read": 2
+  },
+  {
+   "q": "kerchunk Query language:python",
+   "github_total": 176,
+   "read": 176
+  },
+  {
+   "q": "\"engine=\"kerchunk\"\" Query language:python",
+   "github_total": 0,
+   "read": 0
+  },
+  {
+   "q": "reference: bool Query open_dataset language:python",
+   "github_total": 110,
+   "read": 110
+  },
+  {
+   "q": "titiler xarray reference language:python",
+   "github_total": 134,
+   "read": 134
+  },
+  {
+   "q": "open_dataset storage_options \"fo\" request language:python",
+   "github_total": 634,
+   "read": 634
+  },
+  {
+   "q": "xpublish reference language:python",
+   "github_total": 602,
+   "read": 602
+  },
+  {
+   "q": "open_virtual_dataset request language:python",
+   "github_total": 40,
+   "read": 40
+  }
+ ],
+ "vendored_hits": 424,
+ "vendored_only_repos": 225,
+ "repos": 825,
+ "deps_checked": {
+  "rule": {
+   "commit_within_days": 183,
+   "min_commits_year": 5
+  },
+  "repos": 567
+ },
+ "with_a_pin": 110,
+ "vulnerable_pin": 50,
+ "stars_of_vulnerable": [
+  1214,
+  646,
+  311,
+  147,
+  72,
+  49,
+  46,
+  41,
+  35,
+  31,
+  24,
+  24,
+  18,
+  17,
+  9,
+  8,
+  6,
+  6,
+  6,
+  6,
+  4,
+  4,
+  4,
+  3,
+  3,
+  3,
+  1,
+  1,
+  1,
+  1,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ],
+ "rule": {
+  "commit_within_days": 183,
+  "min_commits_year": 5,
+  "on": "2026-10-25"
+ },
+ "maintained": 567,
+ "vulnerable_and_maintained": 50
+}

@@ -45,7 +45,8 @@ from pathlib import Path
 from vexds.store import db as db
 from vexds.store import progstore
 
-from vexds.sandbox.docker import REPLAY_USER, ensure_harness_base, isolation_args, isolation_limits
+from vexds.sandbox.docker import (REPLAY_USER, docker_build, ensure_harness_base, isolation_args,
+                                  isolation_limits)
 
 
 class ReplayError(RuntimeError):
@@ -118,8 +119,8 @@ def replay_program(
             justification=row["justification"])
         seed = json.loads((Path(ctx) / progstore.SEED_FILE).read_text())
         ensure_base_image(seed["library"]["python_version"])
-        build = subprocess.run(
-            ["docker", "build", "-t", image, ctx],
+        build = docker_build(
+            ["-t", image, ctx],
             capture_output=True,
             text=True,
             timeout=build_timeout_s,

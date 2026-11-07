@@ -1,0 +1,8 @@
+'created' timestamp seems very low; regarding as unix timestamp
+{
+ "weasyprint": "60.2",
+ "fonttools": "4.40.0",
+ "lxml": "4.9.3",
+ "pdf_bytes": 1743,
+ "svg_subset_calls": {}
+}

@@ -1,0 +1,82 @@
+{
+ "library": "fsspec",
+ "advisory": "GHSA-27vj-qcqg-25rc",
+ "queries": [
+  {
+   "q": "\"reference://\" request language:python",
+   "github_total": 113,
+   "read": 113
+  },
+  {
+   "q": "fsspec.filesystem \"reference\" fo language:python",
+   "github_total": 7520,
+   "read": 1000
+  },
+  {
+   "q": "ReferenceFileSystem request language:python",
+   "github_total": 3168,
+   "read": 1000
+  },
+  {
+   "q": "ReferenceFileSystem UploadFile language:python",
+   "github_total": 0,
+   "read": 0
+  },
+  {
+   "q": "open_dataset \"reference://\" language:python",
+   "github_total": 105,
+   "read": 105
+  },
+  {
+   "q": "fsspec.open request.args language:python",
+   "github_total": 2,
+   "read": 2
+  },
+  {
+   "q": "fsspec.open UploadFile language:python",
+   "github_total": 32,
+   "read": 32
+  }
+ ],
+ "repos": 1496,
+ "deps_checked": {
+  "rule": {
+   "commit_within_days": 183,
+   "min_commits_year": 5
+  },
+  "repos": 238
+ },
+ "with_a_pin": 33,
+ "vulnerable_pin": 22,
+ "stars_of_vulnerable": [
+  2193,
+  250,
+  147,
+  44,
+  24,
+  18,
+  12,
+  10,
+  9,
+  6,
+  4,
+  4,
+  2,
+  1,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ],
+ "rule": {
+  "commit_within_days": 183,
+  "min_commits_year": 5,
+  "on": "2026-10-25"
+ },
+ "maintained": 238,
+ "vulnerable_and_maintained": 22
+}
