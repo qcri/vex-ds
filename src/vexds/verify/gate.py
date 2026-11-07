@@ -13,7 +13,7 @@ from vexds.sandbox import Sandbox
 from vexds.verify.dyn import VDynResult, v_dyn_baselined
 from vexds.verify.probes import ProbeResult
 from vexds.verify.spec import (VSpecResult, _purl_project, resolve_wrapper_file, staged_app_files,
-                                v_spec, v_spec_files, v_spec_through_wrapper)
+                                v_spec, v_spec_files, v_spec_through_m, wrapper_package)
 from vexds.verify.stat import VStatResult, _sandbox_site_packages, rule_label, v_stat
 
 
@@ -292,29 +292,28 @@ def verify(
         library=_purl_project(seed.library.purl),
         location_module=location.module,
     )
-    # V_spec of the affected parent: one check per case (#101 review). Who wrote
-    # the app (`is_provided_app`) and whether L is reached through a wrapper M
-    # (`is_transitive`) decide it:
-    #   A  synthesized, direct      app.py calls fq_call
-    #   B  synthesized, transitive  app.py calls the wrapper and not fq_call; M's file calls fq_call
-    #   C  provided, direct         any of the app's own files calls fq_call (titiler-multidim)
-    #   D  provided, transitive     any of the app's own files calls the wrapper
-    #                               (titiler-eopf: titiler/eopf/main.py calls TilerFactory);
-    #                               M is a pip package, and V_dyn shows L is reached
-    # Mutants keep the checks above (app.py for A, M's mutated file for B); C and D
-    # have none. A real app's call need not be in app.py (#63 point 5).
+    # V_spec of the affected parent: one check per case (#101 review). Whether L is
+    # reached through a wrapper M (`is_transitive`) and, for a direct seed, who wrote
+    # the app (`is_provided_app`) decide it:
+    #   A  synthesized, direct  app.py calls fq_call
+    #   C  provided, direct     any of the app's own files calls fq_call (titiler-multidim)
+    #   T  transitive           the app's own files, M left out, call the wrapper and never
+    #                           fq_call: SYNTH's app.py next to its M folder, or a real app
+    #                           (titiler-eopf: titiler/eopf/main.py calls TilerFactory) with M
+    #                           a pip package. M is a dependency, not the product: V_dyn shows
+    #                           L is reached (handoff/2026-11-05-transitive-m-as-dependency).
+    # Mutants keep the checks above (app.py for A, M's mutated file for a SYNTH transitive
+    # seed); C and real transitive apps have none. A real app's call need not be in app.py
+    # (#63 point 5).
     provided = is_provided_app(seed)
     app_files = (staged_app_files(sandbox.workdir)
                  if provided and expect_affected and not is_transitive(seed) else None)
     if not expect_affected:
         spec_res = v_spec(spec_source, seed.verification.v_spec, **spec_kwargs)
-    elif is_transitive(seed) and provided:                                       # D
-        spec_res = v_spec_files(
-            staged_app_files(sandbox.workdir), VSpecSpec(affected_must_contain_call_to=reach_via[0]),
-            **{**spec_kwargs, "reach_via": reach_via})
-    elif is_transitive(seed):                                                    # B
-        spec_res = v_spec_through_wrapper(
-            source, resolve_wrapper_file(seed, sandbox.workdir), location.fq_call, reach_via)
+    elif is_transitive(seed):                                                    # T
+        spec_res = v_spec_through_m(staged_app_files(sandbox.workdir),
+                                    wrapper_package(reach_via, sandbox.workdir),
+                                    location.fq_call, reach_via)
     elif app_files:                                                              # C
         spec_res = v_spec_files(app_files, seed.verification.v_spec, **spec_kwargs)
     else:                                                                        # A

@@ -118,7 +118,13 @@ def test_matcher_follows_from_import_as_to_the_library_call():
 def test_matcher_does_not_take_another_modules_function_of_the_same_name():
     assert _n("from json import load\nload(f)\n", "yaml.load") == 0
     assert _n("from yaml import load\nload(f)\n", "yaml.load") == 1
-    assert _n("def load(f):\n    return f\nload(f)\n", "yaml.load") == 1   # not imported: by name, as before
+
+def test_matcher_does_not_take_the_modules_own_function_for_the_library():
+    """An app's own helper named like fq_call's last part is not fq_call (#101 re-review)."""
+    assert _n("def load(f):\n    return f\nload(f)\n", "yaml.load") == 0
+    assert _n("class Prompter:\n    pass\nPrompter()\n", "ai_prompter.Prompter") == 0
+    assert _n("class C:\n    def load(self):\n        pass\nload(f)\n", "yaml.load") == 1   # a method binds no name
+    assert _n("from yaml import *\nload(f)\n", "yaml.load") == 1          # neither imported nor defined: by name
 
 
 def test_matcher_follows_import_as_of_a_dotted_module():

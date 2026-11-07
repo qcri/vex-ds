@@ -41,6 +41,11 @@ def _dotted_name(node: cst.BaseExpression) -> str | None:
     return None
 
 
+# The module a name the app defines itself resolves to: shares no component with
+# any target, so `_consistent` never takes it for one.
+LOCAL = "<local>"
+
+
 def _receiver_maps(tree: cst.Module) -> tuple[dict[str, str], dict[str, str]]:
     """Pre-scan a module for the two receiver-resolution maps the sink matcher
     (`_call_matches`) uses:
@@ -56,7 +61,9 @@ def _receiver_maps(tree: cst.Module) -> tuple[dict[str, str], dict[str, str]]:
     Imports are collected tree-wide (a function-local ``from yaml import load as l``
     counts); a local name bound to two different real names is left out, so it
     resolves as before (by its own name). Relative imports (``from . import f``)
-    and ``import *`` name no module and are left out too. Constructor vars are
+    and ``import *`` name no module and are left out too. A function or class the
+    module defines itself (not a method) binds its name to ``<local>.<name>``, so
+    the app's own ``def load(p)`` is never ``yaml.load``. Constructor vars are
     collected tree-wide but only for single-name ``v = Name(...)`` assignments --
     a cheap local heuristic, no general data-flow.
     """
@@ -84,7 +91,24 @@ def _receiver_maps(tree: cst.Module) -> tuple[dict[str, str], dict[str, str]]:
                          else alias.name.value)
                 bound.setdefault(local, set()).add(f"{module}.{alias.name.value}")
 
+    class _Defs(cst.CSTVisitor):
+        def __init__(self) -> None:
+            self.in_class = 0
+
+        def visit_ClassDef(self, node: cst.ClassDef) -> None:
+            if not self.in_class:
+                bound.setdefault(node.name.value, set()).add(f"{LOCAL}.{node.name.value}")
+            self.in_class += 1
+
+        def leave_ClassDef(self, node: cst.ClassDef) -> None:
+            self.in_class -= 1
+
+        def visit_FunctionDef(self, node: cst.FunctionDef) -> None:
+            if not self.in_class:
+                bound.setdefault(node.name.value, set()).add(f"{LOCAL}.{node.name.value}")
+
     tree.visit(_Imports())
+    tree.visit(_Defs())
     alias_to_module = {local: next(iter(reals)) for local, reals in bound.items() if len(reals) == 1}
 
     var_to_class: dict[str, str] = {}
@@ -135,8 +159,9 @@ def _call_matches_symbol(
     (`_receiver_maps`): ``from yaml import load as l; l(x)`` is ``yaml.load``,
     ``from config_ingest import parse_config as pc; pc(x)`` is
     ``config_ingest.parse_config``, and ``from json import load; load(f)`` is NOT
-    ``yaml.load`` (`_consistent`). A bare name the module does not import (a
-    local def, a star import) still matches by its last component.
+    ``yaml.load`` (`_consistent`), nor is the module's own ``def load``. A bare name
+    the module neither imports nor defines (a star import) still matches by its
+    last component.
 
     A many-part dotted symbol (``pkg.mod.Cls.method`` -- the fully-qualified shape
     a ``reach_via`` wrapper is declared as) is resolved by its LAST two components
@@ -993,45 +1018,89 @@ def v_spec_files(files: dict[str, str], spec: VSpecSpec, **kwargs) -> VSpecResul
     return VSpecResult(ok=ok, location_calls_found=n, detail=detail)
 
 
-def v_spec_through_wrapper(app_source: str, wrapper: tuple[str, str] | None, fq_call: str,
-                           reach_via: tuple[str, ...] | list[str]) -> VSpecResult:
-    """`v_spec` of a synthesized transitive app's affected parent (P -> M -> L, with M
-    in the workdir). Three facts, all needed:
+def _defines(tree: cst.Module, name: str) -> bool:
+    """True iff the module defines a function or class `name` (at any nesting)."""
+    class _V(cst.CSTVisitor):
+        def __init__(self) -> None:
+            self.found = False
 
-      1. app.py calls a `reach_via` wrapper (P -> M);
-      2. app.py does not call `fq_call` (L's entry point) itself: an app.py that
-         does is direct, or half direct, not transitive;
-      3. M's file (`wrapper`, from `resolve_wrapper_file`) calls `fq_call` (M -> L).
+        def visit_FunctionDef(self, node: cst.FunctionDef) -> None:
+            self.found = self.found or node.name.value == name
 
-    `fq_call` is the seed's `location.fq_call`, not the V_spec target: a seed may
-    name a call deeper in L there (utcp-cli: M calls `CliCommunicationProtocol.
-    call_tool`, the target is `asyncio.create_subprocess_exec`, inside utcp_cli).
-    `location_calls_found` counts the `fq_call` calls in M."""
-    target = fq_call
+        def visit_ClassDef(self, node: cst.ClassDef) -> None:
+            self.found = self.found or node.name.value == name
 
-    def calls(source: str, sym: str, via) -> int | None:
+    v = _V()
+    tree.visit(v)
+    return v.found
+
+
+def wrapper_package(reach_via: tuple[str, ...] | list[str], root: Path) -> str | None:
+    """Where M is under `root` (relative): the deepest folder or module on the first
+    wrapper's dotted path that defines its last part (``config_ingest/`` for
+    ``config_ingest.parse_config``). None when M is not there: a pip package in
+    site-packages, as for a real app, where `titiler/` holds the app's own
+    `titiler/eopf/` and not `titiler.xarray`'s `TilerFactory`."""
+    if not reach_via:
+        return None
+    root = Path(root)
+    parts = reach_via[0].split(".")
+    for k in range(len(parts) - 1, 0, -1):
+        rel = "/".join(parts[:k])
+        for cand in (root / rel, root / f"{rel}.py"):
+            pys = sorted(cand.rglob("*.py")) if cand.is_dir() else [cand] if cand.is_file() else []
+            for py in pys:
+                try:
+                    tree = cst.parse_module(py.read_text())
+                except (OSError, UnicodeDecodeError, cst.ParserSyntaxError):
+                    continue
+                if _defines(tree, parts[-1]):
+                    return cand.relative_to(root).as_posix()
+    return None
+
+
+def v_spec_through_m(files: dict[str, str], m: str | None, fq_call: str,
+                     reach_via: tuple[str, ...] | list[str]) -> VSpecResult:
+    """`v_spec` of a transitive affected parent (P -> M -> L), whoever wrote the app.
+    The app's own files (`files` without M's, `m` from `wrapper_package`):
+
+      1. call a `reach_via` wrapper (P -> M), in at least one file;
+      2. never call `fq_call` (L's entry point) themselves: an app that does is
+         direct, or half direct, not transitive.
+
+    M is a dependency, not the product, and is not checked: V_dyn shows L is reached
+    (handoff/2026-11-05-transitive-m-as-dependency). `fq_call` is the seed's
+    `location.fq_call`, not the V_spec target: a seed may name a call deeper in L
+    there (utcp-cli: M calls `CliCommunicationProtocol.call_tool`, the target is
+    `asyncio.create_subprocess_exec`, inside utcp_cli). `location_calls_found`
+    counts the wrapper calls."""
+    own = {rel: s for rel, s in files.items()
+           if m is None or not (rel == m or rel.startswith(m.rstrip("/") + "/"))}
+    wrapper_calls: dict[str, int] = {}
+    direct_calls: dict[str, int] = {}
+    unparsed: list[str] = []
+    for rel, source in own.items():
         try:
-            return len(_all_location_calls(cst.parse_module(source), sym, via))
+            tree = cst.parse_module(source)
         except cst.ParserSyntaxError:
-            return None
+            unparsed.append(rel)
+            continue
+        if reach_via and (n := len(_all_location_calls(tree, reach_via[0], reach_via[1:]))):
+            wrapper_calls[rel] = n
+        if n := len(_all_location_calls(tree, fq_call)):
+            direct_calls[rel] = n
 
-    wrapper_calls = calls(app_source, reach_via[0], reach_via[1:]) if reach_via else 0
-    direct_calls = calls(app_source, target, ())
-    if wrapper_calls is None or direct_calls is None:
-        return VSpecResult(ok=False, location_calls_found=0, detail="app.py does not parse")
-    in_m = calls(wrapper[1], target, ()) if wrapper is not None else None
+    def where(calls: dict[str, int]) -> str:
+        return ", ".join(f"{rel} ({c})" for rel, c in sorted(calls.items()))
+
     problems = []
     if not wrapper_calls:
-        problems.append(f"app.py calls no wrapper ({', '.join(reach_via)})")
+        problems.append(f"the app's files call no wrapper ({', '.join(reach_via)})")
     if direct_calls:
-        problems.append(f"app.py calls `{target}` itself ({direct_calls} call(s)), not only through M")
-    if wrapper is None:
-        problems.append("the wrapper's file M is not in the workdir")
-    elif in_m is None:
-        problems.append(f"{wrapper[0]} (M) does not parse")
-    elif not in_m:
-        problems.append(f"{wrapper[0]} (M) does not call `{target}`")
-    ok = not problems
-    detail = (f"app.py calls the wrapper {wrapper_calls} time(s); {wrapper[0]} (M) calls `{target}` "
-              f"{in_m} time(s)" if ok else "; ".join(problems))
-    return VSpecResult(ok=ok, location_calls_found=in_m or 0, detail=detail)
+        problems.append(f"the app calls `{fq_call}` itself, not only through M: {where(direct_calls)}")
+    detail = ("; ".join(problems) if problems else
+              f"the app calls the wrapper in {where(wrapper_calls)}, and `{fq_call}` only through M")
+    detail += f" ({len(own)} app file(s){f', M = {m}' if m else ''})"
+    if unparsed:
+        detail += f"; not parsed: {', '.join(unparsed)}"
+    return VSpecResult(ok=not problems, location_calls_found=sum(wrapper_calls.values()), detail=detail)
