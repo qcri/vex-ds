@@ -2,6 +2,7 @@
 V_spec checks every file of an affected parent and names where the call is; V_stat runs
 on a clean copy of the app's files."""
 
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -133,7 +134,6 @@ def _transitive_seed(consumer=None):
     assert d["verification"]["v_spec"]["affected_must_contain_call_to"] == "yaml.load"
     assert d["cve"]["location"]["reach_via"] == ["config_ingest.parse_config"]
     d["app"].update(source="app/", lockfile="app/requirements.lock", consumer=consumer)
-    d["verification"]["v_stat"]["engine"] = "semgrep"     # no CodeQL closure scan in a unit test
     return Seed.model_validate(d)
 
 
@@ -150,8 +150,10 @@ def _verify_transitive(tmp_path, monkeypatch, files, *, consumer=None, expect_af
     monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     monkeypatch.setattr("vexds.store.progstore.build_manifest", lambda *a, **k: "pyyaml==5.3.1\n")
-    return gate.verify(SimpleNamespace(workdir=tmp_path, backend="host"), _transitive_seed(consumer),
-                       files["app.py"], expect_affected=expect_affected,
+    # V_stat is stubbed; an empty venv gives #103's closure scan no site-packages.
+    sandbox = SimpleNamespace(workdir=tmp_path, backend="host", venv_dir=tmp_path / "no-venv",
+                              python=sys.executable)
+    return gate.verify(sandbox, _transitive_seed(consumer), files["app.py"], expect_affected=expect_affected,
                        justification=None if expect_affected else VexJustification.vulnerable_code_not_present)
 
 
