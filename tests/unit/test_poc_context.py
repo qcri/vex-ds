@@ -419,3 +419,50 @@ def test_the_route_matches_a_whole_path_only():
     assert C._route_in("/upload", "'/upload?x=1'")
     assert not C._route_in("/upload", '@app.post("/upload_file")')
     assert not C._route_in("/upload", '@app.post("/upload/<id>")')
+
+
+# ---- #104 second review: who counts as a sink caller ----------------------------------
+
+def _sink_seed(path="/api/run", fq_call="torch.load", module="torch", reach_via=()):
+    return NS(synth=NS(poc=NS(transport="http", path=path)),
+              cve=NS(location=NS(reach_via=list(reach_via), fq_call=fq_call, module=module)))
+
+
+def test_a_json_load_file_does_not_crowd_out_the_walks_files():
+    # Jawed (#104, second review): with fq_call torch.load, a file calling json.load(f) counted as
+    # a sink caller and sorted ahead of the walk, so the route's helper file was cut to an excerpt.
+    files = {"app.py": "x = 1\n",
+             "api/route.py": '@app.post("/api/run")\ndef handle(req):\n    return helper(req)\n',
+             "aaa/config.py": "import json\ndef read_cfg(f):\n    return json.load(f)\n" + "# pad\n" * 50,
+             "deep/helper.py": "def helper(r):\n    return 1  # HELPER_MARK\n" + "# pad\n" * 50,
+             "mod/weights.py": "import torch as t\ndef get_w(p):\n    return t.load(p)\n"}
+    shown = C.app_files_on_path(_sink_seed(), files, cap=520)
+    assert "deep/helper.py" in shown                 # whole, not "(excerpt: ...)"
+    assert "mod/weights.py" in shown and "aaa/config.py" not in shown
+
+
+@pytest.mark.parametrize("src,counts", [
+    ("import torch\ndef f(p):\n    return torch.load(p)\n", True),
+    ("import torch as t\ndef f(p):\n    return t.load(p)\n", True),
+    ("from torch import load\ndef f(p):\n    return load(p)\n", True),          # a bare name, as before
+    ("import json\ndef f(fh):\n    return json.load(fh)\n", False),
+    ("def f(x):\n    return x.load()\n", False),
+    ("import pickle\ndef f(fh):\n    return pickle.load(fh)\n", False),
+])
+def test_only_the_sinks_own_module_counts_for_an_attribute_call(src, counts):
+    import ast as _ast
+    tree = _ast.parse(src)
+    fn = next(n for n in _ast.walk(tree) if isinstance(n, _ast.FunctionDef))
+    assert C._calls_sink(fn, C._import_bindings(tree), "torch.load", "torch") is counts
+
+
+def test_a_cli_or_root_route_app_logs_no_missing_route_warning(caplog):
+    big = {"app.py": "x = 1\n" + "# pad\n" * 30000}
+    for seed in (NS(synth=NS(poc=NS(transport="stdin", path=None)), cve=NS(location=None)),
+                 _sink_seed(path="/")):
+        with caplog.at_level("WARNING"):
+            assert C.app_files_on_path(seed, big, cap=5000) is None
+    assert "no function names the route" not in caplog.text
+    with caplog.at_level("WARNING"):
+        C.app_files_on_path(_sink_seed(path="/nowhere"), big, cap=5000)
+    assert "no function names the route" in caplog.text

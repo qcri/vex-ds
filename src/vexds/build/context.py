@@ -337,12 +337,16 @@ def app_files_on_path(seed, files: dict[str, str], cap: int = APP_FILES_CAP,
         return None
     starts, reached = _path_walk(seed, files, depth)
     if not reached:
-        log.warning("  PoC context: a big staged app (%d files) and no function names the route: "
-                    "the prompt shows it whole", len(files))
+        poc = getattr(getattr(seed, "synth", None), "poc", None)
+        route = getattr(poc, "path", None) if getattr(poc, "transport", None) == "http" else None
+        if route and route != "/":   # a CLI app or route "/" has no route to look for (#104 review)
+            log.warning("  PoC context: a big staged app (%d files) and no function names the route: "
+                        "the prompt shows it whole", len(files))
         return None
     loc = getattr(getattr(seed, "cve", None), "location", None)
     wrappers = {w.split(".")[-1] for w in (getattr(loc, "reach_via", None) or [])}
-    sink = (getattr(loc, "fq_call", "") or "").rsplit(".", 1)[-1]
+    fq_call = getattr(loc, "fq_call", "") or ""
+    module = getattr(loc, "module", "") or ""
     wrapper_fns: list[tuple[str, str]] = []
     sink_files: list[str] = []
     for path, text in sorted(files.items()):
@@ -350,10 +354,11 @@ def app_files_on_path(seed, files: dict[str, str], cap: int = APP_FILES_CAP,
             tree = ast.parse(text)
         except (SyntaxError, ValueError):
             continue
+        bound = _import_bindings(tree)
         for fn in _functions(tree):
             if fn.name in wrappers:
                 wrapper_fns.append((path, fn.name))
-            if sink and sink in _called_names(fn) and path not in sink_files:
+            if fq_call and path not in sink_files and _calls_sink(fn, bound, fq_call, module):
                 sink_files.append(path)
     order: list[str] = []
     for path in ((["app.py"] if "app.py" in files else []) + [p for p, _ in starts]
@@ -390,6 +395,55 @@ def _walk_calls(fn) -> set[str]:
             elif isinstance(f, ast.Attribute) and f.attr not in _GENERIC_CALLS:
                 out.add(f.attr)
     return out
+
+
+def _import_bindings(tree: ast.AST) -> dict[str, str]:
+    """Names a module's imports bind, to what they name: `import torch as t` -> t: torch,
+    `import a.b` -> a: a, `from pdfminer import high_level as hl` -> hl: pdfminer.high_level."""
+    out: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.asname:
+                    out[a.asname] = a.name
+                else:
+                    out[a.name.split(".")[0]] = a.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for a in node.names:
+                out[a.asname or a.name] = f"{node.module}.{a.name}"
+    return out
+
+
+def _dotted(node, bound: dict[str, str]) -> str | None:
+    """`a.b.c` as written, its first name resolved through the file's imports."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    return ".".join([bound.get(node.id, node.id)] + parts[::-1])
+
+
+def _calls_sink(fn, bound: dict[str, str], fq_call: str, module: str) -> bool:
+    """`fn` calls the sink: by its bare name (`load(r)`, as from `from torch import load`),
+    or as an attribute whose receiver is the sink's module or owner (`torch.load`,
+    `t.load` after `import torch as t`). `json.load(f)` or `x.load()` with fq_call
+    `torch.load` does not count (#104 review)."""
+    owner, _, name = fq_call.rpartition(".")
+    if not name:
+        return False
+    for node in ast.walk(fn):
+        if not isinstance(node, ast.Call):
+            continue
+        f = node.func
+        if isinstance(f, ast.Name) and f.id == name:
+            return True
+        if isinstance(f, ast.Attribute) and f.attr == name and owner:
+            recv = _dotted(f.value, bound)
+            if recv and (recv in (owner, module) or recv.endswith("." + owner)):
+                return True
+    return False
 
 
 def _route_in(route: str, text: str) -> bool:

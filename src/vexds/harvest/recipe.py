@@ -41,10 +41,11 @@ from . import resolve as R
 from .safealt import _clean, _fence
 from .sources import CACHE_DIR
 
-PROMPT_ID, PROMPT_VERSION = "recipe", 8   # 4: the reach function and direct callees shown;
+PROMPT_ID, PROMPT_VERSION = "recipe", 9   # 4: the reach function and direct callees shown;
                                           # 5: two harmless inputs, no error allowed; 6: no print, no unused import;
                                           # 7: no try/except, no writing the input's file;
-                                          # 8: no faking any part of the library (#86)
+                                          # 8: no faking any part of the library (#86);
+                                          # 9: a nested reach function shown up to 5000 chars (#104)
 SOURCE_CHARS = 6000          # the sink's source shown to the model
 INIT_CHARS = 2500            # its class's __init__
 CALLEE_CHARS = 6000          # one level deeper: the reach function and the library functions the
