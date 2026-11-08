@@ -221,3 +221,89 @@ not lost. Branch `claude/realworld-datasets` (a82a4db, pushed, no PR yet) adds `
 - Each app also has a `staging/` folder of unpacked files for reading.
 - The rebuild on main and the lineage layout are still to do. Not for publication: the live apps are marked in the READMEs.
 - Local copies of the admitted builds' archives are also in `~/vexds-work/realapps-archive-2026-11-08/`.
+
+## 2026-11-08: meeting prep, PRs, disclosures, and the full CVE table
+
+**Done today**
+- **#107** opened: `datasets/realworld-direct` (3 apps) and `datasets/realworld-transitive` (5 apps). Each app's whole
+  folder is archived with nothing left out. Private, not for publication yet.
+- **#101:** Jawed's new V_spec check ran on all 12 real apps; the result is posted on #101. No admitted case is lost.
+  text-generation-webui fails, correctly (it calls `torch.load` itself). The two pdfminer seeds needed
+  `reach_via: [pdfplumber.open, Page.extract_text]`, fixed in the local seeds; the old ones are kept as
+  `seed.yaml.before-reachvia-2026-11-08`. Open question to Jawed: is a dotted `pdfplumber.open` fine for Pysa in V_stat?
+- **#103:** approved (08:17), and a short reply posted. It is Jawed's to merge.
+- **#104 and #105:** asked Jawed to re-review #104, and to confirm he is still fine with #105 after the Copilot fixes.
+- **#23:** a status comment with 5 transitive and 3 direct real apps.
+- **Disclosure:**
+  - plagiarism-detection: advisory submitted through private vulnerability reporting, #25 answered.
+  - LegalAssistant and ATS-Resume-Analyzer: "Security contact?" issues opened by Cathrine.
+- **Meeting page:** a private copy of the mutation-rules artifact with an "8 Nov" section and the CVE table,
+  https://claude.ai/artifact/CxWC9FWqJj5vFtXdcB9kHo. Only Cathrine can open it. The original page is link-shared, so
+  it was left unchanged: it must not name the live, unfixed apps.
+
+**Jawed's #106 (M as a real dependency):** the pyyaml test works. SBOMs now show pyyaml under the wrapper, not the
+app. Open for next week's VEX-input decision: an image given to a VEX tool must be built without our own tooling
+(pipeline pyyaml, CodeQL, semgrep).
+
+### All CVEs, 2026-11-08
+
+Synthetic seeds and titiler-multidim come from Jawed's `seed_table.py` output
+(`handoff/2026-10-29-more-seeds/seed-table-2026-11-03.md` on `claude/handoff-more-seeds`: 24 seeds, 18 CVEs,
+245 samples), parsed rather than retyped. The other 7 real apps were admitted 5 to 8 Nov (#107). Each entry is the
+seed or app with its samples in brackets.
+
+**sanitizable_input (9 CVEs)**
+
+| CVE | CWE | Synthetic direct | Synthetic transitive | Real-world |
+|---|---|---|---|---|
+| CVE-2025-55214 | CWE-22 | copier (12) | - | - |
+| CVE-2026-42563 | CWE-78 | dulwich (10) | - | - |
+| CVE-2026-55426 | CWE-78 | linuxfabrik-lib (10) | - | - |
+| CVE-2023-39631 | CWE-94 | numexpr (13) | - | - |
+| CVE-2026-8838 | CWE-94 | redshift-connector (10) | - | - |
+| CVE-2023-6395 | CWE-20, CWE-94 | templated_dictionary (11) | - | - |
+| CVE-2025-61492 | CWE-78 | terminal-controller (15) | terminal-controller (9) | - |
+| CVE-2026-45369 | CWE-78 | utcp-cli (15) | utcp-cli (5) | - |
+| CVE-2026-48522 | CWE-918 | - | pyjwt (9) | - |
+
+**unsafe_parser (11 CVEs)**
+
+| CVE | CWE | Synthetic direct | Synthetic transitive | Real-world direct | Real-world transitive |
+|---|---|---|---|---|---|
+| CVE-2026-44209 | CWE-94 | banks (12) | banks (6) | - | - |
+| CVE-2026-27641 | CWE-1336, CWE-22 | flask-reuploaded (9) | - | - | - |
+| CVE-2025-58757 | CWE-502 | monai (10) | monai (6) | - | - |
+| CVE-2017-16618 | CWE-502 | owlmixin (15) | - | - | - |
+| CVE-2017-18342 | CWE-502 | pyyaml 2017 (14) | - | - | - |
+| CVE-2020-14343 | CWE-20, CWE-502 | pyyaml 2020 (14) | pyyaml 2020 (9) | - | - |
+| CVE-2026-31223 | CWE-502 | snorkel (15) | snorkel (6) | - | - |
+| CVE-2023-47204 | CWE-502 | transmute-core (8) | - | - | - |
+| CVE-2026-104851 | CWE-1336, CWE-94 | - | - | titiler-multidim (2) | titiler-eopf dropped: 3 hops |
+| CVE-2023-47248 (pyarrow) | CWE-502 | - | - | cirrocumulus (2) | dtale (1), featurebyte (2), openml.org (2) |
+| CVE-2025-64512 (pdfminer.six) | CWE-502 | - | - | plagiarism-detection (3, live) | LegalAssistant (2, live), ATS-Resume-Analyzer (2, live) |
+
+**Tally** (seeds or apps / distinct CVEs / samples)
+
+| Profile | Synthetic direct | Synthetic transitive | Real-world direct | Real-world transitive | Distinct CVEs |
+|---|---|---|---|---|---|
+| sanitizable_input | 8 / 8 / 96 | 3 / 3 / 23 | - | - | 9 |
+| unsafe_parser | 8 / 8 / 97 | 4 / 4 / 27 | 3 / 3 / 7 | 5 / 2 / 9 | 11 |
+| **All** | 16 / 16 / 193 | 7 / 7 / 50 | 3 / 3 / 7 | 5 / 2 / 9 | **20** |
+
+Total: **20 distinct CVEs, 31 seeds and apps, 259 samples.**
+
+Caveats:
+- Every real app so far is `unsafe_parser`; no real app has reached an OS-command, path or SSRF sink yet.
+- 22 of the 24 seed-table builds need a rebuild on current code (copier and flask-reuploaded are current), and the
+  real apps were built on open PRs. All of it is to be rebuilt on one locked main, per Jawed's freeze plan.
+- Not in the table: ai-prompter, giskard-agents and ply have older committed builds (paper10, paper10-direct) but no
+  end-to-end admission in the seed table. pyjwt has only a transitive build.
+
+### Next
+1. Wait for Jawed: re-review of #104, OK on #105, his answer on #101's Pysa question.
+2. Merge #100 -> #102 -> #104 -> #105. Agree the freeze of main with Jawed (#101 and #103 also change samples).
+3. Rebuild the seeds and the 8 real apps on that main (the pdfminer seeds have the reach_via fix; dtale, lnldb and
+   text-generation-webui need `start_timeout_seconds: 60`). Then move to the lineage layout, replace #107's archives,
+   and use the counts.
+4. Follow up the disclosures: LegalAssistant and ATS-Resume-Analyzer issues, then the scout#1 nudge.
+5. #102 option A: fill in `advisory_text`. Ask Jawed which 24 seeds he meant; the seed table above has 24.
