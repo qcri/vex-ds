@@ -189,3 +189,27 @@ def test_a_staged_apps_m_is_kept_in_shared(tmp_path):
     seed.app.deps = str(tmp_path / "deps")
     progstore.write_shared(tmp_path / "ds", seed)
     assert (tmp_path / "ds/shared/deps/config-ingest/config_ingest/__init__.py").read_text() == M
+
+
+def test_codeql_gets_a_copy_of_an_installed_m_and_symlinks_the_rest(tmp_path):
+    """The path runs through M's code: through a symlink CodeQL lost it (2026-11-08)."""
+    import json as _json
+    from vexds.verify.stat import _stage_transitive_source_root
+    site = tmp_path / "site"
+    for pkg in ("config_ingest", "yaml"):
+        (site / pkg).mkdir(parents=True)
+        (site / pkg / "__init__.py").write_text("x = 1\n")
+    info = site / "config_ingest-1.0.dist-info"
+    info.mkdir()
+    (info / "direct_url.json").write_text(_json.dumps({"dir_info": {}, "url": "file:///tmp/deps/config-ingest"}))
+    (info / "top_level.txt").write_text("config_ingest\n")
+    yinfo = site / "PyYAML-5.3.1.dist-info"
+    yinfo.mkdir()
+    (yinfo / "top_level.txt").write_text("yaml\n")          # from an index: no direct_url.json
+    app = tmp_path / "app" / "app.py"
+    app.parent.mkdir()
+    app.write_text(APP)
+    dst = tmp_path / "src"
+    _stage_transitive_source_root(dst, app, site)
+    assert (dst / "config_ingest").is_dir() and not (dst / "config_ingest").is_symlink()
+    assert (dst / "yaml").is_symlink()

@@ -175,6 +175,22 @@ def _vstat_codeql_rules_dir() -> Path:
     return RESOURCES / "rules" / "codeql"
 
 
+def _local_installs(site_packages: Path) -> set[str]:
+    """Top-level names of the packages installed from a local folder (pip's
+    `direct_url.json` with `dir_info`): the app's packaged first-party M
+    (sandbox.docker.deps_install), not a package from an index."""
+    names: set[str] = set()
+    for info in site_packages.glob("*.dist-info"):
+        try:
+            if "dir_info" not in json.loads((info / "direct_url.json").read_text()):
+                continue
+            names.update(n.strip() for n in (info / "top_level.txt").read_text().splitlines()
+                         if n.strip())
+        except (OSError, ValueError):
+            continue
+    return names
+
+
 def _stage_transitive_source_root(dst: Path, source_path: Path, site_packages: Path) -> None:
     """Stage a CodeQL source-root that holds app.py AND the app's installed
     dependency closure, so a taint path can cross the `app.py -> M -> L` package
@@ -204,12 +220,23 @@ def _stage_transitive_source_root(dst: Path, source_path: Path, site_packages: P
                 shutil.copytree(entry, link,
                                 ignore=shutil.ignore_patterns("__pycache__"))
     if site_packages.is_dir():
+        # An installed M is copied like a local one: the path runs through M's own
+        # code, and through a symlink out of the source root CodeQL lost it (0 paths
+        # on the pyyaml seed with M installed, 2026-11-08; the same app with M next
+        # to app.py: 1). L's entry API is matched by name, so L stays a symlink.
+        local = _local_installs(site_packages)
         for entry in site_packages.iterdir():
             # Skip dist-info / pycache noise; symlink real package dirs and modules.
             if entry.name.endswith((".dist-info", ".egg-info")) or entry.name == "__pycache__":
                 continue
             link = dst / entry.name
             if link.exists() or link.is_symlink():
+                continue
+            if entry.name.removesuffix(".py") in local:
+                if entry.is_dir():
+                    shutil.copytree(entry, link, ignore=shutil.ignore_patterns("__pycache__"))
+                else:
+                    shutil.copy(entry, link)
                 continue
             try:
                 link.symlink_to(entry, target_is_directory=entry.is_dir())
