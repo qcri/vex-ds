@@ -189,11 +189,10 @@ site-packages; the app code was untouched. Files are in `/local/cshalby-vexds/ch
 
 ## Update 2026-11-06 ~16:40: all queued screens finished; nothing is running
 
+(Corrected 11-08. This section was first written without the parallel session's ~16:45 check results above.)
+
 - **pyarrow-readers-split:** both passes screened, 17 new leads, all NO (`screen-pyarrow-split-2026-11-05/REPORT.md`).
   Under the maintained + 2-star rule, the pandas/dask/geopandas route to pyarrow looks exhausted.
-- **Transitive count:**
-  - Verified: dtale, featurebyte, openml.org.
-  - Admitted with a check left: LegalAssistant. Confirm by hand that the PoC's PDF upload does not use a `.pdf`
-    name, which would mean the 3-hop indexing path.
-  - Admitted, with a gap noted: ATS-Resume-Analyzer (one benign probe unmeasured).
+- **Transitive count: 5**, all 2 hops confirmed: dtale, featurebyte, openml.org, LegalAssistant f410a2d and
+  ATS-Resume-Analyzer d9700a1. ATS uses build-2's samples (2, `benign_handled` measured and clean).
 - **Before using the two live apps' samples:** post `realapps/DISCLOSURE-DRAFTS-2026-11-06.md`.
