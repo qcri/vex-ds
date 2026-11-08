@@ -123,3 +123,56 @@ def test_replay_installs_m_and_keeps_the_cnp_check(tmp_path):
     plain = progstore._transitive_dockerfile(base_image="b", system_deps=[], library_pin=None,
                                              uninstall="pyyaml", deps="PyYAML==5.3.1\n")
     assert "/tmp/deps" not in plain and "&& pip check" in plain     # without M: as before
+
+
+# ---- the manifests in shared/ (build/manifests.py) ----
+
+UV_LOCK = '''version = 1
+
+[[package]]
+name = "app"
+version = "0.1.0"
+source = { virtual = "." }
+
+[[package]]
+name = "config-ingest"
+version = "1.0"
+source = { directory = "deps/config-ingest" }
+
+[[package]]
+name = "pyyaml"
+version = "5.3.1"
+source = { registry = "https://pypi.org/simple" }
+'''
+
+
+def test_the_apps_direct_dependencies_come_from_its_imports():
+    from vexds.build.manifests import app_imports, direct_requirements
+    files = {"app.py": "import http.server\nimport os.path\nfrom flask import Flask\n"
+                       "from config_ingest import parse_config\nfrom .local import x\nimport helpers\n",
+             "helpers.py": "import json\n"}
+    imports = app_imports(files)
+    assert imports == {"flask", "config_ingest"}          # no stdlib, no relative, not the app's own
+    dists = {"Flask": "2.2.5", "config-ingest": "1.0", "PyYAML": "5.3.1"}
+    top = {"flask": ["Flask"], "config_ingest": ["config-ingest"], "yaml": ["PyYAML"]}
+    assert direct_requirements(imports, dists, top) == ["config-ingest==1.0", "Flask==2.2.5"]
+    assert direct_requirements(imports | {"not_installed"}, dists, top) == ["config-ingest==1.0", "Flask==2.2.5"]
+
+
+def test_the_app_project_names_m_as_a_local_source_and_pins_the_image():
+    import tomllib
+    from vexds.build.manifests import app_pyproject
+    doc = tomllib.loads(app_pyproject(["config-ingest==1.0"],
+                                      {"config-ingest": "1.0", "PyYAML": "5.3.1", "Flask": "2.2.5"},
+                                      ("config-ingest",), "3.11"))
+    assert doc["project"]["dependencies"] == ["config-ingest==1.0"]
+    assert doc["project"]["requires-python"] == "==3.11.*"
+    assert doc["tool"]["uv"]["sources"] == {"config-ingest": {"path": "deps/config-ingest"}}
+    assert doc["tool"]["uv"]["override-dependencies"] == ["Flask==2.2.5", "PyYAML==5.3.1"]   # M is not overridden
+
+
+def test_uv_lock_must_match_the_image():
+    from vexds.build.manifests import lock_disagreements
+    assert lock_disagreements(UV_LOCK, {"PyYAML": "5.3.1", "config-ingest": "1.0"}) == []
+    assert lock_disagreements(UV_LOCK, {"PyYAML": "6.0.1"}) == ["pyyaml 5.3.1 (image: 6.0.1)"]
+    assert lock_disagreements(UV_LOCK, {}) == ["pyyaml 5.3.1 (image: not installed)"]

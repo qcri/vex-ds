@@ -344,6 +344,13 @@ def drop_promoted_closure(out_dir: Path) -> None:
     shutil.rmtree(out_dir / progstore.lineage_name("synth"), ignore_errors=True)
     (out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).unlink(missing_ok=True)
     shutil.rmtree(out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR, ignore_errors=True)
+    _drop_manifests(out_dir)
+
+
+def _drop_manifests(out_dir: Path) -> None:
+    from vexds.build.manifests import MANIFEST_FILES
+    for name in MANIFEST_FILES:
+        (out_dir / progstore.SHARED_DIR / name).unlink(missing_ok=True)
 
 
 def mark_rejected_by_fixed_run(m: dict) -> None:
@@ -796,6 +803,18 @@ def _promote_closure(seed, out_dir: Path, code: Path, lock: Path, deps: Path | N
     return _retarget(seed, final_code, final_lock, final_deps if deps is not None else None)
 
 
+def _write_closure_manifests(tseed, out_dir: Path) -> None:
+    """requirements.txt, pyproject.toml and uv.lock for a promoted closure whose M is
+    packaged (build/manifests.py), from its image's installed versions."""
+    from vexds.build import manifests
+    from vexds.sandbox import docker as dockersandbox
+    image = dockersandbox.ensure_app_image(tseed.app, python_version=tseed.library.python_version)
+    code = out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR
+    files = {p.relative_to(code).as_posix(): p.read_text() for p in sorted(code.rglob("*.py"))}
+    manifests.write_manifests(out_dir, files, image,
+                              dockersandbox.effective_pyver(tseed.library.python_version))
+
+
 def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc: int) -> dict:
     """LLM-Synth the WHOLE transitive closure -- P=app.py + M=wrapper package --
     and then its PoC given that closure, for a transitive seed, with retries,
@@ -829,9 +848,11 @@ def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc:
         if out["synth"] is None:
             return {**out, "seed": seed}
         code, lock, deps = out["state"]
+        tseed = _promote_closure(seed, out_dir, code, lock, deps)
+        if deps is not None:
+            _write_closure_manifests(tseed, out_dir)
         return {"attempts": out["attempts"], "synth": out["synth"],
-                "aff_verdict": out["aff_verdict"],
-                "seed": _promote_closure(seed, out_dir, code, lock, deps)}
+                "aff_verdict": out["aff_verdict"], "seed": tseed}
     finally:
         shutil.rmtree(stage_root, ignore_errors=True)
 
@@ -878,6 +899,7 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
         shutil.rmtree(gen_code.parent, ignore_errors=True)
         (out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).unlink(missing_ok=True)
         shutil.rmtree(out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR, ignore_errors=True)
+        _drop_manifests(out_dir)
 
     tv = time.monotonic()
     try:
@@ -900,6 +922,8 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     if not v.admitted:
         _unstage()
         return {"attempts": [rec], "synth": None, "aff_verdict": None, "seed": seed}
+    if tseed.app.deps:
+        _write_closure_manifests(tseed, out_dir)
     return {"attempts": [rec], "synth": synth, "aff_verdict": v, "seed": tseed}
 
 
