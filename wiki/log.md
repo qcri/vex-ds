@@ -562,3 +562,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-05] decision | poc-native-lib: RECORD files, and only code-running unpickles count (#105 review) | claude
 - decisions/2026-11-05-poc-native-lib: two bullets for Copilot's points (shared namespaces; find_class is a lookup).
+
+## [2026-11-08] decision | poc-native-lib: code-running set narrowed; the frameless-thread rule recorded (#105 second review) | claude
+- decisions/2026-11-05-poc-native-lib: only exec/eval/compile/__import__/breakpoint and os exec/spawn/system count; new bullet for 5320cb9.

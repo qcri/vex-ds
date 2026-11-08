@@ -149,12 +149,17 @@ APP_EXEC_EVENTS = frozenset({"subprocess.Popen", "os.system", "os.exec", "os.pos
 
 
 #: A `pickle.find_class` is only a global LOOKUP: unpickling an OrderedDict raises one
-#: too. It counts as code execution only when the global it resolves runs code or a
-#: process (#105 review): a builtin of this set, or anything from these modules.
-EXEC_BUILTINS = frozenset({"exec", "eval", "compile", "__import__", "getattr", "setattr",
-                           "delattr", "globals", "vars", "open", "breakpoint", "input"})
-EXEC_MODULES = frozenset({"os", "posix", "nt", "subprocess", "pty", "runpy", "importlib",
-                          "ctypes", "code", "codeop", "commands", "popen2", "multiprocessing"})
+#: too, and a plain bound method resolves `builtins.getattr`. It counts as code
+#: execution only when the global it resolves runs code or starts a process (#105
+#: review, narrowed in Jawed's second review): one of these builtins; an exec, spawn or
+#: system function of `os`/`posix`/`nt` (not `os.path.join` or `os.getpid`); or
+#: anything from a module whose purpose is running code or processes.
+EXEC_BUILTINS = frozenset({"exec", "eval", "compile", "__import__", "breakpoint"})
+OS_MODULES = frozenset({"os", "posix", "nt"})
+OS_EXEC_NAMES = frozenset({"system", "popen", "startfile", "fork", "forkpty"})
+OS_EXEC_PREFIXES = ("exec", "spawn", "posix_spawn")
+EXEC_MODULES = frozenset({"subprocess", "pty", "runpy", "importlib", "ctypes", "code", "codeop",
+                          "commands", "popen2"})
 
 
 def _runs_code(event: str, target: str) -> bool:
@@ -163,6 +168,8 @@ def _runs_code(event: str, target: str) -> bool:
     module, _, name = str(target).rpartition(".")
     if module in ("builtins", "__builtin__"):
         return name in EXEC_BUILTINS
+    if module in OS_MODULES:
+        return name in OS_EXEC_NAMES or name.startswith(OS_EXEC_PREFIXES)
     return module.split(".")[0] in EXEC_MODULES
 
 

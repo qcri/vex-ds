@@ -342,6 +342,18 @@ def test_an_unpickled_exec_in_the_app_admits_an_allowed_native_load(tmp_path):
     ("pickle.find_class", "builtins.dict", False),
     ("pickle.find_class", "pyarrow.lib.UuidType", False),
     ("pickle.find_class", "osmnx.graph", False),          # a module named like os, not os
+    # Jawed's second #105 review: lookups that do not run code by themselves.
+    ("pickle.find_class", "builtins.getattr", False),     # every bound-method unpickle
+    ("pickle.find_class", "builtins.setattr", False),
+    ("pickle.find_class", "builtins.open", False),
+    ("pickle.find_class", "builtins.vars", False),
+    ("pickle.find_class", "os.path.join", False),
+    ("pickle.find_class", "posix.getpid", False),
+    ("pickle.find_class", "multiprocessing.Process", False),
+    ("pickle.find_class", "posix.execv", True),
+    ("pickle.find_class", "nt.spawnv", True),
+    ("pickle.find_class", "os.fork", True),
+    ("pickle.find_class", "posix.posix_spawnp", True),
     ("os.system", "touch x", True),
     ("subprocess.Popen", "['sh']", True),
 ])
@@ -388,3 +400,22 @@ def test_the_seed_librarys_own_file_in_a_shared_namespace_is_allowed(tmp_path):
 def test_another_distribution_in_the_same_namespace_stays_a_violation(tmp_path):
     r = _run_namespace(tmp_path, "import ns.other\n")
     assert not r.triggered and r.evidence["violations"][0]["event"] == "ctypes.dlopen"
+
+
+def test_a_bound_method_unpickle_does_not_count_as_code_execution():
+    # Jawed's second #105 review: a plain bound method pickles as getattr(obj, name), so
+    # unpickling one resolves builtins.getattr; that lookup must not satisfy the gate.
+    import collections, pickle, pickletools
+    from vexds.verify.probes.generic import _runs_code
+    data = pickle.dumps(collections.OrderedDict().keys, protocol=4)
+    looked_up = []
+
+    class Recording(pickle.Unpickler):
+        def find_class(self, module, name):
+            looked_up.append(f"{module}.{name}")
+            return super().find_class(module, name)
+
+    import io
+    Recording(io.BytesIO(data)).load()
+    assert "builtins.getattr" in looked_up
+    assert not any(_runs_code("pickle.find_class", t) for t in looked_up)

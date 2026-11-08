@@ -32,12 +32,21 @@ file, which a PoC writes with pyarrow, and `import pyarrow` dlopens. So no PoC f
   (`google/`, `azure/`) is shared with other distributions, whose frames must not count (Copilot on #105).
 - **An unpickle counts only when it resolves a code-running global** (Copilot on #105). `pickle.find_class` is a lookup:
   unpickling an `OrderedDict` raises one, so a PoC writing the witness natively next to a harmless app-side unpickle
-  passed. It now counts only for a `builtins`/`__builtin__` `exec`, `eval`, `compile`, `__import__`, `getattr`,
-  `setattr`, `delattr`, `globals`, `vars`, `open`, `breakpoint`, `input`, or any global of `os`, `posix`, `nt`,
-  `subprocess`, `pty`, `runpy`, `importlib`, `ctypes`, `code`, `codeop`, `multiprocessing` (`probes/generic.py`
-  `_runs_code`). Spawns and `os.system` count as before. The runner still records every lookup. The admitted real apps
+  passed. It now counts only for one of the `builtins`/`__builtin__` `exec`, `eval`, `compile`, `__import__`,
+  `breakpoint`; an exec, spawn or system function of `os`, `posix` or `nt` (`system`, `popen`, `startfile`, `fork`,
+  `forkpty`, `exec*`, `spawn*`, `posix_spawn*`); or any global of `subprocess`, `pty`, `runpy`, `importlib`,
+  `ctypes`, `code`, `codeop` (`probes/generic.py` `_runs_code`). A first version also counted `getattr`, `setattr`,
+  `delattr`, `globals`, `vars`, `open`, `input`, every `os` global and `multiprocessing`; Jawed's second review
+  narrowed it, because unpickling a plain bound method resolves `builtins.getattr` and so reopened the hole (a test
+  pins it). Spawns and `os.system` count as before. The runner still records every lookup. The admitted real apps
   resolved `builtins.exec`, `__builtin__.exec` or `posix.system`. Left open: a gadget through a global outside these
   lists; the PoC-as-another-user redesign (below) closes it in general.
+- **An event with no Python frame counts as the library's when another thread is inside the library** (5320cb9).
+  pyarrow unpickles an extension type in one of Arrow's C++ pool threads, which has no Python frame, so the stack check
+  above finds nothing (openml.org and evidently, 2026-11-05: the exploit's events were recorded but never marked
+  `via_lib`). For a frameless event the app runner looks at every other thread's current frames, and marks the event
+  `via_lib` when one of them is inside the seed library's own files (the request thread waiting in `read_table`). A
+  frameless event while no thread is in the library stays unmarked. Both cases are tested (`test_app_audit.py`).
 
 **Python 3.8 interpreters.** On 3.8, `platform.uname()` runs `uname -p` in a subprocess and the stdlib `uuid` module
 calls it on import (pandas imports uuid), so every PoC on a 3.8 app's interpreter was flagged for that spawn and its
