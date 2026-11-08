@@ -31,7 +31,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - Fixed: synth costs on both rerun pages (the build used a $15/$75 placeholder; Opus 4.6 is $5/$25), stale SCHEMA examples.
 - Recorded the code follow-ups (replay base tag, required --dataset/--seeds-dir, cost default) in decisions/2026-09-27-src-layout; added the remaining items to index open issues.
 
-
 ## [2026-09-28] ingest | real-app triage for issue 12 (py-reach results) | claude
 - Added raw/py-reach/2026-09-27-vex-bench-NOTES.md and sources/2026-09-28-real-app-triage.
 - VEX-Bench's 6 Python cases set aside (CWEs have no category or V_dyn witness); kubectl mcp_server route likely not controllable, minimal_wrapper route affected.
@@ -44,7 +43,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - Migrated datasets/paper10 and paper10-direct with `vexds migrate-layout`: 1832 -> 584 files; all 84 + 112 samples identical to the committed originals except the new `provenance.origin` and the corrected V_stat engine; every code file byte-identical.
 - `vexds replay` reproduced the verdict of 6 migrated programs (synth, mutant, obfuscation in each dataset) and of 2 programs from a fresh build; a fresh build of the pyyaml transitive fixture admits 8 of 8 (same as the src-layout baseline).
 - `make test-slow`: 147 passed on freshly built images.
-
 
 ## [2026-09-29] ingest | V_dyn flow and the MobileCybench probe paper | claude
 - Added sources/2026-09-29-mobilecybench-probes (arXiv 2609.23980, read from the arXiv HTML), concepts/vdyn-flow (current V_dyn + PoC flow traced from the code), suggestions/vdyn-probes (draft design with review questions).
@@ -135,11 +133,13 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-04] decision | synth-targets: verified LLM recipe and safe-alternatives note in the app prompt | claude
 - Decision 20 (revises decision 7 for two fields): the app prompt reads `sink_recipe` only when `sink_recipe_provenance` says LLM-written and run-verified, and Cathrine's `safe_alternatives_note`; the safe-variant rule now covers flags and configurations. Trigger: a transitive live run admitted 1/3 (wrong constructor keyword for ai-prompter, missing `asyncio.run` for terminal-controller). Hand-written paper10 recipes stay unused. 22 golden app prompts regenerated, PoC prompts unchanged, offline 583 passed. Not yet run on Docker or live.
+
 ## [2026-09-29] decision | seed harvester ported into vexds.harvest | claude
 - Added decisions/2026-09-29-seed-harvester (old->new map, behaviour, fixes) and sources/2026-09-29-paper10-harvest (field-by-field comparison with the hand-written seeds); updated index.
 
 ## [2026-10-05] decision | harvester fixes from the PR #27 review | claude
 - Updated decisions/2026-09-29-seed-harvester ("Fixed after review"): aliases only, PyPI-first versions, raw sinks not eligible, resolved module must belong to the package, validate on a missing path, token on redirects, cache out of /tmp. Paper-10 rerun: ply and utcp-cli drop from eligible to rejected_buildable (raw-sink picks); nothing else changes.
+
 ## [2026-10-01] lint | vexds report rq1 found no samples in lineage-layout datasets | claude
 - `load_samples` globbed `<seed>/*.json`; since the dataset-layout change samples are at `<seed>/<lineage>/sample.json`, so the report counted 0 and crashed (ZeroDivisionError). It now reads both layouts. On copies of the committed datasets: paper10 N=84 d=0%, paper10-direct N=112 d=3.57%, matching the rerun source pages. Regression test: tests/unit/test_rq1_report.py.
 
@@ -165,6 +165,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-10-07] code | code pass: F2 PoC role in sample.json, F3 argv/env coverage | claude
 - F2: `poc.role` and `poc.transport` in `sample.json`. F3: argv and env fixture seeds plus 4 Docker tests, all passing. Offline suite 765 passed, 2 failed (the known `test_harvest.py` pair).
+
 ## [2026-10-07] fix | synth-targets: PR #33 review round 2 | claude
 - Decision 21, round 2: a Docker failure verdict carries `infra_error` and is retried then stops the seed (no app regeneration; OOM stays the app's); the PoC trace is cleared at the start of every `v_dyn` run; `vexds replay` refuses pre-rework programs and names `05e1120`; `paper/README.md` pins it; `reused_from` keeps the dataset name; two text fixes.
 - Open: delivery proof for not_affected verdicts (liveness probe with an arrival signal), not implemented. Offline suite 678 passed.
@@ -507,7 +508,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-10-18] ingest | benign runtime checks of LocalAI's guard and WeasyPrint's SVG drop (#23) | claude
 - Added raw/2026-10-18-transitive-runtime-checks; sources/2026-10-15-transitive-pilot-torch and -weasyprint each get a runtime-check section (transformers 4.52 refuses torch.load on torch 2.4.1; WeasyPrint 60.2 never parses the SVG table, 54.3 does).
 
-
 ## [2026-10-20] suggestion | a systematic crawl for real transitive cases (#23) | claude
 - Added suggestions/transitive-crawl (advisories, lockfile and resolved dependency graphs, CodeQL taint from user input, installed-SBOM confirmation; a pilot on 20 libraries) and raw/2026-10-20-advisory-crawl (step 1: 2,151 reviewed PyPI advisories ranked by downloads).
 
@@ -554,10 +554,15 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-02] update | real-world-labelling: a check that stops the call before L (#65 review) | claude
 - suggestions/real-world-labelling: steps 3 and 4 use the call site when a check stops the call, so a guard-blocked case (LocalAI) reaches step 5 and IMAE instead of stopping as unknown.
+
 ## [2026-11-02] code | image builds keep pip downloads in one BuildKit cache (#88) | claude
 - sandbox/docker.PIP_CACHE: every pip install (harness, relabel, per-CVE, app, replay images) mounts it; --no-cache-dir dropped. A rebuild after a code change installs from local disk; the images are the same.
 - #95 review: every `docker build` goes through `sandbox.docker.docker_build`, which sets DOCKER_BUILDKIT=1 (the cache mount needs BuildKit).
 - #95 review (Copilot): pip caches kept apart: `vexds-pip-tooling` for the harness and relabel images, and one `vexds-pip-seed-<hash>` per dependency set for seed, app and replay builds (a source build could otherwise plant a wheel for another build).
+
+## [2026-11-04] decision | V_stat runs CodeQL and Pysa (#78) | claude
+- decisions/2026-11-04-vstat-codeql-pysa (draft): Pysa is V_stat's second reachability engine, Joern is not; V_stat passes when at least one engine follows the label; "semgrep" and "codeql" seeds both run the pair.
+- Added raw/2026-11-04-vstat-pysa-joern: the 42-sample scores of 11-01, the new Pysa engine on the same samples (29/42 alone, 40/42 with CodeQL), the 8 demo apps.
 
 ## [2026-11-05] decision | poc-native-lib: the seed library's native loads in the PoC, with code execution required in the app | claude
 - decisions/2026-11-05-poc-native-lib (draft): unblocks file-format CVEs (pyarrow CVE-2023-47248).
@@ -566,6 +571,16 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-05] decision | poc-native-lib: RECORD files, and only code-running unpickles count (#105 review) | claude
 - decisions/2026-11-05-poc-native-lib: two bullets for Copilot's points (shared namespaces; find_class is a lookup).
+
+## [2026-11-05] decision | V_stat rule made asymmetric after the #103 review | claude
+- decisions/2026-11-04-vstat-codeql-pysa: either engine finds a path; for "no path" CodeQL decides when it has a verdict, Pysa only stands in when CodeQL has none. Pysa's cheap "no path" (a lost call behind a guarded import, an unmodelled FastAPI source) could pass a wrong mutant under "at least one".
+- Also from the review: a failed or unstartable pyre is no verdict; class-relative sinks (banks `Prompt.text`) resolve; the per-engine verdicts are now stored (container hop, DB evidence, witness).
+
+## [2026-11-05] decision | V_stat: direct seeds on the boundary query; Pysa sources; re-labeler guard (#103 review) | claude
+- decisions/2026-11-04-vstat-codeql-pysa: direct seeds run the c.loc-boundary query with three direct-mode steps (sink receiver, taint through the seed library's calls, temp-file path). VstatTaint.ql gave a path on 4/10 paper10-direct parents; the new query 10/10, and 0/84 of their not_affected mutants. Transitive queries unchanged.
+- Added raw/2026-11-05-vstat-direct-sink: per-parent counts for each query variant, the mutant run, the generated queries and scripts.
+- Pysa sources: http.server `path` and `headers`. Re-labeling: `run_tool` refuses Pysa/CodeQL raters on a `codeql+pysa` verdict, allows Semgrep/OpenGrep; relabel/independence.py updated.
+- Also (#103 Copilot round 2): Pysa checked under the verify container's user and flags (uid without a passwd entry, read-only root): it gives a verdict. `migrate-layout` records the engine a 0.2 dataset ran before #78 (`semgrep@1.161.0`, never `codeql+pysa`).
 
 ## [2026-11-08] decision | poc-native-lib: code-running set narrowed; the frameless-thread rule recorded (#105 second review) | claude
 - decisions/2026-11-05-poc-native-lib: only exec/eval/compile/__import__/breakpoint and os exec/spawn/system count; new bullet for 5320cb9.

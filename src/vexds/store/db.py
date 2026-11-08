@@ -32,6 +32,7 @@ from pathlib import Path
 from vexds.store import progstore
 from vexds.spec.models import Seed, VexJustification, VexStatus
 from vexds.verify import VerdictBreakdown
+from vexds.verify.stat import engine_verdicts
 
 
 SCHEMA = """
@@ -294,6 +295,7 @@ def verdict_evidence(breakdown: VerdictBreakdown) -> dict:
             "rule": breakdown.v_stat.rule,
             "issues_for_rule": breakdown.v_stat.issues_for_rule,
             "detail": breakdown.v_stat.detail,
+            "engines": engine_verdicts(breakdown.v_stat.raw),
         },
         "v_spec": {
             "location_calls_found": breakdown.v_spec.location_calls_found,

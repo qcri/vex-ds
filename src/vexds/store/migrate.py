@@ -83,7 +83,8 @@ def _origin(row: dict, run: dict) -> str:
 
 
 def _fix_sample(sample: dict, *, origin: str, engine: str) -> dict:
-    tool = vstat_tool(engine)
+    # A vexds 0.2 dataset predates #78: its V_stat ran the seed's engine alone, never Pysa.
+    tool = vstat_tool(engine, before_78=True)
     prov = sample.setdefault("provenance", {})
     prov = {"origin": origin, **{k: v for k, v in prov.items() if k != "origin"}}
     prov.setdefault("verifier_versions", {})["V_stat"] = f"{tool['name']}@{tool['version']}"
