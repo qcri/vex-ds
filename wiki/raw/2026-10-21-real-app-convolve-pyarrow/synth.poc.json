@@ -1,0 +1,22 @@
+{
+  "seed": "convolve-cve-2023-47248",
+  "target": "poc",
+  "written": [
+    "/local/cshalby-vexds/realapps/convolve/synth-poc/poc.py"
+  ],
+  "provenance": {
+    "poc": {
+      "prompt_id": "rho_poc_v1",
+      "model": "claude-opus-4-6",
+      "version": 3,
+      "prompt_sha": "75c5fa0614c9a61e",
+      "temperature": null
+    }
+  },
+  "tokens": {
+    "poc": [
+      4249,
+      3187
+    ]
+  }
+}

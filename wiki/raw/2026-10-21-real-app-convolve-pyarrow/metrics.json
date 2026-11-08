@@ -1,0 +1,64 @@
+{
+  "seed_id": "convolve-cve-2023-47248",
+  "cve": "CVE-2023-47248",
+  "cwe": [
+    "CWE-502"
+  ],
+  "category": "deserialization",
+  "sink": "parquet.read_table",
+  "synth": {
+    "attempts": [
+      {
+        "attempt": 0,
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 0.0,
+        "verify_s": 46.358,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "error": null,
+        "poc_kind": "script",
+        "baseline": null
+      }
+    ],
+    "n_attempts": 1,
+    "retries_to_first_affected": null,
+    "admitted": false,
+    "poc_kind": null,
+    "synth_wall_s": 0,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "by_target": {
+      "app": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "synth_wall_s": 0,
+        "calls": 0,
+        "cost_usd": 0.0
+      },
+      "poc": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "synth_wall_s": 0,
+        "calls": 0,
+        "cost_usd": 0.0
+      }
+    },
+    "baseline": {
+      "clean": 0,
+      "effect": 0,
+      "unmeasured": 0
+    },
+    "cost_usd": 0.0
+  },
+  "mutants": [],
+  "obfuscations": [],
+  "counts": {
+    "affected": 0,
+    "not_affected": 0,
+    "held_out": 0,
+    "disagreements": 0,
+    "n_samples": 0
+  },
+  "wall_s": 84.031
+}

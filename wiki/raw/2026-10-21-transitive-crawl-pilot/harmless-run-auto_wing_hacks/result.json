@@ -1,0 +1,33 @@
+{
+ "versions": {
+  "pandas": "2.0.3",
+  "pyarrow": "12.0.1"
+ },
+ "app_function": "chat_pandas_df.load_data (unchanged)",
+ "upload_name": "upload.parquet",
+ "returned_marker": true,
+ "pyarrow_parquet_calls": 4,
+ "first_calls": [
+  {
+   "fn": "parquet/core.py:read_table",
+   "source_type": "BytesIO",
+   "marker_in_source": true
+  },
+  {
+   "fn": "parquet/core.py:__init__",
+   "source_type": null,
+   "marker_in_source": null
+  },
+  {
+   "fn": "parquet/core.py:read",
+   "source_type": null,
+   "marker_in_source": null
+  },
+  {
+   "fn": "parquet/core.py:schema",
+   "source_type": null,
+   "marker_in_source": null
+  }
+ ],
+ "marker_reached_pyarrow": true
+}

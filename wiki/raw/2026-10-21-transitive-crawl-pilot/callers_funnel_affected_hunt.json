@@ -1,0 +1,35 @@
+{
+ "pyyaml": {
+  "transitive locks": 94,
+  "M calls the sink": 82,
+  "no M calls the sink": 12
+ },
+ "pyjwt": {
+  "transitive locks": 433,
+  "M calls the sink": 70,
+  "no M calls the sink": 363
+ },
+ "fsspec": {
+  "transitive locks": 639,
+  "no M calls the sink": 586,
+  "M calls the sink": 53
+ },
+ "jinja2": {
+  "transitive locks": 680,
+  "M calls the sink": 144,
+  "no M calls the sink": 536
+ },
+ "aiohttp": {
+  "transitive locks": 396,
+  "no M calls the sink": 396
+ },
+ "python-multipart": {
+  "transitive locks": 486,
+  "no M calls the sink": 486
+ },
+ "pyarrow": {
+  "transitive locks": 220,
+  "M calls the sink": 207,
+  "no M calls the sink": 13
+ }
+}

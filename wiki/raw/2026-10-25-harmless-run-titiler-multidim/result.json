@@ -1,0 +1,36 @@
+{
+ "fsspec": "2024.9.0",
+ "jinja2": "3.1.4",
+ "responses": {
+  "variables": {
+   "status": 200,
+   "body": "[\"temp\"]"
+  },
+  "info": {
+   "status": 200,
+   "body": "{\"bounds\":[-2.5,-7.5,17.5,12.5],\"minzoom\":0,\"maxzoom\":0,\"band_metadata\":[],\"band_descriptions\":[],\"dtype\":\"float32\",\"nodata_type\":\"Nodata\",\"name\":\"temp\",\"count\":1,\"width\":4,\"height\":4,\"attrs\":{}}"
+  }
+ },
+ "marker_templates": 1,
+ "trace": [
+  {
+   "template": "{{vexmark_7f3a}}/temp/{{i}}.0",
+   "caller": "/usr/local/lib/python3.10/site-packages/fsspec/implementations/reference.py:1015 _process_gen",
+   "app_frames": [
+    "/app/titiler/xarray/factory.py:87 variable_endpoint",
+    "/app/titiler/xarray/reader.py:262 list_variables",
+    "/app/titiler/xarray/reader.py:100 xarray_open_dataset",
+    "/app/titiler/xarray/reader.py:71 get_filesystem"
+   ],
+   "stack": [
+    "/usr/local/lib/python3.10/site-packages/fsspec/registry.py:303 filesystem",
+    "/usr/local/lib/python3.10/site-packages/fsspec/spec.py:81 __call__",
+    "/usr/local/lib/python3.10/site-packages/fsspec/implementations/reference.py:672 __init__",
+    "/usr/local/lib/python3.10/site-packages/fsspec/implementations/reference.py:932 _process_references",
+    "/usr/local/lib/python3.10/site-packages/fsspec/implementations/reference.py:980 _process_references1",
+    "/usr/local/lib/python3.10/site-packages/fsspec/implementations/reference.py:1015 _process_gen"
+   ]
+  }
+ ],
+ "server_log_tail": "4 Not Found\nINFO:     127.0.0.1:41048 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:41064 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:41072 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:41080 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38392 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38400 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38410 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38422 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38426 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38436 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38452 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38454 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38460 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38474 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38346 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38352 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38368 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38376 - \"GET /docs HTTP/1.1\" 404 Not Found\nINFO:     127.0.0.1:38382 - \"GET /variables?url=%2Fdata%2Fref.json&reference=true HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:38384 - \"GET /info?url=%2Fdata%2Fref.json&reference=true&variable=temp HTTP/1.1\" 200 OK\nINFO:     Shutting down\nINFO:     Waiting for application shutdown.\nINFO:     Application shutdown complete.\nINFO:     Finished server process [7]\n"
+}
