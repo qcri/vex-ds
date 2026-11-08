@@ -14,7 +14,7 @@ from vexds.verify.dyn import VDynResult, v_dyn_baselined
 from vexds.verify.probes import ProbeResult
 from vexds.verify.spec import (VSpecResult, _purl_project, cnp_import_module, resolve_wrapper_file, staged_app_files,
                                 v_spec, v_spec_files)
-from vexds.verify.stat import VStatResult, _sandbox_site_packages, rule_label, v_stat
+from vexds.verify.stat import REACH_ENGINES, VStatResult, _sandbox_site_packages, rule_label, v_stat
 
 
 # --------------------------------------------------------------------------
@@ -124,17 +124,17 @@ def _verify_docker(
 
     rule = rule_label(seed.verification.v_stat.engine, seed.verification.v_stat.bandit_rule,
                       seed.cve.location.fq_call)
-    # The CodeQL V_stat engine builds a taint DB over the whole install closure
-    # (transitive seeds), which needs far more scratch space, memory and wall-clock
-    # than the fast presence engines (bandit/semgrep). Widen the container envelope
-    # for codeql seeds only; every other seed keeps the original 2g / 128m / +60s.
-    is_codeql = seed.verification.v_stat.engine == "codeql"
+    # The reachability V_stat (CodeQL, then Pysa) builds a CodeQL database (over the
+    # whole install closure for a transitive seed) and a Pyre project, which need far
+    # more scratch space, memory and wall-clock than Bandit. Widen the container
+    # envelope for those seeds only; a Bandit seed keeps the original 2g / 128m / +60s.
+    is_reach = seed.verification.v_stat.engine in REACH_ENGINES
     v = dockersandbox.run_verify_container(
         sandbox.docker_image or "",
         wd,
         # The baseline is a second launch of the app inside the same container.
         run_timeout_s=(seed.verification.v_dyn.timeout_seconds
-                       + (600 if is_codeql else 60)
+                       + (900 if is_reach else 60)
                        + (seed.verification.v_dyn.timeout_seconds + 30 if baseline else 0)),
         **dockersandbox.isolation_limits(seed.verification.v_stat.engine),
     )
@@ -190,7 +190,7 @@ def breakdown_from_container(
             ok=bool(v.get("v_stat_ok")),
             rule=rule,
             issues_for_rule=int(v.get("v_stat_issues", 0)),
-            raw={},
+            raw=dict(v.get("v_stat_raw") or {}),
             detail=v.get("v_stat_detail", ""),
         ),
         v_dyn=VDynResult(
@@ -265,7 +265,7 @@ def verify(
     reach_via = tuple(location.reach_via)
     stat_source_root = (
         _sandbox_site_packages(sandbox)
-        if is_transitive(seed) and seed.verification.v_stat.engine == "codeql"
+        if is_transitive(seed) and seed.verification.v_stat.engine in REACH_ENGINES
         else None
     )
     # V_spec source selection. For a transitive not_affected mutant the status
@@ -335,6 +335,8 @@ def verify(
                               else (False, "library: no site-packages in this sandbox"))
         spec_res = VSpecResult(ok=lib_ok, location_calls_found=spec_res.location_calls_found,
                                detail=lib_detail)
+    stat_venv = (seed.verification.v_stat.engine in REACH_ENGINES
+                 and getattr(sandbox, "venv_dir", None) is not None)
     stat_res = _v_stat_on(
         src_path, app_files,
         seed.verification.v_stat,
@@ -344,6 +346,10 @@ def verify(
         source_root=stat_source_root,
         module=seed.cve.location.module,
         cwe=seed.cve.cwe,
+        # Pysa resolves the sink with the app's interpreter and reads the installed
+        # library from its site-packages.
+        site_packages=_sandbox_site_packages(sandbox) if stat_venv else None,
+        python=sandbox.python if stat_venv else None,
     )
     dyn_res = v_dyn_baselined(
         sandbox, seed, expect_reached=expect_affected, baseline=baseline,

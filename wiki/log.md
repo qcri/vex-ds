@@ -554,10 +554,25 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-02] update | real-world-labelling: a check that stops the call before L (#65 review) | claude
 - suggestions/real-world-labelling: steps 3 and 4 use the call site when a check stops the call, so a guard-blocked case (LocalAI) reaches step 5 and IMAE instead of stopping as unknown.
+
 ## [2026-11-02] code | image builds keep pip downloads in one BuildKit cache (#88) | claude
 - sandbox/docker.PIP_CACHE: every pip install (harness, relabel, per-CVE, app, replay images) mounts it; --no-cache-dir dropped. A rebuild after a code change installs from local disk; the images are the same.
 - #95 review: every `docker build` goes through `sandbox.docker.docker_build`, which sets DOCKER_BUILDKIT=1 (the cache mount needs BuildKit).
 - #95 review (Copilot): pip caches kept apart: `vexds-pip-tooling` for the harness and relabel images, and one `vexds-pip-seed-<hash>` per dependency set for seed, app and replay builds (a source build could otherwise plant a wheel for another build).
+
+## [2026-11-04] decision | V_stat runs CodeQL and Pysa (#78) | claude
+- decisions/2026-11-04-vstat-codeql-pysa (draft): Pysa is V_stat's second reachability engine, Joern is not; V_stat passes when at least one engine follows the label; "semgrep" and "codeql" seeds both run the pair.
+- Added raw/2026-11-04-vstat-pysa-joern: the 42-sample scores of 11-01, the new Pysa engine on the same samples (29/42 alone, 40/42 with CodeQL), the 8 demo apps.
+
+## [2026-11-05] decision | V_stat rule made asymmetric after the #103 review | claude
+- decisions/2026-11-04-vstat-codeql-pysa: either engine finds a path; for "no path" CodeQL decides when it has a verdict, Pysa only stands in when CodeQL has none. Pysa's cheap "no path" (a lost call behind a guarded import, an unmodelled FastAPI source) could pass a wrong mutant under "at least one".
+- Also from the review: a failed or unstartable pyre is no verdict; class-relative sinks (banks `Prompt.text`) resolve; the per-engine verdicts are now stored (container hop, DB evidence, witness).
+
+## [2026-11-05] decision | V_stat: direct seeds on the boundary query; Pysa sources; re-labeler guard (#103 review) | claude
+- decisions/2026-11-04-vstat-codeql-pysa: direct seeds run the c.loc-boundary query with three direct-mode steps (sink receiver, taint through the seed library's calls, temp-file path). VstatTaint.ql gave a path on 4/10 paper10-direct parents; the new query 10/10, and 0/84 of their not_affected mutants. Transitive queries unchanged.
+- Added raw/2026-11-05-vstat-direct-sink: per-parent counts for each query variant, the mutant run, the generated queries and scripts.
+- Pysa sources: http.server `path` and `headers`. Re-labeling: `run_tool` refuses Pysa/CodeQL raters on a `codeql+pysa` verdict, allows Semgrep/OpenGrep; relabel/independence.py updated.
+- Also (#103 Copilot round 2): Pysa checked under the verify container's user and flags (uid without a passwd entry, read-only root): it gives a verdict. `migrate-layout` records the engine a 0.2 dataset ran before #78 (`semgrep@1.161.0`, never `codeql+pysa`).
 
 ## [2026-11-08] ingest | one-seed test: pyyaml with M installed as a dependency (#106) | claude
 - Added raw/2026-11-08-m-as-dependency-test and sources/2026-11-08-m-as-dependency-test: parent and VCNP, VCNIEP, VCCA mutants admitted with M in site-packages, each mutant changing app.py only, M byte-identical in every image; Syft and cyclonedx-py see app -> config-ingest -> pyyaml. CNP disagrees on V_stat until #103. Three fixes found by the runs (CodeQL symlinked M, VCNP mutator count) and by reading (VCNP check, VCCA values). An image SBOM also lists the harness's tooling (second pyyaml 6.0.3).

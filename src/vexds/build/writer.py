@@ -25,6 +25,7 @@ from vexds.spec.models import (
 )
 from vexds.spec.cwe import labels as cwe_labels
 from vexds.verify import VerdictBreakdown
+from vexds.verify.stat import engine_verdicts
 
 
 def _sha(text: str) -> str:
@@ -79,11 +80,22 @@ def _struct_rule_for_justification(
 
 # V_stat engine versions, as pinned in docker/harness.Dockerfile (bandit comes
 # from the vexds dependency floor in pyproject.toml).
-VSTAT_TOOL_VERSIONS = {"bandit": "1.7.x", "semgrep": "1.161.0", "codeql": "2.25.6"}
+VSTAT_TOOL_VERSIONS = {"bandit": "1.7.x", "codeql": "2.25.6", "pysa": "0.9.25"}
+#: What each engine name ran before #78, alone: a dataset migrated from vexds 0.2 was
+#: built then ("semgrep" was a sink-presence pattern, "codeql" VstatTaint.ql).
+VSTAT_TOOL_VERSIONS_BEFORE_78 = {"bandit": "1.7.x", "semgrep": "1.161.0", "codeql": "2.25.6"}
 
 
-def vstat_tool(engine: str) -> dict:
-    """The witness `tool` entry for the V_stat engine a seed ran."""
+def vstat_tool(engine: str, *, before_78: bool = False) -> dict:
+    """The witness `tool` entry for the V_stat engine a seed ran. A "codeql" or
+    "semgrep" seed runs CodeQL and Pysa (#78); `before_78` gives the engine as it ran
+    before that (`vexds migrate-layout`)."""
+    from vexds.verify.stat import REACH_ENGINES
+    if before_78:
+        return {"name": engine, "version": VSTAT_TOOL_VERSIONS_BEFORE_78.get(engine, "unknown")}
+    if engine in REACH_ENGINES:
+        return {"name": "codeql+pysa",
+                "version": f"codeql {VSTAT_TOOL_VERSIONS['codeql']}, pysa {VSTAT_TOOL_VERSIONS['pysa']}"}
     return {"name": engine, "version": VSTAT_TOOL_VERSIONS.get(engine, "unknown")}
 
 
@@ -148,7 +160,8 @@ def _build_evidence(breakdown: VerdictBreakdown, *, poc_py: str | None) -> Evide
             }
         ],
         v_stat_alerts=[
-            {"rule": breakdown.v_stat.rule, "count": breakdown.v_stat.issues_for_rule}
+            {"rule": breakdown.v_stat.rule, "count": breakdown.v_stat.issues_for_rule,
+             **({"engines": e} if (e := engine_verdicts(breakdown.v_stat.raw)) else {})}
         ],
         v_spec_findings={
             "detail": breakdown.v_spec.detail,
