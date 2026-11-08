@@ -236,3 +236,15 @@ def test_vcca_takes_the_wrappers_values_for_the_wrapper_call():
              {"qualname": "CliCommunicationProtocol.call_tool", "args": [{"name": "manual", "repr": "None", "literal": True}]}]
     out, n = _apply_constant_arg(app, loc, MutationContext(sink_calls=calls))
     assert n == 1 and "tool_gateway.execute_tool('{\"tool\": \"echo\"}')" in out, out
+
+
+def test_vcca_finds_a_method_wrappers_values_under_its_class_relative_name():
+    """The runner records `Registry.load` for a wrapper `pkg.Registry.load` (#108 review)."""
+    from vexds.build.mutate import MutationContext, _apply_constant_arg
+    from vexds.spec.models import VulnLocation
+    loc = VulnLocation(module="yaml", symbol="load", fq_call="yaml.load", transitive=True,
+                       reach_via=["pkg.Registry.load"])
+    app = "from pkg import Registry\n\ndef handle(body):\n    return Registry.load(body)\n"
+    calls = [{"qualname": "Registry.load", "args": [{"name": "raw", "repr": "'a: 1'", "literal": True}]}]
+    out, n = _apply_constant_arg(app, loc, MutationContext(sink_calls=calls))
+    assert n == 1 and "Registry.load('a: 1')" in out, out

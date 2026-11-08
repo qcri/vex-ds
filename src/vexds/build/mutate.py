@@ -593,7 +593,9 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
                 self.location.reach_via[0])
             head, _, name = wrapper.rpartition(".")
             gate = None
-        sink_quals = {name, f"{head}.{name}", f"{name}.__init__"}
+        # The runner records a method by its class-relative name (`Registry.load` for a
+        # wrapper `pkg.Registry.load`), so the last two parts are looked up too (#108 review).
+        sink_quals = {name, f"{head}.{name}", f"{head.rpartition('.')[2]}.{name}", f"{name}.__init__"}
         ctor_quals = {f"{head}.__init__"}
         positional = [a for a in updated_node.args if a.keyword is None]
 

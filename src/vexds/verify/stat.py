@@ -184,10 +184,21 @@ def _local_installs(site_packages: Path) -> set[str]:
         try:
             if "dir_info" not in json.loads((info / "direct_url.json").read_text()):
                 continue
-            names.update(n.strip() for n in (info / "top_level.txt").read_text().splitlines()
-                         if n.strip())
         except (OSError, ValueError):
             continue
+        try:
+            names.update(n.strip() for n in (info / "top_level.txt").read_text().splitlines()
+                         if n.strip())
+        except OSError:
+            # top_level.txt is optional: the installed files' first parts (#108 review).
+            try:
+                for line in (info / "RECORD").read_text().splitlines():
+                    first = line.split(",", 1)[0].split("/", 1)[0]
+                    if first and not first.endswith((".dist-info", ".data")) and first not in (
+                            "..", "__pycache__"):
+                        names.add(first.removesuffix(".py"))
+            except OSError:
+                continue
     return names
 
 

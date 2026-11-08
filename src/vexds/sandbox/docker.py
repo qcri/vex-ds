@@ -244,7 +244,9 @@ def pip_check(dist: str, allow: tuple[str, ...] | list[str] = ()) -> str:
     name = lambda n: "[-_.]".join(_canon(n).split("-"))
     ok = " ".join(f"-e '^{name(a)} [^ ]+ requires {name(dist)}, which is not installed\\.$'"
                   for a in allow)
-    return ("{ pip check || true; } | grep -viE -e '^No broken requirements found\\.$' "
+    # stderr joins the stream, so a check that fails without a stdout line fails here.
+    return ("{ pip check --disable-pip-version-check 2>&1 || true; } "
+            "| grep -viE -e '^No broken requirements found\\.$' "
             f"{ok} | {{ ! grep . ; }}")
 
 
@@ -460,9 +462,9 @@ def ensure_app_image(
         raise RuntimeError(f"app source missing: {app_src}")
     if app_spec.library_pin:
         parse_library_pin(app_spec.library_pin)  # validate early
-    deps = resolve_repo_path(app_spec.deps) if app_spec.deps else None
-    if deps is not None and not deps.is_dir():
-        raise RuntimeError(f"app deps missing: {deps}")
+    deps_dir = resolve_repo_path(app_spec.deps) if app_spec.deps else None
+    if deps_dir is not None and not deps_dir.is_dir():
+        raise RuntimeError(f"app deps missing: {deps_dir}")
     # The pip cache is keyed by what the lock installs, not by M: every attempt's
     # image then shares the lock-install layer and its downloads.
     cache = pip_cache(app_image_tag(app_spec.model_copy(update={"deps": None}), pyver))
@@ -490,7 +492,7 @@ def ensure_app_image(
             f"RUN {cache} pip install --disable-pip-version-check "
             f"{shlex.quote(app_spec.library_pin)}"
         )
-    if deps is not None:
+    if deps_dir is not None:
         lines += ["COPY deps/ /tmp/deps/", deps_install(cache)]
     lines += [
         "COPY appsrc/ /app/",
@@ -506,8 +508,8 @@ def ensure_app_image(
         (ctxp / "Dockerfile").write_text(dockerfile)
         shutil.copy(lockfile, ctxp / "requirements.lock")
         (ctxp / "_emit_resolved.py").write_text(_RESOLVED_EMITTER)
-        if deps is not None:
-            shutil.copytree(deps, ctxp / "deps", ignore=shutil.ignore_patterns("__pycache__"))
+        if deps_dir is not None:
+            shutil.copytree(deps_dir, ctxp / "deps", ignore=shutil.ignore_patterns("__pycache__"))
         appsrc = ctxp / "appsrc"
         if app_src.is_dir():
             shutil.copytree(

@@ -214,3 +214,50 @@ def test_codeql_gets_a_copy_of_an_installed_m_and_symlinks_the_rest(tmp_path):
     _stage_transitive_source_root(dst, app, site)
     assert (dst / "config_ingest").is_dir() and not (dst / "config_ingest").is_symlink()
     assert (dst / "yaml").is_symlink()
+
+
+# ---- Copilot's second review of #108 ----
+
+def test_a_pip_check_that_fails_on_stderr_only_fails_the_cnp_image():
+    from vexds.sandbox.docker import pip_check
+    script = ('pip() { echo "Traceback: pip check crashed" >&2; return 1; }; '
+              + pip_check("PyYAML", ("config-ingest",)))
+    assert subprocess.run(["sh", "-c", script], env={"PATH": "/usr/bin:/bin"},
+                          capture_output=True).returncode != 0
+
+
+def test_an_app_with_system_deps_still_installs_its_m(tmp_path, monkeypatch):
+    """The apt list must not overwrite the M folder path (it was the same variable)."""
+    from vexds.sandbox import docker
+    lock = tmp_path / "requirements.lock"
+    lock.write_text("PyYAML==5.3.1\n")
+    (tmp_path / "code").mkdir()
+    (tmp_path / "code/app.py").write_text(APP)
+    (tmp_path / "deps/config-ingest/config_ingest").mkdir(parents=True)
+    (tmp_path / "deps/config-ingest/config_ingest/__init__.py").write_text(M)
+    spec = _seed().app.model_copy(update={"source": str(tmp_path / "code"), "lockfile": str(lock),
+                                          "deps": str(tmp_path / "deps"), "system_deps": ["git"]})
+    built = {}
+
+    def fake_build(args, **kw):
+        ctx = Path(args[-1])
+        built["dockerfile"] = (ctx / "Dockerfile").read_text()
+        built["m"] = (ctx / "deps/config-ingest/config_ingest/__init__.py").is_file()
+        return subprocess.CompletedProcess(args, 0, "", "")
+    monkeypatch.setattr(docker, "_image_exists", lambda tag: False)
+    monkeypatch.setattr(docker, "ensure_harness_base", lambda *a, **k: "base")
+    monkeypatch.setattr(docker, "docker_build", fake_build)
+    docker.ensure_app_image(spec, python_version="3.11")
+    assert "apt-get install" in built["dockerfile"] and "COPY deps/ /tmp/deps/" in built["dockerfile"]
+    assert built["m"]
+
+
+def test_an_installed_m_without_top_level_txt_is_still_found(tmp_path):
+    import json as _json
+    from vexds.verify.stat import _local_installs
+    info = tmp_path / "config_ingest-1.0.dist-info"
+    info.mkdir()
+    (info / "direct_url.json").write_text(_json.dumps({"dir_info": {}, "url": "file:///tmp/deps/x"}))
+    (info / "RECORD").write_text("config_ingest/__init__.py,sha256=x,10\n"
+                                 "config_ingest-1.0.dist-info/METADATA,sha256=y,5\n")
+    assert _local_installs(tmp_path) == {"config_ingest"}
