@@ -245,6 +245,18 @@ def test_dummy_function_keeps_the_name_and_the_app(tmp_path):
     assert ok, detail
 
 
+def test_dummy_function_of_a_transitive_app_whose_m_is_a_dependency():
+    """M in site-packages: app.py calls only the wrapper, which reaches yaml.load in M
+    (one-seed pyyaml test, 2026-11-08: refused with "the app has no call")."""
+    data = SEED.model_dump(mode="json")
+    data["cve"]["location"].update(transitive=True, reach_via=["config_ingest.parse_config"])
+    data["app"] = {"source": "app/", "lockfile": "app/requirements.lock"}
+    seed = Seed.model_validate(data)
+    app = "from config_ingest import parse_config\n\ndef handle(body):\n    return parse_config(body)\n"
+    mut = apply_mutation(app, _VCNP_SPEC, seed, installed=_installed_pyyaml("yaml.load"))
+    assert mut.new_source == app and set(mut.library_files) == {"yaml/__init__.py"}
+
+
 #: CVE-2020-14343: PyYAML 5.4 moves these three tags off FullConstructor.
 PYYAML_FIX = [{"yaml/constructor.py": f"FullConstructor.{f}"}
               for f in ("construct_python_object_new", "construct_python_object",

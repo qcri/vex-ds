@@ -1196,17 +1196,19 @@ def _apply_dummy_function(source: str, location: VulnLocation,
     unchanged. The rewritten library files and the VCNP record go to
     `ctx.library_files` / `ctx.vcnp`; the caller builds the mutant's image from
     them (`sandbox.docker.ensure_patched_image`). Returns the app's calls to
-    fq_call as the count; none refuses the mutation."""
+    fq_call as the count; none refuses the mutation. A transitive app whose M is
+    a dependency (`reach_via` set) calls the wrapper, which reaches fq_call in M."""
     from vexds.build.vcnp_dummy import dummy_in_place, dummy_targets, vcnp_record
     from vexds.verify.spec import _all_location_calls
     installed = (ctx.installed if ctx is not None else None) or {}
     if not installed.get("def") or not installed.get("files"):
         raise ValueError("vulnerable_code_not_present (dummy_function) needs the installed "
                          "library, read from the seed's image")
-    n = len(_all_location_calls(cst.parse_module(source), location.fq_call))
+    n = len(_all_location_calls(cst.parse_module(source), location.fq_call, location.reach_via))
     if not n:
         raise ValueError(f"vulnerable_code_not_present inapplicable: the app has no call to "
-                         f"{location.fq_call!r}")
+                         f"{location.fq_call!r}"
+                         + (f" or {', '.join(location.reach_via)}" if location.reach_via else ""))
     files = dict(installed["files"])
     targets = dummy_targets(location.vulnerable_functions, tuple(installed["def"]), files)
     ctx.library_files = dummy_in_place(files, targets)
