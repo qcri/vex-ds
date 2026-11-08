@@ -247,7 +247,7 @@ app. Open for next week's VEX-input decision: an image given to a VEX tool must 
 
 ### All CVEs, 2026-11-08
 
-Synthetic seeds and titiler-multidim come from Jawed's `seed_table.py` output
+Synthetic seeds and titiler-multidim come from our `seed_table.py` output (Cathrine's handoff)
 (`handoff/2026-10-29-more-seeds/seed-table-2026-11-03.md` on `claude/handoff-more-seeds`: 24 seeds, 18 CVEs,
 245 samples), parsed rather than retyped. The other 7 real apps were admitted 5 to 8 Nov (#107). Each entry is the
 seed or app with its samples in brackets.
@@ -295,7 +295,7 @@ Total: **20 distinct CVEs, 31 seeds and apps, 259 samples.**
 Caveats:
 - Every real app so far is `unsafe_parser`; no real app has reached an OS-command, path or SSRF sink yet.
 - 22 of the 24 seed-table builds need a rebuild on current code (copier and flask-reuploaded are current), and the
-  real apps were built on open PRs. All of it is to be rebuilt on one locked main, per Jawed's freeze plan.
+  real apps were built on open PRs. All of it is to be rebuilt on one locked main: Cathrine proposed the freeze to Jawed (Teams), waiting on his answer.
 - Not in the table: ai-prompter, giskard-agents and ply have older committed builds (paper10, paper10-direct) but no
   end-to-end admission in the seed table. pyjwt has only a transitive build.
 
