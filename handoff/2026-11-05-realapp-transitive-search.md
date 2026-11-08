@@ -196,3 +196,19 @@ site-packages; the app code was untouched. Files are in `/local/cshalby-vexds/ch
 - **Transitive count: 5**, all 2 hops confirmed: dtale, featurebyte, openml.org, LegalAssistant f410a2d and
   ATS-Resume-Analyzer d9700a1. ATS uses build-2's samples (2, `benign_handled` measured and clean).
 - **Before using the two live apps' samples:** post `realapps/DISCLOSURE-DRAFTS-2026-11-06.md`.
+
+## Decision 2026-11-08 (Cathrine): where the real apps go
+
+The real apps get their own datasets: `datasets/realworld-direct/` and `datasets/realworld-transitive/`. They do not go
+into paper10 / paper10-direct, which stay defined as the paper's 10 seeds. Each new dataset gets its own `.gitignore`
+exception and a README stating the build code.
+
+- **When:** commit only after #100, #101, #102, #104 and #105 merge and the rebuild on main passes. The 11-05/06
+  samples were built on a local combination of open PRs.
+- **Live apps:** they go in only after their owners have been told, or after the app is fixed.
+  - plagiarism-detection: the owner was told through private vulnerability reporting, so it can go in.
+  - LegalAssistant and ATS-Resume-Analyzer wait on their disclosures (`realapps/DISCLOSURE-DRAFTS-2026-11-06.md`).
+- **First contents:**
+  - realworld-direct: plagiarism-detection c6aa6fa, cirrocumulus 6347bc1, titiler-multidim 1f31282
+  - realworld-transitive: dtale 650a746, featurebyte 43650b9, openml.org 0961cb8; then LegalAssistant f410a2d and
+    ATS d9700a1, once disclosed
