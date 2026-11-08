@@ -240,9 +240,11 @@ def pip_check(dist: str, allow: tuple[str, ...] | list[str] = ()) -> str:
     (handoff/2026-11-05-transitive-m-as-dependency); any other line fails."""
     if not allow:
         return "pip check"
-    ok = " ".join(f"-e '^{_canon(a)} [^ ]+ requires {_canon(dist)}, which is not installed\\.$'"
+    # Case-insensitive, and `-`/`_`/`.` alike, as pip may print a name as declared (#108 review).
+    name = lambda n: "[-_.]".join(_canon(n).split("-"))
+    ok = " ".join(f"-e '^{name(a)} [^ ]+ requires {name(dist)}, which is not installed\\.$'"
                   for a in allow)
-    return ("{ pip check || true; } | grep -vE -e '^No broken requirements found\\.$' "
+    return ("{ pip check || true; } | grep -viE -e '^No broken requirements found\\.$' "
             f"{ok} | {{ ! grep . ; }}")
 
 

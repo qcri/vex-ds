@@ -98,6 +98,7 @@ def test_each_m_gets_its_own_image_and_shares_the_lock_layer(tmp_path, monkeypat
     ("config-ingest 1.0 requires pyyaml, which is not installed.\n"
      "flask 2.2.5 requires werkzeug, which is not installed.", False),
     ("other 1.0 requires pyyaml, which is not installed.", False),
+    ("Config_Ingest 1.0 requires PyYAML, which is not installed.", True),     # casing (#108 review)
 ])
 def test_a_cnp_image_accepts_only_ms_need_of_l(pip_out, ok):
     from vexds.sandbox.docker import pip_check
@@ -118,7 +119,7 @@ def test_replay_installs_m_and_keeps_the_cnp_check(tmp_path):
     m_run = next(l for l in lines if "/tmp/deps/*/" in l)
     uninst = next(l for l in lines if "pip uninstall" in l)
     assert lines.index(f"COPY {progstore.DEPS_CONTEXT_DIR}/ /tmp/deps/") < lines.index(m_run) < lines.index(uninst)
-    assert "config-ingest [^ ]+ requires pyyaml" in uninst
+    assert "config[-_.]ingest [^ ]+ requires pyyaml" in uninst
     assert f"rm -rf /app/{progstore.DEPS_CONTEXT_DIR}" in d
     plain = progstore._transitive_dockerfile(base_image="b", system_deps=[], library_pin=None,
                                              uninstall="pyyaml", deps="PyYAML==5.3.1\n")

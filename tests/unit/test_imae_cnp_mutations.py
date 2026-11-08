@@ -441,6 +441,9 @@ def test_cnp_of_a_transitive_app_guards_its_import_of_m():
     loc = _loc(**M_LOC)
     assert cnp_import_module(loc) == "config_ingest"
     assert cnp_import_module(_loc("yaml.load", "yaml")) == "yaml"        # a direct seed: L's package
+    assert cnp_import_module(_loc("yaml.load", "yaml", reach_via=["pkg.Registry.load"])) == "pkg"
+    assert cnp_import_module(_loc("yaml.load", "yaml", reach_via=[
+        "titiler.xarray.factory.TilerFactory"])) == "titiler.xarray.factory"
     src, n = _apply_uninstall_from_image(M_APP, loc)
     assert n == 1 and "except ImportError:" in src and "parse_config = None" in src
     ns: dict = {}

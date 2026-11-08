@@ -1096,8 +1096,8 @@ def _apply_uninstall_from_image(source: str, location: VulnLocation,
     package = cnp_import_module(location)
     if package is None:
         raise ValueError(
-            "component_not_present requires `location.module` in the seed YAML "
-            "(the import to guard)")
+            "component_not_present requires `location.module` (or, for a transitive "
+            "seed, `location.reach_via`) in the seed YAML: the import to guard")
     tree = cst.parse_module(source)
     guard = _GuardOptionalImport(package)
     tree = tree.visit(guard)

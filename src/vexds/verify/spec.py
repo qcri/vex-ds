@@ -576,9 +576,14 @@ def cnp_import_module(location: "VulnLocation") -> str | None:
     M, the module of the first wrapper (`config_ingest` for
     `config_ingest.parse_config`). M imports L at the top, so in an image without L
     that import fails and the app would not start. Otherwise L's own package (the
-    first part of `location.module`)."""
+    first part of `location.module`). A wrapper given as a method (`pkg.Cls.method`)
+    is imported through its module, `pkg`: a trailing class name (capitalised) is
+    dropped (#108 review)."""
     if location.reach_via:
-        return location.reach_via[0].rsplit(".", 1)[0]
+        parts = location.reach_via[0].split(".")[:-1]
+        while len(parts) > 1 and parts[-1][:1].isupper():
+            parts.pop()
+        return ".".join(parts)
     return (location.module or "").split(".")[0] or None
 
 
