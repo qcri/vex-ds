@@ -486,9 +486,20 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     and isinstance(t.comparators[0], ast.Constant)
                     and t.comparators[0].value is None)
 
-        return sorted(n.orelse[0].lineno for n in ast.walk(tree)
-                      if isinstance(n, ast.If) and guard(n.test)
-                      and len(n.orelse) == 1 and _is_off_raise(n.orelse[0]))
+        # Also the raise of an `except ImportError:` directly in a guard's body: a
+        # transitive CNP app's call to M, which may import L only when called.
+        lines = []
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.If) and guard(n.test)):
+                continue
+            if len(n.orelse) == 1 and _is_off_raise(n.orelse[0]):
+                lines.append(n.orelse[0].lineno)
+            for st in n.body:
+                if isinstance(st, ast.Try):
+                    lines += [h.body[0].lineno for h in st.handlers
+                              if isinstance(h.type, ast.Name) and h.type.id == "ImportError"
+                              and len(h.body) == 1 and _is_off_raise(h.body[0])]
+        return sorted(lines)
 
     def _is_off_raise(st):
         # Exactly `raise NotImplementedError("feature disabled")`
