@@ -574,7 +574,32 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-04] decision | poc-context: a big staged app shows only the files on the route's path; nested reach source; 60 s start wait | claude
 - decisions/2026-11-03-poc-context: new section. text-generation-webui's 867,000-character app buried the torch source; above 150,000 characters the PoC prompt shows the files on the route's call path, the rest by name. Smaller apps unchanged.
 
+## [2026-11-04] decision | V_stat runs CodeQL and Pysa (#78) | claude
+- decisions/2026-11-04-vstat-codeql-pysa (draft): Pysa is V_stat's second reachability engine, Joern is not; V_stat passes when at least one engine follows the label; "semgrep" and "codeql" seeds both run the pair.
+- Added raw/2026-11-04-vstat-pysa-joern: the 42-sample scores of 11-01, the new Pysa engine on the same samples (29/42 alone, 40/42 with CodeQL), the 8 demo apps.
+
 ## [2026-11-05] fix | source probe fallback: reach_module, hits-only limit, skips and a time limit (#100 review follow-ups) | claude
 - The probe gives `reach_module` (the module defining the function shown). For a reach found only by the fallback (`reach_lazy`), the recipe prompt names that module and the other modules that define it (`reach_also_in`); a reach found on the first pass keeps the old prompt text, so its recipe cache key is unchanged. `make_recipe` puts `reach_module` in its result and its attempts.
 - Which file wins: candidates are files that define the name at module level or as a method of a module-level class (by `ast`; a nested def or a def in a string does not count), in path order (a package's own files before its subfolders); the first where the name is found is shown.
 - The limit of 5 counts modules where the name is found, not imports. tests/, test/, testing/, examples/, example/, `__main__.py`, `conftest.py` and `test_*.py` are not imported; each fallback import has a time limit (SIGALRM, 10 s, 30 s for all), so a blocking candidate gives no reach source instead of a failed probe; package attributes a fallback import rebinds to a submodule are put back. Known misses are in the docstring.
+
+## [2026-11-05] decision | V_stat rule made asymmetric after the #103 review | claude
+- decisions/2026-11-04-vstat-codeql-pysa: either engine finds a path; for "no path" CodeQL decides when it has a verdict, Pysa only stands in when CodeQL has none. Pysa's cheap "no path" (a lost call behind a guarded import, an unmodelled FastAPI source) could pass a wrong mutant under "at least one".
+- Also from the review: a failed or unstartable pyre is no verdict; class-relative sinks (banks `Prompt.text`) resolve; the per-engine verdicts are now stored (container hop, DB evidence, witness).
+
+## [2026-11-05] decision | V_stat: direct seeds on the boundary query; Pysa sources; re-labeler guard (#103 review) | claude
+- decisions/2026-11-04-vstat-codeql-pysa: direct seeds run the c.loc-boundary query with three direct-mode steps (sink receiver, taint through the seed library's calls, temp-file path). VstatTaint.ql gave a path on 4/10 paper10-direct parents; the new query 10/10, and 0/84 of their not_affected mutants. Transitive queries unchanged.
+- Added raw/2026-11-05-vstat-direct-sink: per-parent counts for each query variant, the mutant run, the generated queries and scripts.
+- Pysa sources: http.server `path` and `headers`. Re-labeling: `run_tool` refuses Pysa/CodeQL raters on a `codeql+pysa` verdict, allows Semgrep/OpenGrep; relabel/independence.py updated.
+- Also (#103 Copilot round 2): Pysa checked under the verify container's user and flags (uid without a passwd entry, read-only root): it gives a verdict. `migrate-layout` records the engine a 0.2 dataset ran before #78 (`semgrep@1.161.0`, never `codeql+pysa`).
+
+## [2026-11-05] decision | poc-native-lib: the seed library's native loads in the PoC, with code execution required in the app | claude
+- decisions/2026-11-05-poc-native-lib (draft): unblocks file-format CVEs (pyarrow CVE-2023-47248).
+- poc-native-lib: the app's code execution must be raised from inside the seed library (`via_lib`); dtale's lscpu/fc-list met the first version.
+- poc-native-lib: on Python 3.8 the runner caches platform.uname() before its hook (uuid's import spawned `uname -p`).
+
+## [2026-11-05] decision | poc-native-lib: RECORD files, and only code-running unpickles count (#105 review) | claude
+- decisions/2026-11-05-poc-native-lib: two bullets for Copilot's points (shared namespaces; find_class is a lookup).
+
+## [2026-11-08] decision | poc-native-lib: code-running set narrowed; the frameless-thread rule recorded (#105 second review) | claude
+- decisions/2026-11-05-poc-native-lib: only exec/eval/compile/__import__/breakpoint and os exec/spawn/system count; new bullet for 5320cb9.

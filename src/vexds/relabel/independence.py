@@ -58,9 +58,11 @@ VERIFIER_STAGES = {
         "implemented": True,
     },
     "V_stat_direct": {
-        "property": "static taint / sink presence (direct 1=2 cohort)",
-        "construction_tool": "Bandit",
-        "disjoint_relabeler": "Semgrep taint mode, or OpenGrep (--tool opengrep)",
+        "property": "static taint reachability (direct 1=2 cohort)",
+        "construction_tool": "CodeQL (c.loc-boundary sink) + Pysa since #78; Bandit for the "
+                             "pyyaml CLI fixtures; Semgrep sink presence before #78",
+        "disjoint_relabeler": "Semgrep taint mode, or OpenGrep (--tool opengrep); refused on "
+                              "samples Semgrep built (before #78)",
         "stronger_option": "OpenGrep -- maintained LGPL-2.1 Semgrep fork, restored "
                            "interprocedural taint; same engine family so refused on "
                            "semgrep-constructed samples",
@@ -69,8 +71,11 @@ VERIFIER_STAGES = {
     },
     "V_stat_transitive": {
         "property": "interprocedural static taint app -> M -> L.c.loc (transitive cohort)",
-        "construction_tool": "CodeQL (c.loc-boundary query)",
-        "disjoint_relabeler": "Pysa (Pyre taint engine)",
+        "construction_tool": "CodeQL (c.loc-boundary query); + Pysa since #78",
+        "disjoint_relabeler": "Pysa (Pyre taint engine), for samples built before #78 only: "
+                              "run_tool refuses it on a codeql+pysa verdict, and Semgrep CE "
+                              "cannot trace cross-file taint, so later samples have no "
+                              "disjoint static re-labeler yet",
         "stronger_option": "OpenTaint (Apache-2.0 cross-file dataflow) as a second observer",
         "independence": ENGINE_DISJOINT,
         "implemented": True,

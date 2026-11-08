@@ -608,6 +608,52 @@ _COVERAGE_RUNNER = textwrap.dedent(
             "os.fork", "os.forkpty", "pickle.find_class", "socket.connect",
         ])
         _audit_busy = [False]
+        # The seed library's own package dirs. An event raised while one of its
+        # frames is on the stack is marked `via_lib`: code run from INSIDE the
+        # vulnerable library (pyarrow unpickling a schema), not a helper process the
+        # app starts on its own (dtale's lscpu). The PoC's allowed native loads need
+        # such an event (decision 2026-11-05-poc-native-lib).
+        # The distribution's own files, from its RECORD, not its top-level folders: a
+        # namespace folder (google/, azure/) is shared with other distributions, whose
+        # frames must not count as the seed library's (#105 review).
+        _seed_files = set()
+        _seed_dist = os.environ.get("VEXDS_APP_SEED_DIST", "")
+        if _seed_dist:
+            try:
+                from importlib import metadata as _md
+                _d = _md.distribution(_seed_dist)
+                for _f in (_d.files or ()):
+                    _s = str(_f)
+                    if _s.startswith("..") or _s.split("/")[0].endswith((".dist-info", ".data")):
+                        continue
+                    _seed_files.add(os.path.realpath(str(_d.locate_file(_f))))
+            except Exception:
+                _seed_files = set()
+        _via_n = [0]
+
+        def _in_seed_lib(f):
+            while f is not None:
+                fn = f.f_code.co_filename
+                if fn and os.path.realpath(fn) in _seed_files:
+                    return True
+                f = f.f_back
+            return False
+
+        def _via_lib():
+            try:
+                f = sys._getframe(2)
+            except ValueError:
+                f = None
+            if f is not None:
+                return _in_seed_lib(f)
+            # No Python frame at all: a native thread calling back into Python. pyarrow
+            # unpickles an extension type in one of Arrow's C++ pool threads (openml.org,
+            # evidently, 2026-11-05: the exploit's events were counted but never written).
+            # It is the library's doing when another thread is inside the library's
+            # Python code right now (the request thread, in read_table).
+            import threading as _th
+            me = _th.get_ident()
+            return any(_in_seed_lib(fr) for tid, fr in sys._current_frames().items() if tid != me)
 
         def _audit_hook(event, args):
             if event not in _AUDITED or _audit_busy[0]:
@@ -615,7 +661,17 @@ _COVERAGE_RUNNER = textwrap.dedent(
             _audit_busy[0] = True
             try:
                 _audit_n[0] += 1
-                if _audit_n[0] <= 50:
+                try:
+                    via = bool(_seed_files) and event != "socket.connect" and _via_lib()
+                except Exception:
+                    # An attribution failure must not drop the event: it is written, not
+                    # marked (a dropped event once hid an exploit's unpickle).
+                    via = False
+                if via:
+                    _via_n[0] += 1
+                # Events from inside the library get their own cap, so a chatty app
+                # cannot push the exploit's own event out of the record.
+                if _audit_n[0] <= 50 or (via and _via_n[0] <= 20):
                     if event == "pickle.find_class":
                         target = "%s.%s" % (args[0], args[1])
                     elif event == "socket.connect":
@@ -624,8 +680,10 @@ _COVERAGE_RUNNER = textwrap.dedent(
                         target = repr(args[1])
                     else:
                         target = str(args[0]) if args else ""
-                    line = json.dumps({"event": event, "target": target[:200]})
-                    os.write(_audit_fd, (line + chr(10)).encode("utf-8", "replace"))
+                    rec = {"event": event, "target": target[:200]}
+                    if via:
+                        rec["via_lib"] = True
+                    os.write(_audit_fd, (json.dumps(rec) + chr(10)).encode("utf-8", "replace"))
             except Exception:
                 pass
             finally:
@@ -933,6 +991,52 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
     EXEMPT = {os.path.realpath(SCRIPT), os.path.realpath(__file__)}
     DENY_PORTS = {int(p) for p in os.environ.get("VEXDS_POC_DENY_PORTS", "").split(",") if p.strip()}
 
+    # The seed's own library may load native code while the PoC BUILDS its payload
+    # (a Parquet/Arrow file needs pyarrow, which dlopens on import; Cathrine,
+    # 2026-11-05). Such a load is recorded as allowed, not as a violation, only when
+    # a frame of that library's own package files is on the stack; the probe then
+    # requires the APP to show code execution (wiki/decisions/2026-11-05-poc-native-lib).
+    # The distribution's own files from its RECORD, not its top-level folders, which a
+    # namespace package shares with other distributions (#105 review).
+    NATIVE_FILES = set()
+    _dist = os.environ.get("VEXDS_POC_NATIVE_DIST", "")
+    if _dist:
+        try:
+            from importlib import metadata as _md
+            _d = _md.distribution(_dist)
+            for _f in (_d.files or ()):
+                _s = str(_f)
+                if _s.startswith("..") or _s.split("/")[0].endswith((".dist-info", ".data")):
+                    continue
+                NATIVE_FILES.add(os.path.realpath(str(_d.locate_file(_f))))
+        except Exception:
+            NATIVE_FILES = set()
+
+    def _from_native_lib():
+        # A load from a native thread has no Python frame: it is not the library's own
+        # Python code, so it stays a violation (and the hook must not raise).
+        try:
+            f = sys._getframe(2)
+        except ValueError:
+            return False
+        while f is not None:
+            fn = f.f_code.co_filename
+            if fn and os.path.realpath(fn) in NATIVE_FILES:
+                return True
+            f = f.f_back
+        return False
+
+    # Python 3.8's platform.uname() runs `uname -p` in a subprocess, and the stdlib
+    # `uuid` module calls it on import (pandas imports uuid), so every PoC on a 3.8
+    # app's interpreter was flagged for a spawn it never made (featurebyte, openml.org,
+    # 2026-11-05). Asked once here, before the hook, its answer is cached and no
+    # later call spawns (3.9+ reads os.uname() and never spawns).
+    try:
+        import platform as _platform
+        _platform.uname()
+    except Exception:
+        pass
+
     # Opened BEFORE the hook is installed and written with os.write, which raises
     # no audit event, so the runner's own bookkeeping is never flagged.
     _fd = os.open(TRACE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
@@ -983,6 +1087,11 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
                     event, target = "read_app_source", path
                 else:
                     return
+            elif event == "ctypes.dlopen" and NATIVE_FILES and _from_native_lib():
+                line = json.dumps({"allowed_native": str(args[0] if args else "")[:200],
+                                   "library": _dist})
+                os.write(_fd, (line + "\\n").encode("utf-8", "replace"))
+                return
             elif event in _FLAGGED:
                 target = args[0] if args else ""
             elif event == "socket.connect" and DENY_PORTS:
@@ -1051,7 +1160,7 @@ def _stage_audit_runner(sandbox: Sandbox) -> Path:
 
 
 def _audit_env(
-    sandbox: Sandbox, script: Path, *, deny_ports: Iterable[int] = ()
+    sandbox: Sandbox, script: Path, *, deny_ports: Iterable[int] = (), native_dist: str = ""
 ) -> dict[str, str]:
     """Which script the audit runner runs, where it records, and which ports the
     script must not connect to (`registry.poc_forbidden_ports`). The previous
@@ -1067,7 +1176,15 @@ def _audit_env(
         "VEXDS_POC_TRACE": str(trace),
         "VEXDS_POC_WORKDIR": str(sandbox.workdir),
         "VEXDS_POC_DENY_PORTS": ",".join(str(p) for p in deny_ports),
+        # The seed's own library, whose native loads the runner records as allowed.
+        "VEXDS_POC_NATIVE_DIST": native_dist,
     }
+
+
+def _native_dist(seed: Seed) -> str:
+    """The distribution whose native loads the PoC may make (the seed's library)."""
+    purl = getattr(getattr(seed, "library", None), "purl", "") or ""
+    return purl[len("pkg:pypi/"):] if purl.startswith("pkg:pypi/") else ""
 
 
 def has_poc_script(sandbox: Sandbox) -> bool:
@@ -1108,7 +1225,8 @@ def _run_poc_payload(
                 _stage_audit_runner(sandbox),
                 args=["--benign"] if benign else None,
                 env={
-                    **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed)),
+                    **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed),
+                                 native_dist=_native_dist(seed)),
                     "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
                     "VEXDS_POC_PORT_UP": "0",
                     "VEXDS_NONCE": nonce,
@@ -1215,7 +1333,8 @@ def _run_poc_client(
         if script is None:
             return          # no PoC: nothing runs, no trace, nothing is vouched for
         env = {
-            **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed)),
+            **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed),
+                                 native_dist=_native_dist(seed)),
             "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
             "VEXDS_POC_PORT_UP": "1" if port_up else "0",
             # (C) Run-time nonce. A script can embed it in the payload it builds,
@@ -1357,6 +1476,8 @@ def v_dyn(
         # previous program's file is removed first: a run whose runner never got
         # that far must read as UNMEASURED, not inherit the last program's record.
         "VEXDS_APP_AUDIT_PATH": str(sandbox.workdir / APP_AUDIT_FILE),
+        # The seed's library, whose frames mark an app event `via_lib`.
+        "VEXDS_APP_SEED_DIST": _native_dist(seed),
     }
     if feature_off_defs:
         # Where a VCNP mutant's feature-off raise is in the library (file inside

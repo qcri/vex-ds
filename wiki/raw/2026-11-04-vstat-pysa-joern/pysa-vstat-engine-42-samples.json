@@ -1,0 +1,422 @@
+[
+ {
+  "seed": "pyyaml-direct",
+  "sample": "mut-cnp_uninstall_from_image",
+  "kind": "CNP (change in image)",
+  "expect": true,
+  "pysa": 0,
+  "ok": false,
+  "s": 3.7,
+  "detail": "pysa: 0 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "mut-cnp_uninstall_from_image.obf-rename_locals",
+  "kind": "CNP (change in image)",
+  "expect": true,
+  "pysa": 0,
+  "ok": false,
+  "s": 3.5,
+  "detail": "pysa: 0 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "mut-vccnbca_constant_arg",
+  "kind": "constant arg",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 3.5,
+  "detail": "pysa: 0 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "mut-vccnbca_constant_arg.obf-alias_imports",
+  "kind": "constant arg",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 3.6,
+  "detail": "pysa: 0 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "mut-vccnbca_constant_arg.obf-rename_locals",
+  "kind": "constant arg",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 3.6,
+  "detail": "pysa: 0 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "mut-vcniep_dead_guard",
+  "kind": "dead guard",
+  "expect": false,
+  "pysa": 1,
+  "ok": false,
+  "s": 3.7,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "mut-vcniep_dead_guard.obf-alias_imports",
+  "kind": "dead guard",
+  "expect": false,
+  "pysa": 1,
+  "ok": false,
+  "s": 3.6,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "mut-vcniep_dead_guard.obf-rename_locals",
+  "kind": "dead guard",
+  "expect": false,
+  "pysa": 1,
+  "ok": false,
+  "s": 3.6,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "mut-vcnp_remove_yaml_load",
+  "kind": "VCNP, call kept (dummy in library)",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 3.6,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "mut-vcnp_remove_yaml_load.obf-alias_imports",
+  "kind": "VCNP, call kept (dummy in library)",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 3.6,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "mut-vcnp_remove_yaml_load.obf-rename_locals",
+  "kind": "VCNP, call kept (dummy in library)",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 3.7,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "synth",
+  "kind": "affected",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 3.6,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "synth.obf-alias_imports",
+  "kind": "affected",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 3.6,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-direct",
+  "sample": "synth.obf-rename_locals",
+  "kind": "affected",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 3.7,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-transitive",
+  "sample": "mut-vccnbca_constant_arg",
+  "kind": "constant arg",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 5.6,
+  "detail": "pysa: 0 path(s) to `yaml.load`"
+ },
+ {
+  "seed": "pyyaml-transitive",
+  "sample": "mut-vccnbca_constant_arg.obf-rename_locals",
+  "kind": "constant arg",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 5.5,
+  "detail": "pysa: 0 path(s) to `yaml.load`"
+ },
+ {
+  "seed": "pyyaml-transitive",
+  "sample": "mut-vcniep_dead_guard",
+  "kind": "dead guard",
+  "expect": false,
+  "pysa": 1,
+  "ok": false,
+  "s": 5.5,
+  "detail": "pysa: 1 path(s) to `yaml.load`"
+ },
+ {
+  "seed": "pyyaml-transitive",
+  "sample": "mut-vcniep_dead_guard.obf-rename_locals",
+  "kind": "dead guard",
+  "expect": false,
+  "pysa": 1,
+  "ok": false,
+  "s": 5.5,
+  "detail": "pysa: 1 path(s) to `yaml.load`"
+ },
+ {
+  "seed": "pyyaml-transitive",
+  "sample": "mut-vcnp_remove_yaml_load",
+  "kind": "VCNP, call kept (dummy in library)",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 5.5,
+  "detail": "pysa: 1 path(s) to `yaml.load`"
+ },
+ {
+  "seed": "pyyaml-transitive",
+  "sample": "mut-vcnp_remove_yaml_load.obf-rename_locals",
+  "kind": "VCNP, call kept (dummy in library)",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 5.5,
+  "detail": "pysa: 1 path(s) to `yaml.load`"
+ },
+ {
+  "seed": "pyyaml-transitive",
+  "sample": "synth",
+  "kind": "affected",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 5.6,
+  "detail": "pysa: 1 path(s) to `yaml.load`"
+ },
+ {
+  "seed": "pyyaml-transitive",
+  "sample": "synth.obf-rename_locals",
+  "kind": "affected",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 5.6,
+  "detail": "pysa: 1 path(s) to `yaml.load`"
+ },
+ {
+  "seed": "pyyaml-variants",
+  "sample": "broken-guard-call-live",
+  "kind": "broken-guard-call-live",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 3.6,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-variants",
+  "sample": "constant-via-variable",
+  "kind": "constant-via-variable",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 3.5,
+  "detail": "pysa: 0 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-variants",
+  "sample": "dead-guard-1-eq-2",
+  "kind": "dead-guard-1-eq-2",
+  "expect": false,
+  "pysa": 1,
+  "ok": false,
+  "s": 3.6,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-variants",
+  "sample": "dead-guard-module-constant",
+  "kind": "dead-guard-module-constant",
+  "expect": false,
+  "pysa": 1,
+  "ok": false,
+  "s": 3.6,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-variants",
+  "sample": "helper-other-file",
+  "kind": "helper-other-file",
+  "expect": true,
+  "pysa": 0,
+  "ok": false,
+  "s": 3.6,
+  "detail": "pysa: 0 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-variants",
+  "sample": "helper-same-file",
+  "kind": "helper-same-file",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 3.6,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "pyyaml-variants",
+  "sample": "through-self-field",
+  "kind": "through-self-field",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 3.6,
+  "detail": "pysa: 1 path(s) to `yaml.full_load`"
+ },
+ {
+  "seed": "terminal-direct",
+  "sample": "mut-vccnbca_constant_arg",
+  "kind": "constant arg",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 4.1,
+  "detail": "pysa: 0 path(s) to `terminal_controller.execute_command`"
+ },
+ {
+  "seed": "terminal-direct",
+  "sample": "mut-vccnbca_constant_arg.obf-alias_imports",
+  "kind": "constant arg",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 4.1,
+  "detail": "pysa: 0 path(s) to `terminal_controller.execute_command`"
+ },
+ {
+  "seed": "terminal-direct",
+  "sample": "mut-vccnbca_constant_arg.obf-rename_locals",
+  "kind": "constant arg",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 4.1,
+  "detail": "pysa: 0 path(s) to `terminal_controller.execute_command`"
+ },
+ {
+  "seed": "terminal-direct",
+  "sample": "mut-vcniep_dead_guard",
+  "kind": "dead guard",
+  "expect": false,
+  "pysa": 1,
+  "ok": false,
+  "s": 4.0,
+  "detail": "pysa: 1 path(s) to `terminal_controller.execute_command`"
+ },
+ {
+  "seed": "terminal-direct",
+  "sample": "mut-vcniep_dead_guard.obf-alias_imports",
+  "kind": "dead guard",
+  "expect": false,
+  "pysa": 1,
+  "ok": false,
+  "s": 4.0,
+  "detail": "pysa: 1 path(s) to `terminal_controller.execute_command`"
+ },
+ {
+  "seed": "terminal-direct",
+  "sample": "mut-vcniep_dead_guard.obf-rename_locals",
+  "kind": "dead guard",
+  "expect": false,
+  "pysa": 1,
+  "ok": false,
+  "s": 4.0,
+  "detail": "pysa: 1 path(s) to `terminal_controller.execute_command`"
+ },
+ {
+  "seed": "terminal-direct",
+  "sample": "mut-vcnp_remove_execute_command",
+  "kind": "VCNP, old swap (call removed)",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 3.9,
+  "detail": "pysa: 0 path(s) to `terminal_controller.execute_command`"
+ },
+ {
+  "seed": "terminal-direct",
+  "sample": "mut-vcnp_remove_execute_command.obf-alias_imports",
+  "kind": "VCNP, old swap (call removed)",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 4.0,
+  "detail": "pysa: 0 path(s) to `terminal_controller.execute_command`"
+ },
+ {
+  "seed": "terminal-direct",
+  "sample": "mut-vcnp_remove_execute_command.obf-rename_locals",
+  "kind": "VCNP, old swap (call removed)",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 4.0,
+  "detail": "pysa: 0 path(s) to `terminal_controller.execute_command`"
+ },
+ {
+  "seed": "terminal-direct",
+  "sample": "synth",
+  "kind": "affected",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 4.1,
+  "detail": "pysa: 1 path(s) to `terminal_controller.execute_command`"
+ },
+ {
+  "seed": "terminal-direct",
+  "sample": "synth.obf-alias_imports",
+  "kind": "affected",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 4.0,
+  "detail": "pysa: 1 path(s) to `terminal_controller.execute_command`"
+ },
+ {
+  "seed": "terminal-direct",
+  "sample": "synth.obf-rename_locals",
+  "kind": "affected",
+  "expect": true,
+  "pysa": 1,
+  "ok": true,
+  "s": 4.1,
+  "detail": "pysa: 1 path(s) to `terminal_controller.execute_command`"
+ },
+ {
+  "seed": "terminal-variants",
+  "sample": "sanitized-shlex-quote",
+  "kind": "sanitized",
+  "expect": false,
+  "pysa": 0,
+  "ok": true,
+  "s": 4.1,
+  "detail": "pysa: 0 path(s) to `terminal_controller.execute_command`"
+ }
+]
