@@ -313,7 +313,7 @@ Caveats:
 **Merged today:** #103 (Jawed), #105 (1743378), #101 (884cd26). Jawed answered the merge gate on #104: the slow
 suite is enough, so #100 -> #102 -> #104 can go in.
 
-**The stack, mid-flight (local worktrees, NOT pushed):**
+**The stack, mid-flight (pushed at day end; #100's slow suite passed, 1761; #102's and #104's were still running):**
 - After #101 landed, `wiki/log.md` clashed on #100 again. Fixed locally: `~/VEXDS-reachlazy` 62bb426 (main merged),
   `~/VEXDS-pocctx` 1a6a9bb (#100 merged in), `~/VEXDS-heavy` e1ff2e8 (#102 merged in). Unit suites pass on all three.
 - Slow suites were running in sequence at the end of the day (`~/vexds-work/tools/slow5.sh <out-dir>`; today's results in
