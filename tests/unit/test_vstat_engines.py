@@ -1,5 +1,6 @@
 """The rule a V_stat result is recorded under, for every engine (#58 follow-up): the
-Docker path used to record `bandit_rule`, None for semgrep and codeql seeds."""
+Docker path used to record `bandit_rule`, None for semgrep and codeql seeds. A semgrep
+or codeql seed runs CodeQL and Pysa (#78)."""
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,9 +15,9 @@ REPO = Path(__file__).resolve().parents[2]
 
 @pytest.mark.parametrize("engine, bandit_rule, fq_call, label", [
     ("bandit", "B506", "yaml.load", "B506"),
-    ("semgrep", None, "yaml.full_load", "semgrep:yaml.full_load(...)"),
-    ("codeql", "B506", "yaml.full_load", "codeql:VstatTaint(yaml.full_load)"),
-    ("semgrep", None, None, "semgrep:?"),
+    ("semgrep", None, "yaml.full_load", "codeql+pysa:yaml.full_load"),
+    ("codeql", "B506", "yaml.full_load", "codeql+pysa:yaml.full_load"),
+    ("semgrep", None, None, "codeql+pysa:?"),
 ])
 def test_each_engine_records_its_own_rule(engine, bandit_rule, fq_call, label):
     assert rule_label(engine, bandit_rule, fq_call) == label
@@ -31,4 +32,4 @@ def test_the_docker_path_records_the_engines_rule(monkeypatch, tmp_path):
                         lambda image, wd, **k: {"docker_error": "run timed out"})
     v = gate.verify(SimpleNamespace(workdir=tmp_path, backend="docker", docker_image="img"),
                     seed, "x = 1\n", expect_affected=True)
-    assert v.v_stat.rule == "semgrep:yaml.full_load(...)"
+    assert v.v_stat.rule == "codeql+pysa:yaml.full_load"

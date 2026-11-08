@@ -315,17 +315,13 @@ class VStatSpec(BaseModel):
     # semgrep has none (#46, step 4).
     bandit_rule: str | None = None
     # V_stat engine (paper §2.4: V_stat is swappable). "bandit" (default) keeps
-    # the presence-based Bandit check. "semgrep" runs the same seed-parameterized
-    # sink-presence pattern the re-labeler uses (sink_pattern_block over
-    # cve.location.fq_call) -- needed for sinks Bandit has NO rule for
-    # (asyncio.create_subprocess_exec, httpx client.get), where a Bandit V_stat
-    # can never alert and the affected sample is therefore inadmissible.
-    # "codeql" runs the construction-owned VstatTaint.ql (RemoteFlowSource ->
-    # cve.location.fq_call sink) over app.py -- a genuine call-graph/taint
-    # REACHABILITY analysis (paper §2.4: V_stat is reachability, Table 2 ζ is in
-    # tdg/cg terms), not the presence proxy bandit/semgrep give. Used for seeds
-    # whose c.loc is re-anchored to a library API and whose reachability is the
-    # point (e.g. docling). Requires the `codeql` CLI on PATH; if absent, v_stat
+    # the presence-based Bandit check (the pyyaml CLI fixtures). "semgrep" and
+    # "codeql" both run the reachability pair since #78 (verify/stat.py): CodeQL's
+    # c.loc-boundary query (RemoteFlowSource -> cve.location.fq_call) and Pysa,
+    # a genuine call-graph/taint REACHABILITY analysis (paper §2.4: V_stat is
+    # reachability, Table 2 ζ is in tdg/cg terms). The two names are kept so
+    # stored seeds still load; before #78 "semgrep" was a sink-presence pattern.
+    # Requires the `codeql` CLI (and pyre for Pysa) on PATH; if absent, v_stat
     # returns ok=False with a clear detail rather than crashing.
     engine: Literal["bandit", "semgrep", "codeql"] = "bandit"
     # Admission role of V_stat for THIS seed.

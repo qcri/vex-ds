@@ -15,7 +15,7 @@
 # per-program image may install or UNINSTALL a library (a component_not_present
 # mutant's image runs `pip uninstall`) without touching the oracle, even when the
 # library is one the oracle itself needs (PyYAML). The venv's bin goes LAST on
-# PATH: `python` and `pip` stay the system ones, `semgrep` is still found.
+# PATH: `python` and `pip` stay the system ones, `pyre` and `codeql` are still found.
 #
 # The framework builds and tags it itself as vexds-harness:base-py<ver>-v<version>
 # (sandbox/docker.py harness_base_tag); the construction sandbox and
@@ -58,11 +58,11 @@ ENV PATH="/opt/codeql:${PATH}"
 
 # Install the pipeline + its analyzer deps (libcst, bandit, coverage are
 # declared in pyproject). Copy only what the editable install needs for good
-# layer caching. Semgrep is added explicitly (not a pyproject dep): it backs the
-# V_stat "semgrep" engine for sinks Bandit has no rule for (utcp
-# asyncio.create_subprocess_exec, bentoml httpx client.get). Pinned to match the
-# re-labeler image so in-container V_stat and the re-labeler agree.
-ARG SEMGREP_VERSION=1.161.0
+# layer caching. pyre-check is added explicitly (not a pyproject dep): Pysa is
+# V_stat's second reachability engine beside CodeQL (#78, verify/stat_pysa.py).
+# Pinned to the version of the 2026-11-01 engine comparison. Semgrep no longer
+# backs V_stat; the re-labeler image keeps it.
+ARG PYRE_VERSION=0.9.25
 COPY pyproject.toml ./
 COPY src ./src
 # The pip downloads stay in a BuildKit cache outside the image, our tooling's own: no seed
@@ -70,9 +70,9 @@ COPY src ./src
 RUN --mount=type=cache,id=vexds-pip-tooling,target=/root/.cache/pip \
     python -m venv /opt/vexds-venv \
     && /opt/vexds-venv/bin/pip install --upgrade pip \
-    && /opt/vexds-venv/bin/pip install -e . "semgrep==${SEMGREP_VERSION}" \
+    && /opt/vexds-venv/bin/pip install -e . "pyre-check==${PYRE_VERSION}" \
     && pip install --upgrade pip
 ENV PATH="${PATH}:/opt/vexds-venv/bin"
 
-# The CodeQL and Semgrep rule files ship inside the package
+# The CodeQL and Pysa rule files ship inside the package
 # (src/vexds/resources/rules/), so the COPY src above already includes them.
