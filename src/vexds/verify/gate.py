@@ -12,7 +12,7 @@ from vexds.sandbox import Sandbox
 
 from vexds.verify.dyn import VDynResult, v_dyn_baselined
 from vexds.verify.probes import ProbeResult
-from vexds.verify.spec import (VSpecResult, _purl_project, resolve_wrapper_file, staged_app_files,
+from vexds.verify.spec import (VSpecResult, _purl_project, cnp_import_module, resolve_wrapper_file, staged_app_files,
                                 v_spec, v_spec_files)
 from vexds.verify.stat import VStatResult, _sandbox_site_packages, rule_label, v_stat
 
@@ -290,7 +290,10 @@ def verify(
         cwes=tuple(seed.cve.cwe),
         manifest=build_manifest(seed, sandbox.workdir),
         library=_purl_project(seed.library.purl),
-        location_module=location.module,
+        # The import a CNP mutant guards: L's, or a transitive app's import of M
+        # when M is a dependency outside the workdir (no wrapper file found above).
+        location_module=(cnp_import_module(location) if spec_reach_via and is_transitive(seed)
+                         else location.module),
     )
     # A staged real app that calls the library itself (an `app:` seed, not
     # transitive) may make the call in any of its files, not only app.py

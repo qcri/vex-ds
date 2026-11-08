@@ -16,7 +16,7 @@ from vexds.spec.models import VSpecSpec, VexJustification, is_transitive
 
 
 if TYPE_CHECKING:
-    from vexds.spec.models import Seed
+    from vexds.spec.models import Seed, VulnLocation
 
 
 # --------------------------------------------------------------------------
@@ -565,6 +565,21 @@ def _all_taint_positions_sanitized(call: cst.Call, tree: cst.Module,
 # --------------------------------------------------------------------------
 # component_not_present -- structural helpers
 # --------------------------------------------------------------------------
+
+
+def cnp_import_module(location: "VulnLocation") -> str | None:
+    """The import a component_not_present mutant guards in the file it rewrites.
+    Shared by the mutator and V_spec so the two guard and check the same import.
+
+    With `reach_via` set, the file is a transitive seed's app and M is a dependency
+    outside it (handoff/2026-11-05-transitive-m-as-dependency): the app's import of
+    M, the module of the first wrapper (`config_ingest` for
+    `config_ingest.parse_config`). M imports L at the top, so in an image without L
+    that import fails and the app would not start. Otherwise L's own package (the
+    first part of `location.module`)."""
+    if location.reach_via:
+        return location.reach_via[0].rsplit(".", 1)[0]
+    return (location.module or "").split(".")[0] or None
 
 
 def _guarded_import_names(tree: cst.Module, module: str) -> set[str]:

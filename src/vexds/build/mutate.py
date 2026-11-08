@@ -52,6 +52,7 @@ from vexds.verify.spec import (
     _names_in,
     _tainted_names,
     _purl_project,
+    cnp_import_module,
 )
 from vexds.verify import dotted_expr, manifest_mentions, sanitizers_for
 from vexds.verify.feature_off import RAISE_SOURCE as FEATURE_OFF_RAISE
@@ -1077,12 +1078,16 @@ def _apply_uninstall_from_image(source: str, location: VulnLocation,
     the dead guard does (wiki/decisions/2026-10-21-feature-off-expected-error.md).
     A guarded line at module level (it runs at startup) is refused: the raise
     would stop the app.
+
+    The import guarded is `verify.cnp_import_module`'s: L's package, or for a
+    transitive seed's app (`reach_via` set, M a dependency) its import of M, which
+    fails with L gone. `_image_change` uninstalls L either way.
     """
-    if not location.module:
+    package = cnp_import_module(location)
+    if package is None:
         raise ValueError(
             "component_not_present requires `location.module` in the seed YAML "
             "(the import to guard)")
-    package = location.module.split(".")[0]        # what `_image_change` uninstalls
     tree = cst.parse_module(source)
     guard = _GuardOptionalImport(package)
     tree = tree.visit(guard)
