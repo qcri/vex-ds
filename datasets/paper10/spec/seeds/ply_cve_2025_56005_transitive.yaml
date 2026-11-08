@@ -59,19 +59,27 @@ verification:
   v_spec:
     affected_must_contain_call_to: yacc.yacc
 mutations:
+- id: cnp_uninstall_ply
+  target_justification: component_not_present
+  description: 'ply is declared (grammar-service requires it) but not installed in the image;
+    app.py guards its import of `grammar_service` and every line using it, and the absent path
+    raises the feature-off error. Postcondition: the manifest still declares ply; the import of
+    `grammar_service` is in try/except ImportError; every call to `grammar_service.load_grammar`
+    / `grammar_service.healthcheck` is under an `is not None` guard.'
 - id: vcnp_drop_picklefile
   target_justification: vulnerable_code_not_present
-  description: 'Rewrite every yacc.yacc(picklefile=...) call to yacc.yacc() WITHOUT
-    the picklefile keyword (build the parser from the grammar, no unpickling). Postcondition:
-    no yacc.yacc call carries picklefile=.'
+  description: '`yacc.yacc` in the installed ply only raises; app.py and grammar-service are unchanged.
+    Postcondition: the installed definition of the vulnerable function only raises.'
 - id: vcniep_dead_guard
   target_justification: vulnerable_code_not_in_execute_path
-  description: Wrap every statement containing yacc.yacc in `if False:`.
+  description: 'Wrap every statement in app.py that calls `grammar_service.load_grammar` / `grammar_service.healthcheck`
+    in `if False:`. Postcondition: the call stays in the AST, dominated by a statically-false
+    predicate.'
 - id: vccnbca_constant_arg
   target_justification: vulnerable_code_cannot_be_controlled_by_adversary
-  description: 'Replace every positional/keyword picklefile argument of every yacc.yacc
-    call with the string literal ''const.tab''. Postcondition: every location call
-    takes only constant arguments.'
+  description: 'Replace the attacker-controlled arguments of app.py''s call to `grammar_service.load_grammar`
+    / `grammar_service.healthcheck` with constants. Postcondition: every such call takes only
+    constant arguments.'
 app:
   source: datasets/paper10/spec/locks/ply-cve-2025-56005/
   lockfile: datasets/paper10/spec/locks/ply-cve-2025-56005/requirements.lock
