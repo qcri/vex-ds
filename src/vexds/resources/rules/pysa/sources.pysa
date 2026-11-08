@@ -1,0 +1,31 @@
+# V_stat's Pysa sources, the same for every seed (#78): the request input CodeQL's
+# RemoteFlowSource gives VstatTaint.ql for the apps we build.
+#
+# A ModelQuery that matches nothing is not an error, so the Flask entries are safe
+# for an app that does not use Flask. A plain model naming a module that is not on
+# the search path would stop the run (Pysa verifies every model).
+
+# http.server: the request body read from the handler's rfile, and the request line's
+# path and the headers, which CodeQL's RemoteFlowSource also covers.
+socketserver.StreamRequestHandler.rfile: TaintSource[UserControlled] = ...
+http.server.BaseHTTPRequestHandler.path: TaintSource[UserControlled] = ...
+http.server.BaseHTTPRequestHandler.headers: TaintSource[UserControlled] = ...
+
+# Flask: the request proxy itself (request.get_data(), .form[...], .args, .json ...).
+ModelQuery(
+  name = "vexds_flask_request",
+  find = "globals",
+  where = [fully_qualified_name.equals("flask.globals.request")],
+  model = [GlobalModel(TaintSource[UserControlled])]
+)
+
+# A werkzeug Request handed around explicitly (not through flask.request).
+ModelQuery(
+  name = "vexds_werkzeug_request",
+  find = "methods",
+  where = [
+    cls.extends("werkzeug.sansio.request.Request", is_transitive=True),
+    name.matches("^(get_data|get_json)$")
+  ],
+  model = [Returns(TaintSource[UserControlled])]
+)

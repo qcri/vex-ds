@@ -7,7 +7,7 @@ run under the default `make test`. They cover:
   * B1: the boundary V_stat sink predicate is RECEIVER-ANCHORED (not bare method
         name).           (vstat_boundary.translate_sink / boundary_query)
   * B2: a V_stat subprocess timeout is fail-CLOSED, not fail-crash.
-        (verify._v_stat_semgrep / _v_stat_codeql)
+        (verify.stat_pysa.run_pysa / _v_stat_codeql)
   * B3: library-reach file matching is anchored to a package boundary, so a
         local look-alike module is not credited as the CVE'd library.
         (the _is_library_file helper inside verify._COVERAGE_RUNNER)
@@ -117,13 +117,14 @@ def _raise_timeout(*a, **k):
     raise subprocess.TimeoutExpired(cmd="analyzer", timeout=1)
 
 
-def test_semgrep_vstat_timeout_fails_closed(monkeypatch, tmp_path):
+def test_pysa_vstat_timeout_gives_no_verdict(monkeypatch, tmp_path):
+    from vexds.verify import stat_pysa
     src = tmp_path / "app.py"
     src.write_text("import yaml\nyaml.load('x')\n")
-    monkeypatch.setattr(verify_stat, "_semgrep_bin", lambda: "/usr/bin/semgrep")
-    monkeypatch.setattr(verify_stat.subprocess, "run", _raise_timeout)
-    res = verify_stat._v_stat_semgrep(src, "yaml.load", expect_alert=True)
-    assert res.ok is False
+    monkeypatch.setattr(stat_pysa, "pyre_bin", lambda: "/usr/bin/pyre")
+    monkeypatch.setattr(stat_pysa.subprocess, "run", _raise_timeout)
+    res = stat_pysa.run_pysa(src, "yaml.load")
+    assert res.issues is None
     assert "timed out" in res.detail
 
 
