@@ -1,9 +1,9 @@
 ---
 topic: make the wrapper M a real dependency in transitive samples (findings + plan)
-status: open
-owner:
+status: in-progress
+owner: Jawed (claude session 0404f9a7)
 created: 2026-11-05
-branch: none yet
+branch: claude/transitive-m-dependency
 ---
 
 For Cathrine and Mohannad: what we found about our transitive samples on 11-05, and what we plan.

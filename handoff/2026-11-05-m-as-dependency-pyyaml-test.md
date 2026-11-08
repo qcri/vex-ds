@@ -1,9 +1,9 @@
 ---
 topic: one-seed test, pyyaml with the wrapper M as an installed dependency
-status: open
-owner:
+status: in-progress
+owner: Jawed (claude session 0404f9a7)
 created: 2026-11-05
-branch: use your own, e.g. `<agent>/m-as-dependency-test` in a worktree
+branch: claude/transitive-m-dependency
 ---
 
 ## Goal
