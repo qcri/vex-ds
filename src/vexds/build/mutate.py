@@ -1033,8 +1033,19 @@ class _GuardCallsOnAbsence(_EnclosingStatementGuard):
             self._contains_location(node) or bool(_reads_names(node, set(self.names))))
 
     def _wrap(self, stmt: cst.BaseStatement) -> cst.BaseStatement:
-        return cst.If(test=self._guard_test(), body=cst.IndentedBlock(body=[stmt]),
+        return cst.If(test=self._guard_test(), body=cst.IndentedBlock(body=[self._call_guard(stmt)]),
                       orelse=_feature_off_else())
+
+    def _call_guard(self, stmt: cst.BaseStatement) -> cst.BaseStatement:
+        """For a transitive app (M a dependency, `reach_via` set), a statement that
+        calls the wrapper also turns an ImportError into the feature-off raise: M may
+        import L only inside the wrapper (snorkel's `load_model`), so the app's import
+        of M succeeds without L and the call fails instead (Jawed, 2026-11-08)."""
+        if not self.location.reach_via or not self._contains_location(stmt):
+            return stmt
+        return cst.Try(body=cst.IndentedBlock(body=[stmt]), handlers=[cst.ExceptHandler(
+            type=cst.Name("ImportError"),
+            body=cst.IndentedBlock(body=[cst.parse_statement(FEATURE_OFF_RAISE)]))])
 
     def _contains_location(self, node: cst.CSTNode) -> bool:
         found = [False]
@@ -1074,8 +1085,7 @@ class _GuardCallsOnAbsence(_EnclosingStatementGuard):
         self.guards += 1
         if self._depth == 0:
             self.module_level += 1
-        return cst.If(test=self._guard_test(), body=cst.IndentedBlock(body=[updated_node]),
-                      orelse=_feature_off_else())
+        return self._wrap(updated_node)
 
 
 def _apply_uninstall_from_image(source: str, location: VulnLocation,

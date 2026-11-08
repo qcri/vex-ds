@@ -453,6 +453,23 @@ def test_cnp_of_a_transitive_app_guards_its_import_of_m():
         ns["ingest"]("a: 1")
 
 
+def test_cnp_of_a_transitive_app_whose_m_imports_l_only_when_called():
+    """snorkel's M imports L inside the wrapper: the app's import of M succeeds without
+    L and the call raises ImportError, which becomes the feature-off raise (2026-11-08)."""
+    from vexds.verify.feature_off import MESSAGE
+    src, n = _apply_uninstall_from_image(M_APP, _loc(**M_LOC))
+    assert n == 1 and "except ImportError:" in src
+    lazy_m = type("M", (), {"parse_config": staticmethod(lambda body: __import__("no_such_module_xyz"))})
+    ns: dict = {}
+    exec(compile(src.replace("from config_ingest import parse_config",
+                             "parse_config = None"), "<cnp>", "exec"), ns)
+    ns["parse_config"] = lazy_m.parse_config                       # M imported fine; L missing at call
+    with pytest.raises(NotImplementedError, match=MESSAGE):
+        ns["ingest"]("a: 1")
+    direct, _ = _apply_uninstall_from_image(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
+    assert direct.count("except ImportError:") == 1              # a direct seed: the import guard only
+
+
 def test_cnp_of_a_transitive_app_uninstalls_l_and_passes_v_spec(tmp_path):
     from vexds.verify.spec import cnp_import_module
     seed = _seed(tmp_path, "taint_style", "CWE-94", "banks.Prompt", "banks",
