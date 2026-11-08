@@ -97,6 +97,61 @@ def test_call_matches_empty_reach_via_is_pure_target_match():
     )
 
 
+# ---- the matcher follows an import to the real name (#101 review) --------
+
+
+def _n(src, target, reach_via=()):
+    return len(_all_location_calls(cst.parse_module(src), target, reach_via))
+
+
+def test_matcher_follows_from_import_as_to_the_wrapper():
+    src = "from config_ingest import parse_config as pc\npc(body)\n"
+    assert _n(src, "yaml.load", ["config_ingest.parse_config"]) == 1
+    assert _n(src, "config_ingest.parse_config") == 1
+
+
+def test_matcher_follows_from_import_as_to_the_library_call():
+    assert _n("from yaml import load as l\nl(body)\n", "yaml.load") == 1
+    assert _n("def f(b):\n    from yaml import load as l\n    return l(b)\n", "yaml.load") == 1
+
+
+def test_matcher_does_not_take_another_modules_function_of_the_same_name():
+    assert _n("from json import load\nload(f)\n", "yaml.load") == 0
+    assert _n("from yaml import load\nload(f)\n", "yaml.load") == 1
+
+def test_matcher_does_not_take_the_modules_own_function_for_the_library():
+    """An app's own helper named like fq_call's last part is not fq_call (#101 re-review)."""
+    assert _n("def load(f):\n    return f\nload(f)\n", "yaml.load") == 0
+    assert _n("class Prompter:\n    pass\nPrompter()\n", "ai_prompter.Prompter") == 0
+    assert _n("class C:\n    def load(self):\n        pass\nload(f)\n", "yaml.load") == 1   # a method binds no name
+    assert _n("from yaml import *\nload(f)\n", "yaml.load") == 1          # neither imported nor defined: by name
+
+
+def test_matcher_does_not_take_a_builtin_for_the_wrapper():
+    """`reach_via: [pdfplumber.open, ...]` (#101 review): a bare `open(p)` is the builtin."""
+    assert _n("data = open(p).read()\n", "pdfplumber.open") == 0
+    assert _n("import pdfplumber\npdfplumber.open(p)\n", "pdfplumber.open") == 1
+    assert _n("from pdfplumber import open\nopen(p)\n", "pdfplumber.open") == 1
+
+
+def test_matcher_follows_import_as_of_a_dotted_module():
+    assert _n("import pyarrow.parquet as pq\npq.read_table(p)\n", "parquet.read_table") == 1
+    assert _n("import yaml as y\ny.load(b)\n", "yaml.load") == 1
+    assert _n("import json as y\ny.load(b)\n", "yaml.load") == 0
+
+
+def test_the_mutator_shares_the_import_following():
+    loc = VulnLocation(module="yaml", symbol="load", fq_call="yaml.load")
+    from vexds.verify.spec import _receiver_maps
+    for src, hits in (("from yaml import load as l\nl(b)\n", 1), ("from json import load\nload(b)\n", 0)):
+        tree = cst.parse_module(src)
+        alias, var = _receiver_maps(tree)
+        calls = [n for n in [tree.body[1].body[0].value] if isinstance(n, cst.Call)]
+        assert sum(_matches_location(c.func, loc, alias, var) for c in calls) == hits
+    guarded, n = _apply_dead_guard("from yaml import load as l\n\ndef f(b):\n    return l(b)\n", loc)
+    assert n == 1 and "if False:" in guarded
+
+
 # ---- V_spec reach_via alias -----------------------------------------------
 
 
