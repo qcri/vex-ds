@@ -582,3 +582,14 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - Added raw/2026-11-05-vstat-direct-sink: per-parent counts for each query variant, the mutant run, the generated queries and scripts.
 - Pysa sources: http.server `path` and `headers`. Re-labeling: `run_tool` refuses Pysa/CodeQL raters on a `codeql+pysa` verdict, allows Semgrep/OpenGrep; relabel/independence.py updated.
 - Also (#103 Copilot round 2): Pysa checked under the verify container's user and flags (uid without a passwd entry, read-only root): it gives a verdict. `migrate-layout` records the engine a 0.2 dataset ran before #78 (`semgrep@1.161.0`, never `codeql+pysa`).
+
+## [2026-11-05] decision | poc-native-lib: the seed library's native loads in the PoC, with code execution required in the app | claude
+- decisions/2026-11-05-poc-native-lib (draft): unblocks file-format CVEs (pyarrow CVE-2023-47248).
+- poc-native-lib: the app's code execution must be raised from inside the seed library (`via_lib`); dtale's lscpu/fc-list met the first version.
+- poc-native-lib: on Python 3.8 the runner caches platform.uname() before its hook (uuid's import spawned `uname -p`).
+
+## [2026-11-05] decision | poc-native-lib: RECORD files, and only code-running unpickles count (#105 review) | claude
+- decisions/2026-11-05-poc-native-lib: two bullets for Copilot's points (shared namespaces; find_class is a lookup).
+
+## [2026-11-08] decision | poc-native-lib: code-running set narrowed; the frameless-thread rule recorded (#105 second review) | claude
+- decisions/2026-11-05-poc-native-lib: only exec/eval/compile/__import__/breakpoint and os exec/spawn/system count; new bullet for 5320cb9.
