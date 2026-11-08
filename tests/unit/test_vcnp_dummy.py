@@ -156,6 +156,18 @@ def test_check_installed_reads_the_library_under_site_packages(tmp_path):
     assert set(_record()) == set(VCNP_KEYS)
 
 
+def test_check_installed_counts_the_wrapper_call_when_m_is_a_dependency(tmp_path):
+    """M in site-packages (handoff/2026-11-05-transitive-m-as-dependency): app.py calls
+    the wrapper, which reaches fq_call inside M; without reach_via it has no call."""
+    lib = tmp_path / "lib" / "proto.py"
+    lib.parent.mkdir()
+    lib.write_text(apply_dummies(LIB, ["helper"]))
+    app = "from config_ingest import parse_config\nparse_config(body)\n"
+    assert not check_installed(_record(), app, tmp_path)[0]
+    ok, detail = check_installed(_record(), app, tmp_path, ["config_ingest.parse_config"])
+    assert ok and "or `config_ingest.parse_config`" in detail, detail
+
+
 # ------------------------------------------------------------------ the runner, library side
 
 def _runner_fns():
