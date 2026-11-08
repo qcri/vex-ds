@@ -124,3 +124,43 @@ def test_engine_family_mapping():
     assert rr._engine_family("semgrep") == "semgrep"
     assert rr._engine_family("bandit") == "bandit"
     assert rr._engine_family(None) is None
+
+
+# -- Since #78 a reachability seed's V_stat is CodeQL + Pysa ----------------------
+
+
+class _PysaLikeRater(_FamilyRater):
+    tool = "pysa"
+    engine_family = "pysa"
+    app_scoped = False
+
+
+def _verdict(conn, rule):
+    import json
+    conn.execute("INSERT INTO verdicts (program_id, evidence) VALUES ('p0', ?)",
+                 (json.dumps({"v_stat": {"rule": rule}}),))
+    conn.commit()
+
+
+def test_a_codeql_pysa_verdict_refuses_pysa_and_allows_semgrep(tmp_path):
+    """A "semgrep" seed built after #78: Pysa helped build the label, Semgrep did not."""
+    conn, _ = _seed_db(tmp_path, v_stat_engine="semgrep")
+    _verdict(conn, "codeql+pysa:yaml.load")
+    samples = rr.frozen_samples(conn, tmp_path)
+    assert samples[0]["v_stat_families"] == {"codeql", "pysa"}
+    pysa = _PysaLikeRater()
+    assert rr.run_tool(pysa, conn, samples)["unresolved"] == ["smp0"] and pysa.calls == []
+    semgrep = _FamilyRater()
+    rr.run_tool(semgrep, conn, samples)
+    assert semgrep.calls
+
+
+def test_a_verdict_from_before_78_keeps_the_seed_engine(tmp_path):
+    """A paper10 sample: its "semgrep" seed was built by Semgrep, so Pysa stays disjoint."""
+    conn, _ = _seed_db(tmp_path, v_stat_engine="semgrep")
+    _verdict(conn, "semgrep:vexds-sink-presence")
+    assert rr._construction_families("semgrep", None) == {"semgrep"}
+    conn.execute("UPDATE seeds SET raw_yaml = ? WHERE seed_id = 's1'",
+                 ("verification:\n  v_stat:\n    engine: semgrep\n",))
+    conn.commit()
+    assert rr.frozen_samples(conn, tmp_path)[0]["v_stat_families"] == {"semgrep"}
