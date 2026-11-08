@@ -212,3 +212,12 @@ exception and a README stating the build code.
   - realworld-direct: plagiarism-detection c6aa6fa, cirrocumulus 6347bc1, titiler-multidim 1f31282
   - realworld-transitive: dtale 650a746, featurebyte 43650b9, openml.org 0961cb8; then LegalAssistant f410a2d and
     ATS d9700a1, once disclosed
+
+**Update (2026-11-08, later the same day): committed now.** Cathrine wants them in the private repo so the progress is
+not lost. Branch `claude/realworld-datasets` (a82a4db, pushed, no PR yet) adds `datasets/realworld-direct/` (3 apps) and
+`datasets/realworld-transitive/` (5 apps), each with a `.gitignore` exception and a README.
+- Each app: `<app>-full.tar.gz` is its whole `~/vexds-work/realapps/<app>/` folder, nothing left out. File counts were
+  checked against the sources. ATS is split into 90 MB parts, which GitHub warns about (over 50 MB) but accepts.
+- Each app also has a `staging/` folder of unpacked files for reading.
+- The rebuild on main and the lineage layout are still to do. Not for publication: the live apps are marked in the READMEs.
+- Local copies of the admitted builds' archives are also in `~/vexds-work/realapps-archive-2026-11-08/`.
