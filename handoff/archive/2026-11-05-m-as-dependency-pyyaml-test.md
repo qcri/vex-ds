@@ -1,10 +1,17 @@
 ---
 topic: one-seed test, pyyaml with the wrapper M as an installed dependency
-status: in-progress
+status: done
 owner: Jawed (claude session 0404f9a7)
 created: 2026-11-05
 branch: claude/transitive-m-dependency
 ---
+
+## Result (2026-11-08)
+
+Done. Results: `wiki/sources/2026-11-08-m-as-dependency-test.md`, evidence in
+`wiki/raw/2026-11-08-m-as-dependency-test/`. The parent and the VCNP, VCNIEP and VCCA mutants were admitted on
+app.py, with M byte-identical in every image. CNP waits on #103's V_stat. Fixed along the way: ff461e5
+(CodeQL and an installed M), f1f4cb8 (VCNP mutator).
 
 ## Goal
 

@@ -558,3 +558,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - sandbox/docker.PIP_CACHE: every pip install (harness, relabel, per-CVE, app, replay images) mounts it; --no-cache-dir dropped. A rebuild after a code change installs from local disk; the images are the same.
 - #95 review: every `docker build` goes through `sandbox.docker.docker_build`, which sets DOCKER_BUILDKIT=1 (the cache mount needs BuildKit).
 - #95 review (Copilot): pip caches kept apart: `vexds-pip-tooling` for the harness and relabel images, and one `vexds-pip-seed-<hash>` per dependency set for seed, app and replay builds (a source build could otherwise plant a wheel for another build).
+
+## [2026-11-08] ingest | one-seed test: pyyaml with M installed as a dependency (#106) | claude
+- Added raw/2026-11-08-m-as-dependency-test and sources/2026-11-08-m-as-dependency-test: parent and VCNP, VCNIEP, VCCA mutants admitted with M in site-packages, each mutant changing app.py only, M byte-identical in every image; Syft and cyclonedx-py see app -> config-ingest -> pyyaml. CNP disagrees on V_stat until #103. Three fixes found by the runs (CodeQL symlinked M, VCNP mutator count) and by reading (VCNP check, VCCA values). An image SBOM also lists the harness's tooling (second pyyaml 6.0.3).
