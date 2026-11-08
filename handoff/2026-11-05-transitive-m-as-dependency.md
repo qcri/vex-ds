@@ -151,6 +151,27 @@ side effect and the benign run are unchanged.
 3. PR after the 24-seed rebuild. Then rebuild only the transitive seeds. The direct seeds are not
    affected.
 
+## Decided while coding (Jawed, 2026-11-08)
+
+- **The image runs this build's own M.** The app image is keyed by the closure (source dir name,
+  lock hash, pin, python), and every SYNTH attempt shares it. Once M is installed in the image,
+  attempts 2+ would silently run attempt 1's M. So M's content hash goes in the image tag (one image
+  per distinct M); Docker reuses the lock-install layer, so only M's install layer is rebuilt. M is
+  installed without the pip cache.
+- **M's version is fixed at 1.0.** Which M an image runs is decided by the tag, not the version.
+- **Step 2 also writes `requirements.txt` and `uv.lock`**, not only the packaged M.
+  - `requirements.txt` holds the app's direct dependencies, taken from the app's imports: each
+    import is mapped to its installed distribution, pinned from the lock (Flask==2.2.5,
+    config-ingest==1.0).
+  - `uv.lock` is made from an app `pyproject.toml` (`[tool.uv.sources]` M = `deps/<M>`, the flat
+    lock's pins as constraints) by `uv lock`. It runs in a throwaway container of the seed's harness
+    base with a pinned uv (0.11.7). The build fails unless `uv.lock`'s versions equal the flat lock's.
+  - `requirements.txt`, `pyproject.toml`, `uv.lock` and `deps/` live in `shared/`: no mutant
+    changes them.
+- **CNP image: `pip check` allows only M's need of L.** After `pip uninstall` of L, the one
+  accepted `pip check` line is M requiring L. Any other broken requirement still fails the build,
+  in the build and in replay's Dockerfile. It is the transitive form of "declared, not deployed".
+
 ## Open questions
 
 - Graph lock: is `uv.lock` the manifest the tools get? And do we still keep the flat freeze for
