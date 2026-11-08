@@ -171,6 +171,16 @@ side effect and the benign run are unchanged.
 - **CNP image: `pip check` allows only M's need of L.** After `pip uninstall` of L, the one
   accepted `pip check` line is M requiring L. Any other broken requirement still fails the build,
   in the build and in replay's Dockerfile. It is the transitive form of "declared, not deployed".
+- **Every transitive seed gets a CNP mutant** (none had one), and the seeds' mutation descriptions
+  say what each form does with M as a dependency.
+- **The app project is named `app`** in pyproject.toml / uv.lock (the SBOM's root). It is generic,
+  since the seed id names the CVE.
+- **VCCA takes the wrapper's benign values.** VCCA now rewrites app.py's call to M, so the parent's
+  benign run also records the arguments of the calls into the installed M's wrapper. Before, VCCA
+  took L's call arguments by position: utcp's `execute_tool(body)` would have got `call_tool`'s
+  first argument, `None`.
+- **Found while coding:** the VCNP check required app.py to call `fq_call` itself. Now app.py's call
+  to the wrapper counts.
 
 ## Open questions
 
