@@ -127,6 +127,13 @@ def test_matcher_does_not_take_the_modules_own_function_for_the_library():
     assert _n("from yaml import *\nload(f)\n", "yaml.load") == 1          # neither imported nor defined: by name
 
 
+def test_matcher_does_not_take_a_builtin_for_the_wrapper():
+    """`reach_via: [pdfplumber.open, ...]` (#101 review): a bare `open(p)` is the builtin."""
+    assert _n("data = open(p).read()\n", "pdfplumber.open") == 0
+    assert _n("import pdfplumber\npdfplumber.open(p)\n", "pdfplumber.open") == 1
+    assert _n("from pdfplumber import open\nopen(p)\n", "pdfplumber.open") == 1
+
+
 def test_matcher_follows_import_as_of_a_dotted_module():
     assert _n("import pyarrow.parquet as pq\npq.read_table(p)\n", "parquet.read_table") == 1
     assert _n("import yaml as y\ny.load(b)\n", "yaml.load") == 1

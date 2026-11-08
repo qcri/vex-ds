@@ -5,6 +5,7 @@ Split out of the former single verify.py; see vexds.verify for the full contract
 
 from __future__ import annotations
 
+import builtins
 from typing import TYPE_CHECKING
 
 from dataclasses import dataclass
@@ -40,6 +41,10 @@ def _dotted_name(node: cst.BaseExpression) -> str | None:
         return None if head is None else f"{head}.{node.attr.value}"
     return None
 
+
+# Python's builtin names: a bare call to one the module does not import or define is
+# the builtin (`open`), not a target whose last part has the same name.
+_BUILTINS = frozenset(dir(builtins))
 
 # The module a name the app defines itself resolves to: shares no component with
 # any target, so `_consistent` never takes it for one.
@@ -161,7 +166,7 @@ def _call_matches_symbol(
     ``config_ingest.parse_config``, and ``from json import load; load(f)`` is NOT
     ``yaml.load`` (`_consistent`), nor is the module's own ``def load``. A bare name
     the module neither imports nor defines (a star import) still matches by its
-    last component.
+    last component, unless it is a builtin: ``open(p)`` is never ``pdfplumber.open``.
 
     A many-part dotted symbol (``pkg.mod.Cls.method`` -- the fully-qualified shape
     a ``reach_via`` wrapper is declared as) is resolved by its LAST two components
@@ -191,7 +196,9 @@ def _call_matches_symbol(
     if isinstance(func, cst.Name):
         real = alias_to_module.get(func.value)
         if real is None:
-            return func.value == last
+            # Neither imported nor defined: a star import's name, or a builtin. A
+            # bare `open(p)` is builtins.open, never `pdfplumber.open` (#101 review).
+            return func.value == last and func.value not in _BUILTINS
         return real.split(".")[-1] == last and _consistent(real, target)
     return False
 
