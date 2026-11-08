@@ -128,20 +128,51 @@ def callees(fn, owner, budget):
             budget -= len(s)
     return found
 
-def unimported_modules_defining(root, reach, limit=5):
-    """The library's modules not imported yet whose file defines `reach`, imported now.
-    fsspec imports fsspec.implementations.reference (ReferenceFileSystem._process_gen)
-    only when a URL names that protocol, so the sink's import never brings it in."""
+LAZY_SKIP_DIRS = {"tests", "test", "testing", "examples", "example"}
+
+def defines(text, reach):
+    """Whether a file's code defines `reach` as a module-level function or as a method of a
+    module-level class (also under a module-level if/try/with). A def nested in a function
+    and a def inside a string do not count."""
+    import ast
+    try:
+        tree = ast.parse(text)
+    except BaseException:
+        return False
+    fns = (ast.FunctionDef, ast.AsyncFunctionDef)
+    def stmts(body):
+        for n in body:
+            yield n
+            for f in ("body", "orelse", "finalbody"):
+                if isinstance(n, (ast.If, ast.Try, ast.With)) and isinstance(getattr(n, f, None), list):
+                    yield from stmts(getattr(n, f))
+            for h in getattr(n, "handlers", []) if isinstance(n, ast.Try) else []:
+                yield from stmts(h.body)
+    for n in stmts(tree.body):
+        if isinstance(n, fns) and n.name == reach:
+            return True
+        if isinstance(n, ast.ClassDef) and any(isinstance(m, fns) and m.name == reach for m in stmts(n.body)):
+            return True
+    return False
+
+def lazy_candidates(root, reach):
+    """The library's modules not imported yet whose file defines `reach` (`defines`), in path
+    order: a package's own files (sorted) before its subfolders (sorted). tests/, examples/,
+    __main__.py, conftest.py and test_*.py are not candidates: importing them runs scripts."""
     import importlib.util, os, re
-    spec = importlib.util.find_spec(root)
+    try:
+        spec = importlib.util.find_spec(root)
+    except BaseException:
+        return []
     bases = list(spec.submodule_search_locations or []) if spec else []
-    pattern = re.compile(r"^\s*(?:async\s+)?def " + re.escape(reach) + r"\s*\(", re.M)
-    found = []
+    pattern = re.compile(r"\bdef\s+" + re.escape(reach) + r"\s*[(\[]")
+    out = []
     for base in bases:
         for d, subdirs, files in os.walk(base):
-            subdirs[:] = sorted(s for s in subdirs if s.isidentifier())
+            subdirs[:] = sorted(s for s in subdirs if s.isidentifier() and s not in LAZY_SKIP_DIRS)
             for f in sorted(files):
-                if not f.endswith(".py") or len(found) >= limit:
+                if not f.endswith(".py") or f in ("__main__.py", "conftest.py") or f.startswith("test_") \
+                        or f.endswith("_test.py"):
                     continue
                 parts = os.path.relpath(os.path.join(d, f[:-3]), base).split(os.sep)
                 name = ".".join([root] + [p for p in parts if p != "__init__"])
@@ -149,47 +180,120 @@ def unimported_modules_defining(root, reach, limit=5):
                     continue
                 try:
                     with open(os.path.join(d, f), encoding="utf-8", errors="replace") as fh:
-                        if not pattern.search(fh.read()):
-                            continue
-                    found.append(importlib.import_module(name))
+                        text = fh.read()
                 except BaseException:
                     continue
-    return found
+                if pattern.search(text) and defines(text, reach):
+                    out.append(name)
+    return out
 
-def reach_source(reach, fn, owner, cap):
-    """The seed's reach function by name: on the sink's class, in its module, else anywhere in
-    the library's already-imported modules, else in a library module not imported yet whose
-    file defines it."""
+class _ImportTimeout(BaseException):
+    """Raised by the alarm in a fallback import; a BaseException so `except Exception` in the
+    imported code does not swallow it."""
+
+def import_with_limit(name, seconds):
+    """Import `name`, interrupted after `seconds` (SIGALRM: the probe runs as the main thread of
+    `python -`). Off the main thread, or without SIGALRM, there is no limit. Package attributes
+    the import rebinds to a submodule (`demolib.substitute`, a function, replaced by the module
+    `demolib/substitute.py`) are put back."""
+    import signal
+    pkgs = {n: dict(vars(m)) for n, m in list(sys.modules.items())
+            if m is not None and hasattr(m, "__path__") and n.split(".")[0] == name.split(".")[0]}
+
+    def ring(*_):
+        raise _ImportTimeout()
+    old = None
+    try:
+        old = signal.signal(signal.SIGALRM, ring)
+        signal.setitimer(signal.ITIMER_REAL, max(0.1, seconds))
+    except BaseException:                             # not the main thread, or no SIGALRM
+        old = None
+    try:
+        try:
+            importlib.import_module(name)
+        finally:
+            if old is not None:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+    except BaseException:                             # the import failed, or timed out
+        pass
+    finally:
+        if old is not None:
+            signal.signal(signal.SIGALRM, old)
+        for n, before in pkgs.items():
+            m = sys.modules.get(n)
+            for k, v in before.items():
+                if m is not None and not inspect.ismodule(v) and inspect.ismodule(vars(m).get(k)):
+                    setattr(m, k, v)
+
+def reach_source(reach, fn, owner, cap, hits_limit=5, per_import=10.0, total=30.0):
+    """The seed's reach function by name, as {source, module, lazy, also_in}: on the sink's class,
+    in its module, else anywhere in the library's already-imported modules (`lazy` False), else in
+    a library module not imported yet whose file defines it (`lazy` True; fsspec imports
+    fsspec.implementations.reference, with ReferenceFileSystem._process_gen, only when a URL names
+    that protocol). `module` is the module that defines the function found.
+
+    The fallback imports the candidates (`lazy_candidates`) one by one, each under a time limit
+    (`per_import` seconds, `total` for all): one that blocks or fails gives no reach source, not a
+    failed probe. After each import, it and every library module that import loaded (a candidate
+    that fails may have loaded the defining module first, #100 review) are looked at. It stops after
+    `hits_limit` modules where the name was found; the first one, in path order, is the reach
+    source (`also_in`: the others, for the prompt to show the choice).
+
+    Known misses: a name bound by assignment (`_process_gen = _impl`) or only inside a function,
+    one defined in a C extension or a .pyx file, one in tests/ or examples/, and a candidate whose
+    import does not finish in time or blocks in C code (the alarm cannot stop it; the probe's own
+    timeout does)."""
     if not reach:
         return None
     root = (inspect.getmodule(fn).__name__ or "").split(".")[0]
 
     def look(places):
         for place in places:
-            cand = getattr(place, reach, None)
+            cand = _ga(place, reach)
+            cand = None if cand is _MISS else cand
             if cand is None and inspect.ismodule(place):
-                for v in vars(place).values():
+                for v in list(vars(place).values()):
                     if inspect.isclass(v) and getattr(v, "__module__", "").split(".")[0] == root and hasattr(v, reach):
                         cand = getattr(v, reach)
                         break
             if cand is not None:
-                s = src(inspect.unwrap(getattr(cand, "__func__", cand)), cap)
+                f = inspect.unwrap(getattr(cand, "__func__", cand))
+                s = src(f, cap)
                 if s:
-                    return s
+                    m = inspect.getmodule(f)
+                    return {"source": s, "module": getattr(m, "__name__", None) or getattr(place, "__name__", None)}
         return None
 
     def loaded():
-        return [m for n, m in sorted(sys.modules.items()) if n.split(".")[0] == root and m is not None]
+        return {n: m for n, m in sorted(sys.modules.items()) if n.split(".")[0] == root and m is not None}
 
-    places = ([owner] if inspect.isclass(owner) else []) + [inspect.getmodule(fn)] + loaded()
+    places = ([owner] if inspect.isclass(owner) else []) + [inspect.getmodule(fn)] + list(loaded().values())
     found = look(places)
     if found:
-        return found
-    # A candidate that fails to import may have loaded the defining module first (#100
-    # review): look at every library module loaded now, not only the imports that succeeded.
-    new = unimported_modules_defining(root, reach)
-    rest = new + [m for m in loaded() if all(m is not p for p in places + new)]
-    return look(rest) or nested(reach, places + rest, NESTED_REACH_CHARS, inspect.getmodule(fn))
+        return {**found, "lazy": False, "also_in": []}
+    import time
+    seen, hits = set(loaded()), []
+    end = time.monotonic() + total
+    for name in lazy_candidates(root, reach):
+        left = end - time.monotonic()
+        if len(hits) >= hits_limit or left <= 0:
+            break
+        if name in sys.modules:
+            continue                                  # loaded by an earlier candidate: looked at then
+        import_with_limit(name, min(per_import, left))
+        now = loaded()
+        new = [n for n in now if n not in seen]
+        seen.update(new)
+        for n in sorted(new, key=lambda n: n != name):  # the candidate itself first
+            h = look([now[n]])
+            if h and all(h["module"] != x["module"] for x in hits):
+                hits.append(h)
+    if hits:
+        return {**hits[0], "lazy": True, "also_in": [h["module"] for h in hits[1:]]}
+    # Defined inside another function (#104): no lookup or import finds it; read the sink's
+    # module and every library module loaded by now (the lazy imports included) with ast.
+    return nested(reach, [inspect.getmodule(fn)] + list(loaded().values()), NESTED_REACH_CHARS,
+                  inspect.getmodule(fn))
 
 def nested(reach, places, cap, sink_module=None):
     """`reach` defined inside another function (torch's legacy_load, inside
@@ -232,7 +336,8 @@ def nested(reach, places, cap, sink_module=None):
     if len(found) != 1:
         return None
     place, parent, seg = found[0]
-    return f"# defined inside {place.__name__}.{parent}\n" + seg[:cap]
+    return {"source": f"# defined inside {place.__name__}.{parent}\n" + seg[:cap],
+            "module": place.__name__, "lazy": False, "also_in": []}
 
 REACH_CHARS = 3000          # a reach found by attribute lookup: as before #104
 NESTED_REACH_CHARS = 5000   # a nested one (torch's legacy_load is 3477; 3000 cut it)
@@ -249,8 +354,11 @@ if inspect.isclass(owner):
 if callee_budget:
     rs = reach_source(reach_arg, fn, owner, REACH_CHARS)
     if rs:
-        out["reach_name"], out["reach_source"] = reach_arg, rs
-    out["callees"] = {k: v for k, v in callees(fn, owner, callee_budget - len(rs or "")).items() if k != reach_arg}
+        out["reach_name"], out["reach_source"], out["reach_module"] = reach_arg, rs["source"], rs["module"]
+        if rs["lazy"]:
+            out["reach_lazy"], out["reach_also_in"] = True, rs["also_in"]
+    out["callees"] = {k: v for k, v in callees(fn, owner, callee_budget - len((rs or {}).get("source") or "")).items()
+                      if k != reach_arg}
 print(json.dumps(out))
 '''
 
@@ -773,6 +881,12 @@ def _user(lib: str, fq_call: str, src: dict, advisory: str | None, feedback: lis
         sorted((src.get("callees") or {}).items())
     for name, body in deeper:
         op, cl = _fence(body)
+        if name == src.get("reach_name") and body == src.get("reach_source") and src.get("reach_lazy"):
+            # Found by the fallback only (#100 review): say where, as a common name (render, load)
+            # may be defined in several modules. A reach found on the first pass keeps the old text.
+            also = ", ".join(src.get("reach_also_in") or [])
+            name = (f"{name} (from module {src.get('reach_module')}, which the sink's own import does not load"
+                    + (f"; {name} is also defined in {also}" if also else "") + ")")
         parts.append(f"Source of {name}, a library function it calls (how the input is used further "
                      f"in, for example the exact placeholder or format it expects), between {op} and "
                      f"{cl}:\n{op}\n{body}\n{cl}")
@@ -885,6 +999,8 @@ def make_recipe(*, purl: str, version: str, fq_call: str, reach_function: str | 
     if not src.get("ok"):
         return {**base, "error": f"source probe: {src.get('why', 'no answer')}"}
     src = {**src, "import_from": info.get("module")}   # the public path a consumer imports from
+    if src.get("reach_module"):
+        base["reach_module"] = src["reach_module"]     # where the reach source shown came from
     try:
         client, model = judge._client()
     except judge.JudgeUnavailable as e:
@@ -917,7 +1033,8 @@ def make_recipe(*, purl: str, version: str, fq_call: str, reach_function: str | 
                 why = _one(runs[0], values[0]) if len(runs) == 1 else \
                     _one(runs[1], values[1]) if len(runs) == 2 else \
                     _one(runs[2], values[0]) or verdict(runs[0], runs[1], values, again=runs[2])
-        base["attempts"].append({"prompt_sha": sha, "error": why})
+        base["attempts"].append({"prompt_sha": sha, "error": why,
+                                 **({"reach_module": src["reach_module"]} if src.get("reach_module") else {})})
         if why is None:
             a, b, again = runs
             reach_is_sink = (reach_function or "") == qual.split(".")[-1]
