@@ -46,6 +46,7 @@ from vexds.spec.profiles import load as _profiles
 # sandbox, not mutate.
 from vexds.verify.spec import (
     _call_matches,
+    _call_matches_symbol,
     _fluent_constructor,
     _receiver_maps,
     _carries_taint,
@@ -583,6 +584,15 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         constant = _CONSTANT_SHELL_COMMAND if self._shell else _CONSTANT_BYTES
         gate = _gate_kwarg_for(self.location)
         head, _, name = self.location.fq_call.rpartition(".")
+        if self.location.reach_via and not _call_matches_symbol(
+                updated_node.func, self.location.fq_call, self.alias_to_module, self.var_to_class):
+            # App.py's call to the wrapper M (M a dependency): its values are the ones
+            # the parent's benign run passed the wrapper, recorded under its name.
+            wrapper = next((w for w in self.location.reach_via if _call_matches_symbol(
+                updated_node.func, w, self.alias_to_module, self.var_to_class)),
+                self.location.reach_via[0])
+            head, _, name = wrapper.rpartition(".")
+            gate = None
         sink_quals = {name, f"{head}.{name}", f"{name}.__init__"}
         ctor_quals = {f"{head}.__init__"}
         positional = [a for a in updated_node.args if a.keyword is None]

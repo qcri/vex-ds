@@ -207,6 +207,12 @@ _COVERAGE_RUNNER = textwrap.dedent(
     _SINK_HEAD = os.environ.get("VEXDS_SINK_HEAD", "")
     _SINK_NAME = os.environ.get("VEXDS_SINK_NAME", "")
     _SINK_PKG = os.environ.get("VEXDS_SINK_PKG", "")
+    # A transitive app's wrapper M when it is installed (handoff/2026-11-05-transitive-
+    # m-as-dependency): the arguments of app.py's call into M are recorded too, as
+    # VCCA rewrites that call. Empty for a direct seed.
+    _WRAPPER_QUALNAMES = frozenset(
+        q for q in os.environ.get("VEXDS_WRAPPER_QUALNAMES", "").split(",") if q)
+    _WRAPPER_PKG = os.environ.get("VEXDS_WRAPPER_PKG", "")
     _sink_calls = []
     # The CVE'd library's import name, in the benign run: whether it is installed
     # in this image (`component_absent`, decisive for component_not_present).
@@ -653,12 +659,14 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 return
             code = frame.f_code
             qualname = getattr(code, "co_qualname", code.co_name)
-            inherited = (qualname not in _SINK_QUALNAMES and _SINK_HEAD
+            wrapper = (qualname in _WRAPPER_QUALNAMES
+                       and _is_library_file(code.co_filename, _WRAPPER_PKG))
+            inherited = (not wrapper and qualname not in _SINK_QUALNAMES and _SINK_HEAD
                          and code.co_name in (_SINK_NAME, "__init__"))
-            if qualname not in _SINK_QUALNAMES and not inherited:
+            if qualname not in _SINK_QUALNAMES and not inherited and not wrapper:
                 return
             # The cheap file test first: every `__init__` in the process gets here.
-            if not _is_library_file(code.co_filename, _SINK_PKG):
+            if not wrapper and not _is_library_file(code.co_filename, _SINK_PKG):
                 return
             if inherited:
                 # The method, or the constructor (banks' Prompt.__init__ is
@@ -729,11 +737,12 @@ _COVERAGE_RUNNER = textwrap.dedent(
             threading.setprofile(_sink_profile)
 
         class _SinkImportWatch:
-            # Arms the profile hook when the library's top package finishes
+            # Arms the profile hook when the library's top package (or the wrapper
+            # M's, which may import L only inside the wrapper: snorkel) finishes
             # importing, in whichever thread imports it (the app may import it
             # lazily, inside a request handler).
             def find_spec(self, name, path=None, target=None):
-                if name != _SINK_PKG:
+                if name not in (_SINK_PKG, _WRAPPER_PKG):
                     return None
                 for finder in sys.meta_path:
                     if finder is self or not hasattr(finder, "find_spec"):
@@ -755,7 +764,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 spec.loader.exec_module = _exec_then_arm
                 return spec
 
-        if _SINK_PKG in sys.modules:
+        if _SINK_PKG in sys.modules or (_WRAPPER_PKG and _WRAPPER_PKG in sys.modules):
             _arm_sink_profile()
         else:
             sys.meta_path.insert(0, _SinkImportWatch())
@@ -794,8 +803,21 @@ def sink_capture_env(seed: Seed) -> dict[str, str]:
     head, _, name = loc.fq_call.rpartition(".")
     quals = ([name, f"{head}.{name}", f"{name}.__init__", f"{head}.__init__"] if head
              else [name, f"{name}.__init__"])
-    return {"VEXDS_SINK_PKG": loc.module.split(".")[0], "VEXDS_SINK_QUALNAMES": ",".join(quals),
-            "VEXDS_SINK_HEAD": head, "VEXDS_SINK_NAME": name}
+    env = {"VEXDS_SINK_PKG": loc.module.split(".")[0], "VEXDS_SINK_QUALNAMES": ",".join(quals),
+           "VEXDS_SINK_HEAD": head, "VEXDS_SINK_NAME": name}
+    if loc.reach_via:
+        # The wrapper M's functions, recorded only when M is an installed package
+        # (the runner's library-file test): `parse_config` for
+        # `config_ingest.parse_config`, `Cls.method` for `pkg.Cls.method`.
+        wq = set()
+        for w in loc.reach_via:
+            parts = w.split(".")
+            wq.add(parts[-1])
+            if len(parts) > 2:
+                wq.add(".".join(parts[-2:]))
+        env["VEXDS_WRAPPER_PKG"] = loc.reach_via[0].split(".")[0]
+        env["VEXDS_WRAPPER_QUALNAMES"] = ",".join(sorted(wq))
+    return env
 
 
 def _kill_group(proc: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
