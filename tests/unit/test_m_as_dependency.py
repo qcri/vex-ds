@@ -176,3 +176,16 @@ def test_uv_lock_must_match_the_image():
     assert lock_disagreements(UV_LOCK, {"PyYAML": "5.3.1", "config-ingest": "1.0"}) == []
     assert lock_disagreements(UV_LOCK, {"PyYAML": "6.0.1"}) == ["pyyaml 5.3.1 (image: 6.0.1)"]
     assert lock_disagreements(UV_LOCK, {}) == ["pyyaml 5.3.1 (image: not installed)"]
+
+
+def test_a_staged_apps_m_is_kept_in_shared(tmp_path):
+    from vexds.store import progstore
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app/requirements.lock").write_text("PyYAML==5.3.1\n")
+    (tmp_path / "deps/config-ingest/config_ingest").mkdir(parents=True)
+    (tmp_path / "deps/config-ingest/config_ingest/__init__.py").write_text(M)
+    seed = _seed().model_copy(deep=True)
+    seed.app.source, seed.app.lockfile = str(tmp_path / "app"), str(tmp_path / "app/requirements.lock")
+    seed.app.deps = str(tmp_path / "deps")
+    progstore.write_shared(tmp_path / "ds", seed)
+    assert (tmp_path / "ds/shared/deps/config-ingest/config_ingest/__init__.py").read_text() == M

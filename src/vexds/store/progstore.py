@@ -343,7 +343,7 @@ def write_shared(seed_dir: Path, seed: Seed, poc_py: str | None = None) -> Seed:
     """Write what every program of a seed shares: `seed.json` (the effective
     seed, with the interpreter the sandbox used pinned so replay picks the same
 base image), `shared/poc.py` (the exploit script, when there is one), and for
-    a transitive seed the closure lock file and the app's own exploit scripts (e.g.
+    a transitive seed the closure lock file, its packaged M (`deps/`) and the app's own exploit scripts (e.g.
     a fixture's poc.py). A synthesized `poc_py` wins over a fixture script of the
     same name.
     Returns the seed as written."""
@@ -358,6 +358,11 @@ base image), `shared/poc.py` (the exploit script, when there is one), and for
         lock = resolve_repo_path(seed.app.lockfile)
         if lock.is_file() and lock.resolve() != (shared / LOCK_FILE).resolve():
             shutil.copy2(lock, shared / LOCK_FILE)
+        deps = resolve_repo_path(seed.app.deps) if seed.app.deps else None
+        if deps is not None and deps.is_dir() and deps.resolve() != (shared / DEPS_DIR).resolve():
+            # A staged app's packaged M, as a SYNTH closure's is promoted (build/run.py).
+            shutil.rmtree(shared / DEPS_DIR, ignore_errors=True)
+            shutil.copytree(deps, shared / DEPS_DIR, ignore=shutil.ignore_patterns("__pycache__"))
         src = _app_source_dir(seed)
         if src is not None:
             for name in POC_SCRIPTS:
