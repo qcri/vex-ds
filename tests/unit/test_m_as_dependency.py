@@ -1,0 +1,125 @@
+"""SYNTH's wrapper M as a real dependency (handoff/2026-11-05-transitive-m-as-dependency):
+the builder packages M, the image installs it into site-packages, every M gets its own
+image, and a CNP image accepts only M's need of the uninstalled L."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from vexds.paths import REPO_ROOT
+from vexds.spec.models import Seed, load_seed
+
+SEED = REPO_ROOT / "datasets/paper10/spec/seeds/pyyaml_cve_2020_14343_transitive.yaml"
+APP = "from config_ingest import parse_config\n\ndef handle(body):\n    return parse_config(body)\n"
+M = "import yaml\n\ndef parse_config(text):\n    return yaml.load(text, Loader=yaml.Loader)\n"
+
+
+def _seed() -> Seed:
+    return load_seed(SEED)
+
+
+def test_the_builder_splits_m_out_of_the_app_and_packages_it():
+    from vexds.build.run import _package_wrapper
+    app, deps = _package_wrapper(_seed(), {"app.py": APP, "/config_ingest/__init__.py": M,
+                                           "helpers.py": "x = 1\n"})
+    assert app == {"app.py": APP, "helpers.py": "x = 1\n"}          # the product only
+    assert deps["config-ingest/config_ingest/__init__.py"] == M      # M byte-identical
+    pyproject = deps["config-ingest/pyproject.toml"]
+    assert 'name = "config-ingest"' in pyproject and 'version = "1.0"' in pyproject
+    assert 'dependencies = ["pyyaml==5.3.1"]' in pyproject           # M declares L
+
+
+def test_no_m_no_package():
+    from vexds.build.run import _package_wrapper
+    assert _package_wrapper(_seed(), {"app.py": APP}) == ({"app.py": APP}, {})
+
+
+def test_staging_writes_m_under_deps_and_the_seed_points_at_it(tmp_path):
+    from vexds.build.run import _promote_closure, _retarget, _stage_closure
+    lock = tmp_path / "in.lock"
+    lock.write_text("PyYAML==5.3.1\n")
+    seed = _seed()
+    code, lk, deps = _stage_closure(seed, tmp_path / "stage", {"app.py": APP,
+                                                               "config_ingest/__init__.py": M}, lock)
+    assert sorted(p.name for p in code.iterdir()) == ["app.py"]
+    assert (deps / "config-ingest/config_ingest/__init__.py").read_text() == M
+    assert _retarget(seed, code, lk, deps).app.deps.rstrip("/").endswith("stage/deps")
+    out = tmp_path / "ds"
+    promoted = _promote_closure(seed, out, code, lk, deps)
+    assert (out / "shared/deps/config-ingest/pyproject.toml").is_file()
+    assert promoted.app.deps.rstrip("/").endswith("shared/deps")
+
+
+def test_each_m_gets_its_own_image_and_shares_the_lock_layer(tmp_path, monkeypatch):
+    from vexds.sandbox import app_closure_key, docker
+    lock = tmp_path / "requirements.lock"
+    lock.write_text("PyYAML==5.3.1\n")
+    (tmp_path / "code").mkdir()
+    (tmp_path / "code/app.py").write_text(APP)
+    deps = tmp_path / "deps/config-ingest/config_ingest"
+    deps.mkdir(parents=True)
+    (deps / "__init__.py").write_text(M)
+    spec = _seed().app.model_copy(update={"source": str(tmp_path / "code"), "lockfile": str(lock),
+                                          "deps": str(tmp_path / "deps")})
+    k1 = app_closure_key(spec, "3.11")
+    (deps / "__init__.py").write_text(M.replace("yaml.Loader)", "Loader=yaml.Loader)  # 2"))
+    k2 = app_closure_key(spec, "3.11")
+    assert k1 != k2                                                   # attempt 2's M: another image
+    assert app_closure_key(spec.model_copy(update={"deps": None}), "3.11") not in (k1, k2)
+
+    built = {}
+
+    def fake_build(args, **kw):
+        ctx = Path(args[-1])
+        built["dockerfile"] = (ctx / "Dockerfile").read_text()
+        built["deps"] = sorted(p.relative_to(ctx).as_posix() for p in (ctx / "deps").rglob("*.py"))
+        return subprocess.CompletedProcess(args, 0, "", "")
+    monkeypatch.setattr(docker, "_image_exists", lambda tag: False)
+    monkeypatch.setattr(docker, "ensure_harness_base", lambda *a, **k: "base")
+    monkeypatch.setattr(docker, "docker_build", fake_build)
+    docker.ensure_app_image(spec, python_version="3.11")
+    lines = built["dockerfile"].splitlines()
+    lock_run = next(l for l in lines if "-r /app/requirements.lock" in l)
+    m_run = next(l for l in lines if "/tmp/deps/*/" in l)
+    assert lines.index("COPY deps/ /tmp/deps/") < lines.index(m_run) < lines.index("COPY appsrc/ /app/")
+    assert "--no-deps" in m_run and "rm -rf /tmp/deps" in m_run
+    # The lock layer's cache does not depend on M, so every attempt reuses it.
+    no_m = docker.app_image_tag(spec.model_copy(update={"deps": None}), "3.11")
+    assert docker.pip_cache(no_m) in lock_run and docker.pip_cache(no_m) in m_run
+    assert built["deps"] == ["deps/config-ingest/config_ingest/__init__.py"]
+
+
+@pytest.mark.parametrize("pip_out, ok", [
+    ("No broken requirements found.", True),
+    ("config-ingest 1.0 requires pyyaml, which is not installed.", True),
+    ("config-ingest 1.0 requires pyyaml, which is not installed.\n"
+     "flask 2.2.5 requires werkzeug, which is not installed.", False),
+    ("other 1.0 requires pyyaml, which is not installed.", False),
+])
+def test_a_cnp_image_accepts_only_ms_need_of_l(pip_out, ok):
+    from vexds.sandbox.docker import pip_check
+    cmd = pip_check("PyYAML", ("config-ingest",))
+    script = ('pip() { printf "%s\\n" "$OUT"; [ "$OUT" = "No broken requirements found." ]; }; '
+              + cmd)
+    r = subprocess.run(["sh", "-c", script], env={"OUT": pip_out, "PATH": "/usr/bin:/bin"})
+    assert (r.returncode == 0) is ok
+    assert pip_check("pyyaml") == "pip check"                       # a direct seed: unchanged
+
+
+def test_replay_installs_m_and_keeps_the_cnp_check(tmp_path):
+    from vexds.store import progstore
+    d = progstore._transitive_dockerfile(base_image="b", system_deps=[], library_pin=None,
+                                         uninstall="pyyaml", deps="PyYAML==5.3.1\n",
+                                         packages=("config-ingest",))
+    lines = d.splitlines()
+    m_run = next(l for l in lines if "/tmp/deps/*/" in l)
+    uninst = next(l for l in lines if "pip uninstall" in l)
+    assert lines.index(f"COPY {progstore.DEPS_CONTEXT_DIR}/ /tmp/deps/") < lines.index(m_run) < lines.index(uninst)
+    assert "config-ingest [^ ]+ requires pyyaml" in uninst
+    assert f"rm -rf /app/{progstore.DEPS_CONTEXT_DIR}" in d
+    plain = progstore._transitive_dockerfile(base_image="b", system_deps=[], library_pin=None,
+                                             uninstall="pyyaml", deps="PyYAML==5.3.1\n")
+    assert "/tmp/deps" not in plain and "&& pip check" in plain     # without M: as before

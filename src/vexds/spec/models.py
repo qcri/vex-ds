@@ -180,6 +180,13 @@ class AppSpec(BaseModel):
     # package), failing the build with the missing name. Empty (the default) adds no
     # layer.
     system_deps: list[str] = Field(default_factory=list)
+    # Directory of first-party packages the app depends on, one folder per package
+    # with its own pyproject.toml: SYNTH's wrapper M, packaged by the builder
+    # (handoff/2026-11-05-transitive-m-as-dependency). The image installs each into
+    # site-packages after the lockfile, and M's content is part of the image's key,
+    # so every attempt runs its own M. None (the default): M, if any, is a folder of
+    # the app's source, as before.
+    deps: str | None = None
 
 
 class CveRecord(BaseModel):

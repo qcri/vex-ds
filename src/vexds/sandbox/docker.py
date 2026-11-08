@@ -125,6 +125,17 @@ def pip_cache(key: str) -> str:
     return f"--mount=type=cache,id=vexds-pip-seed-{digest},target=/root/.cache/pip"
 
 
+def deps_install(cache: str) -> str:
+    """The RUN that installs every package folder under /tmp/deps (the app's packaged
+    first-party dependencies, `AppSpec.deps`: SYNTH's M) without its requirements,
+    which the lock already installed, then drops the sources so only the installed
+    copy is left in the image. `cache` is the lock's pip cache: pip never caches a
+    wheel it builds from a local folder, and M's build runs no model-written code
+    (the builder writes its pyproject.toml; the model's files are the package)."""
+    return (f"RUN {cache} pip install --disable-pip-version-check --no-deps /tmp/deps/*/ "
+            "&& rm -rf /tmp/deps")
+
+
 def docker_build(args: list[str], **kwargs) -> subprocess.CompletedProcess:
     """`docker build <args>` with BuildKit on. The pip caches' `RUN --mount` needs it: the legacy
     builder (an engine before 23.0, or DOCKER_BUILDKIT=0) reads the mount as a command and the
@@ -217,20 +228,47 @@ def ensure_cve_image(
     return tag
 
 
-def ensure_uninstalled_image(base_tag: str, dist: str, *, build_timeout_s: int = 600) -> str:
+def _canon(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def pip_check(dist: str, allow: tuple[str, ...] | list[str] = ()) -> str:
+    """The shell command that checks an image after `dist` is uninstalled: `pip
+    check`, so nothing else installed needed it. With `allow` (the app's packaged
+    first-party dependencies, `AppSpec.deps`: SYNTH's M), their need of `dist` is
+    the one failure accepted, as a transitive app's M declares L
+    (handoff/2026-11-05-transitive-m-as-dependency); any other line fails."""
+    if not allow:
+        return "pip check"
+    ok = " ".join(f"-e '^{_canon(a)} [^ ]+ requires {_canon(dist)}, which is not installed\\.$'"
+                  for a in allow)
+    return ("{ pip check || true; } | grep -vE -e '^No broken requirements found\\.$' "
+            f"{ok} | {{ ! grep . ; }}")
+
+
+def deps_names(deps_dir: Path | None) -> tuple[str, ...]:
+    """The package folders under an app's `deps` dir (each one's distribution name)."""
+    if deps_dir is None or not Path(deps_dir).is_dir():
+        return ()
+    return tuple(p.name for p in sorted(Path(deps_dir).iterdir()) if p.is_dir())
+
+
+def ensure_uninstalled_image(base_tag: str, dist: str, *, allow: tuple[str, ...] = (),
+                             build_timeout_s: int = 600) -> str:
     """A component_not_present mutant's image (wiki/concepts/mutation-cnp.md): the
     seed's image with `dist` uninstalled from the app's interpreter, then `pip
-    check`, so nothing else installed needed it. The pipeline's own venv is not
-    touched (docker/harness.Dockerfile). The tag keeps the base's version suffix,
-    so the usual `docker rmi` of `*-v<version>` images refreshes it too. Raises
-    when the build fails (e.g. `pip check` finds a package that needed `dist`)."""
+    check` (`pip_check`, with `allow`), so nothing else installed needed it. The
+    pipeline's own venv is not touched (docker/harness.Dockerfile). The tag keeps
+    the base's version suffix, so the usual `docker rmi` of `*-v<version>` images
+    refreshes it too. Raises when the build fails (e.g. `pip check` finds a
+    package that needed `dist`)."""
     head, _, ver = base_tag.rpartition("_")
     safe = re.sub(r"[^a-z0-9]+", "_", dist.lower()).strip("_")
     tag = f"{head}_no_{safe}_{ver}"
     if _image_exists(tag):
         return tag
     dockerfile = (f"FROM {base_tag}\n"
-                  f"RUN pip uninstall -y {shlex.quote(dist)} && pip check\n")
+                  f"RUN pip uninstall -y {shlex.quote(dist)} && {pip_check(dist, allow)}\n")
     with tempfile.TemporaryDirectory(prefix="vexds-cnpimg-") as ctx:
         (Path(ctx) / "Dockerfile").write_text(dockerfile)
         build = docker_build(["-t", tag, ctx],
@@ -420,6 +458,12 @@ def ensure_app_image(
         raise RuntimeError(f"app source missing: {app_src}")
     if app_spec.library_pin:
         parse_library_pin(app_spec.library_pin)  # validate early
+    deps = resolve_repo_path(app_spec.deps) if app_spec.deps else None
+    if deps is not None and not deps.is_dir():
+        raise RuntimeError(f"app deps missing: {deps}")
+    # The pip cache is keyed by what the lock installs, not by M: every attempt's
+    # image then shares the lock-install layer and its downloads.
+    cache = pip_cache(app_image_tag(app_spec.model_copy(update={"deps": None}), pyver))
 
     lines = [f"FROM {base}"]
     if app_spec.system_deps:
@@ -436,14 +480,16 @@ def ensure_app_image(
         # can be un-resolvable by pip's resolver (e.g. giskard-agents), and re-
         # resolution would also drift versions away from the pinned closure. coverage
         # has no runtime deps, so --no-deps is safe for it too.
-        f"RUN {pip_cache(tag)} pip install --disable-pip-version-check --no-deps "
+        f"RUN {cache} pip install --disable-pip-version-check --no-deps "
         "-r /app/requirements.lock 'coverage>=7.4'",
     ]
     if app_spec.library_pin:
         lines.append(
-            f"RUN {pip_cache(tag)} pip install --disable-pip-version-check "
+            f"RUN {cache} pip install --disable-pip-version-check "
             f"{shlex.quote(app_spec.library_pin)}"
         )
+    if deps is not None:
+        lines += ["COPY deps/ /tmp/deps/", deps_install(cache)]
     lines += [
         "COPY appsrc/ /app/",
         "COPY _emit_resolved.py /app/_emit_resolved.py",
@@ -458,6 +504,8 @@ def ensure_app_image(
         (ctxp / "Dockerfile").write_text(dockerfile)
         shutil.copy(lockfile, ctxp / "requirements.lock")
         (ctxp / "_emit_resolved.py").write_text(_RESOLVED_EMITTER)
+        if deps is not None:
+            shutil.copytree(deps, ctxp / "deps", ignore=shutil.ignore_patterns("__pycache__"))
         appsrc = ctxp / "appsrc"
         if app_src.is_dir():
             shutil.copytree(

@@ -35,7 +35,8 @@ import shlex
 import shutil
 from pathlib import Path
 
-from vexds.sandbox.docker import REPLAY_USER, pip_cache, effective_pyver, harness_base_tag
+from vexds.sandbox.docker import (REPLAY_USER, deps_install, deps_names, pip_cache, pip_check,
+                                  effective_pyver, harness_base_tag)
 from vexds.spec.models import Seed, VexJustification, load_stored_seed
 
 
@@ -130,10 +131,12 @@ if __name__ == "__main__":
 # it carries the pipeline + analyzers, and here we only add the pinned
 # vulnerable library, so the image reproduces the program's exact runtime
 # environment.
-def _uninstall_line(uninstall: str | None) -> str:
+def _uninstall_line(uninstall: str | None, allow: tuple[str, ...] = ()) -> str:
     """A component_not_present program replays in an image without the library,
-    as it was verified (sandbox/docker.py ensure_uninstalled_image)."""
-    return f"RUN pip uninstall -y {shlex.quote(uninstall)} && pip check\n" if uninstall else ""
+    as it was verified (sandbox/docker.py ensure_uninstalled_image); `allow` are
+    the packaged dependencies (M) whose need of it `pip check` accepts."""
+    return (f"RUN pip uninstall -y {shlex.quote(uninstall)} && {pip_check(uninstall, allow)}\n"
+            if uninstall else "")
 
 
 def _direct_dockerfile(base_image: str, uninstall: str | None = None, *, deps: str) -> str:
@@ -159,6 +162,7 @@ def _transitive_dockerfile(
     library_pin: str | None,
     uninstall: str | None = None,
     deps: str,
+    packages: tuple[str, ...] = (),
 ) -> str:
     """Replay Dockerfile for a transitive `app:` program: install the FULL pinned
     closure (requirements.lock) + optional library_pin override, mirroring
@@ -169,7 +173,9 @@ def _transitive_dockerfile(
     already pinned), so install it verbatim without re-resolving (a frozen set
     can be un-resolvable by pip's resolver). Matches ensure_app_image.
 
-    `deps`: the requirements.lock text; with library_pin, the key of this build's pip cache."""
+    `deps`: the requirements.lock text; with library_pin, the key of this build's pip cache.
+    `packages`: the app's packaged first-party dependencies (SYNTH's M) in the context's
+    `DEPS_CONTEXT_DIR`, installed after the lock as ensure_app_image does."""
     cache = pip_cache(deps + "\n" + (library_pin or ""))
     lines = [f"FROM {base_image}", "WORKDIR /app"]
     if system_deps:
@@ -188,9 +194,13 @@ def _transitive_dockerfile(
             f"RUN {cache} pip install --disable-pip-version-check "
             f"{shlex.quote(library_pin)}"
         )
+    if packages:
+        lines += [f"COPY {DEPS_CONTEXT_DIR}/ /tmp/deps/", deps_install(cache)]
     if uninstall:
-        lines.append(_uninstall_line(uninstall).rstrip("\n"))
-    lines += ["COPY . .", f"RUN chown -R {REPLAY_USER} /app",
+        lines.append(_uninstall_line(uninstall, packages).rstrip("\n"))
+    lines += ["COPY . .",
+              (f"RUN rm -rf /app/{DEPS_CONTEXT_DIR} && chown -R {REPLAY_USER} /app" if packages
+               else f"RUN chown -R {REPLAY_USER} /app"),
               'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]']
     return "\n".join(lines) + "\n"
 
@@ -282,6 +292,11 @@ SHARED_DIR = "shared"
 CODE_DIR = "code"
 SAMPLE_FILE = "sample.json"
 LOCK_FILE = "requirements.lock"
+#: A transitive seed's packaged wrapper M (and any other first-party package the app
+#: depends on), one folder per package: `shared/deps/<dist>/` (AppSpec.deps).
+DEPS_DIR = "deps"
+#: Where a replay context carries them (kept apart from the app's own files).
+DEPS_CONTEXT_DIR = "_vexds_deps"
 REJECTED_DIR = "rejected"
 
 # Top-level entries of an app source that are not program code: build inputs
@@ -606,12 +621,17 @@ def assemble_context(
     uninstall = (_purl_pkg_name(seed.library.purl)
                  if just == VexJustification.component_not_present else None)
     if seed.app is not None:
+        packages = deps_names(shared / DEPS_DIR)
+        if packages:
+            shutil.copytree(shared / DEPS_DIR, dest / DEPS_CONTEXT_DIR, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("__pycache__"))
         dockerfile = _transitive_dockerfile(
             base_image=harness["runtime"],
             system_deps=list(seed.app.system_deps),
             library_pin=seed.app.library_pin,
             uninstall=uninstall,
             deps=content,
+            packages=packages,
         )
     else:
         dockerfile = _direct_dockerfile(harness["runtime"], uninstall, deps=content)
