@@ -307,3 +307,42 @@ Caveats:
    and use the counts.
 4. Follow up the disclosures: LegalAssistant and ATS-Resume-Analyzer issues, then the scout#1 nudge.
 5. #102 option A: fill in `advisory_text`. Ask Jawed which 24 seeds he meant; the seed table above has 24.
+
+## End of day 2026-11-08: where to pick up
+
+**Merged today:** #103 (Jawed), #105 (1743378), #101 (884cd26). Jawed answered the merge gate on #104: the slow
+suite is enough, so #100 -> #102 -> #104 can go in.
+
+**The stack, mid-flight (local worktrees, NOT pushed):**
+- After #101 landed, `wiki/log.md` clashed on #100 again. Fixed locally: `~/VEXDS-reachlazy` 62bb426 (main merged),
+  `~/VEXDS-pocctx` 1a6a9bb (#100 merged in), `~/VEXDS-heavy` e1ff2e8 (#102 merged in). Unit suites pass on all three.
+- Slow suites were running in sequence at the end of the day (`scratchpad/slow5.sh`; results in
+  `slow5.status` / `slow5-<worktree>.txt` in the session scratchpad). **Rerun them if the results are lost**, on fresh
+  images (`rmi` logged in `~/vexds-work/realapps/rmi-log.txt`), one at a time: the image tag is shared.
+- Then: push all three; merge #100; retarget #102 to main (`gh pr edit 102 --base main`) and merge; the same for #104.
+  Each merge to main brings a new `wiki/log.md` clash to whatever is still open: `scratchpad/logunion.py BASE OTHER
+  wiki/log.md` resolves it (entry union by heading, asserts no line is lost).
+- Resolved earlier today, now in the pushed branches: #101's `gate.py` imports (both sides kept) plus a test fix
+  (b58c0cf: the fake sandbox gets `venv_dir`/`python`; the seed keeps its real engine, as bandit is no longer used by
+  any dataset seed); #104's `gate.py` Docker timeout = #103's `900 if is_reach` + #104's `start_wait_extra_s`.
+
+**#105 follow-up (Jawed, 13:13): `ctypes.dlsym`.** Branch `claude/poc-dlsym` (~/VEXDS-dlsym), fd3531a, pushed, no PR
+yet. A native symbol lookup is a violation outside the seed library's own files, like `ctypes.dlopen`; two tests,
+both failing on old code; unit suite 1719 passed; wiki decision bullet and log entry. To do: slow suite (after the
+stack's), open the PR, tell Jawed on #105. The worktree has no venv: use
+`env PYTHONPATH=$PWD/src ~/VEXDS-native/.venv-host/bin/python -m pytest` (checked: it loads the worktree's code), or
+`make venv`.
+
+**Posted today:** #109 (agreed with all of Jawed's recommendations on real-app mutants); #110 (NAT order OK; the old
+v3 stack is probably not Cathrine's; NAT staging must copy `shared/deps/` after #108).
+
+**Waiting on others:**
+- #108 (Jawed's M-as-dependency): Mohannad asked for two fixes before the rebuild (M names that exist on PyPI, e.g.
+  snorkel's `model-registry`; the build must fail when app.py imports L) and a `gate.py` merge with #101. Jawed's.
+- banks needs a new lock (litellm 1.51.x deleted from PyPI) before the 24-seed rebuild.
+- plagiarism-detection fix: Cathrine to push `~/vexds-work/plagiarism-fix-2026-11-08` (branch
+  `fix-pdfminer-cve-2025-64512`, 4b66ab4) to the advisory's temporary private fork and open the PR there.
+- LegalAssistant and ATS owners: no reply yet to the "Security contact?" issues.
+
+**Then (unchanged):** the freeze, the 24-seed + 8-real-app rebuild on locked main (after #108), lineage layout,
+replace #107's archives, #102 option A (`advisory_text`).
