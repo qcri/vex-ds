@@ -316,11 +316,11 @@ suite is enough, so #100 -> #102 -> #104 can go in.
 **The stack, mid-flight (local worktrees, NOT pushed):**
 - After #101 landed, `wiki/log.md` clashed on #100 again. Fixed locally: `~/VEXDS-reachlazy` 62bb426 (main merged),
   `~/VEXDS-pocctx` 1a6a9bb (#100 merged in), `~/VEXDS-heavy` e1ff2e8 (#102 merged in). Unit suites pass on all three.
-- Slow suites were running in sequence at the end of the day (`scratchpad/slow5.sh`; results in
-  `slow5.status` / `slow5-<worktree>.txt` in the session scratchpad). **Rerun them if the results are lost**, on fresh
+- Slow suites were running in sequence at the end of the day (`~/vexds-work/tools/slow5.sh <out-dir>`; today's results in
+  `slow5.status` / `slow5-<worktree>.txt` in the session scratchpad, which may be gone). **Rerun them if the results are lost**, on fresh
   images (`rmi` logged in `~/vexds-work/realapps/rmi-log.txt`), one at a time: the image tag is shared.
 - Then: push all three; merge #100; retarget #102 to main (`gh pr edit 102 --base main`) and merge; the same for #104.
-  Each merge to main brings a new `wiki/log.md` clash to whatever is still open: `scratchpad/logunion.py BASE OTHER
+  Each merge to main brings a new `wiki/log.md` clash to whatever is still open: `~/vexds-work/tools/logunion.py BASE OTHER
   wiki/log.md` resolves it (entry union by heading, asserts no line is lost).
 - Resolved earlier today, now in the pushed branches: #101's `gate.py` imports (both sides kept) plus a test fix
   (b58c0cf: the fake sandbox gets `venv_dir`/`python`; the seed keeps its real engine, as bandit is no longer used by
