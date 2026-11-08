@@ -7,13 +7,13 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from vexds.spec.models import Seed, VexJustification, is_transitive
+from vexds.spec.models import Seed, VSpecSpec, VexJustification, is_provided_app, is_transitive
 from vexds.sandbox import Sandbox
 
 from vexds.verify.dyn import VDynResult, v_dyn_baselined
 from vexds.verify.probes import ProbeResult
 from vexds.verify.spec import (VSpecResult, _purl_project, resolve_wrapper_file, staged_app_files,
-                                v_spec, v_spec_files)
+                                v_spec, v_spec_files, v_spec_through_m, wrapper_package)
 from vexds.verify.stat import REACH_ENGINES, VStatResult, _sandbox_site_packages, rule_label, v_stat
 
 
@@ -306,18 +306,33 @@ def verify(
         library=_purl_project(seed.library.purl),
         location_module=location.module,
     )
-    # A staged real app that calls the library itself (an `app:` seed, not
-    # transitive) may make the call in any of its files, not only app.py
-    # (titiler-multidim: titiler/xarray/reader.py; #63 point 5). Its affected
-    # parent is checked over every file; a mutant keeps the app.py check, since
-    # the mutations rewrite app.py only.
+    # V_spec of the affected parent: one check per case (#101 review). Whether L is
+    # reached through a wrapper M (`is_transitive`) and, for a direct seed, who wrote
+    # the app (`is_provided_app`) decide it:
+    #   A  synthesized, direct  app.py calls fq_call
+    #   C  provided, direct     any of the app's own files calls fq_call (titiler-multidim)
+    #   T  transitive           the app's own files, M left out, call the wrapper and never
+    #                           fq_call: SYNTH's app.py next to its M folder, or a real app
+    #                           (titiler-eopf: titiler/eopf/main.py calls TilerFactory) with M
+    #                           a pip package. M is a dependency, not the product: V_dyn shows
+    #                           L is reached (handoff/2026-11-05-transitive-m-as-dependency).
+    # Mutants keep the checks above (app.py for A, M's mutated file for a SYNTH transitive
+    # seed); C and real transitive apps have none. A real app's call need not be in app.py
+    # (#63 point 5).
+    provided = is_provided_app(seed)
     app_files = (staged_app_files(sandbox.workdir)
-                 if seed.app is not None and not is_transitive(seed) and expect_affected else None)
-    if app_files:
-        spec_res = v_spec_files(app_files, seed.verification.v_spec, **spec_kwargs)
-    else:
+                 if provided and expect_affected and not is_transitive(seed) else None)
+    if not expect_affected:
         spec_res = v_spec(spec_source, seed.verification.v_spec, **spec_kwargs)
-    if (seed.app is not None and not is_transitive(seed) and not expect_affected
+    elif is_transitive(seed):                                                    # T
+        spec_res = v_spec_through_m(staged_app_files(sandbox.workdir),
+                                    wrapper_package(reach_via, sandbox.workdir),
+                                    location.fq_call, reach_via)
+    elif app_files:                                                              # C
+        spec_res = v_spec_files(app_files, seed.verification.v_spec, **spec_kwargs)
+    else:                                                                        # A
+        spec_res = v_spec(spec_source, seed.verification.v_spec, **spec_kwargs)
+    if (provided and not is_transitive(seed) and not expect_affected
             and justification in _APP_REWRITE_FORMS):
         # These forms rewrite app.py only (#71 review): a call left in another of
         # the app's files is still there and reachable, so the mutant is refused

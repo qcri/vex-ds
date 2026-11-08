@@ -180,6 +180,15 @@ class AppSpec(BaseModel):
     # package), failing the build with the missing name. Empty (the default) adds no
     # layer.
     system_deps: list[str] = Field(default_factory=list)
+    # Who wrote the staged code, as schema v2's `synth.consumer` says it:
+    # "synthesized" (SYNTH's P -> M -> L closure, or a hand-written fixture in that
+    # shape: app.py calls a wrapper M that lives in the workdir) or "provided" (a
+    # real project staged as is). V_spec checks the affected parent differently for
+    # each (`is_provided_app`). Left out, it follows the seed: a transitive seed's
+    # app is synthesized (every committed one is) and a direct seed's is provided
+    # (SYNTH writes a direct app as app.py alone, with no `app:` block). A real
+    # transitive app must say `consumer: provided`.
+    consumer: Literal["synthesized", "provided"] | None = None
 
 
 class CveRecord(BaseModel):
@@ -456,6 +465,26 @@ def is_transitive(seed: "Seed") -> bool:
     `reach_via` and `app:` agree with it. (A seed with an `app:` block is not
     thereby transitive: ask `seed.app is not None` for "is there a staged app".)"""
     return bool(seed.cve.location.transitive)
+
+
+def is_provided_app(seed: "Seed") -> bool:
+    """Whether the seed stages a real project as is (`app.consumer: provided`)
+    rather than a program SYNTH wrote, or one in SYNTH's shape. With `is_transitive`
+    it picks V_spec's check of an affected parent (`verify.gate.verify`):
+
+      direct, synthesized       app.py calls fq_call
+      transitive, synthesized   app.py calls the reach_via wrapper and not fq_call;
+                                M's file calls fq_call
+      direct, provided          any of the app's own files calls fq_call
+      transitive, provided      any of the app's own files calls the wrapper
+
+    `consumer` left out: provided for a direct `app:` seed, synthesized for a
+    transitive one (see `AppSpec.consumer`)."""
+    if seed.app is None:
+        return False
+    if seed.app.consumer is not None:
+        return seed.app.consumer == "provided"
+    return not is_transitive(seed)
 
 
 # ----- Sample output (subset of the §5 schema, enough for the slice) -----
