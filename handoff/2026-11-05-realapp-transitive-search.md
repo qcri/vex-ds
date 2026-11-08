@@ -313,10 +313,10 @@ Caveats:
 **Merged today:** #103 (Jawed), #105 (1743378), #101 (884cd26). Jawed answered the merge gate on #104: the slow
 suite is enough, so #100 -> #102 -> #104 can go in.
 
-**The stack, mid-flight (pushed at day end; #100's slow suite passed, 1761; #102's and #104's were still running):**
+**The stack, ready to merge (pushed; slow suites on fresh images all passed after Cathrine left: #100 1761, #102 1785, #104 1822; logs in ~/vexds-work/slow-2026-11-08-stack/). Not merged: merge #100, then retarget and merge #102, then #104:**
 - After #101 landed, `wiki/log.md` clashed on #100 again. Fixed locally: `~/VEXDS-reachlazy` 62bb426 (main merged),
   `~/VEXDS-pocctx` 1a6a9bb (#100 merged in), `~/VEXDS-heavy` e1ff2e8 (#102 merged in). Unit suites pass on all three.
-- Slow suites were running in sequence at the end of the day (`~/vexds-work/tools/slow5.sh <out-dir>`; today's results in
+- (Done, see above.) Slow suites ran in sequence at the end of the day (`~/vexds-work/tools/slow5.sh <out-dir>`; today's results in
   `slow5.status` / `slow5-<worktree>.txt` in the session scratchpad, which may be gone). **Rerun them if the results are lost**, on fresh
   images (`rmi` logged in `~/vexds-work/realapps/rmi-log.txt`), one at a time: the image tag is shared.
 - Then: push all three; merge #100; retarget #102 to main (`gh pr edit 102 --base main`) and merge; the same for #104.
