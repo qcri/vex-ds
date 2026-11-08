@@ -19,9 +19,9 @@ and reports the label-agreement statistic kappa (Cohen's kappa).
                construction-side V_stat engine for the transitive cohort, and
                an engine must never rate its own labels (kappa would be
                tautological). Its taint query now lives with the construction
-               at resources/rules/codeql/VstatTaint.ql. run_tool additionally
-               refuses ANY rater whose tool equals the sample's construction
-               V_stat engine.
+               (verify/boundary.py). run_tool additionally refuses ANY rater whose
+               engine family built the sample's V_stat verdict: since #78 that is
+               CodeQL and Pysa for a reachability seed (`_construction_families`).
 
 The re-labeler is an AUDITOR: its verdict lands in the `relabels` table and
 NEVER gates admission. D and the construction verdicts are never mutated.
@@ -323,11 +323,27 @@ def _seed_relabel_meta(raw_yaml: str | None) -> tuple[bool, str]:
     return transitive, engine
 
 
+def _construction_families(engine: str | None, evidence: str | None) -> set[str]:
+    """The engine families that built a sample's V_stat verdict. Since #78 a reachability
+    seed's V_stat runs CodeQL and Pysa, whatever its seed's engine name says ("semgrep"
+    included); its verdict's rule reads `codeql+pysa:<fq_call>`. Earlier verdicts were
+    built by the seed's engine alone."""
+    try:
+        rule = (json.loads(evidence or "{}").get("v_stat") or {}).get("rule") or ""
+    except (ValueError, AttributeError):
+        rule = ""
+    if rule.startswith("codeql+pysa"):
+        return {"codeql", "pysa"}
+    return {_engine_family(engine)}
+
+
 def frozen_samples(conn, dataset: Path) -> list[dict]:
     """Every sample joined to its program source path + seed sink, from the DB."""
     rows = conn.execute(
         "SELECT s.sample_id, s.program_id, s.vex_status, s.justification, s.held_out, "
-        "p.repo_path, se.location_fq_call, se.raw_yaml "
+        "p.repo_path, se.location_fq_call, se.raw_yaml, "
+        "(SELECT v.evidence FROM verdicts v WHERE v.program_id = s.program_id "
+        " ORDER BY v.verdict_id DESC LIMIT 1) AS v_evidence "
         "FROM samples s "
         "JOIN programs p ON s.program_id = p.program_id "
         "JOIN runs ru ON p.run_id = ru.run_id "
@@ -347,6 +363,7 @@ def frozen_samples(conn, dataset: Path) -> list[dict]:
             "fq_call": r["location_fq_call"],
             "transitive": transitive,
             "v_stat_engine": engine,
+            "v_stat_families": _construction_families(engine, r["v_evidence"]),
         })
     return out
 
@@ -377,11 +394,12 @@ def run_tool(rater, conn, samples: list[dict]) -> dict:
         #     every transitive cell in the wrong bucket. Raters that analyze
         #     the whole closure declare `app_scoped = False` (PysaRater).
         rater_family = getattr(rater, "engine_family", rater.tool)
-        if _engine_family(s.get("v_stat_engine")) == rater_family:
+        families = s.get("v_stat_families") or {_engine_family(s.get("v_stat_engine"))}
+        if rater_family in families:
             res = {"status": S_UNRESOLVED, "justification": None, "finding_count": 0,
                    "trace": {"reason": (
-                       f"refused: construction V_stat engine "
-                       f"({s.get('v_stat_engine')}) shares the relabel engine "
+                       f"refused: construction V_stat engine(s) "
+                       f"({', '.join(sorted(families))}) share the relabel engine "
                        f"family ({rater_family}); an engine must never rate its "
                        f"own labels, and a fork is not disjoint from its parent "
                        f"(review A4)")}}

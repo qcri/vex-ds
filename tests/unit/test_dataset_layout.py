@@ -126,3 +126,13 @@ def test_migrate_converts_a_0_2_dataset(tmp_path):
                                      expect_affected=True, justification=None)
     assert {"Dockerfile", "harness.json", "run_harness.py", "seed.json",
             "requirements.txt", "poc.txt", "app.py"} <= {p.name for p in ctx.iterdir()}
+
+
+@pytest.mark.parametrize("engine, recorded", [
+    ("semgrep", "semgrep@1.161.0"), ("codeql", "codeql@2.25.6"), ("bandit", "bandit@1.7.x")])
+def test_a_migrated_sample_records_the_engine_that_ran_before_78(engine, recorded):
+    """A vexds 0.2 dataset predates #78: never `codeql+pysa`, which it did not run."""
+    sample = {"witness": {"kind": "static_analysis_evidence"}, "provenance": {}}
+    out = migrate._fix_sample(sample, origin="llm", engine=engine)
+    assert out["provenance"]["verifier_versions"]["V_stat"] == recorded
+    assert out["witness"]["tool"]["name"] == engine
