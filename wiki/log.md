@@ -591,3 +591,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-08] decision | poc-native-lib: code-running set narrowed; the frameless-thread rule recorded (#105 second review) | claude
 - decisions/2026-11-05-poc-native-lib: only exec/eval/compile/__import__/breakpoint and os exec/spawn/system count; new bullet for 5320cb9.
+
+## [2026-11-08] decision | poc-native-lib: a native symbol lookup is flagged like a load (#105 review, point 1) | claude
+- decisions/2026-11-05-poc-native-lib: `ctypes.dlsym` and `ctypes.dlsym/handle` are violations outside the seed library's own files; new bullet.
