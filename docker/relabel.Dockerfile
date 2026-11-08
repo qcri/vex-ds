@@ -30,7 +30,8 @@
 #
 # ---------------------------------------------------------------------------
 # Build (from repo root):
-#   docker build -f docker/relabel.Dockerfile -t vexds-relabel:all .
+#   DOCKER_BUILDKIT=1 docker build -f docker/relabel.Dockerfile -t vexds-relabel:all .
+# (BuildKit is needed for the pip cache mount; it is the default on Docker >= 23.0.)
 #
 # Run the SEMGREP re-labeler over the direct cohort (results cache into the
 # dataset's own vexds.db, so kappa lives WITH the dataset):
@@ -69,8 +70,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #                         disjoint from the construction's libcst than stdlib ast.
 ARG PYRE_VERSION=0.9.25
 ARG SEMGREP_VERSION=1.161.0
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir \
+RUN --mount=type=cache,id=vexds-pip-tooling,target=/root/.cache/pip \
+    pip install --upgrade pip \
+    && pip install \
         "pyre-check==${PYRE_VERSION}" \
         "semgrep==${SEMGREP_VERSION}" \
         "tree-sitter>=0.21" "tree-sitter-python>=0.21" \

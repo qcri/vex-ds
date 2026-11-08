@@ -233,6 +233,85 @@ def test_the_source_probe_finds_a_reach_loaded_by_a_module_that_then_failed(fake
     assert d.get("reach_name") == "_process_gen" and "REAL_MARK" in d["reach_source"]
 
 
+def _lazy(fakelib, files, reach="_process_gen", script=None):
+    for rel, text in files.items():
+        p = fakelib / "demolib" / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        for d in p.relative_to(fakelib / "demolib").parents:
+            if str(d) != "." and not (fakelib / "demolib" / d / "__init__.py").exists():
+                (fakelib / "demolib" / d / "__init__.py").write_text("")
+        p.write_text(text)
+    return _run(fakelib, script or RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", reach)
+
+
+def test_the_first_file_in_path_order_that_defines_the_reach_wins_and_the_prompt_says_so(fakelib):
+    """#100 review, 1: two files define the name. The package's own files come before its
+    subfolders, so aaa_util wins; the prompt names its module and the other one."""
+    d = _lazy(fakelib, {"aaa_util.py": "def _process_gen(x):\n    return x  # UTIL_MARK\n",
+                        "impl/reference.py": "class RefFS:\n    def _process_gen(self, g):\n"
+                                             "        return g  # GEN_MARK\n"})
+    assert "UTIL_MARK" in d["reach_source"] and d["reach_module"] == "demolib.aaa_util"
+    assert d["reach_lazy"] is True and d["reach_also_in"] == ["demolib.impl.reference"]
+    prompt = RC._user("demolib", "run_cmd", d, None, [])
+    assert ("Source of _process_gen (from module demolib.aaa_util, which the sink's own import does not "
+            "load; _process_gen is also defined in demolib.impl.reference), a library function") in prompt
+
+
+def test_a_reach_found_on_the_first_pass_keeps_the_old_prompt(fakelib):
+    """The freeze: a reach on the sink's module is shown as before, with no module named."""
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "substitute")
+    assert d["reach_module"] == "demolib" and "reach_lazy" not in d and "reach_also_in" not in d
+    prompt = RC._user("demolib", "run_cmd", d, None, [])
+    assert "Source of substitute, a library function it calls" in prompt and "from module" not in prompt
+
+
+def test_only_modules_where_the_name_is_found_count_toward_the_limit(fakelib):
+    """#100 review, 2: a nested def or a def in a string does not make a file a candidate, so
+    five such files do not use up the limit of five; the limit counts hits, and files after
+    the fifth hit are not imported."""
+    files = {f"a{i}.py": f"OUT = open('imported-a{i}', 'w')\ndef outer():\n    def _process_gen(x):\n"
+                         f"        return x\nDOC = 'def _process_gen(y): pass'\n" for i in range(5)}
+    files["b_real.py"] = "def _process_gen(x):\n    return x  # REAL_MARK\n"
+    d = _lazy(fakelib, files)
+    assert "REAL_MARK" in d["reach_source"] and d["reach_also_in"] == []
+    assert not any((fakelib / f"imported-a{i}").exists() for i in range(5))
+    for i in range(7):
+        (fakelib / "demolib" / f"c{i}.py").write_text(
+            f"OUT = open('imported-c{i}', 'w')\ndef _process_gen(x):\n    return x  # C{i}\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "_process_gen")
+    assert "REAL_MARK" in d["reach_source"] and d["reach_also_in"] == [f"demolib.c{i}" for i in range(4)]
+    assert [(fakelib / f"imported-c{i}").exists() for i in range(7)] == [True] * 4 + [False] * 3
+
+
+def test_a_blocking_candidate_gives_no_reach_source_not_a_failed_probe(fakelib):
+    """#100 review, 3: a candidate that blocks at import is stopped by the time limit; the
+    probe still answers, and a later candidate can still give the reach."""
+    quick = RC._SOURCE.replace("per_import=10.0, total=30.0", "per_import=1.0, total=4.0")
+    assert quick != RC._SOURCE
+    block = "import time\ntime.sleep(60)\ndef _process_gen(x):\n    return x\n"
+    d = _lazy(fakelib, {"aaa_block.py": block}, script=quick)
+    assert d["ok"] and "reach_name" not in d and "substitute" in d["callees"]
+    d = _lazy(fakelib, {"zzz_real.py": "def _process_gen(x):\n    return x  # REAL_MARK\n"}, script=quick)
+    assert "REAL_MARK" in d["reach_source"] and d["reach_module"] == "demolib.zzz_real"
+
+
+def test_examples_tests_and_main_are_not_imported(fakelib):
+    """#100 review, 3: an example script that defines the name is not run."""
+    run = "OUT = open('ran-{}', 'w')\ndef _process_gen(x):\n    return x\n"
+    d = _lazy(fakelib, {"examples/demo.py": run.format("example"), "tests/test_it.py": run.format("test"),
+                        "__main__.py": run.format("main"), "test_top.py": run.format("top")})
+    assert "reach_name" not in d
+    assert not [p.name for p in fakelib.iterdir() if p.name.startswith("ran-")]
+
+
+def test_a_candidate_named_like_a_package_function_does_not_hide_it(fakelib):
+    """#100 review, 3: importing demolib/substitute.py rebinds demolib.substitute to the module;
+    the function is put back, so the sink's callee `substitute` is still shown."""
+    d = _lazy(fakelib, {"substitute.py": "def _process_gen(x):\n    return x  # SUB_MARK\n"})
+    assert "SUB_MARK" in d["reach_source"] and d["reach_module"] == "demolib.substitute"
+    assert "UTCP_ARG_" in d["callees"]["substitute"]
+
+
 def test_the_source_probe_reads_the_signature_and_the_class(fakelib):
     d = _run(fakelib, RC._SOURCE, "demolib", "Proto.call_tool", "6000", "2500")
     assert d["ok"] and d["is_coroutine"] and d["signature"] == "(self, caller, tool, args, template)"
