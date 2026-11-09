@@ -321,10 +321,26 @@ def test_an_import_guarded_by_except_importerror_is_not_the_app_importing_l():
         r = v_spec_through_m({"app.py": guard + APP}, None, "yaml.load", rv, library="yaml")
         assert r.ok, (guard, r.detail)
         assert "yaml" not in app_imports({"app.py": guard + APP})
-    # Not guarded: a broad except, the handler or else of the try, or after it.
+    # Not guarded: a broad except, the handler or else of the try, or after it; a
+    # function defined in the try (it runs later, outside it); a guarded import the
+    # app uses, or a star import (#113 review).
     for plain in ("try:\n    import yaml\nexcept Exception:\n    pass\n",
                   "try:\n    x = 1\nexcept ImportError:\n    import yaml\n",
                   "try:\n    import json\nexcept ImportError:\n    pass\nelse:\n    import yaml\n",
-                  "try:\n    import json\nexcept ImportError:\n    pass\nimport yaml\n"):
+                  "try:\n    import json\nexcept ImportError:\n    pass\nimport yaml\n",
+                  "try:\n    import json\n    def f():\n        import yaml\nexcept ImportError:\n    pass\n",
+                  "try:\n    import yaml\nexcept ImportError:\n    yaml = None\nDUMP = yaml.dump\n",
+                  "try:\n    from yaml import *\nexcept ImportError:\n    pass\n"):
         r = v_spec_through_m({"app.py": plain + APP}, None, "yaml.load", rv, library="yaml")
         assert not r.ok and "imports `yaml` itself" in r.detail, plain
+        assert "yaml" in app_imports({"app.py": plain + APP}), plain
+
+
+def test_a_guarded_import_of_m_the_app_uses_stays_in_its_requirements():
+    """Copilot on #113: M imported in try/except ImportError and then called is still
+    the app's dependency, so the lock keeps app -> M -> L."""
+    from vexds.build.manifests import app_imports
+    guarded = APP.replace("from config_ingest import parse_config\n",
+                          "try:\n    from config_ingest import parse_config\n"
+                          "except ImportError:\n    parse_config = None\n")
+    assert "config_ingest" in app_imports({"app.py": guarded})

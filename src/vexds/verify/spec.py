@@ -1094,10 +1094,13 @@ def _catches_import_error(handler: cst.ExceptHandler) -> bool:
 
 
 def module_imports(tree: cst.Module) -> list[tuple[cst.Import | cst.ImportFrom, bool]]:
-    """Every import statement in the module, each with whether it is guarded: in the
-    body of a `try:` whose `except` catches ImportError (or ModuleNotFoundError). A
-    guarded import only checks that a package is installed (dtale's `try: import
-    pyarrow / except ImportError:`), so the app does not depend on it (#23)."""
+    """Every import statement in the module, each with whether it is only a presence
+    probe: in the body of a `try:` whose `except` catches ImportError (or
+    ModuleNotFoundError), with none of the names it binds used afterwards (dtale's
+    `try: import pyarrow  # noqa / except ImportError:`). Such an import only checks
+    that a package is installed, so the app does not depend on it (#23). A function
+    defined in that body runs later, outside the try, so its imports are not guarded
+    by it; a guarded import whose names the app uses is a dependency (#113 review)."""
     out: list[tuple[cst.Import | cst.ImportFrom, bool]] = []
 
     class _V(cst.CSTVisitor):
@@ -1116,6 +1119,12 @@ def module_imports(tree: cst.Module) -> list[tuple[cst.Import | cst.ImportFrom, 
                     part.visit(self)
             return False
 
+        def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
+            saved, self.guarded = self.guarded, 0
+            node.body.visit(self)
+            self.guarded = saved
+            return False
+
         def visit_Import(self, node: cst.Import) -> None:
             out.append((node, self.guarded > 0))
 
@@ -1123,7 +1132,31 @@ def module_imports(tree: cst.Module) -> list[tuple[cst.Import | cst.ImportFrom, 
             out.append((node, self.guarded > 0))
 
     tree.visit(_V())
+    if any(guarded for _, guarded in out):
+        used = _used_imports(tree)
+        out = [(node, guarded and node not in used) for node, guarded in out]
     return out
+
+
+def _used_imports(tree: cst.Module) -> set[cst.Import | cst.ImportFrom]:
+    """The import statements at least one of whose bound names is referenced (`import
+    *` always counts as used). An assignment such as `pyarrow = None` in the except is
+    not a reference."""
+    scopes = cst.metadata.MetadataWrapper(tree, unsafe_skip_copy=True).resolve(cst.metadata.ScopeProvider)
+    used: set[cst.Import | cst.ImportFrom] = set()
+    for scope in {s for s in scopes.values() if s is not None}:
+        for a in scope.assignments:
+            if isinstance(a, cst.metadata.Assignment) and isinstance(a.node, (cst.Import, cst.ImportFrom)) \
+                    and a.references:
+                used.add(a.node)
+
+    class _Star(cst.CSTVisitor):
+        def visit_ImportFrom(self, node: cst.ImportFrom) -> None:
+            if isinstance(node.names, cst.ImportStar):
+                used.add(node)
+
+    tree.visit(_Star())
+    return used
 
 
 def _imports_of(tree: cst.Module, package: str) -> int:

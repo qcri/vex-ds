@@ -63,8 +63,8 @@ def canon(name: str) -> str:
 def app_imports(files: dict[str, str]) -> set[str]:
     """The top-level names the app's files import absolutely, minus the standard
     library, the app's own modules (a file or folder at the top of `files`) and
-    guarded imports (`verify.spec.module_imports`: an optional package the app only
-    probes for is not one of its requirements)."""
+    presence probes (`verify.spec.module_imports`: an optional package the app only
+    checks is installed, never uses, is not one of its requirements)."""
     from vexds.verify.spec import module_imports
     own = {Path(rel).parts[0].removesuffix(".py") for rel in files}
     names: set[str] = set()
