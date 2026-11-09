@@ -20,19 +20,24 @@ Most fields map one to one. Derived here:
 Refused in phase 1 (`AdaptError`, with the reason):
   - a seed that is not buildable (`unverified` fields, disputed, no date, profile
     undecided);
-  - a provided app: phase 2 (Cathrine, with the real apps of #107). A synthesized
-    transitive seed builds: it has no `app:` block, the build makes one around a
-    freeze of its library's dependencies (#111);
+  - a provided app loaded without its seed folder (its paths are relative to it);
   - a transport other than http, and `library.system_deps`: the legacy `Seed`
     has a port for every transport and system deps only under `app:`; making
     them optional touches the build files of the mutation rework (#57), so it
     follows that PR.
+
+Built since phase 2: a provided app (a real project, direct or transitive), whose
+`app:` block becomes the legacy `AppSpec` with `source` and `lockfile` resolved
+against the seed's folder (#112); and a synthesized transitive seed, which has no
+`app:` block: the build makes one around a freeze of its library's dependencies
+(#111).
 """
 
 from __future__ import annotations
 
+from ..paths import REPO_ROOT
 from .models import (
-    CveRecord, Library, MutationSpec, PocSpec, RecipeProvenance, Seed, SynthSpec,
+    AppSpec, CveRecord, Library, MutationSpec, PocSpec, RecipeProvenance, Seed, SynthSpec,
     VDynSpec, VerificationSpec, VSpecSpec, VStatSpec, VulnLocation,
 )
 from .profiles import load as load_profiles
@@ -56,9 +61,9 @@ def refusals(b: SeedBundle) -> list[str]:
     """Why `b` cannot be built through the adapter (empty when it can)."""
     out = [f"unverified: {', '.join(b.unverified)}"] if b.unverified else []
     out += b.blockers
-    if b.synth.consumer == "provided":
-        out.append("provided apps are phase 2 of the v2 migration (#107); build them from "
-                   "their legacy file")
+    if b.synth.consumer == "provided" and b.seed_dir is None:
+        out.append("a provided app's paths are relative to its seed folder: load it with "
+                   "SeedBundle.load(<folder>)")
     if b.seed.library.system_deps:
         out.append("library.system_deps: not carried for a synthesized seed yet (the per-CVE image "
                    "gets its apt layer after #67)")
@@ -75,6 +80,26 @@ def mutations(b: SeedBundle) -> list[MutationSpec]:
             id=f"{ABBREV[j]}_{form}", target_justification=j, form=form,
             description=f"{form} ({j}), from mutation profile {profile}"))
     return out
+
+
+def _seed_path(b: SeedBundle, rel: str) -> str:
+    """`rel` (relative to the seed folder) as the legacy seed writes paths: repo-relative
+    when the folder is in the checkout, else absolute. A trailing "/" is kept."""
+    p = (b.seed_dir / rel).resolve()
+    try:
+        out = str(p.relative_to(REPO_ROOT.resolve()))
+    except ValueError:
+        out = str(p)
+    return out + "/" if rel.endswith("/") else out
+
+
+def app_spec(b: SeedBundle) -> AppSpec | None:
+    """The legacy `app:` block of a provided app; None for a synthesized one."""
+    if b.synth.consumer != "provided":
+        return None
+    a = b.synth.app
+    return AppSpec(source=_seed_path(b, a.source), lockfile=_seed_path(b, a.lockfile),
+                   library_pin=a.library_pin, system_deps=list(a.system_deps), consumer="provided")
 
 
 def category(profile: str) -> str:
@@ -128,4 +153,5 @@ def to_seed(b: SeedBundle) -> Seed:
             v_stat=VStatSpec(bandit_rule=v.v_stat.rule, engine=v.v_stat.engine, mode=v.v_stat.mode),
             v_spec=VSpecSpec(affected_must_contain_call_to=b.must_call)),
         mutations=mutations(b),
+        app=app_spec(b),
     )

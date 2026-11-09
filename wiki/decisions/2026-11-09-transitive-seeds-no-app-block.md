@@ -54,7 +54,7 @@ The 10 transitive seeds still carried the v3 setup they were generated with
 
 ## What stays
 - `app:` for real projects (`consumer: provided`): the only way to bring in their code and their
-  own lock. Their v2 conversion is Cathrine's, with #107; `adapt.py` still refuses provided apps.
+  own lock. They are v2 seeds too since #112 (Cathrine, [[2026-11-09-v2-provided-apps]]): `adapt.py` builds their `app:` block from `synth.yaml`.
 - The hand-written Flask fixtures (`tests/fixtures/apps/transitive/`, `tests/fixtures/seeds/*_transitive.yaml`):
   tests, not what SYNTH produces. Tests that need a transitive seed with `app:` use them.
 - "A transitive seed names its wrapper" (`reach_via` required). Leaving it empty for the harvester,

@@ -12,7 +12,7 @@ import yaml
 
 from vexds.paths import REPO_ROOT
 from vexds.spec.adapt import AdaptError, to_seed
-from vexds.spec.models import load_seed
+from vexds.spec.models import is_transitive, load_seed
 from vexds.spec.profiles import load as load_profiles
 from vexds.spec.v2 import SeedBundle
 
@@ -101,8 +101,13 @@ def test_a_verified_recipe_keeps_its_provenance(seed_dir):
 
 
 def _transitive(s):
-    s.update(transitive=True, consumer="provided", reach_via=["wrap.parse"])
-    s["app"].update(source="https://github.com/o/r", commit="abc", lockfile="requirements.lock")
+    s.update(transitive=True, consumer="synthesized", reach_via=["wrap.parse"])
+
+
+def _provided(s, transitive=False):
+    s.update(transitive=transitive, consumer="provided", reach_via=["wrap.parse"] if transitive else [])
+    s["app"].update(source="app/", commit="abc1234", lockfile="app/requirements.lock",
+                    library_pin="ply==3.11", system_deps=["libexpat1"])
 
 
 def _cli(s):
@@ -115,7 +120,6 @@ def _cli(s):
     ("verification", lambda v: (v["v_dyn"].pop("library_reach_function"),
                                 v.update(unverified=["v_dyn.library_reach_function"])),
      "unverified: verification.v_dyn.library_reach_function"),
-    ("synth", _transitive, "phase 2"),
     ("seed", lambda s: s["library"].update(system_deps=["lilypond"]), "system_deps"),
 ])
 def test_what_phase_1_cannot_build_is_refused_with_the_reason(seed_dir, name, change, why):
@@ -124,6 +128,44 @@ def test_what_phase_1_cannot_build_is_refused_with_the_reason(seed_dir, name, ch
     with pytest.raises(AdaptError, match="ply-cve-2025-56005: not built from v2") as e:
         load_seed(d)
     assert why in str(e.value)
+
+
+def test_a_synthesized_transitive_seed_builds_without_an_app_block(seed_dir):
+    """#111: the build makes its `app:` block around a freeze of the library's
+    dependencies, so the adapter gives a transitive seed with none."""
+    d, edit = seed_dir
+    edit("synth", _transitive)
+    s = load_seed(d)
+    assert is_transitive(s) and s.cve.location.reach_via == ["wrap.parse"] and s.app is None
+
+
+@pytest.mark.parametrize("transitive", [False, True])
+def test_a_provided_app_builds_with_its_paths_from_the_seed_folder(seed_dir, transitive):
+    """A real app (direct or transitive) adapts: its `app:` block becomes the legacy
+    AppSpec, `source` and `lockfile` resolved against the seed's folder."""
+    d, edit = seed_dir
+    edit("synth", lambda s: _provided(s, transitive))
+    s = load_seed(d)
+    assert s.app.source == f"{d.resolve()}/app/"           # the folder is outside the checkout
+    assert s.app.lockfile == str(d.resolve() / "app/requirements.lock")
+    assert (s.app.library_pin, s.app.system_deps, s.app.consumer) == ("ply==3.11", ["libexpat1"], "provided")
+    assert s.cve.location.transitive is transitive
+    assert s.cve.location.reach_via == (["wrap.parse"] if transitive else [])
+
+
+def test_a_seed_folder_in_the_checkout_gives_repo_relative_paths(seed_dir):
+    from vexds.spec.adapt import _seed_path
+    d, edit = seed_dir
+    edit("synth", _provided)
+    b = SeedBundle.load(d)
+    b._dir = REPO_ROOT / "datasets/realworld-direct/spec/seeds/x"
+    assert _seed_path(b, "app/") == "datasets/realworld-direct/spec/seeds/x/app/"
+    assert _seed_path(b, "app/requirements.lock") == "datasets/realworld-direct/spec/seeds/x/app/requirements.lock"
+
+
+def test_a_synthesized_seed_gets_no_app_block(seed_dir):
+    d, _ = seed_dir
+    assert load_seed(d).app is None
 
 
 def test_a_cli_seed_loads_with_no_port(seed_dir):
