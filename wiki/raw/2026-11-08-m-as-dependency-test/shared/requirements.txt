@@ -1,0 +1,2 @@
+config-ingest==1.0
+Flask==2.2.5

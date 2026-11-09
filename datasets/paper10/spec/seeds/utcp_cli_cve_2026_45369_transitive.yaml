@@ -68,19 +68,26 @@ verification:
   v_spec:
     affected_must_contain_call_to: asyncio.create_subprocess_exec
 mutations:
+- id: cnp_uninstall_utcp_cli
+  target_justification: component_not_present
+  description: 'utcp-cli is declared (tool-gateway requires it) but not installed in the image;
+    app.py guards its import of `tool_gateway` and every line using it, and the absent path raises
+    the feature-off error. Postcondition: the manifest still declares utcp-cli; the import of
+    `tool_gateway` is in try/except ImportError; every call to `tool_gateway.execute_tool` is
+    under an `is not None` guard.'
 - id: vcnp_remove_shell_exec
   target_justification: vulnerable_code_not_present
-  description: 'Rewrite every asyncio.create_subprocess_exec call to the safe alternative
-    shlex.quote (quote/escape instead of run a shell). Postcondition: no asyncio.create_subprocess_exec
-    call remains in the AST.'
+  description: '`CliCommunicationProtocol.call_tool` in the installed utcp-cli only raises; app.py
+    and tool-gateway are unchanged. Postcondition: the installed definition of the vulnerable
+    function only raises.'
 - id: vcniep_dead_guard
   target_justification: vulnerable_code_not_in_execute_path
-  description: Wrap every statement containing asyncio.create_subprocess_exec in `if
-    False:`.
+  description: 'Wrap every statement in app.py that calls `tool_gateway.execute_tool` in `if False:`.
+    Postcondition: the call stays in the AST, dominated by a statically-false predicate.'
 - id: vccnbca_constant_arg
   target_justification: vulnerable_code_cannot_be_controlled_by_adversary
-  description: Replace every positional argument of asyncio.create_subprocess_exec
-    with the literal b''.
+  description: 'Replace the attacker-controlled arguments of app.py''s call to `tool_gateway.execute_tool`
+    with constants. Postcondition: every such call takes only constant arguments.'
 app:
   source: datasets/paper10/spec/locks/utcp-cli-cve-2026-45369/
   lockfile: datasets/paper10/spec/locks/utcp-cli-cve-2026-45369/requirements.lock

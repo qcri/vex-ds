@@ -69,7 +69,8 @@ def lockfile_hash(lockfile: Path) -> str:
 
 def app_closure_key(app_spec: "AppSpec", pyver: str) -> str:
     """The closure's cache identity: (app source name, lockfile hash,
-    library_pin, pyver). Distinct from any single-purl key so a closure image/
+    library_pin, the packaged M's hash when `deps` is set, pyver). Distinct
+    from any single-purl key so a closure image/
     venv is never confused with a one-library one, and the vulnerable-pin and
     patched-pin builds land in SEPARATE cache entries (the version-bump mutation
     needs both to coexist)."""
@@ -77,7 +78,18 @@ def app_closure_key(app_spec: "AppSpec", pyver: str) -> str:
     lh = lockfile_hash(resolve_repo_path(app_spec.lockfile))
     pin = app_spec.library_pin or "nopin"
     pin_safe = re.sub(r"[^A-Za-z0-9]+", "_", pin)
-    return f"app_{src_name}_{lh}_{pin_safe}+py{pyver}"
+    deps = f"_m{deps_hash(resolve_repo_path(app_spec.deps))}" if app_spec.deps else ""
+    return f"app_{src_name}_{lh}_{pin_safe}{deps}+py{pyver}"
+
+
+def deps_hash(deps_dir: Path) -> str:
+    """A short hash of every file under `deps_dir` (path and bytes): the packaged
+    M's identity in the image key, so two attempts' Ms never share an image."""
+    h = hashlib.sha256()
+    for p in sorted(Path(deps_dir).rglob("*")):
+        if p.is_file() and "__pycache__" not in p.parts:
+            h.update(p.relative_to(deps_dir).as_posix().encode() + b"\0" + p.read_bytes() + b"\0")
+    return h.hexdigest()[:12]
 
 
 @dataclass

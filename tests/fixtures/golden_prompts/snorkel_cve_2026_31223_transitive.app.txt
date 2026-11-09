@@ -23,8 +23,8 @@ THE APP MUST BE: an HTTP server on 127.0.0.1:9019, exposing POST /models/upload 
 TOPOLOGY -- P -> M -> L (the vulnerable call is reached transitively):
   - app.py (P) exposes the interface and passes the raw input into a
     first-party wrapper. It MUST NOT import `snorkel`.
-  - a wrapper package M you write, importable as `model_registry`, is the ONLY
-    module that imports `snorkel`. It defines `model_registry.load_model`, which app.py
+  - a wrapper package M you write, importable as `model_vault`, is the ONLY
+    module that imports `snorkel`. It defines `model_vault.load_model`, which app.py
     calls with the raw input and which forwards it into LabelModel.load
     with no sanitization.
   - L is the pinned library; its own code must perform the dangerous

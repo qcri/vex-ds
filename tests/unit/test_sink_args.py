@@ -182,3 +182,69 @@ def test_a_path_argument_saves_the_file_beside_the_trace(tmp_path):
     assert f["ext"] == ".pkl" and f["saved_as"] == f"_vexds_sink_{f['sha256'][:16]}.pkl"
     assert (tmp_path / "work" / f["saved_as"]).read_bytes() == data
     assert "file" not in calls[1]["args"][0]
+
+
+# M as a dependency (handoff/2026-11-05-transitive-m-as-dependency): VCCA rewrites
+# app.py's call to the wrapper, so the benign run records that call's arguments too.
+WRAPPER = ("def parse_config(raw):\n    import fakelib\n"
+           "    return fakelib.load(raw.upper(), Loader=None)\n")
+
+
+def test_the_installed_wrappers_arguments_are_recorded_beside_the_sinks(tmp_path):
+    m = tmp_path / "site-packages" / "config_ingest"
+    m.mkdir(parents=True)
+    (m / "__init__.py").write_text(WRAPPER)      # imports L only inside the wrapper (snorkel's shape)
+    app = "from config_ingest import parse_config\ndef main():\n    parse_config('a: 1')\nmain()\n"
+    calls = _run(tmp_path, app, "load,fakelib.load,load.__init__",
+                 VEXDS_WRAPPER_PKG="config_ingest", VEXDS_WRAPPER_QUALNAMES="parse_config")["sink_calls"]
+    assert calls == [
+        {"qualname": "parse_config", "args": [{"name": "raw", "repr": "'a: 1'", "literal": True}]},
+        {"qualname": "load", "args": [{"name": "stream", "repr": "'A: 1'", "literal": True},
+                                      {"name": "Loader", "repr": "None", "literal": True}]}]
+
+
+def test_a_wrapper_in_the_workdir_is_not_recorded(tmp_path):
+    """Today's layout, M next to app.py: not an installed package, so not recorded."""
+    work = tmp_path / "work" / "config_ingest"
+    work.mkdir(parents=True)
+    (work / "__init__.py").write_text(WRAPPER)
+    app = "from config_ingest import parse_config\ndef main():\n    parse_config('a: 1')\nmain()\n"
+    calls = _run(tmp_path, app, "load,fakelib.load,load.__init__",
+                 VEXDS_WRAPPER_PKG="config_ingest", VEXDS_WRAPPER_QUALNAMES="parse_config")["sink_calls"]
+    assert [c["qualname"] for c in calls] == ["load"]
+
+
+def test_the_wrapper_env_comes_from_reach_via():
+    seed = load_seed(REPO / "datasets/paper10/spec/seeds/snorkel_cve_2026_31223_transitive.yaml")
+    env = dyn.sink_capture_env(seed)
+    assert env["VEXDS_WRAPPER_PKG"] == "model_vault"
+    assert env["VEXDS_WRAPPER_QUALNAMES"] == "health_check,load_model"
+    assert "VEXDS_WRAPPER_PKG" not in dyn.sink_capture_env(
+        load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml"))
+
+
+def test_vcca_takes_the_wrappers_values_for_the_wrapper_call():
+    from vexds.build.mutate import MutationContext, _apply_constant_arg
+    from vexds.spec.models import VulnLocation
+    loc = VulnLocation(module="utcp_cli", symbol="call_tool", fq_call="CliCommunicationProtocol.call_tool",
+                       transitive=True,
+                       reach_via=["tool_gateway.execute_tool"])
+    app = ("import tool_gateway\n\ndef handle(body):\n"
+           "    return tool_gateway.execute_tool(body)\n")
+    calls = [{"qualname": "execute_tool", "args": [{"name": "raw_body", "repr": "'{\"tool\": \"echo\"}'",
+                                                    "literal": True}]},
+             {"qualname": "CliCommunicationProtocol.call_tool", "args": [{"name": "manual", "repr": "None", "literal": True}]}]
+    out, n = _apply_constant_arg(app, loc, MutationContext(sink_calls=calls))
+    assert n == 1 and "tool_gateway.execute_tool('{\"tool\": \"echo\"}')" in out, out
+
+
+def test_vcca_finds_a_method_wrappers_values_under_its_class_relative_name():
+    """The runner records `Registry.load` for a wrapper `pkg.Registry.load` (#108 review)."""
+    from vexds.build.mutate import MutationContext, _apply_constant_arg
+    from vexds.spec.models import VulnLocation
+    loc = VulnLocation(module="yaml", symbol="load", fq_call="yaml.load", transitive=True,
+                       reach_via=["pkg.Registry.load"])
+    app = "from pkg import Registry\n\ndef handle(body):\n    return Registry.load(body)\n"
+    calls = [{"qualname": "Registry.load", "args": [{"name": "raw", "repr": "'a: 1'", "literal": True}]}]
+    out, n = _apply_constant_arg(app, loc, MutationContext(sink_calls=calls))
+    assert n == 1 and "Registry.load('a: 1')" in out, out
