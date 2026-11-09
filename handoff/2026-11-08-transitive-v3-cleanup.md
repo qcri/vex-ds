@@ -96,6 +96,9 @@ renamed); M declares L with a lower bound (`pyyaml>=5.3`), not an exact pin.
      `AppSpec(source=<workdir>, lockfile=<that lock>, library_pin=<library>==<version>)` before
      `_stage_closure`. From there #108's closure, image (`app_closure_key`, per-M), CNP, replay and
      manifests paths run unchanged;
+   - the frozen lock is **what pins L**: #108's M declares L only as a lower bound, and the image
+     installs the lock, then M, both with `--no-deps`. So the lock must hold L at the seed's version
+     and must **not** contain M (freeze before M is installed);
    - the frozen lock is copied into `shared/` (`write_shared`), so a rebuild uses the same versions
      (this also answers step 5 for transitive);
    - `spec/models.py`: the seed file may omit `app:` for a synthetic transitive seed; `app:` is
@@ -110,7 +113,10 @@ renamed); M declares L with a lower bound (`pyyaml>=5.3`), not an exact pin.
    transitive seed; keep refusing provided apps (real apps stay legacy for now, #107).
    `reach_via` may be empty in the seed (the harvester cannot know M's name, #37) and is filled
    from the M that SYNTH writes; the validator accepts empty until synthesis. Note #108 now
-   refuses an M name that exists on PyPI (snorkel's M became `model_vault`).
+   refuses an M name that exists on PyPI: `_refuse_a_published_wrapper_name(seed)` in
+   `_generate_transitive_closure` reads `seed.cve.location.reach_via`, so with an empty
+   `reach_via` it must run on M's name once SYNTH has written it. snorkel's M is now `model_vault`
+   (its seed's `reach_via` and golden prompt): convert snorkel with that name.
 5. Direct seeds: check whether a direct sample freezes the versions its image installed (the workdir's
    `requirements.lock`, `build/run.py` ~1045). If not, freeze them for both settings: with no lock,
    a rebuild months later could resolve newer versions.
