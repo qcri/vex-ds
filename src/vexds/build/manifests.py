@@ -162,6 +162,17 @@ def pypi_has_project(name: str, *, timeout_s: int = 20) -> bool:
         raise RuntimeError(f"PyPI lookup of {name} failed: {e}") from None
 
 
+def refuse_published(packages: tuple[str, ...]) -> None:
+    """Raise when a packaged first-party dependency (M, under shared/deps/) is named
+    like a project on PyPI. Every path that writes the manifests calls it: a reused
+    closure and a staged app with `app.deps` skip the check `build/run.py` makes
+    before SYNTH (Mohannad's #108 review)."""
+    taken = [p for p in packages if pypi_has_project(p)]
+    if taken:
+        raise RuntimeError(f"packaged dependency named like a PyPI project: {', '.join(taken)}; "
+                           f"rename it (the wrapper package in the seed's reach_via)")
+
+
 def ensure_uv_image(pyver: str, *, build_timeout_s: int = 900) -> str:
     """The seed's harness base with a pinned uv, for `uv lock`."""
     base = dockersandbox.ensure_harness_base(pyver)
@@ -215,6 +226,7 @@ def write_manifests(seed_dir: Path, app_files: dict[str, str], image: str, pyver
     the image."""
     shared = Path(seed_dir) / progstore.SHARED_DIR
     packages = dockersandbox.deps_names(shared / progstore.DEPS_DIR)
+    refuse_published(packages)
     dists, top = installed(image)
     reqs = direct_requirements(app_imports(app_files), dists, top)
     pyproject = app_pyproject(reqs, dists, packages, pyver)

@@ -269,12 +269,13 @@ def verify(
         if is_transitive(seed) and seed.verification.v_stat.engine in REACH_ENGINES
         else None
     )
-    # V_spec source selection. For a transitive not_affected mutant the status
-    # change lives in the WRAPPER package M (app.py's reach_via call is kept
-    # byte-identical), so the structural postcondition must be checked against
-    # M's mutated file in the workdir -- matched by the DIRECT fq_call (reach_via
-    # cleared), not app.py's preserved wrapper call. Affected samples and
-    # direct-dep seeds keep the app.py + reach_via path unchanged.
+    # V_spec source selection. A transitive seed's M is installed in site-packages
+    # (`app.deps`, handoff/2026-11-05-transitive-m-as-dependency): a not_affected
+    # mutant rewrites app.py's call to M, and M never changes, so the postcondition
+    # is checked on app.py with `reach_via` (the wrapper call is the location).
+    # Only when M sits in the workdir (a closure staged without `app.deps`, the old
+    # layout) does a mutant edit M's file, checked by the direct fq_call (reach_via
+    # cleared). Affected samples and direct seeds check app.py.
     spec_source, spec_reach_via = source, reach_via
     if is_transitive(seed) and not expect_affected:
         wrapper = resolve_wrapper_file(seed, sandbox.workdir)
@@ -307,9 +308,9 @@ def verify(
     #                           TilerFactory) with M a pip package. M is a dependency, not
     #                           the product: V_dyn shows L is reached
     #                           (handoff/2026-11-05-transitive-m-as-dependency).
-    # Mutants keep the checks above (app.py for A, M's mutated file for a SYNTH transitive
-    # seed); C and real transitive apps have none. A real app's call need not be in app.py
-    # (#63 point 5).
+    # Mutants are checked on app.py (A, and T with M installed: app.py's call to M), or
+    # on M's mutated file when M sits in the workdir (old layout); C and real transitive
+    # apps have none. A real app's call need not be in app.py (#63 point 5).
     provided = is_provided_app(seed)
     app_files = (staged_app_files(sandbox.workdir)
                  if provided and expect_affected and not is_transitive(seed) else None)

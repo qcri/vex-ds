@@ -298,3 +298,12 @@ def test_the_transitive_check_refuses_an_app_that_imports_l():
         assert not r.ok and "the app imports `yaml` itself" in r.detail, r.detail
     r = v_spec_through_m({"app.py": "import yamlfmt\n" + APP}, None, "yaml.load", rv, library="yaml")
     assert r.ok                                             # another package that starts the same
+
+
+def test_the_manifests_refuse_a_packaged_m_named_like_a_pypi_project(monkeypatch):
+    """Every path writes the manifests, a reused or staged app included (Mohannad's review)."""
+    from vexds.build import manifests
+    monkeypatch.setattr(manifests, "pypi_has_project", lambda n: n == "model-registry")
+    with pytest.raises(RuntimeError, match="model-registry"):
+        manifests.refuse_published(("config-ingest", "model-registry"))
+    manifests.refuse_published(("config-ingest",))
