@@ -2,16 +2,17 @@
 (handoff/2026-11-05-transitive-m-as-dependency, decided 2026-11-08), written to
 `<seed>/shared/` since no mutant changes them:
 
-    requirements.txt   the app's direct dependencies, from its imports: Flask==2.2.5 and
-                       M by its folder, ./deps/config-ingest (never L), so pip never looks
-                       M up on PyPI
+    requirements.txt   the app's direct dependencies, from its imports: for a SYNTH app
+                       (standard library only) just M by its folder, ./deps/config-ingest
+                       (never L), so pip never looks M up on PyPI
     pyproject.toml     the app as a uv project: those dependencies, M as a local source
                        (`[tool.uv.sources]`), every installed version as an override
     uv.lock            `uv lock` on it: the graph app -> config-ingest -> pyyaml, with M
                        recorded as `source = { directory = "deps/config-ingest" }`
 
 Versions are the image's: the lock, then `library_pin`, then M, as
-`sandbox.docker.ensure_app_image` installs them. `uv lock` runs in a container
+`sandbox.docker.ensure_app_image` installs them. A synthetic transitive seed's lock is
+a freeze of its library with today's dependencies (#111, `freeze_cve_image`). `uv lock` runs in a container
 with a pinned uv, and the build fails unless every package in uv.lock is
 installed in the image at the same version.
 """

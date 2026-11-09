@@ -65,13 +65,14 @@ def test_the_flag_without_a_wrapper_is_rejected():
         _seed(doc)
 
 
-def test_the_flag_without_a_staged_app_is_rejected():
-    """The reviewer's case: a wrapper prompt, verified on the direct path, which
-    stages only app.py -- every attempt fails on the missing wrapper import."""
+def test_a_synthetic_transitive_seed_needs_no_app_block():
+    """#111: the build makes the `app:` block of a synthetic transitive seed (a
+    freeze of its library's dependencies), so the seed file leaves it out. The
+    reviewer's case (a wrapper prompt verified on the direct path) cannot come back:
+    run_seed refuses such a seed unless it synthesizes or reuses a closure."""
     doc = _doc(TRANSITIVE)
     del doc["app"]
-    with pytest.raises(ValidationError, match="no `app:` block"):
-        _seed(doc)
+    assert is_transitive(_seed(doc))
 
 
 def test_a_staged_direct_app_is_allowed_and_is_not_transitive():
