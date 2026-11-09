@@ -10,7 +10,45 @@ branch: claude/poc-dlsym, claude/harness-older-python, claude/v2-provided-apps, 
 Cathrine's real-world transitive apps (#23) as v2 seeds on main, ready for the rebuild after #111; and the two
 follow-ups (the #105 `ctypes.dlsym` point, the Python 3.8 harness) as PRs for Jawed.
 
-## Current state (2026-11-09 ~12:45)
+## End of day 2026-11-09 (~15:15), RESUME HERE
+
+Main = **6a56c6f** (#112 merged by Cathrine, on cb7ed3f). Nothing running.
+
+| PR | Branch (worktree, head) | State |
+|---|---|---|
+| **#112** | `claude/v2-provided-apps` | **MERGED** (6a56c6f). Jawed approved; his nit is #116 |
+| **#107** | `claude/realworld-datasets` (~/VEXDS-rw, 3970bce) | mergeable, review requested from Jawed (comment 6738733388) |
+| **#114** | `claude/poc-dlsym` (~/VEXDS-dlsym, e800ee0) | opened, Jawed reviewer; slow 1857 passed. Pointer posted on #105 |
+| **#115** | `claude/harness-older-python` (~/VEXDS-pyver, 25cc3b2) | opened, Jawed reviewer; slow 1865 passed; openml.org result posted (6739986362) |
+| **#116** | `claude/seed-dir-copy-test` (~/VEXDS-seeddir, 59d8993) | #112 nit: test that a copied SeedBundle keeps `seed_dir`; test only, unit 1803 passed |
+| **#113** (Jawed) | `claude/guarded-import-l` | his fix for dtale (guarded imports skipped); slow 1856 passed (his). Copilot's 2 points still open (function defined inside the try inherits the guard; a used guarded import is dropped from requirements); Cathrine agreed with both on the PR (6738734086) |
+
+All four of ours were 0 behind main at opening and merge cleanly after #112 (checked); none touches #113's files.
+
+**openml.org on Python 3.8 (main + #112 + older-python, ~/vexds-work/wt-v2-py38 b7bcdb2): ADMITTED, 3 samples**
+(program + rename_locals + alias_imports; fixed run clean; a third obfuscation renamed the package and died with
+ModuleNotFoundError, expected). Rerun of 15 attempts, admitted on attempt 4 (index 3). Output
+`/local/cshalby-vexds/queue-1109b/` (run.sh, openml.log, openml/). The first run (5 attempts, below) got none.
+V_stat fails on every real-app attempt (Pysa times out on the whole closure, CodeQL 0 paths), also cirrocumulus's admitted
+v2 samples: it is recorded, not part of admission, but the real apps will show V_stat false in tables.
+
+**Transitive count:** LegalAssistant, ATS, openml.org pass #108's rule; dtale passes once #113 lands; featurebyte dropped
+(Jawed agreed on #23). = 4.
+
+### Next steps (in order)
+1. Watch Jawed on #107, #113-#116. Merge each once approved (`gh pr merge N --merge`); a second merge may need
+   `logunion.py` on `wiki/log.md`.
+2. When #113 merges: rerun dtale from its v2 seed on main (dtale is Python 3.11, so it
+   does not need #115), fresh images, `--retry-poc 10`.
+3. After #111 (Jawed's synthetic-transitive cleanup; issue, no PR yet) and #115: freeze, then the 24-seed + real-app
+   rebuild on main, lineage layout, replace #107's archives.
+4. Cathrine's own: LegalAssistant / ATS owners' replies, scout#1 nudge, #102 option A (`advisory_text`) after #111.
+
+PR drafts (as posted) are in `~/vexds-work/handoff-2026-11-09/` (pr-dlsym.md, pr-pyver.md, pr-seeddir.md).
+
+## Earlier today
+
+### State at ~12:45 (superseded above)
 
 **Merged today:** #100, #102, #104 (the stack, after Jawed's OK on the slow suite), on top of #108 (Jawed's M as a
 dependency) merged overnight. Main = cb7ed3f, which is the exact tree that passed the slow suite.
@@ -47,7 +85,7 @@ and this is main's code (the 8 s start wait, #108's checks), not the round-4 cod
 admitted PoC (`~/vexds-work/realapps/openml.org-0961cb8/`) and rerun with `--retry-poc 10`. For the older-python PR,
 report it as "the app builds and runs on 3.8; no PoC admitted in 5 attempts".
 
-## Next steps
+### Next steps at 12:45 (superseded)
 1. Read the queue result; fill the two PR drafts; show Cathrine; open both PRs (Jawed reviewer).
 2. Watch #112's review and Jawed's answer on #23 (dtale). If he narrows the rule, rerun dtale from its v2 seed.
 3. After #112: merge #107. After #111 (Jawed, cleanup of the synthetic transitive seeds; he started 11-09) and the
