@@ -38,8 +38,8 @@ def render(seed_file: str, target: str) -> str:
     return render_seed(load_seed(REPO / seed_file), target)
 
 
-def render_seed(seed, target: str, feedback: list[str] | None = None) -> str:
-    kwargs = {"app_files": PLACEHOLDER_APP} if target == TARGET_POC else {}
+def render_seed(seed, target: str, feedback: list[str] | None = None, context=None) -> str:
+    kwargs = {"app_files": PLACEHOLDER_APP, "context": context} if target == TARGET_POC else {}
     msgs = build_messages(seed, target, feedback=feedback, **kwargs)
     return "===SYSTEM===\n" + msgs[0]["content"] + "\n===USER===\n" + msgs[1]["content"]
 
@@ -107,6 +107,12 @@ FINGERPRINT_VARIANTS = (
 #: A retry's prompt (#80): the feedback section, which no first attempt renders.
 FINGERPRINT_FEEDBACK = ("tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml",
                         ["<<< why attempt 1 was rejected >>>", "<<< why attempt 2 was rejected >>>"])
+#: The PoC's context (wiki/decisions/2026-11-03-poc-context.md): the advisory and the
+#: installed code around the sink, which no fixture seed carries and no offline run reads.
+FINGERPRINT_CONTEXT = ("tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml",
+                       {"cve.advisory_text": "<<< the advisory's description >>>"},
+                       {"library_source": "<<< the sink's source >>>",
+                        "dependency_path": "<<< the functions between the app and the sink >>>"})
 VERSIONS = OUT / "VERSIONS.json"
 
 
@@ -128,8 +134,18 @@ def fingerprint(target: str) -> str:
     sf, feedback = FINGERPRINT_FEEDBACK
     text = "\n".join([render(sf, target) for sf in FINGERPRINT_SEEDS]
                      + [render_seed(variant(sf, ch), target) for sf, ch in FINGERPRINT_VARIANTS]
-                     + [render_seed(load_seed(REPO / sf), target, feedback)])
+                     + [render_seed(load_seed(REPO / sf), target, feedback)]
+                     + [t for t in [_render_context(target)] if t])
     return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _render_context(target: str) -> str:
+    """The PoC prompt with its context; nothing for the app, whose prompt has none."""
+    from vexds.build.context import PocContext
+    if target != TARGET_POC:
+        return ""
+    sf, changes, ctx = FINGERPRINT_CONTEXT
+    return render_seed(variant(sf, changes), target, context=PocContext(**ctx))
 
 
 def write_versions() -> None:

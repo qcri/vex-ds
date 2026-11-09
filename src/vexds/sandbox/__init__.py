@@ -21,6 +21,7 @@ import socket
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -68,7 +69,8 @@ def lockfile_hash(lockfile: Path) -> str:
 
 def app_closure_key(app_spec: "AppSpec", pyver: str) -> str:
     """The closure's cache identity: (app source name, lockfile hash,
-    library_pin, pyver). Distinct from any single-purl key so a closure image/
+    library_pin, the packaged M's hash when `deps` is set, pyver). Distinct
+    from any single-purl key so a closure image/
     venv is never confused with a one-library one, and the vulnerable-pin and
     patched-pin builds land in SEPARATE cache entries (the version-bump mutation
     needs both to coexist)."""
@@ -76,7 +78,18 @@ def app_closure_key(app_spec: "AppSpec", pyver: str) -> str:
     lh = lockfile_hash(resolve_repo_path(app_spec.lockfile))
     pin = app_spec.library_pin or "nopin"
     pin_safe = re.sub(r"[^A-Za-z0-9]+", "_", pin)
-    return f"app_{src_name}_{lh}_{pin_safe}+py{pyver}"
+    deps = f"_m{deps_hash(resolve_repo_path(app_spec.deps))}" if app_spec.deps else ""
+    return f"app_{src_name}_{lh}_{pin_safe}{deps}+py{pyver}"
+
+
+def deps_hash(deps_dir: Path) -> str:
+    """A short hash of every file under `deps_dir` (path and bytes): the packaged
+    M's identity in the image key, so two attempts' Ms never share an image."""
+    h = hashlib.sha256()
+    for p in sorted(Path(deps_dir).rglob("*")):
+        if p.is_file() and "__pycache__" not in p.parts:
+            h.update(p.relative_to(deps_dir).as_posix().encode() + b"\0" + p.read_bytes() + b"\0")
+    return h.hexdigest()[:12]
 
 
 @dataclass
@@ -240,17 +253,25 @@ def open_sandbox(
     )
 
 
-def wait_for_port(host: str, port: int, *, timeout_s: float = 5.0) -> bool:
-    """Block until a TCP port accepts connections, or timeout."""
+def wait_for_port(host: str, port: int, *, timeout_s: float = 5.0,
+                  alive: Callable[[], bool] | None = None) -> bool:
+    """Block until a TCP port accepts connections, or timeout. With `alive` (e.g. "the
+    server process has not exited"), stop as soon as it returns False: a server that died
+    will never bind, so a long budget costs nothing when the start fails."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
+        # Connect first, then ask `alive`: an app that forks its server and exits 0 has
+        # a bound port and no live parent (#104 review).
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.settimeout(0.2)
             try:
                 sock.connect((host, port))
                 return True
             except OSError:
-                time.sleep(0.1)
+                pass
+        if alive is not None and not alive():
+            return False
+        time.sleep(0.1)
     return False
 
 

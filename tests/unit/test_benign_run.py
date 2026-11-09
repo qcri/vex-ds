@@ -809,3 +809,21 @@ def test_an_unmeasured_harmless_run_rejects_a_feature_off_mutant(monkeypatch, tm
                                   baseline=True, parent_output="200 ok", justification=j)
         assert not _r(res, FEATURE_OFF_HANDLED_PROBE).measured
         assert res.ok is ok, j
+
+
+def test_a_longer_start_wait_grows_each_launchs_envelope_and_the_default_keeps_it(monkeypatch, tmp_path):
+    # #104 review: two 60 s waits did not fit the 110 s envelope. The excess over the
+    # default 8 s is added once per launch; a default seed's envelope is unchanged.
+    from vexds.sandbox import docker as dockersandbox
+    budgets = []
+    monkeypatch.setattr(dockersandbox, "run_verify_container",
+                        lambda image, wd, **k: budgets.append(k["run_timeout_s"]) or {"docker_error": "stub"})
+    sb = SimpleNamespace(workdir=tmp_path, backend="docker", docker_image="img")
+    heavy = HTTP_SEED.model_copy(deep=True)
+    heavy.verification.v_dyn.start_timeout_seconds = 60.0
+    for seed in (HTTP_SEED, heavy):
+        gate.verify(sb, seed, "x = 1\n", expect_affected=True)
+        gate.verify(sb, seed, "x = 1\n", expect_affected=False, baseline=True, parent_output="200 ok")
+    plain, plain_base, big, big_base = budgets
+    assert big - plain == 52 and big_base - plain_base == 104
+    assert gate.start_wait_extra_s(HTTP_SEED) == 0

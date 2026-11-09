@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -236,3 +237,73 @@ def recipe_main(argv: list[str] | None = None) -> int:
         print(dump({"sink_recipe": rc["recipe"] + "\n", "sink_recipe_provenance": prov}, 2), end="")
     return 0
 
+
+
+def _advisory_ids(path: Path) -> list[str]:
+    """The seed's advisory id, then a GHSA id named in its advisory URI (a seed's CVE id
+    may be one no source lists yet, while its GHSA is)."""
+    if path.is_dir():
+        adv = (yaml.safe_load((path / "seed.yaml").read_text()) or {})["advisory"]
+        ids, uri = [adv["id"]], adv.get("uri") or ""
+    else:
+        cve = (yaml.safe_load(path.read_text()) or {})["cve"]
+        ids, uri = [cve["id"]], cve.get("advisory_uri") or ""
+    m = re.search(r"GHSA(?:-[23456789cfghjmpqrvwx]{4}){3}", uri)
+    if m and m.group(0) not in ids:
+        ids.append(m.group(0))
+    return ids
+
+
+def advisory_main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="vexds seed advisory",
+        description="Print the advisory text of an existing seed (the advisories' descriptions from "
+                    "OSV, GHSA, NVD and Gemnasium, deduplicated as harvest does) and the YAML to paste "
+                    "into the seed; the seed file itself is not rewritten. The PoC prompt shows it "
+                    "(wiki/decisions/2026-11-03-poc-context.md).")
+    ap.add_argument("seed", type=Path, help="a seed YAML file (current format) or a v2 seed directory")
+    ap.add_argument("--id", dest="ids", action="append",
+                    help="the advisory id to read instead of the seed's own (repeatable; first found wins)")
+    ap.add_argument("--no-cache", action="store_true", help="fetch the advisories again")
+    a = ap.parse_args(argv)
+    from . import judge
+    from .sources import aggregate
+    try:
+        ids = a.ids or _advisory_ids(a.seed)
+    except (OSError, KeyError, TypeError, AttributeError, yaml.YAMLError) as e:
+        ap.error(f"{a.seed}: not a readable seed ({type(e).__name__}: {e})"[:300])
+    text, used, errors = "", None, []
+    for vid in ids:
+        try:
+            m = aggregate(vid, use_cache=not a.no_cache)
+        except Exception as e:  # noqa: BLE001 -- try the next id
+            errors.append(f"{vid}: {type(e).__name__}: {e}"[:200])
+            continue
+        text = judge.dedup_advisory(m.descriptions).strip()
+        if text:
+            used = (vid, ", ".join(m.sources) or "no source")
+            break
+        errors.append(f"{vid}: no description in {', '.join(m.sources) or 'any source'}")
+    if not text:
+        print(f"[advisory] {a.seed}: no advisory text ({'; '.join(errors)})", file=sys.stderr)
+        return 1
+    text = "\n".join(ln.rstrip() for ln in text.splitlines())   # a `|` block keeps no trailing blanks
+
+    class _Block(yaml.SafeDumper):
+        pass
+    _Block.add_representer(str, lambda d, v: d.represent_scalar(
+        "tag:yaml.org,2002:str", v, style="|" if "\n" in v else None))
+    dump = lambda d, indent: "".join((" " * indent + ln if ln else "") + "\n" for ln in yaml.dump(
+        d, Dumper=_Block, sort_keys=False, width=100, allow_unicode=True).splitlines())
+    print(f"# {a.seed}: {len(text)} characters from {used[0]} ({used[1]})")
+    if a.seed.is_dir():
+        print("# seed.yaml, inside the existing advisory: block:")
+        print(dump({"description": text + "\n"}, 2), end="")
+        print("# seed.yaml, inside the existing provenance: block:")
+        print(dump({"advisory.description": {
+            "by": "auto", "source": f"the advisories' descriptions, deduplicated; {used[0]} from {used[1]}"}}, 2),
+              end="")
+    else:
+        print("# the seed's existing cve: block:")
+        print(dump({"advisory_text": text + "\n"}, 2), end="")
+    return 0
