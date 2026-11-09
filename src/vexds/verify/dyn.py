@@ -47,6 +47,10 @@ _SIGTERM_TRACE_GRACE_S = 15
 #: finishes (a per-seed setting can come when a seed needs one; #93 review).
 _HTTP_SETTLE_S = 2.0
 
+#: How long V_dyn waits for an http app to bind its port is the seed's
+#: `v_dyn.start_timeout_seconds` (default 8 s; a staged heavy app sets more). The wait
+#: ends as soon as the app's process exits, so only a live app that never binds pays it.
+
 
 # --------------------------------------------------------------------------
 # V_dyn -- run-the-PoC trace witness
@@ -207,6 +211,12 @@ _COVERAGE_RUNNER = textwrap.dedent(
     _SINK_HEAD = os.environ.get("VEXDS_SINK_HEAD", "")
     _SINK_NAME = os.environ.get("VEXDS_SINK_NAME", "")
     _SINK_PKG = os.environ.get("VEXDS_SINK_PKG", "")
+    # A transitive app's wrapper M when it is installed (handoff/2026-11-05-transitive-
+    # m-as-dependency): the arguments of app.py's call into M are recorded too, as
+    # VCCA rewrites that call. Empty for a direct seed.
+    _WRAPPER_QUALNAMES = frozenset(
+        q for q in os.environ.get("VEXDS_WRAPPER_QUALNAMES", "").split(",") if q)
+    _WRAPPER_PKG = os.environ.get("VEXDS_WRAPPER_PKG", "")
     _sink_calls = []
     # The CVE'd library's import name, in the benign run: whether it is installed
     # in this image (`component_absent`, decisive for component_not_present).
@@ -480,9 +490,20 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     and isinstance(t.comparators[0], ast.Constant)
                     and t.comparators[0].value is None)
 
-        return sorted(n.orelse[0].lineno for n in ast.walk(tree)
-                      if isinstance(n, ast.If) and guard(n.test)
-                      and len(n.orelse) == 1 and _is_off_raise(n.orelse[0]))
+        # Also the raise of an `except ImportError:` directly in a guard's body: a
+        # transitive CNP app's call to M, which may import L only when called.
+        lines = []
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.If) and guard(n.test)):
+                continue
+            if len(n.orelse) == 1 and _is_off_raise(n.orelse[0]):
+                lines.append(n.orelse[0].lineno)
+            for st in n.body:
+                if isinstance(st, ast.Try):
+                    lines += [h.body[0].lineno for h in st.handlers
+                              if isinstance(h.type, ast.Name) and h.type.id == "ImportError"
+                              and len(h.body) == 1 and _is_off_raise(h.body[0])]
+        return sorted(lines)
 
     def _is_off_raise(st):
         # Exactly `raise NotImplementedError("feature disabled")`
@@ -711,12 +732,14 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 return
             code = frame.f_code
             qualname = getattr(code, "co_qualname", code.co_name)
-            inherited = (qualname not in _SINK_QUALNAMES and _SINK_HEAD
+            wrapper = (qualname in _WRAPPER_QUALNAMES
+                       and _is_library_file(code.co_filename, _WRAPPER_PKG))
+            inherited = (not wrapper and qualname not in _SINK_QUALNAMES and _SINK_HEAD
                          and code.co_name in (_SINK_NAME, "__init__"))
-            if qualname not in _SINK_QUALNAMES and not inherited:
+            if qualname not in _SINK_QUALNAMES and not inherited and not wrapper:
                 return
             # The cheap file test first: every `__init__` in the process gets here.
-            if not _is_library_file(code.co_filename, _SINK_PKG):
+            if not wrapper and not _is_library_file(code.co_filename, _SINK_PKG):
                 return
             if inherited:
                 # The method, or the constructor (banks' Prompt.__init__ is
@@ -787,11 +810,12 @@ _COVERAGE_RUNNER = textwrap.dedent(
             threading.setprofile(_sink_profile)
 
         class _SinkImportWatch:
-            # Arms the profile hook when the library's top package finishes
+            # Arms the profile hook when the library's top package (or the wrapper
+            # M's, which may import L only inside the wrapper: snorkel) finishes
             # importing, in whichever thread imports it (the app may import it
             # lazily, inside a request handler).
             def find_spec(self, name, path=None, target=None):
-                if name != _SINK_PKG:
+                if name not in (_SINK_PKG, _WRAPPER_PKG):
                     return None
                 for finder in sys.meta_path:
                     if finder is self or not hasattr(finder, "find_spec"):
@@ -813,7 +837,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 spec.loader.exec_module = _exec_then_arm
                 return spec
 
-        if _SINK_PKG in sys.modules:
+        if _SINK_PKG in sys.modules or (_WRAPPER_PKG and _WRAPPER_PKG in sys.modules):
             _arm_sink_profile()
         else:
             sys.meta_path.insert(0, _SinkImportWatch())
@@ -852,8 +876,59 @@ def sink_capture_env(seed: Seed) -> dict[str, str]:
     head, _, name = loc.fq_call.rpartition(".")
     quals = ([name, f"{head}.{name}", f"{name}.__init__", f"{head}.__init__"] if head
              else [name, f"{name}.__init__"])
-    return {"VEXDS_SINK_PKG": loc.module.split(".")[0], "VEXDS_SINK_QUALNAMES": ",".join(quals),
-            "VEXDS_SINK_HEAD": head, "VEXDS_SINK_NAME": name}
+    env = {"VEXDS_SINK_PKG": loc.module.split(".")[0], "VEXDS_SINK_QUALNAMES": ",".join(quals),
+           "VEXDS_SINK_HEAD": head, "VEXDS_SINK_NAME": name}
+    if loc.reach_via:
+        # The wrapper M's functions, recorded only when M is an installed package
+        # (the runner's library-file test): `parse_config` for
+        # `config_ingest.parse_config`, `Cls.method` for `pkg.Cls.method`.
+        wq = set()
+        for w in loc.reach_via:
+            parts = w.split(".")
+            wq.add(parts[-1])
+            if len(parts) > 2:
+                wq.add(".".join(parts[-2:]))
+        env["VEXDS_WRAPPER_PKG"] = loc.reach_via[0].split(".")[0]
+        env["VEXDS_WRAPPER_QUALNAMES"] = ",".join(sorted(wq))
+    return env
+
+
+class _PipeDrain:
+    """Reads a process's stdout and stderr in two threads from launch, so it never blocks
+    on a full pipe; `collect` gives back what was read, the last `keep` characters (or
+    bytes) of each, once the process is gone (#104 review)."""
+
+    def __init__(self, proc: subprocess.Popen, keep: int = 2_000_000):
+        import threading
+        self._parts: dict[str, list] = {"out": [], "err": []}
+        self._keep = keep
+        self._threads = [threading.Thread(target=self._read, args=(pipe, self._parts[k]), daemon=True)
+                         for k, pipe in (("out", proc.stdout), ("err", proc.stderr)) if pipe is not None]
+        for t in self._threads:
+            t.start()
+
+    def _read(self, pipe, parts: list) -> None:
+        size = 0
+        try:
+            for chunk in iter(lambda: pipe.read1(65536) if hasattr(pipe, "read1") else pipe.read(65536), None):
+                if not chunk:
+                    break
+                parts.append(chunk)
+                size += len(chunk)
+                while size > self._keep and len(parts) > 1:
+                    size -= len(parts.pop(0))
+        except (OSError, ValueError):
+            pass
+
+    def collect(self, timeout: float = 2.0):
+        deadline = time.monotonic() + timeout
+        for t in self._threads:
+            t.join(max(0.0, deadline - time.monotonic()))
+
+        def joined(parts):
+            parts = list(parts)
+            return (b"" if not parts or isinstance(parts[0], bytes) else "").join(parts)
+        return joined(self._parts["out"]), joined(self._parts["err"])
 
 
 def _kill_group(proc: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
@@ -1488,6 +1563,11 @@ def v_dyn(
         wait_for_port_free("127.0.0.1", seed.synth.expected_port, timeout_s=10.0)
 
     proc = sandbox.popen_python(runner_path, env=env, stdin=stdin_mode)
+    # An http app's output is read from the start: nothing else reads it until teardown,
+    # and an app that prints more than a pipe holds (64 KiB) before binding would block
+    # and never bind (torch/transformers/gradio warnings; #104 review). A CLI app keeps
+    # communicate() at teardown, its stdout being its answer.
+    drain = _PipeDrain(proc) if is_http else None
     server_exit: int | None = None
     location_reached = False
     app_started = False
@@ -1500,10 +1580,16 @@ def v_dyn(
     # sent, so this is independent of whether the exploit fires. The budget is
     # generous because a cold first launch pays for importing coverage + the
     # target library before it can bind; too short a window turns a slow start
-    # into a spurious "did not run". For CLI transports there is no port; the
-    # "runnable" signal comes from the app_started coverage breadcrumb instead.
+    # into a spurious "did not run". A real app importing torch + transformers +
+    # gradio under coverage takes ~8 s (text-generation-webui, 2026-11-04), so such a
+    # seed sets a longer v_dyn.start_timeout_seconds; the wait ends at once if the
+    # server exits.
+    # For CLI transports there is no port; the "runnable" signal comes from the
+    # app_started coverage breadcrumb instead.
     port_up = (
-        wait_for_port("127.0.0.1", seed.synth.expected_port, timeout_s=8.0)
+        wait_for_port("127.0.0.1", seed.synth.expected_port,
+                      timeout_s=seed.verification.v_dyn.start_timeout_seconds,
+                      alive=lambda: proc.poll() is None)
         if is_http else False
     )
 
@@ -1567,7 +1653,7 @@ def v_dyn(
         # Best-effort drain so a chatty child can't wedge on a full pipe buffer,
         # and so a startup traceback can be surfaced in the verdict detail.
         try:
-            _out, _err = proc.communicate(timeout=2)
+            _out, _err = drain.collect(timeout=2) if drain is not None else proc.communicate(timeout=2)
             # A CLI app's stdout is its answer (the `benign_answer` probe).
             try:
                 (sandbox.workdir / _capture_name(APP_STDOUT, benign)).write_text(

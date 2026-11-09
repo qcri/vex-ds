@@ -128,6 +128,8 @@ def build(h: Harvest) -> dict[str, dict]:
         advisory["disclosed"] = date.fromisoformat(h.disclosed)
         advisory["disclosed_by"] = h.disclosed_by
         advisory["dates"] = {k: date.fromisoformat(v) for k, v in h.dates.items()}
+    if getattr(h, "advisory_text", ""):
+        advisory["description"] = h.advisory_text
 
     seed_prov = {
         "advisory.cwe": {"by": "auto", "source": f"as listed by {', '.join(h.sources) or 'no source'}"},
@@ -156,6 +158,10 @@ def build(h: Harvest) -> dict[str, dict]:
         seed_prov["library.fixed_version"] = {"by": "auto", "source": "advisory fix boundary"}
     if h.excluded_reason:
         seed_prov["advisory.disputed"] = {"by": "auto", "source": h.excluded_reason}
+    if "description" in advisory:
+        seed_prov["advisory.description"] = {
+            "by": "auto", "source": f"the advisories' descriptions, deduplicated; from "
+                                    f"{', '.join(h.sources) or 'no source'}"}
 
     seed = {
         **hdr, "language": "python", "library": library, "advisory": advisory,

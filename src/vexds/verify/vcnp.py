@@ -56,11 +56,14 @@ def is_dummy(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return len(fn.body) == 1 and is_feature_off_raise(fn.body[0])
 
 
-def check_installed(vcnp: dict, app_source: str, site_packages: Path) -> tuple[bool, str]:
+def check_installed(vcnp: dict, app_source: str, site_packages: Path,
+                    reach_via: tuple[str, ...] | list[str] = ()) -> tuple[bool, str]:
     """V_spec for a VCNP mutant with record `vcnp` (`VCNP_KEYS`), on the library
     installed under `site_packages`: every dummy's function is defined and is a
     dummy; and the app (the parent's) still calls `fq_call`, the call by which
-    the dummies are reached. Returns (ok, detail)."""
+    the dummies are reached. With `reach_via` (a transitive app whose M is a
+    dependency, not in the workdir) a call to the wrapper counts: it reaches
+    `fq_call` inside M. Returns (ok, detail)."""
     missing = [k for k in VCNP_KEYS if not vcnp.get(k)]
     if missing:
         return False, f"library: the VCNP record lacks {', '.join(missing)}"
@@ -85,8 +88,9 @@ def check_installed(vcnp: dict, app_source: str, site_packages: Path) -> tuple[b
         app = cst.parse_module(app_source)
     except cst.ParserSyntaxError as exc:
         return False, f"app: parse error: {exc}"
-    calls = len(_all_location_calls(app, vcnp["fq_call"]))
+    calls = len(_all_location_calls(app, vcnp["fq_call"], reach_via))
+    via = f" or {', '.join(f'`{w}`' for w in reach_via)}" if reach_via else ""
     if not calls:
-        return False, f"app: no call to `{vcnp['fq_call']}`"
+        return False, f"app: no call to `{vcnp['fq_call']}`{via}"
     return True, (f"library: {', '.join(done)} {'is a dummy' if len(done) == 1 else 'are dummies'}; "
-                  f"app: {calls} call(s) to `{vcnp['fq_call']}`")
+                  f"app: {calls} call(s) to `{vcnp['fq_call']}`{via}")

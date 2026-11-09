@@ -34,6 +34,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Validate seed files (current format) and v2 seed directories."),
         ("recipe", "vexds.harvest.cli:recipe_main",
          "Write a run-verified sink_recipe for an existing seed (#54)."),
+        ("advisory", "vexds.harvest.cli:advisory_main",
+         "Print an existing seed's advisory text, shown to the PoC prompt."),
         ("import-cwe", "vexds.spec.cwe:import_main",
          "Rebuild resources/cwe_catalog.json from MITRE's CWE and CAPEC catalogues."),
     ],
