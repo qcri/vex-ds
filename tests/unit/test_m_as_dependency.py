@@ -307,3 +307,24 @@ def test_the_manifests_refuse_a_packaged_m_named_like_a_pypi_project(monkeypatch
     with pytest.raises(RuntimeError, match="model-registry"):
         manifests.refuse_published(("config-ingest", "model-registry"))
     manifests.refuse_published(("config-ingest",))
+
+
+def test_an_import_guarded_by_except_importerror_is_not_the_app_importing_l():
+    """dtale (#23): `try: import pyarrow / except ImportError:` only checks pyarrow is
+    installed; the app neither uses nor declares it."""
+    from vexds.build.manifests import app_imports
+    from vexds.verify.spec import v_spec_through_m
+    rv = ["config_ingest.parse_config"]
+    for guard in ("try:\n    import yaml  # noqa\nexcept ImportError:\n    yaml = None\n",
+                  "try:\n    from yaml import CLoader\nexcept (ImportError, AttributeError):\n    pass\n",
+                  "def f():\n    try:\n        import yaml\n    except ModuleNotFoundError:\n        return\n"):
+        r = v_spec_through_m({"app.py": guard + APP}, None, "yaml.load", rv, library="yaml")
+        assert r.ok, (guard, r.detail)
+        assert "yaml" not in app_imports({"app.py": guard + APP})
+    # Not guarded: a broad except, the handler or else of the try, or after it.
+    for plain in ("try:\n    import yaml\nexcept Exception:\n    pass\n",
+                  "try:\n    x = 1\nexcept ImportError:\n    import yaml\n",
+                  "try:\n    import json\nexcept ImportError:\n    pass\nelse:\n    import yaml\n",
+                  "try:\n    import json\nexcept ImportError:\n    pass\nimport yaml\n"):
+        r = v_spec_through_m({"app.py": plain + APP}, None, "yaml.load", rv, library="yaml")
+        assert not r.ok and "imports `yaml` itself" in r.detail, plain

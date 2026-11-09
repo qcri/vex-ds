@@ -62,34 +62,32 @@ def canon(name: str) -> str:
 
 def app_imports(files: dict[str, str]) -> set[str]:
     """The top-level names the app's files import absolutely, minus the standard
-    library and the app's own modules (a file or folder at the top of `files`)."""
+    library, the app's own modules (a file or folder at the top of `files`) and
+    guarded imports (`verify.spec.module_imports`: an optional package the app only
+    probes for is not one of its requirements)."""
+    from vexds.verify.spec import module_imports
     own = {Path(rel).parts[0].removesuffix(".py") for rel in files}
     names: set[str] = set()
 
-    class _V(cst.CSTVisitor):
-        def visit_Import(self, node: cst.Import) -> None:
-            for alias in node.names:
-                head = alias.name
-                while isinstance(head, cst.Attribute):
-                    head = head.value
-                if isinstance(head, cst.Name):
-                    names.add(head.value)
-
-        def visit_ImportFrom(self, node: cst.ImportFrom) -> None:
-            if node.relative or node.module is None:
-                return
-            head = node.module
-            while isinstance(head, cst.Attribute):
-                head = head.value
-            if isinstance(head, cst.Name):
-                names.add(head.value)
+    def head(node: cst.BaseExpression) -> str | None:
+        while isinstance(node, cst.Attribute):
+            node = node.value
+        return node.value if isinstance(node, cst.Name) else None
 
     for rel, source in files.items():
-        if rel.endswith(".py"):
-            try:
-                cst.parse_module(source).visit(_V())
-            except cst.ParserSyntaxError:
+        if not rel.endswith(".py"):
+            continue
+        try:
+            tree = cst.parse_module(source)
+        except cst.ParserSyntaxError:
+            continue
+        for node, guarded in module_imports(tree):
+            if guarded:
                 continue
+            if isinstance(node, cst.Import):
+                names.update(h for a in node.names if (h := head(a.name)))
+            elif not node.relative and node.module is not None and (h := head(node.module)):
+                names.add(h)
     return {n for n in names if n not in sys.stdlib_module_names and n not in own}
 
 
