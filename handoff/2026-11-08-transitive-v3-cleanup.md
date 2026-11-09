@@ -15,7 +15,12 @@ like a direct one plus its dummy package M, and is a v2 seed. Decided by Jawed o
 - the timing: everything in one PR after #108, nothing before;
 - delete the ai-prompter, ply and giskard-agents transitive seeds (none is among the 20 CVEs);
 - dependencies are today's, as for the direct images (no lock resolved as of the CVE date);
-- tracked on a new issue linked from #37.
+- tracked on a new issue linked from #37;
+- (2026-11-09) also delete the ai-prompter, ply and giskard-agents **direct** seeds;
+- (2026-11-09) keep #108's `app:` machinery: the seed file has no `app:` block, the build freezes
+  a lock and fills `AppSpec` internally (step 2);
+- (2026-11-09, for #37) the harvester leaves `reach_via` empty; the build fills it from the M that
+  SYNTH writes.
 
 ## Current state (checked on origin/main and #108's branch, 2026-11-08; nothing changed yet)
 
@@ -48,23 +53,65 @@ like a direct one plus its dummy package M, and is a v2 seed. Decided by Jawed o
   then M"; its docstring example lists `Flask==2.2.5`, from the fixture its pyyaml test reused).
 - It does not touch `spec/locks/`.
 
+**What #108 ties to `app:`** (from the vex-ds-v4-07 session, 2026-11-09). For a synthetic
+transitive seed the whole M closure lives on `AppSpec`, so dropping `app:` must replace each of:
+1. SYNTH closure (`build/run.py`): `_stage_closure` copies the lock from `seed.app.lockfile`;
+   `_retarget` / `_promote_closure` set `app.source`, `app.lockfile`, `app.deps`.
+2. Image: `ensure_app_image(app_spec)` (lock, then `library_pin`, then `deps/`), keyed by
+   `app_closure_key` = source name + lock hash + pin + M hash. The per-M key must survive, or
+   attempts share an M again.
+3. CNP: V_spec's "manifest still declares L" reads `build_manifest` (the workdir lock for an `app:`
+   seed); `ensure_uninstalled_image`'s pip-check allow-list comes from `app_deps_names(seed)`.
+4. Replay/export: `progstore.assemble_context` uses `_transitive_dockerfile` (which installs M,
+   `_vexds_deps`) only when `seed.app` is set; `write_shared` copies the lock and `app.deps` into
+   `shared/`.
+5. Manifests: `_write_closure_manifests` runs only when `seed.app.deps` is set; app files from
+   `app.source`, versions from `ensure_app_image(seed.app)`.
+6. `Seed` validation: a transitive seed must have `app:`; the unit tests build transitive seeds that
+   way (`_seed(..., transitive=True)`).
+
+Also landing in #108 (Jawed's decisions on Mohannad's review), to build on: requirements.txt names M
+as a local path (`./deps/<dist>`); the build refuses an M name that exists on PyPI (snorkel's M is
+renamed); M declares L with a lower bound (`pyyaml>=5.3`), not an exact pin.
+
 ## Next steps (after #108 merges; rebase this branch on main first)
 
-1. Delete the ai-prompter, ply and giskard-agents transitive seeds, their `spec/locks/` folders and
-   their golden prompts (`tests/fixtures/golden_prompts/*_transitive.*`). Check what else names them
-   (`git grep`).
-2. A synthetic transitive seed has no `app:` block:
-   - `spec/models.py`: `transitive` requires `app:` only for a provided app (`consumer: provided`,
-     #101's `is_provided_app`);
-   - `build/run.py`, `sandbox/docker.py`: choose the image by "provided app or not", not by
-     "transitive or not". A synthetic transitive seed gets the per-CVE image plus M (`deps/`);
-   - `build/manifests.py`: versions come from that image (no lock layer); fix the Flask example.
+1. Delete the ai-prompter, ply and giskard-agents seeds, **direct and transitive**, and everything
+   committed for them (list from `git ls-tree -r origin/main`, 2026-11-09):
+   - transitive: `datasets/paper10/spec/seeds/{ai_prompter_cve_2026_10478,ply_cve_2025_56005,giskard_agents_cve_2026_34172}_transitive.yaml`,
+     their `datasets/paper10/spec/locks/<seed>/`, and the sample folders
+     `datasets/paper10/{ai-prompter-cve-2026-10478,giskard-agents-cve-2026-34172,ply-cve-2025-56005}-transitive/`;
+   - direct: `datasets/paper10-direct/spec/seeds/{ai_prompter_cve_2026_10478,ply_cve_2025_56005}.yaml`,
+     `datasets/paper10-direct/spec/seeds/giskard-agents-cve-2026-34172/` (v2), and the sample folders
+     `datasets/paper10-direct/{ai-prompter-cve-2026-10478,giskard-agents-cve-2026-34172,ply-cve-2025-56005}/`;
+   - golden prompts: `tests/fixtures/golden_prompts/{ai_prompter_cve_2026_10478,ply_cve_2025_56005,giskard-agents-cve-2026-34172}.*`
+     and the three `*_transitive.*`;
+   - **keep** `tests/fixtures/seeds_v2/ply-cve-2025-56005/`: a framework test fixture, not paper data
+     (check what uses it first);
+   - then `git grep` for anything else naming them (wiki tables, `configs/`, paper counts, #54).
+2. A synthetic transitive seed has no `app:` block **in its seed file**; the build makes one
+   (decided 2026-11-09, so #108's six places above keep working):
+   - build: install `<library>==<version>` as for a direct seed (today's dependencies, plus any
+     `extra_reqs`), `pip freeze` it into the workdir's `requirements.lock`, and fill
+     `AppSpec(source=<workdir>, lockfile=<that lock>, library_pin=<library>==<version>)` before
+     `_stage_closure`. From there #108's closure, image (`app_closure_key`, per-M), CNP, replay and
+     manifests paths run unchanged;
+   - the frozen lock is copied into `shared/` (`write_shared`), so a rebuild uses the same versions
+     (this also answers step 5 for transitive);
+   - `spec/models.py`: the seed file may omit `app:` for a synthetic transitive seed; `app:` is
+     required only for a provided app (`consumer: provided`, #101's `is_provided_app`). Where the
+     internal `AppSpec` gets attached (load time vs build time) and how the unit tests'
+     `_seed(..., transitive=True)` build it is the first design point to settle;
+   - `build/manifests.py`: fix the docstring's Flask example.
 3. Delete the remaining 7 Flask locks (banks, monai, pyjwt, pyyaml, snorkel, terminal-controller,
    utcp-cli).
 4. Convert those 7 seeds to v2 (four files: seed, synth, verification, mutation), keeping #108's
    mutation choices as `mutation.yaml` skips with their reasons. `spec/adapt.py`: build a synthetic
    transitive seed; keep refusing provided apps (real apps stay legacy for now, #107).
-5. Check whether a direct sample freezes the versions its image installed (the workdir's
+   `reach_via` may be empty in the seed (the harvester cannot know M's name, #37) and is filled
+   from the M that SYNTH writes; the validator accepts empty until synthesis. Note #108 now
+   refuses an M name that exists on PyPI (snorkel's M became `model_vault`).
+5. Direct seeds: check whether a direct sample freezes the versions its image installed (the workdir's
    `requirements.lock`, `build/run.py` ~1045). If not, freeze them for both settings: with no lock,
    a rebuild months later could resolve newer versions.
 6. Tests: each converted seed loads to the same `Seed` as its old file apart from `app:`; unit suite;
