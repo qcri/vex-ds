@@ -17,7 +17,7 @@ from vexds.spec.profiles import load as load_profiles
 from vexds.spec.v2 import SeedBundle
 
 EXAMPLE = REPO_ROOT / "tests/fixtures/seeds_v2/ply-cve-2025-56005"
-PAPER = REPO_ROOT / "datasets/paper10-direct/spec/seeds/ply_cve_2025_56005.yaml"
+PAPER = REPO_ROOT / "tests/fixtures/seeds/ply_cve_2025_56005.yaml"   # legacy ply seed, kept when paper10-direct dropped ply (#111)
 
 
 def _flat(d, p=""):
