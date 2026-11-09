@@ -613,3 +613,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-08] ingest | one-seed test: pyyaml with M installed as a dependency (#106) | claude
 - Added raw/2026-11-08-m-as-dependency-test and sources/2026-11-08-m-as-dependency-test: parent and VCNP, VCNIEP, VCCA mutants admitted with M in site-packages, each mutant changing app.py only, M byte-identical in every image; Syft and cyclonedx-py see app -> config-ingest -> pyyaml. CNP disagrees on V_stat until #103. Three fixes found by the runs (CodeQL symlinked M, VCNP mutator count) and by reading (VCNP check, VCCA values). An image SBOM also lists the harness's tooling (second pyyaml 6.0.3).
+
+## [2026-11-09] decision | v2-provided-apps: real apps are v2 seeds, their files inside the seed folder | claude
+- decisions/2026-11-09-v2-provided-apps: new page. spec/adapt.py builds provided apps (`app_spec`); spec/v2.py `App.system_deps`, paths relative to the seed folder (`SeedBundle.seed_dir`).
