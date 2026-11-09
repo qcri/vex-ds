@@ -98,6 +98,7 @@ def to_seed(b: SeedBundle) -> Seed:
             fixed_version=s.library.fixed_version),
         cve=CveRecord(
             id=s.advisory.id, cwe=s.advisory.cwe, advisory_uri=s.advisory.uri,
+            advisory_text=s.advisory.description,
             location=VulnLocation(
                 module=s.sink.module, symbol=s.sink.fq_call.split(".", 1)[1],
                 fq_call=s.sink.fq_call, safe_alternatives=s.sink.safe_alternatives,

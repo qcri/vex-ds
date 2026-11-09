@@ -554,6 +554,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-02] update | real-world-labelling: a check that stops the call before L (#65 review) | claude
 - suggestions/real-world-labelling: steps 3 and 4 use the call site when a check stops the call, so a guard-blocked case (LocalAI) reaches step 5 and IMAE instead of stopping as unknown.
+- #100 review: the source probe looks again at every loaded library module after its fallback imports (a candidate that failed may have loaded the defining module).
 
 ## [2026-11-02] code | image builds keep pip downloads in one BuildKit cache (#88) | claude
 - sandbox/docker.PIP_CACHE: every pip install (harness, relabel, per-CVE, app, replay images) mounts it; --no-cache-dir dropped. A rebuild after a code change installs from local disk; the images are the same.
@@ -563,6 +564,12 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-03] fix | source probe: a reach function in a library module not imported yet (#100) | claude
 - harvest/recipe.reach_source: when the sink's class, its module and the library's loaded modules miss the seed's reach function, the probe reads the library's files and imports only those that define it, then looks again. fsspec imports fsspec.implementations.reference (ReferenceFileSystem._process_gen, GHSA-27vj-qcqg-25rc) only when a URL names that protocol, so url_to_fs had no reach source before.
 - #100 review: the source probe looks again at every loaded library module after its fallback imports (a candidate that failed may have loaded the defining module).
+
+## [2026-11-03] decision | the PoC prompt shows the advisory and the installed code around the sink; staged apps get a PoC loop | claude
+- decisions/2026-11-03-poc-context (draft): titiler-eopf's 11 rejected PoCs; build/context.py, `vexds seed advisory`, staged_poc_loop; the recipe source probe now finds a reach function in a module not imported yet.
+
+## [2026-11-04] decision | poc-context: titiler-eopf round 12b result added | claude
+- Admission checked (CWE "Incomplete" is the catalog status; witness written server side only).
 
 ## [2026-11-04] decision | V_stat runs CodeQL and Pysa (#78) | claude
 - decisions/2026-11-04-vstat-codeql-pysa (draft): Pysa is V_stat's second reachability engine, Joern is not; V_stat passes when at least one engine follows the label; "semgrep" and "codeql" seeds both run the pair.
