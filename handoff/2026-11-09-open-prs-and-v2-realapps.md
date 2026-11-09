@@ -40,6 +40,13 @@ rerun with more `--retry-poc` before concluding anything; the 3.8 part is alread
 - dtale: fails on two `import pyarrow  # noqa` inside `try/except ImportError` (presence checks); dtale never declares
   pyarrow. Asked Jawed on #23 (comment 6735612424) to skip imports guarded by `except ImportError`. With that: 4.
 
+**openml.org result (12:50): 0 samples, all 5 attempts rejected.** The app ran on Python 3.8 every time (runnable),
+so the older-Python branch works. No PoC fired: attempts 0, 1 and 3 never reached pyarrow (fs_region, library_reach);
+attempts 2 and 4 broke the PoC-client audit (poc_client). Not concluded yet: openml.org needed 4 rounds originally,
+and this is main's code (the 8 s start wait, #108's checks), not the round-4 code. Next: compare with round 4's
+admitted PoC (`~/vexds-work/realapps/openml.org-0961cb8/`) and rerun with `--retry-poc 10`. For the older-python PR,
+report it as "the app builds and runs on 3.8; no PoC admitted in 5 attempts".
+
 ## Next steps
 1. Read the queue result; fill the two PR drafts; show Cathrine; open both PRs (Jawed reviewer).
 2. Watch #112's review and Jawed's answer on #23 (dtale). If he narrows the rule, rerun dtale from its v2 seed.
