@@ -188,7 +188,7 @@ library path.
 | # | Where | Controls |
 |---|---|---|
 | C1 | seed YAML | `verification.v_dyn.*` (location, side_effect_path, witness, canary_port, timeout_seconds, library_reach_*); `synth.poc.*` (transport, method, path, content_type, argv_template, env_var); `synth.expected_port`, `sink_recipe`; `category` (body vs builder); `app.*` |
-| C2 | fixture dir `tests/fixtures/apps/transitive/<id>/` | app.py, wrapper M, poc.py, requirements.lock |
+| C2 | fixture dir `tests/fixtures/apps/transitive/<id>/` (hand-written tests only) | app.py, wrapper M, poc.py, requirements.lock. A SYNTH transitive seed has no lock of its own: the build freezes its library with today's dependencies ([[2026-11-09-transitive-seeds-no-app-block]]) |
 | C3 | repo-root `.env` | synth LLM backend and model |
 | C4 | `VEXDS_SEEDS_DIR` / `--seeds-dir` | which seeds `vexds build` reads |
 | C5 | `resources/cwe_categories.yaml` | CWE → category for the coverage matrix only; V_dyn and synth read `seed.category` |

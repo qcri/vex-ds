@@ -81,6 +81,17 @@ Also landing in #108 (Jawed's decisions on Mohannad's review), to build on: requ
 as a local path (`./deps/<dist>`); the build refuses an M name that exists on PyPI (snorkel's M is
 renamed); M declares L with a lower bound (`pyyaml>=5.3`), not an exact pin.
 
+## Progress (2026-11-09, all on this branch, local until the PR)
+
+- Steps 1-4 done: 467f645 (3 seeds dropped), 88db338 (no `app:`, frozen lock), 4bab89b (7 seeds to
+  v2 with the direct seed's CVE facts, Jawed 2026-11-09; locks deleted). Unit 1760; full suite on
+  fresh images 1797 passed, 5 skipped.
+- Step 5 answered: direct samples are NOT frozen (replay re-resolves); left open, separate decision.
+- Step 6 rebuild: 6/7 fully admitted, pyjwt rejected by the fixed run (#98 gap).
+  wiki/sources/2026-11-09-transitive-cleanup-rebuild.md.
+- Step 7: wiki/decisions/2026-11-09-transitive-seeds-no-app-block.md, vdyn-flow C2, log.
+- Left: the PR (text to Jawed first), then archive this handoff.
+
 ## Next steps (after #108 merges; rebase this branch on main first)
 
 1. Delete the ai-prompter, ply and giskard-agents seeds, **direct and transitive**, and everything

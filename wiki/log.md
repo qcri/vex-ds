@@ -613,3 +613,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-08] ingest | one-seed test: pyyaml with M installed as a dependency (#106) | claude
 - Added raw/2026-11-08-m-as-dependency-test and sources/2026-11-08-m-as-dependency-test: parent and VCNP, VCNIEP, VCCA mutants admitted with M in site-packages, each mutant changing app.py only, M byte-identical in every image; Syft and cyclonedx-py see app -> config-ingest -> pyyaml. CNP disagrees on V_stat until #103. Three fixes found by the runs (CodeQL symlinked M, VCNP mutator count) and by reading (VCNP check, VCCA values). An image SBOM also lists the harness's tooling (second pyyaml 6.0.3).
+
+## [2026-11-09] decision | synthetic transitive seeds: no app block, frozen lock, v2 with the direct seed's facts (#111) | claude
+- decisions/2026-11-09-transitive-seeds-no-app-block: the build freezes the per-CVE image into the lock and makes `app:`; 7 transitive seeds converted to v2 from their direct seeds (drift fixed: pyyaml full_load, fixed versions); ai-prompter/ply/giskard dropped; direct samples not frozen (open). concepts/vdyn-flow C2 updated.
+
+## [2026-11-09] ingest | rebuild of the 7 transitive seeds after the v3 cleanup (#111) | claude
+- sources/2026-11-09-transitive-cleanup-rebuild: 6/7 fully admitted (85 samples, $0.33, 0 disagreements); banks builds again (no Flask/litellm); fixed run now runs on 4 transitive seeds; pyjwt rejected by it (http canary fires on 2.13.0, #98). decisions/2026-11-09-transitive-seeds-no-app-block: Checked and Open updated.

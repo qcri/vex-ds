@@ -6,6 +6,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
+- [2026-11-09-transitive-cleanup-rebuild](sources/2026-11-09-transitive-cleanup-rebuild.md) - the 7 transitive seeds rebuilt after #111: 6 fully admitted, banks builds again, pyjwt rejected by the fixed run (#98 gap)
 - [2026-10-15-transitive-pilot-torch](sources/2026-10-15-transitive-pilot-torch.md) - third #23 pilot: two affected candidates (code reading, no PoC) through transformers 4.38-4.51 -> torch < 2.6 (live, disclosure pending), LocalAI as IMAE (transformers 4.52 guard)
 - [2026-10-15-transitive-pilot-weasyprint](sources/2026-10-15-transitive-pilot-weasyprint.md) - fourth #23 pilot: fontTools XXE through WeasyPrint; 54.x reachable, 55+ drops the SVG table; SAP sample and Foodstah not_affected; the XXE needs lxml
 - [2026-10-21-real-app-pyarrow-poc-audit](sources/2026-10-21-real-app-pyarrow-poc-audit.md) - a real app (Convolve) through the pipeline with a generated PoC: pyarrow reached, not admitted; a file-format CVE cannot pass the poc_client audit (F07 allow-list asked on #5)
@@ -62,6 +63,7 @@ _none yet_
 - [2026-11-03-poc-context](decisions/2026-11-03-poc-context.md) - the PoC prompt shows the advisory text (seed `advisory.description`, `vexds seed advisory`), the installed library's source around the sink and, for a staged app, the path through its installed dependencies (build/context.py); a staged app without a PoC gets SYNTH's PoC loop with feedback in `vexds build`; poc prompt v6 (draft)
 - [2026-11-04-vstat-codeql-pysa](decisions/2026-11-04-vstat-codeql-pysa.md) - V_stat runs CodeQL and Pysa (not Joern: it matches calls by short name); passes when at least one follows the label, disagreements recorded; Semgrep presence leaves V_stat (#78, draft)
 - [2026-11-05-vspec-cases](decisions/2026-11-05-vspec-cases.md) - V_spec checks an affected parent by case: direct (synthesized or provided, `app.consumer`) or through M (one check: the app's files without M call the wrapper, never `fq_call`); the call matcher follows imports and skips the module's own defs (#101 review) (draft)
+- [2026-11-09-transitive-seeds-no-app-block](decisions/2026-11-09-transitive-seeds-no-app-block.md) - synthetic transitive seeds have no `app:` block or lock (the build freezes today's dependencies and makes the block); the 7 paper transitive seeds are v2 with their direct seed's CVE facts; ai-prompter, ply, giskard dropped (#111) (draft)
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version
 - [mutation-rules](suggestions/mutation-rules.md) - how each mutation is applied, what must hold after it, how it is verified, and its edge cases (handled / refused / bug / open), to agree on after the #57 review (draft, 2026-10-22)
