@@ -183,12 +183,19 @@ class AppSpec(BaseModel):
     # Who wrote the staged code, as schema v2's `synth.consumer` says it:
     # "synthesized" (SYNTH's P -> M -> L closure, or a hand-written fixture in that
     # shape: app.py calls a wrapper M that lives in the workdir) or "provided" (a
-    # real project staged as is). V_spec checks the affected parent differently for
-    # each (`is_provided_app`). Left out, it follows the seed: a transitive seed's
-    # app is synthesized (every committed one is) and a direct seed's is provided
-    # (SYNTH writes a direct app as app.py alone, with no `app:` block). A real
-    # transitive app must say `consumer: provided`.
+    # real project staged as is). For a direct seed, V_spec checks the affected parent
+    # differently for each (`is_provided_app`); a transitive parent has one check
+    # whoever wrote it. Left out, it follows the seed: a transitive seed's app is
+    # synthesized (every committed one is) and a direct seed's is provided (SYNTH
+    # writes a direct app as app.py alone, with no `app:` block).
     consumer: Literal["synthesized", "provided"] | None = None
+    # Directory of first-party packages the app depends on, one folder per package
+    # with its own pyproject.toml: SYNTH's wrapper M, packaged by the builder
+    # (handoff/2026-11-05-transitive-m-as-dependency). The image installs each into
+    # site-packages after the lockfile, and M's content is part of the image's key,
+    # so every attempt runs its own M. None (the default): M, if any, is a folder of
+    # the app's source, as before.
+    deps: str | None = None
 
 
 class CveRecord(BaseModel):
@@ -460,14 +467,14 @@ def is_transitive(seed: "Seed") -> bool:
 
 def is_provided_app(seed: "Seed") -> bool:
     """Whether the seed stages a real project as is (`app.consumer: provided`)
-    rather than a program SYNTH wrote, or one in SYNTH's shape. With `is_transitive`
-    it picks V_spec's check of an affected parent (`verify.gate.verify`):
+    rather than a program SYNTH wrote, or one in SYNTH's shape. For a direct seed it
+    picks V_spec's check of an affected parent (`verify.gate.verify`):
 
       direct, synthesized       app.py calls fq_call
-      transitive, synthesized   app.py calls the reach_via wrapper and not fq_call;
-                                M's file calls fq_call
       direct, provided          any of the app's own files calls fq_call
-      transitive, provided      any of the app's own files calls the wrapper
+      transitive (either)       the app's own files, M left out, call the reach_via
+                                wrapper and never call fq_call or import L; M is a
+                                dependency installed in site-packages, not checked
 
     `consumer` left out: provided for a direct `app:` seed, synthesized for a
     transitive one (see `AppSpec.consumer`)."""

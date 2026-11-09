@@ -53,17 +53,21 @@ verification:
   v_spec:
     affected_must_contain_call_to: templates.MessageTemplate
 mutations:
-# No VCNP (Jawed, 2026-10-25, as on the direct twin): the flaw is jinja2's
-# environment setting, which the fix swaps; no function holds it, and removing
-# it is the fix (decision 2026-10-25-vcnp-vulnerable-functions).
+- id: cnp_uninstall_giskard_agents
+  target_justification: component_not_present
+  description: 'giskard-agents is declared (chat-service requires it) but not installed in the
+    image; app.py guards its import of `chat_service` and every line using it, and the absent
+    path raises the feature-off error. Postcondition: the manifest still declares giskard-agents;
+    the import of `chat_service` is in try/except ImportError; every call to `chat_service.handle_message`
+    is under an `is not None` guard.'
 - id: vcniep_dead_guard
   target_justification: vulnerable_code_not_in_execute_path
-  description: Wrap every statement containing the MessageTemplate render in `if False:`.
+  description: 'Wrap every statement in app.py that calls `chat_service.handle_message` in `if
+    False:`. Postcondition: the call stays in the AST, dominated by a statically-false predicate.'
 - id: vccnbca_constant_arg
   target_justification: vulnerable_code_cannot_be_controlled_by_adversary
-  description: 'Replace the message argument passed to chat_service.handle_message with
-    the string literal ''const''. Postcondition: every location call takes only constant
-    arguments.'
+  description: 'Replace the attacker-controlled arguments of app.py''s call to `chat_service.handle_message`
+    with constants. Postcondition: every such call takes only constant arguments.'
 app:
   source: datasets/paper10/spec/locks/giskard-agents-cve-2026-34172/
   lockfile: datasets/paper10/spec/locks/giskard-agents-cve-2026-34172/requirements.lock

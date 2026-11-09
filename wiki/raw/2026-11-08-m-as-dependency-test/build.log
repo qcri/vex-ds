@@ -1,0 +1,53 @@
+2026-11-08 11:12:28,296 INFO  rq1 :: === pyyaml-cve-2020-14343-transitive | CVE-2020-14343 | CWE-20,CWE-502 | deserialization ===
+2026-11-08 11:13:10,344 INFO  rq1 ::   staged affected: admitted=True baseline=clean (V 41.9s)
+2026-11-08 11:13:10,344 INFO  rq1 ::   fixed run: unavailable
+2026-11-08 11:13:10,350 INFO  rq1 ::   admitted affected [vexds-20261108-6e7f23]
+2026-11-08 11:14:27,481 INFO  rq1 ::   under_investigation/component_not_present [vexds-20261108-0dd927]
+2026-11-08 11:15:09,140 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20261108-7f3d7a]
+2026-11-08 11:16:26,719 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20261108-22356e]
+2026-11-08 11:17:43,931 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20261108-4878dd]
+2026-11-08 11:18:21,164 INFO  rq1 ::   seed done: affected=True not_affected=3/4 obf=4/4 preserved, wall 353s
+2026-11-08 11:18:21,164 INFO  rq1 :: === RQ1 aggregate ===
+{
+  "cost_rate": {
+    "usd_per_mtok_in": 5.0,
+    "usd_per_mtok_out": 25.0
+  },
+  "n_seeds": 1,
+  "n_seeds_crashed": 0,
+  "crashed_seeds": [],
+  "n_seeds_synth_admitted": 1,
+  "N_total_samples": 9,
+  "j_distinct_justifications": 3,
+  "justifications": [
+    "vulnerable_code_cannot_be_controlled_by_adversary",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_not_present"
+  ],
+  "disagreements_total": 1,
+  "disagreement_rate_d": 0.1111,
+  "yields": {
+    "Y_synth": 1.0,
+    "Y_mut": 0.75,
+    "Y_obf": 1.0,
+    "synth_attempts": 1,
+    "mut_applied": 4,
+    "obf_attempted": 4
+  },
+  "synth_retries_to_first_affected": {
+    "per_seed": {
+      "pyyaml-cve-2020-14343-transitive": 0
+    },
+    "max": 0
+  },
+  "cost": {
+    "total_synth_usd": 0.0,
+    "median_synth_usd_per_admitted": 0.0,
+    "total_prompt_tokens": 0,
+    "total_completion_tokens": 0
+  },
+  "wall_clock": {
+    "median_s_per_admitted_seed": 352.9,
+    "total_s": 352.9
+  }
+}
