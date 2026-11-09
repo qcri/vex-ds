@@ -2,8 +2,9 @@
 (handoff/2026-11-05-transitive-m-as-dependency, decided 2026-11-08), written to
 `<seed>/shared/` since no mutant changes them:
 
-    requirements.txt   the app's direct dependencies, from its imports: Flask==2.2.5,
-                       config-ingest==1.0 (M, not L)
+    requirements.txt   the app's direct dependencies, from its imports: Flask==2.2.5 and
+                       M by its folder, ./deps/config-ingest (never L), so pip never looks
+                       M up on PyPI
     pyproject.toml     the app as a uv project: those dependencies, M as a local source
                        (`[tool.uv.sources]`), every installed version as an override
     uv.lock            `uv lock` on it: the graph app -> config-ingest -> pyyaml, with M
@@ -118,6 +119,14 @@ def direct_requirements(imports: set[str], dists: dict[str, str],
     return sorted(reqs.values(), key=str.lower)
 
 
+def requirements_text(requirements: list[str], packages: tuple[str, ...]) -> str:
+    """requirements.txt: each direct requirement pinned, but a packaged first-party
+    dependency (M) by its folder, `./deps/config-ingest`, so pip never looks it up on
+    PyPI, where anyone could publish the name (Mohannad's #108 review)."""
+    local = {canon(p): f"./{progstore.DEPS_DIR}/{p}" for p in packages}
+    return "".join(f"{local.get(canon(r.split('==')[0]), r)}\n" for r in requirements)
+
+
 def app_pyproject(requirements: list[str], dists: dict[str, str], packages: tuple[str, ...],
                   pyver: str) -> str:
     """The app as a uv project: its direct `requirements`, each packaged dependency
@@ -135,6 +144,22 @@ def app_pyproject(requirements: list[str], dists: dict[str, str], packages: tupl
             "environments = [\"sys_platform == 'linux' and platform_machine == 'x86_64'\"]\n"
             f"override-dependencies = {json.dumps(overrides)}\n\n"
             f"[tool.uv.sources]\n{sources}\n")
+
+
+def pypi_has_project(name: str, *, timeout_s: int = 20) -> bool:
+    """Whether `name` is a project on PyPI (its JSON page answers 200; 404: no).
+    Raises when PyPI cannot be asked: a build needs it anyway."""
+    import urllib.error
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"https://pypi.org/pypi/{canon(name)}/json", timeout=timeout_s):
+            return True
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return False
+        raise RuntimeError(f"PyPI lookup of {name} failed: HTTP {e.code}") from None
+    except OSError as e:
+        raise RuntimeError(f"PyPI lookup of {name} failed: {e}") from None
 
 
 def ensure_uv_image(pyver: str, *, build_timeout_s: int = 900) -> str:
@@ -201,6 +226,6 @@ def write_manifests(seed_dir: Path, app_files: dict[str, str], image: str, pyver
     bad = lock_disagreements(lock, dists)
     if bad:
         raise RuntimeError("uv.lock does not match the image: " + "; ".join(bad))
-    (shared / REQUIREMENTS_FILE).write_text("".join(f"{r}\n" for r in reqs))
+    (shared / REQUIREMENTS_FILE).write_text(requirements_text(reqs, packages))
     (shared / PYPROJECT_FILE).write_text(pyproject)
     (shared / UV_LOCK_FILE).write_text(lock)

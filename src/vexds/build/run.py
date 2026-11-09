@@ -710,6 +710,7 @@ def _recorded_path(path: Path, anchor: Path | None = None) -> str:
 #: The pyproject.toml the builder gives SYNTH's wrapper M: M declares L, so the
 #: dependency graph reads app -> M -> L (handoff/2026-11-05-transitive-m-as-dependency).
 #: Every M is version 1.0; which M an image runs is in its tag (sandbox.app_closure_key).
+#: M declares L with a lower bound only (`_floor`).
 M_PYPROJECT = """[build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
@@ -717,8 +718,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "{name}"
 version = "1.0"
-dependencies = ["{library}=={version}"]
+dependencies = ["{library}>={floor}"]
 """
+
+
+def _floor(version: str) -> str:
+    """The lower bound M declares on L: L's major.minor (`5.3` for 5.3.1), as a real
+    library declares a range. The exact version is in the lock and the image, not in
+    M's metadata (Mohannad's #108 review)."""
+    return ".".join(version.split(".")[:2])
 
 
 def _package_wrapper(seed, files: dict) -> tuple[dict, dict]:
@@ -741,7 +749,8 @@ def _package_wrapper(seed, files: dict) -> tuple[dict, dict]:
         return app, {}
     deps = {f"{dist}/{rel}": content for rel, content in m.items()}
     deps[f"{dist}/pyproject.toml"] = M_PYPROJECT.format(
-        name=dist, library=progstore._purl_pkg_name(seed.library.purl), version=seed.library.version)
+        name=dist, library=progstore._purl_pkg_name(seed.library.purl),
+        floor=_floor(seed.library.version))
     return app, deps
 
 
@@ -817,6 +826,21 @@ def _write_closure_manifests(tseed, out_dir: Path) -> None:
                               dockersandbox.effective_pyver(tseed.library.python_version))
 
 
+def _refuse_a_published_wrapper_name(seed) -> None:
+    """M's distribution name must not be a project on PyPI: a scanner would take M for
+    it, and anyone could publish the name a sample's requirements point at (Mohannad's
+    #108 review: snorkel's `model-registry` is a real project). The name is the seed's
+    (`reach_via`), so the seed is refused before any SYNTH call."""
+    from vexds.build.manifests import pypi_has_project
+    via = seed.cve.location.reach_via
+    if not via:
+        return
+    dist = via[0].split(".")[0].replace("_", "-")
+    if pypi_has_project(dist):
+        raise ValueError(f"the wrapper package `{dist}` (reach_via {via[0]}) is a project on "
+                         f"PyPI: rename it in the seed's reach_via")
+
+
 def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc: int) -> dict:
     """LLM-Synth the WHOLE transitive closure -- P=app.py + M=wrapper package --
     and then its PoC given that closure, for a transitive seed, with retries,
@@ -829,6 +853,7 @@ def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc:
     the program archive all operate on the model's output rather than a staged
     fixture. Rejected attempts are archived under <seed>/rejected/. On total
     failure `synth` is None and `seed` is unchanged."""
+    _refuse_a_published_wrapper_name(seed)
     stage_root = Path(tempfile.mkdtemp(prefix="vexds-closure-"))
 
     @contextmanager

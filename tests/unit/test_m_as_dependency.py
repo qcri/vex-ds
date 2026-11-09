@@ -29,7 +29,7 @@ def test_the_builder_splits_m_out_of_the_app_and_packages_it():
     assert deps["config-ingest/config_ingest/__init__.py"] == M      # M byte-identical
     pyproject = deps["config-ingest/pyproject.toml"]
     assert 'name = "config-ingest"' in pyproject and 'version = "1.0"' in pyproject
-    assert 'dependencies = ["pyyaml==5.3.1"]' in pyproject           # M declares L
+    assert 'dependencies = ["pyyaml>=5.3"]' in pyproject             # M declares L (a lower bound)
 
 
 def test_no_m_no_package():
@@ -261,3 +261,40 @@ def test_an_installed_m_without_top_level_txt_is_still_found(tmp_path):
     (info / "RECORD").write_text("config_ingest/__init__.py,sha256=x,10\n"
                                  "config_ingest-1.0.dist-info/METADATA,sha256=y,5\n")
     assert _local_installs(tmp_path) == {"config_ingest"}
+
+
+# ---- Mohannad's #108 review ----
+
+def test_m_declares_l_with_a_lower_bound_only():
+    from vexds.build.run import _floor, _package_wrapper
+    _, deps = _package_wrapper(_seed(), {"app.py": APP, "config_ingest/__init__.py": M})
+    assert 'dependencies = ["pyyaml>=5.3"]' in deps["config-ingest/pyproject.toml"]
+    assert _floor("0.10.0") == "0.10" and _floor("2026.6.17") == "2026.6"
+
+
+def test_requirements_txt_names_m_by_its_folder():
+    from vexds.build.manifests import requirements_text
+    assert requirements_text(["config-ingest==1.0", "Flask==2.2.5"], ("config-ingest",)) == \
+        "./deps/config-ingest\nFlask==2.2.5\n"
+
+
+def test_a_wrapper_name_published_on_pypi_is_refused(monkeypatch):
+    from vexds.build import manifests, run
+    seen = []
+    monkeypatch.setattr(manifests, "pypi_has_project", lambda n: seen.append(n) or n == "config-ingest")
+    with pytest.raises(ValueError, match="config-ingest.*is a project on PyPI"):
+        run._refuse_a_published_wrapper_name(_seed())
+    assert seen == ["config-ingest"]
+    monkeypatch.setattr(manifests, "pypi_has_project", lambda n: False)
+    run._refuse_a_published_wrapper_name(_seed())          # a free name passes
+
+
+def test_the_transitive_check_refuses_an_app_that_imports_l():
+    from vexds.verify.spec import v_spec_through_m
+    rv = ["config_ingest.parse_config"]
+    assert v_spec_through_m({"app.py": APP}, None, "yaml.load", rv, library="yaml").ok
+    for imp in ("import yaml\n", "from yaml import safe_load\n", "import yaml.constructor as c\n"):
+        r = v_spec_through_m({"app.py": imp + APP}, None, "yaml.load", rv, library="yaml")
+        assert not r.ok and "the app imports `yaml` itself" in r.detail, r.detail
+    r = v_spec_through_m({"app.py": "import yamlfmt\n" + APP}, None, "yaml.load", rv, library="yaml")
+    assert r.ok                                             # another package that starts the same

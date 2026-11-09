@@ -301,11 +301,12 @@ def verify(
     # the app (`is_provided_app`) decide it:
     #   A  synthesized, direct  app.py calls fq_call
     #   C  provided, direct     any of the app's own files calls fq_call (titiler-multidim)
-    #   T  transitive           the app's own files, M left out, call the wrapper and never
-    #                           fq_call: SYNTH's app.py next to its M folder, or a real app
-    #                           (titiler-eopf: titiler/eopf/main.py calls TilerFactory) with M
-    #                           a pip package. M is a dependency, not the product: V_dyn shows
-    #                           L is reached (handoff/2026-11-05-transitive-m-as-dependency).
+    #   T  transitive           the app's own files, M left out, call the wrapper, and never
+    #                           call fq_call or import L: SYNTH's app.py next to its M folder,
+    #                           or a real app (titiler-eopf: titiler/eopf/main.py calls
+    #                           TilerFactory) with M a pip package. M is a dependency, not
+    #                           the product: V_dyn shows L is reached
+    #                           (handoff/2026-11-05-transitive-m-as-dependency).
     # Mutants keep the checks above (app.py for A, M's mutated file for a SYNTH transitive
     # seed); C and real transitive apps have none. A real app's call need not be in app.py
     # (#63 point 5).
@@ -317,7 +318,8 @@ def verify(
     elif is_transitive(seed):                                                    # T
         spec_res = v_spec_through_m(staged_app_files(sandbox.workdir),
                                     wrapper_package(reach_via, sandbox.workdir),
-                                    location.fq_call, reach_via)
+                                    location.fq_call, reach_via,
+                                    library=(location.module or "").split(".")[0] or None)
     elif app_files:                                                              # C
         spec_res = v_spec_files(app_files, seed.verification.v_spec, **spec_kwargs)
     else:                                                                        # A

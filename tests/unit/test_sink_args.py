@@ -217,7 +217,7 @@ def test_a_wrapper_in_the_workdir_is_not_recorded(tmp_path):
 def test_the_wrapper_env_comes_from_reach_via():
     seed = load_seed(REPO / "datasets/paper10/spec/seeds/snorkel_cve_2026_31223_transitive.yaml")
     env = dyn.sink_capture_env(seed)
-    assert env["VEXDS_WRAPPER_PKG"] == "model_registry"
+    assert env["VEXDS_WRAPPER_PKG"] == "model_vault"
     assert env["VEXDS_WRAPPER_QUALNAMES"] == "health_check,load_model"
     assert "VEXDS_WRAPPER_PKG" not in dyn.sink_capture_env(
         load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml"))
