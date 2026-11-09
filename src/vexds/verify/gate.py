@@ -12,8 +12,9 @@ from vexds.sandbox import Sandbox
 
 from vexds.verify.dyn import VDynResult, v_dyn_baselined
 from vexds.verify.probes import ProbeResult
-from vexds.verify.spec import (VSpecResult, _purl_project, resolve_wrapper_file, staged_app_files,
-                                v_spec, v_spec_files, v_spec_through_m, wrapper_package)
+from vexds.verify.spec import (VSpecResult, _purl_project, cnp_import_module, resolve_wrapper_file,
+                               staged_app_files, v_spec, v_spec_files, v_spec_through_m,
+                               wrapper_package)
 from vexds.verify.stat import REACH_ENGINES, VStatResult, _sandbox_site_packages, rule_label, v_stat
 
 
@@ -268,12 +269,13 @@ def verify(
         if is_transitive(seed) and seed.verification.v_stat.engine in REACH_ENGINES
         else None
     )
-    # V_spec source selection. For a transitive not_affected mutant the status
-    # change lives in the WRAPPER package M (app.py's reach_via call is kept
-    # byte-identical), so the structural postcondition must be checked against
-    # M's mutated file in the workdir -- matched by the DIRECT fq_call (reach_via
-    # cleared), not app.py's preserved wrapper call. Affected samples and
-    # direct-dep seeds keep the app.py + reach_via path unchanged.
+    # V_spec source selection. A transitive seed's M is installed in site-packages
+    # (`app.deps`, handoff/2026-11-05-transitive-m-as-dependency): a not_affected
+    # mutant rewrites app.py's call to M, and M never changes, so the postcondition
+    # is checked on app.py with `reach_via` (the wrapper call is the location).
+    # Only when M sits in the workdir (a closure staged without `app.deps`, the old
+    # layout) does a mutant edit M's file, checked by the direct fq_call (reach_via
+    # cleared). Affected samples and direct seeds check app.py.
     spec_source, spec_reach_via = source, reach_via
     if is_transitive(seed) and not expect_affected:
         wrapper = resolve_wrapper_file(seed, sandbox.workdir)
@@ -290,21 +292,25 @@ def verify(
         cwes=tuple(seed.cve.cwe),
         manifest=build_manifest(seed, sandbox.workdir),
         library=_purl_project(seed.library.purl),
-        location_module=location.module,
+        # The import a CNP mutant guards: L's, or a transitive app's import of M
+        # when M is a dependency outside the workdir (no wrapper file found above).
+        location_module=(cnp_import_module(location) if spec_reach_via and is_transitive(seed)
+                         else location.module),
     )
     # V_spec of the affected parent: one check per case (#101 review). Whether L is
     # reached through a wrapper M (`is_transitive`) and, for a direct seed, who wrote
     # the app (`is_provided_app`) decide it:
     #   A  synthesized, direct  app.py calls fq_call
     #   C  provided, direct     any of the app's own files calls fq_call (titiler-multidim)
-    #   T  transitive           the app's own files, M left out, call the wrapper and never
-    #                           fq_call: SYNTH's app.py next to its M folder, or a real app
-    #                           (titiler-eopf: titiler/eopf/main.py calls TilerFactory) with M
-    #                           a pip package. M is a dependency, not the product: V_dyn shows
-    #                           L is reached (handoff/2026-11-05-transitive-m-as-dependency).
-    # Mutants keep the checks above (app.py for A, M's mutated file for a SYNTH transitive
-    # seed); C and real transitive apps have none. A real app's call need not be in app.py
-    # (#63 point 5).
+    #   T  transitive           the app's own files, M left out, call the wrapper, and never
+    #                           call fq_call or import L: SYNTH's app.py next to its M folder,
+    #                           or a real app (titiler-eopf: titiler/eopf/main.py calls
+    #                           TilerFactory) with M a pip package. M is a dependency, not
+    #                           the product: V_dyn shows L is reached
+    #                           (handoff/2026-11-05-transitive-m-as-dependency).
+    # Mutants are checked on app.py (A, and T with M installed: app.py's call to M), or
+    # on M's mutated file when M sits in the workdir (old layout); C and real transitive
+    # apps have none. A real app's call need not be in app.py (#63 point 5).
     provided = is_provided_app(seed)
     app_files = (staged_app_files(sandbox.workdir)
                  if provided and expect_affected and not is_transitive(seed) else None)
@@ -313,7 +319,8 @@ def verify(
     elif is_transitive(seed):                                                    # T
         spec_res = v_spec_through_m(staged_app_files(sandbox.workdir),
                                     wrapper_package(reach_via, sandbox.workdir),
-                                    location.fq_call, reach_via)
+                                    location.fq_call, reach_via,
+                                    library=(location.module or "").split(".")[0] or None)
     elif app_files:                                                              # C
         spec_res = v_spec_files(app_files, seed.verification.v_spec, **spec_kwargs)
     else:                                                                        # A
@@ -337,10 +344,13 @@ def verify(
         # The app is the parent's and still calls fq_call, so the app-side absence
         # check does not apply; the library check (which also counts the calls to
         # fq_call) is V_spec. The calls are in `spec_source`: app.py for a direct
-        # seed, the wrapper M for a transitive one (app.py calls M, not fq_call).
+        # seed, the wrapper M for a transitive one whose M is in the workdir (app.py
+        # calls M, not fq_call), or app.py's call to the wrapper when M is a
+        # dependency (`spec_reach_via`).
         from vexds.verify.vcnp import check_installed
         site = _sandbox_site_packages(sandbox)
-        lib_ok, lib_detail = (check_installed(vcnp, spec_source, site) if site is not None
+        lib_ok, lib_detail = (check_installed(vcnp, spec_source, site, spec_reach_via)
+                              if site is not None
                               else (False, "library: no site-packages in this sandbox"))
         spec_res = VSpecResult(ok=lib_ok, location_calls_found=spec_res.location_calls_found,
                                detail=lib_detail)

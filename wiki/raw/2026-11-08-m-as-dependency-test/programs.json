@@ -1,0 +1,181 @@
+[
+ {
+  "program": "mut-cnp_uninstall_pyyaml",
+  "status": "under_investigation",
+  "verdict": "disagreement",
+  "agree": [
+   "V_dyn",
+   "V_spec"
+  ],
+  "disagree": [
+   "V_stat"
+  ],
+  "v_stat": [
+   {
+    "rule": "codeql:VstatTaint(yaml.load)",
+    "count": 6
+   }
+  ],
+  "v_spec": "expected `pyyaml` still declared in the manifest, with a guarded import and no unguarded call; all conjuncts satisfied",
+  "mutation": null
+ },
+ {
+  "program": "mut-vccnbca_constant_arg.obf-rename_locals",
+  "status": "not_affected",
+  "verdict": "admitted",
+  "agree": [
+   "V_dyn",
+   "V_stat",
+   "V_spec"
+  ],
+  "disagree": [],
+  "v_stat": [
+   {
+    "rule": "codeql:VstatTaint(yaml.load)",
+    "count": 0
+   }
+  ],
+  "v_spec": "expected every `yaml.load` call to take only constant args; 1/1 satisfy",
+  "mutation": null
+ },
+ {
+  "program": "mut-vccnbca_constant_arg",
+  "status": "not_affected",
+  "verdict": "admitted",
+  "agree": [
+   "V_dyn",
+   "V_stat",
+   "V_spec"
+  ],
+  "disagree": [],
+  "v_stat": [
+   {
+    "rule": "codeql:VstatTaint(yaml.load)",
+    "count": 0
+   }
+  ],
+  "v_spec": "expected every `yaml.load` call to take only constant args; 1/1 satisfy",
+  "mutation": [
+   {
+    "argument": 0,
+    "value": "'name: demo\\nitems: [1, 2]\\n'",
+    "call": "parse_config",
+    "source": "parent benign run"
+   }
+  ]
+ },
+ {
+  "program": "mut-vcniep_dead_guard.obf-rename_locals",
+  "status": "not_affected",
+  "verdict": "admitted",
+  "agree": [
+   "V_dyn",
+   "V_stat",
+   "V_spec"
+  ],
+  "disagree": [],
+  "v_stat": [
+   {
+    "rule": "codeql:VstatTaint(yaml.load)",
+    "count": 0
+   }
+  ],
+  "v_spec": "expected every `yaml.load` call to sit under `if False:`; 1/1 satisfy",
+  "mutation": null
+ },
+ {
+  "program": "mut-vcniep_dead_guard",
+  "status": "not_affected",
+  "verdict": "admitted",
+  "agree": [
+   "V_dyn",
+   "V_stat",
+   "V_spec"
+  ],
+  "disagree": [],
+  "v_stat": [
+   {
+    "rule": "codeql:VstatTaint(yaml.load)",
+    "count": 0
+   }
+  ],
+  "v_spec": "expected every `yaml.load` call to sit under `if False:`; 1/1 satisfy",
+  "mutation": null
+ },
+ {
+  "program": "mut-vcnp_remove_yaml_load.obf-rename_locals",
+  "status": "not_affected",
+  "verdict": "admitted",
+  "agree": [
+   "V_dyn",
+   "V_stat",
+   "V_spec"
+  ],
+  "disagree": [],
+  "v_stat": [
+   {
+    "rule": "codeql:VstatTaint(yaml.load)",
+    "count": 6
+   }
+  ],
+  "v_spec": "library: `load` is a dummy; app: 1 call(s) to `yaml.load` or `config_ingest.parse_config`",
+  "mutation": null
+ },
+ {
+  "program": "mut-vcnp_remove_yaml_load",
+  "status": "not_affected",
+  "verdict": "admitted",
+  "agree": [
+   "V_dyn",
+   "V_stat",
+   "V_spec"
+  ],
+  "disagree": [],
+  "v_stat": [
+   {
+    "rule": "codeql:VstatTaint(yaml.load)",
+    "count": 6
+   }
+  ],
+  "v_spec": "library: `load` is a dummy; app: 1 call(s) to `yaml.load` or `config_ingest.parse_config`",
+  "mutation": null
+ },
+ {
+  "program": "synth.obf-rename_locals",
+  "status": "affected",
+  "verdict": "admitted",
+  "agree": [
+   "V_dyn",
+   "V_stat",
+   "V_spec"
+  ],
+  "disagree": [],
+  "v_stat": [
+   {
+    "rule": "codeql:VstatTaint(yaml.load)",
+    "count": 6
+   }
+  ],
+  "v_spec": "expected presence of `yaml.load`; found 1 call(s)",
+  "mutation": null
+ },
+ {
+  "program": "synth",
+  "status": "affected",
+  "verdict": "admitted",
+  "agree": [
+   "V_dyn",
+   "V_stat",
+   "V_spec"
+  ],
+  "disagree": [],
+  "v_stat": [
+   {
+    "rule": "codeql:VstatTaint(yaml.load)",
+    "count": 6
+   }
+  ],
+  "v_spec": "expected presence of `yaml.load`; found 1 call(s)",
+  "mutation": null
+ }
+]

@@ -339,19 +339,27 @@ def patched_sandbox(sandbox, seed, files: dict[str, str], site: str):
     return dataclasses.replace(sandbox, docker_image=tag)
 
 
-def uninstalled_sandbox(sandbox, dist: str):
+def uninstalled_sandbox(sandbox, dist: str, allow: tuple[str, ...] = ()):
     """The sandbox a component_not_present mutant is verified in: the same workdir,
-    the image without `dist`. Raises ValueError (the mutation is skipped with the
-    reason) when there is no Docker image to start from or it does not build."""
+    the image without `dist`. `allow`: the app's packaged dependencies (M), whose
+    need of `dist` `pip check` accepts. Raises ValueError (the mutation is skipped
+    with the reason) when there is no Docker image to start from or it does not build."""
     import dataclasses
     from vexds.sandbox import docker as dockersandbox
     if getattr(sandbox, "backend", "host") != "docker" or not sandbox.docker_image:
         raise ValueError("component_not_present needs the docker backend (an image to uninstall from)")
     try:
-        tag = dockersandbox.ensure_uninstalled_image(sandbox.docker_image, dist)
+        tag = dockersandbox.ensure_uninstalled_image(sandbox.docker_image, dist, allow=allow)
     except Exception as exc:  # noqa: BLE001 - a failed build skips the mutant, with the reason
         raise ValueError(f"component_not_present: {exc}") from None
     return dataclasses.replace(sandbox, docker_image=tag)
+
+
+def app_deps_names(seed) -> tuple[str, ...]:
+    """The app's packaged first-party dependencies (SYNTH's M), by distribution name."""
+    from vexds.sandbox import docker as dockersandbox, resolve_repo_path
+    deps = seed.app.deps if seed.app is not None else None
+    return dockersandbox.deps_names(resolve_repo_path(deps) if deps else None)
 
 
 def drop_promoted_closure(out_dir: Path) -> None:
@@ -361,6 +369,14 @@ def drop_promoted_closure(out_dir: Path) -> None:
     rejected/ by `write_rejected`. No-op for a direct seed."""
     shutil.rmtree(out_dir / progstore.lineage_name("synth"), ignore_errors=True)
     (out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).unlink(missing_ok=True)
+    shutil.rmtree(out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR, ignore_errors=True)
+    _drop_manifests(out_dir)
+
+
+def _drop_manifests(out_dir: Path) -> None:
+    from vexds.build.manifests import MANIFEST_FILES
+    for name in MANIFEST_FILES:
+        (out_dir / progstore.SHARED_DIR / name).unlink(missing_ok=True)
 
 
 def mark_rejected_by_fixed_run(m: dict) -> None:
@@ -738,49 +754,138 @@ def _recorded_path(path: Path, anchor: Path | None = None) -> str:
     return str(Path(rel.name))
 
 
-def _stage_closure(seed, stage: Path, files: dict, lock_src: Path) -> tuple[Path, Path]:
-    """Write a P->M->L closure (app.py + wrapper package) to `<stage>/code/` and
-    its pinned lock file to `<stage>/requirements.lock`; returns both paths.
+#: The pyproject.toml the builder gives SYNTH's wrapper M: M declares L, so the
+#: dependency graph reads app -> M -> L (handoff/2026-11-05-transitive-m-as-dependency).
+#: Every M is version 1.0; which M an image runs is in its tag (sandbox.app_closure_key).
+#: M declares L with a lower bound only (`_floor`).
+M_PYPROJECT = """[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "{name}"
+version = "1.0"
+dependencies = ["{library}>={floor}"]
+"""
+
+
+def _floor(version: str) -> str:
+    """The lower bound M declares on L: L's major.minor (`5.3` for 5.3.1), as a real
+    library declares a range. The exact version is in the lock and the image, not in
+    M's metadata (Mohannad's #108 review)."""
+    return ".".join(version.split(".")[:2])
+
+
+def _package_wrapper(seed, files: dict) -> tuple[dict, dict]:
+    """Split a SYNTH closure into the app's files and its wrapper M packaged as a
+    dependency: `(app files, {"<dist>/<path>": content})`, where M is every file
+    under the first `reach_via` wrapper's top package (`config_ingest/` for
+    `config_ingest.parse_config`, or a `config_ingest.py` module) and `<dist>` its
+    distribution name (`config-ingest`), with `M_PYPROJECT`. No M found (or no
+    `reach_via`): every file stays the app's."""
+    via = seed.cve.location.reach_via
+    if not via:
+        return dict(files), {}
+    pkg = via[0].split(".")[0]
+    dist = pkg.replace("_", "-")
+    app, m = {}, {}
+    for rel, content in files.items():
+        safe = safe_relpath(rel)
+        (m if safe.split("/")[0] in (pkg, f"{pkg}.py") else app)[safe] = content
+    if not m:
+        return app, {}
+    deps = {f"{dist}/{rel}": content for rel, content in m.items()}
+    deps[f"{dist}/pyproject.toml"] = M_PYPROJECT.format(
+        name=dist, library=progstore._purl_pkg_name(seed.library.purl),
+        floor=_floor(seed.library.version))
+    return app, deps
+
+
+def _stage_closure(seed, stage: Path, files: dict, lock_src: Path) -> tuple[Path, Path, Path | None]:
+    """Write a P->M->L closure to `<stage>`: the app's files to `code/`, its pinned
+    lock file to `requirements.lock`, and the wrapper M packaged as a dependency to
+    `deps/<dist>/` (`_package_wrapper`); returns the three paths (deps None when
+    there is no M to package).
 
     The code dir is always named `code`: the app-image cache key is the source
-    dir's name plus the lock file hash (sandbox.app_closure_key), so every
-    attempt and the admitted closure at `<seed>/synth/code/` share one image."""
+    dir's name, the lock file hash and M's hash (sandbox.app_closure_key), so an
+    attempt and the admitted closure at `<seed>/synth/code/` share one image only
+    when they have the same M."""
     if stage.exists():
         shutil.rmtree(stage)
+    app, packaged = _package_wrapper(seed, files)
     code = stage / progstore.CODE_DIR
     code.mkdir(parents=True)
-    for rel, content in files.items():
-        dst = code / safe_relpath(rel)
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(content)
+    deps = stage / progstore.DEPS_DIR if packaged else None
+    for root, part in ((code, app), (deps, packaged)):
+        for rel, content in part.items():
+            dst = root / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(content)
     lock = stage / progstore.LOCK_FILE
     shutil.copy(lock_src, lock)
-    return code, lock
+    return code, lock, deps
 
 
-def _retarget(seed, code: Path, lock: Path):
-    """A copy of `seed` whose app closure is `code` + `lock`. (It used to also
-    carry the generated payload in `canonical_payload`; that field is no longer
-    read -- decision 2 -- and the PoC is a script stored beside the closure.)"""
+def _retarget(seed, code: Path, lock: Path, deps: Path | None = None):
+    """A copy of `seed` whose app closure is `code` + `lock` (+ the packaged M in
+    `deps`). (It used to also carry the generated payload in `canonical_payload`;
+    that field is no longer read -- decision 2 -- and the PoC is a script stored
+    beside the closure.)"""
     tseed = seed.model_copy(deep=True)
     tseed.app.source = str(_repo_rel(code)) + "/"
     tseed.app.lockfile = str(_repo_rel(lock))
+    tseed.app.deps = str(_repo_rel(deps)) + "/" if deps is not None else None
     return tseed
 
 
-def _promote_closure(seed, out_dir: Path, code: Path, lock: Path):
+def _promote_closure(seed, out_dir: Path, code: Path, lock: Path, deps: Path | None = None):
     """Move an admitted closure into the dataset: code -> <seed>/synth/code/,
-    lock file -> <seed>/shared/requirements.lock. Returns the seed retargeted at
-    the promoted copy (what the sandbox, mutations and archive then use)."""
+    lock file -> <seed>/shared/requirements.lock, the packaged M ->
+    <seed>/shared/deps/. Returns the seed retargeted at the promoted copy (what
+    the sandbox, mutations and archive then use)."""
     final_code = (out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR).resolve()
     final_lock = (out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).resolve()
+    final_deps = (out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR).resolve()
     if final_code.exists():
         shutil.rmtree(final_code)
     final_code.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(code, final_code)
     final_lock.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(lock, final_lock)
-    return _retarget(seed, final_code, final_lock)
+    if deps is not None and deps.resolve() != final_deps:
+        shutil.rmtree(final_deps, ignore_errors=True)
+        shutil.copytree(deps, final_deps)
+    return _retarget(seed, final_code, final_lock, final_deps if deps is not None else None)
+
+
+def _write_closure_manifests(tseed, out_dir: Path) -> None:
+    """requirements.txt, pyproject.toml and uv.lock for an admitted app whose M is
+    packaged (build/manifests.py), from its image's installed versions: a SYNTH
+    closure, a reused one, or a staged app with `app.deps`."""
+    from vexds.build import manifests
+    from vexds.sandbox import docker as dockersandbox
+    image = dockersandbox.ensure_app_image(tseed.app, python_version=tseed.library.python_version)
+    code = progstore._app_source_dir(tseed)
+    files = {p.relative_to(code).as_posix(): p.read_text()
+             for p in sorted(code.rglob("*.py")) if p.name not in progstore.POC_SCRIPTS}
+    manifests.write_manifests(out_dir, files, image,
+                              dockersandbox.effective_pyver(tseed.library.python_version))
+
+
+def _refuse_a_published_wrapper_name(seed) -> None:
+    """M's distribution name must not be a project on PyPI: a scanner would take M for
+    it, and anyone could publish the name a sample's requirements point at (Mohannad's
+    #108 review: snorkel's `model-registry` is a real project). The name is the seed's
+    (`reach_via`), so the seed is refused before any SYNTH call."""
+    from vexds.build.manifests import pypi_has_project
+    via = seed.cve.location.reach_via
+    if not via:
+        return
+    dist = via[0].split(".")[0].replace("_", "-")
+    if pypi_has_project(dist):
+        raise ValueError(f"the wrapper package `{dist}` (reach_via {via[0]}) is a project on "
+                         f"PyPI: rename it in the seed's reach_via")
 
 
 def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc: int) -> dict:
@@ -796,14 +901,15 @@ def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc:
     fixture. Rejected attempts are archived under <seed>/rejected/. On total
     failure `synth` is None and `seed` is unchanged."""
     from vexds.build.context import gather
+    _refuse_a_published_wrapper_name(seed)
     stage_root = Path(tempfile.mkdtemp(prefix="vexds-closure-"))
     sandboxes: list = []        # the open candidate's sandbox, read for the PoC context
 
     @contextmanager
     def candidate(app):
-        code, lock = _stage_closure(seed, stage_root / "attempt", app.app_files,
-                                    REPO_ROOT / seed.app.lockfile)
-        tseed = _retarget(seed, code, lock)
+        code, lock, deps = _stage_closure(seed, stage_root / "attempt", app.app_files,
+                                          REPO_ROOT / seed.app.lockfile)
+        tseed = _retarget(seed, code, lock, deps)
         with open_sandbox(seed.library.purl, seed.library.version,
                           python_version=seed.library.python_version,
                           app_spec=tseed.app) as sb:
@@ -811,7 +917,7 @@ def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc:
                 (sb.workdir / "poc.py").write_text(pair.poc_py)
                 return verify(sb, tseed, app.app_py, expect_affected=True, baseline=True)
             sandboxes[:] = [sb]
-            yield attempt, (code, lock)
+            yield attempt, (code, lock, deps)
 
     try:
         # The wrapper M is one of the generated files, which the prompt shows; the
@@ -820,10 +926,10 @@ def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc:
                             seed_dir=out_dir, poc_context=lambda: gather(seed, sandboxes[0]))
         if out["synth"] is None:
             return {**out, "seed": seed}
-        code, lock = out["state"]
+        code, lock, deps = out["state"]
         return {"attempts": out["attempts"], "synth": out["synth"],
                 "aff_verdict": out["aff_verdict"],
-                "seed": _promote_closure(seed, out_dir, code, lock)}
+                "seed": _promote_closure(seed, out_dir, code, lock, deps)}
     finally:
         shutil.rmtree(stage_root, ignore_errors=True)
 
@@ -851,7 +957,9 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
             f"--reuse-app: no frozen closure under {frozen} (expected synth/code/ "
             f"+ shared/requirements.lock + shared/poc.py)")
     poc_py = src_poc_py.read_text()
-    tseed = _promote_closure(seed, out_dir, src_code, src_lock)
+    src_deps = frozen / progstore.SHARED_DIR / progstore.DEPS_DIR
+    tseed = _promote_closure(seed, out_dir, src_code, src_lock,
+                             src_deps if src_deps.is_dir() else None)
     gen_code = out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR
     app_py = (gen_code / "app.py").read_text()
     origin = _recorded_path(reuse_root)
@@ -867,6 +975,8 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     def _unstage():
         shutil.rmtree(gen_code.parent, ignore_errors=True)
         (out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).unlink(missing_ok=True)
+        shutil.rmtree(out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR, ignore_errors=True)
+        _drop_manifests(out_dir)
 
     tv = time.monotonic()
     try:
@@ -1059,6 +1169,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         # (The PoC is already in the workdir, staged before the fixed run; it serves
         # the affected program, every mutant and every obfuscation.)
         progstore.write_shared(out_dir, seed, poc_py=synth.poc_py)
+        if seed.app is not None and seed.app.deps:
+            _write_closure_manifests(seed, out_dir)
         if recorder is not None:
             run_id = recorder.start_run(seed, synth_model=synth.model,
                                         synth_backend=synth.backend)
@@ -1127,7 +1239,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 # CNP verifies in an image without the library, VCNP in one with the
                 # rewritten library files (the mutation names what changes).
                 if mut.uninstall:
-                    vsandbox = uninstalled_sandbox(sandbox, mut.uninstall)
+                    vsandbox = uninstalled_sandbox(sandbox, mut.uninstall, app_deps_names(seed))
                 elif mut.library_files:
                     vsandbox = patched_sandbox(sandbox, seed, mut.library_files, installed["site"])
                 else:

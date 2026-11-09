@@ -17,7 +17,7 @@ from vexds.spec.models import VSpecSpec, VexJustification, is_transitive
 
 
 if TYPE_CHECKING:
-    from vexds.spec.models import Seed
+    from vexds.spec.models import Seed, VulnLocation
 
 
 # --------------------------------------------------------------------------
@@ -657,6 +657,26 @@ def _all_taint_positions_sanitized(call: cst.Call, tree: cst.Module,
 # --------------------------------------------------------------------------
 
 
+def cnp_import_module(location: "VulnLocation") -> str | None:
+    """The import a component_not_present mutant guards in the file it rewrites.
+    Shared by the mutator and V_spec so the two guard and check the same import.
+
+    With `reach_via` set, the file is a transitive seed's app and M is a dependency
+    outside it (handoff/2026-11-05-transitive-m-as-dependency): the app's import of
+    M, the module of the first wrapper (`config_ingest` for
+    `config_ingest.parse_config`). M imports L at the top, so in an image without L
+    that import fails and the app would not start. Otherwise L's own package (the
+    first part of `location.module`). A wrapper given as a method (`pkg.Cls.method`)
+    is imported through its module, `pkg`: a trailing class name (capitalised) is
+    dropped (#108 review)."""
+    if location.reach_via:
+        parts = location.reach_via[0].split(".")[:-1]
+        while len(parts) > 1 and parts[-1][:1].isupper():
+            parts.pop()
+        return ".".join(parts)
+    return (location.module or "").split(".")[0] or None
+
+
 def _guarded_import_names(tree: cst.Module, module: str) -> set[str]:
     """Names bound by an import of `module` that sits inside a
     `try: ... except ImportError: ...` block -- i.e. the optional-dependency
@@ -1066,14 +1086,37 @@ def wrapper_package(reach_via: tuple[str, ...] | list[str], root: Path) -> str |
     return None
 
 
+def _imports_of(tree: cst.Module, package: str) -> int:
+    """How many import statements in the module bring in `package` or a submodule of it
+    (`import yaml`, `import yaml.constructor as c`, `from yaml import load`)."""
+    n = [0]
+
+    class _V(cst.CSTVisitor):
+        def visit_Import(self, node: cst.Import) -> None:
+            if any((dotted_expr(a.name) or "").split(".")[0] == package for a in node.names):
+                n[0] += 1
+
+        def visit_ImportFrom(self, node: cst.ImportFrom) -> None:
+            if not node.relative and node.module is not None and (
+                    (dotted_expr(node.module) or "").split(".")[0] == package):
+                n[0] += 1
+
+    tree.visit(_V())
+    return n[0]
+
+
 def v_spec_through_m(files: dict[str, str], m: str | None, fq_call: str,
-                     reach_via: tuple[str, ...] | list[str]) -> VSpecResult:
+                     reach_via: tuple[str, ...] | list[str],
+                     library: str | None = None) -> VSpecResult:
     """`v_spec` of a transitive affected parent (P -> M -> L), whoever wrote the app.
     The app's own files (`files` without M's, `m` from `wrapper_package`):
 
       1. call a `reach_via` wrapper (P -> M), in at least one file;
       2. never call `fq_call` (L's entry point) themselves: an app that does is
-         direct, or half direct, not transitive.
+         direct, or half direct, not transitive;
+      3. never import L's package (`library`, the top of `location.module`): its
+         requirements.txt would list L as a direct dependency (Mohannad's #108
+         review). Only SYNTH's prompt said so before.
 
     M is a dependency, not the product, and is not checked: V_dyn shows L is reached
     (handoff/2026-11-05-transitive-m-as-dependency). `fq_call` is the seed's
@@ -1085,6 +1128,7 @@ def v_spec_through_m(files: dict[str, str], m: str | None, fq_call: str,
            if m is None or not (rel == m or rel.startswith(m.rstrip("/") + "/"))}
     wrapper_calls: dict[str, int] = {}
     direct_calls: dict[str, int] = {}
+    l_imports: dict[str, int] = {}
     unparsed: list[str] = []
     for rel, source in own.items():
         try:
@@ -1096,6 +1140,8 @@ def v_spec_through_m(files: dict[str, str], m: str | None, fq_call: str,
             wrapper_calls[rel] = n
         if n := len(_all_location_calls(tree, fq_call)):
             direct_calls[rel] = n
+        if library and (n := _imports_of(tree, library)):
+            l_imports[rel] = n
 
     def where(calls: dict[str, int]) -> str:
         return ", ".join(f"{rel} ({c})" for rel, c in sorted(calls.items()))
@@ -1105,6 +1151,8 @@ def v_spec_through_m(files: dict[str, str], m: str | None, fq_call: str,
         problems.append(f"the app's files call no wrapper ({', '.join(reach_via)})")
     if direct_calls:
         problems.append(f"the app calls `{fq_call}` itself, not only through M: {where(direct_calls)}")
+    if l_imports:
+        problems.append(f"the app imports `{library}` itself, not only through M: {where(l_imports)}")
     detail = ("; ".join(problems) if problems else
               f"the app calls the wrapper in {where(wrapper_calls)}, and `{fq_call}` only through M")
     detail += f" ({len(own)} app file(s){f', M = {m}' if m else ''})"

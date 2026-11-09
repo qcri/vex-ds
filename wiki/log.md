@@ -607,3 +607,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-08] decision | poc-native-lib: code-running set narrowed; the frameless-thread rule recorded (#105 second review) | claude
 - decisions/2026-11-05-poc-native-lib: only exec/eval/compile/__import__/breakpoint and os exec/spawn/system count; new bullet for 5320cb9.
+
+## [2026-11-08] ingest | one-seed test: pyyaml with M installed as a dependency (#106) | claude
+- Added raw/2026-11-08-m-as-dependency-test and sources/2026-11-08-m-as-dependency-test: parent and VCNP, VCNIEP, VCCA mutants admitted with M in site-packages, each mutant changing app.py only, M byte-identical in every image; Syft and cyclonedx-py see app -> config-ingest -> pyyaml. CNP disagrees on V_stat until #103. Three fixes found by the runs (CodeQL symlinked M, VCNP mutator count) and by reading (VCNP check, VCCA values). An image SBOM also lists the harness's tooling (second pyyaml 6.0.3).

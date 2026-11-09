@@ -48,22 +48,25 @@ verification:
   v_spec:
     affected_must_contain_call_to: yaml.load
 mutations:
+- id: cnp_uninstall_pyyaml
+  target_justification: component_not_present
+  description: 'pyyaml is declared (config-ingest requires it) but not installed in the image;
+    app.py guards its import of `config_ingest` and every line using it, and the absent path raises
+    the feature-off error. Postcondition: the manifest still declares pyyaml; the import of `config_ingest`
+    is in try/except ImportError; every call to `config_ingest.parse_config` is under an `is not
+    None` guard.'
 - id: vcnp_remove_yaml_load
   target_justification: vulnerable_code_not_present
-  description: 'Rewrite every yaml.load call to yaml.safe_load (dropping any Loader=
-    kwarg). Postcondition: no yaml.load call remains in the AST; V_spec checks call-absent
-    on cg(P'').'
+  description: '`yaml.load` in the installed pyyaml only raises; app.py and config-ingest are
+    unchanged. Postcondition: the installed definition of the vulnerable function only raises.'
 - id: vcniep_dead_guard
   target_justification: vulnerable_code_not_in_execute_path
-  description: 'Wrap every statement containing yaml.load in `if False:`. Postcondition:
-    the call remains in the AST but is dominated by a statically-false predicate;
-    V_spec checks every location call sits under a False-guard.'
+  description: 'Wrap every statement in app.py that calls `config_ingest.parse_config` in `if
+    False:`. Postcondition: the call stays in the AST, dominated by a statically-false predicate.'
 - id: vccnbca_constant_arg
   target_justification: vulnerable_code_cannot_be_controlled_by_adversary
-  description: 'Replace every positional argument of every yaml.load call with the
-    byte literal b''''. Postcondition: every location call takes only constant arguments,
-    so no taint path from an external source reaches the location; V_spec checks all
-    args are literals.'
+  description: 'Replace the attacker-controlled arguments of app.py''s call to `config_ingest.parse_config`
+    with constants. Postcondition: every such call takes only constant arguments.'
 app:
   source: datasets/paper10/spec/locks/pyyaml-cve-2020-14343/
   lockfile: datasets/paper10/spec/locks/pyyaml-cve-2020-14343/requirements.lock
