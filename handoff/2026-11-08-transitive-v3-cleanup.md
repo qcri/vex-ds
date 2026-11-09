@@ -21,6 +21,11 @@ like a direct one plus its dummy package M, and is a v2 seed. Decided by Jawed o
   a lock and fills `AppSpec` internally (step 2);
 - (2026-11-09, for #37) the harvester leaves `reach_via` empty; the build fills it from the M that
   SYNTH writes.
+- (Cathrine, 2026-11-09, #37) the build refuses to verify a transitive seed while its `reach_via`
+  is still empty;
+- (Cathrine, 2026-11-09, #111) split of `spec/adapt.py`: Cathrine converts the provided apps (#107)
+  and owns that part (plus `system_deps` on `app:`); this work keeps the synthetic transitive part.
+  Whoever merges second resolves the overlap. Cathrine reviews this PR.
 
 ## Current state (checked on origin/main and #108's branch, 2026-11-08; nothing changed yet)
 
