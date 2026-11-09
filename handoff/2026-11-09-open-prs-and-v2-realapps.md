@@ -1,0 +1,66 @@
+---
+topic: open PRs (dlsym, older Python, v2 real apps) and the real transitive count
+status: open
+owner:
+created: 2026-11-09
+branch: claude/poc-dlsym, claude/harness-older-python, claude/v2-provided-apps, claude/realworld-datasets
+---
+
+## Goal
+Cathrine's real-world transitive apps (#23) as v2 seeds on main, ready for the rebuild after #111; and the two
+follow-ups (the #105 `ctypes.dlsym` point, the Python 3.8 harness) as PRs for Jawed.
+
+## Current state (2026-11-09 ~12:45)
+
+**Merged today:** #100, #102, #104 (the stack, after Jawed's OK on the slow suite), on top of #108 (Jawed's M as a
+dependency) merged overnight. Main = cb7ed3f, which is the exact tree that passed the slow suite.
+
+**Open, pushed:**
+| Branch / PR | What | State |
+|---|---|---|
+| **#112** `claude/v2-provided-apps` (~/VEXDS-v2app, 8506fbc) | the v2 adapter builds provided apps (real projects); `app.system_deps`; app paths relative to the seed folder | PR open, Jawed reviewer. Slow 1859. Decision page `wiki/decisions/2026-11-09-v2-provided-apps.md` |
+| **#107** `claude/realworld-datasets` (~/VEXDS-rw, 3970bce) | + the 8 real apps as v2 seeds in `datasets/realworld-*/spec/seeds/<seed_id>/`, each with `app/` (staged files) | pushed; merge AFTER #112 (the seeds need its code) |
+| `claude/poc-dlsym` (~/VEXDS-dlsym, e800ee0) | #105 follow-up: `ctypes.dlsym` outside the seed library's files is a violation | slow 1857 passed. **No PR yet**: draft `~/vexds-work/handoff-2026-11-09/pr-dlsym.md` (fill RESULT = 1857 passed, 5 skipped), show Cathrine, then open with Jawed as reviewer and tell him on #105 |
+| `claude/harness-older-python` (~/VEXDS-pyver, 25cc3b2) | app on Python 3.8-3.10 keeps its interpreter; pipeline venv gets its own 3.11 | main merged (Dockerfile: kept #103 pyre + #95 cache; uv install now on the tooling cache, #95's test). Slow 1865 passed. **No PR yet**: draft `~/vexds-work/handoff-2026-11-09/pr-pyver.md` (fill both RESULTs) |
+
+**Running at handoff:** `/local/cshalby-vexds/queue-1109/run.sh` (background). Both slow suites done; the last step
+builds **openml.org** (Python 3.8) from its v2 seed on a local combination of #112 + older-python
+(`~/vexds-work/wt-v2-py38`, b7bcdb2, local only). Results: `/local/cshalby-vexds/queue-1109/status`, `openml.log`.
+At 12:30 attempts 0 and 1 were rejected: the app starts and runs on 3.8 (runnable, poc_delivered true), the PoC just did
+not reach pyarrow (fs_region, library_reach false). openml.org needed 4 rounds originally. If all 5 attempts fail,
+rerun with more `--retry-poc` before concluding anything; the 3.8 part is already shown to work.
+
+**v2 end-to-end check (done):** cirrocumulus (direct) built from its v2 seed: admitted, 2 samples
+(`/local/cshalby-vexds/v2-check-1109/`). dtale (transitive): every V_dyn probe passed, rejected by V_spec (below).
+
+**The transitive count, #108's new rule** ("the app's own files never import L", Mohannad's #108 review):
+- pass: LegalAssistant, ATS-Resume-Analyzer, openml.org (`~/vexds-work/handoff-2026-11-09/vspec_m.py <seeds dir>`).
+- featurebyte: fails, rightly (declares `pyarrow = "^10"`, uses it everywhere). Cathrine drops it from the count; its
+  seed and archive stay.
+- dtale: fails on two `import pyarrow  # noqa` inside `try/except ImportError` (presence checks); dtale never declares
+  pyarrow. Asked Jawed on #23 (comment 6735612424) to skip imports guarded by `except ImportError`. With that: 4.
+
+## Next steps
+1. Read the queue result; fill the two PR drafts; show Cathrine; open both PRs (Jawed reviewer).
+2. Watch #112's review and Jawed's answer on #23 (dtale). If he narrows the rule, rerun dtale from its v2 seed.
+3. After #112: merge #107. After #111 (Jawed, cleanup of the synthetic transitive seeds; he started 11-09) and the
+   older-python PR: the freeze and the 24-seed + real-app rebuild on main, lineage layout, replace #107's archives.
+4. plagiarism-detection: fix pushed to the advisory's private fork (`fix-pdfminer-cve-2025-64512`, 4b66ab4) and
+   Cathrine opened the PR there. Nothing else to do unless the owner asks.
+5. Still open: LegalAssistant / ATS owners' replies; scout#1 nudge; #102 option A (`advisory_text`), after #111.
+
+## Gotchas / do not repeat
+- Slow suites share one image tag: run them one at a time, `rmi` first and log it (`~/vexds-work/realapps/rmi-log.txt`).
+  Script: `~/vexds-work/tools/slow5.sh` / `slow-v2app.sh`.
+- New worktrees have no venv: `env PYTHONPATH=<wt>/src ~/VEXDS-native/.venv-host/bin/python -m pytest -o addopts=""`.
+- Every merge to main gives a `wiki/log.md` clash to open branches: `~/vexds-work/tools/logunion.py HEAD MERGE_HEAD wiki/log.md`.
+- Bandit is no longer used by any dataset seed; do not switch a test seed to it.
+- ATS's own `ats/.gitattributes` has Git LFS rules; in our copy it is `.gitattributes.upstream` (git-lfs isn't
+  installed, and we store the files as they are).
+- Real-app conversion tool: `~/vexds-work/tools/realapp_to_v2.py` (one-off; not a repo entry point).
+- Show Cathrine every post's draft first; post only her answer, without padding (working-style memory).
+
+## Relevant wiki pages and files
+- `wiki/decisions/2026-11-09-v2-provided-apps.md` (on #112), `wiki/decisions/2026-11-05-poc-native-lib.md`,
+  `wiki/decisions/2026-11-04-older-app-python.md`.
+- Earlier handoff: `handoff/2026-11-05-realapp-transitive-search.md` (same branch), "End of day 2026-11-08".
