@@ -72,10 +72,11 @@ ARG PYRE_VERSION=0.9.25
 # nothing changes: the venv is made from the system interpreter as before.
 ARG UV_VERSION=0.13.7
 ARG PIPELINE_PYVER=3.11
-RUN if python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then \
+RUN --mount=type=cache,id=vexds-pip-tooling,target=/root/.cache/pip \
+    if python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then \
         ln -s "$(command -v python)" /opt/vexds-python-bin; \
     else \
-        python -m pip install --no-cache-dir --disable-pip-version-check --target /opt/uv "uv==${UV_VERSION}" \
+        python -m pip install --disable-pip-version-check --target /opt/uv "uv==${UV_VERSION}" \
         && export UV_PYTHON_INSTALL_DIR=/opt/vexds-python \
         && PYTHONPATH=/opt/uv /opt/uv/bin/uv python install "${PIPELINE_PYVER}" \
         && ln -s "$(PYTHONPATH=/opt/uv /opt/uv/bin/uv python find --python-preference only-managed "${PIPELINE_PYVER}")" \
