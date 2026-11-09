@@ -12,20 +12,17 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
 from vexds.build import run as run_rq1
 from vexds.sandbox import docker as dockersandbox
-from vexds.spec.models import Seed
+from vexds.spec.models import Seed, load_seed
 
 REPO = Path(__file__).resolve().parents[2]
-TRANSITIVE = REPO / "datasets/paper10/spec/seeds/banks_cve_2026_44209_transitive.yaml"
+TRANSITIVE = REPO / "datasets/paper10/spec/seeds/banks-cve-2026-44209-transitive"
 
 
 def _no_app_seed() -> Seed:
-    doc = yaml.safe_load(TRANSITIVE.read_text())
-    del doc["app"]
-    return Seed.model_validate(doc)
+    return load_seed(TRANSITIVE)
 
 
 def test_the_lock_keeps_only_exact_pins_under_a_header():
@@ -83,11 +80,7 @@ def test_a_synthetic_transitive_seed_is_frozen_then_staged(tmp_path, monkeypatch
 
 
 def test_run_seed_refuses_a_synthetic_transitive_seed_it_cannot_stage(tmp_path):
-    doc = yaml.safe_load(TRANSITIVE.read_text())
-    del doc["app"]
-    path = tmp_path / "banks_transitive.yaml"
-    path.write_text(yaml.safe_dump(doc))
     with pytest.raises(ValueError, match="--synthesize or --reuse-app"):
-        run_rq1.run_seed(str(path), tmp_path / "out", retry_app=1, retry_poc=1,
+        run_rq1.run_seed(str(TRANSITIVE), tmp_path / "out", retry_app=1, retry_poc=1,
                          cost_in=0, cost_out=0)
     assert not (tmp_path / "out").exists()                      # refused before any folder

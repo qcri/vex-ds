@@ -20,7 +20,9 @@ Most fields map one to one. Derived here:
 Refused in phase 1 (`AdaptError`, with the reason):
   - a seed that is not buildable (`unverified` fields, disputed, no date, profile
     undecided);
-  - a transitive seed or a provided app: phase 2, once #37 decides `app:`;
+  - a provided app: phase 2 (Cathrine, with the real apps of #107). A synthesized
+    transitive seed builds: it has no `app:` block, the build makes one around a
+    freeze of its library's dependencies (#111);
   - a transport other than http, and `library.system_deps`: the legacy `Seed`
     has a port for every transport and system deps only under `app:`; making
     them optional touches the build files of the mutation rework (#57), so it
@@ -54,9 +56,9 @@ def refusals(b: SeedBundle) -> list[str]:
     """Why `b` cannot be built through the adapter (empty when it can)."""
     out = [f"unverified: {', '.join(b.unverified)}"] if b.unverified else []
     out += b.blockers
-    if b.synth.transitive or b.synth.consumer == "provided":
-        out.append("transitive seeds and provided apps are phase 2 of the v2 migration "
-                   "(#37 decides the `app:` block); build them from their legacy file")
+    if b.synth.consumer == "provided":
+        out.append("provided apps are phase 2 of the v2 migration (#107); build them from "
+                   "their legacy file")
     if b.seed.library.system_deps:
         out.append("library.system_deps: not carried for a synthesized seed yet (the per-CVE image "
                    "gets its apt layer after #67)")

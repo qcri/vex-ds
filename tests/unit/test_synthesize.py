@@ -27,7 +27,7 @@ def _seed(rel: str) -> Seed:
 
 
 DIRECT = "paper10-direct/spec/seeds/pyyaml-cve-2020-14343"
-TRANSITIVE = "paper10/spec/seeds/banks_cve_2026_44209_transitive.yaml"
+TRANSITIVE = "paper10/spec/seeds/banks-cve-2026-44209-transitive"
 CLI = REPO / "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml"
 
 

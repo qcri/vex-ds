@@ -12,7 +12,7 @@ import pytest
 from vexds.paths import REPO_ROOT
 from vexds.spec.models import Seed, load_seed
 
-SEED = REPO_ROOT / "datasets/paper10/spec/seeds/pyyaml_cve_2020_14343_transitive.yaml"
+SEED = REPO_ROOT / "tests/fixtures/seeds/pyyaml_cve_2020_14343_transitive.yaml"   # a transitive seed with `app:`
 APP = "from config_ingest import parse_config\n\ndef handle(body):\n    return parse_config(body)\n"
 M = "import yaml\n\ndef parse_config(text):\n    return yaml.load(text, Loader=yaml.Loader)\n"
 
