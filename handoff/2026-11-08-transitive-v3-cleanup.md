@@ -22,7 +22,9 @@ like a direct one plus its dummy package M, and is a v2 seed. Decided by Jawed o
 - (2026-11-09, for #37) the harvester leaves `reach_via` empty; the build fills it from the M that
   SYNTH writes.
 - (Cathrine, 2026-11-09, #37) the build refuses to verify a transitive seed while its `reach_via`
-  is still empty;
+  is still empty. **Not in #111** (Jawed, 2026-11-09): all 7 seeds have `reach_via`, so the empty
+  case, the fill-from-M step and this refusal go in the harvester PR for #37; #111 keeps the
+  "transitive needs `reach_via`" check;
 - (Cathrine, 2026-11-09, #111) split of `spec/adapt.py`: Cathrine converts the provided apps (#107)
   and owns that part (plus `system_deps` on `app:`); this work keeps the synthetic transitive part.
   Whoever merges second resolves the overlap. Cathrine reviews this PR.
