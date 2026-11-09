@@ -46,12 +46,14 @@ from vexds.spec.profiles import load as _profiles
 # sandbox, not mutate.
 from vexds.verify.spec import (
     _call_matches,
+    _call_matches_symbol,
     _fluent_constructor,
     _receiver_maps,
     _carries_taint,
     _names_in,
     _tainted_names,
     _purl_project,
+    cnp_import_module,
 )
 from vexds.verify import dotted_expr, manifest_mentions, sanitizers_for
 from vexds.verify.feature_off import RAISE_SOURCE as FEATURE_OFF_RAISE
@@ -582,7 +584,18 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         constant = _CONSTANT_SHELL_COMMAND if self._shell else _CONSTANT_BYTES
         gate = _gate_kwarg_for(self.location)
         head, _, name = self.location.fq_call.rpartition(".")
-        sink_quals = {name, f"{head}.{name}", f"{name}.__init__"}
+        if self.location.reach_via and not _call_matches_symbol(
+                updated_node.func, self.location.fq_call, self.alias_to_module, self.var_to_class):
+            # App.py's call to the wrapper M (M a dependency): its values are the ones
+            # the parent's benign run passed the wrapper, recorded under its name.
+            wrapper = next((w for w in self.location.reach_via if _call_matches_symbol(
+                updated_node.func, w, self.alias_to_module, self.var_to_class)),
+                self.location.reach_via[0])
+            head, _, name = wrapper.rpartition(".")
+            gate = None
+        # The runner records a method by its class-relative name (`Registry.load` for a
+        # wrapper `pkg.Registry.load`), so the last two parts are looked up too (#108 review).
+        sink_quals = {name, f"{head}.{name}", f"{head.rpartition('.')[2]}.{name}", f"{name}.__init__"}
         ctor_quals = {f"{head}.__init__"}
         positional = [a for a in updated_node.args if a.keyword is None]
 
@@ -1022,8 +1035,19 @@ class _GuardCallsOnAbsence(_EnclosingStatementGuard):
             self._contains_location(node) or bool(_reads_names(node, set(self.names))))
 
     def _wrap(self, stmt: cst.BaseStatement) -> cst.BaseStatement:
-        return cst.If(test=self._guard_test(), body=cst.IndentedBlock(body=[stmt]),
+        return cst.If(test=self._guard_test(), body=cst.IndentedBlock(body=[self._call_guard(stmt)]),
                       orelse=_feature_off_else())
+
+    def _call_guard(self, stmt: cst.BaseStatement) -> cst.BaseStatement:
+        """For a transitive app (M a dependency, `reach_via` set), a statement that
+        calls the wrapper also turns an ImportError into the feature-off raise: M may
+        import L only inside the wrapper (snorkel's `load_model`), so the app's import
+        of M succeeds without L and the call fails instead (Jawed, 2026-11-08)."""
+        if not self.location.reach_via or not self._contains_location(stmt):
+            return stmt
+        return cst.Try(body=cst.IndentedBlock(body=[stmt]), handlers=[cst.ExceptHandler(
+            type=cst.Name("ImportError"),
+            body=cst.IndentedBlock(body=[cst.parse_statement(FEATURE_OFF_RAISE)]))])
 
     def _contains_location(self, node: cst.CSTNode) -> bool:
         found = [False]
@@ -1063,8 +1087,7 @@ class _GuardCallsOnAbsence(_EnclosingStatementGuard):
         self.guards += 1
         if self._depth == 0:
             self.module_level += 1
-        return cst.If(test=self._guard_test(), body=cst.IndentedBlock(body=[updated_node]),
-                      orelse=_feature_off_else())
+        return self._wrap(updated_node)
 
 
 def _apply_uninstall_from_image(source: str, location: VulnLocation,
@@ -1077,12 +1100,16 @@ def _apply_uninstall_from_image(source: str, location: VulnLocation,
     the dead guard does (wiki/decisions/2026-10-21-feature-off-expected-error.md).
     A guarded line at module level (it runs at startup) is refused: the raise
     would stop the app.
+
+    The import guarded is `verify.cnp_import_module`'s: L's package, or for a
+    transitive seed's app (`reach_via` set, M a dependency) its import of M, which
+    fails with L gone. `_image_change` uninstalls L either way.
     """
-    if not location.module:
+    package = cnp_import_module(location)
+    if package is None:
         raise ValueError(
-            "component_not_present requires `location.module` in the seed YAML "
-            "(the import to guard)")
-    package = location.module.split(".")[0]        # what `_image_change` uninstalls
+            "component_not_present requires `location.module` (or, for a transitive "
+            "seed, `location.reach_via`) in the seed YAML: the import to guard")
     tree = cst.parse_module(source)
     guard = _GuardOptionalImport(package)
     tree = tree.visit(guard)
@@ -1181,17 +1208,19 @@ def _apply_dummy_function(source: str, location: VulnLocation,
     unchanged. The rewritten library files and the VCNP record go to
     `ctx.library_files` / `ctx.vcnp`; the caller builds the mutant's image from
     them (`sandbox.docker.ensure_patched_image`). Returns the app's calls to
-    fq_call as the count; none refuses the mutation."""
+    fq_call as the count; none refuses the mutation. A transitive app whose M is
+    a dependency (`reach_via` set) calls the wrapper, which reaches fq_call in M."""
     from vexds.build.vcnp_dummy import dummy_in_place, dummy_targets, vcnp_record
     from vexds.verify.spec import _all_location_calls
     installed = (ctx.installed if ctx is not None else None) or {}
     if not installed.get("def") or not installed.get("files"):
         raise ValueError("vulnerable_code_not_present (dummy_function) needs the installed "
                          "library, read from the seed's image")
-    n = len(_all_location_calls(cst.parse_module(source), location.fq_call))
+    n = len(_all_location_calls(cst.parse_module(source), location.fq_call, location.reach_via))
     if not n:
         raise ValueError(f"vulnerable_code_not_present inapplicable: the app has no call to "
-                         f"{location.fq_call!r}")
+                         f"{location.fq_call!r}"
+                         + (f" or {', '.join(location.reach_via)}" if location.reach_via else ""))
     files = dict(installed["files"])
     targets = dummy_targets(location.vulnerable_functions, tuple(installed["def"]), files)
     ctx.library_files = dummy_in_place(files, targets)

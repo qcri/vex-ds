@@ -427,6 +427,77 @@ def test_v_stat_polarity_end_to_end_for_cnp(tmp_path):
     assert r.ok                        # ...and that is the expected observation
 
 
+# M as a dependency (handoff/2026-11-05-transitive-m-as-dependency): M is in
+# site-packages, not the workdir, so CNP rewrites app.py. M imports L at the top, so
+# with L gone the app's import of M fails: that import is the one guarded.
+M_APP = ("from config_ingest import parse_config\n\n"
+         "def ingest(body):\n    return parse_config(body)\n")
+M_LOC = dict(fq_call="yaml.load", module="yaml", transitive=True, reach_via=["config_ingest.parse_config"])
+
+
+def test_cnp_of_a_transitive_app_guards_its_import_of_m():
+    from vexds.verify.feature_off import MESSAGE
+    from vexds.verify.spec import cnp_import_module
+    loc = _loc(**M_LOC)
+    assert cnp_import_module(loc) == "config_ingest"
+    assert cnp_import_module(_loc("yaml.load", "yaml")) == "yaml"        # a direct seed: L's package
+    assert cnp_import_module(_loc("yaml.load", "yaml", reach_via=["pkg.Registry.load"])) == "pkg"
+    assert cnp_import_module(_loc("yaml.load", "yaml", reach_via=[
+        "titiler.xarray.factory.TilerFactory"])) == "titiler.xarray.factory"
+    src, n = _apply_uninstall_from_image(M_APP, loc)
+    assert n == 1 and "except ImportError:" in src and "parse_config = None" in src
+    ns: dict = {}
+    exec(compile(src.replace("from config_ingest import parse_config",
+                             "from no_such_module_xyz import parse_config"), "<cnp>", "exec"), ns)
+    with pytest.raises(NotImplementedError, match=MESSAGE):
+        ns["ingest"]("a: 1")
+
+
+def test_cnp_of_a_transitive_app_whose_m_imports_l_only_when_called():
+    """snorkel's M imports L inside the wrapper: the app's import of M succeeds without
+    L and the call raises ImportError, which becomes the feature-off raise (2026-11-08)."""
+    from vexds.verify.feature_off import MESSAGE
+    src, n = _apply_uninstall_from_image(M_APP, _loc(**M_LOC))
+    assert n == 1 and "except ImportError:" in src
+    lazy_m = type("M", (), {"parse_config": staticmethod(lambda body: __import__("no_such_module_xyz"))})
+    ns: dict = {}
+    exec(compile(src.replace("from config_ingest import parse_config",
+                             "parse_config = None"), "<cnp>", "exec"), ns)
+    ns["parse_config"] = lazy_m.parse_config                       # M imported fine; L missing at call
+    with pytest.raises(NotImplementedError, match=MESSAGE):
+        ns["ingest"]("a: 1")
+    import ast
+    from vexds.verify.dyn import _COVERAGE_RUNNER
+    from vexds.verify.feature_off import raise_lines
+    assert len(raise_lines(src)) == 2                            # the else, and the except at the call
+    fns = [f for f in ast.walk(ast.parse(_COVERAGE_RUNNER))      # the runner's own copy agrees
+           if isinstance(f, ast.FunctionDef) and f.name in ("_feature_off_lines", "_is_off_raise")]
+    runner: dict = {"ast": ast}
+    exec(compile(ast.Module(body=fns, type_ignores=[]), "runner", "exec"), runner)
+    assert runner["_feature_off_lines"](src) == raise_lines(src)
+    direct, _ = _apply_uninstall_from_image(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
+    assert direct.count("except ImportError:") == 1              # a direct seed: the import guard only
+
+
+def test_cnp_of_a_transitive_app_uninstalls_l_and_passes_v_spec(tmp_path):
+    from vexds.verify.spec import cnp_import_module
+    seed = _seed(tmp_path, "taint_style", "CWE-94", "banks.Prompt", "banks",
+                 "pkg:pypi/banks", transitive=True)          # reach_via: svc.entry
+    spec = MutationSpec(id="cnp", description="banks absent from the image",
+                        target_justification=VexJustification.component_not_present)
+    app = "from svc import entry\n\ndef handle(b):\n    return entry(b)\n"
+    mut = apply_mutation(app, spec, seed, manifest=MANIFEST)
+    assert mut.uninstall == "banks" and mut.file_overrides == {}   # L leaves the image, M stays
+    loc = seed.cve.location
+    kw = dict(expect_present=False, justification=VexJustification.component_not_present,
+              reach_via=loc.reach_via, manifest=MANIFEST, library="banks")
+    spec_v = VSpecSpec(affected_must_contain_call_to="banks.Prompt")
+    r = v_spec(mut.new_source, spec_v, location_module=cnp_import_module(loc), **kw)
+    assert r.ok, r.detail
+    # Checked against L's import instead, the same app fails: it never imports banks.
+    assert not v_spec(mut.new_source, spec_v, location_module="banks", **kw).ok
+
+
 # ---- uninstall_from_image (CNP, Jawed 2026-10-14) ----
 
 def test_uninstall_from_image_keeps_the_manifest_and_names_the_image_change(tmp_path):

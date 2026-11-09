@@ -65,19 +65,26 @@ verification:
   v_spec:
     affected_must_contain_call_to: terminal_controller.execute_command
 mutations:
+- id: cnp_uninstall_terminal_controller
+  target_justification: component_not_present
+  description: 'terminal-controller is declared (ops-console requires it) but not installed in
+    the image; app.py guards its import of `ops_console` and every line using it, and the absent
+    path raises the feature-off error. Postcondition: the manifest still declares terminal-controller;
+    the import of `ops_console` is in try/except ImportError; every call to `ops_console.run_command`
+    is under an `is not None` guard.'
 - id: vcnp_remove_execute_command
   target_justification: vulnerable_code_not_present
-  description: 'Rewrite every execute_command call to the safe alternative shlex.quote
-    (quote/escape instead of run). Postcondition: no execute_command call remains
-    in the AST.'
+  description: '`terminal_controller.execute_command` in the installed terminal-controller only
+    raises; app.py and ops-console are unchanged. Postcondition: the installed definition of the
+    vulnerable function only raises.'
 - id: vcniep_dead_guard
   target_justification: vulnerable_code_not_in_execute_path
-  description: Wrap every statement containing execute_command in `if False:`.
+  description: 'Wrap every statement in app.py that calls `ops_console.run_command` in `if False:`.
+    Postcondition: the call stays in the AST, dominated by a statically-false predicate.'
 - id: vccnbca_constant_arg
   target_justification: vulnerable_code_cannot_be_controlled_by_adversary
-  description: 'Replace every positional argument of every execute_command call with
-    the string literal ''echo const''. Postcondition: every location call takes only
-    constant arguments.'
+  description: 'Replace the attacker-controlled arguments of app.py''s call to `ops_console.run_command`
+    with constants. Postcondition: every such call takes only constant arguments.'
 app:
   source: datasets/paper10/spec/locks/terminal-controller-cve-2025-61492/
   lockfile: datasets/paper10/spec/locks/terminal-controller-cve-2025-61492/requirements.lock

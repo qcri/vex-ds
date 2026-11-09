@@ -156,6 +156,18 @@ def test_check_installed_reads_the_library_under_site_packages(tmp_path):
     assert set(_record()) == set(VCNP_KEYS)
 
 
+def test_check_installed_counts_the_wrapper_call_when_m_is_a_dependency(tmp_path):
+    """M in site-packages (handoff/2026-11-05-transitive-m-as-dependency): app.py calls
+    the wrapper, which reaches fq_call inside M; without reach_via it has no call."""
+    lib = tmp_path / "lib" / "proto.py"
+    lib.parent.mkdir()
+    lib.write_text(apply_dummies(LIB, ["helper"]))
+    app = "from config_ingest import parse_config\nparse_config(body)\n"
+    assert not check_installed(_record(), app, tmp_path)[0]
+    ok, detail = check_installed(_record(), app, tmp_path, ["config_ingest.parse_config"])
+    assert ok and "or `config_ingest.parse_config`" in detail, detail
+
+
 # ------------------------------------------------------------------ the runner, library side
 
 def _runner_fns():
@@ -231,6 +243,18 @@ def test_dummy_function_keeps_the_name_and_the_app(tmp_path):
     (tmp_path / "yaml" / "__init__.py").write_text(lib)
     ok, detail = check_installed(mut.vcnp, app, tmp_path)
     assert ok, detail
+
+
+def test_dummy_function_of_a_transitive_app_whose_m_is_a_dependency():
+    """M in site-packages: app.py calls only the wrapper, which reaches yaml.load in M
+    (one-seed pyyaml test, 2026-11-08: refused with "the app has no call")."""
+    data = SEED.model_dump(mode="json")
+    data["cve"]["location"].update(transitive=True, reach_via=["config_ingest.parse_config"])
+    data["app"] = {"source": "app/", "lockfile": "app/requirements.lock"}
+    seed = Seed.model_validate(data)
+    app = "from config_ingest import parse_config\n\ndef handle(body):\n    return parse_config(body)\n"
+    mut = apply_mutation(app, _VCNP_SPEC, seed, installed=_installed_pyyaml("yaml.load"))
+    assert mut.new_source == app and set(mut.library_files) == {"yaml/__init__.py"}
 
 
 #: CVE-2020-14343: PyYAML 5.4 moves these three tags off FullConstructor.
