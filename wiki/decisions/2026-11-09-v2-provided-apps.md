@@ -32,7 +32,9 @@ default was already provided; for a transitive app it only feeds `is_provided_ap
 "not transitive"); and `category`, derived from the mutation profile as for every v2 seed (`deserialization`, read only
 by mutate, which has no mutants here, and by the RQ1 report). The copied `app/` folders equal their sources
 (`diff -r`), apart from titiler-multidim's `poc.py` (SYNTH's 10-25 PoC staged by the old method, left out so a rebuild
-writes its own) and git-ignored editor files (`.DS_Store`, `.vscode/`).
+writes its own) and git-ignored editor files (`.DS_Store`, `.vscode/`). ATS's upstream `ats/.gitattributes` (Git LFS rules for `*.pkl`, `*.png`, `*.pdf`) is kept as
+`.gitattributes.upstream`, so our repo stores those files as they are (its `.pkl` models are real; its PNGs are
+upstream's LFS pointers); the app never reads it.
 
 **Not covered.** featurebyte and openml.org run on Python 3.8; main's harness needs 3.11+, so they convert but build
 only once the older-Python branch lands. dtale's v2 seed sets `start_timeout_seconds: 60` (the default is 8 s since
