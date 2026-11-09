@@ -41,10 +41,11 @@ from . import resolve as R
 from .safealt import _clean, _fence
 from .sources import CACHE_DIR
 
-PROMPT_ID, PROMPT_VERSION = "recipe", 8   # 4: the reach function and direct callees shown;
+PROMPT_ID, PROMPT_VERSION = "recipe", 9   # 4: the reach function and direct callees shown;
                                           # 5: two harmless inputs, no error allowed; 6: no print, no unused import;
                                           # 7: no try/except, no writing the input's file;
-                                          # 8: no faking any part of the library (#86)
+                                          # 8: no faking any part of the library (#86);
+                                          # 9: a nested reach function shown up to 5000 chars (#104)
 SOURCE_CHARS = 6000          # the sink's source shown to the model
 INIT_CHARS = 2500            # its class's __init__
 CALLEE_CHARS = 6000          # one level deeper: the reach function and the library functions the
@@ -287,10 +288,59 @@ def reach_source(reach, fn, owner, cap, hits_limit=5, per_import=10.0, total=30.
             h = look([now[n]])
             if h and all(h["module"] != x["module"] for x in hits):
                 hits.append(h)
-    if not hits:
-        return None
-    return {**hits[0], "lazy": True, "also_in": [h["module"] for h in hits[1:]]}
+    if hits:
+        return {**hits[0], "lazy": True, "also_in": [h["module"] for h in hits[1:]]}
+    # Defined inside another function (#104): no lookup or import finds it; read the sink's
+    # module and every library module loaded by now (the lazy imports included) with ast.
+    return nested(reach, [inspect.getmodule(fn)] + list(loaded().values()), NESTED_REACH_CHARS,
+                  inspect.getmodule(fn))
 
+def nested(reach, places, cap, sink_module=None):
+    """`reach` defined inside another function (torch's legacy_load, inside
+    serialization._legacy_load), which no attribute lookup finds, read with ast (nothing
+    run). Labelled with its DIRECT parent. One def among `places` is the answer; with
+    several (torch's persistent_load sits in both _load and _legacy_load), the sink
+    module's only one, else none: a guess would show the wrong function (#104 review)."""
+    import ast
+    fns = (ast.FunctionDef, ast.AsyncFunctionDef)
+    found, seen = [], set()
+    for place in places:
+        if not inspect.ismodule(place) or id(place) in seen:
+            continue
+        seen.add(id(place))
+        try:
+            text = inspect.getsource(place)
+        except (OSError, TypeError):
+            continue
+        # Most of a big library's modules cannot hold it: skip the parse (#104 review).
+        if ("def " + reach + "(") not in text:
+            continue
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            continue
+
+        def visit(node, parent):
+            for ch in ast.iter_child_nodes(node):
+                if isinstance(ch, fns):
+                    if parent is not None and ch.name == reach:
+                        seg = ast.get_source_segment(text, ch, padded=True) or ""
+                        if seg:
+                            found.append((place, parent, seg))
+                    visit(ch, ch.name)
+                else:
+                    visit(ch, parent)
+        visit(tree, None)
+    if len(found) > 1:
+        found = [f for f in found if f[0] is sink_module]
+    if len(found) != 1:
+        return None
+    place, parent, seg = found[0]
+    return {"source": f"# defined inside {place.__name__}.{parent}\n" + seg[:cap],
+            "module": place.__name__, "lazy": False, "also_in": []}
+
+REACH_CHARS = 3000          # a reach found by attribute lookup: as before #104
+NESTED_REACH_CHARS = 5000   # a nested one (torch's legacy_load is 3477; 3000 cut it)
 callee_budget = int(sys.argv[5]) if len(sys.argv) > 5 else 0
 reach_arg = sys.argv[6] if len(sys.argv) > 6 else ""
 out = {"ok": True, "kind": "class" if inspect.isclass(fn) else "function",
@@ -302,7 +352,7 @@ if inspect.isclass(owner):
     out["owner_init_signature"] = sig(owner.__init__)
     out["owner_init_source"] = src(owner.__init__, int(sys.argv[4]))
 if callee_budget:
-    rs = reach_source(reach_arg, fn, owner, 3000)
+    rs = reach_source(reach_arg, fn, owner, REACH_CHARS)
     if rs:
         out["reach_name"], out["reach_source"], out["reach_module"] = reach_arg, rs["source"], rs["module"]
         if rs["lazy"]:

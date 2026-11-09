@@ -127,6 +127,55 @@ def test_an_unreadable_image_gives_no_library_source(monkeypatch):
     assert C.dependency_path(load_seed(SEED), "img", APP) is None
 
 
+# ---- a big staged app: the files on the route's path ---------------------------------
+
+def _route_seed(path="/v1/internal/model/load", reach_via=("load_model",)):
+    return NS(synth=NS(poc=NS(transport="http", path=path)),
+              cve=NS(location=NS(reach_via=list(reach_via))))
+
+
+BIG = {
+    "app.py": "import runpy\nrunpy.run_path('server.py')\n",
+    "api/script.py": ('@app.post("/v1/internal/model/load")\n'
+                      "def handle_load(req):\n    return _load_model(req)\n"),
+    "api/models.py": "def _load_model(d):\n    return load_model(d['model_name'])\n",
+    "modules/models.py": "def load_model(name):\n    return huggingface_loader(name)\n"
+                         "def huggingface_loader(name):\n    return AutoModel.from_pretrained(name)\n",
+    "modules/ui_chat.py": "def chat():\n    return 'unrelated'\n" + "# padding\n" * 4000,
+    "training.py": "def train():\n    torch.load('x')\n" + "# padding\n" * 4000,
+}
+
+
+def test_a_small_staged_app_is_shown_whole():
+    small = {k: v[:200] for k, v in BIG.items()}
+    assert C.app_files_on_path(_route_seed(), small) is None
+
+
+def test_a_big_staged_app_shows_the_files_from_the_route_to_the_sink():
+    shown = C.app_files_on_path(_route_seed(), BIG, cap=5000)
+    assert sorted(shown) == ["api/models.py", "api/script.py", "app.py", "modules/models.py"]
+
+
+def test_no_function_naming_the_route_means_the_whole_app():
+    assert C.app_files_on_path(_route_seed(path="/nowhere"), BIG, cap=5000) is None
+    assert C.app_files_on_path(NS(synth=NS(poc=NS(transport="stdin", path=None)), cve=NS(location=None)),
+                               BIG, cap=5000) is None
+
+
+def test_the_shown_files_keep_to_the_cap():
+    shown = C.app_files_on_path(_route_seed(), BIG, cap=300)
+    assert sum(len(v) for v in shown.values()) <= 300 and "app.py" in shown
+
+
+def test_the_poc_prompt_shows_the_path_files_and_names_the_others():
+    seed = load_seed(SEED)
+    files = {"app.py": "APP_PY_MARK", "on_path.py": "ON_PATH_MARK", "other.py": "OTHER_MARK"}
+    ctx = C.PocContext(app_files={"app.py": "APP_PY_MARK", "on_path.py": "ON_PATH_MARK"})
+    user = P.build_messages(seed, P.TARGET_POC, app_files=files, context=ctx)[1]["content"]
+    assert "ON_PATH_MARK" in user and "OTHER_MARK" not in user
+    assert "The app's other files, not shown (off the route's call path, or did not fit): other.py" in user
+
+
 # ---- the prompt ----------------------------------------------------------------------
 
 def _poc_user(seed, context=None):
@@ -264,3 +313,156 @@ def test_vexds_seed_advisory_fails_when_no_source_has_text(tmp_path, monkeypatch
     monkeypatch.setattr(sources, "aggregate", lambda vid, use_cache=True: NS(descriptions={}, sources=[]))
     assert cli.advisory_main([str(seed)]) == 1
     assert "no advisory text" in capsys.readouterr().err
+
+
+# ---- Django URLconfs and the templates on the route -------------------------------------
+
+DJANGO = {
+    "app.py": "import runpy\n",
+    "shop/urls.py": "from django.conf.urls import url\nfrom . import views\n"
+                    "urlpatterns = [url(r'^checkout/$', views.checkout_view, name='co'),\n"
+                    "               url(r'^list/$', views.listing)]\n",
+    "shop/views.py": "def checkout_view(request):\n    return make_receipt(request)\n\n"
+                     "def make_receipt(request):\n    return render_to_string('pdf/receipt.html', {})\n\n"
+                     "def listing(request):\n    return render(request, 'shop/list.html')\n",
+    "big.py": "def other():\n    pass\n" + "# pad\n" * 4000,
+}
+
+
+def test_a_django_view_is_found_through_its_urlconf():
+    seed = _route_seed(path="/db/shop/checkout/", reach_via=())
+    assert C._django_views_for("/db/shop/checkout/", DJANGO) == {"checkout_view"}
+    fns = C.path_functions(seed, DJANGO)
+    assert fns[:2] == [("shop/views.py", "checkout_view"), ("shop/views.py", "make_receipt")]
+    assert "shop/views.py" in C.app_files_on_path(seed, DJANGO, cap=3000)
+
+
+def test_a_pattern_is_matched_at_a_segment_boundary_only():
+    assert C._django_views_for("/db/shop/precheckout/", DJANGO) == set()
+
+
+def test_the_templates_named_on_the_route_come_first(tmp_path):
+    (tmp_path / "tmpl" / "pdf").mkdir(parents=True)
+    (tmp_path / "tmpl" / "shop").mkdir(parents=True)
+    (tmp_path / "tmpl" / "pdf" / "receipt.html").write_text("<td>{{ item.name|safe }}</td>")
+    (tmp_path / "tmpl" / "shop" / "list.html").write_text("L" * 500)
+    seed = _route_seed(path="/db/shop/checkout/", reach_via=())
+    first = C._function_sources(DJANGO, C.path_functions(seed, DJANGO))
+    t = C.referenced_templates(tmp_path, DJANGO, first=first)
+    assert list(t) == ["tmpl/pdf/receipt.html", "tmpl/shop/list.html"]
+    assert "|safe" in t["tmpl/pdf/receipt.html"]
+    assert list(C.referenced_templates(tmp_path, DJANGO, first=first, total=100)) == ["tmpl/pdf/receipt.html"]
+
+
+def test_an_app_naming_no_template_gets_none(tmp_path):
+    assert C.referenced_templates(tmp_path, {"app.py": "x = 1\n"}) == {}
+
+
+def test_a_route_under_a_blueprint_prefix_is_found_by_its_tail():
+    files = {"app.py": "x = 1\n",
+             "pkg/views.py": '@bp.route("/upload", methods=["POST"])\ndef upload():\n    return load(request)\n'
+                             "def load(r):\n    return pd.read_parquet(r)\n" + "# pad\n" * 30000}
+    seed = _route_seed(path="/dtale/upload", reach_via=())
+    assert C.path_functions(seed, files)[:2] == [("pkg/views.py", "upload"), ("pkg/views.py", "load")]
+
+
+def test_a_route_file_too_big_to_show_whole_is_excerpted():
+    files = {"app.py": "x = 1\n",
+             "pkg/views.py": '@bp.route("/upload")\ndef upload():\n    return load(request)  # ROUTE_MARK\n'
+                             "def load(r):\n    return 1\n" + "# pad\n" * 30000}
+    shown = C.app_files_on_path(_route_seed(path="/dtale/upload", reach_via=()), files, cap=5000)
+    key = "pkg/views.py (excerpt: its functions on the route)"
+    assert key in shown and "ROUTE_MARK" in shown[key] and "# pad" not in shown[key]
+    user = P.build_messages(load_seed(SEED), P.TARGET_POC, app_files=files,
+                            context=C.PocContext(app_files=shown))[1]["content"]
+    assert "did not fit): pkg/views.py" not in user
+
+
+# ---- #104 review: the path picker ------------------------------------------------------
+
+def test_a_wrapper_file_reached_only_through_reach_via_is_kept_before_the_walks_files():
+    # The route reaches `get` helpers through x.get(...); the wrapper calling the sink is
+    # reached by no call the walk follows, only by reach_via. With the cap it used to drop.
+    files = {"app.py": "x = 1\n",
+             "api/route.py": '@app.post("/api/run")\ndef handle(req):\n    return cfg.get(req)\n',
+             "a/getters.py": "def get(x):\n    return 1\n" + "# pad\n" * 30,
+             "b/getters.py": "def get(x):\n    return 2\n" + "# pad\n" * 30,
+             "big/other.py": "# pad\n" * 3000,
+             "mod/wrap.py": "def load_model(p):\n    return torch.load(p)  # WRAP_MARK\n"}
+    shown = C.app_files_on_path(_route_seed(path="/api/run", reach_via=("load_model",)), files, cap=500)
+    assert "mod/wrap.py" in shown and "a/getters.py" not in shown and "b/getters.py" not in shown
+
+
+def test_a_wrapper_file_too_big_to_show_whole_becomes_an_excerpt():
+    files = {"app.py": "x = 1\n",
+             "api/route.py": '@app.post("/api/run")\ndef handle(req):\n    return 1\n',
+             "mod/big.py": "def load_model(p):\n    return torch.load(p)  # WRAP_MARK\n" + "# pad\n" * 3000}
+    shown = C.app_files_on_path(_route_seed(path="/api/run", reach_via=("load_model",)), files, cap=2000)
+    key = "mod/big.py (excerpt: its functions on the route)"
+    assert key in shown and "WRAP_MARK" in shown[key] and "# pad" not in shown[key]
+
+
+def test_two_methods_of_one_name_in_a_file_are_both_followed_and_shown():
+    files = {"app.py": "x = 1\n",
+             "views.py": ('class UploadView:\n    @app.post("/upload")\n    def post(self):\n        return helper()  # UPLOAD_MARK\n'
+                          'class OtherView:\n    def post(self):\n        return other()\n'
+                          "def helper():\n    return 1\n" + "# pad\n" * 3000),
+             "h.py": "def other():\n    return 2\n"}
+    seed = _route_seed(path="/upload", reach_via=())
+    assert ("views.py", "helper") in C.path_functions(seed, files)
+    shown = C.app_files_on_path(seed, files, cap=2000)
+    assert "UPLOAD_MARK" in shown["views.py (excerpt: its functions on the route)"]
+
+
+def test_the_route_matches_a_whole_path_only():
+    assert C._route_in("/upload", '@app.post("/upload")')
+    assert C._route_in("/upload", "'/upload?x=1'")
+    assert not C._route_in("/upload", '@app.post("/upload_file")')
+    assert not C._route_in("/upload", '@app.post("/upload/<id>")')
+
+
+# ---- #104 second review: who counts as a sink caller ----------------------------------
+
+def _sink_seed(path="/api/run", fq_call="torch.load", module="torch", reach_via=()):
+    return NS(synth=NS(poc=NS(transport="http", path=path)),
+              cve=NS(location=NS(reach_via=list(reach_via), fq_call=fq_call, module=module)))
+
+
+def test_a_json_load_file_does_not_crowd_out_the_walks_files():
+    # Jawed (#104, second review): with fq_call torch.load, a file calling json.load(f) counted as
+    # a sink caller and sorted ahead of the walk, so the route's helper file was cut to an excerpt.
+    files = {"app.py": "x = 1\n",
+             "api/route.py": '@app.post("/api/run")\ndef handle(req):\n    return helper(req)\n',
+             "aaa/config.py": "import json\ndef read_cfg(f):\n    return json.load(f)\n" + "# pad\n" * 50,
+             "deep/helper.py": "def helper(r):\n    return 1  # HELPER_MARK\n" + "# pad\n" * 50,
+             "mod/weights.py": "import torch as t\ndef get_w(p):\n    return t.load(p)\n"}
+    shown = C.app_files_on_path(_sink_seed(), files, cap=520)
+    assert "deep/helper.py" in shown                 # whole, not "(excerpt: ...)"
+    assert "mod/weights.py" in shown and "aaa/config.py" not in shown
+
+
+@pytest.mark.parametrize("src,counts", [
+    ("import torch\ndef f(p):\n    return torch.load(p)\n", True),
+    ("import torch as t\ndef f(p):\n    return t.load(p)\n", True),
+    ("from torch import load\ndef f(p):\n    return load(p)\n", True),          # a bare name, as before
+    ("import json\ndef f(fh):\n    return json.load(fh)\n", False),
+    ("def f(x):\n    return x.load()\n", False),
+    ("import pickle\ndef f(fh):\n    return pickle.load(fh)\n", False),
+])
+def test_only_the_sinks_own_module_counts_for_an_attribute_call(src, counts):
+    import ast as _ast
+    tree = _ast.parse(src)
+    fn = next(n for n in _ast.walk(tree) if isinstance(n, _ast.FunctionDef))
+    assert C._calls_sink(fn, C._import_bindings(tree), "torch.load", "torch") is counts
+
+
+def test_a_cli_or_root_route_app_logs_no_missing_route_warning(caplog):
+    big = {"app.py": "x = 1\n" + "# pad\n" * 30000}
+    for seed in (NS(synth=NS(poc=NS(transport="stdin", path=None)), cve=NS(location=None)),
+                 _sink_seed(path="/")):
+        with caplog.at_level("WARNING"):
+            assert C.app_files_on_path(seed, big, cap=5000) is None
+    assert "no function names the route" not in caplog.text
+    with caplog.at_level("WARNING"):
+        C.app_files_on_path(_sink_seed(path="/nowhere"), big, cap=5000)
+    assert "no function names the route" in caplog.text

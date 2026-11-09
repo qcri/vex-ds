@@ -571,6 +571,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-04] decision | poc-context: titiler-eopf round 12b result added | claude
 - Admission checked (CWE "Incomplete" is the catalog status; witness written server side only).
 
+## [2026-11-04] decision | poc-context: a big staged app shows only the files on the route's path; nested reach source; 60 s start wait | claude
+- decisions/2026-11-03-poc-context: new section. text-generation-webui's 867,000-character app buried the torch source; above 150,000 characters the PoC prompt shows the files on the route's call path, the rest by name. Smaller apps unchanged.
+
 ## [2026-11-04] decision | V_stat runs CodeQL and Pysa (#78) | claude
 - decisions/2026-11-04-vstat-codeql-pysa (draft): Pysa is V_stat's second reachability engine, Joern is not; V_stat passes when at least one engine follows the label; "semgrep" and "codeql" seeds both run the pair.
 - Added raw/2026-11-04-vstat-pysa-joern: the 42-sample scores of 11-01, the new Pysa engine on the same samples (29/42 alone, 40/42 with CodeQL), the 8 demo apps.

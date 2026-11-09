@@ -29,7 +29,9 @@ import ast
 import json
 import logging
 import subprocess
+import textwrap
 from dataclasses import dataclass
+from pathlib import Path
 
 log = logging.getLogger(__name__)
 
@@ -43,14 +45,24 @@ PATH_FUNCTION_CAP = 3000
 TIMEOUT_S = 300
 
 
+#: A staged app whose files add up to more than this is shown to the PoC prompt only
+#: along the route's call path (`app_files_on_path`); a smaller one is shown whole.
+APP_FILES_CAP = 150_000
+#: How many calls deep the path is followed from the route's handler.
+APP_PATH_DEPTH = 6
+
+
 @dataclass(frozen=True)
 class PocContext:
     library_source: str | None = None
     dependency_path: str | None = None
+    #: The staged app's files the PoC prompt shows, when not all of them (None: all).
+    app_files: dict[str, str] | None = None
 
     def sizes(self) -> dict[str, int]:
         return {"library_source": len(self.library_source or ""),
-                "dependency_path": len(self.dependency_path or "")}
+                "dependency_path": len(self.dependency_path or ""),
+                "app_files": sum(len(v) for v in (self.app_files or {}).values())}
 
 
 def _cap(text: str, cap: int) -> str:
@@ -232,6 +244,301 @@ def dependency_path(seed, image: str, app_files: dict[str, str]) -> str | None:
     return format_dependency_path(out.get("functions") or [])
 
 
+def _functions(tree: ast.AST):
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield node
+
+
+def _called_names(fn) -> set[str]:
+    out = set()
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call):
+            f = node.func
+            if isinstance(f, ast.Name):
+                out.add(f.id)
+            elif isinstance(f, ast.Attribute):
+                out.add(f.attr)
+    return out
+
+
+_URLCONF_CALLS = {"url", "path", "re_path"}
+
+
+def _view_name(node) -> str | None:
+    """The function a URLconf entry routes to: `views.f`, `f`, or `views.C.as_view()`."""
+    if isinstance(node, ast.Call):
+        node = node.func.value if isinstance(node.func, ast.Attribute) else node.func
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Name):
+        return node.id
+    return None
+
+
+def _route_tail(decorator, route: str) -> bool:
+    """A decorator call whose first argument is a literal path that is the tail of `route`
+    at a segment boundary (`@bp.route("/upload")`, `@router.post("/analyze")`)."""
+    if not (isinstance(decorator, ast.Call) and decorator.args
+            and isinstance(decorator.args[0], ast.Constant) and isinstance(decorator.args[0].value, str)):
+        return False
+    pat, want = decorator.args[0].value.strip("/"), route.strip("/")
+    return bool(pat) and "<" not in pat and "{" not in pat and (want == pat or want.endswith("/" + pat))
+
+
+def _django_views_for(route: str, files: dict[str, str]) -> set[str]:
+    """Views of url()/path()/re_path() entries whose literal pattern (anchors stripped, no
+    regex group) is the tail of `route`, at a segment boundary. Include prefixes are not
+    resolved, so a short pattern may match in several apps: every match is kept."""
+    want = route.strip("/")
+    out: set[str] = set()
+    for text in files.values():
+        if "url(" not in text and "path(" not in text:
+            continue
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and len(node.args) >= 2
+                    and _view_name(node.func) in _URLCONF_CALLS
+                    and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+                continue
+            pat = node.args[0].value.lstrip("^").rstrip("$").strip("/")
+            if not pat or any(c in pat for c in "()[]*+?\\|{}"):
+                continue
+            if want == pat or want.endswith("/" + pat):
+                name = _view_name(node.args[1])
+                if name:
+                    out.add(name)
+    return out
+
+
+#: Attribute-call names too common to follow on the route's walk: `x.get(...)` would pull
+#: in every app function named get (#104 review). The same list as _PATH_SCRIPT's GENERIC.
+_GENERIC_CALLS = frozenset({"open", "read", "write", "get", "set", "run", "call", "load", "dump", "main",
+                            "close", "start", "stop", "send", "fetch", "update", "init", "setup", "parse",
+                            "process"})
+
+
+def app_files_on_path(seed, files: dict[str, str], cap: int = APP_FILES_CAP,
+                      depth: int = APP_PATH_DEPTH) -> dict[str, str] | None:
+    """The staged app's files on the path from the PoC's route to the sink, for an app
+    too big to show whole (text-generation-webui: 97 files, 867,000 characters, which
+    buried the library source). None when the app fits under `cap` (shown whole, as
+    before) or no function names the route. Read with ast, nothing run: the functions
+    whose source (decorators included) holds the route's path, then every app function
+    they call by name, `depth` calls deep. Whole files while they fit under `cap`, in
+    this order (#104 review): app.py, the route's own files, the files defining a
+    `reach_via` wrapper, the files calling the sink by name, then the rest of the walk.
+    A file too big to show whole becomes an excerpt of its functions on the route and
+    its wrappers."""
+    if sum(len(v) for v in files.values()) <= cap:
+        return None
+    starts, reached = _path_walk(seed, files, depth)
+    if not reached:
+        poc = getattr(getattr(seed, "synth", None), "poc", None)
+        route = getattr(poc, "path", None) if getattr(poc, "transport", None) == "http" else None
+        if route and route != "/":   # a CLI app or route "/" has no route to look for (#104 review)
+            log.warning("  PoC context: a big staged app (%d files) and no function names the route: "
+                        "the prompt shows it whole", len(files))
+        return None
+    loc = getattr(getattr(seed, "cve", None), "location", None)
+    wrappers = {w.split(".")[-1] for w in (getattr(loc, "reach_via", None) or [])}
+    fq_call = getattr(loc, "fq_call", "") or ""
+    module = getattr(loc, "module", "") or ""
+    wrapper_fns: list[tuple[str, str]] = []
+    sink_files: list[str] = []
+    for path, text in sorted(files.items()):
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            continue
+        bound = _import_bindings(tree)
+        for fn in _functions(tree):
+            if fn.name in wrappers:
+                wrapper_fns.append((path, fn.name))
+            if fq_call and path not in sink_files and _calls_sink(fn, bound, fq_call, module):
+                sink_files.append(path)
+    order: list[str] = []
+    for path in ((["app.py"] if "app.py" in files else []) + [p for p, _ in starts]
+                 + [p for p, _ in wrapper_fns] + sink_files + [p for p, _ in reached]):
+        if path not in order:
+            order.append(path)
+    shown, used = {}, 0
+    for path in order:
+        if used + len(files[path]) <= cap:
+            shown[path] = files[path]
+            used += len(files[path])
+            continue
+        # Too big to show whole (dtale/views.py, 166,607 characters, holds the route): its
+        # functions on the route and its wrappers only, so neither the route's own file
+        # nor a wrapper's is the one left out.
+        mine = [(p, n) for p, n in reached + wrapper_fns if p == path]
+        excerpt = "\n\n".join(dict.fromkeys(s for s in _function_sources(files, mine) if s))
+        if excerpt and used + len(excerpt) <= cap:
+            shown[f"{path} (excerpt: its functions on the route)"] = excerpt
+            used += len(excerpt)
+    return shown
+
+
+def _walk_calls(fn) -> set[str]:
+    """The names `fn` calls, for the route's walk: a plain call by name (`load(r)`) always,
+    an attribute call (`x.get(...)`) unless its name is generic, since `requests.get` or
+    `dict.get` would otherwise pull in every app function named get (#104 review)."""
+    out = set()
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call):
+            f = node.func
+            if isinstance(f, ast.Name):
+                out.add(f.id)
+            elif isinstance(f, ast.Attribute) and f.attr not in _GENERIC_CALLS:
+                out.add(f.attr)
+    return out
+
+
+def _import_bindings(tree: ast.AST) -> dict[str, str]:
+    """Names a module's imports bind, to what they name: `import torch as t` -> t: torch,
+    `import a.b` -> a: a, `from pdfminer import high_level as hl` -> hl: pdfminer.high_level."""
+    out: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.asname:
+                    out[a.asname] = a.name
+                else:
+                    out[a.name.split(".")[0]] = a.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for a in node.names:
+                out[a.asname or a.name] = f"{node.module}.{a.name}"
+    return out
+
+
+def _dotted(node, bound: dict[str, str]) -> str | None:
+    """`a.b.c` as written, its first name resolved through the file's imports."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    return ".".join([bound.get(node.id, node.id)] + parts[::-1])
+
+
+def _calls_sink(fn, bound: dict[str, str], fq_call: str, module: str) -> bool:
+    """`fn` calls the sink: by its bare name (`load(r)`, as from `from torch import load`),
+    or as an attribute whose receiver is the sink's module or owner (`torch.load`,
+    `t.load` after `import torch as t`). `json.load(f)` or `x.load()` with fq_call
+    `torch.load` does not count (#104 review)."""
+    owner, _, name = fq_call.rpartition(".")
+    if not name:
+        return False
+    for node in ast.walk(fn):
+        if not isinstance(node, ast.Call):
+            continue
+        f = node.func
+        if isinstance(f, ast.Name) and f.id == name:
+            return True
+        if isinstance(f, ast.Attribute) and f.attr == name and owner:
+            recv = _dotted(f.value, bound)
+            if recv and (recv in (owner, module) or recv.endswith("." + owner)):
+                return True
+    return False
+
+
+def _route_in(route: str, text: str) -> bool:
+    """`route` in `text` as a whole path: `/upload` is not in "/upload_file" (#104 review)."""
+    i = text.find(route)
+    while i >= 0:
+        nxt = text[i + len(route): i + len(route) + 1]
+        if not nxt or not (nxt.isalnum() or nxt in "_-./"):
+            return True
+        i = text.find(route, i + 1)
+    return False
+
+
+def path_functions(seed, files: dict[str, str], depth: int = APP_PATH_DEPTH) -> list[tuple[str, str]]:
+    """The app functions on the PoC's route, (file, name) in the order reached: the ones whose
+    source or decorators hold the route (else the Django views routed to it), then every app
+    function they call by name, `depth` calls deep. Empty when the seed has no http route or
+    nothing names it. Read with ast, nothing run."""
+    return _path_walk(seed, files, depth)[1]
+
+
+def _path_walk(seed, files: dict[str, str], depth: int) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """(the route's own functions, every function reached), for `path_functions`."""
+    poc = getattr(getattr(seed, "synth", None), "poc", None)
+    route = getattr(poc, "path", None) if getattr(poc, "transport", None) == "http" else None
+    if not route or route == "/":
+        return [], []
+    defs: dict[str, set[str]] = {}
+    calls: dict[tuple[str, str], set[str]] = {}
+    starts, tails = [], []
+    for path, text in files.items():
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            continue
+        for fn in _functions(tree):
+            defs.setdefault(fn.name, set()).add(path)
+            # Two methods of one name in a file (UploadView.post, OtherView.post): both
+            # callee sets are followed, not the last one's only (#104 review).
+            calls.setdefault((path, fn.name), set()).update(_walk_calls(fn))
+            seg = "".join(ast.get_source_segment(text, d) or "" for d in fn.decorator_list)
+            if _route_in(route, seg + (ast.get_source_segment(text, fn) or "")):
+                if (path, fn.name) not in starts:
+                    starts.append((path, fn.name))
+            elif any(_route_tail(d, route) for d in fn.decorator_list):
+                if (path, fn.name) not in tails:
+                    tails.append((path, fn.name))
+    if not starts:
+        # A blueprint/router prefix keeps the full route out of the source (dtale:
+        # @dtale.route("/upload") under /dtale; FastAPI @router.post("/analyze") under /api/v1).
+        starts = tails
+    if not starts:
+        # A Django URLconf names the view apart from its function, by a regex or path piece
+        # under include() prefixes (lnldb: url(r'^checkout/$', views.snipe_checkout) under
+        # ^db/equipment/): start from every view whose pattern is the route's tail.
+        views = _django_views_for(route, files)
+        starts = [(p, v) for v in sorted(views) for p in sorted(defs.get(v, ()))]
+    if not starts:
+        return [], []
+    reached, seen, frontier = [], set(starts), list(starts)
+    for _ in range(depth + 1):
+        nxt = []
+        for path, name in frontier:
+            reached.append((path, name))
+            for callee in sorted(calls.get((path, name), ())):
+                for p in sorted(defs.get(callee, ())):
+                    if (p, callee) not in seen:
+                        seen.add((p, callee))
+                        nxt.append((p, callee))
+        frontier = nxt
+    return starts, reached
+
+
+def _function_sources(files: dict[str, str], fns: list[tuple[str, str]]) -> list[str]:
+    """The source of each (file, name) in `fns`, in that order; every definition of that
+    name in the file, so a same-named method elsewhere in it does not replace the one on
+    the route (#104 review)."""
+    by_file: dict[str, dict[str, list[str]]] = {}
+    out = []
+    for path, name in fns:
+        if path not in by_file:
+            by_file[path] = {}
+            try:
+                tree = ast.parse(files[path])
+                lines = files[path].splitlines()
+                # Whole lines, decorators included (they hold the route), comments kept.
+                for fn in sorted(_functions(tree), key=lambda f: f.lineno):
+                    start = min([fn.lineno] + [d.lineno for d in fn.decorator_list])
+                    by_file[path].setdefault(fn.name, []).append("\n".join(lines[start - 1:fn.end_lineno]))
+            except (KeyError, SyntaxError, ValueError):
+                pass
+        out.append("\n\n".join(by_file[path].get(name, [])))
+    return out
+
+
 def gather(seed, sandbox, app_files: dict[str, str] | None = None) -> PocContext:
     """The PoC context for `seed` from `sandbox`'s image; empty without a Docker image
     (the host backend: the tests, the in-container driver). The dependency path is read
@@ -240,11 +547,59 @@ def gather(seed, sandbox, app_files: dict[str, str] | None = None) -> PocContext
     image = getattr(sandbox, "docker_image", None)
     if not image:
         return PocContext()
+    shown = app_files_on_path(seed, app_files) if app_files else None
+    if app_files and getattr(sandbox, "workdir", None):
+        # Templates named on the route's own functions first (lnldb's generate_receipt names
+        # the PDF template), then those named anywhere in the shown files.
+        on_path = _function_sources(app_files, path_functions(seed, app_files))
+        templates = referenced_templates(Path(sandbox.workdir), shown or app_files, first=on_path)
+        if templates:
+            shown = {**(shown or app_files), **templates}
     ctx = PocContext(
         library_source=library_source(seed, image),
-        dependency_path=dependency_path(seed, image, app_files) if app_files else None)
+        dependency_path=dependency_path(seed, image, app_files) if app_files else None,
+        app_files=shown)
     log.info("  PoC context: %s", ctx.sizes())
     return ctx
+
+
+#: Templates the PoC prompt adds to a staged app's .py files, and their caps.
+TEMPLATE_SUFFIXES = (".html", ".htm", ".jinja", ".jinja2", ".j2")
+TEMPLATE_CAP, TEMPLATE_TOTAL_CAP = 8000, 30000
+
+
+def referenced_templates(workdir: Path, py_files: dict[str, str], first: list[str] = (),
+                         cap: int = TEMPLATE_CAP, total: int = TEMPLATE_TOTAL_CAP) -> dict[str, str]:
+    """The app's template files that a string literal in `py_files` names, by path suffix
+    (lnldb: 'pdf_templates/checkout_receipt.html' -> site_tmpl/pdf_templates/checkout_receipt.html,
+    where `{{ asset_info.name|safe }}` decides what reaches xhtml2pdf). The .py files alone
+    never show how a field is rendered. Read as text, each cut at `cap`, `total` in all."""
+    names: list[str] = []          # `first` (the route's functions), then the shown files
+    for text in [*first, *py_files.values()]:
+        try:
+            tree = ast.parse(textwrap.dedent(text))
+        except (SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                    and node.value.endswith(TEMPLATE_SUFFIXES) and len(node.value) < 200
+                    and node.value.lstrip("/") not in names):
+                names.append(node.value.lstrip("/"))
+    if not names:
+        return {}
+    found = sorted(p.relative_to(workdir).as_posix() for p in workdir.rglob("*")
+                   if p.is_file() and p.suffix in TEMPLATE_SUFFIXES)
+    out, used = {}, 0
+    for n in names:
+        for rel in (r for r in found if (r == n or r.endswith("/" + n)) and r not in out):
+            try:
+                text = (workdir / rel).read_text(encoding="utf-8", errors="replace")[:cap]
+            except OSError:
+                continue
+            if used + len(text) > total:
+                return out
+            out[rel], used = text, used + len(text)
+    return out
 
 
 __all__ = ["LIBRARY_CAP", "PATH_CAP", "PocContext", "app_imports", "dependency_path",

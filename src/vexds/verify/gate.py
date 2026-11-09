@@ -68,6 +68,18 @@ _APP_REWRITE_FORMS = frozenset({
 })
 
 
+#: The port-bind wait the container envelopes were sized for (VDynSpec's default).
+DEFAULT_START_WAIT_S = 8.0
+
+
+def start_wait_extra_s(seed: Seed) -> float:
+    """Seconds a launch of this seed's app may wait for its port beyond the default,
+    added to the container envelopes once per launch, so a seed that sets a longer
+    `v_dyn.start_timeout_seconds` is not killed by Docker before its runs end, and a
+    seed on the default keeps its old envelope exactly (#104 review)."""
+    return max(0.0, float(seed.verification.v_dyn.start_timeout_seconds) - DEFAULT_START_WAIT_S)
+
+
 def _v_stat_on(src_path, app_files: dict[str, str] | None, spec, **kwargs):
     """`v_stat` on app.py, or on a clean copy of a staged app's files (so the PoC
     and the harness's own files cannot make it alert)."""
@@ -133,10 +145,12 @@ def _verify_docker(
     v = dockersandbox.run_verify_container(
         sandbox.docker_image or "",
         wd,
-        # The baseline is a second launch of the app inside the same container.
+        # The baseline is a second launch of the app inside the same container; each
+        # launch may wait longer than the default for its port (#104 review).
         run_timeout_s=(seed.verification.v_dyn.timeout_seconds
                        + (900 if is_reach else 60)
-                       + (seed.verification.v_dyn.timeout_seconds + 30 if baseline else 0)),
+                       + (seed.verification.v_dyn.timeout_seconds + 30 if baseline else 0)
+                       + start_wait_extra_s(seed) * (2 if baseline else 1)),
         **dockersandbox.isolation_limits(seed.verification.v_stat.engine),
     )
 
@@ -464,7 +478,7 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
         (wd / FIXED_DRIVER_FILE).write_text(FIXED_DRIVER)
         out = dockersandbox.run_verify_container(
             image, wd, driver=FIXED_DRIVER_FILE,
-            run_timeout_s=seed.verification.v_dyn.timeout_seconds + 60)
+            run_timeout_s=seed.verification.v_dyn.timeout_seconds + 60 + start_wait_extra_s(seed))
     finally:
         shutil.rmtree(wd, ignore_errors=True)
     if "fixed" not in out:

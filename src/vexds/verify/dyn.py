@@ -47,6 +47,10 @@ _SIGTERM_TRACE_GRACE_S = 15
 #: finishes (a per-seed setting can come when a seed needs one; #93 review).
 _HTTP_SETTLE_S = 2.0
 
+#: How long V_dyn waits for an http app to bind its port is the seed's
+#: `v_dyn.start_timeout_seconds` (default 8 s; a staged heavy app sets more). The wait
+#: ends as soon as the app's process exits, so only a live app that never binds pays it.
+
 
 # --------------------------------------------------------------------------
 # V_dyn -- run-the-PoC trace witness
@@ -889,6 +893,44 @@ def sink_capture_env(seed: Seed) -> dict[str, str]:
     return env
 
 
+class _PipeDrain:
+    """Reads a process's stdout and stderr in two threads from launch, so it never blocks
+    on a full pipe; `collect` gives back what was read, the last `keep` characters (or
+    bytes) of each, once the process is gone (#104 review)."""
+
+    def __init__(self, proc: subprocess.Popen, keep: int = 2_000_000):
+        import threading
+        self._parts: dict[str, list] = {"out": [], "err": []}
+        self._keep = keep
+        self._threads = [threading.Thread(target=self._read, args=(pipe, self._parts[k]), daemon=True)
+                         for k, pipe in (("out", proc.stdout), ("err", proc.stderr)) if pipe is not None]
+        for t in self._threads:
+            t.start()
+
+    def _read(self, pipe, parts: list) -> None:
+        size = 0
+        try:
+            for chunk in iter(lambda: pipe.read1(65536) if hasattr(pipe, "read1") else pipe.read(65536), None):
+                if not chunk:
+                    break
+                parts.append(chunk)
+                size += len(chunk)
+                while size > self._keep and len(parts) > 1:
+                    size -= len(parts.pop(0))
+        except (OSError, ValueError):
+            pass
+
+    def collect(self, timeout: float = 2.0):
+        deadline = time.monotonic() + timeout
+        for t in self._threads:
+            t.join(max(0.0, deadline - time.monotonic()))
+
+        def joined(parts):
+            parts = list(parts)
+            return (b"" if not parts or isinstance(parts[0], bytes) else "").join(parts)
+        return joined(self._parts["out"]), joined(self._parts["err"])
+
+
 def _kill_group(proc: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
     """Signal the app's entire process group, not just the parent.
 
@@ -1521,6 +1563,11 @@ def v_dyn(
         wait_for_port_free("127.0.0.1", seed.synth.expected_port, timeout_s=10.0)
 
     proc = sandbox.popen_python(runner_path, env=env, stdin=stdin_mode)
+    # An http app's output is read from the start: nothing else reads it until teardown,
+    # and an app that prints more than a pipe holds (64 KiB) before binding would block
+    # and never bind (torch/transformers/gradio warnings; #104 review). A CLI app keeps
+    # communicate() at teardown, its stdout being its answer.
+    drain = _PipeDrain(proc) if is_http else None
     server_exit: int | None = None
     location_reached = False
     app_started = False
@@ -1533,10 +1580,16 @@ def v_dyn(
     # sent, so this is independent of whether the exploit fires. The budget is
     # generous because a cold first launch pays for importing coverage + the
     # target library before it can bind; too short a window turns a slow start
-    # into a spurious "did not run". For CLI transports there is no port; the
-    # "runnable" signal comes from the app_started coverage breadcrumb instead.
+    # into a spurious "did not run". A real app importing torch + transformers +
+    # gradio under coverage takes ~8 s (text-generation-webui, 2026-11-04), so such a
+    # seed sets a longer v_dyn.start_timeout_seconds; the wait ends at once if the
+    # server exits.
+    # For CLI transports there is no port; the "runnable" signal comes from the
+    # app_started coverage breadcrumb instead.
     port_up = (
-        wait_for_port("127.0.0.1", seed.synth.expected_port, timeout_s=8.0)
+        wait_for_port("127.0.0.1", seed.synth.expected_port,
+                      timeout_s=seed.verification.v_dyn.start_timeout_seconds,
+                      alive=lambda: proc.poll() is None)
         if is_http else False
     )
 
@@ -1600,7 +1653,7 @@ def v_dyn(
         # Best-effort drain so a chatty child can't wedge on a full pipe buffer,
         # and so a startup traceback can be surfaced in the verdict detail.
         try:
-            _out, _err = proc.communicate(timeout=2)
+            _out, _err = drain.collect(timeout=2) if drain is not None else proc.communicate(timeout=2)
             # A CLI app's stdout is its answer (the `benign_answer` probe).
             try:
                 (sandbox.workdir / _capture_name(APP_STDOUT, benign)).write_text(
