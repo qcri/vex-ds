@@ -35,7 +35,8 @@ import shlex
 import shutil
 from pathlib import Path
 
-from vexds.sandbox.docker import REPLAY_USER, effective_pyver, harness_base_tag
+from vexds.sandbox.docker import (REPLAY_USER, deps_install, deps_names, pip_cache, pip_check,
+                                  effective_pyver, harness_base_tag)
 from vexds.spec.models import Seed, VexJustification, load_stored_seed
 
 
@@ -55,6 +56,7 @@ from pathlib import Path
 from vexds.spec.models import Seed, VexJustification, load_stored_seed
 from vexds.sandbox import Sandbox
 from vexds.verify import verify
+from vexds.verify.stat import engine_verdicts
 
 
 def main():
@@ -113,6 +115,8 @@ def main():
         "v_spec_calls_found": bd.v_spec.location_calls_found,
         "v_spec_detail": bd.v_spec.detail,
         "v_stat_detail": bd.v_stat.detail,
+        # Each engine's verdict (codeql_ok, pysa_ok, engines_agree, ...), #78.
+        "v_stat_raw": engine_verdicts(bd.v_stat.raw),
         "v_dyn_detail": bd.v_dyn.detail,
         # What the app reported (stderr, answer), for SYNTH's retry feedback (#80).
         "app_output": bd.v_dyn.app_output,
@@ -130,20 +134,23 @@ if __name__ == "__main__":
 # it carries the pipeline + analyzers, and here we only add the pinned
 # vulnerable library, so the image reproduces the program's exact runtime
 # environment.
-def _uninstall_line(uninstall: str | None) -> str:
+def _uninstall_line(uninstall: str | None, allow: tuple[str, ...] = ()) -> str:
     """A component_not_present program replays in an image without the library,
-    as it was verified (sandbox/docker.py ensure_uninstalled_image)."""
-    return f"RUN pip uninstall -y {shlex.quote(uninstall)} && pip check\n" if uninstall else ""
+    as it was verified (sandbox/docker.py ensure_uninstalled_image); `allow` are
+    the packaged dependencies (M) whose need of it `pip check` accepts."""
+    return (f"RUN pip uninstall -y {shlex.quote(uninstall)} && {pip_check(uninstall, allow)}\n"
+            if uninstall else "")
 
 
-def _direct_dockerfile(base_image: str, uninstall: str | None = None) -> str:
+def _direct_dockerfile(base_image: str, uninstall: str | None = None, *, deps: str) -> str:
+    """`deps`: the requirements.txt text, the key of this build's pip cache."""
     return (
         f"FROM {base_image}\n"
         "WORKDIR /app\n"
         "COPY requirements.txt .\n"
         # coverage for the app's interpreter: the coverage runner runs there,
         # apart from the pipeline's venv (docker/harness.Dockerfile).
-        "RUN pip install --no-cache-dir -r requirements.txt 'coverage>=7.4'\n"
+        f"RUN {pip_cache(deps)} pip install -r requirements.txt 'coverage>=7.4'\n"
         + _uninstall_line(uninstall) +
         "COPY . .\n"
         f"RUN chown -R {REPLAY_USER} /app\n"      # replay runs as this non-root user (#50)
@@ -157,6 +164,8 @@ def _transitive_dockerfile(
     system_deps: list[str],
     library_pin: str | None,
     uninstall: str | None = None,
+    deps: str,
+    packages: tuple[str, ...] = (),
 ) -> str:
     """Replay Dockerfile for a transitive `app:` program: install the FULL pinned
     closure (requirements.lock) + optional library_pin override, mirroring
@@ -165,7 +174,12 @@ def _transitive_dockerfile(
 
     --no-deps: the lockfile is a full pip-freeze closure (every transitive dep
     already pinned), so install it verbatim without re-resolving (a frozen set
-    can be un-resolvable by pip's resolver). Matches ensure_app_image."""
+    can be un-resolvable by pip's resolver). Matches ensure_app_image.
+
+    `deps`: the requirements.lock text; with library_pin, the key of this build's pip cache.
+    `packages`: the app's packaged first-party dependencies (SYNTH's M) in the context's
+    `DEPS_CONTEXT_DIR`, installed after the lock as ensure_app_image does."""
+    cache = pip_cache(deps + "\n" + (library_pin or ""))
     lines = [f"FROM {base_image}", "WORKDIR /app"]
     if system_deps:
         deps = " ".join(shlex.quote(d) for d in system_deps)
@@ -175,17 +189,21 @@ def _transitive_dockerfile(
         )
     lines += [
         "COPY requirements.lock .",
-        "RUN pip install --no-cache-dir --disable-pip-version-check --no-deps "
+        f"RUN {cache} pip install --disable-pip-version-check --no-deps "
         "-r requirements.lock 'coverage>=7.4'",
     ]
     if library_pin:
         lines.append(
-            "RUN pip install --no-cache-dir --disable-pip-version-check "
+            f"RUN {cache} pip install --disable-pip-version-check "
             f"{shlex.quote(library_pin)}"
         )
+    if packages:
+        lines += [f"COPY {DEPS_CONTEXT_DIR}/ /tmp/deps/", deps_install(cache)]
     if uninstall:
-        lines.append(_uninstall_line(uninstall).rstrip("\n"))
-    lines += ["COPY . .", f"RUN chown -R {REPLAY_USER} /app",
+        lines.append(_uninstall_line(uninstall, packages).rstrip("\n"))
+    lines += ["COPY . .",
+              (f"RUN rm -rf /app/{DEPS_CONTEXT_DIR} && chown -R {REPLAY_USER} /app" if packages
+               else f"RUN chown -R {REPLAY_USER} /app"),
               'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]']
     return "\n".join(lines) + "\n"
 
@@ -277,6 +295,11 @@ SHARED_DIR = "shared"
 CODE_DIR = "code"
 SAMPLE_FILE = "sample.json"
 LOCK_FILE = "requirements.lock"
+#: A transitive seed's packaged wrapper M (and any other first-party package the app
+#: depends on), one folder per package: `shared/deps/<dist>/` (AppSpec.deps).
+DEPS_DIR = "deps"
+#: Where a replay context carries them (kept apart from the app's own files).
+DEPS_CONTEXT_DIR = "_vexds_deps"
 REJECTED_DIR = "rejected"
 
 # Top-level entries of an app source that are not program code: build inputs
@@ -323,7 +346,7 @@ def write_shared(seed_dir: Path, seed: Seed, poc_py: str | None = None) -> Seed:
     """Write what every program of a seed shares: `seed.json` (the effective
     seed, with the interpreter the sandbox used pinned so replay picks the same
 base image), `shared/poc.py` (the exploit script, when there is one), and for
-    a transitive seed the closure lock file and the app's own exploit scripts (e.g.
+    a transitive seed the closure lock file, its packaged M (`deps/`) and the app's own exploit scripts (e.g.
     a fixture's poc.py). A synthesized `poc_py` wins over a fixture script of the
     same name.
     Returns the seed as written."""
@@ -338,6 +361,11 @@ base image), `shared/poc.py` (the exploit script, when there is one), and for
         lock = resolve_repo_path(seed.app.lockfile)
         if lock.is_file() and lock.resolve() != (shared / LOCK_FILE).resolve():
             shutil.copy2(lock, shared / LOCK_FILE)
+        deps = resolve_repo_path(seed.app.deps) if seed.app.deps else None
+        if deps is not None and deps.is_dir() and deps.resolve() != (shared / DEPS_DIR).resolve():
+            # A staged app's packaged M, as a SYNTH closure's is promoted (build/run.py).
+            shutil.rmtree(shared / DEPS_DIR, ignore_errors=True)
+            shutil.copytree(deps, shared / DEPS_DIR, ignore=shutil.ignore_patterns("__pycache__"))
         src = _app_source_dir(seed)
         if src is not None:
             for name in POC_SCRIPTS:
@@ -601,14 +629,20 @@ def assemble_context(
     uninstall = (_purl_pkg_name(seed.library.purl)
                  if just == VexJustification.component_not_present else None)
     if seed.app is not None:
+        packages = deps_names(shared / DEPS_DIR)
+        if packages:
+            shutil.copytree(shared / DEPS_DIR, dest / DEPS_CONTEXT_DIR, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("__pycache__"))
         dockerfile = _transitive_dockerfile(
             base_image=harness["runtime"],
             system_deps=list(seed.app.system_deps),
             library_pin=seed.app.library_pin,
             uninstall=uninstall,
+            deps=content,
+            packages=packages,
         )
     else:
-        dockerfile = _direct_dockerfile(harness["runtime"], uninstall)
+        dockerfile = _direct_dockerfile(harness["runtime"], uninstall, deps=content)
     if library:
         # A VCNP program replays with its rewritten library files over the
         # installed ones, as it was verified (sandbox/docker.py ensure_patched_image),

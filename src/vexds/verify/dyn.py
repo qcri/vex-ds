@@ -47,6 +47,10 @@ _SIGTERM_TRACE_GRACE_S = 15
 #: finishes (a per-seed setting can come when a seed needs one; #93 review).
 _HTTP_SETTLE_S = 2.0
 
+#: How long V_dyn waits for an http app to bind its port is the seed's
+#: `v_dyn.start_timeout_seconds` (default 8 s; a staged heavy app sets more). The wait
+#: ends as soon as the app's process exits, so only a live app that never binds pays it.
+
 
 # --------------------------------------------------------------------------
 # V_dyn -- run-the-PoC trace witness
@@ -207,6 +211,12 @@ _COVERAGE_RUNNER = textwrap.dedent(
     _SINK_HEAD = os.environ.get("VEXDS_SINK_HEAD", "")
     _SINK_NAME = os.environ.get("VEXDS_SINK_NAME", "")
     _SINK_PKG = os.environ.get("VEXDS_SINK_PKG", "")
+    # A transitive app's wrapper M when it is installed (handoff/2026-11-05-transitive-
+    # m-as-dependency): the arguments of app.py's call into M are recorded too, as
+    # VCCA rewrites that call. Empty for a direct seed.
+    _WRAPPER_QUALNAMES = frozenset(
+        q for q in os.environ.get("VEXDS_WRAPPER_QUALNAMES", "").split(",") if q)
+    _WRAPPER_PKG = os.environ.get("VEXDS_WRAPPER_PKG", "")
     _sink_calls = []
     # The CVE'd library's import name, in the benign run: whether it is installed
     # in this image (`component_absent`, decisive for component_not_present).
@@ -480,9 +490,20 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     and isinstance(t.comparators[0], ast.Constant)
                     and t.comparators[0].value is None)
 
-        return sorted(n.orelse[0].lineno for n in ast.walk(tree)
-                      if isinstance(n, ast.If) and guard(n.test)
-                      and len(n.orelse) == 1 and _is_off_raise(n.orelse[0]))
+        # Also the raise of an `except ImportError:` directly in a guard's body: a
+        # transitive CNP app's call to M, which may import L only when called.
+        lines = []
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.If) and guard(n.test)):
+                continue
+            if len(n.orelse) == 1 and _is_off_raise(n.orelse[0]):
+                lines.append(n.orelse[0].lineno)
+            for st in n.body:
+                if isinstance(st, ast.Try):
+                    lines += [h.body[0].lineno for h in st.handlers
+                              if isinstance(h.type, ast.Name) and h.type.id == "ImportError"
+                              and len(h.body) == 1 and _is_off_raise(h.body[0])]
+        return sorted(lines)
 
     def _is_off_raise(st):
         # Exactly `raise NotImplementedError("feature disabled")`
@@ -604,6 +625,52 @@ _COVERAGE_RUNNER = textwrap.dedent(
             "os.fork", "os.forkpty", "pickle.find_class", "socket.connect",
         ])
         _audit_busy = [False]
+        # The seed library's own package dirs. An event raised while one of its
+        # frames is on the stack is marked `via_lib`: code run from INSIDE the
+        # vulnerable library (pyarrow unpickling a schema), not a helper process the
+        # app starts on its own (dtale's lscpu). The PoC's allowed native loads need
+        # such an event (decision 2026-11-05-poc-native-lib).
+        # The distribution's own files, from its RECORD, not its top-level folders: a
+        # namespace folder (google/, azure/) is shared with other distributions, whose
+        # frames must not count as the seed library's (#105 review).
+        _seed_files = set()
+        _seed_dist = os.environ.get("VEXDS_APP_SEED_DIST", "")
+        if _seed_dist:
+            try:
+                from importlib import metadata as _md
+                _d = _md.distribution(_seed_dist)
+                for _f in (_d.files or ()):
+                    _s = str(_f)
+                    if _s.startswith("..") or _s.split("/")[0].endswith((".dist-info", ".data")):
+                        continue
+                    _seed_files.add(os.path.realpath(str(_d.locate_file(_f))))
+            except Exception:
+                _seed_files = set()
+        _via_n = [0]
+
+        def _in_seed_lib(f):
+            while f is not None:
+                fn = f.f_code.co_filename
+                if fn and os.path.realpath(fn) in _seed_files:
+                    return True
+                f = f.f_back
+            return False
+
+        def _via_lib():
+            try:
+                f = sys._getframe(2)
+            except ValueError:
+                f = None
+            if f is not None:
+                return _in_seed_lib(f)
+            # No Python frame at all: a native thread calling back into Python. pyarrow
+            # unpickles an extension type in one of Arrow's C++ pool threads (openml.org,
+            # evidently, 2026-11-05: the exploit's events were counted but never written).
+            # It is the library's doing when another thread is inside the library's
+            # Python code right now (the request thread, in read_table).
+            import threading as _th
+            me = _th.get_ident()
+            return any(_in_seed_lib(fr) for tid, fr in sys._current_frames().items() if tid != me)
 
         def _audit_hook(event, args):
             if event not in _AUDITED or _audit_busy[0]:
@@ -611,7 +678,17 @@ _COVERAGE_RUNNER = textwrap.dedent(
             _audit_busy[0] = True
             try:
                 _audit_n[0] += 1
-                if _audit_n[0] <= 50:
+                try:
+                    via = bool(_seed_files) and event != "socket.connect" and _via_lib()
+                except Exception:
+                    # An attribution failure must not drop the event: it is written, not
+                    # marked (a dropped event once hid an exploit's unpickle).
+                    via = False
+                if via:
+                    _via_n[0] += 1
+                # Events from inside the library get their own cap, so a chatty app
+                # cannot push the exploit's own event out of the record.
+                if _audit_n[0] <= 50 or (via and _via_n[0] <= 20):
                     if event == "pickle.find_class":
                         target = "%s.%s" % (args[0], args[1])
                     elif event == "socket.connect":
@@ -620,8 +697,10 @@ _COVERAGE_RUNNER = textwrap.dedent(
                         target = repr(args[1])
                     else:
                         target = str(args[0]) if args else ""
-                    line = json.dumps({"event": event, "target": target[:200]})
-                    os.write(_audit_fd, (line + chr(10)).encode("utf-8", "replace"))
+                    rec = {"event": event, "target": target[:200]}
+                    if via:
+                        rec["via_lib"] = True
+                    os.write(_audit_fd, (json.dumps(rec) + chr(10)).encode("utf-8", "replace"))
             except Exception:
                 pass
             finally:
@@ -653,12 +732,14 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 return
             code = frame.f_code
             qualname = getattr(code, "co_qualname", code.co_name)
-            inherited = (qualname not in _SINK_QUALNAMES and _SINK_HEAD
+            wrapper = (qualname in _WRAPPER_QUALNAMES
+                       and _is_library_file(code.co_filename, _WRAPPER_PKG))
+            inherited = (not wrapper and qualname not in _SINK_QUALNAMES and _SINK_HEAD
                          and code.co_name in (_SINK_NAME, "__init__"))
-            if qualname not in _SINK_QUALNAMES and not inherited:
+            if qualname not in _SINK_QUALNAMES and not inherited and not wrapper:
                 return
             # The cheap file test first: every `__init__` in the process gets here.
-            if not _is_library_file(code.co_filename, _SINK_PKG):
+            if not wrapper and not _is_library_file(code.co_filename, _SINK_PKG):
                 return
             if inherited:
                 # The method, or the constructor (banks' Prompt.__init__ is
@@ -729,11 +810,12 @@ _COVERAGE_RUNNER = textwrap.dedent(
             threading.setprofile(_sink_profile)
 
         class _SinkImportWatch:
-            # Arms the profile hook when the library's top package finishes
+            # Arms the profile hook when the library's top package (or the wrapper
+            # M's, which may import L only inside the wrapper: snorkel) finishes
             # importing, in whichever thread imports it (the app may import it
             # lazily, inside a request handler).
             def find_spec(self, name, path=None, target=None):
-                if name != _SINK_PKG:
+                if name not in (_SINK_PKG, _WRAPPER_PKG):
                     return None
                 for finder in sys.meta_path:
                     if finder is self or not hasattr(finder, "find_spec"):
@@ -755,7 +837,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 spec.loader.exec_module = _exec_then_arm
                 return spec
 
-        if _SINK_PKG in sys.modules:
+        if _SINK_PKG in sys.modules or (_WRAPPER_PKG and _WRAPPER_PKG in sys.modules):
             _arm_sink_profile()
         else:
             sys.meta_path.insert(0, _SinkImportWatch())
@@ -794,8 +876,59 @@ def sink_capture_env(seed: Seed) -> dict[str, str]:
     head, _, name = loc.fq_call.rpartition(".")
     quals = ([name, f"{head}.{name}", f"{name}.__init__", f"{head}.__init__"] if head
              else [name, f"{name}.__init__"])
-    return {"VEXDS_SINK_PKG": loc.module.split(".")[0], "VEXDS_SINK_QUALNAMES": ",".join(quals),
-            "VEXDS_SINK_HEAD": head, "VEXDS_SINK_NAME": name}
+    env = {"VEXDS_SINK_PKG": loc.module.split(".")[0], "VEXDS_SINK_QUALNAMES": ",".join(quals),
+           "VEXDS_SINK_HEAD": head, "VEXDS_SINK_NAME": name}
+    if loc.reach_via:
+        # The wrapper M's functions, recorded only when M is an installed package
+        # (the runner's library-file test): `parse_config` for
+        # `config_ingest.parse_config`, `Cls.method` for `pkg.Cls.method`.
+        wq = set()
+        for w in loc.reach_via:
+            parts = w.split(".")
+            wq.add(parts[-1])
+            if len(parts) > 2:
+                wq.add(".".join(parts[-2:]))
+        env["VEXDS_WRAPPER_PKG"] = loc.reach_via[0].split(".")[0]
+        env["VEXDS_WRAPPER_QUALNAMES"] = ",".join(sorted(wq))
+    return env
+
+
+class _PipeDrain:
+    """Reads a process's stdout and stderr in two threads from launch, so it never blocks
+    on a full pipe; `collect` gives back what was read, the last `keep` characters (or
+    bytes) of each, once the process is gone (#104 review)."""
+
+    def __init__(self, proc: subprocess.Popen, keep: int = 2_000_000):
+        import threading
+        self._parts: dict[str, list] = {"out": [], "err": []}
+        self._keep = keep
+        self._threads = [threading.Thread(target=self._read, args=(pipe, self._parts[k]), daemon=True)
+                         for k, pipe in (("out", proc.stdout), ("err", proc.stderr)) if pipe is not None]
+        for t in self._threads:
+            t.start()
+
+    def _read(self, pipe, parts: list) -> None:
+        size = 0
+        try:
+            for chunk in iter(lambda: pipe.read1(65536) if hasattr(pipe, "read1") else pipe.read(65536), None):
+                if not chunk:
+                    break
+                parts.append(chunk)
+                size += len(chunk)
+                while size > self._keep and len(parts) > 1:
+                    size -= len(parts.pop(0))
+        except (OSError, ValueError):
+            pass
+
+    def collect(self, timeout: float = 2.0):
+        deadline = time.monotonic() + timeout
+        for t in self._threads:
+            t.join(max(0.0, deadline - time.monotonic()))
+
+        def joined(parts):
+            parts = list(parts)
+            return (b"" if not parts or isinstance(parts[0], bytes) else "").join(parts)
+        return joined(self._parts["out"]), joined(self._parts["err"])
 
 
 def _kill_group(proc: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
@@ -891,6 +1024,52 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
     EXEMPT = {os.path.realpath(SCRIPT), os.path.realpath(__file__)}
     DENY_PORTS = {int(p) for p in os.environ.get("VEXDS_POC_DENY_PORTS", "").split(",") if p.strip()}
 
+    # The seed's own library may load native code while the PoC BUILDS its payload
+    # (a Parquet/Arrow file needs pyarrow, which dlopens on import; Cathrine,
+    # 2026-11-05). Such a load is recorded as allowed, not as a violation, only when
+    # a frame of that library's own package files is on the stack; the probe then
+    # requires the APP to show code execution (wiki/decisions/2026-11-05-poc-native-lib).
+    # The distribution's own files from its RECORD, not its top-level folders, which a
+    # namespace package shares with other distributions (#105 review).
+    NATIVE_FILES = set()
+    _dist = os.environ.get("VEXDS_POC_NATIVE_DIST", "")
+    if _dist:
+        try:
+            from importlib import metadata as _md
+            _d = _md.distribution(_dist)
+            for _f in (_d.files or ()):
+                _s = str(_f)
+                if _s.startswith("..") or _s.split("/")[0].endswith((".dist-info", ".data")):
+                    continue
+                NATIVE_FILES.add(os.path.realpath(str(_d.locate_file(_f))))
+        except Exception:
+            NATIVE_FILES = set()
+
+    def _from_native_lib():
+        # A load from a native thread has no Python frame: it is not the library's own
+        # Python code, so it stays a violation (and the hook must not raise).
+        try:
+            f = sys._getframe(2)
+        except ValueError:
+            return False
+        while f is not None:
+            fn = f.f_code.co_filename
+            if fn and os.path.realpath(fn) in NATIVE_FILES:
+                return True
+            f = f.f_back
+        return False
+
+    # Python 3.8's platform.uname() runs `uname -p` in a subprocess, and the stdlib
+    # `uuid` module calls it on import (pandas imports uuid), so every PoC on a 3.8
+    # app's interpreter was flagged for a spawn it never made (featurebyte, openml.org,
+    # 2026-11-05). Asked once here, before the hook, its answer is cached and no
+    # later call spawns (3.9+ reads os.uname() and never spawns).
+    try:
+        import platform as _platform
+        _platform.uname()
+    except Exception:
+        pass
+
     # Opened BEFORE the hook is installed and written with os.write, which raises
     # no audit event, so the runner's own bookkeeping is never flagged.
     _fd = os.open(TRACE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
@@ -941,6 +1120,11 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
                     event, target = "read_app_source", path
                 else:
                     return
+            elif event == "ctypes.dlopen" and NATIVE_FILES and _from_native_lib():
+                line = json.dumps({"allowed_native": str(args[0] if args else "")[:200],
+                                   "library": _dist})
+                os.write(_fd, (line + "\\n").encode("utf-8", "replace"))
+                return
             elif event in _FLAGGED:
                 target = args[0] if args else ""
             elif event == "socket.connect" and DENY_PORTS:
@@ -1009,7 +1193,7 @@ def _stage_audit_runner(sandbox: Sandbox) -> Path:
 
 
 def _audit_env(
-    sandbox: Sandbox, script: Path, *, deny_ports: Iterable[int] = ()
+    sandbox: Sandbox, script: Path, *, deny_ports: Iterable[int] = (), native_dist: str = ""
 ) -> dict[str, str]:
     """Which script the audit runner runs, where it records, and which ports the
     script must not connect to (`registry.poc_forbidden_ports`). The previous
@@ -1025,7 +1209,15 @@ def _audit_env(
         "VEXDS_POC_TRACE": str(trace),
         "VEXDS_POC_WORKDIR": str(sandbox.workdir),
         "VEXDS_POC_DENY_PORTS": ",".join(str(p) for p in deny_ports),
+        # The seed's own library, whose native loads the runner records as allowed.
+        "VEXDS_POC_NATIVE_DIST": native_dist,
     }
+
+
+def _native_dist(seed: Seed) -> str:
+    """The distribution whose native loads the PoC may make (the seed's library)."""
+    purl = getattr(getattr(seed, "library", None), "purl", "") or ""
+    return purl[len("pkg:pypi/"):] if purl.startswith("pkg:pypi/") else ""
 
 
 def has_poc_script(sandbox: Sandbox) -> bool:
@@ -1066,7 +1258,8 @@ def _run_poc_payload(
                 _stage_audit_runner(sandbox),
                 args=["--benign"] if benign else None,
                 env={
-                    **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed)),
+                    **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed),
+                                 native_dist=_native_dist(seed)),
                     "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
                     "VEXDS_POC_PORT_UP": "0",
                     "VEXDS_NONCE": nonce,
@@ -1173,7 +1366,8 @@ def _run_poc_client(
         if script is None:
             return          # no PoC: nothing runs, no trace, nothing is vouched for
         env = {
-            **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed)),
+            **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed),
+                                 native_dist=_native_dist(seed)),
             "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
             "VEXDS_POC_PORT_UP": "1" if port_up else "0",
             # (C) Run-time nonce. A script can embed it in the payload it builds,
@@ -1315,6 +1509,8 @@ def v_dyn(
         # previous program's file is removed first: a run whose runner never got
         # that far must read as UNMEASURED, not inherit the last program's record.
         "VEXDS_APP_AUDIT_PATH": str(sandbox.workdir / APP_AUDIT_FILE),
+        # The seed's library, whose frames mark an app event `via_lib`.
+        "VEXDS_APP_SEED_DIST": _native_dist(seed),
     }
     if feature_off_defs:
         # Where a VCNP mutant's feature-off raise is in the library (file inside
@@ -1367,6 +1563,11 @@ def v_dyn(
         wait_for_port_free("127.0.0.1", seed.synth.expected_port, timeout_s=10.0)
 
     proc = sandbox.popen_python(runner_path, env=env, stdin=stdin_mode)
+    # An http app's output is read from the start: nothing else reads it until teardown,
+    # and an app that prints more than a pipe holds (64 KiB) before binding would block
+    # and never bind (torch/transformers/gradio warnings; #104 review). A CLI app keeps
+    # communicate() at teardown, its stdout being its answer.
+    drain = _PipeDrain(proc) if is_http else None
     server_exit: int | None = None
     location_reached = False
     app_started = False
@@ -1379,10 +1580,16 @@ def v_dyn(
     # sent, so this is independent of whether the exploit fires. The budget is
     # generous because a cold first launch pays for importing coverage + the
     # target library before it can bind; too short a window turns a slow start
-    # into a spurious "did not run". For CLI transports there is no port; the
-    # "runnable" signal comes from the app_started coverage breadcrumb instead.
+    # into a spurious "did not run". A real app importing torch + transformers +
+    # gradio under coverage takes ~8 s (text-generation-webui, 2026-11-04), so such a
+    # seed sets a longer v_dyn.start_timeout_seconds; the wait ends at once if the
+    # server exits.
+    # For CLI transports there is no port; the "runnable" signal comes from the
+    # app_started coverage breadcrumb instead.
     port_up = (
-        wait_for_port("127.0.0.1", seed.synth.expected_port, timeout_s=8.0)
+        wait_for_port("127.0.0.1", seed.synth.expected_port,
+                      timeout_s=seed.verification.v_dyn.start_timeout_seconds,
+                      alive=lambda: proc.poll() is None)
         if is_http else False
     )
 
@@ -1446,7 +1653,7 @@ def v_dyn(
         # Best-effort drain so a chatty child can't wedge on a full pipe buffer,
         # and so a startup traceback can be surfaced in the verdict detail.
         try:
-            _out, _err = proc.communicate(timeout=2)
+            _out, _err = drain.collect(timeout=2) if drain is not None else proc.communicate(timeout=2)
             # A CLI app's stdout is its answer (the `benign_answer` probe).
             try:
                 (sandbox.workdir / _capture_name(APP_STDOUT, benign)).write_text(

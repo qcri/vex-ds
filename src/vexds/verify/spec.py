@@ -5,6 +5,7 @@ Split out of the former single verify.py; see vexds.verify for the full contract
 
 from __future__ import annotations
 
+import builtins
 from typing import TYPE_CHECKING
 
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ from vexds.spec.models import VSpecSpec, VexJustification, is_transitive
 
 
 if TYPE_CHECKING:
-    from vexds.spec.models import Seed
+    from vexds.spec.models import Seed, VulnLocation
 
 
 # --------------------------------------------------------------------------
@@ -31,32 +32,89 @@ class VSpecResult:
     detail: str
 
 
+def _dotted_name(node: cst.BaseExpression) -> str | None:
+    """`a.b.c` for a Name / Attribute chain, else None."""
+    if isinstance(node, cst.Name):
+        return node.value
+    if isinstance(node, cst.Attribute):
+        head = _dotted_name(node.value)
+        return None if head is None else f"{head}.{node.attr.value}"
+    return None
+
+
+# Python's builtin names: a bare call to one the module does not import or define is
+# the builtin (`open`), not a target whose last part has the same name.
+_BUILTINS = frozenset(dir(builtins))
+
+# The module a name the app defines itself resolves to: shares no component with
+# any target, so `_consistent` never takes it for one.
+LOCAL = "<local>"
+
+
 def _receiver_maps(tree: cst.Module) -> tuple[dict[str, str], dict[str, str]]:
     """Pre-scan a module for the two receiver-resolution maps the sink matcher
     (`_call_matches`) uses:
 
-      * alias_to_module : ``import X as Y``  -> {Y: X}   (so ``Y.load`` resolves to ``X.load``)
+      * alias_to_module : each imported local name -> the real dotted name it binds
+                          ``import X as Y``          -> {Y: X}     (``import a.b as Y`` -> {Y: a.b})
+                          ``from X import f as g``   -> {g: X.f}
+                          ``from X import f``        -> {f: X.f}
+                          so ``Y.load`` resolves to ``X.load`` and ``g(...)`` to ``X.f``
       * var_to_class    : ``v = Head(...)``  -> {v: Head} (so ``v.attr`` resolves to
                           ``Head.attr`` -- an instance-method call via a local var)
 
-    Aliases are scoped to top-level imports (order-independent; ignores
-    function-local rebindings). Constructor vars are collected tree-wide but only
-    for single-name ``v = Name(...)`` assignments -- a cheap local heuristic, no
-    general data-flow.
+    Imports are collected tree-wide (a function-local ``from yaml import load as l``
+    counts); a local name bound to two different real names is left out, so it
+    resolves as before (by its own name). Relative imports (``from . import f``)
+    and ``import *`` name no module and are left out too. A function or class the
+    module defines itself (not a method) binds its name to ``<local>.<name>``, so
+    the app's own ``def load(p)`` is never ``yaml.load``. Constructor vars are
+    collected tree-wide but only for single-name ``v = Name(...)`` assignments --
+    a cheap local heuristic, no general data-flow.
     """
-    alias_to_module: dict[str, str] = {}
-    for stmt in tree.body:
-        if not isinstance(stmt, cst.SimpleStatementLine):
-            continue
-        for line in stmt.body:
-            if isinstance(line, cst.Import):
-                for alias in line.names:
-                    if (
-                        alias.asname is not None
-                        and isinstance(alias.name, cst.Name)
-                        and isinstance(alias.asname.name, cst.Name)
-                    ):
-                        alias_to_module[alias.asname.name.value] = alias.name.value
+    bound: dict[str, set[str]] = {}
+
+    class _Imports(cst.CSTVisitor):
+        def visit_Import(self, node: cst.Import) -> None:
+            for alias in node.names:
+                if alias.asname is not None and isinstance(alias.asname.name, cst.Name):
+                    real = _dotted_name(alias.name)
+                    if real is not None:
+                        bound.setdefault(alias.asname.name.value, set()).add(real)
+
+        def visit_ImportFrom(self, node: cst.ImportFrom) -> None:
+            if node.relative or node.module is None or isinstance(node.names, cst.ImportStar):
+                return
+            module = _dotted_name(node.module)
+            if module is None:
+                return
+            for alias in node.names:
+                if not isinstance(alias.name, cst.Name):
+                    continue
+                local = (alias.asname.name.value
+                         if alias.asname is not None and isinstance(alias.asname.name, cst.Name)
+                         else alias.name.value)
+                bound.setdefault(local, set()).add(f"{module}.{alias.name.value}")
+
+    class _Defs(cst.CSTVisitor):
+        def __init__(self) -> None:
+            self.in_class = 0
+
+        def visit_ClassDef(self, node: cst.ClassDef) -> None:
+            if not self.in_class:
+                bound.setdefault(node.name.value, set()).add(f"{LOCAL}.{node.name.value}")
+            self.in_class += 1
+
+        def leave_ClassDef(self, node: cst.ClassDef) -> None:
+            self.in_class -= 1
+
+        def visit_FunctionDef(self, node: cst.FunctionDef) -> None:
+            if not self.in_class:
+                bound.setdefault(node.name.value, set()).add(f"{LOCAL}.{node.name.value}")
+
+    tree.visit(_Imports())
+    tree.visit(_Defs())
+    alias_to_module = {local: next(iter(reals)) for local, reals in bound.items() if len(reals) == 1}
 
     var_to_class: dict[str, str] = {}
 
@@ -74,6 +132,17 @@ def _receiver_maps(tree: cst.Module) -> tuple[dict[str, str], dict[str, str]]:
     return alias_to_module, var_to_class
 
 
+def _consistent(real: str, target: str) -> bool:
+    """Whether an imported real dotted name can be `target`'s: they share a
+    component at the front of one of them (``ply.yacc`` / ``yacc.yacc``,
+    ``config_ingest.parse_config`` / itself, ``pandas.io.parquet.read_parquet`` /
+    ``pandas.read_parquet``, ``titiler.xarray.factory.TilerFactory`` /
+    ``TilerFactory``). ``json.load`` is not ``yaml.load``. A re-export may live
+    under another module path, so the rest of the path is not compared."""
+    r, t = real.split("."), target.split(".")
+    return t[0] in r or r[0] in t
+
+
 def _call_matches_symbol(
     func: cst.BaseExpression,
     target: str,
@@ -84,32 +153,53 @@ def _call_matches_symbol(
 
     Matched forms for a two-part ``Head.attr`` target:
       Head.attr(...)        module fn / classmethod on the class name
-      alias.attr(...)       ``import Head as alias``
+      alias.attr(...)       ``import Head as alias`` (or ``import pkg.Head as alias``)
       v.attr(...)           ``v = Head(...)`` then ``v.attr(...)``  (instance via var)
       Head(...).attr(...)   instance method on a fresh object       (instance chain)
-    plus bare ``attr(...)`` (after ``from mod import attr``). Instance forms are
-    gated on the receiver resolving to ``Head`` -- an unrelated ``foo.attr(...)``
-    is NOT matched, so module/classmethod checks are not loosened.
+    plus bare ``attr(...)``. Instance forms are gated on the receiver resolving to
+    ``Head`` -- an unrelated ``foo.attr(...)`` is NOT matched, so module/classmethod
+    checks are not loosened.
+
+    A name the module imports is followed to the real dotted name it binds
+    (`_receiver_maps`): ``from yaml import load as l; l(x)`` is ``yaml.load``,
+    ``from config_ingest import parse_config as pc; pc(x)`` is
+    ``config_ingest.parse_config``, and ``from json import load; load(f)`` is NOT
+    ``yaml.load`` (`_consistent`), nor is the module's own ``def load``. A bare name
+    the module neither imports nor defines (a star import) still matches by its
+    last component, unless it is a builtin: ``open(p)`` is never ``pdfplumber.open``.
 
     A many-part dotted symbol (``pkg.mod.Cls.method`` -- the fully-qualified shape
     a ``reach_via`` wrapper is declared as) is resolved by its LAST two components
     (``Cls.method``): an app references an imported wrapper by that local shape,
     never by its full package path. For the two-part targets every existing seed
-    uses, ``parts[-2]`` is ``parts[0]`` so behaviour is byte-identical.
+    uses, ``parts[-2]`` is ``parts[0]``.
     """
     parts = target.split(".")
     last = parts[-1]
     head = parts[-2] if len(parts) >= 2 else None
+    prefix = ".".join(parts[:-1])
+
+    def receiver_is_head(name: str) -> bool:
+        real = alias_to_module.get(name, name)
+        return real.split(".")[-1] == head and _consistent(real, prefix)
+
     if isinstance(func, cst.Attribute) and func.attr.value == last and head is not None:
         base = func.value
         if isinstance(base, cst.Name):
-            resolved = alias_to_module.get(base.value) or var_to_class.get(base.value) or base.value
-            return resolved == head
+            name = base.value
+            if name not in alias_to_module and name in var_to_class:
+                name = var_to_class[name]
+            return receiver_is_head(name)
         if isinstance(base, cst.Call) and isinstance(base.func, cst.Name):
-            return base.func.value == head
+            return receiver_is_head(base.func.value)
         return False
     if isinstance(func, cst.Name):
-        return func.value == last
+        real = alias_to_module.get(func.value)
+        if real is None:
+            # Neither imported nor defined: a star import's name, or a builtin. A
+            # bare `open(p)` is builtins.open, never `pdfplumber.open` (#101 review).
+            return func.value == last and func.value not in _BUILTINS
+        return real.split(".")[-1] == last and _consistent(real, target)
     return False
 
 
@@ -567,6 +657,26 @@ def _all_taint_positions_sanitized(call: cst.Call, tree: cst.Module,
 # --------------------------------------------------------------------------
 
 
+def cnp_import_module(location: "VulnLocation") -> str | None:
+    """The import a component_not_present mutant guards in the file it rewrites.
+    Shared by the mutator and V_spec so the two guard and check the same import.
+
+    With `reach_via` set, the file is a transitive seed's app and M is a dependency
+    outside it (handoff/2026-11-05-transitive-m-as-dependency): the app's import of
+    M, the module of the first wrapper (`config_ingest` for
+    `config_ingest.parse_config`). M imports L at the top, so in an image without L
+    that import fails and the app would not start. Otherwise L's own package (the
+    first part of `location.module`). A wrapper given as a method (`pkg.Cls.method`)
+    is imported through its module, `pkg`: a trailing class name (capitalised) is
+    dropped (#108 review)."""
+    if location.reach_via:
+        parts = location.reach_via[0].split(".")[:-1]
+        while len(parts) > 1 and parts[-1][:1].isupper():
+            parts.pop()
+        return ".".join(parts)
+    return (location.module or "").split(".")[0] or None
+
+
 def _guarded_import_names(tree: cst.Module, module: str) -> set[str]:
     """Names bound by an import of `module` that sits inside a
     `try: ... except ImportError: ...` block -- i.e. the optional-dependency
@@ -933,3 +1043,119 @@ def v_spec_files(files: dict[str, str], spec: VSpecSpec, **kwargs) -> VSpecResul
     detail = (f"{n} call(s) of `{spec.affected_must_contain_call_to}` in {len(files)} app file(s): {where}"
               + (f"; not parsed: {', '.join(unparsed)}" if unparsed else ""))
     return VSpecResult(ok=ok, location_calls_found=n, detail=detail)
+
+
+def _defines(tree: cst.Module, name: str) -> bool:
+    """True iff the module defines a function or class `name` (at any nesting)."""
+    class _V(cst.CSTVisitor):
+        def __init__(self) -> None:
+            self.found = False
+
+        def visit_FunctionDef(self, node: cst.FunctionDef) -> None:
+            self.found = self.found or node.name.value == name
+
+        def visit_ClassDef(self, node: cst.ClassDef) -> None:
+            self.found = self.found or node.name.value == name
+
+    v = _V()
+    tree.visit(v)
+    return v.found
+
+
+def wrapper_package(reach_via: tuple[str, ...] | list[str], root: Path) -> str | None:
+    """Where M is under `root` (relative): the deepest folder or module on the first
+    wrapper's dotted path that defines its last part (``config_ingest/`` for
+    ``config_ingest.parse_config``). None when M is not there: a pip package in
+    site-packages, as for a real app, where `titiler/` holds the app's own
+    `titiler/eopf/` and not `titiler.xarray`'s `TilerFactory`."""
+    if not reach_via:
+        return None
+    root = Path(root)
+    parts = reach_via[0].split(".")
+    for k in range(len(parts) - 1, 0, -1):
+        rel = "/".join(parts[:k])
+        for cand in (root / rel, root / f"{rel}.py"):
+            pys = sorted(cand.rglob("*.py")) if cand.is_dir() else [cand] if cand.is_file() else []
+            for py in pys:
+                try:
+                    tree = cst.parse_module(py.read_text())
+                except (OSError, UnicodeDecodeError, cst.ParserSyntaxError):
+                    continue
+                if _defines(tree, parts[-1]):
+                    return cand.relative_to(root).as_posix()
+    return None
+
+
+def _imports_of(tree: cst.Module, package: str) -> int:
+    """How many import statements in the module bring in `package` or a submodule of it
+    (`import yaml`, `import yaml.constructor as c`, `from yaml import load`)."""
+    n = [0]
+
+    class _V(cst.CSTVisitor):
+        def visit_Import(self, node: cst.Import) -> None:
+            if any((dotted_expr(a.name) or "").split(".")[0] == package for a in node.names):
+                n[0] += 1
+
+        def visit_ImportFrom(self, node: cst.ImportFrom) -> None:
+            if not node.relative and node.module is not None and (
+                    (dotted_expr(node.module) or "").split(".")[0] == package):
+                n[0] += 1
+
+    tree.visit(_V())
+    return n[0]
+
+
+def v_spec_through_m(files: dict[str, str], m: str | None, fq_call: str,
+                     reach_via: tuple[str, ...] | list[str],
+                     library: str | None = None) -> VSpecResult:
+    """`v_spec` of a transitive affected parent (P -> M -> L), whoever wrote the app.
+    The app's own files (`files` without M's, `m` from `wrapper_package`):
+
+      1. call a `reach_via` wrapper (P -> M), in at least one file;
+      2. never call `fq_call` (L's entry point) themselves: an app that does is
+         direct, or half direct, not transitive;
+      3. never import L's package (`library`, the top of `location.module`): its
+         requirements.txt would list L as a direct dependency (Mohannad's #108
+         review). Only SYNTH's prompt said so before.
+
+    M is a dependency, not the product, and is not checked: V_dyn shows L is reached
+    (handoff/2026-11-05-transitive-m-as-dependency). `fq_call` is the seed's
+    `location.fq_call`, not the V_spec target: a seed may name a call deeper in L
+    there (utcp-cli: M calls `CliCommunicationProtocol.call_tool`, the target is
+    `asyncio.create_subprocess_exec`, inside utcp_cli). `location_calls_found`
+    counts the wrapper calls."""
+    own = {rel: s for rel, s in files.items()
+           if m is None or not (rel == m or rel.startswith(m.rstrip("/") + "/"))}
+    wrapper_calls: dict[str, int] = {}
+    direct_calls: dict[str, int] = {}
+    l_imports: dict[str, int] = {}
+    unparsed: list[str] = []
+    for rel, source in own.items():
+        try:
+            tree = cst.parse_module(source)
+        except cst.ParserSyntaxError:
+            unparsed.append(rel)
+            continue
+        if reach_via and (n := len(_all_location_calls(tree, reach_via[0], reach_via[1:]))):
+            wrapper_calls[rel] = n
+        if n := len(_all_location_calls(tree, fq_call)):
+            direct_calls[rel] = n
+        if library and (n := _imports_of(tree, library)):
+            l_imports[rel] = n
+
+    def where(calls: dict[str, int]) -> str:
+        return ", ".join(f"{rel} ({c})" for rel, c in sorted(calls.items()))
+
+    problems = []
+    if not wrapper_calls:
+        problems.append(f"the app's files call no wrapper ({', '.join(reach_via)})")
+    if direct_calls:
+        problems.append(f"the app calls `{fq_call}` itself, not only through M: {where(direct_calls)}")
+    if l_imports:
+        problems.append(f"the app imports `{library}` itself, not only through M: {where(l_imports)}")
+    detail = ("; ".join(problems) if problems else
+              f"the app calls the wrapper in {where(wrapper_calls)}, and `{fq_call}` only through M")
+    detail += f" ({len(own)} app file(s){f', M = {m}' if m else ''})"
+    if unparsed:
+        detail += f"; not parsed: {', '.join(unparsed)}"
+    return VSpecResult(ok=not problems, location_calls_found=sum(wrapper_calls.values()), detail=detail)

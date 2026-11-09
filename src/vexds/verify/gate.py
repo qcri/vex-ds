@@ -7,14 +7,15 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from vexds.spec.models import Seed, VexJustification, is_transitive
+from vexds.spec.models import Seed, VSpecSpec, VexJustification, is_provided_app, is_transitive
 from vexds.sandbox import Sandbox
 
 from vexds.verify.dyn import VDynResult, v_dyn_baselined
 from vexds.verify.probes import ProbeResult
-from vexds.verify.spec import (VSpecResult, _purl_project, resolve_wrapper_file, staged_app_files,
-                                v_spec, v_spec_files)
-from vexds.verify.stat import VStatResult, _sandbox_site_packages, rule_label, v_stat
+from vexds.verify.spec import (VSpecResult, _purl_project, cnp_import_module, resolve_wrapper_file,
+                               staged_app_files, v_spec, v_spec_files, v_spec_through_m,
+                               wrapper_package)
+from vexds.verify.stat import REACH_ENGINES, VStatResult, _sandbox_site_packages, rule_label, v_stat
 
 
 # --------------------------------------------------------------------------
@@ -65,6 +66,18 @@ _APP_REWRITE_FORMS = frozenset({
     VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
     VexJustification.inline_mitigations_already_exist,
 })
+
+
+#: The port-bind wait the container envelopes were sized for (VDynSpec's default).
+DEFAULT_START_WAIT_S = 8.0
+
+
+def start_wait_extra_s(seed: Seed) -> float:
+    """Seconds a launch of this seed's app may wait for its port beyond the default,
+    added to the container envelopes once per launch, so a seed that sets a longer
+    `v_dyn.start_timeout_seconds` is not killed by Docker before its runs end, and a
+    seed on the default keeps its old envelope exactly (#104 review)."""
+    return max(0.0, float(seed.verification.v_dyn.start_timeout_seconds) - DEFAULT_START_WAIT_S)
 
 
 def _v_stat_on(src_path, app_files: dict[str, str] | None, spec, **kwargs):
@@ -124,18 +137,20 @@ def _verify_docker(
 
     rule = rule_label(seed.verification.v_stat.engine, seed.verification.v_stat.bandit_rule,
                       seed.cve.location.fq_call)
-    # The CodeQL V_stat engine builds a taint DB over the whole install closure
-    # (transitive seeds), which needs far more scratch space, memory and wall-clock
-    # than the fast presence engines (bandit/semgrep). Widen the container envelope
-    # for codeql seeds only; every other seed keeps the original 2g / 128m / +60s.
-    is_codeql = seed.verification.v_stat.engine == "codeql"
+    # The reachability V_stat (CodeQL, then Pysa) builds a CodeQL database (over the
+    # whole install closure for a transitive seed) and a Pyre project, which need far
+    # more scratch space, memory and wall-clock than Bandit. Widen the container
+    # envelope for those seeds only; a Bandit seed keeps the original 2g / 128m / +60s.
+    is_reach = seed.verification.v_stat.engine in REACH_ENGINES
     v = dockersandbox.run_verify_container(
         sandbox.docker_image or "",
         wd,
-        # The baseline is a second launch of the app inside the same container.
+        # The baseline is a second launch of the app inside the same container; each
+        # launch may wait longer than the default for its port (#104 review).
         run_timeout_s=(seed.verification.v_dyn.timeout_seconds
-                       + (600 if is_codeql else 60)
-                       + (seed.verification.v_dyn.timeout_seconds + 30 if baseline else 0)),
+                       + (900 if is_reach else 60)
+                       + (seed.verification.v_dyn.timeout_seconds + 30 if baseline else 0)
+                       + start_wait_extra_s(seed) * (2 if baseline else 1)),
         **dockersandbox.isolation_limits(seed.verification.v_stat.engine),
     )
 
@@ -190,7 +205,7 @@ def breakdown_from_container(
             ok=bool(v.get("v_stat_ok")),
             rule=rule,
             issues_for_rule=int(v.get("v_stat_issues", 0)),
-            raw={},
+            raw=dict(v.get("v_stat_raw") or {}),
             detail=v.get("v_stat_detail", ""),
         ),
         v_dyn=VDynResult(
@@ -265,15 +280,16 @@ def verify(
     reach_via = tuple(location.reach_via)
     stat_source_root = (
         _sandbox_site_packages(sandbox)
-        if is_transitive(seed) and seed.verification.v_stat.engine == "codeql"
+        if is_transitive(seed) and seed.verification.v_stat.engine in REACH_ENGINES
         else None
     )
-    # V_spec source selection. For a transitive not_affected mutant the status
-    # change lives in the WRAPPER package M (app.py's reach_via call is kept
-    # byte-identical), so the structural postcondition must be checked against
-    # M's mutated file in the workdir -- matched by the DIRECT fq_call (reach_via
-    # cleared), not app.py's preserved wrapper call. Affected samples and
-    # direct-dep seeds keep the app.py + reach_via path unchanged.
+    # V_spec source selection. A transitive seed's M is installed in site-packages
+    # (`app.deps`, handoff/2026-11-05-transitive-m-as-dependency): a not_affected
+    # mutant rewrites app.py's call to M, and M never changes, so the postcondition
+    # is checked on app.py with `reach_via` (the wrapper call is the location).
+    # Only when M sits in the workdir (a closure staged without `app.deps`, the old
+    # layout) does a mutant edit M's file, checked by the direct fq_call (reach_via
+    # cleared). Affected samples and direct seeds check app.py.
     spec_source, spec_reach_via = source, reach_via
     if is_transitive(seed) and not expect_affected:
         wrapper = resolve_wrapper_file(seed, sandbox.workdir)
@@ -290,20 +306,40 @@ def verify(
         cwes=tuple(seed.cve.cwe),
         manifest=build_manifest(seed, sandbox.workdir),
         library=_purl_project(seed.library.purl),
-        location_module=location.module,
+        # The import a CNP mutant guards: L's, or a transitive app's import of M
+        # when M is a dependency outside the workdir (no wrapper file found above).
+        location_module=(cnp_import_module(location) if spec_reach_via and is_transitive(seed)
+                         else location.module),
     )
-    # A staged real app that calls the library itself (an `app:` seed, not
-    # transitive) may make the call in any of its files, not only app.py
-    # (titiler-multidim: titiler/xarray/reader.py; #63 point 5). Its affected
-    # parent is checked over every file; a mutant keeps the app.py check, since
-    # the mutations rewrite app.py only.
+    # V_spec of the affected parent: one check per case (#101 review). Whether L is
+    # reached through a wrapper M (`is_transitive`) and, for a direct seed, who wrote
+    # the app (`is_provided_app`) decide it:
+    #   A  synthesized, direct  app.py calls fq_call
+    #   C  provided, direct     any of the app's own files calls fq_call (titiler-multidim)
+    #   T  transitive           the app's own files, M left out, call the wrapper, and never
+    #                           call fq_call or import L: SYNTH's app.py next to its M folder,
+    #                           or a real app (titiler-eopf: titiler/eopf/main.py calls
+    #                           TilerFactory) with M a pip package. M is a dependency, not
+    #                           the product: V_dyn shows L is reached
+    #                           (handoff/2026-11-05-transitive-m-as-dependency).
+    # Mutants are checked on app.py (A, and T with M installed: app.py's call to M), or
+    # on M's mutated file when M sits in the workdir (old layout); C and real transitive
+    # apps have none. A real app's call need not be in app.py (#63 point 5).
+    provided = is_provided_app(seed)
     app_files = (staged_app_files(sandbox.workdir)
-                 if seed.app is not None and not is_transitive(seed) and expect_affected else None)
-    if app_files:
-        spec_res = v_spec_files(app_files, seed.verification.v_spec, **spec_kwargs)
-    else:
+                 if provided and expect_affected and not is_transitive(seed) else None)
+    if not expect_affected:
         spec_res = v_spec(spec_source, seed.verification.v_spec, **spec_kwargs)
-    if (seed.app is not None and not is_transitive(seed) and not expect_affected
+    elif is_transitive(seed):                                                    # T
+        spec_res = v_spec_through_m(staged_app_files(sandbox.workdir),
+                                    wrapper_package(reach_via, sandbox.workdir),
+                                    location.fq_call, reach_via,
+                                    library=(location.module or "").split(".")[0] or None)
+    elif app_files:                                                              # C
+        spec_res = v_spec_files(app_files, seed.verification.v_spec, **spec_kwargs)
+    else:                                                                        # A
+        spec_res = v_spec(spec_source, seed.verification.v_spec, **spec_kwargs)
+    if (provided and not is_transitive(seed) and not expect_affected
             and justification in _APP_REWRITE_FORMS):
         # These forms rewrite app.py only (#71 review): a call left in another of
         # the app's files is still there and reachable, so the mutant is refused
@@ -322,13 +358,18 @@ def verify(
         # The app is the parent's and still calls fq_call, so the app-side absence
         # check does not apply; the library check (which also counts the calls to
         # fq_call) is V_spec. The calls are in `spec_source`: app.py for a direct
-        # seed, the wrapper M for a transitive one (app.py calls M, not fq_call).
+        # seed, the wrapper M for a transitive one whose M is in the workdir (app.py
+        # calls M, not fq_call), or app.py's call to the wrapper when M is a
+        # dependency (`spec_reach_via`).
         from vexds.verify.vcnp import check_installed
         site = _sandbox_site_packages(sandbox)
-        lib_ok, lib_detail = (check_installed(vcnp, spec_source, site) if site is not None
+        lib_ok, lib_detail = (check_installed(vcnp, spec_source, site, spec_reach_via)
+                              if site is not None
                               else (False, "library: no site-packages in this sandbox"))
         spec_res = VSpecResult(ok=lib_ok, location_calls_found=spec_res.location_calls_found,
                                detail=lib_detail)
+    stat_venv = (seed.verification.v_stat.engine in REACH_ENGINES
+                 and getattr(sandbox, "venv_dir", None) is not None)
     stat_res = _v_stat_on(
         src_path, app_files,
         seed.verification.v_stat,
@@ -338,6 +379,10 @@ def verify(
         source_root=stat_source_root,
         module=seed.cve.location.module,
         cwe=seed.cve.cwe,
+        # Pysa resolves the sink with the app's interpreter and reads the installed
+        # library from its site-packages.
+        site_packages=_sandbox_site_packages(sandbox) if stat_venv else None,
+        python=sandbox.python if stat_venv else None,
     )
     dyn_res = v_dyn_baselined(
         sandbox, seed, expect_reached=expect_affected, baseline=baseline,
@@ -433,7 +478,7 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
         (wd / FIXED_DRIVER_FILE).write_text(FIXED_DRIVER)
         out = dockersandbox.run_verify_container(
             image, wd, driver=FIXED_DRIVER_FILE,
-            run_timeout_s=seed.verification.v_dyn.timeout_seconds + 60)
+            run_timeout_s=seed.verification.v_dyn.timeout_seconds + 60 + start_wait_extra_s(seed))
     finally:
         shutil.rmtree(wd, ignore_errors=True)
     if "fixed" not in out:

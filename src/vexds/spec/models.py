@@ -180,6 +180,22 @@ class AppSpec(BaseModel):
     # package), failing the build with the missing name. Empty (the default) adds no
     # layer.
     system_deps: list[str] = Field(default_factory=list)
+    # Who wrote the staged code, as schema v2's `synth.consumer` says it:
+    # "synthesized" (SYNTH's P -> M -> L closure, or a hand-written fixture in that
+    # shape: app.py calls a wrapper M that lives in the workdir) or "provided" (a
+    # real project staged as is). For a direct seed, V_spec checks the affected parent
+    # differently for each (`is_provided_app`); a transitive parent has one check
+    # whoever wrote it. Left out, it follows the seed: a transitive seed's app is
+    # synthesized (every committed one is) and a direct seed's is provided (SYNTH
+    # writes a direct app as app.py alone, with no `app:` block).
+    consumer: Literal["synthesized", "provided"] | None = None
+    # Directory of first-party packages the app depends on, one folder per package
+    # with its own pyproject.toml: SYNTH's wrapper M, packaged by the builder
+    # (handoff/2026-11-05-transitive-m-as-dependency). The image installs each into
+    # site-packages after the lockfile, and M's content is part of the image's key,
+    # so every attempt runs its own M. None (the default): M, if any, is a folder of
+    # the app's source, as before.
+    deps: str | None = None
 
 
 class CveRecord(BaseModel):
@@ -187,6 +203,10 @@ class CveRecord(BaseModel):
     cwe: list[str]
     advisory_uri: str
     location: VulnLocation
+    # The advisory's description (GHSA/OSV/NVD, deduplicated by the harvester), shown
+    # to the PoC model as data (wiki/decisions/2026-11-03-poc-context.md). None for a
+    # seed written before it existed: `vexds seed advisory` prints it for one.
+    advisory_text: str | None = None
     # No `exploit` block: the hand-written `kind` / `expected_effect` went with
     # #19 (labels come from MITRE's catalogues, vexds.spec.cwe) and the reference
     # `canonical_payload` with the script PoC (decision 7 of
@@ -265,6 +285,11 @@ class VDynSpec(BaseModel):
     location_filename_substring: str = "app.py"
     location_function_name: str = "do_POST"
     timeout_seconds: int = 10
+    # How long V_dyn waits for an http app to bind its port (the wait ends at once if
+    # the app exits). 8 s fits every generated seed; a staged real app that imports
+    # torch/transformers/gradio under coverage sets more (#104 review). The container
+    # envelopes grow by the excess, per launch (gate.start_wait_extra_s).
+    start_timeout_seconds: float = 8.0
     # Which KIND of effect the exploit has. Where it is looked for is the probe
     # catalogue's (resources/probes.yaml), the same for every seed (P5 of the
     # alignment review): the seed names no path and no port.
@@ -315,17 +340,13 @@ class VStatSpec(BaseModel):
     # semgrep has none (#46, step 4).
     bandit_rule: str | None = None
     # V_stat engine (paper §2.4: V_stat is swappable). "bandit" (default) keeps
-    # the presence-based Bandit check. "semgrep" runs the same seed-parameterized
-    # sink-presence pattern the re-labeler uses (sink_pattern_block over
-    # cve.location.fq_call) -- needed for sinks Bandit has NO rule for
-    # (asyncio.create_subprocess_exec, httpx client.get), where a Bandit V_stat
-    # can never alert and the affected sample is therefore inadmissible.
-    # "codeql" runs the construction-owned VstatTaint.ql (RemoteFlowSource ->
-    # cve.location.fq_call sink) over app.py -- a genuine call-graph/taint
-    # REACHABILITY analysis (paper §2.4: V_stat is reachability, Table 2 ζ is in
-    # tdg/cg terms), not the presence proxy bandit/semgrep give. Used for seeds
-    # whose c.loc is re-anchored to a library API and whose reachability is the
-    # point (e.g. docling). Requires the `codeql` CLI on PATH; if absent, v_stat
+    # the presence-based Bandit check (the pyyaml CLI fixtures). "semgrep" and
+    # "codeql" both run the reachability pair since #78 (verify/stat.py): CodeQL's
+    # c.loc-boundary query (RemoteFlowSource -> cve.location.fq_call) and Pysa,
+    # a genuine call-graph/taint REACHABILITY analysis (paper §2.4: V_stat is
+    # reachability, Table 2 ζ is in tdg/cg terms). The two names are kept so
+    # stored seeds still load; before #78 "semgrep" was a sink-presence pattern.
+    # Requires the `codeql` CLI (and pyre for Pysa) on PATH; if absent, v_stat
     # returns ok=False with a clear detail rather than crashing.
     engine: Literal["bandit", "semgrep", "codeql"] = "bandit"
     # Admission role of V_stat for THIS seed.
@@ -451,6 +472,26 @@ def is_transitive(seed: "Seed") -> bool:
     `reach_via` and `app:` agree with it. (A seed with an `app:` block is not
     thereby transitive: ask `seed.app is not None` for "is there a staged app".)"""
     return bool(seed.cve.location.transitive)
+
+
+def is_provided_app(seed: "Seed") -> bool:
+    """Whether the seed stages a real project as is (`app.consumer: provided`)
+    rather than a program SYNTH wrote, or one in SYNTH's shape. For a direct seed it
+    picks V_spec's check of an affected parent (`verify.gate.verify`):
+
+      direct, synthesized       app.py calls fq_call
+      direct, provided          any of the app's own files calls fq_call
+      transitive (either)       the app's own files, M left out, call the reach_via
+                                wrapper and never call fq_call or import L; M is a
+                                dependency installed in site-packages, not checked
+
+    `consumer` left out: provided for a direct `app:` seed, synthesized for a
+    transitive one (see `AppSpec.consumer`)."""
+    if seed.app is None:
+        return False
+    if seed.app.consumer is not None:
+        return seed.app.consumer == "provided"
+    return not is_transitive(seed)
 
 
 # ----- Sample output (subset of the §5 schema, enough for the slice) -----

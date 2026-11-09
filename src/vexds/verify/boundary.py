@@ -9,6 +9,14 @@ builds its queries from here.
 `boundary_query(fq_call, module, cwe)` returns a complete .ql. The sink is matched
 ARG-AGNOSTICALLY (any positional or keyword argument of the c.loc call), so it needs
 no per-seed argument index.
+
+Direct seeds use it too (`direct=True`, #103 review): their database is app.py alone,
+with no library code to follow, so three things stand in for it. The receiver of a
+sink method is a sink too (banks `Prompt(body).text()`), taint passes through a call
+into the seed's own library (from the arguments to the result), and data written to
+a temp file taints the file's path (`mkstemp`, `write(raw)`, then
+`LabelModel().load(tmp_path)`). VstatTaint.ql matched `Prompt.text` as module
+`Prompt`, so 6 of the 10 paper10 direct parents had no path; with these, all 10 do.
 """
 
 from __future__ import annotations
@@ -44,7 +52,7 @@ _CATEGORY_EXTRA = {
 }
 
 
-def translate_sink(module: str, symbol: str) -> str:
+def translate_sink(module: str, symbol: str, *, receiver: bool = False) -> str:
     """A RECEIVER-ANCHORED, ARG-AGNOSTIC CodeQL sink predicate for the c.loc
     entry API.
 
@@ -91,6 +99,8 @@ def translate_sink(module: str, symbol: str) -> str:
     for p in parts[1:]:
         chain += f'.getMember("{p}")'
     anyarg = "(k = {c}.getArg(_) or exists(string nm | k = {c}.getArgByName(nm)))"
+    # The receiver too, when asked (direct seeds): `Prompt(body).text()` takes no argument.
+    method_arg = anyarg.format(c="m")[:-1] + (" or k = m.getObject())" if receiver else ")")
     # The method call's receiver must be a use of SOME member (any depth) of the
     # seed module's import -- i.e. `<recv>.{last}(...)` only counts when `<recv>`
     # actually comes from the seed's module `top` (a bare module `yaml`, an
@@ -107,15 +117,29 @@ def translate_sink(module: str, symbol: str) -> str:
     )
     return (
         f'exists(DataFlow::MethodCallNode m | m.getMethodName() = "{last}" and '
-        f'{recv_anchor} and ' + anyarg.format(c="m") + ")\n    or "
+        f'{recv_anchor} and ' + method_arg + ")\n    or "
         f'exists(API::CallNode c | c = {chain}.getACall() and '
         + anyarg.format(c="c") + ")"
     )
 
 
-def build_boundary_query(category: str, sink_pred: str) -> str:
+def direct_steps(top: str) -> str:
+    """The extra taint steps of a direct seed's query (see the module docstring)."""
+    return (
+        f'    or exists(API::CallNode lc | lc = API::moduleImport("{top}").getAMember*().getACall() and\n'
+        f'        (a = lc.getArg(_) or a = lc.getArgByName(_)) and b = lc)\n'
+        '    or exists(API::CallNode tmp, DataFlow::CallCfgNode w |\n'
+        '        tmp = API::moduleImport("tempfile").getMember(["mkstemp", "mktemp", "NamedTemporaryFile"]).getACall() and\n'
+        '        w.getScope() = tmp.getScope() and b = tmp and\n'
+        '        (w = API::moduleImport("os").getMember("write").getACall() and a = w.getArg(1)\n'
+        '         or a = w.(DataFlow::MethodCallNode).getArg(0) and\n'
+        '            w.(DataFlow::MethodCallNode).getMethodName() = ["write", "writelines"]))\n'
+    )
+
+
+def build_boundary_query(category: str, sink_pred: str, steps: str = "") -> str:
     label = _CATEGORY_LABEL.get(category, category)
-    extra = _CATEGORY_EXTRA.get(category, "")
+    extra = _CATEGORY_EXTRA.get(category, "") + steps
     return f'''/**
  * @name c.loc-boundary: {label}
  * @kind path-problem
@@ -143,11 +167,16 @@ select sink.getNode(), source, sink,
 '''
 
 
-def boundary_query(fq_call: str, module: str, cwe_list) -> str:
-    """Full boundary query for a seed's c.loc. `cwe_list` = seed.cve.cwe."""
+def boundary_query(fq_call: str, module: str, cwe_list, *, direct: bool = False) -> str:
+    """Full boundary query for a seed's c.loc. `cwe_list` = seed.cve.cwe. `direct`: the
+    database is the app alone (see the module docstring)."""
     category = "deser"
     for c in (cwe_list or []):
         if c in CATEGORY_BY_CWE:
             category = CATEGORY_BY_CWE[c]
             break
-    return build_boundary_query(category, translate_sink(module, fq_call))
+    if not direct:
+        return build_boundary_query(category, translate_sink(module, fq_call))
+    top = module.split(".")[0] if module else fq_call.split(".")[0]
+    return build_boundary_query(category, translate_sink(module, fq_call, receiver=True),
+                                direct_steps(top))

@@ -28,7 +28,9 @@ these images and runs the oracle in a throwaway container.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import shlex
 import shutil
@@ -95,6 +97,52 @@ def harness_base_tag(pyver: str) -> str:
 #: image can uninstall the library without breaking the oracle.
 HARNESS_PYTHON = "/opt/vexds-venv/bin/python"
 
+#: Every `pip install` in a build keeps its downloads in a BuildKit cache, outside the
+#: image: a rebuild (fresh images after a code change, #88) installs from local disk
+#: instead of fetching again, and the image is the same as without it. `docker rmi`
+#: leaves the cache.
+#:
+#: The caches are kept apart (#95 review). A seed's or app's dependencies may come from
+#: source distributions, whose build code runs with write access to the cache: in a cache
+#: shared with our tooling or with another seed it could plant a wheel that a later build
+#: installs. So our tooling (docker/harness.Dockerfile, docker/relabel.Dockerfile) has its
+#: own cache, `vexds-pip-tooling`, and every build that installs a seed's or app's
+#: dependencies has one keyed by what it installs (`pip_cache`). A first build of a new
+#: seed downloads again; a rebuild of the same image does not.
+#:
+#: To drop only these caches on a shared daemon (a bare `docker builder prune` clears
+#: everyone's), prune their records by ID:
+#:   for id in $(docker buildx du --verbose |
+#:       awk 'BEGIN{RS=""} /with id "\/vexds-pip-/' | awk '/^ID:/{print $2}'); do
+#:     docker builder prune -f --filter "id=$id"; done
+PIP_CACHE_TOOLING_ID = "vexds-pip-tooling"
+
+
+def pip_cache(key: str) -> str:
+    """The `RUN --mount` for a build that installs a seed's or app's dependencies: a cache of
+    its own, keyed by `key` (what the build installs, e.g. its image tag or its lockfile)."""
+    digest = hashlib.sha256(key.encode()).hexdigest()[:16]
+    return f"--mount=type=cache,id=vexds-pip-seed-{digest},target=/root/.cache/pip"
+
+
+def deps_install(cache: str) -> str:
+    """The RUN that installs every package folder under /tmp/deps (the app's packaged
+    first-party dependencies, `AppSpec.deps`: SYNTH's M) without its requirements,
+    which the lock already installed, then drops the sources so only the installed
+    copy is left in the image. `cache` is the lock's pip cache: pip never caches a
+    wheel it builds from a local folder, and M's build runs no model-written code
+    (the builder writes its pyproject.toml; the model's files are the package)."""
+    return (f"RUN {cache} pip install --disable-pip-version-check --no-deps /tmp/deps/*/ "
+            "&& rm -rf /tmp/deps")
+
+
+def docker_build(args: list[str], **kwargs) -> subprocess.CompletedProcess:
+    """`docker build <args>` with BuildKit on. The pip caches' `RUN --mount` needs it: the legacy
+    builder (an engine before 23.0, or DOCKER_BUILDKIT=0) reads the mount as a command and the
+    build fails (#95 review). Every image vexds builds goes through here."""
+    return subprocess.run(["docker", "build", *args],
+                          env={**os.environ, "DOCKER_BUILDKIT": "1"}, **kwargs)
+
 
 #: The oldest app interpreter a harness image takes (docker/harness.Dockerfile): V_dyn's
 #: audit hook (sys.addaudithook) needs 3.8. Below 3.11 the pipeline itself runs on a
@@ -127,8 +175,8 @@ def ensure_harness_base(pyver: str, *, build_timeout_s: int = 1800) -> str:
     dockerfile = repo / "docker" / "harness.Dockerfile"
     if not dockerfile.exists():
         raise RuntimeError(f"base Dockerfile missing at {dockerfile}")
-    build = subprocess.run(
-        ["docker", "build", "--build-arg", f"PYVER={pyver}",
+    build = docker_build(
+        ["--build-arg", f"PYVER={pyver}",
          "-f", str(dockerfile), "-t", tag, str(repo)],
         capture_output=True, text=True, timeout=build_timeout_s,
     )
@@ -184,12 +232,12 @@ def ensure_cve_image(
     dockerfile = (
         f"FROM {base}\n"
         f"WORKDIR /app\n"
-        f"RUN pip install --no-cache-dir --disable-pip-version-check {req_str}\n"
+        f"RUN {pip_cache(tag)} pip install --disable-pip-version-check {req_str}\n"
     )
     with tempfile.TemporaryDirectory(prefix="vexds-cveimg-") as ctx:
         (Path(ctx) / "Dockerfile").write_text(dockerfile)
-        build = subprocess.run(
-            ["docker", "build", "-t", tag, ctx],
+        build = docker_build(
+            ["-t", tag, ctx],
             capture_output=True, text=True, timeout=build_timeout_s,
         )
     if build.returncode != 0:
@@ -199,24 +247,55 @@ def ensure_cve_image(
     return tag
 
 
-def ensure_uninstalled_image(base_tag: str, dist: str, *, build_timeout_s: int = 600) -> str:
+def _canon(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def pip_check(dist: str, allow: tuple[str, ...] | list[str] = ()) -> str:
+    """The shell command that checks an image after `dist` is uninstalled: `pip
+    check`, so nothing else installed needed it. With `allow` (the app's packaged
+    first-party dependencies, `AppSpec.deps`: SYNTH's M), their need of `dist` is
+    the one failure accepted, as a transitive app's M declares L
+    (handoff/2026-11-05-transitive-m-as-dependency); any other line fails."""
+    if not allow:
+        return "pip check"
+    # Case-insensitive, and `-`/`_`/`.` alike, as pip may print a name as declared (#108 review).
+    name = lambda n: "[-_.]".join(_canon(n).split("-"))
+    ok = " ".join(f"-e '^{name(a)} [^ ]+ requires {name(dist)}, which is not installed\\.$'"
+                  for a in allow)
+    # stderr joins the stream, so a check that fails without a stdout line fails here.
+    return ("{ pip check --disable-pip-version-check 2>&1 || true; } "
+            "| grep -viE -e '^No broken requirements found\\.$' "
+            f"{ok} | {{ ! grep . ; }}")
+
+
+def deps_names(deps_dir: Path | None) -> tuple[str, ...]:
+    """The package folders under an app's `deps` dir (each one's distribution name)."""
+    if deps_dir is None or not Path(deps_dir).is_dir():
+        return ()
+    return tuple(p.name for p in sorted(Path(deps_dir).iterdir()) if p.is_dir())
+
+
+def ensure_uninstalled_image(base_tag: str, dist: str, *, allow: tuple[str, ...] = (),
+                             build_timeout_s: int = 600) -> str:
     """A component_not_present mutant's image (wiki/concepts/mutation-cnp.md): the
     seed's image with `dist` uninstalled from the app's interpreter, then `pip
-    check`, so nothing else installed needed it. The pipeline's own venv is not
-    touched (docker/harness.Dockerfile). The tag keeps the base's version suffix,
-    so the usual `docker rmi` of `*-v<version>` images refreshes it too. Raises
-    when the build fails (e.g. `pip check` finds a package that needed `dist`)."""
+    check` (`pip_check`, with `allow`), so nothing else installed needed it. The
+    pipeline's own venv is not touched (docker/harness.Dockerfile). The tag keeps
+    the base's version suffix, so the usual `docker rmi` of `*-v<version>` images
+    refreshes it too. Raises when the build fails (e.g. `pip check` finds a
+    package that needed `dist`)."""
     head, _, ver = base_tag.rpartition("_")
     safe = re.sub(r"[^a-z0-9]+", "_", dist.lower()).strip("_")
     tag = f"{head}_no_{safe}_{ver}"
     if _image_exists(tag):
         return tag
     dockerfile = (f"FROM {base_tag}\n"
-                  f"RUN pip uninstall -y {shlex.quote(dist)} && pip check\n")
+                  f"RUN pip uninstall -y {shlex.quote(dist)} && {pip_check(dist, allow)}\n")
     with tempfile.TemporaryDirectory(prefix="vexds-cnpimg-") as ctx:
         (Path(ctx) / "Dockerfile").write_text(dockerfile)
-        build = subprocess.run(["docker", "build", "-t", tag, ctx],
-                               capture_output=True, text=True, timeout=build_timeout_s)
+        build = docker_build(["-t", tag, ctx],
+                              capture_output=True, text=True, timeout=build_timeout_s)
     if build.returncode != 0:
         raise RuntimeError(f"image without {dist} failed to build: {build.stderr[-600:]}")
     return tag
@@ -312,8 +391,8 @@ def ensure_patched_image(base_tag: str, files: dict[str, str], site: str,
         lines.append("RUN python /tmp/_vexds_smoke.py " + " ".join(shlex.quote(m) for m in smoke)
                      + " && rm /tmp/_vexds_smoke.py")
         (Path(ctx) / "Dockerfile").write_text("\n".join(lines) + "\n")
-        build = subprocess.run(["docker", "build", "-t", tag, ctx],
-                               capture_output=True, text=True, timeout=build_timeout_s)
+        build = docker_build(["-t", tag, ctx],
+                              capture_output=True, text=True, timeout=build_timeout_s)
     if build.returncode != 0:
         raise RuntimeError(f"VCNP image failed to build: {build.stderr[-600:]}")
     return tag
@@ -402,6 +481,12 @@ def ensure_app_image(
         raise RuntimeError(f"app source missing: {app_src}")
     if app_spec.library_pin:
         parse_library_pin(app_spec.library_pin)  # validate early
+    deps_dir = resolve_repo_path(app_spec.deps) if app_spec.deps else None
+    if deps_dir is not None and not deps_dir.is_dir():
+        raise RuntimeError(f"app deps missing: {deps_dir}")
+    # The pip cache is keyed by what the lock installs, not by M: every attempt's
+    # image then shares the lock-install layer and its downloads.
+    cache = pip_cache(app_image_tag(app_spec.model_copy(update={"deps": None}), pyver))
 
     lines = [f"FROM {base}"]
     if app_spec.system_deps:
@@ -418,14 +503,16 @@ def ensure_app_image(
         # can be un-resolvable by pip's resolver (e.g. giskard-agents), and re-
         # resolution would also drift versions away from the pinned closure. coverage
         # has no runtime deps, so --no-deps is safe for it too.
-        "RUN pip install --no-cache-dir --disable-pip-version-check --no-deps "
+        f"RUN {cache} pip install --disable-pip-version-check --no-deps "
         "-r /app/requirements.lock 'coverage>=7.4'",
     ]
     if app_spec.library_pin:
         lines.append(
-            "RUN pip install --no-cache-dir --disable-pip-version-check "
+            f"RUN {cache} pip install --disable-pip-version-check "
             f"{shlex.quote(app_spec.library_pin)}"
         )
+    if deps_dir is not None:
+        lines += ["COPY deps/ /tmp/deps/", deps_install(cache)]
     lines += [
         "COPY appsrc/ /app/",
         "COPY _emit_resolved.py /app/_emit_resolved.py",
@@ -440,6 +527,8 @@ def ensure_app_image(
         (ctxp / "Dockerfile").write_text(dockerfile)
         shutil.copy(lockfile, ctxp / "requirements.lock")
         (ctxp / "_emit_resolved.py").write_text(_RESOLVED_EMITTER)
+        if deps_dir is not None:
+            shutil.copytree(deps_dir, ctxp / "deps", ignore=shutil.ignore_patterns("__pycache__"))
         appsrc = ctxp / "appsrc"
         if app_src.is_dir():
             shutil.copytree(
@@ -449,8 +538,8 @@ def ensure_app_image(
         else:
             appsrc.mkdir()
             shutil.copy(app_src, appsrc / "app.py")
-        build = subprocess.run(
-            ["docker", "build", "-t", tag, str(ctxp)],
+        build = docker_build(
+            ["-t", tag, str(ctxp)],
             capture_output=True, text=True, timeout=build_timeout_s,
         )
     if build.returncode != 0:
@@ -506,9 +595,11 @@ def host_user() -> str:
 
 
 def isolation_limits(engine: str | None) -> dict[str, str]:
-    """The memory and /tmp size for a seed's V_stat engine: CodeQL builds a database
-    over the install closure and needs far more than bandit or semgrep."""
-    return {"memory": "6g", "tmpfs_size": "4g"} if engine == "codeql" else {"memory": "2g", "tmpfs_size": "128m"}
+    """The memory and /tmp size for a seed's V_stat engine: the reachability engines
+    (CodeQL over the install closure, then Pysa) need far more than Bandit."""
+    from vexds.verify.stat import REACH_ENGINES
+    return ({"memory": "6g", "tmpfs_size": "4g"} if engine in REACH_ENGINES
+            else {"memory": "2g", "tmpfs_size": "128m"})
 
 
 def run_verify_container(

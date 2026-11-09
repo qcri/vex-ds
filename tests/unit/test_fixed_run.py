@@ -263,8 +263,8 @@ def test_the_uninstall_image_keeps_the_version_suffix_and_runs_pip_check(monkeyp
 
 def test_a_cnp_program_replays_in_an_image_without_the_library():
     from vexds.store.progstore import _direct_dockerfile
-    assert "RUN pip uninstall -y pyyaml && pip check" in _direct_dockerfile("base", "pyyaml")
-    assert "uninstall" not in _direct_dockerfile("base")
+    assert "RUN pip uninstall -y pyyaml && pip check" in _direct_dockerfile("base", "pyyaml", deps="pyyaml==5.3.1\n")
+    assert "uninstall" not in _direct_dockerfile("base", deps="pyyaml==5.3.1\n")
 
 
 def test_cnp_needs_the_docker_backend():

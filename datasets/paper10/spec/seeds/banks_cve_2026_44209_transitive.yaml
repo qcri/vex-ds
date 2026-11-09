@@ -55,17 +55,21 @@ verification:
   v_spec:
     affected_must_contain_call_to: banks.Prompt
 mutations:
-# No VCNP (Jawed, 2026-10-25, as on the direct twin): the flaw is jinja2's
-# environment setting, which the fix swaps; no function holds it, and removing
-# it is the fix (decision 2026-10-25-vcnp-vulnerable-functions).
+- id: cnp_uninstall_banks
+  target_justification: component_not_present
+  description: 'banks is declared (prompt-service requires it) but not installed in the image;
+    app.py guards its import of `prompt_service` and every line using it, and the absent path
+    raises the feature-off error. Postcondition: the manifest still declares banks; the import
+    of `prompt_service` is in try/except ImportError; every call to `prompt_service.render_prompt`
+    is under an `is not None` guard.'
 - id: vcniep_dead_guard
   target_justification: vulnerable_code_not_in_execute_path
-  description: Wrap every statement containing the Prompt(...).text() render in `if
-    False:`.
+  description: 'Wrap every statement in app.py that calls `prompt_service.render_prompt` in `if
+    False:`. Postcondition: the call stays in the AST, dominated by a statically-false predicate.'
 - id: vccnbca_constant_arg
   target_justification: vulnerable_code_cannot_be_controlled_by_adversary
-  description: 'Replace the template argument passed to Prompt(...) with the string
-    literal ''const''. Postcondition: every location call takes only constant arguments.'
+  description: 'Replace the attacker-controlled arguments of app.py''s call to `prompt_service.render_prompt`
+    with constants. Postcondition: every such call takes only constant arguments.'
 app:
   source: datasets/paper10/spec/locks/banks-cve-2026-44209/
   lockfile: datasets/paper10/spec/locks/banks-cve-2026-44209/requirements.lock

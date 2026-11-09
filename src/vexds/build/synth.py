@@ -195,7 +195,7 @@ PROMPT_IDS = {TARGET_APP: "rho_app_v1", TARGET_POC: "rho_poc_v1"}
 #: bump it whenever build/prompt.py changes what a target is asked. The golden
 #: test fingerprints each template and fails until the version moves with it
 #: (tests/fixtures/golden_prompts/VERSIONS.json). Seed data edits do not count.
-PROMPT_VERSIONS = {TARGET_APP: 3, TARGET_POC: 5}
+PROMPT_VERSIONS = {TARGET_APP: 3, TARGET_POC: 7}   # poc 7: a big staged app's files on the route (#104); 6: the advisory and the installed code around the sink (2026-11-03)
 
 #: SYNTH's sampling temperature (P13 of the alignment review). Unset = each
 #: backend's own default: Foundry sends none, the OpenAI/Azure path keeps the
@@ -446,6 +446,7 @@ def synthesize(
     model: str | None = None,
     prompt_id: str | None = None,
     feedback: list[str] | None = None,
+    context=None,
 ) -> SynthResult:
     """Make ONE model call for ONE target.
 
@@ -454,7 +455,8 @@ def synthesize(
     or a directory to read (decision 1: the PoC prompt sees the whole app dir).
     Raises ValueError for a response that cannot be used, so the caller counts it
     as a failed attempt. `feedback`: why earlier attempts at this target were
-    rejected (#80, build/feedback.py), shown to the model.
+    rejected (#80, build/feedback.py), shown to the model. `context`: the PoC's
+    `build.context.PocContext` (the installed code around the sink), or None.
     """
     if target not in TARGETS:
         raise ValueError(f"unknown target {target!r}; expected one of {TARGETS}")
@@ -473,7 +475,8 @@ def synthesize(
             app_files = None
         if not app_files:
             raise ValueError("the poc target needs `given`: the concrete app to exploit")
-        messages = build_messages(seed, TARGET_POC, app_files=app_files, feedback=feedback)
+        messages = build_messages(seed, TARGET_POC, app_files=app_files, feedback=feedback,
+                                  context=context)
 
     raw, backend, model_id, ptok, ctok = _chat(
         messages, model, max_tokens=POC_MAX_TOKENS if target == TARGET_POC else APP_MAX_TOKENS)
