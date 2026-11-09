@@ -1,7 +1,7 @@
 ---
 topic: clean the v3 setup of the synthetic transitive seeds
-status: open
-owner:
+status: in-progress
+owner: Jawed (Claude, session 591967a6)
 created: 2026-11-08
 branch: claude/transitive-cleanup
 ---
