@@ -155,6 +155,18 @@ def test_a_seed_folder_in_the_checkout_gives_repo_relative_paths(seed_dir):
     assert _seed_path(b, "app/requirements.lock") == "datasets/realworld-direct/spec/seeds/x/app/requirements.lock"
 
 
+@pytest.mark.parametrize("deep", [False, True])
+def test_a_copied_bundle_keeps_its_seed_folder(seed_dir, deep):
+    """#112 review nit: `seed_dir` is a private attribute set in `load`; a copy must keep it,
+    or a provided app's paths can no longer be resolved."""
+    from vexds.spec.adapt import _seed_path
+    d, edit = seed_dir
+    edit("synth", _provided)
+    b = SeedBundle.load(d).model_copy(deep=deep)
+    assert b.seed_dir == d
+    assert _seed_path(b, "app/") == f"{d.resolve()}/app/"
+
+
 def test_a_synthesized_seed_gets_no_app_block(seed_dir):
     d, _ = seed_dir
     assert load_seed(d).app is None
