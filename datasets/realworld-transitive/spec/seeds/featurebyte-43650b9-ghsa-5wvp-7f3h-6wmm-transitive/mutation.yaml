@@ -1,7 +1,8 @@
 # Seed schema v2 -- mutation.yaml: which not_affected variants to generate.
 #                                                                 (vexds.spec.v2.MutationFile)
 # Every form built for unsafe_parser (#109); IMAE is `none` for that profile. A form the app
-# cannot take is refused by the build, with its reason in metrics.json.
+# cannot take is refused by the build, with its reason in metrics.json. VCNIEP and VCCA guard the
+# seed's sink sites only, so they are skipped when another request route reaches the vulnerable code.
 
 schema_version: 2
 seed_id: featurebyte-43650b9-ghsa-5wvp-7f3h-6wmm-transitive
@@ -9,3 +10,15 @@ skip:
   vulnerable_code_not_present: >-
     pyarrow's vulnerable code is compiled (pyarrow.lib, Cython); a Python dummy of read_table would remove an
     entry point, not the code, so the label would be wrong (#109, decision 3)
+  vulnerable_code_not_in_execute_path: >-
+    pyarrow's extension-type deserializer (GHSA-5wvp-7f3h-6wmm: Arrow IPC, Feather and Parquet readers) is also
+    reached by the feature-list and historical-feature-table routes, which read an uploaded observation_set as an
+    Arrow IPC stream with pyarrow.ipc.open_stream (featurebyte/common/utils.py dataframe_from_arrow_stream), which
+    the seed's sink sites do not include, so guarding or fixing only those calls would leave the vulnerable code
+    reachable and the label wrong (#124 review, HIGH-1)
+  vulnerable_code_cannot_be_controlled_by_adversary: >-
+    pyarrow's extension-type deserializer (GHSA-5wvp-7f3h-6wmm: Arrow IPC, Feather and Parquet readers) is also
+    reached by the feature-list and historical-feature-table routes, which read an uploaded observation_set as an
+    Arrow IPC stream with pyarrow.ipc.open_stream (featurebyte/common/utils.py dataframe_from_arrow_stream), which
+    the seed's sink sites do not include, so guarding or fixing only those calls would leave the vulnerable code
+    reachable and the label wrong (#124 review, HIGH-1)
