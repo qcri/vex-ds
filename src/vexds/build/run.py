@@ -58,8 +58,8 @@ from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
 from vexds.verify.dyn import knows_benign_source  # noqa: E402
 from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
 from vexds.verify.probes import (  # noqa: E402
-    ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE, SINK_ARGS_PROBE,
-    library_reach_missing)
+    ANSWER_PROBE, BASELINE_PROBE, COMPONENT_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
+    SINK_ARGS_PROBE, library_reach_missing)
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
 log = logging.getLogger("rq1")
@@ -657,7 +657,12 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                out_dir, synth, metrics_obfs, recorder=None, run_id=None,
                parent_program_id=None, wrapper_override=None,
                parent_name: str = "synth", extra_overrides=None,
-               vcnp: dict | None = None, library=None) -> list[bool]:
+               vcnp: dict | None = None, library=None,
+               parent_probes=None) -> list[bool]:
+    # `parent_probes`: the parent's V_dyn probe readings. An obfuscation gets the
+    # attack run only, so a component_not_present one takes its parent's
+    # `component_absent` reading, marked inherited: it runs in the parent's image,
+    # and that probe reads the image, not app.py (#121 review).
     # `parent_name` is the parent program's lineage folder; each obfuscation is
     # written to <out_dir>/<parent_name>.obf-<obfuscator id>/.
     # `wrapper_override` = (rel_path, content) of a transitive mutant's MUTATED
@@ -691,6 +696,11 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
         tv = time.monotonic()
         v = verify(sandbox, seed, obf.new_source, expect_affected=expect_affected,
                    justification=None if expect_affected else justification, vcnp=vcnp)
+        if justification == VexJustification.component_not_present and parent_probes:
+            import dataclasses
+            v.v_dyn.probes = [*v.v_dyn.probes, *(
+                dataclasses.replace(p, evidence={**p.evidence, "inherited_from": parent_id})
+                for p in parent_probes if p.name == COMPONENT_PROBE)]
         vs = round(time.monotonic() - tv, 3)
         sid = fresh_sample_id()
         obf_status = status if v.admitted else VexStatus.under_investigation
@@ -1372,7 +1382,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                                wrapper_override=wrapper_override, parent_name=mut_dir.name,
                                extra_overrides=mut_overrides, vcnp=mut.vcnp,
                                library=((mut.library_files, installed["site"])
-                                        if mut.library_files else None))
+                                        if mut.library_files else None),
+                               parent_probes=na.v_dyn.probes)
             finally:
                 for added in staged_new:
                     added.unlink(missing_ok=True)

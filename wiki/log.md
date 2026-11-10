@@ -634,3 +634,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-10] decision | direct samples get a frozen lock for replay | claude (vex-ds-v4-8f)
 - Added decisions/2026-11-10-direct-replay-lock (draft) and sources/2026-11-10-direct-replay-lock-run; marked the Open item of decisions/2026-11-09-transitive-seeds-no-app-block done.
+
+## [2026-11-10] decision | witness-check: a not_affected witness names the check behind its rule; transitive rules name the wrapper (#99 points 1 and 3) | claude
+- decisions/2026-11-10-witness-check: new page. writer.py `_build_witness` is V_spec (+ `component_absent` for CNP), V_stat's tool and result in evidence; spec.py `VSpecResult.via`; `WRAPPER_RULES` for VCNIEP and VCCA; `via` crosses the container hop.
+
+## [2026-11-10] ingest | witness check on pyyaml, before and after (#99) | claude
+- Added raw/2026-11-10-witness-check-99 and sources/2026-11-10-witness-check-99: transitive (M as a dependency) and direct (SYNTH) pyyaml fully admitted on 6ca70e2; every witness V_spec / holds; transitive VCNIEP/VCCA name `config_ingest.parse_config` with `via`. The runs found `via` lost on the container hop (fixed) and `docker rmi` failing silently on images pinned by containers (shared docker-fresh.sh).

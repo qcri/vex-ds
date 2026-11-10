@@ -117,6 +117,8 @@ def main():
         "v_stat_issues": bd.v_stat.issues_for_rule,
         "v_spec_calls_found": bd.v_spec.location_calls_found,
         "v_spec_detail": bd.v_spec.detail,
+        # The wrappers V_spec counted calls to in place of fq_call (#99 point 3).
+        "v_spec_via": list(bd.v_spec.via),
         "v_stat_detail": bd.v_stat.detail,
         # Each engine's verdict (codeql_ok, pysa_ok, engines_agree, ...), #78.
         "v_stat_raw": engine_verdicts(bd.v_stat.raw),

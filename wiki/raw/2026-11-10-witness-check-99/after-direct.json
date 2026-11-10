@@ -1,0 +1,113 @@
+{
+ "source": "/home/user/Documents/Vex-DS/freeze-test/witness-99/direct/pyyaml-cve-2020-14343",
+ "mutants": {
+  "mut-vccnbca_constant_arg": {
+   "vex_justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+   "witness": {
+    "kind": "static_analysis_evidence",
+    "tool": {
+     "name": "V_spec",
+     "version": "libcst 1.1.x"
+    },
+    "query": {
+     "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+     "checks": [
+      "V_spec"
+     ]
+    },
+    "result": "holds",
+    "struct": {
+     "rule": "every adversary-controllable argument to the vulnerability location is a constant literal (non-tainted configuration arguments are left as they are)",
+     "location_calls_found": 1
+    }
+   },
+   "evidence.v_stat_alerts": [
+    {
+     "tool": {
+      "name": "bandit",
+      "version": "1.7.x"
+     },
+     "rule": "B506",
+     "result": "alert",
+     "count": 1
+    }
+   ],
+   "evidence.v_spec_findings": {
+    "detail": "expected every `yaml.load` call to take only constant args; 1/1 satisfy",
+    "location_calls_found": 1
+   }
+  },
+  "mut-vcniep_dead_guard": {
+   "vex_justification": "vulnerable_code_not_in_execute_path",
+   "witness": {
+    "kind": "static_analysis_evidence",
+    "tool": {
+     "name": "V_spec",
+     "version": "libcst 1.1.x"
+    },
+    "query": {
+     "justification": "vulnerable_code_not_in_execute_path",
+     "checks": [
+      "V_spec"
+     ]
+    },
+    "result": "holds",
+    "struct": {
+     "rule": "every call to the vulnerability location is dominated by a statically-false predicate",
+     "location_calls_found": 1
+    }
+   },
+   "evidence.v_stat_alerts": [
+    {
+     "tool": {
+      "name": "bandit",
+      "version": "1.7.x"
+     },
+     "rule": "B506",
+     "result": "alert",
+     "count": 1
+    }
+   ],
+   "evidence.v_spec_findings": {
+    "detail": "expected every `yaml.load` call to sit under `if False:`; 1/1 satisfy",
+    "location_calls_found": 1
+   }
+  },
+  "mut-vcnp_remove_yaml_load": {
+   "vex_justification": "vulnerable_code_not_present",
+   "witness": {
+    "kind": "static_analysis_evidence",
+    "tool": {
+     "name": "V_spec",
+     "version": "libcst 1.1.x"
+    },
+    "query": {
+     "justification": "vulnerable_code_not_present",
+     "checks": [
+      "V_spec"
+     ]
+    },
+    "result": "holds",
+    "struct": {
+     "rule": "every function in vulnerable_functions -- or fq_call's own definition when that list is empty -- has a body that only raises in the installed library, and the manifest still declares the library",
+     "location_calls_found": 1
+    }
+   },
+   "evidence.v_stat_alerts": [
+    {
+     "tool": {
+      "name": "bandit",
+      "version": "1.7.x"
+     },
+     "rule": "B506",
+     "result": "alert",
+     "count": 1
+    }
+   ],
+   "evidence.v_spec_findings": {
+    "detail": "library: `load` is a dummy; app: 1 call(s) to `yaml.load`",
+    "location_calls_found": 1
+   }
+  }
+ }
+}
