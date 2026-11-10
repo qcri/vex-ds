@@ -260,16 +260,18 @@ def pinned_lock(freeze: str, header: str) -> str:
 
 def freeze_cve_image(purl: str, version: str, *, extra_reqs: list[str] | None = None,
                      python_version: str | None = None, timeout_s: int = 300) -> str:
-    """The per-CVE image's installed closure as a lock file: `pip freeze` of the
-    app's Python (the harness has its own venv), without coverage, which every
-    image adds itself. A synthetic transitive seed has no lock of its own (#111):
+    """The per-CVE image's installed closure as a lock file: `pip freeze --all` of
+    the app's Python (the harness has its own venv), without coverage, which every
+    image adds itself. `--all` keeps pip, setuptools and wheel, which a plain freeze
+    leaves out on Python <= 3.11, so an extra that pins one (`setuptools<81`) is in
+    the lock too (#118 review). A synthetic transitive seed has no lock of its own (#111):
     its library is resolved with today's dependencies as for a direct seed, and
     this lock is what the app image then installs with `--no-deps`. It pins L
     (M asks only for `L>=x.y`) and never holds M, which is installed after it."""
     tag = ensure_cve_image(purl, version, extra_reqs=extra_reqs,
                            python_version=python_version)
     run = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "python",
-                          tag, "-m", "pip", "freeze", "--disable-pip-version-check",
+                          tag, "-m", "pip", "freeze", "--all", "--disable-pip-version-check",
                           "--exclude", "coverage"],
                          capture_output=True, text=True, timeout=timeout_s)
     if run.returncode != 0:

@@ -299,9 +299,13 @@ class VDynSpec(BaseModel):
     #                 server on the catalogue's port before launch; the container's
     #                 isolated netns is what makes it a sound internal-only
     #                 witness (nothing else can reach it).
+    #   "file_read":  the app reads a file it should not (a path traversal or a URI
+    #                 scheme that reads, #98). V_dyn creates the catalogue's file
+    #                 before launch; the app's audit hook records an `open` of it
+    #                 made from inside the seed library (`file_read_canary`).
     # The old per-seed `side_effect_path` and `canary_port` keys are ignored when
     # a seed file still carries them.
-    witness: Literal["filesystem", "ssrf_canary"] = "filesystem"
+    witness: Literal["filesystem", "ssrf_canary", "file_read"] = "filesystem"
     # Where the CVE'd package's OWN vulnerable code is, so V_dyn can tell whether
     # the run executed it (vs. the app re-implementing the sink locally): the
     # `library_reach` probe. That probe is decisive for the affected direction of
@@ -524,7 +528,7 @@ class Witness(BaseModel):
     kind: str                       # see docstring for currently-emitted values
     tool: dict                      # e.g. {"name": "coverage.py", "version": "7.x"}
     query: dict = Field(default_factory=dict)  # analyzer configuration, e.g. {"rule": "B506"}
-    result: str                     # verifier verdict ("ok", "no_alert", etc.)
+    result: str                     # verifier verdict ("reach_observed", "holds", etc.)
     struct: dict | None = None      # structural property supporting j (per Table 1)
 
 

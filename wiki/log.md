@@ -629,6 +629,18 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-09] ingest | rebuild of the 7 transitive seeds after the v3 cleanup (#111) | claude
 - sources/2026-11-09-transitive-cleanup-rebuild: 6/7 fully admitted (85 samples, $0.33, 0 disagreements); banks builds again (no Flask/litellm); fixed run now runs on 4 transitive seeds; pyjwt rejected by it (http canary fires on 2.13.0, #98). decisions/2026-11-09-transitive-seeds-no-app-block: Checked and Open updated.
 
+## [2026-11-10] decision | a file_read witness; pyjwt moves to it (#98) | claude
+- decisions/2026-11-10-file-read-witness: new page. `witness: file_read` -> `file_read_canary` (probes/fs.py); the coverage runner records an `open` of the planted file with `via_lib`; the PoC audit flags the PoC opening it; pyjwt direct switched. concepts/vdyn-flow: witness family row.
+
+## [2026-11-10] decision | direct samples get a frozen lock for replay | claude (vex-ds-v4-8f)
+- Added decisions/2026-11-10-direct-replay-lock (draft) and sources/2026-11-10-direct-replay-lock-run; marked the Open item of decisions/2026-11-09-transitive-seeds-no-app-block done.
+
+## [2026-11-10] decision | witness-check: a not_affected witness names the check behind its rule; transitive rules name the wrapper (#99 points 1 and 3) | claude
+- decisions/2026-11-10-witness-check: new page. writer.py `_build_witness` is V_spec (+ `component_absent` for CNP), V_stat's tool and result in evidence; spec.py `VSpecResult.via`; `WRAPPER_RULES` for VCNIEP and VCCA; `via` crosses the container hop.
+
+## [2026-11-10] ingest | witness check on pyyaml, before and after (#99) | claude
+- Added raw/2026-11-10-witness-check-99 and sources/2026-11-10-witness-check-99: transitive (M as a dependency) and direct (SYNTH) pyyaml fully admitted on 6ca70e2; every witness V_spec / holds; transitive VCNIEP/VCCA name `config_ingest.parse_config` with `via`. The runs found `via` lost on the container hop (fixed) and `docker rmi` failing silently on images pinned by containers (shared docker-fresh.sh).
+
 ## [2026-11-10] ingest | the 10 other direct seeds of the 24 into paper10-direct/spec/seeds | claude
 - copier CVE-2025-55214, dulwich, linuxfabrik-lib CVE-2026-55426, numexpr, redshift-connector, templated_dictionary,
   flask-reuploaded, owlmixin, pyyaml CVE-2017-18342, transmute-core: the v2 folders the 10-29..11-03 builds read

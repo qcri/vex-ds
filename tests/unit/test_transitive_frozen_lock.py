@@ -53,6 +53,7 @@ def test_the_freeze_reads_the_apps_python_without_coverage(monkeypatch):
     assert cmd[:6] == ["docker", "run", "--rm", "--network", "none", "--entrypoint"]
     assert cmd[6:9] == ["python", "img:tag", "-m"]          # the system Python, not the harness venv
     assert cmd[cmd.index("--exclude") + 1] == "coverage"
+    assert "--all" in cmd               # pip, setuptools and wheel kept (#118 review)
     assert lock.splitlines() == ["# pip freeze of banks==2.4.1 griffe<1", "banks==2.4.1", "Jinja2==3.1.6"]
 
 
