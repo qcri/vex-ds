@@ -278,7 +278,13 @@ def ensure_uninstalled_image(base_tag: str, dist: str, *, allow: tuple[str, ...]
         build = docker_build(["-t", tag, ctx],
                               capture_output=True, text=True, timeout=build_timeout_s)
     if build.returncode != 0:
-        raise RuntimeError(f"image without {dist} failed to build: {build.stderr[-600:]}")
+        # pip check's own lines ("s3fs 2024.9.0 requires fsspec==2024.9.0, which is not
+        # installed."), without BuildKit's step prefix: the reason a CNP is refused (#109).
+        needs = [re.sub(r"^#\d+ [\d.]+ ", "", ln).strip() for ln in build.stderr.splitlines()
+                 if "which is not installed" in ln]
+        raise RuntimeError(f"image without {dist} failed to build: "
+                           + ("pip check: " + "; ".join(dict.fromkeys(needs)) if needs
+                              else build.stderr[-600:]))
     return tag
 
 

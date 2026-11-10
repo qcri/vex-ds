@@ -448,3 +448,36 @@ def test_the_gate_rejects_a_real_apps_mutant_with_a_call_left(tmp_path, monkeypa
     v, _ = _gate(tmp_path, monkeypatch, "dtale",
                  {**DTALE, "dtale/views.py": mut.file_overrides["dtale/views.py"]}, j)
     assert not v.v_spec.ok and "parquet_loader.py" in v.v_spec.detail
+
+
+# --------------------------------------------------------------------------
+# The build: the parent's app.py, and a refused CNP's reason
+# --------------------------------------------------------------------------
+
+
+def test_the_mutants_start_from_the_parents_app_py_not_the_last_obfuscation(tmp_path):
+    """titiler-multidim, 2026-11-10: the alias_imports obfuscation of the parent was the
+    last program in the workdir, and both mutants shipped its app.py."""
+    from vexds.build.run import real_app_files
+    for rel, text in {**TITILER, "app.py": "import os as os_2b55bb\n"}.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    files = real_app_files(tmp_path, TITILER_APP)
+    assert files["app.py"] == TITILER_APP
+    assert files["titiler/xarray/reader.py"] == TITILER_READER
+
+
+def test_a_refused_cnp_names_what_pip_check_found(monkeypatch):
+    from vexds.sandbox import docker as dockersandbox
+    stderr = ("#5 0.512 Found existing installation: fsspec 2024.9.0\n"
+              "#5 1.734 s3fs 2024.9.0 requires fsspec==2024.9.0.*, which is not installed.\n"
+              "#5 1.734 s3fs 2024.9.0 requires fsspec==2024.9.0.*, which is not installed.\n"
+              "ERROR: failed to build: failed to solve: process did not complete successfully\n")
+    monkeypatch.setattr(dockersandbox, "_image_exists", lambda tag: False)
+    monkeypatch.setattr(dockersandbox, "docker_build",
+                        lambda *a, **k: SimpleNamespace(returncode=1, stderr=stderr))
+    with pytest.raises(RuntimeError) as exc:
+        dockersandbox.ensure_uninstalled_image("vexds-cve:x_v0-2-0", "fsspec")
+    assert str(exc.value) == ("image without fsspec failed to build: pip check: "
+                              "s3fs 2024.9.0 requires fsspec==2024.9.0.*, which is not installed.")

@@ -357,6 +357,16 @@ def uninstalled_sandbox(sandbox, dist: str, allow: tuple[str, ...] = ()):
     return dataclasses.replace(sandbox, docker_image=tag)
 
 
+def real_app_files(workdir: Path, app_py: str) -> dict[str, str]:
+    """A real app's files as its admitted parent has them (#109): the staged files, with
+    the parent's app.py. The workdir's app.py is the last program verified there, the
+    parent's last obfuscation by the time the mutants are made."""
+    files = staged_app_files(workdir)
+    if "app.py" in files:
+        files["app.py"] = app_py
+    return files
+
+
 def cnp_calls_only(sandbox, seed) -> bool:
     """CNP of a real transitive app (#109): whether M imports in the image without L
     (pandas without pyarrow), so the mutant guards only the app's calls to M and
@@ -1226,7 +1236,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         # A real app (#109) is mutated in every one of its files that calls the
         # location (M is never in its workdir): its pristine files and where the
         # calls are, read once.
-        app_pristine = (staged_app_files(sandbox.workdir) if is_provided_app(seed) else None)
+        app_pristine = (real_app_files(sandbox.workdir, synth.app_py)
+                        if is_provided_app(seed) else None)
         app_sites = (app_sink_sites(app_pristine, seed.cve.location.fq_call,
                                     seed.cve.location.reach_via)
                      if app_pristine is not None else {})
@@ -1287,7 +1298,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 entry["applied"] = True
                 entry["mutate_s"] = round(time.monotonic() - tm, 3)
             except (ValueError, NotImplementedError) as exc:
-                entry["skipped"] = str(exc)[:200]
+                entry["skipped"] = str(exc)[:600]     # the reason a form is refused, per app (#109)
                 m["mutants"].append(entry)
                 log.warning("  mutation %s skipped: %s", spec.id, exc)
                 continue
