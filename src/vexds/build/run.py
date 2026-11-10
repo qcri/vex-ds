@@ -1477,7 +1477,9 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         recorder.finish_run(run_id, "disagreement" if m["counts"]["disagreements"] else "ok")
     (out_dir / "metrics.json").write_text(json.dumps(m, indent=2))
     log.info("  seed done: affected=%s not_affected=%d/%d obf=%d/%d preserved, wall %.0fs",
-             m["synth"]["admitted"], n_na, len(m["mutants"]), n_obf_ok, n_obf, m["wall_s"])
+             m["synth"]["admitted"], n_na,
+             sum(1 for x in m["mutants"] if not x["id"].startswith("skip_")),   # tried, not refused by the seed
+             n_obf_ok, n_obf, m["wall_s"])
     return m
 
 
