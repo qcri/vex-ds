@@ -39,7 +39,7 @@
     "seed_id": "pyjwt-cve-2026-48522",
     "target": "poc",
     "snapshot": "pyjwt-cve-2026-48522.poc.txt",
-    "bytes": 2635
+    "bytes": 2665
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343",
@@ -137,7 +137,7 @@
     "seed_id": "pyjwt-cve-2026-48522-transitive",
     "target": "poc",
     "snapshot": "pyjwt-cve-2026-48522-transitive.poc.txt",
-    "bytes": 2635
+    "bytes": 2665
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/pyyaml-cve-2020-14343-transitive",

@@ -26,6 +26,7 @@ the selection is DERIVED from the field that already encodes it:
     verification.v_dyn.witness: filesystem   -> fs_region         (decides_both)
                                              -> fs_marker         (recorded)
     verification.v_dyn.witness: ssrf_canary  -> ssrf_canary_hit   (decides_both)
+    verification.v_dyn.witness: file_read    -> file_read_canary  (decides_both)
     always                                   -> library_reach     (decides_affected)
       unless the seed is listed in the catalogue's
       `exceptions: library_reach:`           -> library_reach     (recorded)
@@ -55,7 +56,7 @@ from vexds.verify.probes.base import (
     ROLE_RECORDED,
     Probe,
 )
-from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe
+from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe, FileReadCanaryProbe
 from vexds.verify.probes.generic import (
     AppAuditProbe,
     AppStartedProbe,
@@ -162,7 +163,7 @@ DELIVERY_PROBE = "poc_delivered"
 #: does not break an older interpreter.
 CHECKS: dict[str, type[Probe]] = {
     cls.check_key: cls
-    for cls in (FileExistsProbe, DirNewFileProbe, CanaryHttpHitProbe, AppStartedProbe,
+    for cls in (FileExistsProbe, DirNewFileProbe, FileReadCanaryProbe, CanaryHttpHitProbe, AppStartedProbe,
                 LibraryReachProbe, PocClientProbe, PocDeliveredProbe, AppAuditProbe,
                 NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe,
                 ComponentAbsentProbe,
@@ -302,6 +303,7 @@ def effect_for(seed) -> str:
     values = {
         "watch_dir": str(params.get("watch_dir", "")).rstrip("/"),
         "canary_port": canary_port(params) if entry.get("check") == "canary_http_hit" else "",
+        "read_path": str(params.get("path", "")) if entry.get("check") == "file_read" else "",
     }
     return " ".join(str(text).split()).format(**values)
 
@@ -325,6 +327,19 @@ def poc_forbidden_ports(seed) -> list[int]:
                     "the canary could not bind, or the app's own traffic would hit it")
             ports.append(port)
     return ports
+
+
+def read_canary_paths(seed) -> list[str]:
+    """The files this seed's `file_read_canary` watches (#98), or none.
+
+    The PoC is told the path (the effect line), so the PoC audit flags the PoC
+    opening it itself: that would fake the app's read. The app's audit hook is
+    given the same list, so the probe and both hooks cannot disagree."""
+    cat = load_catalogue().get("probes") or {}
+    return [str((cat.get(name) or {}).get("params", {}).get("path"))
+            for name, _role in _select(seed)
+            if (cat.get(name) or {}).get("check") == "file_read"
+            and (cat.get(name) or {}).get("params", {}).get("path")]
 
 
 def probes_for(seed, justification: str | None = None) -> list[Probe]:

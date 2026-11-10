@@ -635,3 +635,18 @@ def test_a_direct_apps_cnp_mutant_is_never_judged_as_call_only(tmp_path, monkeyp
     reader, _ = _apply_guard_calls_on_import_error(TITILER_READER, seed.cve.location)
     v, _ = _gate(tmp_path, monkeypatch, "titiler", {**TITILER, "titiler/xarray/reader.py": reader}, j)
     assert not v.v_spec.ok and "import of `fsspec` is not wrapped in try/except ImportError" in v.v_spec.detail
+
+
+def test_a_transitive_call_only_cnp_result_carries_via_and_names_the_wrapper():
+    """After #121: the call-only branch returns through v_spec's `result()`, so a
+    transitive CNP witness keeps `via` and its detail names the wrapper, not fq_call."""
+    from vexds.verify.spec import v_spec
+    j = VexJustification.component_not_present
+    seed, mut = _mutate("dtale", DTALE, j, manifest="pyarrow==13.0.0\n", cnp_call_only=True)
+    kw = _spec_kwargs(seed, j, "pyarrow==13.0.0\n")
+    ok = v_spec(mut.file_overrides["dtale/views.py"], seed.verification.v_spec, **kw, cnp_call_only=True)
+    assert ok.ok and ok.via == ("pandas.read_parquet",), ok
+    bad = v_spec(DTALE_VIEWS, seed.verification.v_spec, **kw, cnp_call_only=True)
+    assert not bad.ok and bad.via == ("pandas.read_parquet",)
+    assert "`pandas.read_parquet` call(s) not inside a `try:`" in bad.detail
+    assert "parquet.read_table" not in bad.detail

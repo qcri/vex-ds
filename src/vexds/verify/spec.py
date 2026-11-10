@@ -30,6 +30,9 @@ class VSpecResult:
     ok: bool
     location_calls_found: int
     detail: str
+    #: The `reach_via` wrappers whose calls `location_calls_found` counts in place of
+    #: fq_call's (a transitive app whose M is a dependency); empty otherwise.
+    via: tuple[str, ...] = ()
 
 
 def _dotted_name(node: cst.BaseExpression) -> str | None:
@@ -990,12 +993,18 @@ def v_spec(
     target = spec.affected_must_contain_call_to
     location_calls = _all_location_calls(tree, target, reach_via)
     found = len(location_calls)
+    # With `reach_via`, the calls counted are the app's calls to the wrapper M, so the
+    # details name the wrapper and the result records it (#99 point 3).
+    shown = ", ".join(reach_via) if reach_via else target
+
+    def result(ok: bool, location_calls_found: int, detail: str) -> VSpecResult:
+        return VSpecResult(ok, location_calls_found, detail, via=tuple(reach_via))
 
     # affected: location must be present in the AST.
     if expect_present:
         ok = found > 0
-        detail = f"expected presence of `{target}`; found {found} call(s)"
-        return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+        detail = f"expected presence of `{shown}`; found {found} call(s)"
+        return result(ok=ok, location_calls_found=found, detail=detail)
 
     # not_affected: dispatch on the justification's postcondition.
     if justification == VexJustification.vulnerable_code_not_present or justification is None:
@@ -1007,10 +1016,10 @@ def v_spec(
             still_shell = [c for c in location_calls if _call_has_shell_true(c)]
             ok = len(still_shell) == 0
             detail = (
-                f"expected no `{target}` call to still carry shell=True; "
+                f"expected no `{shown}` call to still carry shell=True; "
                 f"{len(still_shell)}/{found} call(s) still shell=True"
             )
-            return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+            return result(ok=ok, location_calls_found=found, detail=detail)
         # Keyword-gated: vcnp drops the gate keyword (e.g. picklefile=) but KEEPS
         # the callable, so the postcondition is "no call still carries the gate
         # keyword", not "callable absent" (mirrors the shell branch).
@@ -1019,35 +1028,35 @@ def v_spec(
             still_gated = [c for c in location_calls if _call_has_kwarg(c, gate)]
             ok = len(still_gated) == 0
             detail = (
-                f"expected no `{target}` call to still carry `{gate}=`; "
+                f"expected no `{shown}` call to still carry `{gate}=`; "
                 f"{len(still_gated)}/{found} call(s) still gated"
             )
-            return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+            return result(ok=ok, location_calls_found=found, detail=detail)
         ok = found == 0
-        detail = f"expected absence of `{target}`; found {found} call(s)"
-        return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+        detail = f"expected absence of `{shown}`; found {found} call(s)"
+        return result(ok=ok, location_calls_found=found, detail=detail)
 
     if justification == VexJustification.vulnerable_code_not_in_execute_path:
         if found == 0:
-            return VSpecResult(
+            return result(
                 ok=False,
                 location_calls_found=0,
-                detail=f"expected `{target}` present but dead-guarded; found 0 calls",
+                detail=f"expected `{shown}` present but dead-guarded; found 0 calls",
             )
         under_false = [c for c in location_calls if _ancestors_contain_false_guard(tree, c)]
         ok = len(under_false) == found
         detail = (
-            f"expected every `{target}` call to sit under `if False:`; "
+            f"expected every `{shown}` call to sit under `if False:`; "
             f"{len(under_false)}/{found} satisfy"
         )
-        return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+        return result(ok=ok, location_calls_found=found, detail=detail)
 
     if justification == VexJustification.vulnerable_code_cannot_be_controlled_by_adversary:
         if found == 0:
-            return VSpecResult(
+            return result(
                 ok=False,
                 location_calls_found=0,
-                detail=f"expected `{target}` present with constant arg; found 0 calls",
+                detail=f"expected `{shown}` present with constant arg; found 0 calls",
             )
         gate = _GATED_SINKS.get(target)
         tainted = _tainted_names(tree)
@@ -1059,11 +1068,11 @@ def v_spec(
                                  for a in k.args)]
         ok = len(constant_only) == found
         detail = (
-            f"expected every `{target}` call to take only constant args"
+            f"expected every `{shown}` call to take only constant args"
             + (f" (incl. `{gate}=`)" if gate else "")
             + f"; {len(constant_only)}/{found} satisfy"
         )
-        return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+        return result(ok=ok, location_calls_found=found, detail=detail)
 
     if justification == VexJustification.inline_mitigations_already_exist:
         # Xi_cwe sanitizer on every tainted argument position of the sink call.
@@ -1071,13 +1080,13 @@ def v_spec(
         # tainted name fails, which is what makes this a path property (source ->
         # sanitizer -> sink) rather than a symbol-presence check.
         if found == 0:
-            return VSpecResult(
+            return result(
                 ok=False, location_calls_found=0,
-                detail=f"expected `{target}` present but sanitized; found 0 calls",
+                detail=f"expected `{shown}` present but sanitized; found 0 calls",
             )
         sanitizers = sanitizers_for(list(cwes))
         if not sanitizers:
-            return VSpecResult(
+            return result(
                 ok=False, location_calls_found=found,
                 detail=(f"no Xi_cwe sanitizer declared for {list(cwes)}; "
                         f"inline_mitigations_already_exist is not constructible "
@@ -1088,11 +1097,11 @@ def v_spec(
                      if _all_taint_positions_sanitized(c, tree, sanitizers, gate)[0]]
         ok = len(sanitized) == found
         detail = (
-            f"expected every `{target}` call to receive its tainted arguments "
+            f"expected every `{shown}` call to receive its tainted arguments "
             f"through a Xi_cwe sanitizer ({', '.join(sanitizers)}); "
             f"{len(sanitized)}/{found} satisfy"
         )
-        return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+        return result(ok=ok, location_calls_found=found, detail=detail)
 
     if justification == VexJustification.component_not_present:
         # Three conjuncts. The manifest must STILL declare the library: the sample
@@ -1110,16 +1119,16 @@ def v_spec(
         if cnp_call_only:
             unguarded = [c for c in location_calls if not _import_error_guarded(tree, c)]
             if not found:
-                problems.append(f"no `{target}` call left to guard")
+                problems.append(f"no `{shown}` call left to guard")
             elif unguarded:
                 problems.append(
-                    f"{len(unguarded)}/{found} `{target}` call(s) not inside a `try:` whose "
+                    f"{len(unguarded)}/{found} `{shown}` call(s) not inside a `try:` whose "
                     f"`except ImportError:` is the feature-off raise")
             ok = not problems
-            detail = (f"expected `{library or target}` still declared in the manifest and every "
+            detail = (f"expected `{library or shown}` still declared in the manifest and every "
                       f"call guarded against the missing library (M imports without it); "
                       + ("all conjuncts satisfied" if ok else "; ".join(problems)))
-            return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+            return result(ok=ok, location_calls_found=found, detail=detail)
         guarded_names = _guarded_import_names(tree, location_module or "") \
             if location_module else set()
         if location_module and not guarded_names:
@@ -1132,7 +1141,7 @@ def v_spec(
                          if not _absence_guarded(tree, c, guarded_names)]
             if unguarded:
                 problems.append(
-                    f"{len(unguarded)}/{found} `{target}` call(s) not dominated by "
+                    f"{len(unguarded)}/{found} `{shown}` call(s) not dominated by "
                     f"an `is not None` absence guard"
                 )
         ok = not problems
@@ -1141,11 +1150,11 @@ def v_spec(
             f"guarded import and no unguarded call; "
             + ("all conjuncts satisfied" if ok else "; ".join(problems))
         )
-        return VSpecResult(ok=ok, location_calls_found=found, detail=detail)
+        return result(ok=ok, location_calls_found=found, detail=detail)
 
     # Unknown justification -- conservative fallback: absent.
     ok = found == 0
-    return VSpecResult(
+    return result(
         ok=ok,
         location_calls_found=found,
         detail=f"justification {justification.value if justification else '?'} has no specialized V_spec; defaulting to call-absent check",

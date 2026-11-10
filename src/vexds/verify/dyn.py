@@ -28,6 +28,7 @@ from vexds.verify.probes import (
     ProbeContext,
     ProbeResult,
     poc_forbidden_ports,
+    read_canary_paths,
     tcp_passive_opens,
     benign_probes_for,
     probes_for,
@@ -603,10 +604,11 @@ _COVERAGE_RUNNER = textwrap.dedent(
     except Exception:
         pass
 
-    # App audit: DIAGNOSTICS ONLY, never part of the verdict (the app_audit probe is
-    # recorded-only). Python's audit hook records when the APP spawns a process,
-    # execs, unpickles or opens a network connection -- the evidence that explains
-    # WHY an exploit did or did not fire. Installed here, after coverage and this
+    # App audit: DIAGNOSTICS (the app_audit probe is recorded-only), with one
+    # exception: an `open` of a file_read witness's file decides that witness
+    # (file_read_canary, #98). Python's audit hook records when the APP spawns a
+    # process, execs, unpickles or opens a network connection -- the evidence that
+    # explains WHY an exploit did or did not fire. Installed here, after coverage and this
     # runner's own imports, so only the app and its libraries are watched. Each
     # event is written the moment it happens (os.write raises no audit event), so
     # a server killed on its timeout still leaves its record. The hook can never
@@ -671,7 +673,79 @@ _COVERAGE_RUNNER = textwrap.dedent(
             me = _th.get_ident()
             return any(_in_seed_lib(fr) for tid, fr in sys._current_frames().items() if tid != me)
 
+        # The file a `file_read` witness watches (#98): an `open` of it for reading is
+        # written and marked `via_lib` like the events above, and the probe fires only on
+        # a `via_lib` one. A candidate is matched by identity (device and inode, one
+        # stat), so a relative name after a chdir, a symlink or a hard link counts as
+        # well as a traversal. A write-only open is not a read. Opens from inside the
+        # library get their own cap, so the app's own opens cannot crowd them out. The
+        # header line says how many seed-library files frames are matched against (none
+        # on a CNP mutant, whose library is uninstalled).
+        _read_canary = {}
+        _read_ids = set()
+        for _p in os.environ.get("VEXDS_APP_READ_CANARY", "").split(","):
+            if _p.strip():
+                _read_canary[os.path.realpath(_p.strip())] = _p.strip()
+                try:
+                    _st = os.stat(_p.strip())
+                    _read_ids.add((_st.st_dev, _st.st_ino))
+                except OSError:
+                    pass
+                os.write(_audit_fd, (json.dumps({"read_canary": _p.strip(),
+                                                 "seed_files": len(_seed_files)})
+                                     + chr(10)).encode())
+        _read_n = {True: 0, False: 0}
+
+        def _opens_for_reading(mode, flags):
+            if isinstance(mode, str) and mode:
+                return "r" in mode or "+" in mode
+            if isinstance(flags, int):
+                return (flags & os.O_ACCMODE) in (os.O_RDONLY, os.O_RDWR)
+            return True
+
+        def _is_read_canary(path):
+            if _read_ids:
+                try:
+                    st = os.stat(path)
+                except (OSError, ValueError):
+                    return False
+                return (st.st_dev, st.st_ino) in _read_ids
+            return os.path.realpath(path) in _read_canary
+
+        def _read_canary_open(args):
+            try:
+                path = args[0] if args else None
+                if isinstance(path, bytes):
+                    path = os.fsdecode(path)
+                if not isinstance(path, (str, os.PathLike)):
+                    return
+                path = os.fspath(path)
+                mode = args[1] if len(args) > 1 else None
+                flags = args[2] if len(args) > 2 else None
+                if not _opens_for_reading(mode, flags) or not _is_read_canary(path):
+                    return
+                try:
+                    via = bool(_seed_files) and _via_lib()
+                except Exception:
+                    via = False
+                if _read_n[via] >= 5:
+                    return
+                _read_n[via] += 1
+                rec = {"event": "open", "target": path[:200], "read_canary_hit": True}
+                if via:
+                    rec["via_lib"] = True
+                os.write(_audit_fd, (json.dumps(rec) + chr(10)).encode("utf-8", "replace"))
+            except Exception:
+                pass
+
         def _audit_hook(event, args):
+            if event == "open" and _read_canary and not _audit_busy[0]:
+                _audit_busy[0] = True
+                try:
+                    _read_canary_open(args)
+                finally:
+                    _audit_busy[0] = False
+                return
             if event not in _AUDITED or _audit_busy[0]:
                 return
             _audit_busy[0] = True
@@ -1011,7 +1085,9 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
 
     Every flagged event is appended to VEXDS_POC_TRACE as one JSON line the moment
     it happens, so a script that is later killed on its timeout still leaves its
-    record. Reading files and printing are never flagged. Network I/O is flagged
+    record. Reading files and printing are never flagged, except the file a
+    file_read witness watches (VEXDS_POC_DENY_PATHS, #98): the PoC is told its
+    path, and opening it itself would fake the app's read. Network I/O is flagged
     only towards VEXDS_POC_DENY_PORTS (the SSRF canary): the canary records any
     request, so a PoC that fetched it itself would fake the app's SSRF.
     """
@@ -1025,6 +1101,8 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
     ROOT = os.path.realpath(os.environ.get("VEXDS_POC_WORKDIR", os.path.dirname(SCRIPT)))
     EXEMPT = {os.path.realpath(SCRIPT), os.path.realpath(__file__)}
     DENY_PORTS = {int(p) for p in os.environ.get("VEXDS_POC_DENY_PORTS", "").split(",") if p.strip()}
+    DENY_PATHS = {os.path.realpath(p.strip())
+                  for p in os.environ.get("VEXDS_POC_DENY_PATHS", "").split(",") if p.strip()}
 
     # The seed's own library may load native code while the PoC BUILDS its payload
     # (a Parquet/Arrow file needs pyarrow, which dlopens on import; Cathrine,
@@ -1118,6 +1196,14 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
         return real.endswith(".py") and real.startswith(ROOT + os.sep) and real not in EXEMPT
 
 
+    def _reads_denied(path):
+        if isinstance(path, bytes):
+            path = os.fsdecode(path)
+        if not isinstance(path, (str, os.PathLike)):
+            return False
+        return os.path.realpath(os.fspath(path)) in DENY_PATHS
+
+
     def _hook(event, args):
         if _state["busy"]:
             return
@@ -1132,6 +1218,8 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
                     target = path
                 elif _reads_app_source(path):
                     event, target = "read_app_source", path
+                elif DENY_PATHS and _reads_denied(path):
+                    event, target = "read_canary", path
                 else:
                     return
             elif event in _NATIVE_EVENTS and NATIVE_FILES and _from_native_lib():
@@ -1209,10 +1297,12 @@ def _stage_audit_runner(sandbox: Sandbox) -> Path:
 
 
 def _audit_env(
-    sandbox: Sandbox, script: Path, *, deny_ports: Iterable[int] = (), native_dist: str = ""
+    sandbox: Sandbox, script: Path, *, deny_ports: Iterable[int] = (),
+    deny_paths: Iterable[str] = (), native_dist: str = ""
 ) -> dict[str, str]:
-    """Which script the audit runner runs, where it records, and which ports the
-    script must not connect to (`registry.poc_forbidden_ports`). The previous
+    """Which script the audit runner runs, where it records, which ports the
+    script must not connect to (`registry.poc_forbidden_ports`) and which files it
+    must not open (`registry.read_canary_paths`). The previous
     program's trace is removed first: a run that never reached the runner must
     read as UNMEASURED, not inherit the last program's clean record."""
     trace = sandbox.workdir / POC_TRACE_FILE
@@ -1225,6 +1315,7 @@ def _audit_env(
         "VEXDS_POC_TRACE": str(trace),
         "VEXDS_POC_WORKDIR": str(sandbox.workdir),
         "VEXDS_POC_DENY_PORTS": ",".join(str(p) for p in deny_ports),
+        "VEXDS_POC_DENY_PATHS": ",".join(deny_paths),
         # The seed's own library, whose native loads the runner records as allowed.
         "VEXDS_POC_NATIVE_DIST": native_dist,
     }
@@ -1275,6 +1366,7 @@ def _run_poc_payload(
                 args=["--benign"] if benign else None,
                 env={
                     **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed),
+                                 deny_paths=read_canary_paths(seed),
                                  native_dist=_native_dist(seed)),
                     "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
                     "VEXDS_POC_PORT_UP": "0",
@@ -1383,7 +1475,8 @@ def _run_poc_client(
             return          # no PoC: nothing runs, no trace, nothing is vouched for
         env = {
             **_audit_env(sandbox, script, deny_ports=poc_forbidden_ports(seed),
-                                 native_dist=_native_dist(seed)),
+                         deny_paths=read_canary_paths(seed),
+                         native_dist=_native_dist(seed)),
             "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
             "VEXDS_POC_PORT_UP": "1" if port_up else "0",
             # (C) Run-time nonce. A script can embed it in the payload it builds,
@@ -1531,6 +1624,8 @@ def v_dyn(
         "VEXDS_APP_AUDIT_PATH": str(sandbox.workdir / APP_AUDIT_FILE),
         # The seed's library, whose frames mark an app event `via_lib`.
         "VEXDS_APP_SEED_DIST": _native_dist(seed),
+        # The file a `file_read` witness watches (#98); "" for every other seed.
+        "VEXDS_APP_READ_CANARY": ",".join(read_canary_paths(seed)),
     }
     if feature_off_defs:
         # Where a VCNP mutant's feature-off raise is in the library (file inside

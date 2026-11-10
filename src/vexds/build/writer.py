@@ -24,8 +24,10 @@ from vexds.spec.models import (
     poc_role,
 )
 from vexds.spec.cwe import labels as cwe_labels
+from vexds.sandbox.docker import effective_pyver
 from vexds.verify import VerdictBreakdown
 from vexds.verify.stat import engine_verdicts
+from vexds.verify.probes.registry import COMPONENT_PROBE
 
 
 def _sha(text: str) -> str:
@@ -63,16 +65,35 @@ STRUCT_RULES: dict[VexJustification, tuple[frozenset[str], str]] = {
 }
 
 
+# A transitive mutant whose M is a dependency rewrites the app's call to the wrapper,
+# and M is unchanged (#108): these rules then name the wrapper call V_spec checked
+# (`VSpecResult.via`), not fq_call, which only M calls (#99 point 3). VCNP's and CNP's
+# rules are about the library and the image, so they stay.
+WRAPPER_RULES: dict[VexJustification, str] = {
+    VexJustification.vulnerable_code_not_in_execute_path:
+        "every call from the app to the wrapper ({via}), the only route to the vulnerability "
+        "location, is dominated by a statically-false predicate",
+    VexJustification.vulnerable_code_cannot_be_controlled_by_adversary:
+        "every adversary-controllable argument of the app's calls to the wrapper ({via}), the "
+        "only route to the vulnerability location, is a constant literal (non-tainted "
+        "configuration arguments are left as they are)",
+}
+
+
 def _struct_rule_for_justification(
     justification: VexJustification | None,
+    via: tuple[str, ...] = (),
 ) -> str:
     """Structural-property rule string for the witness, dispatched per
-    justification (STRUCT_RULES). Each not_affected justification
+    justification (STRUCT_RULES, or WRAPPER_RULES when V_spec counted the
+    calls to the wrappers `via`). Each not_affected justification
     leaves the program in a different shape; the witness must reflect
     that shape, not a one-size-fits-all rule.
     """
     if justification is None:
         return "no structural check performed"
+    if via and justification in WRAPPER_RULES:
+        return WRAPPER_RULES[justification].format(via=", ".join(f"`{w}`" for w in via))
     if justification in STRUCT_RULES:
         return STRUCT_RULES[justification][1]
     return f"unknown justification {justification.value}"
@@ -84,6 +105,11 @@ VSTAT_TOOL_VERSIONS = {"bandit": "1.7.x", "codeql": "2.25.6", "pysa": "0.9.25"}
 #: What each engine name ran before #78, alone: a dataset migrated from vexds 0.2 was
 #: built then ("semgrep" was a sink-presence pattern, "codeql" VstatTaint.ql).
 VSTAT_TOOL_VERSIONS_BEFORE_78 = {"bandit": "1.7.x", "semgrep": "1.161.0", "codeql": "2.25.6"}
+
+
+#: The not_affected witness's checkers (#99 point 1), as in provenance.verifier_versions.
+VSPEC_TOOL = {"name": "V_spec", "version": "libcst 1.1.x"}
+VDYN_TOOL = {"name": "vexds-dyn", "version": "0.1.0"}
 
 
 def vstat_tool(engine: str, *, before_78: bool = False) -> dict:
@@ -130,20 +156,34 @@ def _build_witness(
             result="reach_observed" if breakdown.v_dyn.side_effect_observed else "no_reach",
             struct=None,
         )
-    # not_affected (and fixed / under_investigation placeholders).
+    # not_affected (and fixed / under_investigation placeholders): the witness is the
+    # check that establishes struct.rule, V_spec, and for component_not_present also
+    # V_dyn's `component_absent` probe (the library is not in the image). V_stat's
+    # outcome is evidence: it is expected to alert when the call stays (#99 point 1).
+    checks = {"V_spec": breakdown.v_spec.ok}
+    tool = dict(VSPEC_TOOL)
+    if justification == VexJustification.component_not_present:
+        absent = next((p for p in breakdown.v_dyn.probes if p.name == COMPONENT_PROBE), None)
+        checks[f"V_dyn:{COMPONENT_PROBE}"] = absent is not None and absent.measured and absent.triggered
+        tool = {"name": "V_spec+V_dyn",
+                "version": f"{VSPEC_TOOL['version']}, {VDYN_TOOL['name']} {VDYN_TOOL['version']}"}
     return Witness(
         kind="static_analysis_evidence",
-        tool=vstat_tool(vstat_engine),
-        query={"rule": breakdown.v_stat.rule},
-        result="no_alert" if breakdown.v_stat.issues_for_rule == 0 else "alert",
+        tool=tool,
+        query={"justification": justification.value if justification else None,
+               "checks": list(checks)},
+        result="holds" if all(checks.values()) else "violated",
         struct={
-            "rule": _struct_rule_for_justification(justification),
+            "rule": _struct_rule_for_justification(justification, breakdown.v_spec.via),
             "location_calls_found": breakdown.v_spec.location_calls_found,
+            # What location_calls_found counts: the app's calls to these wrappers (#99 point 3).
+            **({"via": list(breakdown.v_spec.via)} if breakdown.v_spec.via else {}),
         },
     )
 
 
-def _build_evidence(breakdown: VerdictBreakdown, *, poc_py: str | None) -> Evidence:
+def _build_evidence(breakdown: VerdictBreakdown, *, poc_py: str | None,
+                    vstat_engine: str = "bandit") -> Evidence:
     """Cross-check observations from all three oracles, recorded for audit."""
     return Evidence(
         v_dyn_runs=[
@@ -160,12 +200,15 @@ def _build_evidence(breakdown: VerdictBreakdown, *, poc_py: str | None) -> Evide
             }
         ],
         v_stat_alerts=[
-            {"rule": breakdown.v_stat.rule, "count": breakdown.v_stat.issues_for_rule,
+            {"tool": vstat_tool(vstat_engine), "rule": breakdown.v_stat.rule,
+             "result": "no_alert" if breakdown.v_stat.issues_for_rule == 0 else "alert",
+             "count": breakdown.v_stat.issues_for_rule,
              **({"engines": e} if (e := engine_verdicts(breakdown.v_stat.raw)) else {})}
         ],
         v_spec_findings={
             "detail": breakdown.v_spec.detail,
             "location_calls_found": breakdown.v_spec.location_calls_found,
+            **({"via": list(breakdown.v_spec.via)} if breakdown.v_spec.via else {}),
         },
     )
 
@@ -240,7 +283,10 @@ def make_sample(
             "format": "pyproject.toml",
             "pinned_deps": {_purl_pkg_name(seed.library.purl): seed.library.version},
         },
-        "config": {"runtime": "cpython-3.11", "flags": {}},
+        # The app's interpreter (its image is python:<that version>), not the
+        # pipeline's own 3.11 (#115 review).
+        "config": {"runtime": f"cpython-{effective_pyver(seed.library.python_version)}",
+                   "flags": {}},
     }
     poc = (
         {
@@ -281,7 +327,7 @@ def make_sample(
     # confirm the semantics-preserving rewrite kept the parent's label
     # (paper §2.3); the `breakdown` here is therefore always the verdict on
     # *this* program, never an inherited one.
-    evidence = _build_evidence(breakdown, poc_py=poc_py)
+    evidence = _build_evidence(breakdown, poc_py=poc_py, vstat_engine=vstat_engine)
     delta = _disagreement_vector(breakdown)
     admission = {
         "verdict": "admitted" if breakdown.admitted else "disagreement",

@@ -1,6 +1,6 @@
 ---
 topic: clean the v3 setup of the synthetic transitive seeds
-status: in-progress
+status: done
 owner: Jawed (Claude, session 591967a6)
 created: 2026-11-08
 branch: claude/transitive-cleanup
@@ -159,3 +159,6 @@ renamed); M declares L with a lower bound (`pyyaml>=5.3`), not an exact pin.
 - `spec/models.py`, `spec/adapt.py`, `spec/v2.py` (`SynthFile`, `App`), `sandbox/docker.py`,
   `build/run.py`, `build/manifests.py` (#108)
 - #37 (the harvester and transitive seeds), #106/#108 (M as a dependency), #46 (v2 migration)
+
+## Done (2026-11-10)
+PR #117 merged (8f96766) on Cathrine's approval. pyjwt transitive moved to `witness: file_read` with #98.

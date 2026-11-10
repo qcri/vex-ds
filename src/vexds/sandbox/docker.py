@@ -144,9 +144,28 @@ def docker_build(args: list[str], **kwargs) -> subprocess.CompletedProcess:
                           env={**os.environ, "DOCKER_BUILDKIT": "1"}, **kwargs)
 
 
+#: The oldest app interpreter a harness image takes (docker/harness.Dockerfile): V_dyn's
+#: audit hook (sys.addaudithook) needs 3.8. Below 3.11 the pipeline itself runs on a
+#: separate CPython 3.11 inside the image; the app keeps python:<pyver>.
+MIN_APP_PYVER = (3, 8)
+
+
+def check_app_pyver(pyver: str) -> None:
+    """Refuse an interpreter older than MIN_APP_PYVER with a clear message, before a build."""
+    try:
+        major, minor = (int(p) for p in pyver.split(".")[:2])
+    except ValueError:
+        raise ValueError(f"python_version {pyver!r} is not MAJOR.MINOR") from None
+    if (major, minor) < MIN_APP_PYVER:
+        raise ValueError(f"python_version {pyver} is older than the harness supports "
+                         f"({'.'.join(map(str, MIN_APP_PYVER))}: V_dyn's audit hook needs it)")
+
+
 def ensure_harness_base(pyver: str, *, build_timeout_s: int = 1800) -> str:
     """Build vexds-harness:base-py<pyver> (pipeline + analyzers on python:<pyver>)
-    if it is not already present. Idempotent; returns the tag."""
+    if it is not already present. Idempotent; returns the tag. Below 3.11 the
+    pipeline's venv gets its own CPython 3.11 (docker/harness.Dockerfile)."""
+    check_app_pyver(pyver)
     if not docker_available():
         raise RuntimeError("docker not found on PATH; the sandbox is Docker-only")
     tag = harness_base_tag(pyver)
@@ -241,16 +260,18 @@ def pinned_lock(freeze: str, header: str) -> str:
 
 def freeze_cve_image(purl: str, version: str, *, extra_reqs: list[str] | None = None,
                      python_version: str | None = None, timeout_s: int = 300) -> str:
-    """The per-CVE image's installed closure as a lock file: `pip freeze` of the
-    app's Python (the harness has its own venv), without coverage, which every
-    image adds itself. A synthetic transitive seed has no lock of its own (#111):
+    """The per-CVE image's installed closure as a lock file: `pip freeze --all` of
+    the app's Python (the harness has its own venv), without coverage, which every
+    image adds itself. `--all` keeps pip, setuptools and wheel, which a plain freeze
+    leaves out on Python <= 3.11, so an extra that pins one (`setuptools<81`) is in
+    the lock too (#118 review). A synthetic transitive seed has no lock of its own (#111):
     its library is resolved with today's dependencies as for a direct seed, and
     this lock is what the app image then installs with `--no-deps`. It pins L
     (M asks only for `L>=x.y`) and never holds M, which is installed after it."""
     tag = ensure_cve_image(purl, version, extra_reqs=extra_reqs,
                            python_version=python_version)
     run = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "python",
-                          tag, "-m", "pip", "freeze", "--disable-pip-version-check",
+                          tag, "-m", "pip", "freeze", "--all", "--disable-pip-version-check",
                           "--exclude", "coverage"],
                          capture_output=True, text=True, timeout=timeout_s)
     if run.returncode != 0:
