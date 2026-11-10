@@ -858,7 +858,10 @@ def _freeze_dependencies(seed, stage: Path) -> Path:
     """Resolve the seed's library with today's dependencies, as a direct seed's image
     does, and freeze the result to `<stage>/requirements.lock` (sandbox
     `freeze_cve_image`). The admitted closure keeps it in shared/, so a replay gets
-    the same versions."""
+    the same versions. A direct seed's admitted parent freezes straight into its
+    shared/: the per-CVE image it was verified in is already built, so this only
+    reads it, once per seed; replay installs that lock, requirements.txt is unchanged
+    (wiki/decisions/2026-11-10-direct-replay-lock.md)."""
     from vexds.sandbox import docker as dockersandbox
     stage.mkdir(parents=True, exist_ok=True)
     lock = stage / progstore.LOCK_FILE
@@ -1215,6 +1218,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         # (The PoC is already in the workdir, staged before the fixed run; it serves
         # the affected program, every mutant and every obfuscation.)
         progstore.write_shared(out_dir, seed, poc_py=synth.poc_py)
+        if seed.app is None:
+            _freeze_dependencies(seed, out_dir / progstore.SHARED_DIR)
         if seed.app is not None and seed.app.deps:
             _write_closure_manifests(seed, out_dir)
         if recorder is not None:
