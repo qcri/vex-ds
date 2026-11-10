@@ -625,3 +625,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-09] ingest | rebuild of the 7 transitive seeds after the v3 cleanup (#111) | claude
 - sources/2026-11-09-transitive-cleanup-rebuild: 6/7 fully admitted (85 samples, $0.33, 0 disagreements); banks builds again (no Flask/litellm); fixed run now runs on 4 transitive seeds; pyjwt rejected by it (http canary fires on 2.13.0, #98). decisions/2026-11-09-transitive-seeds-no-app-block: Checked and Open updated.
+
+## [2026-11-10] ingest | the 10 other direct seeds of the 24 into paper10-direct/spec/seeds | claude
+- copier CVE-2025-55214, dulwich, linuxfabrik-lib CVE-2026-55426, numexpr, redshift-connector, templated_dictionary,
+  flask-reuploaded, owlmixin, pyyaml CVE-2017-18342, transmute-core: the v2 folders the 10-29..11-03 builds read
+  (`~/vexds-work/harvest-*/seeds/`), unchanged; `vexds seed validate`: all BUILDABLE on main. For the rebuild (Jawed).
+- Golden prompts regenerated (20 new snapshots, none changed); test_fixed_run's PAPER table extended.

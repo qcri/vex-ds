@@ -14,6 +14,62 @@
     "bytes": 2904
   },
   {
+    "seed_file": "datasets/paper10-direct/spec/seeds/copier-cve-2025-55214",
+    "seed_id": "copier-cve-2025-55214",
+    "target": "app",
+    "snapshot": "copier-cve-2025-55214.app.txt",
+    "bytes": 3219
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/copier-cve-2025-55214",
+    "seed_id": "copier-cve-2025-55214",
+    "target": "poc",
+    "snapshot": "copier-cve-2025-55214.poc.txt",
+    "bytes": 2948
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/dulwich-cve-2026-42563",
+    "seed_id": "dulwich-cve-2026-42563",
+    "target": "app",
+    "snapshot": "dulwich-cve-2026-42563.app.txt",
+    "bytes": 2953
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/dulwich-cve-2026-42563",
+    "seed_id": "dulwich-cve-2026-42563",
+    "target": "poc",
+    "snapshot": "dulwich-cve-2026-42563.poc.txt",
+    "bytes": 2971
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/flask-reuploaded-cve-2026-27641",
+    "seed_id": "flask-reuploaded-cve-2026-27641",
+    "target": "app",
+    "snapshot": "flask-reuploaded-cve-2026-27641.app.txt",
+    "bytes": 3042
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/flask-reuploaded-cve-2026-27641",
+    "seed_id": "flask-reuploaded-cve-2026-27641",
+    "target": "poc",
+    "snapshot": "flask-reuploaded-cve-2026-27641.poc.txt",
+    "bytes": 3069
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/linuxfabrik-lib-cve-2026-55426",
+    "seed_id": "linuxfabrik-lib-cve-2026-55426",
+    "target": "app",
+    "snapshot": "linuxfabrik-lib-cve-2026-55426.app.txt",
+    "bytes": 2662
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/linuxfabrik-lib-cve-2026-55426",
+    "seed_id": "linuxfabrik-lib-cve-2026-55426",
+    "target": "poc",
+    "snapshot": "linuxfabrik-lib-cve-2026-55426.poc.txt",
+    "bytes": 2959
+  },
+  {
     "seed_file": "datasets/paper10-direct/spec/seeds/monai-cve-2025-58757",
     "seed_id": "monai-cve-2025-58757",
     "target": "app",
@@ -26,6 +82,34 @@
     "target": "poc",
     "snapshot": "monai-cve-2025-58757.poc.txt",
     "bytes": 2797
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/numexpr-cve-2023-39631",
+    "seed_id": "numexpr-cve-2023-39631",
+    "target": "app",
+    "snapshot": "numexpr-cve-2023-39631.app.txt",
+    "bytes": 2648
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/numexpr-cve-2023-39631",
+    "seed_id": "numexpr-cve-2023-39631",
+    "target": "poc",
+    "snapshot": "numexpr-cve-2023-39631.poc.txt",
+    "bytes": 2907
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/owlmixin-cve-2017-16618",
+    "seed_id": "owlmixin-cve-2017-16618",
+    "target": "app",
+    "snapshot": "owlmixin-cve-2017-16618.app.txt",
+    "bytes": 2553
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/owlmixin-cve-2017-16618",
+    "seed_id": "owlmixin-cve-2017-16618",
+    "target": "poc",
+    "snapshot": "owlmixin-cve-2017-16618.poc.txt",
+    "bytes": 2779
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/pyjwt-cve-2026-48522",
@@ -42,6 +126,20 @@
     "bytes": 2635
   },
   {
+    "seed_file": "datasets/paper10-direct/spec/seeds/pyyaml-cve-2017-18342",
+    "seed_id": "pyyaml-cve-2017-18342",
+    "target": "app",
+    "snapshot": "pyyaml-cve-2017-18342.app.txt",
+    "bytes": 2554
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/pyyaml-cve-2017-18342",
+    "seed_id": "pyyaml-cve-2017-18342",
+    "target": "poc",
+    "snapshot": "pyyaml-cve-2017-18342.poc.txt",
+    "bytes": 2767
+  },
+  {
     "seed_file": "datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343",
     "seed_id": "pyyaml-cve-2020-14343",
     "target": "app",
@@ -54,6 +152,20 @@
     "target": "poc",
     "snapshot": "pyyaml-cve-2020-14343.poc.txt",
     "bytes": 2794
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/redshift-connector-cve-2026-8838",
+    "seed_id": "redshift-connector-cve-2026-8838",
+    "target": "app",
+    "snapshot": "redshift-connector-cve-2026-8838.app.txt",
+    "bytes": 2655
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/redshift-connector-cve-2026-8838",
+    "seed_id": "redshift-connector-cve-2026-8838",
+    "target": "poc",
+    "snapshot": "redshift-connector-cve-2026-8838.poc.txt",
+    "bytes": 2939
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/snorkel-cve-2026-31223",
@@ -70,6 +182,20 @@
     "bytes": 2810
   },
   {
+    "seed_file": "datasets/paper10-direct/spec/seeds/templated_dictionary-cve-2023-6395",
+    "seed_id": "templated_dictionary-cve-2023-6395",
+    "target": "app",
+    "snapshot": "templated_dictionary-cve-2023-6395.app.txt",
+    "bytes": 2899
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/templated_dictionary-cve-2023-6395",
+    "seed_id": "templated_dictionary-cve-2023-6395",
+    "target": "poc",
+    "snapshot": "templated_dictionary-cve-2023-6395.poc.txt",
+    "bytes": 2962
+  },
+  {
     "seed_file": "datasets/paper10-direct/spec/seeds/terminal-controller-cve-2025-61492",
     "seed_id": "terminal-controller-cve-2025-61492",
     "target": "app",
@@ -82,6 +208,20 @@
     "target": "poc",
     "snapshot": "terminal-controller-cve-2025-61492.poc.txt",
     "bytes": 2995
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/transmute-core-cve-2023-47204",
+    "seed_id": "transmute-core-cve-2023-47204",
+    "target": "app",
+    "snapshot": "transmute-core-cve-2023-47204.app.txt",
+    "bytes": 2633
+  },
+  {
+    "seed_file": "datasets/paper10-direct/spec/seeds/transmute-core-cve-2023-47204",
+    "seed_id": "transmute-core-cve-2023-47204",
+    "target": "poc",
+    "snapshot": "transmute-core-cve-2023-47204.poc.txt",
+    "bytes": 2821
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/utcp-cli-cve-2026-45369",
