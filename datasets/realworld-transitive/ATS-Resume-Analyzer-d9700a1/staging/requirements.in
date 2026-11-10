@@ -1,0 +1,17 @@
+# Nikhilp29/ATS-Resume-Analyzer d9700a1 (2026-06-25) requirements.txt (UTF-16 in the repo, converted), verbatim.
+# pdfplumber==0.11.7 requires pdfminer.six==20250506. Python 3.10 (Dockerfile).
+Flask==3.0.3
+Flask-Login==0.6.3
+Flask-SQLAlchemy==3.1.1
+SQLAlchemy==2.0.39
+Werkzeug==3.0.6
+python-dotenv==1.0.1
+google-generativeai==0.8.5
+groq==1.2.0
+google_search_results==2.4.2
+pdfplumber==0.11.7
+PyPDF2==3.0.1
+nltk==3.9.1
+joblib==1.4.2
+numpy==1.26.4
+scikit-learn==1.6.1

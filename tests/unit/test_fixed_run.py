@@ -55,6 +55,12 @@ PAPER = {
     "pyjwt-cve-2026-48522": "2.13.0",
     "pyyaml-cve-2020-14343": "6.0.1", "snorkel-cve-2026-31223": None,
     "terminal-controller-cve-2025-61492": None, "utcp-cli-cve-2026-45369": "1.1.2",
+    # The 10 other direct seeds of the 24 (committed 2026-11-10 for the rebuild).
+    "copier-cve-2025-55214": "9.9.1", "dulwich-cve-2026-42563": "1.2.5",
+    "flask-reuploaded-cve-2026-27641": "1.5.0", "linuxfabrik-lib-cve-2026-55426": None,
+    "numexpr-cve-2023-39631": "2.8.5", "owlmixin-cve-2017-16618": "2.0.0",
+    "pyyaml-cve-2017-18342": "5.1", "redshift-connector-cve-2026-8838": "2.1.14",
+    "templated_dictionary-cve-2023-6395": None, "transmute-core-cve-2023-47204": "1.13.5",
 }
 
 

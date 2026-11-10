@@ -1,0 +1,70 @@
+# Real app, LIVE (still vulnerable at HEAD), DIRECT (P -> L). Local sandbox only; nothing sent to the project or anyone.
+# Mohannad approved this live case verbally (via Cathrine, 2026-11-04); owner contact NOT covered: ask first.
+# meshackbahati/plagiarism-detection at c6aa6fa (2026-06-03, HEAD), backend/ (poetry.lock: pdfminer-six 20221105).
+# POST /api/v1/analyze (auth stubbed to the admin user: backend/app/api/auth.py) saves each upload to
+# uploads/<batch_id>/<basename> (STORAGE_TYPE=local, no extension check for non-archives; batch_id returned) and
+# parses it inline with pdfminer.high_level.extract_text (services/parsing.py). pdfminer < 20251107:
+# CMapDB._load_data joins the CMap name a PDF gives (a Type0 font's /Encoding) onto its cmap dirs and unpickles
+# <name>.pickle.gz; an absolute name escapes them (os.path.join), so a .pickle.gz from an earlier upload runs.
+# app.py is deployment glue (the agent-checked plan of 2026-11-04): local Postgres + pgvector and Redis on
+# 127.0.0.1 as the compose file provides them, the app's own seed step, uvicorn on 127.0.0.1:8000; no Celery
+# worker (the parse happens before the enqueue), no MinIO, no model download. Uploads land in <app dir>/uploads. The sandbox uid has no passwd entry: initdb/postgres get one through nss_wrapper.
+# Dependencies: poetry.lock main group (lock2req.py, next to this file). Found 2026-11-04 (crawl pdfminer-uploads).
+seed_id: plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp
+language: python
+category: taint_style
+mutation_profile: unsafe_parser
+library:
+  purl: pkg:pypi/pdfminer.six
+  version: '20221105'
+  python_version: '3.11'
+  fixed_version: '20251107'
+cve:
+  id: CVE-2025-64512
+  cwe: [CWE-502]
+  advisory_uri: https://github.com/advisories/GHSA-wf5f-4jwr-ppcp
+  # vexds seed advisory (2026-11-04): CVE-2025-64512 from nvd, osv, ghsa, gemnasium
+  advisory_text: |
+    Pdfminer.six is a community maintained fork of the original PDFMiner, a tool for extracting information from PDF documents. Prior to version 20251107, pdfminer.six will execute arbitrary code from a malicious pickle file if provided with a malicious PDF file. The `CMapDB._load_data()` function in pdfminer.six uses `pickle.loads()` to deserialize pickle files. These pickle files are supposed to be part of the pdfminer.six distribution stored in the `cmap/` directory, but a malicious PDF can specify an alternative directory and filename as long as the filename ends in `.pickle.gz`. A malicious, zipped pickle file can then contain code which will automatically execute when the PDF is processed. Version 20251107 fixes the issue.
+    ### Summary
+
+    pdfminer.six will execute arbitrary code from a malicious pickle file if provided with a malicious PDF file. The `CMapDB._load_data()` function in pdfminer.six uses `pickle.loads()` to deserialize pickle files. These pickle files are supposed to be part of the pdfminer.six distribution stored in the `cmap/` directory, but a malicious PDF can specify an alternative directory and filename as long as the filename ends in `.pickle.gz`. A malicious, zipped pickle file can then contain code which will automatically execute when the PDF is processed.
+
+    ### Details
+
+    ```python
+    # Vulnerable code in pdfminer/cmapdb.py:233-246
+    def _load_data(cls, name: str) -> Any:
+        name = name.replace("\0", "")  # Insufficient sanitization
+        filename = "%s.pickle.gz
+  location:
+    module: pdfminer.high_level
+    symbol: extract_text
+    fq_call: high_level.extract_text
+synth:
+  expected_entrypoint: python app.py
+  expected_port: 8000
+  poc:
+    transport: http
+    method: POST
+    path: /api/v1/analyze
+    content_type: multipart/form-data
+verification:
+  v_dyn:
+    location_filename_substring: pdfminer/cmapdb.py
+    location_function_name: _load_data
+    timeout_seconds: 120
+    witness: filesystem
+    library_reach_file: pdfminer
+    library_reach_function: _load_data
+  v_stat:
+    engine: semgrep
+    mode: advisory
+  v_spec:
+    affected_must_contain_call_to: high_level.extract_text
+mutations: []
+app:
+  source: /export/home/cshalby/vexds-work/realapps/plagiarism-detection-c6aa6fa/pipeline/app/
+  lockfile: /export/home/cshalby/vexds-work/realapps/plagiarism-detection-c6aa6fa/pipeline/app/requirements.lock
+  library_pin: pdfminer.six==20221105
+  system_deps: [postgresql, postgresql-17-pgvector, redis-server, libnss-wrapper]

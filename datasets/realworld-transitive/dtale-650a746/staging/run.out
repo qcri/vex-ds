@@ -1,0 +1,10 @@
+11:23 srv038 job 449928 cancelled (all cpu-all Docker nodes 48/48 allocated); round 1 runs on srv025 after the slow suite
+11:25 round 1: code ~/vexds-work/wt-run-1105 34aa313; fresh images.
+11:27 [main session] my round 1 (started 11:25) stopped: another session is running this work in parallel (its slow suite in VEXDS-native, its round-1 plan above). My 11:2x rmi of the -v0-2-0 images (logged in rmi-srv025-2026-11-04.log) hit that slow suite.
+11:28 1 start code=2c611fc retry_poc=5
+11:28 1 build rc=2 admitted=0 | 
+11:35 [main session, notes for vexds-7c; standing down] ~/vexds-work/wt-run-1105 (34aa313) = claude/harness-older-python a0fb6ae + claude/staged-heavy-apps 4fdac83 (#104 + local 6fa5707, 4fdac83: Django/blueprint route tails, route templates, excerpt of a too-big route file; dtale prompt = 7 files 124,673 chars incl. dtale/views.py upload) + origin/claude/realapp-transitive-spec (#101) + claude/poc-native-lib ace4955 (needed for pyarrow: the PoC may dlopen through pyarrow's own frames; poc_client then needs app-side code execution in the app audit). Unit suite on wt-run-1105: 1669 passed. dtale smoke (no network, host uid, harmless parquet): POST /dtale/upload -> 200 {"data_id":"1"}. Not pushed: 6fa5707, 4fdac83 (on #104's branch), ace4955, a0fb6ae.
+11:33 round 2 chain start (srv025): rmi, dtale round 2 from ~/VEXDS-rundtale c3fc22b, then slow-suite rerun on VEXDS-native
+11:33 2 start code=c3fc22b retry_poc=5
+11:40 2 build rc=0 admitted=1 | 2026-11-05 11:37:20,026 INFO  rq1 ::   attempt 0.0: admitted=False baseline=None (gen 87.7s, V 20.2s) 2026-11-05 11:38:33,075 INFO  rq1 ::   attempt 0.1: admitted=False baseline=None (gen 50.0s, V 22.3s) 2026-11-05 11:40:24,135 INFO  rq1 ::   attempt 0.2: admitted=True baseline=clean (gen 75.0s, V 35.5s) 
+11:40 image holds native-lib code: 2

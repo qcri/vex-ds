@@ -1,0 +1,57 @@
+# featurebyte/featurebyte 43650b99 (2023-11-03) pyproject.toml [tool.poetry.dependencies] (poetry carets written as
+# ranges) with the "server" extra (what the API service, featurebyte/app.py, imports), plus the dev group's mongomock
+# and mongomock-motor, which the deployment glue uses as the in-memory MongoDB (featurebyte's own tests do the same).
+# sasl (a C++ extension, ^0.3.1 in the server extra) is left out: it needs libsasl2-dev to build (0.3.1 does not
+# build on 3.11 at all) and no featurebyte code imports it (only PyHive's Kerberos/LDAP Hive auth would).
+# Python 3.8, as featurebyte's own service image (docker/Dockerfile: python:3.8-slim); on 3.11 the API cannot even
+# import (aioredis 2.0.1: "duplicate base class TimeoutError"). Lock: uv pip compile --exclude-newer 2023-11-04
+# --python-version 3.8 --no-emit-package krb5 --no-emit-package gssapi (pyspnego's optional Kerberos backends, C
+# builds needing libkrb5-dev; spnego imports without them and only webhdfs Kerberos auth would use them).
+# pyarrow is "^10" there (>=10,<11) and the commit's poetry.lock pins pyarrow 10.0.1, so pyarrow==10.0.1 below.
+PyYAML>=6.0,<7
+aiobotocore[boto3]>=2.4.0,<3
+aiofiles>=22.1.0,<23
+aioredis>=2.0.1,<3
+alive-progress>=3.1.1,<4
+asyncache>=0.3.1,<0.4
+black>=23.3.0,<24
+cachetools>=5.2.0,<6
+celery[redis]>=5.2.6,<6
+celerybeat-mongo>=0.2.0,<0.3
+cryptography>=41.0.3,<42
+databricks-cli>=0.17.3,<0.18
+databricks-sql-connector==2.8.0
+fastapi>=0.96.0,<0.97
+featurebyte-freeware>=0.2.16,<0.3
+gevent>=22.10.2,<23
+humanize>=4.4.0,<5
+importlib_metadata
+jinja2>=3.1.2,<4
+lazy-object-proxy>=1.7.1,<2
+motor>=3.0.0,<4
+orjson>=3.8.3,<4
+pandas>=1.5.3,<2
+pdfkit>=1.0.0,<2
+pyarrow==10.0.1
+pydantic>=1.9.6,<2
+pyhive>=0.6.5,<0.7
+pymongo>=4.1.1,<5
+python-multipart>=0.0.6,<0.0.7
+python-on-whales>=0.60.0,<0.61
+redis>=5.0.0b1,<6
+requests>=2.27.1,<3
+requests-kerberos>=0.14.0,<0.15
+rich>=13.3.4,<14
+smart-open[azure,gcs]>=6.3.0,<7
+snowflake-connector-python>=3.0.4,<4
+sqlglot>=10.1.3,<10.4
+tenacity>=8.2.3,<9
+thrift-sasl>=0.4.3,<0.5
+typeguard>=2.13.3,<3
+typer>=0.7.0,<0.8
+typing-extensions==4.5.0
+uvicorn[standard]>=0.21.1,<0.22
+websocket-client>=1.5.1,<2
+wheel==0.40.0
+mongomock>=4.0.0,<5
+mongomock-motor>=0.0.12,<0.0.13

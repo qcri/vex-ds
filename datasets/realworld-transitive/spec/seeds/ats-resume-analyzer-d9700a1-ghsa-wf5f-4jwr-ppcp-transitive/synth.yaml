@@ -1,0 +1,32 @@
+# Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+#                                                                    (vexds.spec.v2.SynthFile)
+# A provided app: https://github.com/Nikhilp29/ATS-Resume-Analyzer at d9700a1; `app/` holds its files as staged and
+# verified (the upstream code it needs, the deployment glue app.py, the lock).
+
+schema_version: 2
+seed_id: ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive
+transitive: true
+consumer: provided
+reach_via:
+- pdfplumber.open
+- Page.extract_text
+app:
+  launch:
+    entrypoint: python app.py
+    transport: http
+    http:
+      port: 8000
+      method: POST
+      path: /predict
+      content_type: multipart/form-data
+  source: app/
+  commit: d9700a122fd596c88cc883afcf8f1eae6af6ea37
+  lockfile: app/requirements.lock
+  library_pin: pdfminer.six==20250506
+provenance:
+  app.launch:
+    by: human
+    source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+  app.commit:
+    by: human
+    source: https://github.com/Nikhilp29/ATS-Resume-Analyzer

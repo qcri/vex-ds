@@ -1,0 +1,79 @@
+# Real app at a past commit, DIRECT (P -> L). Local only, nothing sent to any deployment or the owners.
+# lilab-bcb/cirrocumulus at 6347bc1 (tag 1.1.57, 2023-09-29), before pyarrow 14.0.1 (2023-11-08); requirements.txt
+# pins pyarrow==13.0.0 (vulnerable range 0.14.0-14.0.0); today the project lists pyarrow unpinned in pyproject (no
+# requirements.txt pin), so it resolves to a fixed release: a past fixed commit. The crawl found ecad94c (2023-09-28),
+# the parent of this release; there every JSON reply fails (pandas 2.1.1 renamed pandas._libs.json.dumps, fixed the
+# same day in 16de1ff/99e868c), so the PoC could not learn the dataset id: 6347bc1 is the closest commit where the
+# route works.
+# Two requests, no auth (no CIRRO_AUTH_CLIENT_ID, so cirrocumulus/serve.py:45 installs NoAuth, user ""):
+#   1. POST /api/dataset (cirrocumulus/api.py:464 handle_dataset; upload on when CIRRO_UPLOAD is set) saves the
+#      file part `file` to <CIRRO_UPLOAD>/<filename> (api.py:485,498 -> upload_file api.py:52) and registers the
+#      dataset (api.py:511 -> mongo_db.py:194 upsert_dataset); answers 200 {"id": "<24-hex id>"}.
+#   2. POST /api/data {"id": "<id>"} (api.py:409 handle_data -> api.py:41 get_email_and_dataset ->
+#      data_processing.py:308 handle_data -> dataset_api.py:64 read_dataset, provider chosen by the ".parquet"
+#      suffix -> parquet_dataset.py:173 read_dataset -> :155 read_data_dense -> :21 read_table)
+#      pyarrow.parquet.read_table(path) (L), called by the app itself; pyarrow < 14.0.1 deserializes data named
+#      by the file's schema metadata (CVE-2023-47248). (GET /api/schema?id=<id> reaches pyarrow too: api.py:374
+#      -> parquet_dataset.py:181 pq.ParquetFile.)
+# REQUEST SHAPE (the poc block declares only the upload, step 1): multipart/form-data with form field `name` (any
+# non-empty string) and file part `file` whose filename ends ".parquet"; then step 2 as JSON. A harmless parquet
+# answers 200 then 200 {}; a non-parquet ".parquet" answers 200 then 500 (pyarrow ArrowInvalid in read_table).
+# app.py is deployment glue: the server as `cirro serve --upload <dir>` builds it (serve.py create_app +
+# configure_app), run in process with Flask's server on 127.0.0.1:5000 instead of gunicorn; the database is the
+# app's own MongoDb class on mongomock's in-memory client (CIRRO_TEST, mongo_db.py:35, the app's test switch);
+# CIRRO_UPLOAD = a fresh temp directory.
+# Dependencies: requirements.txt verbatim minus loompy (not imported by cirrocumulus; its numba does not install
+# with numpy 1.26.0 on 3.11), plus mongomock==4.1.2 (requirements-test.txt) and setuptools (mongomock imports
+# pkg_resources), resolved as of 2023-09-30 for Python 3.11 (requirements.in). Found 2026-11-05 (pyarrow crawl).
+seed_id: cirrocumulus-6347bc1-ghsa-5wvp-7f3h-6wmm-direct
+language: python
+category: taint_style
+mutation_profile: unsafe_parser
+library:
+  purl: pkg:pypi/pyarrow
+  version: 13.0.0
+  python_version: '3.11'
+  fixed_version: 14.0.1
+cve:
+  id: CVE-2023-47248
+  cwe: [CWE-502]
+  advisory_uri: https://github.com/advisories/GHSA-5wvp-7f3h-6wmm
+  # vexds seed advisory (2026-11-05): CVE-2023-47248 from nvd, osv, ghsa, gemnasium
+  advisory_text: |
+    Deserialization of untrusted data in IPC and Parquet readers in PyArrow versions 0.14.0 to 14.0.0 allows arbitrary code execution. An application is vulnerable if it reads Arrow IPC, Feather or Parquet data from untrusted sources (for example user-supplied input files).
+
+    This vulnerability only affects PyArrow, not other Apache Arrow implementations or bindings.
+
+    It is recommended that users of PyArrow upgrade to 14.0.1. Similarly, it is recommended that downstream libraries upgrade their dependency requirements to PyArrow 14.0.1 or later. PyPI packages are already available, and we hope that conda-forge packages will be available soon.
+
+    If it is not possible to upgrade, we provide a separate package `pyarrow-hotfix` that disables the vulnerability on older PyArrow versions. See  https://pypi.org/project/pyarrow-hotfix/  for instructions.
+  location:
+    module: pyarrow.parquet
+    symbol: read_table
+    fq_call: parquet.read_table
+synth:
+  expected_entrypoint: python app.py
+  expected_port: 5000
+  poc:
+    transport: http
+    method: POST
+    path: /api/dataset
+    content_type: multipart/form-data
+verification:
+  v_dyn:
+    location_filename_substring: cirrocumulus/api.py
+    location_function_name: handle_data
+    timeout_seconds: 60
+    witness: filesystem
+    library_reach_file: pyarrow
+    library_reach_function: read_table
+  v_stat:
+    engine: semgrep
+    mode: advisory
+  v_spec:
+    affected_must_contain_call_to: pyarrow.parquet.read_table
+mutations: []
+app:
+  source: /export/home/cshalby/vexds-work/realapps/cirrocumulus-6347bc1/pipeline/app/
+  lockfile: /export/home/cshalby/vexds-work/realapps/cirrocumulus-6347bc1/pipeline/app/requirements.lock
+  library_pin: pyarrow==13.0.0

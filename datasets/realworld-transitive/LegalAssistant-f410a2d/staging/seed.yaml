@@ -1,0 +1,87 @@
+# Real app, LIVE (still vulnerable at HEAD f410a2d), TRANSITIVE (P -> M -> L, 2 hops). Local sandbox only; nothing
+# sent to any deployment or to the owners. On the private-disclosure list if admitted (Mohannad's rule).
+# Manemax937/LegalAssistant at f410a2d (2026-07-24, HEAD), ai-lawyer/ (requirements.txt: pdfplumber==0.11.5, which
+# pins pdfminer.six==20231228; pdfminer.six==20231228 also pinned directly). Python 3.12 (runtime.txt, render.yaml).
+# POST /documents (ai-lawyer/api_server.py:373, no auth) writes the upload to pdfs/<file.filename>
+# (api_server.py:385-387: client filename, any extension, kept; doc id returned). POST /risk-analysis
+# {"documentId": id} (api_server.py:669 run_risk_analysis -> :683 _run_ai_risk_analysis -> :250) calls
+# extract_pdf_text on pdfs/<source_file> whatever its extension.
+# Hop chain (checked 2026-11-05 in the installed wheels):
+#   P  ai-lawyer/api_server.py:497 pdfplumber.open(file_path), :499 page.extract_text()
+#   M  pdfplumber 0.11.5 page.py:547 Page.extract_text -> get_textmap -> container.py:51 chars -> page.py:354
+#      objects -> :459 parse_objects -> :270 layout -> :279 interpreter.process_page(self.page_obj)
+#   L  pdfminer.six 20231228 pdfinterp.py:985 PDFPageInterpreter.process_page -> render_contents ->
+#      init_resources :384 get_font -> pdffont.py:1138 CMapDB.get_cmap -> cmapdb.py:273 -> :240 _load_data
+#      (joins the /Encoding name onto the cmap dirs; an absolute name escapes them; unpickles <name>.pickle.gz).
+# Upload 1: x.pickle.gz. Upload 2: the PDF under a name NOT ending in .pdf (e.g. contract.bin): a .pdf name runs
+# index_pdf at upload (vector_database.py: langchain PDFPlumberLoader -> pdfplumber -> pdfminer = 3 hops, and the
+# HF embedding model, absent offline). Then POST /risk-analysis.
+# app.py is deployment glue: the render.yaml start command (uvicorn api_server:app) on 127.0.0.1:8000, in process,
+# from ai-lawyer/; the app's default SQLite file; no GROQ_API_KEY (rag_pipeline.get_llm() returns None; the parse
+# comes first). _run_ai_risk_analysis imports rag_pipeline first (:240; langchain_groq, vector_database -> torch):
+# if that import failed the function would return before the parse; /chat (:581-584) reaches the same
+# extract_pdf_text.
+# Dependencies: requirements.txt resolved by uv as of the commit time for Python 3.12; torch 2.6.0 as its CPU wheel
+# (no CUDA libs). Fixed flip: pdfplumber 0.11.5 pins pdfminer.six==20231228 exactly; the fixed run overrides L only.
+# Found 2026-11-05 (pdfminer transitive screen).
+seed_id: legalassistant-f410a2d-ghsa-wf5f-4jwr-ppcp-transitive
+language: python
+category: taint_style
+mutation_profile: unsafe_parser
+library:
+  purl: pkg:pypi/pdfminer.six
+  version: '20231228'
+  python_version: '3.12'
+  fixed_version: '20251107'
+cve:
+  id: CVE-2025-64512
+  cwe: [CWE-502]
+  advisory_uri: https://github.com/advisories/GHSA-wf5f-4jwr-ppcp
+  # advisory text copied from the admitted plagiarism-detection-c6aa6fa seed (vexds seed advisory 2026-11-04)
+  advisory_text: |
+    Pdfminer.six is a community maintained fork of the original PDFMiner, a tool for extracting information from PDF documents. Prior to version 20251107, pdfminer.six will execute arbitrary code from a malicious pickle file if provided with a malicious PDF file. The `CMapDB._load_data()` function in pdfminer.six uses `pickle.loads()` to deserialize pickle files. These pickle files are supposed to be part of the pdfminer.six distribution stored in the `cmap/` directory, but a malicious PDF can specify an alternative directory and filename as long as the filename ends in `.pickle.gz`. A malicious, zipped pickle file can then contain code which will automatically execute when the PDF is processed. Version 20251107 fixes the issue.
+    ### Summary
+
+    pdfminer.six will execute arbitrary code from a malicious pickle file if provided with a malicious PDF file. The `CMapDB._load_data()` function in pdfminer.six uses `pickle.loads()` to deserialize pickle files. These pickle files are supposed to be part of the pdfminer.six distribution stored in the `cmap/` directory, but a malicious PDF can specify an alternative directory and filename as long as the filename ends in `.pickle.gz`. A malicious, zipped pickle file can then contain code which will automatically execute when the PDF is processed.
+
+    ### Details
+
+    ```python
+    # Vulnerable code in pdfminer/cmapdb.py:233-246
+    def _load_data(cls, name: str) -> Any:
+        name = name.replace("\0", "")  # Insufficient sanitization
+        filename = "%s.pickle.gz
+  location:
+    module: pdfminer.pdfinterp
+    symbol: process_page
+    fq_call: PDFPageInterpreter.process_page
+    # app -> pdfplumber.open(...) + Page.extract_text() (M) -> PDFPageInterpreter.process_page (L).
+    # "open" left out of reach_via: its leaf collides with builtins.open.
+    reach_via: [Page.extract_text]
+    transitive: true
+synth:
+  expected_entrypoint: python app.py
+  expected_port: 8000
+  poc:
+    transport: http
+    method: POST
+    path: /risk-analysis
+    content_type: application/json
+verification:
+  v_dyn:
+    location_filename_substring: api_server.py
+    location_function_name: extract_pdf_text
+    timeout_seconds: 120
+    witness: filesystem
+    library_reach_file: pdfminer
+    library_reach_function: _load_data
+  v_stat:
+    engine: semgrep
+    mode: advisory
+  v_spec:
+    affected_must_contain_call_to: pdfplumber.open
+mutations: []
+app:
+  source: /export/home/cshalby/vexds-work/realapps/LegalAssistant-f410a2d/pipeline/app/
+  lockfile: /export/home/cshalby/vexds-work/realapps/LegalAssistant-f410a2d/pipeline/app/requirements.lock
+  library_pin: pdfminer.six==20231228
