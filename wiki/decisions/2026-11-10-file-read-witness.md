@@ -33,11 +33,14 @@ the freeze, because without it pyjwt (the paper's only CWE-918 CVE) leaves the d
    port is, so a replay looks at the same file. It must exist: urllib's file handler stats it
    before it opens it.
 3. **What fires: only an `open` from inside the seed library.** The app's audit hook in the
-   coverage runner (`VEXDS_APP_READ_CANARY`) writes one record per `open` whose realpath is the
-   file (a traversal like `templates/../../tmp/vexds_read/secret.txt` counts), marked `via_lib`
+   coverage runner (`VEXDS_APP_READ_CANARY`) writes one record per `open` FOR READING of the
+   file, matched by identity (device and inode, so a traversal like
+   `templates/../../tmp/vexds_read/secret.txt`, a relative name after a `chdir`, a symlink or a
+   hard link all count; a write-only open does not; Copilot's review of #119), marked `via_lib`
    when a frame of the seed library's own RECORD files is on the stack (the #105 check). The
    probe fires on a `via_lib` record only, so the app's own code opening the file is not the
-   library's read. **No answer channel** (Jawed's choice): the content is not looked for in the
+   library's read; the library's opens and the app's own have separate caps (5 each), so the
+   app cannot crowd the library's out. **No answer channel** (Jawed's choice): the content is not looked for in the
    app's answer. pyjwt 2.12.1 opens the file and then fails with `JSONDecodeError`, so the content
    never leaves the app anyway. A read made in C (libxml2, XXE) raises no audit event and cannot
    be admitted.

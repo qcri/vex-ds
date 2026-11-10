@@ -674,21 +674,44 @@ _COVERAGE_RUNNER = textwrap.dedent(
             me = _th.get_ident()
             return any(_in_seed_lib(fr) for tid, fr in sys._current_frames().items() if tid != me)
 
-        # The file a `file_read` witness watches (#98): an `open` of it is written
-        # with its own cap and marked `via_lib` like the events above, and the probe
-        # fires only on a `via_lib` one. Any `open` is first filtered on the folder's
-        # name, so the realpath is only computed for a candidate (imports open files
-        # all the time). The header line says how many seed-library files frames are
-        # matched against (none on a CNP mutant, whose library is uninstalled).
+        # The file a `file_read` witness watches (#98): an `open` of it for reading is
+        # written and marked `via_lib` like the events above, and the probe fires only on
+        # a `via_lib` one. A candidate is matched by identity (device and inode, one
+        # stat), so a relative name after a chdir, a symlink or a hard link counts as
+        # well as a traversal. A write-only open is not a read. Opens from inside the
+        # library get their own cap, so the app's own opens cannot crowd them out. The
+        # header line says how many seed-library files frames are matched against (none
+        # on a CNP mutant, whose library is uninstalled).
         _read_canary = {}
+        _read_ids = set()
         for _p in os.environ.get("VEXDS_APP_READ_CANARY", "").split(","):
             if _p.strip():
                 _read_canary[os.path.realpath(_p.strip())] = _p.strip()
+                try:
+                    _st = os.stat(_p.strip())
+                    _read_ids.add((_st.st_dev, _st.st_ino))
+                except OSError:
+                    pass
                 os.write(_audit_fd, (json.dumps({"read_canary": _p.strip(),
                                                  "seed_files": len(_seed_files)})
                                      + chr(10)).encode())
-        _read_marks = tuple({os.path.basename(os.path.dirname(k)) for k in _read_canary})
-        _read_n = [0]
+        _read_n = {True: 0, False: 0}
+
+        def _opens_for_reading(mode, flags):
+            if isinstance(mode, str) and mode:
+                return "r" in mode or "+" in mode
+            if isinstance(flags, int):
+                return (flags & os.O_ACCMODE) in (os.O_RDONLY, os.O_RDWR)
+            return True
+
+        def _is_read_canary(path):
+            if _read_ids:
+                try:
+                    st = os.stat(path)
+                except (OSError, ValueError):
+                    return False
+                return (st.st_dev, st.st_ino) in _read_ids
+            return os.path.realpath(path) in _read_canary
 
         def _read_canary_open(args):
             try:
@@ -698,16 +721,17 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 if not isinstance(path, (str, os.PathLike)):
                     return
                 path = os.fspath(path)
-                if not any(m in path for m in _read_marks):
+                mode = args[1] if len(args) > 1 else None
+                flags = args[2] if len(args) > 2 else None
+                if not _opens_for_reading(mode, flags) or not _is_read_canary(path):
                     return
-                real = os.path.realpath(path)
-                if real not in _read_canary or _read_n[0] >= 5:
-                    return
-                _read_n[0] += 1
                 try:
                     via = bool(_seed_files) and _via_lib()
                 except Exception:
                     via = False
+                if _read_n[via] >= 5:
+                    return
+                _read_n[via] += 1
                 rec = {"event": "open", "target": path[:200], "read_canary_hit": True}
                 if via:
                     rec["via_lib"] = True

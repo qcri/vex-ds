@@ -141,7 +141,15 @@ def _readerlib(site: Path) -> None:
         "import os\n"
         "def load(base, name):\n"
         "    with open(os.path.join(base, name)) as f:\n"
-        "        return f.read()\n")
+        "        return f.read()\n"
+        "def load_from(folder, name):\n"
+        "    os.chdir(folder)\n"
+        "    with open(name) as f:\n"
+        "        return f.read()\n"
+        "def touch(path):\n"
+        "    with open(path, 'a'):\n"
+        "        pass\n"
+        "    os.close(os.open(path, os.O_WRONLY))\n")
     info = site / "readerlib-1.0.dist-info"
     info.mkdir()
     (info / "METADATA").write_text("Metadata-Version: 2.1\nName: readerlib\nVersion: 1.0\n")
@@ -155,7 +163,7 @@ def _run_app(tmp_path: Path, body: str) -> tuple[Path, list[dict]]:
     path = tmp_path / "vexds_read" / "secret.txt"
     _probe(path).prepare(_ctx(work))
     (work / "app.py").write_text(
-        "import readerlib\n"
+        "import os, readerlib\n"
         f"CANARY = {str(path)!r}\n"
         f"BASE = {str(work / 'templates')!r}\n"
         "def main():\n" + "".join(f"    {l}\n" for l in body.splitlines()) + "main()\n")
@@ -191,6 +199,40 @@ def test_a_harmless_template_is_not_recorded(tmp_path):
     (tmp_path / "work" / "templates" / "index.html").write_text("hi")
     _, recs = _run_app(tmp_path, "readerlib.load(BASE, 'index.html')")
     assert not [r for r in recs if r.get("read_canary_hit")]
+
+
+def _hits(recs):
+    return [r for r in recs if r.get("read_canary_hit")]
+
+
+def test_a_relative_name_after_a_chdir_is_the_same_file(tmp_path):
+    """#119 review: the folder's name need not appear in the path the library opens."""
+    _, recs = _run_app(tmp_path, "readerlib.load_from(os.path.dirname(CANARY), 'secret.txt')")
+    hits = _hits(recs)
+    assert len(hits) == 1 and hits[0]["via_lib"] and hits[0]["target"] == "secret.txt"
+
+
+def test_a_symlink_with_another_name_is_the_same_file(tmp_path):
+    link = tmp_path / "work" / "templates" / "innocent.html"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(tmp_path / "vexds_read" / "secret.txt")
+    _, recs = _run_app(tmp_path, "readerlib.load(BASE, 'innocent.html')")
+    hits = _hits(recs)
+    assert len(hits) == 1 and hits[0]["via_lib"]
+
+
+def test_a_write_only_open_is_not_a_read(tmp_path):
+    """#119 review: `open(path, 'a')` and `os.open(path, O_WRONLY)` cannot read it."""
+    _, recs = _run_app(tmp_path, "readerlib.touch(CANARY)")
+    assert _hits(recs) == []
+
+
+def test_the_apps_own_opens_cannot_crowd_out_the_librarys(tmp_path):
+    """#119 review: the cap is per kind, so the library's read is still recorded."""
+    _, recs = _run_app(tmp_path, "for _ in range(8):\n    open(CANARY).read()\nreaderlib.load(BASE, '../../vexds_read/secret.txt')")
+    hits = _hits(recs)
+    assert sum(1 for h in hits if h.get("via_lib")) == 1
+    assert sum(1 for h in hits if not h.get("via_lib")) == 5
 
 
 def test_without_a_file_read_seed_no_open_is_recorded(tmp_path):
