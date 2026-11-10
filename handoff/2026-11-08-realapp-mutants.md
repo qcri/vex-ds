@@ -1,7 +1,7 @@
 ---
 topic: seed inspection: real apps get honest not_affected mutants
-status: open
-owner:
+status: in-progress
+owner: Jawed (Claude, session vex-ds-v4-f5)
 created: 2026-11-08
 branch: claude/realapp-mutants
 ---
