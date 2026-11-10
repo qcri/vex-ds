@@ -1,0 +1,23 @@
+# Seed schema v2 -- verification.yaml: settings for the three verifiers.
+#                                                             (vexds.spec.v2.VerificationFile)
+
+schema_version: 2
+seed_id: openml.org-0961cb8-ghsa-5wvp-7f3h-6wmm-transitive
+v_dyn:
+  witness: filesystem
+  library_reach_function: read_table
+  library_reach_file: pyarrow
+  entry_function: data_upload
+  entry_file: server/data/views.py
+  timeout_seconds: 60
+v_stat:
+  engine: semgrep
+  mode: advisory
+v_spec:
+  must_call: pandas.read_parquet
+provenance:
+  v_dyn.library_reach_function:
+    by: human
+    source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+    verified: true
+unverified: []

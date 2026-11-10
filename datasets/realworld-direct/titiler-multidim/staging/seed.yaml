@@ -1,0 +1,56 @@
+# Real app at a past commit (Mohannad on #23, 2026-10-25: "let's consider this case"). Local only, nothing sent to
+# any deployment or the owners. developmentseed/titiler-multidim (then titiler-xarray) at 1f31282 (2024-10-16), the
+# last commit with the client `reference` option; its code unchanged. app.py is deployment glue (uvicorn on
+# titiler.xarray.main:app, cache off with the app's own setting), as its Lambda handler.py is. Python 3.11: the
+# harness needs 3.11+ (its Lambda Dockerfile uses 3.10); the harmless run gives the same result on 3.11.
+# Dependencies resolved as of the commit date (requirements.lock; wiki raw 2026-10-25-harmless-run-titiler-multidim).
+# Rebuilt on 2026-10-27 on crimv3srv024 after #67 and #71 (the 10-25 run's files were on another host).
+seed_id: titiler-multidim-ghsa-27vj-qcqg-25rc
+language: python
+category: taint_style
+# Template injection: the fix is a sandboxed renderer, as for banks (unsafe_parser).
+mutation_profile: unsafe_parser
+library:
+  purl: pkg:pypi/fsspec
+  version: 2024.9.0
+  python_version: '3.11'
+  fixed_version: 2026.6.0
+cve:
+  id: CVE-2026-104851
+  cwe: [CWE-1336, CWE-94]
+  advisory_uri: https://github.com/advisories/GHSA-27vj-qcqg-25rc
+  location:
+    # The app opens the client's `url` as a reference file: fsspec.filesystem("reference", fo=url), whose `gen`
+    # entries fsspec renders with jinja2.Template (unsandboxed) in ReferenceFileSystem._process_gen.
+    module: fsspec
+    symbol: filesystem
+    fq_call: fsspec.filesystem
+synth:
+  expected_entrypoint: python app.py
+  expected_port: 8000
+  poc:
+    transport: http
+    method: GET
+    path: /variables
+    content_type: application/json
+verification:
+  v_dyn:
+    location_filename_substring: titiler/xarray/reader.py
+    location_function_name: get_filesystem
+    timeout_seconds: 60
+    witness: filesystem
+    library_reach_file: fsspec
+    library_reach_function: _process_gen
+  v_stat:
+    engine: semgrep
+    mode: advisory
+    bandit_rule: B701   # nominal; semgrep keys on fq_call
+  v_spec:
+    affected_must_contain_call_to: fsspec.filesystem
+# Mutations after the parent is admitted: they have only run on single-file apps so far.
+mutations: []
+app:
+  source: /local/cshalby-vexds/realapps/titiler-multidim/pipeline/app/
+  lockfile: /local/cshalby-vexds/realapps/titiler-multidim/pipeline/app/requirements.lock
+  library_pin: fsspec==2024.9.0
+  system_deps: [libexpat1]   # a library package: accepted since #67 (dpkg -s)

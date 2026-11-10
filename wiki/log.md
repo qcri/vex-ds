@@ -668,3 +668,10 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - `vexds seed advisory` text in advisory.description (with provenance) for the 24 seeds in paper10-direct and paper10
   (titiler-multidim on #107). Inserted as text by `~/vexds-work/tools/fill_advisory.py`; each seed loads to the same Seed
   apart from cve.advisory_text. Only the PoC golden prompts change (24 snapshots).
+
+## [2026-11-10] ingest | #107 review: real-app archives off git, ATS key and nltk_data | claude
+- The `*-full.tar.gz` archives moved to `/export/cyb-ai-research-data/cshalby/vexds-realworld-archives/` (SHA256SUMS, README);
+  ATS's archive is one file there, its upstream Google API key in `ats/simple.py` replaced with a dummy.
+- ATS seed: same key replaced; `nltk_data` trimmed to English punkt_tab/stopwords, wordnet and punkt's README (offline,
+  same tokens/stopwords/lemmas as the full set, nltk 3.9.1). `.gitignore` keeps only READMEs, `spec/seeds/`, `*/staging/`.
+- Updated decisions/2026-11-09-v2-provided-apps (size).

@@ -1,0 +1,31 @@
+# Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+#                                                                    (vexds.spec.v2.SynthFile)
+# A provided app: https://github.com/developmentseed/titiler-multidim at 1f31282; `app/` holds its files as staged and
+# verified (the upstream code it needs, the deployment glue app.py, the lock).
+
+schema_version: 2
+seed_id: titiler-multidim-ghsa-27vj-qcqg-25rc
+transitive: false
+consumer: provided
+app:
+  launch:
+    entrypoint: python app.py
+    transport: http
+    http:
+      port: 8000
+      method: GET
+      path: /variables
+      content_type: application/json
+  source: app/
+  commit: 1f31282e6b981254307001f6ee6bf1a80baf5c4b
+  lockfile: app/requirements.lock
+  library_pin: fsspec==2024.9.0
+  system_deps:
+  - libexpat1
+provenance:
+  app.launch:
+    by: human
+    source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+  app.commit:
+    by: human
+    source: https://github.com/developmentseed/titiler-multidim
