@@ -6,7 +6,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
-- [2026-11-10-realapp-mutants-check](sources/2026-11-10-realapp-mutants-check.md) - #109 runs: paper10 pyyaml, utcp-cli, utcp-cli-transitive admit the same 4/4 forms on main 07507d9 and the branch; titiler-multidim VCNP+VCNIEP admitted, VCCA rejected by V_dyn (loopback constant), CNP refused (s3fs needs fsspec); dtale VCNIEP admitted (draft, rows pending)
+- [2026-11-10-realapp-mutants-check](sources/2026-11-10-realapp-mutants-check.md) - #109 runs: paper10 pyyaml, utcp-cli, utcp-cli-transitive admit the same 4/4 forms on main 07507d9 and the branch; titiler-multidim VCNP+VCNIEP admitted, VCCA rejected by V_dyn (loopback constant), CNP refused (s3fs needs fsspec); dtale VCNIEP admitted, CNP rejected (the PoC needs pyarrow to build its payload); slow suite 1924 passed
 - [2026-11-10-direct-replay-lock-run](sources/2026-11-10-direct-replay-lock-run.md) - pyyaml direct built and replayed with the frozen lock: 14 samples, parent/VCNP/CNP replays admitted, replay image = the lock, requirements.txt byte-identical
 - [2026-11-10-witness-check-99](sources/2026-11-10-witness-check-99.md) - pyyaml witnesses before and after #99 points 1+3: every not_affected witness V_spec / holds (VCNP and CNP said alert before); transitive VCNIEP/VCCA rules name the wrapper with `via`; `via` lost on the container hop and stale images found by the runs
 - [2026-11-09-transitive-cleanup-rebuild](sources/2026-11-09-transitive-cleanup-rebuild.md) - the 7 transitive seeds rebuilt after #111: 6 fully admitted, banks builds again, pyjwt rejected by the fixed run (#98 gap)

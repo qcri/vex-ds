@@ -1,7 +1,7 @@
 ---
 title: "Real-app mutants (#109): paper10 regression check, titiler-multidim and dtale"
 type: source
-status: draft
+status: stable
 sources: [../../src/vexds/build/run.py, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../decisions/2026-11-10-realapp-mutants.md]
 updated: 2026-11-10
 updated_by: claude (session vex-ds-v4-f5, for Jawed)
@@ -55,31 +55,34 @@ The two seeds are copies of #107's bundles (origin/claude/realworld-datasets, pr
 |---|---|---|
 | VCNP | **admitted**: dummies the three `ReferenceFileSystem` methods in the installed fsspec; no app file changed | **admitted** |
 | VCNIEP | **admitted**: dead guard over both `fsspec.filesystem` calls in `titiler/xarray/reader.py` | **admitted** |
-| VCCA | applied (`reader.py`, the `reference_args` dict literal behind `**reference_args`), **rejected by V_dyn**: the PoC still wrote its file (`fs_region` triggered). The constant `fo` is the benign run's value, `http://127.0.0.1:9777/reference.json`: the PoC's own server, so the PoC still serves the payload there. | _pending_ |
-| CNP | **refused**: `pip check: s3fs 2024.9.0 requires fsspec, which is not installed` (decision 1) | _pending_ |
-| obfuscations | 3/3 preserved (alias_imports on the parent, VCNP and VCNIEP) | _pending_ |
+| VCCA | applied (`reader.py`, the `reference_args` dict literal behind `**reference_args`), **rejected by V_dyn**: the PoC still wrote its file (`fs_region` triggered). The constant `fo` is the benign run's value, `http://127.0.0.1:9777/reference.json`: the PoC's own server, so the PoC still serves the payload there. | applied, **rejected by V_dyn** again: `fs_region` triggered, the same constant |
+| CNP | **refused**: `pip check: s3fs 2024.9.0 requires fsspec, which is not installed` (decision 1) | **refused**, same reason. The recorded text also quoted the RUN step (its awk filter has pip check's phrases); fixed at `6cfa86e`, checked offline |
+| obfuscations | 3/3 preserved (alias_imports on the parent, VCNP and VCNIEP) | 3/3 preserved |
 
-The run3 VCCA rejection is the intended outcome: the mutant was not not_affected, and V_dyn caught it.
+Run4 also lists the IMAE refusal (the unsafe_parser profile's reason). The VCCA rejection is the intended outcome: the mutant was not not_affected, and V_dyn caught it.
 Follow-up (not done): refuse at mutation time a constant that is a loopback URL, since it points at the PoC's
 own server.
 
 ### dtale (transitive: dtale → pandas → pyarrow 14.0.0)
 
-| form | run4 (branch at `2206a44`) | run7 (`8ce3bde`) |
+| form | run4 (branch at `2206a44`) | run7 (`8ce3bde`, log `dtale-run7b.log`) |
 |---|---|---|
-| VCNP | not tried (the seed's `skip:`), but not yet listed in `metrics.json`: the per-seed refusals are recorded from `65b196d` on | _pending_: seed `skip:` (compiled pyarrow), decision 3 |
-| VCNIEP | **admitted**: dead guards in `dtale/views.py` **and** `dtale/cli/loaders/parquet_loader.py`, all or nothing | _pending_ |
-| VCCA | **refused** at mutation time: `parquet_loader.py`: the benign value of argument 0 is not a plain literal (`<FileStorage: 'data.parquet' ...>`) | _pending_ |
-| CNP | **refused**: the image without pyarrow failed `pip check` on a conflict it already had (`wheel 0.46.3 has requirement packaging>=24.0`). Fixed at `fa99459`: pip check now ignores version conflicts and fails only on a missing requirement. | _pending_: expected call-only mode (pandas imports without pyarrow) |
-| obfuscations | none tried | _pending_ |
+| VCNP | not tried (the seed's `skip:`), but not yet listed in `metrics.json`: the per-seed refusals are recorded from `65b196d` on | **refused** by the seed's `skip:`, listed in `metrics.json`: pyarrow's vulnerable code is compiled (decision 3) |
+| VCNIEP | **admitted**: dead guards in `dtale/views.py` **and** `dtale/cli/loaders/parquet_loader.py`, all or nothing | **admitted**, same two files |
+| VCCA | **refused** at mutation time: `parquet_loader.py`: the benign value of argument 0 is not a plain literal (`<FileStorage: 'data.parquet' ...>`) | **refused**, same reason |
+| CNP | **refused**: the image without pyarrow failed `pip check` on a conflict it already had (`wheel 0.46.3 has requirement packaging>=24.0`). Fixed at `fa99459`: pip check now ignores version conflicts and fails only on a missing requirement. | applied in call-only mode (pandas imports without pyarrow; both `read_parquet` calls in the feature-off guard), **rejected** twice. V_spec: dtale's own `try: from pandas._testing import ...` made the gate take the import-guard rules; fixed at `6cfa86e` (the mode is read from the calls). V_dyn: `feature_off_reached` not triggered, because the PoC imports pyarrow to write its parquet file and crashes before uploading in the image without pyarrow. Follow-up: build the payload where L is installed. |
+| obfuscations | none tried | none tried |
 
 dtale gets no obfuscations because the obfuscators rewrite `app.py` only (`build/run.py` `_emit_obfs`). dtale's
 `app.py` is glue that neither obfuscator changes, so both are skipped as no-ops. This predates #109 and is
 unchanged by it.
 
+dtale-run8 on `6cfa86e` (log `dtale-run8.log`) gives the same forms as run7. CNP's V_spec now passes ("2 call(s) of `pandas.read_parquet` in 2 app file(s) ... every file satisfies the postcondition"); V_dyn still rejects it for the PoC reason (`feature_off_reached` not triggered, `library_not_reached` triggered).
+
 ## 3. `make test-slow`
 
-_pending_ (log: `freeze-test/realapp-mutants/test-slow.log`, branch `8ce3bde`, fresh images).
+- `cf80df1` (code as `8ce3bde`), fresh images: **1922 passed, 5 skipped, 0 failed** (`test-slow.log`).
+- `6cfa86e` (the two CNP fixes), fresh images: **1924 passed, 5 skipped, 0 failed** (`test-slow2.log`).
 
 ## See also
 - [[2026-11-10-realapp-mutants]] - the decision these runs check

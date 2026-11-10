@@ -643,3 +643,4 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-10] decision | real apps get not_affected mutants, all or nothing over their files (#109) | claude (vex-ds-v4-f5)
 - Added decisions/2026-11-10-realapp-mutants (draft) and sources/2026-11-10-realapp-mutants-check (draft): paper10 pyyaml, utcp-cli and utcp-cli-transitive admit the same forms on main 07507d9 and the branch (8ce3bde); titiler-multidim VCNP and VCNIEP admitted, VCCA rejected by V_dyn, CNP refused by pip check; dtale VCNIEP admitted. titiler-run4, dtale-run7 and make test-slow pending.
+- sources/2026-11-10-realapp-mutants-check completed (stable): titiler-run4, dtale-run7 and run8, two slow runs (1922 and 1924 passed). dtale's CNP showed two problems: the call-only mode was misread (fixed, 6cfa86e), and the PoC needs L to build its payload (follow-up).

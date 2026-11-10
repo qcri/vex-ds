@@ -1,6 +1,6 @@
 ---
 topic: seed inspection: real apps get honest not_affected mutants
-status: in-progress
+status: done
 owner: Jawed (Claude, session vex-ds-v4-f5)
 created: 2026-11-08
 branch: claude/realapp-mutants
@@ -27,11 +27,14 @@ design as it was before coding (2026-11-08), kept for reference.
   titiler-multidim (run3): VCNP and VCNIEP admitted, VCCA applied but rejected by V_dyn (its constant
   is the PoC's own loopback URL), CNP refused (s3fs needs fsspec). dtale (run4): VCNIEP admitted over
   both files, VCCA refused (FileStorage argument), CNP refused by a pip-check conflict since fixed.
-- Running (chain bzgs5qori, `8ce3bde`, fresh images): titiler-run4, dtale-run7, `make test-slow`.
-  Their rows are pending in the source page.
+- Verified on `8ce3bde` / `6cfa86e`, fresh images: titiler-run4 as run3; dtale-run7/run8 VCNIEP
+  admitted, CNP built in call-only mode but rejected by V_dyn (the PoC imports pyarrow to build its
+  payload). `6cfa86e` fixed the call-only mode detection and the CNP refusal text. `make test-slow`:
+  1922 passed (8ce3bde code), 1924 passed (6cfa86e).
 - Not done: push and PR (waiting for Jawed's OK, listed in FREEZE-DECISIONS); the PR text is the
   coordinator's (`.claude/pr-109.md` in the main checkout).
-- Follow-up: refuse a VCCA constant that is a loopback URL at mutation time.
+- Follow-ups: refuse a VCCA constant that is a loopback URL at mutation time; build a CNP PoC's
+  payload where L is installed (dtale).
 
 ### Design before coding (2026-11-08)
 
