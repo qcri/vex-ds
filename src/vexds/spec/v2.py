@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import ClassVar, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from ..paths import RESOURCES
 from .models import LibraryFunction
@@ -167,6 +167,9 @@ class Advisory(_Strict):
     disclosed: date | None = None       # [derived] min(dates)
     disclosed_by: str | None = None     # [derived] the key of that date
     dates: dict[str, date] = Field(default_factory=dict)  # [auto]
+    # The advisories' descriptions, deduplicated (harvest/judge.py `dedup_advisory`),
+    # shown to the PoC model as data (wiki/decisions/2026-11-03-poc-context.md).
+    description: str | None = None      # [auto]
 
     @model_validator(mode="after")
     def _disclosed_is_earliest(self):
@@ -284,11 +287,16 @@ class Launch(_Strict):
 
 class App(_Strict):
     launch: Launch
-    # a provided app only
+    # A provided app only. `source` (the app's own files, staged as they were verified)
+    # and `lockfile` are relative to the seed's folder, so a seed folder is
+    # self-contained wherever it sits; `commit` is the upstream commit they come from.
     source: str | None = None
     commit: str | None = None
     lockfile: str | None = None
     library_pin: str | None = None
+    # apt packages the app needs at runtime (a database, a C library), as the legacy
+    # `app.system_deps`.
+    system_deps: list[str] = Field(default_factory=list)
 
 
 class SynthFile(_File):
@@ -338,6 +346,8 @@ class VDyn(_Strict):
     # 2026-10-14). A seed without `library_reach_function` lists it in
     # `unverified`, so it loads but is not buildable.
     timeout_seconds: int = 10
+    # The http app's port-bind wait; more only for staged heavy real apps (#104 review).
+    start_timeout_seconds: float = 8.0
 
 
 class VStat(_Strict):
@@ -384,6 +394,12 @@ class SeedBundle(BaseModel):
     synth: SynthFile
     verification: VerificationFile
     mutation: MutationFile
+    # The folder it was loaded from: a provided app's paths are relative to it.
+    _dir: Path | None = PrivateAttr(default=None)
+
+    @property
+    def seed_dir(self) -> Path | None:
+        return self._dir
 
     @classmethod
     def load(cls, seed_dir: Path) -> "SeedBundle":
@@ -396,7 +412,9 @@ class SeedBundle(BaseModel):
             if not p.exists():
                 raise FileNotFoundError(f"{seed_dir.name}: missing {name}.yaml")
             docs[name] = yaml.safe_load(p.read_text()) or {}
-        return cls(**docs)
+        bundle = cls(**docs)
+        bundle._dir = seed_dir
+        return bundle
 
     @model_validator(mode="after")
     def _cross_file(self):

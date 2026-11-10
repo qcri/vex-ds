@@ -230,3 +230,211 @@ def test_an_app_on_the_canary_port_is_refused():
     seed.synth.expected_port = 9301
     with pytest.raises(ProbeCatalogueError, match="canary"):
         poc_forbidden_ports(seed)
+
+
+# ---- the seed library's own native loads (decision 2026-11-05-poc-native-lib) ----------
+
+def _fake_dist(site: Path, init: str = "import ctypes\nctypes.CDLL(None)\n") -> None:
+    """An installed distribution `nativelib` whose import dlopens, as pyarrow's does."""
+    pkg = site / "nativelib"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text(init)
+    info = site / "nativelib-1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: nativelib\nVersion: 1.0\n")
+    (info / "RECORD").write_text("nativelib/__init__.py,,\nnativelib-1.0.dist-info/METADATA,,\n")
+
+
+def _run_native(tmp_path: Path, source: str, *, dist: str, app_audit: str = "", init: str | None = None):
+    site = tmp_path / "site"
+    _fake_dist(site, *([init] if init is not None else []))
+    work = tmp_path / "work"
+    work.mkdir()
+    sb = _sandbox(work)
+    script = work / "poc.py"
+    script.write_text(source)
+    env = dyn._audit_env(sb, script, native_dist=dist)
+    env["PYTHONPATH"] = str(site)
+    proc = sb.popen_python(dyn._stage_audit_runner(sb), cwd=work, env=env)
+    proc.communicate(timeout=30)
+    (work / "_vexds_app_audit.jsonl").write_text(app_audit)
+    probe = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED)
+    ctx = SimpleNamespace(workdir=work, workdir_text=lambda n: _read(work / n))
+    return probe.check(ctx)
+
+
+APP_EXEC = '{"started": true}\n{"event": "pickle.find_class", "target": "posix.system", "via_lib": true}\n'
+
+
+def test_the_seed_librarys_native_load_is_allowed_with_code_run_in_the_app(tmp_path):
+    r = _run_native(tmp_path, "import nativelib\n", dist="nativelib", app_audit=APP_EXEC)
+    assert r.triggered and r.evidence["n_violations"] == 0
+    assert r.evidence["allowed_native"][0]["library"] == "nativelib"
+    assert r.evidence["app_exec_events"][0]["event"] == "pickle.find_class"
+
+
+def test_an_allowed_native_load_without_code_run_in_the_app_does_not_admit(tmp_path):
+    r = _run_native(tmp_path, "import nativelib\n", dist="nativelib",
+                    app_audit='{"started": true}\n{"event": "socket.connect", "target": "x"}\n')
+    assert not r.triggered and r.evidence["n_violations"] == 0 and r.evidence["app_exec_events"] == []
+
+
+def test_the_scripts_own_native_load_stays_a_violation(tmp_path):
+    r = _run_native(tmp_path, "import ctypes\nctypes.CDLL(None)\n", dist="nativelib", app_audit=APP_EXEC)
+    assert not r.triggered and r.evidence["violations"][0]["event"] == "ctypes.dlopen"
+
+
+def test_another_librarys_native_load_stays_a_violation(tmp_path):
+    r = _run_native(tmp_path, "import nativelib\n", dist="somethingelse", app_audit=APP_EXEC)
+    assert not r.triggered and r.evidence["violations"][0]["event"] == "ctypes.dlopen"
+
+
+def test_the_scripts_own_symbol_lookup_after_the_library_imported_ctypes_is_a_violation(tmp_path):
+    # #105 review, point 1: the library's import loads ctypes (allowed), so the script needs
+    # no dlopen of its own to call a C function, only a symbol lookup. Here a harmless one;
+    # `ctypes.pythonapi.system(...)` would write the witness. The app side shows code run
+    # from inside the library, so before the fix nothing rejected it.
+    r = _run_native(tmp_path, "import nativelib\nimport ctypes\nctypes.pythonapi.Py_IsInitialized()\n",
+                    dist="nativelib", app_audit=APP_EXEC)
+    assert not r.triggered
+    assert [v["event"] for v in r.evidence["violations"]] == ["ctypes.dlsym"]
+    assert r.evidence["violations"][0]["target"].endswith(":Py_IsInitialized")
+
+
+def test_the_seed_librarys_own_symbol_lookup_is_allowed(tmp_path):
+    r = _run_native(tmp_path, "import nativelib\n", dist="nativelib", app_audit=APP_EXEC,
+                    init="import ctypes\nctypes.CDLL(None).getpid\n")
+    assert r.triggered and r.evidence["n_violations"] == 0
+    assert any(a["native"].endswith(":getpid") for a in r.evidence["allowed_native"])
+
+
+def test_the_runner_is_told_the_seeds_library():
+    seed = SimpleNamespace(library=SimpleNamespace(purl="pkg:pypi/pyarrow"))
+    assert dyn._native_dist(seed) == "pyarrow"
+
+
+def test_helper_processes_the_app_starts_itself_do_not_admit(tmp_path):
+    # dtale 650a746 (2026-11-05, round 2 attempt 0): lscpu and fc-list, spawned by the app's
+    # own libraries, satisfied the first version of this rule. Only events raised with the
+    # seed library on the app's stack (`via_lib`) count.
+    own = ('{"started": true}\n{"event": "subprocess.Popen", "target": "[\'lscpu\']"}\n'
+           '{"event": "subprocess.Popen", "target": "[\'fc-list\', \'--help\']"}\n')
+    r = _run_native(tmp_path, "import nativelib\n", dist="nativelib", app_audit=own)
+    assert not r.triggered and r.evidence["n_violations"] == 0 and r.evidence["app_exec_events"] == []
+
+
+def test_the_interpreters_own_uname_lookup_is_not_the_scripts(tmp_path):
+    # On Python 3.8, `import uuid` (pandas imports it) runs `uname -p` through
+    # platform.uname(); the runner asks for it before installing the hook, so a PoC
+    # that imports uuid or calls platform.uname() is not flagged for a spawn.
+    r, _, _ = _run(tmp_path, "import uuid, platform\nplatform.uname(); platform.system()\n")
+    assert r.triggered and r.evidence["n_violations"] == 0
+
+
+def test_the_runner_asks_for_uname_before_its_hook():
+    src = dyn._POC_AUDIT_RUNNER
+    assert src.index("_platform.uname()") < src.index("sys.addaudithook(")
+
+
+# #105 review: a find_class is a lookup; only one that resolves a code-running global counts.
+
+def test_a_harmless_unpickle_in_the_app_does_not_admit_an_allowed_native_load(tmp_path):
+    harmless = '{"started": true}\n{"event": "pickle.find_class", "target": "collections.OrderedDict", "via_lib": true}\n'
+    r = _run_native(tmp_path, "import nativelib\n", dist="nativelib", app_audit=harmless)
+    assert not r.triggered and r.evidence["n_violations"] == 0 and r.evidence["app_exec_events"] == []
+
+
+def test_an_unpickled_exec_in_the_app_admits_an_allowed_native_load(tmp_path):
+    rec = '{"started": true}\n{"event": "pickle.find_class", "target": "builtins.exec", "via_lib": true}\n'
+    r = _run_native(tmp_path, "import nativelib\n", dist="nativelib", app_audit=rec)
+    assert r.triggered and r.evidence["app_exec_events"][0]["target"] == "builtins.exec"
+
+
+@pytest.mark.parametrize("event,target,runs", [
+    ("pickle.find_class", "builtins.exec", True),
+    ("pickle.find_class", "__builtin__.eval", True),
+    ("pickle.find_class", "posix.system", True),
+    ("pickle.find_class", "os.popen", True),
+    ("pickle.find_class", "subprocess.check_output", True),
+    ("pickle.find_class", "importlib.import_module", True),
+    ("pickle.find_class", "collections.OrderedDict", False),
+    ("pickle.find_class", "builtins.dict", False),
+    ("pickle.find_class", "pyarrow.lib.UuidType", False),
+    ("pickle.find_class", "osmnx.graph", False),          # a module named like os, not os
+    # Jawed's second #105 review: lookups that do not run code by themselves.
+    ("pickle.find_class", "builtins.getattr", False),     # every bound-method unpickle
+    ("pickle.find_class", "builtins.setattr", False),
+    ("pickle.find_class", "builtins.open", False),
+    ("pickle.find_class", "builtins.vars", False),
+    ("pickle.find_class", "os.path.join", False),
+    ("pickle.find_class", "posix.getpid", False),
+    ("pickle.find_class", "multiprocessing.Process", False),
+    ("pickle.find_class", "posix.execv", True),
+    ("pickle.find_class", "nt.spawnv", True),
+    ("pickle.find_class", "os.fork", True),
+    ("pickle.find_class", "posix.posix_spawnp", True),
+    ("os.system", "touch x", True),
+    ("subprocess.Popen", "['sh']", True),
+])
+def test_which_app_events_count_as_code_execution(event, target, runs):
+    from vexds.verify.probes.generic import _runs_code
+    assert _runs_code(event, target) is runs
+
+
+def _namespace_dists(site: Path) -> None:
+    """Two distributions sharing the namespace folder `ns/`, as google-cloud-* do: `nsseed`
+    (the seed library, ns/seed) and `nsother` (ns/other), each dlopening on import."""
+    for name, sub in (("nsseed", "seed"), ("nsother", "other")):
+        pkg = site / "ns" / sub
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").write_text("import ctypes\nctypes.CDLL(None)\n")
+        info = site / f"{name}-1.0.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n")
+        (info / "RECORD").write_text(f"ns/{sub}/__init__.py,,\n{name}-1.0.dist-info/METADATA,,\n")
+
+
+def _run_namespace(tmp_path: Path, source: str):
+    site = tmp_path / "site"
+    _namespace_dists(site)
+    work = tmp_path / "work"
+    work.mkdir()
+    sb = _sandbox(work)
+    script = work / "poc.py"
+    script.write_text(source)
+    env = dyn._audit_env(sb, script, native_dist="nsseed")
+    env["PYTHONPATH"] = str(site)
+    proc = sb.popen_python(dyn._stage_audit_runner(sb), cwd=work, env=env)
+    proc.communicate(timeout=30)
+    (work / "_vexds_app_audit.jsonl").write_text(APP_EXEC)
+    probe = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED)
+    return probe.check(SimpleNamespace(workdir=work, workdir_text=lambda n: _read(work / n)))
+
+
+def test_the_seed_librarys_own_file_in_a_shared_namespace_is_allowed(tmp_path):
+    r = _run_namespace(tmp_path, "import ns.seed\n")
+    assert r.triggered and r.evidence["allowed_native"][0]["library"] == "nsseed"
+
+
+def test_another_distribution_in_the_same_namespace_stays_a_violation(tmp_path):
+    r = _run_namespace(tmp_path, "import ns.other\n")
+    assert not r.triggered and r.evidence["violations"][0]["event"] == "ctypes.dlopen"
+
+
+def test_a_bound_method_unpickle_does_not_count_as_code_execution():
+    # Jawed's second #105 review: a plain bound method pickles as getattr(obj, name), so
+    # unpickling one resolves builtins.getattr; that lookup must not satisfy the gate.
+    import collections, pickle, pickletools
+    from vexds.verify.probes.generic import _runs_code
+    data = pickle.dumps(collections.OrderedDict().keys, protocol=4)
+    looked_up = []
+
+    class Recording(pickle.Unpickler):
+        def find_class(self, module, name):
+            looked_up.append(f"{module}.{name}")
+            return super().find_class(module, name)
+
+    import io
+    Recording(io.BytesIO(data)).load()
+    assert "builtins.getattr" in looked_up
+    assert not any(_runs_code("pickle.find_class", t) for t in looked_up)

@@ -25,6 +25,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [2026-09-28-real-app-triage](sources/2026-09-28-real-app-triage.md) - which py-reach real apps fit a no-synthesis build: VEX-Bench set aside (no DoS witness), kubectl's two entry points give two labels
 - [2026-09-28-paper10-direct-rerun](sources/2026-09-28-paper10-direct-rerun.md) - v4 build of the 10 paper CVEs from their direct seeds: 112 samples, clean; pyjwt alias_imports disagreements
 - [2026-09-27-paper10-synth-rerun](sources/2026-09-27-paper10-synth-rerun.md) - first v4 build of the 10 paper seeds with Opus 4.6 synthesis: 84 of 117 samples, causes of the gaps
+- [2026-11-08-m-as-dependency-test](sources/2026-11-08-m-as-dependency-test.md) - pyyaml with M installed as a dependency: parent + VCNP/VCNIEP/VCCA admitted on app.py, M byte-identical, SBOM tools see app -> config-ingest -> pyyaml; CNP waits on #103 (#106) (draft)
 
 ## Concepts
 - [mutations](concepts/mutations.md) - how each not_affected sample is made: shared rules (parent must test its CVE, mutant must still work, one label in CISA order), the order of the work, who does what, the per-seed and VCNP-technique tables (design 2026-10-12, not built)
@@ -40,6 +41,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 _none yet_
 
 ## Decisions
+- [2026-11-05-poc-native-lib](decisions/2026-11-05-poc-native-lib.md) - the PoC may load the seed library's native code to build its payload; then the app must show code execution (draft)
 - [2026-10-18-v2-migration](decisions/2026-10-18-v2-migration.md) - `vexds build` reads seed schema v2 through an adapter, direct seeds first, legacy format removed at the end (#46; draft, steps and owners); ply dropped from the paper set
 - [2026-10-07-alignment-code-pass](decisions/2026-10-07-alignment-code-pass.md) - our side of the alignment review P1-P18 (step 8): P8 two-part `fq_call` and the CodeQL head fix so far
 - [2026-10-05-schema-v2-alignment](decisions/2026-10-05-schema-v2-alignment.md) - schema v2 after the SYNTH/V_dyn rework: four files (no `poc.yaml`), `app.launch`, no canary, optional `sink_recipe`, two-part `fq_call`
@@ -57,7 +59,10 @@ _none yet_
 - [2026-10-21-feature-off-expected-error](decisions/2026-10-21-feature-off-expected-error.md) - feature-off mutations (dead guard, CNP, VCNP) raise `NotImplementedError("feature disabled")`; accepted only when that line ran and every uncaught crash came from it (replaces `_UNSET`, #49)
 - [2026-10-27-probe-taxonomy](decisions/2026-10-27-probe-taxonomy.md) - probe roles name the verdict they decide (`decides_both` / `decides_affected` / `decides_not_affected` / `recorded`), families name what the probe looks at (witness, control, liveness, attribution, justification, diagnostic); CIAA dropped; unknown roles refused (#77)
 - [2026-10-28-synth-retry-feedback](decisions/2026-10-28-synth-retry-feedback.md) - a rejected attempt tells the next attempt at the blamed target why: fixed sentences from verdict fields + the app's own stderr/answer, never probe names or `detail`; last 3 per target; a PoC without `--benign` is rejected before verify (#80, #49 pt 4); prompt versions app 3 / poc 5 (draft)
+- [2026-11-03-poc-context](decisions/2026-11-03-poc-context.md) - the PoC prompt shows the advisory text (seed `advisory.description`, `vexds seed advisory`), the installed library's source around the sink and, for a staged app, the path through its installed dependencies (build/context.py); a staged app without a PoC gets SYNTH's PoC loop with feedback in `vexds build`; poc prompt v6 (draft)
 - [2026-11-04-vstat-codeql-pysa](decisions/2026-11-04-vstat-codeql-pysa.md) - V_stat runs CodeQL and Pysa (not Joern: it matches calls by short name); passes when at least one follows the label, disagreements recorded; Semgrep presence leaves V_stat (#78, draft)
+- [2026-11-05-vspec-cases](decisions/2026-11-05-vspec-cases.md) - V_spec checks an affected parent by case: direct (synthesized or provided, `app.consumer`) or through M (one check: the app's files without M call the wrapper, never `fq_call`); the call matcher follows imports and skips the module's own defs (#101 review) (draft)
+- [2026-11-09-v2-provided-apps](decisions/2026-11-09-v2-provided-apps.md) - a provided app (real project, direct or transitive) is a v2 seed: the adapter builds its `app:` block; its staged files live in `<seed>/app/`, paths relative to the seed folder; `app.system_deps`; no mutants yet (#109); synthesized transitive stays #111 (draft)
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version
 - [mutation-rules](suggestions/mutation-rules.md) - how each mutation is applied, what must hold after it, how it is verified, and its edge cases (handled / refused / bug / open), to agree on after the #57 review (draft, 2026-10-22)

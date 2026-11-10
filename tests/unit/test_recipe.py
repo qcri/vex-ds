@@ -202,6 +202,131 @@ def test_the_source_probe_goes_one_level_deeper(fakelib):
     assert "Source of substitute, a library function it calls" in prompt and "UTCP_ARG_" in prompt
 
 
+def test_the_source_probe_finds_a_reach_in_a_module_the_library_has_not_imported(fakelib):
+    """fsspec: url_to_fs is the sink; ReferenceFileSystem._process_gen sits in
+    fsspec.implementations.reference, imported only when a URL names that protocol."""
+    impl = fakelib / "demolib" / "impl"
+    impl.mkdir()
+    (impl / "__init__.py").write_text("")
+    (impl / "reference.py").write_text(
+        "class RefFS:\n    def _process_gen(self, gens):\n        return jinja_render(gens)  # GEN_MARK\n")
+    (impl / "broken.py").write_text("raise ImportError('optional extra')\ndef _process_gen(): pass\n")
+    (impl / "other.py").write_text("SIDE = open('imported-other', 'w')\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "_process_gen")
+    assert d["reach_name"] == "_process_gen" and "GEN_MARK" in d["reach_source"]
+    assert not (fakelib / "imported-other").exists()            # only a file defining it is imported
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "no_such_fn")
+    assert "reach_name" not in d and "substitute" in d["callees"]
+
+
+def test_the_source_probe_finds_a_reach_loaded_by_a_module_that_then_failed(fakelib):
+    """#100 review: a shim that defines the name, imports the real module and then fails
+    leaves the real module loaded; the walk skips loaded modules, so look again at all."""
+    impl = fakelib / "demolib" / "impl"
+    impl.mkdir()
+    (impl / "__init__.py").write_text("")
+    (impl / "a_shim.py").write_text(
+        "from demolib.impl.z_real import RefFS\nraise ImportError('extra')\ndef _process_gen(): pass\n")
+    (impl / "z_real.py").write_text(
+        "class RefFS:\n    def _process_gen(self, gens):\n        return gens  # REAL_MARK\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "_process_gen")
+    assert d.get("reach_name") == "_process_gen" and "REAL_MARK" in d["reach_source"]
+
+
+def test_the_source_probe_finds_a_reach_defined_inside_another_function(fakelib):
+    """torch: legacy_load (the tar-format loader of CVE-2025-32434) is defined inside
+    serialization._legacy_load, so no attribute lookup finds it; read it with ast."""
+    (fakelib / "demolib" / "serial.py").write_text(
+        "def _legacy_load(f):\n    x = 1\n    def legacy_load(f):\n"
+        "        return tar_open(f)  # NESTED_MARK\n" + "        pass\n" * 700 + "    return legacy_load(f)\n")
+    (fakelib / "demolib" / "__init__.py").write_text(
+        (fakelib / "demolib" / "__init__.py").read_text() + "\nfrom demolib import serial\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "legacy_load")
+    assert d["reach_name"] == "legacy_load" and "NESTED_MARK" in d["reach_source"]
+    assert d["reach_source"].startswith("# defined inside demolib.serial._legacy_load\n    def legacy_load(f):")
+    assert "x = 1" not in d["reach_source"]                     # the inner function only
+    assert 3000 < len(d["reach_source"]) <= 5100                 # past the old 3000 cut, capped
+
+
+def _lazy(fakelib, files, reach="_process_gen", script=None):
+    for rel, text in files.items():
+        p = fakelib / "demolib" / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        for d in p.relative_to(fakelib / "demolib").parents:
+            if str(d) != "." and not (fakelib / "demolib" / d / "__init__.py").exists():
+                (fakelib / "demolib" / d / "__init__.py").write_text("")
+        p.write_text(text)
+    return _run(fakelib, script or RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", reach)
+
+
+def test_the_first_file_in_path_order_that_defines_the_reach_wins_and_the_prompt_says_so(fakelib):
+    """#100 review, 1: two files define the name. The package's own files come before its
+    subfolders, so aaa_util wins; the prompt names its module and the other one."""
+    d = _lazy(fakelib, {"aaa_util.py": "def _process_gen(x):\n    return x  # UTIL_MARK\n",
+                        "impl/reference.py": "class RefFS:\n    def _process_gen(self, g):\n"
+                                             "        return g  # GEN_MARK\n"})
+    assert "UTIL_MARK" in d["reach_source"] and d["reach_module"] == "demolib.aaa_util"
+    assert d["reach_lazy"] is True and d["reach_also_in"] == ["demolib.impl.reference"]
+    prompt = RC._user("demolib", "run_cmd", d, None, [])
+    assert ("Source of _process_gen (from module demolib.aaa_util, which the sink's own import does not "
+            "load; _process_gen is also defined in demolib.impl.reference), a library function") in prompt
+
+
+def test_a_reach_found_on_the_first_pass_keeps_the_old_prompt(fakelib):
+    """The freeze: a reach on the sink's module is shown as before, with no module named."""
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "substitute")
+    assert d["reach_module"] == "demolib" and "reach_lazy" not in d and "reach_also_in" not in d
+    prompt = RC._user("demolib", "run_cmd", d, None, [])
+    assert "Source of substitute, a library function it calls" in prompt and "from module" not in prompt
+
+
+def test_only_modules_where_the_name_is_found_count_toward_the_limit(fakelib):
+    """#100 review, 2: a nested def or a def in a string does not make a file a candidate, so
+    five such files do not use up the limit of five; the limit counts hits, and files after
+    the fifth hit are not imported."""
+    files = {f"a{i}.py": f"OUT = open('imported-a{i}', 'w')\ndef outer():\n    def _process_gen(x):\n"
+                         f"        return x\nDOC = 'def _process_gen(y): pass'\n" for i in range(5)}
+    files["b_real.py"] = "def _process_gen(x):\n    return x  # REAL_MARK\n"
+    d = _lazy(fakelib, files)
+    assert "REAL_MARK" in d["reach_source"] and d["reach_also_in"] == []
+    assert not any((fakelib / f"imported-a{i}").exists() for i in range(5))
+    for i in range(7):
+        (fakelib / "demolib" / f"c{i}.py").write_text(
+            f"OUT = open('imported-c{i}', 'w')\ndef _process_gen(x):\n    return x  # C{i}\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "_process_gen")
+    assert "REAL_MARK" in d["reach_source"] and d["reach_also_in"] == [f"demolib.c{i}" for i in range(4)]
+    assert [(fakelib / f"imported-c{i}").exists() for i in range(7)] == [True] * 4 + [False] * 3
+
+
+def test_a_blocking_candidate_gives_no_reach_source_not_a_failed_probe(fakelib):
+    """#100 review, 3: a candidate that blocks at import is stopped by the time limit; the
+    probe still answers, and a later candidate can still give the reach."""
+    quick = RC._SOURCE.replace("per_import=10.0, total=30.0", "per_import=1.0, total=4.0")
+    assert quick != RC._SOURCE
+    block = "import time\ntime.sleep(60)\ndef _process_gen(x):\n    return x\n"
+    d = _lazy(fakelib, {"aaa_block.py": block}, script=quick)
+    assert d["ok"] and "reach_name" not in d and "substitute" in d["callees"]
+    d = _lazy(fakelib, {"zzz_real.py": "def _process_gen(x):\n    return x  # REAL_MARK\n"}, script=quick)
+    assert "REAL_MARK" in d["reach_source"] and d["reach_module"] == "demolib.zzz_real"
+
+
+def test_examples_tests_and_main_are_not_imported(fakelib):
+    """#100 review, 3: an example script that defines the name is not run."""
+    run = "OUT = open('ran-{}', 'w')\ndef _process_gen(x):\n    return x\n"
+    d = _lazy(fakelib, {"examples/demo.py": run.format("example"), "tests/test_it.py": run.format("test"),
+                        "__main__.py": run.format("main"), "test_top.py": run.format("top")})
+    assert "reach_name" not in d
+    assert not [p.name for p in fakelib.iterdir() if p.name.startswith("ran-")]
+
+
+def test_a_candidate_named_like_a_package_function_does_not_hide_it(fakelib):
+    """#100 review, 3: importing demolib/substitute.py rebinds demolib.substitute to the module;
+    the function is put back, so the sink's callee `substitute` is still shown."""
+    d = _lazy(fakelib, {"substitute.py": "def _process_gen(x):\n    return x  # SUB_MARK\n"})
+    assert "SUB_MARK" in d["reach_source"] and d["reach_module"] == "demolib.substitute"
+    assert "UTCP_ARG_" in d["callees"]["substitute"]
+
+
 def test_the_source_probe_reads_the_signature_and_the_class(fakelib):
     d = _run(fakelib, RC._SOURCE, "demolib", "Proto.call_tool", "6000", "2500")
     assert d["ok"] and d["is_coroutine"] and d["signature"] == "(self, caller, tool, args, template)"
@@ -492,3 +617,47 @@ def test_an_error_in_a_thread_is_an_error(fakelib):
     assert a["sink_reached"] and "ValueError: rejected later" in a["error"]
     assert "raised an error" in RC._one(a, '{"key": 1}')
 
+
+
+def test_a_nested_reach_shows_past_3000_characters(fakelib):
+    # #104 review: the length check passed with the old cut (header added after it); a
+    # marker near character 4000 is there only with the 5000 nested budget.
+    (fakelib / "demolib" / "serial.py").write_text(
+        "def _legacy_load(f):\n    def legacy_load(f):\n" + "        pass\n" * 300
+        + "        return 1  # DEEP_MARK\n" + "        pass\n" * 400 + "    return legacy_load(f)\n")
+    (fakelib / "demolib" / "__init__.py").write_text(
+        (fakelib / "demolib" / "__init__.py").read_text() + "\nfrom demolib import serial\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "legacy_load")
+    assert "DEEP_MARK" in d["reach_source"]
+
+
+def test_a_reach_found_by_lookup_keeps_the_3000_cut(fakelib):
+    # #104 review: only the nested fallback gets 5000; ordinary seeds' prompts are as before.
+    (fakelib / "demolib" / "serial.py").write_text(
+        "def legacy_load(f):\n" + "    pass\n" * 400 + "    return 1  # LATE_MARK\n" + "    pass\n" * 400)
+    (fakelib / "demolib" / "__init__.py").write_text(
+        (fakelib / "demolib" / "__init__.py").read_text() + "\nfrom demolib import serial\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "legacy_load")
+    assert d["reach_name"] == "legacy_load" and "LATE_MARK" not in d["reach_source"]
+
+
+def test_a_nested_name_defined_twice_outside_the_sinks_module_gives_none(fakelib):
+    # #104 review: torch's persistent_load sits in both _load and _legacy_load; first-match
+    # picked one silently.
+    (fakelib / "demolib" / "serial.py").write_text(
+        "def _load(f):\n    def persistent_load(s):\n        return 1  # A_MARK\n    return 0\n"
+        "def _legacy_load(f):\n    def persistent_load(s):\n        return 2  # B_MARK\n    return 0\n")
+    (fakelib / "demolib" / "__init__.py").write_text(
+        (fakelib / "demolib" / "__init__.py").read_text() + "\nfrom demolib import serial\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "persistent_load")
+    assert "reach_name" not in d
+
+
+def test_a_nested_def_is_labelled_with_its_direct_parent(fakelib):
+    (fakelib / "demolib" / "serial.py").write_text(
+        "def outer(f):\n    def middle(g):\n        def legacy_load(h):\n            return h  # MID_MARK\n"
+        "        return legacy_load\n    return middle\n")
+    (fakelib / "demolib" / "__init__.py").write_text(
+        (fakelib / "demolib" / "__init__.py").read_text() + "\nfrom demolib import serial\n")
+    d = _run(fakelib, RC._SOURCE, "demolib", "run_cmd", "6000", "2500", "6000", "legacy_load")
+    assert d["reach_source"].startswith("# defined inside demolib.serial.middle\n")
