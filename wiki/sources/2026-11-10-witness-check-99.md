@@ -54,7 +54,7 @@ On the direct seed, V_stat says `alert` on all three mutants, and each witness s
 ## Found by the runs
 
 - **`via` was lost on the container hop.** V_spec runs in the container, and run_harness's JSON line did not send `via`, so the first rebuild still showed the `fq_call` rule. Fixed in 6ca70e2: one key in `progstore.RUN_HARNESS`, read back in `gate.breakdown_from_container`, with a test.
-- **Stale images.** `docker rmi` cannot delete an image that a container (running or exited) still uses, and the lock recipe hid its errors. One run then reused another branch's base image, failing `test_transitive_pyyaml_fixture_is_admitted_through_the_real_gate` with `VSpecResult` lacking `via`. The shared recipe is now `freeze-test/docker-fresh.sh`: it waits for and removes those containers, and stops if an image survives.
+- **Stale images.** `docker rmi` cannot delete an image that a container (running or exited) still uses, and the lock recipe hid its errors. One run then reused another branch's base image, failing `test_transitive_pyyaml_fixture_is_admitted_through_the_real_gate` with `VSpecResult` lacking `via`. The shared recipe is now `freeze-test/docker-fresh.sh`: it waits for and removes those containers, and stops if an image survives. A second leak: `pytest tests/unit` without `-m "not slow"` runs `test_resolve_sandbox.py::test_resolves_a_real_symbol_in_the_container`, which builds the pyyaml image from the running checkout outside the lock. Offline runs now use `pytest tests/unit -m "not slow" -o addopts=""`.
 
 ## See also
 - [[2026-11-10-witness-check]] - the decision

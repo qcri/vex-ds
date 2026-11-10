@@ -1,6 +1,6 @@
 ---
 topic: "#99 points 1 and 3: a not_affected witness names the check behind its rule, and transitive rules name the wrapper"
-status: in-progress
+status: done
 owner: claude (#113 session)
 created: 2026-11-10
 branch: claude/witness-check-99
@@ -41,7 +41,11 @@ the wrapper. VCNP and CNP are unaffected. Test on a transitive VCNIEP and VCCA s
 Full text of both points: issue #99 (body and Jawed's 11-09 comment).
 
 ## Current state
-Nothing done. Base: main b23a860.
+Done on claude/witness-check-99 (local until Jawed's OK; PR text in `.claude/pr-witness-99.md` of the worktree):
+- b26aec0 point 1, b2de66e point 3, 6ca70e2 `via` across the container hop, ed159bd merge of main (dfe072f), fdd2e83 wiki.
+- `make test-slow` fresh: 1887 passed at 6ca70e2; 1831 passed after the merge. pyyaml direct (SYNTH) and transitive (M as a dependency) fully admitted, witnesses as intended.
+- Decisions: wiki/decisions/2026-11-10-witness-check.md and five entries in .claude/FREEZE-DECISIONS.md.
+- Left: a transitive VCNP witness has no `via` (one line in gate.py, after #109); #99 point 2 after the freeze.
 
 ## Next steps
 1. Read `build/writer.py` (`_build_witness`), the witness rules (`grep -rn "statically-false" src/`),
