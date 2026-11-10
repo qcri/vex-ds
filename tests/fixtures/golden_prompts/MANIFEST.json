@@ -60,7 +60,7 @@
     "seed_id": "linuxfabrik-lib-cve-2026-55426",
     "target": "app",
     "snapshot": "linuxfabrik-lib-cve-2026-55426.app.txt",
-    "bytes": 2662
+    "bytes": 2551
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/linuxfabrik-lib-cve-2026-55426",

@@ -642,3 +642,12 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - (later) The recipe is the pipeline's own again: `vexds seed recipe --no-cache` on #115's code, PyYAML 3.13, Python 3.9,
   wrote `yaml.load(INPUT, Loader=yaml.Loader)` (by: llm). python_version 3.9 stays a manual fix (by: human) until the
   harvester chooses a Python the affected release runs on.
+
+## [2026-11-10] ingest | #120 review: linuxfabrik recipe, two fixed versions, owlmixin on Python 3.9 | claude
+- linuxfabrik-lib CVE-2026-55426: recipe by hand, `shell.shell_exec('echo ' + INPUT)` (4 reruns of `vexds seed recipe`
+  all passed INPUT as the whole command); checked offline on 4.4.0: "x|touch /tmp/marker" runs touch. No fixed_version:
+  5.0.0's shell_exec takes only argv lists (TypeError on a string).
+- templated_dictionary CVE-2023-6395: no fixed_version (1.4.1 never reached PyPI: 1.0, 1.1, 1.2 only).
+- owlmixin CVE-2017-16618: Python 3.9 (PyYAML 3.13 extra_req); 1.2.0 loads mappings and runs the payload, 2.0.0 refuses it.
+- `vexds seed recipe` ignores the seed's python_version (always 3.11, resolve.py `effective_pyver(None)`), so the pyyaml
+  2017 recipe ran on 3.11, not 3.9 as said in 98ff7c3; its call was checked on 3.9 by hand. For #122.
