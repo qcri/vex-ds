@@ -128,15 +128,15 @@ def test_filesystem_seeds_require_the_region_and_fs_marker_is_retired():
     assert "fs_marker" not in load_catalogue()["probes"]
 
 
-def test_ssrf_seeds_have_only_the_canary_witness():
-    seen = 0
+def test_every_seed_has_only_its_own_witness():
+    """An SSRF or file-read seed gets no filesystem witness beside its own, and the
+    other way round (no committed seed is SSRF since pyjwt moved to file_read, #98)."""
+    cat = load_catalogue()
     for path, seed in _seeds():
-        if seed.verification.v_dyn.witness != "ssrf_canary":
-            continue
         names = [p.name for p in probes_for(seed)]
-        assert "fs_marker" not in names and "fs_region" not in names, path.name
-        seen += 1
-    assert seen >= 2
+        witnesses = [n for n in names if cat["probes"][n]["family"] == "witness"]
+        assert witnesses == [cat["witness_probes"][seed.verification.v_dyn.witness]], path.name
+        assert "fs_marker" not in names, path.name
 
 
 # --------------------------------------------------------------------------
@@ -162,6 +162,8 @@ def test_the_effect_line_names_the_target():
         spec = seed.verification.v_dyn
         if spec.witness == "filesystem":
             assert "/tmp/vexds_watch/" in line, path.name
+        elif spec.witness == "file_read":
+            assert load_catalogue()["probes"]["file_read_canary"]["params"]["path"] in line, path.name
         else:
             port = load_catalogue()["probes"]["ssrf_canary_hit"]["params"]["port"]
             assert f"127.0.0.1:{port}" in line, path.name

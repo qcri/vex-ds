@@ -24,6 +24,7 @@ from vexds.spec.models import (
     poc_role,
 )
 from vexds.spec.cwe import labels as cwe_labels
+from vexds.sandbox.docker import effective_pyver
 from vexds.verify import VerdictBreakdown
 from vexds.verify.stat import engine_verdicts
 from vexds.verify.probes.registry import COMPONENT_PROBE
@@ -282,7 +283,10 @@ def make_sample(
             "format": "pyproject.toml",
             "pinned_deps": {_purl_pkg_name(seed.library.purl): seed.library.version},
         },
-        "config": {"runtime": "cpython-3.11", "flags": {}},
+        # The app's interpreter (its image is python:<that version>), not the
+        # pipeline's own 3.11 (#115 review).
+        "config": {"runtime": f"cpython-{effective_pyver(seed.library.python_version)}",
+                   "flags": {}},
     }
     poc = (
         {

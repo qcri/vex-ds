@@ -335,8 +335,9 @@ class SynthFile(_File):
 
 class VDyn(_Strict):
     # Which kind of effect to expect. Where it is looked for (the watched
-    # directory, the canary port) is the probe catalogue's, the same for every seed.
-    witness: Literal["filesystem", "ssrf_canary"] = "filesystem"
+    # directory, the canary port, the file a read must open) is the probe
+    # catalogue's, the same for every seed.
+    witness: Literal["filesystem", "ssrf_canary", "file_read"] = "filesystem"
     library_reach_function: str | None = None  # [llm]
     library_reach_file: str | None = None      # [derived] default: library import name
     entry_function: str = "do_POST"
