@@ -64,7 +64,13 @@ the freeze, because without it pyjwt (the paper's only CWE-918 CVE) leaves the d
 - `tests/unit/test_file_read_witness.py`: both runners run for real with an installed reader
   library: a traversal through it fires, the app's own open is recorded but not `via_lib`, a
   harmless template is not recorded, a PoC reading the file (directly or through `..`) is flagged.
-  Unit suite 1824 passed, 4 skipped.
+  Unit suite 1824 passed, 4 skipped. Full suite on fresh images (6a192b9): 1880 passed, 5 skipped.
+- **pyjwt direct rebuilt** with `vexds build --synthesize` (6a192b9, 2026-11-10; output outside
+  the repo, `~/Documents/Vex-DS/freeze-test/file-read/`): parent admitted on the first SYNTH
+  attempt ($0.06), `file_read_canary` fired with one `via_lib` open (25 seed-library files
+  matched), the benign run clean, **the fixed run on 2.13.0 clean** (it fired before #98); all 4
+  mutants admitted (CNP with `seed_files: 0`, measured and clean, as decided in 4) and 9/9
+  obfuscations: 14 samples, 0 disagreements.
 
 ## See also
 - [[vdyn-flow]] - the witness families
