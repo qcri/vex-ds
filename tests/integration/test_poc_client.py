@@ -28,6 +28,7 @@ with that reason rather than pretending to pass.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -238,6 +239,8 @@ def test_the_benign_run_records_the_sink_value_in_a_threaded_http_server():
     sink = res.v_dyn.probe("benign_sink_args")
     assert sink is not None and sink.measured and sink.triggered, sink
     stream = sink.evidence["calls"][0]["args"][0]
+    # The hash of the whole repr is what VCCA's check compares (#124 review).
+    assert stream.pop("sha256") == hashlib.sha256(b"''").hexdigest(), sink.evidence
     assert stream == {"name": "stream", "repr": "''", "literal": True}, sink.evidence
 
 
