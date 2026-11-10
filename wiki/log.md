@@ -631,3 +631,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-10] decision | a file_read witness; pyjwt moves to it (#98) | claude
 - decisions/2026-11-10-file-read-witness: new page. `witness: file_read` -> `file_read_canary` (probes/fs.py); the coverage runner records an `open` of the planted file with `via_lib`; the PoC audit flags the PoC opening it; pyjwt direct switched. concepts/vdyn-flow: witness family row.
+
+## [2026-11-10] decision | direct samples get a frozen lock for replay | claude (vex-ds-v4-8f)
+- Added decisions/2026-11-10-direct-replay-lock (draft) and sources/2026-11-10-direct-replay-lock-run; marked the Open item of decisions/2026-11-09-transitive-seeds-no-app-block done.

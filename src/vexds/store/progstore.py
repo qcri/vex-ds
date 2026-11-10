@@ -9,7 +9,10 @@ what they have in common:
         metrics.json            build stats (written by build/run.py)
         shared/
             poc.py              the admitted PoC: the script V_dyn runs (client or builder)
-            requirements.lock   transitive seeds: the full pinned closure
+            requirements.lock   the full pinned closure. Transitive seeds: what every
+                                image installs. Direct seeds: a freeze of the per-CVE
+                                image, for replay only; requirements.txt stays the
+                                manifest a tool reads (2026-11-10)
         synth/                  one folder per program, named by lineage:
         synth.obf-<obf_id>/       synth, mut-<mutation_id>, <parent>.obf-<obf_id>
         mut-<mutation_id>/
@@ -142,18 +145,32 @@ def _uninstall_line(uninstall: str | None, allow: tuple[str, ...] = ()) -> str:
             if uninstall else "")
 
 
-def _direct_dockerfile(base_image: str, uninstall: str | None = None, *, deps: str) -> str:
-    """`deps`: the requirements.txt text, the key of this build's pip cache."""
+def _direct_dockerfile(base_image: str, uninstall: str | None = None, *, deps: str,
+                       lock: str | None = None) -> str:
+    """`deps`: the requirements.txt text, the key of this build's pip cache.
+    `lock`: the sample's frozen closure (shared/requirements.lock), when it has one.
+    It is installed with `--no-deps`, so a replay gets the versions the sample was
+    admitted with, not today's resolution of requirements.txt. It comes in through
+    `REPLAY_LOCK_CONTEXT_DIR` and is removed with it, so /app holds requirements.txt
+    alone, as at build time. A sample built before the lock keeps the old install."""
+    if lock is None:
+        install = ("COPY requirements.txt .\n"
+                   # coverage for the app's interpreter: the coverage runner runs there,
+                   # apart from the pipeline's venv (docker/harness.Dockerfile).
+                   f"RUN {pip_cache(deps)} pip install -r requirements.txt 'coverage>=7.4'\n")
+        chown = f"RUN chown -R {REPLAY_USER} /app\n"
+    else:
+        install = (f"COPY {REPLAY_LOCK_CONTEXT_DIR}/{LOCK_FILE} /tmp/{LOCK_FILE}\n"
+                   f"RUN {pip_cache(lock)} pip install --disable-pip-version-check --no-deps "
+                   f"-r /tmp/{LOCK_FILE} 'coverage>=7.4' && rm /tmp/{LOCK_FILE}\n")
+        chown = f"RUN rm -rf /app/{REPLAY_LOCK_CONTEXT_DIR} && chown -R {REPLAY_USER} /app\n"
     return (
         f"FROM {base_image}\n"
         "WORKDIR /app\n"
-        "COPY requirements.txt .\n"
-        # coverage for the app's interpreter: the coverage runner runs there,
-        # apart from the pipeline's venv (docker/harness.Dockerfile).
-        f"RUN {pip_cache(deps)} pip install -r requirements.txt 'coverage>=7.4'\n"
+        + install
         + _uninstall_line(uninstall) +
         "COPY . .\n"
-        f"RUN chown -R {REPLAY_USER} /app\n"      # replay runs as this non-root user (#50)
+        + chown +                                # replay runs as this non-root user (#50)
         'CMD ["/opt/vexds-venv/bin/python", "run_harness.py"]\n'
     )
 
@@ -300,6 +317,10 @@ LOCK_FILE = "requirements.lock"
 DEPS_DIR = "deps"
 #: Where a replay context carries them (kept apart from the app's own files).
 DEPS_CONTEXT_DIR = "_vexds_deps"
+#: Where a direct sample's replay context carries its frozen lock: not beside
+#: requirements.txt, where the verifier (`build_manifest`) and the realism metric
+#: would read it instead.
+REPLAY_LOCK_CONTEXT_DIR = "_vexds_lock"
 REJECTED_DIR = "rejected"
 
 # Top-level entries of an app source that are not program code: build inputs
@@ -601,8 +622,9 @@ def assemble_context(
 ) -> Path:
     """Write the program's self-contained Docker build context into `dest`:
     shared runtime files (incl. poc.py), code/, seed.json, harness.json,
-    run_harness.py, the dependency manifest and a Dockerfile FROM the same
-    per-interpreter harness base the build verified it in. Returns `dest`."""
+    run_harness.py, the dependency manifest (a direct sample's frozen lock in
+    `REPLAY_LOCK_CONTEXT_DIR`) and a Dockerfile FROM the same per-interpreter
+    harness base the build verified it in. Returns `dest`."""
     program_dir = Path(program_dir)
     refuse_pre_rework_program(program_dir)
     seed = load_stored_seed(seed_file_for(program_dir).read_text())
@@ -643,7 +665,12 @@ def assemble_context(
             packages=packages,
         )
     else:
-        dockerfile = _direct_dockerfile(harness["runtime"], uninstall, deps=content)
+        lock = shared / LOCK_FILE
+        frozen = lock.read_text() if lock.is_file() else None
+        if frozen is not None:
+            (dest / REPLAY_LOCK_CONTEXT_DIR).mkdir(exist_ok=True)
+            (dest / REPLAY_LOCK_CONTEXT_DIR / LOCK_FILE).write_text(frozen)
+        dockerfile = _direct_dockerfile(harness["runtime"], uninstall, deps=content, lock=frozen)
     if library:
         # A VCNP program replays with its rewritten library files over the
         # installed ones, as it was verified (sandbox/docker.py ensure_patched_image),
