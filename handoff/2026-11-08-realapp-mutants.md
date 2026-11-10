@@ -13,7 +13,14 @@ its obfuscations, never a not_affected mutant. Give them the same mutation forms
 under the same rule: rewrite the app's own call sites (to L for a direct app, to the dummy package
 M for a transitive one), never mutate M, and change L itself only for VCNP and CNP.
 
-## Current state (read-only design, nothing coded)
+## Current state
+
+**2026-11-10 (vex-ds-v4-f5): coded on claude/realapp-mutants, not pushed.** Design and choices:
+`wiki/decisions/2026-11-10-realapp-mutants.md`; runs: `wiki/sources/2026-11-10-realapp-mutants-check.md`;
+choices made during the work: `.claude/FREEZE-DECISIONS.md` (#109 entries). The text below is the
+design as it was before coding (2026-11-08), kept for reference.
+
+### Design before coding (2026-11-08)
 
 Why no real app has a mutant today, checked against origin/main, #101 and the #108 worktree:
 
