@@ -525,7 +525,7 @@ class Witness(BaseModel):
     kind: str                       # see docstring for currently-emitted values
     tool: dict                      # e.g. {"name": "coverage.py", "version": "7.x"}
     query: dict = Field(default_factory=dict)  # analyzer configuration, e.g. {"rule": "B506"}
-    result: str                     # verifier verdict ("ok", "no_alert", etc.)
+    result: str                     # verifier verdict ("reach_observed", "holds", etc.)
     struct: dict | None = None      # structural property supporting j (per Table 1)
 
 
