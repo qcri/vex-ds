@@ -55,6 +55,9 @@ helper inside `v_spec`), the `cnp_call_only` branch of `verify/spec.py:v_spec` m
 `result(ok, found, detail)` and say `{shown}`, not `{target}`. git does not flag this. Add a unit
 test: a transitive call-only CNP result has `via == reach_via` and names the wrapper. In
 `verify/probes/__init__.py`, `__all__` conflicts with #98: keep both sides.
+After #121 (claude/witness-check-99): the mutant's `_emit_obfs(...)` call in `run_seed` gains
+`parent_probes=na.v_dyn.probes`; keep it with #109's loop changes, and assert in a test that a
+real app's CNP obfuscation carries the inherited `component_absent` reading.
 
 
 Steps 1-5 need #101 and #108 merged; 1, 2, 4 and 6 can be written and unit-tested now on a branch
