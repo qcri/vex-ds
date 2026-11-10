@@ -1,7 +1,7 @@
 ---
 topic: "#99 points 1 and 3: a not_affected witness names the check behind its rule, and transitive rules name the wrapper"
-status: open
-owner:
+status: in-progress
+owner: claude (#113 session)
 created: 2026-11-10
 branch: claude/witness-check-99
 ---
