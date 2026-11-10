@@ -421,10 +421,13 @@ class Seed(BaseModel):
         that has no wrapper.
 
           reach_via set        -> transitive      (the wrapper the app calls)
-          transitive           -> reach_via, app  (a wrapper, and the staged closure)
+          transitive           -> reach_via       (a wrapper)
 
-        An `app:` block alone is allowed: a staged direct app (a real application
-        that uses the library itself) is not transitive."""
+        A synthetic transitive seed has no `app:` block: the build makes one around
+        a freeze of the library's dependencies (#111, `build.run._synthetic_app`).
+        A real transitive project brings its own. An `app:` block alone is allowed:
+        a staged direct app (a real application that uses the library itself) is
+        not transitive."""
         loc = self.cve.location
         if loc.reach_via and not loc.transitive:
             raise ValueError(
@@ -434,10 +437,6 @@ class Seed(BaseModel):
             raise ValueError(
                 f"seed {self.seed_id!r}: location.transitive is true but location.reach_via "
                 "is empty; name the wrapper symbol the app calls")
-        if loc.transitive and self.app is None:
-            raise ValueError(
-                f"seed {self.seed_id!r}: location.transitive is true but the seed has no "
-                "`app:` block (the staged closure the wrapper lives in)")
         return self
 
     @model_validator(mode="after")
@@ -469,7 +468,7 @@ def is_transitive(seed: "Seed") -> bool:
     The one place this is decided, like `poc_role`: the prompt builder, the app
     parser, the build loop and the gate all call it, so they cannot disagree about
     a seed. It reads the `location.transitive` flag; `Seed` validates that
-    `reach_via` and `app:` agree with it. (A seed with an `app:` block is not
+    `reach_via` agrees with it. (A seed with an `app:` block is not
     thereby transitive: ask `seed.app is not None` for "is there a staged app".)"""
     return bool(seed.cve.location.transitive)
 
