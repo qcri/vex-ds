@@ -234,20 +234,20 @@ def test_an_app_on_the_canary_port_is_refused():
 
 # ---- the seed library's own native loads (decision 2026-11-05-poc-native-lib) ----------
 
-def _fake_dist(site: Path) -> None:
+def _fake_dist(site: Path, init: str = "import ctypes\nctypes.CDLL(None)\n") -> None:
     """An installed distribution `nativelib` whose import dlopens, as pyarrow's does."""
     pkg = site / "nativelib"
     pkg.mkdir(parents=True)
-    (pkg / "__init__.py").write_text("import ctypes\nctypes.CDLL(None)\n")
+    (pkg / "__init__.py").write_text(init)
     info = site / "nativelib-1.0.dist-info"
     info.mkdir()
     (info / "METADATA").write_text("Metadata-Version: 2.1\nName: nativelib\nVersion: 1.0\n")
     (info / "RECORD").write_text("nativelib/__init__.py,,\nnativelib-1.0.dist-info/METADATA,,\n")
 
 
-def _run_native(tmp_path: Path, source: str, *, dist: str, app_audit: str = ""):
+def _run_native(tmp_path: Path, source: str, *, dist: str, app_audit: str = "", init: str | None = None):
     site = tmp_path / "site"
-    _fake_dist(site)
+    _fake_dist(site, *([init] if init is not None else []))
     work = tmp_path / "work"
     work.mkdir()
     sb = _sandbox(work)
@@ -287,6 +287,25 @@ def test_the_scripts_own_native_load_stays_a_violation(tmp_path):
 def test_another_librarys_native_load_stays_a_violation(tmp_path):
     r = _run_native(tmp_path, "import nativelib\n", dist="somethingelse", app_audit=APP_EXEC)
     assert not r.triggered and r.evidence["violations"][0]["event"] == "ctypes.dlopen"
+
+
+def test_the_scripts_own_symbol_lookup_after_the_library_imported_ctypes_is_a_violation(tmp_path):
+    # #105 review, point 1: the library's import loads ctypes (allowed), so the script needs
+    # no dlopen of its own to call a C function, only a symbol lookup. Here a harmless one;
+    # `ctypes.pythonapi.system(...)` would write the witness. The app side shows code run
+    # from inside the library, so before the fix nothing rejected it.
+    r = _run_native(tmp_path, "import nativelib\nimport ctypes\nctypes.pythonapi.Py_IsInitialized()\n",
+                    dist="nativelib", app_audit=APP_EXEC)
+    assert not r.triggered
+    assert [v["event"] for v in r.evidence["violations"]] == ["ctypes.dlsym"]
+    assert r.evidence["violations"][0]["target"].endswith(":Py_IsInitialized")
+
+
+def test_the_seed_librarys_own_symbol_lookup_is_allowed(tmp_path):
+    r = _run_native(tmp_path, "import nativelib\n", dist="nativelib", app_audit=APP_EXEC,
+                    init="import ctypes\nctypes.CDLL(None).getpid\n")
+    assert r.triggered and r.evidence["n_violations"] == 0
+    assert any(a["native"].endswith(":getpid") for a in r.evidence["allowed_native"])
 
 
 def test_the_runner_is_told_the_seeds_library():

@@ -568,20 +568,18 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-03] decision | the PoC prompt shows the advisory and the installed code around the sink; staged apps get a PoC loop | claude
 - decisions/2026-11-03-poc-context (draft): titiler-eopf's 11 rejected PoCs; build/context.py, `vexds seed advisory`, staged_poc_loop; the recipe source probe now finds a reach function in a module not imported yet.
 
+## [2026-11-04] decision | V_stat runs CodeQL and Pysa (#78) | claude
+- decisions/2026-11-04-vstat-codeql-pysa (draft): Pysa is V_stat's second reachability engine, Joern is not; V_stat passes when at least one engine follows the label; "semgrep" and "codeql" seeds both run the pair.
+- Added raw/2026-11-04-vstat-pysa-joern: the 42-sample scores of 11-01, the new Pysa engine on the same samples (29/42 alone, 40/42 with CodeQL), the 8 demo apps.
+
 ## [2026-11-04] decision | poc-context: titiler-eopf round 12b result added | claude
 - Admission checked (CWE "Incomplete" is the catalog status; witness written server side only).
 
 ## [2026-11-04] decision | poc-context: a big staged app shows only the files on the route's path; nested reach source; 60 s start wait | claude
 - decisions/2026-11-03-poc-context: new section. text-generation-webui's 867,000-character app buried the torch source; above 150,000 characters the PoC prompt shows the files on the route's call path, the rest by name. Smaller apps unchanged.
 
-## [2026-11-04] decision | V_stat runs CodeQL and Pysa (#78) | claude
-- decisions/2026-11-04-vstat-codeql-pysa (draft): Pysa is V_stat's second reachability engine, Joern is not; V_stat passes when at least one engine follows the label; "semgrep" and "codeql" seeds both run the pair.
-- Added raw/2026-11-04-vstat-pysa-joern: the 42-sample scores of 11-01, the new Pysa engine on the same samples (29/42 alone, 40/42 with CodeQL), the 8 demo apps.
-
-## [2026-11-05] fix | source probe fallback: reach_module, hits-only limit, skips and a time limit (#100 review follow-ups) | claude
-- The probe gives `reach_module` (the module defining the function shown). For a reach found only by the fallback (`reach_lazy`), the recipe prompt names that module and the other modules that define it (`reach_also_in`); a reach found on the first pass keeps the old prompt text, so its recipe cache key is unchanged. `make_recipe` puts `reach_module` in its result and its attempts.
-- Which file wins: candidates are files that define the name at module level or as a method of a module-level class (by `ast`; a nested def or a def in a string does not count), in path order (a package's own files before its subfolders); the first where the name is found is shown.
-- The limit of 5 counts modules where the name is found, not imports. tests/, test/, testing/, examples/, example/, `__main__.py`, `conftest.py` and `test_*.py` are not imported; each fallback import has a time limit (SIGALRM, 10 s, 30 s for all), so a blocking candidate gives no reach source instead of a failed probe; package attributes a fallback import rebinds to a submodule are put back. Known misses are in the docstring.
+## [2026-11-05] decision | V_spec by case A-D; `app.consumer`; the matcher follows imports (#101 review) | claude
+- decisions/2026-11-05-vspec-cases (new): replaces #101's fallback to every staged file. verify/gate.py picks the case from `is_provided_app` and `is_transitive`; verify/spec.py `v_spec_through_wrapper` (B) and `_receiver_maps` (imports followed to the real name). A real transitive seed needs `app.consumer: provided`.
 
 ## [2026-11-05] decision | V_stat rule made asymmetric after the #103 review | claude
 - decisions/2026-11-04-vstat-codeql-pysa: either engine finds a path; for "no path" CodeQL decides when it has a verdict, Pysa only stands in when CodeQL has none. Pysa's cheap "no path" (a lost call behind a guarded import, an unmodelled FastAPI source) could pass a wrong mutant under "at least one".
@@ -601,8 +599,10 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-05] decision | poc-native-lib: RECORD files, and only code-running unpickles count (#105 review) | claude
 - decisions/2026-11-05-poc-native-lib: two bullets for Copilot's points (shared namespaces; find_class is a lookup).
 
-## [2026-11-05] decision | V_spec by case A-D; `app.consumer`; the matcher follows imports (#101 review) | claude
-- decisions/2026-11-05-vspec-cases (new): replaces #101's fallback to every staged file. verify/gate.py picks the case from `is_provided_app` and `is_transitive`; verify/spec.py `v_spec_through_wrapper` (B) and `_receiver_maps` (imports followed to the real name). A real transitive seed needs `app.consumer: provided`.
+## [2026-11-05] fix | source probe fallback: reach_module, hits-only limit, skips and a time limit (#100 review follow-ups) | claude
+- The probe gives `reach_module` (the module defining the function shown). For a reach found only by the fallback (`reach_lazy`), the recipe prompt names that module and the other modules that define it (`reach_also_in`); a reach found on the first pass keeps the old prompt text, so its recipe cache key is unchanged. `make_recipe` puts `reach_module` in its result and its attempts.
+- Which file wins: candidates are files that define the name at module level or as a method of a module-level class (by `ast`; a nested def or a def in a string does not count), in path order (a package's own files before its subfolders); the first where the name is found is shown.
+- The limit of 5 counts modules where the name is found, not imports. tests/, test/, testing/, examples/, example/, `__main__.py`, `conftest.py` and `test_*.py` are not imported; each fallback import has a time limit (SIGALRM, 10 s, 30 s for all), so a blocking candidate gives no reach source instead of a failed probe; package attributes a fallback import rebinds to a submodule are put back. Known misses are in the docstring.
 
 ## [2026-11-07] decision | V_spec: one transitive check, M left out; the matcher skips the app's own defs (#101) | claude
 - decisions/2026-11-05-vspec-cases: B and D merged into T, as the transitive plan (handoff/2026-11-05-transitive-m-as-dependency) makes M a dependency for SYNTH's apps too. verify/spec.py `v_spec_through_m` replaces `v_spec_through_wrapper`; `wrapper_package` finds M in the workdir so its files are not counted as the app's. M is no longer checked; "never `fq_call`" now holds for real apps too.
@@ -610,6 +610,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-08] decision | poc-native-lib: code-running set narrowed; the frameless-thread rule recorded (#105 second review) | claude
 - decisions/2026-11-05-poc-native-lib: only exec/eval/compile/__import__/breakpoint and os exec/spawn/system count; new bullet for 5320cb9.
+
+## [2026-11-08] decision | poc-native-lib: a native symbol lookup is flagged like a load (#105 review, point 1) | claude
+- decisions/2026-11-05-poc-native-lib: `ctypes.dlsym` and `ctypes.dlsym/handle` are violations outside the seed library's own files; new bullet.
 
 ## [2026-11-08] ingest | one-seed test: pyyaml with M installed as a dependency (#106) | claude
 - Added raw/2026-11-08-m-as-dependency-test and sources/2026-11-08-m-as-dependency-test: parent and VCNP, VCNIEP, VCCA mutants admitted with M in site-packages, each mutant changing app.py only, M byte-identical in every image; Syft and cyclonedx-py see app -> config-ingest -> pyyaml. CNP disagrees on V_stat until #103. Three fixes found by the runs (CodeQL symlinked M, VCNP mutator count) and by reading (VCNP check, VCCA values). An image SBOM also lists the harness's tooling (second pyyaml 6.0.3).

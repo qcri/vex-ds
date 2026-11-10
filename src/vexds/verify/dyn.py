@@ -1085,6 +1085,10 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
         # A write through native code raises no event of its own, so loading
         # native code is flagged instead.
         "ctypes.dlopen",
+        # Looking up a native symbol: once the seed library has imported ctypes (an
+        # allowed load), `ctypes.pythonapi.system(...)` needs no dlopen of its own,
+        # only this lookup (#105 review, point 1).
+        "ctypes.dlsym", "ctypes.dlsym/handle",
         # sqlite3 creates its database file in C, with no `open` event of its own,
         # so opening one is flagged (PR #33 review). A stopgap: the PoC-faithfulness
         # redesign (the PoC runs as a user that cannot write the watched directory)
@@ -1093,6 +1097,14 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
     })
     _MAX = 50
     _state = {"n": 0, "busy": False}
+    _NATIVE_EVENTS = frozenset({"ctypes.dlopen", "ctypes.dlsym", "ctypes.dlsym/handle"})
+
+
+    def _native_target(event, args):
+        # dlopen: (name, flags); dlsym: (library, name); dlsym/handle: (handle, name).
+        if event == "ctypes.dlopen":
+            return str(args[0] if args else "")
+        return "%s:%s" % (args[0] if args else "", args[1] if len(args) > 1 else "")
 
 
     def _reads_app_source(path):
@@ -1120,11 +1132,13 @@ _POC_AUDIT_RUNNER = textwrap.dedent(
                     event, target = "read_app_source", path
                 else:
                     return
-            elif event == "ctypes.dlopen" and NATIVE_FILES and _from_native_lib():
-                line = json.dumps({"allowed_native": str(args[0] if args else "")[:200],
+            elif event in _NATIVE_EVENTS and NATIVE_FILES and _from_native_lib():
+                line = json.dumps({"allowed_native": _native_target(event, args)[:200],
                                    "library": _dist})
                 os.write(_fd, (line + "\\n").encode("utf-8", "replace"))
                 return
+            elif event in _NATIVE_EVENTS:
+                target = _native_target(event, args)
             elif event in _FLAGGED:
                 target = args[0] if args else ""
             elif event == "socket.connect" and DENY_PORTS:
