@@ -327,8 +327,10 @@ def verify(
                  if provided and expect_affected and not is_transitive(seed) else mutant_files)
     if mutant_files is not None:
         if justification == VexJustification.component_not_present:
-            # The call-only guard, when M imports without L (#109): no file guards the import.
-            spec_kwargs["cnp_call_only"] = cnp_call_only(mutant_files, spec_kwargs["location_module"])
+            # The call-only guard, when M imports without L (#109): no file guards the
+            # import. A direct app always guards L's import (`build.run.cnp_calls_only`).
+            spec_kwargs["cnp_call_only"] = (is_transitive(seed) and
+                                            cnp_call_only(mutant_files, spec_kwargs["location_module"]))
         spec_res = v_spec_mutant_files(mutant_files, seed.verification.v_spec, **spec_kwargs)
     elif not expect_affected:
         spec_res = v_spec(spec_source, seed.verification.v_spec, **spec_kwargs)

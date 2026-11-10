@@ -167,10 +167,22 @@ class SameAnswerProbe(Probe):
                            answer=answer, expected=expected)
 
 
+def request_calls(ctx: ProbeContext) -> tuple[list[dict], int]:
+    """The sink calls this run made while handling the request, and how many it made
+    before (the app's startup: ply's `yacc.yacc(outputdir=tempfile.mkdtemp())`, a new
+    temp path in every process; #109 review). All of them for a CLI transport."""
+    calls = list(ctx.trace.get("sink_calls") or [])
+    if ctx.request_started_at is None:
+        return calls, 0
+    during = [c for c in calls if c.get("t", float("inf")) >= ctx.request_started_at]
+    return during, len(calls) - len(during)
+
+
 class PocSinkArgsProbe(SinkArgsProbe):
-    """`poc_sink_args`: the arguments the sink received in the PoC run of a VCCA
-    mutant (#109), recorded the same way as `benign_sink_args`. Recorded only; its
-    calls go to the benign run, where `sink_args_constant` compares them."""
+    """`poc_sink_args`: the arguments the sink received while the PoC run of a VCCA
+    mutant handled the attack (#109), recorded the same way as `benign_sink_args`,
+    the app's startup calls left out. Recorded only; its calls go to the benign run,
+    where `sink_args_constant` compares them."""
 
     check_key = "poc_sink_args"
 
@@ -178,8 +190,8 @@ class PocSinkArgsProbe(SinkArgsProbe):
         if "sink_calls" not in ctx.trace:
             return self.result(False, measured=False,
                                reason="the runner did not capture the sink's arguments")
-        calls = list(ctx.trace.get("sink_calls") or [])
-        return self.result(bool(calls), calls=calls,
+        calls, startup = request_calls(ctx)
+        return self.result(bool(calls), calls=calls, startup_calls=startup,
                            **({} if calls else {"reason": "the attack never reached the sink"}))
 
 
@@ -194,8 +206,10 @@ class SinkArgsConstantProbe(Probe):
     framework (dtale's `flask.request`), so a VCCA mutant must show it at run time.
     Each call the PoC run recorded must equal (name and repr of every argument) one
     the harmless run recorded; the PoC run must have reached the sink, or the
-    vulnerable code did not run and the honest label is VCNIEP. Unmeasured when
-    either run recorded nothing to compare."""
+    vulnerable code did not run and the honest label is VCNIEP. Only the calls made
+    while each run handled its request count: a startup call (a fresh temp path) is
+    the same code with another per-process value, not the attack's input. Unmeasured
+    when either run recorded nothing to compare."""
 
     check_key = "sink_args_constant"
 
@@ -207,7 +221,7 @@ class SinkArgsConstantProbe(Probe):
             return self.result(False, measured=False,
                                reason="the runner did not capture the sink's arguments")
         poc = list(ctx.poc_sink_calls)
-        benign = {_call_key(c) for c in ctx.trace.get("sink_calls") or []}
+        benign = {_call_key(c) for c in request_calls(ctx)[0]}
         if not poc:
             return self.result(False, reason="the attack never reached the sink")
         differ = [c for c in poc if _call_key(c) not in benign]

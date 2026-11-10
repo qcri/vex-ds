@@ -499,8 +499,11 @@ def _star_dict_literal(tree: cst.Module, call: cst.Call, name: str) -> cst.Dict 
     changes it (`name[k] = v`, `name.update(...)`, `name |= ...`, `del name[k]`, a
     parameter or loop variable of that name). titiler-multidim's `get_filesystem`:
     `reference_args = {"fo": src_path, ...}` then `fsspec.filesystem("reference",
-    **reference_args)`. None otherwise: a dict built elsewhere maps to no single
-    literal (#109, decision 4). Shared by the VCCA mutation and its V_spec check."""
+    **reference_args)`. Besides that binding and the `**name`, the function (nested
+    defs included) may only read it (`name[k]`, `name.get(k)`): an alias, a call that
+    takes it, a nested def that writes it could change it unseen (#109 review). None
+    otherwise: a dict built elsewhere maps to no single literal (#109, decision 4).
+    Shared by the VCCA mutation and its V_spec check."""
     holder: list[cst.FunctionDef | None] = [None]
 
     class _Holder(cst.CSTVisitor):
@@ -526,8 +529,15 @@ def _star_dict_literal(tree: cst.Module, call: cst.Call, name: str) -> cst.Dict 
     changed = [False]
 
     class _Binds(cst.CSTVisitor):
-        def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
-            return node is fn               # a nested def is another scope
+        def __init__(self) -> None:
+            super().__init__()
+            self.nested = 0
+
+        def visit_FunctionDef(self, node: cst.FunctionDef) -> None:
+            self.nested += node is not fn   # a nested def may still write the dict
+
+        def leave_FunctionDef(self, node: cst.FunctionDef) -> None:
+            self.nested -= node is not fn
 
         def visit_Lambda(self, node: cst.Lambda) -> bool:
             return False
@@ -536,7 +546,7 @@ def _star_dict_literal(tree: cst.Module, call: cst.Call, name: str) -> cst.Dict 
             changed[0] = changed[0] or node.name.value == name
 
         def _store(self, target: cst.BaseExpression, value: cst.BaseExpression | None) -> None:
-            if isinstance(target, cst.Name) and target.value == name:
+            if isinstance(target, cst.Name) and target.value == name and not self.nested:
                 binds.append(value)
             elif name in _names_in(target):
                 changed[0] = True           # `name[k] = v`, `a, name = ...`
@@ -577,6 +587,36 @@ def _star_dict_literal(tree: cst.Module, call: cst.Call, name: str) -> cst.Dict 
 
     fn.visit(_Binds())
     if changed[0] or len(binds) != 1 or not isinstance(binds[0], cst.Dict):
+        return None
+    allowed: set[int] = {id(a.value) for a in call.args
+                         if a.star == "**" and isinstance(a.value, cst.Name) and a.value.value == name}
+    uses: list[cst.Name] = []
+
+    class _Uses(cst.CSTVisitor):
+        def visit_Assign(self, node: cst.Assign) -> None:
+            for t in node.targets:
+                if isinstance(t.target, cst.Name) and t.target.value == name:
+                    allowed.add(id(t.target))
+
+        def visit_AnnAssign(self, node: cst.AnnAssign) -> None:
+            if isinstance(node.target, cst.Name) and node.target.value == name:
+                allowed.add(id(node.target))
+
+        def visit_Subscript(self, node: cst.Subscript) -> None:
+            if isinstance(node.value, cst.Name) and node.value.value == name:
+                allowed.add(id(node.value))            # a read: the stores were refused above
+
+        def visit_Attribute(self, node: cst.Attribute) -> None:
+            if (isinstance(node.value, cst.Name) and node.value.value == name
+                    and node.attr.value in ("get", "keys", "items", "values")):
+                allowed.add(id(node.value))
+
+        def visit_Name(self, node: cst.Name) -> None:
+            if node.value == name:
+                uses.append(node)
+
+    fn.visit(_Uses())
+    if any(id(u) not in allowed for u in uses):
         return None
     if any(not isinstance(e, cst.DictElement) for e in binds[0].elements):
         return None

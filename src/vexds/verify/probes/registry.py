@@ -249,9 +249,13 @@ def _select(seed, justification: str | None = None) -> list[tuple[str, str]]:
     out.append((FEATURE_OFF_REACH_PROBE,
                 ROLE_DECIDES_NOT_AFFECTED if justification in FEATURE_OFF else ROLE_RECORDED))
     # A dead-guard or CNP mutant: the library's vulnerable function did not run, so
-    # no other path into it is left (#109).
+    # no other path into it is left (#109). Decisive only where library_reach is: the
+    # seed names a reach file and the catalogue does not except it (utcp-cli
+    # transitive); elsewhere it cannot look, and an unmeasured decisive probe rejects.
     if justification in NOT_REACHED:
-        out.append((LIBRARY_NOT_REACHED_PROBE, ROLE_DECIDES_NOT_AFFECTED))
+        reach = bool(spec.library_reach_file) and not library_reach_exception(seed.seed_id)
+        out.append((LIBRARY_NOT_REACHED_PROBE,
+                    ROLE_DECIDES_NOT_AFFECTED if reach else ROLE_RECORDED))
     # A VCCA mutant records the sink's arguments in the PoC run, for its benign run.
     if justification == VCCA:
         out.append((POC_SINK_ARGS_PROBE, ROLE_RECORDED))

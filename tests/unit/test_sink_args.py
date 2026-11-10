@@ -66,7 +66,12 @@ def _run(tmp_path: Path, app_src: str, quals: str, pkg: str = "fakelib", **extra
         env.update({"VEXDS_SINK_QUALNAMES": quals, "VEXDS_SINK_PKG": pkg, **extra})
     subprocess.run([sys.executable, str(work / "_runner.py")], cwd=str(work), env=env,
                    capture_output=True, text=True, timeout=60)
-    return json.loads(trace.read_text())
+    out = json.loads(trace.read_text())
+    # Each call is timed (#109: VCCA's check leaves out the startup calls); the
+    # tests below compare the rest.
+    for call in out.get("sink_calls") or []:
+        assert isinstance(call.pop("t"), float)
+    return out
 
 
 def test_a_function_sink_records_its_arguments(tmp_path):

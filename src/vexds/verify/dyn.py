@@ -766,7 +766,10 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     if f:
                         rec["file"] = f
                     args.append(rec)
-                _sink_calls.append({"qualname": qualname, "args": args})
+                # When (CLOCK_MONOTONIC, shared with V_dyn in the container): the VCCA
+                # check leaves out the calls made before the request (#109 review).
+                import time as _time
+                _sink_calls.append({"qualname": qualname, "args": args, "t": _time.monotonic()})
             except Exception:
                 pass
             finally:
@@ -1648,6 +1651,8 @@ def v_dyn(
             # the client ran. The "before" reading comes AFTER V_dyn's own readiness
             # check above, which also connects to the app's port.
             before = tcp_passive_opens() if is_http else None
+            # The sink calls before this are the app's startup, not the request's (#109).
+            ctx.request_started_at = time.monotonic() if is_http else None
             _run_poc_client(sandbox, seed, port_up=bool(port_up), nonce=nonce, benign=benign)
             after = tcp_passive_opens() if before is not None else None
             if before is not None and after is not None:

@@ -251,10 +251,14 @@ def test_the_call_only_raise_is_found_by_the_verifier_and_the_runner_alike():
 
 
 def test_cnp_guarding_the_imports_needs_every_file_that_imports_m_guarded():
-    """Without the call-only mode, a file importing M with no call fails V_spec: in the
-    image without L that import would stop the app."""
+    """Without the call-only mode, a file importing M with no call would stop the app in
+    the image without L: the mutation refuses it up front (#109 review, point 5), and
+    V_spec would too."""
     j = VexJustification.component_not_present
-    seed, mut = _mutate("dtale", DTALE, j, manifest="pyarrow==13.0.0\n")
+    with pytest.raises(ValueError, match="dtale/utils.py import `pandas` without calling"):
+        _mutate("dtale", DTALE, j, manifest="pyarrow==13.0.0\n")
+    seed, mut = _mutate("dtale", {k: v for k, v in DTALE.items() if k != "dtale/utils.py"}, j,
+                        manifest="pyarrow==13.0.0\n")
     staged = _staged(DTALE, mut.file_overrides)
     assert not cnp_call_only(staged, "pandas")
     r = v_spec_mutant_files(staged, seed.verification.v_spec, **_spec_kwargs(seed, j, "pyarrow==13.0.0\n"))
@@ -544,3 +548,90 @@ def test_a_transitive_apps_v_stat_keeps_app_py_when_it_reads_the_closure(tmp_pat
                 DTALE_APP, expect_affected=False,
                 justification=VexJustification.vulnerable_code_not_in_execute_path)
     assert seen["path"] == tmp_path / "app.py" and seen["root"] == tmp_path / "site"
+
+
+# --------------------------------------------------------------------------
+# vex-ds-v4-07's pre-review of #109 (.claude/review-109-pre.md)
+# --------------------------------------------------------------------------
+
+
+def test_library_not_reached_decides_only_where_library_reach_can_measure():
+    """Point 1: utcp-cli transitive (no reach file, excepted in probes.yaml) kept its
+    VCNIEP and CNP mutants on main; an unmeasured decisive probe would reject them."""
+    from vexds.verify.dyn import _probe_verdict
+    from vexds.verify.probes import LibraryNotReachedProbe, probes_for
+    from vexds.verify.probes.registry import library_reach_exception
+    utcp = load_seed(REPO / "datasets/paper10/spec/seeds/utcp-cli-cve-2026-45369-transitive")
+    assert library_reach_exception(utcp.seed_id)          # excepted in probes.yaml
+    for j in ("vulnerable_code_not_in_execute_path", "component_not_present"):
+        roles = {p.name: p.role for p in probes_for(utcp, j)}
+        assert roles["library_not_reached"] == "recorded"
+        assert {p.name: p.role for p in probes_for(_seed("titiler"), j)}["library_not_reached"] \
+            == "decides_not_affected"
+    r = LibraryNotReachedProbe("library_not_reached", "justification", "recorded").check(
+        _probe_ctx({}, reach_file=None))
+    assert not r.measured and _probe_verdict([r], expect_reached=False) == (True, [])
+
+
+def test_sink_args_constant_leaves_out_the_apps_startup_calls():
+    """Point 2: ply's VCCA app calls `yacc.yacc(outputdir=tempfile.mkdtemp())` at
+    startup, a new path in each process; the request's call is constant in both runs."""
+    from vexds.verify.probes import PocSinkArgsProbe, SinkArgsConstantProbe
+
+    def calls(tmp):
+        return [{"qualname": "yacc", "t": 1.0, "args": [
+                    {"name": "outputdir", "repr": repr(tmp), "literal": True}]},
+                {"qualname": "yacc", "t": 10.0, "args": [
+                    {"name": "picklefile", "repr": "b''", "literal": True}]}]
+    poc_ctx = _probe_ctx({"sink_calls": calls("/tmp/tmpBBBB")})
+    poc_ctx.request_started_at = 5.0
+    poc = PocSinkArgsProbe("poc_sink_args", "justification", "recorded").check(poc_ctx)
+    assert [c["t"] for c in poc.evidence["calls"]] == [10.0] and poc.evidence["startup_calls"] == 1
+    benign_ctx = _probe_ctx({"sink_calls": calls("/tmp/tmpAAAA")}, poc.evidence["calls"])
+    benign_ctx.request_started_at = 5.0
+    p = SinkArgsConstantProbe("sink_args_constant", "justification", "decides_not_affected")
+    assert p.check(benign_ctx).triggered
+    # A CLI run: every call is the request's, so the two temp paths differ.
+    cli = _probe_ctx({"sink_calls": calls("/tmp/tmpAAAA")}, calls("/tmp/tmpBBBB"))
+    assert not p.check(cli).triggered
+
+
+def _titiler_reader(change):
+    return {**TITILER, "titiler/xarray/reader.py": TITILER_READER.replace(
+        '        return fsspec.filesystem("reference", **reference_args).get_mapper("")',
+        change)}
+
+
+def test_a_second_tainted_star_argument_is_refused_at_mutation():
+    """Point 3: `**opts` beside the rewritten `**reference_args` is the request's."""
+    files = _titiler_reader('        opts = {"x": src_path}\n        opts["y"] = 1\n'
+                            '        return fsspec.filesystem("reference", **reference_args, **opts)')
+    with pytest.raises(NotImplementedError, match=r"through `\*\*`, which maps to no single"):
+        _mutate("titiler", files, VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
+                sink_calls=TITILER_BENIGN)
+
+
+@pytest.mark.parametrize("change", [
+    'alias = reference_args\n        alias["fo"] = src_path\n        ',          # an alias
+    'def inner():\n            reference_args["fo"] = src_path\n        inner()\n        ',   # nested
+    'helper(reference_args)\n        ',                                          # a callee
+])
+def test_a_dict_reachable_another_way_is_refused_at_mutation(change):
+    """Point 4: the literal's entries are constants, but the dict is reachable through
+    another name, a nested def or a call, which can still write the request in."""
+    files = _titiler_reader('        ' + change + 'return fsspec.filesystem("reference", '
+                            '**reference_args).get_mapper("")')
+    with pytest.raises(NotImplementedError, match="only read there"):
+        _mutate("titiler", files, VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
+                sink_calls=TITILER_BENIGN)
+
+
+def test_a_direct_apps_cnp_mutant_is_never_judged_as_call_only(tmp_path, monkeypatch):
+    """Point 6: a direct app guards L's import; one that guarded only its calls is
+    rejected by V_spec for the import, not judged by the call-only rule."""
+    from vexds.build.mutate import _apply_guard_calls_on_import_error
+    j = VexJustification.component_not_present
+    seed = _seed("titiler")
+    reader, _ = _apply_guard_calls_on_import_error(TITILER_READER, seed.cve.location)
+    v, _ = _gate(tmp_path, monkeypatch, "titiler", {**TITILER, "titiler/xarray/reader.py": reader}, j)
+    assert not v.v_spec.ok and "import of `fsspec` is not wrapped in try/except ImportError" in v.v_spec.detail

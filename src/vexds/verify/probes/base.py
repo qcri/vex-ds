@@ -191,6 +191,10 @@ class ProbeContext:
     #: to its benign run, which compares them with its own (`sink_args_constant`,
     #: #109). None when the PoC run recorded none.
     poc_sink_calls: list[dict] | None = None
+    #: When the http PoC client started (CLOCK_MONOTONIC, as the runner stamps each sink
+    #: call): the calls before it were made at the app's startup, not for the request.
+    #: None for a CLI transport, whose whole run handles the payload.
+    request_started_at: float | None = None
 
     # --- observation: written by V_dyn between the run and check() -----------
     location_reached: bool = False

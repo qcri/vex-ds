@@ -540,7 +540,7 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         # -> the names the call is recorded under, and the ids of those calls. Set by
         # `_apply_constant_arg`.
         self.star_dicts: dict[int, set[str]] = {}
-        self.star_calls: set[int] = set()
+        self.star_calls: dict[int, set[str]] = {}
 
     def _value(self, quals: set[str], position: int | None, keyword: str | None,
                default: cst.BaseExpression) -> cst.BaseExpression:
@@ -680,14 +680,16 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
                 # in, a value gives `yaml.load(*'a: 1')` (#57 review, nit). A `**name`
                 # unpacking a dict literal of the same function had that literal's
                 # entries rewritten (`leave_Dict`, #109).
-                if id(original_node) in self.star_calls and arg.star == "**":
+                if (arg.star == "**" and isinstance(arg.value, cst.Name)
+                        and arg.value.value in self.star_calls.get(id(original_node), set())):
                     new_args.append(arg)
                     continue
                 if _carries_taint(arg.value, self.tainted_names):
                     raise NotImplementedError(
                         "vulnerable_code_cannot_be_controlled_by_adversary: the request reaches "
                         f"{self.location.fq_call} through `{arg.star}`, which maps to no single "
-                        "recorded parameter")
+                        "recorded parameter (not a dict literal of the same function, bound once "
+                        "and only read there)")
                 new_args.append(arg)
                 continue
             if arg.keyword is None:
@@ -797,7 +799,7 @@ def _apply_constant_arg(source: str, location: VulnLocation,
                 d = _star_dict_literal(tree, call, arg.value.value)
                 if d is not None:
                     t.star_dicts[id(d)] = t._sink_quals(call.func)[0]
-                    t.star_calls.add(id(call))
+                    t.star_calls.setdefault(id(call), set()).add(arg.value.value)
     new_tree = tree.visit(t)
     if new_tree.code == source:
         # Every location call kept its arguments (a taint shape the transformer
@@ -1571,6 +1573,14 @@ def apply_mutation_transitive(
     )
 
 
+def _parses(source: str) -> bool:
+    try:
+        cst.parse_module(source)
+        return True
+    except cst.ParserSyntaxError:
+        return False
+
+
 def apply_mutation_files(
     seed: Seed, spec: MutationSpec, files: dict[str, str], sites: dict[str, int],
     manifest: str | None = None,
@@ -1603,6 +1613,17 @@ def apply_mutation_files(
         ctx.app_calls = sum(sites.values())
         _invoke(fn, files.get("app.py", ""), location, ctx)
     else:
+        if fn is _apply_uninstall_from_image and not cnp_call_only:
+            # The import is guarded where the calls are; a file that only imports the
+            # module would stop the app in the image without L (#109 review).
+            from vexds.verify.spec import _imports_module
+            module = cnp_import_module(location) or ""
+            only = sorted(rel for rel, src in files.items() if rel not in sites
+                          and _parses(src) and _imports_module(cst.parse_module(src), module))
+            if only:
+                raise ValueError(
+                    f"component_not_present inapplicable: {', '.join(only)} import `{module}` "
+                    f"without calling {location.fq_call}; guarding such imports is not built")
         apply = (_apply_guard_calls_on_import_error
                  if cnp_call_only and fn is _apply_uninstall_from_image else fn)
         for rel in sorted(sites):
