@@ -629,6 +629,46 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-09] ingest | rebuild of the 7 transitive seeds after the v3 cleanup (#111) | claude
 - sources/2026-11-09-transitive-cleanup-rebuild: 6/7 fully admitted (85 samples, $0.33, 0 disagreements); banks builds again (no Flask/litellm); fixed run now runs on 4 transitive seeds; pyjwt rejected by it (http canary fires on 2.13.0, #98). decisions/2026-11-09-transitive-seeds-no-app-block: Checked and Open updated.
 
+## [2026-11-10] decision | a file_read witness; pyjwt moves to it (#98) | claude
+- decisions/2026-11-10-file-read-witness: new page. `witness: file_read` -> `file_read_canary` (probes/fs.py); the coverage runner records an `open` of the planted file with `via_lib`; the PoC audit flags the PoC opening it; pyjwt direct switched. concepts/vdyn-flow: witness family row.
+
+## [2026-11-10] decision | direct samples get a frozen lock for replay | claude (vex-ds-v4-8f)
+- Added decisions/2026-11-10-direct-replay-lock (draft) and sources/2026-11-10-direct-replay-lock-run; marked the Open item of decisions/2026-11-09-transitive-seeds-no-app-block done.
+
+## [2026-11-10] decision | witness-check: a not_affected witness names the check behind its rule; transitive rules name the wrapper (#99 points 1 and 3) | claude
+- decisions/2026-11-10-witness-check: new page. writer.py `_build_witness` is V_spec (+ `component_absent` for CNP), V_stat's tool and result in evidence; spec.py `VSpecResult.via`; `WRAPPER_RULES` for VCNIEP and VCCA; `via` crosses the container hop.
+
+## [2026-11-10] ingest | witness check on pyyaml, before and after (#99) | claude
+- Added raw/2026-11-10-witness-check-99 and sources/2026-11-10-witness-check-99: transitive (M as a dependency) and direct (SYNTH) pyyaml fully admitted on 6ca70e2; every witness V_spec / holds; transitive VCNIEP/VCCA name `config_ingest.parse_config` with `via`. The runs found `via` lost on the container hop (fixed) and `docker rmi` failing silently on images pinned by containers (shared docker-fresh.sh).
+
+## [2026-11-10] ingest | the 10 other direct seeds of the 24 into paper10-direct/spec/seeds | claude
+- copier CVE-2025-55214, dulwich, linuxfabrik-lib CVE-2026-55426, numexpr, redshift-connector, templated_dictionary,
+  flask-reuploaded, owlmixin, pyyaml CVE-2017-18342, transmute-core: the v2 folders the 10-29..11-03 builds read
+  (`~/vexds-work/harvest-*/seeds/`), unchanged; `vexds seed validate`: all BUILDABLE on main. For the rebuild (Jawed).
+- Golden prompts regenerated (20 new snapshots, none changed); test_fixed_run's PAPER table extended.
+
+## [2026-11-10] ingest | pyyaml CVE-2017-18342 seed: recipe without SafeLoader, Python 3.9 (#120 review) | claude
+- The harvested recipe used `yaml.SafeLoader` (blocks the CVE) and ran on 5.1b1; now `yaml.load(INPUT)`, by: human.
+- PyYAML 3.13 fails on Python 3.10+ for any mapping (`collections.Hashable`); on 3.9 text, mappings and an
+  `!!python/object/apply` payload work, and 5.1 refuses the payload (Docker, offline). So python_version 3.9: needs #115.
+- (later) The recipe is the pipeline's own again: `vexds seed recipe --no-cache` on #115's code, PyYAML 3.13, Python 3.9,
+  wrote `yaml.load(INPUT, Loader=yaml.Loader)` (by: llm). python_version 3.9 stays a manual fix (by: human) until the
+  harvester chooses a Python the affected release runs on.
+
+## [2026-11-10] ingest | #120 review: linuxfabrik recipe, two fixed versions, owlmixin on Python 3.9 | claude
+- linuxfabrik-lib CVE-2026-55426: recipe by hand, `shell.shell_exec('echo ' + INPUT)` (4 reruns of `vexds seed recipe`
+  all passed INPUT as the whole command); checked offline on 4.4.0: "x|touch /tmp/marker" runs touch. No fixed_version:
+  5.0.0's shell_exec takes only argv lists (TypeError on a string).
+- templated_dictionary CVE-2023-6395: no fixed_version (1.4.1 never reached PyPI: 1.0, 1.1, 1.2 only).
+- owlmixin CVE-2017-16618: Python 3.9 (PyYAML 3.13 extra_req); 1.2.0 loads mappings and runs the payload, 2.0.0 refuses it.
+- `vexds seed recipe` ignores the seed's python_version (always 3.11, resolve.py `effective_pyver(None)`), so the pyyaml
+  2017 recipe ran on 3.11, not 3.9 as said in 98ff7c3; its call was checked on 3.9 by hand. For #122.
+
+## [2026-11-10] ingest | #102 option A: the advisory text in every committed paper seed | claude
+- `vexds seed advisory` text in advisory.description (with provenance) for the 24 seeds in paper10-direct and paper10
+  (titiler-multidim on #107). Inserted as text by `~/vexds-work/tools/fill_advisory.py`; each seed loads to the same Seed
+  apart from cve.advisory_text. Only the PoC golden prompts change (24 snapshots).
+
 ## [2026-11-10] ingest | #107 review: real-app archives off git, ATS key and nltk_data | claude
 - The `*-full.tar.gz` archives moved to `/export/cyb-ai-research-data/cshalby/vexds-realworld-archives/` (SHA256SUMS, README);
   ATS's archive is one file there, its upstream Google API key in `ats/simple.py` replaced with a dummy.
