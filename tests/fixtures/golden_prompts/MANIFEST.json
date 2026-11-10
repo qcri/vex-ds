@@ -130,7 +130,7 @@
     "seed_id": "pyyaml-cve-2017-18342",
     "target": "app",
     "snapshot": "pyyaml-cve-2017-18342.app.txt",
-    "bytes": 2554
+    "bytes": 2449
   },
   {
     "seed_file": "datasets/paper10-direct/spec/seeds/pyyaml-cve-2017-18342",

@@ -631,3 +631,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
   flask-reuploaded, owlmixin, pyyaml CVE-2017-18342, transmute-core: the v2 folders the 10-29..11-03 builds read
   (`~/vexds-work/harvest-*/seeds/`), unchanged; `vexds seed validate`: all BUILDABLE on main. For the rebuild (Jawed).
 - Golden prompts regenerated (20 new snapshots, none changed); test_fixed_run's PAPER table extended.
+
+## [2026-11-10] ingest | pyyaml CVE-2017-18342 seed: recipe without SafeLoader, Python 3.9 (#120 review) | claude
+- The harvested recipe used `yaml.SafeLoader` (blocks the CVE) and ran on 5.1b1; now `yaml.load(INPUT)`, by: human.
+- PyYAML 3.13 fails on Python 3.10+ for any mapping (`collections.Hashable`); on 3.9 text, mappings and an
+  `!!python/object/apply` payload work, and 5.1 refuses the payload (Docker, offline). So python_version 3.9: needs #115.
