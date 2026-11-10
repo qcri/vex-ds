@@ -504,7 +504,9 @@ def _star_dict_literal(tree: cst.Module, call: cst.Call, name: str) -> cst.Dict 
     `reference_args = {"fo": src_path, ...}` then `fsspec.filesystem("reference",
     **reference_args)`. Besides that binding and the `**name`, the function (nested
     defs included) may only read it (`name[k]`, `name.get(k)`): an alias, a call that
-    takes it, a nested def that writes it could change it unseen (#109 review). None
+    takes it, a nested def that writes it could change it unseen (#109 review). So may
+    a method or a call on one of its values (`name[k].update(...)`, `f(name[k])`), which
+    changes a nested dict (#124 second look, LOW-a). None
     otherwise: a dict built elsewhere maps to no single literal (#109, decision 4).
     Shared by the VCCA mutation and its V_spec check."""
     holder: list[cst.FunctionDef | None] = [None]
@@ -594,6 +596,12 @@ def _star_dict_literal(tree: cst.Module, call: cst.Call, name: str) -> cst.Dict 
     allowed: set[int] = {id(a.value) for a in call.args
                          if a.star == "**" and isinstance(a.value, cst.Name) and a.value.value == name}
     uses: list[cst.Name] = []
+    reads = ("get", "keys", "items", "values")
+    entry_changed = [False]
+
+    def _entry(node: cst.BaseExpression) -> bool:
+        return (isinstance(node, cst.Subscript) and isinstance(node.value, cst.Name)
+                and node.value.value == name)
 
     class _Uses(cst.CSTVisitor):
         def visit_Assign(self, node: cst.Assign) -> None:
@@ -611,15 +619,21 @@ def _star_dict_literal(tree: cst.Module, call: cst.Call, name: str) -> cst.Dict 
 
         def visit_Attribute(self, node: cst.Attribute) -> None:
             if (isinstance(node.value, cst.Name) and node.value.value == name
-                    and node.attr.value in ("get", "keys", "items", "values")):
+                    and node.attr.value in reads):
                 allowed.add(id(node.value))
+            elif _entry(node.value) and node.attr.value not in reads:
+                entry_changed[0] = True                # `name[k].update(...)`
+
+        def visit_Arg(self, node: cst.Arg) -> None:
+            if _entry(node.value):
+                entry_changed[0] = True                # `f(name[k])` may change it
 
         def visit_Name(self, node: cst.Name) -> None:
             if node.value == name:
                 uses.append(node)
 
     fn.visit(_Uses())
-    if any(id(u) not in allowed for u in uses):
+    if entry_changed[0] or any(id(u) not in allowed for u in uses):
         return None
     if any(not isinstance(e, cst.DictElement) for e in binds[0].elements):
         return None
@@ -1535,12 +1549,14 @@ def _imports_module(tree: cst.Module, module: str) -> bool:
 def cnp_call_only(files: dict[str, str], target: str,
                   reach_via: tuple[str, ...] | list[str] = (), module: str | None = None) -> bool:
     """Whether a component_not_present mutant of a staged app took the call-only guard
-    (#109): every call of the location sits in the `try: ... except ImportError:`
-    feature-off guard (`_import_error_guarded`), none under the import guard's
-    `if <M> is not None:`, with at least one call. Read from the calls of the mutant
-    itself, so the container needs no flag; an app's own optional import (dtale's
-    `try: from pandas._testing import ...`) says nothing about the mode."""
-    calls = 0
+    (#109): some call of the location sits in the `try: ... except ImportError:`
+    feature-off guard (`_import_error_guarded`) and none under the import guard's
+    `if <M> is not None:`. Read from the calls of the mutant itself, so the container
+    needs no flag; an app's own optional import (dtale's `try: from pandas._testing
+    import ...`) says nothing about the mode. "Some", not "every": a call the mutation
+    missed is then named by the call-only check, which still requires every call
+    guarded, not hidden behind the import-guard rules (#124 second look, LOW-b)."""
+    guarded = False
     for source in files.values():
         try:
             tree = cst.parse_module(source)
@@ -1548,7 +1564,7 @@ def cnp_call_only(files: dict[str, str], target: str,
             continue
         names = _guarded_import_names(tree, module) if module else set()
         for call in _all_location_calls(tree, target, tuple(reach_via)):
-            if not _import_error_guarded(tree, call) or _absence_guarded(tree, call, names):
+            if _absence_guarded(tree, call, names):
                 return False
-            calls += 1
-    return calls > 0
+            guarded = guarded or _import_error_guarded(tree, call)
+    return guarded

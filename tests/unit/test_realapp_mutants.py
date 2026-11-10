@@ -235,6 +235,21 @@ def test_cnp_calls_only_keeps_the_imports_and_guards_each_call():
     assert not r.ok and "not inside a `try:`" in r.detail
 
 
+def test_a_call_the_call_only_guard_missed_is_named_by_the_call_only_check():
+    """#124 second look, LOW-b: one file left as the parent's keeps the mode call-only,
+    so the refusal names that file's unguarded call, not the import-guard rules."""
+    j = VexJustification.component_not_present
+    seed, mut = _mutate("dtale", DTALE, j, manifest="pandas==2.1.1\npyarrow==13.0.0\n", cnp_call_only=True)
+    staged = {**_staged(DTALE, mut.file_overrides), "dtale/views.py": DTALE["dtale/views.py"]}
+    target = seed.verification.v_spec.affected_must_contain_call_to
+    assert cnp_call_only(staged, target, seed.cve.location.reach_via, "pandas")
+    r = v_spec_mutant_files(staged, seed.verification.v_spec,
+                            **_spec_kwargs(seed, j, "pandas==2.1.1\npyarrow==13.0.0\n"), cnp_call_only=True)
+    assert not r.ok and "dtale/views.py: " in r.detail and "not inside a `try:`" in r.detail
+    assert "parquet_loader.py: " not in r.detail and "is not None" not in r.detail
+    assert not cnp_call_only(DTALE, target, seed.cve.location.reach_via, "pandas")   # the parent
+
+
 def test_an_apps_own_optional_import_does_not_hide_the_call_only_guard():
     """dtale-run7: dtale's own `try: from pandas._testing import ...` (datasets.py) made
     the gate check the call-only mutant by the import-guard rules. The mode is read
@@ -312,6 +327,9 @@ def test_vcca_rewrites_the_dict_literal_unpacked_into_the_sink():
     'reference_args["fo"] = src_path\n        ',
     'reference_args.update(fo=src_path)\n        ',
     'reference_args = dict(fo=src_path)\n        ',
+    # #124 second look, LOW-a: a change through one of its values.
+    'reference_args["remote_options"].update({"key": src_path})\n        ',
+    'set_key(reference_args["remote_options"], src_path)\n        ',
 ])
 def test_a_dict_changed_or_built_otherwise_maps_to_no_literal(change):
     reader = TITILER_READER.replace("        return fsspec.filesystem(\"reference\"",

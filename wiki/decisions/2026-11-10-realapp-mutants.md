@@ -53,7 +53,13 @@ for VCNP and CNP.
 - **VCCA honesty: a runtime check for every app.** Static taint cannot see input that enters inside a framework
   (`flask.request`). The PoC run of a VCCA mutant now records the sink's arguments (`poc_sink_args`, recorded).
   The benign run's `sink_args_constant` is decisive for VCCA: each call the PoC run recorded must equal one the
-  harmless run recorded, by qualname and by each argument's name and repr. An unmeasured reading rejects.
+  harmless run recorded, by qualname and by each argument's name and repr. For an HTTP app only the calls made
+  after the request starts are compared (`request_started_at`), so values the app makes at startup, such as
+  ply's temp `outputdir`, do not count. An unmeasured reading rejects. Known limits, both false refusals and
+  never a wrong admission: the runner keeps the first 3 calls of each name and counts startup calls
+  toward that cap, so an app that calls the sink 3 times at startup records none of the request's; and a
+  per-process value made at the first request (a temp dir created in the handler) still differs between
+  the two runs.
 - **`library_reach` not reached** (`library_not_reached`) is decisive for VCNIEP and CNP mutants, of every app, and
   is taken on no other program. It decides only when the seed declares a `library_reach_file` and is not under
   probes.yaml's `library_reach` exceptions; otherwise it is recorded. Condition: the paper10 rerun shows no
