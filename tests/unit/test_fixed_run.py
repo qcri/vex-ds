@@ -257,12 +257,12 @@ def test_the_uninstall_image_keeps_the_version_suffix_and_runs_pip_check(monkeyp
     tag = dockersandbox.ensure_uninstalled_image("vexds-cve:pyyaml_5_3_1_py3_11_v0-2-0", "PyYAML")
     assert tag == built["tag"] == "vexds-cve:pyyaml_5_3_1_py3_11_no_pyyaml_v0-2-0"
     assert built["dockerfile"] == ("FROM vexds-cve:pyyaml_5_3_1_py3_11_v0-2-0\n"
-                                   "RUN pip uninstall -y PyYAML && pip check\n")
+                                   f"RUN pip uninstall -y PyYAML && {dockersandbox.pip_check('PyYAML')}\n")
 
 
 def test_a_cnp_program_replays_in_an_image_without_the_library():
     from vexds.store.progstore import _direct_dockerfile
-    assert "RUN pip uninstall -y pyyaml && pip check" in _direct_dockerfile("base", "pyyaml", deps="pyyaml==5.3.1\n")
+    assert "RUN pip uninstall -y pyyaml && { pip check " in _direct_dockerfile("base", "pyyaml", deps="pyyaml==5.3.1\n")
     assert "uninstall" not in _direct_dockerfile("base", deps="pyyaml==5.3.1\n")
 
 

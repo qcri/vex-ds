@@ -98,6 +98,10 @@ def test_each_m_gets_its_own_image_and_shares_the_lock_layer(tmp_path, monkeypat
     ("config-ingest 1.0 requires pyyaml, which is not installed.\n"
      "flask 2.2.5 requires werkzeug, which is not installed.", False),
     ("other 1.0 requires pyyaml, which is not installed.", False),
+    # A version conflict the image had already (dtale, #109): not about L.
+    ("wheel 0.46.3 has requirement packaging>=24.0, but you have packaging 23.2.", True),
+    ("wheel 0.46.3 has requirement packaging>=24.0, but you have packaging 23.2.\n"
+     "other 1.0 requires pyyaml, which is not installed.", False),
     ("Config_Ingest 1.0 requires PyYAML, which is not installed.", True),     # casing (#108 review)
 ])
 def test_a_cnp_image_accepts_only_ms_need_of_l(pip_out, ok):
@@ -107,7 +111,11 @@ def test_a_cnp_image_accepts_only_ms_need_of_l(pip_out, ok):
               + cmd)
     r = subprocess.run(["sh", "-c", script], env={"OUT": pip_out, "PATH": "/usr/bin:/bin"})
     assert (r.returncode == 0) is ok
-    assert pip_check("pyyaml") == "pip check"                       # a direct seed: unchanged
+    # A direct seed accepts no one's need of L.
+    script = ('pip() { printf "%s\\n" "$OUT"; }; ' + pip_check("pyyaml"))
+    r = subprocess.run(["sh", "-c", script], env={"OUT": "config-ingest 1.0 requires pyyaml, which is not installed.",
+                                                  "PATH": "/usr/bin:/bin"})
+    assert r.returncode != 0
 
 
 def test_replay_installs_m_and_keeps_the_cnp_check(tmp_path):
@@ -119,11 +127,11 @@ def test_replay_installs_m_and_keeps_the_cnp_check(tmp_path):
     m_run = next(l for l in lines if "/tmp/deps/*/" in l)
     uninst = next(l for l in lines if "pip uninstall" in l)
     assert lines.index(f"COPY {progstore.DEPS_CONTEXT_DIR}/ /tmp/deps/") < lines.index(m_run) < lines.index(uninst)
-    assert "config[-_.]ingest [^ ]+ requires pyyaml" in uninst
+    assert "ok='^(config[-_.]ingest)$'" in uninst and "l='^pyyaml$'" in uninst
     assert f"rm -rf /app/{progstore.DEPS_CONTEXT_DIR}" in d
     plain = progstore._transitive_dockerfile(base_image="b", system_deps=[], library_pin=None,
                                              uninstall="pyyaml", deps="PyYAML==5.3.1\n")
-    assert "/tmp/deps" not in plain and "&& pip check" in plain     # without M: as before
+    assert "/tmp/deps" not in plain and "&& { pip check" in plain   # without M: accepts no one
 
 
 # ---- the manifests in shared/ (build/manifests.py) ----

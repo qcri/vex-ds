@@ -265,20 +265,25 @@ def _canon(name: str) -> str:
 
 def pip_check(dist: str, allow: tuple[str, ...] | list[str] = ()) -> str:
     """The shell command that checks an image after `dist` is uninstalled: `pip
-    check`, so nothing else installed needed it. With `allow` (the app's packaged
-    first-party dependencies, `AppSpec.deps`: SYNTH's M), their need of `dist` is
-    the one failure accepted, as a transitive app's M declares L
-    (handoff/2026-11-05-transitive-m-as-dependency); any other line fails."""
-    if not allow:
-        return "pip check"
-    # Case-insensitive, and `-`/`_`/`.` alike, as pip may print a name as declared (#108 review).
+    check`, so nothing else installed needed it. Every "X requires Y, which is not
+    installed." line fails it, except X one of `allow` (the app's packaged
+    first-party dependencies, `AppSpec.deps`: SYNTH's M) needing `dist`, as a
+    transitive app's M declares L (handoff/2026-11-05-transitive-m-as-dependency).
+    A version conflict ("X has requirement Y, but you have Z") or a platform line
+    is left out: removing `dist` cannot cause one, so it was in the image already
+    (dtale's: the harness's wheel 0.46.3 wants packaging>=24, the app pins 23;
+    #109). Anything else pip prints (a crash on stderr) fails."""
     name = lambda n: "[-_.]".join(_canon(n).split("-"))
-    ok = " ".join(f"-e '^{name(a)} [^ ]+ requires {name(dist)}, which is not installed\\.$'"
-                  for a in allow)
+    allow_re = "|".join(name(a) for a in allow) or "^$"
     # stderr joins the stream, so a check that fails without a stdout line fails here.
-    return ("{ pip check --disable-pip-version-check 2>&1 || true; } "
-            "| grep -viE -e '^No broken requirements found\\.$' "
-            f"{ok} | {{ ! grep . ; }}")
+    return ("{ pip check --disable-pip-version-check 2>&1 || true; } | awk "
+            f"-v l='^{name(dist)}$' -v ok='^({allow_re})$' "
+            "'/^No broken requirements found\\.$/ {next} "
+            "/^[^ ]+ [^ ]+ has requirement .*, but you have / {next} "
+            "/ is not supported on this platform/ {next} "
+            "/^[^ ]+ [^ ]+ requires [^ ]+, which is not installed\\.$/ "
+            "{ r = tolower($4); sub(/,$/, \"\", r); if (r ~ l && tolower($1) ~ ok) next } "
+            "{ print; bad = 1 } END { exit bad }'")
 
 
 def deps_names(deps_dir: Path | None) -> tuple[str, ...]:
