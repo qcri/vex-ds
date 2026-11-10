@@ -636,3 +636,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - The harvested recipe used `yaml.SafeLoader` (blocks the CVE) and ran on 5.1b1; now `yaml.load(INPUT)`, by: human.
 - PyYAML 3.13 fails on Python 3.10+ for any mapping (`collections.Hashable`); on 3.9 text, mappings and an
   `!!python/object/apply` payload work, and 5.1 refuses the payload (Docker, offline). So python_version 3.9: needs #115.
+- (later) The recipe is the pipeline's own again: `vexds seed recipe --no-cache` on #115's code, PyYAML 3.13, Python 3.9,
+  wrote `yaml.load(INPUT, Loader=yaml.Loader)` (by: llm). python_version 3.9 stays a manual fix (by: human) until the
+  harvester chooses a Python the affected release runs on.
