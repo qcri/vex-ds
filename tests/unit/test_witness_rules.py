@@ -84,3 +84,37 @@ def test_a_cnp_witness_needs_the_component_absent_probe():
         witness = _build_witness(VexStatus.not_affected, _alerting(probes), location_symbol="yaml.load",
                                  justification=cnp)
         assert witness.result == "violated", probes
+
+
+@pytest.mark.parametrize("justification, app", [
+    (VexJustification.vulnerable_code_not_in_execute_path,
+     "from config_ingest import parse_config\n\ndef handle(body):\n"
+     "    if False:\n        return parse_config(body)\n    return {}\n"),
+    (VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
+     "from config_ingest import parse_config\n\ndef handle(body):\n"
+     "    return parse_config('a: 1')\n"),
+])
+def test_a_transitive_rule_names_the_wrapper_v_spec_checked(justification, app):
+    """#99 point 3: the mutant rewrites the app's call to the wrapper M, and M (which
+    calls yaml.load) is unchanged, so the rule, the count and V_spec's detail name the
+    wrapper."""
+    from vexds.spec.models import VSpecSpec
+    from vexds.verify.spec import v_spec
+    rv = ("config_ingest.parse_config",)
+    res = v_spec(app, VSpecSpec(affected_must_contain_call_to="yaml.load"), expect_present=False,
+                 justification=justification, reach_via=rv)
+    assert res.ok and res.via == rv and res.location_calls_found == 1, res.detail
+    assert "`config_ingest.parse_config`" in res.detail and "yaml.load" not in res.detail
+    breakdown = _alerting()
+    breakdown.v_spec = res
+    witness = _build_witness(VexStatus.not_affected, breakdown, location_symbol="yaml.load",
+                             justification=justification)
+    assert "the wrapper (`config_ingest.parse_config`), the only route" in witness.struct["rule"]
+    assert witness.struct["via"] == list(rv) and witness.struct["location_calls_found"] == 1
+
+
+@pytest.mark.parametrize("justification", list(STRUCT_RULES))
+def test_a_direct_rule_is_unchanged(justification):
+    witness = _build_witness(VexStatus.not_affected, _alerting(), location_symbol="yaml.load",
+                             justification=justification)
+    assert witness.struct == {"rule": STRUCT_RULES[justification][1], "location_calls_found": 1}

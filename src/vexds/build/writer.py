@@ -64,16 +64,35 @@ STRUCT_RULES: dict[VexJustification, tuple[frozenset[str], str]] = {
 }
 
 
+# A transitive mutant whose M is a dependency rewrites the app's call to the wrapper,
+# and M is unchanged (#108): these rules then name the wrapper call V_spec checked
+# (`VSpecResult.via`), not fq_call, which only M calls (#99 point 3). VCNP's and CNP's
+# rules are about the library and the image, so they stay.
+WRAPPER_RULES: dict[VexJustification, str] = {
+    VexJustification.vulnerable_code_not_in_execute_path:
+        "every call from the app to the wrapper ({via}), the only route to the vulnerability "
+        "location, is dominated by a statically-false predicate",
+    VexJustification.vulnerable_code_cannot_be_controlled_by_adversary:
+        "every adversary-controllable argument of the app's calls to the wrapper ({via}), the "
+        "only route to the vulnerability location, is a constant literal (non-tainted "
+        "configuration arguments are left as they are)",
+}
+
+
 def _struct_rule_for_justification(
     justification: VexJustification | None,
+    via: tuple[str, ...] = (),
 ) -> str:
     """Structural-property rule string for the witness, dispatched per
-    justification (STRUCT_RULES). Each not_affected justification
+    justification (STRUCT_RULES, or WRAPPER_RULES when V_spec counted the
+    calls to the wrappers `via`). Each not_affected justification
     leaves the program in a different shape; the witness must reflect
     that shape, not a one-size-fits-all rule.
     """
     if justification is None:
         return "no structural check performed"
+    if via and justification in WRAPPER_RULES:
+        return WRAPPER_RULES[justification].format(via=", ".join(f"`{w}`" for w in via))
     if justification in STRUCT_RULES:
         return STRUCT_RULES[justification][1]
     return f"unknown justification {justification.value}"
@@ -154,8 +173,10 @@ def _build_witness(
                "checks": list(checks)},
         result="holds" if all(checks.values()) else "violated",
         struct={
-            "rule": _struct_rule_for_justification(justification),
+            "rule": _struct_rule_for_justification(justification, breakdown.v_spec.via),
             "location_calls_found": breakdown.v_spec.location_calls_found,
+            # What location_calls_found counts: the app's calls to these wrappers (#99 point 3).
+            **({"via": list(breakdown.v_spec.via)} if breakdown.v_spec.via else {}),
         },
     )
 
@@ -186,6 +207,7 @@ def _build_evidence(breakdown: VerdictBreakdown, *, poc_py: str | None,
         v_spec_findings={
             "detail": breakdown.v_spec.detail,
             "location_calls_found": breakdown.v_spec.location_calls_found,
+            **({"via": list(breakdown.v_spec.via)} if breakdown.v_spec.via else {}),
         },
     )
 
