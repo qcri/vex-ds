@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 import textwrap
 
@@ -151,11 +152,37 @@ def test_the_vcnp_replay_installer_runs_on_38(image):
     assert r["files"]["site/mypkg.py"] == mutant
 
 
-def test_the_transitive_pyyaml_fixture_is_admitted_on_38(image):
+#: The fixture's closure as of Python 3.8: the same Flask, Jinja2, Werkzeug and PyYAML
+#: 5.3.1; the rest at their last releases that still install on 3.8 (the fixture's own
+#: lock pins blinker 1.9.0 and urllib3 2.7.0, which need 3.9+).
+LOCK_38 = """\
+Flask==2.2.5
+Jinja2==3.1.2
+MarkupSafe==2.1.3
+PyYAML==5.3.1
+Werkzeug==2.2.3
+blinker==1.8.2
+certifi==2024.8.30
+charset-normalizer==3.4.0
+click==8.1.7
+idna==3.10
+itsdangerous==2.1.2
+packaging==24.2
+requests==2.31.0
+urllib3==2.2.3
+"""
+
+
+def test_the_transitive_pyyaml_fixture_is_admitted_on_38(image, tmp_path):
     """The whole app side on 3.8: the per-CVE image (resolve, smoke and emit scripts),
-    the fixture's closure lock, V_dyn's coverage runner and PoC audit runner."""
+    a closure lock, V_dyn's coverage runner and PoC audit runner. The fixture's app,
+    wrapper and PoC, with a lock that installs on 3.8."""
     seed = load_seed(SEED_PYYAML_TRANSITIVE).model_copy(deep=True)
     seed.library.python_version = PYVER
+    app = tmp_path / "app"
+    shutil.copytree(SEED_PYYAML_TRANSITIVE.parents[1] / "apps" / "transitive" / "pyyaml-cve-2020-14343", app)
+    (app / "requirements.lock").write_text(LOCK_38)
+    seed.app.source, seed.app.lockfile = f"{app}/", str(app / "requirements.lock")
     with open_sandbox(seed.library.purl, seed.library.version, python_version=PYVER,
                       app_spec=seed.app) as sb:
         app_py = (sb.workdir / "app.py").read_text()
