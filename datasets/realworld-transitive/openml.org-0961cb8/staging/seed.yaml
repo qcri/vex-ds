@@ -1,0 +1,77 @@
+# Real app at a past commit, TRANSITIVE (P -> M -> L). Local only, nothing sent to any deployment or the owners.
+# openml/openml.org at 0961cb8 (2022-06-21, master just before PR #261 bumped PyJWT 1.7.1 -> 2.4.0, which breaks
+# Flask-JWT-Extended 3.24.1's create_access_token, so /login fails at every later commit until 4eb44d3 2024-01-03).
+# pyarrow is not declared by the app: openml (unpinned) 0.12.2 requires it unpinned, so it resolved to 8.0.0 then
+# (affected), the version pinned here. The route is unchanged at HEAD (views.py:153), still with pyarrow unpinned (via openml==0.14.1), which
+# resolves to a fixed release since 2023-11-08 (14.0.1): a past fixed commit.
+# POST /data-upload (server/data/views.py:148 data_upload, @jwt_required: any logged-in OpenML account; login is
+# POST /login, server/user/views.py:39) saves the multipart file `dataset` to temp_data/ (views.py:169) and, for a
+# filename ending .parquet, reads it with pandas.read_parquet (views.py:213, M), which reads it with
+# pyarrow.parquet.read_table (L, pyarrow/parquet/__init__.py in 8.0.0); pyarrow < 14.0.1 deserializes data named by the file's schema metadata
+# (CVE-2023-47248). .feather goes through pandas.read_feather (views.py:216), same bug.
+# app.py is deployment glue: APP_SECRET_KEY, a sqlite DATABASE_URI (the app then uses its bundled server/openml.db,
+# server/extensions.py:32), one active account (member@example.org / member-pass-2022), a local stand-in for
+# www.openml.org (like a local DB: an in-process HTTP server on 127.0.0.1:<free port> answering openml-python 0.12.2's
+# publish(), POST <server>/data/ -> <oml:upload_data_set><oml:id>N</oml:id></oml:upload_data_set>, so a harmless upload
+# returns 200 {"msg": "dataset uploaded"}; openml.config.server points at it, nothing goes to the real OpenML), then
+# the app's own Flask server (autoapp.app) on 127.0.0.1:5000, in process.
+# Dependencies: requirements.txt + pyarrow==8.0.0 resolved as of 2022-06-21T19:28Z for Python 3.8 (Travis tested
+# 3.6/3.7; pandas resolves to 1.3.5, no 3.11 wheels): uv pip compile requirements.in --exclude-newer
+# 2022-06-21T19:28:00Z --python-version 3.8.
+# Found 2026-11-05 (pandas -> pyarrow screen of the pyarrow crawl).
+# coverage==6.4.1 (requirements.txt: a test tool, imported by no app file) is left out of app/requirements.lock: the
+# harness installs coverage>=7.4 in the app's interpreter to measure it (round 1 crashed on the conflict, 2026-11-05).
+seed_id: openml.org-0961cb8-ghsa-5wvp-7f3h-6wmm-transitive
+language: python
+category: taint_style
+mutation_profile: unsafe_parser
+library:
+  purl: pkg:pypi/pyarrow
+  version: 8.0.0
+  python_version: '3.8'
+  fixed_version: 14.0.1
+cve:
+  id: CVE-2023-47248
+  cwe: [CWE-502]
+  advisory_uri: https://github.com/advisories/GHSA-5wvp-7f3h-6wmm
+  # vexds seed advisory (2026-11-05): CVE-2023-47248 from nvd, osv, ghsa, gemnasium
+  advisory_text: |
+    Deserialization of untrusted data in IPC and Parquet readers in PyArrow versions 0.14.0 to 14.0.0 allows arbitrary code execution. An application is vulnerable if it reads Arrow IPC, Feather or Parquet data from untrusted sources (for example user-supplied input files).
+
+    This vulnerability only affects PyArrow, not other Apache Arrow implementations or bindings.
+
+    It is recommended that users of PyArrow upgrade to 14.0.1. Similarly, it is recommended that downstream libraries upgrade their dependency requirements to PyArrow 14.0.1 or later. PyPI packages are already available, and we hope that conda-forge packages will be available soon.
+
+    If it is not possible to upgrade, we provide a separate package `pyarrow-hotfix` that disables the vulnerability on older PyArrow versions. See  https://pypi.org/project/pyarrow-hotfix/  for instructions.
+  location:
+    module: pyarrow.parquet
+    symbol: read_table
+    fq_call: parquet.read_table
+    reach_via: [pandas.read_parquet]
+    transitive: true
+synth:
+  expected_entrypoint: python app.py
+  expected_port: 5000
+  poc:
+    transport: http
+    method: POST
+    path: /data-upload
+    content_type: multipart/form-data
+verification:
+  v_dyn:
+    location_filename_substring: server/data/views.py
+    location_function_name: data_upload
+    timeout_seconds: 60
+    witness: filesystem
+    library_reach_file: pyarrow
+    library_reach_function: read_table
+  v_stat:
+    engine: semgrep
+    mode: advisory
+  v_spec:
+    affected_must_contain_call_to: pandas.read_parquet
+mutations: []
+app:
+  source: /export/home/cshalby/vexds-work/realapps/openml.org-0961cb8/pipeline/app/
+  lockfile: /export/home/cshalby/vexds-work/realapps/openml.org-0961cb8/pipeline/app/requirements.lock
+  library_pin: pyarrow==8.0.0

@@ -625,3 +625,10 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-09] ingest | rebuild of the 7 transitive seeds after the v3 cleanup (#111) | claude
 - sources/2026-11-09-transitive-cleanup-rebuild: 6/7 fully admitted (85 samples, $0.33, 0 disagreements); banks builds again (no Flask/litellm); fixed run now runs on 4 transitive seeds; pyjwt rejected by it (http canary fires on 2.13.0, #98). decisions/2026-11-09-transitive-seeds-no-app-block: Checked and Open updated.
+
+## [2026-11-10] ingest | #107 review: real-app archives off git, ATS key and nltk_data | claude
+- The `*-full.tar.gz` archives moved to `/export/cyb-ai-research-data/cshalby/vexds-realworld-archives/` (SHA256SUMS, README);
+  ATS's archive is one file there, its upstream Google API key in `ats/simple.py` replaced with a dummy.
+- ATS seed: same key replaced; `nltk_data` trimmed to English punkt_tab/stopwords, wordnet and punkt's README (offline,
+  same tokens/stopwords/lemmas as the full set, nltk 3.9.1). `.gitignore` keeps only READMEs, `spec/seeds/`, `*/staging/`.
+- Updated decisions/2026-11-09-v2-provided-apps (size).

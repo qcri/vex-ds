@@ -3,7 +3,7 @@ title: A provided app (a real project) is a v2 seed, with its staged files insid
 type: decision
 status: draft
 sources: [../../src/vexds/spec/v2.py, ../../src/vexds/spec/adapt.py, ../../tests/unit/test_seed_adapt.py]
-updated: 2026-11-09
+updated: 2026-11-10
 updated_by: claude
 ---
 
@@ -22,7 +22,9 @@ transitive seeds in #111 (Jawed), announced on #111.
   upstream commit, its repository URL in `provenance.app.commit`.
   - Chosen over fetching the upstream repo at build time: the staged folders are not plain checkouts (a subset of the
     repo, our glue, and for ATS the NLTK data the app downloads at run time), it needs no new code, and a build still
-    works if an owner deletes or rewrites the repo after our disclosure. The cost is ~150 MB in the private repo.
+    works if an owner deletes or rewrites the repo after our disclosure. The cost is ~150 MB in the private repo
+    (~24 MB in #107 after its review: ATS's `nltk_data` trimmed to what the app reads; the full build archives are
+    on the shared disk, `/export/cyb-ai-research-data/cshalby/vexds-realworld-archives/`, not in git).
 - `app.system_deps` is new in v2 (apt packages: plagiarism-detection's PostgreSQL and Redis, titiler's libexpat1).
 - Real apps get no mutants yet (#109): each `mutation.yaml` skips every form of its profile with that reason.
 

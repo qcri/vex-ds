@@ -1,0 +1,10 @@
+# Seed schema v2 -- mutation.yaml: which not_affected variants to generate.
+#                                                                 (vexds.spec.v2.MutationFile)
+
+schema_version: 2
+seed_id: ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive
+skip:
+  vulnerable_code_not_present: real-app mutants are not built yet (#109)
+  vulnerable_code_not_in_execute_path: real-app mutants are not built yet (#109)
+  vulnerable_code_cannot_be_controlled_by_adversary: real-app mutants are not built yet (#109)
+  component_not_present: real-app mutants are not built yet (#109)

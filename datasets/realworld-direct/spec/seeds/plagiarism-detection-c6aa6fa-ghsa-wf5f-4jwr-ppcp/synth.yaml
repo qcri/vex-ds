@@ -1,0 +1,34 @@
+# Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+#                                                                    (vexds.spec.v2.SynthFile)
+# A provided app: https://github.com/meshackbahati/plagiarism-detection at c6aa6fa; `app/` holds its files as staged and
+# verified (the upstream code it needs, the deployment glue app.py, the lock).
+
+schema_version: 2
+seed_id: plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp
+transitive: false
+consumer: provided
+app:
+  launch:
+    entrypoint: python app.py
+    transport: http
+    http:
+      port: 8000
+      method: POST
+      path: /api/v1/analyze
+      content_type: multipart/form-data
+  source: app/
+  commit: c6aa6fa01e43c06603dc05d39ed3027359818e99
+  lockfile: app/requirements.lock
+  library_pin: pdfminer.six==20221105
+  system_deps:
+  - postgresql
+  - postgresql-17-pgvector
+  - redis-server
+  - libnss-wrapper
+provenance:
+  app.launch:
+    by: human
+    source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+  app.commit:
+    by: human
+    source: https://github.com/meshackbahati/plagiarism-detection

@@ -1,0 +1,11 @@
+17:08 round 1 on crimv3srv025, in parallel with LegalAssistant r1 (same code ~/VEXDS-run38 4920a60, images rmi'd once before)
+17:08 1 start code=4920a60 retry_poc=8
+17:21 1 build rc=0 admitted=1 | 2026-11-05 17:18:56,320 INFO  rq1 ::   attempt 0.0: admitted=False baseline=None (gen 122.9s, V 14.2s) 2026-11-05 17:21:07,597 INFO  rq1 ::   attempt 0.1: admitted=True baseline=clean (gen 86.5s, V 44.7s) 
+15:54 check-1106: vexds replay prog-1b509a73f3 (synth) on copy of build-1, code 4920a60, images built 11-05 17:13-17:31 from this code
+16:02 check-1106: exported prog-1b509a73f3 with harness baseline=true, to measure benign_handled (/local/cshalby-vexds/check-1106/ats-ctx)
+16:09 check-1106: cause = WordNet lazy load in the benign /predict under coverage (>10 s client timeout), runner SIGKILLed mid-_emit. Trying glue warm-up utils.preprocess_text at start (/local/cshalby-vexds/check-1106/ats-warm-ctx)
+16:12 check-1106 results: see NOTES.md 'pdfminer samples, the two open checks (2026-11-06)'
+16:18 round 2: glue warms NLTK before app.run (check-1106); images kept: harness base-py3.10 built 11-05 17:13 from this code (grep-checked 11-06), no other Docker job running
+16:18 2 start code=4920a60 retry_poc=8
+16:25 2 build rc=0 admitted=1 | 2026-11-06 16:20:00,137 INFO  rq1 ::   attempt 0.0: admitted=False baseline=None (gen 79.1s, V 22.0s) 2026-11-06 16:21:54,414 INFO  rq1 ::   attempt 0.1: admitted=False baseline=None (gen 90.0s, V 24.2s) 2026-11-06 16:24:25,518 INFO  rq1 ::   attempt 0.2: admitted=True baseline=clean (gen 70.5s, V 80.6s) 
+16:25 round 2 checked: 2 samples (find build-2 -name sample.json), benign_handled measured+clean; build-2 replaces build-1

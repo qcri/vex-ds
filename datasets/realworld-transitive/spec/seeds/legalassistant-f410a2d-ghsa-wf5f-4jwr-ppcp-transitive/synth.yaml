@@ -1,0 +1,32 @@
+# Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+#                                                                    (vexds.spec.v2.SynthFile)
+# A provided app: https://github.com/Manemax937/LegalAssistant at f410a2d; `app/` holds its files as staged and
+# verified (the upstream code it needs, the deployment glue app.py, the lock).
+
+schema_version: 2
+seed_id: legalassistant-f410a2d-ghsa-wf5f-4jwr-ppcp-transitive
+transitive: true
+consumer: provided
+reach_via:
+- pdfplumber.open
+- Page.extract_text
+app:
+  launch:
+    entrypoint: python app.py
+    transport: http
+    http:
+      port: 8000
+      method: POST
+      path: /risk-analysis
+      content_type: application/json
+  source: app/
+  commit: f410a2d7f7543e991c5587326a93f0be96b5bc24
+  lockfile: app/requirements.lock
+  library_pin: pdfminer.six==20231228
+provenance:
+  app.launch:
+    by: human
+    source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+  app.commit:
+    by: human
+    source: https://github.com/Manemax937/LegalAssistant

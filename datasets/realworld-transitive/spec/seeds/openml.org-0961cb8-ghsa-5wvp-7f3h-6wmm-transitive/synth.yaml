@@ -1,0 +1,31 @@
+# Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+#                                                                    (vexds.spec.v2.SynthFile)
+# A provided app: https://github.com/openml/openml.org at 0961cb8; `app/` holds its files as staged and
+# verified (the upstream code it needs, the deployment glue app.py, the lock).
+
+schema_version: 2
+seed_id: openml.org-0961cb8-ghsa-5wvp-7f3h-6wmm-transitive
+transitive: true
+consumer: provided
+reach_via:
+- pandas.read_parquet
+app:
+  launch:
+    entrypoint: python app.py
+    transport: http
+    http:
+      port: 5000
+      method: POST
+      path: /data-upload
+      content_type: multipart/form-data
+  source: app/
+  commit: 0961cb802a25575082ca53500a92ae559fff3d95
+  lockfile: app/requirements.lock
+  library_pin: pyarrow==8.0.0
+provenance:
+  app.launch:
+    by: human
+    source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+  app.commit:
+    by: human
+    source: https://github.com/openml/openml.org

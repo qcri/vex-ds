@@ -1,0 +1,53 @@
+# Seed schema v2 -- seed.yaml: the vulnerability itself.            (vexds.spec.v2.SeedFile)
+# Converted from the legacy real-app seed (titiler-multidim/pipeline/seed.yaml) on 2026-11-09; its notes follow.
+#
+# Real app at a past commit (Mohannad on #23, 2026-10-25: "let's consider this case"). Local only, nothing sent to
+# any deployment or the owners. developmentseed/titiler-multidim (then titiler-xarray) at 1f31282 (2024-10-16), the
+# last commit with the client `reference` option; its code unchanged. app.py is deployment glue (uvicorn on
+# titiler.xarray.main:app, cache off with the app's own setting), as its Lambda handler.py is. Python 3.11: the
+# harness needs 3.11+ (its Lambda Dockerfile uses 3.10); the harmless run gives the same result on 3.11.
+# Dependencies resolved as of the commit date (requirements.lock; wiki raw 2026-10-25-harmless-run-titiler-multidim).
+# Rebuilt on 2026-10-27 on crimv3srv024 after #67 and #71 (the 10-25 run's files were on another host).
+# Template injection: the fix is a sandboxed renderer, as for banks (unsafe_parser).
+# Mutations after the parent is admitted: they have only run on single-file apps so far.
+
+schema_version: 2
+seed_id: titiler-multidim-ghsa-27vj-qcqg-25rc
+language: python
+library:
+  purl: pkg:pypi/fsspec
+  affected_version: 2024.9.0
+  fixed_version: 2026.6.0
+  python_version: '3.11'
+advisory:
+  id: CVE-2026-104851
+  aliases:
+  - GHSA-27vj-qcqg-25rc
+  uri: https://github.com/advisories/GHSA-27vj-qcqg-25rc
+  cwe:
+  - CWE-1336
+  - CWE-94
+  disclosed: '2026-10-02'
+  disclosed_by: nvd:CVE-2026-104851
+  dates:
+    ghsa:GHSA-27vj-qcqg-25rc: '2026-10-05'
+    nvd:CVE-2026-104851: '2026-10-02'
+mutation_profile: unsafe_parser
+sink:
+  module: fsspec
+  fq_call: fsspec.filesystem
+  safe_alternatives: []
+provenance:
+  advisory.dates:
+    by: auto
+    source: 'GitHub advisory GHSA-27vj-qcqg-25rc: published_at and nvd_published_at'
+  advisory.disclosed:
+    by: derived
+    source: earliest of advisory.dates
+  sink.module: &id001
+    by: human
+    source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+    verified: true
+  sink.fq_call: *id001
+  sink.safe_alternatives: *id001
+unverified: []

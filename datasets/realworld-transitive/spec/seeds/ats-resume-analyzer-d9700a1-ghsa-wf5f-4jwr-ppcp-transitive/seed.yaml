@@ -1,0 +1,80 @@
+# Seed schema v2 -- seed.yaml: the vulnerability itself.            (vexds.spec.v2.SeedFile)
+# Converted from the legacy real-app seed (ATS-Resume-Analyzer-d9700a1/pipeline/seed.yaml) on 2026-11-09; its notes follow.
+#
+# Real app, LIVE (still vulnerable at HEAD d9700a1), TRANSITIVE (P -> M -> L, 2 hops). Local sandbox only; nothing
+# sent to any deployment or to the owners. On the private-disclosure list if admitted (Mohannad's rule).
+# Nikhilp29/ATS-Resume-Analyzer at d9700a1 (2026-06-25, HEAD); repo root staged in app/ats/. requirements.txt
+# (UTF-16): pdfplumber==0.11.7, which pins pdfminer.six==20250506. Python 3.10 (Dockerfile python:3.10-slim).
+# Open self-registration (POST /register, /login; Flask-Login, no CSRF), then POST /predict (ats/app.py:142,
+# @login_required) writes the upload (form field `resume`) to uploads/<file.filename> (app.py:155-156: raw
+# client filename, no secure_filename, no extension check, never deleted) and parses it (app.py:159-166).
+# Hop chain (checked 2026-11-05 in the installed wheels):
+#   P  ats/app.py:162 pdfplumber.open(pdf_path), :164 page.extract_text()  (in predict's inner extract_text_from_pdf)
+#   M  pdfplumber 0.11.7 page.py:529 Page.extract_text -> get_textmap -> container.py:51 chars -> page.py:343
+#      objects -> :441 parse_objects -> :256 layout -> :266 interpreter.process_page(self.page_obj)
+#   L  pdfminer.six 20250506 pdfinterp.py:1198 PDFPageInterpreter.process_page -> render_contents ->
+#      init_resources :405 get_font -> pdffont.py:1169 CMapDB.get_cmap -> cmapdb.py:265 -> :233 _load_data
+#      (joins the /Encoding name onto the cmap dirs; an absolute name escapes them; unpickles <name>.pickle.gz).
+# Upload 1: x.pickle.gz (parse fails, text empty, redirect; the file stays). Upload 2: the PDF.
+# app.py is deployment glue (the app's Dockerfile + __main__): the repo's three Git LFS *.pkl models (fetched from
+# GitHub LFS at d9700a1, sha256 = pointer oids), NLTK data as the Dockerfile downloads it (punkt punkt_tab
+# stopwords wordnet, in app/nltk_data, NLTK_DATA), db.create_all() on a fresh SQLite file (the committed
+# instance/users.db, the developer's accounts, is left out), dummy GROQ/GOOGLE keys (Groq() needs one at import;
+# both LLM calls come after the parse and fail offline, caught), Flask on 127.0.0.1:8000 (Dockerfile: 7860).
+# Dependencies: requirements.txt resolved by uv as of the commit time for Python 3.10.
+# Fixed flip: pdfplumber 0.11.7 pins pdfminer.six==20250506 exactly; the fixed run overrides L only.
+# Found 2026-11-05 (pdfminer transitive screen).
+
+schema_version: 2
+seed_id: ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive
+language: python
+library:
+  purl: pkg:pypi/pdfminer.six
+  affected_version: '20250506'
+  fixed_version: '20251107'
+  python_version: '3.10'
+advisory:
+  id: CVE-2025-64512
+  aliases:
+  - GHSA-wf5f-4jwr-ppcp
+  uri: https://github.com/advisories/GHSA-wf5f-4jwr-ppcp
+  cwe:
+  - CWE-502
+  disclosed: '2025-11-07'
+  disclosed_by: ghsa:GHSA-wf5f-4jwr-ppcp
+  dates:
+    ghsa:GHSA-wf5f-4jwr-ppcp: '2025-11-07'
+    nvd:CVE-2025-64512: '2025-11-10'
+  description: "Pdfminer.six is a community maintained fork of the original PDFMiner, a tool for extracting information\
+    \ from PDF documents. Prior to version 20251107, pdfminer.six will execute arbitrary code from a malicious pickle\
+    \ file if provided with a malicious PDF file. The `CMapDB._load_data()` function in pdfminer.six uses `pickle.loads()`\
+    \ to deserialize pickle files. These pickle files are supposed to be part of the pdfminer.six distribution stored\
+    \ in the `cmap/` directory, but a malicious PDF can specify an alternative directory and filename as long as\
+    \ the filename ends in `.pickle.gz`. A malicious, zipped pickle file can then contain code which will automatically\
+    \ execute when the PDF is processed. Version 20251107 fixes the issue.\n### Summary\n\npdfminer.six will execute\
+    \ arbitrary code from a malicious pickle file if provided with a malicious PDF file. The `CMapDB._load_data()`\
+    \ function in pdfminer.six uses `pickle.loads()` to deserialize pickle files. These pickle files are supposed\
+    \ to be part of the pdfminer.six distribution stored in the `cmap/` directory, but a malicious PDF can specify\
+    \ an alternative directory and filename as long as the filename ends in `.pickle.gz`. A malicious, zipped pickle\
+    \ file can then contain code which will automatically execute when the PDF is processed.\n\n### Details\n\n\
+    ```python\n# Vulnerable code in pdfminer/cmapdb.py:233-246\ndef _load_data(cls, name: str) -> Any:\n    name\
+    \ = name.replace(\"\\0\", \"\")  # Insufficient sanitization\n    filename = \"%s.pickle.gz\n"
+mutation_profile: unsafe_parser
+sink:
+  module: pdfminer.pdfinterp
+  fq_call: PDFPageInterpreter.process_page
+  safe_alternatives: []
+provenance:
+  advisory.dates:
+    by: auto
+    source: 'GitHub advisory GHSA-wf5f-4jwr-ppcp: published_at and nvd_published_at'
+  advisory.disclosed:
+    by: derived
+    source: earliest of advisory.dates
+  sink.module: &id001
+    by: human
+    source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+    verified: true
+  sink.fq_call: *id001
+  sink.safe_alternatives: *id001
+unverified: []

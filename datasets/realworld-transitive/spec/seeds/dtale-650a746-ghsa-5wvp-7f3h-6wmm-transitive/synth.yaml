@@ -1,0 +1,31 @@
+# Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+#                                                                    (vexds.spec.v2.SynthFile)
+# A provided app: https://github.com/man-group/dtale at 650a746; `app/` holds its files as staged and
+# verified (the upstream code it needs, the deployment glue app.py, the lock).
+
+schema_version: 2
+seed_id: dtale-650a746-ghsa-5wvp-7f3h-6wmm-transitive
+transitive: true
+consumer: provided
+reach_via:
+- pandas.read_parquet
+app:
+  launch:
+    entrypoint: python app.py
+    transport: http
+    http:
+      port: 8000
+      method: POST
+      path: /dtale/upload
+      content_type: multipart/form-data
+  source: app/
+  commit: 650a7463d80cec8d78ad2831f92e3983ccc5b171
+  lockfile: app/requirements.lock
+  library_pin: pyarrow==13.0.0
+provenance:
+  app.launch:
+    by: human
+    source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+  app.commit:
+    by: human
+    source: https://github.com/man-group/dtale
