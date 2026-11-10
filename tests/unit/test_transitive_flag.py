@@ -4,7 +4,8 @@ Three places used to decide it three ways: the prompt builder and the app parser
 `location.reach_via`, the build loop from `seed.app is not None`, the gate from the
 `location.transitive` flag. A seed where they disagreed (a wrapper prompt but a
 direct-path verification, which stages no wrapper) failed every attempt at cost.
-Now one accessor reads the flag and `Seed` validates that `reach_via` and `app:` agree.
+Now one accessor reads the flag and `Seed` validates that `reach_via` agrees (since #111 a
+synthetic transitive seed has no `app:` block: the build makes it).
 """
 
 from __future__ import annotations
@@ -23,7 +24,8 @@ REPO = Path(__file__).resolve().parents[2]
 SEED_FILES = sorted(p for d in [*(REPO / "datasets").glob("paper10*/spec/seeds"),
                                 REPO / "tests" / "fixtures" / "seeds"] for p in seed_paths(d))
 DIRECT = REPO / "datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343"
-TRANSITIVE = REPO / "datasets/paper10/spec/seeds/banks_cve_2026_44209_transitive.yaml"
+TRANSITIVE = REPO / "datasets/paper10/spec/seeds/banks-cve-2026-44209-transitive"
+STAGED_TRANSITIVE = REPO / "tests/fixtures/seeds/banks_cve_2026_44209_transitive.yaml"   # has `app:`
 
 
 def _doc(path: Path) -> dict:
@@ -40,7 +42,9 @@ def _seed(doc: dict) -> Seed:
 def test_every_committed_seed_agrees_with_itself(path):
     seed = _seed(_doc(path))
     loc = seed.cve.location
-    assert is_transitive(seed) == bool(loc.reach_via) == (seed.app is not None)
+    assert is_transitive(seed) == bool(loc.reach_via)
+    if is_transitive(seed) and "datasets" in path.parts:
+        assert seed.app is None          # a synthetic transitive seed: the build makes it (#111)
 
 
 def test_the_corpus_is_both_kinds():
@@ -65,20 +69,21 @@ def test_the_flag_without_a_wrapper_is_rejected():
         _seed(doc)
 
 
-def test_the_flag_without_a_staged_app_is_rejected():
-    """The reviewer's case: a wrapper prompt, verified on the direct path, which
-    stages only app.py -- every attempt fails on the missing wrapper import."""
+def test_a_synthetic_transitive_seed_needs_no_app_block():
+    """#111: the build makes the `app:` block of a synthetic transitive seed (a
+    freeze of its library's dependencies), so the seed file leaves it out. The
+    reviewer's case (a wrapper prompt verified on the direct path) cannot come back:
+    run_seed refuses such a seed unless it synthesizes or reuses a closure."""
     doc = _doc(TRANSITIVE)
     del doc["app"]
-    with pytest.raises(ValidationError, match="no `app:` block"):
-        _seed(doc)
+    assert is_transitive(_seed(doc))
 
 
 def test_a_staged_direct_app_is_allowed_and_is_not_transitive():
     """P17: a real application that uses the library itself has an `app:` block
     and is not transitive. An app block must not make a seed transitive."""
     doc = _doc(DIRECT)
-    doc["app"] = _doc(TRANSITIVE)["app"]
+    doc["app"] = _doc(STAGED_TRANSITIVE)["app"]
     seed = _seed(doc)
     assert seed.app is not None and not is_transitive(seed)
 
@@ -101,3 +106,19 @@ def test_the_prompt_and_the_parser_follow_the_flag_not_reach_via():
     assert "MUST NOT import" in text
     with pytest.raises(ValueError, match="wrapper_files"):
         parse_app_response(trans, {"app_py": "x = 1\n"})
+
+
+PAPER_TRANSITIVE = sorted(p for p in (REPO / "datasets/paper10/spec/seeds").iterdir() if p.is_dir())
+
+
+@pytest.mark.parametrize("path", PAPER_TRANSITIVE, ids=[p.name for p in PAPER_TRANSITIVE])
+def test_a_transitive_seed_tests_the_same_cve_as_its_direct_seed(path):
+    """#111: a paper transitive seed takes its vulnerability (library, fixed version,
+    advisory, sink) from its direct seed, so both settings test one CVE definition;
+    only the wrapper it is reached through is its own."""
+    seed = load_seed(path)
+    direct = load_seed(REPO / "datasets/paper10-direct/spec/seeds" / path.name.removesuffix("-transitive"))
+    own = {"location": {"reach_via", "transitive"}}
+    assert seed.library == direct.library
+    assert seed.cve.model_dump(exclude=own) == direct.cve.model_dump(exclude=own)
+    assert is_transitive(seed) and seed.app is None

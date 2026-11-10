@@ -12,7 +12,7 @@ from vexds.paths import REPO_ROOT
 from vexds.spec.v2 import FILES, SeedBundle, SeedFile
 
 EXAMPLE = REPO_ROOT / "tests/fixtures/seeds_v2/ply-cve-2025-56005"
-PAPER = REPO_ROOT / "datasets/paper10-direct/spec/seeds/ply_cve_2025_56005.yaml"
+PAPER = REPO_ROOT / "tests/fixtures/seeds/ply_cve_2025_56005.yaml"   # legacy ply seed, kept when paper10-direct dropped ply (#111)
 
 
 def test_the_example_is_valid_and_buildable():

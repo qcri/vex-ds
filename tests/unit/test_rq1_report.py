@@ -16,7 +16,7 @@ from vexds.evaluate.metrics import rq1
 from vexds.paths import REPO_ROOT
 
 
-@pytest.mark.parametrize("name, n", [("paper10", 84), ("paper10-direct", 112)])
+@pytest.mark.parametrize("name, n", [("paper10", 60), ("paper10-direct", 80)])
 def test_finds_every_sample_of_the_committed_datasets(name, n):
     dataset = REPO_ROOT / "datasets" / name
     if not dataset.is_dir():
@@ -41,5 +41,5 @@ def test_the_report_runs_on_a_lineage_dataset(tmp_path, capsys):
     dataset = tmp_path / "paper10-direct"
     shutil.copytree(src, dataset)                                # the report writes FROZEN.json
     rq1.main(["--dataset", str(dataset)])
-    assert "N=112" in capsys.readouterr().out
+    assert "N=80" in capsys.readouterr().out
     assert (dataset / "FROZEN.json").exists()
