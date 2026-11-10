@@ -439,7 +439,9 @@ def test_the_gate_checks_a_real_transitive_apps_cnp_mutant_over_all_its_files(tm
     _, mut = _mutate("dtale", DTALE, j, manifest="pyarrow==13.0.0\n", cnp_call_only=True)
     v, seen = _gate(tmp_path, monkeypatch, "dtale", _staged(DTALE, mut.file_overrides), j)
     assert v.v_spec.ok and "dtale/views.py (1)" in v.v_spec.detail, v.v_spec.detail
-    assert seen["files"] == sorted(DTALE)                 # V_stat reads the mutant's files, not app.py
+    # V_stat reads the mutant's files: here a copy of them (the host test has no
+    # installed closure); in the image, app.py with the app's packages beside it.
+    assert seen["files"] == sorted(DTALE)
 
 
 def test_the_gate_rejects_a_real_apps_mutant_with_a_call_left(tmp_path, monkeypatch):
@@ -481,3 +483,27 @@ def test_a_refused_cnp_names_what_pip_check_found(monkeypatch):
         dockersandbox.ensure_uninstalled_image("vexds-cve:x_v0-2-0", "fsspec")
     assert str(exc.value) == ("image without fsspec failed to build: pip check: "
                               "s3fs 2024.9.0 requires fsspec==2024.9.0.*, which is not installed.")
+
+
+def test_a_transitive_apps_v_stat_keeps_app_py_when_it_reads_the_closure(tmp_path, monkeypatch):
+    """dtale, 2026-11-10: the closure staging copies app.py as a file and the app's
+    packages beside it, so it gets app.py's path, not a folder of copies."""
+    from vexds.verify import gate
+    monkeypatch.setattr(gate, "_sandbox_site_packages", lambda sb: tmp_path / "site")
+    seed = _seed("dtale")
+    seed = seed.model_copy(update={"verification": seed.verification.model_copy(update={
+        "v_stat": seed.verification.v_stat.model_copy(update={"engine": "codeql"})})})
+    for rel, text in {**DTALE, "poc.py": "x = 1\n"}.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    seen = {}
+    monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: seen.update(path=path, root=kw.get(
+        "source_root")) or gate.VStatResult(ok=True, rule="r", issues_for_rule=0, raw={}, detail=""))
+    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
+    monkeypatch.setattr("vexds.store.progstore.build_manifest", lambda *a, **k: "pyarrow==13.0.0\n")
+    gate.verify(SimpleNamespace(workdir=tmp_path, backend="host", venv_dir=None, python=None), seed,
+                DTALE_APP, expect_affected=False,
+                justification=VexJustification.vulnerable_code_not_in_execute_path)
+    assert seen["path"] == tmp_path / "app.py" and seen["root"] == tmp_path / "site"
