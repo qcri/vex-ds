@@ -10,7 +10,28 @@ branch: claude/poc-dlsym, claude/harness-older-python, claude/v2-provided-apps, 
 Cathrine's real-world transitive apps (#23) as v2 seeds on main, ready for the rebuild after #111; and the two
 follow-ups (the #105 `ctypes.dlsym` point, the Python 3.8 harness) as PRs for Jawed.
 
-## End of day 2026-11-09 (~15:15), RESUME HERE
+## End of day 2026-11-10 (~17:30), RESUME HERE
+
+Main = **351f91a** (#115 merged by us today; #113, #114, #116, #117 merged by Jawed). Nothing running.
+Jawed's freeze list (Teams, 11-10) is done on our side; everything waits on him.
+
+| PR | Branch (worktree, head) | State |
+|---|---|---|
+| **#107** real apps | `claude/realworld-datasets` (~/vexds-work/wt-107, 27257f8) | Jawed's review fixed: rebuilt on main + force-pushed (no archives, ATS key dummied, nltk_data trimmed, READMEs, .gitignore); main merged; titiler-multidim advisory text. Archives: `/export/cyb-ai-research-data/cshalby/vexds-realworld-archives/` (README, SHA256SUMS). Waits on his re-review. LegalAssistant/ATS included; no release until owners reply |
+| **#120** the 10 other direct seeds | `claude/direct-seeds-v2` (~/vexds-work/wt-direct10, 03e5799) | his review 1-6 answered (comment 6769238228): linuxfabrik recipe hand-written (tool failed 4x) + no fixed_version; templated_dictionary no fixed_version; owlmixin + pyyaml 2017 on Python 3.9; v_stat engine left (codeql = semgrep since #103). 7-9 after the rebuild. Merge after #115 (done) |
+| **#123** advisory text (#102 option A) | `claude/advisory-text` (~/vexds-work/wt-adv, 15bea26) | all 24 committed paper seeds; stacked on #120, merge after it. Clash: #119 (pyjwt seeds + PoC golden prompts) -> regenerate goldens |
+| **#122** issue | - | harvester should choose python_version; recipe tool ignores python_version (always 3.11) and its check can't tell a form that tests the CVE (pyyaml SafeLoader, linuxfabrik whole-command) |
+| #118 (Jawed) replay lock | - | Cathrine approved + 2 points (run_seed test; pip freeze --all minus pip). No reply yet |
+| #119 (Jawed) file_read witness | - | approved + 3 points; he fixed all 3 in 3608170 (not re-checked; repro: `~/vexds-work/handoff-2026-11-09/copilot119-repro.py`) |
+| #121 (Jawed) witness names V_spec | - | approved + 1 point: CNP obfuscations get no component_absent (no baseline in `_emit_obfs`), witness "violated" (checked on pyyaml 2017 build data) |
+
+Next: watch Jawed on #107/#120/#123 and his #109; merge in order #120 -> #123 (+ #107), each a `wiki/log.md` union.
+Then freeze + rebuild 24 seeds + real apps on main (dtale on main now that #113 is in; openml.org on 3.8 via #115).
+
+Gotchas today: srv025's Docker disk is full (other users' SWE-bench images): run Docker via `sbatch -p cpu-all -w crimv3srv038`
+(srv024 has ~4 GB Docker space, small tests only). Recipe tool: `vexds seed recipe` runs on 3.11 whatever the seed says.
+
+## End of day 2026-11-09 (~15:15)
 
 Main = **6a56c6f** (#112 merged by Cathrine, on cb7ed3f). Nothing running.
 
