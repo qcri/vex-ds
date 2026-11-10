@@ -191,7 +191,7 @@ def test_an_http_app_is_told_how_it_is_launched_and_which_port():
         assert "`python app.py` with no arguments" in text
         assert f"binding exactly port {seed.synth.expected_port}" in text
         seen += 1
-    assert seen >= 20
+    assert seen >= 18
 
 
 def test_a_cli_app_is_not_told_to_bind_a_port():

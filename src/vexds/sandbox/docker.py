@@ -247,6 +247,37 @@ def ensure_cve_image(
     return tag
 
 
+def pinned_lock(freeze: str, header: str) -> str:
+    """`pip freeze` output as a lock file the app image installs verbatim: every line
+    `name==version`. Anything else (a `name @ file://...` from a local build, an
+    editable install) cannot be reinstalled from PyPI and is refused."""
+    lines = [ln.strip() for ln in freeze.splitlines() if ln.strip()]
+    bad = [ln for ln in lines if not re.fullmatch(r"[A-Za-z0-9._-]+==[^\s;]+", ln)]
+    if bad:
+        raise RuntimeError(f"pip freeze gave lines that are not name==version: {bad[:5]}")
+    return "\n".join([f"# {header}", *lines]) + "\n"
+
+
+def freeze_cve_image(purl: str, version: str, *, extra_reqs: list[str] | None = None,
+                     python_version: str | None = None, timeout_s: int = 300) -> str:
+    """The per-CVE image's installed closure as a lock file: `pip freeze` of the
+    app's Python (the harness has its own venv), without coverage, which every
+    image adds itself. A synthetic transitive seed has no lock of its own (#111):
+    its library is resolved with today's dependencies as for a direct seed, and
+    this lock is what the app image then installs with `--no-deps`. It pins L
+    (M asks only for `L>=x.y`) and never holds M, which is installed after it."""
+    tag = ensure_cve_image(purl, version, extra_reqs=extra_reqs,
+                           python_version=python_version)
+    run = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "python",
+                          tag, "-m", "pip", "freeze", "--disable-pip-version-check",
+                          "--exclude", "coverage"],
+                         capture_output=True, text=True, timeout=timeout_s)
+    if run.returncode != 0:
+        raise RuntimeError(f"pip freeze in {tag} failed: {run.stderr[-400:]}")
+    return pinned_lock(run.stdout, f"pip freeze of {_purl_pkg_name(purl)}=={version} "
+                                   f"{' '.join(extra_reqs or [])}".rstrip())
+
+
 def _canon(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 

@@ -130,7 +130,7 @@ M_INIT = "import yaml\n\ndef parse_config(text):\n    return yaml.load(text, Loa
 
 
 def _transitive_seed(consumer=None):
-    d = load_seed(REPO / "datasets/paper10/spec/seeds/pyyaml_cve_2020_14343_transitive.yaml").model_dump(mode="json")
+    d = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343_transitive.yaml").model_dump(mode="json")
     assert d["verification"]["v_spec"]["affected_must_contain_call_to"] == "yaml.load"
     assert d["cve"]["location"]["reach_via"] == ["config_ingest.parse_config"]
     d["app"].update(source="app/", lockfile="app/requirements.lock", consumer=consumer)
