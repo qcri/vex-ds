@@ -143,14 +143,14 @@ STORED = sorted((REPO / "datasets").glob("paper10*/*/seed.json"))
 
 @pytest.mark.skipif(not STORED, reason="the paper datasets are not in this checkout")
 def test_every_frozen_seed_json_still_loads():
-    """A build's seed.json is a record of what it used: 8 of 18 carry the one-part
+    """A build's seed.json is a record of what it used: 6 of 13 carry the one-part
     fq_call written before P8 and are read as written (replay, relabel, nat inputs)."""
     from vexds.spec.models import load_stored_seed
     one_part = 0
     for path in STORED:
         seed = load_stored_seed(path.read_text())
         one_part += "." not in seed.cve.location.fq_call
-    assert len(STORED) == 18 and one_part == 8
+    assert len(STORED) == 13 and one_part == 6
 
 
 def test_a_seed_yaml_with_a_one_part_fq_call_is_still_refused(tmp_path):

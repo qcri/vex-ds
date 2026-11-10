@@ -35,7 +35,7 @@ NOW = {
 # The profile each old category stands for (the category-keyed registry).
 CATEGORY = {"deserialization": "unsafe_parser", "taint_style": "sanitizable_input"}
 # Template injection (CWE-94 in the advisories): unsafe_parser by the seed's own field.
-TEMPLATE_INJECTION = ("banks", "giskard_agents", "ai_prompter")
+TEMPLATE_INJECTION = ("banks",)
 
 SEED_FILES = sorted(
     p for d in ("datasets/paper10/spec/seeds", "datasets/paper10-direct/spec/seeds", "tests/fixtures/seeds")
@@ -47,7 +47,7 @@ def _raw():
 
 
 def test_there_are_seed_files_to_check():
-    assert len(SEED_FILES) >= 25
+    assert len(SEED_FILES) >= 22
 
 
 @pytest.mark.parametrize("path", SEED_FILES, ids=lambda p: f"{p.parent.parent.parent.name}/{p.stem}")

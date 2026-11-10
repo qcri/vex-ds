@@ -839,6 +839,35 @@ def _retarget(seed, code: Path, lock: Path, deps: Path | None = None):
     return tseed
 
 
+def _synthetic_app(seed, lock: Path):
+    """A copy of a synthetic transitive seed with the `app:` block its seed file
+    leaves out (#111): `lock` as the closure's lock file and L pinned at the seed's
+    version (the fixed run swaps the pin). SYNTH's closure then replaces `source`
+    and adds the packaged M (`_retarget`), so the image, CNP, replay and manifests
+    read it as they read any staged closure. Only a real project (`consumer:
+    provided`) writes `app:` in its seed file."""
+    from vexds.spec.models import AppSpec
+    from vexds.sandbox.docker import _purl_pkg_name
+    tseed = seed.model_copy(deep=True)
+    tseed.app = AppSpec(source=str(_repo_rel(lock.parent)) + "/", lockfile=str(_repo_rel(lock)),
+                        library_pin=f"{_purl_pkg_name(seed.library.purl)}=={seed.library.version}")
+    return tseed
+
+
+def _freeze_dependencies(seed, stage: Path) -> Path:
+    """Resolve the seed's library with today's dependencies, as a direct seed's image
+    does, and freeze the result to `<stage>/requirements.lock` (sandbox
+    `freeze_cve_image`). The admitted closure keeps it in shared/, so a replay gets
+    the same versions."""
+    from vexds.sandbox import docker as dockersandbox
+    stage.mkdir(parents=True, exist_ok=True)
+    lock = stage / progstore.LOCK_FILE
+    lock.write_text(dockersandbox.freeze_cve_image(
+        seed.library.purl, seed.library.version, extra_reqs=seed.library.extra_reqs,
+        python_version=seed.library.python_version))
+    return lock
+
+
 def _promote_closure(seed, out_dir: Path, code: Path, lock: Path, deps: Path | None = None):
     """Move an admitted closure into the dataset: code -> <seed>/synth/code/,
     lock file -> <seed>/shared/requirements.lock, the packaged M ->
@@ -1056,6 +1085,9 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
              reuse_from: Path | None = None) -> dict:
     seed = load_seed(_seed_path(seed_id))
     out_dir = out_root / seed.seed_id
+    if is_transitive(seed) and seed.app is None and not synthesize and reuse_from is None:
+        raise ValueError(f"{seed.seed_id}: a synthetic transitive seed has no app to stage; "
+                         "build it with --synthesize or --reuse-app")
     if reuse_from is not None and \
             out_dir.resolve() == (Path(reuse_from) / seed.seed_id).resolve():
         raise ValueError(
@@ -1081,10 +1113,20 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
 
     # Two different questions, which used to share one variable (PR #33 review):
     # is there a STAGED app (sandbox setup, staging the affected program), and is
-    # the seed TRANSITIVE (generate or reuse a wrapper closure). `Seed` validates
-    # that a transitive seed has an `app:` block; a staged direct app has one too.
-    has_app = seed.app is not None
+    # the seed TRANSITIVE (generate or reuse a wrapper closure). A synthetic
+    # transitive seed's file has no `app:` block (#111): it is made here, around
+    # the reused closure's lock or a fresh freeze of today's dependencies. A staged
+    # app (a real project, or a hand-written fixture) brings its own.
     transitive = is_transitive(seed)
+    freeze_dir = None
+    if transitive and seed.app is None:
+        if reuse_from is not None:
+            seed = _synthetic_app(seed, Path(reuse_from) / seed.seed_id
+                                  / progstore.SHARED_DIR / progstore.LOCK_FILE)
+        else:                                   # --synthesize (run_seed refused neither)
+            freeze_dir = Path(tempfile.mkdtemp(prefix="vexds-freeze-"))
+            seed = _synthetic_app(seed, _freeze_dependencies(seed, freeze_dir))
+    has_app = seed.app is not None
 
     # LLM-Synth transitive mode: generate the whole P->M->L closure (app.py +
     # wrapper M + PoC) up front and retarget the seed at it, so the sandbox,
@@ -1098,6 +1140,10 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
     elif transitive and synthesize:
         pre_sr = _generate_transitive_closure(seed, out_dir, retry_app, retry_poc)
         seed = pre_sr["seed"]
+    if freeze_dir is not None:
+        # The admitted closure has its own copy of the lock (shared/); on failure
+        # the seed is not built further.
+        shutil.rmtree(freeze_dir, ignore_errors=True)
     if pre_sr is not None:
         if pre_sr["synth"] is None:
             log.error("  TRANSITIVE-%s FAILED after %d attempts; no samples",

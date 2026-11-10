@@ -6,6 +6,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
+- [2026-11-09-transitive-cleanup-rebuild](sources/2026-11-09-transitive-cleanup-rebuild.md) - the 7 transitive seeds rebuilt after #111: 6 fully admitted, banks builds again, pyjwt rejected by the fixed run (#98 gap)
 - [2026-10-15-transitive-pilot-torch](sources/2026-10-15-transitive-pilot-torch.md) - third #23 pilot: two affected candidates (code reading, no PoC) through transformers 4.38-4.51 -> torch < 2.6 (live, disclosure pending), LocalAI as IMAE (transformers 4.52 guard)
 - [2026-10-15-transitive-pilot-weasyprint](sources/2026-10-15-transitive-pilot-weasyprint.md) - fourth #23 pilot: fontTools XXE through WeasyPrint; 54.x reachable, 55+ drops the SVG table; SAP sample and Foodstah not_affected; the XXE needs lxml
 - [2026-10-21-real-app-pyarrow-poc-audit](sources/2026-10-21-real-app-pyarrow-poc-audit.md) - a real app (Convolve) through the pipeline with a generated PoC: pyarrow reached, not admitted; a file-format CVE cannot pass the poc_client audit (F07 allow-list asked on #5)
@@ -63,6 +64,7 @@ _none yet_
 - [2026-11-04-vstat-codeql-pysa](decisions/2026-11-04-vstat-codeql-pysa.md) - V_stat runs CodeQL and Pysa (not Joern: it matches calls by short name); passes when at least one follows the label, disagreements recorded; Semgrep presence leaves V_stat (#78, draft)
 - [2026-11-05-vspec-cases](decisions/2026-11-05-vspec-cases.md) - V_spec checks an affected parent by case: direct (synthesized or provided, `app.consumer`) or through M (one check: the app's files without M call the wrapper, never `fq_call`); the call matcher follows imports and skips the module's own defs (#101 review) (draft)
 - [2026-11-09-v2-provided-apps](decisions/2026-11-09-v2-provided-apps.md) - a provided app (real project, direct or transitive) is a v2 seed: the adapter builds its `app:` block; its staged files live in `<seed>/app/`, paths relative to the seed folder; `app.system_deps`; no mutants yet (#109); synthesized transitive stays #111 (draft)
+- [2026-11-09-transitive-seeds-no-app-block](decisions/2026-11-09-transitive-seeds-no-app-block.md) - synthetic transitive seeds have no `app:` block or lock (the build freezes today's dependencies and makes the block); the 7 paper transitive seeds are v2 with their direct seed's CVE facts; ai-prompter, ply, giskard dropped (#111) (draft)
 - [2026-11-10-file-read-witness](decisions/2026-11-10-file-read-witness.md) - a third V_dyn witness, `file_read`: V_dyn plants /tmp/vexds_read/secret.txt and the app's audit hook records an `open` of it from inside the seed library (`via_lib`); no answer channel; the PoC is told the path and may not open it; pyjwt moves to it (#98) (draft)
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version

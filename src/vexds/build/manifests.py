@@ -2,16 +2,17 @@
 (handoff/2026-11-05-transitive-m-as-dependency, decided 2026-11-08), written to
 `<seed>/shared/` since no mutant changes them:
 
-    requirements.txt   the app's direct dependencies, from its imports: Flask==2.2.5 and
-                       M by its folder, ./deps/config-ingest (never L), so pip never looks
-                       M up on PyPI
+    requirements.txt   the app's direct dependencies, from its imports: for a SYNTH app
+                       (standard library only) just M by its folder, ./deps/config-ingest
+                       (never L), so pip never looks M up on PyPI
     pyproject.toml     the app as a uv project: those dependencies, M as a local source
                        (`[tool.uv.sources]`), every installed version as an override
     uv.lock            `uv lock` on it: the graph app -> config-ingest -> pyyaml, with M
                        recorded as `source = { directory = "deps/config-ingest" }`
 
 Versions are the image's: the lock, then `library_pin`, then M, as
-`sandbox.docker.ensure_app_image` installs them. `uv lock` runs in a container
+`sandbox.docker.ensure_app_image` installs them. A synthetic transitive seed's lock is
+a freeze of its library with today's dependencies (#111, `freeze_cve_image`). `uv lock` runs in a container
 with a pinned uv, and the build fails unless every package in uv.lock is
 installed in the image at the same version.
 """
@@ -62,34 +63,32 @@ def canon(name: str) -> str:
 
 def app_imports(files: dict[str, str]) -> set[str]:
     """The top-level names the app's files import absolutely, minus the standard
-    library and the app's own modules (a file or folder at the top of `files`)."""
+    library, the app's own modules (a file or folder at the top of `files`) and
+    presence probes (`verify.spec.module_imports`: an optional package the app only
+    checks is installed, never uses, is not one of its requirements)."""
+    from vexds.verify.spec import module_imports
     own = {Path(rel).parts[0].removesuffix(".py") for rel in files}
     names: set[str] = set()
 
-    class _V(cst.CSTVisitor):
-        def visit_Import(self, node: cst.Import) -> None:
-            for alias in node.names:
-                head = alias.name
-                while isinstance(head, cst.Attribute):
-                    head = head.value
-                if isinstance(head, cst.Name):
-                    names.add(head.value)
-
-        def visit_ImportFrom(self, node: cst.ImportFrom) -> None:
-            if node.relative or node.module is None:
-                return
-            head = node.module
-            while isinstance(head, cst.Attribute):
-                head = head.value
-            if isinstance(head, cst.Name):
-                names.add(head.value)
+    def head(node: cst.BaseExpression) -> str | None:
+        while isinstance(node, cst.Attribute):
+            node = node.value
+        return node.value if isinstance(node, cst.Name) else None
 
     for rel, source in files.items():
-        if rel.endswith(".py"):
-            try:
-                cst.parse_module(source).visit(_V())
-            except cst.ParserSyntaxError:
+        if not rel.endswith(".py"):
+            continue
+        try:
+            tree = cst.parse_module(source)
+        except cst.ParserSyntaxError:
+            continue
+        for node, guarded in module_imports(tree):
+            if guarded:
                 continue
+            if isinstance(node, cst.Import):
+                names.update(h for a in node.names if (h := head(a.name)))
+            elif not node.relative and node.module is not None and (h := head(node.module)):
+                names.add(h)
     return {n for n in names if n not in sys.stdlib_module_names and n not in own}
 
 
