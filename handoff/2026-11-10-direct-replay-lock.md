@@ -1,7 +1,7 @@
 ---
 topic: direct samples get a frozen lock for replay (requirements.txt unchanged)
-status: open
-owner:
+status: in-progress
+owner: Jawed (Claude, session vex-ds-v4-8f)
 created: 2026-11-10
 branch: claude/direct-replay-lock (stacked on claude/transitive-cleanup = PR #117; rebase onto main once #117 merges)
 ---
