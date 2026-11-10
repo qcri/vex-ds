@@ -29,7 +29,8 @@ The 10 transitive seeds still carried the v3 setup they were generated with
 ## What was decided
 1. **No `app:` block in a synthetic transitive seed's file.** `run_seed` makes it
    (`build/run.py:_synthetic_app`): with `--synthesize` around a freeze of the per-CVE image
-   (`sandbox/docker.py:freeze_cve_image`: `pip freeze` of the app's Python, not the harness venv;
+   (`sandbox/docker.py:freeze_cve_image`: `pip freeze --all` (since the #118 review, so pip,
+   setuptools and wheel are pinned too) of the app's Python, not the harness venv;
    coverage left out; only `name==version` lines, anything else refused), with `--reuse-app`
    around the reused closure's lock. `library_pin` is the library at the seed's version, so the
    fixed run still swaps it. A seed with neither flag is refused before its folder is made.

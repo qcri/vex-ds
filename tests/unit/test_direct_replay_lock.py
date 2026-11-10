@@ -9,7 +9,9 @@ Pure Python: Docker is stubbed.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -112,3 +114,65 @@ def test_vcnp_copies_its_library_files_over_the_locked_install(tmp_path, seed, m
     install = next(i for i, ln in enumerate(lines) if "-r /tmp/requirements.lock" in ln)
     vcnp = next(i for i, ln in enumerate(lines) if "install.py" in ln)
     assert install < vcnp < lines.index("COPY . .")
+
+
+# ---- the build's wiring (#118 review): run_seed itself writes the lock ----
+
+class _Stop(Exception):
+    """Ends the stubbed build at the first step after the freeze."""
+
+
+def _stub_build(monkeypatch, tmp_path, freeze):
+    """A direct seed's build up to its admitted parent, stubbed: SYNTH admits, the
+    fixed run is clean, `freeze` stands in for `freeze_cve_image`. Returns the order
+    of the steps; the build stops at the parent's archive, the first record."""
+    order = []
+
+    @contextmanager
+    def fake_open_sandbox(purl, version, **kwargs):
+        wd = tmp_path / "workdir"
+        wd.mkdir(exist_ok=True)
+        yield SimpleNamespace(workdir=wd)
+
+    synth = SimpleNamespace(poc_py="print('poc')\n", app_py="import yaml\n", poc_kind="client",
+                            model="m", backend="b")
+    monkeypatch.setattr(run_rq1, "SEEDS_DIR", DIRECT_SEED.parent)
+    monkeypatch.setattr(run_rq1, "open_sandbox", fake_open_sandbox)
+    monkeypatch.setattr(run_rq1, "synth_with_retry", lambda *a, **kw: {
+        "synth": synth, "aff_verdict": SimpleNamespace(), "attempts": []})
+    monkeypatch.setattr(run_rq1, "fixed_run", lambda sb, seed: order.append("fixed_run"))
+    monkeypatch.setattr(run_rq1, "fixed_state", lambda reading: "clean")
+    monkeypatch.setattr(run_rq1, "apply_fixed_reading", lambda aff, reading: True)
+
+    def fake_freeze(purl, version, **kw):
+        order.append("freeze")
+        return freeze()
+    monkeypatch.setattr(dockersandbox, "freeze_cve_image", fake_freeze)
+
+    def fake_archive(*a, **kw):
+        order.append("archive")
+        raise _Stop
+    monkeypatch.setattr(run_rq1, "_archive_program", fake_archive)
+    monkeypatch.setattr(run_rq1, "write_sample", lambda *a, **kw: order.append("sample"))
+    return order
+
+
+def test_run_seed_freezes_an_admitted_direct_parent_after_the_fixed_run(tmp_path, seed, monkeypatch):
+    order = _stub_build(monkeypatch, tmp_path, lambda: LOCK)
+    with pytest.raises(_Stop):
+        run_rq1.run_seed(seed.seed_id, tmp_path / "out", retry_app=1, retry_poc=1,
+                         cost_in=0, cost_out=0)
+    assert order == ["fixed_run", "freeze", "archive"]
+    assert (tmp_path / "out" / seed.seed_id / "shared" / "requirements.lock").read_text() == LOCK
+
+
+def test_a_freeze_failure_stops_the_build_before_any_record(tmp_path, seed, monkeypatch):
+    def broken():
+        raise RuntimeError("pip freeze gave lines that are not name==version")
+    order = _stub_build(monkeypatch, tmp_path, broken)
+    with pytest.raises(RuntimeError, match="not name==version"):
+        run_rq1.run_seed(seed.seed_id, tmp_path / "out", retry_app=1, retry_poc=1,
+                         cost_in=0, cost_out=0)
+    assert order == ["fixed_run", "freeze"]                # no program archived, no sample
+    shared = tmp_path / "out" / seed.seed_id / "shared"
+    assert not (shared / "requirements.lock").exists()

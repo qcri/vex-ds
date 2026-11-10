@@ -25,9 +25,14 @@ seeds' manifest would change the `requirements.txt` that VEX tools read
 ## What was decided
 1. **When the freeze happens.** It happens once per seed build, after the parent is admitted and
    passes the fixed run, next to `progstore.write_shared` (`build/run.py:run_seed`). It reuses
-   `_freeze_dependencies` and `sandbox/docker.py:freeze_cve_image`: a `pip freeze` of the app's
-   Python in the per-CVE image (`ensure_cve_image`, already built, so it is only read), without
-   coverage and with `extra_reqs`. Only `name==version` lines are accepted; anything else fails the
+   `_freeze_dependencies` and `sandbox/docker.py:freeze_cve_image`: a `pip freeze --all` of the
+   app's Python in the per-CVE image (`ensure_cve_image`, already built, so it is only read),
+   without coverage and with `extra_reqs`. `--all` (#118 review) keeps pip, setuptools and wheel,
+   which a plain freeze leaves out on Python <= 3.11: an extra pinning one (`setuptools<81`) would
+   otherwise be lost on replay. The transitive locks (#111) share the function, so they pin those
+   three too; `ensure_app_image` installs them with `--no-deps` like any pin. They are the versions the
+   per-CVE image had, so a lock adds no conflict of its own; a wheel/packaging conflict already in
+   an image no longer refuses CNP since #109 (`pip_check`). Only `name==version` lines are accepted; anything else fails the
    seed's build, as for a transitive seed. `--reuse-app` freezes this run's image, the one the
    reused parent is re-verified in.
 2. **How replay installs it.** When `shared/requirements.lock` exists, `assemble_context` puts it
@@ -50,21 +55,25 @@ Choices taken with the recommended option are listed for Jawed in `.claude/FREEZ
 (main checkout, entries "vex-ds-v4-8f · direct replay lock").
 
 ## Checked
-- Unit: `tests/unit/test_direct_replay_lock.py` (Docker stubbed) covers six things:
+- Unit: `tests/unit/test_direct_replay_lock.py` (Docker stubbed) covers eight things:
   - the lock is written for a direct seed;
   - `requirements.txt` keeps its text;
   - the Dockerfile installs the lock with `--no-deps`;
   - a sample with no lock gets the old Dockerfile;
   - CNP's uninstall comes after the lock install;
-  - VCNP's library install comes after it too.
+  - VCNP's library install comes after it too;
+  - `run_seed` itself writes the lock, after the fixed run and before the parent is archived
+    (#118 review: the tests above call the freeze themselves);
+  - a failed freeze stops the build before any program or sample is recorded.
 - Slow: `tests/integration/test_frozen_lock_docker.py::test_a_direct_replay_image_installs_the_frozen_lock`
   makes a real freeze, then builds the replay image (plain and CNP). It checks that `pip freeze` in
   the image equals the lock (without PyYAML for CNP), that `/app` holds no `_vexds_lock`, and that
-  its `requirements.txt` is the manifest's.
+  its `requirements.txt` is the manifest's. `test_an_extra_pinning_setuptools_survives_the_lock`
+  (#118 review) pins `setuptools==69.5.1` as an extra: it is in the lock and in the replay image.
 - `make test-slow` on fresh images: 1809 passed, 5 skipped.
 - One real build of pyyaml-cve-2020-14343 (14 samples), then replays of the parent, VCNP and CNP:
   all admitted. The replay image's `pip freeze` equals the lock, and `requirements.txt` is
-  byte-identical ([[2026-11-10-direct-replay-lock-run]]).
+  byte-identical ([[2026-11-10-direct-replay-lock-run]]). That run's lock was frozen before `--all`.
 
 ## See also
 - [[2026-11-09-transitive-seeds-no-app-block]] - the freeze for synthetic transitive seeds, reused here

@@ -7,6 +7,9 @@ asserts the library pin won (`_emit_resolved.py`).
 
 from __future__ import annotations
 
+import subprocess
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -35,19 +38,14 @@ def test_the_frozen_lock_pins_the_library_and_builds_the_app_image(tmp_path):
     assert dockersandbox.ensure_app_image(spec, python_version=lib.python_version)
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("justification", [None, "component_not_present"])
-def test_a_direct_replay_image_installs_the_frozen_lock(tmp_path, justification):
-    """A direct sample's replay (2026-11-10): the image installs shared/requirements.lock
-    with --no-deps and holds exactly its pins; /app keeps requirements.txt alone. CNP
-    uninstalls the library after it, and `pip check` passes."""
-    import subprocess
-    import uuid
-
+@contextmanager
+def _direct_replay_image(tmp_path, seed, justification=None):
+    """Freeze `seed`'s per-CVE image into its shared/requirements.lock, assemble the
+    synth program's replay context and build it. Yields (lock, run, context, program
+    dir), `run(*cmd)` giving a command's stdout in the image; the image is removed after."""
     from vexds.store import progstore
     from vexds.store.replay import ensure_base_image
 
-    seed = load_seed(SEED)
     lib = seed.library
     lock = dockersandbox.freeze_cve_image(lib.purl, lib.version, extra_reqs=lib.extra_reqs,
                                           python_version=lib.python_version)
@@ -62,22 +60,50 @@ def test_a_direct_replay_image_installs_the_frozen_lock(tmp_path, justification)
     build = dockersandbox.docker_build(["-t", image, str(ctx)], capture_output=True, text=True,
                                        timeout=900)
     assert build.returncode == 0, build.stderr[-2000:]
+
+    def run(*cmd):
+        out = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint",
+                              cmd[0], image, *cmd[1:]], capture_output=True, text=True,
+                             timeout=120)
+        assert out.returncode == 0, out.stderr[-400:]
+        return out.stdout
     try:
-        def run(*cmd):
-            out = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint",
-                                  cmd[0], image, *cmd[1:]], capture_output=True, text=True,
-                                 timeout=120)
-            assert out.returncode == 0, out.stderr[-400:]
-            return out.stdout
-        frozen = set(run("python", "-m", "pip", "freeze", "--disable-pip-version-check",
-                         "--exclude", "coverage").split())
+        yield lock, run, ctx, pdir
+    finally:
+        subprocess.run(["docker", "rmi", "-f", image], capture_output=True)
+
+
+def _installed(run) -> set[str]:
+    return set(run("python", "-m", "pip", "freeze", "--all", "--disable-pip-version-check",
+                   "--exclude", "coverage").split())
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("justification", [None, "component_not_present"])
+def test_a_direct_replay_image_installs_the_frozen_lock(tmp_path, justification):
+    """A direct sample's replay (2026-11-10): the image installs shared/requirements.lock
+    with --no-deps and holds exactly its pins; /app keeps requirements.txt alone. CNP
+    uninstalls the library after it, and `pip check` passes."""
+    from vexds.store import progstore
+
+    seed = load_seed(SEED)
+    with _direct_replay_image(tmp_path, seed, justification) as (lock, run, ctx, pdir):
         pins = set(lock.splitlines()[1:])
         if justification is None:
-            assert frozen == pins
+            assert _installed(run) == pins
         else:
-            assert frozen == {p for p in pins if not p.lower().startswith("pyyaml==")}
+            assert _installed(run) == {p for p in pins if not p.lower().startswith("pyyaml==")}
         assert sorted(run("ls", "/app").split()) == sorted(
             p.name for p in ctx.iterdir() if p.name != progstore.REPLAY_LOCK_CONTEXT_DIR)
         assert run("cat", "/app/requirements.txt") == progstore.program_requirements(pdir, seed)[1]
-    finally:
-        subprocess.run(["docker", "rmi", "-f", image], capture_output=True)
+
+
+@pytest.mark.slow
+def test_an_extra_pinning_setuptools_survives_the_lock(tmp_path):
+    """#118 review: a plain `pip freeze` leaves setuptools out on Python <= 3.11, so an
+    extra that pins it was lost on replay. The lock keeps it and the replay image has it."""
+    seed = load_seed(SEED)
+    seed.library.extra_reqs = ["setuptools==69.5.1"]       # not the base image's
+    with _direct_replay_image(tmp_path, seed) as (lock, run, _ctx, _pdir):
+        assert "setuptools==69.5.1" in lock.splitlines()
+        assert "setuptools==69.5.1" in _installed(run)
