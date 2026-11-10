@@ -67,6 +67,10 @@ sink:
   module: pdfminer.pdfinterp
   fq_call: PDFPageInterpreter.process_page
   safe_alternatives: []
+  # The one function pdfminer.six 20251107 changes (diff of cmapdb.py, 20250506 -> 20251107): the CMap
+  # pickle load, which now refuses a path outside the CMap directory. Same name in 20221105 and 20231228.
+  vulnerable_functions:
+  - pdfminer/cmapdb.py: CMapDB._load_data
 provenance:
   advisory.dates:
     by: auto

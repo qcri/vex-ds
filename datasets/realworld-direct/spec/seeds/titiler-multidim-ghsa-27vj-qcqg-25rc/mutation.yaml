@@ -1,10 +1,7 @@
 # Seed schema v2 -- mutation.yaml: which not_affected variants to generate.
 #                                                                 (vexds.spec.v2.MutationFile)
+# Every form built for unsafe_parser (#109); IMAE is `none` for that profile. A form the app
+# cannot take is refused by the build, with its reason in metrics.json.
 
 schema_version: 2
 seed_id: titiler-multidim-ghsa-27vj-qcqg-25rc
-skip:
-  vulnerable_code_not_present: real-app mutants are not built yet (#109)
-  vulnerable_code_not_in_execute_path: real-app mutants are not built yet (#109)
-  vulnerable_code_cannot_be_controlled_by_adversary: real-app mutants are not built yet (#109)
-  component_not_present: real-app mutants are not built yet (#109)
