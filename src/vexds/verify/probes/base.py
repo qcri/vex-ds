@@ -187,6 +187,10 @@ class ProbeContext:
     #: True when this benign run checks a not_affected MUTANT (`expect_reached` is
     #: False in every benign run, so it cannot tell a parent from a mutant).
     checks_mutant: bool = False
+    #: The sink calls the PoC run of a VCCA mutant recorded (`poc_sink_args`), handed
+    #: to its benign run, which compares them with its own (`sink_args_constant`,
+    #: #109). None when the PoC run recorded none.
+    poc_sink_calls: list[dict] | None = None
 
     # --- observation: written by V_dyn between the run and check() -----------
     location_reached: bool = False

@@ -12,9 +12,9 @@ from vexds.sandbox import Sandbox
 
 from vexds.verify.dyn import VDynResult, v_dyn_baselined
 from vexds.verify.probes import ProbeResult
-from vexds.verify.spec import (VSpecResult, _purl_project, cnp_import_module, resolve_wrapper_file,
-                               staged_app_files, v_spec, v_spec_files, v_spec_through_m,
-                               wrapper_package)
+from vexds.verify.spec import (VSpecResult, _purl_project, cnp_call_only, cnp_import_module,
+                               resolve_wrapper_file, staged_app_files, v_spec, v_spec_files,
+                               v_spec_mutant_files, v_spec_through_m, wrapper_package)
 from vexds.verify.stat import REACH_ENGINES, VStatResult, _sandbox_site_packages, rule_label, v_stat
 
 
@@ -58,14 +58,6 @@ class VerdictBreakdown:
         # run and recorded, just not gating. Same honest treatment as RQ4/docling.
         v_stat_ok = self.v_stat.ok or not self.v_stat_required
         return self.v_spec.ok and v_stat_ok and self.v_dyn.ok
-
-
-#: The not_affected forms that rewrite the app (not the library): VCNIEP, VCCA, IMAE.
-_APP_REWRITE_FORMS = frozenset({
-    VexJustification.vulnerable_code_not_in_execute_path,
-    VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
-    VexJustification.inline_mitigations_already_exist,
-})
 
 
 #: The port-bind wait the container envelopes were sized for (VDynSpec's default).
@@ -290,8 +282,11 @@ def verify(
     # Only when M sits in the workdir (a closure staged without `app.deps`, the old
     # layout) does a mutant edit M's file, checked by the direct fq_call (reach_via
     # cleared). Affected samples and direct seeds check app.py.
+    provided = is_provided_app(seed)
     spec_source, spec_reach_via = source, reach_via
-    if is_transitive(seed) and not expect_affected:
+    # A real app's M is always a pip package (wrapper_package), never a folder of the
+    # app's to mutate: titiler-eopf's own `titiler/` is not M.
+    if is_transitive(seed) and not expect_affected and not provided:
         wrapper = resolve_wrapper_file(seed, sandbox.workdir)
         if wrapper is not None:
             spec_source, spec_reach_via = wrapper[1], ()
@@ -323,12 +318,19 @@ def verify(
     #                           the product: V_dyn shows L is reached
     #                           (handoff/2026-11-05-transitive-m-as-dependency).
     # Mutants are checked on app.py (A, and T with M installed: app.py's call to M), or
-    # on M's mutated file when M sits in the workdir (old layout); C and real transitive
-    # apps have none. A real app's call need not be in app.py (#63 point 5).
-    provided = is_provided_app(seed)
+    # on M's mutated file when M sits in the workdir (old layout). A real app's call
+    # need not be in app.py (#63 point 5): its mutants (#109), direct or transitive, are
+    # checked over all of its files, which the caller staged in the workdir mutated,
+    # all or nothing (`v_spec_mutant_files`); V_stat reads the same files.
+    mutant_files = staged_app_files(sandbox.workdir) if provided and not expect_affected else None
     app_files = (staged_app_files(sandbox.workdir)
-                 if provided and expect_affected and not is_transitive(seed) else None)
-    if not expect_affected:
+                 if provided and expect_affected and not is_transitive(seed) else mutant_files)
+    if mutant_files is not None:
+        if justification == VexJustification.component_not_present:
+            # The call-only guard, when M imports without L (#109): no file guards the import.
+            spec_kwargs["cnp_call_only"] = cnp_call_only(mutant_files, spec_kwargs["location_module"])
+        spec_res = v_spec_mutant_files(mutant_files, seed.verification.v_spec, **spec_kwargs)
+    elif not expect_affected:
         spec_res = v_spec(spec_source, seed.verification.v_spec, **spec_kwargs)
     elif is_transitive(seed):                                                    # T
         spec_res = v_spec_through_m(staged_app_files(sandbox.workdir),
@@ -339,19 +341,6 @@ def verify(
         spec_res = v_spec_files(app_files, seed.verification.v_spec, **spec_kwargs)
     else:                                                                        # A
         spec_res = v_spec(spec_source, seed.verification.v_spec, **spec_kwargs)
-    if (provided and not is_transitive(seed) and not expect_affected
-            and justification in _APP_REWRITE_FORMS):
-        # These forms rewrite app.py only (#71 review): a call left in another of
-        # the app's files is still there and reachable, so the mutant is refused
-        # until mutants of a multi-file app exist.
-        others = {rel: text for rel, text in staged_app_files(sandbox.workdir).items()
-                  if rel != "app.py"}
-        left = (v_spec_files(others, seed.verification.v_spec,
-                             **{**spec_kwargs, "expect_present": True, "justification": None})
-                if others else None)
-        if left is not None and left.location_calls_found:
-            spec_res = VSpecResult(ok=False, location_calls_found=left.location_calls_found,
-                                   detail=f"the mutation rewrote app.py only; {left.detail}")
     vcnp_check = (vcnp is not None and not expect_affected
                   and justification == VexJustification.vulnerable_code_not_present)
     if vcnp_check:
@@ -360,10 +349,10 @@ def verify(
         # fq_call) is V_spec. The calls are in `spec_source`: app.py for a direct
         # seed, the wrapper M for a transitive one whose M is in the workdir (app.py
         # calls M, not fq_call), or app.py's call to the wrapper when M is a
-        # dependency (`spec_reach_via`).
+        # dependency (`spec_reach_via`); for a real app, in any of its files (#109).
         from vexds.verify.vcnp import check_installed
         site = _sandbox_site_packages(sandbox)
-        lib_ok, lib_detail = (check_installed(vcnp, spec_source, site, spec_reach_via)
+        lib_ok, lib_detail = (check_installed(vcnp, mutant_files or spec_source, site, spec_reach_via)
                               if site is not None
                               else (False, "library: no site-packages in this sandbox"))
         spec_res = VSpecResult(ok=lib_ok, location_calls_found=spec_res.location_calls_found,

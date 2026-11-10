@@ -1,0 +1,450 @@
+"""Mutants of a staged real app (#109): the form rewrites every app file that calls the
+location, all or nothing; V_spec checks every file; CNP guards only the calls when M
+imports without L; VCCA rewrites a `**` dict literal of the same function; and the
+runtime probes (`sink_args_constant`, `library_not_reached`).
+
+The apps are trimmed copies of titiler-multidim at 1f31282 (`titiler/xarray/reader.py`,
+direct, fsspec) and dtale at 650a746 (`dtale/views.py`, `dtale/cli/loaders/
+parquet_loader.py`, transitive through pandas to pyarrow)."""
+
+import ast
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from vexds.build.mutate import apply_mutation_files
+from vexds.spec.models import MutationSpec, Seed, VexJustification, VSpecSpec, load_seed
+from vexds.verify import dyn
+from vexds.verify.feature_off import raise_lines
+from vexds.verify.spec import (_star_dict_literal, app_sink_sites, cnp_call_only, cnp_import_module,
+                               v_spec_mutant_files)
+
+import libcst as cst
+
+REPO = Path(__file__).resolve().parents[2]
+
+TITILER_READER = '''"""ZarrReader."""
+
+import re
+from typing import Optional
+
+import fsspec
+import s3fs
+
+
+def parse_protocol(src_path: str, reference: Optional[bool] = False):
+    match = re.match(r"^(s3|https|http)", src_path)
+    protocol = "file"
+    if match:
+        protocol = match.group(0)
+    if reference:
+        protocol = "reference"
+    return protocol
+
+
+def get_filesystem(
+    src_path: str,
+    protocol: str,
+    xr_engine: str,
+    anon: bool = True,
+):
+    if protocol == "s3":
+        s3_filesystem = s3fs.S3FileSystem()
+        return s3fs.S3Map(root=src_path, s3=s3_filesystem)
+    elif protocol == "reference":
+        reference_args = {"fo": src_path, "remote_options": {"anon": anon}}
+        return fsspec.filesystem("reference", **reference_args).get_mapper("")
+    elif protocol in ["https", "http", "file"]:
+        filesystem = fsspec.filesystem(protocol)  # type: ignore
+        return (
+            filesystem.open(src_path)
+            if xr_engine == "h5netcdf"
+            else filesystem.get_mapper(src_path)
+        )
+    else:
+        raise ValueError(f"Unsupported protocol: {protocol}")
+'''
+TITILER_APP = ('import os\nimport sys\n\nimport uvicorn  # noqa: E402\n\n'
+               'from titiler.xarray.main import app  # noqa: E402\n\n'
+               'if __name__ == "__main__":\n    uvicorn.run(app, host="127.0.0.1", port=8000)\n')
+TITILER_MAIN = 'from fastapi import FastAPI\n\napp = FastAPI()\n'
+
+DTALE_VIEWS = '''import os
+
+import pandas as pd
+from flask import request
+
+from dtale.app import load_new_data
+
+
+def upload():
+    if not request.files:
+        raise Exception("No file data loaded!")
+    for filename in request.files:
+        contents = request.files[filename]
+        _, ext = os.path.splitext(filename)
+        if ext in [".csv", ".tsv"]:
+            df = pd.read_csv(contents)
+            return load_new_data(df, "csv")
+        if "parquet" in filename:
+            df = pd.read_parquet(contents)
+            return load_new_data(df, "df = pd.read_parquet('{}')".format(filename))
+        raise Exception("File type of {} is not supported!".format(ext))
+'''
+DTALE_LOADER = '''import pandas as pd
+
+LOADER_KEY = "parquet"
+
+
+def loader_func(**kwargs):
+    try:
+        import pyarrow  # noqa: F401
+    except ImportError:
+        try:
+            import fastparquet  # noqa: F401
+        except ImportError:
+            raise ImportError("In order to use the parquet loader you must install pyarrow!")
+
+    path = kwargs.pop("path")
+    return pd.read_parquet(path, **{k: v for k, v in kwargs.items() if k in ("engine",)})
+'''
+DTALE_APP = 'import dtale.app\n\nif __name__ == "__main__":\n    dtale.app.show(port=8000)\n'
+DTALE_OTHER = 'import pandas as pd\n\n\ndef frame():\n    return pd.DataFrame()\n'
+
+TITILER = {"app.py": TITILER_APP, "titiler/__init__.py": "", "titiler/xarray/__init__.py": "",
+           "titiler/xarray/main.py": TITILER_MAIN, "titiler/xarray/reader.py": TITILER_READER}
+DTALE = {"app.py": DTALE_APP, "dtale/__init__.py": "", "dtale/views.py": DTALE_VIEWS,
+         "dtale/cli/loaders/parquet_loader.py": DTALE_LOADER, "dtale/utils.py": DTALE_OTHER}
+PARQUET_FILES = ["dtale/cli/loaders/parquet_loader.py", "dtale/views.py"]
+
+
+def _seed(kind: str) -> Seed:
+    d = load_seed(REPO / "datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343").model_dump(mode="json")
+    d["mutation_profile"] = "unsafe_parser"
+    d["app"] = {"source": "app/", "lockfile": "app/requirements.lock", "consumer": "provided"}
+    if kind == "titiler":
+        d["library"].update(purl="pkg:pypi/fsspec", version="2024.9.0")
+        d["cve"]["location"].update(module="fsspec", symbol="filesystem", fq_call="fsspec.filesystem",
+                                    reach_via=[], transitive=False)
+        d["verification"]["v_spec"] = {"affected_must_contain_call_to": "fsspec.filesystem"}
+    else:
+        d["library"].update(purl="pkg:pypi/pyarrow", version="13.0.0")
+        d["cve"]["location"].update(module="pyarrow.parquet", symbol="read_table",
+                                    fq_call="parquet.read_table", reach_via=["pandas.read_parquet"],
+                                    transitive=True)
+        d["verification"]["v_spec"] = {"affected_must_contain_call_to": "pandas.read_parquet"}
+    return Seed.model_validate(d)
+
+
+def _spec(j: VexJustification) -> MutationSpec:
+    return MutationSpec(id=f"m-{j.value}", target_justification=j, description="test")
+
+
+def _sites(seed, files):
+    loc = seed.cve.location
+    return app_sink_sites(files, loc.fq_call, loc.reach_via)
+
+
+def _mutate(kind, files, j, **kw):
+    seed = _seed(kind)
+    return seed, apply_mutation_files(seed, _spec(j), files, _sites(seed, files), **kw)
+
+
+def _spec_kwargs(seed, j, manifest="pyarrow==13.0.0\nfsspec==2024.9.0\n"):
+    loc = seed.cve.location
+    return dict(expect_present=False, justification=j, reach_via=tuple(loc.reach_via),
+                manifest=manifest, library=seed.library.purl.split("/")[-1],
+                location_module=cnp_import_module(loc) if loc.reach_via else loc.module)
+
+
+def _staged(files, overrides):
+    return {**files, **{k: v for k, v in overrides.items() if isinstance(v, str)}}
+
+
+# --------------------------------------------------------------------------
+# Where the calls are
+# --------------------------------------------------------------------------
+
+
+def test_the_sites_are_the_app_files_that_call_the_location():
+    assert _sites(_seed("titiler"), TITILER) == {"titiler/xarray/reader.py": 2}
+    # Transitive: the app's calls to M (pandas.read_parquet), not to pyarrow.
+    assert _sites(_seed("dtale"), DTALE) == {p: 1 for p in PARQUET_FILES}
+
+
+# --------------------------------------------------------------------------
+# VCNIEP: the dead guard in every file, and the negative control
+# --------------------------------------------------------------------------
+
+
+def test_vcniep_guards_every_file_and_v_spec_accepts_it():
+    j = VexJustification.vulnerable_code_not_in_execute_path
+    seed, mut = _mutate("dtale", DTALE, j)
+    assert sorted(mut.file_overrides) == PARQUET_FILES
+    for rel in PARQUET_FILES:
+        assert "if False:" in mut.file_overrides[rel]
+    assert mut.new_source == DTALE_APP
+    r = v_spec_mutant_files(_staged(DTALE, mut.file_overrides), seed.verification.v_spec,
+                            **_spec_kwargs(seed, j))
+    assert r.ok and r.location_calls_found == 2, r.detail
+
+
+def test_a_mutant_that_rewrote_only_views_py_is_rejected_naming_the_other_file():
+    j = VexJustification.vulnerable_code_not_in_execute_path
+    seed, mut = _mutate("dtale", DTALE, j)
+    half = {**DTALE, "dtale/views.py": mut.file_overrides["dtale/views.py"]}
+    r = v_spec_mutant_files(half, seed.verification.v_spec, **_spec_kwargs(seed, j))
+    assert not r.ok and "FAILS: dtale/cli/loaders/parquet_loader.py" in r.detail, r.detail
+
+
+def test_one_file_the_form_cannot_rewrite_refuses_the_whole_mutant():
+    j = VexJustification.vulnerable_code_not_in_execute_path
+    files = {**DTALE, "dtale/boot.py": "import pandas as pd\n\nDF = pd.read_parquet('x.parquet')\n"}
+    with pytest.raises(ValueError, match="dtale/boot.py: .*module level"):
+        _mutate("dtale", files, j)
+
+
+def test_no_app_file_with_a_call_refuses_the_mutant():
+    with pytest.raises(ValueError, match="no app file calls"):
+        _mutate("dtale", {"app.py": DTALE_APP}, VexJustification.vulnerable_code_not_in_execute_path)
+
+
+# --------------------------------------------------------------------------
+# CNP: calls only when M imports without L
+# --------------------------------------------------------------------------
+
+
+def test_cnp_calls_only_keeps_the_imports_and_guards_each_call():
+    j = VexJustification.component_not_present
+    seed, mut = _mutate("dtale", DTALE, j, manifest="pandas==2.1.1\npyarrow==13.0.0\n", cnp_call_only=True)
+    assert mut.uninstall == "pyarrow" and sorted(mut.file_overrides) == PARQUET_FILES
+    views = mut.file_overrides["dtale/views.py"]
+    assert "import pandas as pd\n" in views and "pd is not None" not in views
+    assert ("try:\n                df = pd.read_parquet(contents)\n            except ImportError:\n"
+            '                raise NotImplementedError("feature disabled")') in views
+    staged = _staged(DTALE, mut.file_overrides)
+    assert cnp_call_only(staged, "pandas")
+    r = v_spec_mutant_files(staged, seed.verification.v_spec,
+                            **_spec_kwargs(seed, j, "pandas==2.1.1\npyarrow==13.0.0\n"), cnp_call_only=True)
+    assert r.ok, r.detail
+    # The parent is not a call-only mutant: its calls are unguarded.
+    r = v_spec_mutant_files(DTALE, seed.verification.v_spec,
+                            **_spec_kwargs(seed, j, "pyarrow==13.0.0\n"), cnp_call_only=True)
+    assert not r.ok and "not inside a `try:`" in r.detail
+
+
+def test_the_call_only_raise_is_found_by_the_verifier_and_the_runner_alike():
+    _, mut = _mutate("dtale", DTALE, VexJustification.component_not_present,
+                     manifest="pyarrow==13.0.0\n", cnp_call_only=True)
+    runner = dyn._COVERAGE_RUNNER
+    start = runner.index("def _feature_off_lines(src):")
+    end = runner.index("def _feature_off_library(defs):")
+    ns = {"ast": ast}
+    exec(runner[start:end], ns)
+    exec(runner[runner.index("def _is_off_raise(st):"):end], ns)
+    for rel in PARQUET_FILES:
+        src = mut.file_overrides[rel]
+        lines = raise_lines(src)
+        assert len(lines) == 1 and src.splitlines()[lines[0] - 1].strip().startswith("raise NotImplementedError")
+        assert ns["_feature_off_lines"](src) == lines
+
+
+def test_cnp_guarding_the_imports_needs_every_file_that_imports_m_guarded():
+    """Without the call-only mode, a file importing M with no call fails V_spec: in the
+    image without L that import would stop the app."""
+    j = VexJustification.component_not_present
+    seed, mut = _mutate("dtale", DTALE, j, manifest="pyarrow==13.0.0\n")
+    staged = _staged(DTALE, mut.file_overrides)
+    assert not cnp_call_only(staged, "pandas")
+    r = v_spec_mutant_files(staged, seed.verification.v_spec, **_spec_kwargs(seed, j, "pyarrow==13.0.0\n"))
+    assert not r.ok and "dtale/utils.py: imports `pandas` without try/except ImportError" in r.detail
+
+
+# --------------------------------------------------------------------------
+# VCCA: a `**` dict literal of the same function; dtale refused
+# --------------------------------------------------------------------------
+
+TITILER_BENIGN = [{"qualname": "filesystem", "args": [
+    {"name": "protocol", "repr": "'reference'", "literal": True},
+    {"name": "storage_options",
+     "repr": "{'fo': 'https://example.org/ok.json', 'remote_options': {'anon': True}}", "literal": True}]}]
+
+
+def test_vcca_rewrites_the_dict_literal_unpacked_into_the_sink():
+    j = VexJustification.vulnerable_code_cannot_be_controlled_by_adversary
+    seed, mut = _mutate("titiler", TITILER, j, sink_calls=TITILER_BENIGN)
+    reader = mut.file_overrides["titiler/xarray/reader.py"]
+    assert ('reference_args = {"fo": \'https://example.org/ok.json\', '
+            '"remote_options": {\'anon\': True}}') in reader
+    assert "fsspec.filesystem('reference', **reference_args)" in reader
+    assert "fsspec.filesystem('reference')  # type: ignore" in reader       # the other call's protocol
+    assert {v["argument"] for v in mut.benign_values} == {"fo", "remote_options", 0}
+    r = v_spec_mutant_files(_staged(TITILER, mut.file_overrides), seed.verification.v_spec,
+                            **_spec_kwargs(seed, j))
+    assert r.ok and r.location_calls_found == 2, r.detail
+    # The parent: the dict reads the request, so the call is not constant.
+    r = v_spec_mutant_files(TITILER, seed.verification.v_spec, **_spec_kwargs(seed, j))
+    assert not r.ok
+
+
+@pytest.mark.parametrize("change", [
+    'reference_args["fo"] = src_path\n        ',
+    'reference_args.update(fo=src_path)\n        ',
+    'reference_args = dict(fo=src_path)\n        ',
+])
+def test_a_dict_changed_or_built_otherwise_maps_to_no_literal(change):
+    reader = TITILER_READER.replace("        return fsspec.filesystem(\"reference\"",
+                                    "        " + change + "return fsspec.filesystem(\"reference\"")
+    with pytest.raises(NotImplementedError, match="maps to no single recorded parameter"):
+        _mutate("titiler", {**TITILER, "titiler/xarray/reader.py": reader},
+                VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
+                sink_calls=TITILER_BENIGN)
+
+
+def test_the_dict_literal_is_found_only_in_the_calls_own_function():
+    tree = cst.parse_module("D = {'fo': 1}\n\ndef f(x):\n    return g(**D)\n\n"
+                            "def h(x):\n    d = {'fo': x}\n    return g(**d)\n")
+    calls = [n for n in _walk_calls(tree)]
+    assert _star_dict_literal(tree, calls[0], "D") is None
+    assert isinstance(_star_dict_literal(tree, calls[1], "d"), cst.Dict)
+
+
+def _walk_calls(tree):
+    out = []
+
+    class _V(cst.CSTVisitor):
+        def visit_Call(self, node):
+            out.append(node)
+
+    tree.visit(_V())
+    return out
+
+
+def test_vcca_on_dtale_is_refused_the_upload_is_no_literal():
+    benign = [{"qualname": "read_parquet", "args": [
+        {"name": "path", "repr": "<FileStorage: 'ok.parquet' ('application/octet-stream')>",
+         "literal": False}]}]
+    with pytest.raises(NotImplementedError, match="not a plain literal"):
+        _mutate("dtale", DTALE, VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
+                sink_calls=benign)
+
+
+# --------------------------------------------------------------------------
+# VCNP: the app is left alone, the calls counted over every file
+# --------------------------------------------------------------------------
+
+
+def test_vcnp_counts_the_calls_over_all_files(tmp_path):
+    from vexds.verify.vcnp import check_installed
+    lib = tmp_path / "fsspec/implementations"
+    lib.mkdir(parents=True)
+    (lib / "reference.py").write_text(
+        'class ReferenceFileSystem:\n    def _process_gen(self, gens):\n'
+        '        raise NotImplementedError("feature disabled")\n')
+    rec = {"fq_call": "fsspec.filesystem",
+           "dummies": [{"file": "fsspec/implementations/reference.py",
+                        "function": "ReferenceFileSystem._process_gen"}]}
+    ok, detail = check_installed(rec, TITILER, tmp_path)
+    assert ok and "2 call(s)" in detail, detail
+    assert not check_installed(rec, TITILER_APP, tmp_path)[0]       # app.py alone has none
+
+
+# --------------------------------------------------------------------------
+# The runtime probes
+# --------------------------------------------------------------------------
+
+
+def _probe_ctx(trace, poc_calls=None, reach_file="fsspec", reached=False):
+    from vexds.verify.probes import ProbeContext
+    seed = _seed("titiler")
+    spec = seed.verification.v_dyn.model_copy(update={"library_reach_file": reach_file})
+    return ProbeContext(sandbox=SimpleNamespace(), seed=seed, spec=spec, workdir=Path("."),
+                        trace=trace, poc_sink_calls=poc_calls, library_function_reached=reached)
+
+
+def test_sink_args_constant_compares_the_poc_run_with_the_benign_run():
+    from vexds.verify.probes import SinkArgsConstantProbe
+    p = SinkArgsConstantProbe("sink_args_constant", "justification", "decides_not_affected")
+    same = p.check(_probe_ctx({"sink_calls": TITILER_BENIGN}, TITILER_BENIGN))
+    assert same.measured and same.triggered
+    attack = [{"qualname": "filesystem", "args": [
+        {"name": "protocol", "repr": "'reference'", "literal": True},
+        {"name": "storage_options", "repr": "{'fo': 'http://evil/ref.json'}", "literal": True}]}]
+    differ = p.check(_probe_ctx({"sink_calls": TITILER_BENIGN}, attack))
+    assert differ.measured and not differ.triggered and differ.evidence["differ"] == attack
+    missed = p.check(_probe_ctx({"sink_calls": TITILER_BENIGN}, []))
+    assert missed.measured and not missed.triggered and "never reached" in missed.evidence["reason"]
+    assert not p.check(_probe_ctx({"sink_calls": TITILER_BENIGN}, None)).measured
+
+
+def test_library_not_reached_reads_library_reach_the_other_way():
+    from vexds.verify.probes import LibraryNotReachedProbe
+    p = LibraryNotReachedProbe("library_not_reached", "justification", "decides_not_affected")
+    assert p.check(_probe_ctx({}, reached=False)).triggered
+    assert not p.check(_probe_ctx({}, reached=True)).triggered
+    assert not p.check(_probe_ctx({}, reach_file=None)).measured
+
+
+@pytest.mark.parametrize("justification,extra", [
+    ("vulnerable_code_not_in_execute_path", {"library_not_reached": "decides_not_affected"}),
+    ("component_not_present", {"library_not_reached": "decides_not_affected"}),
+    ("vulnerable_code_not_present", {}),
+    ("vulnerable_code_cannot_be_controlled_by_adversary", {"poc_sink_args": "recorded"}),
+    (None, {}),
+])
+def test_the_new_probes_are_taken_only_on_their_mutants(justification, extra):
+    from vexds.verify.probes import benign_probes_for, probes_for
+    seed = _seed("titiler")
+    names = {p.name: p.role for p in probes_for(seed, justification)}
+    assert {k: names[k] for k in ("library_not_reached", "poc_sink_args") if k in names} == extra
+    benign = {p.name: p.role for p in benign_probes_for(expect_affected=justification is None,
+                                                       justification=justification)}
+    if justification == "vulnerable_code_cannot_be_controlled_by_adversary":
+        assert benign["sink_args_constant"] == "decides_not_affected"
+    else:
+        assert "sink_args_constant" not in benign
+
+
+# --------------------------------------------------------------------------
+# The gate on a real app's mutant
+# --------------------------------------------------------------------------
+
+
+def _gate(tmp_path, monkeypatch, kind, files, j, vcnp=None):
+    from vexds.verify import gate
+    for rel, text in {**files, "poc.py": "x = 1\n", "run_harness.py": "x = 1\n"}.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    seen = {}
+
+    def fake_stat(path, spec, **kw):
+        seen["files"] = sorted(p.relative_to(path).as_posix() for p in Path(path).rglob("*.py"))
+        return gate.VStatResult(ok=True, rule="r", issues_for_rule=0, raw={}, detail="")
+    monkeypatch.setattr(gate, "v_stat", fake_stat)
+    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
+    monkeypatch.setattr("vexds.store.progstore.build_manifest", lambda *a, **k: "pyarrow==13.0.0\n")
+    import sys
+    sandbox = SimpleNamespace(workdir=tmp_path, backend="host", venv_dir=tmp_path / "no-venv",
+                              python=sys.executable)
+    v = gate.verify(sandbox, _seed(kind), files["app.py"],
+                    expect_affected=False, justification=j, vcnp=vcnp)
+    return v, seen
+
+
+def test_the_gate_checks_a_real_transitive_apps_cnp_mutant_over_all_its_files(tmp_path, monkeypatch):
+    j = VexJustification.component_not_present
+    _, mut = _mutate("dtale", DTALE, j, manifest="pyarrow==13.0.0\n", cnp_call_only=True)
+    v, seen = _gate(tmp_path, monkeypatch, "dtale", _staged(DTALE, mut.file_overrides), j)
+    assert v.v_spec.ok and "dtale/views.py (1)" in v.v_spec.detail, v.v_spec.detail
+    assert seen["files"] == sorted(DTALE)                 # V_stat reads the mutant's files, not app.py
+
+
+def test_the_gate_rejects_a_real_apps_mutant_with_a_call_left(tmp_path, monkeypatch):
+    j = VexJustification.vulnerable_code_not_in_execute_path
+    _, mut = _mutate("dtale", DTALE, j)
+    v, _ = _gate(tmp_path, monkeypatch, "dtale",
+                 {**DTALE, "dtale/views.py": mut.file_overrides["dtale/views.py"]}, j)
+    assert not v.v_spec.ok and "parquet_loader.py" in v.v_spec.detail

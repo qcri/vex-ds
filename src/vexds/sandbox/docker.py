@@ -330,6 +330,18 @@ def read_installed(image: str, module: str, fq_call: str, *, timeout_s: int = 30
             "site": info["site"]}
 
 
+def imports_ok(image: str, module: str, *, timeout_s: int = 300) -> tuple[bool, str]:
+    """Whether `module` imports in `image` with the app's interpreter: for CNP, whether
+    the wrapper M imports in the image without L (#109: pandas does without pyarrow),
+    which decides that only the calls are guarded. Returns (ok, the error's last
+    line, "" when it imports)."""
+    run = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "python",
+                          image, "-c", f"import {module}"],
+                         capture_output=True, text=True, timeout=timeout_s)
+    lines = [ln for ln in run.stderr.splitlines() if ln.strip()]
+    return run.returncode == 0, (lines[-1][:300] if run.returncode and lines else "")
+
+
 #: The VCNP image's import check: the first module must import; every other one
 #: too, unless it needs another package that is not installed (an optional
 #: dependency fails the same way without the rewrite).

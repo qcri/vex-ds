@@ -101,17 +101,12 @@ def _verify_mutant(tmp_path, monkeypatch, justification):
                        LAUNCHER, expect_affected=False, justification=justification)
 
 
-def test_a_mutant_that_rewrites_app_py_is_refused_when_another_file_keeps_the_call(tmp_path, monkeypatch):
-    """#71 review: the mutation rewrites app.py; reader.py still calls the sink."""
+def test_a_mutant_that_leaves_a_call_in_another_file_is_refused(tmp_path, monkeypatch):
+    """#71 review, then #109: every app file is checked, so the call left in reader.py fails."""
     from vexds.spec.models import VexJustification
     v = _verify_mutant(tmp_path, monkeypatch, VexJustification.vulnerable_code_not_in_execute_path)
-    assert not v.v_spec.ok and "rewrote app.py only" in v.v_spec.detail and "pkg/reader.py" in v.v_spec.detail
-
-
-def test_a_library_side_mutant_of_a_staged_app_is_not_refused_by_that_check(tmp_path, monkeypatch):
-    from vexds.spec.models import VexJustification
-    v = _verify_mutant(tmp_path, monkeypatch, VexJustification.component_not_present)
-    assert "rewrote app.py only" not in v.v_spec.detail
+    assert not v.v_spec.ok and "FAILS: pkg/reader.py: expected every `fsspec.filesystem` call to sit " \
+        "under `if False:`; 0/1 satisfy" in v.v_spec.detail
 
 
 # A transitive seed (P -> M -> L) in the real seed shape (#101 review): the V_spec

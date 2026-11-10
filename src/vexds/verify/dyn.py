@@ -490,19 +490,18 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     and isinstance(t.comparators[0], ast.Constant)
                     and t.comparators[0].value is None)
 
-        # Also the raise of an `except ImportError:` directly in a guard's body: a
-        # transitive CNP app's call to M, which may import L only when called.
-        lines = []
+        # Also the raise of any `except ImportError:` whose only statement it is: a
+        # transitive CNP app's call to M, which may import L only when called (in a
+        # guard's body), or CNP's call-only guard when M imports without L (#109).
+        lines = set()
         for n in ast.walk(tree):
-            if not (isinstance(n, ast.If) and guard(n.test)):
-                continue
-            if len(n.orelse) == 1 and _is_off_raise(n.orelse[0]):
-                lines.append(n.orelse[0].lineno)
-            for st in n.body:
-                if isinstance(st, ast.Try):
-                    lines += [h.body[0].lineno for h in st.handlers
-                              if isinstance(h.type, ast.Name) and h.type.id == "ImportError"
-                              and len(h.body) == 1 and _is_off_raise(h.body[0])]
+            if isinstance(n, ast.If) and guard(n.test):
+                if len(n.orelse) == 1 and _is_off_raise(n.orelse[0]):
+                    lines.add(n.orelse[0].lineno)
+            elif isinstance(n, ast.Try):
+                lines.update(h.body[0].lineno for h in n.handlers
+                             if isinstance(h.type, ast.Name) and h.type.id == "ImportError"
+                             and len(h.body) == 1 and _is_off_raise(h.body[0]))
         return sorted(lines)
 
     def _is_off_raise(st):
@@ -1448,11 +1447,14 @@ def v_dyn(
     checks_mutant: bool = False,
     justification: str | None = None,
     feature_off_defs: list[dict] | None = None,
+    poc_sink_calls: list[dict] | None = None,
 ) -> VDynResult:
     """One launch-deliver-observe-judge pass. `benign=True` runs the PoC with
     `--benign` (the benign run, see `v_dyn_baselined`); the verdict it returns is
     then not meant to be used, only its readings. `followup` probes (the benign
-    run's) are checked after this run's own, from what they observed."""
+    run's) are checked after this run's own, from what they observed.
+    `poc_sink_calls`: the sink calls a VCCA mutant's PoC run recorded, for its benign
+    run's `sink_args_constant` (#109)."""
     spec: VDynSpec = seed.verification.v_dyn
     app_path = sandbox.workdir / "app.py"
     runner_path = sandbox.workdir / "_vexds_runner.py"
@@ -1501,6 +1503,7 @@ def v_dyn(
         expect_reached=expect_reached,
         parent_output=parent_output,
         checks_mutant=checks_mutant,
+        poc_sink_calls=poc_sink_calls,
     )
     for p in probes:
         try:
@@ -1539,10 +1542,19 @@ def v_dyn(
         wrapper = resolve_wrapper_file(seed, sandbox.workdir)
         if wrapper is not None:
             env["VEXDS_FEATURE_OFF_FILES"] = json.dumps([wrapper[0]])
-    if benign:
+    from vexds.spec.models import is_provided_app
+    if is_provided_app(seed) and (justification or checks_mutant):
+        # A real app's mutant guards the calls in any of its files (#109): the runner
+        # looks for the raises in all of them (found by structure; the parent has none).
+        from vexds.verify.spec import staged_app_files
+        env["VEXDS_FEATURE_OFF_FILES"] = json.dumps(sorted(staged_app_files(sandbox.workdir)))
+    from vexds.verify.probes.registry import VCCA
+    if benign or justification == VCCA:
         # The benign run records the sink's arguments (`benign_sink_args`, D5), and
-        # whether the library is installed (`component_absent`).
+        # so does a VCCA mutant's PoC run (`poc_sink_args`, #109).
         env.update(sink_capture_env(seed))
+    if benign:
+        # Whether the library is installed (`component_absent`).
         env["VEXDS_COMPONENT"] = (seed.cve.location.module or "").split(".")[0]
     try:
         (sandbox.workdir / APP_AUDIT_FILE).unlink(missing_ok=True)
@@ -1879,6 +1891,7 @@ def knows_benign_source(source: str) -> bool:
 def _benign_run(
     sandbox: Sandbox, seed: Seed, *, expect_affected: bool, parent_output: str | None,
     justification: str | None = None, feature_off_defs: list[dict] | None = None,
+    poc_sink_calls: list[dict] | None = None,
 ) -> tuple[list[ProbeResult], dict]:
     """Run the PoC once more with `--benign` and read the benign run's probes
     (the catalogue's `benign_run`, in their roles for this direction).
@@ -1907,7 +1920,8 @@ def _benign_run(
     try:
         run = v_dyn(sandbox, seed, expect_reached=False, benign=True,
                     followup=probes, parent_output=parent_output,
-                    checks_mutant=not expect_affected, feature_off_defs=feature_off_defs)
+                    checks_mutant=not expect_affected, feature_off_defs=feature_off_defs,
+                    poc_sink_calls=poc_sink_calls)
     except Exception as exc:  # noqa: BLE001 - the benign run must never take the oracle down
         return unmeasured(f"benign run failed: {type(exc).__name__}")
     finally:
@@ -1945,18 +1959,26 @@ def v_dyn_baselined(
                 feature_off_defs=feature_off_defs)
     if not (baseline and res.ok):
         return res
+    from vexds.verify.probes.registry import (FEATURE_OFF, FEATURE_OFF_HANDLED_PROBE,
+                                              POC_SINK_ARGS_PROBE, SINK_CONSTANT_PROBE, VCCA)
+    poc_args = res.probe(POC_SINK_ARGS_PROBE)
     readings, output = _benign_run(sandbox, seed, expect_affected=expect_reached,
                                    parent_output=parent_output, justification=justification,
-                                   feature_off_defs=feature_off_defs)
+                                   feature_off_defs=feature_off_defs,
+                                   poc_sink_calls=(list(poc_args.evidence.get("calls") or [])
+                                                   if poc_args is not None and poc_args.measured
+                                                   else None))
     res.probes.extend(readings)
     res.app_output.update({f"benign_{k}": v for k, v in output.items()})
     benign = {r.name for r in readings}
     # A feature-off mutant (dead guard, CNP, VCNP) must show the harmless request
     # reaching its raise and nothing else failing: there an unmeasured reading
-    # rejects instead of abstaining (#57 review, point 5).
-    from vexds.verify.probes.registry import FEATURE_OFF, FEATURE_OFF_HANDLED_PROBE
+    # rejects instead of abstaining (#57 review, point 5). So must a VCCA mutant
+    # show its sink's arguments unchanged by the attack (#109).
     must_measure = ({FEATURE_OFF_HANDLED_PROBE}
-                    if not expect_reached and justification in FEATURE_OFF else set())
+                    if not expect_reached and justification in FEATURE_OFF else
+                    {SINK_CONSTANT_PROBE} if not expect_reached and justification == VCCA
+                    else set())
     judged = [r for r in res.probes
               if r.name not in benign or r.measured or r.name in must_measure]
     ok, blocking = _probe_verdict(judged, expect_reached=expect_reached)

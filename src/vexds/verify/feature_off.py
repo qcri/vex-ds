@@ -45,29 +45,31 @@ def is_guard_test(test: ast.expr) -> bool:
             and isinstance(test.comparators[0], ast.Constant) and test.comparators[0].value is None)
 
 
-def _import_error_raises(guard: ast.If) -> list[int]:
-    """In a guard's body, a `try:` whose `except ImportError:` is only the feature-off
-    raise: a transitive CNP app's call to the wrapper M, which may import L only when
-    called (build/mutate.py `_GuardCallsOnAbsence._call_guard`, 2026-11-08)."""
-    return [h.body[0].lineno for stmt in guard.body if isinstance(stmt, ast.Try)
-            for h in stmt.handlers
+def _import_error_raises(node: ast.Try) -> list[int]:
+    """A `try:` whose `except ImportError:` is only the feature-off raise: a transitive
+    CNP app's call to the wrapper M, which may import L only when called
+    (build/mutate.py `_GuardCallsOnAbsence._call_guard`, 2026-11-08), or CNP's
+    call-only guard (`_GuardCallsOnImportError`, #109)."""
+    return [h.body[0].lineno for h in node.handlers
             if isinstance(h.type, ast.Name) and h.type.id == "ImportError"
             and len(h.body) == 1 and is_feature_off_raise(h.body[0])]
 
 
 def raise_lines(source: str) -> list[int]:
     """The line of every feature-off raise in an app's source, in order: the
-    single statement of the `else:` of a guard `if`, and of an `except
-    ImportError:` directly in a guard's body (`_import_error_raises`). Empty when
-    there is none or the source does not parse."""
+    single statement of the `else:` of a guard `if`, and of any `except
+    ImportError:` (`_import_error_raises`): in a guard's body, or CNP's call-only
+    guard when M imports without L (#109). Empty when there is none or the
+    source does not parse."""
     try:
         tree = ast.parse(source)
     except SyntaxError:
         return []
-    lines = []
+    lines = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.If) and is_guard_test(node.test):
             if len(node.orelse) == 1 and is_feature_off_raise(node.orelse[0]):
-                lines.append(node.orelse[0].lineno)
-            lines += _import_error_raises(node)
+                lines.add(node.orelse[0].lineno)
+        elif isinstance(node, ast.Try):
+            lines.update(_import_error_raises(node))
     return sorted(lines)

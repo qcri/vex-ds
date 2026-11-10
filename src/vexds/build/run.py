@@ -47,14 +47,16 @@ from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
 from vexds.store import progstore  # noqa: E402
-from vexds.spec.models import VexJustification, VexStatus, is_transitive, load_seed, seed_paths  # noqa: E402
-from vexds.build.mutate import apply_mutation, apply_mutation_transitive  # noqa: E402
+from vexds.spec.models import (VexJustification, VexStatus, is_provided_app, is_transitive,  # noqa: E402
+                               load_seed, seed_paths)
+from vexds.build.mutate import apply_mutation, apply_mutation_files, apply_mutation_transitive  # noqa: E402
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators  # noqa: E402
 from vexds.sandbox import open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
 from vexds.build import feedback as fb  # noqa: E402
 from vexds.build.synth import SynthResult, TargetProvenance, safe_relpath, synthesize  # noqa: E402
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
+from vexds.verify.spec import app_sink_sites, staged_app_files  # noqa: E402
 from vexds.verify.dyn import knows_benign_source  # noqa: E402
 from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
 from vexds.verify.probes import (  # noqa: E402
@@ -353,6 +355,24 @@ def uninstalled_sandbox(sandbox, dist: str, allow: tuple[str, ...] = ()):
     except Exception as exc:  # noqa: BLE001 - a failed build skips the mutant, with the reason
         raise ValueError(f"component_not_present: {exc}") from None
     return dataclasses.replace(sandbox, docker_image=tag)
+
+
+def cnp_calls_only(sandbox, seed) -> bool:
+    """CNP of a real transitive app (#109): whether M imports in the image without L
+    (pandas without pyarrow), so the mutant guards only the app's calls to M and
+    leaves its imports as they are. False for a direct app (its import of L is
+    guarded). Raises ValueError (the mutant is skipped with the reason) when the
+    image without L does not build."""
+    if not is_transitive(seed):
+        return False
+    from vexds.sandbox import docker as dockersandbox
+    from vexds.verify.spec import _purl_project, cnp_import_module
+    vs = uninstalled_sandbox(sandbox, _purl_project(seed.library.purl) or "", app_deps_names(seed))
+    module = cnp_import_module(seed.cve.location)
+    ok, err = dockersandbox.imports_ok(vs.docker_image, module)
+    log.info("  CNP: `import %s` without %s: %s", module, seed.library.purl,
+             "works, guarding the calls only" if ok else f"fails ({err}), guarding the imports")
+    return ok
 
 
 def app_deps_names(seed) -> tuple[str, ...]:
@@ -1203,7 +1223,15 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         # copy; each mutant stages its mutated M into the shared sandbox workdir
         # for verification and RESETS it afterwards (see the finally below).
         # None for direct-dep seeds (mutation lives in app.py, no staging needed).
-        wrapper_pristine = resolve_wrapper_file(seed, sandbox.workdir)
+        # A real app (#109) is mutated in every one of its files that calls the
+        # location (M is never in its workdir): its pristine files and where the
+        # calls are, read once.
+        app_pristine = (staged_app_files(sandbox.workdir) if is_provided_app(seed) else None)
+        app_sites = (app_sink_sites(app_pristine, seed.cve.location.fq_call,
+                                    seed.cve.location.reach_via)
+                     if app_pristine is not None else {})
+        wrapper_pristine = (resolve_wrapper_file(seed, sandbox.workdir)
+                            if app_pristine is None else None)
         # Same idea for the build manifest: `component_not_present` rewrites it,
         # so cache the pristine copy to mutate from and to restore afterwards.
         _manifest_path = sandbox.workdir / "requirements.lock"
@@ -1226,7 +1254,19 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 # transitive seed: read it from the seed's image first.
                 if spec.target_justification == VexJustification.vulnerable_code_not_present:
                     installed = vcnp_installed(sandbox, seed)
-                if wrapper_pristine is not None:
+                if app_pristine is not None:
+                    calls_only = (spec.target_justification == VexJustification.component_not_present
+                                  and cnp_calls_only(sandbox, seed))
+                    mut = apply_mutation_files(
+                        seed, spec, app_pristine, app_sites,
+                        manifest=progstore.build_manifest(seed, sandbox.workdir),
+                        sink_calls=sink_calls, sink_files=sink_files, installed=installed,
+                        cnp_call_only=calls_only)
+                    # Which files the mutant rewrote, for the per-app table (#109).
+                    entry["files"] = sorted(r for r in mut.file_overrides if r in app_pristine)
+                    if calls_only:
+                        entry["cnp_mode"] = "calls only (M imports without L)"
+                elif wrapper_pristine is not None:
                     mut = apply_mutation_transitive(
                         seed, spec, synth.app_py, wrapper_pristine[1], wrapper_pristine[0],
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
@@ -1258,6 +1298,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             wrapper_override = None
             mut_overrides = None
             staged_new: list[Path] = []     # files the mutant adds (D6), removed after it
+            staged_old: dict[Path, bytes] = {}   # files it rewrites (a real app's, #109), restored after it
             if mut.wrapper_rel_path is not None:
                 wrapper_override = (mut.wrapper_rel_path, mut.wrapper_new_source)
             # `file_overrides` is the general form: the mutated wrapper M plus the
@@ -1272,6 +1313,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     if not dst.exists():
                         staged_new.append(dst)
+                    elif dst not in staged_old:
+                        staged_old[dst] = dst.read_bytes()
                     if isinstance(content, bytes):
                         dst.write_bytes(content)
                     else:
@@ -1325,6 +1368,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             finally:
                 for added in staged_new:
                     added.unlink(missing_ok=True)
+                for path, pristine in staged_old.items():
+                    path.write_bytes(pristine)
                 # Restore pristine M (and the manifest, which a
                 # component_not_present mutant rewrites) for the next mutation.
                 if wrapper_pristine is not None:

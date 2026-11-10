@@ -59,13 +59,15 @@ from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe
 from vexds.verify.probes.generic import (
     AppAuditProbe,
     AppStartedProbe,
+    LibraryNotReachedProbe,
     LibraryReachProbe,
     PocClientProbe,
     PocDeliveredProbe,
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port
 from vexds.verify.probes.rerun import (
-    ComponentAbsentProbe, NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe)
+    ComponentAbsentProbe, NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe,
+    PocSinkArgsProbe, SinkArgsConstantProbe)
 from vexds.verify.probes.feature_off import FeatureOffHandledProbe, FeatureOffReachedProbe
 
 CATALOGUE_FILE = "probes.yaml"
@@ -90,6 +92,15 @@ FEATURE_OFF_HANDLED_PROBE = "feature_off_handled"
 VCNIEP = "vulnerable_code_not_in_execute_path"
 CNP = "component_not_present"
 FEATURE_OFF = frozenset({VCNIEP, CNP, VCNP})
+VCCA = "vulnerable_code_cannot_be_controlled_by_adversary"
+#: VCCA's runtime check (#109): the PoC run's sink arguments (recorded), and the benign
+#: run's comparison with them (decisive for VCCA). Both only on a VCCA mutant.
+POC_SINK_ARGS_PROBE = "poc_sink_args"
+SINK_CONSTANT_PROBE = "sink_args_constant"
+#: The library's vulnerable function did not run: decisive for the dead guard and CNP
+#: (#109), on those mutants only.
+LIBRARY_NOT_REACHED_PROBE = "library_not_reached"
+NOT_REACHED = frozenset({VCNIEP, CNP})
 
 #: The benign run's roles, per direction. `benign_handled` decides both ways: a
 #: parent or a mutant that crashes on a harmless input is rejected, so it takes
@@ -104,15 +115,21 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
     SINK_ARGS_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
     COMPONENT_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
     FEATURE_OFF_HANDLED_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
+    SINK_CONSTANT_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
 }
+
+#: Benign-run probes taken only on a mutant of one justification.
+JUSTIFICATION_ONLY: dict[str, str] = {SINK_CONSTANT_PROBE: VCCA}
 
 #: Roles that one justification's mutants take instead of BENIGN_ROLES' not_affected
 #: role. VCCA (wiki/concepts/mutation-vcca.md, "Evidence the verifier checks"): the
 #: vulnerable code must still RUN on the harmless input, only with a constant, or
 #: the honest label is VCNIEP; so the harmless input must reach the sink.
 JUSTIFICATION_BENIGN_ROLES: dict[str, dict[str, str]] = {
-    "vulnerable_code_cannot_be_controlled_by_adversary": {
-        SINK_ARGS_PROBE: ROLE_DECIDES_NOT_AFFECTED},
+    # And the attack's input must not reach the sink's arguments at run time (#109):
+    # the PoC run's equal the harmless run's.
+    VCCA: {SINK_ARGS_PROBE: ROLE_DECIDES_NOT_AFFECTED,
+           SINK_CONSTANT_PROBE: ROLE_DECIDES_NOT_AFFECTED},
     # CNP (wiki/concepts/mutation-cnp.md): the library must really be absent from
     # the mutant's image, not just guarded in the app; and the guard's deliberate
     # raise decides the harmless run instead of `benign_handled`, which stays
@@ -149,7 +166,8 @@ CHECKS: dict[str, type[Probe]] = {
                 LibraryReachProbe, PocClientProbe, PocDeliveredProbe, AppAuditProbe,
                 NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe,
                 ComponentAbsentProbe,
-                FeatureOffReachedProbe, FeatureOffHandledProbe)
+                FeatureOffReachedProbe, FeatureOffHandledProbe,
+                PocSinkArgsProbe, SinkArgsConstantProbe, LibraryNotReachedProbe)
 }
 
 
@@ -230,6 +248,13 @@ def _select(seed, justification: str | None = None) -> list[tuple[str, str]]:
     # CNP and VCNP).
     out.append((FEATURE_OFF_REACH_PROBE,
                 ROLE_DECIDES_NOT_AFFECTED if justification in FEATURE_OFF else ROLE_RECORDED))
+    # A dead-guard or CNP mutant: the library's vulnerable function did not run, so
+    # no other path into it is left (#109).
+    if justification in NOT_REACHED:
+        out.append((LIBRARY_NOT_REACHED_PROBE, ROLE_DECIDES_NOT_AFFECTED))
+    # A VCCA mutant records the sink's arguments in the PoC run, for its benign run.
+    if justification == VCCA:
+        out.append((POC_SINK_ARGS_PROBE, ROLE_RECORDED))
     return out
 
 
@@ -321,6 +346,8 @@ def benign_probes_for(*, expect_affected: bool, justification: str | None = None
     if unknown:
         raise ProbeCatalogueError(f"benign_run lists probes with no role: {unknown}")
     override = {} if expect_affected else JUSTIFICATION_BENIGN_ROLES.get(justification or "", {})
+    names = [n for n in names if n not in JUSTIFICATION_ONLY
+             or (not expect_affected and JUSTIFICATION_ONLY[n] == justification)]
     built = [_build(n, override.get(n, BENIGN_ROLES[n][0 if expect_affected else 1])) for n in names]
     return [p for p in built if p is not None]
 
