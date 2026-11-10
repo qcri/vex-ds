@@ -3,7 +3,7 @@ title: The PoC may load the seed library's native code to build its payload, if 
 type: decision
 status: draft
 sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/generic.py, ../../tests/unit/test_poc_audit.py, ../sources/2026-10-21-real-app-pyarrow-poc-audit.md]
-updated: 2026-11-05
+updated: 2026-11-08
 updated_by: claude
 ---
 
@@ -47,6 +47,13 @@ file, which a PoC writes with pyarrow, and `import pyarrow` dlopens. So no PoC f
   `via_lib`). For a frameless event the app runner looks at every other thread's current frames, and marks the event
   `via_lib` when one of them is inside the seed library's own files (the request thread waiting in `read_table`). A
   frameless event while no thread is in the library stays unmarked. Both cases are tested (`test_app_audit.py`).
+- **A native symbol lookup is treated like a load** (Jawed's first review on #105, point 1). Once the seed library
+  has imported `ctypes` (an allowed load), a PoC can call a C function with no load of its own:
+  `ctypes.pythonapi.system(...)` raises only `ctypes.dlsym`. With a payload that makes the library run harmless
+  code in the app, that passed. `ctypes.dlsym` and `ctypes.dlsym/handle` are now flagged like `ctypes.dlopen`, and
+  allowed only with a frame of the seed library's own files on the stack (`dyn.py` `_NATIVE_EVENTS`). Jawed checked on
+  11-05 that `import pyarrow`, `pq.write_table` and `pd.read_parquet` raise none, so the admitted apps are unchanged.
+  Still open: a call through a function pointer the PoC builds from an address (`ctypes.call_function`).
 
 **Python 3.8 interpreters.** On 3.8, `platform.uname()` runs `uname -p` in a subprocess and the stdlib `uuid` module
 calls it on import (pandas imports uuid), so every PoC on a 3.8 app's interpreter was flagged for that spawn and its
