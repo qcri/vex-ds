@@ -1,0 +1,145 @@
+{
+ "source": "/home/user/Documents/Vex-DS/m-dep-test/after-review/pyyaml/pyyaml-cve-2020-14343-transitive",
+ "mutants": {
+  "mut-cnp_uninstall_pyyaml": {
+   "vex_justification": "component_not_present",
+   "witness": {
+    "kind": "static_analysis_evidence",
+    "tool": {
+     "name": "codeql+pysa",
+     "version": "codeql 2.25.6, pysa 0.9.25"
+    },
+    "query": {
+     "rule": "codeql+pysa:yaml.load"
+    },
+    "result": "alert",
+    "struct": {
+     "rule": "the manifest declares the library, and the library is not installed in the image",
+     "location_calls_found": 1
+    }
+   },
+   "evidence.v_stat_alerts": [
+    {
+     "rule": "codeql+pysa:yaml.load",
+     "count": 6,
+     "engines": {
+      "n_taint": 6,
+      "codeql_ok": true,
+      "pysa_issues": 0,
+      "pysa_ok": false,
+      "engines_agree": false
+     }
+    }
+   ],
+   "evidence.v_spec_findings": {
+    "detail": "expected `pyyaml` still declared in the manifest, with a guarded import and no unguarded call; all conjuncts satisfied",
+    "location_calls_found": 1
+   }
+  },
+  "mut-vccnbca_constant_arg": {
+   "vex_justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+   "witness": {
+    "kind": "static_analysis_evidence",
+    "tool": {
+     "name": "codeql+pysa",
+     "version": "codeql 2.25.6, pysa 0.9.25"
+    },
+    "query": {
+     "rule": "codeql+pysa:yaml.load"
+    },
+    "result": "no_alert",
+    "struct": {
+     "rule": "every adversary-controllable argument to the vulnerability location is a constant literal (non-tainted configuration arguments are left as they are)",
+     "location_calls_found": 1
+    }
+   },
+   "evidence.v_stat_alerts": [
+    {
+     "rule": "codeql+pysa:yaml.load",
+     "count": 0,
+     "engines": {
+      "n_taint": 0,
+      "codeql_ok": true,
+      "pysa_issues": 0,
+      "pysa_ok": true,
+      "engines_agree": true
+     }
+    }
+   ],
+   "evidence.v_spec_findings": {
+    "detail": "expected every `yaml.load` call to take only constant args; 1/1 satisfy",
+    "location_calls_found": 1
+   }
+  },
+  "mut-vcniep_dead_guard": {
+   "vex_justification": "vulnerable_code_not_in_execute_path",
+   "witness": {
+    "kind": "static_analysis_evidence",
+    "tool": {
+     "name": "codeql+pysa",
+     "version": "codeql 2.25.6, pysa 0.9.25"
+    },
+    "query": {
+     "rule": "codeql+pysa:yaml.load"
+    },
+    "result": "no_alert",
+    "struct": {
+     "rule": "every call to the vulnerability location is dominated by a statically-false predicate",
+     "location_calls_found": 1
+    }
+   },
+   "evidence.v_stat_alerts": [
+    {
+     "rule": "codeql+pysa:yaml.load",
+     "count": 0,
+     "engines": {
+      "n_taint": 0,
+      "codeql_ok": true,
+      "pysa_issues": 1,
+      "pysa_ok": false,
+      "engines_agree": false
+     }
+    }
+   ],
+   "evidence.v_spec_findings": {
+    "detail": "expected every `yaml.load` call to sit under `if False:`; 1/1 satisfy",
+    "location_calls_found": 1
+   }
+  },
+  "mut-vcnp_remove_yaml_load": {
+   "vex_justification": "vulnerable_code_not_present",
+   "witness": {
+    "kind": "static_analysis_evidence",
+    "tool": {
+     "name": "codeql+pysa",
+     "version": "codeql 2.25.6, pysa 0.9.25"
+    },
+    "query": {
+     "rule": "codeql+pysa:yaml.load"
+    },
+    "result": "alert",
+    "struct": {
+     "rule": "every function in vulnerable_functions -- or fq_call's own definition when that list is empty -- has a body that only raises in the installed library, and the manifest still declares the library",
+     "location_calls_found": 1
+    }
+   },
+   "evidence.v_stat_alerts": [
+    {
+     "rule": "codeql+pysa:yaml.load",
+     "count": 6,
+     "engines": {
+      "n_taint": 6,
+      "codeql_ok": true,
+      "pysa_issues": 1,
+      "pysa_ok": true,
+      "engines_agree": true
+     }
+    }
+   ],
+   "evidence.v_spec_findings": {
+    "detail": "library: `load` is a dummy; app: 1 call(s) to `yaml.load` or `config_ingest.parse_config`",
+    "location_calls_found": 1
+   }
+  }
+ }
+}

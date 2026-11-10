@@ -200,6 +200,7 @@ def breakdown_from_container(
             ok=bool(v.get("v_spec_ok")),
             location_calls_found=int(v.get("v_spec_calls_found", 0)),
             detail=v.get("v_spec_detail", ""),
+            via=tuple(v.get("v_spec_via") or ()),
         ),
         v_stat=VStatResult(
             ok=bool(v.get("v_stat_ok")),
