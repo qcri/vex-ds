@@ -2,15 +2,15 @@
 title: "Real-app mutants (#109): paper10 regression check, titiler-multidim and dtale"
 type: source
 status: stable
-sources: [../../src/vexds/build/run.py, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../decisions/2026-11-10-realapp-mutants.md]
+sources: [../raw/2026-11-10-realapp-mutants-check/README.md, ../../src/vexds/build/run.py, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../decisions/2026-11-10-realapp-mutants.md]
 updated: 2026-11-10
 updated_by: claude (session vex-ds-v4-f5, for Jawed)
 ---
 
-Runs behind [[2026-11-10-realapp-mutants]]. Outputs are outside the repo, in
-`~/Documents/Vex-DS/freeze-test/realapp-mutants/<run>/` (each with its `<run>.log` and a `metrics.json` per seed).
-The real-app seeds are private (#107), so the outputs are not committed. Every run used fresh images
-(`freeze-test/docker-fresh.sh`, under the shared Docker lock).
+Runs behind [[2026-11-10-realapp-mutants]]. Each seed's `metrics.json` is copied to
+`wiki/raw/2026-11-10-realapp-mutants-check/` (`<run>--<seed>.json`, with a README naming each run's commit). The
+build logs, samples and databases stay outside the repo. Every run used fresh images, under the shared Docker
+lock.
 
 ## 1. Synthetic seeds: no regression
 
@@ -31,8 +31,21 @@ The only difference is new: the branch's `metrics.json` also lists the forms the
   per profile").
 
 On utcp-cli-transitive, VCNIEP and CNP are admitted, so `library_not_reached` does not reject them there. That
-seed has no `library_reach_file`, so the probe only records its reading (pre-review point 1). Decision 7's
-condition ("the paper10 rerun shows no regression") is met.
+seed has no `library_reach_file`, so the probe only records its reading (pre-review point 1).
+
+Two more synthetic seeds, run on #109's code outside this comparison:
+- ply-cve-2025-56005 (tests/fixtures/seeds_v2, built by SYNTH on `bd8986e`, run by vex-ds-v4-07): VCNP, VCNIEP,
+  VCCA and CNP admitted, obfuscations 10/10. VCCA's `sink_args_constant` decides and is triggered. This parent
+  calls `yacc.yacc` only in the handler, so it does not exercise the startup filter; that stays covered by a
+  unit test.
+- pyjwt-cve-2026-48522-transitive (the freeze-integration rehearsal `3842de2`, #109 at `bba6866`, before the
+  pre-review fixes): 4/4 admitted, obfuscations 9/9.
+
+Decision 7's condition ("the paper10 rerun shows no regression") is checked on these 5 seeds only.
+`library_not_reached` now decides VCNIEP and CNP on 13 synthetic seeds, and the VCCA check changed after these
+runs (`c3d17d2`, `ef83ccf`: hash comparison, cap of 50 with dropped calls unmeasured, call-only mode "some"). The
+full check is the synthetic freeze run on `e837df6` (#124 merged with main `0c008f7`), which builds all of paper10
+and paper10-direct.
 
 An earlier pair, main `dfe072f` (paper10-main4, main4t) against the branch at `85b14f3` (paper10-branch5),
 gave the same counts on pyyaml and utcp-cli.
@@ -69,7 +82,7 @@ own server.
 |---|---|---|
 | VCNP | not tried (the seed's `skip:`), but not yet listed in `metrics.json`: the per-seed refusals are recorded from `65b196d` on | **refused** by the seed's `skip:`, listed in `metrics.json`: pyarrow's vulnerable code is compiled (decision 3) |
 | VCNIEP | **admitted**: dead guards in `dtale/views.py` **and** `dtale/cli/loaders/parquet_loader.py`, all or nothing | **admitted**, same two files |
-| VCCA | **refused** at mutation time: `parquet_loader.py`: the benign value of argument 0 is not a plain literal (`<FileStorage: 'data.parquet' ...>`) | **refused**, same reason |
+| VCCA | **refused** at mutation time: `parquet_loader.py`: the benign value of argument 0 is not a plain literal (`<FileStorage: 'data.parquet' ...>`). The value is the first recorded `read_parquet` call's, made by `views.py`'s upload; the message names the file being rewritten when it stopped. The refusal is right either way. | **refused**, same reason |
 | CNP | **refused**: the image without pyarrow failed `pip check` on a conflict it already had (`wheel 0.46.3 has requirement packaging>=24.0`). Fixed at `fa99459`: pip check now ignores version conflicts and fails only on a missing requirement. | applied in call-only mode (pandas imports without pyarrow; both `read_parquet` calls in the feature-off guard), **rejected** twice. V_spec: dtale's own `try: from pandas._testing import ...` made the gate take the import-guard rules; fixed at `6cfa86e` (the mode is read from the calls). V_dyn: `feature_off_reached` not triggered, because the PoC imports pyarrow to write its parquet file and crashes before uploading in the image without pyarrow. Follow-up: build the payload where L is installed. |
 | obfuscations | none tried | none tried |
 

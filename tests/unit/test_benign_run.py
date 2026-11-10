@@ -429,6 +429,7 @@ class Stub:
         self.checks_mutant = checks_mutant
         if not benign:
             return self.main
+        self.poc_sink_calls = poc_sink_calls
         if self.boom:
             raise RuntimeError("docker fell over")
         o = self.seen
@@ -827,3 +828,26 @@ def test_a_longer_start_wait_grows_each_launchs_envelope_and_the_default_keeps_i
     plain, plain_base, big, big_base = budgets
     assert big - plain == 52 and big_base - plain_base == 104
     assert gate.start_wait_extra_s(HTTP_SEED) == 0
+
+
+@pytest.mark.parametrize("measured", [False, True])
+def test_a_vcca_mutant_whose_poc_run_dropped_sink_calls_is_rejected(monkeypatch, tmp_path, measured):
+    """#124 review (Copilot's cap thread; simulated review, MEDIUM-1): a PoC run that
+    dropped sink calls past the runner's cap leaves `poc_sink_args` unmeasured. Then no
+    PoC calls reach the benign run, `sink_args_constant` cannot measure, and the
+    verdict rejects: VCCA's check is in `must_measure`, so an unmeasured reading does
+    not abstain. The control: the same PoC calls, measured, are admitted."""
+    vcca = "vulnerable_code_cannot_be_controlled_by_adversary"
+    main = _main(expect_reached=False)
+    main.probes.append(ProbeResult(
+        "poc_sink_args", "justification", measured, "recorded", measured=measured,
+        evidence={"calls": SINK_CALLS} if measured else {"dropped": {"load": 3}, "reason": "dropped"}))
+    stub = Stub(main, _seen())
+    (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
+    monkeypatch.setattr(dyn, "v_dyn", stub)
+    res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
+                              baseline=True, parent_output="200 ok", justification=vcca)
+    assert stub.poc_sink_calls == (SINK_CALLS if measured else None)
+    sac = res.probe(SINK_CONSTANT_PROBE)
+    assert sac is not None and sac.measured is measured
+    assert res.ok is measured, res.detail

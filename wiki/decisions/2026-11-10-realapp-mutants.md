@@ -8,9 +8,8 @@ updated_by: claude (session vex-ds-v4-f5, for Jawed)
 ---
 
 Issue #109: Jawed's design in the issue body, agreed by Cathrine in her 11-08 comment. Every choice below is the
-handoff's recommended option (handoff/archive/2026-11-08-realapp-mutants.md, "Decisions to take"). Those taken
-during the work are logged in `.claude/FREEZE-DECISIONS.md` for Jawed's review. Results on two apps:
-[[2026-11-10-realapp-mutants-check]].
+handoff's recommended option (handoff/archive/2026-11-08-realapp-mutants.md, "Decisions to take"). Results on two
+apps and the synthetic seeds checked: [[2026-11-10-realapp-mutants-check]].
 
 **Problem.** A real app (#107: realworld-direct, realworld-transitive) gave only an affected sample and its
 obfuscations. The mutation forms rewrote `app.py`, but a real app's `app.py` is deployment glue and its calls to L
@@ -38,12 +37,22 @@ for VCNP and CNP.
      `try: <stmt> except ImportError: raise NotImplementedError("feature disabled")`
      (`_apply_guard_calls_on_import_error`). Guarding `import pandas` would guard every line that uses `pd`.
      `build/run.py` `cnp_calls_only` decides it in the image without L (`docker.imports_ok`). V_spec reads the mode
-     from the mutant itself (`spec.cnp_call_only`: no file guards its import), so the container needs no flag. The
-     runner and `verify/feature_off.py` `raise_lines` accept that raise wherever it stands.
+     from the mutant's calls (`spec.cnp_call_only`): call-only when some call sits in that guard and none under
+     the import guard's `if <M> is not None:`, so the container needs no flag. An app's own optional imports
+     (dtale's `try: from pandas._testing import ...`) do not count. The call-only check then requires every call
+     guarded, and names any call the mutation missed. The runner and `verify/feature_off.py` `raise_lines` accept
+     that raise wherever it stands.
 - **VCNP on compiled code** (pyarrow) is refused. A Python dummy of `read_table` would remove an entry point, not
   the code, so the label would be wrong. The refusal is a `skip:` reason in the seed's `mutation.yaml`; there is no
   code check. A real seed lists `vulnerable_functions` from the fix diff (titiler-multidim: the three
   `ReferenceFileSystem` methods fsspec 2026.6.0 moves to `jinja2.sandbox`).
+- **VCNIEP and VCCA close the seed's sink sites only.** On a provided app they are honest only if every request
+  route to L (or M) goes through those sites: the dead guard or the constant leaves any other route open, and
+  V_dyn cannot see it, because the PoC takes the guarded route. So the seed's `skip:` names any other route, and
+  the two forms are not tried there. On #107's apps: openml.org (`pd.read_feather` in the same upload handler),
+  cirrocumulus (`GET /api/schema`'s `pq.ParquetFile`) and featurebyte (`pa.ipc.open_stream` on an uploaded
+  observation set) all reach pyarrow's deserializer another way, so they keep CNP only. A code-level check of
+  the other routes is a follow-up. CNP is not affected: it removes L for every route.
 - **VCNIEP at module level** (titiler-eopf's route registration) is refused for now. This was already the
   behaviour of the dead guard; the refusal names the file.
 - **VCCA through `**kwargs`** is rewritten only when the call unpacks a dict literal bound once, and never changed,
@@ -64,8 +73,11 @@ for VCNP and CNP.
 - **`library_reach` not reached** (`library_not_reached`) is decisive for VCNIEP and CNP mutants, of every app, and
   is taken on no other program. It decides only when the seed declares a `library_reach_file` and is not under
   probes.yaml's `library_reach` exceptions; otherwise it is recorded. Condition: the paper10 rerun shows no
-  regression. Met: main `07507d9` and the branch admit the same forms on pyyaml, utcp-cli and
-  utcp-cli-transitive ([[2026-11-10-realapp-mutants-check]]).
+  regression. Checked on the seeds actually run ([[2026-11-10-realapp-mutants-check]]): main `07507d9` and the
+  branch (`8ce3bde`) admit the same forms on pyyaml, utcp-cli and utcp-cli-transitive; ply (`bd8986e`) and
+  pyjwt-transitive (#109 at `bba6866`) admit all four forms. The probe now decides on 13 synthetic seeds, so the
+  full check is the synthetic freeze run on `e837df6` (#124 merged with main `0c008f7`), which builds all of
+  paper10 and paper10-direct.
 - **Every refusal is recorded per app with its reason.** This is the build's existing `skipped` field in
   `metrics.json`, plus a seed `skip:` reason for a form refused by design. Each mutant's entry also names the files
   it rewrote (`files`) and, for CNP, `cnp_mode`.
