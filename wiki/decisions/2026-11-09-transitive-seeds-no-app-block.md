@@ -74,7 +74,8 @@ The 10 transitive seeds still carried the v3 setup they were generated with
 - A direct sample does not freeze its versions: its replay installs `<library>==<version>` and
   `extra_reqs` again (`store/progstore.py:_direct_dockerfile`), so a replay months later can resolve
   newer dependencies. Freezing it changes the direct `requirements.txt` that VEX tools read
-  (`build_manifest`), so it is a separate decision.
+  (`build_manifest`), so it is a separate decision. **Done 2026-11-10**: a lock for replay only,
+  `requirements.txt` unchanged ([[2026-11-10-direct-replay-lock]]).
 
 ## See also
 - [[2026-11-05-vspec-cases]] - the transitive V_spec check (T) these seeds go through
