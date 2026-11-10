@@ -31,6 +31,18 @@ def test_the_refusal_comes_before_any_docker_call(monkeypatch):
 
 def test_the_pipeline_venv_is_built_from_its_own_interpreter():
     text = (REPO_ROOT / "docker" / "harness.Dockerfile").read_text()
-    assert "/opt/vexds-python-bin -m venv /opt/vexds-venv" in text
-    assert "python -m venv /opt/vexds-venv" not in text.replace("/opt/vexds-python-bin -m venv", "")
+    assert '"$(cat /opt/vexds-python-path)" -m venv /opt/vexds-venv' in text
+    assert "python -m venv /opt/vexds-venv" not in text
+    # On 3.11+ the system interpreter itself, not a symlink to it (pyvenv.cfg keeps
+    # `home = /usr/local/bin`, #115 review).
+    assert "command -v python > /opt/vexds-python-path" in text and "ln -s" not in text
     assert "sys.version_info >= (3, 11)" in text
+
+
+def test_the_harness_uv_is_the_version_the_manifests_pin():
+    """One uv version for the repo (#115 review): the harness fetches the pipeline's
+    Python with it, and build/manifests.py runs `uv lock` with it."""
+    import re
+    from vexds.build.manifests import UV_VERSION
+    text = (REPO_ROOT / "docker" / "harness.Dockerfile").read_text()
+    assert re.search(r"^ARG UV_VERSION=(\S+)$", text, re.M).group(1) == UV_VERSION

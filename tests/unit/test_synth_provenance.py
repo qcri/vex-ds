@@ -190,3 +190,20 @@ def test_real_committed_samples_still_read(tmp_path, capsys):
         frozen = _frozen(ds, capsys)
         assert frozen["n_samples"] == len(files)
         assert frozen["synth_prompt_ids"] and frozen["synth_models"] == ["claude-opus-4-6"]
+
+
+def test_a_sample_records_the_apps_python_not_the_pipelines():
+    """`program.config.runtime` is the app's interpreter (#115 review): a 3.8 app's
+    image is python:3.8, though the pipeline itself runs on 3.11."""
+    from vexds.sandbox.docker import effective_pyver
+
+    def runtime(pyver):
+        seed = SEED.model_copy(deep=True)
+        seed.library.python_version = pyver
+        return make_sample(seed=seed, sample_id=fresh_sample_id(), program_source="x = 1\n",
+                           poc_py="print(1)\n", status=VexStatus.affected, justification=None,
+                           breakdown=_breakdown(), synth=GENERATED).program["config"]["runtime"]
+
+    assert runtime("3.8") == "cpython-3.8"
+    assert runtime("3.12") == "cpython-3.12"
+    assert runtime(None) == f"cpython-{effective_pyver(None)}"   # unset: the sandbox's own default

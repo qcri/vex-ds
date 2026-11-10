@@ -68,29 +68,31 @@ ARG PYRE_VERSION=0.9.25
 # commit: PYVER 3.8-3.10; 3.8 is the floor, V_dyn's audit hook needs it) keeps this
 # image's system interpreter like any other; only the pipeline's venv is built from a
 # separate CPython 3.11, a standalone build fetched by uv into /opt/vexds-python (uv
-# itself goes to a throwaway --target dir, not the app's site-packages). On 3.11+
-# nothing changes: the venv is made from the system interpreter as before.
-ARG UV_VERSION=0.13.7
+# itself goes to a throwaway --target dir, not the app's site-packages). On 3.11+ the
+# venv is made from the system interpreter, as before. The chosen interpreter's path is
+# kept in /opt/vexds-python-path. uv is the version build/manifests.py pins
+# (UV_VERSION; a unit test keeps the two equal).
+ARG UV_VERSION=0.11.7
 ARG PIPELINE_PYVER=3.11
 RUN --mount=type=cache,id=vexds-pip-tooling,target=/root/.cache/pip \
     if python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then \
-        ln -s "$(command -v python)" /opt/vexds-python-bin; \
+        command -v python > /opt/vexds-python-path; \
     else \
         python -m pip install --disable-pip-version-check --target /opt/uv "uv==${UV_VERSION}" \
         && export UV_PYTHON_INSTALL_DIR=/opt/vexds-python \
         && PYTHONPATH=/opt/uv /opt/uv/bin/uv python install "${PIPELINE_PYVER}" \
-        && ln -s "$(PYTHONPATH=/opt/uv /opt/uv/bin/uv python find --python-preference only-managed "${PIPELINE_PYVER}")" \
-               /opt/vexds-python-bin \
+        && PYTHONPATH=/opt/uv /opt/uv/bin/uv python find --python-preference only-managed "${PIPELINE_PYVER}" \
+               > /opt/vexds-python-path \
         && rm -rf /opt/uv; \
     fi \
-    && /opt/vexds-python-bin -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
+    && "$(cat /opt/vexds-python-path)" -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
 
 COPY pyproject.toml ./
 COPY src ./src
 # The pip downloads stay in a BuildKit cache outside the image, our tooling's own: no seed
 # or app build mounts it (sandbox/docker.py PIP_CACHE_TOOLING_ID).
 RUN --mount=type=cache,id=vexds-pip-tooling,target=/root/.cache/pip \
-    /opt/vexds-python-bin -m venv /opt/vexds-venv \
+    "$(cat /opt/vexds-python-path)" -m venv /opt/vexds-venv \
     && /opt/vexds-venv/bin/pip install --upgrade pip \
     && /opt/vexds-venv/bin/pip install -e . "pyre-check==${PYRE_VERSION}" \
     && pip install --upgrade pip
