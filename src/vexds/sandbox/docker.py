@@ -340,8 +340,10 @@ def ensure_uninstalled_image(base_tag: str, dist: str, *, allow: tuple[str, ...]
 
 
 #: What `pip check` prints for a broken requirement; the reason a CNP is refused (#109).
-_PIP_CHECK_LINE = re.compile(r" requires .*, which is not installed\.| has requirement .*, but you have "
-                             r"| is not supported on this platform")
+#: A whole pip check line ("<dist> <version> requires ..."), so the RUN step's command,
+#: whose filter quotes these phrases, is not taken for one (titiler-run4).
+_PIP_CHECK_LINE = re.compile(r"^[^ ]+ [^ ]+ (requires [^ ]+, which is not installed\."
+                             r"|has requirement .+, but you have .+|is not supported on this platform\.?)$")
 #: pip's own chatter in the RUN step, which is not the reason.
 _PIP_NOISE = re.compile(r"Running pip as the 'root' user|pip\.pypa\.io/warnings/venv|root-user-action"
                         r"|^Found existing installation|^Uninstalling |^Successfully uninstalled ")

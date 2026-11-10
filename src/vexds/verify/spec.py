@@ -1532,17 +1532,23 @@ def _imports_module(tree: cst.Module, module: str) -> bool:
     return found[0]
 
 
-def cnp_call_only(files: dict[str, str], module: str | None) -> bool:
+def cnp_call_only(files: dict[str, str], target: str,
+                  reach_via: tuple[str, ...] | list[str] = (), module: str | None = None) -> bool:
     """Whether a component_not_present mutant of a staged app took the call-only guard
-    (#109): no file guards its import of `module` (M imports without L, so the
-    mutation left the imports alone and guarded each call), read from the mutant
-    itself so the container needs no flag."""
-    if not module:
-        return False
+    (#109): every call of the location sits in the `try: ... except ImportError:`
+    feature-off guard (`_import_error_guarded`), none under the import guard's
+    `if <M> is not None:`, with at least one call. Read from the calls of the mutant
+    itself, so the container needs no flag; an app's own optional import (dtale's
+    `try: from pandas._testing import ...`) says nothing about the mode."""
+    calls = 0
     for source in files.values():
         try:
-            if _guarded_import_names(cst.parse_module(source), module):
-                return False
+            tree = cst.parse_module(source)
         except cst.ParserSyntaxError:
             continue
-    return True
+        names = _guarded_import_names(tree, module) if module else set()
+        for call in _all_location_calls(tree, target, tuple(reach_via)):
+            if not _import_error_guarded(tree, call) or _absence_guarded(tree, call, names):
+                return False
+            calls += 1
+    return calls > 0

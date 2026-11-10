@@ -224,7 +224,8 @@ def test_cnp_calls_only_keeps_the_imports_and_guards_each_call():
     assert ("try:\n                df = pd.read_parquet(contents)\n            except ImportError:\n"
             '                raise NotImplementedError("feature disabled")') in views
     staged = _staged(DTALE, mut.file_overrides)
-    assert cnp_call_only(staged, "pandas")
+    target = seed.verification.v_spec.affected_must_contain_call_to
+    assert cnp_call_only(staged, target, seed.cve.location.reach_via, "pandas")
     r = v_spec_mutant_files(staged, seed.verification.v_spec,
                             **_spec_kwargs(seed, j, "pandas==2.1.1\npyarrow==13.0.0\n"), cnp_call_only=True)
     assert r.ok, r.detail
@@ -232,6 +233,20 @@ def test_cnp_calls_only_keeps_the_imports_and_guards_each_call():
     r = v_spec_mutant_files(DTALE, seed.verification.v_spec,
                             **_spec_kwargs(seed, j, "pyarrow==13.0.0\n"), cnp_call_only=True)
     assert not r.ok and "not inside a `try:`" in r.detail
+
+
+def test_an_apps_own_optional_import_does_not_hide_the_call_only_guard():
+    """dtale-run7: dtale's own `try: from pandas._testing import ...` (datasets.py) made
+    the gate check the call-only mutant by the import-guard rules. The mode is read
+    from the calls, so it stays call-only."""
+    j = VexJustification.component_not_present
+    seed, mut = _mutate("dtale", DTALE, j, manifest="pandas==2.1.1\npyarrow==13.0.0\n", cnp_call_only=True)
+    staged = {**_staged(DTALE, mut.file_overrides), "dtale/datasets.py": (
+        "def time_dataframe():\n    try:\n        from pandas._testing import makeTimeDataFrame\n"
+        "    except ImportError:\n        from pandas.util.testing import makeTimeDataFrame\n"
+        "    return makeTimeDataFrame()\n")}
+    assert cnp_call_only(staged, seed.verification.v_spec.affected_must_contain_call_to,
+                         seed.cve.location.reach_via, "pandas")
 
 
 def test_the_call_only_raise_is_found_by_the_verifier_and_the_runner_alike():
@@ -260,7 +275,8 @@ def test_cnp_guarding_the_imports_needs_every_file_that_imports_m_guarded():
     seed, mut = _mutate("dtale", {k: v for k, v in DTALE.items() if k != "dtale/utils.py"}, j,
                         manifest="pyarrow==13.0.0\n")
     staged = _staged(DTALE, mut.file_overrides)
-    assert not cnp_call_only(staged, "pandas")
+    assert not cnp_call_only(staged, seed.verification.v_spec.affected_must_contain_call_to,
+                             seed.cve.location.reach_via, "pandas")
     r = v_spec_mutant_files(staged, seed.verification.v_spec, **_spec_kwargs(seed, j, "pyarrow==13.0.0\n"))
     assert not r.ok and "dtale/utils.py: imports `pandas` without try/except ImportError" in r.detail
 
@@ -481,6 +497,13 @@ def test_the_mutants_start_from_the_parents_app_py_not_the_last_obfuscation(tmp_
      "#5 0.509 s3fs 2024.9.0 requires fsspec, which is not installed.\n"
      "------\n > [2/2] RUN pip uninstall -y fsspec && pip check:\n"
      "0.509 s3fs 2024.9.0 requires fsspec, which is not installed.\n",
+     "pip check: s3fs 2024.9.0 requires fsspec, which is not installed."),
+    # titiler-multidim, run4: the RUN line quotes the filter's phrases; only pip check's line counts.
+    ("#5 [2/2] RUN pip uninstall -y fsspec && { pip check 2>&1 || true; } | awk '/^[^ ]+ [^ ]+ requires "
+     "[^ ]+, which is not installed\\.$/ { next } { print; bad = 1 } END { exit bad }'\n"
+     "#5 0.509 s3fs 2024.9.0 requires fsspec, which is not installed.\n"
+     "#5 ERROR: process \"/bin/sh -c pip uninstall -y fsspec && { pip check 2>&1 || true; } | awk "
+     "'/ requires [^ ]+, which is not installed\\.$/ {next}'\" did not complete successfully: exit code: 1\n",
      "pip check: s3fs 2024.9.0 requires fsspec, which is not installed."),
     ("#5 1.2 dash 2.14.0 has requirement plotly>=5.0.0, but you have plotly 4.9.0.\n",
      "pip check: dash 2.14.0 has requirement plotly>=5.0.0, but you have plotly 4.9.0."),
