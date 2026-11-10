@@ -35,6 +35,7 @@ With `via`, the VCNIEP and VCCA rules read: "every call from the app to the wrap
 - `verify/spec.py`: `VSpecResult.via` holds the `reach_via` wrappers `v_spec` counted; its details name them.
 - `via` comes from V_spec's result, not the seed. A mutant checked on M's own file (M in the workdir, `reach_via` cleared) keeps the `fq_call` rule. A provided transitive app without `app.deps` gets the wrapper rule.
 - The container hop carries it: `"v_spec_via"` in `store/progstore.RUN_HARNESS`, read back in `verify/gate.breakdown_from_container`.
+- An obfuscation gets the attack run only, so a CNP obfuscation takes its parent mutant's `component_absent` reading, marked `"inherited_from": <parent sample id>` in its evidence: it runs in the parent's image, and the probe reads the image, not app.py (`build/run.py:_emit_obfs`, #121 review).
 - Tests: `tests/unit/test_witness_rules.py`.
 
 ## Choices taken (also in `.claude/FREEZE-DECISIONS.md` for Jawed's review)

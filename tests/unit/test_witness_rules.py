@@ -130,3 +130,35 @@ def test_via_crosses_the_container_hop():
     got = breakdown_from_container(sent, rule="r", v_stat_required=True).v_spec
     assert got.via == ("config_ingest.parse_config",)
     assert breakdown_from_container({}, rule="r", v_stat_required=True).v_spec.via == ()
+
+
+@pytest.mark.parametrize("inherit", [True, False])
+def test_a_cnp_obfuscation_inherits_its_parents_component_absent(tmp_path, monkeypatch, inherit):
+    """#121 review: an obfuscation gets the attack run only, so `component_absent`
+    (benign run) is missing from its breakdown and its CNP witness said "violated".
+    It runs in its parent mutant's image, so it takes the parent's reading, marked."""
+    import json
+    from types import SimpleNamespace
+    from vexds.build import run
+    from vexds.paths import REPO_ROOT
+    from vexds.spec.models import load_seed
+    from vexds.verify.probes.base import ProbeResult
+    seed = load_seed(REPO_ROOT / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+    monkeypatch.setattr(run, "supported_obfuscators", lambda: ["rename_locals"])
+    monkeypatch.setattr(run, "apply_obfuscator", lambda src, oid, **kw: SimpleNamespace(
+        new_source=src + "# obf\n", obfuscator_id=oid, description="d"))
+    monkeypatch.setattr(run, "verify", lambda *a, **kw: _alerting())   # no component_absent
+    monkeypatch.setattr(run, "_archive_program", lambda *a, **kw: None)
+    parent = [ProbeResult(name="component_absent", family="rerun", triggered=True,
+                          evidence={"installed": False})]
+    synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}},
+                            poc_py=None)
+    cnp = VexJustification.component_not_present
+    run._emit_obfs(seed, None, "parent-id", "x = 1\n", None, VexStatus.not_affected, cnp,
+                   tmp_path, synth, [], parent_name="mut-cnp",
+                   parent_probes=parent if inherit else None)
+    (sample,) = tmp_path.rglob("sample.json")
+    s = json.loads(sample.read_text())
+    assert s["witness"]["result"] == ("holds" if inherit else "violated")
+    absent = [p for p in s["evidence"]["v_dyn_runs"][0]["probes"] if p["name"] == "component_absent"]
+    assert [p["evidence"].get("inherited_from") for p in absent] == (["parent-id"] if inherit else [])
