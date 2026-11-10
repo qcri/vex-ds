@@ -118,3 +118,15 @@ def test_a_direct_rule_is_unchanged(justification):
     witness = _build_witness(VexStatus.not_affected, _alerting(), location_symbol="yaml.load",
                              justification=justification)
     assert witness.struct == {"rule": STRUCT_RULES[justification][1], "location_calls_found": 1}
+
+
+def test_via_crosses_the_container_hop():
+    """V_spec runs in the container: the host's breakdown keeps the wrappers it counted."""
+    from vexds.store.progstore import RUN_HARNESS
+    from vexds.verify.gate import breakdown_from_container
+    assert '"v_spec_via": list(bd.v_spec.via)' in RUN_HARNESS
+    sent = {"v_spec_ok": True, "v_spec_calls_found": 1, "v_spec_detail": "d",
+            "v_spec_via": ["config_ingest.parse_config"]}
+    got = breakdown_from_container(sent, rule="r", v_stat_required=True).v_spec
+    assert got.via == ("config_ingest.parse_config",)
+    assert breakdown_from_container({}, rule="r", v_stat_required=True).v_spec.via == ()
