@@ -406,6 +406,10 @@ class Seed(BaseModel):
     synth: SynthSpec
     verification: VerificationSpec
     mutations: list[MutationSpec]
+    # The justifications this seed gets no mutant for, each with why: the seed's own
+    # `skip:` (dtale's VCNP: pyarrow's code is compiled) and its profile's `none`
+    # (#109: every refusal is recorded per app). The build lists them in metrics.json.
+    mutation_skips: dict[str, str] = Field(default_factory=dict)
     # Transitive/real-app mode (wiki/raw/v3-docs/HANDOFF-full-closure-sandbox.md). None (the
     # default) => single-purl seed on the unchanged sandbox path. Set => the
     # sandbox stands up the app's pinned dependency closure and stages its files.

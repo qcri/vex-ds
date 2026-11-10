@@ -1300,6 +1300,12 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         # files it took (D6): VCCA builds its constants from them.
         sink_calls = parent_sink_calls(aff)
         sink_files = parent_sink_files(sink_calls, sandbox.workdir)
+        # The forms the seed refuses by design (its `skip:`, its profile's `none`), each
+        # with why, beside the ones refused while mutating (#109).
+        for j, reason in seed.mutation_skips.items():
+            m["mutants"].append({"id": f"skip_{j}", "justification": j, "applied": False,
+                                 "admitted": False, "mutate_s": None, "verify_s": None,
+                                 "skipped": f"seed: {reason}"})
         for spec in seed.mutations:
             entry = {"id": spec.id, "justification": spec.target_justification.value,
                      "applied": False, "admitted": False, "mutate_s": None,

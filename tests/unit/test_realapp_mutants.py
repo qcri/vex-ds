@@ -470,6 +470,43 @@ def test_the_mutants_start_from_the_parents_app_py_not_the_last_obfuscation(tmp_
     assert files["titiler/xarray/reader.py"] == TITILER_READER
 
 
+@pytest.mark.parametrize("stderr,reason", [
+    # titiler-multidim, run3: the step's line, then BuildKit's error summary repeating it.
+    ("#5 [2/2] RUN pip uninstall -y fsspec && pip check\n"
+     "#5 0.401 Found existing installation: fsspec 2024.9.0\n"
+     "#5 0.509 s3fs 2024.9.0 requires fsspec, which is not installed.\n"
+     "------\n > [2/2] RUN pip uninstall -y fsspec && pip check:\n"
+     "0.509 s3fs 2024.9.0 requires fsspec, which is not installed.\n",
+     "pip check: s3fs 2024.9.0 requires fsspec, which is not installed."),
+    ("#5 1.2 dash 2.14.0 has requirement plotly>=5.0.0, but you have plotly 4.9.0.\n",
+     "pip check: dash 2.14.0 has requirement plotly>=5.0.0, but you have plotly 4.9.0."),
+    # No pip check line (dtale, run4): the step's own lines, pip's warnings left out.
+    ("#6 0.6 Found existing installation: pyarrow 13.0.0\n#6 0.7 Uninstalling pyarrow-13.0.0:\n"
+     "#6 0.9 Successfully uninstalled pyarrow-13.0.0\n"
+     "#6 0.9 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting "
+     "behaviour with the system package manager. It is recommended to use a virtual environment instead: "
+     "https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing\n"
+     "#6 1.4 ERROR: Could not open requirements file\n#6 ERROR: process did not complete successfully\n",
+     "ERROR: Could not open requirements file"),
+])
+def test_why_the_image_without_l_did_not_build(stderr, reason):
+    from vexds.sandbox.docker import _uninstall_failure
+    assert _uninstall_failure(stderr) == reason
+
+
+def test_a_seeds_skips_and_its_profiles_none_reach_the_build():
+    """Cathrine on #109: every refusal is recorded per app with its reason; the seed's
+    `skip:` ones and the profile's `none` ones too."""
+    from vexds.spec.v2 import SeedBundle
+    from vexds.spec.adapt import mutation_skips
+    b = SeedBundle.load(REPO / "datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343")
+    b.mutation.skip = {"vulnerable_code_not_present": "compiled"}
+    got = mutation_skips(b)
+    assert got["vulnerable_code_not_present"] == "compiled"
+    assert "no sound input filter" in got["inline_mitigations_already_exist"]
+    assert not set(got) & set(b.justifications)
+
+
 def test_a_refused_cnp_names_what_pip_check_found(monkeypatch):
     from vexds.sandbox import docker as dockersandbox
     stderr = ("#5 0.512 Found existing installation: fsspec 2024.9.0\n"

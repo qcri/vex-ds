@@ -309,14 +309,31 @@ def ensure_uninstalled_image(base_tag: str, dist: str, *, allow: tuple[str, ...]
         build = docker_build(["-t", tag, ctx],
                               capture_output=True, text=True, timeout=build_timeout_s)
     if build.returncode != 0:
-        # pip check's own lines ("s3fs 2024.9.0 requires fsspec==2024.9.0, which is not
-        # installed."), without BuildKit's step prefix: the reason a CNP is refused (#109).
-        needs = [re.sub(r"^#\d+ [\d.]+ ", "", ln).strip() for ln in build.stderr.splitlines()
-                 if "which is not installed" in ln]
-        raise RuntimeError(f"image without {dist} failed to build: "
-                           + ("pip check: " + "; ".join(dict.fromkeys(needs)) if needs
-                              else build.stderr[-600:]))
+        raise RuntimeError(f"image without {dist} failed to build: {_uninstall_failure(build.stderr)}")
     return tag
+
+
+#: What `pip check` prints for a broken requirement; the reason a CNP is refused (#109).
+_PIP_CHECK_LINE = re.compile(r" requires .*, which is not installed\.| has requirement .*, but you have "
+                             r"| is not supported on this platform")
+#: pip's own chatter in the RUN step, which is not the reason.
+_PIP_NOISE = re.compile(r"Running pip as the 'root' user|pip\.pypa\.io/warnings/venv|root-user-action"
+                        r"|^Found existing installation|^Uninstalling |^Successfully uninstalled ")
+
+
+def _uninstall_failure(stderr: str) -> str:
+    """Why the image without L did not build, from BuildKit's output: pip check's lines
+    ("s3fs 2024.9.0 requires fsspec, which is not installed."), without the step and
+    timing prefixes, each once; else the RUN step's other lines (pip's warnings left
+    out); else the output's tail."""
+    lines = [re.sub(r"^(#\d+\s+)?\d+(\.\d+)?\s+", "", ln).strip() for ln in stderr.splitlines()]
+    checks = [ln for ln in lines if _PIP_CHECK_LINE.search(ln)]
+    if checks:
+        return "pip check: " + "; ".join(dict.fromkeys(checks))
+    step = [ln for ln in stderr.splitlines() if re.match(r"^#\d+\s+\d+(\.\d+)?\s", ln)]
+    rest = [ln for ln in (re.sub(r"^#\d+\s+\d+(\.\d+)?\s+", "", s).strip() for s in step)
+            if ln and not _PIP_NOISE.search(ln)]
+    return "; ".join(dict.fromkeys(rest))[-600:] if rest else stderr[-600:]
 
 
 #: Run in a seed's image with the app's interpreter: where fq_call is defined
