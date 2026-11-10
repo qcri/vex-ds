@@ -21,8 +21,8 @@ A V_dyn witness for file reads, designed on #98 (issuecomment-6763189297, Jawed'
 - a6f7243 code + tests, 6a192b9 + c2fa223 wiki. Unit 1824 passed; full suite on fresh images 1880
   passed, 5 skipped. pyjwt direct rebuilt: 14 samples, fixed run clean
   (`~/Documents/Vex-DS/freeze-test/file-read/`). PR text `.claude/pr-98.md` (not in git).
-- Waiting for Jawed's OK to push and open the PR. After #117 merges: pyjwt transitive
-  `verification.yaml` witness -> file_read, rebuild it.
+- PR #119 opened 2026-11-10. pyjwt transitive switched (a657711) and built on the rehearsal tree:
+  14 samples, fixed run clean. Left: review, merge, then archive this handoff.
 
 ## Next steps
 1. Probe + catalogue + Literal (`spec/v2.py`, `spec/models.py`), app hook, PoC hook, effect line.
