@@ -218,6 +218,8 @@ def test_the_canary_port_is_forbidden_only_for_ssrf_seeds():
     from vexds.verify.probes import poc_forbidden_ports
     seeds = Path(__file__).resolve().parents[2] / "datasets" / "paper10-direct" / "spec" / "seeds"
     pyjwt = load_seed(seeds / "pyjwt-cve-2026-48522")
+    assert poc_forbidden_ports(pyjwt) == []              # file_read since #98
+    pyjwt.verification.v_dyn.witness = "ssrf_canary"     # no committed seed is SSRF any more
     assert poc_forbidden_ports(pyjwt) == [9301]          # the catalogue's, not the seed's (P5)
     assert poc_forbidden_ports(load_seed(seeds / "pyyaml-cve-2020-14343")) == []
 
@@ -227,6 +229,7 @@ def test_an_app_on_the_canary_port_is_refused():
     from vexds.verify.probes import ProbeCatalogueError, poc_forbidden_ports
     seed = load_seed(Path(__file__).resolve().parents[2] / "datasets" / "paper10-direct" / "spec"
                      / "seeds" / "pyjwt-cve-2026-48522")
+    seed.verification.v_dyn.witness = "ssrf_canary"     # file_read since #98
     seed.synth.expected_port = 9301
     with pytest.raises(ProbeCatalogueError, match="canary"):
         poc_forbidden_ports(seed)
