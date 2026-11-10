@@ -6,6 +6,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
+- [2026-11-10-realapp-mutants-check](sources/2026-11-10-realapp-mutants-check.md) - #109 runs: paper10 pyyaml, utcp-cli, utcp-cli-transitive admit the same 4/4 forms on main 07507d9 and the branch; titiler-multidim VCNP+VCNIEP admitted, VCCA rejected by V_dyn (loopback constant), CNP refused (s3fs needs fsspec); dtale VCNIEP admitted (draft, rows pending)
 - [2026-11-10-direct-replay-lock-run](sources/2026-11-10-direct-replay-lock-run.md) - pyyaml direct built and replayed with the frozen lock: 14 samples, parent/VCNP/CNP replays admitted, replay image = the lock, requirements.txt byte-identical
 - [2026-11-10-witness-check-99](sources/2026-11-10-witness-check-99.md) - pyyaml witnesses before and after #99 points 1+3: every not_affected witness V_spec / holds (VCNP and CNP said alert before); transitive VCNIEP/VCCA rules name the wrapper with `via`; `via` lost on the container hop and stale images found by the runs
 - [2026-11-09-transitive-cleanup-rebuild](sources/2026-11-09-transitive-cleanup-rebuild.md) - the 7 transitive seeds rebuilt after #111: 6 fully admitted, banks builds again, pyjwt rejected by the fixed run (#98 gap)
@@ -71,6 +72,7 @@ _none yet_
 - [2026-11-10-file-read-witness](decisions/2026-11-10-file-read-witness.md) - a third V_dyn witness, `file_read`: V_dyn plants /tmp/vexds_read/secret.txt and the app's audit hook records an `open` of it from inside the seed library (`via_lib`); no answer channel; the PoC is told the path and may not open it; pyjwt moves to it (#98) (draft)
 - [2026-11-10-direct-replay-lock](decisions/2026-11-10-direct-replay-lock.md) - a direct sample keeps a freeze of its per-CVE image in `shared/requirements.lock`; replay installs it with `--no-deps` (from `_vexds_lock/`, removed from /app); requirements.txt unchanged (draft)
 - [2026-11-10-witness-check](decisions/2026-11-10-witness-check.md) - a not_affected witness names the check behind its rule (V_spec, plus `component_absent` for CNP), V_stat's outcome is evidence; with `reach_via` the VCNIEP and VCCA rules name the wrapper call (#99 points 1 and 3)
+- [2026-11-10-realapp-mutants](decisions/2026-11-10-realapp-mutants.md) - real apps get not_affected mutants, all or nothing over the app files that call the location; V_spec over every file; CNP refused when other packages need L, call-only guard when M imports without L; VCCA through a same-function `**dict` literal, with a runtime sink-argument check; `library_not_reached` decides VCNIEP and CNP; every refusal recorded (#109) (draft)
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version
 - [mutation-rules](suggestions/mutation-rules.md) - how each mutation is applied, what must hold after it, how it is verified, and its edge cases (handled / refused / bug / open), to agree on after the #57 review (draft, 2026-10-22)

@@ -20,6 +20,19 @@ M for a transitive one), never mutate M, and change L itself only for VCNP and C
 choices made during the work: `.claude/FREEZE-DECISIONS.md` (#109 entries). The text below is the
 design as it was before coding (2026-11-08), kept for reference.
 
+- Done: code and unit tests (`tests/unit/test_realapp_mutants.py` and the updated tests); pre-review
+  points 1-8 fixed; merged with main `07507d9` (#118, #119, #121).
+- Verified: paper10 pyyaml, utcp-cli and utcp-cli-transitive admit the same 4/4 forms and all
+  obfuscations on main `07507d9` and on the branch (`8ce3bde`), so decision 7's condition is met.
+  titiler-multidim (run3): VCNP and VCNIEP admitted, VCCA applied but rejected by V_dyn (its constant
+  is the PoC's own loopback URL), CNP refused (s3fs needs fsspec). dtale (run4): VCNIEP admitted over
+  both files, VCCA refused (FileStorage argument), CNP refused by a pip-check conflict since fixed.
+- Running (chain bzgs5qori, `8ce3bde`, fresh images): titiler-run4, dtale-run7, `make test-slow`.
+  Their rows are pending in the source page.
+- Not done: push and PR (waiting for Jawed's OK, listed in FREEZE-DECISIONS); the PR text is the
+  coordinator's (`.claude/pr-109.md` in the main checkout).
+- Follow-up: refuse a VCCA constant that is a loopback URL at mutation time.
+
 ### Design before coding (2026-11-08)
 
 Why no real app has a mutant today, checked against origin/main, #101 and the #108 worktree:
