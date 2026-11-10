@@ -35,6 +35,11 @@ v2 samples: it is recorded, not part of admission, but the real apps will show V
 **Transitive count:** LegalAssistant, ATS, openml.org pass #108's rule; dtale passes once #113 lands; featurebyte dropped
 (Jawed agreed on #23). = 4.
 
+**2026-11-10: dtale checked ahead of #113.** Main 6a56c6f + #113 (922b00b), local worktree `~/vexds-work/wt-dtale-113`
+(29eab9f), fresh images, dtale's v2 seed, `--retry-poc 10`: **admitted on attempt 4, 1 sample**; fixed run clean,
+baseline clean, V_spec through-M passes (wrapper calls in parquet_loader.py and views.py; L only through M). V_stat 0
+paths (advisory). Output `/local/cshalby-vexds/dtale-113-1110/`. So all 4 transitive apps pass once #113 merges.
+
 ### Next steps (in order)
 1. Watch Jawed on #107, #113-#116. Merge each once approved (`gh pr merge N --merge`); a second merge may need
    `logunion.py` on `wiki/log.md`.
