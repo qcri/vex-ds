@@ -20,13 +20,17 @@ Most fields map one to one. Derived here:
 Refused in phase 1 (`AdaptError`, with the reason):
   - a seed that is not buildable (`unverified` fields, disputed, no date, profile
     undecided);
-  - a SYNTHESIZED transitive seed: phase 2 (#37, #111). A provided app (a real
-    project, direct or transitive) is built: its `app:` block becomes the legacy
-    `AppSpec`, with `source` and `lockfile` resolved against the seed's folder;
+  - a provided app loaded without its seed folder (its paths are relative to it);
   - a transport other than http, and `library.system_deps`: the legacy `Seed`
     has a port for every transport and system deps only under `app:`; making
     them optional touches the build files of the mutation rework (#57), so it
     follows that PR.
+
+Built since phase 2: a provided app (a real project, direct or transitive), whose
+`app:` block becomes the legacy `AppSpec` with `source` and `lockfile` resolved
+against the seed's folder (#112); and a synthesized transitive seed, which has no
+`app:` block: the build makes one around a freeze of its library's dependencies
+(#111).
 """
 
 from __future__ import annotations
@@ -57,9 +61,6 @@ def refusals(b: SeedBundle) -> list[str]:
     """Why `b` cannot be built through the adapter (empty when it can)."""
     out = [f"unverified: {', '.join(b.unverified)}"] if b.unverified else []
     out += b.blockers
-    if b.synth.transitive and b.synth.consumer == "synthesized":
-        out.append("synthesized transitive seeds are phase 2 of the v2 migration "
-                   "(#37, #111); build them from their legacy file")
     if b.synth.consumer == "provided" and b.seed_dir is None:
         out.append("a provided app's paths are relative to its seed folder: load it with "
                    "SeedBundle.load(<folder>)")

@@ -12,12 +12,12 @@ import yaml
 
 from vexds.paths import REPO_ROOT
 from vexds.spec.adapt import AdaptError, to_seed
-from vexds.spec.models import load_seed
+from vexds.spec.models import is_transitive, load_seed
 from vexds.spec.profiles import load as load_profiles
 from vexds.spec.v2 import SeedBundle
 
 EXAMPLE = REPO_ROOT / "tests/fixtures/seeds_v2/ply-cve-2025-56005"
-PAPER = REPO_ROOT / "datasets/paper10-direct/spec/seeds/ply_cve_2025_56005.yaml"
+PAPER = REPO_ROOT / "tests/fixtures/seeds/ply_cve_2025_56005.yaml"   # legacy ply seed, kept when paper10-direct dropped ply (#111)
 
 
 def _flat(d, p=""):
@@ -120,7 +120,6 @@ def _cli(s):
     ("verification", lambda v: (v["v_dyn"].pop("library_reach_function"),
                                 v.update(unverified=["v_dyn.library_reach_function"])),
      "unverified: verification.v_dyn.library_reach_function"),
-    ("synth", _transitive, "phase 2"),
     ("seed", lambda s: s["library"].update(system_deps=["lilypond"]), "system_deps"),
 ])
 def test_what_phase_1_cannot_build_is_refused_with_the_reason(seed_dir, name, change, why):
@@ -129,6 +128,15 @@ def test_what_phase_1_cannot_build_is_refused_with_the_reason(seed_dir, name, ch
     with pytest.raises(AdaptError, match="ply-cve-2025-56005: not built from v2") as e:
         load_seed(d)
     assert why in str(e.value)
+
+
+def test_a_synthesized_transitive_seed_builds_without_an_app_block(seed_dir):
+    """#111: the build makes its `app:` block around a freeze of the library's
+    dependencies, so the adapter gives a transitive seed with none."""
+    d, edit = seed_dir
+    edit("synth", _transitive)
+    s = load_seed(d)
+    assert is_transitive(s) and s.cve.location.reach_via == ["wrap.parse"] and s.app is None
 
 
 @pytest.mark.parametrize("transitive", [False, True])
