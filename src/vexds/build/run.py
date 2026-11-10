@@ -704,8 +704,12 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     # manifest, VCCA's benign file), archived with each obfuscation too.
     # `vcnp` / `library` = (files, site): a VCNP mutant's record and rewritten
     # library, verified and archived with each obfuscation as with the mutant.
-    obf_overrides = {**({wrapper_override[0]: wrapper_override[1]} if wrapper_override else {}),
-                     **(extra_overrides or {})} or None
+    # app.py is never among them: it is the obfuscation's own source. A real app's
+    # mutant lists app.py when it holds a call (#109), and archiving it would write
+    # the mutant's app.py over the obfuscated one that was verified (#124 review).
+    obf_overrides = {k: v for k, v in {
+        **({wrapper_override[0]: wrapper_override[1]} if wrapper_override else {}),
+        **(extra_overrides or {})}.items() if k != "app.py"} or None
     preserved = []
     expect_affected = status == VexStatus.affected
     # For a method-call sink (`receiver.method`, e.g. httpx `client.get`) keep the

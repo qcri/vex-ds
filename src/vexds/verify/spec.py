@@ -1525,7 +1525,9 @@ def v_spec_mutant_files(files: dict[str, str], spec: VSpecSpec, **kwargs) -> VSp
               + ("every file satisfies the postcondition" if not failing
                  else "FAILS: " + "; ".join(failing))
               + (f"; not parsed: {', '.join(unparsed)}" if unparsed else ""))
-    return VSpecResult(ok=not failing, location_calls_found=total, detail=detail)
+    # `via` as `v_spec` gives it: a transitive app's witness names the wrapper its
+    # calls go through, not fq_call (#124 review; #99 point 3).
+    return VSpecResult(ok=not failing, location_calls_found=total, detail=detail, via=reach_via)
 
 
 def _imports_module(tree: cst.Module, module: str) -> bool:

@@ -47,7 +47,8 @@ class LabelModel(BaseLabeler):
 '''
 
 
-def _run(tmp_path: Path, app_src: str, quals: str, pkg: str = "fakelib", **extra: str) -> dict:
+def _run(tmp_path: Path, app_src: str, quals: str, pkg: str = "fakelib", keep_hash: bool = False,
+         **extra: str) -> dict:
     site = tmp_path / "site-packages" / "fakelib"
     site.mkdir(parents=True, exist_ok=True)
     (site / "__init__.py").write_text(FAKELIB)
@@ -69,8 +70,14 @@ def _run(tmp_path: Path, app_src: str, quals: str, pkg: str = "fakelib", **extra
     out = json.loads(trace.read_text())
     # Each call is timed (#109: VCCA's check leaves out the startup calls); the
     # tests below compare the rest.
+    # Each argument carries the sha256 of its whole repr (#124 review); the tests
+    # below compare the rest unless they ask for it.
     for call in out.get("sink_calls") or []:
         assert isinstance(call.pop("t"), float)
+        for a in call["args"]:
+            assert len(a["sha256"]) == 64
+            if not keep_hash:
+                del a["sha256"]
     return out
 
 
@@ -133,13 +140,27 @@ def test_an_inherited_method_is_recorded_under_the_seeds_class(tmp_path):
         {"qualname": "LabelModel.load", "args": [{"name": "destination", "repr": "'m.pkl'", "literal": True}]}]
 
 
-def test_each_name_keeps_its_first_three_calls(tmp_path):
-    """A sink called on every request does not crowd out its constructor."""
+def test_each_name_keeps_its_first_fifty_calls_and_counts_the_rest(tmp_path):
+    """A sink called on every request does not crowd out its constructor, and the calls
+    past the cap are counted with the time of the last (#124 review: an unseen
+    request-time call makes the VCCA check unmeasured)."""
     app = ("from fakelib import Prompt\ndef main():\n    p = Prompt('a')\n"
-           "    for i in range(5):\n        p.text(i)\n    Prompt('b')\nmain()\n")
-    calls = _run(tmp_path, app, "text,Prompt.text,text.__init__,Prompt.__init__")["sink_calls"]
-    names = [c["qualname"] for c in calls]
-    assert names.count("Prompt.text") == 3 and names.count("Prompt.__init__") == 2
+           "    for i in range(55):\n        p.text(i)\n    Prompt('b')\nmain()\n")
+    out = _run(tmp_path, app, "text,Prompt.text,text.__init__,Prompt.__init__")
+    names = [c["qualname"] for c in out["sink_calls"]]
+    assert names.count("Prompt.text") == 50 and names.count("Prompt.__init__") == 2
+    assert list(out["sink_calls_dropped"]) == ["Prompt.text"]
+    assert out["sink_calls_dropped"]["Prompt.text"]["n"] == 5
+    assert isinstance(out["sink_calls_dropped"]["Prompt.text"]["last_t"], float)
+
+
+def test_the_hash_tells_apart_two_values_that_share_the_shown_repr(tmp_path):
+    """#124 review: the repr is cut at 2000 characters; the hash is of all of it."""
+    app = ("import fakelib\ndef main():\n    fakelib.load('a' * 2500)\n"
+           "    fakelib.load('a' * 2500 + 'b')\nmain()\n")
+    a, b = _run(tmp_path, app, "load", keep_hash=True)["sink_calls"]
+    assert a["args"][0]["repr"] == b["args"][0]["repr"]
+    assert a["args"][0]["sha256"] != b["args"][0]["sha256"]
 
 
 def _probe(tmp_path, trace, ran=True):

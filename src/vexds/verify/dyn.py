@@ -219,6 +219,9 @@ _COVERAGE_RUNNER = textwrap.dedent(
         q for q in os.environ.get("VEXDS_WRAPPER_QUALNAMES", "").split(",") if q)
     _WRAPPER_PKG = os.environ.get("VEXDS_WRAPPER_PKG", "")
     _sink_calls = []
+    # The calls past the per-name cap: {qualname: [how many, when the last was]}, so
+    # the VCCA check can tell a request-time call it never saw (#124 review).
+    _sink_dropped = {}
     # The CVE'd library's import name, in the benign run: whether it is installed
     # in this image (`component_absent`, decisive for component_not_present).
     _COMPONENT = os.environ.get("VEXDS_COMPONENT", "")
@@ -466,7 +469,10 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     "feature_off_found": off_found,
                     "feature_off_reached": off_reached,
                     "feature_off_doorless": _feature_off_doorless(),
-                    **({"sink_calls": list(_sink_calls)} if _SINK_QUALNAMES else {}),
+                    **({"sink_calls": list(_sink_calls),
+                        "sink_calls_dropped": {q: {"n": d[0], "last_t": d[1]}
+                                               for q, d in _sink_dropped.items()}}
+                       if _SINK_QUALNAMES else {}),
                     **({"component_installed": _installed(_COMPONENT)} if _COMPONENT else {}),
                 }, fh)
         except Exception:
@@ -820,9 +826,15 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 if not _is_head(frame):
                     return
                 qualname = _SINK_HEAD + "." + code.co_name
-            # The first 3 calls of each name: a sink called on every request must not
-            # crowd out its constructor (banks recorded Prompt.text 3 times).
-            if sum(c["qualname"] == qualname for c in _sink_calls) >= 3:
+            # The first 50 calls of each name: a sink called on every request must not
+            # crowd out its constructor (banks recorded Prompt.text 3 times). The calls
+            # past the cap are counted with the time of the last, so a request-time
+            # call left unrecorded makes the VCCA check unmeasured (#124 review).
+            if sum(c["qualname"] == qualname for c in _sink_calls) >= 50:
+                import time as _time
+                d = _sink_dropped.setdefault(qualname, [0, 0.0])
+                d[0] += 1
+                d[1] = _time.monotonic()
                 return
             _sink_busy[0] = True       # repr() below may call Python code
             try:
@@ -834,7 +846,11 @@ _COVERAGE_RUNNER = textwrap.dedent(
                         continue
                     v = frame.f_locals.get(name)
                     r = repr(v)
+                    # The repr is cut for display; the VCCA check compares the hash
+                    # of all of it (two payloads may share their first 2000 chars).
+                    import hashlib as _hashlib
                     rec = {"name": name, "repr": r[:2000],
+                           "sha256": _hashlib.sha256(r.encode("utf-8", "surrogatepass")).hexdigest(),
                            "literal": len(r) <= 2000 and _literal(v)}
                     f = _sink_file(v)
                     if f:

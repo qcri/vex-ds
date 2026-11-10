@@ -637,6 +637,45 @@ def test_sink_args_constant_leaves_out_the_apps_startup_calls():
     assert not p.check(cli).triggered
 
 
+def test_sink_args_constant_compares_the_whole_value_by_hash():
+    """#124 review (Copilot, rerun.py:199): two values that share their first 2000
+    characters differ by their hash; a runner without hashes falls back to the repr."""
+    from vexds.verify.probes import SinkArgsConstantProbe
+    shown = repr("a" * 2500)[:2000]
+
+    def call(sha):
+        return {"qualname": "load", "t": 10.0, "args": [{"name": "s", "repr": shown, "sha256": sha}]}
+    p = SinkArgsConstantProbe("sink_args_constant", "justification", "decides_not_affected")
+    ctx = _probe_ctx({"sink_calls": [call("aa" * 32)]}, [call("bb" * 32)])
+    r = p.check(ctx)
+    assert r.measured and not r.triggered
+    assert p.check(_probe_ctx({"sink_calls": [call("aa" * 32)]}, [call("aa" * 32)])).triggered
+    old = {"qualname": "load", "args": [{"name": "s", "repr": "'x'"}]}
+    assert p.check(_probe_ctx({"sink_calls": [old]}, [dict(old)])).triggered
+
+
+def test_a_dropped_request_time_call_leaves_sink_args_constant_unmeasured():
+    """#124 review (Copilot, rerun.py:228): a call past the runner's per-name cap was
+    never compared, so VCCA cannot be admitted on it. A drop before the request (the
+    app's startup) does not count for an HTTP app; for a CLI run every drop does."""
+    from vexds.verify.dyn import _probe_verdict
+    from vexds.verify.probes import PocSinkArgsProbe, SinkArgsConstantProbe
+    same = [{"qualname": "load", "t": 10.0, "args": [{"name": "s", "repr": "'x'", "sha256": "aa" * 32}]}]
+    late = {"load": {"n": 1, "last_t": 11.0}}
+    early = {"load": {"n": 7, "last_t": 2.0}}
+    p = SinkArgsConstantProbe("sink_args_constant", "justification", "decides_not_affected")
+    poc = PocSinkArgsProbe("poc_sink_args", "justification", "recorded")
+    for drops, measured in ((late, False), (early, True)):
+        ctx = _probe_ctx({"sink_calls": same, "sink_calls_dropped": drops}, same)
+        ctx.request_started_at = 5.0
+        r = p.check(ctx)
+        assert r.measured is measured and (r.triggered or not measured)
+        assert poc.check(ctx).measured is measured
+    r = p.check(_probe_ctx({"sink_calls": same, "sink_calls_dropped": early}, same))   # CLI
+    assert not r.measured and "dropped" in r.evidence
+    assert _probe_verdict([r], expect_reached=False)[0] is False
+
+
 def _titiler_reader(change):
     return {**TITILER, "titiler/xarray/reader.py": TITILER_READER.replace(
         '        return fsspec.filesystem("reference", **reference_args).get_mapper("")',
@@ -691,3 +730,56 @@ def test_a_transitive_call_only_cnp_result_carries_via_and_names_the_wrapper():
     assert not bad.ok and bad.via == ("pandas.read_parquet",)
     assert "`pandas.read_parquet` call(s) not inside a `try:`" in bad.detail
     assert "parquet.read_table" not in bad.detail
+
+
+def test_an_obfuscation_archives_its_own_app_py_not_the_mutants(tmp_path, monkeypatch):
+    """#124 review (Copilot, run.py:1344): a real app's mutant whose call is in app.py
+    lists app.py in `file_overrides`; forwarded to the obfuscation's archive, it was
+    written over the obfuscated app.py that was verified. The mutant's other files
+    still go with each obfuscation."""
+    from vexds.build import run
+    from vexds.spec.models import VexStatus
+    from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
+    monkeypatch.setattr(run, "supported_obfuscators", lambda: ["rename_locals"])
+    monkeypatch.setattr(run, "apply_obfuscator", lambda src, oid, **kw: SimpleNamespace(
+        new_source=src + "# obf\n", obfuscator_id=oid, description="d"))
+    monkeypatch.setattr(run, "verify", lambda *a, **kw: VerdictBreakdown(
+        v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
+        v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
+        v_dyn=VDynResult(ok=True, location_reached=False, side_effect_observed=False, runnable=True,
+                         server_exit_code=0, duration_s=0.1, detail="dyn", probes=[])))
+    archived = {}
+    monkeypatch.setattr(run, "_archive_program", lambda *a, **kw: archived.update(kw))
+    synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}}, poc_py=None)
+    run._emit_obfs(_seed("dtale"), None, "parent-id", "x = 1\n", None, VexStatus.not_affected,
+                   VexJustification.vulnerable_code_not_in_execute_path, tmp_path, synth, [],
+                   parent_name="mut-vcniep",
+                   extra_overrides={"app.py": "x = 2\n", "dtale/views.py": "y = 1\n"})
+    assert archived["source"] == "x = 1\n# obf\n"
+    assert archived["extra_file_overrides"] == {"dtale/views.py": "y = 1\n"}
+
+
+def test_a_real_transitive_mutants_result_keeps_via_and_its_witness_names_the_wrapper():
+    """#124 review (Copilot, spec.py:1514): the result over all of dtale's files dropped
+    `via`, so its witness named fq_call (`parquet.read_table`, which only pandas calls)
+    instead of the app's call to `pandas.read_parquet`. A direct app has none."""
+    from vexds.build.writer import _build_witness
+    from vexds.spec.models import VexStatus
+    from vexds.verify.dyn import VDynResult
+    from vexds.verify.gate import VerdictBreakdown
+    from vexds.verify.stat import VStatResult
+    j = VexJustification.vulnerable_code_not_in_execute_path
+    seed, mut = _mutate("dtale", DTALE, j)
+    r = v_spec_mutant_files(_staged(DTALE, mut.file_overrides), seed.verification.v_spec,
+                            **_spec_kwargs(seed, j))
+    assert r.ok and r.via == ("pandas.read_parquet",), r.detail
+    bd = VerdictBreakdown(
+        v_spec=r, v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
+        v_dyn=VDynResult(ok=True, location_reached=False, side_effect_observed=False, runnable=True,
+                         server_exit_code=0, duration_s=0.1, detail="dyn", probes=[]))
+    w = _build_witness(VexStatus.not_affected, bd, location_symbol=seed.cve.location.fq_call,
+                       justification=j)
+    assert "`pandas.read_parquet`" in w.struct["rule"] and w.struct["via"] == ["pandas.read_parquet"]
+    tseed, tmut = _mutate("titiler", TITILER, j)
+    assert v_spec_mutant_files(_staged(TITILER, tmut.file_overrides), tseed.verification.v_spec,
+                               **_spec_kwargs(tseed, j)).via == ()
