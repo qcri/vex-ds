@@ -228,7 +228,7 @@ read. Decision [[2026-10-27-probe-taxonomy]]. The catalogue key `witness_support
 
 | family | looks at | probes |
 |---|---|---|
-| witness | the attack's effect, in the attack run | `fs_region`, `ssrf_canary_hit` |
+| witness | the attack's effect, in the attack run | `fs_region`, `ssrf_canary_hit`, `file_read_canary` (since 2026-11-10, [[2026-11-10-file-read-witness]]) |
 | control | the same effect in a control run (harmless input, fixed library), where it must be absent | `benign_no_effect`, `fixed_no_effect` |
 | liveness | the program and the test: it started, the input arrived, a normal request was answered | `runnable`, `poc_delivered`, `benign_handled`, `benign_answer`, `feature_off_handled` |
 | attribution | the path the effect took: through the real library, made by the app and not the PoC | `library_reach`, `poc_client` |

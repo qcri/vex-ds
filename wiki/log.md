@@ -619,3 +619,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-09] decision | v2-provided-apps: real apps are v2 seeds, their files inside the seed folder | claude
 - decisions/2026-11-09-v2-provided-apps: new page. spec/adapt.py builds provided apps (`app_spec`); spec/v2.py `App.system_deps`, paths relative to the seed folder (`SeedBundle.seed_dir`).
+
+## [2026-11-10] decision | a file_read witness; pyjwt moves to it (#98) | claude
+- decisions/2026-11-10-file-read-witness: new page. `witness: file_read` -> `file_read_canary` (probes/fs.py); the coverage runner records an `open` of the planted file with `via_lib`; the PoC audit flags the PoC opening it; pyjwt direct switched. concepts/vdyn-flow: witness family row.
