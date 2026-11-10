@@ -53,8 +53,7 @@ the freeze, because without it pyjwt (the paper's only CWE-918 CVE) leaves the d
    flags a connection to the canary port. `registry.read_canary_paths` feeds both hooks.
 6. **The benign and fixed runs need nothing new**: `benign_no_effect` and `fixed_no_effect` read
    the witness's reading in those runs.
-7. **pyjwt direct** moves to `file_read`. pyjwt transitive follows once #117 (its v2 folder)
-   merges. The path-traversal seeds (mako, mistune, python-liquid, linuxfabrik-lib
+7. **pyjwt direct and transitive** move to `file_read` (the transitive v2 folder came with #117). The path-traversal seeds (mako, mistune, python-liquid, linuxfabrik-lib
    CVE-2026-73974) come later, with that batch, not before the freeze.
 
 ## Checked
@@ -71,6 +70,12 @@ the freeze, because without it pyjwt (the paper's only CWE-918 CVE) leaves the d
   matched), the benign run clean, **the fixed run on 2.13.0 clean** (it fired before #98); all 4
   mutants admitted (CNP with `seed_files: 0`, measured and clean, as decided in 4) and 9/9
   obfuscations: 14 samples, 0 disagreements.
+- **pyjwt transitive** built from a local rehearsal of main + #98 + the direct lock + #99 + #109
+  (2026-11-10, fresh images): admitted on the first attempt ($0.07), the app calls M
+  (`token_verifier.verify_token`), which calls `jwt.PyJWKClient`; one `via_lib` open of the file
+  inside pyjwt, `fetch_data` reached, **fixed run on 2.13.0 clean**; all 4 mutants and 9
+  obfuscations admitted: 14 samples, 0 disagreements. The full suite on that merged tree: 1882
+  passed, 5 skipped.
 
 ## See also
 - [[vdyn-flow]] - the witness families
