@@ -1,6 +1,6 @@
 ---
 topic: direct samples get a frozen lock for replay (requirements.txt unchanged)
-status: in-progress
+status: done
 owner: Jawed (Claude, session vex-ds-v4-8f)
 created: 2026-11-10
 branch: claude/direct-replay-lock (stacked on claude/transitive-cleanup = PR #117; rebase onto main once #117 merges)
@@ -24,7 +24,24 @@ before the freeze: **a lock for replay only**.
   are in the freeze.
 
 ## Current state
-Nothing done. Base 4d4c3c1 (#117's head: `freeze_cve_image`, `pinned_lock`, `_synthetic_app`).
+Done 2026-11-10 (vex-ds-v4-8f). All commits are local on claude/direct-replay-lock, over base 4d4c3c1 (#117's head):
+- 1a5fbff: the code and tests. `run_seed` freezes a direct seed into `shared/requirements.lock`
+  after `write_shared`; `assemble_context` / `_direct_dockerfile` install it with `--no-deps` from
+  `_vexds_lock/` (the folder leaves /app); `tests/unit/test_direct_replay_lock.py`; a slow test in
+  `tests/integration/test_frozen_lock_docker.py`.
+- 2213b45: the wiki. Decision `wiki/decisions/2026-11-10-direct-replay-lock.md`, source
+  `wiki/sources/2026-11-10-direct-replay-lock-run.md`, the Open item done, the index and the log.
+- Verified:
+  - unit suite green;
+  - `make test-slow` on fresh images: 1809 passed, 5 skipped;
+  - real pyyaml build: 14 samples;
+  - replays of the parent, VCNP and CNP: all admitted;
+  - replay image `pip freeze` == the lock;
+  - requirements.txt byte-identical.
+- The PR text is in `.claude/pr-direct-replay-lock.md` of the worktree (not committed).
+- Decisions: in the main checkout's `.claude/FREEZE-DECISIONS.md`, under "vex-ds-v4-8f".
+
+Still to go out (Jawed's OK): rebase onto main once #117 merges, push, open the PR.
 
 ## Next steps
 1. Read `build/run.py` around `_freeze_dependencies` / `write_shared` and `store/progstore.py`
