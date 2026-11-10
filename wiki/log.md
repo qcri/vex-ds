@@ -663,3 +663,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - owlmixin CVE-2017-16618: Python 3.9 (PyYAML 3.13 extra_req); 1.2.0 loads mappings and runs the payload, 2.0.0 refuses it.
 - `vexds seed recipe` ignores the seed's python_version (always 3.11, resolve.py `effective_pyver(None)`), so the pyyaml
   2017 recipe ran on 3.11, not 3.9 as said in 98ff7c3; its call was checked on 3.9 by hand. For #122.
+
+## [2026-11-10] ingest | #102 option A: the advisory text in every committed paper seed | claude
+- `vexds seed advisory` text in advisory.description (with provenance) for the 24 seeds in paper10-direct and paper10
+  (titiler-multidim on #107). Inserted as text by `~/vexds-work/tools/fill_advisory.py`; each seed loads to the same Seed
+  apart from cve.advisory_text. Only the PoC golden prompts change (24 snapshots).
