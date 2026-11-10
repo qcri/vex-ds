@@ -1086,23 +1086,92 @@ def wrapper_package(reach_via: tuple[str, ...] | list[str], root: Path) -> str |
     return None
 
 
-def _imports_of(tree: cst.Module, package: str) -> int:
-    """How many import statements in the module bring in `package` or a submodule of it
-    (`import yaml`, `import yaml.constructor as c`, `from yaml import load`)."""
-    n = [0]
+def _catches_import_error(handler: cst.ExceptHandler) -> bool:
+    t = handler.type
+    names = [e.value for e in t.elements] if isinstance(t, cst.Tuple) else [t]
+    return any(isinstance(n, cst.Name) and n.value in ("ImportError", "ModuleNotFoundError")
+               for n in names)
+
+
+def module_imports(tree: cst.Module) -> list[tuple[cst.Import | cst.ImportFrom, bool]]:
+    """Every import statement in the module, each with whether it is only a presence
+    probe: in the body of a `try:` whose `except` catches ImportError (or
+    ModuleNotFoundError), with none of the names it binds used afterwards (dtale's
+    `try: import pyarrow  # noqa / except ImportError:`). Such an import only checks
+    that a package is installed, so the app does not depend on it (#23). A function
+    defined in that body runs later, outside the try, so its imports are not guarded
+    by it; a guarded import whose names the app uses is a dependency (#113 review)."""
+    out: list[tuple[cst.Import | cst.ImportFrom, bool]] = []
 
     class _V(cst.CSTVisitor):
+        def __init__(self) -> None:
+            super().__init__()
+            self.guarded = 0
+
+        def visit_Try(self, node: cst.Try) -> bool:
+            if not any(_catches_import_error(h) for h in node.handlers):
+                return True
+            self.guarded += 1
+            node.body.visit(self)
+            self.guarded -= 1
+            for part in (*node.handlers, node.orelse, node.finalbody):
+                if part is not None:
+                    part.visit(self)
+            return False
+
+        def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
+            saved, self.guarded = self.guarded, 0
+            node.body.visit(self)
+            self.guarded = saved
+            return False
+
         def visit_Import(self, node: cst.Import) -> None:
-            if any((dotted_expr(a.name) or "").split(".")[0] == package for a in node.names):
-                n[0] += 1
+            out.append((node, self.guarded > 0))
 
         def visit_ImportFrom(self, node: cst.ImportFrom) -> None:
-            if not node.relative and node.module is not None and (
-                    (dotted_expr(node.module) or "").split(".")[0] == package):
-                n[0] += 1
+            out.append((node, self.guarded > 0))
 
     tree.visit(_V())
-    return n[0]
+    if any(guarded for _, guarded in out):
+        used = _used_imports(tree)
+        out = [(node, guarded and node not in used) for node, guarded in out]
+    return out
+
+
+def _used_imports(tree: cst.Module) -> set[cst.Import | cst.ImportFrom]:
+    """The import statements at least one of whose bound names is referenced (`import
+    *` always counts as used). An assignment such as `pyarrow = None` in the except is
+    not a reference."""
+    scopes = cst.metadata.MetadataWrapper(tree, unsafe_skip_copy=True).resolve(cst.metadata.ScopeProvider)
+    used: set[cst.Import | cst.ImportFrom] = set()
+    for scope in {s for s in scopes.values() if s is not None}:
+        for a in scope.assignments:
+            if isinstance(a, cst.metadata.Assignment) and isinstance(a.node, (cst.Import, cst.ImportFrom)) \
+                    and a.references:
+                used.add(a.node)
+
+    class _Star(cst.CSTVisitor):
+        def visit_ImportFrom(self, node: cst.ImportFrom) -> None:
+            if isinstance(node.names, cst.ImportStar):
+                used.add(node)
+
+    tree.visit(_Star())
+    return used
+
+
+def _imports_of(tree: cst.Module, package: str) -> int:
+    """How many unguarded import statements in the module bring in `package` or a
+    submodule of it (`import yaml`, `import yaml.constructor as c`, `from yaml import
+    load`). A guarded import (`module_imports`) is left out."""
+    n = 0
+    for node, guarded in module_imports(tree):
+        if guarded:
+            continue
+        if isinstance(node, cst.Import):
+            n += any((dotted_expr(a.name) or "").split(".")[0] == package for a in node.names)
+        elif not node.relative and node.module is not None:
+            n += (dotted_expr(node.module) or "").split(".")[0] == package
+    return n
 
 
 def v_spec_through_m(files: dict[str, str], m: str | None, fq_call: str,
@@ -1116,7 +1185,8 @@ def v_spec_through_m(files: dict[str, str], m: str | None, fq_call: str,
          direct, or half direct, not transitive;
       3. never import L's package (`library`, the top of `location.module`): its
          requirements.txt would list L as a direct dependency (Mohannad's #108
-         review). Only SYNTH's prompt said so before.
+         review). Only SYNTH's prompt said so before. An import guarded by
+         `except ImportError` only checks that L is installed and is allowed (#23).
 
     M is a dependency, not the product, and is not checked: V_dyn shows L is reached
     (handoff/2026-11-05-transitive-m-as-dependency). `fq_call` is the seed's
