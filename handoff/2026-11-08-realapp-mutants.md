@@ -50,6 +50,13 @@ So each of the two apps would gain two honest forms; the others are refused with
 
 ## Next steps
 
+**Open on merge (2026-11-10, vex-ds-v4-f5):** when main has #99 (VSpecResult.via, the `result()`
+helper inside `v_spec`), the `cnp_call_only` branch of `verify/spec.py:v_spec` must return
+`result(ok, found, detail)` and say `{shown}`, not `{target}`. git does not flag this. Add a unit
+test: a transitive call-only CNP result has `via == reach_via` and names the wrapper. In
+`verify/probes/__init__.py`, `__all__` conflicts with #98: keep both sides.
+
+
 Steps 1-5 need #101 and #108 merged; 1, 2, 4 and 6 can be written and unit-tested now on a branch
 stacked on them; 6 is independent.
 
