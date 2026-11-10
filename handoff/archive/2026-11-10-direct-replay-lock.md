@@ -3,7 +3,7 @@ topic: direct samples get a frozen lock for replay (requirements.txt unchanged)
 status: done
 owner: Jawed (Claude, session vex-ds-v4-8f)
 created: 2026-11-10
-branch: claude/direct-replay-lock (stacked on claude/transitive-cleanup = PR #117; rebase onto main once #117 merges)
+branch: claude/direct-replay-lock (on main dfe072f)
 ---
 
 ## Goal
@@ -41,7 +41,8 @@ Done 2026-11-10 (vex-ds-v4-8f). All commits are local on claude/direct-replay-lo
 - The PR text is in `.claude/pr-direct-replay-lock.md` of the worktree (not committed).
 - Decisions: in the main checkout's `.claude/FREEZE-DECISIONS.md`, under "vex-ds-v4-8f".
 
-Still to go out (Jawed's OK): rebase onto main once #117 merges, push, open the PR.
+Rebased onto main dfe072f (#117 and #113 merged) on 2026-11-10: clean, unit suite 1756 passed, 4 skipped.
+Still to go out (Jawed's OK): push, open the PR.
 
 ## Next steps
 1. Read `build/run.py` around `_freeze_dependencies` / `write_shared` and `store/progstore.py`
