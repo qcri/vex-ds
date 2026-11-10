@@ -94,6 +94,30 @@ probes:
     effect: >-
       The app sends an HTTP request to the internal-only service at
       http://127.0.0.1:{canary_port}/.
+  file_read_canary:
+    family: witness
+    observes: filesystem
+    check: file_read
+    description: >
+      The app opened a file it should not read, from inside the seed library: a
+      path traversal or a URI scheme that reads (#98). A read writes nothing and
+      calls nothing, so neither fs_region nor the SSRF canary can see it. V_dyn
+      creates the file before the run; the app's audit hook (the coverage runner)
+      records an `open` of it with the seed library's code on the stack
+      (`via_lib`), so the app's own code opening it does not count. Only the open
+      is read, not the app's answer: pyjwt 2.12.1 opens a file:// JWKS URI and
+      then fails to parse it, so its content never leaves the app. A read made in
+      C (libxml2) raises no audit event and is out of reach.
+    params:
+      # The same for every seed, like the canary port, so a replay looks at the
+      # same file. The PoC is told the path and may not open it itself (the PoC
+      # audit flags it, registry.read_canary_paths).
+      path: /tmp/vexds_read/secret.txt
+    # The file exists before the script runs: an attacker always knows which file
+    # it is after (/etc/passwd), so naming it is no secret knowledge.
+    effect: >-
+      The app reads the file {read_path}. It exists before your script runs;
+      your script must not open it.
 
   # -- generic: evaluated for every seed ------------------------------------
 
@@ -287,6 +311,7 @@ probes:
 witness_probes:
   filesystem: fs_region
   ssrf_canary: ssrf_canary_hit
+  file_read: file_read_canary
 
 # Recorded-only probes added beside the witness probe. None today:
 # fs_marker, kept to compare the old named-file reading with fs_region during the

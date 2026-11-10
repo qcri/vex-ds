@@ -21,7 +21,7 @@ from vexds.verify.probes.base import (
     ProbeContext,
     ProbeResult,
 )
-from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe
+from vexds.verify.probes.fs import DirNewFileProbe, FileExistsProbe, FileReadCanaryProbe
 from vexds.verify.probes.generic import (
     APP_AUDIT_FILE,
     POC_TRACE_FILE,
@@ -60,6 +60,7 @@ from vexds.verify.probes.registry import (
     fixed_probes_for,
     poc_forbidden_ports,
     probes_for,
+    read_canary_paths,
     FEATURE_OFF,
     FEATURE_OFF_HANDLED_PROBE,
     FEATURE_OFF_REACH_PROBE,
@@ -79,6 +80,7 @@ __all__ = [
     "FAMILIES",
     "FileExistsProbe",
     "DirNewFileProbe",
+    "FileReadCanaryProbe",
     "CanaryHttpHitProbe",
     "start_ssrf_canary",
     "canary_port",
@@ -123,4 +125,5 @@ __all__ = [
     "load_catalogue",
     "poc_forbidden_ports",
     "probes_for",
+    "read_canary_paths",
 ]

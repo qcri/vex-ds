@@ -502,7 +502,8 @@ for i, entry in enumerate(json.loads((here / "files.json").read_text())):
     src = here / f"{i}.py"
     if hashlib.sha256(src.read_bytes()).hexdigest() != digest:
         sys.exit(f"{rel}: does not match its recorded hash")
-    top = rel.split("/")[0].removesuffix(".py")
+    top = rel.split("/")[0]
+    top = top[:-3] if top.endswith(".py") else top    # str.removesuffix is 3.9+
     spec = importlib.util.find_spec(top)
     if spec is None:
         sys.exit(f"{top} is not installed in this image")

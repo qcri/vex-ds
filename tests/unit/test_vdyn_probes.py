@@ -296,6 +296,7 @@ def test_canary_port_is_the_catalogues_not_the_seed_or_the_payload(tmp_path, mon
     raw = load_seed(REPO / "datasets" / "paper10-direct" / "spec" / "seeds"
                     / "pyjwt-cve-2026-48522").model_dump(mode="json")
     raw["verification"]["v_dyn"]["canary_port"] = 9302    # what the legacy file carried
+    raw["verification"]["v_dyn"]["witness"] = "ssrf_canary"  # pyjwt's witness before #98
     seed = Seed.model_validate(raw)
     assert not hasattr(seed.verification.v_dyn, "canary_port")
 

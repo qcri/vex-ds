@@ -52,8 +52,26 @@ APP_PYTHON = "/usr/local/bin/python3"
 #: version, and which distributions provide each top-level import name.
 _INSTALLED = r"""
 import importlib.metadata as md, json
+
+
+def packages_distributions():
+    # importlib.metadata.packages_distributions is 3.10+; on 3.8 and 3.9 the same
+    # logic as the 3.10 standard library's: top_level.txt, else the top folder (or
+    # module) of each installed .py file.
+    if hasattr(md, "packages_distributions"):
+        return md.packages_distributions()
+    out = {}
+    for d in md.distributions():
+        tops = (d.read_text("top_level.txt") or "").split() or {
+            f.parts[0] if len(f.parts) > 1 else f.with_suffix("").name
+            for f in (d.files or ()) if f.suffix == ".py"}
+        for top in tops:
+            out.setdefault(top, []).append(d.metadata["Name"])
+    return out
+
+
 print(json.dumps({"dists": {d.metadata["Name"]: d.version for d in md.distributions()},
-                  "top": md.packages_distributions()}))
+                  "top": packages_distributions()}))
 """
 
 

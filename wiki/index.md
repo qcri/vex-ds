@@ -44,6 +44,7 @@ _none yet_
 
 ## Decisions
 - [2026-11-05-poc-native-lib](decisions/2026-11-05-poc-native-lib.md) - the PoC may load the seed library's native code to build its payload; then the app must show code execution (draft)
+- [2026-11-04-older-app-python](decisions/2026-11-04-older-app-python.md) - an app on Python 3.8-3.10 keeps its interpreter in the harness image; the pipeline's venv gets its own CPython 3.11 (draft)
 - [2026-10-18-v2-migration](decisions/2026-10-18-v2-migration.md) - `vexds build` reads seed schema v2 through an adapter, direct seeds first, legacy format removed at the end (#46; draft, steps and owners); ply dropped from the paper set
 - [2026-10-07-alignment-code-pass](decisions/2026-10-07-alignment-code-pass.md) - our side of the alignment review P1-P18 (step 8): P8 two-part `fq_call` and the CodeQL head fix so far
 - [2026-10-05-schema-v2-alignment](decisions/2026-10-05-schema-v2-alignment.md) - schema v2 after the SYNTH/V_dyn rework: four files (no `poc.yaml`), `app.launch`, no canary, optional `sink_recipe`, two-part `fq_call`
@@ -66,6 +67,7 @@ _none yet_
 - [2026-11-05-vspec-cases](decisions/2026-11-05-vspec-cases.md) - V_spec checks an affected parent by case: direct (synthesized or provided, `app.consumer`) or through M (one check: the app's files without M call the wrapper, never `fq_call`); the call matcher follows imports and skips the module's own defs (#101 review) (draft)
 - [2026-11-09-v2-provided-apps](decisions/2026-11-09-v2-provided-apps.md) - a provided app (real project, direct or transitive) is a v2 seed: the adapter builds its `app:` block; its staged files live in `<seed>/app/`, paths relative to the seed folder; `app.system_deps`; no mutants yet (#109); synthesized transitive stays #111 (draft)
 - [2026-11-09-transitive-seeds-no-app-block](decisions/2026-11-09-transitive-seeds-no-app-block.md) - synthetic transitive seeds have no `app:` block or lock (the build freezes today's dependencies and makes the block); the 7 paper transitive seeds are v2 with their direct seed's CVE facts; ai-prompter, ply, giskard dropped (#111) (draft)
+- [2026-11-10-file-read-witness](decisions/2026-11-10-file-read-witness.md) - a third V_dyn witness, `file_read`: V_dyn plants /tmp/vexds_read/secret.txt and the app's audit hook records an `open` of it from inside the seed library (`via_lib`); no answer channel; the PoC is told the path and may not open it; pyjwt moves to it (#98) (draft)
 - [2026-11-10-direct-replay-lock](decisions/2026-11-10-direct-replay-lock.md) - a direct sample keeps a freeze of its per-CVE image in `shared/requirements.lock`; replay installs it with `--no-deps` (from `_vexds_lock/`, removed from /app); requirements.txt unchanged (draft)
 ## Suggestions
 - [literal-vcnp-stripped-library](suggestions/literal-vcnp-stripped-library.md) - a literal `vulnerable_code_not_present` for Python (code removed from the installed library); PyYAML experiment; the paper's PyYAML sample fires on the fixed version
