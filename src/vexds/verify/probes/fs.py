@@ -1,11 +1,15 @@
-"""Filesystem probes: the exploit's effect is a file that was not there before."""
+"""Filesystem probes: the exploit's effect is a file that was not there before,
+or a file the app should not have read."""
 
 from __future__ import annotations
 
+import json
+import secrets
 import shutil
 from pathlib import Path
 
 from vexds.verify.probes.base import Probe, ProbeContext, ProbeResult
+from vexds.verify.probes.generic import APP_AUDIT_FILE
 
 
 class FileExistsProbe(Probe):
@@ -115,4 +119,69 @@ class DirNewFileProbe(Probe):
         return self.result(
             bool(found), watch_dir=str(d), files=names, n_files=len(found),
             content=content,
+        )
+
+
+class FileReadCanaryProbe(Probe):
+    """`file_read_canary`: the app opened a file it should not read, from inside
+    the seed library (#98).
+
+    A path traversal or a URI scheme that READS writes nothing and calls nothing,
+    so no other witness sees it. `prepare` creates the catalogue's file (it must
+    exist: urllib's file handler stats it before opening it); the app's audit hook
+    in the coverage runner (`verify/dyn.py`, `VEXDS_APP_READ_CANARY`) writes one
+    record per `open` of that path, marked `via_lib` when a frame of the seed
+    library's own files is on the stack. `check` fires on such a record only: the
+    app's own code opening the file is not the library's read.
+
+    Only the open is read, never the app's answer: pyjwt 2.12.1 opens a file://
+    JWKS URI and then fails to parse it, so the content never leaves the app.
+    measured=False when the file could not be created or the runner left no
+    record. A runner that found none of the seed library's files (a CNP mutant
+    uninstalls it) still measures: an absent library reads nothing, so a clean
+    reading there is honest. A wrong distribution name can only make the parent
+    miss its effect, never admit it; `seed_files` is kept as evidence.
+    """
+
+    check_key = "file_read"
+
+    def _path(self) -> Path:
+        return Path(str(self.params["path"]))
+
+    def prepare(self, ctx: ProbeContext) -> None:
+        path = self._path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.parent.chmod(0o755)
+            # Fresh content each run: nothing is graded on it, but a reader that
+            # echoes it is then plainly this run's.
+            path.write_text(f"vexds-read-canary {secrets.token_hex(8)}\n")
+            path.chmod(0o644)       # the app may run as another user
+            self._ready = True
+        except OSError:
+            self._ready = False
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        path = str(self._path())
+        started = False
+        seed_files = 0
+        opens: list[dict] = []
+        for line in ctx.workdir_text(APP_AUDIT_FILE).splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            started = started or bool(rec.get("started"))
+            if rec.get("read_canary") == path:
+                seed_files = int(rec.get("seed_files") or 0)
+            if rec.get("event") == "open" and rec.get("read_canary_hit"):
+                opens.append({"target": rec.get("target", ""), "via_lib": bool(rec.get("via_lib"))})
+        measured = getattr(self, "_ready", False) and started
+        via_lib = [o for o in opens if o["via_lib"]]
+        return self.result(
+            bool(via_lib), measured=measured, path=path, opens=opens[:5],
+            opens_via_lib=len(via_lib), opens_elsewhere=len(opens) - len(via_lib),
+            seed_files=seed_files,
         )
