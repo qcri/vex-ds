@@ -52,6 +52,11 @@ sink:
   module: fsspec
   fq_call: fsspec.filesystem
   safe_alternatives: []
+  # The functions fsspec 2026.6.0 moves to jinja2.sandbox (diff of reference.py, 2024.9.0 -> 2026.6.0).
+  vulnerable_functions:
+  - fsspec/implementations/reference.py: ReferenceFileSystem._process_references1
+  - fsspec/implementations/reference.py: ReferenceFileSystem._process_templates
+  - fsspec/implementations/reference.py: ReferenceFileSystem._process_gen
 provenance:
   advisory.dates:
     by: auto
