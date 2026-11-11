@@ -173,11 +173,36 @@ def test_the_app_project_names_m_as_a_local_source_and_pins_the_image():
     from vexds.build.manifests import app_pyproject
     doc = tomllib.loads(app_pyproject(["config-ingest==1.0"],
                                       {"config-ingest": "1.0", "PyYAML": "5.3.1", "Flask": "2.2.5"},
-                                      ("config-ingest",), "3.11"))
+                                      ("config-ingest",), "3.11.15"))
     assert doc["project"]["dependencies"] == ["config-ingest==1.0"]
-    assert doc["project"]["requires-python"] == "==3.11.*"
+    assert doc["project"]["requires-python"] == "==3.11.15"
     assert doc["tool"]["uv"]["sources"] == {"config-ingest": {"path": "deps/config-ingest"}}
     assert doc["tool"]["uv"]["override-dependencies"] == ["Flask==2.2.5", "PyYAML==5.3.1"]   # M is not overridden
+
+
+def test_requires_python_leaves_no_older_patch_for_uv_to_solve():
+    """transitive10: linuxfabrik and redshift froze soupsieve 4.1 (via beautifulsoup4
+    4.15.0), which needs Python >=3.11.5. With `==3.11.*` uv also solved for
+    3.11.0-3.11.4 and failed; the image's exact interpreter leaves no such split."""
+    import tomllib
+    from packaging.specifiers import SpecifierSet
+    from vexds.build.manifests import app_pyproject
+    doc = tomllib.loads(app_pyproject(["shell-bridge==1.0"],
+                                      {"shell-bridge": "1.0", "soupsieve": "4.1", "beautifulsoup4": "4.15.0"},
+                                      ("shell-bridge",), "3.11.15"))
+    requires = SpecifierSet(doc["project"]["requires-python"])
+    soupsieve = SpecifierSet(">=3.11.5")
+    assert [v for v in ("3.11.0", "3.11.4", "3.11.15", "3.12.0") if v in requires] == ["3.11.15"]
+    assert all(v in soupsieve for v in requires.filter(["3.11.0", "3.11.4", "3.11.15"]))
+
+
+def test_installed_reads_the_images_interpreter(monkeypatch):
+    import json
+    import subprocess
+    from vexds.build import manifests
+    out = {"dists": {"PyYAML": "5.3.1", "coverage": "7.0"}, "top": {"yaml": ["PyYAML"]}, "python": "3.11.15"}
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(out) + "\n", ""))
+    assert manifests.installed("img") == ({"PyYAML": "5.3.1"}, {"yaml": ["PyYAML"]}, "3.11.15")
 
 
 def test_uv_lock_must_match_the_image():

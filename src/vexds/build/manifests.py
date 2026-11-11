@@ -49,9 +49,10 @@ HARNESS_DISTS = frozenset({"coverage"})
 #: The app's interpreter in its image (python:<ver>-slim's; the pipeline's own is a venv).
 APP_PYTHON = "/usr/local/bin/python3"
 #: Run with the app's interpreter in its image: every installed distribution and
-#: version, and which distributions provide each top-level import name.
+#: version, which distributions provide each top-level import name, and the
+#: interpreter's own version.
 _INSTALLED = r"""
-import importlib.metadata as md, json
+import importlib.metadata as md, json, platform
 
 
 def packages_distributions():
@@ -71,7 +72,8 @@ def packages_distributions():
 
 
 print(json.dumps({"dists": {d.metadata["Name"]: d.version for d in md.distributions()},
-                  "top": packages_distributions()}))
+                  "top": packages_distributions(),
+                  "python": platform.python_version()}))
 """
 
 
@@ -110,15 +112,16 @@ def app_imports(files: dict[str, str]) -> set[str]:
     return {n for n in names if n not in sys.stdlib_module_names and n not in own}
 
 
-def installed(image: str) -> tuple[dict[str, str], dict[str, list[str]]]:
-    """(distribution -> version, import name -> distributions) in `image`."""
+def installed(image: str) -> tuple[dict[str, str], dict[str, list[str]], str]:
+    """(distribution -> version, import name -> distributions, interpreter version
+    such as 3.11.15) in `image`."""
     r = subprocess.run(["docker", "run", "--rm", "--network", "none", image, APP_PYTHON, "-c", _INSTALLED],
                        capture_output=True, text=True, timeout=300)
     if r.returncode != 0:
         raise RuntimeError(f"reading {image}'s installed packages failed: {r.stderr[-600:]}")
     out = json.loads(r.stdout.strip().splitlines()[-1])
     dists = {n: v for n, v in out["dists"].items() if canon(n) not in HARNESS_DISTS}
-    return dists, out["top"]
+    return dists, out["top"], out["python"]
 
 
 def direct_requirements(imports: set[str], dists: dict[str, str],
@@ -145,17 +148,20 @@ def requirements_text(requirements: list[str], packages: tuple[str, ...]) -> str
 
 
 def app_pyproject(requirements: list[str], dists: dict[str, str], packages: tuple[str, ...],
-                  pyver: str) -> str:
+                  python: str) -> str:
     """The app as a uv project: its direct `requirements`, each packaged dependency
     in `deps/` as a local source, and every other installed version as an override,
     so uv resolves exactly the image (the image installs the lock with --no-deps, a
     set pip's resolver may reject, so constraints could fail where overrides do not).
-    Resolution covers the image's platform only."""
+    Resolution covers the image's platform and interpreter only: requires-python is
+    the image's exact version (`==3.11.15`), since `==3.11.*` makes uv also solve for
+    3.11.0-3.11.4, where a frozen package needing a later patch (soupsieve 4.1:
+    >=3.11.5) has no solution."""
     local = {canon(p) for p in packages}
     overrides = sorted((f"{n}=={v}" for n, v in dists.items() if canon(n) not in local), key=str.lower)
     sources = "\n".join(f'{p} = {{ path = "{progstore.DEPS_DIR}/{p}" }}' for p in packages)
     return (f'[project]\nname = "{APP_PROJECT}"\nversion = "0.1.0"\n'
-            f'requires-python = "=={pyver}.*"\n'
+            f'requires-python = "=={python}"\n'
             f"dependencies = {json.dumps(requirements)}\n\n"
             "[tool.uv]\npackage = false\n"
             "environments = [\"sys_platform == 'linux' and platform_machine == 'x86_64'\"]\n"
@@ -244,9 +250,9 @@ def write_manifests(seed_dir: Path, app_files: dict[str, str], image: str, pyver
     shared = Path(seed_dir) / progstore.SHARED_DIR
     packages = dockersandbox.deps_names(shared / progstore.DEPS_DIR)
     refuse_published(packages)
-    dists, top = installed(image)
+    dists, top, python = installed(image)
     reqs = direct_requirements(app_imports(app_files), dists, top)
-    pyproject = app_pyproject(reqs, dists, packages, pyver)
+    pyproject = app_pyproject(reqs, dists, packages, python)
     with tempfile.TemporaryDirectory(prefix="vexds-uvlock-") as tmp:
         project = Path(tmp)
         (project / PYPROJECT_FILE).write_text(pyproject)
