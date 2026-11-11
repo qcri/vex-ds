@@ -135,9 +135,9 @@ vexds build --synthesize, a transitive seed with reach_via: []
 
   Then `make test-slow` on fresh images.
 - **Seeds:**
-  - The 10 folders go into `datasets/paper10/spec/seeds/` on this branch.
-  - 8 are built. pyyaml-2017 (its recipe's explicit unsafe Loader makes the fixed run fire) and numexpr (never
-    produced its effect) wait for their direct seeds' fixes, then are generated with one command each.
+  - 8 folders go into `datasets/paper10/spec/seeds/` on this branch, and the 8 are built. pyyaml-2017 (its
+    recipe's explicit unsafe Loader makes the fixed run fire) and numexpr (never produced its effect) wait for
+    their direct seeds' fixes, then are generated with one command each.
 - **Run:**
   - `vexds build --synthesize --retry-app 5 --retry-poc 3 --cost-in 5 --cost-out 25`, the freeze's flags.
   - `--out ~/Documents/Vex-DS/freeze-test/transitive10/run1`, under the shared Docker lock behind the real-app
@@ -146,6 +146,11 @@ vexds build --synthesize, a transitive seed with reach_via: []
     any names refused on the way.
 - **Merge:** the PR opens after the freeze tag. New seed folders and a new subcommand would make the freeze diff
   (`e837df6` against the tag on `src/`, `datasets/*/spec`) non-empty.
+
+**Result (2026-11-11, ad16033):** `make test-slow` 2244 passed, 5 skipped. 6 of 8 admitted, 82 samples, 1
+disagreement; 8 of 8 wrappers named, one PyPI collision caught on the way. linuxfabrik and redshift crashed after
+admission in `uv lock` (`requires-python ==3.11.*`, a manifests bug outside this command, fixed separately). See
+[[2026-11-11-transitive10-run]].
 
 ## See also
 - [[2026-11-09-transitive-seeds-no-app-block]] - how the 7 were converted; the `app:` block the build makes

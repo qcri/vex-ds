@@ -686,3 +686,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-11] decision | vexds seed transitive: plan approved before code | claude (vex-ds-v4-07)
 - decisions/2026-11-11-seed-transitive-command (new, draft): the folder layout checked against spec/v2.py (copy + 5 edits, no new keys or provenance); `semgrep` and `codeql` are one engine since #78 (REACH_ENGINES), so `engine: codeql` is a label edit; the wrapper name chosen by SYNTH and checked against PyPI in a loop before the app; 8 of the 10 seeds built apart from the freeze. Handoff handoff/2026-11-11-seed-transitive.md.
+
+## [2026-11-11] source | transitive10: the 8 seeds from `vexds seed transitive` built | claude (vex-ds-v4-07)
+- sources/2026-11-11-transitive10-run (new): ad16033, apart from the freeze; 6 of 8 admitted, 82 samples, 1 disagreement (copier VCCA, mkdtemp args, #126 item 8); 8/8 wrappers named, one PyPI collision caught; linuxfabrik and redshift crashed in `uv lock` on `requires-python ==3.11.*` (fixed separately). Cites raw/2026-11-11-transitive10/ (new).
+- decisions/2026-11-11-seed-transitive-command: 8 folders, not 10; the run's result.

@@ -29,6 +29,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [2026-09-28-real-app-triage](sources/2026-09-28-real-app-triage.md) - which py-reach real apps fit a no-synthesis build: VEX-Bench set aside (no DoS witness), kubectl's two entry points give two labels
 - [2026-09-28-paper10-direct-rerun](sources/2026-09-28-paper10-direct-rerun.md) - v4 build of the 10 paper CVEs from their direct seeds: 112 samples, clean; pyjwt alias_imports disagreements
 - [2026-09-27-paper10-synth-rerun](sources/2026-09-27-paper10-synth-rerun.md) - first v4 build of the 10 paper seeds with Opus 4.6 synthesis: 84 of 117 samples, causes of the gaps
+- [2026-11-11-transitive10-run](sources/2026-11-11-transitive10-run.md) - the 8 transitive seeds from `vexds seed transitive`, built apart from the freeze: 6 admitted, 82 samples, 1 disagreement; 8/8 wrappers named, one PyPI collision caught; 2 crashed on `requires-python ==3.11.*`
 - [2026-11-08-m-as-dependency-test](sources/2026-11-08-m-as-dependency-test.md) - pyyaml with M installed as a dependency: parent + VCNP/VCNIEP/VCCA admitted on app.py, M byte-identical, SBOM tools see app -> config-ingest -> pyyaml; CNP waits on #103 (#106) (draft)
 
 ## Concepts

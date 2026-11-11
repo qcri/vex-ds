@@ -1,0 +1,52 @@
+{
+  "cost_rate": {
+    "usd_per_mtok_in": 5.0,
+    "usd_per_mtok_out": 25.0
+  },
+  "n_seeds": 6,
+  "n_seeds_crashed": 2,
+  "crashed_seeds": [
+    "linuxfabrik-lib-cve-2026-55426-transitive",
+    "redshift-connector-cve-2026-8838-transitive"
+  ],
+  "n_seeds_synth_admitted": 6,
+  "N_total_samples": 82,
+  "j_distinct_justifications": 4,
+  "justifications": [
+    "component_not_present",
+    "vulnerable_code_cannot_be_controlled_by_adversary",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_not_present"
+  ],
+  "disagreements_total": 1,
+  "disagreement_rate_d": 0.0122,
+  "yields": {
+    "Y_synth": 0.6,
+    "Y_mut": 0.9583,
+    "Y_obf": 1.0,
+    "synth_attempts": 10,
+    "mut_applied": 24,
+    "obf_attempted": 52
+  },
+  "synth_retries_to_first_affected": {
+    "per_seed": {
+      "copier-cve-2025-55214-transitive": 1,
+      "dulwich-cve-2026-42563-transitive": 0,
+      "flask-reuploaded-cve-2026-27641-transitive": 2,
+      "owlmixin-cve-2017-16618-transitive": 0,
+      "templated_dictionary-cve-2023-6395-transitive": 1,
+      "transmute-core-cve-2023-47204-transitive": 0
+    },
+    "max": 2
+  },
+  "cost": {
+    "total_synth_usd": 0.4175,
+    "median_synth_usd_per_admitted": 0.06087,
+    "total_prompt_tokens": 29771,
+    "total_completion_tokens": 10747
+  },
+  "wall_clock": {
+    "median_s_per_admitted_seed": 677.2,
+    "total_s": 4316.0
+  }
+}
