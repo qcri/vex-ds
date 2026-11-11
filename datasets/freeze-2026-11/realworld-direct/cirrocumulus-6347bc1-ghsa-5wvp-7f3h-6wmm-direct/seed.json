@@ -1,0 +1,86 @@
+{
+  "seed_id": "cirrocumulus-6347bc1-ghsa-5wvp-7f3h-6wmm-direct",
+  "language": "python",
+  "category": "deserialization",
+  "mutation_profile": "unsafe_parser",
+  "library": {
+    "purl": "pkg:pypi/pyarrow",
+    "version": "13.0.0",
+    "python_version": "3.11",
+    "extra_reqs": [],
+    "fixed_version": "14.0.1"
+  },
+  "cve": {
+    "id": "CVE-2023-47248",
+    "cwe": [
+      "CWE-502"
+    ],
+    "advisory_uri": "https://github.com/advisories/GHSA-5wvp-7f3h-6wmm",
+    "location": {
+      "module": "pyarrow.parquet",
+      "symbol": "read_table",
+      "fq_call": "parquet.read_table",
+      "safe_alternatives": [],
+      "safe_alternatives_note": null,
+      "reach_via": [],
+      "transitive": false,
+      "vulnerable_functions": []
+    },
+    "advisory_text": "Deserialization of untrusted data in IPC and Parquet readers in PyArrow versions 0.14.0 to 14.0.0 allows arbitrary code execution. An application is vulnerable if it reads Arrow IPC, Feather or Parquet data from untrusted sources (for example user-supplied input files).\n\nThis vulnerability only affects PyArrow, not other Apache Arrow implementations or bindings.\n\nIt is recommended that users of PyArrow upgrade to 14.0.1. Similarly, it is recommended that downstream libraries upgrade their dependency requirements to PyArrow 14.0.1 or later. PyPI packages are already available, and we hope that conda-forge packages will be available soon.\n\nIf it is not possible to upgrade, we provide a separate package `pyarrow-hotfix` that disables the vulnerability on older PyArrow versions. See  https://pypi.org/project/pyarrow-hotfix/  for instructions.\n"
+  },
+  "synth": {
+    "expected_entrypoint": "python app.py",
+    "expected_port": 5000,
+    "poc": {
+      "transport": "http",
+      "method": "POST",
+      "path": "/api/dataset",
+      "content_type": "multipart/form-data",
+      "argv_template": [],
+      "env_var": null
+    },
+    "sink_recipe": null,
+    "sink_recipe_provenance": null
+  },
+  "verification": {
+    "v_dyn": {
+      "location_filename_substring": "cirrocumulus/api.py",
+      "location_function_name": "handle_data",
+      "timeout_seconds": 60,
+      "start_timeout_seconds": 8.0,
+      "witness": "filesystem",
+      "library_reach_file": "pyarrow",
+      "library_reach_function": "read_table"
+    },
+    "v_stat": {
+      "bandit_rule": null,
+      "engine": "semgrep",
+      "mode": "advisory"
+    },
+    "v_spec": {
+      "affected_must_contain_call_to": "pyarrow.parquet.read_table"
+    }
+  },
+  "mutations": [
+    {
+      "id": "cnp_uninstall_from_image",
+      "target_justification": "component_not_present",
+      "description": "uninstall_from_image (component_not_present), from mutation profile unsafe_parser",
+      "form": "uninstall_from_image"
+    }
+  ],
+  "mutation_skips": {
+    "vulnerable_code_not_present": "pyarrow's vulnerable code is compiled (pyarrow.lib, Cython); a Python dummy of read_table would remove an entry point, not the code, so the label would be wrong (#109, decision 3)",
+    "vulnerable_code_not_in_execute_path": "pyarrow's extension-type deserializer (GHSA-5wvp-7f3h-6wmm: Arrow IPC, Feather and Parquet readers) is also reached by GET /api/schema, which opens the uploaded dataset with pyarrow.parquet.ParquetFile(...).schema.to_arrow_schema() (cirrocumulus/parquet_dataset.py get_schema), and by pandas.read_parquet in cirrocumulus/api.py and anndata_dataset.py, which the seed's sink sites do not include, so guarding or fixing only those calls would leave the vulnerable code reachable and the label wrong (#124 review, HIGH-1)",
+    "vulnerable_code_cannot_be_controlled_by_adversary": "pyarrow's extension-type deserializer (GHSA-5wvp-7f3h-6wmm: Arrow IPC, Feather and Parquet readers) is also reached by GET /api/schema, which opens the uploaded dataset with pyarrow.parquet.ParquetFile(...).schema.to_arrow_schema() (cirrocumulus/parquet_dataset.py get_schema), and by pandas.read_parquet in cirrocumulus/api.py and anndata_dataset.py, which the seed's sink sites do not include, so guarding or fixing only those calls would leave the vulnerable code reachable and the label wrong (#124 review, HIGH-1)",
+    "inline_mitigations_already_exist": "no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter exists for an unsafe parser (a tag or template filter can be bypassed), so there is no inline mitigation in CISA's sense"
+  },
+  "app": {
+    "source": "datasets/realworld-direct/spec/seeds/cirrocumulus-6347bc1-ghsa-5wvp-7f3h-6wmm-direct/app/",
+    "lockfile": "datasets/realworld-direct/spec/seeds/cirrocumulus-6347bc1-ghsa-5wvp-7f3h-6wmm-direct/app/requirements.lock",
+    "library_pin": "pyarrow==13.0.0",
+    "system_deps": [],
+    "consumer": "provided",
+    "deps": null
+  }
+}

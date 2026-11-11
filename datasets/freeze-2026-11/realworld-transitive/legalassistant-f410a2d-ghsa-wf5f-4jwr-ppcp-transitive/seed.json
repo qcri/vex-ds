@@ -1,0 +1,99 @@
+{
+  "seed_id": "legalassistant-f410a2d-ghsa-wf5f-4jwr-ppcp-transitive",
+  "language": "python",
+  "category": "deserialization",
+  "mutation_profile": "unsafe_parser",
+  "library": {
+    "purl": "pkg:pypi/pdfminer.six",
+    "version": "20231228",
+    "python_version": "3.12",
+    "extra_reqs": [],
+    "fixed_version": "20251107"
+  },
+  "cve": {
+    "id": "CVE-2025-64512",
+    "cwe": [
+      "CWE-502"
+    ],
+    "advisory_uri": "https://github.com/advisories/GHSA-wf5f-4jwr-ppcp",
+    "location": {
+      "module": "pdfminer.pdfinterp",
+      "symbol": "process_page",
+      "fq_call": "PDFPageInterpreter.process_page",
+      "safe_alternatives": [],
+      "safe_alternatives_note": null,
+      "reach_via": [
+        "pdfplumber.open",
+        "Page.extract_text"
+      ],
+      "transitive": true,
+      "vulnerable_functions": [
+        {
+          "file": "pdfminer/cmapdb.py",
+          "function": "CMapDB._load_data"
+        }
+      ]
+    },
+    "advisory_text": "Pdfminer.six is a community maintained fork of the original PDFMiner, a tool for extracting information from PDF documents. Prior to version 20251107, pdfminer.six will execute arbitrary code from a malicious pickle file if provided with a malicious PDF file. The `CMapDB._load_data()` function in pdfminer.six uses `pickle.loads()` to deserialize pickle files. These pickle files are supposed to be part of the pdfminer.six distribution stored in the `cmap/` directory, but a malicious PDF can specify an alternative directory and filename as long as the filename ends in `.pickle.gz`. A malicious, zipped pickle file can then contain code which will automatically execute when the PDF is processed. Version 20251107 fixes the issue.\n### Summary\n\npdfminer.six will execute arbitrary code from a malicious pickle file if provided with a malicious PDF file. The `CMapDB._load_data()` function in pdfminer.six uses `pickle.loads()` to deserialize pickle files. These pickle files are supposed to be part of the pdfminer.six distribution stored in the `cmap/` directory, but a malicious PDF can specify an alternative directory and filename as long as the filename ends in `.pickle.gz`. A malicious, zipped pickle file can then contain code which will automatically execute when the PDF is processed.\n\n### Details\n\n```python\n# Vulnerable code in pdfminer/cmapdb.py:233-246\ndef _load_data(cls, name: str) -> Any:\n    name = name.replace(\"\\0\", \"\")  # Insufficient sanitization\n    filename = \"%s.pickle.gz\n"
+  },
+  "synth": {
+    "expected_entrypoint": "python app.py",
+    "expected_port": 8000,
+    "poc": {
+      "transport": "http",
+      "method": "POST",
+      "path": "/risk-analysis",
+      "content_type": "application/json",
+      "argv_template": [],
+      "env_var": null
+    },
+    "sink_recipe": null,
+    "sink_recipe_provenance": null
+  },
+  "verification": {
+    "v_dyn": {
+      "location_filename_substring": "api_server.py",
+      "location_function_name": "extract_pdf_text",
+      "timeout_seconds": 120,
+      "start_timeout_seconds": 8.0,
+      "witness": "filesystem",
+      "library_reach_file": "pdfminer",
+      "library_reach_function": "_load_data"
+    },
+    "v_stat": {
+      "bandit_rule": null,
+      "engine": "semgrep",
+      "mode": "advisory"
+    },
+    "v_spec": {
+      "affected_must_contain_call_to": "pdfplumber.open"
+    }
+  },
+  "mutations": [
+    {
+      "id": "vcnp_dummy_function",
+      "target_justification": "vulnerable_code_not_present",
+      "description": "dummy_function (vulnerable_code_not_present), from mutation profile unsafe_parser",
+      "form": "dummy_function"
+    },
+    {
+      "id": "cnp_uninstall_from_image",
+      "target_justification": "component_not_present",
+      "description": "uninstall_from_image (component_not_present), from mutation profile unsafe_parser",
+      "form": "uninstall_from_image"
+    }
+  ],
+  "mutation_skips": {
+    "vulnerable_code_not_in_execute_path": "pdfminer's CMap loader is also reached by POST /documents with a .pdf name: api_server.py calls vector_database.index_pdf, which parses the upload through langchain's PDFPlumberLoader before the embedding model loads (the dataset README records that the PoC fires there). The seed's sink sites (pdfplumber.open, Page.extract_text) do not include it, so guarding or fixing only those calls would leave the vulnerable code reachable and the label wrong (#125 review)",
+    "vulnerable_code_cannot_be_controlled_by_adversary": "pdfminer's CMap loader is also reached by POST /documents with a .pdf name: api_server.py calls vector_database.index_pdf, which parses the upload through langchain's PDFPlumberLoader before the embedding model loads (the dataset README records that the PoC fires there). The seed's sink sites (pdfplumber.open, Page.extract_text) do not include it, so guarding or fixing only those calls would leave the vulnerable code reachable and the label wrong (#125 review)",
+    "inline_mitigations_already_exist": "no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter exists for an unsafe parser (a tag or template filter can be bypassed), so there is no inline mitigation in CISA's sense"
+  },
+  "app": {
+    "source": "datasets/realworld-transitive/spec/seeds/legalassistant-f410a2d-ghsa-wf5f-4jwr-ppcp-transitive/app/",
+    "lockfile": "datasets/realworld-transitive/spec/seeds/legalassistant-f410a2d-ghsa-wf5f-4jwr-ppcp-transitive/app/requirements.lock",
+    "library_pin": "pdfminer.six==20231228",
+    "system_deps": [],
+    "consumer": "provided",
+    "deps": null
+  }
+}

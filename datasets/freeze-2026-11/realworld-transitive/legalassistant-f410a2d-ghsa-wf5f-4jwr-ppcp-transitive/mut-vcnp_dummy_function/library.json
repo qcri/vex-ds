@@ -1,0 +1,22 @@
+{
+  "vcnp": {
+    "fq_call": "PDFPageInterpreter.process_page",
+    "dummies": [
+      {
+        "file": "pdfminer/cmapdb.py",
+        "function": "CMapDB._load_data",
+        "door": false
+      }
+    ],
+    "originals": {
+      "pdfminer/cmapdb.py": "a36a0f7fe9ee3a4df61813d05f4f36dee4c89e6c9c33d1e751380cac4bdaf1fd"
+    }
+  },
+  "site": "/usr/local/lib/python3.12/site-packages",
+  "files": [
+    "pdfminer/cmapdb.py"
+  ],
+  "sha256": {
+    "pdfminer/cmapdb.py": "bd9e9fba95214292d27bf5c752d2ed4a4e2092a501525c649a2a024cc750b5c4"
+  }
+}

@@ -1,0 +1,208 @@
+{
+  "seed_id": "openml.org-0961cb8-ghsa-5wvp-7f3h-6wmm-transitive",
+  "cve": "CVE-2023-47248",
+  "cwe": [
+    "CWE-502"
+  ],
+  "category": "deserialization",
+  "sink": "parquet.read_table",
+  "synth": {
+    "attempts": [
+      {
+        "attempt": 0,
+        "app_try": 0,
+        "poc_try": 0,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 68.935,
+        "verify_s": 360.933,
+        "prompt_tokens": 47605,
+        "completion_tokens": 3506,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          47605,
+          3506
+        ],
+        "app_synth_s": 0.0,
+        "poc_synth_s": 68.935,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": []
+        }
+      },
+      {
+        "attempt": 1,
+        "app_try": 0,
+        "poc_try": 1,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 39.981,
+        "verify_s": 362.301,
+        "prompt_tokens": 48070,
+        "completion_tokens": 2079,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          48070,
+          2079
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 39.981,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "The effect did not appear.\nThe app's error output:\nck (most recent call last):\n  File \"/usr/local/lib/python3.8/site-packages/flask/app.py\", line 2292, in wsgi_app\n    response = self.full_dispatch_request()\n  File \"/usr/local/lib/python3.8/site-packages/flask/app.py\", line 1815, in full_dispatch_request\n    rv = self.handle_user_exception(e)\n  File \"/usr/local/lib/python3.8/site-packages/flask_cors/extension.py\", line 165, in wrapped_function\n    return cors_after_request(app.make_response(f(*args, **kwargs)))\n  File \"/usr/local/lib/python3.8/site-packages/flask/app.py\", line 1713, in handle_user_exception\n    return self.handle_http_exception(e)\n  File \"/usr/local/lib/python3.8/site-packages/flask/app.py\", line 1644, in handle_http_exception\n    return handler(e)\n  File \"autoapp.py\", line 89, in page_not_found\n    return send_from_directory(app.static_folder, \"index.html\")\n  File \"/usr/local/lib/python3.8/site-packages/flask/helpers.py\", line 709, in send_from_directory\n    raise NotFound()\nwerkzeug.exceptions.NotFound: 404 Not Found: The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.\n127.0.0.1 - - [11/Nov/2026 11:46:36] \"\u001b[1m\u001b[35mGET /login HTTP/1.1\u001b[0m\" 500 -"
+          ]
+        }
+      },
+      {
+        "attempt": 2,
+        "app_try": 0,
+        "poc_try": 2,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": true,
+        "synth_s": 43.035,
+        "verify_s": 349.474,
+        "prompt_tokens": 48513,
+        "completion_tokens": 2410,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          48513,
+          2410
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 43.035,
+        "poc_kind": "script",
+        "blame": null,
+        "baseline": "clean",
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "The effect did not appear.\nThe app's error output:\nck (most recent call last):\n  File \"/usr/local/lib/python3.8/site-packages/flask/app.py\", line 2292, in wsgi_app\n    response = self.full_dispatch_request()\n  File \"/usr/local/lib/python3.8/site-packages/flask/app.py\", line 1815, in full_dispatch_request\n    rv = self.handle_user_exception(e)\n  File \"/usr/local/lib/python3.8/site-packages/flask_cors/extension.py\", line 165, in wrapped_function\n    return cors_after_request(app.make_response(f(*args, **kwargs)))\n  File \"/usr/local/lib/python3.8/site-packages/flask/app.py\", line 1713, in handle_user_exception\n    return self.handle_http_exception(e)\n  File \"/usr/local/lib/python3.8/site-packages/flask/app.py\", line 1644, in handle_http_exception\n    return handler(e)\n  File \"autoapp.py\", line 89, in page_not_found\n    return send_from_directory(app.static_folder, \"index.html\")\n  File \"/usr/local/lib/python3.8/site-packages/flask/helpers.py\", line 709, in send_from_directory\n    raise NotFound()\nwerkzeug.exceptions.NotFound: 404 Not Found: The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.\n127.0.0.1 - - [11/Nov/2026 11:46:36] \"\u001b[1m\u001b[35mGET /login HTTP/1.1\u001b[0m\" 500 -",
+            "The effect did not appear.\nThe app's error output:\nck (most recent call last):\n  File \"/usr/local/lib/python3.8/site-packages/flask/app.py\", line 2292, in wsgi_app\n    response = self.full_dispatch_request()\n  File \"/usr/local/lib/python3.8/site-packages/flask/app.py\", line 1815, in full_dispatch_request\n    rv = self.handle_user_exception(e)\n  File \"/usr/local/lib/python3.8/site-packages/flask_cors/extension.py\", line 165, in wrapped_function\n    return cors_after_request(app.make_response(f(*args, **kwargs)))\n  File \"/usr/local/lib/python3.8/site-packages/flask/app.py\", line 1713, in handle_user_exception\n    return self.handle_http_exception(e)\n  File \"/usr/local/lib/python3.8/site-packages/flask/app.py\", line 1644, in handle_http_exception\n    return handler(e)\n  File \"autoapp.py\", line 89, in page_not_found\n    return send_from_directory(app.static_folder, \"index.html\")\n  File \"/usr/local/lib/python3.8/site-packages/flask/helpers.py\", line 709, in send_from_directory\n    raise NotFound()\nwerkzeug.exceptions.NotFound: 404 Not Found: The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.\n127.0.0.1 - - [11/Nov/2026 11:53:22] \"\u001b[1m\u001b[35mGET /login HTTP/1.1\u001b[0m\" 500 -"
+          ]
+        }
+      }
+    ],
+    "n_attempts": 3,
+    "retries_to_first_affected": 2,
+    "admitted": true,
+    "poc_kind": "script",
+    "synth_wall_s": 151.951,
+    "prompt_tokens": 144188,
+    "completion_tokens": 7995,
+    "by_target": {
+      "app": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "synth_wall_s": 0,
+        "calls": 0,
+        "cost_usd": 0.0
+      },
+      "poc": {
+        "prompt_tokens": 144188,
+        "completion_tokens": 7995,
+        "synth_wall_s": 151.951,
+        "calls": 3,
+        "cost_usd": 0.920815
+      }
+    },
+    "baseline": {
+      "clean": 1,
+      "effect": 0,
+      "unmeasured": 0
+    },
+    "cost_usd": 0.920815
+  },
+  "mutants": [
+    {
+      "id": "skip_vulnerable_code_not_present",
+      "justification": "vulnerable_code_not_present",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: pyarrow's vulnerable code is compiled (pyarrow.lib, Cython); a Python dummy of read_table would remove an entry point, not the code, so the label would be wrong (#109, decision 3)"
+    },
+    {
+      "id": "skip_vulnerable_code_not_in_execute_path",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: pyarrow's extension-type deserializer (GHSA-5wvp-7f3h-6wmm: Arrow IPC, Feather and Parquet readers) is also reached by the same upload handler with a .feather file, read with pandas.read_feather (server/data/views.py), which the seed's sink sites do not include, so guarding or fixing only those calls would leave the vulnerable code reachable and the label wrong (#124 review, HIGH-1)"
+    },
+    {
+      "id": "skip_vulnerable_code_cannot_be_controlled_by_adversary",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: pyarrow's extension-type deserializer (GHSA-5wvp-7f3h-6wmm: Arrow IPC, Feather and Parquet readers) is also reached by the same upload handler with a .feather file, read with pandas.read_feather (server/data/views.py), which the seed's sink sites do not include, so guarding or fixing only those calls would leave the vulnerable code reachable and the label wrong (#124 review, HIGH-1)"
+    },
+    {
+      "id": "skip_inline_mitigations_already_exist",
+      "justification": "inline_mitigations_already_exist",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter exists for an unsafe parser (a tag or template filter can be bypassed), so there is no inline mitigation in CISA's sense"
+    },
+    {
+      "id": "cnp_uninstall_from_image",
+      "justification": "component_not_present",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "component_not_present: image without pyarrow failed to build: pip check: openml 0.12.2 requires pyarrow, which is not installed."
+    }
+  ],
+  "obfuscations": [
+    {
+      "parent": "vexds-20261111-0daabe",
+      "obfuscator": "rename_locals",
+      "label_preserved": false,
+      "verify_s": 355.399
+    },
+    {
+      "parent": "vexds-20261111-0daabe",
+      "obfuscator": "alias_imports",
+      "label_preserved": true,
+      "verify_s": 342.24
+    }
+  ],
+  "counts": {
+    "affected": 1,
+    "not_affected": 0,
+    "held_out": 2,
+    "held_out_preserved": 1,
+    "disagreements": 1,
+    "n_samples": 3
+  },
+  "wall_s": 2075.154,
+  "fixed_run": "clean"
+}

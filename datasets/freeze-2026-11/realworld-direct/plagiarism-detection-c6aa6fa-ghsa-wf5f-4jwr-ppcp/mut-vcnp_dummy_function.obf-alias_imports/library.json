@@ -1,0 +1,22 @@
+{
+  "vcnp": {
+    "fq_call": "high_level.extract_text",
+    "dummies": [
+      {
+        "file": "pdfminer/cmapdb.py",
+        "function": "CMapDB._load_data",
+        "door": false
+      }
+    ],
+    "originals": {
+      "pdfminer/cmapdb.py": "893becb8d88d122c9146ed5684d794b2846b91e781d627ab46853ac33153fab8"
+    }
+  },
+  "site": "/usr/local/lib/python3.11/site-packages",
+  "files": [
+    "pdfminer/cmapdb.py"
+  ],
+  "sha256": {
+    "pdfminer/cmapdb.py": "750cb1e33104f41dbd456b44224a2a2fa1a6f7e541435b9e8cd6d10d402d7335"
+  }
+}

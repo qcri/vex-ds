@@ -1,0 +1,242 @@
+{
+  "verdict": {
+    "v_spec_ok": false,
+    "v_stat_ok": false,
+    "v_dyn_ok": true,
+    "admitted": false,
+    "evidence": {
+      "v_dyn": {
+        "location_reached": true,
+        "side_effect_observed": true,
+        "runnable": true,
+        "duration_s": 0.0,
+        "detail": "affected: decides_both and decides_affected probes must all trigger; all did. probes: fs_region=True(decides_both), library_reach=True(decides_affected), runnable=True(decides_not_affected), poc_delivered=True(decides_not_affected), poc_client=True(decides_affected), app_audit=True(recorded), feature_off_reached=?(recorded). location_reached=True; stderr: 'INFO:     Finished server process [2096]'; benign run: benign_no_effect=True(recorded), benign_handled=?(decides_affected), benign_answer=?(recorded), benign_sink_args=False(recorded), component_absent=False(recorded), feature_off_handled=?(recorded)",
+        "probes": [
+          {
+            "name": "fs_region",
+            "family": "witness",
+            "triggered": true,
+            "role": "decides_both",
+            "measured": true,
+            "evidence": {
+              "watch_dir": "/tmp/vexds_watch",
+              "files": [
+                "pwned"
+              ],
+              "n_files": 1,
+              "content": ""
+            }
+          },
+          {
+            "name": "library_reach",
+            "family": "attribution",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "library_file_reached": true,
+              "library_reach_file": "pyarrow",
+              "library_reach_function": "read_table",
+              "files_covered": [
+                "/usr/local/lib/python3.8/site-packages/pyarrow/ipc.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/vendored/docscrape.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/parquet/__init__.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/hdfs.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/_generated_version.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/vendored/version.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/dataset.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/util.py"
+              ]
+            }
+          },
+          {
+            "name": "runnable",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "port_up": false,
+              "app_started": true,
+              "server_exit_code": 0
+            }
+          },
+          {
+            "name": "poc_delivered",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "accepted_connections": 2
+            }
+          },
+          {
+            "name": "poc_client",
+            "family": "attribution",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_violations": 0,
+              "violations": [],
+              "allowed_native": [
+                {
+                  "native": "None",
+                  "library": "pyarrow"
+                }
+              ],
+              "app_exec_events": [
+                {
+                  "event": "pickle.find_class",
+                  "target": "__builtin__.eval"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "__builtin__.eval"
+                },
+                {
+                  "event": "os.system",
+                  "target": "b'python3 -c \"import os; open(\\'/tmp/vexds_watch/pwned\\',\\'w\\').close()\"'"
+                }
+              ]
+            }
+          },
+          {
+            "name": "app_audit",
+            "family": "diagnostic",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_events": 5,
+              "by_event": {
+                "subprocess.Popen": 2,
+                "pickle.find_class": 2,
+                "os.system": 1
+              },
+              "events": [
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['uname', '-p']"
+                },
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['fc-list', '--help']"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "__builtin__.eval"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "__builtin__.eval"
+                },
+                {
+                  "event": "os.system",
+                  "target": "b'python3 -c \"import os; open(\\'/tmp/vexds_watch/pwned\\',\\'w\\').close()\"'"
+                }
+              ]
+            }
+          },
+          {
+            "name": "feature_off_reached",
+            "family": "justification",
+            "triggered": false,
+            "role": "recorded",
+            "measured": false,
+            "evidence": {
+              "reason": "no feature-off raise in this program"
+            }
+          },
+          {
+            "name": "benign_no_effect",
+            "family": "control",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "effect_seen": false,
+              "app_ran": true
+            }
+          },
+          {
+            "name": "benign_handled",
+            "family": "liveness",
+            "triggered": false,
+            "role": "decides_affected",
+            "measured": false,
+            "evidence": {
+              "errors": [],
+              "statuses": [],
+              "reason": "the input never reached the app"
+            }
+          },
+          {
+            "name": "benign_answer",
+            "family": "liveness",
+            "triggered": false,
+            "role": "recorded",
+            "measured": false,
+            "evidence": {
+              "answer": "",
+              "output": ""
+            }
+          },
+          {
+            "name": "benign_sink_args",
+            "family": "justification",
+            "triggered": false,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "calls": [],
+              "reason": "the harmless input never reached the sink"
+            }
+          },
+          {
+            "name": "component_absent",
+            "family": "justification",
+            "triggered": false,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "installed": true
+            }
+          },
+          {
+            "name": "feature_off_handled",
+            "family": "liveness",
+            "triggered": false,
+            "role": "recorded",
+            "measured": false,
+            "evidence": {
+              "reason": "no feature-off raise in this program"
+            }
+          }
+        ]
+      },
+      "v_stat": {
+        "rule": "codeql+pysa:parquet.read_table",
+        "issues_for_rule": 0,
+        "detail": "expected CodeQL taint path to `parquet.read_table` over whole-closure (app+M+L); saw 0 path(s); pysa timed out",
+        "engines": {
+          "n_taint": 0,
+          "codeql_ok": false,
+          "pysa_issues": null,
+          "pysa_ok": null,
+          "engines_agree": null
+        }
+      },
+      "v_spec": {
+        "location_calls_found": 4,
+        "detail": "the app imports `pyarrow` itself, not only through M: featurebyte/common/utils.py (2), featurebyte/routes/common/base_materialized_table.py (2), featurebyte/session/base.py (1), featurebyte/session/databricks.py (1), featurebyte/session/snowflake.py (1), featurebyte/session/spark.py (2) (637 app file(s))"
+      }
+    }
+  },
+  "error": null
+}

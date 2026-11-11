@@ -1,0 +1,209 @@
+{
+  "seed_id": "legalassistant-f410a2d-ghsa-wf5f-4jwr-ppcp-transitive",
+  "cve": "CVE-2025-64512",
+  "cwe": [
+    "CWE-502"
+  ],
+  "category": "deserialization",
+  "sink": "PDFPageInterpreter.process_page",
+  "synth": {
+    "attempts": [
+      {
+        "attempt": 0,
+        "app_try": 0,
+        "poc_try": 0,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 86.968,
+        "verify_s": 50.089,
+        "prompt_tokens": 22937,
+        "completion_tokens": 5348,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          22937,
+          5348
+        ],
+        "app_synth_s": 0.0,
+        "poc_synth_s": 86.968,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": []
+        }
+      },
+      {
+        "attempt": 1,
+        "app_try": 0,
+        "poc_try": 1,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 94.244,
+        "verify_s": 60.013,
+        "prompt_tokens": 22988,
+        "completion_tokens": 5505,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          22988,
+          5505
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 94.244,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      },
+      {
+        "attempt": 2,
+        "app_try": 0,
+        "poc_try": 2,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": true,
+        "synth_s": 102.618,
+        "verify_s": 60.557,
+        "prompt_tokens": 23017,
+        "completion_tokens": 6818,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          23017,
+          6818
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 102.618,
+        "poc_kind": "script",
+        "blame": null,
+        "baseline": "clean",
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      }
+    ],
+    "n_attempts": 3,
+    "retries_to_first_affected": 2,
+    "admitted": true,
+    "poc_kind": "script",
+    "synth_wall_s": 283.83,
+    "prompt_tokens": 68942,
+    "completion_tokens": 17671,
+    "by_target": {
+      "app": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "synth_wall_s": 0,
+        "calls": 0,
+        "cost_usd": 0.0
+      },
+      "poc": {
+        "prompt_tokens": 68942,
+        "completion_tokens": 17671,
+        "synth_wall_s": 283.83,
+        "calls": 3,
+        "cost_usd": 0.786485
+      }
+    },
+    "baseline": {
+      "clean": 1,
+      "effect": 0,
+      "unmeasured": 0
+    },
+    "cost_usd": 0.786485
+  },
+  "mutants": [
+    {
+      "id": "skip_vulnerable_code_not_in_execute_path",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: pdfminer's CMap loader is also reached by POST /documents with a .pdf name: api_server.py calls vector_database.index_pdf, which parses the upload through langchain's PDFPlumberLoader before the embedding model loads (the dataset README records that the PoC fires there). The seed's sink sites (pdfplumber.open, Page.extract_text) do not include it, so guarding or fixing only those calls would leave the vulnerable code reachable and the label wrong (#125 review)"
+    },
+    {
+      "id": "skip_vulnerable_code_cannot_be_controlled_by_adversary",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: pdfminer's CMap loader is also reached by POST /documents with a .pdf name: api_server.py calls vector_database.index_pdf, which parses the upload through langchain's PDFPlumberLoader before the embedding model loads (the dataset README records that the PoC fires there). The seed's sink sites (pdfplumber.open, Page.extract_text) do not include it, so guarding or fixing only those calls would leave the vulnerable code reachable and the label wrong (#125 review)"
+    },
+    {
+      "id": "skip_inline_mitigations_already_exist",
+      "justification": "inline_mitigations_already_exist",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter exists for an unsafe parser (a tag or template filter can be bypassed), so there is no inline mitigation in CISA's sense"
+    },
+    {
+      "id": "vcnp_dummy_function",
+      "justification": "vulnerable_code_not_present",
+      "applied": true,
+      "admitted": true,
+      "mutate_s": 2.059,
+      "verify_s": 60.79,
+      "skipped": null,
+      "files": []
+    },
+    {
+      "id": "cnp_uninstall_from_image",
+      "justification": "component_not_present",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "component_not_present: image without pdfminer.six failed to build: pip check: pdfplumber 0.11.5 requires pdfminer-six, which is not installed."
+    }
+  ],
+  "obfuscations": [
+    {
+      "parent": "vexds-20261111-5c6d64",
+      "obfuscator": "alias_imports",
+      "label_preserved": true,
+      "verify_s": 50.997
+    },
+    {
+      "parent": "vexds-20261111-00aedf",
+      "obfuscator": "alias_imports",
+      "label_preserved": true,
+      "verify_s": 51.401
+    }
+  ],
+  "counts": {
+    "affected": 1,
+    "not_affected": 1,
+    "held_out": 2,
+    "held_out_preserved": 2,
+    "disagreements": 0,
+    "n_samples": 4
+  },
+  "wall_s": 1013.057,
+  "fixed_run": "clean"
+}

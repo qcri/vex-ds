@@ -1,0 +1,213 @@
+{
+  "verdict": {
+    "v_spec_ok": true,
+    "v_stat_ok": false,
+    "v_dyn_ok": false,
+    "admitted": false,
+    "evidence": {
+      "v_dyn": {
+        "location_reached": false,
+        "side_effect_observed": false,
+        "runnable": true,
+        "duration_s": 0.0,
+        "detail": "affected: decides_both and decides_affected probes must all trigger; not triggered: fs_region, library_reach. probes: fs_region=False(decides_both), library_reach=False(decides_affected), runnable=True(decides_not_affected), poc_delivered=True(decides_not_affected), poc_client=True(decides_affected), app_audit=True(recorded), feature_off_reached=?(recorded). location_reached=False; stderr: '127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET /login?next=/predict HTTP/1.1\" 200 -'",
+        "probes": [
+          {
+            "name": "fs_region",
+            "family": "witness",
+            "triggered": false,
+            "role": "decides_both",
+            "measured": true,
+            "evidence": {
+              "watch_dir": "/tmp/vexds_watch",
+              "files": [],
+              "n_files": 0,
+              "content": ""
+            }
+          },
+          {
+            "name": "library_reach",
+            "family": "attribution",
+            "triggered": false,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "library_file_reached": true,
+              "library_reach_file": "pdfminer",
+              "library_reach_function": "_load_data",
+              "files_covered": [
+                "/usr/local/lib/python3.10/site-packages/pdfminer/pdfparser.py",
+                "/usr/local/lib/python3.10/site-packages/pdfminer/casting.py",
+                "/usr/local/lib/python3.10/site-packages/pdfminer/pdfdevice.py",
+                "/usr/local/lib/python3.10/site-packages/pdfminer/runlength.py",
+                "/usr/local/lib/python3.10/site-packages/pdfminer/fontmetrics.py",
+                "/usr/local/lib/python3.10/site-packages/pdfminer/pdftypes.py",
+                "/usr/local/lib/python3.10/site-packages/pdfminer/arcfour.py",
+                "/usr/local/lib/python3.10/site-packages/pdfminer/jbig2.py"
+              ]
+            }
+          },
+          {
+            "name": "runnable",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "port_up": true,
+              "app_started": false,
+              "server_exit_code": 0
+            }
+          },
+          {
+            "name": "poc_delivered",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "accepted_connections": 8
+            }
+          },
+          {
+            "name": "poc_client",
+            "family": "attribution",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_violations": 0,
+              "violations": []
+            }
+          },
+          {
+            "name": "app_audit",
+            "family": "diagnostic",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_events": 21,
+              "by_event": {
+                "pickle.find_class": 21
+              },
+              "events": [
+                {
+                  "event": "pickle.find_class",
+                  "target": "sklearn.ensemble._forest.RandomForestRegressor"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "sklearn.tree._classes.DecisionTreeRegressor"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "sklearn.tree._tree.Tree"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "joblib.numpy_pickle.NumpyArrayWrapper"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "numpy.ndarray"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "numpy.dtype"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "sklearn.linear_model._logistic.LogisticRegression"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "joblib.numpy_pickle.NumpyArrayWrapper"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "numpy.ndarray"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "numpy.dtype"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "numpy._core.multiarray._reconstruct"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "numpy.ndarray"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "_codecs.encode"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "numpy.dtype"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "sklearn.feature_extraction.text.TfidfVectorizer"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "numpy.float64"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "sklearn.feature_extraction.text.TfidfTransformer"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "joblib.numpy_pickle.NumpyArrayWrapper"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "numpy.ndarray"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "numpy.dtype"
+                }
+              ]
+            }
+          },
+          {
+            "name": "feature_off_reached",
+            "family": "justification",
+            "triggered": false,
+            "role": "recorded",
+            "measured": false,
+            "evidence": {
+              "reason": "no feature-off raise in this program"
+            }
+          }
+        ]
+      },
+      "v_stat": {
+        "rule": "codeql+pysa:PDFPageInterpreter.process_page",
+        "issues_for_rule": 0,
+        "detail": "expected CodeQL taint path to `PDFPageInterpreter.process_page` over whole-closure (app+M+L); saw 0 path(s); pysa: 0 path(s) to `PDFPageInterpreter.process_page`",
+        "engines": {
+          "n_taint": 0,
+          "codeql_ok": false,
+          "pysa_issues": 0,
+          "pysa_ok": false,
+          "engines_agree": true
+        }
+      },
+      "v_spec": {
+        "location_calls_found": 1,
+        "detail": "the app calls the wrapper in ats/app.py (1), and `PDFPageInterpreter.process_page` only through M (8 app file(s))"
+      }
+    }
+  },
+  "error": null
+}

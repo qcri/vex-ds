@@ -1,0 +1,345 @@
+{
+  "sample_id": "vexds-20261111-83f4fb",
+  "language": "python",
+  "seed": {
+    "library": {
+      "purl": "pkg:pypi/pyarrow",
+      "version": "8.0.0",
+      "python_version": "3.8",
+      "extra_reqs": [],
+      "fixed_version": "14.0.1"
+    },
+    "cve": {
+      "id": "CVE-2023-47248",
+      "cwe": [
+        "CWE-502"
+      ],
+      "weaknesses": [
+        {
+          "id": "CWE-502",
+          "name": "Deserialization of Untrusted Data",
+          "status": "Draft",
+          "consequences": [
+            {
+              "scope": [
+                "Integrity"
+              ],
+              "impact": [
+                "Modify Application Data",
+                "Unexpected State"
+              ]
+            },
+            {
+              "scope": [
+                "Availability"
+              ],
+              "impact": [
+                "DoS: Resource Consumption (CPU)"
+              ]
+            },
+            {
+              "scope": [
+                "Other"
+              ],
+              "impact": [
+                "Varies by Context"
+              ]
+            }
+          ],
+          "capec": [
+            {
+              "id": "CAPEC-586",
+              "name": "Object Injection"
+            }
+          ]
+        }
+      ],
+      "weakness_catalog": {
+        "cwe": "4.20",
+        "capec": "3.9"
+      },
+      "location": {
+        "module": "pyarrow.parquet",
+        "symbol": "read_table",
+        "fq_call": "parquet.read_table",
+        "safe_alternatives": [],
+        "safe_alternatives_note": null,
+        "reach_via": [
+          "pandas.read_parquet"
+        ],
+        "transitive": true,
+        "vulnerable_functions": []
+      },
+      "advisory_uri": "https://github.com/advisories/GHSA-5wvp-7f3h-6wmm"
+    }
+  },
+  "program": {
+    "entry_point": "app.py",
+    "source_archive_uri": "sha256:119315dfae79",
+    "manifest": {
+      "format": "pyproject.toml",
+      "pinned_deps": {
+        "pyarrow": "8.0.0"
+      }
+    },
+    "config": {
+      "runtime": "cpython-3.8",
+      "flags": {}
+    }
+  },
+  "poc": {
+    "kind": "script",
+    "role": "client",
+    "transport": "http",
+    "payload_uri": "sha256:3d3ee7a907b4"
+  },
+  "vex": {
+    "@context": "https://openvex.dev/ns/v0.2.0",
+    "@id": "https://vexds.local/vex/vexds-20261111-83f4fb",
+    "statements": [
+      {
+        "vulnerability": {
+          "name": "CVE-2023-47248"
+        },
+        "products": [
+          {
+            "@id": "pkg:vexds/program/vexds-20261111-83f4fb"
+          }
+        ],
+        "status": "affected",
+        "impact_statement": "the app calls the wrapper in server/data/views.py (1), and `parquet.read_table` only through M (33 app file(s))"
+      }
+    ]
+  },
+  "witness": {
+    "kind": "execution_trace",
+    "tool": {
+      "name": "coverage.py",
+      "version": "7.x"
+    },
+    "query": {
+      "location": "parquet.read_table"
+    },
+    "result": "reach_observed",
+    "struct": null
+  },
+  "evidence": {
+    "v_dyn_runs": [
+      {
+        "input_uri": "sha256:3d3ee7a907b4",
+        "location_reached": true,
+        "side_effect_observed": true,
+        "runnable": true,
+        "duration_s": 0.0,
+        "probes": [
+          {
+            "name": "fs_region",
+            "family": "witness",
+            "triggered": true,
+            "role": "decides_both",
+            "measured": true,
+            "evidence": {
+              "watch_dir": "/tmp/vexds_watch",
+              "files": [
+                "pwned"
+              ],
+              "n_files": 1,
+              "content": "exploited"
+            }
+          },
+          {
+            "name": "library_reach",
+            "family": "attribution",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "library_file_reached": true,
+              "library_reach_file": "pyarrow",
+              "library_reach_function": "read_table",
+              "files_covered": [
+                "/usr/local/lib/python3.8/site-packages/pyarrow/types.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/vendored/__init__.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/vendored/version.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/vendored/docscrape.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/_generated_version.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/__init__.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/_compute_docstrings.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/pandas_compat.py"
+              ]
+            }
+          },
+          {
+            "name": "runnable",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "port_up": true,
+              "app_started": true,
+              "server_exit_code": 0
+            }
+          },
+          {
+            "name": "poc_delivered",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "accepted_connections": 3
+            }
+          },
+          {
+            "name": "poc_client",
+            "family": "attribution",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_violations": 0,
+              "violations": [],
+              "allowed_native": [
+                {
+                  "native": "None",
+                  "library": "pyarrow"
+                }
+              ],
+              "app_exec_events": [
+                {
+                  "event": "pickle.find_class",
+                  "target": "builtins.exec"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "builtins.exec"
+                }
+              ]
+            }
+          },
+          {
+            "name": "app_audit",
+            "family": "diagnostic",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_events": 6,
+              "by_event": {
+                "subprocess.Popen": 1,
+                "os.system": 3,
+                "pickle.find_class": 2
+              },
+              "events": [
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['uname', '-p']"
+                },
+                {
+                  "event": "os.system",
+                  "target": "b'sudo chmod 777 /app/public'"
+                },
+                {
+                  "event": "os.system",
+                  "target": "b'sudo mkdir cache'"
+                },
+                {
+                  "event": "os.system",
+                  "target": "b'sudo chmod 777 cache'"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "builtins.exec"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "builtins.exec"
+                }
+              ]
+            }
+          },
+          {
+            "name": "feature_off_reached",
+            "family": "justification",
+            "triggered": false,
+            "role": "recorded",
+            "measured": false,
+            "evidence": {
+              "reason": "no feature-off raise in this program"
+            }
+          }
+        ]
+      }
+    ],
+    "v_stat_alerts": [
+      {
+        "tool": {
+          "name": "codeql+pysa",
+          "version": "codeql 2.25.6, pysa 0.9.25"
+        },
+        "rule": "codeql+pysa:parquet.read_table",
+        "result": "no_alert",
+        "count": 0,
+        "engines": {
+          "n_taint": 0,
+          "codeql_ok": false,
+          "pysa_issues": null,
+          "pysa_ok": null,
+          "engines_agree": null
+        }
+      }
+    ],
+    "v_spec_findings": {
+      "detail": "the app calls the wrapper in server/data/views.py (1), and `parquet.read_table` only through M (33 app file(s))",
+      "location_calls_found": 1
+    }
+  },
+  "meta": {},
+  "provenance": {
+    "origin": "obfuscation",
+    "synth": {
+      "app": {
+        "prompt_id": "staged",
+        "model": null
+      },
+      "poc": {
+        "prompt_id": "rho_poc_v1",
+        "model": "claude-opus-4-6",
+        "version": 7,
+        "prompt_sha": "70255ae1003e8f3c",
+        "temperature": null
+      }
+    },
+    "synth_seed": null,
+    "mutation": null,
+    "obfuscation": {
+      "parent_sample_id": "vexds-20261111-0daabe",
+      "obfuscator_id": "alias_imports",
+      "description": "Rewrite `import X` to `import X as <alias>` and update every X.* call site.",
+      "label_preserved": true
+    },
+    "held_out": true,
+    "verifier_versions": {
+      "V_dyn": "vexds-dyn@0.1.0",
+      "V_stat": "codeql+pysa@codeql 2.25.6, pysa 0.9.25",
+      "V_spec": "libcst@1.1.x"
+    },
+    "admission": {
+      "verdict": "admitted",
+      "mechanism": "verification",
+      "oracle_agreement": [
+        "V_dyn",
+        "V_spec"
+      ]
+    },
+    "disagreement": [
+      "V_stat"
+    ]
+  },
+  "created_at": "2026-11-11T12:11:55.819022"
+}

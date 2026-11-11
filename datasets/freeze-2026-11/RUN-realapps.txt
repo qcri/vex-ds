@@ -1,0 +1,14 @@
+run_commit  cef90099d357cac64c53b40c6745eb6d891733de
+run_tree    c24fefa9b4ad7196fd22f3a2a330d8427cbd8df5
+freeze_tag  freeze-2026-11-11 (cef90099d357cac64c53b40c6745eb6d891733de)
+origin_main cef90099d357cac64c53b40c6745eb6d891733de (at run time)
+dirty_files 0
+vexds       vexds, version 0.2.0
+queued      2026-11-11T10:52:16+03:00
+locked      2026-11-11T10:52:16+03:00
+fresh       fresh: 0 v0-2-0 images (2026-11-11T10:52:43+03:00)
+realworld-direct start 2026-11-11T10:52:43+03:00
+realworld-direct end   2026-11-11T13:30:00+03:00 exit 0
+realworld-transitive start 2026-11-11T13:30:00+03:00
+realworld-transitive end   2026-11-11T15:11:58+03:00 exit 0
+done        2026-11-11T15:11:58+03:00 exit 0

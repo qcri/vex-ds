@@ -1,0 +1,485 @@
+{
+  "sample_id": "vexds-20261111-33fe6a",
+  "language": "python",
+  "seed": {
+    "library": {
+      "purl": "pkg:pypi/fsspec",
+      "version": "2024.9.0",
+      "python_version": "3.11",
+      "extra_reqs": [],
+      "fixed_version": "2026.6.0"
+    },
+    "cve": {
+      "id": "CVE-2026-104851",
+      "cwe": [
+        "CWE-1336",
+        "CWE-94"
+      ],
+      "weaknesses": [
+        {
+          "id": "CWE-1336",
+          "name": "Improper Neutralization of Special Elements Used in a Template Engine",
+          "status": "Incomplete",
+          "consequences": [
+            {
+              "scope": [
+                "Integrity"
+              ],
+              "impact": [
+                "Execute Unauthorized Code or Commands"
+              ]
+            }
+          ],
+          "capec": []
+        },
+        {
+          "id": "CWE-94",
+          "name": "Improper Control of Generation of Code ('Code Injection')",
+          "status": "Draft",
+          "consequences": [
+            {
+              "scope": [
+                "Access Control"
+              ],
+              "impact": [
+                "Bypass Protection Mechanism"
+              ]
+            },
+            {
+              "scope": [
+                "Access Control"
+              ],
+              "impact": [
+                "Gain Privileges or Assume Identity"
+              ]
+            },
+            {
+              "scope": [
+                "Integrity",
+                "Confidentiality",
+                "Availability"
+              ],
+              "impact": [
+                "Execute Unauthorized Code or Commands"
+              ]
+            },
+            {
+              "scope": [
+                "Non-Repudiation"
+              ],
+              "impact": [
+                "Hide Activities"
+              ]
+            }
+          ],
+          "capec": [
+            {
+              "id": "CAPEC-242",
+              "name": "Code Injection"
+            },
+            {
+              "id": "CAPEC-35",
+              "name": "Leverage Executable Code in Non-Executable Files"
+            },
+            {
+              "id": "CAPEC-77",
+              "name": "Manipulating User-Controlled Variables"
+            }
+          ]
+        }
+      ],
+      "weakness_catalog": {
+        "cwe": "4.20",
+        "capec": "3.9"
+      },
+      "location": {
+        "module": "fsspec",
+        "symbol": "filesystem",
+        "fq_call": "fsspec.filesystem",
+        "safe_alternatives": [],
+        "safe_alternatives_note": null,
+        "reach_via": [],
+        "transitive": false,
+        "vulnerable_functions": [
+          {
+            "file": "fsspec/implementations/reference.py",
+            "function": "ReferenceFileSystem._process_references1"
+          },
+          {
+            "file": "fsspec/implementations/reference.py",
+            "function": "ReferenceFileSystem._process_templates"
+          },
+          {
+            "file": "fsspec/implementations/reference.py",
+            "function": "ReferenceFileSystem._process_gen"
+          }
+        ]
+      },
+      "advisory_uri": "https://github.com/advisories/GHSA-27vj-qcqg-25rc"
+    }
+  },
+  "program": {
+    "entry_point": "app.py",
+    "source_archive_uri": "sha256:3f96acc7829f",
+    "manifest": {
+      "format": "pyproject.toml",
+      "pinned_deps": {
+        "fsspec": "2024.9.0"
+      }
+    },
+    "config": {
+      "runtime": "cpython-3.11",
+      "flags": {}
+    }
+  },
+  "poc": {
+    "kind": "script",
+    "role": "client",
+    "transport": "http",
+    "payload_uri": "sha256:9609319ce8fa"
+  },
+  "vex": {
+    "@context": "https://openvex.dev/ns/v0.2.0",
+    "@id": "https://vexds.local/vex/vexds-20261111-33fe6a",
+    "statements": [
+      {
+        "vulnerability": {
+          "name": "CVE-2026-104851"
+        },
+        "products": [
+          {
+            "@id": "pkg:vexds/program/vexds-20261111-33fe6a"
+          }
+        ],
+        "status": "under_investigation",
+        "impact_statement": "2 call(s) of `fsspec.filesystem` in 1 app file(s): titiler/xarray/reader.py (2); every file satisfies the postcondition"
+      }
+    ]
+  },
+  "witness": {
+    "kind": "static_analysis_evidence",
+    "tool": {
+      "name": "V_spec",
+      "version": "libcst 1.1.x"
+    },
+    "query": {
+      "justification": null,
+      "checks": [
+        "V_spec"
+      ]
+    },
+    "result": "holds",
+    "struct": {
+      "rule": "no structural check performed",
+      "location_calls_found": 2
+    }
+  },
+  "evidence": {
+    "v_dyn_runs": [
+      {
+        "input_uri": "sha256:9609319ce8fa",
+        "location_reached": true,
+        "side_effect_observed": true,
+        "runnable": true,
+        "duration_s": 0.0,
+        "probes": [
+          {
+            "name": "fs_region",
+            "family": "witness",
+            "triggered": true,
+            "role": "decides_both",
+            "measured": true,
+            "evidence": {
+              "watch_dir": "/tmp/vexds_watch",
+              "files": [
+                "pwned"
+              ],
+              "n_files": 1,
+              "content": ""
+            }
+          },
+          {
+            "name": "library_reach",
+            "family": "attribution",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "library_file_reached": true,
+              "library_reach_file": "fsspec",
+              "library_reach_function": "_process_gen",
+              "files_covered": [
+                "/usr/local/lib/python3.11/site-packages/fsspec/implementations/http.py",
+                "/usr/local/lib/python3.11/site-packages/fsspec/registry.py",
+                "/usr/local/lib/python3.11/site-packages/fsspec/_version.py",
+                "/usr/local/lib/python3.11/site-packages/fsspec/config.py",
+                "/usr/local/lib/python3.11/site-packages/fsspec/utils.py",
+                "/usr/local/lib/python3.11/site-packages/fsspec/implementations/reference.py",
+                "/usr/local/lib/python3.11/site-packages/fsspec/spec.py",
+                "/usr/local/lib/python3.11/site-packages/fsspec/caching.py"
+              ]
+            }
+          },
+          {
+            "name": "runnable",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "port_up": true,
+              "app_started": true,
+              "server_exit_code": 0
+            }
+          },
+          {
+            "name": "poc_delivered",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "accepted_connections": 6
+            }
+          },
+          {
+            "name": "poc_client",
+            "family": "attribution",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_violations": 0,
+              "violations": []
+            }
+          },
+          {
+            "name": "app_audit",
+            "family": "diagnostic",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_events": 5,
+              "by_event": {
+                "socket.connect": 4,
+                "subprocess.Popen": 1
+              },
+              "events": [
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 9876)"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 9876)"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 9876)"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 9876)"
+                },
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['/bin/sh', '-c', 'touch /tmp/vexds_watch/pwned']"
+                }
+              ]
+            }
+          },
+          {
+            "name": "feature_off_reached",
+            "family": "justification",
+            "triggered": false,
+            "role": "recorded",
+            "measured": false,
+            "evidence": {
+              "reason": "no feature-off raise in this program"
+            }
+          },
+          {
+            "name": "poc_sink_args",
+            "family": "justification",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "calls": [
+                {
+                  "qualname": "filesystem",
+                  "args": [
+                    {
+                      "name": "protocol",
+                      "repr": "'reference'",
+                      "sha256": "c560e678afd9d7ffd10a20e0c8e025a5db5f1e53a2f02ae4431fb345b73dd5a5",
+                      "literal": true
+                    },
+                    {
+                      "name": "storage_options",
+                      "repr": "{'fo': 'http://127.0.0.1:9876/reference.json', 'remote_options': {'anon': True}}",
+                      "sha256": "a0ac8cb1beb63d47b9732b47288fa223c43b319ffc8bd20f34e3ae72fc9e3aa2",
+                      "literal": true
+                    }
+                  ],
+                  "t": 1117745.286555468
+                },
+                {
+                  "qualname": "filesystem",
+                  "args": [
+                    {
+                      "name": "protocol",
+                      "repr": "'http'",
+                      "sha256": "4f8a15717992d0ebeebf599a75f873156c6a04007b8b16965e2ade29dd7526c1",
+                      "literal": true
+                    },
+                    {
+                      "name": "storage_options",
+                      "repr": "{}",
+                      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                      "literal": true
+                    }
+                  ],
+                  "t": 1117745.291567125
+                },
+                {
+                  "qualname": "filesystem",
+                  "args": [
+                    {
+                      "name": "protocol",
+                      "repr": "'http'",
+                      "sha256": "4f8a15717992d0ebeebf599a75f873156c6a04007b8b16965e2ade29dd7526c1",
+                      "literal": true
+                    },
+                    {
+                      "name": "storage_options",
+                      "repr": "{}",
+                      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                      "literal": true
+                    }
+                  ],
+                  "t": 1117745.296798167
+                },
+                {
+                  "qualname": "filesystem",
+                  "args": [
+                    {
+                      "name": "protocol",
+                      "repr": "None",
+                      "sha256": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
+                      "literal": true
+                    },
+                    {
+                      "name": "storage_options",
+                      "repr": "{'anon': True}",
+                      "sha256": "d4f050cf171c41682dd97506442d09c07e9e7ade1bc6f63dc2cb0a28558745ae",
+                      "literal": true
+                    }
+                  ],
+                  "t": 1117745.32248182
+                }
+              ],
+              "startup_calls": 0
+            }
+          }
+        ]
+      }
+    ],
+    "v_stat_alerts": [
+      {
+        "tool": {
+          "name": "codeql+pysa",
+          "version": "codeql 2.25.6, pysa 0.9.25"
+        },
+        "rule": "codeql+pysa:fsspec.filesystem",
+        "result": "no_alert",
+        "count": 0,
+        "engines": {
+          "n_taint": 0,
+          "codeql_ok": true,
+          "pysa_issues": null,
+          "pysa_ok": null,
+          "engines_agree": null
+        }
+      }
+    ],
+    "v_spec_findings": {
+      "detail": "2 call(s) of `fsspec.filesystem` in 1 app file(s): titiler/xarray/reader.py (2); every file satisfies the postcondition",
+      "location_calls_found": 2
+    }
+  },
+  "meta": {},
+  "provenance": {
+    "origin": "mutation",
+    "synth": {
+      "app": {
+        "prompt_id": "staged",
+        "model": null
+      },
+      "poc": {
+        "prompt_id": "rho_poc_v1",
+        "model": "claude-opus-4-6",
+        "version": 7,
+        "prompt_sha": "dbde52e6cf6f52cd",
+        "temperature": null
+      }
+    },
+    "synth_seed": null,
+    "mutation": {
+      "from_sample_id": "vexds-20261111-0d4645",
+      "transformation": "vccnbca_constant_arg",
+      "transformation_class": "T_Delta",
+      "target_justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "benign_values": [
+        {
+          "argument": "fo",
+          "value": "'http://127.0.0.1:9876/reference.json'",
+          "call": "filesystem",
+          "source": "parent benign run"
+        },
+        {
+          "argument": "remote_options",
+          "value": "{'anon': True}",
+          "call": "filesystem",
+          "source": "parent benign run"
+        },
+        {
+          "argument": 0,
+          "value": "'reference'",
+          "call": "filesystem",
+          "source": "parent benign run"
+        },
+        {
+          "argument": 0,
+          "value": "'reference'",
+          "call": "filesystem",
+          "source": "parent benign run"
+        }
+      ]
+    },
+    "obfuscation": null,
+    "held_out": false,
+    "verifier_versions": {
+      "V_dyn": "vexds-dyn@0.1.0",
+      "V_stat": "codeql+pysa@codeql 2.25.6, pysa 0.9.25",
+      "V_spec": "libcst@1.1.x"
+    },
+    "admission": {
+      "verdict": "disagreement",
+      "mechanism": "verification",
+      "oracle_agreement": [
+        "V_stat",
+        "V_spec"
+      ]
+    },
+    "disagreement": [
+      "V_dyn"
+    ]
+  },
+  "created_at": "2026-11-11T10:29:58.864789"
+}

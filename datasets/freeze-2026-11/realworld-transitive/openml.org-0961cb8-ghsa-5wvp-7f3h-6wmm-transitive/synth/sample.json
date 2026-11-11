@@ -1,0 +1,573 @@
+{
+  "sample_id": "vexds-20261111-0daabe",
+  "language": "python",
+  "seed": {
+    "library": {
+      "purl": "pkg:pypi/pyarrow",
+      "version": "8.0.0",
+      "python_version": "3.8",
+      "extra_reqs": [],
+      "fixed_version": "14.0.1"
+    },
+    "cve": {
+      "id": "CVE-2023-47248",
+      "cwe": [
+        "CWE-502"
+      ],
+      "weaknesses": [
+        {
+          "id": "CWE-502",
+          "name": "Deserialization of Untrusted Data",
+          "status": "Draft",
+          "consequences": [
+            {
+              "scope": [
+                "Integrity"
+              ],
+              "impact": [
+                "Modify Application Data",
+                "Unexpected State"
+              ]
+            },
+            {
+              "scope": [
+                "Availability"
+              ],
+              "impact": [
+                "DoS: Resource Consumption (CPU)"
+              ]
+            },
+            {
+              "scope": [
+                "Other"
+              ],
+              "impact": [
+                "Varies by Context"
+              ]
+            }
+          ],
+          "capec": [
+            {
+              "id": "CAPEC-586",
+              "name": "Object Injection"
+            }
+          ]
+        }
+      ],
+      "weakness_catalog": {
+        "cwe": "4.20",
+        "capec": "3.9"
+      },
+      "location": {
+        "module": "pyarrow.parquet",
+        "symbol": "read_table",
+        "fq_call": "parquet.read_table",
+        "safe_alternatives": [],
+        "safe_alternatives_note": null,
+        "reach_via": [
+          "pandas.read_parquet"
+        ],
+        "transitive": true,
+        "vulnerable_functions": []
+      },
+      "advisory_uri": "https://github.com/advisories/GHSA-5wvp-7f3h-6wmm"
+    }
+  },
+  "program": {
+    "entry_point": "app.py",
+    "source_archive_uri": "sha256:1652a3d113ed",
+    "manifest": {
+      "format": "pyproject.toml",
+      "pinned_deps": {
+        "pyarrow": "8.0.0"
+      }
+    },
+    "config": {
+      "runtime": "cpython-3.8",
+      "flags": {}
+    }
+  },
+  "poc": {
+    "kind": "script",
+    "role": "client",
+    "transport": "http",
+    "payload_uri": "sha256:3d3ee7a907b4"
+  },
+  "vex": {
+    "@context": "https://openvex.dev/ns/v0.2.0",
+    "@id": "https://vexds.local/vex/vexds-20261111-0daabe",
+    "statements": [
+      {
+        "vulnerability": {
+          "name": "CVE-2023-47248"
+        },
+        "products": [
+          {
+            "@id": "pkg:vexds/program/vexds-20261111-0daabe"
+          }
+        ],
+        "status": "affected",
+        "impact_statement": "the app calls the wrapper in server/data/views.py (1), and `parquet.read_table` only through M (33 app file(s))"
+      }
+    ]
+  },
+  "witness": {
+    "kind": "execution_trace",
+    "tool": {
+      "name": "coverage.py",
+      "version": "7.x"
+    },
+    "query": {
+      "location": "parquet.read_table"
+    },
+    "result": "reach_observed",
+    "struct": null
+  },
+  "evidence": {
+    "v_dyn_runs": [
+      {
+        "input_uri": "sha256:3d3ee7a907b4",
+        "location_reached": true,
+        "side_effect_observed": true,
+        "runnable": true,
+        "duration_s": 0.0,
+        "probes": [
+          {
+            "name": "fs_region",
+            "family": "witness",
+            "triggered": true,
+            "role": "decides_both",
+            "measured": true,
+            "evidence": {
+              "watch_dir": "/tmp/vexds_watch",
+              "files": [
+                "pwned"
+              ],
+              "n_files": 1,
+              "content": "exploited"
+            }
+          },
+          {
+            "name": "library_reach",
+            "family": "attribution",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "library_file_reached": true,
+              "library_reach_file": "pyarrow",
+              "library_reach_function": "read_table",
+              "files_covered": [
+                "/usr/local/lib/python3.8/site-packages/pyarrow/__init__.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/parquet/__init__.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/serialization.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/util.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/pandas_compat.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/vendored/__init__.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/ipc.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/compute.py"
+              ]
+            }
+          },
+          {
+            "name": "runnable",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "port_up": true,
+              "app_started": true,
+              "server_exit_code": 0
+            }
+          },
+          {
+            "name": "poc_delivered",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "accepted_connections": 3
+            }
+          },
+          {
+            "name": "poc_client",
+            "family": "attribution",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_violations": 0,
+              "violations": [],
+              "allowed_native": [
+                {
+                  "native": "None",
+                  "library": "pyarrow"
+                }
+              ],
+              "app_exec_events": [
+                {
+                  "event": "pickle.find_class",
+                  "target": "builtins.exec"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "builtins.exec"
+                }
+              ]
+            }
+          },
+          {
+            "name": "app_audit",
+            "family": "diagnostic",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_events": 6,
+              "by_event": {
+                "subprocess.Popen": 1,
+                "os.system": 3,
+                "pickle.find_class": 2
+              },
+              "events": [
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['uname', '-p']"
+                },
+                {
+                  "event": "os.system",
+                  "target": "b'sudo chmod 777 /app/public'"
+                },
+                {
+                  "event": "os.system",
+                  "target": "b'sudo mkdir cache'"
+                },
+                {
+                  "event": "os.system",
+                  "target": "b'sudo chmod 777 cache'"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "builtins.exec"
+                },
+                {
+                  "event": "pickle.find_class",
+                  "target": "builtins.exec"
+                }
+              ]
+            }
+          },
+          {
+            "name": "feature_off_reached",
+            "family": "justification",
+            "triggered": false,
+            "role": "recorded",
+            "measured": false,
+            "evidence": {
+              "reason": "no feature-off raise in this program"
+            }
+          },
+          {
+            "name": "benign_no_effect",
+            "family": "control",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "effect_seen": false,
+              "app_ran": true
+            }
+          },
+          {
+            "name": "benign_handled",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "errors": [],
+              "statuses": [],
+              "transport": "http"
+            }
+          },
+          {
+            "name": "benign_answer",
+            "family": "liveness",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "answer": "<p>The server encountered an internal error and was unable to complete your request. Either the server is overloaded or there is an error in the application.</p>",
+              "output": "500 <!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 3.2 Final//EN\">\n<title>500 Internal Server Error</title>\n<h1>Internal Server Error</h1>\n<p>The server encountered an internal error and was unable to complete your request. Either the server is overloaded or there is an error in the application.</p>"
+            }
+          },
+          {
+            "name": "benign_sink_args",
+            "family": "justification",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "calls": [
+                {
+                  "qualname": "read_parquet",
+                  "args": [
+                    {
+                      "name": "path",
+                      "repr": "'temp_data/6d080aad8ea079e1c91d2dd1146e2c83?test.parquet'",
+                      "sha256": "d0abcf499463b6608c5a6d9c37f0ecc145e6c71b58921aa06b01f04ab1f4ba6a",
+                      "literal": true,
+                      "file": {
+                        "saved_as": "_vexds_sink_27ab686794b16f6b.parquet",
+                        "size": 600,
+                        "sha256": "27ab686794b16f6bac7a7a13ce9d4f3f5ed5d36cc675770d12ce4a467db68309",
+                        "ext": ".parquet"
+                      }
+                    },
+                    {
+                      "name": "engine",
+                      "repr": "'auto'",
+                      "sha256": "ba3c74458aae9d95a43c9a7b27b58af93700e2e7bf850f82b493e3e742e77666",
+                      "literal": true
+                    },
+                    {
+                      "name": "columns",
+                      "repr": "None",
+                      "sha256": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
+                      "literal": true
+                    },
+                    {
+                      "name": "storage_options",
+                      "repr": "None",
+                      "sha256": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
+                      "literal": true
+                    },
+                    {
+                      "name": "use_nullable_dtypes",
+                      "repr": "False",
+                      "sha256": "60a33e6cf5151f2d52eddae9685cfa270426aa89d8dbc7dfb854606f1d1a40fe",
+                      "literal": true
+                    },
+                    {
+                      "name": "kwargs",
+                      "repr": "{}",
+                      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                      "literal": true
+                    }
+                  ],
+                  "t": 1123146.675013741
+                },
+                {
+                  "qualname": "read_table",
+                  "args": [
+                    {
+                      "name": "source",
+                      "repr": "<_io.BufferedReader name='temp_data/6d080aad8ea079e1c91d2dd1146e2c83?test.parquet'>",
+                      "sha256": "141c3c57c955e4c204b2c3b4b6ceb09c3687804b489456114550dbbf5eee7e5b",
+                      "literal": false
+                    },
+                    {
+                      "name": "columns",
+                      "repr": "None",
+                      "sha256": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
+                      "literal": true
+                    },
+                    {
+                      "name": "use_threads",
+                      "repr": "True",
+                      "sha256": "3cbc87c7681f34db4617feaa2c8801931bc5e42d8d0f560e756dd4cd92885f18",
+                      "literal": true
+                    },
+                    {
+                      "name": "metadata",
+                      "repr": "None",
+                      "sha256": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
+                      "literal": true
+                    },
+                    {
+                      "name": "schema",
+                      "repr": "None",
+                      "sha256": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
+                      "literal": true
+                    },
+                    {
+                      "name": "use_pandas_metadata",
+                      "repr": "True",
+                      "sha256": "3cbc87c7681f34db4617feaa2c8801931bc5e42d8d0f560e756dd4cd92885f18",
+                      "literal": true
+                    },
+                    {
+                      "name": "memory_map",
+                      "repr": "False",
+                      "sha256": "60a33e6cf5151f2d52eddae9685cfa270426aa89d8dbc7dfb854606f1d1a40fe",
+                      "literal": true
+                    },
+                    {
+                      "name": "read_dictionary",
+                      "repr": "None",
+                      "sha256": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
+                      "literal": true
+                    },
+                    {
+                      "name": "filesystem",
+                      "repr": "None",
+                      "sha256": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
+                      "literal": true
+                    },
+                    {
+                      "name": "filters",
+                      "repr": "None",
+                      "sha256": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
+                      "literal": true
+                    },
+                    {
+                      "name": "buffer_size",
+                      "repr": "0",
+                      "sha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+                      "literal": true
+                    },
+                    {
+                      "name": "partitioning",
+                      "repr": "'hive'",
+                      "sha256": "4e037d14dbe09f469b09514abf484b2c03c55e5523ba681e89ba3414978b0940",
+                      "literal": true
+                    },
+                    {
+                      "name": "use_legacy_dataset",
+                      "repr": "False",
+                      "sha256": "60a33e6cf5151f2d52eddae9685cfa270426aa89d8dbc7dfb854606f1d1a40fe",
+                      "literal": true
+                    },
+                    {
+                      "name": "ignore_prefixes",
+                      "repr": "None",
+                      "sha256": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
+                      "literal": true
+                    },
+                    {
+                      "name": "pre_buffer",
+                      "repr": "True",
+                      "sha256": "3cbc87c7681f34db4617feaa2c8801931bc5e42d8d0f560e756dd4cd92885f18",
+                      "literal": true
+                    },
+                    {
+                      "name": "coerce_int96_timestamp_unit",
+                      "repr": "None",
+                      "sha256": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
+                      "literal": true
+                    },
+                    {
+                      "name": "decryption_properties",
+                      "repr": "None",
+                      "sha256": "dc937b59892604f5a86ac96936cd7ff09e25f18ae6b758e8014a24c7fa039e91",
+                      "literal": true
+                    }
+                  ],
+                  "t": 1123146.6834208
+                }
+              ]
+            }
+          },
+          {
+            "name": "component_absent",
+            "family": "justification",
+            "triggered": false,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "installed": true
+            }
+          },
+          {
+            "name": "feature_off_handled",
+            "family": "liveness",
+            "triggered": false,
+            "role": "recorded",
+            "measured": false,
+            "evidence": {
+              "reason": "no feature-off raise in this program"
+            }
+          },
+          {
+            "name": "fixed_no_effect",
+            "family": "control",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "effect_seen": false,
+              "app_ran": true,
+              "fixed_version": "14.0.1"
+            }
+          }
+        ]
+      }
+    ],
+    "v_stat_alerts": [
+      {
+        "tool": {
+          "name": "codeql+pysa",
+          "version": "codeql 2.25.6, pysa 0.9.25"
+        },
+        "rule": "codeql+pysa:parquet.read_table",
+        "result": "no_alert",
+        "count": 0,
+        "engines": {
+          "n_taint": 0,
+          "codeql_ok": false,
+          "pysa_issues": null,
+          "pysa_ok": null,
+          "engines_agree": null
+        }
+      }
+    ],
+    "v_spec_findings": {
+      "detail": "the app calls the wrapper in server/data/views.py (1), and `parquet.read_table` only through M (33 app file(s))",
+      "location_calls_found": 1
+    }
+  },
+  "meta": {},
+  "provenance": {
+    "origin": "fixture",
+    "synth": {
+      "app": {
+        "prompt_id": "staged",
+        "model": null
+      },
+      "poc": {
+        "prompt_id": "rho_poc_v1",
+        "model": "claude-opus-4-6",
+        "version": 7,
+        "prompt_sha": "70255ae1003e8f3c",
+        "temperature": null
+      }
+    },
+    "synth_seed": null,
+    "mutation": null,
+    "obfuscation": null,
+    "held_out": false,
+    "verifier_versions": {
+      "V_dyn": "vexds-dyn@0.1.0",
+      "V_stat": "codeql+pysa@codeql 2.25.6, pysa 0.9.25",
+      "V_spec": "libcst@1.1.x"
+    },
+    "admission": {
+      "verdict": "admitted",
+      "mechanism": "verification",
+      "oracle_agreement": [
+        "V_dyn",
+        "V_spec"
+      ]
+    },
+    "disagreement": [
+      "V_stat"
+    ]
+  },
+  "created_at": "2026-11-11T12:00:18.135549"
+}

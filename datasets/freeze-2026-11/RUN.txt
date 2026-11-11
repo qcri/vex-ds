@@ -10,3 +10,4 @@ synthetic-direct end   2026-11-11T00:55:34+03:00 exit 0
 synthetic-transitive start 2026-11-11T00:55:34+03:00
 synthetic-transitive end   2026-11-11T02:23:48+03:00 exit 0
 done        2026-11-11T02:23:48+03:00 exit 0
+freeze_tag  freeze-2026-11-11 (cef9009)

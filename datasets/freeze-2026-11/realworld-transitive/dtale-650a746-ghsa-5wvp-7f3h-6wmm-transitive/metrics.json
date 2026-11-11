@@ -1,0 +1,204 @@
+{
+  "seed_id": "dtale-650a746-ghsa-5wvp-7f3h-6wmm-transitive",
+  "cve": "CVE-2023-47248",
+  "cwe": [
+    "CWE-502"
+  ],
+  "category": "deserialization",
+  "sink": "parquet.read_table",
+  "synth": {
+    "attempts": [
+      {
+        "attempt": 0,
+        "app_try": 0,
+        "poc_try": 0,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 80.222,
+        "verify_s": 197.322,
+        "prompt_tokens": 43072,
+        "completion_tokens": 3703,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          43072,
+          3703
+        ],
+        "app_synth_s": 0.0,
+        "poc_synth_s": 80.222,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": []
+        }
+      },
+      {
+        "attempt": 1,
+        "app_try": 0,
+        "poc_try": 1,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 33.539,
+        "verify_s": 193.6,
+        "prompt_tokens": 43123,
+        "completion_tokens": 1662,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          43123,
+          1662
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 33.539,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      },
+      {
+        "attempt": 2,
+        "app_try": 0,
+        "poc_try": 2,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": true,
+        "synth_s": 31.554,
+        "verify_s": 202.001,
+        "prompt_tokens": 43152,
+        "completion_tokens": 1783,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          43152,
+          1783
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 31.554,
+        "poc_kind": "script",
+        "blame": null,
+        "baseline": "clean",
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      }
+    ],
+    "n_attempts": 3,
+    "retries_to_first_affected": 2,
+    "admitted": true,
+    "poc_kind": "script",
+    "synth_wall_s": 145.315,
+    "prompt_tokens": 129347,
+    "completion_tokens": 7148,
+    "by_target": {
+      "app": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "synth_wall_s": 0,
+        "calls": 0,
+        "cost_usd": 0.0
+      },
+      "poc": {
+        "prompt_tokens": 129347,
+        "completion_tokens": 7148,
+        "synth_wall_s": 145.315,
+        "calls": 3,
+        "cost_usd": 0.8254349999999999
+      }
+    },
+    "baseline": {
+      "clean": 1,
+      "effect": 0,
+      "unmeasured": 0
+    },
+    "cost_usd": 0.8254349999999999
+  },
+  "mutants": [
+    {
+      "id": "skip_vulnerable_code_not_present",
+      "justification": "vulnerable_code_not_present",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: pyarrow's vulnerable code is compiled (pyarrow.lib, Cython); a Python dummy of read_table would remove an entry point, not the code, so the label would be wrong (#109, decision 3)"
+    },
+    {
+      "id": "skip_inline_mitigations_already_exist",
+      "justification": "inline_mitigations_already_exist",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter exists for an unsafe parser (a tag or template filter can be bypassed), so there is no inline mitigation in CISA's sense"
+    },
+    {
+      "id": "vcniep_dead_guard",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "applied": true,
+      "admitted": true,
+      "mutate_s": 1.959,
+      "verify_s": 202.165,
+      "skipped": null,
+      "files": [
+        "dtale/cli/loaders/parquet_loader.py",
+        "dtale/views.py"
+      ]
+    },
+    {
+      "id": "vccnbca_constant_arg",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "dtale/cli/loaders/parquet_loader.py: vulnerable_code_cannot_be_controlled_by_adversary: the benign value of argument 0 is not a plain literal (<FileStorage: 'data.parquet' ('application/octet-stream')>)"
+    },
+    {
+      "id": "cnp_uninstall_from_image",
+      "justification": "component_not_present",
+      "applied": true,
+      "admitted": false,
+      "mutate_s": 4.368,
+      "verify_s": 199.025,
+      "skipped": null,
+      "files": [
+        "dtale/cli/loaders/parquet_loader.py",
+        "dtale/views.py"
+      ],
+      "cnp_mode": "calls only (M imports without L)"
+    }
+  ],
+  "obfuscations": [],
+  "counts": {
+    "affected": 1,
+    "not_affected": 1,
+    "held_out": 0,
+    "held_out_preserved": 0,
+    "disagreements": 1,
+    "n_samples": 3
+  },
+  "wall_s": 1238.713,
+  "fixed_run": "clean"
+}

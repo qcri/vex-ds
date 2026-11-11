@@ -1,0 +1,31 @@
+{
+  "dataset": "datasets/freeze-2026-11/realworld-transitive",
+  "n_samples": 10,
+  "j_distinct_justifications": 2,
+  "justifications_present": [
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_not_present"
+  ],
+  "disagreements": 2,
+  "disagreement_rate_pct": 20.0,
+  "synth_models": [
+    "claude-opus-4-6"
+  ],
+  "synth_prompt_ids": [
+    "rho_poc_v1",
+    "staged"
+  ],
+  "table5_cells": {
+    "deserialization": {
+      "vulnerable_code_not_present": 1,
+      "affected": 3,
+      "held_out": 3,
+      "vulnerable_code_not_in_execute_path": 1
+    },
+    "taint_style": {}
+  },
+  "sample_id_sha256": "8d97c8833ed452a3986cdf468cea2932538c4b70b34d7f64dabb1107eb8c89e5",
+  "kappa": null,
+  "frozen": true,
+  "note": "Frozen D for RQ2/RQ3/RQ4 scoring. Synth is stochastic; do not regenerate. kappa column pending tool-disjoint re-labeler."
+}

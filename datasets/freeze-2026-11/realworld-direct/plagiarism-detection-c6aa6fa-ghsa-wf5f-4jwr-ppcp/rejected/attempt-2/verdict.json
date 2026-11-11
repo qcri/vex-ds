@@ -1,0 +1,171 @@
+{
+  "verdict": {
+    "v_spec_ok": true,
+    "v_stat_ok": true,
+    "v_dyn_ok": false,
+    "admitted": false,
+    "evidence": {
+      "v_dyn": {
+        "location_reached": false,
+        "side_effect_observed": false,
+        "runnable": true,
+        "duration_s": 0.0,
+        "detail": "affected: decides_both and decides_affected probes must all trigger; not triggered: fs_region, library_reach, poc_client. probes: fs_region=False(decides_both), library_reach=False(decides_affected), runnable=True(decides_not_affected), poc_delivered=True(decides_not_affected), poc_client=False(decides_affected), app_audit=True(recorded), feature_off_reached=?(recorded). location_reached=False; stderr: '2026-11-11 08:20:29.043 UTC [777] LOG:  database system is shut down'",
+        "probes": [
+          {
+            "name": "fs_region",
+            "family": "witness",
+            "triggered": false,
+            "role": "decides_both",
+            "measured": true,
+            "evidence": {
+              "watch_dir": "/tmp/vexds_watch",
+              "files": [],
+              "n_files": 0,
+              "content": ""
+            }
+          },
+          {
+            "name": "library_reach",
+            "family": "attribution",
+            "triggered": false,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "library_file_reached": true,
+              "library_reach_file": "pdfminer",
+              "library_reach_function": "_load_data",
+              "files_covered": [
+                "/usr/local/lib/python3.11/site-packages/pdfminer/glyphlist.py",
+                "/usr/local/lib/python3.11/site-packages/pdfminer/runlength.py",
+                "/usr/local/lib/python3.11/site-packages/pdfminer/arcfour.py",
+                "/usr/local/lib/python3.11/site-packages/pdfminer/pdffont.py",
+                "/usr/local/lib/python3.11/site-packages/pdfminer/image.py",
+                "/usr/local/lib/python3.11/site-packages/pdfminer/encodingdb.py",
+                "/usr/local/lib/python3.11/site-packages/pdfminer/jbig2.py",
+                "/usr/local/lib/python3.11/site-packages/pdfminer/psparser.py"
+              ]
+            }
+          },
+          {
+            "name": "runnable",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "port_up": true,
+              "app_started": true,
+              "server_exit_code": 0
+            }
+          },
+          {
+            "name": "poc_delivered",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "accepted_connections": 3
+            }
+          },
+          {
+            "name": "poc_client",
+            "family": "attribution",
+            "triggered": false,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_violations": 1,
+              "violations": [
+                {
+                  "event": "open",
+                  "target": "/tmp/exploit.pickle.gz"
+                }
+              ]
+            }
+          },
+          {
+            "name": "app_audit",
+            "family": "diagnostic",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_events": 8,
+              "by_event": {
+                "subprocess.Popen": 4,
+                "socket.connect": 4
+              },
+              "events": [
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['/usr/lib/postgresql/17/bin/initdb', '-D', '/tmp/pg-x4xg3syh/data', '-U', 'postgres', '--auth=trust', '--encoding=UTF8', '--no-locale', '--wal-segsize=1', '--no-sync']"
+                },
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['/usr/lib/postgresql/17/bin/postgres', '-D', '/tmp/pg-x4xg3syh/data', '-h', '127.0.0.1', '-p', '5432', '-k', '/tmp/pg-x4xg3syh', '-c', 'fsync=off', '-c', 'synchronous_commit=off', '-c', 'full_page_wr"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 5432)"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 5432)"
+                },
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['/usr/bin/redis-server', '--bind', '127.0.0.1', '--port', '6379', '--save', '', '--appendonly', 'no', '--protected-mode', 'yes', '--dir', '/tmp']"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 6379)"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 6379)"
+                },
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['/usr/local/bin/python', '-m', 'app.core.database_seed']"
+                }
+              ]
+            }
+          },
+          {
+            "name": "feature_off_reached",
+            "family": "justification",
+            "triggered": false,
+            "role": "recorded",
+            "measured": false,
+            "evidence": {
+              "reason": "no feature-off raise in this program"
+            }
+          }
+        ]
+      },
+      "v_stat": {
+        "rule": "codeql+pysa:high_level.extract_text",
+        "issues_for_rule": 22,
+        "detail": "expected CodeQL taint path to `high_level.extract_text` over app.py; saw 22 path(s); pysa timed out",
+        "engines": {
+          "n_taint": 22,
+          "codeql_ok": true,
+          "pysa_issues": null,
+          "pysa_ok": null,
+          "engines_agree": null
+        }
+      },
+      "v_spec": {
+        "location_calls_found": 1,
+        "detail": "1 call(s) of `high_level.extract_text` in 37 app file(s): app/services/parsing.py (1)"
+      }
+    }
+  },
+  "error": null
+}

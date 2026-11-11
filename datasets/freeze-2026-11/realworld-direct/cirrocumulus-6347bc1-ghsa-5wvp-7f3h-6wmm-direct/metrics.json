@@ -1,0 +1,137 @@
+{
+  "seed_id": "cirrocumulus-6347bc1-ghsa-5wvp-7f3h-6wmm-direct",
+  "cve": "CVE-2023-47248",
+  "cwe": [
+    "CWE-502"
+  ],
+  "category": "deserialization",
+  "sink": "parquet.read_table",
+  "synth": {
+    "attempts": [
+      {
+        "attempt": 0,
+        "app_try": 0,
+        "poc_try": 0,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": true,
+        "synth_s": 51.438,
+        "verify_s": 114.372,
+        "prompt_tokens": 39631,
+        "completion_tokens": 2644,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          39631,
+          2644
+        ],
+        "app_synth_s": 0.0,
+        "poc_synth_s": 51.438,
+        "poc_kind": "script",
+        "blame": null,
+        "baseline": "clean",
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": []
+        }
+      }
+    ],
+    "n_attempts": 1,
+    "retries_to_first_affected": 0,
+    "admitted": true,
+    "poc_kind": "script",
+    "synth_wall_s": 51.438,
+    "prompt_tokens": 39631,
+    "completion_tokens": 2644,
+    "by_target": {
+      "app": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "synth_wall_s": 0,
+        "calls": 0,
+        "cost_usd": 0.0
+      },
+      "poc": {
+        "prompt_tokens": 39631,
+        "completion_tokens": 2644,
+        "synth_wall_s": 51.438,
+        "calls": 1,
+        "cost_usd": 0.264255
+      }
+    },
+    "baseline": {
+      "clean": 1,
+      "effect": 0,
+      "unmeasured": 0
+    },
+    "cost_usd": 0.264255
+  },
+  "mutants": [
+    {
+      "id": "skip_vulnerable_code_not_present",
+      "justification": "vulnerable_code_not_present",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: pyarrow's vulnerable code is compiled (pyarrow.lib, Cython); a Python dummy of read_table would remove an entry point, not the code, so the label would be wrong (#109, decision 3)"
+    },
+    {
+      "id": "skip_vulnerable_code_not_in_execute_path",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: pyarrow's extension-type deserializer (GHSA-5wvp-7f3h-6wmm: Arrow IPC, Feather and Parquet readers) is also reached by GET /api/schema, which opens the uploaded dataset with pyarrow.parquet.ParquetFile(...).schema.to_arrow_schema() (cirrocumulus/parquet_dataset.py get_schema), and by pandas.read_parquet in cirrocumulus/api.py and anndata_dataset.py, which the seed's sink sites do not include, so guarding or fixing only those calls would leave the vulnerable code reachable and the label wrong (#124 review, HIGH-1)"
+    },
+    {
+      "id": "skip_vulnerable_code_cannot_be_controlled_by_adversary",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: pyarrow's extension-type deserializer (GHSA-5wvp-7f3h-6wmm: Arrow IPC, Feather and Parquet readers) is also reached by GET /api/schema, which opens the uploaded dataset with pyarrow.parquet.ParquetFile(...).schema.to_arrow_schema() (cirrocumulus/parquet_dataset.py get_schema), and by pandas.read_parquet in cirrocumulus/api.py and anndata_dataset.py, which the seed's sink sites do not include, so guarding or fixing only those calls would leave the vulnerable code reachable and the label wrong (#124 review, HIGH-1)"
+    },
+    {
+      "id": "skip_inline_mitigations_already_exist",
+      "justification": "inline_mitigations_already_exist",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter exists for an unsafe parser (a tag or template filter can be bypassed), so there is no inline mitigation in CISA's sense"
+    },
+    {
+      "id": "cnp_uninstall_from_image",
+      "justification": "component_not_present",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "component_not_present inapplicable: cirrocumulus/job_api.py, cirrocumulus/parquet_output.py import `pyarrow` without calling parquet.read_table; guarding such imports is not built"
+    }
+  ],
+  "obfuscations": [
+    {
+      "parent": "vexds-20261111-c699ed",
+      "obfuscator": "alias_imports",
+      "label_preserved": true,
+      "verify_s": 110.348
+    }
+  ],
+  "counts": {
+    "affected": 1,
+    "not_affected": 0,
+    "held_out": 1,
+    "held_out_preserved": 1,
+    "disagreements": 0,
+    "n_samples": 2
+  },
+  "wall_s": 354.479,
+  "fixed_run": "clean"
+}

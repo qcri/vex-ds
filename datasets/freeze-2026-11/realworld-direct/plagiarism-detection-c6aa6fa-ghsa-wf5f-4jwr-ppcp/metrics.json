@@ -1,0 +1,353 @@
+{
+  "seed_id": "plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp",
+  "cve": "CVE-2025-64512",
+  "cwe": [
+    "CWE-502"
+  ],
+  "category": "deserialization",
+  "sink": "high_level.extract_text",
+  "synth": {
+    "attempts": [
+      {
+        "attempt": 0,
+        "app_try": 0,
+        "poc_try": 0,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 77.476,
+        "verify_s": 344.445,
+        "prompt_tokens": 32137,
+        "completion_tokens": 4063,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          32137,
+          4063
+        ],
+        "app_synth_s": 0.0,
+        "poc_synth_s": 77.476,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": []
+        }
+      },
+      {
+        "attempt": 1,
+        "app_try": 0,
+        "poc_try": 1,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 54.789,
+        "verify_s": 345.7,
+        "prompt_tokens": 32188,
+        "completion_tokens": 2976,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          32188,
+          2976
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 54.789,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      },
+      {
+        "attempt": 2,
+        "app_try": 0,
+        "poc_try": 2,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 57.505,
+        "verify_s": 349.933,
+        "prompt_tokens": 32217,
+        "completion_tokens": 3472,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          32217,
+          3472
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 57.505,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      },
+      {
+        "attempt": 3,
+        "app_try": 0,
+        "poc_try": 3,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 58.706,
+        "verify_s": 347.923,
+        "prompt_tokens": 32246,
+        "completion_tokens": 3073,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          32246,
+          3073
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 58.706,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      },
+      {
+        "attempt": 4,
+        "app_try": 0,
+        "poc_try": 4,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 97.464,
+        "verify_s": 347.038,
+        "prompt_tokens": 32246,
+        "completion_tokens": 6267,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          32246,
+          6267
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 97.464,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      },
+      {
+        "attempt": 5,
+        "app_try": 0,
+        "poc_try": 5,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": true,
+        "synth_s": 174.886,
+        "verify_s": 352.655,
+        "prompt_tokens": 32851,
+        "completion_tokens": 10532,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          32851,
+          10532
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 174.886,
+        "poc_kind": "script",
+        "blame": null,
+        "baseline": "clean",
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "The effect did not appear.\nThe app's error output:\n\npdfminer.psparser.PSSyntaxError: Invalid dictionary construct: [/'Type', /'CMap', /'CMapName', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'..', /'proc', /'self', /'cwd', /'uploads', /'376c155d-41b6-42d4-89e0-b1981f648383', /'exploit', /'CIDSystemInfo', {'Registry': b'Adobe', 'Ordering': b'Identity', 'Supplement': 0}, /'Length', 942]\n2026-11-11 08:34:40.067 UTC [1249] LOG:  received smart shutdown request\n2026-11-11 08:34:40.231 | INFO     | app.main:lifespan:21 - Shutting down...\n2026-11-11 08:34:40.241 UTC [1249] LOG:  background worker \"logical replication launcher\" (PID 1255) exited with exit code 1\n2026-11-11 08:34:40.241 UTC [1250] LOG:  shutting down\n2026-11-11 08:34:40.241 UTC [1250] LOG:  checkpoint starting: shutdown immediate\n2026-11-11 08:34:40.245 UTC [1250] LOG:  checkpoint complete: wrote 980 buffers (47.9%); 0 WAL file(s) added, 0 removed, 5 recycled; write=0.004 s, sync=0.001 s, total=0.005 s; sync files=0, longest=0.000 s, average=0.000 s; distance=4818 kB, estimate=4818 kB; lsn=0/AA33B8, redo lsn=0/AA33B8\n2026-11-11 08:34:40.251 UTC [1249] LOG:  database system is shut down\nThe app's answer:\nStep 1: Uploaded pickle to batch 376c155d-41b6-42d4-89e0-b1981f648383\nStep 2: 500 Internal Server Error\nFile not found yet, trying alternate CMap approach...\nStep 2b: 500 Internal Server Error"
+          ]
+        }
+      }
+    ],
+    "n_attempts": 6,
+    "retries_to_first_affected": 5,
+    "admitted": true,
+    "poc_kind": "script",
+    "synth_wall_s": 520.826,
+    "prompt_tokens": 193885,
+    "completion_tokens": 30383,
+    "by_target": {
+      "app": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "synth_wall_s": 0,
+        "calls": 0,
+        "cost_usd": 0.0
+      },
+      "poc": {
+        "prompt_tokens": 193885,
+        "completion_tokens": 30383,
+        "synth_wall_s": 520.826,
+        "calls": 6,
+        "cost_usd": 1.729
+      }
+    },
+    "baseline": {
+      "clean": 1,
+      "effect": 0,
+      "unmeasured": 0
+    },
+    "cost_usd": 1.729
+  },
+  "mutants": [
+    {
+      "id": "skip_inline_mitigations_already_exist",
+      "justification": "inline_mitigations_already_exist",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter exists for an unsafe parser (a tag or template filter can be bypassed), so there is no inline mitigation in CISA's sense"
+    },
+    {
+      "id": "vcnp_dummy_function",
+      "justification": "vulnerable_code_not_present",
+      "applied": true,
+      "admitted": true,
+      "mutate_s": 2.17,
+      "verify_s": 352.491,
+      "skipped": null,
+      "files": []
+    },
+    {
+      "id": "vcniep_dead_guard",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "applied": true,
+      "admitted": true,
+      "mutate_s": 0.038,
+      "verify_s": 350.948,
+      "skipped": null,
+      "files": [
+        "app/services/parsing.py"
+      ]
+    },
+    {
+      "id": "vccnbca_constant_arg",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "app/services/parsing.py: vulnerable_code_cannot_be_controlled_by_adversary: the benign value of argument 0 is not a plain literal (<_io.BytesIO object at 0x7ff85a27c860>)"
+    },
+    {
+      "id": "cnp_uninstall_from_image",
+      "justification": "component_not_present",
+      "applied": true,
+      "admitted": true,
+      "mutate_s": 1.357,
+      "verify_s": 349.237,
+      "skipped": null,
+      "files": [
+        "app/services/parsing.py"
+      ]
+    }
+  ],
+  "obfuscations": [
+    {
+      "parent": "vexds-20261111-b63651",
+      "obfuscator": "rename_locals",
+      "label_preserved": true,
+      "verify_s": 346.622
+    },
+    {
+      "parent": "vexds-20261111-b63651",
+      "obfuscator": "alias_imports",
+      "label_preserved": false,
+      "verify_s": 352.467
+    },
+    {
+      "parent": "vexds-20261111-7303dc",
+      "obfuscator": "rename_locals",
+      "label_preserved": true,
+      "verify_s": 343.952
+    },
+    {
+      "parent": "vexds-20261111-7303dc",
+      "obfuscator": "alias_imports",
+      "label_preserved": false,
+      "verify_s": 352.367
+    },
+    {
+      "parent": "vexds-20261111-3910e2",
+      "obfuscator": "rename_locals",
+      "label_preserved": true,
+      "verify_s": 343.323
+    },
+    {
+      "parent": "vexds-20261111-3910e2",
+      "obfuscator": "alias_imports",
+      "label_preserved": false,
+      "verify_s": 351.429
+    },
+    {
+      "parent": "vexds-20261111-3a586c",
+      "obfuscator": "rename_locals",
+      "label_preserved": true,
+      "verify_s": 343.39
+    },
+    {
+      "parent": "vexds-20261111-3a586c",
+      "obfuscator": "alias_imports",
+      "label_preserved": false,
+      "verify_s": 351.605
+    }
+  ],
+  "counts": {
+    "affected": 1,
+    "not_affected": 3,
+    "held_out": 8,
+    "held_out_preserved": 4,
+    "disagreements": 4,
+    "n_samples": 12
+  },
+  "wall_s": 6546.607,
+  "fixed_run": "clean"
+}

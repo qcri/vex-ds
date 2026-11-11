@@ -1,0 +1,32 @@
+{
+  "vcnp": {
+    "fq_call": "fsspec.filesystem",
+    "dummies": [
+      {
+        "file": "fsspec/implementations/reference.py",
+        "function": "ReferenceFileSystem._process_references1",
+        "door": false
+      },
+      {
+        "file": "fsspec/implementations/reference.py",
+        "function": "ReferenceFileSystem._process_templates",
+        "door": false
+      },
+      {
+        "file": "fsspec/implementations/reference.py",
+        "function": "ReferenceFileSystem._process_gen",
+        "door": false
+      }
+    ],
+    "originals": {
+      "fsspec/implementations/reference.py": "e37946e9cabd18fd097ccbff9ff0b23f39d172911a5806b11beae0799b7d055e"
+    }
+  },
+  "site": "/usr/local/lib/python3.11/site-packages",
+  "files": [
+    "fsspec/implementations/reference.py"
+  ],
+  "sha256": {
+    "fsspec/implementations/reference.py": "2b24f5cf8c186812e64d26b6db2fe53cb43a49d2dd7afe8629a97ac4fb08b037"
+  }
+}

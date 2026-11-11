@@ -1,0 +1,160 @@
+{
+  "seed_id": "titiler-multidim-ghsa-27vj-qcqg-25rc",
+  "cve": "CVE-2026-104851",
+  "cwe": [
+    "CWE-1336",
+    "CWE-94"
+  ],
+  "category": "deserialization",
+  "sink": "fsspec.filesystem",
+  "synth": {
+    "attempts": [
+      {
+        "attempt": 0,
+        "app_try": 0,
+        "poc_try": 0,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": true,
+        "synth_s": 34.939,
+        "verify_s": 356.305,
+        "prompt_tokens": 17490,
+        "completion_tokens": 1498,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          17490,
+          1498
+        ],
+        "app_synth_s": 0.0,
+        "poc_synth_s": 34.939,
+        "poc_kind": "script",
+        "blame": null,
+        "baseline": "clean",
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": []
+        }
+      }
+    ],
+    "n_attempts": 1,
+    "retries_to_first_affected": 0,
+    "admitted": true,
+    "poc_kind": "script",
+    "synth_wall_s": 34.939,
+    "prompt_tokens": 17490,
+    "completion_tokens": 1498,
+    "by_target": {
+      "app": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "synth_wall_s": 0,
+        "calls": 0,
+        "cost_usd": 0.0
+      },
+      "poc": {
+        "prompt_tokens": 17490,
+        "completion_tokens": 1498,
+        "synth_wall_s": 34.939,
+        "calls": 1,
+        "cost_usd": 0.1249
+      }
+    },
+    "baseline": {
+      "clean": 1,
+      "effect": 0,
+      "unmeasured": 0
+    },
+    "cost_usd": 0.1249
+  },
+  "mutants": [
+    {
+      "id": "skip_inline_mitigations_already_exist",
+      "justification": "inline_mitigations_already_exist",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "seed: no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter exists for an unsafe parser (a tag or template filter can be bypassed), so there is no inline mitigation in CISA's sense"
+    },
+    {
+      "id": "vcnp_dummy_function",
+      "justification": "vulnerable_code_not_present",
+      "applied": true,
+      "admitted": true,
+      "mutate_s": 2.253,
+      "verify_s": 355.135,
+      "skipped": null,
+      "files": []
+    },
+    {
+      "id": "vcniep_dead_guard",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "applied": true,
+      "admitted": true,
+      "mutate_s": 0.118,
+      "verify_s": 354.378,
+      "skipped": null,
+      "files": [
+        "titiler/xarray/reader.py"
+      ]
+    },
+    {
+      "id": "vccnbca_constant_arg",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "applied": true,
+      "admitted": false,
+      "mutate_s": 0.161,
+      "verify_s": 347.231,
+      "skipped": null,
+      "files": [
+        "titiler/xarray/reader.py"
+      ]
+    },
+    {
+      "id": "cnp_uninstall_from_image",
+      "justification": "component_not_present",
+      "applied": false,
+      "admitted": false,
+      "mutate_s": null,
+      "verify_s": null,
+      "skipped": "component_not_present: image without fsspec failed to build: pip check: s3fs 2024.9.0 requires fsspec, which is not installed.",
+      "files": [
+        "titiler/xarray/reader.py"
+      ]
+    }
+  ],
+  "obfuscations": [
+    {
+      "parent": "vexds-20261111-0d4645",
+      "obfuscator": "alias_imports",
+      "label_preserved": true,
+      "verify_s": 343.886
+    },
+    {
+      "parent": "vexds-20261111-0678d2",
+      "obfuscator": "alias_imports",
+      "label_preserved": true,
+      "verify_s": 344.272
+    },
+    {
+      "parent": "vexds-20261111-5ef306",
+      "obfuscator": "alias_imports",
+      "label_preserved": true,
+      "verify_s": 344.191
+    }
+  ],
+  "counts": {
+    "affected": 1,
+    "not_affected": 2,
+    "held_out": 3,
+    "held_out_preserved": 3,
+    "disagreements": 1,
+    "n_samples": 7
+  },
+  "wall_s": 2535.184,
+  "fixed_run": "clean"
+}

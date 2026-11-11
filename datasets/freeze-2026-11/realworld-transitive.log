@@ -1,0 +1,108 @@
+2026-11-11 13:30:00,693 INFO  rq1 :: DB index enabled -> datasets/freeze-2026-11/realworld-transitive/vexds.db
+2026-11-11 13:30:00,699 INFO  rq1 :: === ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive | CVE-2025-64512 | CWE-502 | deserialization ===
+2026-11-11 13:35:05,465 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 13:35:55,633 INFO  rq1 ::   attempt 0.0: admitted=False baseline=None (gen 67.8s, V 50.2s)
+2026-11-11 13:36:51,115 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 13:37:42,337 INFO  rq1 ::   attempt 0.1: admitted=False baseline=None (gen 55.5s, V 51.2s)
+2026-11-11 13:38:35,944 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 13:39:25,033 INFO  rq1 ::   attempt 0.2: admitted=False baseline=None (gen 53.6s, V 49.1s)
+2026-11-11 13:40:35,050 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 13:41:26,667 INFO  rq1 ::   attempt 0.3: admitted=False baseline=None (gen 70.0s, V 51.6s)
+2026-11-11 13:42:16,562 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 13:43:08,232 INFO  rq1 ::   attempt 0.4: admitted=False baseline=None (gen 49.9s, V 51.7s)
+2026-11-11 13:44:09,746 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 13:45:00,237 INFO  rq1 ::   attempt 0.5: admitted=False baseline=None (gen 61.6s, V 50.4s)
+2026-11-11 13:46:06,733 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 13:46:58,123 INFO  rq1 ::   attempt 0.6: admitted=False baseline=None (gen 66.5s, V 51.4s)
+2026-11-11 13:48:28,781 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 13:49:20,392 INFO  rq1 ::   attempt 0.7: admitted=False baseline=None (gen 90.7s, V 51.6s)
+2026-11-11 13:49:20,393 ERROR rq1 ::   SYNTH FAILED after 8 attempts; no samples
+2026-11-11 13:49:20,401 INFO  rq1 :: === dtale-650a746-ghsa-5wvp-7f3h-6wmm-transitive | CVE-2023-47248 | CWE-502 | deserialization ===
+2026-11-11 13:51:53,009 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 13:55:10,338 INFO  rq1 ::   attempt 0.0: admitted=False baseline=None (gen 80.2s, V 197.3s)
+2026-11-11 13:55:43,877 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 13:58:57,482 INFO  rq1 ::   attempt 0.1: admitted=False baseline=None (gen 33.5s, V 193.6s)
+2026-11-11 13:59:29,036 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 14:02:51,043 INFO  rq1 ::   attempt 0.2: admitted=True baseline=clean (gen 31.6s, V 202.0s)
+2026-11-11 14:03:06,090 INFO  rq1 ::   fixed run: clean
+2026-11-11 14:03:06,111 INFO  rq1 ::   admitted affected [vexds-20261111-b3dcd5]
+2026-11-11 14:06:35,670 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20261111-ba253f]
+2026-11-11 14:06:35,699 WARNING rq1 ::   mutation vccnbca_constant_arg skipped: dtale/cli/loaders/parquet_loader.py: vulnerable_code_cannot_be_controlled_by_adversary: the benign value of argument 0 is not a plain literal (<FileStorage: 'data.parquet' ('application/octet-stream')>)
+2026-11-11 14:06:37,785 INFO  rq1 ::   CNP: `import pandas` without pkg:pypi/pyarrow: works, guarding the calls only
+2026-11-11 14:09:59,112 INFO  rq1 ::   under_investigation/component_not_present [vexds-20261111-233430]
+2026-11-11 14:09:59,114 INFO  rq1 ::   seed done: affected=True not_affected=1/3 obf=0/0 preserved, wall 1239s
+2026-11-11 14:09:59,121 INFO  rq1 :: === featurebyte-43650b9-ghsa-5wvp-7f3h-6wmm-transitive | CVE-2023-47248 | CWE-502 | deserialization ===
+2026-11-11 14:13:37,519 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 14:20:29,890 INFO  rq1 ::   attempt 0.0: admitted=False baseline=clean (gen 59.3s, V 412.4s)
+2026-11-11 14:20:29,910 WARNING rq1 ::   attempt 0.0: the staged app is at fault; it cannot be regenerated, so the seed stops
+2026-11-11 14:20:29,911 ERROR rq1 ::   SYNTH FAILED after 1 attempts; no samples
+2026-11-11 14:20:29,921 INFO  rq1 :: === legalassistant-f410a2d-ghsa-wf5f-4jwr-ppcp-transitive | CVE-2025-64512 | CWE-502 | deserialization ===
+2026-11-11 14:28:12,310 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 14:29:02,407 INFO  rq1 ::   attempt 0.0: admitted=False baseline=None (gen 87.0s, V 50.1s)
+2026-11-11 14:30:36,648 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 14:31:36,668 INFO  rq1 ::   attempt 0.1: admitted=False baseline=None (gen 94.2s, V 60.0s)
+2026-11-11 14:33:19,126 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 14:34:19,847 INFO  rq1 ::   attempt 0.2: admitted=True baseline=clean (gen 102.6s, V 60.6s)
+2026-11-11 14:34:36,299 INFO  rq1 ::   fixed run: clean
+2026-11-11 14:34:36,313 INFO  rq1 ::   admitted affected [vexds-20261111-5c6d64]
+2026-11-11 14:36:30,522 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20261111-00aedf]
+2026-11-11 14:37:22,976 WARNING rq1 ::   mutation cnp_uninstall_from_image skipped: component_not_present: image without pdfminer.six failed to build: pip check: pdfplumber 0.11.5 requires pdfminer-six, which is not installed.
+2026-11-11 14:37:22,980 INFO  rq1 ::   seed done: affected=True not_affected=1/2 obf=2/2 preserved, wall 1013s
+2026-11-11 14:37:22,987 INFO  rq1 :: === openml.org-0961cb8-ghsa-5wvp-7f3h-6wmm-transitive | CVE-2023-47248 | CWE-502 | deserialization ===
+2026-11-11 14:40:42,701 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 14:46:43,641 INFO  rq1 ::   attempt 0.0: admitted=False baseline=None (gen 68.9s, V 360.9s)
+2026-11-11 14:47:23,622 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 14:53:25,929 INFO  rq1 ::   attempt 0.1: admitted=False baseline=None (gen 40.0s, V 362.3s)
+2026-11-11 14:54:08,962 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 14:59:58,443 INFO  rq1 ::   attempt 0.2: admitted=True baseline=clean (gen 43.0s, V 349.5s)
+2026-11-11 15:00:18,124 INFO  rq1 ::   fixed run: clean
+2026-11-11 15:00:18,137 INFO  rq1 ::   admitted affected [vexds-20261111-0daabe]
+2026-11-11 15:11:58,139 WARNING rq1 ::   mutation cnp_uninstall_from_image skipped: component_not_present: image without pyarrow failed to build: pip check: openml 0.12.2 requires pyarrow, which is not installed.
+2026-11-11 15:11:58,142 INFO  rq1 ::   seed done: affected=True not_affected=0/1 obf=1/2 preserved, wall 2075s
+2026-11-11 15:11:58,146 INFO  rq1 :: === RQ1 aggregate ===
+{
+  "cost_rate": {
+    "usd_per_mtok_in": 5.0,
+    "usd_per_mtok_out": 25.0
+  },
+  "n_seeds": 5,
+  "n_seeds_crashed": 0,
+  "crashed_seeds": [],
+  "n_seeds_synth_admitted": 3,
+  "N_total_samples": 10,
+  "j_distinct_justifications": 2,
+  "justifications": [
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_not_present"
+  ],
+  "disagreements_total": 2,
+  "disagreement_rate_d": 0.2,
+  "yields": {
+    "Y_synth": 0.1667,
+    "Y_mut": 0.6667,
+    "Y_obf": 0.75,
+    "synth_attempts": 18,
+    "mut_applied": 3,
+    "obf_attempted": 4
+  },
+  "synth_retries_to_first_affected": {
+    "per_seed": {
+      "ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive": null,
+      "dtale-650a746-ghsa-5wvp-7f3h-6wmm-transitive": 2,
+      "featurebyte-43650b9-ghsa-5wvp-7f3h-6wmm-transitive": null,
+      "legalassistant-f410a2d-ghsa-wf5f-4jwr-ppcp-transitive": 2,
+      "openml.org-0961cb8-ghsa-5wvp-7f3h-6wmm-transitive": 2
+    },
+    "max": 2
+  },
+  "cost": {
+    "total_synth_usd": 4.2489,
+    "median_synth_usd_per_admitted": 0.82543,
+    "total_prompt_tokens": 525337,
+    "total_completion_tokens": 64889
+  },
+  "wall_clock": {
+    "median_s_per_admitted_seed": 1238.7,
+    "total_s": 6117.4
+  }
+}

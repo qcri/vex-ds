@@ -1,8 +1,8 @@
-# Synthetic freeze run, November 2026
+# Freeze run, November 2026
 
-The synthetic part of the freeze: 24 seeds (17 direct from `datasets/paper10-direct/spec`, 7 transitive from
-`datasets/paper10/spec`), built on e837df6 (#124 merged with main 0c008f7). The 8 real apps are not here; they run after
-#124 and #125 merge. Committed on request (Jawed, 2026-11-11). Decisions taken during the run: `.claude/FREEZE-DECISIONS.md`
+The paper freeze rebuild: 24 synthetic seeds and 8 real apps, 307 samples. The synthetic part: 24 seeds (17 direct from `datasets/paper10-direct/spec`, 7 transitive from
+`datasets/paper10/spec`), built on e837df6 (#124 merged with main 0c008f7). The 8 real apps ran on the freeze tag after
+#124 and #125 merged (section *Real apps* below). Committed on request (Jawed, 2026-11-11). Decisions taken during the run: `.claude/FREEZE-DECISIONS.md`
 (local), summarised below.
 
 ## Provenance
@@ -117,3 +117,96 @@ from this table.
   snorkel and terminal-controller.
 - The logs name the Azure AI Foundry resource; it is replaced by `<foundry-resource>` here. `FROZEN.json`'s `dataset` is
   made repo-relative. Nothing else is changed from the run's output.
+
+
+## Real apps (private: not for publication)
+
+`realworld-direct/` (3 apps) and `realworld-transitive/` (5 apps), built on the tag `freeze-2026-11-11` (cef9009) after #124
+and #125 merged, from `datasets/realworld-*/spec/seeds`, with `--retry-poc 8` and no `--synthesize` (SYNTH writes only the PoC).
+Record: `RUN-realapps.txt` (run_commit cef9009, dirty_files 0, fresh images). 2026-11-11 10:52 to 15:11, both parts exit 0,
+0 crashes. plagiarism-detection and LegalAssistant are live apps on the private-disclosure list: do not share these folders.
+
+| part | seeds | admitted | samples | disagreements | Y_synth | Y_mut | Y_obf | SYNTH cost |
+|---|---|---|---|---|---|---|---|---|
+| realworld-direct | 3 | 3 | 21 | 5 | 0.375 | 0.8333 | 0.6667 | $2.12 |
+| realworld-transitive | 5 | 3 | 10 | 2 | 0.1667 | 0.6667 | 0.75 | $4.25 |
+
+```
+Table 5 — dataset datasets/freeze-2026-11/realworld-direct  (N=21 samples)
+
+status / justification                                deser.   taint   total
+----------------------------------------------------------------------------
+affected                                                   2       1       3
+  component_not_present                                    1       0       1
+  vulnerable_code_not_present                              1       1       2
+  vulnerable_code_not_in_execute_path                      1       1       2
+  vulnerable_code_cannot_be_controlled_by_adversary        0       0       0
+  inline_mitigations_already_exist                         0       0       0
+held_out                                                   5       3       8
+----------------------------------------------------------------------------
+D_disagree (under_investigation)                                           5
+
+abstract:  N=21  j=3  d=23.81%  kappa=<pending re-labeler>
+```
+
+```
+Table 5 — dataset datasets/freeze-2026-11/realworld-transitive  (N=10 samples)
+
+status / justification                                deser.   taint   total
+----------------------------------------------------------------------------
+affected                                                   3       0       3
+  component_not_present                                    0       0       0
+  vulnerable_code_not_present                              1       0       1
+  vulnerable_code_not_in_execute_path                      1       0       1
+  vulnerable_code_cannot_be_controlled_by_adversary        0       0       0
+  inline_mitigations_already_exist                         0       0       0
+held_out                                                   3       0       3
+----------------------------------------------------------------------------
+D_disagree (under_investigation)                                           2
+
+abstract:  N=10  j=2  d=20.0%  kappa=<pending re-labeler>
+```
+
+The same category caveat as above applies: titiler-multidim (CWE-1336, CWE-94) is deserialization in its seed but counted
+under taint_style.
+
+### realworld-direct
+
+| seed | samples | affected | not_affected | CNP | VCNP | VCNIEP | VCCA | obf (preserved/tried) | disagree | fixed run |
+|---|---|---|---|---|---|---|---|---|---|---|
+| cirrocumulus-6347bc1-ghsa-5wvp-7f3h-6wmm-direct | 2 | 1 | 0 | refused | skip | skip | skip | 1/1 | 0 | clean |
+| plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp | 12 | 1 | 3 | yes | yes | yes | refused | 4/8 | 4 | clean |
+| titiler-multidim-ghsa-27vj-qcqg-25rc | 7 | 1 | 2 | refused | yes | yes | rejected | 3/3 | 1 | clean |
+| **total** | **21** | **3** | **5** | | | | | **8/12** | **5** | |
+
+### realworld-transitive
+
+| seed | samples | affected | not_affected | CNP | VCNP | VCNIEP | VCCA | obf (preserved/tried) | disagree | fixed run |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive (no sample) | 0 | 0 | 0 | - | - | - | - | 0/0 | 0 | - |
+| dtale-650a746-ghsa-5wvp-7f3h-6wmm-transitive | 3 | 1 | 1 | rejected | skip | yes | refused | 0/0 | 1 | clean |
+| featurebyte-43650b9-ghsa-5wvp-7f3h-6wmm-transitive (no sample) | 0 | 0 | 0 | - | - | - | - | 0/0 | 0 | - |
+| legalassistant-f410a2d-ghsa-wf5f-4jwr-ppcp-transitive | 4 | 1 | 1 | refused | yes | skip | skip | 2/2 | 0 | clean |
+| openml.org-0961cb8-ghsa-5wvp-7f3h-6wmm-transitive | 3 | 1 | 0 | refused | skip | skip | skip | 1/2 | 1 | clean |
+| **total** | **10** | **3** | **2** | | | | | **3/4** | **2** | |
+
+### Notes on the real apps
+
+- **ats-resume-analyzer, no sample.** SYNTH failed after 8 PoCs: in most attempts the PoC wrote the pickle payload to /tmp
+  itself, which `poc_client` rejects; it must reach the app through its upload routes. V_stat (advisory) found no path.
+- **featurebyte, no sample.** V_spec refused the app on the first attempt: it imports `pyarrow` itself in 6 files, not only
+  through M (#108's transitive rule). The first PoC passed V_dyn. A real transitive app that also imports L is an open
+  question for after the freeze.
+- **5 of the 7 disagreements are obfuscated apps that never start** (plagiarism-detection's 4 `alias_imports` copies,
+  openml.org's `rename_locals` copy): runnable false, so the label was never checked. The obfuscators rewrite only
+  `app.py`, which for a real app is the deployment glue. Without them, d is 1/21 and 1/10. Follow-up in #126.
+- **The other 2 disagreements are expected:** titiler's VCCA (the benign constant is the PoC's own loopback URL) and
+  dtale's CNP (the PoC imports pyarrow to build its file, so it fails in the image without pyarrow).
+- **CNP is refused by `pip check` on titiler, LegalAssistant and openml.org** (another package in the closure requires L),
+  and on cirrocumulus because it imports pyarrow at module level. Real-app CNP is admitted only on plagiarism-detection.
+- **Skipped forms** are the seeds' `skip:` reasons: VCNP on the pyarrow apps (compiled code), VCNIEP and VCCA where another
+  request route reaches the vulnerable code (cirrocumulus, LegalAssistant, openml.org).
+- **V_stat (advisory) finds no path on 5 of the 6 admitted real parents**; only plagiarism-detection has an alert. Real-app
+  labels rest on V_spec and V_dyn.
+- The logs name the Azure AI Foundry resource; it is replaced by `<foundry-resource>`. `FROZEN.json`'s `dataset` is
+  repo-relative. Nothing else is changed from the run's output.

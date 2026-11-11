@@ -1,0 +1,82 @@
+{
+  "seed_id": "featurebyte-43650b9-ghsa-5wvp-7f3h-6wmm-transitive",
+  "cve": "CVE-2023-47248",
+  "cwe": [
+    "CWE-502"
+  ],
+  "category": "deserialization",
+  "sink": "parquet.read_table",
+  "synth": {
+    "attempts": [
+      {
+        "attempt": 0,
+        "app_try": 0,
+        "poc_try": 0,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 59.314,
+        "verify_s": 412.366,
+        "prompt_tokens": 54489,
+        "completion_tokens": 1857,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          54489,
+          1857
+        ],
+        "app_synth_s": 0.0,
+        "poc_synth_s": 59.314,
+        "poc_kind": "script",
+        "blame": "app",
+        "baseline": "clean",
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": []
+        }
+      }
+    ],
+    "n_attempts": 1,
+    "retries_to_first_affected": null,
+    "admitted": false,
+    "poc_kind": null,
+    "synth_wall_s": 59.314,
+    "prompt_tokens": 54489,
+    "completion_tokens": 1857,
+    "by_target": {
+      "app": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "synth_wall_s": 0,
+        "calls": 0,
+        "cost_usd": 0.0
+      },
+      "poc": {
+        "prompt_tokens": 54489,
+        "completion_tokens": 1857,
+        "synth_wall_s": 59.314,
+        "calls": 1,
+        "cost_usd": 0.31887
+      }
+    },
+    "baseline": {
+      "clean": 1,
+      "effect": 0,
+      "unmeasured": 0
+    },
+    "cost_usd": 0.31887
+  },
+  "mutants": [],
+  "obfuscations": [],
+  "counts": {
+    "affected": 0,
+    "not_affected": 0,
+    "held_out": 0,
+    "disagreements": 0,
+    "n_samples": 0
+  },
+  "wall_s": 630.789
+}

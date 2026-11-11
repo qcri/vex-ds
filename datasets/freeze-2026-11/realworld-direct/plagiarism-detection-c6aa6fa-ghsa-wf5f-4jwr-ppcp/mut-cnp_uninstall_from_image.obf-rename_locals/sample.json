@@ -1,0 +1,376 @@
+{
+  "sample_id": "vexds-20261111-79bc5b",
+  "language": "python",
+  "seed": {
+    "library": {
+      "purl": "pkg:pypi/pdfminer.six",
+      "version": "20221105",
+      "python_version": "3.11",
+      "extra_reqs": [],
+      "fixed_version": "20251107"
+    },
+    "cve": {
+      "id": "CVE-2025-64512",
+      "cwe": [
+        "CWE-502"
+      ],
+      "weaknesses": [
+        {
+          "id": "CWE-502",
+          "name": "Deserialization of Untrusted Data",
+          "status": "Draft",
+          "consequences": [
+            {
+              "scope": [
+                "Integrity"
+              ],
+              "impact": [
+                "Modify Application Data",
+                "Unexpected State"
+              ]
+            },
+            {
+              "scope": [
+                "Availability"
+              ],
+              "impact": [
+                "DoS: Resource Consumption (CPU)"
+              ]
+            },
+            {
+              "scope": [
+                "Other"
+              ],
+              "impact": [
+                "Varies by Context"
+              ]
+            }
+          ],
+          "capec": [
+            {
+              "id": "CAPEC-586",
+              "name": "Object Injection"
+            }
+          ]
+        }
+      ],
+      "weakness_catalog": {
+        "cwe": "4.20",
+        "capec": "3.9"
+      },
+      "location": {
+        "module": "pdfminer.high_level",
+        "symbol": "extract_text",
+        "fq_call": "high_level.extract_text",
+        "safe_alternatives": [],
+        "safe_alternatives_note": null,
+        "reach_via": [],
+        "transitive": false,
+        "vulnerable_functions": [
+          {
+            "file": "pdfminer/cmapdb.py",
+            "function": "CMapDB._load_data"
+          }
+        ]
+      },
+      "advisory_uri": "https://github.com/advisories/GHSA-wf5f-4jwr-ppcp"
+    }
+  },
+  "program": {
+    "entry_point": "app.py",
+    "source_archive_uri": "sha256:d88cf8698bb7",
+    "manifest": {
+      "format": "pyproject.toml",
+      "pinned_deps": {
+        "pdfminer.six": "20221105"
+      }
+    },
+    "config": {
+      "runtime": "cpython-3.11",
+      "flags": {}
+    }
+  },
+  "poc": {
+    "kind": "script",
+    "role": "client",
+    "transport": "http",
+    "payload_uri": "sha256:fb334089c21c"
+  },
+  "vex": {
+    "@context": "https://openvex.dev/ns/v0.2.0",
+    "@id": "https://vexds.local/vex/vexds-20261111-79bc5b",
+    "statements": [
+      {
+        "vulnerability": {
+          "name": "CVE-2025-64512"
+        },
+        "products": [
+          {
+            "@id": "pkg:vexds/program/vexds-20261111-79bc5b"
+          }
+        ],
+        "status": "not_affected",
+        "justification": "component_not_present",
+        "impact_statement": "1 call(s) of `high_level.extract_text` in 1 app file(s): app/services/parsing.py (1); every file satisfies the postcondition"
+      }
+    ]
+  },
+  "witness": {
+    "kind": "static_analysis_evidence",
+    "tool": {
+      "name": "V_spec+V_dyn",
+      "version": "libcst 1.1.x, vexds-dyn 0.1.0"
+    },
+    "query": {
+      "justification": "component_not_present",
+      "checks": [
+        "V_spec",
+        "V_dyn:component_absent"
+      ]
+    },
+    "result": "holds",
+    "struct": {
+      "rule": "the manifest declares the library, and the library is not installed in the image",
+      "location_calls_found": 1
+    }
+  },
+  "evidence": {
+    "v_dyn_runs": [
+      {
+        "input_uri": "sha256:fb334089c21c",
+        "location_reached": false,
+        "side_effect_observed": false,
+        "runnable": true,
+        "duration_s": 0.0,
+        "probes": [
+          {
+            "name": "fs_region",
+            "family": "witness",
+            "triggered": false,
+            "role": "decides_both",
+            "measured": true,
+            "evidence": {
+              "watch_dir": "/tmp/vexds_watch",
+              "files": [],
+              "n_files": 0,
+              "content": ""
+            }
+          },
+          {
+            "name": "library_reach",
+            "family": "attribution",
+            "triggered": false,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "library_file_reached": false,
+              "library_reach_file": "pdfminer",
+              "library_reach_function": "_load_data",
+              "files_covered": []
+            }
+          },
+          {
+            "name": "runnable",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "port_up": true,
+              "app_started": true,
+              "server_exit_code": 0
+            }
+          },
+          {
+            "name": "poc_delivered",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "accepted_connections": 13
+            }
+          },
+          {
+            "name": "poc_client",
+            "family": "attribution",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_violations": 0,
+              "violations": []
+            }
+          },
+          {
+            "name": "app_audit",
+            "family": "diagnostic",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_events": 11,
+              "by_event": {
+                "subprocess.Popen": 4,
+                "socket.connect": 7
+              },
+              "events": [
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['/usr/lib/postgresql/17/bin/initdb', '-D', '/tmp/pg-rae2efkj/data', '-U', 'postgres', '--auth=trust', '--encoding=UTF8', '--no-locale', '--wal-segsize=1', '--no-sync']"
+                },
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['/usr/lib/postgresql/17/bin/postgres', '-D', '/tmp/pg-rae2efkj/data', '-h', '127.0.0.1', '-p', '5432', '-k', '/tmp/pg-rae2efkj', '-c', 'fsync=off', '-c', 'synchronous_commit=off', '-c', 'full_page_wr"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 5432)"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 5432)"
+                },
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['/usr/bin/redis-server', '--bind', '127.0.0.1', '--port', '6379', '--save', '', '--appendonly', 'no', '--protected-mode', 'yes', '--dir', '/tmp']"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 6379)"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 6379)"
+                },
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['/usr/local/bin/python', '-m', 'app.core.database_seed']"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 6379)"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 6379)"
+                },
+                {
+                  "event": "socket.connect",
+                  "target": "('127.0.0.1', 6379)"
+                }
+              ]
+            }
+          },
+          {
+            "name": "feature_off_reached",
+            "family": "justification",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "found": [
+                "/app/app/services/parsing.py:46"
+              ],
+              "reached": [
+                "/app/app/services/parsing.py:46"
+              ],
+              "foreign_errors": []
+            }
+          },
+          {
+            "name": "library_not_reached",
+            "family": "justification",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "library_file_reached": false,
+              "library_reach_file": "pdfminer",
+              "library_reach_function": "_load_data"
+            }
+          },
+          {
+            "name": "component_absent",
+            "family": "justification",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "installed": false,
+              "inherited_from": "vexds-20261111-3a586c"
+            }
+          }
+        ]
+      }
+    ],
+    "v_stat_alerts": [
+      {
+        "tool": {
+          "name": "codeql+pysa",
+          "version": "codeql 2.25.6, pysa 0.9.25"
+        },
+        "rule": "codeql+pysa:high_level.extract_text",
+        "result": "alert",
+        "count": 22,
+        "engines": {
+          "n_taint": 22,
+          "codeql_ok": true,
+          "pysa_issues": null,
+          "pysa_ok": null,
+          "engines_agree": null
+        }
+      }
+    ],
+    "v_spec_findings": {
+      "detail": "1 call(s) of `high_level.extract_text` in 1 app file(s): app/services/parsing.py (1); every file satisfies the postcondition",
+      "location_calls_found": 1
+    }
+  },
+  "meta": {},
+  "provenance": {
+    "origin": "obfuscation",
+    "synth": {
+      "app": {
+        "prompt_id": "staged",
+        "model": null
+      },
+      "poc": {
+        "prompt_id": "rho_poc_v1",
+        "model": "claude-opus-4-6",
+        "version": 7,
+        "prompt_sha": "39781e45699cb1b4",
+        "temperature": null
+      }
+    },
+    "synth_seed": null,
+    "mutation": null,
+    "obfuscation": {
+      "parent_sample_id": "vexds-20261111-3a586c",
+      "obfuscator_id": "rename_locals",
+      "description": "Consistently rename function parameters and local assigns to deterministic aliases.",
+      "label_preserved": true
+    },
+    "held_out": true,
+    "verifier_versions": {
+      "V_dyn": "vexds-dyn@0.1.0",
+      "V_stat": "codeql+pysa@codeql 2.25.6, pysa 0.9.25",
+      "V_spec": "libcst@1.1.x"
+    },
+    "admission": {
+      "verdict": "admitted",
+      "mechanism": "verification",
+      "oracle_agreement": [
+        "V_dyn",
+        "V_stat",
+        "V_spec"
+      ]
+    },
+    "disagreement": []
+  },
+  "created_at": "2026-11-11T09:41:53.141951"
+}

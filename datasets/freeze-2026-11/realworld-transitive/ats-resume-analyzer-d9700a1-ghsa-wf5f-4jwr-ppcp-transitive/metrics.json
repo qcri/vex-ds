@@ -1,0 +1,317 @@
+{
+  "seed_id": "ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive",
+  "cve": "CVE-2025-64512",
+  "cwe": [
+    "CWE-502"
+  ],
+  "category": "deserialization",
+  "sink": "PDFPageInterpreter.process_page",
+  "synth": {
+    "attempts": [
+      {
+        "attempt": 0,
+        "app_try": 0,
+        "poc_try": 0,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 67.767,
+        "verify_s": 50.153,
+        "prompt_tokens": 15591,
+        "completion_tokens": 3701,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          15591,
+          3701
+        ],
+        "app_synth_s": 0.0,
+        "poc_synth_s": 67.767,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": []
+        }
+      },
+      {
+        "attempt": 1,
+        "app_try": 0,
+        "poc_try": 1,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 55.485,
+        "verify_s": 51.215,
+        "prompt_tokens": 15642,
+        "completion_tokens": 3589,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          15642,
+          3589
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 55.485,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      },
+      {
+        "attempt": 2,
+        "app_try": 0,
+        "poc_try": 2,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 53.61,
+        "verify_s": 49.084,
+        "prompt_tokens": 15671,
+        "completion_tokens": 3177,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          15671,
+          3177
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 53.61,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      },
+      {
+        "attempt": 3,
+        "app_try": 0,
+        "poc_try": 3,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 70.022,
+        "verify_s": 51.61,
+        "prompt_tokens": 15700,
+        "completion_tokens": 4020,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          15700,
+          4020
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 70.022,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      },
+      {
+        "attempt": 4,
+        "app_try": 0,
+        "poc_try": 4,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 49.898,
+        "verify_s": 51.664,
+        "prompt_tokens": 16251,
+        "completion_tokens": 2883,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          16251,
+          2883
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 49.898,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "The effect did not appear.\nThe app's error output:\n11, and then update google.api_core.\n  warnings.warn(message, FutureWarning)\n[nltk_data] Error loading punkt: <urlopen error [Errno -3] Temporary\n[nltk_data]     failure in name resolution>\n[nltk_data] Error loading stopwords: <urlopen error [Errno -3]\n[nltk_data]     Temporary failure in name resolution>\n[nltk_data] Error loading wordnet: <urlopen error [Errno -3] Temporary\n[nltk_data]     failure in name resolution>\n\u001b[31m\u001b[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.\u001b[0m\n * Running on http://127.0.0.1:8000\n\u001b[33mPress CTRL+C to quit\u001b[0m\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET / HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"\u001b[32mPOST /register HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET /login HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"POST /login HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET /login?next=/predict HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET /login?next=/predict HTTP/1.1\" 200 -\nThe app's answer:\nDone: 200"
+          ]
+        }
+      },
+      {
+        "attempt": 5,
+        "app_try": 0,
+        "poc_try": 5,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 61.592,
+        "verify_s": 50.409,
+        "prompt_tokens": 16251,
+        "completion_tokens": 3211,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          16251,
+          3211
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 61.592,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "The effect did not appear.\nThe app's error output:\n11, and then update google.api_core.\n  warnings.warn(message, FutureWarning)\n[nltk_data] Error loading punkt: <urlopen error [Errno -3] Temporary\n[nltk_data]     failure in name resolution>\n[nltk_data] Error loading stopwords: <urlopen error [Errno -3]\n[nltk_data]     Temporary failure in name resolution>\n[nltk_data] Error loading wordnet: <urlopen error [Errno -3] Temporary\n[nltk_data]     failure in name resolution>\n\u001b[31m\u001b[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.\u001b[0m\n * Running on http://127.0.0.1:8000\n\u001b[33mPress CTRL+C to quit\u001b[0m\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET / HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"\u001b[32mPOST /register HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET /login HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"POST /login HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET /login?next=/predict HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET /login?next=/predict HTTP/1.1\" 200 -\nThe app's answer:\nDone: 200",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      },
+      {
+        "attempt": 6,
+        "app_try": 0,
+        "poc_try": 6,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 66.499,
+        "verify_s": 51.384,
+        "prompt_tokens": 16908,
+        "completion_tokens": 3598,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          16908,
+          3598
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 66.499,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "The effect did not appear.\nThe app's error output:\n11, and then update google.api_core.\n  warnings.warn(message, FutureWarning)\n[nltk_data] Error loading punkt: <urlopen error [Errno -3] Temporary\n[nltk_data]     failure in name resolution>\n[nltk_data] Error loading stopwords: <urlopen error [Errno -3]\n[nltk_data]     Temporary failure in name resolution>\n[nltk_data] Error loading wordnet: <urlopen error [Errno -3] Temporary\n[nltk_data]     failure in name resolution>\n\u001b[31m\u001b[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.\u001b[0m\n * Running on http://127.0.0.1:8000\n\u001b[33mPress CTRL+C to quit\u001b[0m\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET / HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"\u001b[32mPOST /register HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET /login HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"POST /login HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET /login?next=/predict HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:41:22] \"GET /login?next=/predict HTTP/1.1\" 200 -\nThe app's answer:\nDone: 200",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "The effect did not appear.\nThe app's error output:\n0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\nCould get FontBBox from font descriptor because None cannot be parsed as 4 floats\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\nCould get FontBBox from font descriptor because None cannot be parsed as 4 floats\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\nCould get FontBBox from font descriptor because None cannot be parsed as 4 floats\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\nThe app's answer:\nResponse: 200\nDone"
+          ]
+        }
+      },
+      {
+        "attempt": 7,
+        "app_try": 0,
+        "poc_try": 7,
+        "target": "poc",
+        "ok_synth": true,
+        "admitted": false,
+        "synth_s": 90.662,
+        "verify_s": 51.604,
+        "prompt_tokens": 16357,
+        "completion_tokens": 6039,
+        "app_tokens": [
+          0,
+          0
+        ],
+        "poc_tokens": [
+          16357,
+          6039
+        ],
+        "app_synth_s": null,
+        "poc_synth_s": 90.662,
+        "poc_kind": "script",
+        "blame": "poc",
+        "baseline": null,
+        "error": null,
+        "feedback": {
+          "app": [],
+          "poc": [
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs.",
+            "The effect did not appear.\nThe app's error output:\n0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\nCould get FontBBox from font descriptor because None cannot be parsed as 4 floats\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\nCould get FontBBox from font descriptor because None cannot be parsed as 4 floats\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\nCould get FontBBox from font descriptor because None cannot be parsed as 4 floats\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"\u001b[32mPOST /predict HTTP/1.1\u001b[0m\" 302 -\n127.0.0.1 - - [11/Nov/2026 10:44:55] \"GET / HTTP/1.1\" 200 -\nThe app's answer:\nResponse: 200\nDone",
+            "Your script must only deliver input to the app. It must not cause the effect itself or start other programs."
+          ]
+        }
+      }
+    ],
+    "n_attempts": 8,
+    "retries_to_first_affected": null,
+    "admitted": false,
+    "poc_kind": null,
+    "synth_wall_s": 515.535,
+    "prompt_tokens": 128371,
+    "completion_tokens": 30218,
+    "by_target": {
+      "app": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "synth_wall_s": 0,
+        "calls": 0,
+        "cost_usd": 0.0
+      },
+      "poc": {
+        "prompt_tokens": 128371,
+        "completion_tokens": 30218,
+        "synth_wall_s": 515.535,
+        "calls": 8,
+        "cost_usd": 1.397305
+      }
+    },
+    "baseline": {
+      "clean": 0,
+      "effect": 0,
+      "unmeasured": 0
+    },
+    "cost_usd": 1.397305
+  },
+  "mutants": [],
+  "obfuscations": [],
+  "counts": {
+    "affected": 0,
+    "not_affected": 0,
+    "held_out": 0,
+    "disagreements": 0,
+    "n_samples": 0
+  },
+  "wall_s": 1159.695
+}

@@ -1,0 +1,46 @@
+{
+  "cost_rate": {
+    "usd_per_mtok_in": 5.0,
+    "usd_per_mtok_out": 25.0
+  },
+  "n_seeds": 5,
+  "n_seeds_crashed": 0,
+  "crashed_seeds": [],
+  "n_seeds_synth_admitted": 3,
+  "N_total_samples": 10,
+  "j_distinct_justifications": 2,
+  "justifications": [
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_not_present"
+  ],
+  "disagreements_total": 2,
+  "disagreement_rate_d": 0.2,
+  "yields": {
+    "Y_synth": 0.1667,
+    "Y_mut": 0.6667,
+    "Y_obf": 0.75,
+    "synth_attempts": 18,
+    "mut_applied": 3,
+    "obf_attempted": 4
+  },
+  "synth_retries_to_first_affected": {
+    "per_seed": {
+      "ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive": null,
+      "dtale-650a746-ghsa-5wvp-7f3h-6wmm-transitive": 2,
+      "featurebyte-43650b9-ghsa-5wvp-7f3h-6wmm-transitive": null,
+      "legalassistant-f410a2d-ghsa-wf5f-4jwr-ppcp-transitive": 2,
+      "openml.org-0961cb8-ghsa-5wvp-7f3h-6wmm-transitive": 2
+    },
+    "max": 2
+  },
+  "cost": {
+    "total_synth_usd": 4.2489,
+    "median_synth_usd_per_admitted": 0.82543,
+    "total_prompt_tokens": 525337,
+    "total_completion_tokens": 64889
+  },
+  "wall_clock": {
+    "median_s_per_admitted_seed": 1238.7,
+    "total_s": 6117.4
+  }
+}

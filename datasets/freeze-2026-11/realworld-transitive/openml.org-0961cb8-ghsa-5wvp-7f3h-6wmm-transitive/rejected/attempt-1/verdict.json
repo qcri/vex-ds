@@ -1,0 +1,150 @@
+{
+  "verdict": {
+    "v_spec_ok": true,
+    "v_stat_ok": false,
+    "v_dyn_ok": false,
+    "admitted": false,
+    "evidence": {
+      "v_dyn": {
+        "location_reached": false,
+        "side_effect_observed": false,
+        "runnable": true,
+        "duration_s": 0.0,
+        "detail": "affected: decides_both and decides_affected probes must all trigger; not triggered: fs_region, library_reach. probes: fs_region=False(decides_both), library_reach=False(decides_affected), runnable=True(decides_not_affected), poc_delivered=True(decides_not_affected), poc_client=True(decides_affected), app_audit=True(recorded), feature_off_reached=?(recorded). location_reached=False; stderr: '127.0.0.1 - - [11/Nov/2026 11:53:22] \"\\x1b[1m\\x1b[35mGET /login HTTP/1.1\\x1b[0m\" 500 -'",
+        "probes": [
+          {
+            "name": "fs_region",
+            "family": "witness",
+            "triggered": false,
+            "role": "decides_both",
+            "measured": true,
+            "evidence": {
+              "watch_dir": "/tmp/vexds_watch",
+              "files": [],
+              "n_files": 0,
+              "content": ""
+            }
+          },
+          {
+            "name": "library_reach",
+            "family": "attribution",
+            "triggered": false,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "library_file_reached": true,
+              "library_reach_file": "pyarrow",
+              "library_reach_function": "read_table",
+              "files_covered": [
+                "/usr/local/lib/python3.8/site-packages/pyarrow/vendored/__init__.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/vendored/docscrape.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/types.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/__init__.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/_compute_docstrings.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/compute.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/filesystem.py",
+                "/usr/local/lib/python3.8/site-packages/pyarrow/serialization.py"
+              ]
+            }
+          },
+          {
+            "name": "runnable",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "port_up": true,
+              "app_started": false,
+              "server_exit_code": 0
+            }
+          },
+          {
+            "name": "poc_delivered",
+            "family": "liveness",
+            "triggered": true,
+            "role": "decides_not_affected",
+            "measured": true,
+            "evidence": {
+              "transport": "http",
+              "accepted_connections": 20
+            }
+          },
+          {
+            "name": "poc_client",
+            "family": "attribution",
+            "triggered": true,
+            "role": "decides_affected",
+            "measured": true,
+            "evidence": {
+              "finished": false,
+              "n_violations": 0,
+              "violations": []
+            }
+          },
+          {
+            "name": "app_audit",
+            "family": "diagnostic",
+            "triggered": true,
+            "role": "recorded",
+            "measured": true,
+            "evidence": {
+              "finished": true,
+              "n_events": 4,
+              "by_event": {
+                "subprocess.Popen": 1,
+                "os.system": 3
+              },
+              "events": [
+                {
+                  "event": "subprocess.Popen",
+                  "target": "['uname', '-p']"
+                },
+                {
+                  "event": "os.system",
+                  "target": "b'sudo chmod 777 /app/public'"
+                },
+                {
+                  "event": "os.system",
+                  "target": "b'sudo mkdir cache'"
+                },
+                {
+                  "event": "os.system",
+                  "target": "b'sudo chmod 777 cache'"
+                }
+              ]
+            }
+          },
+          {
+            "name": "feature_off_reached",
+            "family": "justification",
+            "triggered": false,
+            "role": "recorded",
+            "measured": false,
+            "evidence": {
+              "reason": "no feature-off raise in this program"
+            }
+          }
+        ]
+      },
+      "v_stat": {
+        "rule": "codeql+pysa:parquet.read_table",
+        "issues_for_rule": 0,
+        "detail": "expected CodeQL taint path to `parquet.read_table` over whole-closure (app+M+L); saw 0 path(s); pysa timed out",
+        "engines": {
+          "n_taint": 0,
+          "codeql_ok": false,
+          "pysa_issues": null,
+          "pysa_ok": null,
+          "engines_agree": null
+        }
+      },
+      "v_spec": {
+        "location_calls_found": 1,
+        "detail": "the app calls the wrapper in server/data/views.py (1), and `parquet.read_table` only through M (33 app file(s))"
+      }
+    }
+  },
+  "error": null
+}

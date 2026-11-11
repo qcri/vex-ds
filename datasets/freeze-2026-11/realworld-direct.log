@@ -1,0 +1,84 @@
+2026-11-11 10:52:43,681 INFO  rq1 :: DB index enabled -> datasets/freeze-2026-11/realworld-direct/vexds.db
+2026-11-11 10:52:43,687 INFO  rq1 :: === cirrocumulus-6347bc1-ghsa-5wvp-7f3h-6wmm-direct | CVE-2023-47248 | CWE-502 | deserialization ===
+2026-11-11 10:54:33,603 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 10:56:27,989 INFO  rq1 ::   attempt 0.0: admitted=True baseline=clean (gen 51.4s, V 114.4s)
+2026-11-11 10:56:44,873 INFO  rq1 ::   fixed run: clean
+2026-11-11 10:56:44,887 INFO  rq1 ::   admitted affected [vexds-20261111-c699ed]
+2026-11-11 10:58:38,166 WARNING rq1 ::   mutation cnp_uninstall_from_image skipped: component_not_present inapplicable: cirrocumulus/job_api.py, cirrocumulus/parquet_output.py import `pyarrow` without calling parquet.read_table; guarding such imports is not built
+2026-11-11 10:58:38,168 INFO  rq1 ::   seed done: affected=True not_affected=0/1 obf=1/1 preserved, wall 354s
+2026-11-11 10:58:38,173 INFO  rq1 :: === plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp | CVE-2025-64512 | CWE-502 | deserialization ===
+2026-11-11 11:01:18,334 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 11:07:02,787 INFO  rq1 ::   attempt 0.0: admitted=False baseline=None (gen 77.5s, V 344.4s)
+2026-11-11 11:07:57,573 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 11:13:43,279 INFO  rq1 ::   attempt 0.1: admitted=False baseline=None (gen 54.8s, V 345.7s)
+2026-11-11 11:14:40,782 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 11:20:30,721 INFO  rq1 ::   attempt 0.2: admitted=False baseline=None (gen 57.5s, V 349.9s)
+2026-11-11 11:21:29,424 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 11:27:17,354 INFO  rq1 ::   attempt 0.3: admitted=False baseline=None (gen 58.7s, V 347.9s)
+2026-11-11 11:28:54,660 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 11:34:41,861 INFO  rq1 ::   attempt 0.4: admitted=False baseline=None (gen 97.5s, V 347.0s)
+2026-11-11 11:37:36,589 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 11:43:29,406 INFO  rq1 ::   attempt 0.5: admitted=True baseline=clean (gen 174.9s, V 352.7s)
+2026-11-11 11:43:42,439 INFO  rq1 ::   fixed run: clean
+2026-11-11 11:43:42,451 INFO  rq1 ::   admitted affected [vexds-20261111-b63651]
+2026-11-11 12:01:16,873 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20261111-7303dc]
+2026-11-11 12:18:44,252 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20261111-3910e2]
+2026-11-11 12:30:19,117 WARNING rq1 ::   mutation vccnbca_constant_arg skipped: app/services/parsing.py: vulnerable_code_cannot_be_controlled_by_adversary: the benign value of argument 0 is not a plain literal (<_io.BytesIO object at 0x7ff85a27c860>)
+2026-11-11 12:36:09,716 INFO  rq1 ::   not_affected/component_not_present [vexds-20261111-3a586c]
+2026-11-11 12:47:44,781 INFO  rq1 ::   seed done: affected=True not_affected=3/4 obf=4/8 preserved, wall 6547s
+2026-11-11 12:47:44,788 INFO  rq1 :: === titiler-multidim-ghsa-27vj-qcqg-25rc | CVE-2026-104851 | CWE-1336,CWE-94 | deserialization ===
+2026-11-11 12:49:00,722 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 12:54:57,030 INFO  rq1 ::   attempt 0.0: admitted=True baseline=clean (gen 34.9s, V 356.3s)
+2026-11-11 12:55:06,953 INFO  rq1 ::   fixed run: clean
+2026-11-11 12:55:06,965 INFO  rq1 ::   admitted affected [vexds-20261111-0d4645]
+2026-11-11 13:06:48,477 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20261111-0678d2]
+2026-11-11 13:18:27,266 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20261111-5ef306]
+2026-11-11 13:29:58,866 INFO  rq1 ::   under_investigation/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20261111-33fe6a]
+2026-11-11 13:29:59,971 WARNING rq1 ::   mutation cnp_uninstall_from_image skipped: component_not_present: image without fsspec failed to build: pip check: s3fs 2024.9.0 requires fsspec, which is not installed.
+2026-11-11 13:29:59,973 INFO  rq1 ::   seed done: affected=True not_affected=2/4 obf=3/3 preserved, wall 2535s
+2026-11-11 13:29:59,975 INFO  rq1 :: === RQ1 aggregate ===
+{
+  "cost_rate": {
+    "usd_per_mtok_in": 5.0,
+    "usd_per_mtok_out": 25.0
+  },
+  "n_seeds": 3,
+  "n_seeds_crashed": 0,
+  "crashed_seeds": [],
+  "n_seeds_synth_admitted": 3,
+  "N_total_samples": 21,
+  "j_distinct_justifications": 3,
+  "justifications": [
+    "component_not_present",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_not_present"
+  ],
+  "disagreements_total": 5,
+  "disagreement_rate_d": 0.2381,
+  "yields": {
+    "Y_synth": 0.375,
+    "Y_mut": 0.8333,
+    "Y_obf": 0.6667,
+    "synth_attempts": 8,
+    "mut_applied": 6,
+    "obf_attempted": 12
+  },
+  "synth_retries_to_first_affected": {
+    "per_seed": {
+      "cirrocumulus-6347bc1-ghsa-5wvp-7f3h-6wmm-direct": 0,
+      "plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp": 5,
+      "titiler-multidim-ghsa-27vj-qcqg-25rc": 0
+    },
+    "max": 5
+  },
+  "cost": {
+    "total_synth_usd": 2.1182,
+    "median_synth_usd_per_admitted": 0.26426,
+    "total_prompt_tokens": 251006,
+    "total_completion_tokens": 34525
+  },
+  "wall_clock": {
+    "median_s_per_admitted_seed": 2535.2,
+    "total_s": 9436.3
+  }
+}

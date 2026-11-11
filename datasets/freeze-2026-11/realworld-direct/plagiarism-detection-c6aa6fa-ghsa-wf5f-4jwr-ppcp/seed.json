@@ -1,0 +1,111 @@
+{
+  "seed_id": "plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp",
+  "language": "python",
+  "category": "deserialization",
+  "mutation_profile": "unsafe_parser",
+  "library": {
+    "purl": "pkg:pypi/pdfminer.six",
+    "version": "20221105",
+    "python_version": "3.11",
+    "extra_reqs": [],
+    "fixed_version": "20251107"
+  },
+  "cve": {
+    "id": "CVE-2025-64512",
+    "cwe": [
+      "CWE-502"
+    ],
+    "advisory_uri": "https://github.com/advisories/GHSA-wf5f-4jwr-ppcp",
+    "location": {
+      "module": "pdfminer.high_level",
+      "symbol": "extract_text",
+      "fq_call": "high_level.extract_text",
+      "safe_alternatives": [],
+      "safe_alternatives_note": null,
+      "reach_via": [],
+      "transitive": false,
+      "vulnerable_functions": [
+        {
+          "file": "pdfminer/cmapdb.py",
+          "function": "CMapDB._load_data"
+        }
+      ]
+    },
+    "advisory_text": "Pdfminer.six is a community maintained fork of the original PDFMiner, a tool for extracting information from PDF documents. Prior to version 20251107, pdfminer.six will execute arbitrary code from a malicious pickle file if provided with a malicious PDF file. The `CMapDB._load_data()` function in pdfminer.six uses `pickle.loads()` to deserialize pickle files. These pickle files are supposed to be part of the pdfminer.six distribution stored in the `cmap/` directory, but a malicious PDF can specify an alternative directory and filename as long as the filename ends in `.pickle.gz`. A malicious, zipped pickle file can then contain code which will automatically execute when the PDF is processed. Version 20251107 fixes the issue.\n### Summary\n\npdfminer.six will execute arbitrary code from a malicious pickle file if provided with a malicious PDF file. The `CMapDB._load_data()` function in pdfminer.six uses `pickle.loads()` to deserialize pickle files. These pickle files are supposed to be part of the pdfminer.six distribution stored in the `cmap/` directory, but a malicious PDF can specify an alternative directory and filename as long as the filename ends in `.pickle.gz`. A malicious, zipped pickle file can then contain code which will automatically execute when the PDF is processed.\n\n### Details\n\n```python\n# Vulnerable code in pdfminer/cmapdb.py:233-246\ndef _load_data(cls, name: str) -> Any:\n    name = name.replace(\"\\0\", \"\")  # Insufficient sanitization\n    filename = \"%s.pickle.gz\n"
+  },
+  "synth": {
+    "expected_entrypoint": "python app.py",
+    "expected_port": 8000,
+    "poc": {
+      "transport": "http",
+      "method": "POST",
+      "path": "/api/v1/analyze",
+      "content_type": "multipart/form-data",
+      "argv_template": [],
+      "env_var": null
+    },
+    "sink_recipe": null,
+    "sink_recipe_provenance": null
+  },
+  "verification": {
+    "v_dyn": {
+      "location_filename_substring": "pdfminer/cmapdb.py",
+      "location_function_name": "_load_data",
+      "timeout_seconds": 120,
+      "start_timeout_seconds": 8.0,
+      "witness": "filesystem",
+      "library_reach_file": "pdfminer",
+      "library_reach_function": "_load_data"
+    },
+    "v_stat": {
+      "bandit_rule": null,
+      "engine": "semgrep",
+      "mode": "advisory"
+    },
+    "v_spec": {
+      "affected_must_contain_call_to": "high_level.extract_text"
+    }
+  },
+  "mutations": [
+    {
+      "id": "vcnp_dummy_function",
+      "target_justification": "vulnerable_code_not_present",
+      "description": "dummy_function (vulnerable_code_not_present), from mutation profile unsafe_parser",
+      "form": "dummy_function"
+    },
+    {
+      "id": "vcniep_dead_guard",
+      "target_justification": "vulnerable_code_not_in_execute_path",
+      "description": "dead_guard (vulnerable_code_not_in_execute_path), from mutation profile unsafe_parser",
+      "form": "dead_guard"
+    },
+    {
+      "id": "vccnbca_constant_arg",
+      "target_justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "description": "constant_arg (vulnerable_code_cannot_be_controlled_by_adversary), from mutation profile unsafe_parser",
+      "form": "constant_arg"
+    },
+    {
+      "id": "cnp_uninstall_from_image",
+      "target_justification": "component_not_present",
+      "description": "uninstall_from_image (component_not_present), from mutation profile unsafe_parser",
+      "form": "uninstall_from_image"
+    }
+  ],
+  "mutation_skips": {
+    "inline_mitigations_already_exist": "no inline_mitigations_already_exist sample for mutation profile unsafe_parser: no sound input filter exists for an unsafe parser (a tag or template filter can be bypassed), so there is no inline mitigation in CISA's sense"
+  },
+  "app": {
+    "source": "datasets/realworld-direct/spec/seeds/plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp/app/",
+    "lockfile": "datasets/realworld-direct/spec/seeds/plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp/app/requirements.lock",
+    "library_pin": "pdfminer.six==20221105",
+    "system_deps": [
+      "postgresql",
+      "postgresql-17-pgvector",
+      "redis-server",
+      "libnss-wrapper"
+    ],
+    "consumer": "provided",
+    "deps": null
+  }
+}
