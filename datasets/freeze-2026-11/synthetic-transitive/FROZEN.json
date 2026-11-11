@@ -1,0 +1,42 @@
+{
+  "dataset": "datasets/freeze-2026-11/synthetic-transitive",
+  "n_samples": 96,
+  "j_distinct_justifications": 4,
+  "justifications_present": [
+    "component_not_present",
+    "vulnerable_code_cannot_be_controlled_by_adversary",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_not_present"
+  ],
+  "disagreements": 1,
+  "disagreement_rate_pct": 1.0417,
+  "synth_models": [
+    "claude-opus-4-6"
+  ],
+  "synth_prompt_ids": [
+    "rho_app_v1",
+    "rho_poc_v1"
+  ],
+  "table5_cells": {
+    "deserialization": {
+      "held_out": 26,
+      "component_not_present": 3,
+      "vulnerable_code_not_in_execute_path": 3,
+      "vulnerable_code_not_present": 3,
+      "vulnerable_code_cannot_be_controlled_by_adversary": 2,
+      "affected": 3
+    },
+    "taint_style": {
+      "held_out": 36,
+      "component_not_present": 4,
+      "vulnerable_code_not_in_execute_path": 4,
+      "vulnerable_code_cannot_be_controlled_by_adversary": 4,
+      "vulnerable_code_not_present": 3,
+      "affected": 4
+    }
+  },
+  "sample_id_sha256": "3b555e05ada356b058537fb87dd75c767285a5a1c449158041340154f92bba3b",
+  "kappa": null,
+  "frozen": true,
+  "note": "Frozen D for RQ2/RQ3/RQ4 scoring. Synth is stochastic; do not regenerate. kappa column pending tool-disjoint re-labeler."
+}

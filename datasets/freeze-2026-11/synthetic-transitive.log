@@ -1,0 +1,130 @@
+2026-11-11 00:55:35,288 INFO  rq1 :: DB index enabled -> datasets/freeze-2026-11/synthetic-transitive/vexds.db
+2026-11-11 00:55:35,293 INFO  rq1 :: === banks-cve-2026-44209-transitive | CVE-2026-44209 | CWE-94 | deserialization ===
+2026-11-11 00:55:44,973 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 00:56:12,513 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 00:56:57,113 INFO  rq1 ::   attempt 0.0: admitted=True baseline=clean (gen 19.7s, V 44.6s)
+2026-11-11 00:57:15,250 INFO  rq1 ::   fixed run: clean
+2026-11-11 00:57:23,910 INFO  rq1 ::   admitted affected [vexds-20261110-dbb9c0]
+2026-11-11 00:59:40,592 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20261110-8bad55]
+2026-11-11 01:01:58,519 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20261110-e80ed2]
+2026-11-11 01:04:12,761 INFO  rq1 ::   not_affected/component_not_present [vexds-20261110-6dc26f]
+2026-11-11 01:05:43,385 INFO  rq1 ::   seed done: affected=True not_affected=3/3 obf=8/8 preserved, wall 608s
+2026-11-11 01:05:43,391 INFO  rq1 :: === monai-cve-2025-58757-transitive | CVE-2025-58757 | CWE-502 | deserialization ===
+2026-11-11 01:05:53,295 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 01:11:23,002 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 01:12:16,037 INFO  rq1 ::   attempt 0.0: admitted=True baseline=clean (gen 33.2s, V 53.0s)
+2026-11-11 01:12:30,336 INFO  rq1 ::   fixed run: clean
+2026-11-11 01:12:34,372 INFO  rq1 ::   admitted affected [vexds-20261110-71f8df]
+2026-11-11 01:15:04,790 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20261110-8c01ff]
+2026-11-11 01:17:29,194 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20261110-2ab6c5]
+2026-11-11 01:19:53,797 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20261110-505006]
+2026-11-11 01:22:11,726 INFO  rq1 ::   not_affected/component_not_present [vexds-20261110-153b53]
+2026-11-11 01:22:51,763 INFO  rq1 ::   seed done: affected=True not_affected=4/4 obf=9/9 preserved, wall 1028s
+2026-11-11 01:22:51,770 INFO  rq1 :: === pyjwt-cve-2026-48522-transitive | CVE-2026-48522 | CWE-918 | taint_style ===
+2026-11-11 01:23:06,180 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 01:23:25,414 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 01:24:09,753 INFO  rq1 ::   attempt 0.0: admitted=True baseline=clean (gen 24.2s, V 44.3s)
+2026-11-11 01:24:18,259 INFO  rq1 ::   fixed run: clean
+2026-11-11 01:24:20,823 INFO  rq1 ::   admitted affected [vexds-20261110-8142e1]
+2026-11-11 01:26:25,942 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20261110-77dcfa]
+2026-11-11 01:28:28,607 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20261110-75f858]
+2026-11-11 01:30:31,711 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20261110-3a14a8]
+2026-11-11 01:32:35,274 INFO  rq1 ::   not_affected/component_not_present [vexds-20261110-4bde8a]
+2026-11-11 01:33:15,291 INFO  rq1 ::   seed done: affected=True not_affected=4/4 obf=9/9 preserved, wall 624s
+2026-11-11 01:33:15,297 INFO  rq1 :: === pyyaml-cve-2020-14343-transitive | CVE-2020-14343 | CWE-20,CWE-502 | deserialization ===
+2026-11-11 01:33:24,374 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 01:33:39,828 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 01:34:21,230 INFO  rq1 ::   attempt 0.0: admitted=False baseline=None (gen 17.8s, V 41.4s)
+2026-11-11 01:34:40,317 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 01:35:24,430 INFO  rq1 ::   attempt 0.1: admitted=True baseline=clean (gen 19.1s, V 44.1s)
+2026-11-11 01:35:33,931 INFO  rq1 ::   fixed run: clean
+2026-11-11 01:35:36,611 INFO  rq1 ::   admitted affected [vexds-20261110-6a00ff]
+2026-11-11 01:37:41,669 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20261110-3a1673]
+2026-11-11 01:39:44,300 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20261110-5074c7]
+2026-11-11 01:41:46,618 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20261110-f01f5b]
+2026-11-11 01:43:50,353 INFO  rq1 ::   not_affected/component_not_present [vexds-20261110-ccb7a2]
+2026-11-11 01:44:30,275 INFO  rq1 ::   seed done: affected=True not_affected=4/4 obf=9/9 preserved, wall 675s
+2026-11-11 01:44:30,281 INFO  rq1 :: === snorkel-cve-2026-31223-transitive | CVE-2026-31223 | CWE-502 | deserialization ===
+2026-11-11 01:44:41,092 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 01:50:30,780 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 01:51:25,961 INFO  rq1 ::   attempt 0.0: admitted=True baseline=clean (gen 30.5s, V 55.2s)
+2026-11-11 01:51:26,054 INFO  rq1 ::   fixed run: unavailable
+2026-11-11 01:51:30,393 INFO  rq1 ::   admitted affected [vexds-20261110-542a9f]
+2026-11-11 01:54:03,861 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20261110-e464ac]
+2026-11-11 01:56:28,600 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20261110-331881]
+2026-11-11 01:58:55,444 INFO  rq1 ::   under_investigation/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20261110-5c5bfc]
+2026-11-11 01:59:38,971 INFO  rq1 ::   not_affected/component_not_present [vexds-20261110-f81bd9]
+2026-11-11 02:00:59,105 INFO  rq1 ::   seed done: affected=True not_affected=3/4 obf=8/8 preserved, wall 989s
+2026-11-11 02:00:59,112 INFO  rq1 :: === terminal-controller-cve-2025-61492-transitive | CVE-2025-61492 | CWE-78 | taint_style ===
+2026-11-11 02:01:07,561 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 02:01:45,497 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 02:02:31,148 INFO  rq1 ::   attempt 0.0: admitted=True baseline=clean (gen 19.4s, V 45.6s)
+2026-11-11 02:02:31,230 INFO  rq1 ::   fixed run: unavailable
+2026-11-11 02:02:35,078 INFO  rq1 ::   admitted affected [vexds-20261110-899cb6]
+2026-11-11 02:04:44,139 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20261110-f2760b]
+2026-11-11 02:06:50,251 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20261110-8a7e5f]
+2026-11-11 02:08:56,591 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20261110-cd22c6]
+2026-11-11 02:11:03,284 INFO  rq1 ::   not_affected/component_not_present [vexds-20261110-6ce62f]
+2026-11-11 02:11:43,371 INFO  rq1 ::   seed done: affected=True not_affected=4/4 obf=9/9 preserved, wall 644s
+2026-11-11 02:11:43,377 INFO  rq1 :: === utcp-cli-cve-2026-45369-transitive | CVE-2026-45369 | CWE-78 | taint_style ===
+2026-11-11 02:11:54,265 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 02:12:14,053 INFO  httpx2 :: HTTP Request: POST https://<foundry-resource>.services.ai.azure.com/anthropic/v1/messages "HTTP/1.1 200 OK"
+2026-11-11 02:12:58,460 INFO  rq1 ::   attempt 0.0: admitted=True baseline=clean (gen 21.0s, V 44.4s)
+2026-11-11 02:13:05,329 INFO  rq1 ::   fixed run: clean
+2026-11-11 02:13:09,064 INFO  rq1 ::   admitted affected [vexds-20261110-de8f9a]
+2026-11-11 02:15:24,727 INFO  rq1 ::   not_affected/vulnerable_code_not_present [vexds-20261110-7ff4da]
+2026-11-11 02:17:48,473 INFO  rq1 ::   not_affected/vulnerable_code_not_in_execute_path [vexds-20261110-363ae8]
+2026-11-11 02:20:03,500 INFO  rq1 ::   not_affected/vulnerable_code_cannot_be_controlled_by_adversary [vexds-20261110-815ba2]
+2026-11-11 02:22:17,098 INFO  rq1 ::   not_affected/component_not_present [vexds-20261110-097684]
+2026-11-11 02:23:48,720 INFO  rq1 ::   seed done: affected=True not_affected=4/4 obf=10/10 preserved, wall 725s
+2026-11-11 02:23:48,723 INFO  rq1 :: === RQ1 aggregate ===
+{
+  "cost_rate": {
+    "usd_per_mtok_in": 5.0,
+    "usd_per_mtok_out": 25.0
+  },
+  "n_seeds": 7,
+  "n_seeds_crashed": 0,
+  "crashed_seeds": [],
+  "n_seeds_synth_admitted": 7,
+  "N_total_samples": 96,
+  "j_distinct_justifications": 4,
+  "justifications": [
+    "component_not_present",
+    "vulnerable_code_cannot_be_controlled_by_adversary",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_not_present"
+  ],
+  "disagreements_total": 1,
+  "disagreement_rate_d": 0.0104,
+  "yields": {
+    "Y_synth": 0.875,
+    "Y_mut": 0.963,
+    "Y_obf": 1.0,
+    "synth_attempts": 8,
+    "mut_applied": 27,
+    "obf_attempted": 62
+  },
+  "synth_retries_to_first_affected": {
+    "per_seed": {
+      "banks-cve-2026-44209-transitive": 0,
+      "monai-cve-2025-58757-transitive": 0,
+      "pyjwt-cve-2026-48522-transitive": 0,
+      "pyyaml-cve-2020-14343-transitive": 1,
+      "snorkel-cve-2026-31223-transitive": 0,
+      "terminal-controller-cve-2025-61492-transitive": 0,
+      "utcp-cli-cve-2026-45369-transitive": 0
+    },
+    "max": 1
+  },
+  "cost": {
+    "total_synth_usd": 0.3256,
+    "median_synth_usd_per_admitted": 0.04373,
+    "total_prompt_tokens": 24762,
+    "total_completion_tokens": 8073
+  },
+  "wall_clock": {
+    "median_s_per_admitted_seed": 675.0,
+    "total_s": 5293.4
+  }
+}

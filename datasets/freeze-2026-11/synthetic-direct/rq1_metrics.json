@@ -1,0 +1,60 @@
+{
+  "cost_rate": {
+    "usd_per_mtok_in": 5.0,
+    "usd_per_mtok_out": 25.0
+  },
+  "n_seeds": 17,
+  "n_seeds_crashed": 0,
+  "crashed_seeds": [],
+  "n_seeds_synth_admitted": 15,
+  "N_total_samples": 180,
+  "j_distinct_justifications": 4,
+  "justifications": [
+    "component_not_present",
+    "vulnerable_code_cannot_be_controlled_by_adversary",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_not_present"
+  ],
+  "disagreements_total": 0,
+  "disagreement_rate_d": 0.0,
+  "yields": {
+    "Y_synth": 0.4054,
+    "Y_mut": 1.0,
+    "Y_obf": 1.0,
+    "synth_attempts": 37,
+    "mut_applied": 54,
+    "obf_attempted": 111
+  },
+  "synth_retries_to_first_affected": {
+    "per_seed": {
+      "banks-cve-2026-44209": 2,
+      "copier-cve-2025-55214": 1,
+      "dulwich-cve-2026-42563": 1,
+      "flask-reuploaded-cve-2026-27641": 0,
+      "linuxfabrik-lib-cve-2026-55426": 0,
+      "monai-cve-2025-58757": 0,
+      "numexpr-cve-2023-39631": null,
+      "owlmixin-cve-2017-16618": 0,
+      "pyjwt-cve-2026-48522": 0,
+      "pyyaml-cve-2017-18342": 0,
+      "pyyaml-cve-2020-14343": 1,
+      "redshift-connector-cve-2026-8838": 0,
+      "snorkel-cve-2026-31223": 0,
+      "templated_dictionary-cve-2023-6395": 1,
+      "terminal-controller-cve-2025-61492": 0,
+      "transmute-core-cve-2023-47204": 0,
+      "utcp-cli-cve-2026-45369": 0
+    },
+    "max": 2
+  },
+  "cost": {
+    "total_synth_usd": 1.6543,
+    "median_synth_usd_per_admitted": 0.04644,
+    "total_prompt_tokens": 123970,
+    "total_completion_tokens": 41380
+  },
+  "wall_clock": {
+    "median_s_per_admitted_seed": 641.7,
+    "total_s": 11367.1
+  }
+}

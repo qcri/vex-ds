@@ -1,0 +1,12 @@
+run_commit  e837df62e3129fa1884d51a668ed31e6521b4f57
+run_tree    cd05973586379feaca7254753f81b35a1ff7027b
+origin_main 0c008f7c0cb7191eba5ae69a0a10a4a42c48a474 (at run time)
+dirty_files 0
+vexds       vexds, version 0.2.0
+queued      2026-11-10T21:46:02+03:00
+fresh       fresh: 0 v0-2-0 images (2026-11-10T21:46:06+03:00)
+synthetic-direct start 2026-11-10T21:46:06+03:00
+synthetic-direct end   2026-11-11T00:55:34+03:00 exit 0
+synthetic-transitive start 2026-11-11T00:55:34+03:00
+synthetic-transitive end   2026-11-11T02:23:48+03:00 exit 0
+done        2026-11-11T02:23:48+03:00 exit 0

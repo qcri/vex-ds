@@ -74,6 +74,8 @@ datasets/*
 # Committed on request: the first v4 build of the 10 paper seeds (see wiki).
 !datasets/paper10/
 !datasets/paper10-direct/
+# The synthetic freeze run on e837df6 (24 seeds), committed on request (Jawed, 2026-11-11).
+!datasets/freeze-2026-11/
 # Real apps, kept in the private repo on request (Cathrine, 2026-11-08); not for publication yet.
 # Only the READMEs, the v2 seeds and each app's staging/; a build run inside these folders stays ignored, and the
 # full archives live on the shared disk (see the READMEs; #107 review).
