@@ -12,7 +12,12 @@ PyPI before the app is generated. Generate the 10 transitive folders, and build 
 `wiki/decisions/2026-11-11-seed-transitive-command.md` (approved by Jawed, 11-11).
 
 ## Current state
-- Plan approved; branch made from origin/main cef90099 (#124 and #125 merged). No code yet.
+- Plan approved; branch made from origin/main cef90099 (#124 and #125 merged; freeze tag freeze-2026-11-11 on cef9009).
+- Coded (f74403b6): harvest/transitive.py, `seed transitive`, `harvest --transitive`, the name loop
+  (prompt.wrapper_name_messages, synth.choose_wrapper_name), validator, prompt, run_seed, gate edits.
+- Seeds (cb423217): 8 folders + 16 golden prompts. Offline unit suite: 2177 passed, 4 skipped.
+- Live name-loop check (no Docker, 3 seeds): each named on the first try, ~300 tokens a call.
+- Queued: `make test-slow`, then the build of 8, under the lock behind 0e's real-app run.
 
 ## Next steps
 1. `harvest/transitive.py` + the `seed transitive` command + `harvest --transitive`.
