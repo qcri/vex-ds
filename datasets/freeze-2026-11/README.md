@@ -57,6 +57,8 @@ D_disagree (under_investigation)                                           1
 abstract:  N=96  j=4  d=1.04%  kappa=<pending re-labeler>
 ```
 
+**Known issue in the category columns.** `vexds report rq1` takes the category from the CWE (`_category_from_sample`, CWE-502/915 = deserialization), not from the seed. banks (CWE-94, 12 + 12 samples) and flask-reuploaded (9) are deserialization in their seeds and `metrics.json` but are counted under taint_style above. Row totals and the sample ids are right; the category split is regenerated after the report fix.
+
 ## Per seed
 
 From each seed's `metrics.json`. A mutant cell is `yes` (admitted), `rejected` (built, then rejected by verification),
