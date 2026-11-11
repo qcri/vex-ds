@@ -25,10 +25,19 @@ SEED_DIRS = [
 ]
 
 
+def _named(seed: Seed) -> Seed:
+    """A transitive seed that leaves its wrapper to the build, named as the build would
+    before prompting (#37; the golden prompts' PLACEHOLDER_WRAPPER)."""
+    if seed.cve.location.transitive and not seed.cve.location.reach_via:
+        seed = seed.model_copy(deep=True)
+        seed.cve.location.reach_via = ["<wrapper>.<function>"]
+    return seed
+
+
 def _seeds():
     for d in SEED_DIRS:
         for f in seed_paths(d):
-            yield f.name, load_seed(f)
+            yield f.name, _named(load_seed(f))
 
 
 ALL = list(_seeds())

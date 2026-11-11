@@ -54,7 +54,8 @@ from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators  # noq
 from vexds.sandbox import open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
 from vexds.build import feedback as fb  # noqa: E402
-from vexds.build.synth import SynthResult, TargetProvenance, safe_relpath, synthesize  # noqa: E402
+from vexds.build.synth import (SynthResult, TargetProvenance, choose_wrapper_name,  # noqa: E402
+                               safe_relpath, synthesize)
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
 from vexds.verify.spec import app_sink_sites, staged_app_files  # noqa: E402
 from vexds.verify.dyn import knows_benign_source  # noqa: E402
@@ -1127,6 +1128,25 @@ def _stage_poc(sandbox, synth) -> None:
         (sandbox.workdir / "poc.py").write_text(synth.poc_py)
 
 
+def _with_reach_via(seed, via: list[str]):
+    """The seed with its wrapper named (a copy; the seed file keeps `reach_via: []`)."""
+    named = seed.model_copy(deep=True)
+    named.cve.location.reach_via = list(via)
+    return named
+
+
+def _reused_reach_via(frozen: Path) -> list[str]:
+    """The wrapper name a previous build chose for this seed, from its seed.json."""
+    path = frozen / progstore.SEED_FILE
+    try:
+        via = json.loads(path.read_text())["cve"]["location"]["reach_via"]
+    except (OSError, ValueError, KeyError) as exc:
+        raise FileNotFoundError(f"--reuse-app: no wrapper name in {path} ({exc})") from None
+    if not via:
+        raise ValueError(f"--reuse-app: {path} names no wrapper (reach_via is empty)")
+    return list(via)
+
+
 def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_in, cost_out,
              recorder=None, synthesize: bool = False,
              reuse_from: Path | None = None) -> dict:
@@ -1146,17 +1166,33 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         raise FileExistsError(
             f"{out_dir} already exists; build into a fresh --out (or remove it "
             f"and its runs from vexds.db)")
+    log.info("=== %s | %s | %s | %s ===", seed.seed_id, seed.cve.id,
+             ",".join(seed.cve.cwe), seed.category.value)
+    # A transitive seed whose wrapper M is not named yet (#37): SYNTH names it now,
+    # checked against PyPI, before any app is written; with --reuse-app, the name the
+    # reused build chose. One name for the whole build.
+    wrapper_name = None
+    if is_transitive(seed) and not seed.cve.location.reach_via:
+        if reuse_from is not None:
+            seed = _with_reach_via(seed, _reused_reach_via(Path(reuse_from) / seed.seed_id))
+        else:
+            wrapper_name = choose_wrapper_name(seed)
+            wrapper_name["cost_usd"] = _cost(wrapper_name["prompt_tokens"],
+                                             wrapper_name["completion_tokens"], cost_in, cost_out)
+            seed = _with_reach_via(seed, [wrapper_name["reach_via"]])
+            log.info("  wrapper named %s (%s)", wrapper_name["reach_via"],
+                     "; ".join(f"{t['name']}: {t['refused']}" for t in wrapper_name["tries"]
+                               if t["refused"]) or "first try")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     run_id = None      # per-seed DB run; opened once Synth admits a program
     synth_pid = None
     m = {"seed_id": seed.seed_id, "cve": seed.cve.id, "cwe": seed.cve.cwe,
          "category": seed.category.value, "sink": seed.cve.location.fq_call,
+         **({"wrapper_name": wrapper_name} if wrapper_name else {}),
          "synth": {}, "mutants": [], "obfuscations": [],
          "counts": {}, "wall_s": None}
     t_seed = time.monotonic()
-    log.info("=== %s | %s | %s | %s ===", seed.seed_id, seed.cve.id,
-             ",".join(seed.cve.cwe), seed.category.value)
 
     # Two different questions, which used to share one variable (PR #33 review):
     # is there a STAGED app (sandbox setup, staging the affected program), and is
