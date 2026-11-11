@@ -286,20 +286,25 @@ def _canon(name: str) -> str:
 
 def pip_check(dist: str, allow: tuple[str, ...] | list[str] = ()) -> str:
     """The shell command that checks an image after `dist` is uninstalled: `pip
-    check`, so nothing else installed needed it. With `allow` (the app's packaged
-    first-party dependencies, `AppSpec.deps`: SYNTH's M), their need of `dist` is
-    the one failure accepted, as a transitive app's M declares L
-    (handoff/2026-11-05-transitive-m-as-dependency); any other line fails."""
-    if not allow:
-        return "pip check"
-    # Case-insensitive, and `-`/`_`/`.` alike, as pip may print a name as declared (#108 review).
+    check`, so nothing else installed needed it. Every "X requires Y, which is not
+    installed." line fails it, except X one of `allow` (the app's packaged
+    first-party dependencies, `AppSpec.deps`: SYNTH's M) needing `dist`, as a
+    transitive app's M declares L (handoff/2026-11-05-transitive-m-as-dependency).
+    A version conflict ("X has requirement Y, but you have Z") or a platform line
+    is left out: removing `dist` cannot cause one, so it was in the image already
+    (dtale's: the harness's wheel 0.46.3 wants packaging>=24, the app pins 23;
+    #109). Anything else pip prints (a crash on stderr) fails."""
     name = lambda n: "[-_.]".join(_canon(n).split("-"))
-    ok = " ".join(f"-e '^{name(a)} [^ ]+ requires {name(dist)}, which is not installed\\.$'"
-                  for a in allow)
+    allow_re = "|".join(name(a) for a in allow) or "^$"
     # stderr joins the stream, so a check that fails without a stdout line fails here.
-    return ("{ pip check --disable-pip-version-check 2>&1 || true; } "
-            "| grep -viE -e '^No broken requirements found\\.$' "
-            f"{ok} | {{ ! grep . ; }}")
+    return ("{ pip check --disable-pip-version-check 2>&1 || true; } | awk "
+            f"-v l='^{name(dist)}$' -v ok='^({allow_re})$' "
+            "'/^No broken requirements found\\.$/ {next} "
+            "/^[^ ]+ [^ ]+ has requirement .*, but you have / {next} "
+            "/ is not supported on this platform/ {next} "
+            "/^[^ ]+ [^ ]+ requires [^ ]+, which is not installed\\.$/ "
+            "{ r = tolower($4); sub(/,$/, \"\", r); if (r ~ l && tolower($1) ~ ok) next } "
+            "{ print; bad = 1 } END { exit bad }'")
 
 
 def deps_names(deps_dir: Path | None) -> tuple[str, ...]:
@@ -330,8 +335,33 @@ def ensure_uninstalled_image(base_tag: str, dist: str, *, allow: tuple[str, ...]
         build = docker_build(["-t", tag, ctx],
                               capture_output=True, text=True, timeout=build_timeout_s)
     if build.returncode != 0:
-        raise RuntimeError(f"image without {dist} failed to build: {build.stderr[-600:]}")
+        raise RuntimeError(f"image without {dist} failed to build: {_uninstall_failure(build.stderr)}")
     return tag
+
+
+#: What `pip check` prints for a broken requirement; the reason a CNP is refused (#109).
+#: A whole pip check line ("<dist> <version> requires ..."), so the RUN step's command,
+#: whose filter quotes these phrases, is not taken for one (titiler-run4).
+_PIP_CHECK_LINE = re.compile(r"^[^ ]+ [^ ]+ (requires [^ ]+, which is not installed\."
+                             r"|has requirement .+, but you have .+|is not supported on this platform\.?)$")
+#: pip's own chatter in the RUN step, which is not the reason.
+_PIP_NOISE = re.compile(r"Running pip as the 'root' user|pip\.pypa\.io/warnings/venv|root-user-action"
+                        r"|^Found existing installation|^Uninstalling |^Successfully uninstalled ")
+
+
+def _uninstall_failure(stderr: str) -> str:
+    """Why the image without L did not build, from BuildKit's output: pip check's lines
+    ("s3fs 2024.9.0 requires fsspec, which is not installed."), without the step and
+    timing prefixes, each once; else the RUN step's other lines (pip's warnings left
+    out); else the output's tail."""
+    lines = [re.sub(r"^(#\d+\s+)?\d+(\.\d+)?\s+", "", ln).strip() for ln in stderr.splitlines()]
+    checks = [ln for ln in lines if _PIP_CHECK_LINE.search(ln)]
+    if checks:
+        return "pip check: " + "; ".join(dict.fromkeys(checks))
+    step = [ln for ln in stderr.splitlines() if re.match(r"^#\d+\s+\d+(\.\d+)?\s", ln)]
+    rest = [ln for ln in (re.sub(r"^#\d+\s+\d+(\.\d+)?\s+", "", s).strip() for s in step)
+            if ln and not _PIP_NOISE.search(ln)]
+    return "; ".join(dict.fromkeys(rest))[-600:] if rest else stderr[-600:]
 
 
 #: Run in a seed's image with the app's interpreter: where fq_call is defined
@@ -380,6 +410,18 @@ def read_installed(image: str, module: str, fq_call: str, *, timeout_s: int = 30
         subprocess.run(["docker", "rm", cid], capture_output=True)
     return {"def": [rel, info["qualname"], bool(info["is_class"])], "files": files,
             "site": info["site"]}
+
+
+def imports_ok(image: str, module: str, *, timeout_s: int = 300) -> tuple[bool, str]:
+    """Whether `module` imports in `image` with the app's interpreter: for CNP, whether
+    the wrapper M imports in the image without L (#109: pandas does without pyarrow),
+    which decides that only the calls are guarded. Returns (ok, the error's last
+    line, "" when it imports)."""
+    run = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "python",
+                          image, "-c", f"import {module}"],
+                         capture_output=True, text=True, timeout=timeout_s)
+    lines = [ln for ln in run.stderr.splitlines() if ln.strip()]
+    return run.returncode == 0, (lines[-1][:300] if run.returncode and lines else "")
 
 
 #: The VCNP image's import check: the first module must import; every other one

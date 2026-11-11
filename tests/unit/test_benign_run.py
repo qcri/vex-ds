@@ -35,7 +35,7 @@ from vexds.verify import dyn, gate
 from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
     ANSWER_PROBE, BASELINE_PROBE, BENIGN_ROLES, COMPONENT_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
-    SINK_ARGS_PROBE, FEATURE_OFF_HANDLED_PROBE,
+    SINK_ARGS_PROBE, FEATURE_OFF_HANDLED_PROBE, SINK_CONSTANT_PROBE,
     ROLE_DECIDES_AFFECTED, ROLE_DECIDES_NOT_AFFECTED, ROLE_RECORDED, NoEffectProbe, ProbeContext,
     ProbeResult, RequestHandledProbe, SameAnswerProbe, benign_probes_for, load_catalogue,
     probes_for)
@@ -62,9 +62,9 @@ def _sandbox(tmp_path: Path) -> Sandbox:
 
 def test_the_catalogue_lists_the_benign_and_fixed_runs():
     cat = load_catalogue()
-    assert cat["benign_run"] == list(BENIGN)
+    assert cat["benign_run"] == [*BENIGN, SINK_CONSTANT_PROBE]     # the last on VCCA mutants only
     assert cat["fixed_run"] == ["fixed_no_effect"]
-    for name in (*BENIGN, "fixed_no_effect"):
+    for name in (*BENIGN, SINK_CONSTANT_PROBE, "fixed_no_effect"):
         assert name in cat["probes"], name
     assert cat["probes"]["fixed_no_effect"]["check"] == cat["probes"][BASELINE_PROBE]["check"]
 
@@ -84,7 +84,7 @@ def test_roles_per_direction(expect_affected, roles):
     probes = benign_probes_for(expect_affected=expect_affected)
     assert [p.name for p in probes] == list(BENIGN)
     assert [p.role for p in probes] == roles
-    assert set(BENIGN_ROLES) == set(BENIGN)
+    assert set(BENIGN_ROLES) == {*BENIGN, SINK_CONSTANT_PROBE}
 
 
 # --------------------------------------------------------------------------
@@ -423,12 +423,13 @@ class Stub:
 
     def __call__(self, sandbox, seed, *, expect_reached, benign=False, followup=None,
                  parent_output=None, checks_mutant=False, justification=None,
-                 feature_off_defs=None):
+                 feature_off_defs=None, poc_sink_calls=None):
         self.calls.append({"expect_reached": expect_reached, "benign": benign,
                            "parent_output": parent_output})
         self.checks_mutant = checks_mutant
         if not benign:
             return self.main
+        self.poc_sink_calls = poc_sink_calls
         if self.boom:
             raise RuntimeError("docker fell over")
         o = self.seen
@@ -436,7 +437,7 @@ class Stub:
         ctx = ProbeContext(
             sandbox=sandbox, seed=seed, spec=seed.verification.v_dyn, workdir=sandbox.workdir,
             is_http=True, benign=True, parent_output=parent_output,
-            checks_mutant=checks_mutant,
+            checks_mutant=checks_mutant, poc_sink_calls=poc_sink_calls,
             trace={"unhandled_errors": o["errors"], "response_statuses": o["statuses"],
                    "sink_calls": SINK_CALLS,
                    "component_installed": INSTALLED, **FEATURE_OFF_TRACE} if o["trace"] else {},
@@ -801,7 +802,7 @@ def test_an_unmeasured_harmless_run_rejects_a_feature_off_mutant(monkeypatch, tm
     (#57 review, point 5); for other mutants it still abstains."""
     monkeypatch.setattr(sys.modules[__name__], "FEATURE_OFF_TRACE", {})
     monkeypatch.setattr(sys.modules[__name__], "INSTALLED", False)
-    for j, ok in ((justification, False), ("vulnerable_code_cannot_be_controlled_by_adversary", True)):
+    for j, ok in ((justification, False), ("inline_mitigations_already_exist", True)):
         stub = Stub(_main(expect_reached=False), _seen())
         (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
         monkeypatch.setattr(dyn, "v_dyn", stub)
@@ -827,3 +828,26 @@ def test_a_longer_start_wait_grows_each_launchs_envelope_and_the_default_keeps_i
     plain, plain_base, big, big_base = budgets
     assert big - plain == 52 and big_base - plain_base == 104
     assert gate.start_wait_extra_s(HTTP_SEED) == 0
+
+
+@pytest.mark.parametrize("measured", [False, True])
+def test_a_vcca_mutant_whose_poc_run_dropped_sink_calls_is_rejected(monkeypatch, tmp_path, measured):
+    """#124 review (Copilot's cap thread; simulated review, MEDIUM-1): a PoC run that
+    dropped sink calls past the runner's cap leaves `poc_sink_args` unmeasured. Then no
+    PoC calls reach the benign run, `sink_args_constant` cannot measure, and the
+    verdict rejects: VCCA's check is in `must_measure`, so an unmeasured reading does
+    not abstain. The control: the same PoC calls, measured, are admitted."""
+    vcca = "vulnerable_code_cannot_be_controlled_by_adversary"
+    main = _main(expect_reached=False)
+    main.probes.append(ProbeResult(
+        "poc_sink_args", "justification", measured, "recorded", measured=measured,
+        evidence={"calls": SINK_CALLS} if measured else {"dropped": {"load": 3}, "reason": "dropped"}))
+    stub = Stub(main, _seen())
+    (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
+    monkeypatch.setattr(dyn, "v_dyn", stub)
+    res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
+                              baseline=True, parent_output="200 ok", justification=vcca)
+    assert stub.poc_sink_calls == (SINK_CALLS if measured else None)
+    sac = res.probe(SINK_CONSTANT_PROBE)
+    assert sac is not None and sac.measured is measured
+    assert res.ok is measured, res.detail

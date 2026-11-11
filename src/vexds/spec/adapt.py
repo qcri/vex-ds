@@ -40,7 +40,7 @@ from .models import (
     AppSpec, CveRecord, Library, MutationSpec, PocSpec, RecipeProvenance, Seed, SynthSpec,
     VDynSpec, VerificationSpec, VSpecSpec, VStatSpec, VulnLocation,
 )
-from .profiles import load as load_profiles
+from .profiles import ProfileError, load as load_profiles
 from .v2 import SeedBundle
 
 # The legacy mutation ids' prefixes (`vcniep_dead_guard`, `vccnbca_constant_arg`).
@@ -79,6 +79,25 @@ def mutations(b: SeedBundle) -> list[MutationSpec]:
         out.append(MutationSpec(
             id=f"{ABBREV[j]}_{form}", target_justification=j, form=form,
             description=f"{form} ({j}), from mutation profile {profile}"))
+    return out
+
+
+def mutation_skips(b: SeedBundle) -> dict[str, str]:
+    """The justifications the seed gets no mutant for, with why (#109): its `skip:`
+    reasons, and, when it takes every form its profile has, the profile's `none`
+    reasons."""
+    out = {str(getattr(j, "value", j)): reason for j, reason in b.mutation.skip.items()}
+    profile = b.seed.profile
+    if profile is None or b.mutation.justifications is not None:
+        return out
+    table = load_profiles()
+    for j in table.justifications:
+        if j in out or j in b.justifications:
+            continue
+        try:
+            table.form_for(profile, j)
+        except ProfileError as exc:
+            out[j] = str(exc)
     return out
 
 
@@ -153,5 +172,6 @@ def to_seed(b: SeedBundle) -> Seed:
             v_stat=VStatSpec(bandit_rule=v.v_stat.rule, engine=v.v_stat.engine, mode=v.v_stat.mode),
             v_spec=VSpecSpec(affected_must_contain_call_to=b.must_call)),
         mutations=mutations(b),
+        mutation_skips=mutation_skips(b),
         app=app_spec(b),
     )

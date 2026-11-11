@@ -305,3 +305,23 @@ class PocDeliveredProbe(Probe):
         return self.result(
             status == "ok" and size > 0, measured=bool(info), transport="cli",
             builder_status=status, payload_bytes=size)
+
+
+class LibraryNotReachedProbe(Probe):
+    """`library_not_reached`: the CVE'd library's vulnerable function did NOT run in
+    this run (`library_reach` read the other way). Decisive for a dead-guard
+    (VCNIEP) or CNP mutant (#109): the library must not be reached by a path the
+    app's call sites do not show, e.g. a second route into it. Unmeasured when
+    the seed declares no `library_reach_file`."""
+
+    check_key = "library_not_reached"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        measured = bool(ctx.spec.library_reach_file)
+        return self.result(
+            not ctx.library_function_reached,
+            measured=measured,
+            library_file_reached=bool(ctx.library_file_reached),
+            library_reach_file=ctx.spec.library_reach_file,
+            library_reach_function=ctx.spec.library_reach_function,
+            **({} if measured else {"reason": "the seed names no library_reach_file"}))

@@ -56,14 +56,15 @@ def is_dummy(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return len(fn.body) == 1 and is_feature_off_raise(fn.body[0])
 
 
-def check_installed(vcnp: dict, app_source: str, site_packages: Path,
+def check_installed(vcnp: dict, app_source: str | dict[str, str], site_packages: Path,
                     reach_via: tuple[str, ...] | list[str] = ()) -> tuple[bool, str]:
     """V_spec for a VCNP mutant with record `vcnp` (`VCNP_KEYS`), on the library
     installed under `site_packages`: every dummy's function is defined and is a
     dummy; and the app (the parent's) still calls `fq_call`, the call by which
     the dummies are reached. With `reach_via` (a transitive app whose M is a
     dependency, not in the workdir) a call to the wrapper counts: it reaches
-    `fq_call` inside M. Returns (ok, detail)."""
+    `fq_call` inside M. `app_source` may be a staged app's files (path -> source,
+    #109): the calls are counted over all of them. Returns (ok, detail)."""
     missing = [k for k in VCNP_KEYS if not vcnp.get(k)]
     if missing:
         return False, f"library: the VCNP record lacks {', '.join(missing)}"
@@ -82,13 +83,16 @@ def check_installed(vcnp: dict, app_source: str, site_packages: Path,
         if not is_dummy(fn):
             return False, f"library: `{function}` in {file} is not a dummy"
         done.append(f"`{function}`")
-    from vexds.verify.spec import _all_location_calls
+    from vexds.verify.spec import _all_location_calls, app_sink_sites
     import libcst as cst
-    try:
-        app = cst.parse_module(app_source)
-    except cst.ParserSyntaxError as exc:
-        return False, f"app: parse error: {exc}"
-    calls = len(_all_location_calls(app, vcnp["fq_call"], reach_via))
+    if isinstance(app_source, dict):
+        calls = sum(app_sink_sites(app_source, vcnp["fq_call"], reach_via).values())
+    else:
+        try:
+            app = cst.parse_module(app_source)
+        except cst.ParserSyntaxError as exc:
+            return False, f"app: parse error: {exc}"
+        calls = len(_all_location_calls(app, vcnp["fq_call"], reach_via))
     via = f" or {', '.join(f'`{w}`' for w in reach_via)}" if reach_via else ""
     if not calls:
         return False, f"app: no call to `{vcnp['fq_call']}`{via}"

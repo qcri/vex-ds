@@ -51,9 +51,11 @@ def test_the_example_loads_as_its_paper_seed():
     differ = {k for k in a.keys() | b.keys() if a.get(k) != b.get(k)}
     # The known differences: ply has no safe callable (the example says [] on
     # purpose), symbol is read nowhere, a semgrep seed needs no Bandit rule, and
-    # the descriptions and the retired swap differ in `mutations` (below).
+    # the descriptions and the retired swap differ in `mutations` (below), and v2
+    # records the forms it refuses with why (`mutation_skips`, #109).
     assert differ == {"cve.location.safe_alternatives", "cve.location.symbol",
-                      "verification.v_stat.bandit_rule", "mutations"}
+                      "verification.v_stat.bandit_rule", "mutations",
+                      "mutation_skips.inline_mitigations_already_exist"}
     # v2 takes one mutation per justification whose form the profile builds. The
     # legacy seed agrees where it names a form still built (dead guard, constant
     # arg); its VCNP entry is the retired `drop_picklefile`, and it predates CNP.

@@ -455,7 +455,8 @@ def _receiver_constructor_calls(tree: cst.Module, call: cst.Call,
 
 
 def _call_args_all_constant(call: cst.Call, gate_kwarg: str | None = None,
-                            tainted: set[str] | None = None) -> bool:
+                            tainted: set[str] | None = None,
+                            constant_stars: set[str] | frozenset[str] = frozenset()) -> bool:
     """True iff the location call takes only constant-literal adversary inputs.
 
     Checks the sink call's own POSITIONAL args, AND its keyword args whose value
@@ -465,8 +466,13 @@ def _call_args_all_constant(call: cst.Call, gate_kwarg: str | None = None,
     AND keyword arg values, because that is where the adversary input actually
     enters for such sinks. For a keyword-gated sink, the declared `gate_kwarg`
     value (e.g. `picklefile=`) also carries taint and must be constant.
+    `constant_stars`: the names of `**name` arguments that unpack a constant dict
+    literal (`_star_dict_literal`), which count as constant.
     """
     for arg in call.args:
+        if (arg.star == "**" and isinstance(arg.value, cst.Name)
+                and arg.value.value in constant_stars):
+            continue
         if arg.keyword is not None:
             gated = (gate_kwarg and isinstance(arg.keyword, cst.Name)
                      and arg.keyword.value == gate_kwarg)
@@ -482,6 +488,167 @@ def _call_args_all_constant(call: cst.Call, gate_kwarg: str | None = None,
             if not _arg_value_is_constant(arg.value):
                 return False
     return True
+
+
+#: Methods that change a dict in place: a `**name` whose dict is changed after it is
+#: built maps to no single literal.
+_DICT_WRITES = frozenset({"update", "setdefault", "pop", "popitem", "clear", "__setitem__",
+                          "__delitem__", "__ior__"})
+
+
+def _star_dict_literal(tree: cst.Module, call: cst.Call, name: str) -> cst.Dict | None:
+    """The dict literal a `**name` argument of `call` unpacks: the function holding the
+    call binds `name` exactly once, to a dict literal with no `**` inside, and never
+    changes it (`name[k] = v`, `name.update(...)`, `name |= ...`, `del name[k]`, a
+    parameter or loop variable of that name). titiler-multidim's `get_filesystem`:
+    `reference_args = {"fo": src_path, ...}` then `fsspec.filesystem("reference",
+    **reference_args)`. Besides that binding and the `**name`, the function (nested
+    defs included) may only read it (`name[k]`, `name.get(k)`): an alias, a call that
+    takes it, a nested def that writes it could change it unseen (#109 review). So may
+    a method or a call on one of its values (`name[k].update(...)`, `f(name[k])`), which
+    changes a nested dict (#124 second look, LOW-a). None
+    otherwise: a dict built elsewhere maps to no single literal (#109, decision 4).
+    Shared by the VCCA mutation and its V_spec check."""
+    holder: list[cst.FunctionDef | None] = [None]
+
+    class _Holder(cst.CSTVisitor):
+        def __init__(self) -> None:
+            super().__init__()
+            self.stack: list[cst.FunctionDef] = []
+
+        def visit_FunctionDef(self, node: cst.FunctionDef) -> None:
+            self.stack.append(node)
+
+        def leave_FunctionDef(self, node: cst.FunctionDef) -> None:
+            self.stack.pop()
+
+        def visit_Call(self, node: cst.Call) -> None:
+            if node is call and self.stack:
+                holder[0] = self.stack[-1]
+
+    tree.visit(_Holder())
+    fn = holder[0]
+    if fn is None:
+        return None
+    binds: list[cst.BaseExpression | None] = []
+    changed = [False]
+
+    class _Binds(cst.CSTVisitor):
+        def __init__(self) -> None:
+            super().__init__()
+            self.nested = 0
+
+        def visit_FunctionDef(self, node: cst.FunctionDef) -> None:
+            self.nested += node is not fn   # a nested def may still write the dict
+
+        def leave_FunctionDef(self, node: cst.FunctionDef) -> None:
+            self.nested -= node is not fn
+
+        def visit_Lambda(self, node: cst.Lambda) -> bool:
+            return False
+
+        def visit_Param(self, node: cst.Param) -> None:
+            changed[0] = changed[0] or node.name.value == name
+
+        def _store(self, target: cst.BaseExpression, value: cst.BaseExpression | None) -> None:
+            if isinstance(target, cst.Name) and target.value == name and not self.nested:
+                binds.append(value)
+            elif name in _names_in(target):
+                changed[0] = True           # `name[k] = v`, `a, name = ...`
+
+        def visit_Assign(self, node: cst.Assign) -> None:
+            for t in node.targets:
+                self._store(t.target, node.value)
+
+        def visit_AnnAssign(self, node: cst.AnnAssign) -> None:
+            self._store(node.target, node.value)
+
+        def visit_AugAssign(self, node: cst.AugAssign) -> None:
+            changed[0] = changed[0] or name in _names_in(node.target)
+
+        def visit_Del(self, node: cst.Del) -> None:
+            changed[0] = changed[0] or name in _names_in(node.target)
+
+        def visit_For(self, node: cst.For) -> None:
+            changed[0] = changed[0] or name in _names_in(node.target)
+
+        def visit_WithItem(self, node: cst.WithItem) -> None:
+            changed[0] = changed[0] or (node.asname is not None and name in _names_in(node.asname))
+
+        def visit_NamedExpr(self, node: cst.NamedExpr) -> None:
+            changed[0] = changed[0] or name in _names_in(node.target)
+
+        def visit_Global(self, node: cst.Global) -> None:
+            changed[0] = changed[0] or any(n.name.value == name for n in node.names)
+
+        def visit_Nonlocal(self, node: cst.Nonlocal) -> None:
+            changed[0] = changed[0] or any(n.name.value == name for n in node.names)
+
+        def visit_Call(self, node: cst.Call) -> None:
+            f = node.func
+            if (isinstance(f, cst.Attribute) and isinstance(f.value, cst.Name)
+                    and f.value.value == name and f.attr.value in _DICT_WRITES):
+                changed[0] = True
+
+    fn.visit(_Binds())
+    if changed[0] or len(binds) != 1 or not isinstance(binds[0], cst.Dict):
+        return None
+    allowed: set[int] = {id(a.value) for a in call.args
+                         if a.star == "**" and isinstance(a.value, cst.Name) and a.value.value == name}
+    uses: list[cst.Name] = []
+    reads = ("get", "keys", "items", "values")
+    entry_changed = [False]
+
+    def _entry(node: cst.BaseExpression) -> bool:
+        return (isinstance(node, cst.Subscript) and isinstance(node.value, cst.Name)
+                and node.value.value == name)
+
+    class _Uses(cst.CSTVisitor):
+        def visit_Assign(self, node: cst.Assign) -> None:
+            for t in node.targets:
+                if isinstance(t.target, cst.Name) and t.target.value == name:
+                    allowed.add(id(t.target))
+
+        def visit_AnnAssign(self, node: cst.AnnAssign) -> None:
+            if isinstance(node.target, cst.Name) and node.target.value == name:
+                allowed.add(id(node.target))
+
+        def visit_Subscript(self, node: cst.Subscript) -> None:
+            if isinstance(node.value, cst.Name) and node.value.value == name:
+                allowed.add(id(node.value))            # a read: the stores were refused above
+
+        def visit_Attribute(self, node: cst.Attribute) -> None:
+            if (isinstance(node.value, cst.Name) and node.value.value == name
+                    and node.attr.value in reads):
+                allowed.add(id(node.value))
+            elif _entry(node.value) and node.attr.value not in reads:
+                entry_changed[0] = True                # `name[k].update(...)`
+
+        def visit_Arg(self, node: cst.Arg) -> None:
+            if _entry(node.value):
+                entry_changed[0] = True                # `f(name[k])` may change it
+
+        def visit_Name(self, node: cst.Name) -> None:
+            if node.value == name:
+                uses.append(node)
+
+    fn.visit(_Uses())
+    if entry_changed[0] or any(id(u) not in allowed for u in uses):
+        return None
+    if any(not isinstance(e, cst.DictElement) for e in binds[0].elements):
+        return None
+    return binds[0]
+
+
+def _constant_stars(tree: cst.Module, call: cst.Call) -> set[str]:
+    """The `**name` arguments of `call` that unpack a constant dict literal."""
+    out: set[str] = set()
+    for arg in call.args:
+        if arg.star == "**" and isinstance(arg.value, cst.Name):
+            d = _star_dict_literal(tree, call, arg.value.value)
+            if d is not None and _arg_value_is_constant(d):
+                out.add(arg.value.value)
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -812,6 +979,7 @@ def v_spec(
     manifest: str | None = None,
     library: str | None = None,
     location_module: str | None = None,
+    cnp_call_only: bool = False,
 ) -> VSpecResult:
     """Structural check on the AST.
 
@@ -825,6 +993,11 @@ def v_spec(
     are checked at the wrapper call site. All downstream postcondition branches
     below operate on the matched `location_calls`, so they are wrapper-aware for
     free once the alias is threaded here.
+
+    `cnp_call_only` (component_not_present only): the app's import of M stays as it
+    is, because M imports without L (pandas without pyarrow, #109); each call must
+    then sit in a `try:` whose `except ImportError:` is the feature-off raise
+    (`_import_error_guarded`).
     """
     try:
         tree = cst.parse_module(source)
@@ -903,7 +1076,7 @@ def v_spec(
         tainted = _tainted_names(tree)
         _, var_to_class = _receiver_maps(tree)
         constant_only = [c for c in location_calls
-                         if _call_args_all_constant(c, gate, tainted)
+                         if _call_args_all_constant(c, gate, tainted, _constant_stars(tree, c))
                          and all(_arg_value_is_constant(a.value)
                                  for k in _receiver_constructor_calls(tree, c, var_to_class)
                                  for a in k.args)]
@@ -957,6 +1130,19 @@ def v_spec(
                 problems.append(f"manifest no longer declares `{library}`")
         elif manifest is None:
             problems.append("no manifest supplied to check")
+        if cnp_call_only:
+            unguarded = [c for c in location_calls if not _import_error_guarded(tree, c)]
+            if not found:
+                problems.append(f"no `{shown}` call left to guard")
+            elif unguarded:
+                problems.append(
+                    f"{len(unguarded)}/{found} `{shown}` call(s) not inside a `try:` whose "
+                    f"`except ImportError:` is the feature-off raise")
+            ok = not problems
+            detail = (f"expected `{library or shown}` still declared in the manifest and every "
+                      f"call guarded against the missing library (M imports without it); "
+                      + ("all conjuncts satisfied" if ok else "; ".join(problems)))
+            return result(ok=ok, location_calls_found=found, detail=detail)
         guarded_names = _guarded_import_names(tree, location_module or "") \
             if location_module else set()
         if location_module and not guarded_names:
@@ -1238,3 +1424,149 @@ def v_spec_through_m(files: dict[str, str], m: str | None, fq_call: str,
     if unparsed:
         detail += f"; not parsed: {', '.join(unparsed)}"
     return VSpecResult(ok=not problems, location_calls_found=sum(wrapper_calls.values()), detail=detail)
+
+
+# ---------------------------------------------------------------------------
+# Mutants of a staged real app (#109): the app's calls are in many files, and a
+# not_affected mutant rewrites each of them, all or nothing.
+# ---------------------------------------------------------------------------
+
+
+def app_sink_sites(files: dict[str, str], target: str,
+                   reach_via: tuple[str, ...] | list[str] = ()) -> dict[str, int]:
+    """The app's files that call `target` (or, for a transitive app whose M is a
+    dependency, a `reach_via` wrapper), with how many calls each: where a mutant of
+    a staged app must rewrite. A file that does not parse is left out."""
+    out: dict[str, int] = {}
+    for rel, source in files.items():
+        try:
+            tree = cst.parse_module(source)
+        except cst.ParserSyntaxError:
+            continue
+        if n := len(_all_location_calls(tree, target, reach_via)):
+            out[rel] = n
+    return out
+
+
+def _import_error_guarded(tree: cst.Module, call: cst.Call) -> bool:
+    """`call` sits in the body of a `try:` with an `except ImportError:` whose only
+    statement is the feature-off raise: CNP's call-only guard (#109), written when
+    M imports without L, so the error comes from the call (pandas' `read_parquet`
+    raises ImportError with no parquet engine installed)."""
+    from vexds.verify.feature_off import RAISE_SOURCE
+    empty = cst.Module(body=[])
+
+    def guards(node: cst.Try) -> bool:
+        return any(isinstance(h.type, cst.Name) and h.type.value == "ImportError"
+                   and len(h.body.body) == 1
+                   and empty.code_for_node(h.body.body[0]).strip() == RAISE_SOURCE.strip()
+                   for h in node.handlers)
+
+    hit = [False]
+
+    class _V(cst.CSTVisitor):
+        def __init__(self) -> None:
+            super().__init__()
+            self.depth = 0
+
+        def visit_Try_body(self, node: cst.Try) -> None:
+            if guards(node):
+                self.depth += 1
+
+        def leave_Try_body(self, node: cst.Try) -> None:
+            if guards(node):
+                self.depth -= 1
+
+        def visit_Call(self, node: cst.Call) -> None:
+            if node is call and self.depth > 0:
+                hit[0] = True
+
+    tree.visit(_V())
+    return hit[0]
+
+
+def v_spec_mutant_files(files: dict[str, str], spec: VSpecSpec, **kwargs) -> VSpecResult:
+    """`v_spec` of a not_affected mutant of a staged app (#109), over all of its files:
+    every file that calls the location meets the justification's postcondition (a
+    mutant that rewrote one file and left a call in another fails), and the app calls
+    it at least once. For component_not_present with the import guarded
+    (`location_module`, not `cnp_call_only`), a file that imports that module without
+    calling the location must guard the import too, or the app fails on import. VCNP
+    is checked on the library instead (`verify.vcnp.check_installed`). A file that
+    does not parse is named, not fatal, as for the parent (`v_spec_files`)."""
+    target = spec.affected_must_contain_call_to
+    reach_via = tuple(kwargs.get("reach_via") or ())
+    justification = kwargs.get("justification")
+    module = kwargs.get("location_module")
+    import_check = (justification == VexJustification.component_not_present
+                    and module and not kwargs.get("cnp_call_only"))
+    checked: dict[str, int] = {}
+    failing: list[str] = []
+    unparsed: list[str] = []
+    for rel, source in sorted(files.items()):
+        try:
+            tree = cst.parse_module(source)
+        except cst.ParserSyntaxError:
+            unparsed.append(rel)
+            continue
+        n = len(_all_location_calls(tree, target, reach_via))
+        if n:
+            r = v_spec(source, spec, **kwargs)
+            checked[rel] = n
+            if not r.ok:
+                failing.append(f"{rel}: {r.detail}")
+        elif import_check and _imports_module(tree, module) and not _guarded_import_names(tree, module):
+            failing.append(f"{rel}: imports `{module}` without try/except ImportError")
+    total = sum(checked.values())
+    if not total:
+        failing.append(f"no call of `{target}` left in {len(files)} app file(s)")
+    where = ", ".join(f"{rel} ({c})" for rel, c in checked.items()) or "none"
+    detail = (f"{total} call(s) of `{target}` in {len(checked)} app file(s): {where}; "
+              + ("every file satisfies the postcondition" if not failing
+                 else "FAILS: " + "; ".join(failing))
+              + (f"; not parsed: {', '.join(unparsed)}" if unparsed else ""))
+    # `via` as `v_spec` gives it: a transitive app's witness names the wrapper its
+    # calls go through, not fq_call (#124 review; #99 point 3).
+    return VSpecResult(ok=not failing, location_calls_found=total, detail=detail, via=reach_via)
+
+
+def _imports_module(tree: cst.Module, module: str) -> bool:
+    """An import statement brings in `module` or a submodule of it, or a name from it."""
+    found = [False]
+
+    class _V(cst.CSTVisitor):
+        def visit_Import(self, node: cst.Import) -> None:
+            for a in node.names:
+                name = dotted_expr(a.name) or ""
+                found[0] = found[0] or name == module or name.startswith(module + ".")
+
+        def visit_ImportFrom(self, node: cst.ImportFrom) -> None:
+            mod = dotted_expr(node.module) if node.module is not None and not node.relative else None
+            found[0] = found[0] or bool(mod) and (mod == module or mod.startswith(module + "."))
+
+    tree.visit(_V())
+    return found[0]
+
+
+def cnp_call_only(files: dict[str, str], target: str,
+                  reach_via: tuple[str, ...] | list[str] = (), module: str | None = None) -> bool:
+    """Whether a component_not_present mutant of a staged app took the call-only guard
+    (#109): some call of the location sits in the `try: ... except ImportError:`
+    feature-off guard (`_import_error_guarded`) and none under the import guard's
+    `if <M> is not None:`. Read from the calls of the mutant itself, so the container
+    needs no flag; an app's own optional import (dtale's `try: from pandas._testing
+    import ...`) says nothing about the mode. "Some", not "every": a call the mutation
+    missed is then named by the call-only check, which still requires every call
+    guarded, not hidden behind the import-guard rules (#124 second look, LOW-b)."""
+    guarded = False
+    for source in files.values():
+        try:
+            tree = cst.parse_module(source)
+        except cst.ParserSyntaxError:
+            continue
+        names = _guarded_import_names(tree, module) if module else set()
+        for call in _all_location_calls(tree, target, tuple(reach_via)):
+            if _absence_guarded(tree, call, names):
+                return False
+            guarded = guarded or _import_error_guarded(tree, call)
+    return guarded

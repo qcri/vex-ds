@@ -165,6 +165,26 @@ probes:
       seed declares no library_reach_file -- there, "false" means "not
       measured", not "not reached".
 
+  library_not_reached:
+    family: justification
+    observes: coverage
+    check: library_not_reached
+    description: >
+      library_reach read the other way: the CVE'd library's vulnerable function did
+      NOT run. Decisive on a dead-guard (VCNIEP) or CNP mutant (#109), taken on no
+      other program: the library must not be reached by a path the app's guarded
+      call sites do not show. measured=false when the seed declares no
+      library_reach_file.
+
+  poc_sink_args:
+    family: justification
+    observes: process
+    check: poc_sink_args
+    description: >
+      The arguments the library's sink function received in the PoC run of a VCCA
+      mutant, recorded as benign_sink_args records the harmless run's (#109).
+      Recorded only, on VCCA mutants only; sink_args_constant compares them.
+
   poc_client:
     family: attribution
     observes: process
@@ -261,6 +281,19 @@ probes:
       Recorded only. triggered=false when the harmless input never reached the
       sink; measured=false when the runner captured nothing or the app did not run.
 
+  sink_args_constant:
+    family: justification
+    observes: process
+    check: sink_args_constant
+    description: >
+      VCCA's runtime check (#109): every sink call the PoC run recorded
+      (poc_sink_args) equals one the harmless run recorded, argument by argument
+      (name and repr), so the attack's input did not reach the sink. Static taint
+      cannot see input that enters inside a framework (flask.request), so this is
+      the evidence for a real app. Decisive on VCCA mutants, taken on no other
+      program; triggered=false when the attack did not reach the sink (then the
+      vulnerable code did not run) or reached it with other arguments.
+
   feature_off_reached:
     family: justification
     observes: process
@@ -321,7 +354,7 @@ witness_recorded: {}
 # The probes of the two follow-up runs, in order. Their roles are set by the
 # registry (registry.BENIGN_ROLES per direction, registry.FIXED_ROLES).
 benign_run: [benign_no_effect, benign_handled, benign_answer, benign_sink_args, component_absent,
-             feature_off_handled]
+             feature_off_handled, sink_args_constant]
 fixed_run: [fixed_no_effect]
 
 # Seeds for which a probe that is normally decisive is recorded only, chosen by

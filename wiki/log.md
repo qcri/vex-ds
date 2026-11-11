@@ -675,3 +675,11 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - ATS seed: same key replaced; `nltk_data` trimmed to English punkt_tab/stopwords, wordnet and punkt's README (offline,
   same tokens/stopwords/lemmas as the full set, nltk 3.9.1). `.gitignore` keeps only READMEs, `spec/seeds/`, `*/staging/`.
 - Updated decisions/2026-11-09-v2-provided-apps (size).
+
+## [2026-11-10] decision | real apps get not_affected mutants, all or nothing over their files (#109) | claude (vex-ds-v4-f5)
+- Added decisions/2026-11-10-realapp-mutants (draft) and sources/2026-11-10-realapp-mutants-check (draft): paper10 pyyaml, utcp-cli and utcp-cli-transitive admit the same forms on main 07507d9 and the branch (8ce3bde); titiler-multidim VCNP and VCNIEP admitted, VCCA rejected by V_dyn, CNP refused by pip check; dtale VCNIEP admitted. titiler-run4, dtale-run7 and make test-slow pending.
+- sources/2026-11-10-realapp-mutants-check completed (stable): titiler-run4, dtale-run7 and run8, two slow runs (1922 and 1924 passed). dtale's CNP showed two problems: the call-only mode was misread (fixed, 6cfa86e), and the PoC needs L to build its payload (follow-up).
+
+## [2026-11-10] decision | #124 review fixes: VCCA by full-value hash, dropped calls unmeasured, call-only mode, other routes | claude (vex-ds-v4-f5)
+- decisions/2026-11-10-realapp-mutants: VCCA compares each argument by the sha256 of its whole repr; the runner keeps 50 calls per sink name and a call dropped during a request makes the check unmeasured (c3d17d2, ef83ccf); CNP's call-only mode is read from the calls; new rule: VCNIEP and VCCA on a provided app need every request route to L through the sink sites, else the seed's `skip:` names the other route (openml.org, cirrocumulus, featurebyte keep CNP only); decision 7's condition narrowed to the 5 seeds run, the synthetic freeze run on e837df6 being the full check.
+- sources/2026-11-10-realapp-mutants-check: adds the ply (bd8986e) and pyjwt-transitive runs; cites raw/2026-11-10-realapp-mutants-check/ (each seed's metrics.json, new).

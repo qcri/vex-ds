@@ -34,7 +34,9 @@ from vexds.verify.probes.generic import (
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port, start_ssrf_canary
 from vexds.verify.probes.rerun import (
-    ComponentAbsentProbe, NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe)
+    ComponentAbsentProbe, NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe,
+    PocSinkArgsProbe, SinkArgsConstantProbe)
+from vexds.verify.probes.generic import LibraryNotReachedProbe
 from vexds.verify.probes.feature_off import FeatureOffHandledProbe, FeatureOffReachedProbe
 from vexds.verify.probes.registry import (
     ANSWER_PROBE,
@@ -64,6 +66,9 @@ from vexds.verify.probes.registry import (
     FEATURE_OFF,
     FEATURE_OFF_HANDLED_PROBE,
     FEATURE_OFF_REACH_PROBE,
+    LIBRARY_NOT_REACHED_PROBE,
+    POC_SINK_ARGS_PROBE,
+    SINK_CONSTANT_PROBE,
 )
 
 __all__ = [
@@ -126,4 +131,10 @@ __all__ = [
     "poc_forbidden_ports",
     "probes_for",
     "read_canary_paths",
+    "LibraryNotReachedProbe",
+    "PocSinkArgsProbe",
+    "SinkArgsConstantProbe",
+    "LIBRARY_NOT_REACHED_PROBE",
+    "POC_SINK_ARGS_PROBE",
+    "SINK_CONSTANT_PROBE",
 ]
