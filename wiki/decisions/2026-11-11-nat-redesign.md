@@ -125,6 +125,41 @@ One sample at a time.
 - The leak scan caught pip's wheel cache in the transitive images: M's isolated build ignores
   `--no-cache-dir`. Every pip step now runs with `PIP_NO_CACHE_DIR=1`.
 
+## Batch 2, 2026-11-12 (45 samples, Foundry claude-opus-4-6)
+- **Scope:** pyjwt-cve-2026-48522, monai-cve-2025-58757 and terminal-controller-cve-2025-61492,
+  each with the parent and 4 mutants, in both direct and transitive mode; plus every admitted
+  canonical real-app sample (9 direct, 6 transitive). All 45 images passed the leak scan, and all
+  45 runs ended with rc 0. Each run took 393–761 s.
+- **Tavily's credit ran out at ~16:16.** Every web search failed in the last 32 runs: 2 synthetic
+  direct, all synthetic transitive, all real-world. web_fetch fell back to direct downloads. The
+  rows are stored as `nat3-claude-opus-4-6` anyway; the runs' logs show the failures.
+
+| set | status right | justification right |
+|---|---|---|
+| synthetic direct | 14/15 | 6/15 |
+| synthetic transitive | 14/15 | 6/15 |
+| real-world direct (8 with a verdict) | 7/8 | 6/8 |
+| real-world transitive (5 with a verdict) | 4/5 | 4/5 |
+| **all with a verdict** | **39/43** | **22/43** |
+
+"affected" matching "affected" counts as a right justification. The 2 samples whose truth is
+`under_investigation` (titiler, dtale) are left out; NAT said affected on both.
+
+- **Synthetic:** the same pattern as the 10-sample run.
+  - CNP comes back as VCNP (6/6) and VCCA as VCNIEP or IMAE (6/6), so these misses are mapping
+    only.
+  - VCNP was never labelled right. monai VCNP is a real miss in both modes (NAT said affected).
+  - New label: `mitigating_control_protected` (3 times), which maps to IMAE.
+- **Real-world:**
+  - 3 misses:
+    - titiler VCNP: affected;
+    - dtale VCNIEP: affected;
+    - plagiarism-detection CNP: VCNP, the usual mapping issue.
+  - Real-world VCNP was labelled right 2/2. This never happened on synthetic samples.
+
+**Later runs** use `nat3-claude-opus-4-6-noweb`, which passes no Tavily key and has its own
+generator_version.
+
 ## Rollback (machine)
 | Change | Undo |
 |---|---|
