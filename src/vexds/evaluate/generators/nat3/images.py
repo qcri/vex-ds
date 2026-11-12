@@ -182,7 +182,7 @@ def build_image(dataset: Path, sample: dict, *, context_root: Path | None = None
     tag = image_tag(dataset, sid)
     with tempfile.TemporaryDirectory(dir=context_root) as tmp:
         ctx = build_context(pdir, sample.get("justification"), Path(tmp) / "ctx")
-        cp = docker_build(["--no-cache", "-q", "-t", tag, str(ctx)],
+        cp = docker_build(["-q", "-t", tag, str(ctx)],
                           capture_output=True, text=True)
     if cp.returncode != 0:
         raise RuntimeError(f"image build failed for {sid}:\n{cp.stderr[-2000:]}")
