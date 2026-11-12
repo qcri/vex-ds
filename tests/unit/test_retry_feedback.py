@@ -128,6 +128,38 @@ def test_every_fixed_sentence_is_free_of_check_words():
             assert word not in low, (word, s)
 
 
+def _client_failed(*violations):
+    reading = SimpleNamespace(measured=True, triggered=False,
+                              evidence={"finished": True, "n_violations": len(violations),
+                                        "violations": list(violations)})
+    v = _v()
+    v.v_dyn.probe = lambda name: reading if name == "poc_client" else None
+    return v
+
+
+def test_a_poc_that_wrote_the_payload_is_told_which_file_and_where_it_must_come_from():
+    """Studlyf_v2 (2026-11-12): 8 PoCs wrote the pickle to /tmp themselves; the bare sentence
+    never said what to change."""
+    text = fb.retry_feedback(_client_failed({"event": "open", "target": "/tmp/evil.pickle.gz"}), "poc", SEED)
+    assert text.startswith(fb.POC_CAUSED_EFFECT)
+    assert "`/tmp/evil.pickle.gz`" in text and "through the app's own requests" in text
+
+
+def test_other_actions_are_named_once_each_and_at_most_three():
+    v = _client_failed(*([{"event": "open", "target": "/tmp/a"}] * 4),
+                       {"event": "subprocess.Popen", "target": "touch"},
+                       {"event": "os.system", "target": "id"}, {"event": "open", "target": "/tmp/b"})
+    lines = fb.retry_feedback(v, "poc", SEED).splitlines()
+    assert lines[0] == fb.POC_CAUSED_EFFECT and len(lines) == 4
+    assert lines.count(fb.POC_WROTE_FILE.format(target="/tmp/a")) == 1
+    assert fb.POC_RAN.format(event="subprocess.Popen", target="touch") in lines
+
+
+def test_without_recorded_actions_the_sentence_is_unchanged():
+    assert fb.retry_feedback(_client_failed(), "poc", SEED) == fb.POC_CAUSED_EFFECT
+    assert fb.retry_feedback(_v(readings={"poc_client": "failed"}), "poc", SEED) == fb.POC_CAUSED_EFFECT
+
+
 def test_scrub_keeps_plain_words_and_caps_the_text():
     assert fb.scrub("TypeError: missing 1 required positional argument") == \
         "TypeError: missing 1 required positional argument"
