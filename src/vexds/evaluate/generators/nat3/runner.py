@@ -50,8 +50,10 @@ LABEL_ALIASES = {
     "mitigating_control_protected": "protected_by_mitigating_control",
 }
 
-#: Mounted as sitecustomize into the NAT container: appends one JSON line per
-#: LiteLLM call (model, prompt and completion tokens) to $NAT3_USAGE_FILE.
+#: Mounted as sitecustomize into the NAT container. It gives LiteLLM its own retries
+#: (with backoff, so a rate-limited endpoint is waited for rather than failed) and
+#: appends one JSON line per LiteLLM call (model, prompt and completion tokens) to
+#: $NAT3_USAGE_FILE. LiteLLM calls the logger with keyword arguments.
 USAGE_HOOK = r'''
 import json, os
 if os.environ.get("NAT3_USAGE_FILE"):
@@ -59,9 +61,11 @@ if os.environ.get("NAT3_USAGE_FILE"):
         import litellm
         from litellm.integrations.custom_logger import CustomLogger
 
+        litellm.num_retries = int(os.environ.get("NAT3_LITELLM_RETRIES", "8"))
+
         class _Usage(CustomLogger):
-            def _write(self, kwargs, resp):
-                u = getattr(resp, "usage", None)
+            def _write(self, kwargs, response_obj):
+                u = getattr(response_obj, "usage", None)
                 if u is None:
                     return
                 rec = {"model": kwargs.get("model"),
@@ -70,16 +74,23 @@ if os.environ.get("NAT3_USAGE_FILE"):
                 with open(os.environ["NAT3_USAGE_FILE"], "a") as f:
                     f.write(json.dumps(rec) + "\n")
 
-            def log_success_event(self, kwargs, resp, start, end):
-                self._write(kwargs, resp)
+            def log_success_event(self, kwargs, response_obj, start_time, end_time):
+                self._write(kwargs, response_obj)
 
-            async def async_log_success_event(self, kwargs, resp, start, end):
-                self._write(kwargs, resp)
+            async def async_log_success_event(self, kwargs, response_obj, start_time, end_time):
+                self._write(kwargs, response_obj)
 
         litellm.callbacks = [*(litellm.callbacks or []), _Usage()]
     except Exception:
         pass
 '''
+
+#: NAT's own retry wrapper (RetryMixin) on every role we replace: a hosted endpoint's
+#: rate limit must cost time, not a sample.
+RETRY = {"do_auto_retry": True, "num_retries": 10,
+         "retry_on_status_codes": [429, 500, 502, 503, 504, 529],
+         "retry_on_errors": ["RateLimit", "Rate limit", "Too Many Requests", "overloaded",
+                             "Service Unavailable", "Internal Server Error"]}
 
 
 def nat3_config(base: dict, llm: dict | None, run_tag: str) -> dict:
@@ -93,7 +104,8 @@ def nat3_config(base: dict, llm: dict | None, run_tag: str) -> dict:
                    "base_url": "${NAT3_LLM_BASE_URL}",
                    "api_key": "${" + llm["api_key_env"] + "}",
                    "max_tokens": min(int(role.get("max_tokens", 4096)),
-                                     int(llm.get("max_tokens_cap", 32000)))}
+                                     int(llm.get("max_tokens_cap", 32000))),
+                   **RETRY}
             if not llm.get("drop_sampling", True):
                 for k in ("temperature", "top_p"):
                     if k in role:

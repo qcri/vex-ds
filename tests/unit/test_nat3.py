@@ -14,8 +14,8 @@ import pytest
 
 from vexds.evaluate.generators.base import make_runner
 from vexds.evaluate.generators.nat3 import images
-from vexds.evaluate.generators.nat3.runner import (LABEL_ALIASES, Nat3Runner, PreparedTarget,
-                                                    map_verdict, nat3_config,
+from vexds.evaluate.generators.nat3.runner import (LABEL_ALIASES, RETRY, USAGE_HOOK, Nat3Runner,
+                                                    PreparedTarget, map_verdict, nat3_config,
                                                     parse_workflow_result)
 from vexds.evaluate.generators.registry import load_generator
 from vexds.paths import RESOURCES
@@ -187,7 +187,8 @@ def test_config_puts_every_role_on_the_backend_by_variable_name():
     for role in cfg["llms"].values():
         assert role == {"_type": "litellm", "model_name": "anthropic/claude-opus-4-6",
                         "base_url": "${NAT3_LLM_BASE_URL}", "api_key": "${SOME_KEY}",
-                        "max_tokens": role["max_tokens"]}
+                        "max_tokens": role["max_tokens"], **RETRY}
+        assert 429 in role["retry_on_status_codes"]
     assert cfg["llms"]["a"]["max_tokens"] == 32000 and cfg["llms"]["b"]["max_tokens"] == 4096
     wf = cfg["workflow"]
     assert wf["cache_namespace"] == "vexds-run1" and wf["output_dir"] == "/work/outputs"
@@ -214,6 +215,14 @@ def test_map_verdict(status, label, want):
 
 def test_every_alias_lands_on_a_frozen_label():
     assert set(LABEL_ALIASES.values()) <= set(MAPPING["label_to_cisa"])
+
+
+def test_usage_hook_takes_litellm_keyword_arguments():
+    # LiteLLM calls async_log_success_event(kwargs=..., response_obj=..., start_time=..., end_time=...)
+    for name in ("response_obj", "start_time", "end_time"):
+        assert f"async_log_success_event(self, kwargs, response_obj, start_time, end_time)" in USAGE_HOOK
+        assert name in USAGE_HOOK
+    compile(USAGE_HOOK, "sitecustomize.py", "exec")
 
 
 def test_parse_workflow_result_strips_colours():
