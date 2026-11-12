@@ -13,8 +13,9 @@ dir uploads/resumes/). The app's code is unchanged; this file only sets up what 
     parse_resume_text). Offline, the SDK's retries would only delay the answer, so a chat completion
     raises at once, as a deployment with no network route would (lesson of the ATS freeze rerun,
     2026-11-12: Gemini's retries outlasted the PoC's timeout).
-  - JWT_SECRET_KEY / ENVIRONMENT=development: render.yaml sets them; development keeps the app's local
-    CORS defaults. SENTRY_DSN, SMTP and the other optional services are left unset.
+  - JWT_SECRET (auth_utils.py raises at import without one of 32+ characters), JWT_SECRET_KEY and
+    ENVIRONMENT=development (render.yaml sets them; development keeps the app's local CORS defaults).
+    SENTRY_DSN, SMTP and the other optional services are left unset.
 """
 import os
 import sys
@@ -31,6 +32,7 @@ os.environ.update({
     "MONGO_URL": "mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=2000",
     "DB_NAME": "studlyf",
     "GROQ_API_KEY": "dummy-local-key",
+    "JWT_SECRET": "local-sandbox-jwt-secret-0123456789abcdef",
     "JWT_SECRET_KEY": "local-sandbox-secret",
     "JWT_ALGORITHM": "HS256",
     "ENVIRONMENT": "development",
