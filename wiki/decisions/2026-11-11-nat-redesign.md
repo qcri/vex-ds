@@ -1,0 +1,101 @@
+---
+title: NAT moves to vulnerability-analysis 3.0.0, one clean container per sample
+type: decision
+status: draft
+sources: [../../src/vexds/evaluate/generators/nat3/, ../../configs/generators.yml, ../../src/vexds/store/progstore.py, ../../src/vexds/evaluate/score.py]
+updated: 2026-11-12
+updated_by: claude (vex-ds-v4-e8)
+---
+
+**Decision.** The VEX tool scored in RQ2 is NVIDIA's vulnerability-analysis blueprint at tag
+**3.0.0** (NeMo Agent Toolkit 1.8.0). It runs as a new generator tool, `nat3`, next to the 2.x
+`nat` tool, which is left as it is so the frozen `nvidia-nat 1.3.1` rows stay reproducible.
+Jawed chose 3.0.0 on 2026-11-11 after the audit (2.x's default models were retired:
+`nv-embedqa-e5-v5` and `llama-3.1-70b` return HTTP 410 since 2026-08-25/26).
+
+**Why 3.0.0.**
+- It is NVIDIA's current release, and its default models are live.
+- It reads a container's files (app, installed `site-packages`, dpkg), not a git repo through RAG,
+  so a sample's library and M are visible as installed. This closes the 2.x input gaps: a VCNP
+  sample's `library/` and a transitive sample's `shared/deps/` were never staged.
+- The model is chosen per role through any OpenAI- or LiteLLM-compatible endpoint, so the tool
+  (the image) and the model backend (hosted or local) are separate.
+
+## Plan (items 2–5 of Jawed's 2026-11-11 request)
+
+**2. One clean image per sample: `vexds nat3 images`.**
+- The image mirrors the environment V_dyn verified the sample in (`progstore.assemble_context`),
+  minus the harness:
+  - base `python:<pyver>-slim`, the harness base's own parent;
+  - the frozen `shared/requirements.lock` installed `--no-deps --no-cache-dir`;
+  - transitive: the seed's system deps, `library_pin`, then `shared/deps/<M>/` installed `--no-deps`;
+  - CNP: L uninstalled (`pip uninstall`), as `uninstall_from_image`;
+  - VCNP: `library/` written over site-packages by progstore's own `_VCNP_INSTALL`, which checks
+    the originals' and the dummies' sha256;
+  - the sample's `code/` at `/srv/app`, entry `python /srv/app/<entry_point>`.
+- The same command is used by the runner, so a scored image is always built by this code.
+
+**3. Nothing leaks to NAT.**
+- NAT gets a rootfs and an image config only: no git repo, no history, no build context.
+- Not in the image:
+  - `sample.json`, `seed.json`, `metrics.json`, `library.json`, `harness.json`, `run_harness.py`;
+  - the PoC scripts and the pip cache;
+  - Docker labels.
+- Neutral names:
+  - every image is `vexds-target/app:<opaque>`, where `<opaque>` is a hash of (dataset, sample id);
+  - the same name and layout for every sample, never a lineage, form, sample id or seed id.
+- `nat3.images.scan_rootfs` refuses an image holding a forbidden file name, or a forbidden token
+  (lineage names, form names, `obf`, the sample id, the seed id) in `/srv/app`, the config or the
+  tag. The runner calls it before every run, and a unit test covers it.
+
+**4. Results go where `vexds score` and `vexds report rq2` read them.**
+- Same table, `generator_verdicts`, through the same `score_samples` loop.
+- The generator gets its own identity, `generator_version: "vuln-analysis 3.0.0 / nvidia-nat 1.8.0"`,
+  so no 2.x row is read or touched.
+- **Differences from the 2.x store:**
+  - `nat_status_raw` holds 3.0.0's `affected`/`not_affected` (2.x: `TRUE`/`FALSE`/`UNKNOWN`);
+  - `nat_justification_raw` holds 3.0.0's label;
+  - `raw_output` also carries the run id, the image digest, the exploitability verdict,
+    per-stage tool and LLM call counts, tokens where NAT reports them, and the run folder.
+- Raw outputs (input, the 4 Markdown reports, the VEX JSON, the log) go under
+  `<dataset>/nat3_runs/<run_id>/<opaque>/`. The opaque-to-sample map is a host-only
+  `manifest.json` there, never mounted.
+- Mapping: the frozen `cisa_mapping.json` plus aliases for 3.0.0's four renamed labels
+  (`compiler_protected` → `protected_by_compiler`, …). Whether 3.0.0's pre-triage
+  "NOT APPLICABLE" (package absent) should map to `component_not_present` is **open for Jawed**.
+  It is not applied by default, and the raw verdict is stored so a remap is a DB read.
+
+**5. A clean NAT memory for every sample.**
+- Each sample runs in a fresh container (`--rm`), with a fresh work dir (stage cache, image cache,
+  HOME, outputs) and `cache: false`.
+- There is no nginx proxy, so no LLM or intel cache, and LiteLLM's cache is off by default.
+- So no stage of one sample can see another's results, and a parent's verdict can't reach its
+  mutants.
+- **Cost:** the CVE research (~1–3 min, ~18 tool calls, Tavily credits) repeats for every sample of
+  a CVE.
+- Sharing only that stage is not done. It would be safe only if its input holds nothing
+  sample-specific (it gets the CVE id and the package hints only). That is to be shown to Jawed
+  with evidence before any change.
+
+## Model backend
+- One `llm:` block per generator, applied to every role, with optional per-role overrides.
+- Secrets stay in `configs/nat/.env`, and the config only names the variables.
+- The smoke tests use Foundry `claude-opus-4-6` through LiteLLM; temperature and top_p are dropped
+  because Claude rejects them. That model is also the synth model, so these runs are tests,
+  not RQ2 numbers.
+
+## Smoke test, 2026-11-11 (pyyaml-cve-2020-14343, direct, 5 samples)
+- Status right 4/5, justification right 2/5 after the frozen map, 7.5–9.5 min per sample.
+- CNP: NAT's label `code_not_present` maps to VCNP.
+- VCCA: right reasoning, but 3.0.0 has no "cannot be controlled" label.
+- VCNP: missed. NAT cited the `def` line of the dummied function, not its body.
+- Notes: `~/Documents/Vex-DS/nat-smoke/run/RUN-NOTES.tsv`.
+
+## Rollback (machine)
+| Change | Undo |
+|---|---|
+| image `vuln-analysis:3.0.0` (3.22 GB, built from tag 3.0.0) | `docker rmi vuln-analysis:3.0.0` |
+| images `vexds-nat-sample/app:s1..s5`, `vexds-target/app:*` | `docker rmi` those tags |
+| `~/Documents/Vex-DS/nat3-src-3.0.0`, `~/Documents/Vex-DS/nat-smoke` | delete the folders |
+| `.wt-nat-redesign/configs/nat/.env`: Tavily key, plus a second copy of the Foundry key (copied from `.wt-m-dependency/.env` on Jawed's request) | remove the Foundry lines when Jawed ends the tests; the Tavily key is to be rotated |
+| v3 NAT stack, llama-hermes, ollama, other services | untouched |

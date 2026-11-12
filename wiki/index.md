@@ -56,6 +56,7 @@ _none yet_
 - [2026-09-29-seed-harvester](decisions/2026-09-29-seed-harvester.md) - the harvester in `vexds.harvest`, schema v2 in `spec/v2.py`, both seed formats, the disclosure date
 - [2026-10-01-issue-tracking](decisions/2026-10-01-issue-tracking.md) - issues on qcri/vex-ds and board 35; old-to-new issue map; conventions
 - [2026-09-27-src-layout](decisions/2026-09-27-src-layout.md) - the `src/vexds` layout and single `vexds` CLI, with the v3-to-v4 path map
+- [2026-11-11-nat-redesign](decisions/2026-11-11-nat-redesign.md) - NAT moves to vulnerability-analysis 3.0.0 (`nat3`): one clean image per sample (`vexds nat3 images`), leak scan, fresh memory per sample, results in generator_verdicts under their own version (draft)
 - [2026-09-28-dataset-layout](decisions/2026-09-28-dataset-layout.md) - built datasets laid out by program lineage (`synth/`, `mut-<id>/`, `<parent>.obf-<id>/`, `shared/`, `rejected/`); `vexds export`, `vexds migrate-layout`
 - [2026-09-29-vdyn-rework](decisions/2026-09-29-vdyn-rework.md) - two-call synthesis (app then PoC), the app interface from seed + app analysis, probes as a menu with per-seed expectations, and no patched-library differential
 - [2026-09-30-synth-targets](decisions/2026-09-30-synth-targets.md) - synth targets: PoC sees the whole app dir; no reference payload; prompt from structured seed fields only; declared interface; §C reworded; watched-dir region probe (fs_marker kept as supporting); effect line in probes.yaml; nested per-target provenance; golden prompt snapshots
