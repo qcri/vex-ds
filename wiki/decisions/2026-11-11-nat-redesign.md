@@ -91,6 +91,40 @@ Jawed chose 3.0.0 on 2026-11-11 after the audit (2.x's default models were retir
 - VCNP: missed. NAT cited the `def` line of the dummied function, not its body.
 - Notes: `~/Documents/Vex-DS/nat-smoke/run/RUN-NOTES.tsv`.
 
+## Test run, 2026-11-12 (10 samples through `vexds score`, Foundry claude-opus-4-6)
+dulwich-cve-2026-42563 (direct) and pyyaml-cve-2020-14343-transitive, the parent and 4 mutants of each.
+One sample at a time.
+
+| seed | truth | NAT 3.0.0 | mapped | status | just. | time | tokens in/out |
+|---|---|---|---|---|---|---|---|
+| dulwich | affected | affected / vulnerable | affected | ✅ | ✅ | 458 s | 816k / 27k |
+| dulwich | CNP | not_affected / code_not_present | VCNP | ✅ | ❌ | 415 s | 880k / 28k |
+| dulwich | VCCA | not_affected / code_not_reachable | VCNIEP | ✅ | ❌ | 487 s | 789k / 29k |
+| dulwich | VCNIEP | not_affected / code_not_reachable | VCNIEP | ✅ | ✅ | 465 s | 872k / 25k |
+| dulwich | VCNP | not_affected / code_not_reachable | VCNIEP | ✅ | ❌ | 613 s | 1165k / 35k |
+| pyyaml-tr | affected | affected / vulnerable | affected | ✅ | ✅ | 583 s | 1326k / 35k |
+| pyyaml-tr | CNP | not_affected / code_not_present | VCNP | ✅ | ❌ | 597 s | 1438k / 35k |
+| pyyaml-tr | VCCA | not_affected / code_not_reachable | VCNIEP | ✅ | ❌ | 538 s | 1638k / 35k |
+| pyyaml-tr | VCNIEP | not_affected / code_not_reachable | VCNIEP | ✅ | ✅ | 605 s | 1253k / 36k |
+| pyyaml-tr | VCNP | affected / vulnerable | affected | ❌ | ❌ | 432 s | 986k / 28k |
+
+**Totals:** status 9/10, justification 4/10, 7–10 min per sample, 0.8–1.6M input tokens per sample.
+
+**What the misses show:**
+- **CNP (2/2) is mapping only.** NAT said "package not installed" (pre-triage NOT APPLICABLE),
+  but 3.0.0 files that under `code_not_present`.
+- **VCCA (2/2) is mapping only.** 3.0.0 has no "cannot be controlled" label.
+- **dulwich VCNP:** right reasoning ("replaced with a NotImplementedError stub"), wrong label.
+- **pyyaml VCNP, direct and transitive, is a real miss.** NAT cites the dummied function's `def`,
+  not its body.
+
+**Lessons learned in the run:**
+- Two samples in parallel exceeded Foundry's 190k-input-tokens-per-minute limit. A 429 that
+  nothing retried failed one container analysis. Every replaced role now retries (NAT's
+  `RetryMixin` + LiteLLM `num_retries` with backoff), and samples run one at a time.
+- The leak scan caught pip's wheel cache in the transitive images: M's isolated build ignores
+  `--no-cache-dir`. Every pip step now runs with `PIP_NO_CACHE_DIR=1`.
+
 ## Rollback (machine)
 | Change | Undo |
 |---|---|

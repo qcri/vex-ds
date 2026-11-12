@@ -686,3 +686,4 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-12] decision | NAT moves to vulnerability-analysis 3.0.0, one clean container per sample | claude (vex-ds-v4-e8)
 - decisions/2026-11-11-nat-redesign (draft): new generator tool `nat3` next to 2.x; `vexds nat3 images` builds one clean image per sample mirroring V_dyn's environment; leak scan; results in `generator_verdicts` under their own generator_version, plus raw outputs in `<dataset>/nat3_runs/`; fresh container and caches per sample; smoke test on 5 pyyaml samples (status 4/5, justification 2/5).
+- decisions/2026-11-11-nat-redesign: 10-sample test through `vexds score` (dulwich direct, pyyaml transitive): status 9/10, justification 4/10; CNP/VCCA misses are 3.0.0 labels vs the frozen map, pyyaml VCNP a real miss; rate-limit retries and PIP_NO_CACHE_DIR added. Handoff handoff/2026-11-12-nat3.md.
