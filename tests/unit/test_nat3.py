@@ -236,7 +236,7 @@ def test_parse_workflow_result_strips_colours():
 
 def test_nat3_entries_never_share_the_frozen_identity():
     frozen = load_generator("nat-qwen")
-    for name in ("nat3-nemotron", "nat3-claude-opus-4-6"):
+    for name in ("nat3-nemotron", "nat3-claude-opus-4-6", "nat3-claude-opus-4-6-noweb"):
         spec = load_generator(name)
         assert spec.tool == "nat3"
         assert spec.generator_version != frozen.generator_version
@@ -260,3 +260,13 @@ def test_each_sample_runs_in_a_fresh_container_with_secrets_by_name_only(tmp_pat
     assert "-e" in argv and "SOME_KEY" in argv and "TAVILY_API_KEY" in argv
     assert f"{tmp_path / 'w'}:/work" in argv            # a work dir of its own
     assert "vexds-1" not in " ".join(argv)               # no sample id reaches the container
+
+
+def test_noweb_entry_passes_no_tavily_key_and_has_its_own_identity(tmp_path):
+    web, noweb = load_generator("nat3-claude-opus-4-6"), load_generator("nat3-claude-opus-4-6-noweb")
+    assert noweb.generator_version != web.generator_version     # its rows never hit web's cache
+    t = PreparedTarget(sample_id="vexds-1", opaque="t0123", image_tag="vexds-target/app:t0123",
+                       image_digest="sha256:0", work=tmp_path / "w", host_input_path=tmp_path / "i")
+    argv = make_runner(noweb, tmp_path).docker_argv(t)
+    assert "TAVILY_API_KEY" not in argv
+    assert "ANTHROPIC_FOUNDRY_API_KEY" in argv
