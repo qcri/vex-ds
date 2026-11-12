@@ -91,7 +91,10 @@ def score_samples(conn, dataset: Path, samples: list[dict], spec,
                 continue
 
         log.info("[%d/%d] %s  staging + scoring (%s)...", i, len(samples), sid, spec.name)
-        prepared = biv.prepare_sample(s, dataset)
+        # A runner that analyses a container (nat3) builds its own input from the
+        # sample; the others get the staged git repo of the program's code.
+        prepare = getattr(runner, "prepare", None)
+        prepared = prepare(s) if prepare else biv.prepare_sample(s, dataset)
         res = runner.score(s, prepared)
 
         # rc != 0 is a RUN failure (auth error, timeout, crash), NOT a verdict.
