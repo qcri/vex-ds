@@ -1,0 +1,8 @@
+# Seed schema v2 -- mutation.yaml: which not_affected variants to generate.
+#                                                                 (vexds.spec.v2.MutationFile)
+# Every form built for unsafe_parser (#109); IMAE is `none` for that profile. A form the app
+# cannot take is refused by the build, with its reason in metrics.json. VCNIEP and VCCA guard the
+# seed's sink sites only, so they are skipped when another request route reaches the vulnerable code.
+
+schema_version: 2
+seed_id: studlyf-v2-7e87d88-ghsa-wf5f-4jwr-ppcp-transitive

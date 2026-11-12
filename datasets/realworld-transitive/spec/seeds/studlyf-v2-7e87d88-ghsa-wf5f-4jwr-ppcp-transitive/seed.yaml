@@ -1,0 +1,86 @@
+# Seed schema v2 -- seed.yaml: the vulnerability itself.            (vexds.spec.v2.SeedFile)
+# Staged 2026-11-12 from the pdfminer transitive screen's draft (screen-pdfminer-2026-11-05, blocked then on MongoDB).
+#
+# Real app, LIVE (still vulnerable at HEAD 7e87d88), TRANSITIVE (P -> M -> L, 2 hops). Local sandbox only; nothing
+# sent to any deployment or to the owners. On the private-disclosure list if admitted (Mohannad's rule).
+# akashkumar-1808/Studlyf_v2 at 7e87d88 (2026-06-17, HEAD), backend/ (requirements.txt: pdfplumber==0.11.4, which
+# pins pdfminer.six==20231228; pdfminer.six==20231228 also pinned directly, as LegalAssistant does; no app file
+# imports pdfminer). Python 3.11 (Dockerfile python:3.11-slim).
+# POST /api/user/{user_id}/upload-resume (backend/main.py:7170 upload_user_resume, no auth dependency) writes the
+# upload to <cwd>/uploads/resumes/{user_id}_{file.filename} (main.py:7184-7191: client filename, no extension check,
+# never deleted), THEN, only for a name ending in .pdf, parses it (main.py:7196-7200).
+# Hop chain:
+#   P  backend/main.py:7198 pdfplumber.open(io.BytesIO(file_bytes)), :7200 page.extract_text()
+#   M  pdfplumber 0.11.4 Page.extract_text -> ... -> interpreter.process_page(self.page_obj)
+#   L  pdfminer.six 20231228 PDFPageInterpreter.process_page -> render_contents -> init_resources -> get_font ->
+#      CMapDB.get_cmap -> CMapDB._load_data (joins the /Encoding name onto the cmap dirs; an absolute name escapes
+#      them; unpickles <name>.pickle.gz).
+# A second route parses PDFs the same way: main.py:1889 calls extract_text_from_pdf (:1786-1791, pdfplumber.open +
+# Page.extract_text). Both are sink sites of the seed's reach_via, so a mutant rewrites both (no mutation skip).
+# Upload 1: x.pickle.gz (saved; no text extracted -> 400; the file stays). Upload 2: the PDF.
+# app.py is deployment glue: uvicorn main:app on 127.0.0.1:8000 from backend/, motor's client replaced by
+# mongomock_motor's in-memory one (no MongoDB server in the sandbox), dummy Groq key with chat completions failing
+# at once offline (the call comes after the parse and is caught). The app's code is unchanged; backend/ is staged
+# whole from the commit (no secrets, .env or database files in it).
+# Dependencies: requirements.txt + mongomock-motor resolved by uv as of the commit time for Python 3.11.
+# Fixed flip: pdfplumber 0.11.4 pins pdfminer.six==20231228 exactly; the fixed run overrides L only (checked
+# 2026-11-05: pdfplumber 0.11.4 still parses with 20251107 and the pickle does not load).
+# Found 2026-11-05 (pdfminer transitive screen).
+
+schema_version: 2
+seed_id: studlyf-v2-7e87d88-ghsa-wf5f-4jwr-ppcp-transitive
+language: python
+library:
+  purl: pkg:pypi/pdfminer.six
+  affected_version: '20231228'
+  fixed_version: '20251107'
+  python_version: '3.11'
+advisory:
+  id: CVE-2025-64512
+  aliases:
+  - GHSA-wf5f-4jwr-ppcp
+  uri: https://github.com/advisories/GHSA-wf5f-4jwr-ppcp
+  cwe:
+  - CWE-502
+  disclosed: '2025-11-07'
+  disclosed_by: ghsa:GHSA-wf5f-4jwr-ppcp
+  dates:
+    ghsa:GHSA-wf5f-4jwr-ppcp: '2025-11-07'
+    nvd:CVE-2025-64512: '2025-11-10'
+  description: "Pdfminer.six is a community maintained fork of the original PDFMiner, a tool for extracting information\
+    \ from PDF documents. Prior to version 20251107, pdfminer.six will execute arbitrary code from a malicious pickle\
+    \ file if provided with a malicious PDF file. The `CMapDB._load_data()` function in pdfminer.six uses `pickle.loads()`\
+    \ to deserialize pickle files. These pickle files are supposed to be part of the pdfminer.six distribution stored\
+    \ in the `cmap/` directory, but a malicious PDF can specify an alternative directory and filename as long as\
+    \ the filename ends in `.pickle.gz`. A malicious, zipped pickle file can then contain code which will automatically\
+    \ execute when the PDF is processed. Version 20251107 fixes the issue.\n### Summary\n\npdfminer.six will execute\
+    \ arbitrary code from a malicious pickle file if provided with a malicious PDF file. The `CMapDB._load_data()`\
+    \ function in pdfminer.six uses `pickle.loads()` to deserialize pickle files. These pickle files are supposed\
+    \ to be part of the pdfminer.six distribution stored in the `cmap/` directory, but a malicious PDF can specify\
+    \ an alternative directory and filename as long as the filename ends in `.pickle.gz`. A malicious, zipped pickle\
+    \ file can then contain code which will automatically execute when the PDF is processed.\n\n### Details\n\n\
+    ```python\n# Vulnerable code in pdfminer/cmapdb.py:233-246\ndef _load_data(cls, name: str) -> Any:\n    name\
+    \ = name.replace(\"\\0\", \"\")  # Insufficient sanitization\n    filename = \"%s.pickle.gz\n"
+mutation_profile: unsafe_parser
+sink:
+  module: pdfminer.pdfinterp
+  fq_call: PDFPageInterpreter.process_page
+  safe_alternatives: []
+  # The one function pdfminer.six 20251107 changes (diff of cmapdb.py, 20250506 -> 20251107): the CMap
+  # pickle load, which now refuses a path outside the CMap directory. Same name in 20221105 and 20231228.
+  vulnerable_functions:
+  - pdfminer/cmapdb.py: CMapDB._load_data
+provenance:
+  advisory.dates:
+    by: auto
+    source: 'GitHub advisory GHSA-wf5f-4jwr-ppcp: published_at and nvd_published_at'
+  advisory.disclosed:
+    by: derived
+    source: earliest of advisory.dates
+  sink.module: &id001
+    by: human
+    source: staged from the pdfminer screen's draft seed (Studlyf_v2-7e87d88), 2026-11-12
+    verified: true
+  sink.fq_call: *id001
+  sink.safe_alternatives: *id001
+unverified: []
