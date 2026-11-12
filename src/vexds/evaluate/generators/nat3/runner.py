@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+r"""Runner for NVIDIA's vulnerability-analysis 3.0.0 (registry `tool: nat3`).
+
+One sample = one clean image (nat3.images), flattened to a rootfs, scanned for leaks,
+then analysed by a fresh `vuln-analysis:3.0.0` container started for that sample
+alone, with a fresh work dir: no stage cache, image cache, HOME or output survives
+from one sample to the next, so no verdict can leak from a parent to its mutants
+(the CVE research is therefore repeated per sample; that is the price).
+
+The model backend is the registry entry's `llm:` block, applied to every NAT role
+(the blueprint's NVIDIA defaults when absent). Secrets stay in configs/nat/.env and
+reach the container as environment variables only; the generated NAT config names
+the variables, never their values.
+
+Per sample, under <dataset>/nat3_runs/<run_id>/<opaque>/: input.json, the NAT log,
+the four Markdown reports and the VEX JSON (outputs/), usage.jsonl (one line per
+LiteLLM call). <run_id>/manifest.json maps each opaque id to its sample (host only).
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import logging
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from vexds.evaluate.generators.base import ScoreResult
+from vexds.evaluate.generators.nat.runner import CISA_MAPPING_PATH, ENV_FILE, load_env_file
+from vexds.evaluate.generators.nat3 import images
+from vexds.store import db as dbmod
+
+log = logging.getLogger("nat3.runner")
+
+BLUEPRINT_CONFIG = "/workspace/src/vuln_analysis/configs/config.yml"
+RUN_TIMEOUT = int(os.environ.get("VEXDS_NAT3_TIMEOUT", "3600"))
+#: 3.0.0's labels that the frozen CISA mapping (written for 2.x) spells differently.
+LABEL_ALIASES = {
+    "compiler_protected": "protected_by_compiler",
+    "runtime_protected": "protected_at_runtime",
+    "perimeter_protected": "protected_at_perimeter",
+    "mitigating_control_protected": "protected_by_mitigating_control",
+}
+
+#: Mounted as sitecustomize into the NAT container: appends one JSON line per
+#: LiteLLM call (model, prompt and completion tokens) to $NAT3_USAGE_FILE.
+USAGE_HOOK = r'''
+import json, os
+if os.environ.get("NAT3_USAGE_FILE"):
+    try:
+        import litellm
+        from litellm.integrations.custom_logger import CustomLogger
+
+        class _Usage(CustomLogger):
+            def _write(self, kwargs, resp):
+                u = getattr(resp, "usage", None)
+                if u is None:
+                    return
+                rec = {"model": kwargs.get("model"),
+                       "prompt_tokens": getattr(u, "prompt_tokens", None),
+                       "completion_tokens": getattr(u, "completion_tokens", None)}
+                with open(os.environ["NAT3_USAGE_FILE"], "a") as f:
+                    f.write(json.dumps(rec) + "\n")
+
+            def log_success_event(self, kwargs, resp, start, end):
+                self._write(kwargs, resp)
+
+            async def async_log_success_event(self, kwargs, resp, start, end):
+                self._write(kwargs, resp)
+
+        litellm.callbacks = [*(litellm.callbacks or []), _Usage()]
+    except Exception:
+        pass
+'''
+
+
+def nat3_config(base: dict, llm: dict | None, run_tag: str) -> dict:
+    """The NAT config for a run: the blueprint's, with every LLM role on `llm` (when
+    given), the stage-cache namespaces made run-specific, and outputs under /work."""
+    cfg = json.loads(json.dumps(base))
+    if llm:
+        for name, role in list(cfg["llms"].items()):
+            new = {"_type": llm.get("provider", "litellm"),
+                   "model_name": llm["model"],
+                   "base_url": "${NAT3_LLM_BASE_URL}",
+                   "api_key": "${" + llm["api_key_env"] + "}",
+                   "max_tokens": min(int(role.get("max_tokens", 4096)),
+                                     int(llm.get("max_tokens_cap", 32000)))}
+            if not llm.get("drop_sampling", True):
+                for k in ("temperature", "top_p"):
+                    if k in role:
+                        new[k] = role[k]
+            cfg["llms"][name] = new
+    wf = cfg["workflow"]
+    wf["cache_namespace"] = f"vexds-{run_tag}"
+    wf["cache_stage_namespaces"] = {k: f"vexds-{run_tag}-{k}"
+                                    for k in (wf.get("cache_stage_namespaces") or {})}
+    wf["output_dir"] = "/work/outputs"
+    return cfg
+
+
+def map_verdict(mapping: dict, status: str | None, label: str | None) -> tuple[str, str | None]:
+    """3.0.0's (status, justification) -> the scored vocabulary, through the frozen
+    CISA mapping (its 2.x label names, plus LABEL_ALIASES). Unknown -> Off."""
+    if not status:
+        return "Off", "Off"
+    label = LABEL_ALIASES.get(label or "", label)
+    if status == "affected" and label in (None, "vulnerable"):
+        return "affected", None
+    entry = mapping["label_to_cisa"].get(label or "")
+    if entry is None or entry.get("status") != status:
+        return "Off", "Off"
+    return entry["status"], entry["justification"]
+
+
+def parse_workflow_result(log_text: str) -> dict | None:
+    """The PipelineResult NAT prints after `Workflow Result:` (ANSI colours stripped)."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", log_text)
+    i = text.rfind("Workflow Result:")
+    if i < 0:
+        return None
+    for line in text[i:].splitlines()[1:]:
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                return json.loads(line)
+            except json.JSONDecodeError:
+                return None
+    return None
+
+
+def usage_totals(path: Path) -> dict:
+    calls = prompt = completion = 0
+    if Path(path).is_file():
+        for line in Path(path).read_text().splitlines():
+            rec = json.loads(line)
+            calls += 1
+            prompt += rec.get("prompt_tokens") or 0
+            completion += rec.get("completion_tokens") or 0
+    return {"llm_calls": calls, "prompt_tokens": prompt, "completion_tokens": completion}
+
+
+@dataclass
+class PreparedTarget:
+    sample_id: str
+    opaque: str
+    image_tag: str
+    image_digest: str
+    work: Path
+    host_input_path: Path
+    container_input_relpath: str = "input.json"
+
+
+class Nat3Runner:
+    """GeneratorRunner for `tool: nat3` (see vexds.evaluate.generators.base)."""
+
+    def __init__(self, spec, dataset: Path):
+        self.spec = spec
+        self.dataset = Path(dataset)
+        self.image = spec.raw.get("image", "vuln-analysis:3.0.0")
+        self.llm = spec.raw.get("llm")
+        self.run_id = os.environ.get("VEXDS_NAT3_RUN_ID") or (
+            _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-"
+            + secrets.token_hex(3))
+        self.run_dir = self.dataset / "nat3_runs" / self.run_id
+        self._cisa: dict | None = None
+        self._conn = None
+
+    # ── environment ───────────────────────────────────────────────────────────
+
+    def _secret_names(self) -> list[str]:
+        names = list(self.spec.raw.get("secrets") or [])
+        if self.llm and self.llm.get("api_key_env"):
+            names.append(self.llm["api_key_env"])
+        return sorted(set(names))
+
+    def build_env(self) -> dict[str, str]:
+        env = dict(os.environ)
+        env.update(load_env_file(ENV_FILE))
+        if self.llm and self.llm.get("base_url"):
+            env["NAT3_LLM_BASE_URL"] = re.sub(r"\$\{(\w+)\}", lambda m: env.get(m.group(1), ""),
+                                              self.llm["base_url"])
+        return env
+
+    # ── GeneratorRunner protocol ──────────────────────────────────────────────
+
+    def preflight(self) -> None:
+        problems = []
+        if subprocess.run(["docker", "image", "inspect", self.image],
+                          capture_output=True).returncode != 0:
+            problems.append(f"image {self.image} missing: build it from the blueprint tag "
+                            f"{self.spec.raw.get('blueprint_tag', '3.0.0')} "
+                            "(see src/vexds/evaluate/generators/nat3/README.md)")
+        env = self.build_env()
+        for name in self._secret_names():
+            if not env.get(name):
+                problems.append(f"{name} not set (configs/nat/.env or environment)")
+        if not (self.dataset / "vexds.db").is_file():
+            problems.append(f"no vexds.db in {self.dataset}")
+        if problems:
+            raise SystemExit("nat3 preflight failed:\n  - " + "\n  - ".join(problems))
+
+    def setup(self) -> None:
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        base = yaml.safe_load(subprocess.run(
+            ["docker", "run", "--rm", "--entrypoint", "cat", self.image, BLUEPRINT_CONFIG],
+            capture_output=True, text=True, check=True).stdout)
+        cfg = nat3_config(base, self.llm, self.run_id.lower())
+        (self.run_dir / "nat-config.yml").write_text(yaml.safe_dump(cfg, sort_keys=False))
+        (self.run_dir / "hooks").mkdir(exist_ok=True)
+        (self.run_dir / "hooks" / "sitecustomize.py").write_text(USAGE_HOOK)
+        self._conn = dbmod.connect(self.dataset / "vexds.db")
+        log.info("nat3 run %s -> %s", self.run_id, self.run_dir)
+
+    def teardown(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+
+    def _manifest_add(self, opaque: str, sample_id: str) -> None:
+        path = self.run_dir / "manifest.json"
+        doc = json.loads(path.read_text()) if path.is_file() else {
+            "run_id": self.run_id, "generator": self.spec.name,
+            "generator_version": self.spec.generator_version, "samples": {}}
+        doc["samples"][opaque] = sample_id
+        path.write_text(json.dumps(doc, indent=1))
+
+    def prepare(self, sample: dict) -> PreparedTarget:
+        """Build the sample's clean image, flatten and scan it, write NAT's input."""
+        img = images.build_image(self.dataset, sample)
+        work = self.run_dir / img.opaque
+        if work.exists():
+            shutil.rmtree(work)
+        (work / "outputs").mkdir(parents=True)
+        rootfs, cfg = images.export_rootfs(img.tag, work / "target")
+        seed_id = images.seed_id_of(self._conn, sample["sample_id"]) if self._conn else None
+        problems = images.scan_rootfs(rootfs, cfg, img.tag, images.leak_tokens(sample, seed_id))
+        if problems:
+            raise SystemExit(f"{sample['sample_id']}: image leaks the label, refusing to run:\n  "
+                             + "\n  ".join(problems))
+        repo, tag = img.tag.rsplit(":", 1)
+        vuln = {"vuln_id": sample["cve_id"]}
+        package, _system = images.biv.purl_to_pkg(sample["library_purl"])
+        if package:
+            vuln["package_hint"] = package
+        if sample.get("library_version"):
+            vuln["version_hint"] = sample["library_version"]
+        nat_input = {"vulns": [vuln], "image_name": repo, "image_tag": tag,
+                     "filesystem_path": "/work/rootfs",
+                     "image_config_path": "/work/config.json",
+                     "skip_web_research": bool(self.spec.raw.get("skip_web_research", True)),
+                     "output_dir": "/work/outputs", "cache": False}
+        inp = work / "input.json"
+        inp.write_text(json.dumps(nat_input, indent=1))
+        self._manifest_add(img.opaque, sample["sample_id"])
+        return PreparedTarget(sample_id=sample["sample_id"], opaque=img.opaque,
+                              image_tag=img.tag, image_digest=img.digest, work=work,
+                              host_input_path=inp)
+
+    def docker_argv(self, t: PreparedTarget) -> list[str]:
+        envs = ["HOME=/work/home", "NAT3_USAGE_FILE=/work/usage.jsonl",
+                "PYTHONPATH=/hooks",
+                "VULN_ANALYSIS_STAGE_CACHE=/work/cache/stages",
+                "VULN_ANALYSIS_IMAGE_CACHE=/work/cache/images"]
+        names = self._secret_names() + (["NAT3_LLM_BASE_URL"] if self.llm else [])
+        argv = ["docker", "run", "--rm", "--name", f"vexds-nat3-{t.opaque}",
+                "--user", f"{os.getuid()}:{os.getgid()}"]
+        for e in envs:
+            argv += ["-e", e]
+        for n in names:                      # values come from the process env, never argv
+            argv += ["-e", n]
+        argv += ["-v", f"{t.work}:/work",
+                 "-v", f"{t.work / 'target' / 'rootfs'}:/work/rootfs:ro",
+                 "-v", f"{t.work / 'target' / 'config.json'}:/work/config.json:ro",
+                 "-v", f"{self.run_dir / 'nat-config.yml'}:/nat/config.yml:ro",
+                 "-v", f"{self.run_dir / 'hooks'}:/hooks:ro",
+                 "--entrypoint", "nat", self.image,
+                 "run", "--config_file", "/nat/config.yml", "--input_file", "/work/input.json"]
+        return argv
+
+    def _mapping(self) -> dict:
+        if self._cisa is None:
+            m = json.loads(CISA_MAPPING_PATH.read_text())
+            if not m.get("frozen"):
+                raise SystemExit(f"CISA mapping {CISA_MAPPING_PATH} not frozen; refusing to score")
+            self._cisa = m
+        return self._cisa
+
+    def score(self, sample: dict, prepared: PreparedTarget) -> ScoreResult:
+        t = prepared
+        for d in ("home", "cache"):
+            (t.work / d).mkdir(exist_ok=True)
+        t0 = time.monotonic()
+        try:
+            cp = subprocess.run(self.docker_argv(t), env=self.build_env(), capture_output=True,
+                                text=True, timeout=RUN_TIMEOUT)
+            rc, out = cp.returncode, (cp.stdout or "") + (cp.stderr or "")
+        except subprocess.TimeoutExpired:
+            subprocess.run(["docker", "rm", "-f", f"vexds-nat3-{t.opaque}"], capture_output=True)
+            rc, out = -1, f"timeout after {RUN_TIMEOUT}s"
+        elapsed = time.monotonic() - t0
+        (t.work / "nat-run.log").write_text(out)
+        shutil.rmtree(t.work / "target" / "rootfs", ignore_errors=True)   # ~150 MB each
+
+        result = parse_workflow_result(out) or {}
+        vex = {}
+        for f in sorted((t.work / "outputs" / "vex_results").glob("*.json")):
+            vex = json.loads(f.read_text())
+        status, label = vex.get("status"), vex.get("justification")
+        stages = {}
+        for r in result.get("results") or []:
+            for stage in ("cve_researcher", "exploitability_analyzer", "vex_categorizer"):
+                s = r.get(stage) or {}
+                stages[stage] = {k: s.get(k) for k in ("success", "llm_call_count",
+                                                       "tool_call_count", "error")}
+        ca = result.get("container_analyzer") or {}
+        stages["container_analyzer"] = {k: ca.get(k) for k in ("success", "llm_call_count",
+                                                               "tool_call_count", "error")}
+        raw_blob = {
+            "returncode": rc, "elapsed_s": round(elapsed, 1),
+            "run_id": self.run_id, "opaque": t.opaque, "run_dir": str(t.work),
+            "image_tag": t.image_tag, "image_digest": t.image_digest,
+            "nat_status": status, "nat_label": label,
+            "exploitability_verdict": vex.get("exploitability_verdict"),
+            "confidence": vex.get("confidence"), "reasoning": vex.get("reasoning"),
+            "outcome": result.get("outcome"), "stages": stages,
+            "usage": usage_totals(t.work / "usage.jsonl"),
+            "nat_version": self.spec.generator_version,
+            "generator_model": self.spec.generator_model,
+            "blueprint_tag": self.spec.raw.get("blueprint_tag"),
+            "log_tail": out[-4000:],
+        }
+        if rc == 0 and not status:
+            rc = 3   # NAT finished without a VEX result: a run failure, retried, not a verdict
+        if rc != 0:
+            return ScoreResult(status, label, None, None, rc, elapsed, raw_blob)
+        mapped_status, mapped_just = map_verdict(self._mapping(), status, label)
+        return ScoreResult(status, label, mapped_status, mapped_just, rc, elapsed, raw_blob)

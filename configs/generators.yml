@@ -113,3 +113,46 @@ generators:
     provenance:
       synth_model: claude-opus-4-6
       note: "Frozen de-confounded run scored via ollama-qwen (the paper's numbers)."
+
+  # ── NVIDIA vulnerability-analysis 3.0.0 (tool: nat3), one clean container per
+  #    sample (`vexds nat3 images`; wiki/decisions/2026-11-11-nat-redesign.md).
+  #    generator_version keeps these rows apart from every 2.x row. `secrets` are
+  #    the .env variables the run needs; `llm`, when present, replaces the model of
+  #    every NAT role (secret values never appear here or in the generated config).
+  #    Image: built from the blueprint tag (see nat3/README.md).
+  nat3-nemotron:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: nemotron-3-ultra-550b-a55b
+    generator_version: "vuln-analysis 3.0.0 / nvidia-nat 1.8.0"
+    metrics_suffix: nat3-nemotron
+    image: "vuln-analysis:3.0.0"
+    blueprint_tag: "3.0.0"
+    skip_web_research: true
+    secrets: [NVIDIA_API_KEY, TAVILY_API_KEY]
+    provenance:
+      synth_model: claude-opus-4-6
+      note: "The blueprint's own NVIDIA-hosted models (nemotron ultra + lightning sub-agents)."
+
+  # Tests only: Claude via Azure Foundry is the SYNTH model too (confounded).
+  nat3-claude-opus-4-6:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: claude-opus-4-6
+    generator_version: "vuln-analysis 3.0.0 / nvidia-nat 1.8.0"
+    metrics_suffix: nat3-claude-opus-4-6
+    image: "vuln-analysis:3.0.0"
+    blueprint_tag: "3.0.0"
+    skip_web_research: true
+    secrets: [TAVILY_API_KEY, ANTHROPIC_FOUNDRY_RESOURCE]
+    llm:
+      provider: litellm
+      model: anthropic/claude-opus-4-6
+      base_url: "https://${ANTHROPIC_FOUNDRY_RESOURCE}.services.ai.azure.com/anthropic"
+      api_key_env: ANTHROPIC_FOUNDRY_API_KEY
+      drop_sampling: true          # Claude rejects temperature/top_p
+    provenance:
+      synth_model: claude-opus-4-6
+      note: "CONFOUNDED (generator model = synth model): tool tests only, not RQ2 numbers."
