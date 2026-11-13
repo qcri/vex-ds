@@ -160,6 +160,42 @@ One sample at a time.
 **Later runs** use `nat3-claude-opus-4-6-noweb`, which passes no Tavily key and has its own
 generator_version.
 
+## Batch 3, 2026-11-12/13 (63 samples, `nat3-claude-opus-4-6-noweb`)
+- **Scope:** every admitted synthetic sample with no NAT 3.0.0 row yet: 49 direct (11 seeds) and
+  14 transitive (banks, snorkel, utcp-cli). No Tavily key was passed.
+- **Runs:** 62 scored, status right 58/61, justification right 33/61.
+- **1 sample refused by the leak scan:** `vexds-20261110-eb19f4` (snorkel, VCCA
+  `mut-vccnbca_constant_arg`). Its own `code/app.py` loads `vcca_benign_bdc8232ac06e.pkl`, a file
+  shipped next to it. This is a dataset leak that any tool reading the app would see; the
+  held-out `.obf-*` variants of that mutant have it too. No other sample's code holds a form word.
+  It is reported to Jawed; fixing it belongs to the freeze, not this tool.
+
+## All NAT 3.0.0 test runs (117 rows: 10 + 45 + 62)
+Out of 114 rows with a known truth, the status is right 106 times and the justification 59 times.
+Each run takes 351–761 s (median 475 s).
+
+| truth | n | status right | label right | NAT's labels after mapping |
+|---|---|---|---|---|
+| affected | 28 | 28 | 28 | affected 28 |
+| CNP | 21 | 21 | 0 | VCNP 21 |
+| VCCA | 17 | 17 | 0 | VCNIEP 15, IMAE 2 |
+| VCNIEP | 25 | 24 | 24 | VCNIEP 24, affected 1 (dtale, real-world) |
+| VCNP | 23 | 16 | 7 | affected 7, VCNP 7, IMAE 4, VCNIEP 3, VCCA 2 |
+
+- **CNP and VCCA are lost to the mapping only.** NAT says "package not installed" or
+  "cannot be reached", but 3.0.0's labels can't express the difference.
+- **Status misses (8):** 7 are VCNP samples where NAT said affected:
+  - monai, direct and transitive;
+  - pyyaml, direct and transitive;
+  - copier;
+  - templated_dictionary;
+  - titiler (real-world).
+
+  The 8th is dtale VCNIEP (real-world). NAT cites the dummied function's signature, not its
+  body.
+- **3.0.0's `requires_configuration`** maps to VCCA through the frozen map. It appeared twice, on
+  VCNP samples.
+
 ## Rollback (machine)
 | Change | Undo |
 |---|---|
