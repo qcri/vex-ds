@@ -152,6 +152,10 @@ class Recategorizer:
         (self.run_dir / "hooks").mkdir(exist_ok=True)
         (self.run_dir / "hooks" / "sitecustomize.py").write_text(USAGE_HOOK)
 
+    def container_name(self, opaque: str) -> str:
+        """Per variant: the variants may run side by side on the same stored run."""
+        return f"vexds-nat3-recat-{self.variant}-{opaque}"
+
     def docker_argv(self, name: str, work: Path, exploit: Path, container: Path) -> list[str]:
         envs = ["HOME=/work/home", "NAT3_USAGE_FILE=/work/usage.jsonl", "PYTHONPATH=/hooks"]
         names = self.nat._secret_names() + (["NAT3_LLM_BASE_URL"] if self.nat.llm else [])
@@ -180,7 +184,7 @@ class Recategorizer:
         (work / "input.json").write_text(json.dumps({
             "exploitability_report_path": f"/reports/exploitability_reports/{exploit.name}",
             "container_report_path": f"/reports/container_reports/{container.name}"}))
-        name = f"vexds-nat3-recat-{src['opaque']}"
+        name = self.container_name(src["opaque"])
         t0 = time.monotonic()
         try:
             cp = subprocess.run(self.docker_argv(name, work, exploit, container),
