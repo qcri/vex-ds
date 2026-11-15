@@ -407,3 +407,9 @@ def test_recategorize_reads_each_stored_run_once(tmp_path):
         raw_output={"source_gen_verdict_id": rows[0][0]})
     assert recat.done_sources(conn, version) == {rows[0][0]}
     assert [r[2] for r in recat.source_rows(conn, None)] == ["s1"]   # a B row is never a source
+
+
+def test_variants_running_side_by_side_never_share_a_container_name(tmp_path):
+    names = {recat.Recategorizer(tmp_path, v, "nat3-claude-opus-4-6-noweb").container_name("t01")
+             for v in recat.VARIANTS}
+    assert len(names) == len(recat.VARIANTS)
