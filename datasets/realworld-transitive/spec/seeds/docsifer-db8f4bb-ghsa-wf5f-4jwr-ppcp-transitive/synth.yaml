@@ -24,9 +24,11 @@ app:
   commit: db8f4bbe05093873a33107a9f12dea415ba2c522
   lockfile: app/requirements.lock
   library_pin: pdfminer.six==20240706
-  # libmagic1: python-magic (service.py:44); git: markitdown is installed from its git commit (requirements.txt).
+  # libmagic1t64: python-magic (service.py:44); the harness base is Debian 13 (trixie), where libmagic1 became
+  # libmagic1t64 (apt installs it for libmagic1, but the dpkg check then finds no package of that name: 2026-11-15
+  # build on 10.4.64.27). git: markitdown is installed from its git commit (requirements.txt).
   system_deps:
-  - libmagic1
+  - libmagic1t64
   - git
 provenance:
   reach_via:
