@@ -34,21 +34,18 @@ from pathlib import Path
 import yaml
 
 from vexds.evaluate.generators.base import ScoreResult
-from vexds.evaluate.generators.nat.runner import CISA_MAPPING_PATH, ENV_FILE, load_env_file
+from vexds.evaluate.generators.nat.runner import ENV_FILE, load_env_file
 from vexds.evaluate.generators.nat3 import images
+from vexds.paths import RESOURCES
 from vexds.store import db as dbmod
 
 log = logging.getLogger("nat3.runner")
 
 BLUEPRINT_CONFIG = "/workspace/src/vuln_analysis/configs/config.yml"
 RUN_TIMEOUT = int(os.environ.get("VEXDS_NAT3_TIMEOUT", "3600"))
-#: 3.0.0's labels that the frozen CISA mapping (written for 2.x) spells differently.
-LABEL_ALIASES = {
-    "compiler_protected": "protected_by_compiler",
-    "runtime_protected": "protected_at_runtime",
-    "perimeter_protected": "protected_at_perimeter",
-    "mitigating_control_protected": "protected_by_mitigating_control",
-}
+#: 3.0.0's own mapping to the CISA vocabulary (labels + exploitability verdict). The 2.x
+#: rows keep cisa_mapping.json; see the decision page's Mapping section.
+NAT3_MAPPING_PATH = RESOURCES / "nat3_cisa_mapping.json"
 
 #: Mounted as sitecustomize into the NAT container. It gives LiteLLM its own retries
 #: (with backoff, so a rate-limited endpoint is waited for rather than failed) and
@@ -119,18 +116,34 @@ def nat3_config(base: dict, llm: dict | None, run_tag: str) -> dict:
     return cfg
 
 
-def map_verdict(mapping: dict, status: str | None, label: str | None) -> tuple[str, str | None]:
-    """3.0.0's (status, justification) -> the scored vocabulary, through the frozen
-    CISA mapping (its 2.x label names, plus LABEL_ALIASES). Unknown -> Off."""
+def map_verdict(mapping: dict, status: str | None, label: str | None,
+                verdict: str | None = None) -> tuple[str, str | None]:
+    """3.0.0's (status, justification, exploitability verdict) -> the scored vocabulary,
+    through nat3_cisa_mapping.json: its verdict rules first, then the label. Unknown -> Off."""
     if not status:
         return "Off", "Off"
-    label = LABEL_ALIASES.get(label or "", label)
+    label = mapping["cyclonedx_aliases"].get(label or "", label)
     if status == "affected" and label in (None, "vulnerable"):
         return "affected", None
+    for rule in mapping["verdict_rules"]:
+        if (rule["label"], rule["exploitability_verdict"], rule["status"]) == (label, verdict, status):
+            return rule["status"], rule["justification"]
     entry = mapping["label_to_cisa"].get(label or "")
     if entry is None or entry.get("status") != status:
         return "Off", "Off"
     return entry["status"], entry["justification"]
+
+
+def load_mapping() -> dict:
+    m = json.loads(NAT3_MAPPING_PATH.read_text())
+    if not m.get("frozen"):
+        raise SystemExit(f"CISA mapping {NAT3_MAPPING_PATH} not frozen; refusing to score")
+    return m
+
+
+def mapping_id(mapping: dict) -> str:
+    """Which mapping scored a row, stored in its raw_output so a remap is traceable."""
+    return f"{NAT3_MAPPING_PATH.name}@{mapping['frozen_at']}"
 
 
 def parse_workflow_result(log_text: str) -> dict | None:
@@ -299,10 +312,7 @@ class Nat3Runner:
 
     def _mapping(self) -> dict:
         if self._cisa is None:
-            m = json.loads(CISA_MAPPING_PATH.read_text())
-            if not m.get("frozen"):
-                raise SystemExit(f"CISA mapping {CISA_MAPPING_PATH} not frozen; refusing to score")
-            self._cisa = m
+            self._cisa = load_mapping()
         return self._cisa
 
     def score(self, sample: dict, prepared: PreparedTarget) -> ScoreResult:
@@ -341,6 +351,7 @@ class Nat3Runner:
             "image_tag": t.image_tag, "image_digest": t.image_digest,
             "nat_status": status, "nat_label": label,
             "exploitability_verdict": vex.get("exploitability_verdict"),
+            "mapping": mapping_id(self._mapping()),
             "confidence": vex.get("confidence"), "reasoning": vex.get("reasoning"),
             "outcome": result.get("outcome"), "stages": stages,
             "usage": usage_totals(t.work / "usage.jsonl"),
@@ -353,5 +364,6 @@ class Nat3Runner:
             rc = 3   # NAT finished without a VEX result: a run failure, retried, not a verdict
         if rc != 0:
             return ScoreResult(status, label, None, None, rc, elapsed, raw_blob)
-        mapped_status, mapped_just = map_verdict(self._mapping(), status, label)
+        mapped_status, mapped_just = map_verdict(self._mapping(), status, label,
+                                                 vex.get("exploitability_verdict"))
         return ScoreResult(status, label, mapped_status, mapped_just, rc, elapsed, raw_blob)
