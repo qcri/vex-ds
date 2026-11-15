@@ -14,12 +14,14 @@ import pytest
 
 from vexds.evaluate.generators.base import make_runner
 from vexds.evaluate.generators.nat3 import images
-from vexds.evaluate.generators.nat3.runner import (LABEL_ALIASES, RETRY, USAGE_HOOK, Nat3Runner,
-                                                    PreparedTarget, map_verdict, nat3_config,
+from vexds.evaluate.generators.nat3.remap import remap
+from vexds.evaluate.generators.nat3.runner import (RETRY, USAGE_HOOK, Nat3Runner, PreparedTarget,
+                                                    load_mapping, map_verdict, nat3_config,
                                                     parse_workflow_result)
 from vexds.evaluate.generators.registry import load_generator
 from vexds.paths import RESOURCES
 from vexds.spec.models import load_seed
+from vexds.store import db as dbmod
 from vexds.store import progstore
 
 REPO = Path(__file__).resolve().parents[2]
@@ -27,7 +29,7 @@ DIRECT = REPO / "tests" / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
 TRANSITIVE = REPO / "tests" / "fixtures" / "seeds" / "pyyaml_cve_2020_14343_transitive.yaml"
 LOCK = "# pip freeze of PyYAML==5.3.1\nPyYAML==5.3.1\n"
 APP = "import yaml\nprint(yaml.full_load(input()))\n"
-MAPPING = json.loads((RESOURCES / "cisa_mapping.json").read_text())
+MAPPING = load_mapping()
 
 
 def _direct(tmp_path, lineage="synth") -> Path:
@@ -200,21 +202,79 @@ def test_config_without_llm_keeps_the_blueprint_models():
     assert nat3_config(BASE, None, "r")["llms"] == BASE["llms"]
 
 
-@pytest.mark.parametrize("status, label, want", [
-    ("affected", "vulnerable", ("affected", None)),
-    ("not_affected", "code_not_reachable", ("not_affected", "vulnerable_code_not_in_execute_path")),
-    ("not_affected", "code_not_present", ("not_affected", "vulnerable_code_not_present")),
-    ("not_affected", "compiler_protected", ("not_affected", "inline_mitigations_already_exist")),
-    ("affected", "code_not_reachable", ("Off", "Off")),     # contradictory pair
-    ("not_affected", "made_up", ("Off", "Off")),
-    (None, None, ("Off", "Off")),
+NP, NIEP, IMAE = ("vulnerable_code_not_present", "vulnerable_code_not_in_execute_path",
+                  "inline_mitigations_already_exist")
+
+
+@pytest.mark.parametrize("status, label, verdict, want", [
+    ("affected", "vulnerable", "EXPLOITABLE", ("affected", None)),
+    # package absent: NVIDIA files it under code_not_present, the verdict tells it apart
+    ("not_affected", "code_not_present", "NOT APPLICABLE", ("not_affected", "component_not_present")),
+    ("not_affected", "code_not_present", "MITIGATED", ("not_affected", NP)),
+    ("not_affected", "code_not_present", "NOT REACHABLE", ("not_affected", NP)),
+    ("not_affected", "code_not_present", None, ("not_affected", NP)),
+    ("not_affected", "code_not_reachable", "NOT REACHABLE", ("not_affected", NIEP)),
+    ("not_affected", "code_not_reachable", "NOT APPLICABLE", ("not_affected", NIEP)),  # rule is label-bound
+    ("not_affected", "mitigating_control_protected", "MITIGATED", ("not_affected", IMAE)),
+    ("not_affected", "compiler_protected", None, ("not_affected", IMAE)),
+    ("not_affected", "protected_by_compiler", None, ("not_affected", IMAE)),   # CycloneDX spelling
+    ("not_affected", "requires_configuration", "MITIGATED", ("not_affected", "Off")),
+    ("not_affected", "requires_dependency", None, ("not_affected", "Off")),
+    ("not_affected", "false_positive", "NOT APPLICABLE", ("not_affected", "Off")),  # version patched
+    ("unknown", "uncertain", None, ("Off", "Off")),
+    ("affected", "code_not_reachable", None, ("Off", "Off")),     # contradictory pair
+    ("affected", "code_not_present", "NOT APPLICABLE", ("Off", "Off")),
+    ("not_affected", "made_up", None, ("Off", "Off")),
+    (None, None, None, ("Off", "Off")),
 ])
-def test_map_verdict(status, label, want):
-    assert map_verdict(MAPPING, status, label) == want
+def test_map_verdict(status, label, verdict, want):
+    assert map_verdict(MAPPING, status, label, verdict) == want
 
 
-def test_every_alias_lands_on_a_frozen_label():
-    assert set(LABEL_ALIASES.values()) <= set(MAPPING["label_to_cisa"])
+def test_mapping_covers_every_nat3_label_and_is_frozen():
+    nat3_labels = {"vulnerable", "false_positive", "code_not_present", "code_not_reachable",
+                   "requires_configuration", "requires_dependency", "requires_environment",
+                   "compiler_protected", "runtime_protected", "perimeter_protected",
+                   "mitigating_control_protected", "uncertain"}
+    assert MAPPING["frozen"] and set(MAPPING["label_to_cisa"]) == nat3_labels
+    aliases = {k: v for k, v in MAPPING["cyclonedx_aliases"].items() if k != "_doc"}
+    assert set(aliases.values()) <= nat3_labels
+    # the 2.x mapping is a separate file and stays as it was frozen
+    frozen_2x = json.loads((RESOURCES / "cisa_mapping.json").read_text())
+    assert frozen_2x["label_to_cisa"]["false_positive"]["justification"] == "component_not_present"
+
+
+def _verdict_row(rec, sid, status, label, verdict, truth_s, truth_j):
+    rec.record_generator_verdict(
+        "p-" + sid, sample_id=sid, generator="nat", generator_model="m",
+        nat_version="vuln-analysis 3.0.0 / nvidia-nat 1.8.0", nat_status_raw=status,
+        nat_justification_raw=label, mapped_status="not_affected", mapped_justification=NP,
+        truth_status=truth_s, truth_justification=truth_j,
+        raw_output={"exploitability_verdict": verdict})
+
+
+def test_remap_rewrites_mapped_labels_and_agreement(tmp_path):
+    conn = dbmod.connect(tmp_path / "vexds.db")
+    conn.execute("PRAGMA foreign_keys = OFF")        # verdict rows only; remap never reads programs
+    rec = dbmod.Recorder(conn, tmp_path)
+    _verdict_row(rec, "cnp", "not_affected", "code_not_present", "NOT APPLICABLE",
+                 "not_affected", "component_not_present")
+    _verdict_row(rec, "vcnp", "not_affected", "code_not_present", "MITIGATED",
+                 "not_affected", NP)
+    _verdict_row(rec, "req", "not_affected", "requires_configuration", "MITIGATED",
+                 "not_affected", NP)
+    assert remap(conn, MAPPING, dry_run=True) == {"rows": 3, "changed": 2}
+    assert tuple(conn.execute("SELECT agree_just FROM generator_verdicts WHERE sample_id='cnp'"
+                              ).fetchone()) == (0,)                # dry run wrote nothing
+    assert remap(conn, MAPPING) == {"rows": 3, "changed": 2}
+    got = {r[0]: tuple(r)[1:] for r in conn.execute(
+        "SELECT sample_id, mapped_status, mapped_justification, agree_status, agree_just, "
+        "json_extract(raw_output, '$.mapping') FROM generator_verdicts")}
+    tag = "nat3_cisa_mapping.json@" + MAPPING["frozen_at"]
+    assert got["cnp"] == ("not_affected", "component_not_present", 1, 1, tag)
+    assert got["vcnp"] == ("not_affected", NP, 1, 1, tag)
+    assert got["req"] == ("not_affected", "Off", 1, 0, tag)
+    assert remap(conn, MAPPING)["changed"] == 0                    # idempotent
 
 
 def test_usage_hook_takes_litellm_keyword_arguments():

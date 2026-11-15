@@ -3,7 +3,7 @@ title: NAT moves to vulnerability-analysis 3.0.0, one clean container per sample
 type: decision
 status: draft
 sources: [../../src/vexds/evaluate/generators/nat3/, ../../configs/generators.yml, ../../src/vexds/store/progstore.py, ../../src/vexds/evaluate/score.py]
-updated: 2026-11-12
+updated: 2026-11-15
 updated_by: claude (vex-ds-v4-e8)
 ---
 
@@ -60,10 +60,9 @@ Jawed chose 3.0.0 on 2026-11-11 after the audit (2.x's default models were retir
 - Raw outputs (input, the 4 Markdown reports, the VEX JSON, the log) go under
   `<dataset>/nat3_runs/<run_id>/<opaque>/`. The opaque-to-sample map is a host-only
   `manifest.json` there, never mounted.
-- Mapping: the frozen `cisa_mapping.json` plus aliases for 3.0.0's four renamed labels
-  (`compiler_protected` → `protected_by_compiler`, …). Whether 3.0.0's pre-triage
-  "NOT APPLICABLE" (package absent) should map to `component_not_present` is **open for Jawed**.
-  It is not applied by default, and the raw verdict is stored so a remap is a DB read.
+- Mapping: `nat3_cisa_mapping.json`, decided 2026-11-15 (see **Mapping** below). The 2.x rows
+  keep the frozen `cisa_mapping.json`. The raw answer is stored, so a remap is
+  `vexds nat3 remap`, not a re-run.
 
 **5. A clean NAT memory for every sample.**
 - Each sample runs in a fresh container (`--rm`), with a fresh work dir (stage cache, image cache,
@@ -195,6 +194,64 @@ Each run takes 351–761 s (median 475 s).
   body.
 - **3.0.0's `requires_configuration`** maps to VCCA through the frozen map. It appeared twice, on
   VCNP samples.
+
+## Mapping (decided by Jawed, 2026-11-15)
+**Why a new map.** The frozen `cisa_mapping.json` was written for NAT 2.x, before our labels
+changed. NAT 3.0.0's labels are the **CycloneDX** VEX vocabulary: the 9
+`impactAnalysisJustification` values (4 renamed, e.g. `protected_by_compiler` →
+`compiler_protected`), plus the state `false_positive`, plus `vulnerable` and `uncertain`. The
+benchmark scores CISA's 5 justifications. Neither CycloneDX nor OpenVEX publishes a crosswalk
+between the two, so each row below cites its source: the CycloneDX 1.6 schema, or NVIDIA's
+`prompts/vex_categorizer.py`.
+
+| NAT 3.0.0 output | → CISA | basis |
+|---|---|---|
+| `vulnerable` | affected | |
+| `code_not_present` + verdict `NOT APPLICABLE` | **component_not_present** | NVIDIA's table: "NOT APPLICABLE (package absent) → code_not_present" |
+| `code_not_present`, other verdicts | vulnerable_code_not_present | CycloneDX "code has been removed" |
+| `code_not_reachable` | vulnerable_code_not_in_execute_path | CycloneDX "not invoked at runtime" |
+| `*_protected` (4) | inline_mitigations_already_exist | CycloneDX protections |
+| `requires_*` (3), `false_positive` | not_affected / **Off** | no CISA justification carries the meaning; NAT's status kept |
+| `uncertain` | Off / Off | NAT declines |
+
+**Changes from the 2.x map:**
+- `false_positive` → CNP is dropped. In 3.0.0 it means "version patched or wrong association".
+- `requires_*` → VCCA is dropped. These labels mean a missing config, dependency or
+  environment, not an input the adversary can't control.
+- The CNP verdict rule is added.
+
+**VCCA is not expressible.** 3.0.0, like CycloneDX, has no label for "the adversary can't control
+the input". NAT files those cases under `code_not_reachable` / `NOT REACHABLE`. The paper reports
+this, and gives RAWR over all labels and over the labels the tool can express.
+
+**Implementation:**
+- `src/vexds/resources/nat3_cisa_mapping.json` (`frozen_at` 2026-11-15) and `nat3.runner.map_verdict`
+  (verdict rules first, then the label);
+- `vexds nat3 remap --dataset D [--dry-run]` rewrites `mapped_*` and `agree_*` from the stored raw
+  answer, and records `raw_output.mapping`;
+- tests in `tests/unit/test_nat3.py`.
+
+**The 117 test rows after the remap** (Claude, so not RQ2 numbers):
+- 21 CNP rows: VCNP → CNP;
+- 2 `requires_configuration` rows on VCNP samples: VCCA → not_affected/Off;
+- status right 106/114 (unchanged), justification right 59 → **80/114**, RAWR 47/78 → **26/78**.
+
+**Evidence for the CNP rule:**
+- all 21 CNP runs, and only those, have `exploitability_verdict: NOT APPLICABLE` in the VEX JSON;
+- each has "Package in Filesystem: No" in Step 1 of the exploitability report;
+- NAT's pre-triage logs `found=False installations=0` for each.
+
+**An open signal for VCCA (not applied).** The exploitability report's Conditions Matrix
+rows "Vulnerable code reachable" and "Attacker can control input":
+
+| truth | reachable YES + attacker NO | total |
+|---|---|---|
+| VCCA | 13 | 17 |
+| any other known truth | 0 | 97 |
+
+The remaining 4 VCCA runs say reachable NO, like VCNIEP. The 2 status-misses with
+`under_investigation` truth are not counted. Using the matrix means reading NAT's Markdown
+report, not its final label. Whether to report it, as a secondary score, is open for Jawed.
 
 ## Rollback (machine)
 | Change | Undo |
