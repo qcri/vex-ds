@@ -7,6 +7,7 @@ the loop and the container hop run for real.
 
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -128,13 +129,18 @@ def test_every_fixed_sentence_is_free_of_check_words():
             assert word not in low, (word, s)
 
 
-def _client_failed(*violations):
-    reading = SimpleNamespace(measured=True, triggered=False,
-                              evidence={"finished": True, "n_violations": len(violations),
-                                        "violations": list(violations)})
-    v = _v()
-    v.v_dyn.probe = lambda name: reading if name == "poc_client" else None
-    return v
+def _client_failed(*actions):
+    """A verdict whose script was flagged; `actions` is what `dyn._app_output` passes on."""
+    return _v(readings={"poc_client": "failed"},
+              output={"poc_actions": list(actions)} if actions else None)
+
+
+CLI_SEED = SimpleNamespace(**vars(SEED), synth=SimpleNamespace(poc=SimpleNamespace(transport="stdin")))
+#: Every event the PoC audit runner can record, read off its source, so an event added there
+#: without a sentence here fails `test_every_event_the_runner_records_has_a_plain_sentence`.
+RUNNER_EVENTS = sorted(set(re.findall(
+    r'"((?:os|shutil|subprocess|ctypes|sqlite3|socket)\.[\w./]+|read_\w+|open)"',
+    dyn._POC_AUDIT_RUNNER)))
 
 
 def test_a_poc_that_wrote_the_payload_is_told_which_file_and_where_it_must_come_from():
@@ -145,19 +151,70 @@ def test_a_poc_that_wrote_the_payload_is_told_which_file_and_where_it_must_come_
     assert "`/tmp/evil.pickle.gz`" in text and "through the app's own requests" in text
 
 
-def test_other_actions_are_named_once_each_and_at_most_three():
+@pytest.mark.parametrize("event", ["shutil.copyfile", "shutil.move", "os.rename", "os.symlink",
+                                   "os.link", "sqlite3.connect"])
+def test_every_way_of_planting_a_file_gets_the_same_advice(event):
+    """Jawed on #129: a PoC that plants the pickle with shutil.copyfile must hear the same thing."""
+    text = fb.retry_feedback(_client_failed({"event": event, "target": "/tmp/x"}), "poc", SEED)
+    assert fb.POC_WROTE_FILE.format(target="/tmp/x") in text
+
+
+def test_a_cli_payload_builder_is_told_to_print_the_payload():
+    """For stdin/argv/file/env the script runs before the app exists and prints the payload
+    (dyn._run_poc_payload): "through the app's requests" would be wrong advice there."""
+    text = fb.retry_feedback(_client_failed({"event": "open", "target": "/tmp/x"}), "poc", CLI_SEED)
+    assert fb.POC_WROTE_FILE_CLI.format(target="/tmp/x") in text and "requests" not in text
+
+
+@pytest.mark.parametrize("event", RUNNER_EVENTS)
+def test_every_event_the_runner_records_has_a_plain_sentence(event):
+    """No event name reaches the prompt (`read_canary` names a check: Jawed on #129), and each
+    event the runner records says something."""
+    assert len(RUNNER_EVENTS) >= 20
+    text = fb.retry_feedback(_client_failed({"event": event, "target": "/srv/t"}), "poc", SEED)
+    extra = text[len(fb.POC_CAUSED_EFFECT):].strip()
+    assert extra, event
+    assert event not in text
+    for word in PROBES + ["probe", "canary", "nonce", "coverage", "watch", "verif", "audit"]:
+        assert word not in text.lower(), (word, event)
+
+
+def test_an_unknown_event_adds_nothing():
+    assert fb.retry_feedback(_client_failed({"event": "brand.new", "target": "/x"}), "poc", SEED) \
+        == fb.POC_CAUSED_EFFECT
+
+
+def test_actions_are_named_once_each_and_at_most_three():
     v = _client_failed(*([{"event": "open", "target": "/tmp/a"}] * 4),
                        {"event": "subprocess.Popen", "target": "touch"},
                        {"event": "os.system", "target": "id"}, {"event": "open", "target": "/tmp/b"})
     lines = fb.retry_feedback(v, "poc", SEED).splitlines()
     assert lines[0] == fb.POC_CAUSED_EFFECT and len(lines) == 4
     assert lines.count(fb.POC_WROTE_FILE.format(target="/tmp/a")) == 1
-    assert fb.POC_RAN.format(event="subprocess.Popen", target="touch") in lines
+    assert fb.POC_STARTED.format(target="touch") in lines
 
 
 def test_without_recorded_actions_the_sentence_is_unchanged():
     assert fb.retry_feedback(_client_failed(), "poc", SEED) == fb.POC_CAUSED_EFFECT
-    assert fb.retry_feedback(_v(readings={"poc_client": "failed"}), "poc", SEED) == fb.POC_CAUSED_EFFECT
+
+
+def test_poc_actions_drop_the_workdir_and_the_nonce_and_the_probe_keeps_the_raw_targets(tmp_path):
+    """Copilot on #129: a write to `<workdir>/payload-<nonce>.pickle` must not show either."""
+    nonce = "0123456789abcdef"
+    raw = [{"event": "open", "target": f"{tmp_path}/payload-{nonce}.pickle"},
+           {"event": "os.mkdir", "target": str(tmp_path)}]
+    client = SimpleNamespace(name="poc_client", evidence={"violations": raw})
+    out = dyn._app_output(tmp_path, True, False, "", nonce, [client])
+    assert out["poc_actions"] == [{"event": "open", "target": "payload-.pickle"},
+                                  {"event": "os.mkdir", "target": "."}]
+    assert client.evidence["violations"] == raw
+    text = fb.retry_feedback(_client_failed(*out["poc_actions"]), "poc", SEED)
+    assert str(tmp_path) not in text and nonce not in text
+
+
+def test_no_poc_actions_when_the_script_was_not_flagged(tmp_path):
+    clean = SimpleNamespace(name="poc_client", evidence={"violations": []})
+    assert "poc_actions" not in dyn._app_output(tmp_path, True, False, "", "", [clean])
 
 
 def test_scrub_keeps_plain_words_and_caps_the_text():
