@@ -333,3 +333,77 @@ def test_noweb_entry_passes_no_tavily_key_and_has_its_own_identity(tmp_path):
     argv = make_runner(noweb, tmp_path).docker_argv(t)
     assert "TAVILY_API_KEY" not in argv
     assert "ANTHROPIC_FOUNDRY_API_KEY" in argv
+
+
+# ── recategorize: the CISA categorizer prompts on stored reports ─────────────────────────
+
+from vexds.evaluate.generators.nat3 import recategorize as recat  # noqa: E402
+
+
+@pytest.mark.parametrize("status,label,want", [
+    ("affected", "none", ("affected", None)),
+    ("affected", "", ("affected", None)),
+    ("affected", NP, ("Off", "Off")),                         # inconsistent answer
+    ("not_affected", NP, ("not_affected", NP)),
+    ("not_affected", "`inline_mitigations_already_exist`", ("not_affected", IMAE)),
+    ("not_affected", "under_investigation", ("Off", "Off")),  # the abstention
+    ("not_affected", "code_not_reachable", ("Off", "Off")),   # a CycloneDX label is not CISA
+    (None, None, ("Off", "Off")),
+])
+def test_map_cisa(status, label, want):
+    assert recat.map_cisa(status, label) == want
+
+
+@pytest.mark.parametrize("variant", recat.VARIANTS)
+def test_cisa_prompts_offer_the_cisa_labels_only(variant):
+    # the output table itself comes from NVIDIA's user message (build_user_message)
+    text = recat.prompt_path(variant).read_text()
+    for label in (*recat.CISA_JUSTIFICATIONS, "under_investigation"):
+        assert f"`{label}`" in text
+    for label in ("code_not_reachable", "requires_configuration", "false_positive"):
+        assert label not in text
+
+
+def test_recategorized_rows_are_never_remapped_with_the_cyclonedx_mapping():
+    version = recat.variant_version("default", "ab" * 32)
+    assert not version.startswith("vuln-analysis 3.0.0")   # remap selects LIKE 'vuln-analysis 3.0.0%'
+    assert recat.variant_version("relaxed", "ab" * 32) != version
+
+
+def test_categorizer_config_swaps_only_the_prompt():
+    cfg = recat.categorizer_config(LLM, "/nat/prompt.md")
+    wf = cfg["workflow"]
+    assert wf["_type"] == "custom_vex_categorizer" and wf["prompt"] == "/nat/prompt.md"
+    assert {k: wf[k] for k in recat.CATEGORIZER} == recat.CATEGORIZER
+    assert list(cfg["llms"]) == ["vex_llm"]
+    assert cfg["llms"]["vex_llm"]["max_tokens"] == 4096
+    assert cfg["llms"]["vex_llm"]["api_key"] == "${" + LLM["api_key_env"] + "}"
+
+
+def test_parse_result_reads_list_repr_and_failure_json():
+    res = {"cve_id": "CVE-1", "status": "not_affected", "justification": NP, "success": True}
+    as_list = "Workflow Result:\n" + repr([json.dumps(res)]) + "\n"
+    assert recat.parse_result("\x1b[32m" + as_list + "\x1b[0m") == res
+    fail = {"status": None, "justification": None, "success": False, "error": "missing"}
+    assert recat.parse_result("SemanticWorkflowError: x\n" + json.dumps(fail)) == fail
+    assert recat.parse_result("no result here") is None
+
+
+def test_recategorize_reads_each_stored_run_once(tmp_path):
+    conn = dbmod.connect(tmp_path / "vexds.db")
+    conn.execute("PRAGMA foreign_keys = OFF")
+    rec = dbmod.Recorder(conn, tmp_path)
+    _verdict_row(rec, "s1", "not_affected", "code_not_reachable", "NOT REACHABLE",
+                 "not_affected", NIEP)
+    conn.execute("UPDATE generator_verdicts SET raw_output = ?",
+                 (json.dumps({"returncode": 0, "run_dir": "r", "opaque": "t1"}),))
+    rows = recat.source_rows(conn, None)
+    assert [r[2] for r in rows] == ["s1"]
+    version = recat.variant_version("default", "cd" * 32)
+    rec.record_generator_verdict(
+        "p-s1", sample_id="s1", generator="nat", generator_model="m", nat_version=version,
+        nat_status_raw="not_affected", nat_justification_raw=NIEP, mapped_status="not_affected",
+        mapped_justification=NIEP, truth_status="not_affected", truth_justification=NIEP,
+        raw_output={"source_gen_verdict_id": rows[0][0]})
+    assert recat.done_sources(conn, version) == {rows[0][0]}
+    assert [r[2] for r in recat.source_rows(conn, None)] == ["s1"]   # a B row is never a source
