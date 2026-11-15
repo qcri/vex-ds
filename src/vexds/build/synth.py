@@ -506,14 +506,14 @@ def synthesize(
 #: How many names the model may propose before the seed is refused.
 WRAPPER_NAME_TRIES = 5
 WRAPPER_NAME_MAX_TOKENS = 200
-_SNAKE = re.compile(r"^[a-z][a-z0-9_]*$")
+_SNAKE = re.compile(r"[a-z][a-z0-9_]*")
 
 
 def wrapper_name_problem(seed: Seed, package: object, function: object, on_pypi) -> str | None:
     """Why `package.function` cannot name the seed's wrapper M, or None. The local
     rules first; PyPI last, since it is a network lookup (`on_pypi(dist)`)."""
     for what, name in (("package", package), ("function", function)):
-        if not isinstance(name, str) or not _SNAKE.match(name) or keyword.iskeyword(name):
+        if not isinstance(name, str) or not _SNAKE.fullmatch(name) or keyword.iskeyword(name):
             return f"the {what} {name!r} is not a lowercase snake_case Python name"
     lib = seed.library.purl.split("/")[-1].lower().replace("-", "_").replace(".", "_")
     if package in {lib, seed.cve.location.module.split(".")[0].lower()}:

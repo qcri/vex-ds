@@ -29,6 +29,8 @@ from pathlib import Path
 from ..spec.v2 import FILES, SeedBundle
 
 SUFFIX = "-transitive"
+#: An edited line's end: its inline comment, if any, is kept (`\g<1>`); trailing blanks are not.
+END = r"([ \t]+#.*?)?[ \t]*$"
 
 SEED_HEADER = """\
 # The transitive setting of {sid}: the vulnerability facts below are the direct seed's
@@ -97,12 +99,12 @@ def _engine(text: str) -> str:
 
 
 def _edited(texts: dict[str, str], sid: str, tid: str, origin: str) -> dict[str, str]:
-    seed_line = rf"^seed_id:[ \t]*['\"]?{re.escape(sid)}['\"]?[ \t]*$"
-    out = {name: _sub_once(seed_line, f"seed_id: {tid}", text, f"{name}.yaml: seed_id")
+    seed_line = rf"^seed_id:[ \t]*['\"]?{re.escape(sid)}['\"]?{END}"
+    out = {name: _sub_once(seed_line, rf"seed_id: {tid}\g<1>", text, f"{name}.yaml: seed_id")
            for name, text in texts.items()}
     out["seed"] = SEED_HEADER.format(sid=sid, origin=origin) + out["seed"]
     out["mutation"] = MUTATION_HEADER + out["mutation"]
-    synth = _sub_once(r"^transitive:[ \t]*false[ \t]*$", "transitive: true", out["synth"],
+    synth = _sub_once(rf"^transitive:[ \t]*false{END}", r"transitive: true\g<1>", out["synth"],
                       "synth.yaml: `transitive: false`")
     if re.search(r"^reach_via:", synth, flags=re.M):
         synth = _sub_once(r"^reach_via:.*\n", REACH_VIA, synth, "synth.yaml: reach_via")

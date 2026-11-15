@@ -34,6 +34,7 @@ TRANSITIVE_DIR = REPO / "datasets/paper10/spec/seeds"
 DIRECT = sorted(p for p in DIRECT_DIR.iterdir() if (p / "seed.yaml").is_file())
 PYYAML = DIRECT_DIR / "pyyaml-cve-2020-14343"
 PROVIDED = REPO / "datasets/realworld-direct/spec/seeds/titiler-multidim-ghsa-27vj-qcqg-25rc"
+REFERENCE = REPO / "tests/fixtures/seeds_v2/ply-cve-2025-56005"
 
 
 def _dump(b: SeedBundle, name: str, *exclude: str) -> dict:
@@ -82,6 +83,16 @@ def test_only_the_edited_lines_change(tmp_path):
     assert "datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343/ at " in seed
     assert seed.endswith((PYYAML / "seed.yaml").read_text().split("seed_id: pyyaml-cve-2020-14343\n")[1])
     assert (made / "mutation.yaml").read_text().startswith("# The direct seed's choices.\n")
+
+
+def test_inline_comments_on_the_edited_lines_stay(tmp_path):
+    """The reference seed comments its `seed_id` and `transitive: false` lines."""
+    made = make_transitive(REFERENCE, tmp_path)
+    assert SeedBundle.load(made).synth.transitive
+    assert "seed_id: ply-cve-2025-56005-transitive           # <dist>-<advisory id>" \
+        in (made / "seed.yaml").read_text()
+    assert "\ntransitive: true              # true: the app reaches the library" \
+        in (made / "synth.yaml").read_text()
 
 
 @pytest.mark.parametrize("committed", sorted(p for p in TRANSITIVE_DIR.iterdir() if p.is_dir()),
@@ -150,6 +161,7 @@ def unnamed(tmp_path):
 @pytest.mark.parametrize("package,function,why", [
     ("Config", "parse", "snake_case"),
     ("config_ingest", "class", "snake_case"),
+    ("config_ingest", "class\n", "snake_case"),
     ("yaml", "load", "the vulnerable library itself"),
     ("pyyaml", "load", "the vulnerable library itself"),
     ("app", "run", "shadow app.py"),
