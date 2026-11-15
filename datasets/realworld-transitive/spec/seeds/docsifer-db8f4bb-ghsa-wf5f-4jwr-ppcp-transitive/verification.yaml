@@ -1,0 +1,26 @@
+# Seed schema v2 -- verification.yaml: settings for the three verifiers.
+#                                                             (vexds.spec.v2.VerificationFile)
+
+schema_version: 2
+seed_id: docsifer-db8f4bb-ghsa-wf5f-4jwr-ppcp-transitive
+v_dyn:
+  witness: filesystem
+  library_reach_function: _load_data
+  library_reach_file: pdfminer
+  entry_function: convert_document
+  entry_file: router.py
+  timeout_seconds: 120
+  # NOT MEASURED YET (no Docker node free, 2026-11-15): gradio + markitdown + tiktoken load at import; 60 s as
+  # dtale and ATS (ATS listened after 7.3 s, past the default 8 s under V_dyn's tracing). Measure before the build.
+  start_timeout_seconds: 60
+v_stat:
+  engine: codeql
+  mode: advisory
+v_spec:
+  must_call: md_converter.convert
+provenance:
+  v_dyn.library_reach_function:
+    by: human
+    source: staged from the pdfminer saved-uploads screen (lh0x00/docsifer db8f4bb), 2026-11-15
+    verified: true
+unverified: []
