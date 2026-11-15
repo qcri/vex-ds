@@ -78,6 +78,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Build one clean, label-free container image per sample (optionally export + scan)."),
         ("remap", "vexds.evaluate.generators.nat3.remap:main",
          "Re-apply the nat3 CISA mapping to stored NAT 3.0.0 verdicts (no re-run)."),
+        ("recategorize", "vexds.evaluate.generators.nat3.recategorize:main",
+         "Re-run only NAT 3.0.0's categorizer, with a CISA prompt, on stored reports."),
     ],
 }
 
