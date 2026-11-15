@@ -210,6 +210,9 @@ NP, NIEP, IMAE = ("vulnerable_code_not_present", "vulnerable_code_not_in_execute
     ("affected", "vulnerable", "EXPLOITABLE", ("affected", None)),
     # package absent: NVIDIA files it under code_not_present, the verdict tells it apart
     ("not_affected", "code_not_present", "NOT APPLICABLE", ("not_affected", "component_not_present")),
+    ("not_affected", "code_not_present", "NOT APPLICABLE (package absent)",
+     ("not_affected", "component_not_present")),
+    ("not_affected", "code_not_present", " not  applicable", ("not_affected", "component_not_present")),
     ("not_affected", "code_not_present", "MITIGATED", ("not_affected", NP)),
     ("not_affected", "code_not_present", "NOT REACHABLE", ("not_affected", NP)),
     ("not_affected", "code_not_present", None, ("not_affected", NP)),

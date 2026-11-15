@@ -237,9 +237,14 @@ this, and gives RAWR over all labels and over the labels the tool can express.
 - status right 106/114 (unchanged), justification right 59 → **80/114**, RAWR 47/78 → **26/78**.
 
 **Evidence for the CNP rule:**
-- all 21 CNP runs, and only those, have `exploitability_verdict: NOT APPLICABLE` in the VEX JSON;
-- each has "Package in Filesystem: No" in Step 1 of the exploitability report;
-- NAT's pre-triage logs `found=False installations=0` for each.
+- All 21 CNP runs, and only those, have `exploitability_verdict: NOT APPLICABLE` in the VEX JSON.
+- Each has "Package in Filesystem: No" in Step 1 of the exploitability report.
+- **Where the verdict comes from:** NVIDIA's code copies it from the `| **Verdict** | … |` cell
+  of the LLM-written report (`extract_markdown_table_field`), so it is not a validated enum.
+  `map_verdict` matches it by prefix, case and spacing ignored.
+- **Not a signal:** NAT's deterministic pre-triage. It logs `found=False` on all 21 CNP runs but
+  also on 35 runs where the package is installed. It misses hyphenated names (`flask-reuploaded`,
+  `terminal-controller`, `utcp-cli`, …), and the LLM phase after it finds them.
 
 **An open signal for VCCA (not applied).** The exploitability report's Conditions Matrix
 rows "Vulnerable code reachable" and "Attacker can control input":

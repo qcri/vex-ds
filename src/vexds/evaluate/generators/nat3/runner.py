@@ -125,8 +125,12 @@ def map_verdict(mapping: dict, status: str | None, label: str | None,
     label = mapping["cyclonedx_aliases"].get(label or "", label)
     if status == "affected" and label in (None, "vulnerable"):
         return "affected", None
+    # NAT copies the verdict from its report's Markdown table, so it is matched by prefix
+    # ("NOT APPLICABLE (package absent)" is still NOT APPLICABLE).
+    verdict = " ".join((verdict or "").upper().split())
     for rule in mapping["verdict_rules"]:
-        if (rule["label"], rule["exploitability_verdict"], rule["status"]) == (label, verdict, status):
+        if ((rule["label"], rule["status"]) == (label, status)
+                and verdict.startswith(rule["exploitability_verdict"])):
             return rule["status"], rule["justification"]
     entry = mapping["label_to_cisa"].get(label or "")
     if entry is None or entry.get("status") != status:
