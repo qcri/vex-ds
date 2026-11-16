@@ -160,6 +160,14 @@ def test_the_scan_finds_benchmark_files(tmp_path, plant, expect):
     assert any(p.startswith(expect) for p in problems), problems
 
 
+@pytest.mark.parametrize("lineage", ["synth", "synth.obf-alias_imports"])
+def test_a_twin_of_the_parent_does_not_forbid_the_word_synth(lineage):
+    tokens = images.leak_tokens({**SAMPLE, "repo_path": f"app/{lineage}"}, None)
+    assert "synth" not in tokens
+    if "obf-" in lineage:
+        assert "obf-alias_imports" in tokens
+
+
 def test_the_scan_finds_ids_and_form_words(tmp_path):
     root = _rootfs(tmp_path)
     (root / images.APP_REL / "app.py").write_text("# built for vexds-20261110-37d656\n")

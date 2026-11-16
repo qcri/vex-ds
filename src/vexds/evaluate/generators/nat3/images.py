@@ -226,8 +226,9 @@ def leak_tokens(sample: dict, seed_id: str | None) -> list[str]:
     words = [sample["sample_id"], *FORM_TOKENS]
     if seed_id:
         words.append(seed_id)
-    if lineage and lineage != "synth":
-        words += [w for w in re.split(r"[.]", lineage) if w]
+    # "synth" (the unmutated parent, also the first part of its twins' lineage,
+    # synth.obf-<id>) is a common word in real apps' code and names no form.
+    words += [w for w in re.split(r"[.]", lineage) if w and w != "synth"]
     return sorted(set(words))
 
 
