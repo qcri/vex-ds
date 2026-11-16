@@ -319,7 +319,7 @@ def test_parse_workflow_result_strips_colours():
 def test_nat3_entries_never_share_the_frozen_identity():
     frozen = load_generator("nat-qwen")
     for name in ("nat3-nemotron", "nat3-claude-opus-4-6", "nat3-claude-opus-4-6-noweb",
-                 "nat3-gemma4-26b-a4b"):
+                 "nat3-gemma4-26b-a4b", "nat3-qwen3.8-27b"):
         spec = load_generator(name)
         assert spec.tool == "nat3"
         assert spec.generator_version != frozen.generator_version

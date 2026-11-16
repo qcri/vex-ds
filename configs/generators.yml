@@ -207,3 +207,31 @@ generators:
       weights: "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic@ed35d7abe5d940da41b4ff06eb482feb0be8cb44"
       server: "vllm/vllm-openai:v0.33.0"
       note: "Open model, not the synth model: not confounded. No web search."
+
+  # Qwen3.8-27B (official FP8, Qwen/Qwen3.8-27B-FP8 @ c3a462cc) on the same local vLLM setup
+  # (container `vexds-vllm`, network `vexds-llm`): TP=2, --language-model-only, 128k, fp8 KV,
+  # thinking off (--default-chat-template-kwargs '{"enable_thinking": false}', as Gemma ran),
+  # tool parser qwen3_coder. NAT's own temperatures are kept.
+  nat3-qwen3.8-27b:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: qwen3.8-27b-fp8
+    generator_version: "vuln-analysis 3.0.0 / nvidia-nat 1.8.0 / no web search / qwen3.8-27b-fp8"
+    metrics_suffix: nat3-qwen3.8-27b
+    image: "vuln-analysis:3.0.0"
+    blueprint_tag: "3.0.0"
+    skip_web_research: true
+    secrets: []
+    docker_network: vexds-llm
+    llm:
+      provider: litellm
+      model: hosted_vllm/qwen3.8-27b
+      base_url: "http://vexds-vllm:8000/v1"
+      drop_sampling: false
+      max_tokens_cap: 16384        # prompt + max_tokens must fit vLLM's --max-model-len
+    provenance:
+      synth_model: claude-opus-4-6
+      weights: "Qwen/Qwen3.8-27B-FP8@c3a462cc3d38cf351f3b26cbd763469eeb74ef81"
+      server: "vllm/vllm-openai:v0.33.0"
+      note: "Open model, not the synth model: not confounded. No web search. Thinking off."
