@@ -293,13 +293,17 @@ class Nat3Runner:
                               image_tag=img.tag, image_digest=img.digest, work=work,
                               host_input_path=inp)
 
+    def container_name(self, opaque: str) -> str:
+        # The run id keeps two runs on the same sample (e.g. two models side by side) apart.
+        return f"vexds-nat3-{self.run_id.lower()}-{opaque}"
+
     def docker_argv(self, t: PreparedTarget) -> list[str]:
         envs = ["HOME=/work/home", "NAT3_USAGE_FILE=/work/usage.jsonl",
                 "PYTHONPATH=/hooks",
                 "VULN_ANALYSIS_STAGE_CACHE=/work/cache/stages",
                 "VULN_ANALYSIS_IMAGE_CACHE=/work/cache/images"]
         names = self._secret_names() + (["NAT3_LLM_BASE_URL"] if self.llm else [])
-        argv = ["docker", "run", "--rm", "--name", f"vexds-nat3-{t.opaque}",
+        argv = ["docker", "run", "--rm", "--name", self.container_name(t.opaque),
                 "--user", f"{os.getuid()}:{os.getgid()}"]
         for e in envs:
             argv += ["-e", e]

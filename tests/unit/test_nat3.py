@@ -325,6 +325,15 @@ def test_each_sample_runs_in_a_fresh_container_with_secrets_by_name_only(tmp_pat
     assert "vexds-1" not in " ".join(argv)               # no sample id reaches the container
 
 
+def test_two_runs_on_the_same_sample_never_share_a_container_name(tmp_path, monkeypatch):
+    spec = load_generator("nat3-claude-opus-4-6-noweb")
+    names = set()
+    for run_id in ("claude-obf-synthetic-direct", "gemma1-synthetic-direct"):
+        monkeypatch.setenv("VEXDS_NAT3_RUN_ID", run_id)
+        names.add(make_runner(spec, tmp_path).container_name("t0123"))
+    assert len(names) == 2
+
+
 def test_noweb_entry_passes_no_tavily_key_and_has_its_own_identity(tmp_path):
     web, noweb = load_generator("nat3-claude-opus-4-6"), load_generator("nat3-claude-opus-4-6-noweb")
     assert noweb.generator_version != web.generator_version     # its rows never hit web's cache
