@@ -38,6 +38,10 @@ For another backend (a local vLLM or Ollama, another hosted API), add an entry w
 `llm:` block (`provider`, `model`, `base_url`, `api_key_env`). It replaces the model of every
 NAT role.
 
+A local model server (`nat3-gemma4-26b-a4b`): `api_key_env` is left out (the key is then
+`EMPTY`), and `docker_network:` names the Docker network the NAT container joins, so
+`base_url` reaches the server by its container name (`http://vexds-vllm:8000/v1`).
+
 ## Run
 
 ```bash

@@ -179,3 +179,31 @@ generators:
     provenance:
       synth_model: claude-opus-4-6
       note: "CONFOUNDED (generator model = synth model), and no web search: tool tests only."
+
+  # Gemma 4 26B-A4B-it (FP8, RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic @ ed35d7ab) on a local
+  # vLLM v0.33.0, started as container `vexds-vllm` on the Docker network `vexds-llm`; the NAT
+  # container joins that network. No key, no web search. NAT's own temperatures are kept.
+  # (31B FP8 left only ~56k context on 2 x 24 GB; 26B-A4B fits 128k: TP=2, fp8 KV cache.)
+  nat3-gemma4-26b-a4b:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: gemma-4-26b-a4b-it-fp8
+    generator_version: "vuln-analysis 3.0.0 / nvidia-nat 1.8.0 / no web search / gemma-4-26b-a4b-it-fp8"
+    metrics_suffix: nat3-gemma4-26b-a4b
+    image: "vuln-analysis:3.0.0"
+    blueprint_tag: "3.0.0"
+    skip_web_research: true
+    secrets: []
+    docker_network: vexds-llm
+    llm:
+      provider: litellm
+      model: hosted_vllm/gemma-4-26b-a4b-it
+      base_url: "http://vexds-vllm:8000/v1"
+      drop_sampling: false
+      max_tokens_cap: 16384        # prompt + max_tokens must fit vLLM's --max-model-len
+    provenance:
+      synth_model: claude-opus-4-6
+      weights: "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic@ed35d7abe5d940da41b4ff06eb482feb0be8cb44"
+      server: "vllm/vllm-openai:v0.33.0"
+      note: "Open model, not the synth model: not confounded. No web search."

@@ -99,7 +99,9 @@ def nat3_config(base: dict, llm: dict | None, run_tag: str) -> dict:
             new = {"_type": llm.get("provider", "litellm"),
                    "model_name": llm["model"],
                    "base_url": "${NAT3_LLM_BASE_URL}",
-                   "api_key": "${" + llm["api_key_env"] + "}",
+                   # a local endpoint (vLLM) takes no key, but LiteLLM wants one
+                   "api_key": ("${" + llm["api_key_env"] + "}" if llm.get("api_key_env")
+                               else "EMPTY"),
                    "max_tokens": min(int(role.get("max_tokens", 4096)),
                                      int(llm.get("max_tokens_cap", 32000))),
                    **RETRY}
@@ -309,6 +311,8 @@ class Nat3Runner:
             argv += ["-e", e]
         for n in names:                      # values come from the process env, never argv
             argv += ["-e", n]
+        if self.spec.raw.get("docker_network"):  # a local model server's Docker network
+            argv += ["--network", self.spec.raw["docker_network"]]
         argv += ["-v", f"{t.work}:/work",
                  "-v", f"{t.work / 'target' / 'rootfs'}:/work/rootfs:ro",
                  "-v", f"{t.work / 'target' / 'config.json'}:/work/config.json:ro",

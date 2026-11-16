@@ -318,7 +318,8 @@ def test_parse_workflow_result_strips_colours():
 
 def test_nat3_entries_never_share_the_frozen_identity():
     frozen = load_generator("nat-qwen")
-    for name in ("nat3-nemotron", "nat3-claude-opus-4-6", "nat3-claude-opus-4-6-noweb"):
+    for name in ("nat3-nemotron", "nat3-claude-opus-4-6", "nat3-claude-opus-4-6-noweb",
+                 "nat3-gemma4-26b-a4b"):
         spec = load_generator(name)
         assert spec.tool == "nat3"
         assert spec.generator_version != frozen.generator_version
@@ -351,6 +352,19 @@ def test_two_runs_on_the_same_sample_never_share_a_container_name(tmp_path, monk
         monkeypatch.setenv("VEXDS_NAT3_RUN_ID", run_id)
         names.add(make_runner(spec, tmp_path).container_name("t0123"))
     assert len(names) == 2
+
+
+def test_a_local_model_entry_needs_no_key_and_joins_the_server_network(tmp_path):
+    spec = load_generator("nat3-gemma4-26b-a4b")
+    assert not spec.raw["llm"].get("api_key_env")
+    cfg = nat3_config(BASE, spec.raw["llm"], "run1")
+    assert {r["api_key"] for r in cfg["llms"].values()} == {"EMPTY"}
+    assert cfg["llms"]["a"]["temperature"] == 0.7           # NAT's own sampling is kept
+    t = PreparedTarget(sample_id="vexds-1", opaque="t0123", image_tag="vexds-target/app:t0123",
+                       image_digest="sha256:0", work=tmp_path / "w", host_input_path=tmp_path / "i")
+    argv = make_runner(spec, tmp_path).docker_argv(t)
+    assert argv[argv.index("--network") + 1] == spec.raw["docker_network"]
+    assert "TAVILY_API_KEY" not in argv
 
 
 def test_noweb_entry_passes_no_tavily_key_and_has_its_own_identity(tmp_path):
