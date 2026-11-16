@@ -174,6 +174,19 @@ class BuiltImage:
     opaque: str
 
 
+#: The lineage of every CNP mutant and of its twins (mut-cnp_uninstall_from_image.obf-<id>).
+CNP_LINEAGE = "mut-cnp_uninstall_from_image"
+
+
+def built_justification(sample: dict) -> str | None:
+    """The justification the image is built for. A CNP mutant whose label is
+    under_investigation has no justification, yet its image must still lack the
+    library, as the one V_dyn checked; so CNP is read from the lineage too."""
+    if Path(sample.get("repo_path", "")).name.split(".")[0] == CNP_LINEAGE:
+        return "component_not_present"
+    return sample.get("justification")
+
+
 def build_image(dataset: Path, sample: dict, *, context_root: Path | None = None) -> BuiltImage:
     """Build (or rebuild) the sample's clean image; returns its tag and digest."""
     dataset = Path(dataset)
@@ -181,7 +194,7 @@ def build_image(dataset: Path, sample: dict, *, context_root: Path | None = None
     pdir = (dataset / sample["repo_path"]).resolve()
     tag = image_tag(dataset, sid)
     with tempfile.TemporaryDirectory(dir=context_root) as tmp:
-        ctx = build_context(pdir, sample.get("justification"), Path(tmp) / "ctx")
+        ctx = build_context(pdir, built_justification(sample), Path(tmp) / "ctx")
         cp = docker_build(["-q", "-t", tag, str(ctx)],
                           capture_output=True, text=True)
     if cp.returncode != 0:

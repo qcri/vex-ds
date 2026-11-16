@@ -85,6 +85,17 @@ def test_cnp_uninstalls_the_library(tmp_path):
     assert "RUN pip uninstall -y pyyaml" in _dockerfile(ctx)
 
 
+@pytest.mark.parametrize("lineage,justification,want", [
+    ("mut-cnp_uninstall_from_image", None, "component_not_present"),     # under_investigation
+    ("mut-cnp_uninstall_from_image.obf-alias_imports", None, "component_not_present"),
+    ("mut-vcnp_dummy_function", "vulnerable_code_not_present", "vulnerable_code_not_present"),
+    ("synth", None, None),
+])
+def test_a_cnp_image_lacks_the_library_whatever_its_label(lineage, justification, want):
+    sample = {"repo_path": f"app/{lineage}", "justification": justification}
+    assert images.built_justification(sample) == want
+
+
 def test_vcnp_installs_the_sample_library_with_its_hash_check(tmp_path):
     pdir = _direct(tmp_path, "mut-vcnp_dummy_function")
     dummy = "def construct_python_object_new(self, suffix, node):\n    raise NotImplementedError\n"
