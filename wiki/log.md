@@ -683,3 +683,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-10] decision | #124 review fixes: VCCA by full-value hash, dropped calls unmeasured, call-only mode, other routes | claude (vex-ds-v4-f5)
 - decisions/2026-11-10-realapp-mutants: VCCA compares each argument by the sha256 of its whole repr; the runner keeps 50 calls per sink name and a call dropped during a request makes the check unmeasured (c3d17d2, ef83ccf); CNP's call-only mode is read from the calls; new rule: VCNIEP and VCCA on a provided app need every request route to L through the sink sites, else the seed's `skip:` names the other route (openml.org, cirrocumulus, featurebyte keep CNP only); decision 7's condition narrowed to the 5 seeds run, the synthetic freeze run on e837df6 being the full check.
 - sources/2026-11-10-realapp-mutants-check: adds the ply (bd8986e) and pyjwt-transitive runs; cites raw/2026-11-10-realapp-mutants-check/ (each seed's metrics.json, new).
+
+## [2026-11-16] ingest | NAT 3.0.0 label investigation, parts A (synthetic) and B (real-world) | claude (vex-ds-v4-80)
+- Added sources/2026-11-16-nat3-label-investigation (draft) and raw/2026-11-16-nat3-label-investigation/ (summaries, failure and right-label tables, method). Brief and review: vex-ds-v4-e8. Part C (obfuscated twins) pending.
