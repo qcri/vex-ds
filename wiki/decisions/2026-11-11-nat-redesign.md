@@ -258,6 +258,65 @@ The remaining 4 VCCA runs say reachable NO, like VCNIEP. The 2 status-misses wit
 `under_investigation` truth are not counted. Using the matrix means reading NAT's Markdown
 report, not its final label. Whether to report it, as a secondary score, is open for Jawed.
 
+## CISA categorizer prompts (2026-11-15/16)
+**Why.** NAT 3.0.0 lets a config replace its categorizer prompt (`_type: custom_vex_categorizer`,
+NVIDIA's own example `config-relaxed-vex.yml`), and nothing in its code checks the justification
+against a list. So NAT can answer in CISA directly, with no mapping. Only `VEXStatus` is checked
+(`affected` / `not_affected`), and an empty justification fails the run.
+
+**The prompts.** Written by a fresh agent that saw only the CISA, OpenVEX and CSAF texts and
+NVIDIA's source, never our samples or results:
+- `configs/nat/cisa_relaxed_vex_categorizer.prompt.md` (from NVIDIA's relaxed prompt, `02239f0d`);
+- `configs/nat/cisa_default_vex_categorizer.prompt.md` (from NVIDIA's default prompt, the one the
+  runs used; committed verbatim first, so `5327ecdd`'s diff shows every change);
+- each with a `.sources.md` saying where every rule comes from. Frozen; changes get a new hash.
+- Both offer 7 answers: the 5 CISA justifications, `affected` + `none`, and the abstention
+  `not_affected` + `under_investigation` (scored Off). Under review in issue #133.
+
+**No full re-run.** The categorizer reads only the exploitability and container reports, and no
+stored report contains a CycloneDX label word (0 in 122 exploitability, 123 container, 124 CVE
+reports). `vexds nat3 recategorize --dataset D --variant default|relaxed` runs only the
+categorizer, in a fresh NAT container per stored run, on the reports mounted read-only. Its rows
+carry their own `nat_version` (`nat3 CISA categorizer <variant> / prompt sha256 …`), so `remap`
+never touches them. About 1.5 min per sample instead of 8.
+
+**Results** (117 runs, one run per sample; comment on #133):
+
+| | exact label | status |
+|---|---|---|
+| A: NVIDIA's prompt + mapping | 80 | 104 |
+| B-default | 93 | 106 |
+| B-relaxed | 100 | 106 |
+
+Almost all of the gain is VCCA (0 → 14 and 16 of 17). VCNP stays weak (7, 6, 11 of 23). 3 of the
+117 samples have truth `under_investigation`, which no run can match.
+
+**Known flaws, for the next prompt version:**
+- the default prompt's summary table lacks "the user cannot enable the setting" (Step 4 has it);
+- both prompts write justification `none` for `affected`. NAT's fallback reasoning table
+  (`utils/vex_details.py`) has no `none` key, so 2 affected rows publish "could not confirm
+  exploitability". The label is right; only the published text is wrong.
+
+**Why NAT is right or wrong.** Investigation by session vex-ds-v4-80, parts A (synthetic) and B
+(real-world): `wiki/sources/2026-11-16-nat3-label-investigation.md` on branch
+`vex-ds-v4-80/nat3-investigation`. Of 78 wrong (sample, run) pairs, 0 come from CVE research or
+container analysis, 24 from exploitability analysis, 33 from labelling and 21 from our build.
+
+**Fixed after the investigation** (this branch):
+- `d75d8916`: the container name carries the run id, so two runs on one sample (Claude, Gemma)
+  never collide.
+- `9910d13a`: the leak scan no longer forbids the word `synth` in twins of the unmutated parent
+  (it refused every real-app twin).
+- `2ce6a0a4`: a CNP image lacks the library whatever the sample's label (P9). The canonical dtale
+  CNP result (`under_investigation`) was produced with pyarrow installed and is void.
+
+## Obfuscated twins (started 2026-11-16)
+189 held-out twins (`rename_locals` 107, `alias_imports` 82). Both rewrite only the app's own
+code, never the library or M. All 189 images were built and leak-scanned first: 187 pass; the 2
+twins of snorkel `eb19f4` are refused (`vcca_benign_<hash>.pkl` names the form, as for their
+parent). Run `obf1-<dataset>` under `nat3-claude-opus-4-6-noweb`, one at a time
+(`nat-smoke/run-obf.sh`), side by side with session 6a's Gemma run.
+
 ## Rollback (machine)
 | Change | Undo |
 |---|---|
