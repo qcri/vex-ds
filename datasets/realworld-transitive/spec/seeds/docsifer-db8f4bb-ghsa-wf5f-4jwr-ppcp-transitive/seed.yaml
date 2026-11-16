@@ -3,7 +3,8 @@
 #
 # Real app at a PAST commit (the deployment at db8f4bb resolved a vulnerable pdfminer; HEAD 65f4994's requirements.txt
 # resolves a fixed one), TRANSITIVE (P -> M -> L, 2 hops). Local sandbox only; nothing sent to any deployment or to
-# the owner. On the private-disclosure list if admitted (Mohannad's rule).
+# the owner. Off the private-disclosure list: upstream HEAD 65f4994 sanitizes the filename (Path(name).name,
+# docsifer/api/v1/convert.py:67-70, _safe_filename) and its markitdown==0.0.1a3 resolves a fixed pdfminer today.
 # lh0x00/docsifer at db8f4bb (2025-03-03; the last commit before pdfminer.six 20251107), repo root staged in repo/.
 # requirements.txt: markitdown @ git 519fe172 (= 0.0.1a4 + #1072), which requires pdfminer.six unpinned; resolved as
 # of the commit time it is 20240706, the version the repo's own poetry.lock pins. No app file imports pdfminer.

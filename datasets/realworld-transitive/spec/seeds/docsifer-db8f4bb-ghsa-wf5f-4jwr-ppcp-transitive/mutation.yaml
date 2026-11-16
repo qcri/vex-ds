@@ -10,4 +10,5 @@ skip:
     No constant path is out of the attacker's reach: POST /v1/convert writes each upload to
     Path(tmpdir) / file.filename (docsifer/router.py:73-76) with the client's filename unsanitized, so an absolute
     name writes any path the app can write, including whatever constant a VCCA mutant would pass to
-    md_converter.convert. As ATS (its constant was where its uploads land) and titiler (the PoC's own URL)
+    md_converter.convert. As for ATS (its constant was where its uploads land) and titiler (the PoC's own URL), a
+    constant the attack itself can write is not a VCCA, so the form is skipped.

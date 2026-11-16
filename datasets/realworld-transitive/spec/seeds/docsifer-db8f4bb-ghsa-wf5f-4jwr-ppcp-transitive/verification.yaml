@@ -10,8 +10,9 @@ v_dyn:
   entry_function: convert_document
   entry_file: router.py
   timeout_seconds: 120
-  # NOT MEASURED YET (no Docker node free, 2026-11-15): gradio + markitdown + tiktoken load at import; 60 s as
-  # dtale and ATS (ATS listened after 7.3 s, past the default 8 s under V_dyn's tracing). Measure before the build.
+  # Measured 2026-11-16 on 10.4.64.27 (~/vexds-work/docsifer-check-1116): the app answers 7.3-7.4 s after Python
+  # starts, without coverage tracing (gradio + markitdown + tiktoken load at import). That is at the default 8 s
+  # before V_dyn's tracing slows it, so 60 s, as for dtale and ATS (ATS: 7.3 s untraced).
   start_timeout_seconds: 60
 v_stat:
   engine: codeql
