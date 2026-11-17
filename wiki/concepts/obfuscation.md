@@ -4,7 +4,7 @@ type: concept
 status: stable
 sources: [../../src/vexds/build/obfuscate.py, ../../src/vexds/build/run.py, ../../tests/unit/test_obfuscate.py]
 updated: 2026-11-17
-updated_by: claude (vex-ds-v4-53, P11 Copilot fixes)
+updated_by: claude (vex-ds-v4-53, P11 Copilot fixes; parameters not renamed)
 ---
 
 Every admitted parent (the affected synth and each admitted not_affected mutant)
@@ -20,7 +20,20 @@ check or whose app does not start is not emitted.
 | id | renames | kept as is |
 |---|---|---|
 | `alias_imports` | each module X with a plain top-level `import X`: its plain `import X` statements become `import X as X_<h>`, and every Name that resolves to the module-level X | dotted `import X.y`, `from X... import`, attribute members, keyword labels, a function's own X; X when something else binds it at module level, a `global X` exists, or a walrus in a comprehension targets X (`[(X := ...) for ...]` binds the enclosing scope, which libcst misplaces) |
-| `rename_locals` | function and lambda parameters and simple `name = ...` targets that bind a function local, as bindings: every Name resolving to (that function, name), i.e. the uses and the local's other assignments in that function | def/class names, imports, attribute members, keyword labels, module-level names, the sink receiver (`preserve`), names in a `global`/`nonlocal` statement, a name also bound by def/class/import in that function, a walrus target in a comprehension, every local of a function that calls `eval`/`exec`/`locals`/`vars`/`globals` |
+| `rename_locals` | simple `name = ...` targets that bind a function local, as bindings: every Name resolving to (that function, name), i.e. the uses and the local's other assignments in that function | function and lambda parameters, and a local that is also a parameter of its function (`def f(v): v = ...` is one binding); def/class names, imports, attribute members, keyword labels, module-level names, the sink receiver (`preserve`), names in a `global`/`nonlocal` statement, a name also bound by def/class/import in that function, a walrus target in a comprehension, every local of a function that calls `eval`/`exec`/`locals`/`vars`/`globals` |
+
+### Parameters are not renamed
+
+`rename_locals` renamed parameters until 2026-11-17. Renaming a parameter breaks
+every caller that passes it by keyword: `def f(value)` became `def f(value_<h>)`
+while `f(value=1)` stayed, a `TypeError`. Frameworks call handlers that way
+(Flask calls `hello(name=...)` with the URL variable), and the rename-back check
+cannot see it (the call's keyword label is not a reference to the parameter).
+Copilot raised it on PR #142; Jawed chose option (a), never rename parameters
+(2026-11-17). Measured offline on the 107 stored rename_locals twins in nat-smoke
+before the change: none broke, and with parameters left alone every twin still
+differs from its parent (0 lost); the mean number of names renamed per synthetic
+twin goes from 5.79 to 4.75.
 
 The alias is `name_<first 6 hex of sha256(salt|name)>`, with salt = the parent's
 sample id: a twin is reproducible from its parent.
@@ -72,7 +85,10 @@ sample id: a twin is reproducible from its parent.
 
 Offline check over the 189 twins in nat-smoke's four datasets: the old code
 reproduces every stored twin; the new code gives the same bytes on 179; the
-check refuses exactly 6 old outputs and accepts every new one.
+check refuses exactly 6 old outputs and accepts every new one. (Re-run after
+parameters stopped being renamed: same bytes on 126; the 53 further differences
+are rename_locals twins whose only change is that parameters keep their name;
+no new output equals its parent, 0/107 rename_locals, 0/82 alias_imports.)
 
 | seed | twin | old outcome |
 |---|---|---|
@@ -84,7 +100,9 @@ The other 4 differences are plagiarism-detection's `.obf-rename_locals` twins:
 the old pass also renamed a `for p in ...` and a `for _ in ...` in functions
 where `p` / `_` were not collected (they were locals elsewhere). Both outputs
 are correct programs; the new one renames only the collected bindings.
-Rebuilding plagiarism-detection and openml.org with `--reuse-app` replaces all ten.
+Rebuilding plagiarism-detection and openml.org with `--reuse-app` replaces all ten
+(and a rebuild of the other seeds would give their rename_locals twins without
+parameter renames).
 
 ## See also
 - [[vdyn-flow]] - the runnable probe the build rule reads ([O] in its diagram)

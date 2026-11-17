@@ -5,8 +5,11 @@ as P. The pipeline re-runs V on Obf(P) to *confirm* the label was preserved
 (paper §2.3).
 
 The current registry contains two obfuscators:
-  - rename_locals  : rename function parameters and in-function simple
-                     `name = ...` assignment targets to deterministic aliases.
+  - rename_locals  : rename in-function simple `name = ...` assignment
+                     targets to deterministic aliases. Function (and lambda)
+                     parameters are never renamed: a keyword caller
+                     (`f(value=1)`, a framework calling a handler by keyword)
+                     would no longer match.
   - alias_imports  : rewrite a module-level `import X` to `import X as <alias>`
                      and every use of that import to `<alias>`.
 
@@ -102,7 +105,6 @@ class _Index(cst.CSTVisitor):
         self.declared: set[str] = set()                  # names in a global/nonlocal statement
         self.walrus_in_comp: set[str] = set()            # `[(y := ...) for ...]` targets
         self.reader_scopes: list[object] = []            # scopes calling eval/exec/locals/...
-        self.params: list[cst.Param] = []
         self.assign_targets: list[cst.Name] = []         # simple `name = ...` targets
 
     def visit_FunctionDef(self, node: cst.FunctionDef) -> None:
@@ -130,9 +132,6 @@ class _Index(cst.CSTVisitor):
     def visit_Call(self, node: cst.Call) -> None:
         if isinstance(node.func, cst.Name) and node.func.value in _NAME_READERS:
             self.reader_scopes.append(self.get_metadata(ScopeProvider, node, None))
-
-    def visit_Param(self, node: cst.Param) -> None:
-        self.params.append(node)
 
     def visit_Assign(self, node: cst.Assign) -> None:
         for t in node.targets:
@@ -193,11 +192,15 @@ class _Rename(cst.CSTTransformer):
 
 
 def _obf_rename_locals(source: str, salt: str, preserve: set[str] | None = None) -> ObfuscationResult:
-    """Rename, per function, the parameters and simple `name = ...` targets.
+    """Rename, per function, the simple `name = ...` targets.
 
-    The candidates are the ones this obfuscator always had: function (and
-    lambda) parameters, and the Name targets of an `Assign` that binds a
-    function's local. Each is renamed as a binding, (function scope, name): every
+    The candidates are the Name targets of an `Assign` that binds a function's
+    local. Function (and lambda) parameters are not candidates, and a local that
+    is also a parameter of its function (`def f(value): value = ...`, one
+    binding) is not renamed either: renaming a parameter breaks every caller
+    that passes it by keyword (`f(value=1)`), and frameworks call handlers that
+    way (Flask's `hello(name=...)`); the rename-back check cannot see a caller.
+    Each candidate is renamed as a binding, (function scope, name): every
     Name resolving to it changes -- its uses (in nested functions and
     comprehensions too) and its other assignments in that function (a `for` or
     `with` target of the same local), which must follow for the rename to stay
@@ -224,10 +227,6 @@ def _obf_rename_locals(source: str, salt: str, preserve: set[str] | None = None)
     keep = (preserve or set()) | _RESERVED | idx.declared | idx.walrus_in_comp
 
     candidates: set[tuple[object, str]] = set()
-    for p in idx.params:
-        scope = scopes.get(p.name)
-        if isinstance(scope, FunctionScope):
-            candidates.add((scope, p.name.value))
     for t in idx.assign_targets:
         owner = _binding_scope(t, scopes)
         if isinstance(owner, FunctionScope):
@@ -240,16 +239,17 @@ def _obf_rename_locals(source: str, salt: str, preserve: set[str] | None = None)
             tainted.add(id(scope))
             scope = None if scope.parent is scope else scope.parent
 
+    # Every binding must be a plain Name: a cst.Param among them means the
+    # local is a parameter (never renamed); def/class/import bindings keep their name.
     units = {(scope, name) for scope, name in candidates
              if name not in keep and id(scope) not in tainted
-             and all(isinstance(a.node, (cst.Name, cst.Param))
-                     for a in scope.assignments[name])}
+             and all(isinstance(a.node, cst.Name) for a in scope.assignments[name])}
     names = {node: _deterministic_alias(node.value, salt)
              for node, owner in idx.refs if (owner, node.value) in units}
     return ObfuscationResult(
         new_source=wrapper.module.visit(_Rename(names, {})).code,
         obfuscator_id="rename_locals",
-        description="Consistently rename function parameters and local assigns to deterministic aliases.",
+        description="Consistently rename function-local assigns (not parameters) to deterministic aliases.",
         renames={_deterministic_alias(n, salt): n for _, n in units},
     )
 

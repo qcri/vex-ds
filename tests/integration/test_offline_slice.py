@@ -182,7 +182,7 @@ class Handler:
         return data.read()
 """
     out = apply_obfuscator(source, "rename_locals", salt="t").new_source
-    # Attribute members preserved (collides with the local param `load`).
+    # Attribute members preserved (collides with the param `load`).
     assert "yaml.load(" in out, "yaml.load attribute member was corrupted"
     assert "yaml.Loader" in out, "yaml.Loader attribute member was corrupted"
     assert ".read()" in out, ".read attribute member was corrupted"
@@ -191,8 +191,10 @@ class Handler:
     assert "import yaml\n" in out, "imported module name was renamed"
     assert "class Handler:" in out, "class name was renamed"
     assert "def load(" in out, "method name was renamed"
-    # ...but the local parameter `load` IS renamed consistently at its uses.
-    assert "yaml.load(load," not in out, "local use should have been renamed"
+    # The parameter `load` is never renamed (a keyword caller would break)...
+    assert "def load(self, load):" in out and "yaml.load(load," in out
+    # ...but the local `data` IS renamed consistently at its uses.
+    assert "data = " not in out and ".read()" in out and "return data_" in out
 
 
 def test_mutator_constant_args_yaml_load():

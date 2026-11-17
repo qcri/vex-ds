@@ -690,3 +690,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-17] update | P11 Copilot review (#142): walrus in alias_imports, infrastructure error on a twin | claude (vex-ds-v4-53)
 - concepts/obfuscation: alias_imports skips X when a walrus in a comprehension targets X (as rename_locals already did); a twin whose verify returns `infra_error` is verified once more (`run.verify_twin`), and if it errors again is refused as "infrastructure error", not "not runnable"; `vexds run` does the same, without metrics.
+
+## [2026-11-17] update | P11 #142: rename_locals never renames parameters | claude (vex-ds-v4-53)
+- concepts/obfuscation: parameters (function and lambda, and a local that is also a parameter) are no longer renamed: keyword callers and frameworks (Flask `hello(name=...)`) would break (Copilot on #142; Jawed 2026-11-17, option (a); 107 stored twins: 0 broken, 0 would equal their parent). Offline re-check: new == old on 126/189, the 53 extra differences only keep parameter names.

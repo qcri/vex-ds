@@ -141,10 +141,10 @@ def test_rename_locals_leaves_a_module_import_named_like_a_local():
            "    server = make(port)\n"
            "    server.serve()\n")
     out = _rename_locals(src)
-    s, p = _alias("server"), _alias("port")
+    s = _alias("server")
     assert out == ("from server.extensions import argon2\n"
-                   f"def start({p}):\n"
-                   f"    {s} = make({p})\n"
+                   "def start(port):\n"
+                   f"    {s} = make(port)\n"
                    f"    {s}.serve()\n")
 
 
@@ -165,8 +165,7 @@ def test_rename_locals_skips_global_and_nonlocal_names():
     out = _rename_locals(src)
     assert "global counter\n    counter = counter + 1\n" in out
     assert "    total = 0\n" in out and "nonlocal total\n" in out
-    n = _alias("n")
-    assert f"def add({n}):" in out and f"total = total + {n}" in out
+    assert "def add(n):" in out and "total = total + n" in out
     ns = _run(out)
     assert ns["counter"] == 1 and ns["r"] == 2
 
@@ -192,7 +191,7 @@ def test_rename_locals_leaves_a_module_name_equal_to_a_local_elsewhere():
 
 
 def test_rename_locals_keeps_a_keyword_label_equal_to_a_local():
-    src = "def f(sep):\n    return '-'.join(['a', 'b']) if sep else dict(sep=sep)\nr = f(0)\n"
+    src = "def f():\n    sep = 0\n    return '-'.join(['a', 'b']) if sep else dict(sep=sep)\nr = f()\n"
     s = _alias("sep")
     out = _rename_locals(src)
     assert f"dict(sep={s})" in out
@@ -200,10 +199,10 @@ def test_rename_locals_keeps_a_keyword_label_equal_to_a_local():
 
 
 def test_rename_locals_keeps_the_sink_receiver():
-    src = "def fetch(client, url):\n    return client.get(url)\n"
+    src = "def fetch(make):\n    client = make()\n    url = '/x'\n    return client.get(url)\n"
     u = _alias("url")
     assert _rename_locals(src, preserve={"client"}) == (
-        f"def fetch(client, {u}):\n    return client.get({u})\n")
+        f"def fetch(make):\n    client = make()\n    {u} = '/x'\n    return client.get({u})\n")
 
 
 def test_rename_locals_renames_every_binding_of_a_renamed_local():
@@ -221,14 +220,15 @@ def test_rename_locals_renames_every_binding_of_a_renamed_local():
 
 
 def test_rename_locals_skips_a_function_that_reads_its_locals_by_name():
-    src = ("def f(x):\n    return eval('x')\n"
-           "def g(y):\n    return locals()['y']\n"
-           "def h(z):\n    return z\n"
-           "r = (f(1), g(2), h(3))\n")
+    src = ("def f():\n    x = 1\n    return eval('x')\n"
+           "def g():\n    y = 2\n    return locals()['y']\n"
+           "def h():\n    z = 3\n    return z\n"
+           "r = (f(), g(), h())\n")
     out = _rename_locals(src)
-    assert "def f(x):\n    return eval('x')\n" in out
-    assert "def g(y):\n    return locals()['y']\n" in out
-    assert f"def h({_alias('z')}):" in out
+    assert "def f():\n    x = 1\n    return eval('x')\n" in out
+    assert "def g():\n    y = 2\n    return locals()['y']\n" in out
+    z = _alias("z")
+    assert f"def h():\n    {z} = 3\n    return {z}\n" in out
     assert _run(out)["r"] == (1, 2, 3)
 
 
@@ -239,12 +239,68 @@ def test_rename_locals_keeps_names_that_are_not_variable_references():
            "        data = yaml.load(load, Loader=yaml.Loader)\n"
            "        return data.read()\n")
     out = _rename_locals(src)
-    l, d = _alias("load"), _alias("data")
+    d = _alias("data")
     assert out == ("import yaml\n\n\n"
                    "class Handler:\n"
-                   f"    def load(self, {l}):\n"
-                   f"        {d} = yaml.load({l}, Loader=yaml.Loader)\n"
+                   "    def load(self, load):\n"
+                   f"        {d} = yaml.load(load, Loader=yaml.Loader)\n"
                    f"        return {d}.read()\n")
+
+
+# Parameters are never renamed (Copilot on #142; Jawed 2026-11-17, option (a)):
+# a keyword caller, or a framework calling a handler by keyword, would break.
+
+
+def test_rename_locals_keeps_a_parameter_a_keyword_caller_names():
+    src = "def f(value):\n    return value\nr = f(value=1)\n"
+    out = _rename_locals(src)
+    assert out == src
+    assert _run(out)["r"] == 1
+
+
+def test_rename_locals_keeps_a_parameter_reassigned_in_the_body():
+    """`value = ...` in the body is the parameter's binding, not a new local."""
+    src = ("def f(value, n=0):\n"
+           "    value = value * 2\n"
+           "    out = value + n\n"
+           "    return out\n"
+           "r = f(value=3, n=1)\n")
+    o = _alias("out")
+    out = _rename_locals(src)
+    assert out == ("def f(value, n=0):\n"
+                   "    value = value * 2\n"
+                   f"    {o} = value + n\n"
+                   f"    return {o}\n"
+                   "r = f(value=3, n=1)\n")
+    assert _run(out)["r"] == 7
+
+
+def test_rename_locals_keeps_a_decorated_handler_parameter():
+    """Flask calls `hello(name=...)` with the URL variable as a keyword."""
+    src = ("routes = {}\n"
+           "def route(path):\n"
+           "    def wrap(fn):\n"
+           "        routes[path] = fn\n"
+           "        return fn\n"
+           "    return wrap\n"
+           "@route('/hello/<name>')\n"
+           "def hello(name):\n"
+           "    greeting = 'hi ' + name\n"
+           "    return greeting\n"
+           "r = routes['/hello/<name>'](**{'name': 'bob'})\n")
+    out = _rename_locals(src)
+    assert "def hello(name):\n" in out and "'hi ' + name\n" in out
+    assert "def route(path):\n" in out and "def wrap(fn):\n" in out
+    assert f"    {_alias('greeting')} = 'hi ' + name\n" in out
+    assert _run(out)["r"] == "hi bob"
+
+
+def test_rename_locals_keeps_lambda_parameters():
+    src = "def f():\n    g = lambda x: x + 1\n    return g(x=1)\nr = f()\n"
+    g = _alias("g")
+    out = _rename_locals(src)
+    assert out == f"def f():\n    {g} = lambda x: x + 1\n    return {g}(x=1)\nr = f()\n"
+    assert _run(out)["r"] == 2
 
 
 # --------------------------------------------------------------------------
