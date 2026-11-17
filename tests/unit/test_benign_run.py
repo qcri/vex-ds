@@ -35,7 +35,7 @@ from vexds.verify import dyn, gate
 from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
     ANSWER_PROBE, BASELINE_PROBE, BENIGN_ROLES, COMPONENT_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
-    SINK_ARGS_PROBE, FEATURE_OFF_HANDLED_PROBE, SINK_CONSTANT_PROBE,
+    SINK_ARGS_PROBE, FEATURE_OFF_HANDLED_PROBE, SINK_CONSTANT_PROBE, VULN_REACHED_PROBE,
     ROLE_DECIDES_AFFECTED, ROLE_DECIDES_NOT_AFFECTED, ROLE_RECORDED, NoEffectProbe, ProbeContext,
     ProbeResult, RequestHandledProbe, SameAnswerProbe, benign_probes_for, load_catalogue,
     probes_for)
@@ -62,9 +62,10 @@ def _sandbox(tmp_path: Path) -> Sandbox:
 
 def test_the_catalogue_lists_the_benign_and_fixed_runs():
     cat = load_catalogue()
-    assert cat["benign_run"] == [*BENIGN, SINK_CONSTANT_PROBE]     # the last on VCCA mutants only
+    # the last two on VCCA mutants only
+    assert cat["benign_run"] == [*BENIGN, SINK_CONSTANT_PROBE, VULN_REACHED_PROBE]
     assert cat["fixed_run"] == ["fixed_no_effect"]
-    for name in (*BENIGN, SINK_CONSTANT_PROBE, "fixed_no_effect"):
+    for name in (*BENIGN, SINK_CONSTANT_PROBE, VULN_REACHED_PROBE, "fixed_no_effect"):
         assert name in cat["probes"], name
     assert cat["probes"]["fixed_no_effect"]["check"] == cat["probes"][BASELINE_PROBE]["check"]
 
@@ -84,7 +85,7 @@ def test_roles_per_direction(expect_affected, roles):
     probes = benign_probes_for(expect_affected=expect_affected)
     assert [p.name for p in probes] == list(BENIGN)
     assert [p.role for p in probes] == roles
-    assert set(BENIGN_ROLES) == {*BENIGN, SINK_CONSTANT_PROBE}
+    assert set(BENIGN_ROLES) == {*BENIGN, SINK_CONSTANT_PROBE, VULN_REACHED_PROBE}
 
 
 # --------------------------------------------------------------------------

@@ -294,6 +294,27 @@ probes:
       program; triggered=false when the attack did not reach the sink (then the
       vulnerable code did not run) or reached it with other arguments.
 
+  vulnerable_function_reached:
+    family: justification
+    observes: coverage
+    check: vulnerable_function_reached
+    description: >
+      In the benign run of a VCCA mutant, one of the seed's vulnerable_functions
+      (the functions the CVE's fix changes, `{file, function}` in the installed
+      library) ran (#136, P5). The constant must keep the vulnerable code running,
+      not only the entry point: pyyaml's harmless constant reaches `load` but never
+      `FullConstructor.construct_python_*`, which only a `!!python/` tag calls. The
+      runner (VEXDS_VULN_FUNCS) finds each def by its file under site-packages and
+      its exact qualname (class, then method: `construct_python_object` is never
+      `construct_python_object_new`), so a transitive seed's wrapper M never stands
+      in for L, and counts it as run by the arc test library_reach uses. Decisive
+      on a VCCA mutant whose seed lists vulnerable_functions, unless the seed is
+      under `exceptions: library_reach:` (then recorded, like library_reach). When
+      decisive, an unmeasured reading rejects, like sink_args_constant. Recorded when the seed
+      lists none (benign_sink_args, the sink reached, stays the check). Taken on no
+      other program. measured=false when the seed lists none, the runner did not
+      look, none of them is in the installed library, or the app did not run.
+
   feature_off_reached:
     family: justification
     observes: process
@@ -354,13 +375,16 @@ witness_recorded: {}
 # The probes of the two follow-up runs, in order. Their roles are set by the
 # registry (registry.BENIGN_ROLES per direction, registry.FIXED_ROLES).
 benign_run: [benign_no_effect, benign_handled, benign_answer, benign_sink_args, component_absent,
-             feature_off_handled, sink_args_constant]
+             feature_off_handled, sink_args_constant, vulnerable_function_reached]
 fixed_run: [fixed_no_effect]
 
 # Seeds for which a probe that is normally decisive is recorded only, chosen by
 # hand: probe -> seed id -> why. The probe menu decides this, not the seed
 # (Jawed, 2026-10-14; the per-seed `require_library_reach` flag is gone). Keep
 # each reason specific enough that someone can tell when it no longer holds.
+# A seed excepted from library_reach also keeps vulnerable_function_reached (VCCA's
+# benign-run reach of the vulnerable functions, #136) recorded only: both read the
+# same coverage of the library.
 exceptions:
   library_reach:
     utcp-cli-cve-2026-45369-transitive: >-

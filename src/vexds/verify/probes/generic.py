@@ -325,3 +325,44 @@ class LibraryNotReachedProbe(Probe):
             library_reach_file=ctx.spec.library_reach_file,
             library_reach_function=ctx.spec.library_reach_function,
             **({} if measured else {"reason": "the seed names no library_reach_file"}))
+
+
+class VulnerableFunctionReachedProbe(Probe):
+    """`vulnerable_function_reached` (benign run): one of the seed's
+    `vulnerable_functions` (the functions the CVE's fix changes, in the installed
+    library) ran (#136, P5). A VCCA mutant keeps the vulnerable code running with a
+    constant; reaching the entry point is not enough when the constant takes a path
+    that never enters the vulnerable code (pyyaml: `b'hello: world\\nfoo: 42\\n'`
+    reaches `load` but no `FullConstructor.construct_python_*`, which only a
+    `!!python/` tag calls).
+
+    The runner looks each def up by its file inside site-packages and its exact
+    qualname (class, then method), and counts it as run when coverage's arc data
+    has a jump into it, the test `library_reach` uses (`VEXDS_VULN_FUNCS`,
+    `trace.vulnerable_functions_found` / `_reached`). Unmeasured when the seed lists
+    none, the runner did not look, none of them exists in the installed library,
+    or the app did not run."""
+
+    check_key = "vulnerable_function_reached"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        listed = [f"{f.file}:{f.function}" for f in ctx.seed.cve.location.vulnerable_functions]
+        if not listed:
+            return self.result(False, measured=False,
+                               reason="the seed lists no vulnerable_functions")
+        if "vulnerable_functions_found" not in ctx.trace:
+            return self.result(False, measured=False, listed=listed,
+                               reason="the runner did not look for the vulnerable functions")
+        found = list(ctx.trace.get("vulnerable_functions_found") or [])
+        reached = list(ctx.trace.get("vulnerable_functions_reached") or [])
+        missing = [f for f in listed if f not in found]
+        if not found:
+            return self.result(False, measured=False, listed=listed,
+                               reason="none of the vulnerable functions is in the installed library")
+        if not reached and not ctx.app_ran:
+            return self.result(False, measured=False, found=found,
+                               reason="the app did not run")
+        return self.result(
+            bool(reached), reached=reached, found=found,
+            **({"missing": missing} if missing else {}),
+            **({} if reached else {"reason": "no vulnerable function ran on the harmless input"}))
