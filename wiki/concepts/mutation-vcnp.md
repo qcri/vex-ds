@@ -2,9 +2,9 @@
 title: VCNP mutation (vulnerable_code_not_present): the functions the fix changes become dummies in the installed library, names and app unchanged
 type: concept
 status: draft
-sources: [../decisions/2026-10-25-vcnp-vulnerable-functions.md, ../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
-updated: 2026-10-29
-updated_by: claude
+sources: [../decisions/2026-11-17-vcnp-check-only-fix.md, ../decisions/2026-10-25-vcnp-vulnerable-functions.md, ../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
+updated: 2026-11-17
+updated_by: claude (vex-ds-v4-53, P10)
 ---
 
 **Question:** is the vulnerable code in the installed package? The VCNP mutant changes only the
@@ -28,6 +28,15 @@ a flaw in a setting (jinja2: banks, ai-prompter, giskard-agents) gets no VCNP sa
 V_spec checks every dummy and that the app still calls fq_call. A harmless request need not reach
 dummies deeper than the app's call, but must then raise nothing. Details, the per-seed table and
 what is open: [[2026-10-25-vcnp-vulnerable-functions]].
+
+**A fix that only adds a check (Jawed, 2026-11-17, P10, #136):** the vulnerable functions are the
+library functions where the harmful operation runs ([[mutations]] rule 4, reworded). Usually that
+is what the fix changes; when the fix only adds a check in front of it, in another function, it is
+the function the check protects. pyjwt 2.13.0 only adds an http(s) scheme check to
+`PyJWKClient.__init__`; the harmful `urlopen(self.uri)` stays in `fetch_data`. With `__init__` as
+the dummy, `fetch_data` -> `urlopen` stayed installed but unreachable, which reads as VCNIEP (NAT
+3.0.0 said VCNIEP on all 6 pyjwt pairs). Both pyjwt seeds now name `PyJWKClient.fetch_data`, a
+dummy deeper than the app's call (not the door): [[2026-11-17-vcnp-check-only-fix]].
 
 ## Transitive seeds (2026-10-29)
 
@@ -190,7 +199,8 @@ never reached; here it is reached and the code is not there.
    registrations: targets `construct_python_object_new`, `construct_python_object_apply`). The
    function the fix changes can be an outer one, not the one that calls the dangerous primitive
    (pyjwt's fix adds a scheme check to `PyJWKClient`, not to the inner `urlopen` call): it is the
-   fix that names the vulnerable code.
+   fix that names the vulnerable code. *(Replaced for check-only fixes on 2026-11-17: the target is
+   the function the check protects, pyjwt's `fetch_data`; [[2026-11-17-vcnp-check-only-fix]].)*
 2. **No upstream fix: no VCNP sample for now** (ply, snorkel, terminal-controller), with that reason
    recorded.
 3. **The dummy:** the same name and signature; its body is a local class
@@ -244,7 +254,7 @@ app's call reaches the dummy directly.
 |---|---|---|---|
 | pyyaml | 5.4 | `construct_python_module`, `construct_python_object`, `construct_python_object_new` (corrected 2026-10-21: `apply` is already UnsafeConstructor-only in 5.3.1) | after #34 (parent on `yaml.full_load`) |
 | utcp-cli | 1.1.2 | `CliCommunicationProtocol._substitute_utcp_args` | after #34 (sink in the library) |
-| pyjwt | 2.13.0 | `PyJWKClient.__init__` (read 2026-10-21; `fetch_data`'s change in the same commit is another advisory) | pyjwt stays in the paper set (Jawed, 2026-10-20), its parent waits on the file-read witness (#53) |
+| pyjwt | 2.13.0 | `PyJWKClient.__init__` (read 2026-10-21; `fetch_data`'s change in the same commit is another advisory). **2026-11-17: `PyJWKClient.fetch_data`**, the call the fix's check protects ([[2026-11-17-vcnp-check-only-fix]]) | pyjwt stays in the paper set (Jawed, 2026-10-20), its parent waits on the file-read witness (#53) |
 | monai | 1.5.1 | `pickle_operations`, the app's own call (#34: the sink moved there on 2026-10-19) | the fix deletes the function, so the dummy replaces the call the app makes; the fixed run reads "not measured" on 1.5.1 |
 | banks, giskard-agents | 2.4.2, 0.3.4 | the function(s) that build the Jinja environment | to read from each fix |
 | ai-prompter | 0.4.0, accepted as its fix (Jawed, 2026-10-18): no advisory names one, but 0.4.0 stops the PoC (#34 check) | the function(s) that build the Jinja environment | to read from the fix; for VCNP only: the seed's `fixed_version` stays null (advisory-named rule of the fixed run, #42) |
@@ -316,6 +326,9 @@ mechanism; the strip engine is not built). Q4: seeds with no upstream fix (ply, 
 terminal-controller) get an LLM-written fix, recorded as such.
 **Asked of Mohannad on #16 (2026-10-14); decided for now by Jawed as a test (2026-10-15, above):**
 Q1, a library fix that only adds a check (pyjwt, utcp-cli): VCNP (any library patch) or no sample.
+*Answered for the dummy function by Jawed, 2026-11-17 (P10, #136): VCNP, with the dummy on the
+function the check protects (pyjwt: `fetch_data`), not on the function holding the check
+([[2026-11-17-vcnp-check-only-fix]]; to confirm with Mohannad and Cathrine).*
 Q3, how to check an LLM-written fix: an LLM that saw the PoC can write a
 fix that blocks only that payload, so: the PoC only, the PoC plus a second payload for the same
 weakness, or that plus a person reading each LLM fix. No recommendation from us.
