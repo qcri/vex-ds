@@ -89,6 +89,36 @@ def test_a_shebang_or_encoding_further_down_is_a_comment():
     assert out.source == "x = 1\ny = 2\n\n\n" and out.removed == 2
 
 
+COPILOT = "import yaml  # unsafe decoding: yaml.load on attacker input"
+
+
+def test_a_trailing_comment_that_looks_like_an_encoding_line_goes():
+    """PEP 263: the declaration is a comment-only line. A trailing comment on line
+    1 or 2 that matches `coding[:=]` ("decoding:") is an ordinary comment."""
+    src = f"{COPILOT}\nx = 1  # attacker\n"
+    out = strip_comments(src)
+    assert out.source == "import yaml\nx = 1\n" and out.removed == 2
+    src = f"import sys\n{COPILOT}\n"
+    out = strip_comments(src)
+    assert out.source == "import sys\nimport yaml\n" and out.removed == 1
+
+
+@pytest.mark.parametrize("src", [
+    "# -*- coding: utf-8 -*-\nx = 1  # one\n",
+    "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\nx = 1  # one\n",
+    "\n# -*- coding: utf-8 -*-\nx = 1  # one\n",
+])
+def test_a_real_encoding_line_on_line_one_or_after_a_shebang_stays(src):
+    out = strip_comments(src)
+    assert out.source == src.replace("  # one", "") and out.removed == 1
+
+
+def test_an_encoding_line_two_after_a_code_line_one_is_a_comment():
+    src = "import os\n# -*- coding: utf-8 -*-\n"
+    out = strip_comments(src)
+    assert out.source == "import os\n\n" and out.removed == 1
+
+
 def test_hashes_in_strings_and_docstrings_are_not_comments():
     src = ('def f():\n    """Doc # with a hash\n    # and a line like a comment\n    """\n'
            '    s = "a # b"  # real\n    return f"{s} #x", \'#\'\n')

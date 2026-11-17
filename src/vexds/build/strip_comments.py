@@ -20,7 +20,8 @@ verdict holds for the stripped source, with two safeguards:
   (no line/column attributes in the dump), else `CommentStripRefused`; the seed
   is refused rather than store a program no verifier saw.
 
-A shebang on line 1 and a PEP 263 encoding declaration on line 1 or 2 stay.
+A shebang on line 1 and a PEP 263 encoding declaration stay (a comment-only
+line 1, or line 2 after a blank or comment-only line 1).
 Strings and docstrings holding `#` are not comments: the tokenizer tells them
 apart. See wiki/concepts/mutations.md, rule 6.
 """
@@ -48,8 +49,24 @@ class Stripped:
     removed: int        # comments removed (the shebang and encoding line not counted)
 
 
-def _kept(row: int, text: str) -> bool:
-    return (row == 1 and text.startswith("#!")) or (row <= 2 and bool(_CODING.match(text)))
+def _comment_only(line: str, col: int = 0) -> bool:
+    """Whether `line` holds nothing but whitespace before column `col`, then a
+    comment or nothing (a blank line)."""
+    rest = line[col:].strip()
+    return not line[:col].strip() and (not rest or rest.startswith("#"))
+
+
+def _kept(row: int, col: int, text: str, lines: list[str]) -> bool:
+    """A shebang starting line 1, or a PEP 263 encoding declaration: a comment-only
+    line 1, or a comment-only line 2 after a blank or comment-only line 1. A
+    trailing comment that merely mentions `coding:` is not one."""
+    if row == 1 and col == 0 and text.startswith("#!"):
+        return True
+    if row > 2 or not _comment_only(lines[row - 1], col):
+        return False
+    if row == 2 and not _comment_only(lines[0]):
+        return False
+    return bool(_CODING.match(text))
 
 
 def _ending(line: str) -> str:
@@ -64,7 +81,8 @@ def _drop_comments(source: str) -> tuple[str, int]:
     try:
         comments = [(t.start[0], t.start[1]) for t in
                     tokenize.generate_tokens(io.StringIO(source).readline)
-                    if t.type == tokenize.COMMENT and not _kept(t.start[0], t.string)]
+                    if t.type == tokenize.COMMENT
+                    and not _kept(t.start[0], t.start[1], t.string, lines)]
     except (tokenize.TokenError, IndentationError, SyntaxError) as exc:
         raise CommentStripRefused(f"cannot tokenize the app: {exc}") from exc
     for row, col in comments:
