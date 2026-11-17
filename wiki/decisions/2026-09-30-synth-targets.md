@@ -644,7 +644,8 @@ P6 of the alignment review; Q2 (2026-10-07): reject the program and its whole li
   `run_fixed.py`: V_dyn only, since V_spec and V_stat read code that does not change with the
   version). Probe `fixed_no_effect` (check `no_effect`), role `attribution`.
 - **When:** once, on the final admitted parent, before anything is archived or mutated. **No
-  retry:** a parent that fires is archived under `rejected/` with its verdict, the seed ends with no
+  retry:** a parent that fires is archived under `rejected/` with its verdict (a transitive one with
+  its whole promoted closure, M in `deps/`: PR #140 review, 2026-11-17), the seed ends with no
   samples, and no new SYNTH attempt is made. `metrics.json` records `fixed_run`: `clean`, `fires`
   or `unavailable`. The reading is stored with the parent's other probes (sample.json, DB).
 - Unmeasured (never a rejection): no fixed version, not Docker, the fixed image does not build,

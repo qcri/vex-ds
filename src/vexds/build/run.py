@@ -281,10 +281,32 @@ def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None
     its app (a transitive app's wrapper M too, as the synth loop's own rejections
     do), and only then drop its promoted closure, which held the only other copy
     of M (#42 review, second round, point 4). Also a parent the comment strip
-    refuses (P12)."""
-    files = dict(synth.app_files or {"app.py": synth.app_py})
-    progstore.write_rejected(out_dir, attempt, files=files, poc_py=synth.poc_py, verdict=verdict)
+    refuses (P12).
+
+    A transitive closure is archived whole from where it was promoted, not only
+    from `synth`: a --reuse-app parent's `app_files` holds app.py alone
+    (`_stage_frozen_closure`), its helper modules are only in synth/code/ and its
+    packaged M only in shared/deps/. So code/ gets the promoted code dir's files
+    (SYNTH's own `app_files` over them) and deps/ a copy of shared/deps/ (PR #140
+    review). A direct seed has neither: code/ is its `app_files`, as before."""
+    files = {**_promoted_files(out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR),
+             **(synth.app_files or {"app.py": synth.app_py})}
+    archive = progstore.write_rejected(out_dir, attempt, files=files, poc_py=synth.poc_py,
+                                       verdict=verdict)
+    deps = out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR
+    if deps.is_dir():
+        shutil.copytree(deps, archive / progstore.DEPS_DIR,
+                        ignore=shutil.ignore_patterns("__pycache__"))
     drop_promoted_closure(out_dir)
+
+
+def _promoted_files(code: Path) -> dict[str, str]:
+    """{path: text} of a promoted closure's code dir; {} when there is none (a
+    direct seed)."""
+    if not code.is_dir():
+        return {}
+    return {p.relative_to(code).as_posix(): p.read_text() for p in sorted(code.rglob("*"))
+            if p.is_file() and "__pycache__" not in p.parts}
 
 
 def parent_sink_calls(v) -> list[dict]:

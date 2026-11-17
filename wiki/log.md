@@ -693,3 +693,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - Offline check on nat-smoke's 22 synthetic parents: the 7 expected synthetic-direct seeds change
   (banks, copier, dulwich, linuxfabrik-lib, pyjwt, snorkel, terminal-controller), all tree checks pass.
   Their samples need a rebuild (`--reuse-app`) and a NAT re-run (#133).
+
+## [2026-11-17] concept | PR #140 review: a rejected transitive parent is archived with its whole closure | claude (vex-ds-v4-53)
+- concepts/mutations (rule 6), decisions/2026-09-30-synth-targets (fixed run): `reject_by_fixed_run` (fixed run and comment strip) now archives the promoted `synth/code/` (helpers too) and a copy of `shared/deps/` (M) under `rejected/attempt-<n>/{code/, deps/}`; a `--reuse-app` parent used to keep app.py only. Direct seeds unchanged.

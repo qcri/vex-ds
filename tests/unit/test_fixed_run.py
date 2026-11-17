@@ -303,7 +303,85 @@ def test_a_rejected_direct_parent_keeps_its_app(tmp_path):
     from vexds.store import progstore
     reject_by_fixed_run(tmp_path, 0, SimpleNamespace(app_py="x = 1\n", poc_py=None, app_files=None),
                         None)
-    assert (tmp_path / progstore.REJECTED_DIR / "attempt-0" / progstore.CODE_DIR / "app.py").exists()
+    archive = tmp_path / progstore.REJECTED_DIR / "attempt-0"
+    assert sorted(p.relative_to(archive).as_posix() for p in archive.rglob("*") if p.is_file()) \
+        == ["code/app.py", "verdict.json"]                 # nothing promoted, nothing more
+
+
+# ---- PR #140 review: a reused transitive closure is archived whole ----
+
+M_INIT = "import yaml\n\ndef parse_config(t):\n    return yaml.load(t, Loader=yaml.Loader)\n"
+M_TOML = "[project]\nname = \"config-ingest\"\n"
+
+
+def _frozen_closure(root: Path, seed_id: str) -> None:
+    """A dataset an earlier transitive build left, as `_stage_frozen_closure` reads
+    it: the app and a helper module in synth/code/, M packaged in shared/deps/."""
+    from vexds.store import progstore
+    seed_dir = root / seed_id
+    code = seed_dir / progstore.lineage_name("synth") / progstore.CODE_DIR
+    (code / "helpers").mkdir(parents=True)
+    (code / "app.py").write_text("import config_ingest\nfrom helpers import util\n")
+    (code / "helpers" / "util.py").write_text("X = 1\n")
+    shared = seed_dir / progstore.SHARED_DIR
+    shared.mkdir()
+    (shared / progstore.LOCK_FILE).write_text("PyYAML==5.3.1\n")
+    (shared / "poc.py").write_text("print('poc')\n")
+    m = shared / progstore.DEPS_DIR / "config-ingest"
+    (m / "config_ingest").mkdir(parents=True)
+    (m / "config_ingest" / "__init__.py").write_text(M_INIT)
+    (m / "pyproject.toml").write_text(M_TOML)
+
+
+@pytest.mark.parametrize("by", ["fixed_run", "comment_strip"])
+def test_a_rejected_reused_closure_keeps_its_helpers_and_m(tmp_path, monkeypatch, by):
+    """--reuse-app over a transitive seed: SYNTH's stand-in holds app.py alone, so
+    the archive is read from the promoted closure. Both rejections (the fixed run
+    and the comment strip, P12) keep app.py, the helper module and the packaged M
+    under rejected/ before synth/ and shared/deps/ are dropped."""
+    from contextlib import contextmanager
+    from vexds.build.strip_comments import CommentStripRefused
+    from vexds.store import progstore
+    from vexds.verify.gate import VerdictBreakdown, VSpecResult, VStatResult
+
+    seeds = REPO / "tests/fixtures/seeds"
+    seed = load_seed(seeds / "pyyaml_cve_2020_14343_transitive.yaml")
+    _frozen_closure(tmp_path / "frozen", seed.seed_id)
+    admitted = VerdictBreakdown(
+        v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
+        v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
+        v_dyn=VDynResult(ok=True, location_reached=True, side_effect_observed=True, runnable=True,
+                         server_exit_code=0, duration_s=0.1, detail="dyn", probes=[]))
+
+    @contextmanager
+    def fake_open_sandbox(purl, version, **kwargs):
+        wd = tmp_path / "workdir"
+        wd.mkdir(exist_ok=True)
+        yield SimpleNamespace(workdir=wd, backend="host")
+
+    def refuse(source):
+        raise CommentStripRefused("tree check")
+    monkeypatch.setattr(run, "SEEDS_DIR", seeds)
+    monkeypatch.setattr(run, "open_sandbox", fake_open_sandbox)
+    monkeypatch.setattr(run, "verify", lambda *a, **kw: admitted)
+    monkeypatch.setattr(run, "fixed_run", lambda sb, seed: None)
+    monkeypatch.setattr(run, "fixed_state", lambda reading: "fires" if by == "fixed_run" else "clean")
+    monkeypatch.setattr(run, "apply_fixed_reading", lambda aff, reading: by != "fixed_run")
+    monkeypatch.setattr(run, "strip_comments", refuse)
+
+    m = run.run_seed(seed.seed_id, tmp_path / "out", retry_app=0, retry_poc=0, cost_in=0,
+                     cost_out=0, reuse_from=tmp_path / "frozen")
+
+    out = tmp_path / "out" / seed.seed_id
+    assert m["synth"]["rejected_by"] == by and m["counts"]["n_samples"] == 0
+    archive = out / progstore.REJECTED_DIR / "attempt-0"
+    assert (archive / "code" / "app.py").read_text() == "import config_ingest\nfrom helpers import util\n"
+    assert (archive / "code" / "helpers" / "util.py").read_text() == "X = 1\n"
+    assert (archive / "deps" / "config-ingest" / "config_ingest" / "__init__.py").read_text() == M_INIT
+    assert (archive / "deps" / "config-ingest" / "pyproject.toml").read_text() == M_TOML
+    assert (archive / "poc.py").read_text() == "print('poc')\n"
+    assert not (out / progstore.lineage_name("synth")).exists()
+    assert not (out / progstore.SHARED_DIR / progstore.DEPS_DIR).exists()
 
 
 def test_the_cve_image_tag_carries_the_extra_reqs():

@@ -68,7 +68,9 @@ current plan; Table 2 and the strip notes are history.
      before it), because the verdict's evidence names lines; and the **tree check**,
      `ast.dump(ast.parse(stripped)) == ast.dump(ast.parse(original))`, without which the seed is refused
      like a fixed-run rejection (`rejected_by: comment_strip` in metrics, the parent kept under
-     `rejected/`, no samples).
+     `rejected/`, no samples). Both rejections archive a transitive parent's whole promoted closure
+     (`run.reject_by_fixed_run`): `code/` = `synth/code/` (app + helper modules), `deps/` = a copy of
+     `shared/deps/` (the packaged M), so a `--reuse-app` parent loses neither (PR #140 review).
    - **What:** the tokenizer finds the comments (`build/strip_comments.py`), so `#` in strings and
      docstrings stays; a shebang on line 1 and a PEP 263 encoding line on line 1 or 2 stay. Docstrings
      are not comments and are kept.
