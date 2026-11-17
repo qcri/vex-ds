@@ -8,7 +8,9 @@ seed's `vulnerable_functions`, the functions the CVE's fix changes or makes
 unreachable (pyyaml 5.4 moves `python/object/new` and two more tags off
 `FullConstructor`), so the bug is gone through every public entry point. A seed
 without them (no upstream fix: snorkel, terminal-controller) falls back to
-fq_call's own def, the call the app makes; a flaw in a setting (jinja2: banks)
+fq_call's own def, the call the app makes; a seed with a fixed version must list
+them, or the build refuses VCNP (P7, #133: the fallback missed the fixed code in
+owlmixin, copier and templated_dictionary). A flaw in a setting (jinja2: banks)
 declares no VCNP at all.
 
 `dummy_in_place` rewrites the SOURCE of the installed library's files; building
@@ -124,7 +126,8 @@ def _module_of(file: str) -> str:
 def dummy_targets(seed_functions: list, fq_def: tuple[str, str, bool], files: dict[str, str]) -> list[DummyTarget]:
     """The defs VCNP turns into dummies: the seed's `vulnerable_functions`
     (`{file, function}` each; a class's `__init__` when the name is a class),
-    else fq_call's own def `fq_def` (file, qualname, is_class). Each target is
+    else fq_call's own def `fq_def` (file, qualname, is_class; the caller
+    refuses that fallback for a seed with a fixed version). Each target is
     marked `door` when its raise is in fq_call's def: a class and its `__init__`
     are the same door (pyjwt's `PyJWKClient`). ValueError when a seed target is
     not defined in the installed library."""

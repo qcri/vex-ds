@@ -359,6 +359,32 @@ def test_dummy_function_needs_the_installed_library():
         apply_mutation("import yaml\nyaml.load(b)\n", spec, SEED)
 
 
+def _fixed(seed: Seed, version: str | None) -> Seed:
+    data = seed.model_dump(mode="json")
+    data["library"]["fixed_version"] = version
+    return Seed.model_validate(data)
+
+
+def test_a_seed_with_a_fixed_version_must_list_its_vulnerable_functions():
+    """P7 (#133): the fq_call fallback is for a seed with no upstream fix. With a fixed
+    version the fix is known, and fq_call's def need not be what it changes (owlmixin:
+    load_yaml only, the fix also changes load_yamlf), so VCNP is refused."""
+    app = "import yaml\n\ndef handle(body):\n    return yaml.load(body, Loader=yaml.FullLoader)\n"
+    installed = _installed_pyyaml("yaml.load")
+    with pytest.raises(ValueError, match="needs vulnerable_functions from the fix diff: "
+                                         "the seed has fixed_version 5.4 but lists none"):
+        apply_mutation(app, _VCNP_SPEC, _fixed(SEED, "5.4"), installed=installed)
+    # no fixed version: the fallback, fq_call's own def
+    assert SEED.library.fixed_version is None
+    mut = apply_mutation(app, _VCNP_SPEC, SEED, installed=installed)
+    assert [(d["function"], d["door"]) for d in mut.vcnp["dummies"]] == [("load", True)]
+    # a fixed version and the list: the listed functions
+    mut = apply_mutation(app, _VCNP_SPEC, _fixed(_seed_with(PYYAML_FIX), "5.4"), installed=installed)
+    assert [d["function"] for d in mut.vcnp["dummies"]] == [
+        f"FullConstructor.{f}" for f in
+        ("construct_python_object_new", "construct_python_object", "construct_python_module")]
+
+
 # ------------------------------------------------------------------ archive and replay
 
 def test_the_library_is_archived_and_read_back(tmp_path):

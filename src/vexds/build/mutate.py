@@ -1328,6 +1328,9 @@ class MutationContext:
     # A staged real app (#109): its calls to fq_call (or the wrapper), counted over
     # all of its files by the caller, which VCNP counts instead of app.py's.
     app_calls: int | None = None
+    # VCNP: the seed's fixed version. With one, the fix is known, so VCNP takes its
+    # dummies from `vulnerable_functions` only (P7, #133).
+    fixed_version: str | None = None
 
 
 def _ctx_for(seed: Seed, manifest: str | None = None,
@@ -1341,6 +1344,7 @@ def _ctx_for(seed: Seed, manifest: str | None = None,
         sink_calls=sink_calls,
         sink_files=dict(sink_files or {}),
         installed=installed,
+        fixed_version=seed.library.fixed_version,
     )
 
 
@@ -1350,13 +1354,21 @@ def _apply_dummy_function(source: str, location: VulnLocation,
     library (`ctx.installed`), each vulnerable function keeps its name and its
     body becomes the feature-off raise: the seed's `vulnerable_functions` (the
     functions the CVE's fix changes or makes unreachable; Jawed, 2026-10-25,
-    option (b) of #62), else fq_call's own def. The app is the parent's,
-    unchanged. The rewritten library files and the VCNP record go to
-    `ctx.library_files` / `ctx.vcnp`; the caller builds the mutant's image from
-    them (`sandbox.docker.ensure_patched_image`). Returns the app's calls to
-    fq_call as the count; none refuses the mutation. A transitive app whose M is
-    a dependency (`reach_via` set) calls the wrapper, which reaches fq_call in M."""
+    option (b) of #62), else fq_call's own def. The fallback is for a seed
+    with no upstream fix (snorkel, terminal-controller): a seed with a fixed
+    version but no `vulnerable_functions` is refused, since fq_call's def need
+    not be what the fix changes (P7, #133: owlmixin, copier, templated_dictionary).
+    The app is the parent's, unchanged. The rewritten library files and the VCNP
+    record go to `ctx.library_files` / `ctx.vcnp`; the caller builds the
+    mutant's image from them (`sandbox.docker.ensure_patched_image`). Returns the
+    app's calls to fq_call as the count; none refuses the mutation. A transitive
+    app whose M is a dependency (`reach_via` set) calls the wrapper, which
+    reaches fq_call in M."""
     from vexds.build.vcnp_dummy import dummy_in_place, dummy_targets, vcnp_record
+    fixed = ctx.fixed_version if ctx is not None else None
+    if fixed and not location.vulnerable_functions:
+        raise ValueError(f"vulnerable_code_not_present (dummy_function) needs vulnerable_functions "
+                         f"from the fix diff: the seed has fixed_version {fixed} but lists none")
     installed = (ctx.installed if ctx is not None else None) or {}
     if not installed.get("def") or not installed.get("files"):
         raise ValueError("vulnerable_code_not_present (dummy_function) needs the installed "
