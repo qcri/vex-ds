@@ -1,0 +1,295 @@
+"""P11: the obfuscators rename bindings (libcst scope analysis), not spellings, and
+every obfuscation passes a rename-back check before it is emitted.
+
+The string-based passes broke real twins (2026-11, nat-smoke):
+  plagiarism-detection: `signal.signal(signal.SIGTERM, ...)` became
+    `signal_<h>.signal_<h>(signal_<h>.SIGTERM, ...)` (alias_imports);
+  openml.org: a function local `server` renamed the module-level
+    `from server.extensions import argon2` (rename_locals), and
+    `datetime.datetime.now()` became `datetime_<h>.datetime_<h>.now()`.
+"""
+from __future__ import annotations
+
+import pytest
+
+from vexds.build import obfuscate
+from vexds.build.obfuscate import (ObfuscationRefused, _deterministic_alias, apply_obfuscator,
+                                   check_rename_back)
+
+SALT = "vexds-20261111-b63651"
+
+
+def _alias(name: str) -> str:
+    return _deterministic_alias(name, SALT)
+
+
+def _run(source: str) -> dict:
+    ns: dict = {"__name__": "obf_test"}
+    exec(compile(source, "<obf>", "exec"), ns)  # noqa: S102 - the test's own snippets
+    return ns
+
+
+def _alias_imports(source: str) -> str:
+    return apply_obfuscator(source, "alias_imports", salt=SALT).new_source
+
+
+def _rename_locals(source: str, preserve=None) -> str:
+    return apply_obfuscator(source, "rename_locals", salt=SALT, preserve=preserve).new_source
+
+
+# --------------------------------------------------------------------------
+# alias_imports
+# --------------------------------------------------------------------------
+
+
+def test_alias_imports_keeps_an_attribute_named_like_the_module():
+    """plagiarism-detection: the module's own `signal` member stayed `signal`."""
+    src = ("import signal\n"
+           "signal.signal(signal.SIGTERM, signal.getsignal(signal.SIGTERM))\n")
+    s = _alias("signal")
+    out = _alias_imports(src)
+    assert out == (f"import signal as {s}\n"
+                   f"{s}.signal({s}.SIGTERM, {s}.getsignal({s}.SIGTERM))\n")
+    _run(out)
+
+
+@pytest.mark.parametrize("src,expect", [
+    ("import time\nt = time.time()\n", "{a}.time()"),
+    ("import datetime\nnow = datetime.datetime.now()\n", "{a}.datetime.now()"),
+])
+def test_alias_imports_keeps_members_time_and_datetime(src, expect):
+    mod = src.split()[1]
+    out = _alias_imports(src)
+    assert expect.format(a=_alias(mod)) in out
+    _run(out)
+
+
+def test_alias_imports_keeps_a_keyword_label_named_like_the_module():
+    src = ("import time\n"
+           "def f(time=0):\n"
+           "    return time\n"
+           "r = f(time=time.monotonic() * 0 + 1)\n")
+    a = _alias("time")
+    out = _alias_imports(src)
+    # the label and the parameter (a local binding of its own) keep `time`
+    assert f"r = f(time={a}.monotonic() * 0 + 1)" in out
+    assert "def f(time=0):\n    return time\n" in out
+    assert _run(out)["r"] == 1
+
+
+def test_alias_imports_leaves_a_function_local_that_shadows_the_module():
+    src = ("import json\n"
+           "def f():\n"
+           "    json = {'k': 1}\n"
+           "    return json['k']\n"
+           "out = json.dumps(f())\n")
+    a = _alias("json")
+    out = _alias_imports(src)
+    assert "    json = {'k': 1}\n    return json['k']\n" in out
+    assert f"out = {a}.dumps(f())" in out
+    assert _run(out)["out"] == "1"
+
+
+def test_alias_imports_leaves_from_imports_of_the_same_package():
+    src = ("import os\n"
+           "from os.path import join\n"
+           "import os.path\n"
+           "p = os.path.join('a', join('b', 'c'))\n")
+    a = _alias("os")
+    out = _alias_imports(src)
+    assert out == (f"import os as {a}\n"
+                   "from os.path import join\n"
+                   "import os.path\n"
+                   f"p = {a}.path.join('a', join('b', 'c'))\n")
+    assert _run(out)["p"] == "a/b/c"
+
+
+def test_alias_imports_skips_a_module_bound_otherwise_too():
+    """`import yaml` with a module-level `yaml = None` fallback: both bind `yaml`."""
+    src = ("try:\n    import json\nexcept ImportError:\n    json = None\n"
+           "import json\nx = json\n")
+    assert _alias_imports(src) == src
+
+
+def test_alias_imports_still_rewrites_bare_references_in_functions():
+    src = "import yaml\ndef get_loader():\n    return yaml\nresult = yaml.load\n"
+    a = _alias("yaml")
+    assert _alias_imports(src) == (f"import yaml as {a}\ndef get_loader():\n    return {a}\n"
+                                   f"result = {a}.load\n")
+
+
+# --------------------------------------------------------------------------
+# rename_locals
+# --------------------------------------------------------------------------
+
+
+def test_rename_locals_leaves_a_module_import_named_like_a_local():
+    """openml.org: the local `server` renamed `from server.extensions import ...`."""
+    src = ("from server.extensions import argon2\n"
+           "def start(port):\n"
+           "    server = make(port)\n"
+           "    server.serve()\n")
+    out = _rename_locals(src)
+    s, p = _alias("server"), _alias("port")
+    assert out == ("from server.extensions import argon2\n"
+                   f"def start({p}):\n"
+                   f"    {s} = make({p})\n"
+                   f"    {s}.serve()\n")
+
+
+def test_rename_locals_skips_global_and_nonlocal_names():
+    src = ("counter = 0\n"
+           "def bump():\n"
+           "    global counter\n"
+           "    counter = counter + 1\n"
+           "def outer():\n"
+           "    total = 0\n"
+           "    def add(n):\n"
+           "        nonlocal total\n"
+           "        total = total + n\n"
+           "    add(2)\n"
+           "    return total\n"
+           "bump()\n"
+           "r = outer()\n")
+    out = _rename_locals(src)
+    assert "global counter\n    counter = counter + 1\n" in out
+    assert "    total = 0\n" in out and "nonlocal total\n" in out
+    n = _alias("n")
+    assert f"def add({n}):" in out and f"total = total + {n}" in out
+    ns = _run(out)
+    assert ns["counter"] == 1 and ns["r"] == 2
+
+
+def test_rename_locals_leaves_a_module_name_equal_to_a_local_elsewhere():
+    src = ("data = [1]\n"
+           "def f():\n"
+           "    data = 2\n"
+           "    return data\n"
+           "def g():\n"
+           "    return data\n"
+           "r = (f(), g())\n")
+    d = _alias("data")
+    out = _rename_locals(src)
+    assert out == ("data = [1]\n"
+                   "def f():\n"
+                   f"    {d} = 2\n"
+                   f"    return {d}\n"
+                   "def g():\n"
+                   "    return data\n"
+                   "r = (f(), g())\n")
+    assert _run(out)["r"] == (2, [1])
+
+
+def test_rename_locals_keeps_a_keyword_label_equal_to_a_local():
+    src = "def f(sep):\n    return '-'.join(['a', 'b']) if sep else dict(sep=sep)\nr = f(0)\n"
+    s = _alias("sep")
+    out = _rename_locals(src)
+    assert f"dict(sep={s})" in out
+    assert _run(out)["r"] == {"sep": 0}
+
+
+def test_rename_locals_keeps_the_sink_receiver():
+    src = "def fetch(client, url):\n    return client.get(url)\n"
+    u = _alias("url")
+    assert _rename_locals(src, preserve={"client"}) == (
+        f"def fetch(client, {u}):\n    return client.get({u})\n")
+
+
+def test_rename_locals_renames_every_binding_of_a_renamed_local():
+    """A `for` target of a renamed local is the same binding and must follow."""
+    src = ("def f(items):\n"
+           "    x = 0\n"
+           "    for x in items:\n"
+           "        pass\n"
+           "    return [x for _ in items]\n"
+           "r = f([1, 2])\n")
+    out = _rename_locals(src)
+    x = _alias("x")
+    assert f"for {x} in" in out and f"return [{x} for _ in" in out
+    assert _run(out)["r"] == [2, 2]
+
+
+def test_rename_locals_skips_a_function_that_reads_its_locals_by_name():
+    src = ("def f(x):\n    return eval('x')\n"
+           "def g(y):\n    return locals()['y']\n"
+           "def h(z):\n    return z\n"
+           "r = (f(1), g(2), h(3))\n")
+    out = _rename_locals(src)
+    assert "def f(x):\n    return eval('x')\n" in out
+    assert "def g(y):\n    return locals()['y']\n" in out
+    assert f"def h({_alias('z')}):" in out
+    assert _run(out)["r"] == (1, 2, 3)
+
+
+def test_rename_locals_keeps_names_that_are_not_variable_references():
+    src = ("import yaml\n\n\n"
+           "class Handler:\n"
+           "    def load(self, load):\n"
+           "        data = yaml.load(load, Loader=yaml.Loader)\n"
+           "        return data.read()\n")
+    out = _rename_locals(src)
+    l, d = _alias("load"), _alias("data")
+    assert out == ("import yaml\n\n\n"
+                   "class Handler:\n"
+                   f"    def load(self, {l}):\n"
+                   f"        {d} = yaml.load({l}, Loader=yaml.Loader)\n"
+                   f"        return {d}.read()\n")
+
+
+# --------------------------------------------------------------------------
+# rename-back check
+# --------------------------------------------------------------------------
+
+
+def test_the_check_accepts_a_correct_rename():
+    src = "import signal\nsignal.signal(signal.SIGTERM, None)\n"
+    r = apply_obfuscator(src, "alias_imports", salt=SALT)
+    assert r.renames == {_alias("signal"): "signal"}
+    check_rename_back(src, r.new_source, r.renames, "alias_imports")
+
+
+@pytest.mark.parametrize("obf_id,src,bad,why", [
+    # the old alias_imports on plagiarism-detection's app.py
+    ("alias_imports", "import signal\nsignal.signal(signal.SIGTERM, h)\n",
+     "import signal as {signal}\n{signal}.{signal}({signal}.SIGTERM, h)\n", "line 2"),
+    # the old alias_imports on openml.org's app.py
+    ("alias_imports", "import datetime\nt = datetime.datetime.now()\n",
+     "import datetime as {datetime}\nt = {datetime}.{datetime}.now()\n", "line 2"),
+    # a keyword label renamed
+    ("alias_imports", "import time\nf(time=time.time)\n",
+     "import time as {time}\nf({time}={time}.time)\n", "line 2"),
+    # the old rename_locals on openml.org's app.py
+    ("rename_locals",
+     "from server.extensions import argon2\ndef run():\n    server = 1\n    return server\n",
+     "from {server}.extensions import argon2\ndef run():\n    {server} = 1\n    return {server}\n",
+     "line 1"),
+    # a def name renamed
+    ("rename_locals", "def f(f):\n    return f\n", "def {f}({f}):\n    return {f}\n", "line 1"),
+])
+def test_the_check_refuses_the_old_broken_outputs(obf_id, src, bad, why):
+    names = {"signal", "datetime", "time", "server", "f"}
+    renames = {_alias(n): n for n in names}
+    bad = bad.format(**{n: _alias(n) for n in names})
+    with pytest.raises(ObfuscationRefused, match=why):
+        check_rename_back(src, bad, renames, obf_id)
+
+
+def test_the_check_refuses_an_alias_the_original_already_has():
+    a = _alias("x")
+    src = f"def f(x):\n    {a} = 1\n    return x\n"
+    with pytest.raises(ObfuscationRefused, match="already occurs"):
+        check_rename_back(src, src.replace("(x)", f"({a})").replace("return x", f"return {a}"),
+                          {a: "x"}, "rename_locals")
+
+
+def test_apply_obfuscator_runs_the_check(monkeypatch):
+    """A rewrite that renamed an attribute member is refused, not returned."""
+    def buggy(source, salt):
+        a = _deterministic_alias("time", salt)
+        return obfuscate.ObfuscationResult(
+            source.replace("import time", f"import time as {a}").replace("time.time", f"{a}.{a}"),
+            "alias_imports", "d", renames={a: "time"})
+    monkeypatch.setitem(obfuscate._REGISTRY, "alias_imports", buggy)
+    with pytest.raises(ObfuscationRefused):
+        apply_obfuscator("import time\nt = time.time()\n", "alias_imports", salt=SALT)
+    assert issubclass(ObfuscationRefused, ValueError)
