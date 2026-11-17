@@ -440,11 +440,51 @@ for m in mods[1:]:
 """
 
 
+#: Run after a VCNP file is copied over the installed library (here and in
+#: store/progstore.py `_VCNP_INSTALL`): the module's old bytecode is removed and
+#: recompiled from the new file, and the package's RECORD line gets the new hash
+#: and size. Otherwise the image still ships the vulnerable code as `.pyc`, and a
+#: tool that reads bytecode or checks RECORD never sees the stub (#133).
+#: Stdlib only and 3.6-safe: it runs under the app's interpreter.
+_REFRESH_INSTALLED = r"""
+import base64 as _b64, csv as _csv, hashlib as _hl, io as _io, pathlib as _pl, py_compile as _pyc
+
+def refresh_installed(site, rel):
+    site = _pl.Path(site)
+    dst = site / rel
+    cache = dst.parent / "__pycache__"
+    if cache.is_dir():
+        for old in cache.glob(dst.stem + ".*.pyc"):
+            old.unlink()
+    _pyc.compile(str(dst), doraise=True)
+    data = dst.read_bytes()
+    digest = "sha256=" + _b64.urlsafe_b64encode(_hl.sha256(data).digest()).rstrip(b"=").decode()
+    for record in site.glob("*.dist-info/RECORD"):
+        rows = list(_csv.reader(_io.StringIO(record.read_text(encoding="utf-8"))))
+        hit = False
+        for row in rows:
+            if row and row[0] == rel:
+                row[1:3] = [digest, str(len(data))]
+                hit = True
+        if hit:
+            out = _io.StringIO()
+            _csv.writer(out, lineterminator="\n").writerows(rows)
+            record.write_text(out.getvalue(), encoding="utf-8")
+"""
+
+_REFRESH_SCRIPT = _REFRESH_INSTALLED + r"""
+import sys
+for _rel in sys.argv[2:]:
+    refresh_installed(sys.argv[1], _rel)
+"""
+
+
 def ensure_patched_image(base_tag: str, files: dict[str, str], site: str,
                          smoke_import: str | list[str], *, build_timeout_s: int = 600) -> str:
     """A VCNP mutant's image (wiki/concepts/mutation-vcnp.md): the seed's image with
     `files` (path inside site-packages -> source) copied over the installed
-    library, version unchanged, then the import check (`_SMOKE_SCRIPT`): the
+    library, version unchanged, its bytecode and RECORD line refreshed
+    (`_REFRESH_INSTALLED`), then the import check (`_SMOKE_SCRIPT`): the
     package, then each changed module (a list), so a rewrite that breaks the
     library's import fails here, in a submodule too (#57 review, 7b). The tag
     keeps the base's version suffix (the usual `docker rmi` refreshes it) and
@@ -461,6 +501,11 @@ def ensure_patched_image(base_tag: str, files: dict[str, str], site: str,
         for i, (rel, text) in enumerate(sorted(files.items())):
             (Path(ctx) / f"f{i}.py").write_text(text)
             lines.append(f"COPY f{i}.py {site.rstrip('/')}/{rel}")
+        (Path(ctx) / "_vexds_refresh.py").write_text(_REFRESH_SCRIPT)
+        lines.append("COPY _vexds_refresh.py /tmp/_vexds_refresh.py")
+        lines.append("RUN python /tmp/_vexds_refresh.py " + shlex.quote(site.rstrip("/"))
+                     + "".join(" " + shlex.quote(rel) for rel in sorted(files))
+                     + " && rm /tmp/_vexds_refresh.py")
         (Path(ctx) / "_vexds_smoke.py").write_text(_SMOKE_SCRIPT)
         lines.append("COPY _vexds_smoke.py /tmp/_vexds_smoke.py")
         lines.append("RUN python /tmp/_vexds_smoke.py " + " ".join(shlex.quote(m) for m in smoke)
