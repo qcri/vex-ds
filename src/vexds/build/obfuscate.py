@@ -270,8 +270,10 @@ def _obf_alias_imports(source: str, salt: str) -> ObfuscationResult:
     Name resolving to the module-level X becomes `<alias>`. A function that binds
     its own X (a local, or its own `import X`) keeps it. X is skipped when anything
     else binds it at module level (`X = ...`, `def X`, `from m import X`,
-    `import m as X`) or a `global X` exists; the module is left as it is when it
-    calls `eval`, `exec`, `locals`, `vars` or `globals`.
+    `import m as X`), a `global X` exists, or a walrus inside a comprehension
+    targets X (`[(X := ...) for ...]`: Python binds it in the enclosing scope,
+    possibly the module, but libcst records it in the comprehension's); the module
+    is left as it is when it calls `eval`, `exec`, `locals`, `vars` or `globals`.
     """
     wrapper, idx, scopes = _index(source)
     module = wrapper.module
@@ -290,7 +292,7 @@ def _obf_alias_imports(source: str, salt: str) -> ObfuscationResult:
     aliases: dict[cst.ImportAlias, str] = {}
     modules: dict[str, str] = {}
     for mod in dict.fromkeys(candidates):
-        if mod in idx.declared:
+        if mod in idx.declared or mod in idx.walrus_in_comp:
             continue
         bindings = list(gscope.assignments[mod])
         imports = [idx.import_alias_of.get(getattr(a, "as_name", None)) for a in bindings]

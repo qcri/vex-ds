@@ -118,6 +118,17 @@ def test_alias_imports_still_rewrites_bare_references_in_functions():
                                    f"result = {a}.load\n")
 
 
+def test_alias_imports_skips_a_module_rebound_by_a_walrus_in_a_comprehension():
+    """PEP 572: `(json := 7)` in a comprehension binds the module-level `json`;
+    libcst puts it in the comprehension's scope, so aliasing `json` would leave the
+    walrus behind and `result` would become the module instead of 7."""
+    src = "import json\n[(json := 7) for _ in range(1)]\nresult = json\nprint(result)\n"
+    for salt in (SALT, "s"):
+        out = apply_obfuscator(src, "alias_imports", salt=salt).new_source
+        assert out == src
+    assert _run(src.replace("print(result)\n", ""))["result"] == 7
+
+
 # --------------------------------------------------------------------------
 # rename_locals
 # --------------------------------------------------------------------------
