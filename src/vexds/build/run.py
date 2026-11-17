@@ -624,6 +624,22 @@ def _verify_with_one_retry(attempt, pair, a: int, b: int):
     return None, error
 
 
+def verify_twin(run_verify, label: str):
+    """Verify an obfuscated twin; on an infrastructure error, run it once more.
+
+    `run_verify()` returns the verdict. A verdict with `infra_error` set (the
+    Docker run failed or printed no verdict) also has `runnable` false, but it
+    says nothing about the twin, so it gets a second run, as a synth pair does
+    (`_verify_with_one_retry`). The returned verdict still carries `infra_error`
+    when both runs failed: the caller records that apart from "not runnable"."""
+    v = run_verify()
+    infra = getattr(v, "infra_error", None)
+    if infra:
+        log.warning("  obf %s verify errored (try 1): %s", label, infra)
+        v = run_verify()
+    return v
+
+
 def synth_with_retry(seed, sandbox, retry_app: int, retry_poc: int,
                      seed_dir: Path | None = None) -> dict:
     """Direct-import seeds: the two-call loop over the run's one sandbox.
@@ -737,9 +753,18 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
         if obf.new_source == source:
             continue
         tv = time.monotonic()
-        v = verify(sandbox, seed, obf.new_source, expect_affected=expect_affected,
-                   justification=None if expect_affected else justification, vcnp=vcnp)
+        v = verify_twin(lambda: verify(
+            sandbox, seed, obf.new_source, expect_affected=expect_affected,
+            justification=None if expect_affected else justification, vcnp=vcnp), obf_id)
         vs = round(time.monotonic() - tv, 3)
+        # Docker failed twice: nothing is known about the twin, so it is not
+        # recorded as a broken rewrite ("not runnable") but as what happened.
+        if getattr(v, "infra_error", None):
+            log.warning("  obf %s refused: verify errored twice (%s)", obf_id, v.infra_error)
+            metrics_obfs.append({"parent": parent_id, "obfuscator": obf.obfuscator_id,
+                                 "refused": "infrastructure error",
+                                 "detail": v.infra_error[:600], "verify_s": vs})
+            continue
         # The parent was admitted, so its app ran; a twin whose app did not start
         # is a broken rewrite, and its verdict says nothing about the label. It is
         # refused before anything is kept: verify() writes only into the sandbox (the
@@ -1513,7 +1538,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
 
 def emitted_obfs(m: dict) -> list[dict]:
     """A seed's obfuscation entries that wrote a sample. A `refused` entry (the
-    rename-back check failed, or the twin's app did not run) wrote none."""
+    rename-back check failed, the twin's app did not run, or its verify errored
+    twice) wrote none."""
     return [o for o in m["obfuscations"] if not o.get("refused")]
 
 

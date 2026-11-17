@@ -38,7 +38,7 @@ from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
 from vexds.build.run import (parent_output, parent_sink_calls, patched_sandbox,
-                             uninstalled_sandbox, vcnp_installed)
+                             uninstalled_sandbox, vcnp_installed, verify_twin)
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
 from vexds.build.prompt import TARGET_APP, TARGET_POC
@@ -361,17 +361,22 @@ def _emit_obfuscations(
             log.debug("obfuscator %s was a no-op for %s; skipping", obf_id, parent_sample_id)
             continue
         # Re-verify the obfuscated program against the *parent's* label.
-        obf_verdict = verify(
+        # On an infrastructure error (verdict.infra_error) it is run once more.
+        obf_verdict = verify_twin(lambda: verify(
             sandbox,
             seed,
             obf.new_source,
             expect_affected=expect_affected,
             justification=None if expect_affected else justification,
             vcnp=vcnp,
-        )
+        ), obf_id)
         # As in build/run.py `_emit_obfs` (P11): a refused rewrite raised above
-        # (ObfuscationRefused) and is skipped; a twin whose app did not run tested
-        # no label and is not emitted either.
+        # (ObfuscationRefused) and is skipped; a twin whose verify errored twice, or
+        # whose app did not run, tested no label and is not emitted either.
+        if getattr(obf_verdict, "infra_error", None):
+            log.warning("obfuscator %s skipped for %s: verify errored twice (%s)",
+                        obf_id, parent_sample_id, obf_verdict.infra_error)
+            continue
         if not obf_verdict.v_dyn.runnable:
             log.warning("obfuscator %s refused for %s: the app did not run",
                         obf_id, parent_sample_id)

@@ -311,9 +311,10 @@ def test_apply_obfuscator_runs_the_check(monkeypatch):
 # --------------------------------------------------------------------------
 
 
-def _verdict(*, runnable: bool, ok: bool):
+def _verdict(*, runnable: bool, ok: bool, infra_error: str | None = None):
     from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
     return VerdictBreakdown(
+        infra_error=infra_error,
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
         v_dyn=VDynResult(ok=ok, location_reached=ok, side_effect_observed=ok, runnable=runnable,
@@ -321,9 +322,10 @@ def _verdict(*, runnable: bool, ok: bool):
                          detail="dyn" if runnable else "program did not run", probes=[]))
 
 
-def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True):
+def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdicts=None):
     """Run _emit_obfs on an affected parent with one fake obfuscator; returns
-    (metrics entries, archived program kwargs, sample.json files)."""
+    (metrics entries, archived program kwargs, sample.json files, verify calls).
+    `verdicts`, when given, are what successive verify() calls return."""
     import json
     from types import SimpleNamespace
     from vexds.build import run
@@ -338,8 +340,9 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True):
     monkeypatch.setattr(run, "supported_obfuscators", lambda: ["alias_imports"])
     monkeypatch.setattr(run, "apply_obfuscator", fake_obf)
     verified = []
-    monkeypatch.setattr(run, "verify", lambda *a, **kw: verified.append(1) or _verdict(
-        runnable=runnable, ok=ok))
+    queue = list(verdicts or [])
+    monkeypatch.setattr(run, "verify", lambda *a, **kw: verified.append(1) or (
+        queue.pop(0) if queue else _verdict(runnable=runnable, ok=ok)))
     archived = []
     monkeypatch.setattr(run, "_archive_program", lambda *a, **kw: archived.append(kw))
     synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}},
@@ -368,6 +371,74 @@ def test_a_twin_whose_app_did_not_run_writes_nothing_and_is_recorded(tmp_path, m
     assert not any(tmp_path.iterdir())
 
 
+_DOCKER_FAIL = "docker verify failed: timeout (exit=None); stderr: ''"
+
+
+def test_a_twin_whose_verify_errored_once_is_verified_again_and_kept(tmp_path, monkeypatch):
+    """A Docker hiccup is not a broken rewrite: the same twin runs once more."""
+    metrics, archived, samples, verified = _emit(tmp_path, monkeypatch, verdicts=[
+        _verdict(runnable=False, ok=False, infra_error=_DOCKER_FAIL),
+        _verdict(runnable=True, ok=True)])
+    assert len(verified) == 2
+    (entry,) = metrics
+    assert entry["label_preserved"] is True and "refused" not in entry
+    (sample,) = samples
+    assert sample["vex"]["statements"][0]["status"] == "affected"
+    assert len(archived) == 1
+
+
+def test_a_twin_whose_verify_errored_twice_is_refused_as_infrastructure(tmp_path, monkeypatch):
+    fail = _verdict(runnable=False, ok=False, infra_error=_DOCKER_FAIL)
+    metrics, archived, samples, verified = _emit(tmp_path, monkeypatch, verdicts=[fail, fail])
+    assert len(verified) == 2
+    (entry,) = metrics
+    assert entry["refused"] == "infrastructure error" and entry["detail"] == _DOCKER_FAIL
+    assert set(entry) == {"parent", "obfuscator", "refused", "detail", "verify_s"}
+    assert archived == [] and samples == []
+    assert not any(tmp_path.iterdir())
+
+
+def test_a_twin_that_did_not_run_without_infra_error_is_verified_once(tmp_path, monkeypatch):
+    metrics, _, samples, verified = _emit(tmp_path, monkeypatch, runnable=False, ok=False)
+    assert len(verified) == 1
+    assert metrics[0]["refused"] == "not runnable" and samples == []
+
+
+@pytest.mark.parametrize("verdicts,n_verify,written", [
+    ("infra,ok", 2, True),          # a Docker hiccup, then a real verdict: kept
+    ("infra,infra", 2, False),      # verify errored twice: skipped
+    ("dead", 1, False),             # the app did not run: skipped, not re-verified
+])
+def test_vexds_run_retries_a_twin_once_on_an_infrastructure_error(
+        tmp_path, monkeypatch, verdicts, n_verify, written):
+    """`vexds run` (cli `_emit_obfuscations`) follows the same rule as _emit_obfs."""
+    from types import SimpleNamespace
+    from vexds import cli
+    from vexds.paths import REPO_ROOT
+    from vexds.spec.models import VexStatus, load_seed
+    seed = load_seed(REPO_ROOT / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+    make = {"infra": lambda: _verdict(runnable=False, ok=False, infra_error=_DOCKER_FAIL),
+            "ok": lambda: _verdict(runnable=True, ok=True),
+            "dead": lambda: _verdict(runnable=False, ok=False)}
+    queue = [make[k]() for k in verdicts.split(",")]
+    monkeypatch.setattr(cli, "supported_obfuscators", lambda: ["alias_imports"])
+    monkeypatch.setattr(cli, "apply_obfuscator", lambda src, oid, **kw: SimpleNamespace(
+        new_source=src + "# obf\n", obfuscator_id=oid, description="d"))
+    calls = []
+    monkeypatch.setattr(cli, "verify", lambda *a, **kw: calls.append(1) or queue.pop(0))
+    archived = []
+    monkeypatch.setattr(cli, "_archive", lambda *a, **kw: archived.append(kw))
+    synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}},
+                            poc_py=None)
+    cli._emit_obfuscations(seed=seed, sandbox=None, parent_sample_id="parent-id",
+                           program_source="import yaml\n", poc_py=None,
+                           status=VexStatus.affected, justification=None, synth=synth,
+                           out_dir=tmp_path)
+    assert len(calls) == n_verify
+    assert bool(list(tmp_path.rglob("sample.json"))) is written
+    assert bool(archived) is written
+
+
 def test_a_runnable_twin_that_flips_the_label_is_still_under_investigation(tmp_path, monkeypatch):
     metrics, archived, samples, _ = _emit(tmp_path, monkeypatch, runnable=True, ok=False)
     (entry,) = metrics
@@ -384,7 +455,8 @@ def test_refused_obfuscations_are_not_counted(tmp_path):
     obfs = [{"parent": "p", "obfuscator": "alias_imports", "label_preserved": True},
             {"parent": "p", "obfuscator": "rename_locals", "label_preserved": False},
             {"parent": "p", "obfuscator": "alias_imports", "refused": "rename-back: line 1"},
-            {"parent": "q", "obfuscator": "rename_locals", "refused": "not runnable"}]
+            {"parent": "q", "obfuscator": "rename_locals", "refused": "not runnable"},
+            {"parent": "q", "obfuscator": "alias_imports", "refused": "infrastructure error"}]
     m = {"seed_id": "s", "wall_s": 1.0, "mutants": [], "obfuscations": obfs,
          "counts": {"disagreements": 1},
          "synth": {"n_attempts": 1, "admitted": True, "cost_usd": None,
@@ -392,6 +464,6 @@ def test_refused_obfuscations_are_not_counted(tmp_path):
                    "completion_tokens": 0, "synth_wall_s": 0.0, "by_target": {}}}
     assert emitted_obfs(m) == obfs[:2]
     y = aggregate([m], None, None)
-    assert y["yields"]["obf_attempted"] == 2 and y["yields"]["obf_refused"] == 2
+    assert y["yields"]["obf_attempted"] == 2 and y["yields"]["obf_refused"] == 3
     assert y["yields"]["Y_obf"] == 0.5
     assert y["N_total_samples"] == 1 + 2

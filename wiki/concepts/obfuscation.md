@@ -4,7 +4,7 @@ type: concept
 status: stable
 sources: [../../src/vexds/build/obfuscate.py, ../../src/vexds/build/run.py, ../../tests/unit/test_obfuscate.py]
 updated: 2026-11-17
-updated_by: claude (vex-ds-v4-53, P11)
+updated_by: claude (vex-ds-v4-53, P11 Copilot fixes)
 ---
 
 Every admitted parent (the affected synth and each admitted not_affected mutant)
@@ -19,8 +19,8 @@ check or whose app does not start is not emitted.
 
 | id | renames | kept as is |
 |---|---|---|
-| `alias_imports` | each module X with a plain top-level `import X`: its plain `import X` statements become `import X as X_<h>`, and every Name that resolves to the module-level X | dotted `import X.y`, `from X... import`, attribute members, keyword labels, a function's own X; X when something else binds it at module level or a `global X` exists |
-| `rename_locals` | function and lambda parameters and simple `name = ...` targets that bind a function local, as bindings: every Name resolving to (that function, name), i.e. the uses and the local's other assignments in that function | def/class names, imports, attribute members, keyword labels, module-level names, the sink receiver (`preserve`), names in a `global`/`nonlocal` statement, a name also bound by def/class/import in that function, every local of a function that calls `eval`/`exec`/`locals`/`vars`/`globals` |
+| `alias_imports` | each module X with a plain top-level `import X`: its plain `import X` statements become `import X as X_<h>`, and every Name that resolves to the module-level X | dotted `import X.y`, `from X... import`, attribute members, keyword labels, a function's own X; X when something else binds it at module level, a `global X` exists, or a walrus in a comprehension targets X (`[(X := ...) for ...]` binds the enclosing scope, which libcst misplaces) |
+| `rename_locals` | function and lambda parameters and simple `name = ...` targets that bind a function local, as bindings: every Name resolving to (that function, name), i.e. the uses and the local's other assignments in that function | def/class names, imports, attribute members, keyword labels, module-level names, the sink receiver (`preserve`), names in a `global`/`nonlocal` statement, a name also bound by def/class/import in that function, a walrus target in a comprehension, every local of a function that calls `eval`/`exec`/`locals`/`vars`/`globals` |
 
 The alias is `name_<first 6 hex of sha256(salt|name)>`, with salt = the parent's
 sample id: a twin is reproducible from its parent.
@@ -55,13 +55,18 @@ sample id: a twin is reproducible from its parent.
   which writes only into the sandbox, and before `_archive_program`,
   `write_library`, `write_sample` and the recorder, so no program folder,
   sample.json or DB row is left.
+- A verdict with `infra_error` set (the Docker run failed or printed no verdict;
+  `verify/gate.py` also sets `runnable` false then) says nothing about the twin:
+  `run.verify_twin` runs the same twin once more. If it errors again, metrics.json
+  gets `{"parent", "obfuscator", "refused": "infrastructure error", "detail",
+  "verify_s"}` instead of "not runnable", and nothing is written.
 - A runnable twin whose label differs stays as before: `under_investigation`,
   `label_preserved: false`, the RQ3 record.
 - Counts skip refused entries (`run.emitted_obfs`): per-seed `held_out`,
   `held_out_preserved` and disagreements, aggregate `obf_attempted`, `Y_obf`,
   `N_total_samples`; `held_out_refused` / `obf_refused` count them. `vexds run`
   (cli `_emit_obfuscations`) skips refused and not-runnable twins too, without
-  metrics.
+  metrics, and retries a twin once on an infrastructure error the same way.
 
 ## What P11 fixed in the data (nat-smoke, 2026-11)
 
