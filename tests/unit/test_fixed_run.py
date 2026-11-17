@@ -297,6 +297,28 @@ def test_a_rejected_transitive_parent_keeps_its_wrapper_in_rejected(tmp_path):
     assert not (tmp_path / progstore.lineage_name("synth")).exists()   # the closure is dropped
 
 
+def test_a_rejected_closure_keeps_its_binary_files_byte_for_byte(tmp_path):
+    """A real app's closure, reused, promotes databases, PDFs and images into
+    synth/code/: the rejection copies them as bytes (no decode, no crash), and
+    SYNTH's own app_files win over the promoted copy."""
+    from vexds.build.run import reject_by_fixed_run
+    from vexds.store import progstore
+    png = b"\x89PNG\r\n\x00\xff\xfe"
+    code = tmp_path / progstore.lineage_name("synth") / progstore.CODE_DIR
+    (code / "utils").mkdir(parents=True)
+    (code / "__pycache__").mkdir()
+    (code / "app.py").write_text("promoted\n")
+    (code / "utils" / "photo.png").write_bytes(png)
+    (code / "__pycache__" / "app.cpython-311.pyc").write_bytes(b"\x00\xff")
+    synth = SimpleNamespace(app_py="synth\n", poc_py=None, app_files={"app.py": "synth\n"})
+    reject_by_fixed_run(tmp_path, 1, synth, None)
+    archived = tmp_path / progstore.REJECTED_DIR / "attempt-1" / progstore.CODE_DIR
+    assert (archived / "utils" / "photo.png").read_bytes() == png
+    assert (archived / "app.py").read_text() == "synth\n"
+    assert not (archived / "__pycache__").exists()
+    assert not (tmp_path / progstore.lineage_name("synth")).exists()
+
+
 def test_a_rejected_direct_parent_keeps_its_app(tmp_path):
     from types import SimpleNamespace
     from vexds.build.run import reject_by_fixed_run

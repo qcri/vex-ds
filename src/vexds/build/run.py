@@ -286,13 +286,15 @@ def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None
     A transitive closure is archived whole from where it was promoted, not only
     from `synth`: a --reuse-app parent's `app_files` holds app.py alone
     (`_stage_frozen_closure`), its helper modules are only in synth/code/ and its
-    packaged M only in shared/deps/. So code/ gets the promoted code dir's files
-    (SYNTH's own `app_files` over them) and deps/ a copy of shared/deps/ (PR #140
-    review). A direct seed has neither: code/ is its `app_files`, as before."""
-    files = {**_promoted_files(out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR),
-             **(synth.app_files or {"app.py": synth.app_py})}
-    archive = progstore.write_rejected(out_dir, attempt, files=files, poc_py=synth.poc_py,
-                                       verdict=verdict)
+    packaged M only in shared/deps/. So code/ gets SYNTH's own `app_files` and,
+    copied as bytes, every other file of the promoted code dir (a real app's
+    closure, reused, has databases, PDFs, images), and deps/ a copy of shared/deps/
+    (PR #140 review). A direct seed has neither: code/ is its `app_files`, as before."""
+    archive = progstore.write_rejected(out_dir, attempt,
+                                       files=dict(synth.app_files or {"app.py": synth.app_py}),
+                                       poc_py=synth.poc_py, verdict=verdict)
+    _copy_missing(out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR,
+                  archive / progstore.CODE_DIR)
     deps = out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR
     if deps.is_dir():
         shutil.copytree(deps, archive / progstore.DEPS_DIR,
@@ -300,13 +302,17 @@ def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None
     drop_promoted_closure(out_dir)
 
 
-def _promoted_files(code: Path) -> dict[str, str]:
-    """{path: text} of a promoted closure's code dir; {} when there is none (a
-    direct seed)."""
-    if not code.is_dir():
-        return {}
-    return {p.relative_to(code).as_posix(): p.read_text() for p in sorted(code.rglob("*"))
-            if p.is_file() and "__pycache__" not in p.parts}
+def _copy_missing(src: Path, dst: Path) -> None:
+    """Copy every file of `src` (byte for byte, `__pycache__` left out) that `dst`
+    does not already have, so the files written there first win. No-op when `src`
+    does not exist (a direct seed)."""
+    if not src.is_dir():
+        return
+    for p in sorted(src.rglob("*")):
+        target = dst / p.relative_to(src)
+        if p.is_file() and "__pycache__" not in p.parts and not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, target)
 
 
 def parent_sink_calls(v) -> list[dict]:
