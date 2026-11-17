@@ -2,8 +2,8 @@
 title: Mutations: how a not_affected sample is made for each VEX justification
 type: concept
 status: draft
-sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/]
-updated: 2026-10-25
+sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/, ../../src/vexds/build/strip_comments.py, ../../src/vexds/build/run.py]
+updated: 2026-11-17
 updated_by: claude
 ---
 
@@ -51,6 +51,37 @@ current plan; Table 2 and the strip notes are history.
    (`yaml.safe_load` calls `yaml.load` internally; Mohannad on #16).
 5. **Refuse rather than fake.** A form that cannot be applied soundly to a seed is skipped with its
    reason recorded; it never falls back to an unsound change.
+6. **A synthetic parent is mutated without SYNTH's comments (P12; Jawed, 2026-11-17).** SYNTH sometimes
+   writes comments that state the vulnerability (terminal-controller:
+   `# Pass attacker-controlled input directly to execute_command (shell execution)`). A mutation
+   rewrites only the sink and the obfuscators keep comments, so the VCCA and VCNIEP mutants and their
+   twins kept a comment their construction contradicts (25 programs in 5 synthetic-direct seeds:
+   copier, linuxfabrik-lib, pyjwt, snorkel, terminal-controller; `nat-smoke/investigation/comment-scan/`),
+   and on the parent it hints `affected`. One NAT run quoted such a comment for a wrong label (the
+   terminal-controller VCCA alias_imports twin). The rule:
+   - **When:** once the parent is admitted (verified affected, fixed run clean), before it is archived,
+     mutated and obfuscated (`build/run.py`, `strip_synthetic_parent`). SYNTH's retries and the PoC
+     prompt still see the commented app; nothing upstream changes.
+   - **Why the verdict carries over:** no verifier reads comments (V_dyn runs the code, V_stat is
+     CodeQL/Semgrep, V_spec reads calls and imports from the syntax tree). Two safeguards: line numbers
+     are kept (a full-line comment becomes an empty line, a trailing comment goes with the whitespace
+     before it), because the verdict's evidence names lines; and the **tree check**,
+     `ast.dump(ast.parse(stripped)) == ast.dump(ast.parse(original))`, without which the seed is refused
+     like a fixed-run rejection (`rejected_by: comment_strip` in metrics, the parent kept under
+     `rejected/`, no samples).
+   - **What:** the tokenizer finds the comments (`build/strip_comments.py`), so `#` in strings and
+     docstrings stays; a shebang on line 1 and a PEP 263 encoding line on line 1 or 2 stay. Docstrings
+     are not comments and are kept.
+   - **Scope:** synthetic apps only, direct and transitive, SYNTH-written or re-staged with `--reuse-app`:
+     the app's own files (a closure's `synth/code/`). Not a staged app (a real project, #109, or a
+     hand-written fixture): its comments are its own. Not the PoC (`shared/poc.py`), which no evaluated
+     tool sees (NAT's input is the program's `code/` dir plus its manifest, and `poc.py` is on its
+     denylist, `evaluate/generators/nat/layout.py`). Not a transitive seed's wrapper M: it is packaged
+     under `shared/deps/` as a dependency and is not in `code/`, so no evaluated tool reads it (on
+     2026-11-17 only pyjwt-transitive's M had comments, 4 lines, and a docstring naming the SSRF).
+   - The 2026-11-17 offline check over the 22 synthetic parents in `nat-smoke/synthetic-{direct,transitive}`:
+     7 change (banks 1 comment, copier 6, dulwich 1, linuxfabrik-lib 1, pyjwt 4, snorkel 1,
+     terminal-controller 1), all synthetic-direct; every tree check passes, no line count changes.
 
 ## Order of the work (Mohannad's, accepted 2026-10-12)
 1. Fix the transformers to the forms on the five pages.

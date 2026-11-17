@@ -683,3 +683,13 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-10] decision | #124 review fixes: VCCA by full-value hash, dropped calls unmeasured, call-only mode, other routes | claude (vex-ds-v4-f5)
 - decisions/2026-11-10-realapp-mutants: VCCA compares each argument by the sha256 of its whole repr; the runner keeps 50 calls per sink name and a call dropped during a request makes the check unmeasured (c3d17d2, ef83ccf); CNP's call-only mode is read from the calls; new rule: VCNIEP and VCCA on a provided app need every request route to L through the sink sites, else the seed's `skip:` names the other route (openml.org, cirrocumulus, featurebyte keep CNP only); decision 7's condition narrowed to the 5 seeds run, the synthetic freeze run on e837df6 being the full check.
 - sources/2026-11-10-realapp-mutants-check: adds the ply (bd8986e) and pyjwt-transitive runs; cites raw/2026-11-10-realapp-mutants-check/ (each seed's metrics.json, new).
+
+## [2026-11-17] concept | P12: a synthetic parent loses SYNTH's comments before it is mutated | claude (vex-ds-v4-53)
+- concepts/mutations: rule 6. Jawed's decision (2026-11-17): strip the comments of an admitted synthetic
+  parent before it is archived, mutated and obfuscated; full-line comment -> empty line, trailing comment
+  removed, shebang/encoding kept, tree check (`ast.dump` equal) or the seed is refused. Synthetic apps
+  only (not real apps, not hand fixtures, not the PoC, not M under shared/deps/). New
+  `src/vexds/build/strip_comments.py`, `run.strip_synthetic_parent`.
+- Offline check on nat-smoke's 22 synthetic parents: the 7 expected synthetic-direct seeds change
+  (banks, copier, dulwich, linuxfabrik-lib, pyjwt, snorkel, terminal-controller), all tree checks pass.
+  Their samples need a rebuild (`--reuse-app`) and a NAT re-run (#133).
