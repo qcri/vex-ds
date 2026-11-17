@@ -51,6 +51,7 @@ from vexds.spec.models import (VexJustification, VexStatus, is_provided_app, is_
                                load_seed, seed_paths)
 from vexds.build.mutate import apply_mutation, apply_mutation_files, apply_mutation_transitive  # noqa: E402
 from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators  # noqa: E402
+from vexds.build.strip_comments import CommentStripRefused, strip_comments  # noqa: E402
 from vexds.sandbox import open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
 from vexds.build import feedback as fb  # noqa: E402
@@ -279,7 +280,8 @@ def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None
     """Archive a parent the fixed run rejected under rejected/, with EVERY file of
     its app (a transitive app's wrapper M too, as the synth loop's own rejections
     do), and only then drop its promoted closure, which held the only other copy
-    of M (#42 review, second round, point 4)."""
+    of M (#42 review, second round, point 4). Also a parent the comment strip
+    refuses (P12)."""
     files = dict(synth.app_files or {"app.py": synth.app_py})
     progstore.write_rejected(out_dir, attempt, files=files, poc_py=synth.poc_py, verdict=verdict)
     drop_promoted_closure(out_dir)
@@ -415,6 +417,40 @@ def mark_rejected_by_fixed_run(m: dict) -> None:
     n_seeds_synth_admitted, Y_synth and N_total_samples (#42 review)."""
     m["synth"]["admitted"] = False
     m["synth"]["rejected_by"] = "fixed_run"
+
+
+def strip_synthetic_parent(seed, synth, workdir: Path) -> tuple[SynthResult, dict[str, int]]:
+    """P12 (Jawed, 2026-11-17): the admitted synthetic parent without SYNTH's
+    comments, before it is archived, mutated and obfuscated (build/strip_comments.py).
+    The app's own Python files are stripped: a closure's promoted code dir (the
+    wrapper M is packaged under shared/deps/ and stays as it is), else SYNTH's
+    `app_files`; never the PoC. Each changed file is rewritten in the code dir and
+    in the sandbox workdir, so the mutants are verified over the stripped app too.
+    Returns the synth with the stripped files and {file: comments removed} for the
+    files that changed. Raises `CommentStripRefused` (the tree check) before any
+    file is written."""
+    import dataclasses
+    code = progstore._app_source_dir(seed)        # a closure's synth/code/; None for a direct seed
+    if code is not None:
+        files = {p.relative_to(code).as_posix(): p.read_text() for p in sorted(code.rglob("*.py"))
+                 if "__pycache__" not in p.parts and p.name not in progstore.POC_SCRIPTS}
+    else:
+        files = {rel: text for rel, text in (synth.app_files or {}).items()
+                 if rel.endswith(".py") and Path(rel).name not in progstore.POC_SCRIPTS}
+    stripped = {}
+    for rel, text in files.items():
+        try:
+            stripped[rel] = strip_comments(text)
+        except CommentStripRefused as exc:
+            raise CommentStripRefused(f"{rel}: {exc}") from exc
+    removed = {rel: s.removed for rel, s in stripped.items() if s.removed}
+    for rel in removed:
+        for root in (code, workdir):
+            if root is not None and (root / rel).is_file():
+                (root / rel).write_text(stripped[rel].source)
+    app_files = {rel: (stripped[rel].source if rel in stripped else text)
+                 for rel, text in (synth.app_files or {}).items()}
+    return dataclasses.replace(synth, app_files=app_files), removed
 
 
 def fixed_state(reading) -> str:
@@ -1249,8 +1285,27 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 mark_rejected_by_fixed_run(m)
                 synth = None
 
+        # P12: a synthetic parent loses SYNTH's comments once admitted, before it is
+        # archived, mutated and obfuscated (strip_synthetic_parent). A staged app (a
+        # real project, a hand-written fixture) keeps its own. A strip that changes
+        # the program refuses the seed, as the fixed run does.
+        if synth is not None and not is_provided_app(seed) and (pre_sr is not None or not has_app):
+            try:
+                synth, stripped = strip_synthetic_parent(seed, synth, sandbox.workdir)
+                m["comments_stripped"] = stripped
+                if stripped:
+                    log.info("  comments stripped (P12): %s", stripped)
+            except CommentStripRefused as exc:
+                reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
+                                    synth, dbmod.verdict_summary(aff))
+                log.error("  REFUSED by the comment strip (P12): %s; no samples", exc)
+                m["synth"]["admitted"] = False
+                m["synth"]["rejected_by"] = "comment_strip"
+                m["synth"]["error"] = str(exc)[:300]
+                synth = None
+
         if synth is None:
-            if m.get("fixed_run") != "fires":
+            if m.get("fixed_run") != "fires" and not m["synth"].get("rejected_by"):
                 log.error("  SYNTH FAILED after %d attempts; no samples", n_attempts)
             m["wall_s"] = round(time.monotonic() - t_seed, 3)
             m["counts"] = {"affected": 0, "not_affected": 0, "held_out": 0,
