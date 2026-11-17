@@ -1,0 +1,636 @@
+#!/usr/bin/env python3
+r"""Paper tables and figures from built datasets: per-CVE results, dataset flow
+(Sankey), app complexity and SYNTH failure causes.
+
+Reads only what a build stored -- each seed's metrics.json, seed.json,
+sample.json files and rejected/attempt-*/verdict.json -- and calls no LLM,
+analyzer or Docker. Every number written to a .tex file is also in
+numbers.json, so a value in the paper can be traced to its sample.
+
+Parts are named by kind; a kind may take several dataset dirs. Rows from a
+`--separate` dir are marked with a dagger (a run apart from the main one).
+
+    vexds report paper --out results/paper \
+        --part synthetic-direct=datasets/freeze-2026-11/synthetic-direct \
+        --part synthetic-transitive=datasets/freeze-2026-11/synthetic-transitive \
+        --separate synthetic-transitive=../freeze-test/transitive10/run1 \
+        --part realworld-direct=datasets/freeze-2026-11/realworld-direct \
+        --part realworld-transitive=datasets/freeze-2026-11/realworld-transitive \
+        --anonymize plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp="undisclosed app A"
+
+Known pitfalls of the older report code, handled here:
+  - the category is the seed's mutation profile (`profile_for`), not a guess
+    from the CWE (rq1.py's `_category_from_sample`);
+  - a seed admitted by SYNTH and then rejected by its fixed-version run has no
+    sample and counts as a failure (`synth.rejected_by`);
+  - obfuscated variants are reported as kept / tried / planned, since an
+    obfuscator that finds nothing to rewrite leaves no record;
+  - `under_investigation` samples are counted apart and never as a label;
+  - forms skipped by the seed are shown, apart from forms the mutation refused.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from vexds.build.mutate import profile_for
+from vexds.build.obfuscate import supported_obfuscators
+from vexds.evaluate.metrics import realism
+from vexds.paths import REPO_ROOT
+from vexds.spec.models import load_seed, load_stored_seed
+from vexds.store import progstore
+
+KINDS = ["synthetic-direct", "synthetic-transitive", "realworld-direct", "realworld-transitive"]
+PROFILES = ["sanitizable_input", "unsafe_parser"]
+# The four built not_affected forms, in paper order. IMAE is never built.
+FORMS = [("component_not_present", "CNP"), ("vulnerable_code_not_present", "VCNP"),
+         ("vulnerable_code_not_in_execute_path", "VCNIEP"),
+         ("vulnerable_code_cannot_be_controlled_by_adversary", "VCCA")]
+LABELS = ["affected"] + [k for _, k in FORMS]
+MARK = {"yes": r"\checkmark", "rejected": r"$\times$", "refused": "--", "skip": r"$\circ$"}
+
+# Why a SYNTH attempt was rejected: its first deciding check, in this order.
+# (cause, blamed on, text for the table)
+CAUSES = [
+    ("v_spec", "app", r"$V_{\text{spec}}$ refused the app"),
+    ("fixed_no_effect", "seed", "effect also on the fixed release"),
+    ("benign_handled", "app", "app fails on a harmless input"),
+    ("poc_client", "PoC", "PoC causes the effect itself, not through the app"),
+    ("library_reach", "PoC", "PoC does not reach the library"),
+    ("fs_region", "PoC", "no effect observed"),
+    ("other", "-", "other"),
+]
+_PROBE = re.compile(r"(\w+)=(False|\?)\((decides_\w+)\)")
+
+
+# ---- loading -----------------------------------------------------------------
+
+def form_outcome(mutants: list[dict], justification: str) -> str:
+    """yes (admitted) / rejected (built, an oracle disagreed) / refused (the
+    mutation did not apply) / skip (the seed skips the form)."""
+    xs = [x for x in mutants if x.get("justification") == justification]
+    if not xs:
+        return "skip"
+    x = xs[0]
+    if x.get("id", "").startswith("skip_"):
+        return "skip"
+    if not x.get("applied"):
+        return "refused"
+    return "yes" if x.get("admitted") else "rejected"
+
+
+def rejection_cause(verdict: dict) -> str:
+    """The first deciding check that failed in a rejected attempt's verdict."""
+    vd = verdict.get("verdict") or {}
+    if vd.get("v_spec_ok") is False:
+        return "v_spec"
+    ev = vd.get("evidence") or {}
+    if isinstance(ev, str):
+        ev = json.loads(ev)
+    failed = {m.group(1) for m in _PROBE.finditer((ev.get("v_dyn") or {}).get("detail", ""))
+              if m.group(2) == "False"}
+    for cause, _, _ in CAUSES[1:-1]:
+        if cause in failed:
+            return cause
+    return "other"
+
+
+def app_name(seed_id: str) -> str:
+    """A real app's name from its seed id: `openml.org-0961cb8-ghsa-...` -> `openml.org`."""
+    m = re.match(r"^(.*?)-[0-9a-f]{7}-", seed_id) or re.match(r"^(.*?)-ghsa-", seed_id)
+    return m.group(1) if m else seed_id
+
+
+def _samples(seed_dir: Path) -> list[dict]:
+    out = []
+    for sj in sorted(seed_dir.glob("*/sample.json")):
+        try:
+            out.append(json.loads(sj.read_text()))
+        except (OSError, json.JSONDecodeError):
+            continue
+    return out
+
+
+def _label(sample: dict) -> str:
+    st = sample["vex"]["statements"][0]
+    if st["status"] == "not_affected":
+        return dict(FORMS).get(st.get("justification"), st.get("justification") or "?")
+    return st["status"]
+
+
+def _vstat(sample: dict) -> tuple[str, str]:
+    """(Pysa, CodeQL) on one sample: path / none / n/a (the engine did not finish)."""
+    alerts = (sample.get("evidence") or {}).get("v_stat_alerts") or []
+    e = (alerts[0].get("engines") if alerts else None) or {}
+    cq = ("path" if e.get("n_taint", 0) > 0 else "none") if e.get("codeql_ok") else "n/a"
+    py = ("path" if e.get("pysa_issues", 0) > 0 else "none") if e.get("pysa_ok") else "n/a"
+    return py, cq
+
+
+def spec_seeds(dirs: list[Path]) -> dict[str, Path]:
+    """seed_id -> its v2 spec dir, over every `<dir>/<seed_id>/seed.yaml`."""
+    return {p.parent.name: p.parent for d in dirs for p in sorted(Path(d).glob("*/seed.yaml"))}
+
+
+def _seed(seed_dir: Path, specs: dict[str, Path]):
+    """The seed a build stored, else its spec: a seed whose SYNTH failed stores none."""
+    stored = seed_dir / progstore.SEED_FILE
+    if stored.is_file():
+        return load_stored_seed(stored.read_text())
+    if seed_dir.name in specs:
+        return load_seed(specs[seed_dir.name])
+    raise SystemExit(f"{seed_dir}: no {progstore.SEED_FILE} and no spec for {seed_dir.name} "
+                     f"(pass the seeds dir with --seeds)")
+
+
+def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Path] | None = None) -> dict:
+    seed = _seed(seed_dir, specs or {})
+    mj = seed_dir / "metrics.json"
+    # No metrics.json: the build stopped after SYNTH admitted the app (the seed and synth/ are kept).
+    crashed = not mj.is_file()
+    m = json.loads(mj.read_text()) if not crashed else {"seed_id": seed.seed_id}
+    synth = m.get("synth") or {}
+    attempts = synth.get("attempts") or []
+    samples = _samples(seed_dir)
+    by_id = {s["sample_id"]: s for s in samples}
+
+    canonical = [s for s in samples if (s.get("provenance") or {}).get("origin") != "obfuscation"]
+    labelled = [s for s in canonical if _label(s) != "under_investigation"]
+    py = cq = "-"
+    for s in labelled:
+        if _label(s) == "affected":
+            py, cq = _vstat(s)
+    # Obfuscated variants by their parent's label: kept (label preserved) or broken.
+    obf_kept, obf_broken = Counter(), Counter()
+    for s in samples:
+        prov = s.get("provenance") or {}
+        if prov.get("origin") != "obfuscation":
+            continue
+        parent = by_id.get((prov.get("obfuscation") or {}).get("parent_sample_id"))
+        plabel = _label(parent) if parent else "?"
+        (obf_broken if _label(s) == "under_investigation" else obf_kept)[plabel] += 1
+
+    causes = []
+    for vj in sorted((seed_dir / "rejected").glob("attempt-*/verdict.json")):
+        try:
+            causes.append(rejection_cause(json.loads(vj.read_text())))
+        except (OSError, json.JSONDecodeError):
+            causes.append("other")
+    n_failed = sum(1 for a in attempts if not a.get("admitted")) + (1 if synth.get("rejected_by") else 0)
+
+    return dict(
+        kind=kind, separate=separate, run=str(seed_dir.parent), seed_id=m["seed_id"],
+        cve=m.get("cve") or seed.cve.id,
+        library=seed.library.purl.split("/")[-1].lower(), version=seed.library.version,
+        profile=profile_for(seed),
+        build="transitive" if kind.endswith("transitive") else "direct",
+        admitted=bool(synth.get("admitted")) and not synth.get("rejected_by"),
+        rejected_by=synth.get("rejected_by"), crashed=crashed,
+        apps=max((a.get("app_try", 0) for a in attempts), default=-1) + 1, pocs=len(attempts),
+        forms={k: form_outcome(m.get("mutants") or [], j) for j, k in FORMS},
+        canonical_labelled=len(labelled),
+        obf_kept=sum(obf_kept.values()), obf_tried=sum(obf_kept.values()) + sum(obf_broken.values()),
+        obf_planned=len(supported_obfuscators()) * len(labelled),
+        obf_kept_by_label=dict(obf_kept), obf_broken_by_label=dict(obf_broken),
+        pysa=py, codeql=cq, wall_min=round((m.get("wall_s") or 0) / 60, 1),
+        cost_usd=round(synth.get("cost_usd") or 0.0, 4),
+        n=(m.get("counts") or {}).get("n_samples", len(samples)),
+        disagreements=(m.get("counts") or {}).get("disagreements", 0),
+        labels=dict(Counter(_label(s) for s in labelled)),
+        rejection_causes=causes, failed_attempts=n_failed,
+    )
+
+
+def load_rows(parts: list[tuple[str, Path, bool]], specs: dict[str, Path] | None = None) -> list[dict]:
+    """One row per seed dir: built (metrics.json), failed in SYNTH (metrics.json, no
+    seed.json) or crashed after SYNTH (seed.json, no metrics.json)."""
+    rows = []
+    for kind, ds, separate in parts:
+        for d in sorted(p for p in ds.iterdir() if p.is_dir()):
+            if (d / "metrics.json").is_file() or (d / progstore.SEED_FILE).is_file():
+                rows.append(load_seed_row(d, kind, separate, specs))
+    return rows
+
+
+# ---- per-CVE tables ------------------------------------------------------------
+
+def _vs(x: str) -> str:
+    return {"path": r"\checkmark", "none": r"$\times$", "n/a": "n/a", "-": ""}[x]
+
+
+def _tex(s: str) -> str:
+    return s.replace("_", r"\_")
+
+
+def _cells(r: dict, app_col: bool) -> list[str]:
+    if r["crashed"]:                                 # nothing was recorded, not zero
+        return ["--"] * (2 if app_col else 1) + \
+               [r"\multicolumn{7}{c}{\emph{build crashed after admission}}", "--", "--", "0"]
+    tries = ([str(r["apps"])] if app_col else []) + [str(r["pocs"])]
+    if not r["admitted"]:
+        why = "rejected by the fixed release" if r["rejected_by"] == "fixed_run" else "no affected sample"
+        body = [r"\multicolumn{7}{c}{\emph{" + why + "}}"]
+    else:
+        body = [_flagged(MARK[r["forms"][k]], r.get("flags", {}).get(k)) for _, k in FORMS] + \
+               [f'{r["obf_kept"]}/{r["obf_tried"]}/{r["obf_planned"]}', _vs(r["pysa"]), _vs(r["codeql"])]
+    return tries + body + [f'{r["wall_min"]:.1f}', f'{r["cost_usd"]:.2f}', str(r["n"])]
+
+
+def _flagged(mark: str, note: str | None) -> str:
+    """A cell whose label is known (or, with a trailing ?, likely) to be wrong: in red."""
+    if not note:
+        return mark
+    return r"\textcolor{red}{" + mark + ("?" if note.endswith("?") else "") + "}"
+
+
+def _flag_caption(rows: list[dict]) -> str:
+    notes = sorted({n.replace("#", r"\#") for r in rows for n in (r.get("flags") or {}).values()})
+    if not notes:
+        return ""
+    sure = sorted({n for n in notes if not n.endswith("?")})
+    likely = sorted({n.rstrip("?") for n in notes if n.endswith("?")})
+    text = r" \textcolor{red}{Red: the label is wrong and is being corrected (" + "; ".join(sure) + ")"
+    if likely:
+        text += r"; red with ?: the same cause, not checked (" + "; ".join(likely) + ")"
+    return text + ".}"
+
+
+KEY = (r"\checkmark~admitted; $\times$~built, then rejected (an oracle disagreed; the sample stays "
+       r"\textsf{under\_investigation}); --~the mutation does not apply to the program; $\circ$~skipped by "
+       r"the seed. \emph{PoC} (and \emph{App}): programs \textsc{synth} wrote until the first admission or "
+       r"the end of the budget. \textsc{obf}: obfuscated variants that keep the label / variants built / "
+       r"planned (two obfuscators per admitted sample; an obfuscator with nothing to rewrite builds none). "
+       r"$V_{\text{stat}}$: path found by each engine on the \textsf{affected} sample (n/a: the engine did "
+       r"not finish). \emph{Time}: wall clock for the whole seed. \emph{Cost}: \textsc{synth} LLM calls.")
+
+
+def _totals(rows: list[dict], lead: list[str], app_col: bool) -> str:
+    adm = [r for r in rows if r["admitted"]]
+    cells = lead + ([str(sum(r["apps"] for r in rows))] if app_col else []) + \
+        [str(sum(r["pocs"] for r in rows))] + \
+        [str(sum(r["forms"][k] == "yes" for r in adm)) for _, k in FORMS] + \
+        [f'{sum(r["obf_kept"] for r in rows)}/{sum(r["obf_tried"] for r in rows)}/'
+         f'{sum(r["obf_planned"] for r in rows)}', "", "",
+         f'{sum(r["wall_min"] for r in rows):.0f}', f'{sum(r["cost_usd"] for r in rows):.2f}',
+         str(sum(r["n"] for r in rows))]
+    return "    " + " & ".join(cells) + r" \\"
+
+
+def per_cve_synthetic(rows: list[dict]) -> str:
+    syn = [r for r in rows if r["kind"].startswith("synthetic")]
+    by_cve = defaultdict(list)
+    for r in syn:
+        by_cve[(r["profile"], r["library"], r["cve"])].append(r)
+    sep = any(r["separate"] for r in syn)
+    L = [r"% Generated by `vexds report paper`.",
+         r"\begin{table*}[tbp]", r"  \centering", r"  \scriptsize", r"  \setlength{\tabcolsep}{3.2pt}",
+         r"  \caption{Synthetic apps, per CVE: one row per build, the library imported by the app "
+         r"(direct) or through a wrapper package (transitive). " + KEY +
+         (r" $\dagger$~a transitive build from a separate run." if sep else "") + _flag_caption(syn) + "}",
+         r"  \label{tab:per-cve-synthetic}",
+         r"  \begin{tabular}{@{}l l l rr cccc r cc rrr@{}}", r"    \toprule",
+         r"    & & & \multicolumn{2}{c}{\textsc{synth}} & \multicolumn{4}{c}{\textsc{mut} "
+         r"(\textsf{not\_affected})} & \textsc{obf} & \multicolumn{2}{c}{$V_{\text{stat}}$} & & & \\",
+         r"    \cmidrule(lr){4-5}\cmidrule(lr){6-9}\cmidrule(lr){11-12}",
+         r"    \textbf{Library} & \textbf{CVE} & \textbf{Build} & App & PoC & CNP & VCNP & VCNIEP & VCCA & "
+         r"kept/built/planned & Pysa & CodeQL & Time (min) & Cost (\$) & $N$ \\", r"    \midrule"]
+    for prof in PROFILES:
+        keys = sorted(k for k in by_cve if k[0] == prof)
+        if not keys:
+            continue
+        L.append(r"    \multicolumn{15}{@{}l}{\emph{\textsf{" + prof.replace("_", r"\vbu ") + "}} (" +
+                 str(len(keys)) + r" CVEs)}\\")
+        for k in keys:
+            group = sorted(by_cve[k], key=lambda r: (r["build"], r["separate"]))
+            for i, r in enumerate(group):
+                lead = [r"\texttt{" + _tex(r["library"]) + "}" if i == 0 else "", r["cve"] if i == 0 else "",
+                        r["build"] + (r"$^{\dagger}$" if r["separate"] else "")]
+                L.append("    " + " & ".join(lead + _cells(r, True)) + r" \\")
+        L.append(r"    \midrule")
+    L[-1] = r"    \midrule[\heavyrulewidth]"
+    L.append(_totals(syn, [r"\textbf{Total}", "", f"{len(syn)} builds"], True))
+    L += [r"    \bottomrule", r"  \end{tabular}", r"\end{table*}", ""]
+    return "\n".join(L)
+
+
+def per_cve_realworld(rows: list[dict], anonymize: dict[str, str]) -> str:
+    real = [r for r in rows if r["kind"].startswith("realworld")]
+    by_cve = defaultdict(list)
+    for r in real:
+        by_cve[(r["cve"], r["library"])].append(r)
+    L = [r"% Generated by `vexds report paper`." +
+         (" Anonymized: " + ", ".join(sorted(anonymize.values())) + "." if anonymize else ""),
+         r"\begin{table*}[tbp]", r"  \centering", r"  \scriptsize", r"  \setlength{\tabcolsep}{3.2pt}",
+         r"  \caption{Real-world apps, per CVE. The app is given, so \textsc{synth} writes only the PoC." +
+         (r" Apps that are live and unpatched are not named." if anonymize else "") + " " + KEY +
+         _flag_caption(real) + "}",
+         r"  \label{tab:per-cve-realworld}",
+         r"  \begin{tabular}{@{}l l l r cccc r cc rrr@{}}", r"    \toprule",
+         r"    & & & \textsc{synth} & \multicolumn{4}{c}{\textsc{mut} (\textsf{not\_affected})} & "
+         r"\textsc{obf} & \multicolumn{2}{c}{$V_{\text{stat}}$} & & & \\",
+         r"    \cmidrule(lr){5-8}\cmidrule(lr){10-11}",
+         r"    \textbf{CVE (library)} & \textbf{App} & \textbf{Build} & PoC & CNP & VCNP & VCNIEP & VCCA & "
+         r"kept/built/planned & Pysa & CodeQL & Time (min) & Cost (\$) & $N$ \\", r"    \midrule"]
+    for (cve, lib), group in sorted(by_cve.items()):
+        for i, r in enumerate(sorted(group, key=lambda r: (r["build"], r["seed_id"]))):
+            name = anonymize.get(r["seed_id"]) or r"\texttt{" + _tex(app_name(r["seed_id"])) + "}"
+            lead = [f"{cve} (\\texttt{{{_tex(lib)}}})" if i == 0 else "", name, r["build"]]
+            L.append("    " + " & ".join(lead + _cells(r, False)) + r" \\")
+        L.append(r"    \midrule")
+    L[-1] = r"    \midrule[\heavyrulewidth]"
+    L.append(_totals(real, [r"\textbf{Total}", f"{len(real)} apps", ""], False))
+    L += [r"    \bottomrule", r"  \end{tabular}", r"\end{table*}", ""]
+    return "\n".join(L)
+
+
+# ---- Sankey: planned samples -> outcome -> obfuscated variants ---------------------
+
+LOSSES = ["disagreement", "not applicable", "skipped by the seed", "no affected sample", "build crashed"]
+_OUTCOME = {"yes": None, "rejected": "disagreement", "refused": "not applicable", "skip": "skipped by the seed"}
+# Checked with the dataviz palette validator (light surface): every check passes; the
+# orange is under 3:1 against the surface, so every node carries a direct label.
+COLORS = {"affected": "D6604D", "CNP": "8C6BB1", "VCNP": "1B9E77", "VCNIEP": "2F5FB3", "VCCA": "E1963C",
+          "disagreement": "6E6E6E", "not applicable": "A3A3A3", "skipped by the seed": "C4C4C4",
+          "no affected sample": "8A8A8A", "build crashed": "5A5A5A"}
+
+
+def sankey_flows(rows: list[dict], group_of) -> dict:
+    """Every seed plans five canonical samples: affected, and one per built form."""
+    flows, groups = Counter(), Counter()
+    kept, broken = Counter(), Counter()
+    for r in rows:
+        g = group_of(r)
+        groups[g] += 1
+        if not r["admitted"]:
+            flows[(g, "build crashed" if r["crashed"] else "no affected sample")] += 1 + len(FORMS)
+            continue
+        flows[(g, "affected")] += 1
+        for _, k in FORMS:
+            flows[(g, _OUTCOME[r["forms"][k]] or k)] += 1
+        kept.update(r["obf_kept_by_label"])
+        broken.update(r["obf_broken_by_label"])
+    return {"flows": flows, "seeds": groups, "kept": kept, "broken": broken}
+
+
+def _band(x1, t1, b1, x2, t2, b2, color) -> str:
+    xm = (x1 + x2) / 2
+    return (f"  \\fill[band,fill=c{color}] ({x1:.3f},{t1:.3f}) .. controls ({xm:.3f},{t1:.3f}) and "
+            f"({xm:.3f},{t2:.3f}) .. ({x2:.3f},{t2:.3f}) -- ({x2:.3f},{b2:.3f}) .. controls "
+            f"({xm:.3f},{b2:.3f}) and ({xm:.3f},{b1:.3f}) .. ({x1:.3f},{b1:.3f}) -- cycle;")
+
+
+def sankey_tikz(sk: dict, groups: list[str], what: str, label: str) -> str:
+    U, GAP, XL, XM, XR, W = 0.045, 0.30, 0.0, 6.0, 12.0, 0.3
+    flows, kept, broken = sk["flows"], sk["kept"], sk["broken"]
+    groups = [g for g in groups if sk["seeds"][g]]
+    cname = {k: k.replace(" ", "") for k in COLORS}
+    src_n = {g: sum(v for (a, _), v in flows.items() if a == g) for g in groups}
+    mids = [m for m in LABELS + LOSSES if any(b == m for (_, b) in flows)]
+    mid_n = {m: sum(v for (_, b), v in flows.items() if b == m) for m in mids}
+    labels = [m for m in LABELS if m in mid_n]
+    n_kept, n_broken = sum(kept.values()), sum(broken.values())
+
+    def stack(names, size, gap_before=None):
+        pos, y = {}, 0.0
+        for n in names:
+            if n == gap_before:
+                y -= GAP
+            h = size(n) * U
+            pos[n] = [y, y - h]
+            y -= h + GAP
+        return pos
+
+    left = stack(groups, src_n.get)
+    first_loss = next((m for m in mids if m in LOSSES), None)
+    mid = stack(mids, mid_n.get, gap_before=first_loss)
+    right, y = {}, 0.0
+    for n in labels:                                   # the kept variants: one block
+        right[n] = [y, y - kept[n] * U]
+        y -= kept[n] * U
+    if n_broken:
+        right["broken"] = [y - GAP, y - GAP - n_broken * U]
+    for col in (left, mid, right):                     # centre each column
+        lo = min(v[1] for v in col.values())
+        for v in col.values():
+            v[0] -= lo / 2
+            v[1] -= lo / 2
+
+    L = [r"% Generated by `vexds report paper`. Band width is proportional to sample count.",
+         r"\begin{figure*}[t]", r"\centering", r"\resizebox{\linewidth}{!}{%", r"\begin{tikzpicture}[",
+         r"  band/.style={opacity=0.55, draw=none},",
+         r"  nodebox/.style={fill=black!22, draw=black!45, line width=0.3pt},",
+         r"  lbl/.style={font=\scriptsize, fill=white, fill opacity=0.85, text opacity=1, inner sep=1.5pt, "
+         r"rounded corners=1pt}]"]
+    L += [f"  \\definecolor{{c{cname[k]}}}{{HTML}}{{{v}}}" for k, v in COLORS.items()]
+    s_off = {g: left[g][0] for g in groups}
+    m_off = {m: mid[m][0] for m in mids}
+    for g in groups:
+        for m in mids:
+            h = flows.get((g, m), 0) * U
+            if h:
+                L.append(_band(XL + W, s_off[g], s_off[g] - h, XM, m_off[m], m_off[m] - h, cname[m]))
+                s_off[g] -= h
+                m_off[m] -= h
+    rb = right.get("broken", [0, 0])[0]
+    for m in labels:
+        top, bot = mid[m]
+        tot = kept[m] + broken[m]
+        if not tot:
+            continue
+        split = top - (top - bot) * kept[m] / tot
+        if kept[m]:
+            L.append(_band(XM + W, top, split, XR, right[m][0], right[m][1], cname[m]))
+        if broken[m]:
+            h = broken[m] * U
+            L.append(_band(XM + W, split, bot, XR, rb, rb - h, cname[m]))
+            rb -= h
+    for g in groups:
+        L.append(f"  \\fill[nodebox] ({XL},{left[g][0]:.3f}) rectangle ({XL + W},{left[g][1]:.3f});")
+        L.append(f"  \\node[left,align=right,font=\\footnotesize] at ({XL - 0.1},{sum(left[g]) / 2:.3f}) "
+                 f"{{\\textbf{{{g}}}\\\\\\scriptsize {sk['seeds'][g]} seeds, {src_n[g]} planned}};")
+    for m in mids:
+        L.append(f"  \\fill[c{cname[m]},draw=black!45,line width=0.3pt] ({XM},{mid[m][0]:.3f}) rectangle "
+                 f"({XM + W},{mid[m][1]:.3f});")
+        text = (r"\textsf{" + m + "}" if m in LABELS else m) + f" (${mid_n[m]}$)"
+        L.append(f"  \\node[right,lbl] at ({XM + W + 0.1},{sum(mid[m]) / 2:.3f}) {{{text}}};")
+    for n in labels:
+        if kept[n]:
+            L.append(f"  \\fill[c{cname[n]},draw=black!45,line width=0.3pt] ({XR},{right[n][0]:.3f}) "
+                     f"rectangle ({XR + W},{right[n][1]:.3f});")
+    if labels:
+        kmid = (right[labels[0]][0] + right[labels[-1]][1]) / 2
+        L.append(f"  \\node[right,align=left,font=\\footnotesize] at ({XR + W + 0.15},{kmid:.3f}) "
+                 f"{{\\textbf{{{n_kept} obfuscated}}\\\\variants keep\\\\the label}};")
+    if n_broken:
+        L.append(f"  \\fill[nodebox] ({XR},{right['broken'][0]:.3f}) rectangle ({XR + W},{right['broken'][1]:.3f});")
+        L.append(f"  \\node[right,font=\\scriptsize] at ({XR + W + 0.15},{sum(right['broken']) / 2:.3f}) "
+                 f"{{{n_broken} do not keep it (disagreement)}};")
+    top = max(v[0] for col in (left, mid, right) for v in col.values()) + 0.45
+    n_plan, n_adm = sum(src_n.values()), sum(mid_n[m] for m in labels)
+    L += [f"  \\node[font=\\footnotesize\\bfseries] at ({XL + W / 2},{top:.3f}) {{{n_plan} planned}};",
+          f"  \\node[font=\\footnotesize\\bfseries] at ({XM + W / 2},{top:.3f}) {{{n_adm} admitted}};",
+          f"  \\node[font=\\footnotesize\\bfseries] at ({XR + W / 2},{top:.3f}) {{{n_kept + n_broken} variants}};",
+          f"  \\node[font=\\scriptsize\\itshape] at ({(XL + XM) / 2 + W / 2},{top:.3f}) "
+          r"{\textsc{synth}+\textsc{mut}};",
+          f"  \\node[font=\\scriptsize\\itshape] at ({(XM + XR) / 2 + W / 2},{top:.3f}) {{\\textsc{{obf}}}};",
+          r"\end{tikzpicture}}",
+          f"\\caption{{Dataset flow, {what}. Every seed plans five canonical samples: one "
+          r"\textsf{affected} from \textsc{synth} and one \textsf{not\_affected} mutant per built "
+          f"justification (${n_plan}$ for ${sum(sk['seeds'][g] for g in groups)}$ seeds); ${n_adm}$ are "
+          r"admitted. The others are lost to an oracle disagreement, a mutation that does not apply to the "
+          r"program, a form the seed skips, a seed with no admitted \textsf{affected} program, or a build "
+          r"that stopped after admitting it. Each admitted "
+          r"sample is then obfuscated. Band width is proportional to sample count.}",
+          f"\\label{{{label}}}", r"\end{figure*}", ""]
+    return "\n".join(L)
+
+
+# ---- SYNTH failure causes ------------------------------------------------------------
+
+def failures_table(rows: list[dict]) -> tuple[str, dict]:
+    kinds = [k for k in KINDS if any(r["kind"] == k for r in rows)]
+    tally = {k: Counter() for k in kinds}
+    for r in rows:
+        tally[r["kind"]].update(r["rejection_causes"])
+    title = {"synthetic-direct": "Syn.\\ direct", "synthetic-transitive": "Syn.\\ trans.",
+             "realworld-direct": "Real direct", "realworld-transitive": "Real trans."}
+    L = [r"% Generated by `vexds report paper` from each seed's rejected/attempt-*/verdict.json.",
+         r"\begin{table}[tbp]", r"  \centering", r"  \small", r"  \setlength{\tabcolsep}{4pt}",
+         r"  \caption{Why \textsc{synth} attempts were rejected: the first deciding check that failed, per "
+         r"attempt (one app and one PoC). The checks are taken in the order listed. On a real-world app "
+         r"$V_{\text{stat}}$ is advisory and never rejects.}",
+         r"  \label{tab:synth-failures}",
+         r"  \begin{tabular}{@{}l l " + "r" * (len(kinds) + 1) + "@{}}", r"    \toprule",
+         r"    \textbf{Cause} & \textbf{Blamed on} & " + " & ".join(title[k] for k in kinds) + r" & Total \\",
+         r"    \midrule"]
+    for cause, blame, text in CAUSES:
+        counts = [tally[k][cause] for k in kinds]
+        if not sum(counts):
+            continue
+        L.append(f"    {text} & {blame} & " + " & ".join(map(str, counts)) + f" & {sum(counts)}" + r" \\")
+    L.append(r"    \midrule")
+    tot = [sum(tally[k].values()) for k in kinds]
+    L.append(r"    \textbf{Rejected attempts} & & " + " & ".join(map(str, tot)) + f" & {sum(tot)}" + r" \\")
+    att = [sum(r["pocs"] for r in rows if r["kind"] == k) for k in kinds]
+    L.append(r"    All attempts & & " + " & ".join(map(str, att)) + f" & {sum(att)}" + r" \\")
+    nos = [sum(1 for r in rows if r["kind"] == k and not r["admitted"] and not r["crashed"]) for k in kinds]
+    L.append(r"    Seeds with no sample & & " + " & ".join(map(str, nos)) + f" & {sum(nos)}" + r" \\")
+    crashed = [sum(1 for r in rows if r["kind"] == k and r["crashed"]) for k in kinds]
+    if sum(crashed):
+        L.append(r"    Builds that crashed after admission & & " + " & ".join(map(str, crashed)) +
+                 f" & {sum(crashed)}" + r" \\")
+    L += [r"    \bottomrule", r"  \end{tabular}", r"\end{table}", ""]
+    return "\n".join(L), {k: dict(v) for k, v in tally.items()}
+
+
+# ---- checks ---------------------------------------------------------------------------
+
+def consistency(rows: list[dict]) -> list[str]:
+    """Disagreements between counts that should match, one line each (empty: all match)."""
+    out = []
+    for r in rows:
+        if r["crashed"]:
+            out.append(f"{r['seed_id']}: the build stopped after SYNTH (no metrics.json); shown as crashed")
+            continue
+        if len(r["rejection_causes"]) != r["failed_attempts"]:
+            out.append(f"{r['seed_id']}: {r['failed_attempts']} failed attempts in metrics.json, "
+                       f"{len(r['rejection_causes'])} rejected/attempt-* records")
+        # A variant that does not keep its label is a disagreement too: count it once.
+        labelled = sum(r["labels"].values())
+        canonical_dis = r["disagreements"] - (r["obf_tried"] - r["obf_kept"])
+        if r["admitted"] and labelled + r["obf_tried"] + canonical_dis != r["n"]:
+            out.append(f"{r['seed_id']}: {labelled} labelled + {r['obf_tried']} variants + "
+                       f"{canonical_dis} canonical disagreements != N {r['n']}")
+    return out
+
+
+# ---- main -----------------------------------------------------------------------------
+
+def _kv(text: str) -> tuple[str, str]:
+    k, sep, v = text.partition("=")
+    if not sep or not k or not v:
+        raise argparse.ArgumentTypeError(f"expected NAME=VALUE, got {text!r}")
+    return k, v
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--part", type=_kv, action="append", default=[], metavar="KIND=DATASET",
+                    help=f"a built dataset dir; KIND is one of {', '.join(KINDS)}")
+    ap.add_argument("--separate", type=_kv, action="append", default=[], metavar="KIND=DATASET",
+                    help="like --part, from a separate run: its rows are marked with a dagger")
+    ap.add_argument("--anonymize", type=_kv, action="append", default=[], metavar="SEED_ID=LABEL",
+                    help="name a real app by LABEL instead of its seed id")
+    ap.add_argument("--flag", type=_kv, action="append", default=[], metavar="SEED_ID:FORM=NOTE",
+                    help="mark a form's cell in red: its label is wrong (NOTE, e.g. the issue); a NOTE "
+                         "ending in ? marks a likely case not checked")
+    ap.add_argument("--seeds", type=Path, action="append", default=[], metavar="DIR",
+                    help="seed spec dir(s) for seeds whose build stored no seed.json "
+                         "(default: every datasets/*/spec/seeds of the repo)")
+    ap.add_argument("--no-complexity", action="store_true", help="skip the complexity table (slow on big apps)")
+    ap.add_argument("--out", type=Path, required=True)
+    args = ap.parse_args(argv)
+
+    parts = [(k, Path(d), False) for k, d in args.part] + [(k, Path(d), True) for k, d in args.separate]
+    bad = [k for k, _, _ in parts if k not in KINDS]
+    if bad or not parts:
+        ap.error(f"KIND must be one of {', '.join(KINDS)} (got {bad or 'no --part'})")
+    anonymize = dict(args.anonymize)
+    specs = spec_seeds(args.seeds or sorted((REPO_ROOT / "datasets").glob("*/spec/seeds")))
+    rows = load_rows(parts, specs)
+    by_id = {r["seed_id"]: r for r in rows}
+    for target, note in args.flag:
+        seed_id, _, form = target.partition(":")
+        if seed_id not in by_id or form not in dict((k, k) for _, k in FORMS):
+            ap.error(f"--flag {target}: no such seed, or FORM is not one of {', '.join(k for _, k in FORMS)}")
+        by_id[seed_id].setdefault("flags", {})[form] = note
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    numbers: dict = {"parts": [[k, str(d), s] for k, d, s in parts], "seeds": rows}
+
+    if any(r["kind"].startswith("synthetic") for r in rows):
+        (out / "per-cve-synthetic.tex").write_text(per_cve_synthetic(rows))
+    if any(r["kind"].startswith("realworld") for r in rows):
+        (out / "per-cve-realworld.tex").write_text(per_cve_realworld(rows, anonymize))
+
+    figures = [("sankey-synthetic-direct", ["synthetic-direct"], lambda r: r["profile"].replace("_", " "),
+                [p.replace("_", " ") for p in PROFILES], "synthetic apps, direct import"),
+               ("sankey-synthetic-transitive", ["synthetic-transitive"], lambda r: r["profile"].replace("_", " "),
+                [p.replace("_", " ") for p in PROFILES], "synthetic apps, transitive"),
+               ("sankey-realworld", ["realworld-direct", "realworld-transitive"],
+                lambda r: "direct" if r["build"] == "direct" else "transitive", ["direct", "transitive"],
+                "real-world apps")]
+    numbers["sankey"] = {}
+    for name, kinds, group_of, groups, what in figures:
+        sel = [r for r in rows if r["kind"] in kinds]
+        if not sel:
+            continue
+        sk = sankey_flows(sel, group_of)
+        (out / f"{name}.tex").write_text(sankey_tikz(sk, groups, what, f"fig:{name}"))
+        numbers["sankey"][name] = {"flows": [[a, b, n] for (a, b), n in sorted(sk["flows"].items())],
+                                   "seeds": dict(sk["seeds"]), "variants_kept": dict(sk["kept"]),
+                                   "variants_broken": dict(sk["broken"])}
+
+    tex, tally = failures_table(rows)
+    (out / "synth-failures.tex").write_text(tex)
+    numbers["synth_failures"] = tally
+
+    if not args.no_complexity:
+        # One program per seed with a sample: a build that crashed keeps synth/ but has none.
+        cx = realism.measure_parts([(k, d) for k, d, _ in parts], {r["seed_id"] for r in rows if r["n"]})
+        (out / "complexity.tex").write_text(realism.table(cx, "vexds report paper"))
+        numbers["complexity"] = cx
+
+    numbers["consistency"] = consistency(rows)
+    (out / "numbers.json").write_text(json.dumps(numbers, indent=1, default=str))
+    print(f"wrote {', '.join(sorted(p.name for p in out.iterdir()))} to {out}")
+    for line in numbers["consistency"]:
+        print(f"CHECK: {line}")
+
+
+if __name__ == "__main__":
+    main()
