@@ -369,6 +369,13 @@ def _emit_obfuscations(
             justification=None if expect_affected else justification,
             vcnp=vcnp,
         )
+        # As in build/run.py `_emit_obfs` (P11): a refused rewrite raised above
+        # (ObfuscationRefused) and is skipped; a twin whose app did not run tested
+        # no label and is not emitted either.
+        if not obf_verdict.v_dyn.runnable:
+            log.warning("obfuscator %s refused for %s: the app did not run",
+                        obf_id, parent_sample_id)
+            continue
         admitted = obf_verdict.admitted
         obf_dir = out_dir / progstore.lineage_name(
             "obfuscate", obf.obfuscator_id, parent=parent_name)

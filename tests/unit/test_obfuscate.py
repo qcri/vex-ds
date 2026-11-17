@@ -293,3 +293,94 @@ def test_apply_obfuscator_runs_the_check(monkeypatch):
     with pytest.raises(ObfuscationRefused):
         apply_obfuscator("import time\nt = time.time()\n", "alias_imports", salt=SALT)
     assert issubclass(ObfuscationRefused, ValueError)
+
+
+# --------------------------------------------------------------------------
+# build rule (build/run.py _emit_obfs): refused and not-runnable twins
+# --------------------------------------------------------------------------
+
+
+def _verdict(*, runnable: bool, ok: bool):
+    from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
+    return VerdictBreakdown(
+        v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
+        v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
+        v_dyn=VDynResult(ok=ok, location_reached=ok, side_effect_observed=ok, runnable=runnable,
+                         server_exit_code=0 if runnable else 1, duration_s=0.1,
+                         detail="dyn" if runnable else "program did not run", probes=[]))
+
+
+def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True):
+    """Run _emit_obfs on an affected parent with one fake obfuscator; returns
+    (metrics entries, archived program kwargs, sample.json files)."""
+    import json
+    from types import SimpleNamespace
+    from vexds.build import run
+    from vexds.paths import REPO_ROOT
+    from vexds.spec.models import VexStatus, load_seed
+    seed = load_seed(REPO_ROOT / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+
+    def fake_obf(src, oid, **kw):
+        if refuse:
+            raise ObfuscationRefused("rename-back: line 2 differs once renamed back: x")
+        return SimpleNamespace(new_source=src + "# obf\n", obfuscator_id=oid, description="d")
+    monkeypatch.setattr(run, "supported_obfuscators", lambda: ["alias_imports"])
+    monkeypatch.setattr(run, "apply_obfuscator", fake_obf)
+    verified = []
+    monkeypatch.setattr(run, "verify", lambda *a, **kw: verified.append(1) or _verdict(
+        runnable=runnable, ok=ok))
+    archived = []
+    monkeypatch.setattr(run, "_archive_program", lambda *a, **kw: archived.append(kw))
+    synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}},
+                            poc_py=None)
+    metrics: list = []
+    run._emit_obfs(seed, None, "parent-id", "import yaml\n", None, VexStatus.affected, None,
+                   tmp_path, synth, metrics)
+    samples = [json.loads(p.read_text()) for p in tmp_path.rglob("sample.json")]
+    return metrics, archived, samples, verified
+
+
+def test_a_refused_obfuscation_writes_nothing_and_is_recorded(tmp_path, monkeypatch):
+    metrics, archived, samples, verified = _emit(tmp_path, monkeypatch, refuse=True)
+    assert metrics == [{"parent": "parent-id", "obfuscator": "alias_imports",
+                        "refused": "rename-back: line 2 differs once renamed back: x"}]
+    assert archived == [] and samples == [] and verified == []
+    assert not any(tmp_path.iterdir())
+
+
+def test_a_twin_whose_app_did_not_run_writes_nothing_and_is_recorded(tmp_path, monkeypatch):
+    metrics, archived, samples, _ = _emit(tmp_path, monkeypatch, runnable=False, ok=False)
+    (entry,) = metrics
+    assert entry["refused"] == "not runnable" and entry["detail"] == "program did not run"
+    assert "label_preserved" not in entry
+    assert archived == [] and samples == []
+    assert not any(tmp_path.iterdir())
+
+
+def test_a_runnable_twin_that_flips_the_label_is_still_under_investigation(tmp_path, monkeypatch):
+    metrics, archived, samples, _ = _emit(tmp_path, monkeypatch, runnable=True, ok=False)
+    (entry,) = metrics
+    assert entry["label_preserved"] is False and "refused" not in entry
+    (sample,) = samples
+    assert sample["vex"]["statements"][0]["status"] == "under_investigation"
+    assert sample["provenance"]["obfuscation"]["label_preserved"] is False
+    assert len(archived) == 1
+
+
+def test_refused_obfuscations_are_not_counted(tmp_path):
+    """Not attempted, not preserved, not a disagreement, not a sample."""
+    from vexds.build.run import aggregate, emitted_obfs
+    obfs = [{"parent": "p", "obfuscator": "alias_imports", "label_preserved": True},
+            {"parent": "p", "obfuscator": "rename_locals", "label_preserved": False},
+            {"parent": "p", "obfuscator": "alias_imports", "refused": "rename-back: line 1"},
+            {"parent": "q", "obfuscator": "rename_locals", "refused": "not runnable"}]
+    m = {"seed_id": "s", "wall_s": 1.0, "mutants": [], "obfuscations": obfs,
+         "counts": {"disagreements": 1},
+         "synth": {"n_attempts": 1, "admitted": True, "cost_usd": None,
+                   "retries_to_first_affected": 0, "prompt_tokens": 0,
+                   "completion_tokens": 0, "synth_wall_s": 0.0, "by_target": {}}}
+    assert emitted_obfs(m) == obfs[:2]
+    y = aggregate([m], None, None)
+    assert y["yields"]["obf_attempted"] == 2 and y["yields"]["obf_refused"] == 2
+    assert y["yields"]["Y_obf"] == 0.5
+    assert y["N_total_samples"] == 1 + 2

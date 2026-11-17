@@ -50,7 +50,7 @@ from vexds.store import progstore  # noqa: E402
 from vexds.spec.models import (VexJustification, VexStatus, is_provided_app, is_transitive,  # noqa: E402
                                load_seed, seed_paths)
 from vexds.build.mutate import apply_mutation, apply_mutation_files, apply_mutation_transitive  # noqa: E402
-from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators  # noqa: E402
+from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator, supported_obfuscators  # noqa: E402
 from vexds.sandbox import open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
 from vexds.build import feedback as fb  # noqa: E402
@@ -719,9 +719,18 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     from vexds.build.obfuscate import sink_receiver
     recv = sink_receiver(seed.cve.location.fq_call)
     preserve = {recv} if recv else None
+    # A twin tests the label only if it is the parent with names changed (the
+    # rename-back check, inside apply_obfuscator) and its app ran. One that fails
+    # either is not a sample: no program, no sample.json, no DB row; metrics.json
+    # keeps a `refused` entry with the reason, which the counts below skip (P11).
     for obf_id in supported_obfuscators():
         try:
             obf = apply_obfuscator(source, obf_id, salt=parent_id, preserve=preserve)
+        except ObfuscationRefused as exc:
+            log.warning("  obf %s refused: %s", obf_id, exc)
+            metrics_obfs.append({"parent": parent_id, "obfuscator": obf_id,
+                                 "refused": str(exc)[:600]})
+            continue
         except Exception as exc:  # noqa: BLE001
             log.warning("  obf %s skipped: %s", obf_id, exc)
             continue
@@ -730,12 +739,24 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
         tv = time.monotonic()
         v = verify(sandbox, seed, obf.new_source, expect_affected=expect_affected,
                    justification=None if expect_affected else justification, vcnp=vcnp)
+        vs = round(time.monotonic() - tv, 3)
+        # The parent was admitted, so its app ran; a twin whose app did not start
+        # is a broken rewrite, and its verdict says nothing about the label. It is
+        # refused before anything is kept: verify() writes only into the sandbox (the
+        # program under test, its trace), and _archive_program, write_library,
+        # write_sample and the recorder all come after this test.
+        if not v.v_dyn.runnable:
+            log.warning("  obf %s refused: the app did not run (%s)", obf_id,
+                        v.v_dyn.detail[:200])
+            metrics_obfs.append({"parent": parent_id, "obfuscator": obf.obfuscator_id,
+                                 "refused": "not runnable",
+                                 "detail": v.v_dyn.detail[:600], "verify_s": vs})
+            continue
         if justification == VexJustification.component_not_present and parent_probes:
             import dataclasses
             v.v_dyn.probes = [*v.v_dyn.probes, *(
                 dataclasses.replace(p, evidence={**p.evidence, "inherited_from": parent_id})
                 for p in parent_probes if p.name == COMPONENT_PROBE)]
-        vs = round(time.monotonic() - tv, 3)
         sid = fresh_sample_id()
         obf_status = status if v.admitted else VexStatus.under_investigation
         obf_just = justification if v.admitted else None
@@ -1463,8 +1484,10 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
     # ---- per-seed counts ----
     n_aff = 1
     n_na = sum(1 for x in m["mutants"] if x["admitted"])
-    n_obf_ok = sum(1 for o in m["obfuscations"] if o["label_preserved"])
-    n_obf = len(m["obfuscations"])
+    emitted = emitted_obfs(m)
+    n_obf_ok = sum(1 for o in emitted if o["label_preserved"])
+    n_obf = len(emitted)
+    n_obf_refused = len(m["obfuscations"]) - n_obf
     n_mut_disagree = sum(1 for x in m["mutants"] if x["applied"] and not x["admitted"])
     n_obf_disagree = n_obf - n_obf_ok
     # Only APPLIED mutations write a sample (a skipped mutation `continue`s
@@ -1474,6 +1497,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
     n_samples = n_aff + n_mut_written + n_obf
     m["counts"] = {"affected": n_aff, "not_affected": n_na,
                    "held_out": n_obf, "held_out_preserved": n_obf_ok,
+                   "held_out_refused": n_obf_refused,
                    "disagreements": n_mut_disagree + n_obf_disagree,
                    "n_samples": n_samples}
     m["wall_s"] = round(time.monotonic() - t_seed, 3)
@@ -1485,6 +1509,12 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
              sum(1 for x in m["mutants"] if not x["id"].startswith("skip_")),   # tried, not refused by the seed
              n_obf_ok, n_obf, m["wall_s"])
     return m
+
+
+def emitted_obfs(m: dict) -> list[dict]:
+    """A seed's obfuscation entries that wrote a sample. A `refused` entry (the
+    rename-back check failed, or the twin's app did not run) wrote none."""
+    return [o for o in m["obfuscations"] if not o.get("refused")]
 
 
 def aggregate(per_seed: list[dict], cost_in, cost_out) -> dict:
@@ -1501,8 +1531,10 @@ def aggregate(per_seed: list[dict], cost_in, cost_out) -> dict:
     mut_applied = sum(1 for m in per_seed for x in m["mutants"] if x["applied"])
     mut_admitted = sum(1 for m in per_seed for x in m["mutants"] if x["admitted"])
     # Obf yield: label-preserved / obf attempted.
-    obf_attempted = sum(len(m["obfuscations"]) for m in per_seed)
-    obf_preserved = sum(1 for m in per_seed for o in m["obfuscations"] if o["label_preserved"])
+    # A refused obfuscation (P11) wrote no sample and tested no label: not attempted.
+    obf_attempted = sum(len(emitted_obfs(m)) for m in per_seed)
+    obf_preserved = sum(1 for m in per_seed for o in emitted_obfs(m) if o["label_preserved"])
+    obf_refused = sum(len(m["obfuscations"]) for m in per_seed) - obf_attempted
 
     # Recomputed from the raw per-seed lists rather than the stored
     # counts.n_samples, so re-aggregating a dataset whose per-seed metrics
@@ -1510,7 +1542,7 @@ def aggregate(per_seed: list[dict], cost_in, cost_out) -> dict:
     total_samples = sum(
         (1 if m["synth"].get("admitted") else 0)
         + sum(1 for x in m["mutants"] if x["applied"])
-        + len(m["obfuscations"])
+        + len(emitted_obfs(m))
         for m in per_seed)
     total_disagree = sum(m["counts"]["disagreements"] for m in per_seed)
     canonical_walls = [m["wall_s"] for m in ok]
@@ -1538,7 +1570,7 @@ def aggregate(per_seed: list[dict], cost_in, cost_out) -> dict:
             "Y_mut": round(mut_admitted / mut_applied, 4) if mut_applied else None,
             "Y_obf": round(obf_preserved / obf_attempted, 4) if obf_attempted else None,
             "synth_attempts": synth_attempts, "mut_applied": mut_applied,
-            "obf_attempted": obf_attempted,
+            "obf_attempted": obf_attempted, "obf_refused": obf_refused,
         },
         "synth_retries_to_first_affected": {
             "per_seed": {m["seed_id"]: m["synth"]["retries_to_first_affected"] for m in per_seed},
