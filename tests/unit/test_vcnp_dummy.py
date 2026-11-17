@@ -323,6 +323,22 @@ def test_a_class_and_its_init_are_the_same_door(function, door):
     assert (fallback.function, fallback.door) == ("PyJWKClient.__init__", True)
 
 
+@pytest.mark.parametrize("seed_dir", ["paper10-direct/spec/seeds/pyjwt-cve-2026-48522",
+                                      "paper10/spec/seeds/pyjwt-cve-2026-48522-transitive"])
+def test_pyjwt_seeds_name_fetch_data_the_call_the_fix_check_protects(seed_dir):
+    """2.13.0 only adds a scheme check to `PyJWKClient.__init__`; the harmful
+    `urlopen` runs in `fetch_data`, so that is the vulnerable function (rule 4's
+    check-only case, P10, 2026-11-17). It resolves as a method lying deeper than
+    the class the app calls, not as the door."""
+    from vexds.spec.models import load_seed
+    seed_fn = load_seed(REPO / "datasets" / seed_dir).cve.location.vulnerable_functions
+    assert [(f.file, f.function) for f in seed_fn] == [("jwt/jwks_client.py", "PyJWKClient.fetch_data")]
+    files = {"jwt/jwks_client.py": _JWKS["jwt/jwks_client.py"]
+             + "\n    def fetch_data(self):\n        return urlopen(self.uri)\n"}
+    [target] = dummy_targets(seed_fn, ("jwt/jwks_client.py", "PyJWKClient", True), files)
+    assert (target.function, target.is_class, target.door) == ("PyJWKClient.fetch_data", False, False)
+
+
 def test_dummy_function_refuses_a_vulnerable_function_not_in_the_library():
     with pytest.raises(ValueError, match="not defined in yaml/constructor.py"):
         apply_mutation("import yaml\nyaml.load(b)\n", _VCNP_SPEC,
