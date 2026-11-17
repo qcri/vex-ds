@@ -44,6 +44,9 @@ class BaseLabeler:
 
 class LabelModel(BaseLabeler):
     pass
+
+def filesystem(protocol, **storage_options):
+    return protocol
 '''
 
 
@@ -274,3 +277,90 @@ def test_vcca_finds_a_method_wrappers_values_under_its_class_relative_name():
     calls = [{"qualname": "Registry.load", "args": [{"name": "raw", "repr": "'a: 1'", "literal": True}]}]
     out, n = _apply_constant_arg(app, loc, MutationContext(sink_calls=calls))
     assert n == 1 and "Registry.load('a: 1')" in out, out
+
+
+# ---- P8 (#126 item 7): a loopback URL the sink takes is downloaded once ----
+
+REF = b'{"version": 1, "refs": {".zgroup": "{}"}}'
+
+
+@pytest.fixture
+def poc_server():
+    """The PoC's own file server, on 127.0.0.1: serves REF at /reference.json, 404
+    elsewhere, and counts the GETs."""
+    import http.server
+    import threading
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            if self.path != "/reference.json":
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(REF)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}", hits
+    srv.shutdown()
+
+
+def test_a_loopback_url_is_downloaded_once_and_saved_like_a_file(tmp_path, poc_server):
+    """The harmless run's URL on this machine: its bytes are saved beside the trace
+    (D6's name and record, plus the URL), once for two calls; the same URL inside
+    a `**kwargs` dict is recorded under its key (fsspec's `fo`)."""
+    base, hits = poc_server
+    url = base + "/reference.json"
+    app = ("import fakelib\ndef main():\n"
+           f"    fakelib.load({url!r})\n"
+           f"    fakelib.filesystem('reference', fo={url!r}, remote_options={{'anon': True}})\n"
+           "main()\n")
+    calls = _run(tmp_path, app, "load,filesystem", VEXDS_SINK_FETCH_URLS="1")["sink_calls"]
+    import hashlib
+    digest = hashlib.sha256(REF).hexdigest()
+    f = calls[0]["args"][0]["file"]
+    assert f == {"url": True, "source_url": url, "saved_as": f"_vexds_sink_{digest[:16]}.json",
+                 "size": len(REF), "sha256": digest, "ext": ".json"}
+    assert (tmp_path / "work" / f["saved_as"]).read_bytes() == REF
+    storage = calls[1]["args"][1]
+    assert storage["name"] == "storage_options" and storage["entry_files"] == {"fo": f}
+    assert "remote_options" not in storage["entry_files"]
+    assert hits == ["/reference.json"]
+
+
+def test_a_url_on_another_host_is_not_downloaded(tmp_path):
+    app = ("import fakelib\ndef main():\n"
+           "    fakelib.load('https://example.com/.well-known/jwks.json')\n"
+           "    fakelib.filesystem('reference', fo='http://10.0.0.5/r.json')\nmain()\n")
+    calls = _run(tmp_path, app, "load,filesystem", VEXDS_SINK_FETCH_URLS="1")["sink_calls"]
+    assert "file" not in calls[0]["args"][0] and "entry_files" not in calls[1]["args"][1]
+
+
+def test_only_the_benign_run_downloads(tmp_path, poc_server):
+    """Without VEXDS_SINK_FETCH_URLS (a VCCA mutant's PoC run) nothing is fetched."""
+    base, hits = poc_server
+    app = f"import fakelib\ndef main():\n    fakelib.load({base + '/reference.json'!r})\nmain()\n"
+    calls = _run(tmp_path, app, "load")["sink_calls"]
+    assert "file" not in calls[0]["args"][0] and hits == []
+
+
+def test_a_failed_download_records_no_file(tmp_path, poc_server):
+    import socket
+    base, _ = poc_server
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        closed = f"http://127.0.0.1:{s.getsockname()[1]}/r.json"      # nothing listens
+    app = ("import fakelib\ndef main():\n"
+           f"    fakelib.load({base + '/missing.json'!r})\n    fakelib.load({closed!r})\nmain()\n")
+    calls = _run(tmp_path, app, "load", VEXDS_SINK_FETCH_URLS="1")["sink_calls"]
+    for c, why in zip(calls, ("HTTPError", "URLError")):
+        f = c["args"][0]["file"]
+        assert f["fetch_failed"] == why and "saved_as" not in f and f["url"] is True
+    assert not list((tmp_path / "work").glob("_vexds_sink_*"))
+

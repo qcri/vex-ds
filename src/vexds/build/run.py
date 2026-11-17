@@ -299,13 +299,15 @@ def parent_sink_files(calls: list[dict], workdir: Path) -> dict[str, bytes]:
     """D6: the bytes of the files the parent's benign-run sink calls took, which
     the runner saved beside its trace under a name made from their hash. Read once,
     right after the parent is admitted; a missing file is simply absent (VCCA then
-    refuses a path sink)."""
+    refuses a path sink). Also the copies of loopback URLs the sink took (P8), and
+    the files and URLs inside a `**kwargs` dict argument (`entry_files`)."""
     out: dict[str, bytes] = {}
     for call in calls:
         for arg in call.get("args") or []:
-            name = (arg.get("file") or {}).get("saved_as")
-            if name and "/" not in name and (workdir / name).is_file():
-                out[name] = (workdir / name).read_bytes()
+            for f in [arg.get("file") or {}, *(arg.get("entry_files") or {}).values()]:
+                name = f.get("saved_as") if isinstance(f, dict) else None
+                if name and "/" not in name and (workdir / name).is_file():
+                    out[name] = (workdir / name).read_bytes()
     return out
 
 

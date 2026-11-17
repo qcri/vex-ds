@@ -855,6 +855,10 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     f = _sink_file(v)
                     if f:
                         rec["file"] = f
+                    elif isinstance(v, dict):
+                        ef = _sink_entry_files(v)
+                        if ef:
+                            rec["entry_files"] = ef
                     args.append(rec)
                 # When (CLOCK_MONOTONIC, shared with V_dyn in the container): the VCCA
                 # check leaves out the calls made before the request (#109 review).
@@ -880,6 +884,8 @@ _COVERAGE_RUNNER = textwrap.dedent(
             # later run never overwrites them); the trace records the name, size
             # and hash, never the bytes. Files over 1 MiB are noted, not copied.
             try:
+                if _SINK_FETCH_URLS and isinstance(v, str) and _loopback_url(v):
+                    return _sink_url(v)
                 if not isinstance(v, (str, bytes, os.PathLike)) or not os.path.isfile(v):
                     return None
                 size = os.path.getsize(v)
@@ -887,15 +893,71 @@ _COVERAGE_RUNNER = textwrap.dedent(
                     return {"size": size, "too_big": True}
                 with open(v, "rb") as fh:
                     data = fh.read()
-                import hashlib
-                digest = hashlib.sha256(data).hexdigest()
-                ext = os.path.splitext(os.fsdecode(v))[1][:10]
-                saved = "_vexds_sink_" + digest[:16] + ext
-                with open(os.path.join(os.path.dirname(OUT), saved), "wb") as out:
-                    out.write(data)
-                return {"saved_as": saved, "size": size, "sha256": digest, "ext": ext}
+                return _save_sink_bytes(data, os.path.splitext(os.fsdecode(v))[1][:10])
             except Exception:
                 return None
+
+        def _save_sink_bytes(data, ext):
+            # The D6 copy: beside the trace, named from the bytes' hash.
+            import hashlib
+            digest = hashlib.sha256(data).hexdigest()
+            saved = "_vexds_sink_" + digest[:16] + ext
+            with open(os.path.join(os.path.dirname(OUT), saved), "wb") as out:
+                out.write(data)
+            return {"saved_as": saved, "size": len(data), "sha256": digest, "ext": ext}
+
+        # P8 (#126 item 7): an http(s) URL on this machine (127.0.0.0/8, localhost,
+        # ::1) is a file the PoC serves itself, and it serves the attack's bytes
+        # at the same URL, so the URL is no constant. The benign run downloads it
+        # once, when the sink is CALLED (the sink is about to read it, so the
+        # PoC's server is up; it may stop right after the app answers), and saves
+        # the bytes like a D6 file, which a VCCA mutant ships in the URL's place.
+        _SINK_FETCH_URLS = os.environ.get("VEXDS_SINK_FETCH_URLS") == "1"
+        _url_files = {}
+
+        def _loopback_url(v):
+            import urllib.parse, ipaddress
+            try:
+                u = urllib.parse.urlsplit(v)
+                host = (u.hostname or "").rstrip(".").lower()
+                if u.scheme.lower() not in ("http", "https") or not host:
+                    return False
+                return host == "localhost" or ipaddress.ip_address(host).is_loopback
+            except ValueError:
+                return False
+
+        def _sink_url(url):
+            if url in _url_files:
+                return _url_files[url]
+            import urllib.request, urllib.parse
+            ext = os.path.splitext(urllib.parse.urlsplit(url).path)[1][:10]
+            rec = {"url": True, "source_url": url[:2000]}
+            try:
+                # Straight to the address: a proxy from the environment would not
+                # reach this machine's loopback.
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                with opener.open(url, timeout=5) as resp:
+                    data = resp.read(1048577)
+                if len(data) > 1048576:
+                    rec.update(size=len(data), too_big=True)
+                else:
+                    rec.update(_save_sink_bytes(data, ext))
+            except Exception as e:
+                rec["fetch_failed"] = type(e).__name__
+            _url_files[url] = rec
+            return rec
+
+        def _sink_entry_files(d):
+            # A `**kwargs` dict (fsspec's `filesystem(protocol, **storage_options)`
+            # takes `fo` there): its string-keyed entries that are files or
+            # loopback URLs, by key, for VCCA's `**` entries.
+            out = {}
+            for k, x in list(d.items())[:50]:
+                if isinstance(k, str):
+                    f = _sink_file(x)
+                    if f:
+                        out[k] = f
+            return out
 
         def _arm_sink_profile():
             sys.setprofile(_sink_profile)
@@ -1667,6 +1729,10 @@ def v_dyn(
         # The benign run records the sink's arguments (`benign_sink_args`, D5), and
         # so does a VCCA mutant's PoC run (`poc_sink_args`, #109).
         env.update(sink_capture_env(seed))
+        if benign:
+            # Only the harmless run downloads a loopback URL the sink takes (P8):
+            # a PoC run's would be the attack's bytes.
+            env["VEXDS_SINK_FETCH_URLS"] = "1"
     if benign:
         # Whether the library is installed (`component_absent`).
         env["VEXDS_COMPONENT"] = (seed.cve.location.module or "").split(".")[0]
