@@ -168,6 +168,7 @@ safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a de
 | The vulnerability is switched on by an argument's value (`Loader=yaml.Loader`, ply's `picklefile=`, `shell=True`) rather than by the data | open: VCCA keeps such an argument as configuration (it is not attacker data), so the mutant stays unsafe-by-setting with constant data; what each mutation should do then (and whether "the setting" is the vulnerable code, as for jinja2) is to decide |
 | The constant stops the vulnerable code from running at all | that is VCNIEP, not VCCA (rule 4): refused |
 | The shipped file's name is `vcca_benign_<sha>` beside app.py | fixed 2026-11-17 (rule 9): now `data_<sha>`; NAT's leak scan had refused snorkel's VCCA mutant and twins over it |
+| The harmless value is a URL the PoC serves itself (`http://127.0.0.1:9876/reference.json`, titiler-multidim), with the attack's content at the same URL | handled 2026-11-17 (P8 option B, #126 item 7): the benign run saves a copy, the mutant ships it as `data_<sha>` and passes that name; no copy means refused; a URL on another host stays (an SSRF sink's URL is the input) |
 
 ## IMAE: a check stops the attack before the call
 - **Means:** built-in protections neutralise the attacker's data on every path, and cannot be

@@ -687,3 +687,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-17] decision | VCCA's shipped file is named `data_<hash>`, not `vcca_benign_<hash>` (rule 9) | claude (vex-ds-v4-53)
 - `build/mutate.py`: the D6 file a VCCA mutant ships (and the constant in its app) no longer names the form or the label. Only snorkel synthetic-direct ships one; NAT's leak scan had refused its VCCA mutant and both twins, so NAT never ran on them. Jawed's choice of name.
 - concepts/mutation-vcca (D6 item) and suggestions/mutation-rules (rule 9 row, now fixed) updated.
+
+## [2026-11-17] build | VCCA: a loopback URL constant is shipped as a file, or refused (P8 option B, #126 item 7) | claude (vex-ds-v4-53)
+- `verify/dyn.py` runner: in the benign run only, a sink argument (or a `**kwargs` dict entry) that is an http(s) URL on loopback is downloaded once at the sink's call and saved through D6's save path (`file` record plus `url`, `source_url`); `build/run.py parent_sink_files` reads the `entry_files` copies.
+- `build/mutate.py`: VCCA ships the copy as `data_<hash12><ext>` and the constant is that name; a loopback URL with no copy is refused with the reason; a URL on another host is unchanged (pyjwt's SSRF URL is the input). Case: titiler-multidim, whose VCCA constant was the PoC's own URL.
+- concepts/mutation-vcca (new built item under D6) and suggestions/mutation-rules (VCCA edge-case row) updated.
