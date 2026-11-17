@@ -2,8 +2,8 @@
 title: VCNP mutation (vulnerable_code_not_present): the functions the fix changes become dummies in the installed library, names and app unchanged
 type: concept
 status: draft
-sources: [../decisions/2026-10-25-vcnp-vulnerable-functions.md, ../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
-updated: 2026-10-29
+sources: [../decisions/2026-10-25-vcnp-vulnerable-functions.md, ../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py, ../../src/vexds/build/mutate.py, ../../datasets/paper10-direct/spec/seeds/]
+updated: 2026-11-17
 updated_by: claude
 ---
 
@@ -28,6 +28,24 @@ a flaw in a setting (jinja2: banks, ai-prompter, giskard-agents) gets no VCNP sa
 V_spec checks every dummy and that the app still calls fq_call. A harmless request need not reach
 dummies deeper than the app's call, but must then raise nothing. Details, the per-seed table and
 what is open: [[2026-10-25-vcnp-vulnerable-functions]].
+
+**The fallback needs a seed with no fix (P7, #133 / #136, 2026-11-17).** fq_call's own def is the
+target only for a seed with no upstream fix. A seed with `library.fixed_version` and an empty
+`vulnerable_functions` is refused by the build ("needs vulnerable_functions from the fix diff: the
+seed has fixed_version X but lists none", in metrics.json; `mutate._apply_dummy_function`). Why: 8
+synthetic seeds had a VCNP sample built on the fallback; checked by hand against their release
+diffs, 3 stubbed a function the fix does not change, so the fixed code stayed installed:
+
+| Seed | Stub on the fallback | What the fix changes (now in the seed) |
+|---|---|---|
+| owlmixin 1.2.0 -> 2.0.0 | `load_yaml` | `owlmixin/util.py`: `load_yaml`, `load_yamlf` |
+| copier 9.9.0 -> 9.9.1 | `run_copy` | `copier/_main.py`: `Worker._render_template` |
+| templated_dictionary 1.2 -> upstream `bcd90f0daf` | `TemplatedDictionary.__init__` | `templated_dictionary/__init__.py`: `TemplatedDictionary.__render_string` |
+
+The other 5 (dulwich, flask-reuploaded, linuxfabrik-lib, redshift-connector, transmute-core) now
+list fq_call's def explicitly: it is what their fix changes. templated_dictionary and linuxfabrik-lib
+keep no `fixed_version` (#120 review: the fix is not on PyPI / 5.0.0 drops the string form the app
+calls), so the rule would not have caught them; their lists are written anyway.
 
 ## Transitive seeds (2026-10-29)
 
