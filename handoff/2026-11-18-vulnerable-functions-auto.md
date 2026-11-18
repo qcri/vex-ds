@@ -1,7 +1,7 @@
 ---
 topic: fill sink.vulnerable_functions automatically
-status: open
-owner:
+status: in-progress
+owner: Cathrine (issue #146, 2026-11-18)
 created: 2026-11-18
 branch: vex-ds-v4-53/vulnerable-functions-auto
 ---
