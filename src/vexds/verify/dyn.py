@@ -1995,20 +1995,30 @@ def v_dyn(
         library_file_reached=library_file_reached,
         library_function_reached=library_function_reached,
         probes=results,
-        app_output=_app_output(sandbox.workdir, is_http, benign, app_stderr, nonce),
+        app_output=_app_output(sandbox.workdir, is_http, benign, app_stderr, nonce, results),
     )
 
 
-def _app_output(workdir: Path, is_http: bool, benign: bool, stderr: str, nonce: str) -> dict:
+def _app_output(workdir: Path, is_http: bool, benign: bool, stderr: str, nonce: str,
+                results: list | None = None) -> dict:
     """`VDynResult.app_output` for one run: the app's stderr and its answer (the
-    PoC client's stdout for http, the app's own stdout for a CLI)."""
+    PoC client's stdout for http, the app's own stdout for a CLI), and, when the
+    script was flagged, what it did (`poc_actions`), with the workdir and the nonce
+    removed from each target. The probe keeps the raw targets as its evidence."""
     name = _capture_name(POC_STDOUT if is_http else APP_STDOUT, benign)
     try:
         answer = (workdir / name).read_text(errors="replace")
     except OSError:
         answer = ""
-    return {"stderr": output_tail(stderr, workdir=workdir, nonce=nonce),
-            "answer": output_tail(answer, workdir=workdir, nonce=nonce)}
+    out = {"stderr": output_tail(stderr, workdir=workdir, nonce=nonce),
+           "answer": output_tail(answer, workdir=workdir, nonce=nonce)}
+    client = next((r for r in results or () if r.name == "poc_client"), None)
+    actions = [{"event": str(rec.get("event") or ""),
+                "target": output_tail(str(rec.get("target") or ""), workdir=workdir, nonce=nonce)}
+               for rec in ((client.evidence or {}).get("violations") or [] if client else [])]
+    if actions:
+        out["poc_actions"] = actions
+    return out
 
 
 #: The audit records a run writes into the workdir. The benign run writes them
