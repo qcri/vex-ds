@@ -40,6 +40,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [mutation-vcca](concepts/mutation-vcca.md) - VCCA: a benign literal from a harvester LLM field `vcca_constant` (a shipped file for path sinks); the vulnerable code must still run
 - [mutation-imae](concepts/mutation-imae.md) - IMAE: a check per CWE pattern, values from a harvester LLM field `imae_allowlist`; 3 of 10 seeds, none for CWE-502/1336
 - [vdyn-flow](concepts/vdyn-flow.md) - how V_dyn and the PoC work today: where the PoC comes from, the Docker hop, v_dyn() step by step, the verdict, the probe registry (§6), every config that shapes it
+- [obfuscation](concepts/obfuscation.md) - the held-out twins: alias_imports / rename_locals rename by binding (libcst scopes), a rename-back check refuses any other rewrite, and a refused or not-runnable twin is not emitted, only recorded in metrics.json (P11, 2026-11-17)
 
 ## Entities
 _none yet_
