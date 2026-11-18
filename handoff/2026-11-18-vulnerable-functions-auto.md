@@ -13,12 +13,15 @@ where the harmful operation runs (rule 4 in `wiki/concepts/mutations.md`). Reade
 (`build/vcnp_dummy.py`, `build/mutate.py`), V_spec for VCNP (`verify/vcnp.py`), the witness text
 (`build/writer.py`), and, with PR #143 (P5), the VCCA probe `vulnerable_function_reached`
 (`verify/dyn.py`). With PR #138, VCNP no longer falls back to fq_call's own def, so every seed with
-VCNP needs this field. Until it is automated it is a hand-picked input to the ground truth: a threat
+VCNP needs this field. PR #138 also adds `library.upstream_fix` ([human], required when the list
+is set): the release (`"9.9.1"`) or fix commit (`"commit bcd90f0daf"`) whose diff the list was read
+from, or `none` when there is no upstream fix (the list then names the def holding the dangerous
+line, from the advisory and the code). It is separate from `fixed_version`, which only says a fixed
+image can be built (templated_dictionary, linuxfabrik-lib). Until it is automated it is a hand-picked input to the ground truth: a threat
 to validity for the paper.
 
 ## Current state
-- Nothing coded. Issue drafted (title "Seeds: fill `sink.vulnerable_functions` automatically"),
-  number TBD: Jawed reviews the text before it is opened.
+- Nothing coded. Issue #146 ("Seeds: fill `sink.vulnerable_functions` automatically").
 - Today the lists are filled by hand from the fix diff: PR #138 for 8 synthetic seeds, PR #125 for
   the real-world seeds. Wrong lists gave wrong labels in NAT 3.0.0 (issue #136, P7 and P10).
 - Seeds with a list on origin/main `9794aa55`: paper10-direct monai, pyjwt, pyyaml-cve-2020-14343,
@@ -35,6 +38,8 @@ to validity for the paper.
 
 ## Next steps
 The approach proposed in the issue (open to discussion):
+0. **`upstream_fix` picks the source.** A release or commit: steps 1 to 3. `none`: no diff exists,
+   only step 2 (the library frame that runs the harmful operation).
 1. **Diff candidates.** AST diff of affected vs fixed wheel (or the fix commit): functions changed,
    added, removed, as `file: Class.method`. Reuse Mohannad's script. The harvester already fetches
    fix diffs (`harvest/fixcommit.py`: `gather_fix`, `release_diff`, `_release_py_files`) but only
@@ -47,8 +52,9 @@ The approach proposed in the issue (open to discussion):
    stack above the effect that does not run the harmful op itself) maps to the functions it
    protects (rule 4). No upstream fix: the def holding the dangerous operation.
 4. **Output with provenance** (`by: auto`, source: diff / stack / both) and a flag for a human when
-   the two sources disagree.
-5. **Acceptance.** Reproduce the hand-filled lists of the current seeds (`datasets/paper10-direct`,
+   the two sources disagree. The tool writes `upstream_fix` with the list; finding the fix (release
+   or commit) from the advisory is part of the job (`gather_fix` is a start).
+5. **Acceptance.** Reproduce the hand-filled lists and `upstream_fix` values of the current seeds (`datasets/paper10-direct`,
    `datasets/paper10`, `datasets/realworld-*`, each under `spec/seeds/`), report agreement per
    seed, explain every disagreement. Compare against the lists after #138 and #144 merge.
 6. **Entry point:** a `vexds` subcommand (AGENTS.md), e.g. `vexds seed vulnerable-functions`,
@@ -109,7 +115,7 @@ Only on open PR branches:
 - `wiki/decisions/2026-11-17-vcnp-check-only-fix.md` (PR #144, `vex-ds-v4-53/p10-pyjwt-fetch-data`)
 - probe `vulnerable_function_reached`, `tests/unit/test_vcca_vulnerable_reach.py` (PR #143,
   `vex-ds-v4-53/p5-vcca-reach-vulnerable`)
-- the 8 synthetic seeds' lists and the removed fq_call fallback (PR #138,
+- the 8 synthetic seeds' lists, the removed fq_call fallback and `library.upstream_fix` (PR #138,
   `vex-ds-v4-53/p7-vulnerable-functions`)
 
 Not yet anywhere: a threats-to-validity section (`paper/latex/` is empty on origin/main).
