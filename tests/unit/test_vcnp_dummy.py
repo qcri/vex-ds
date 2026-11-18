@@ -225,8 +225,8 @@ def _installed_pyyaml(fq_call: str) -> dict:
 def test_dummy_function_keeps_the_name_and_the_app(tmp_path):
     """No rename (Jawed, 2026-10-22): fq_call keeps its name, its body becomes the
     feature-off raise, the app is the parent's; the library's own callers
-    (`full_load`) reach the dummy too. A seed without `vulnerable_functions`
-    dummies fq_call's own def (the door)."""
+    (`full_load`) reach the dummy too. The fixture seed lists fq_call's own def
+    (the door)."""
     app = "import yaml\n\ndef handle(body):\n    return yaml.load(body, Loader=yaml.Loader)\n"
     mut = apply_mutation(app, _VCNP_SPEC, SEED, installed=_installed_pyyaml("yaml.load"))
     assert mut.new_source == app
@@ -313,14 +313,15 @@ _JWKS = {"jwt/jwks_client.py": "class PyJWKClient:\n    def __init__(self, uri):
     ("PyJWKClient.__init__", True), ("PyJWKClient", True), ("PyJWKClient.get_jwk_set", False)])
 def test_a_class_and_its_init_are_the_same_door(function, door):
     """fq_call `jwt.PyJWKClient` is a class: the app's call runs its `__init__`, so a
-    seed naming the constructor (or the class) names the door, as the fallback
-    does; another method lies deeper (Cathrine on #66, 2026-10-26)."""
+    seed naming the constructor (or the class) names the door; another method lies
+    deeper (Cathrine on #66, 2026-10-26). An empty list is refused, with no fallback
+    to fq_call's def (#138 review, 2026-11-18)."""
     seed_fn = _seed_with([{"jwt/jwks_client.py": function}]).cve.location.vulnerable_functions
     fq_def = ("jwt/jwks_client.py", "PyJWKClient", True)
     [target] = dummy_targets(seed_fn, fq_def, _JWKS)
     assert target.door is door
-    [fallback] = dummy_targets([], fq_def, _JWKS)
-    assert (fallback.function, fallback.door) == ("PyJWKClient.__init__", True)
+    with pytest.raises(ValueError, match="no vulnerable_functions given"):
+        dummy_targets([], fq_def, _JWKS)
 
 
 def test_dummy_function_refuses_a_vulnerable_function_not_in_the_library():
@@ -338,7 +339,9 @@ def test_vulnerable_functions_take_both_spellings():
     loc = _seed_with([{"yaml/constructor.py": "A.b"}, {"file": "yaml/x.py", "function": "c"}]).cve.location
     assert [(f.file, f.function) for f in loc.vulnerable_functions] == [
         ("yaml/constructor.py", "A.b"), ("yaml/x.py", "c")]
-    assert SEED.cve.location.vulnerable_functions == []
+    data = SEED.model_dump(mode="json")
+    del data["cve"]["location"]["vulnerable_functions"]
+    assert Seed.model_validate(data).cve.location.vulnerable_functions == []
 
 
 _VCNP_SPEC = MutationSpec(id="vcnp", description="", form="dummy_function",
@@ -365,24 +368,16 @@ def _fixed(seed: Seed, version: str | None) -> Seed:
     return Seed.model_validate(data)
 
 
-def test_a_seed_with_a_fixed_version_must_list_its_vulnerable_functions():
-    """P7 (#133): the fq_call fallback is for a seed with no upstream fix. With a fixed
-    version the fix is known, and fq_call's def need not be what it changes (owlmixin:
-    load_yaml only, the fix also changes load_yamlf), so VCNP is refused."""
+@pytest.mark.parametrize("fixed", [None, "5.4"])
+def test_an_empty_vulnerable_functions_list_refuses_vcnp(fixed):
+    """#138 review (Mohannad; Jawed, 2026-11-18): no fallback to fq_call's own def,
+    with or without a fixed version. fq_call's def need not be what the fix changes
+    (P7, #133: owlmixin's fix also changes load_yamlf), so VCNP is refused."""
     app = "import yaml\n\ndef handle(body):\n    return yaml.load(body, Loader=yaml.FullLoader)\n"
-    installed = _installed_pyyaml("yaml.load")
-    with pytest.raises(ValueError, match="needs vulnerable_functions from the fix diff: "
-                                         "the seed has fixed_version 5.4 but lists none"):
-        apply_mutation(app, _VCNP_SPEC, _fixed(SEED, "5.4"), installed=installed)
-    # no fixed version: the fallback, fq_call's own def
-    assert SEED.library.fixed_version is None
-    mut = apply_mutation(app, _VCNP_SPEC, SEED, installed=installed)
-    assert [(d["function"], d["door"]) for d in mut.vcnp["dummies"]] == [("load", True)]
-    # a fixed version and the list: the listed functions
-    mut = apply_mutation(app, _VCNP_SPEC, _fixed(_seed_with(PYYAML_FIX), "5.4"), installed=installed)
-    assert [d["function"] for d in mut.vcnp["dummies"]] == [
-        f"FullConstructor.{f}" for f in
-        ("construct_python_object_new", "construct_python_object", "construct_python_module")]
+    with pytest.raises(ValueError, match="needs vulnerable_functions: the functions the fix "
+                                         "changes, or for a CVE with no upstream fix"):
+        apply_mutation(app, _VCNP_SPEC, _fixed(_seed_with([]), fixed),
+                       installed=_installed_pyyaml("yaml.load"))
 
 
 # ------------------------------------------------------------------ archive and replay

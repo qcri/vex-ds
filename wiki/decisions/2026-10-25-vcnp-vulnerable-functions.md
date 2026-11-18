@@ -1,9 +1,9 @@
 ---
-title: VCNP replaces the functions the fix changes (the seed's vulnerable_functions), fq_call's def when there are none
+title: VCNP replaces the functions the fix changes (the seed's vulnerable_functions); without them, no VCNP (amended 2026-11-18)
 type: decision
 status: stable
-sources: [../../src/vexds/build/vcnp_dummy.py, ../../src/vexds/verify/vcnp.py, ../../datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343/seed.yaml]
-updated: 2026-10-25
+sources: [../../src/vexds/build/vcnp_dummy.py, ../../src/vexds/verify/vcnp.py, ../../src/vexds/build/mutate.py, ../../datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343/seed.yaml]
+updated: 2026-11-18
 updated_by: claude
 ---
 
@@ -12,6 +12,12 @@ on #46).** VCNP's dummies replace the functions the CVE's fix changes or makes u
 vulnerable code is gone through every public entry point, not only through the call the app makes.
 Agreed by Mohannad on #57 (2026-10-25). Replaces the target of [[mutation-vcnp]]'s 2026-10-22 design (fq_call's own def);
 the in-place dummy (no rename) and the feature-off raise stay.
+
+**Amended 2026-11-18 (Mohannad's #138 review; Jawed's decision): no fallback.** An empty
+`vulnerable_functions` no longer puts the dummy on fq_call's own def: the build refuses VCNP with the
+reason. fq_call's def need not be what the fix changes (owlmixin, copier, templated_dictionary stubbed
+the wrong function on it, P7 / #133), and no seed that builds VCNP relied on it. Details:
+[[mutation-vcnp]], "No fallback to fq_call's def".
 
 ## What the seed says
 `cve.location.vulnerable_functions` (schema v2: `sink.vulnerable_functions`), written by hand from
@@ -24,8 +30,8 @@ vulnerable_functions:
   - yaml/constructor.py: FullConstructor.construct_python_module
 ```
 
-`{file: ..., function: ...}` is read too. Empty (the default): the dummy goes on fq_call's own def,
-as before. Without an upstream fix, the seed names the def that holds the dangerous line, which
+`{file: ..., function: ...}` is read too. Empty (the default): the dummy went on fq_call's own def,
+as before (until 2026-11-18; now VCNP is refused, above). Without an upstream fix, the seed names the def that holds the dangerous line, which
 need not be fq_call's (terminal-controller; Mohannad, #57, 2026-10-25); every VCNP seed names it.
 
 | Seed | The fix | `vulnerable_functions` |

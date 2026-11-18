@@ -3,7 +3,7 @@ title: VCNP mutation (vulnerable_code_not_present): the functions the fix change
 type: concept
 status: draft
 sources: [../decisions/2026-10-25-vcnp-vulnerable-functions.md, ../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py, ../../src/vexds/build/mutate.py, ../../datasets/paper10-direct/spec/seeds/]
-updated: 2026-11-17
+updated: 2026-11-18
 updated_by: claude
 ---
 
@@ -12,8 +12,9 @@ updated_by: claude
 that raise; their names, the app, the pinned version and the manifest stay the same. Part of
 [[mutations]].
 
-**Status (2026-10-25): built and wired, in PR #57.** Target: the seed's `vulnerable_functions`, else
-fq_call's own def ([[2026-10-25-vcnp-vulnerable-functions]], Jawed, option (b) of #62). The dummy is
+**Status (2026-10-25): built and wired, in PR #57.** Target: the seed's `vulnerable_functions`
+([[2026-10-25-vcnp-vulnerable-functions]], Jawed, option (b) of #62); since 2026-11-18 an empty list
+refuses VCNP, with no fallback to fq_call's own def (below). The dummy is
 in place, with no rename (2026-10-22, next section), and its body is the feature-off raise shared
 with the dead guard and CNP ([[2026-10-21-feature-off-expected-error]]).
 - **Form:** `dummy_function` is `status: built`. Direct seeds only for now.
@@ -29,23 +30,40 @@ V_spec checks every dummy and that the app still calls fq_call. A harmless reque
 dummies deeper than the app's call, but must then raise nothing. Details, the per-seed table and
 what is open: [[2026-10-25-vcnp-vulnerable-functions]].
 
-**The fallback needs a seed with no fix (P7, #133 / #136, 2026-11-17).** fq_call's own def is the
-target only for a seed with no upstream fix. A seed with `library.fixed_version` and an empty
-`vulnerable_functions` is refused by the build ("needs vulnerable_functions from the fix diff: the
-seed has fixed_version X but lists none", in metrics.json; `mutate._apply_dummy_function`). Why: 8
-synthetic seeds had a VCNP sample built on the fallback; checked by hand against their release
-diffs, 3 stubbed a function the fix does not change, so the fixed code stayed installed:
+**No fallback to fq_call's def (P7, #133 / #136; #138 review, 2026-11-18).** VCNP needs
+`vulnerable_functions`: an empty list refuses `dummy_function` ("needs vulnerable_functions: the
+functions the fix changes, or for a CVE with no upstream fix the def that holds the dangerous line",
+in metrics.json; `mutate._apply_dummy_function`, and `vcnp_dummy.dummy_targets` refuses an empty
+list too). History: #138's first version (2026-11-17) kept the fallback to fq_call's own def for a
+seed with no `library.fixed_version` and refused it only with one. Mohannad's #138 review asked to
+drop it, and Jawed decided so (2026-11-18): no seed that builds VCNP used it. snorkel and
+terminal-controller (direct and transitive) list their def (`BaseLabeler.load`, `run_command`); the
+seeds with an empty list skip VCNP in their mutation.yaml (banks, the 4 pyarrow real-world seeds:
+cirrocumulus, dtale, featurebyte, openml.org) or have no admitted parent (numexpr-cve-2023-39631,
+pyyaml-cve-2017-18342); and a seed with no fixed version can still have a known fix
+(templated_dictionary, linuxfabrik-lib). The test fixtures in `tests/fixtures/seeds/` that build VCNP
+(the pyyaml ones: HTTP, CLI, transitive) list `yaml/__init__.py: load`, what the fallback stubbed;
+ply's and banks's legacy fixtures declare VCNP but no test builds it.
+
+Why the fallback was wrong: 8 synthetic seeds had a VCNP sample built on it; checked by hand against
+their release diffs, 3 stubbed a function the fix does not change, so the fixed code stayed installed:
 
 | Seed | Stub on the fallback | What the fix changes (now in the seed) |
 |---|---|---|
 | owlmixin 1.2.0 -> 2.0.0 | `load_yaml` | `owlmixin/util.py`: `load_yaml`, `load_yamlf` |
-| copier 9.9.0 -> 9.9.1 | `run_copy` | `copier/_main.py`: `Worker._render_template` |
+| copier 9.9.0 -> 9.9.1 | `run_copy` | `copier/_main.py`: `Worker._render_file`, `Worker._render_folder`, `Worker._render_symlink` (below) |
 | templated_dictionary 1.2 -> upstream `bcd90f0daf` | `TemplatedDictionary.__init__` | `templated_dictionary/__init__.py`: `TemplatedDictionary.__render_string` |
 
-The other 5 (dulwich, flask-reuploaded, linuxfabrik-lib, redshift-connector, transmute-core) now
-list fq_call's def explicitly: it is what their fix changes. templated_dictionary and linuxfabrik-lib
-keep no `fixed_version` (#120 review: the fix is not on PyPI / 5.0.0 drops the string form the app
-calls), so the rule would not have caught them; their lists are written anyway.
+copier's fix only adds a `ForbiddenPathError` check in `Worker._render_template`'s loop, in front of
+the writes, which happen in `_render_file`, `_render_folder` and `_render_symlink` (only
+`_render_template` calls them). For a fix that adds a check before the harmful operation in another
+function, the vulnerable functions are the ones the check protects (the rule pyjwt's `fetch_data`
+follows, #144; #138 review, 2026-11-18); #138's first version listed `_render_template` itself.
+
+The other 5 (dulwich, flask-reuploaded, linuxfabrik-lib, redshift-connector, transmute-core) list
+fq_call's def explicitly: it is what their fix changes. templated_dictionary and linuxfabrik-lib keep
+no `fixed_version` (#120 review: the fix is not on PyPI / 5.0.0 drops the string form the app calls),
+so the 2026-11-17 rule would not have caught them; with no fallback, every list is required.
 
 ## Transitive seeds (2026-10-29)
 

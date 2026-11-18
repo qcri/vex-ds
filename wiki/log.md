@@ -686,3 +686,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-17] decision | VCNP: the fq_call fallback only for a seed with no fixed version (P7, #133, #136) | claude (vex-ds-v4-53)
 - concepts/mutation-vcnp: the build refuses `dummy_function` when the seed has `library.fixed_version` but no `vulnerable_functions`; 8 synthetic seeds get theirs from the release diffs, 3 of them (owlmixin, copier, templated_dictionary) a different function than the fallback stubbed.
+
+## [2026-11-18] decision | VCNP: no fq_call fallback; copier's vulnerable_functions are the writes its fix protects (#138 review) | claude (vex-ds-v4-53)
+- concepts/mutation-vcnp, decisions/2026-10-25-vcnp-vulnerable-functions (amended), concepts/mutations and index (one phrase each): an empty `vulnerable_functions` refuses VCNP with or without `library.fixed_version` (Mohannad's #138 review, Jawed 2026-11-18); no VCNP-building seed used the fallback; the pyyaml test fixtures list `yaml/__init__.py: load`. copier lists `Worker._render_file`, `_render_folder`, `_render_symlink`, the writes the fix's check in `_render_template` protects (the pyjwt rule of #144).

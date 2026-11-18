@@ -6,12 +6,12 @@ manifest stay the parent's.
 Which functions (Jawed, 2026-10-25, option (b) of the mutation rules, #62): the
 seed's `vulnerable_functions`, the functions the CVE's fix changes or makes
 unreachable (pyyaml 5.4 moves `python/object/new` and two more tags off
-`FullConstructor`), so the bug is gone through every public entry point. A seed
-without them (no upstream fix: snorkel, terminal-controller) falls back to
-fq_call's own def, the call the app makes; a seed with a fixed version must list
-them, or the build refuses VCNP (P7, #133: the fallback missed the fixed code in
-owlmixin, copier and templated_dictionary). A flaw in a setting (jinja2: banks)
-declares no VCNP at all.
+`FullConstructor`), so the bug is gone through every public entry point. With
+no upstream fix (snorkel, terminal-controller) the seed names the def that holds
+the dangerous line. A seed without them gets no VCNP: there is no fallback to
+fq_call's own def, which missed the fixed code in owlmixin, copier and
+templated_dictionary (P7, #133; #138 review, Jawed, 2026-11-18). A flaw in a
+setting (jinja2: banks) declares no VCNP at all.
 
 `dummy_in_place` rewrites the SOURCE of the installed library's files; building
 the mutant's image around them is a separate step (sandbox/docker.py
@@ -125,17 +125,16 @@ def _module_of(file: str) -> str:
 
 def dummy_targets(seed_functions: list, fq_def: tuple[str, str, bool], files: dict[str, str]) -> list[DummyTarget]:
     """The defs VCNP turns into dummies: the seed's `vulnerable_functions`
-    (`{file, function}` each; a class's `__init__` when the name is a class),
-    else fq_call's own def `fq_def` (file, qualname, is_class; the caller
-    refuses that fallback for a seed with a fixed version). Each target is
-    marked `door` when its raise is in fq_call's def: a class and its `__init__`
-    are the same door (pyjwt's `PyJWKClient`). ValueError when a seed target is
-    not defined in the installed library."""
+    (`{file, function}` each; a class's `__init__` when the name is a class).
+    Each target is marked `door` when its raise is in fq_call's own def `fq_def`
+    (file, qualname, is_class): a class and its `__init__` are the same door
+    (pyjwt's `PyJWKClient`). ValueError when the list is empty (no fallback to
+    `fq_def`) or a seed target is not defined in the installed library."""
     from vexds.verify.vcnp import find_def
+    if not seed_functions:
+        raise ValueError("no vulnerable_functions given")
     fq_file, fq_qual, fq_is_class = fq_def
     fq = DummyTarget(fq_file, fq_qual, bool(fq_is_class), door=True)
-    if not seed_functions:
-        return [fq]
     out = []
     for f in seed_functions:
         if f.file not in files:

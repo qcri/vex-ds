@@ -18,6 +18,10 @@ cve:
     fq_call: "yaml.load"
     safe_alternatives:
       - yaml.safe_load
+    # VCNP's dummy (no fallback since #138, 2026-11-18): yaml.load's own def, the
+    # door the app calls, as the stdin fixture.
+    vulnerable_functions:
+      - yaml/__init__.py: load
 synth:
   expected_entrypoint: "python app.py"
   # No server; the port is unused for CLI transports but the schema requires it.

@@ -21,6 +21,11 @@ cve:
     reach_via:
     - config_ingest.parse_config
     transitive: true
+    # VCNP's dummy (no fallback since #138, 2026-11-18): yaml.load's own def, the
+    # door the app reaches, as the direct fixture. The fix's own functions
+    # (FullConstructor's three constructors) are in datasets/paper10's transitive seed.
+    vulnerable_functions:
+    - yaml/__init__.py: load
 synth:
   sink_recipe: |
     import yaml

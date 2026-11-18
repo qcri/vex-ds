@@ -21,6 +21,12 @@ cve:
     fq_call: "yaml.load"
     safe_alternatives:
       - yaml.safe_load
+    # VCNP's dummy (no fallback since #138, 2026-11-18): yaml.load's own def, the
+    # door the app calls, so the harmless request reaches the raise in the tests that
+    # build this fixture. The fix's own functions (FullConstructor's three
+    # constructors) are in datasets/paper10-direct's pyyaml-cve-2020-14343.
+    vulnerable_functions:
+      - yaml/__init__.py: load
 synth:
   expected_entrypoint: "python app.py"
   # No server; the port is unused for CLI transports but the schema requires it.

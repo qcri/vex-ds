@@ -94,7 +94,8 @@ class VulnLocation(BaseModel):
     # The functions the CVE's fix changes or makes unreachable, in the installed
     # library (written by hand from the fix, #46). VCNP's dummies replace them, so
     # the bug is gone through every entry point (Jawed, 2026-10-25, option (b) of
-    # #62); empty = fq_call's own def (no upstream fix).
+    # #62); with no upstream fix, the def that holds the dangerous line. Empty =
+    # no VCNP (no fallback to fq_call's own def; #138 review, 2026-11-18).
     vulnerable_functions: list[LibraryFunction] = Field(default_factory=list)
 
     @field_validator("fq_call")
