@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,600;14..32,700;14..32,800&display=swap');
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Poppins', sans-serif; background: #f8fafc; padding: 40px; display: flex; justify-content: center; }
+    .cert { width: 900px; min-height: 600px; background: #ffffff; border-radius: 16px; box-shadow: 0 4px 24px rgba(0,0,0,0.08); overflow: hidden; position: relative; }
+    .cert-border { border: 2px solid #e2e8f0; border-radius: 14px; margin: 16px; padding: 32px 40px; min-height: calc(100% - 32px); position: relative; }
+    .cert-border::before { content: ''; position: absolute; top: -1px; left: 40px; right: 40px; height: 4px; background: linear-gradient(90deg, #6c3bff, #4f46e5); border-radius: 2px; }
+    .header { text-align: center; margin-bottom: 28px; }
+    .header h1 { font-size: 28px; font-weight: 800; color: #1e293b; letter-spacing: 3px; text-transform: uppercase; }
+    .header .subtitle { font-size: 11px; color: #6c3bff; font-weight: 700; text-transform: uppercase; letter-spacing: 4px; margin-top: 4px; }
+    .sep { width: 60px; height: 3px; background: linear-gradient(90deg, #6c3bff, #4f46e5); margin: 16px auto; border-radius: 2px; }
+    .presented-to { text-align: center; color: #64748b; font-size: 13px; margin-bottom: 4px; font-weight: 500; }
+    .recipient-name { text-align: center; font-size: 32px; font-weight: 800; color: #0f172a; margin: 8px 0; letter-spacing: -0.5px; }
+    .for-text { text-align: center; color: #64748b; font-size: 13px; margin-bottom: 8px; font-weight: 500; }
+    .event-title { text-align: center; font-size: 20px; font-weight: 700; color: #4f46e5; margin: 8px 0; }
+    .org-text { text-align: center; color: #64748b; font-size: 13px; margin: 6px 0; font-weight: 500; }
+    .org-name { text-align: center; font-size: 16px; font-weight: 700; color: #1e293b; margin: 2px 0 12px 0; }
+    .platform-line { text-align: center; color: #94a3b8; font-size: 12px; margin-bottom: 16px; font-style: italic; }
+    .desc-text { text-align: center; color: #475569; font-size: 13px; line-height: 1.7; max-width: 600px; margin: 0 auto 16px auto; }
+    .wish-text { text-align: center; color: #475569; font-size: 13px; line-height: 1.6; max-width: 550px; margin: 0 auto 20px auto; }
+    .cert-id-box { text-align: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 16px; display: inline-block; margin: 0 auto 24px auto; }
+    .cert-id-box .label { font-size: 9px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; }
+    .cert-id-box .value { font-size: 11px; color: #0f172a; font-weight: 700; letter-spacing: 0.5px; }
+    .signatures { display: flex; justify-content: space-between; margin-top: 20px; padding-top: 20px; border-top: 1px solid #e2e8f0; }
+    .signature-block { text-align: center; width: 45%; }
+    .signature-block .line { width: 140px; height: 1px; background: #cbd5e1; margin: 0 auto 6px auto; }
+    .signature-block .title { font-size: 10px; color: #64748b; font-weight: 600; }
+    .signature-block .name { font-size: 12px; color: #1e293b; font-weight: 700; margin-top: 2px; }
+    .footer-qr { position: absolute; bottom: 20px; right: 20px; text-align: center; }
+    .footer-qr img { width: 56px; height: 56px; }
+    .footer-qr .qr-label { font-size: 7px; color: #94a3b8; line-height: 1.2; margin-top: 2px; }
+    .verify-link { text-align: center; margin-top: 16px; }
+    .verify-link a { color: #6c3bff; font-size: 10px; text-decoration: none; }
+</style>
+</head>
+<body>
+    <div class="cert">
+        <div class="cert-border">
+            <div class="header">
+                <h1>Certificate of Participation</h1>
+                <div class="subtitle">Studlyf</div>
+            </div>
+            <div class="sep"></div>
+            <div class="presented-to">This certificate is proudly presented to</div>
+            <div class="recipient-name">{{ participant_name }}</div>
+            <div class="for-text">for successfully participating in</div>
+            <div class="event-title">&ldquo;{{ event_title }}&rdquo;</div>
+            <div class="org-text">organized by</div>
+            <div class="org-name">{{ organization_name }}</div>
+            <div class="platform-line">through the Studlyf platform on {{ event_date }}.</div>
+            <div class="desc-text">The participant demonstrated enthusiasm, commitment, and active involvement throughout the event.</div>
+            <div class="wish-text">We appreciate their participation and wish them continued success in their learning and professional journey.</div>
+            <div class="cert-id-box">
+                <div class="label">Certificate ID</div>
+                <div class="value">{{ certificate_id }}</div>
+                <div class="label" style="margin-top:2px;">Issued Date</div>
+                <div class="value">{{ issued_date }}</div>
+            </div>
+            <div class="signatures">
+                <div class="signature-block">
+                    <div class="line"></div>
+                    <div class="title">Organizer Signature</div>
+                    <div class="name">{{ organizer_signature }}</div>
+                </div>
+                <div class="signature-block">
+                    <div class="line"></div>
+                    <div class="title">Studlyf Authorized Signature</div>
+                    <div class="name">{{ studlyf_signature }}</div>
+                </div>
+            </div>
+            <div class="footer-qr">
+                <img src="data:image/png;base64,{{ qr_blob }}" alt="QR">
+                <div class="qr-label">Verify<br>{{ cert_short_id }}</div>
+            </div>
+            <div class="verify-link">
+                <a href="{{ verification_url }}">Verify Certificate: {{ verification_url }}</a>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
