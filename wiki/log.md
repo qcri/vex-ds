@@ -700,3 +700,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-16] decision | the freeze's ATS entry is rebuilt from a71381d | claude (for Cathrine)
 - decisions/2026-11-16-freeze-ats-rebuild: Jawed's question on #130. Why the freeze run gave ATS no sample (8 s start, Gemini retry offline, VCCA constant = upload path), the seed-only fix, and the 2026-11-12 rebuild with --reuse-app (SYNTH PoC from 2026-11-06): 9 samples, 0 disagreements, fixed run clean.
+
+## [2026-11-18] update | #128 review: the uv image's tag holds the harness base's image ID | claude (vex-ds-v4-53)
+- decisions/2026-11-04-older-app-python: `ensure_uv_image` tags `vexds-harness:uv-<uv>-py<ver>-<base id[:12]>-<IMAGE_VERSION>` (new `sandbox/docker._image_id`). Cached by tag alone, a uv image outlived a rebuilt base on a newer `python:3.11-slim` patch and `uv lock` refused `requires-python = "==<new patch>"` (Mohannad). The ID goes before IMAGE_VERSION so the `-v0-2-0$` rmi recipe still matches.
