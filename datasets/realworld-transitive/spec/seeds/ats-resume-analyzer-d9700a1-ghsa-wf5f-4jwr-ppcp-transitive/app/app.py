@@ -13,7 +13,11 @@ Does what the app's Dockerfile and its own `__main__` do, on 127.0.0.1:8000 inst
     file (Flask-SQLAlchemy: ats/instance/users.db; the committed users.db is left out of the staging:
     it holds the developer's accounts);
   - dummy GROQ_API_KEY / GOOGLE_API_KEY (Groq() raises at import without one; both clients are only
-    called after the PDF parse and fail offline, which the app catches).
+    called after the PDF parse and fail offline, which the app catches). Gemini's client does not fail
+    by itself: google.api_core retries the unreachable API for about 10 minutes, so a harmless PDF's
+    /predict outlasted the PoC's timeout and the benign run never answered (2026-11-12 freeze rerun:
+    both mutants under_investigation). GenerativeModel.generate_content raises at once instead, as a
+    deployment with no network route would; the app catches it (ats/app.py:223-227).
 The app's code is unchanged, except ats/simple.py (never imported): its hardcoded upstream Google API key
 is replaced with DUMMY_GOOGLE_API_KEY (#107 review). This file imports the repo's app.py as module `app` from ats/.
 """
@@ -34,6 +38,16 @@ os.environ.update({
 })
 for k in ("SERP_API_KEY", "PORT"):
     os.environ.pop(k, None)
+
+# Offline, Gemini fails at once instead of retrying for ~10 minutes (see the docstring).
+import google.generativeai as genai  # noqa: E402
+
+
+def _offline(*_args, **_kwargs):
+    raise ConnectionError("local sandbox: no network route to the Gemini API")
+
+
+genai.GenerativeModel.generate_content = _offline
 
 # Load the repo's app.py under its own module name, from ats/ (this glue is also named app.py).
 sys.path[:] = [APP_DIR] + [p for p in sys.path if os.path.abspath(p or ".") != HERE]
