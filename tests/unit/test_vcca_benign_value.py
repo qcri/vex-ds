@@ -218,10 +218,26 @@ def test_the_monai_paper_app_ships_the_parents_benign_file():
     calls = [{"qualname": "algo_from_pickle",
               "args": [_arg("pkl_filename", "'/tmp/tmpx1.pkl'") | {"file": FILE_REC}]}]
     mut = apply_mutation(app, spec, seed, sink_calls=calls, sink_files={SAVED: PKL})
-    name = "vcca_benign_0123456789ab.pkl"
+    name = "data_0123456789ab.pkl"
     assert f"algo_from_pickle({name!r})" in mut.new_source
     assert mut.file_overrides == {name: PKL}
     assert mut.benign_values[0]["file_sha256"] == FILE_REC["sha256"]
+
+
+#: Words that name a form or the label (NAT's leak scan, nat3/images.py FORM_TOKENS, plus
+#: "benign"). None may appear in a shipped file's name or in the constant (rule 9).
+LABEL_WORDS = ("mut-", "obf-", "cnp_", "vcnp", "vcniep", "vccnbca", "vcca", "benign",
+               "component_not_present", "vulnerable_code_", "not_affected", "dead_guard")
+
+
+def test_a_shipped_files_name_does_not_give_the_label_away():
+    src = "import yaml\ndef h(path):\n    return yaml.load(path)\n"
+    calls = [{"qualname": "load", "args": [_arg("stream", "'/tmp/tmpx1.pkl'") | {"file": FILE_REC}]}]
+    ctx = MutationContext(sink_calls=calls, sink_files={SAVED: PKL})
+    out, n = _apply_constant_arg(src, YAML, ctx)
+    assert n == 1 and list(ctx.shipped) == ["data_0123456789ab.pkl"]
+    for word in LABEL_WORDS:
+        assert word not in out.lower() and not any(word in f.lower() for f in ctx.shipped)
 
 
 def test_a_path_sink_without_a_saved_file_refuses():
@@ -244,8 +260,8 @@ def test_progstore_archives_a_shipped_binary_file(tmp_path):
     from vexds.store import progstore
     seed = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
     pdir = progstore.materialize(tmp_path / "mut-vcca", source="print(1)\n", seed=seed,
-                                 extra_file_overrides={"vcca_benign_ab.pkl": PKL})
-    assert (progstore.code_dir(pdir) / "vcca_benign_ab.pkl").read_bytes() == PKL
+                                 extra_file_overrides={"data_ab.pkl": PKL})
+    assert (progstore.code_dir(pdir) / "data_ab.pkl").read_bytes() == PKL
 
 
 @pytest.mark.parametrize("call", ["yaml.load(*parts)", "yaml.load(**opts)"])
