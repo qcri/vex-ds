@@ -3,7 +3,7 @@ title: Mutations: how a not_affected sample is made for each VEX justification
 type: concept
 status: draft
 sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/, ../../src/vexds/build/strip_comments.py, ../../src/vexds/build/run.py]
-updated: 2026-11-17
+updated: 2026-11-18
 updated_by: claude
 ---
 
@@ -75,12 +75,19 @@ current plan; Table 2 and the strip notes are history.
      docstrings stays; a shebang on line 1 and a PEP 263 encoding line on line 1 or 2 stay. Docstrings
      are not comments and are kept.
    - **Scope:** synthetic apps only, direct and transitive, SYNTH-written or re-staged with `--reuse-app`:
-     the app's own files (a closure's `synth/code/`). Not a staged app (a real project, #109, or a
-     hand-written fixture): its comments are its own. Not the PoC (`shared/poc.py`), which no evaluated
-     tool sees (NAT's input is the program's `code/` dir plus its manifest, and `poc.py` is on its
-     denylist, `evaluate/generators/nat/layout.py`). Not a transitive seed's wrapper M: it is packaged
-     under `shared/deps/` as a dependency and is not in `code/`, so no evaluated tool reads it (on
-     2026-11-17 only pyjwt-transitive's M had comments, 4 lines, and a docstring naming the SSRF).
+     the app's own files (a closure's `synth/code/`) and a transitive seed's wrapper M under
+     `shared/deps/<dist>/` (reported as `shared/deps/<dist>/...` in `comments_stripped`). M is SYNTH's
+     code too, and NAT's image installs it (`evaluate/generators/nat3/images.py`, `build_context`) and
+     NAT reads installed packages (it read stale `.pyc` files in #135); Mohannad's #140 review,
+     2026-11-18. In nat-smoke only pyjwt-transitive's M has comments (4, and a docstring naming the
+     SSRF, which stays). The parent itself was verified in an image with M as SYNTH wrote it (same
+     tree, other bytes); when the strip changed M, the sandbox moves to the app image over the
+     stripped M (`run.install_stripped_m`, the image `_write_closure_manifests` builds anyway), so the
+     mutants, the twins and the CNP/VCNP images made from it run the bytes of the archived M, which
+     the replay and NAT images install. Not a staged app (a
+     real project, #109, or a hand-written fixture): its comments are its own. Not the PoC
+     (`shared/poc.py`), which no evaluated tool sees (NAT's input is the program's `code/` dir plus its
+     manifest, and `poc.py` is on its denylist, `evaluate/generators/nat/layout.py`).
    - The 2026-11-17 offline check over the 22 synthetic parents in `nat-smoke/synthetic-{direct,transitive}`:
      7 change (banks 1 comment, copier 6, dulwich 1, linuxfabrik-lib 1, pyjwt 4, snorkel 1,
      terminal-controller 1), all synthetic-direct; every tree check passes, no line count changes.

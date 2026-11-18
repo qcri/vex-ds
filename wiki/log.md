@@ -696,3 +696,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-17] concept | PR #140 review: a rejected transitive parent is archived with its whole closure | claude (vex-ds-v4-53)
 - concepts/mutations (rule 6), decisions/2026-09-30-synth-targets (fixed run): `reject_by_fixed_run` (fixed run and comment strip) now archives the promoted `synth/code/` (helpers too) and a copy of `shared/deps/` (M) under `rejected/attempt-<n>/{code/, deps/}`; a `--reuse-app` parent used to keep app.py only. Direct seeds unchanged.
+
+## [2026-11-18] concept | PR #140 review: the comment strip covers M too | claude (vex-ds-v4-53)
+- concepts/mutations (rule 6): `strip_synthetic_parent` also strips a closure's wrapper M under `shared/deps/` (same tree check, reported as `shared/deps/<dist>/...`), since NAT's image installs M and NAT reads installed packages (Mohannad, #140 review). nat-smoke: only pyjwt-transitive's M has comments (4). When M changed, the sandbox moves to the app image over the stripped M (`run.install_stripped_m`), so mutants and twins run the archived bytes.

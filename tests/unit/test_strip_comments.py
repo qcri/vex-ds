@@ -211,6 +211,8 @@ def _stub_build(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "parent_sink_calls", lambda v: CALLS)
     monkeypatch.setattr(run, "verify", fake_verify)
     monkeypatch.setattr(dockersandbox, "freeze_cve_image", lambda *a, **kw: "PyYAML==5.3.1\n")
+    monkeypatch.setattr(dockersandbox, "ensure_app_image",            # a direct seed has no M
+                        lambda *a, **kw: pytest.fail("no app image for a direct seed"))
     return workdir, verified
 
 
@@ -266,38 +268,119 @@ def test_a_refused_strip_makes_no_samples(tmp_path, monkeypatch):
     assert json.loads((out / "metrics.json").read_text())["synth"]["rejected_by"] == "comment_strip"
 
 
-# ---- what is stripped: a closure's app files, not M, not the PoC ----
+# ---- what is stripped: a closure's app files and its M, not the PoC ----
 
-def test_a_closure_strips_its_app_files_and_leaves_m_and_the_poc(tmp_path):
-    """A transitive closure: the promoted code dir's own Python files are stripped
-    on disk and in the workdir; the wrapper M (packaged under shared/deps/, and in
-    SYNTH's app_files) and a poc.py stay as they are."""
+M_SRC = ('"""Config loader: yaml.load with the full Loader (the RCE)."""\n'
+         "import yaml  # L\n\n\ndef parse_config(t):\n"
+         "    # unsafe on purpose\n    return yaml.load(t, Loader=yaml.Loader)\n")
+M_REL = "config-ingest/config_ingest/__init__.py"
+
+
+def _closure(tmp_path):
+    """A promoted transitive closure: synth/code/ (app.py, a helper, a poc.py),
+    shared/deps/config-ingest/ (M, with comments and a docstring), the workdir as
+    the sandbox stages it (the code dir's files, no M) and SYNTH's result."""
     code = tmp_path / "synth" / "code"
     (code / "helpers").mkdir(parents=True)
     (code / "app.py").write_text("import config_ingest  # the wrapper\n")
     (code / "helpers" / "util.py").write_text("# util\nX = 1\n")
     (code / "poc.py").write_text("# poc\nprint(1)\n")
+    deps = tmp_path / "shared" / "deps"
+    (deps / M_REL).parent.mkdir(parents=True)
+    (deps / M_REL).write_text(M_SRC)
+    (deps / "config-ingest" / "pyproject.toml").write_text("[project]\nname = 'config-ingest'\n")
     lock = tmp_path / "requirements.lock"
     lock.write_text("PyYAML==5.3.1\n")
-    seed = run._retarget(load_seed(TRANSITIVE_SEED), code, lock)
+    seed = run._retarget(load_seed(TRANSITIVE_SEED), code, lock, deps)
     workdir = tmp_path / "workdir"
     workdir.mkdir()
     (workdir / "app.py").write_text((code / "app.py").read_text())
-    m_src = "import yaml\n\ndef parse_config(t):\n    # unsafe on purpose\n    return yaml.load(t)\n"
     synth = SynthResult(app_files={"app.py": (code / "app.py").read_text(),
-                                   "config_ingest/__init__.py": m_src}, poc_py="print(1)\n")
+                                   "config_ingest/__init__.py": M_SRC}, poc_py="print(1)\n")
+    return seed, synth, code, deps, workdir
+
+
+def test_a_closure_strips_its_app_files_and_m_and_leaves_the_poc(tmp_path):
+    """A transitive closure: the promoted code dir's own Python files are stripped
+    on disk and in the workdir, the wrapper M in shared/deps/ (which NAT's image
+    installs; #140 review) and in SYNTH's app_files, its docstring kept; a poc.py
+    stays as it is."""
+    seed, synth, code, deps, workdir = _closure(tmp_path)
 
     out, removed = run.strip_synthetic_parent(seed, synth, workdir)
 
-    assert removed == {"app.py": 1, "helpers/util.py": 1}
+    m_stripped = strip_comments(M_SRC).source
+    assert removed == {"app.py": 1, "helpers/util.py": 1, f"shared/deps/{M_REL}": 2}
     assert (code / "app.py").read_text() == "import config_ingest\n"
     assert (code / "helpers" / "util.py").read_text() == "\nX = 1\n"
     assert (workdir / "app.py").read_text() == "import config_ingest\n"
     assert not (workdir / "helpers").exists()                  # only files already there
     assert (code / "poc.py").read_text() == "# poc\nprint(1)\n"
+    assert (deps / M_REL).read_text() == m_stripped
+    assert _comments(m_stripped) == [] and m_stripped.startswith('"""Config loader')
+    assert not (workdir / "config_ingest").exists()            # M is not in the workdir
     assert out.app_py == "import config_ingest\n"
-    assert out.app_files["config_ingest/__init__.py"] == m_src
+    assert out.app_files["config_ingest/__init__.py"] == m_stripped
     assert out.poc_py == synth.poc_py
+
+
+def test_a_refused_m_strip_writes_nothing(tmp_path, monkeypatch):
+    """A strip of M that would change the program refuses the parent, named by M's
+    path, before any file (the app's or M's) is rewritten."""
+    seed, synth, code, deps, workdir = _closure(tmp_path)
+    real = run.strip_comments
+
+    def refuse_m(source):
+        if source == M_SRC:
+            raise CommentStripRefused("stripping the comments changed the program (tree check, P12)")
+        return real(source)
+    monkeypatch.setattr(run, "strip_comments", refuse_m)
+
+    with pytest.raises(CommentStripRefused, match=f"^shared/deps/{M_REL}: .*tree check"):
+        run.strip_synthetic_parent(seed, synth, workdir)
+    assert (code / "app.py").read_text() == "import config_ingest  # the wrapper\n"
+    assert (workdir / "app.py").read_text() == "import config_ingest  # the wrapper\n"
+    assert (deps / M_REL).read_text() == M_SRC
+
+
+def test_a_direct_seed_strips_only_its_app_files(tmp_path):
+    """A direct seed has no closure and no M: only SYNTH's app files are stripped."""
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
+    (workdir / "app.py").write_text(APP)
+    synth = SynthResult(app_files={"app.py": APP}, poc_py=POC)
+
+    out, removed = run.strip_synthetic_parent(load_seed(DIRECT_SEED), synth, workdir)
+
+    assert removed == {"app.py": 2}
+    assert (workdir / "app.py").read_text() == out.app_py == strip_comments(APP).source
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["workdir"]
+    assert out.poc_py == synth.poc_py
+
+
+def test_a_stripped_m_moves_the_sandbox_to_the_image_over_it(tmp_path, monkeypatch):
+    """The parent was verified in an image with M as SYNTH wrote it: once M's
+    comments are stripped, the mutants and twins run in the image over the stripped
+    M (the archived bytes). An M without comments, or a direct seed, makes no image
+    call."""
+    built = []
+
+    def fake_image(app_spec, python_version=None):
+        built.append((app_spec.deps, app_spec.source))
+        return "app-image-stripped-m"
+    monkeypatch.setattr(dockersandbox, "ensure_app_image", fake_image)
+
+    seed, synth, _code, _deps, workdir = _closure(tmp_path)
+    sandbox = SimpleNamespace(workdir=workdir, docker_image="app-image-synth-m")
+    _, removed = run.strip_synthetic_parent(seed, synth, workdir)
+    run.install_stripped_m(sandbox, seed, removed)
+    assert sandbox.docker_image == "app-image-stripped-m"
+    assert built == [(seed.app.deps, seed.app.source)]
+
+    built.clear()
+    run.install_stripped_m(sandbox, seed, {"app.py": 1})                  # M had no comments
+    run.install_stripped_m(sandbox, load_seed(DIRECT_SEED), {"app.py": 2})
+    assert built == []
 
 
 def test_a_staged_app_keeps_its_comments(tmp_path, monkeypatch):

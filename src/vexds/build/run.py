@@ -447,24 +447,36 @@ def mark_rejected_by_fixed_run(m: dict) -> None:
     m["synth"]["rejected_by"] = "fixed_run"
 
 
+#: How `strip_synthetic_parent` keys a file of the packaged M in what it returns.
+M_STRIP_KEY = f"{progstore.SHARED_DIR}/{progstore.DEPS_DIR}/"
+
+
 def strip_synthetic_parent(seed, synth, workdir: Path) -> tuple[SynthResult, dict[str, int]]:
     """P12 (Jawed, 2026-11-17): the admitted synthetic parent without SYNTH's
     comments, before it is archived, mutated and obfuscated (build/strip_comments.py).
-    The app's own Python files are stripped: a closure's promoted code dir (the
-    wrapper M is packaged under shared/deps/ and stays as it is), else SYNTH's
-    `app_files`; never the PoC. Each changed file is rewritten in the code dir and
-    in the sandbox workdir, so the mutants are verified over the stripped app too.
-    Returns the synth with the stripped files and {file: comments removed} for the
-    files that changed. Raises `CommentStripRefused` (the tree check) before any
-    file is written."""
+    The app's own Python files are stripped: a closure's promoted code dir, else
+    SYNTH's `app_files`; never the PoC. So is a closure's wrapper M packaged under
+    shared/deps/ (keyed `shared/deps/<dist>/...`): it is SYNTH's code too, NAT's
+    image installs it and NAT reads installed packages (#140 review). Each changed
+    app file is rewritten in the code dir and in the sandbox workdir, so the mutants
+    are verified over the stripped app too; M's in shared/deps/, the only copy on
+    disk (the workdir has none). Returns the synth with the stripped files and
+    {file: comments removed} for the files that changed. Raises
+    `CommentStripRefused` (the tree check) before any file is written."""
     import dataclasses
+    from vexds.sandbox import resolve_repo_path
     code = progstore._app_source_dir(seed)        # a closure's synth/code/; None for a direct seed
+    deps = resolve_repo_path(seed.app.deps) if code is not None and seed.app.deps else None
+    m_key = M_STRIP_KEY
     if code is not None:
         files = {p.relative_to(code).as_posix(): p.read_text() for p in sorted(code.rglob("*.py"))
                  if "__pycache__" not in p.parts and p.name not in progstore.POC_SCRIPTS}
     else:
         files = {rel: text for rel, text in (synth.app_files or {}).items()
                  if rel.endswith(".py") and Path(rel).name not in progstore.POC_SCRIPTS}
+    if deps is not None and deps.is_dir():
+        files.update({m_key + p.relative_to(deps).as_posix(): p.read_text()
+                      for p in sorted(deps.rglob("*.py")) if "__pycache__" not in p.parts})
     stripped = {}
     for rel, text in files.items():
         try:
@@ -473,12 +485,34 @@ def strip_synthetic_parent(seed, synth, workdir: Path) -> tuple[SynthResult, dic
             raise CommentStripRefused(f"{rel}: {exc}") from exc
     removed = {rel: s.removed for rel, s in stripped.items() if s.removed}
     for rel in removed:
+        if rel.startswith(m_key):
+            (deps / rel.removeprefix(m_key)).write_text(stripped[rel].source)
+            continue
         for root in (code, workdir):
             if root is not None and (root / rel).is_file():
                 (root / rel).write_text(stripped[rel].source)
-    app_files = {rel: (stripped[rel].source if rel in stripped else text)
-                 for rel, text in (synth.app_files or {}).items()}
+    # SYNTH's `app_files` hold M under its package path (`_package_wrapper`), the
+    # path below shared/deps/<dist>/.
+    m_of = {rel.removeprefix(m_key).partition("/")[2]: rel for rel in stripped if rel.startswith(m_key)}
+    app_files = {}
+    for rel, text in (synth.app_files or {}).items():
+        key = rel if rel in stripped else m_of.get(rel)
+        app_files[rel] = stripped[key].source if key else text
     return dataclasses.replace(synth, app_files=app_files), removed
+
+
+def install_stripped_m(sandbox, seed, stripped: dict[str, int]) -> None:
+    """When the strip changed M, point the sandbox at the app image over the stripped
+    M (`ensure_app_image`; the one `_write_closure_manifests` builds anyway): the
+    parent was verified in an image with M as SYNTH wrote it, the same tree in other
+    bytes. So the mutants, the twins and the CNP/VCNP images made from
+    `sandbox.docker_image` run the bytes of the archived M, which NAT's and replay's
+    images install (#140 review). No image call otherwise (a direct seed has no M)."""
+    if not any(rel.startswith(M_STRIP_KEY) for rel in stripped):
+        return
+    from vexds.sandbox import docker as dockersandbox
+    sandbox.docker_image = dockersandbox.ensure_app_image(
+        seed.app, python_version=seed.library.python_version)
 
 
 def fixed_state(reading) -> str:
@@ -1323,6 +1357,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 m["comments_stripped"] = stripped
                 if stripped:
                     log.info("  comments stripped (P12): %s", stripped)
+                install_stripped_m(sandbox, seed, stripped)
             except CommentStripRefused as exc:
                 reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
                                     synth, dbmod.verdict_summary(aff))
