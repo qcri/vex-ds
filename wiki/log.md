@@ -688,6 +688,16 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - `build/mutate.py`: the D6 file a VCCA mutant ships (and the constant in its app) no longer names the form or the label. Only snorkel synthetic-direct ships one; NAT's leak scan had refused its VCCA mutant and both twins, so NAT never ran on them. Jawed's choice of name.
 - concepts/mutation-vcca (D6 item) and suggestions/mutation-rules (rule 9 row, now fixed) updated.
 
+## [2026-11-17] decision | P11: obfuscators rename by binding, rename-back check, no twin when refused or not runnable | claude (vex-ds-v4-53)
+- Added concepts/obfuscation. alias_imports and rename_locals now rewrite only the Name nodes that resolve (libcst ScopeProvider) to the renamed binding; `check_rename_back` maps the new names back and requires `ast.dump` equality, else `ObfuscationRefused`. `_emit_obfs` writes no twin for a refused rewrite or a twin whose app did not run and records `{"refused": ...}` in metrics.json; counts skip those entries (Jawed's decision, 2026-11-17).
+- Offline check over nat-smoke's 189 twins: old code reproduces all; new code is byte-identical on 179; the check refuses exactly the 6 broken twins (4 plagiarism-detection alias_imports, 2 openml.org) and accepts every new output. The 4 other differences are plagiarism-detection rename_locals twins (old renamed unrelated `for` targets by spelling; both correct).
+
+## [2026-11-17] update | P11 Copilot review (#142): walrus in alias_imports, infrastructure error on a twin | claude (vex-ds-v4-53)
+- concepts/obfuscation: alias_imports skips X when a walrus in a comprehension targets X (as rename_locals already did); a twin whose verify returns `infra_error` is verified once more (`run.verify_twin`), and if it errors again is refused as "infrastructure error", not "not runnable"; `vexds run` does the same, without metrics.
+
+## [2026-11-17] update | P11 #142: rename_locals never renames parameters | claude (vex-ds-v4-53)
+- concepts/obfuscation: parameters (function and lambda, and a local that is also a parameter) are no longer renamed: keyword callers and frameworks (Flask `hello(name=...)`) would break (Copilot on #142; Jawed 2026-11-17, option (a); 107 stored twins: 0 broken, 0 would equal their parent). Offline re-check: new == old on 126/189, the 53 extra differences only keep parameter names.
+
 ## [2026-11-17] build | VCCA: a loopback URL constant is shipped as a file, or refused (P8 option B, #126 item 7) | claude (vex-ds-v4-53)
 - `verify/dyn.py` runner: in the benign run only, a sink argument (or a `**kwargs` dict entry) that is an http(s) URL on loopback is downloaded once at the sink's call and saved through D6's save path (`file` record plus `url`, `source_url`); `build/run.py parent_sink_files` reads the `entry_files` copies.
 - `build/mutate.py`: VCCA ships the copy as `data_<hash12><ext>` and the constant is that name; a loopback URL with no copy is refused with the reason; a URL on another host is unchanged (pyjwt's SSRF URL is the input). Case: titiler-multidim, whose VCCA constant was the PoC's own URL.
