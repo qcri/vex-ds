@@ -698,6 +698,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-17] update | P11 #142: rename_locals never renames parameters | claude (vex-ds-v4-53)
 - concepts/obfuscation: parameters (function and lambda, and a local that is also a parameter) are no longer renamed: keyword callers and frameworks (Flask `hello(name=...)`) would break (Copilot on #142; Jawed 2026-11-17, option (a); 107 stored twins: 0 broken, 0 would equal their parent). Offline re-check: new == old on 126/189, the 53 extra differences only keep parameter names.
 
+## [2026-11-16] decision | the freeze's ATS entry is rebuilt from a71381d | claude (for Cathrine)
+- decisions/2026-11-16-freeze-ats-rebuild: Jawed's question on #130. Why the freeze run gave ATS no sample (8 s start, Gemini retry offline, VCCA constant = upload path), the seed-only fix, and the 2026-11-12 rebuild with --reuse-app (SYNTH PoC from 2026-11-06): 9 samples, 0 disagreements, fixed run clean.
+
 ## [2026-11-17] decision | VCNP: the fq_call fallback only for a seed with no fixed version (P7, #133, #136) | claude (vex-ds-v4-53)
 - concepts/mutation-vcnp: the build refuses `dummy_function` when the seed has `library.fixed_version` but no `vulnerable_functions`; 8 synthetic seeds get theirs from the release diffs, 3 of them (owlmixin, copier, templated_dictionary) a different function than the fallback stubbed.
 

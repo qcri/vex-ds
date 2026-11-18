@@ -36,6 +36,33 @@ EFFECT_NOT_FROM_LIBRARY = ("The effect appeared, but `{fq_call}` did not cause i
                            "must hand the input to `{fq_call}` and let it do the dangerous part.")
 POC_CAUSED_EFFECT = ("Your script must only deliver input to the app. It must not cause the "
                      "effect itself or start other programs.")
+#: What the script did, when the run recorded it: one fixed sentence per kind of action, never
+#: the recorded event's own name (some name the checks). A file the script put on the app's
+#: machine says where such a file must come from (Studlyf_v2 and the ATS freeze run,
+#: 2026-11-11/12: every PoC wrote the pickle to /tmp itself, and the bare sentence above never
+#: said what to change). Where it must come from depends on who delivers the input: the app's
+#: own requests (http), or the payload the script prints (the CLI transports, where the script
+#: runs before the app exists).
+POC_WROTE_FILE = ("Your script put `{target}` on the app's machine itself. A file the exploit "
+                  "needs there must get there through the app's own requests (for example a "
+                  "route that saves what it receives), not by your script writing it.")
+POC_WROTE_FILE_CLI = ("Your script put `{target}` on the app's machine itself. A file the exploit "
+                      "needs there must come from the payload your script prints to stdout, "
+                      "which the app receives, not by your script writing it.")
+POC_DELETED = "Your script deleted `{target}` itself."
+POC_READ = "Your script read `{target}` itself."
+POC_CONNECTED = "Your script connected to `{target}` itself."
+POC_STARTED = "Your script started or loaded `{target}` itself."
+POC_STARTED_UNNAMED = "Your script started another process itself."
+#: The runner's events (verify/dyn.py `_POC_AUDIT_RUNNER`), by the sentence that describes them.
+#: An event not listed here adds no sentence.
+_PLACES = frozenset({"open", "os.rename", "os.symlink", "os.link", "os.mkdir", "os.truncate",
+                     "shutil.copyfile", "shutil.copytree", "shutil.move", "sqlite3.connect"})
+_DELETES = frozenset({"os.remove", "os.rmdir", "shutil.rmtree"})
+_READS = frozenset({"read_app_source", "read_canary"})
+_CONNECTS = frozenset({"socket.connect"})
+_STARTS = frozenset({"subprocess.Popen", "os.system", "os.fork", "os.forkpty", "os.posix_spawn",
+                     "os.spawn", "os.exec", "ctypes.dlopen", "ctypes.dlsym", "ctypes.dlsym/handle"})
 POC_BENIGN_HAD_EFFECT = ("With `--benign` your script caused the effect too. The harmless "
                          "input must be harmless: same shape, no exploit.")
 POC_NOT_DELIVERED = "Your script's input did not reach the app."
@@ -102,12 +129,44 @@ def retry_feedback(v, target: str, seed) -> str:
             return EFFECT_NOT_FROM_LIBRARY.format(fq_call=fq_call)
         return _join(APP_DID_NOT_RUN, _reported(out, "stderr"))
     if _failed(_probe(v, "poc_client")):
-        return POC_CAUSED_EFFECT
+        cli = getattr(getattr(getattr(seed, "synth", None), "poc", None), "transport", "http") != "http"
+        return _join(POC_CAUSED_EFFECT, _what_the_script_did(out.get("poc_actions"), cli=cli))
     if _failed(_probe(v, "benign_no_effect")):
         return POC_BENIGN_HAD_EFFECT
     if _failed(_probe(v, "poc_delivered")):
         return POC_NOT_DELIVERED
     return _join(EFFECT_DID_NOT_APPEAR, _reported(out, "stderr", "answer"))
+
+
+def _what_the_script_did(actions, *, cli: bool = False) -> str:
+    """The script's own recorded actions (`app_output["poc_actions"]`, workdir and nonce
+    already removed), one fixed sentence each, at most three. Only the target is quoted,
+    scrubbed; the event's name never reaches the prompt."""
+    seen, lines = set(), []
+    for rec in actions or []:
+        event, target = str(rec.get("event") or ""), scrub(str(rec.get("target") or ""))[:200]
+        line = _sentence(event, target, cli)
+        if not line or line in seen:
+            continue
+        seen.add(line)
+        lines.append(line)
+        if len(lines) == 3:
+            break
+    return "\n".join(lines)
+
+
+def _sentence(event: str, target: str, cli: bool) -> str:
+    if event in _PLACES:
+        return (POC_WROTE_FILE_CLI if cli else POC_WROTE_FILE).format(target=target)
+    if event in _DELETES:
+        return POC_DELETED.format(target=target)
+    if event in _READS:
+        return POC_READ.format(target=target)
+    if event in _CONNECTS:
+        return POC_CONNECTED.format(target=target)
+    if event in _STARTS:
+        return POC_STARTED.format(target=target) if target else POC_STARTED_UNNAMED
+    return ""
 
 
 def _join(sentence: str, reported: str) -> str:
