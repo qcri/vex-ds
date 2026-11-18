@@ -596,8 +596,10 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
             # D6: the sink took a file path. The mutant ships the file the parent's
             # benign run passed, beside app.py, and the constant is its name (the
             # app runs in its own directory). The request's bytes may still be
-            # written to a temp file; the sink never reads them.
-            shipped = f"vcca_benign_{captured['sha256'][:12]}{captured.get('ext', '')}"
+            # written to a temp file; the sink never reads them. The name says nothing
+            # of the form or the label (rule 9): `vcca_benign_` was in the app's code,
+            # and NAT's leak scan refused snorkel's mutant and twins over it.
+            shipped = f"data_{captured['sha256'][:12]}{captured.get('ext', '')}"
             self.shipped[shipped] = self.sink_files[captured["saved_as"]]
             self.benign_values.append({
                 "argument": argument, "value": repr(shipped), "call": call["qualname"],

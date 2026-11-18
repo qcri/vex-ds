@@ -684,6 +684,10 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - decisions/2026-11-10-realapp-mutants: VCCA compares each argument by the sha256 of its whole repr; the runner keeps 50 calls per sink name and a call dropped during a request makes the check unmeasured (c3d17d2, ef83ccf); CNP's call-only mode is read from the calls; new rule: VCNIEP and VCCA on a provided app need every request route to L through the sink sites, else the seed's `skip:` names the other route (openml.org, cirrocumulus, featurebyte keep CNP only); decision 7's condition narrowed to the 5 seeds run, the synthetic freeze run on e837df6 being the full check.
 - sources/2026-11-10-realapp-mutants-check: adds the ply (bd8986e) and pyjwt-transitive runs; cites raw/2026-11-10-realapp-mutants-check/ (each seed's metrics.json, new).
 
+## [2026-11-17] decision | VCCA's shipped file is named `data_<hash>`, not `vcca_benign_<hash>` (rule 9) | claude (vex-ds-v4-53)
+- `build/mutate.py`: the D6 file a VCCA mutant ships (and the constant in its app) no longer names the form or the label. Only snorkel synthetic-direct ships one; NAT's leak scan had refused its VCCA mutant and both twins, so NAT never ran on them. Jawed's choice of name.
+- concepts/mutation-vcca (D6 item) and suggestions/mutation-rules (rule 9 row, now fixed) updated.
+
 ## [2026-11-17] decision | P5 (#136): a VCCA mutant's harmless run must reach one of the seed's vulnerable_functions | claude (vex-ds-v4-53)
 - Built on `vex-ds-v4-53/p5-vcca-reach-vulnerable` (Jawed's decision, 2026-11-17): new benign-run probe
   `vulnerable_function_reached`, decisive for VCCA when the seed lists `vulnerable_functions` and its library_reach is

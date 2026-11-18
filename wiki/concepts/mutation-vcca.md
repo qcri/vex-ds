@@ -108,7 +108,8 @@ sandbox (`--network none`).
 - [x] **Built 2026-10-14: D6, a sink that takes a file path.** In the benign run, an argument that is
       the path of an existing file has its bytes saved beside the trace (`_vexds_sink_<hash>.<ext>`,
       up to 1 MiB; the reading records only the name, size and hash). The VCCA mutant ships those
-      bytes beside app.py as `vcca_benign_<hash>.<ext>` and the constant is that name (the app runs in
+      bytes beside app.py as `data_<hash>.<ext>` (named `vcca_benign_<hash>` until 2026-11-17: the
+      label was in the app's code, rule 9) and the constant is that name (the app runs in
       its own directory); the request's bytes may still be written to a temp file, the sink never
       reads them. Staged as bytes, removed after the mutant, archived with it and with its
       obfuscations; `mutation.benign_values` records the file's hash. Not Docker-run on ply / monai /

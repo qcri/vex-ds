@@ -3,7 +3,7 @@ title: How each mutation is applied, what must hold after it, and where it is tr
 type: suggestion
 status: draft
 sources: [../raw/2026-10-22-team-pages/README.md, ../decisions/2026-10-11-justification-definitions.md, ../decisions/2026-10-05-mutation-profiles.md, ../../src/vexds/resources/mutation_profiles.yaml]
-updated: 2026-10-26
+updated: 2026-11-17
 updated_by: claude
 ---
 
@@ -167,7 +167,7 @@ safe, but a lost sample), **bug** (a wrong or lost sample today), **open** (a de
 | A configuration argument that is not a literal (`yaml.load(body, yaml.Loader)`) | refused |
 | The vulnerability is switched on by an argument's value (`Loader=yaml.Loader`, ply's `picklefile=`, `shell=True`) rather than by the data | open: VCCA keeps such an argument as configuration (it is not attacker data), so the mutant stays unsafe-by-setting with constant data; what each mutation should do then (and whether "the setting" is the vulnerable code, as for jinja2) is to decide |
 | The constant stops the vulnerable code from running at all | that is VCNIEP, not VCCA (rule 4): refused |
-| The shipped file's name is `vcca_benign_<sha>` beside app.py | open (rule 9): the label is in the file name |
+| The shipped file's name is `vcca_benign_<sha>` beside app.py | fixed 2026-11-17 (rule 9): now `data_<sha>`; NAT's leak scan had refused snorkel's VCCA mutant and twins over it |
 
 ## IMAE: a check stops the attack before the call
 - **Means:** built-in protections neutralise the attacker's data on every path, and cannot be
