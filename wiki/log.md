@@ -684,6 +684,10 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - decisions/2026-11-10-realapp-mutants: VCCA compares each argument by the sha256 of its whole repr; the runner keeps 50 calls per sink name and a call dropped during a request makes the check unmeasured (c3d17d2, ef83ccf); CNP's call-only mode is read from the calls; new rule: VCNIEP and VCCA on a provided app need every request route to L through the sink sites, else the seed's `skip:` names the other route (openml.org, cirrocumulus, featurebyte keep CNP only); decision 7's condition narrowed to the 5 seeds run, the synthetic freeze run on e837df6 being the full check.
 - sources/2026-11-10-realapp-mutants-check: adds the ply (bd8986e) and pyjwt-transitive runs; cites raw/2026-11-10-realapp-mutants-check/ (each seed's metrics.json, new).
 
+## [2026-11-17] decision | VCCA's shipped file is named `data_<hash>`, not `vcca_benign_<hash>` (rule 9) | claude (vex-ds-v4-53)
+- `build/mutate.py`: the D6 file a VCCA mutant ships (and the constant in its app) no longer names the form or the label. Only snorkel synthetic-direct ships one; NAT's leak scan had refused its VCCA mutant and both twins, so NAT never ran on them. Jawed's choice of name.
+- concepts/mutation-vcca (D6 item) and suggestions/mutation-rules (rule 9 row, now fixed) updated.
+
 ## [2026-11-17] decision | VCNP on a check-only fix: pyjwt's vulnerable function is fetch_data (P10, #136) | claude (vex-ds-v4-53)
 - decisions/2026-11-17-vcnp-check-only-fix (new): Jawed's rewording of rule 4 (the vulnerable code is the library functions where the harmful operation runs; a fix that only adds a check names the function the check protects); both pyjwt seeds list `PyJWKClient.fetch_data`, not `__init__`; pyjwt x2 to rebuild.
 - concepts/mutations: rule 4 reworded; the #16 check-only question marked answered. concepts/mutation-vcnp: the check-only case under "Current", dated notes on the 2026-10-18 target rule, the per-seed table and Q1. decisions/2026-10-25-vcnp-vulnerable-functions: dated note on the pyjwt row.
