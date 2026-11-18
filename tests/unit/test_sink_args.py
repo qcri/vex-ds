@@ -364,3 +364,24 @@ def test_a_failed_download_records_no_file(tmp_path, poc_server):
         assert f["fetch_failed"] == why and "saved_as" not in f and f["url"] is True
     assert not list((tmp_path / "work").glob("_vexds_sink_*"))
 
+
+def test_a_sink_call_on_another_thread_during_a_download_is_recorded(tmp_path):
+    """The reentrancy guard is per thread (#145 review): while the main thread's
+    hook downloads the URL, the PoC server's thread calls the sink too, and that
+    call is recorded, not skipped unseen."""
+    app = ("import threading, http.server, fakelib\n"
+           "class H(http.server.BaseHTTPRequestHandler):\n"
+           "    def do_GET(self):\n"
+           "        fakelib.load('from the server thread')\n"
+           "        self.send_response(200); self.end_headers(); self.wfile.write(b'{}')\n"
+           "    def log_message(self, *a):\n        pass\n"
+           "def main():\n"
+           "    srv = http.server.HTTPServer(('127.0.0.1', 0), H)\n"
+           "    threading.Thread(target=srv.serve_forever, daemon=True).start()\n"
+           "    fakelib.load(f'http://127.0.0.1:{srv.server_address[1]}/r.json')\n"
+           "    srv.shutdown()\nmain()\n")
+    calls = _run(tmp_path, app, "load", VEXDS_SINK_FETCH_URLS="1")["sink_calls"]
+    reprs = sorted(c["args"][0]["repr"] for c in calls)
+    assert len(calls) == 2 and reprs[0] == "'from the server thread'", calls
+    url_call = next(c for c in calls if c["args"][0]["repr"].startswith("'http"))
+    assert url_call["args"][0]["file"]["size"] == 2

@@ -798,7 +798,9 @@ _COVERAGE_RUNNER = textwrap.dedent(
     # under monai) run without it and the app still binds its port in time.
     if _SINK_QUALNAMES and _SINK_PKG:
         import threading
-        _sink_busy = [False]
+        # Per thread: the hook skips its own nested calls (repr, a URL's download),
+        # not a sink call another thread makes meanwhile, which would go unrecorded.
+        _sink_busy = threading.local()
 
         def _literal(v):
             try:
@@ -807,7 +809,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 return False
 
         def _sink_profile(frame, event, arg):
-            if event != "call" or _sink_busy[0]:
+            if event != "call" or getattr(_sink_busy, "busy", False):
                 return
             code = frame.f_code
             qualname = getattr(code, "co_qualname", code.co_name)
@@ -836,7 +838,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 d[0] += 1
                 d[1] = _time.monotonic()
                 return
-            _sink_busy[0] = True       # repr() below may call Python code
+            _sink_busy.busy = True     # repr() below may call Python code
             try:
                 n = code.co_argcount + code.co_kwonlyargcount
                 n += bool(code.co_flags & 0x04) + bool(code.co_flags & 0x08)   # *args, **kwargs
@@ -867,7 +869,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
             except Exception:
                 pass
             finally:
-                _sink_busy[0] = False
+                _sink_busy.busy = False
 
         def _is_head(frame):
             # `self` (or `cls`) is an instance (a subclass) of a class named Head.
