@@ -444,3 +444,121 @@ def test_the_harness_carries_the_record_only_for_vcnp():
     plain = progstore.build_harness_spec(SEED, expect_affected=True, justification=None)
     assert "vcnp" not in plain
     assert json.dumps(plain)                                # still plain JSON
+
+
+def _installed_site(root, eol="\n"):
+    """A site-packages with `lib` installed as pip leaves it: bytecode compiled and a
+    RECORD line (hash, size) per file, each line ending in `eol` (pip writes CRLF)."""
+    import base64
+    import compileall
+    import csv
+    import hashlib
+    site = root / "site"
+    (site / "lib").mkdir(parents=True)
+    (site / "lib/__init__.py").write_text("")
+    (site / "lib/proto.py").write_text("def f():\n    return 'vulnerable'\n")
+    compileall.compile_dir(str(site / "lib"), quiet=1)
+    dist = site / "lib-1.0.dist-info"
+    dist.mkdir()
+    rows = [[rel, "sha256=" + base64.urlsafe_b64encode(
+                hashlib.sha256((site / rel).read_bytes()).digest()).rstrip(b"=").decode(),
+             str((site / rel).stat().st_size)] for rel in ("lib/__init__.py", "lib/proto.py")]
+    rows += [[p.relative_to(site).as_posix(), "", ""] for p in sorted((site / "lib/__pycache__").iterdir())]
+    rows.append(["lib-1.0.dist-info/RECORD", "", ""])
+    with open(dist / "RECORD", "w", newline="") as f:
+        csv.writer(f, lineterminator=eol).writerows(rows)
+    return site
+
+
+def _record_matches(site, rel):
+    import base64
+    import csv
+    import hashlib
+    data = (site / rel).read_bytes()
+    rows = {r[0]: r[1:] for r in csv.reader((site / "lib-1.0.dist-info/RECORD").open())}
+    want = "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+    return rows[rel] == [want, str(len(data))]
+
+
+def _pyc_strings(site, stem):
+    """The string constants of the functions in `stem`'s cached bytecode."""
+    import marshal
+    (pyc,) = (site / "lib/__pycache__").glob(stem + ".*.pyc")
+    code = marshal.loads(pyc.read_bytes()[16:])
+    return {c for f in code.co_consts if hasattr(f, "co_consts") for c in f.co_consts if isinstance(c, str)}
+
+
+def test_replay_install_leaves_no_stale_bytecode_or_record(tmp_path):
+    """#133: the replaced module's `.pyc` held the vulnerable code and RECORD the old
+    hash, so a tool reading bytecode or RECORD never saw the stub."""
+    import hashlib
+    import subprocess
+    import sys
+    site = _installed_site(tmp_path)
+    assert "vulnerable" in _pyc_strings(site, "proto")
+    lib = tmp_path / "_vcnp_lib"
+    lib.mkdir()
+    new = "def f():\n    raise NotImplementedError('dummy')\n"
+    (lib / "0.py").write_text(new)
+    (lib / "install.py").write_text(progstore._VCNP_INSTALL)
+    (lib / "files.json").write_text(json.dumps([["lib/proto.py", hashlib.sha256(new.encode()).hexdigest(), None]]))
+    run = subprocess.run([sys.executable, str(lib / "install.py")], capture_output=True, text=True,
+                         env={"PYTHONPATH": str(site), "PATH": "/usr/bin:/bin"})
+    assert run.returncode == 0, run.stderr
+    strings = _pyc_strings(site, "proto")
+    assert "dummy" in strings and "vulnerable" not in strings
+    assert _record_matches(site, "lib/proto.py")
+    assert _record_matches(site, "lib/__init__.py")                 # other lines kept
+
+
+def test_build_image_refresh_script_takes_site_and_files(tmp_path):
+    """The build-time VCNP image (`ensure_patched_image`) runs the same refresh."""
+    import subprocess
+    import sys
+    from vexds.sandbox.docker import _REFRESH_SCRIPT
+    site = _installed_site(tmp_path)
+    (site / "lib/proto.py").write_text("def f():\n    raise NotImplementedError('dummy')\n")
+    script = tmp_path / "refresh.py"
+    script.write_text(_REFRESH_SCRIPT)
+    run = subprocess.run([sys.executable, str(script), str(site), "lib/proto.py"],
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    assert "vulnerable" not in _pyc_strings(site, "proto")
+    assert _record_matches(site, "lib/proto.py")
+
+
+@pytest.mark.parametrize("eol", ["\r\n", "\n"])
+def test_refresh_keeps_the_record_line_ending_and_drops_a_legacy_pyc(tmp_path, eol):
+    """#135 review: pip writes RECORD with CRLF; rewriting it with LF marked the patched
+    dist as the only one in the image with an LF RECORD. A `<module>.pyc` next to the
+    file (legacy layout) still held the old code."""
+    import py_compile
+    import subprocess
+    import sys
+    from vexds.sandbox.docker import _REFRESH_SCRIPT
+    site = _installed_site(tmp_path, eol=eol)
+    py_compile.compile(str(site / "lib/proto.py"), cfile=str(site / "lib/proto.pyc"))
+    (site / "lib/proto.py").write_text("def f():\n    raise NotImplementedError('dummy')\n")
+    script = tmp_path / "refresh.py"
+    script.write_text(_REFRESH_SCRIPT)
+    run = subprocess.run([sys.executable, str(script), str(site), "lib/proto.py"],
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    assert not (site / "lib/proto.pyc").exists()
+    raw = (site / "lib-1.0.dist-info/RECORD").read_bytes()
+    lines = raw.split(b"\n")[:-1]
+    assert lines and all(line.endswith(b"\r") == (eol == "\r\n") for line in lines)
+    assert _record_matches(site, "lib/proto.py")
+
+
+def test_vcnp_image_tag_names_the_refresh_script(monkeypatch):
+    """An image built before a change to the refresh is not reused: the tag hashes the
+    script with the files."""
+    from vexds.sandbox import docker
+    monkeypatch.setattr(docker, "_image_exists", lambda tag: True)
+    args = ("vexds-seed_v0-2-0", {"lib/proto.py": "x = 1\n"}, "/site", "lib")
+    before = docker.ensure_patched_image(*args)
+    monkeypatch.setattr(docker, "_REFRESH_SCRIPT", docker._REFRESH_SCRIPT + "\n# changed\n")
+    after = docker.ensure_patched_image(*args)
+    assert before != after
+    assert before.startswith("vexds-seed_vcnp_") and before.endswith("_v0-2-0")
