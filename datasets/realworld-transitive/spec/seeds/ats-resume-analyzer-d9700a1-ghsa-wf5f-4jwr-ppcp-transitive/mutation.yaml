@@ -5,3 +5,10 @@
 
 schema_version: 2
 seed_id: ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive
+skip:
+  vulnerable_code_cannot_be_controlled_by_adversary: >-
+    No constant path is out of the attacker's reach: /predict saves every upload as uploads/<client filename>
+    (ats/app.py:155-156) and parses that file, so the benign run's argument 'uploads/resume.pdf' is also where the
+    PoC's PDF lands. The freeze rerun's VCCA mutant (pdfplumber.open('uploads/resume.pdf')) still ran the pickle
+    (fs_region: pwned; 2026-11-12), as titiler's loopback constant did. A constant the attack itself passes is not
+    a VCCA

@@ -10,6 +10,10 @@ v_dyn:
   entry_function: predict
   entry_file: ats/app.py
   timeout_seconds: 120
+  # The app listens after 7.3 s without coverage (sklearn models + WordNet warm-up; measured 2026-11-12), more under
+  # V_dyn's tracing: the default 8 s ran out, port_up stayed False, and the benign run's PoC gave up before the app
+  # was up ("Server not reachable"), so both mutants stayed under_investigation (freeze rerun 2026-11-12). As dtale.
+  start_timeout_seconds: 60
 v_stat:
   engine: semgrep
   mode: advisory
