@@ -42,7 +42,8 @@ seeds with an empty list skip VCNP in their mutation.yaml (banks, the 4 pyarrow 
 cirrocumulus, dtale, featurebyte, openml.org) or have no admitted parent (numexpr-cve-2023-39631,
 pyyaml-cve-2017-18342); and a seed with no fixed version can still have a known fix
 (templated_dictionary, linuxfabrik-lib). The test fixtures in `tests/fixtures/seeds/` that build VCNP
-(the pyyaml ones: HTTP, CLI, transitive) list `yaml/__init__.py: load`, what the fallback stubbed;
+(the pyyaml ones: HTTP, CLI, transitive) list `yaml/__init__.py: load`, what the fallback stubbed
+(with `upstream_fix: "5.4"`, below);
 ply's and banks's legacy fixtures declare VCNP but no test builds it.
 
 Why the fallback was wrong: 8 synthetic seeds had a VCNP sample built on it; checked by hand against
@@ -64,6 +65,15 @@ The other 5 (dulwich, flask-reuploaded, linuxfabrik-lib, redshift-connector, tra
 fq_call's def explicitly: it is what their fix changes. templated_dictionary and linuxfabrik-lib keep
 no `fixed_version` (#120 review: the fix is not on PyPI / 5.0.0 drops the string form the app calls),
 so the 2026-11-17 rule would not have caught them; with no fallback, every list is required.
+
+**The list's source is recorded: `library.upstream_fix` (#138 review, 2026-11-18).** Until then
+where a list came from was only in the seed's YAML comments. Mohannad suggested a field in the #138
+review and Jawed decided it (2026-11-18): the release or commit whose diff names the functions
+(copier `9.9.1`, owlmixin `2.0.0`, pyyaml `5.4`, linuxfabrik-lib `5.0.0`, templated_dictionary
+`commit bcd90f0daf`), or `none` with no upstream fix (snorkel, terminal-controller: the def that
+holds the dangerous line). A non-empty list without it fails to load. `fixed_version` could not
+serve: it is a release the fixed image builds from, and templated_dictionary and linuxfabrik-lib
+have none. Field details: [[2026-10-25-vcnp-vulnerable-functions]], "What the seed says".
 
 ## Transitive seeds (2026-10-29)
 

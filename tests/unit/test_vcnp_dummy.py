@@ -19,7 +19,7 @@ import yaml
 
 from vexds.build.mutate import apply_mutation
 from vexds.build.vcnp_dummy import apply_dummies, dummy_targets, resolve_fq_call
-from vexds.spec.models import MutationSpec, Seed, VexJustification
+from vexds.spec.models import MutationSpec, Seed, VexJustification, load_stored_seed
 from vexds.store import progstore
 from vexds.verify.feature_off import MESSAGE
 from vexds.verify.probes import (
@@ -342,6 +342,16 @@ def test_vulnerable_functions_take_both_spellings():
     data = SEED.model_dump(mode="json")
     del data["cve"]["location"]["vulnerable_functions"]
     assert Seed.model_validate(data).cve.location.vulnerable_functions == []
+
+
+def test_vulnerable_functions_need_their_source_but_a_stored_seed_is_read_as_written():
+    """A seed YAML's list needs `library.upstream_fix` (#138 review, 2026-11-18); a
+    seed.json a build froze before the field existed still loads."""
+    data = SEED.model_dump(mode="json")
+    data["library"].pop("upstream_fix")
+    with pytest.raises(ValueError, match="cve.location.vulnerable_functions is set but library.upstream_fix"):
+        Seed.model_validate(data)
+    assert load_stored_seed(data).library.upstream_fix is None
 
 
 _VCNP_SPEC = MutationSpec(id="vcnp", description="", form="dummy_function",

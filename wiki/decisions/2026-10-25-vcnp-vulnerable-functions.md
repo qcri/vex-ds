@@ -34,6 +34,16 @@ vulnerable_functions:
 as before (until 2026-11-18; now VCNP is refused, above). Without an upstream fix, the seed names the def that holds the dangerous line, which
 need not be fq_call's (terminal-controller; Mohannad, #57, 2026-10-25); every VCNP seed names it.
 
+**Its source: `library.upstream_fix` (#138 review, 2026-11-18).** [human] The release (`"9.9.1"`) or
+commit (`"commit bcd90f0daf"`) that fixes the CVE, whose diff the list was read from; or `none` when
+there is no upstream fix (the list then names the def holding the dangerous line, from the advisory
+and the code). A non-empty list without it fails to load, and so does an empty string or `None`
+(`spec.models.upstream_fix_problem`, run by the v2 `SeedFile` and by the legacy `Seed`, which has the
+field too and gets it through the adapter; a stored `seed.json` is read as written). It is not
+`fixed_version`, a release the fixed image builds from: templated_dictionary (the fix is upstream
+commit `bcd90f0daf`, never on PyPI) and linuxfabrik-lib (5.0.0 changes the API) have a known fix and
+no `fixed_version`, and pyyaml's fix is 5.4 while its fixed run uses 6.0.1.
+
 | Seed | The fix | `vulnerable_functions` |
 |---|---|---|
 | pyyaml (CVE-2020-14343) | 5.4 changes no function body: it moves the `python/module`, `python/object`, `python/object/new` tags from `FullConstructor` to `UnsafeConstructor` | the three constructors above (what the fix makes unreachable from `load`, `load_all`, `full_load`, `full_load_all`, `FullLoader`) |
