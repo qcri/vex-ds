@@ -3,8 +3,8 @@ title: "`vexds seed transitive`: a direct seed's transitive setting, with the wr
 type: decision
 status: draft
 sources: [../../src/vexds/spec/v2.py, ../../src/vexds/spec/adapt.py, ../../src/vexds/spec/models.py, ../../src/vexds/build/prompt.py, ../../src/vexds/build/run.py, ../../src/vexds/build/manifests.py, ../../src/vexds/verify/stat.py, ../../src/vexds/verify/gate.py, ../../src/vexds/harvest/emit_v2.py, ../../datasets/paper10/spec/seeds/, ../../datasets/paper10-direct/spec/seeds/]
-updated: 2026-11-11
-updated_by: claude (vex-ds-v4-07)
+updated: 2026-11-19
+updated_by: claude (vex-ds-v4-53)
 ---
 
 A new `vexds seed transitive <direct seed>` writes the transitive setting of a v2 direct seed. The result is a copy
@@ -151,6 +151,17 @@ vexds build --synthesize, a transitive seed with reach_via: []
 disagreement; 8 of 8 wrappers named, one PyPI collision caught on the way. linuxfabrik and redshift crashed after
 admission in `uv lock` (`requires-python ==3.11.*`, a manifests bug outside this command, fixed separately). See
 [[2026-11-11-transitive10-run]].
+
+**Regenerated after #138 (2026-11-19).** #138 gave the 8 direct seeds `sink.vulnerable_functions` and
+`library.upstream_fix` and removed VCNP's fallback to fq_call's def, so the 8 copies were removed and written
+again with this command (Jawed's choice over holding copier, owlmixin and templated_dictionary back, Mohannad's
+#127 review). They differ from the old copies only by those two fields, their comments and the header's origin
+commit; the golden prompts are unchanged. The transitive10 run above used the old copies, so its VCNP samples
+predate the fix. Point 2 of the same review: `test_a_transitive_seed_keeps_its_direct_seeds_facts`
+(`tests/unit/test_seed_transitive.py`) runs `_same_facts` on every committed `X-transitive` folder under
+`datasets/*/spec/seeds/` against its direct `X`, and fails naming the seed, the fields and the command to rerun.
+The 7 converted by hand differ by design in `synth.app.launch.http` and a named `reach_via` (and `v_stat.mode`
+for monai and snorkel); the test's `HAND_SET` lists exactly those fields. It failed on the 8 old copies.
 
 ## See also
 - [[2026-11-09-transitive-seeds-no-app-block]] - how the 7 were converted; the `app:` block the build makes
