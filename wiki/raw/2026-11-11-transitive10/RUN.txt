@@ -1,0 +1,16 @@
+run_commit  ad1603382cef3a2c06f62d2c2e9044042f1b347f
+run_tree    aef685d24c396a1dccfa3c740c1f6a420ee64b16
+branch      vex-ds-v4-07/seed-transitive
+origin_main cef90099d357cac64c53b40c6745eb6d891733de (at run time)
+dirty_files 0
+vexds       vexds, version 0.2.0
+queued      2026-11-11T11:57:04+03:00
+freeze_tag  freeze-2026-11-11 = cef90099; this run is NOT the freeze tag: branch code (ad160338), reported apart from the freeze numbers
+lock        2026-11-11T15:11:58+03:00
+fresh1      fresh: 0 v0-2-0 images (2026-11-11T15:12:09+03:00)
+test-slow start 2026-11-11T15:12:09+03:00
+test-slow end   2026-11-11T15:17:44+03:00 exit 0: 2244 passed, 5 skipped in 333.91s (0:05:33)
+fresh2      fresh: 0 v0-2-0 images (2026-11-11T15:17:47+03:00)
+build start 2026-11-11T15:17:47+03:00
+build end   2026-11-11T16:34:09+03:00 exit 0
+done        2026-11-11T16:34:09+03:00 exit 0

@@ -32,10 +32,21 @@ from vexds.build.prompt import TARGET_APP, TARGET_POC, build_messages  # noqa: E
 
 OUT = REPO / "tests" / "fixtures" / "golden_prompts"
 PLACEHOLDER_APP = {"app.py": "<<< the generated app.py is interpolated here at run time >>>\n"}
+#: Where the wrapper's name goes in the prompts of a transitive seed that leaves it to
+#: the build (`reach_via: []`): SYNTH names it before the app (#37).
+PLACEHOLDER_WRAPPER = "<wrapper>.<function>"
+
+
+def named(seed):
+    """`seed` as the build prompts it: an unnamed wrapper gets PLACEHOLDER_WRAPPER."""
+    if seed.cve.location.transitive and not seed.cve.location.reach_via:
+        seed = seed.model_copy(deep=True)
+        seed.cve.location.reach_via = [PLACEHOLDER_WRAPPER]
+    return seed
 
 
 def render(seed_file: str, target: str) -> str:
-    return render_seed(load_seed(REPO / seed_file), target)
+    return render_seed(named(load_seed(REPO / seed_file)), target)
 
 
 def render_seed(seed, target: str, feedback: list[str] | None = None, context=None) -> str:
