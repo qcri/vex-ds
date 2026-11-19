@@ -7,6 +7,12 @@ alone, with a fresh work dir: no stage cache, image cache, HOME or output surviv
 from one sample to the next, so no verdict can leak from a parent to its mutants
 (the CVE research is therefore repeated per sample; that is the price).
 
+The blueprint is the entry's `image` (3.0.0 by default; an entry with `blueprint_source:`
+names the repo + commit its image was built from, checked through the image label
+COMMIT_LABEL) and its base config the entry's `blueprint_config` (config.yml by default).
+A config whose VEX categorizer answers in the CISA vocabulary (`vocabulary: cisa`, PR #218)
+is mapped by map_cisa; the 3.0.0 CycloneDX-style labels by nat3_cisa_mapping.json.
+
 The model backend is the registry entry's `llm:` block, applied to every NAT role
 (the blueprint's NVIDIA defaults when absent). Secrets stay in configs/nat/.env and
 reach the container as environment variables only; the generated NAT config names
@@ -41,7 +47,12 @@ from vexds.store import db as dbmod
 
 log = logging.getLogger("nat3.runner")
 
-BLUEPRINT_CONFIG = "/workspace/src/vuln_analysis/configs/config.yml"
+#: The blueprint's configs inside its image; a registry entry picks one with
+#: `blueprint_config:` (default config.yml, the 3.0.0 runs).
+BLUEPRINT_CONFIG_DIR = "/workspace/src/vuln_analysis/configs"
+BLUEPRINT_CONFIG = f"{BLUEPRINT_CONFIG_DIR}/config.yml"
+#: Image label holding the blueprint commit an image was built from (see the README).
+COMMIT_LABEL = "vexds.blueprint.commit"
 RUN_TIMEOUT = int(os.environ.get("VEXDS_NAT3_TIMEOUT", "3600"))
 #: 3.0.0's own mapping to the CISA vocabulary (labels + exploitability verdict). The 2.x
 #: rows keep cisa_mapping.json; see the decision page's Mapping section.
@@ -140,6 +151,41 @@ def map_verdict(mapping: dict, status: str | None, label: str | None,
     return entry["status"], entry["justification"]
 
 
+#: CISA's not_affected justifications. A blueprint run with `vocabulary: cisa` (PR #218)
+#: or the CISA categorizer prompts (recategorize) answer in them directly.
+CISA_JUSTIFICATIONS = frozenset({
+    "component_not_present", "vulnerable_code_not_present",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_cannot_be_controlled_by_adversary", "inline_mitigations_already_exist"})
+#: The mapping id stored with a row whose answer was already in the CISA vocabulary.
+CISA_MAPPING_ID = "cisa-direct@2026-11-15"
+
+
+def map_cisa(status: str | None, label: str | None) -> tuple[str, str | None]:
+    """A CISA-vocabulary (status, justification) -> the scored vocabulary. Unknown -> Off.
+    `affected` takes the justification "none"; `fixed` and `under_investigation` (the
+    abstention) have no scored counterpart and map to Off."""
+    label = (label or "").strip().strip("`").lower()
+    if status == "affected":
+        return ("affected", None) if label in ("", "none") else ("Off", "Off")
+    if status == "not_affected" and label in CISA_JUSTIFICATIONS:
+        return "not_affected", label
+    return "Off", "Off"
+
+
+def blueprint_config_path(raw: dict) -> str:
+    """The base config inside the image: the entry's `blueprint_config` (a file name in
+    the blueprint's configs dir), config.yml when absent."""
+    return f"{BLUEPRINT_CONFIG_DIR}/{raw.get('blueprint_config', 'config.yml')}"
+
+
+def vocabulary_of(cfg: dict) -> str:
+    """The VEX categorizer's label vocabulary in a NAT config: `cisa` (PR #218's option)
+    or the blueprint default `cyclonedx`."""
+    return ((cfg.get("functions") or {}).get("vex_categorizer") or {}).get(
+        "vocabulary", "cyclonedx")
+
+
 def load_mapping() -> dict:
     m = json.loads(NAT3_MAPPING_PATH.read_text())
     if not m.get("frozen"):
@@ -193,12 +239,13 @@ class PreparedTarget:
 class Nat3Runner:
     """GeneratorRunner for `tool: nat3` (see vexds.evaluate.generators.base)."""
 
-    def __init__(self, spec, dataset: Path):
+    def __init__(self, spec, dataset: Path, run_id: str | None = None):
         self.spec = spec
         self.dataset = Path(dataset)
         self.image = spec.raw.get("image", "vuln-analysis:3.0.0")
         self.llm = spec.raw.get("llm")
-        self.run_id = os.environ.get("VEXDS_NAT3_RUN_ID") or (
+        self.vocabulary = "cyclonedx"          # set from the run's config in setup()
+        self.run_id = run_id or os.environ.get("VEXDS_NAT3_RUN_ID") or (
             _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-"
             + secrets.token_hex(3))
         self.run_dir = self.dataset / "nat3_runs" / self.run_id
@@ -225,11 +272,18 @@ class Nat3Runner:
 
     def preflight(self) -> None:
         problems = []
-        if subprocess.run(["docker", "image", "inspect", self.image],
-                          capture_output=True).returncode != 0:
-            problems.append(f"image {self.image} missing: build it from the blueprint tag "
-                            f"{self.spec.raw.get('blueprint_tag', '3.0.0')} "
+        src = self.spec.raw.get("blueprint_source")
+        where = (f"{src['repo']} at {src['commit']}" if src
+                 else f"the blueprint tag {self.spec.raw.get('blueprint_tag', '3.0.0')}")
+        cp = subprocess.run(["docker", "image", "inspect", "-f",
+                             '{{index .Config.Labels "' + COMMIT_LABEL + '"}}', self.image],
+                            capture_output=True, text=True)
+        if cp.returncode != 0:
+            problems.append(f"image {self.image} missing: build it from {where} "
                             "(see src/vexds/evaluate/generators/nat3/README.md)")
+        elif src and cp.stdout.strip() != src["commit"]:
+            problems.append(f"image {self.image} has {COMMIT_LABEL}={cp.stdout.strip()!r}, "
+                            f"not {src['commit']}: rebuild it from {where} (README)")
         env = self.build_env()
         for name in self._secret_names():
             if not env.get(name):
@@ -242,9 +296,11 @@ class Nat3Runner:
     def setup(self) -> None:
         self.run_dir.mkdir(parents=True, exist_ok=True)
         base = yaml.safe_load(subprocess.run(
-            ["docker", "run", "--rm", "--entrypoint", "cat", self.image, BLUEPRINT_CONFIG],
+            ["docker", "run", "--rm", "--entrypoint", "cat", self.image,
+             blueprint_config_path(self.spec.raw)],
             capture_output=True, text=True, check=True).stdout)
         cfg = nat3_config(base, self.llm, self.run_id.lower())
+        self.vocabulary = vocabulary_of(cfg)
         (self.run_dir / "nat-config.yml").write_text(yaml.safe_dump(cfg, sort_keys=False))
         (self.run_dir / "hooks").mkdir(exist_ok=True)
         (self.run_dir / "hooks" / "sitecustomize.py").write_text(USAGE_HOOK)
@@ -337,7 +393,8 @@ class Nat3Runner:
                                 text=True, timeout=RUN_TIMEOUT)
             rc, out = cp.returncode, (cp.stdout or "") + (cp.stderr or "")
         except subprocess.TimeoutExpired:
-            subprocess.run(["docker", "rm", "-f", f"vexds-nat3-{t.opaque}"], capture_output=True)
+            subprocess.run(["docker", "rm", "-f", self.container_name(t.opaque)],
+                           capture_output=True)
             rc, out = -1, f"timeout after {RUN_TIMEOUT}s"
         elapsed = time.monotonic() - t0
         (t.work / "nat-run.log").write_text(out)
@@ -363,19 +420,26 @@ class Nat3Runner:
             "image_tag": t.image_tag, "image_digest": t.image_digest,
             "nat_status": status, "nat_label": label,
             "exploitability_verdict": vex.get("exploitability_verdict"),
-            "mapping": mapping_id(self._mapping()),
+            "vocabulary": self.vocabulary,
+            "mapping": (CISA_MAPPING_ID if self.vocabulary == "cisa"
+                        else mapping_id(self._mapping())),
             "confidence": vex.get("confidence"), "reasoning": vex.get("reasoning"),
             "outcome": result.get("outcome"), "stages": stages,
             "usage": usage_totals(t.work / "usage.jsonl"),
             "nat_version": self.spec.generator_version,
             "generator_model": self.spec.generator_model,
             "blueprint_tag": self.spec.raw.get("blueprint_tag"),
+            "blueprint_source": self.spec.raw.get("blueprint_source"),
+            "blueprint_config": blueprint_config_path(self.spec.raw),
             "log_tail": out[-4000:],
         }
         if rc == 0 and not status:
             rc = 3   # NAT finished without a VEX result: a run failure, retried, not a verdict
         if rc != 0:
             return ScoreResult(status, label, None, None, rc, elapsed, raw_blob)
-        mapped_status, mapped_just = map_verdict(self._mapping(), status, label,
-                                                 vex.get("exploitability_verdict"))
+        if self.vocabulary == "cisa":        # NAT already answered in CISA's vocabulary
+            mapped_status, mapped_just = map_cisa(status, label)
+        else:
+            mapped_status, mapped_just = map_verdict(self._mapping(), status, label,
+                                                     vex.get("exploitability_verdict"))
         return ScoreResult(status, label, mapped_status, mapped_just, rc, elapsed, raw_blob)

@@ -34,8 +34,9 @@ from pathlib import Path
 
 import yaml
 
-from vexds.evaluate.generators.nat3.runner import (
-    RUN_TIMEOUT, USAGE_HOOK, Nat3Runner, nat3_config, usage_totals)
+from vexds.evaluate.generators.nat3.runner import (  # noqa: F401  (CISA_JUSTIFICATIONS: re-export)
+    CISA_JUSTIFICATIONS, CISA_MAPPING_ID, RUN_TIMEOUT, USAGE_HOOK, Nat3Runner, map_cisa,
+    nat3_config, usage_totals)
 from vexds.evaluate.generators.registry import load_registry
 from vexds.paths import CONFIGS
 from vexds.store import db as dbmod
@@ -44,11 +45,7 @@ log = logging.getLogger("nat3.recategorize")
 
 SOURCE_VERSION_LIKE = "vuln-analysis 3.0.0%"
 VARIANTS = ("default", "relaxed")
-CISA_JUSTIFICATIONS = frozenset({
-    "component_not_present", "vulnerable_code_not_present",
-    "vulnerable_code_not_in_execute_path",
-    "vulnerable_code_cannot_be_controlled_by_adversary", "inline_mitigations_already_exist"})
-MAPPING_ID = "cisa-direct@2026-11-15"
+MAPPING_ID = CISA_MAPPING_ID
 
 #: The source runs' vex_categorizer settings (blueprint config.yml), with the prompt swapped.
 CATEGORIZER = {"llm_name": "vex_llm", "max_iterations": 10, "context_window_tokens": None,
@@ -63,16 +60,6 @@ def variant_version(variant: str, sha: str) -> str:
     """nat_version of a recategorized row. Deliberately not 'vuln-analysis 3.0.0...', so
     `vexds nat3 remap` (CycloneDX labels) never touches these rows."""
     return f"nat3 CISA categorizer {variant} / prompt sha256 {sha[:12]} / on vuln-analysis 3.0.0 reports"
-
-
-def map_cisa(status: str | None, label: str | None) -> tuple[str, str | None]:
-    """The CISA prompt's (status, justification) -> the scored vocabulary. Unknown -> Off."""
-    label = (label or "").strip().strip("`").lower()
-    if status == "affected":
-        return ("affected", None) if label in ("", "none") else ("Off", "Off")
-    if status == "not_affected" and label in CISA_JUSTIFICATIONS:
-        return "not_affected", label
-    return "Off", "Off"           # under_investigation (the abstention) and anything else
 
 
 def categorizer_config(llm: dict | None, prompt: str) -> dict:
