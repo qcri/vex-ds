@@ -82,6 +82,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Re-apply the nat3 CISA mapping to stored NAT 3.0.0 verdicts (no re-run)."),
         ("recategorize", "vexds.evaluate.generators.nat3.recategorize:main",
          "Re-run only NAT 3.0.0's categorizer, with a CISA prompt, on stored reports."),
+        ("run", "vexds.evaluate.generators.nat3.run:main",
+         "Score datasets with a nat3 entry, one sample at a time, resumable (replaces the run scripts)."),
     ],
 }
 
@@ -91,8 +93,8 @@ GROUP_HELP = {
     "crawl": "The transitive crawl: real apps that reach a vulnerable library through another package.",
     "report": "Metrics and tables computed from a dataset (no LLM or analyzer calls).",
     "nat": "NVIDIA NAT generator: Docker stack and input building.",
-    "nat3": "NVIDIA vulnerability-analysis 3.0.0: one clean image per sample (score with "
-            "`vexds score --generator nat3-...`).",
+    "nat3": "NVIDIA vulnerability-analysis (3.0.0, or a pinned commit): one clean image per "
+            "sample; score with `vexds nat3 run --generator nat3-...`.",
 }
 
 
