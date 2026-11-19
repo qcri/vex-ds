@@ -59,8 +59,22 @@ def test_every_failed_deciding_check_is_listed_and_an_unmeasured_one_marked():
     v = _verdict(_with(_probe("fs_region", False, "decides_both"), _probe("poc_client", False),
                        _probe("benign_handled", False, measured=False), _probe("app_audit", False, "recorded")))
     v["verdict"]["v_stat_ok"] = False
-    _, checks = rj.classify(v)
+    _, checks = rj.classify(v, "hard")
     assert checks == ["v_stat", "fs_region", "poc_client", "benign_handled?"]
+
+
+@pytest.mark.parametrize("mode, listed", [("hard", ["v_stat"]), ("advisory", []), (None, ["v_stat?"])])
+def test_v_stat_is_listed_only_when_it_gates(mode, listed):
+    v = _verdict(_with(_probe("fs_region", False, "decides_both")))
+    v["verdict"]["v_stat_ok"] = False
+    assert rj.classify(v, mode) == ("no_effect", listed + ["fs_region"])
+
+
+def test_only_probes_that_decide_affected_are_listed_or_pick_a_pattern():
+    v = _verdict(_with(_probe("fixed_no_effect", False, "recorded"), _probe("benign_handled", False,
+                       "decides_not_affected"), _probe("runnable", False, "decides_not_affected"),
+                       _probe("library_reach", False)))
+    assert rj.classify(v) == ("not_reached", ["library_reach"])
 
 
 def test_probes_parsed_from_the_detail_line_when_no_list_is_stored():
@@ -81,6 +95,17 @@ def test_evidence_summary_reads_statuses_violations_and_reach():
     assert ev["watch_dir_files"] == "1"
 
 
+def test_an_unmeasured_reach_probe_leaves_reached_empty():
+    v = _verdict(_with(_probe("library_reach", False, measured=False, library_reach_function="f")))
+    assert rj.evidence_summary(v)["vuln_function_reached"] == ""
+
+
+def test_a_record_without_a_verdict_keeps_its_error():
+    v = {"verdict": None, "error": "poc: does not handle --benign"}
+    assert rj.classify(v, "hard") == ("other", [])
+    assert rj.evidence_summary(v)["detail"] == "poc: does not handle --benign"
+
+
 @pytest.mark.parametrize("reason, rules, key", [
     ("component_not_present inapplicable: 2 statement(s) at module level call `x`", rj.REFUSALS, "module_level"),
     ("image without fsspec failed to build: pip check: s3fs 2024.9.0 requires fsspec", rj.REFUSALS, "pip_check"),
@@ -99,13 +124,17 @@ def test_tex_escapes_special_characters():
 
 # ---- whole report on tiny dataset dirs ---------------------------------------------
 
-def _seed(root, seed_id, attempts, verdicts, mutants=(), admitted=True, rejected_by=None, library="lib"):
+def _seed(root, seed_id, attempts, verdicts, mutants=(), admitted=True, rejected_by=None, library="lib",
+          v_stat_mode=None):
     d = root / seed_id
     d.mkdir(parents=True)
     (d / "metrics.json").write_text(json.dumps({
         "seed_id": seed_id, "synth": {"admitted": admitted, "rejected_by": rejected_by, "attempts": attempts},
         "mutants": list(mutants)}))
-    (d / "seed.json").write_text(json.dumps({"library": {"purl": f"pkg:pypi/{library}"}}))
+    seed = {"library": {"purl": f"pkg:pypi/{library}"}}
+    if v_stat_mode:
+        seed["verification"] = {"v_stat": {"mode": v_stat_mode}}
+    (d / "seed.json").write_text(json.dumps(seed))
     for n, v in verdicts.items():
         (d / "rejected" / f"attempt-{n}").mkdir(parents=True)
         (d / "rejected" / f"attempt-{n}" / "verdict.json").write_text(json.dumps(v))
@@ -208,6 +237,34 @@ def test_a_failed_run_leaves_no_partial_output(dataset):
         rj.main(args + ["--out", str(out)])
     assert sorted(p.name for p in out.iterdir()) == ["keep.txt"]
     assert not [p for p in root.iterdir() if p.name.startswith(".out-")]
+
+
+def test_a_non_file_target_stops_the_write_before_any_file_is_replaced(dataset):
+    root, args = dataset
+    out = root / "out"
+    rj.main(args + ["--out", str(out)])
+    before = {p.name: p.read_text() for p in out.iterdir()}
+    (out / "synth-patterns.tex").unlink()
+    (out / "synth-patterns.tex").mkdir()
+    (out / "synth-attempts.csv").write_text("old")
+    with pytest.raises(SystemExit, match="synth-patterns.tex"):
+        rj.main(args + ["--out", str(out)])
+    assert (out / "synth-attempts.csv").read_text() == "old"
+    assert (out / "synth-patterns.tex").is_dir() and len(list(out.iterdir())) == len(before)
+    assert not [p for p in root.iterdir() if p.name.startswith(".out-")]
+
+
+def test_the_seed_v_stat_mode_decides_whether_v_stat_is_listed(tmp_path):
+    syn = tmp_path / "syn"
+    v = _verdict(_with(_probe("fs_region", False, "decides_both")))
+    v["verdict"]["v_stat_ok"] = False
+    for mode in ("hard", "advisory"):
+        _seed(syn, f"{mode}lib-cve-1", [_attempt(0), _attempt(1, admitted=True)], {0: v}, v_stat_mode=mode)
+    _seed(syn, "nolib-cve-1", [_attempt(0), _attempt(1, admitted=True)], {0: v})
+    rj.main(["--part", f"synthetic-direct={syn}", "--out", str(tmp_path / "out")])
+    rows = {r["seed"]: r["failed_checks"] for r in csv.DictReader((tmp_path / "out" / "synth-attempts.csv").open())}
+    assert rows == {"hardlib-cve-1": "v_stat fs_region", "advisorylib-cve-1": "fs_region",
+                    "nolib-cve-1": "v_stat? fs_region"}
 
 
 def test_a_missing_rejected_record_is_reported(tmp_path):

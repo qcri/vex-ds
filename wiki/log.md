@@ -735,3 +735,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] decision | `vexds report rejections` (#90) | claude (vex-ds-v4-45)
 - decisions/2026-11-19-rejection-report (new): per rejected attempt every failed deciding check, a pattern (V_spec, fixed release, harmless input, PoC attacked itself, PoC client other, function not reached, no effect) and its evidence; mutation forms' outcomes and grouped refusal/skip reasons. Freeze run: 47 rejected attempts (42 PoC, 4 app, 1 fixed_run; the earlier 46 missed pyyaml CVE-2017-18342, admitted by SYNTH, rejected by the fixed release).
+
+## [2026-11-19] update | #151 review (Copilot): `report rejections` lists only the checks that gate SYNTH | claude (vex-ds-v4-45)
+- decisions/2026-11-19-rejection-report: V_stat listed only when the seed's v_stat.mode is hard (`v_stat?` without a stored seed.json); only `decides_both`/`decides_affected` probes listed or pick a pattern; an unmeasured `library_reach` leaves "reached" empty; a verdict-less record keeps its error as detail; a non-file output target stops the write before any file is replaced. Freeze run: only 15 failed-checks cells change, tables identical.

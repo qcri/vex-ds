@@ -13,16 +13,19 @@ rejected/attempt-*/verdict.json -- and calls no LLM, analyzer or Docker (#90).
         --anonymize <seed id of a live app>="undisclosed app A"
 
 Writes, into --out:
-  synth-attempts.csv   one row per rejected attempt: every failed deciding check, the
-                       pattern, the evidence behind it, the feedback the next attempt got
+  synth-attempts.csv   one row per rejected attempt: every failed check that gates SYNTH,
+                       the pattern, the evidence behind it, the feedback the next attempt got
   synth-patterns.tex   rejected attempts per pattern and kind (tab:synth-patterns)
   mut-forms.tex        outcome of each mutation form, synthetic vs real-world (tab:mut-forms)
   mut-refusals.tex/csv why a transformation refused a program (tab:mut-refused)
   mut-skips.tex/csv    why a seed rules a form out (tab:mut-skip)
   rejections.json      every number in the tables
 
-A rejected attempt gets the first pattern whose rule holds, in PATTERNS order. A
-probe that was not measured is listed with a `?` and never decides a pattern.
+A rejected attempt gets the first pattern whose rule holds, in PATTERNS order. Only
+the checks that gate SYNTH count: V_spec, V_stat when the seed's v_stat.mode is
+hard, and probes whose role decides the affected verdict. A probe that was not
+measured, or V_stat on a seed whose mode is unknown, is listed with a `?`; an
+unmeasured probe never decides a pattern.
 Refusal and skip reasons are grouped by the text rules in REFUSALS and SKIPS;
 a reason no rule matches is `other`, its text kept in the CSV.
 
@@ -93,6 +96,8 @@ SKIPS = [
 ]
 OTHER = ("other", "", "other")
 
+# Probe roles that gate SYNTH, which admits the affected program.
+AFFECTED_ROLES = ("decides_both", "decides_affected")
 _PROBE = re.compile(r"(\w+)=(True|False|\?)\((\w+)\)")
 _HTTP = re.compile(r'"(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) [^"]*" (\d{3})')
 
@@ -133,15 +138,19 @@ def _failed(p: dict | None) -> bool:
     return bool(p) and p.get("measured", True) is not False and not p.get("triggered")
 
 
-def classify(verdict: dict) -> tuple[str, list[str]]:
-    """(pattern, every failed deciding check) of one rejected attempt."""
+def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[str]]:
+    """(pattern, every failed check that gates SYNTH) of one rejected attempt.
+
+    V_stat gates only when the seed's v_stat.mode is `hard` (`v_stat?` if the mode
+    is unknown); a probe only when its role decides the affected verdict."""
     vd = verdict.get("verdict") or {}
     ev = _evidence(verdict)
-    ps = probes(ev.get("v_dyn") or {})
+    ps = {n: p for n, p in probes(ev.get("v_dyn") or {}).items() if p.get("role") in AFFECTED_ROLES}
+    stat = vd.get("v_stat_ok") is False and v_stat_mode != "advisory"
     checks = (["v_spec"] if vd.get("v_spec_ok") is False else []) + \
-             (["v_stat"] if vd.get("v_stat_ok") is False else []) + \
+             (["v_stat" if v_stat_mode == "hard" else "v_stat?"] if stat else []) + \
              [n + ("" if p.get("measured", True) is not False else "?") for n, p in ps.items()
-              if str(p.get("role", "")).startswith("decides") and not p.get("triggered")]
+              if not p.get("triggered")]
     client = ps.get("poc_client")
     violations = ((client or {}).get("evidence") or {}).get("violations") or []
     if vd.get("v_spec_ok") is False:
@@ -174,6 +183,8 @@ def evidence_summary(verdict: dict) -> dict:
 
     stderr = detail[detail.find("stderr:"):] if "stderr:" in detail else ""
     reach = ps.get("library_reach")
+    reached = "" if not reach or reach.get("measured", True) is False else \
+        ("yes" if reach.get("triggered") else "no")
     fixed = ps.get("fixed_no_effect")
     out = {
         "app_http_statuses": " ".join(_HTTP.findall(stderr)),
@@ -181,7 +192,7 @@ def evidence_summary(verdict: dict) -> dict:
         "poc_violations": "; ".join(f'{v.get("event")}:{v.get("target")}'
                                     for v in pe("poc_client").get("violations") or []),
         "vuln_function": pe("library_reach").get("library_reach_function") or "",
-        "vuln_function_reached": "" if not reach else ("yes" if reach.get("triggered") else "no"),
+        "vuln_function_reached": reached,
         "watch_dir_files": "" if "n_files" not in pe("fs_region") else str(pe("fs_region")["n_files"]),
         "fixed_version": "",
     }
@@ -189,23 +200,34 @@ def evidence_summary(verdict: dict) -> dict:
         f = pe("fixed_no_effect")
         out["fixed_version"] = f'{f.get("fixed_version", "?")} (effect {"seen" if f.get("effect_seen") else "not seen"})'
     if vd.get("v_spec_ok") is False:
-        out["detail"] = (ev.get("v_spec") or {}).get("detail") or ""
-    else:
-        out["detail"] = detail
+        detail = (ev.get("v_spec") or {}).get("detail") or ""
+    # A record written without a verify run ({"verdict": null, "error": ...}) has only its error.
+    out["detail"] = detail or verdict.get("error") or ""
     return out
 
 
 # ---- loading ------------------------------------------------------------------------
 
-def _library(seed_dir: Path, seed_id: str) -> str:
+def _stored_seed(seed_dir: Path) -> dict:
+    try:
+        sj = json.loads((seed_dir / "seed.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return sj if isinstance(sj, dict) else {}
+
+
+def _library(seed: dict, seed_id: str) -> str:
     """The library's name: from the stored seed, else from a synthetic seed id (`numexpr-cve-...`)."""
-    sj = seed_dir / "seed.json"
-    if sj.is_file():
-        try:
-            return json.loads(sj.read_text())["library"]["purl"].split("/")[-1].lower()
-        except (OSError, json.JSONDecodeError, KeyError, TypeError):
-            pass
-    return re.split(r"-(?:cve|ghsa)-", seed_id, maxsplit=1)[0]
+    try:
+        return seed["library"]["purl"].split("/")[-1].lower()
+    except (KeyError, TypeError, AttributeError):
+        return re.split(r"-(?:cve|ghsa)-", seed_id, maxsplit=1)[0]
+
+
+def _v_stat_mode(seed: dict) -> str | None:
+    """`hard` or `advisory` (the model's default is hard); None without a stored v_stat spec."""
+    vs = (seed.get("verification") or {}).get("v_stat")
+    return vs.get("mode", "hard") if isinstance(vs, dict) else None
 
 
 def _feedback(a: dict | None) -> str:
@@ -225,7 +247,9 @@ def load_seed(seed_dir: Path, kind: str, separate: bool, anonymize: dict[str, st
     attempts = {a.get("attempt"): a for a in synth.get("attempts") or []}
     label = anonymize.get(seed_id, seed_id)
     real = kind.startswith("realworld")
-    name = anonymize.get(seed_id) or (app_name(seed_id) if real else _library(seed_dir, seed_id))
+    seed = _stored_seed(seed_dir)
+    mode = _v_stat_mode(seed)
+    name = anonymize.get(seed_id) or (app_name(seed_id) if real else _library(seed, seed_id))
 
     rows = []
     for ad in sorted((seed_dir / "rejected").glob("attempt-*"), key=_num):
@@ -237,7 +261,7 @@ def load_seed(seed_dir: Path, kind: str, separate: bool, anonymize: dict[str, st
             verdict, err = {}, f"no readable verdict.json ({type(e).__name__})"
         else:
             err = ""
-        pattern, checks = classify(verdict) if verdict else ("other", [])
+        pattern, checks = classify(verdict, mode) if verdict else ("other", [])
         a = attempts.get(n) or {}
         # An attempt SYNTH admitted and the fixed-release run then rejected has no blame.
         blame = a.get("blame") or (synth.get("rejected_by") if a.get("admitted") else "") or ""
@@ -487,6 +511,11 @@ def build(seeds: list[dict], kinds: list[str], parts) -> dict[str, str]:
 
 def write(files: dict[str, str], out: Path) -> None:
     """All files or none: written to a temp dir beside --out, then moved in."""
+    if out.exists() and not out.is_dir():
+        raise SystemExit(f"{out}: not a directory")
+    bad = [name for name in files if (out / name).exists() and not (out / name).is_file()]
+    if bad:
+        raise SystemExit(f"{out}: not a file, nothing written: {', '.join(bad)}")
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=f".{out.name}-", dir=out.parent))
     try:

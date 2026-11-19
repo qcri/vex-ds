@@ -16,24 +16,33 @@ or skipped. Like `vexds report paper` ([[2026-11-17-paper-report]]) it reads onl
 ## Decisions
 
 1. **One row per rejected attempt** (`synth-attempts.csv`), from `rejected/attempt-N/verdict.json`: every
-   deciding check that failed (not only the first; `?` marks a probe that was not measured), the pattern, the
+   failed check that gates SYNTH (not only the first), the pattern, the
    evidence behind it (app HTTP statuses from the stored stderr tail, the harmless run's statuses, the PoC's
    own file events from `poc_client`, the vulnerable function and whether it was reached, files in the watch
    dir, the fixed release) and the first 200 characters of the feedback the next attempt got. Blame comes from
    `metrics.json`; an attempt SYNTH admitted and the fixed-release run then rejected gets `fixed_run`.
+   The checks that gate SYNTH (which admits the affected program): V_spec; V_stat only when the seed's
+   `verification.v_stat.mode` is `hard` (`verify/gate.py`; the verdict does not store `v_stat_required`, so the
+   mode is read from the stored `seed.json`, and a seed without one, which SYNTH never admitted, lists
+   `v_stat?`); probes whose role is `decides_both` or `decides_affected`. A `?` marks a probe that was not
+   measured. A record written without a verify run (`{"verdict": null, "error": ...}`, e.g. a PoC that does
+   not handle `--benign`) is `other`, its error in the detail column.
 2. **Patterns by fixed precedence, first that holds** (`synth-patterns.tex`, `tab:synth-patterns`):
    V_spec refused the app; `fixed_no_effect` failed (effect also on the fixed release); `benign_handled` failed
    (the app crashes on the harmless input); `poc_client` failed with recorded violations (the PoC carried out
    the attack itself) or without (PoC client failed, other); `library_reach` failed (vulnerable function not
-   reached); `fs_region` failed (payload had no effect); else other. A probe that was not measured never decides
-   a pattern, as in `paper.rejection_cause`. The order differs from paper's causes only in splitting
+   reached); `fs_region` failed (payload had no effect); else other. Only a probe whose role decides the
+   affected verdict selects a pattern, and a probe that was not measured never does, as in
+   `paper.rejection_cause`. The order differs from paper's causes only in splitting
    `poc_client` in two.
 3. **Mutation forms** (`mut-forms.tex`): admitted / rejected / refused / skipped per form, synthetic vs
    real-world, over the seeds with an admitted affected sample (`paper.form_outcome`). Refusal and seed-skip
    reasons (`mut-refusals.tex`, `mut-skips.tex`, raw text in the CSVs) are grouped by ordered regular
    expressions on the stored text; a reason none matches is `other`, so a new reason shows up instead of
    being misfiled. The skip table includes IMAE, which every seed skips with one of two recorded reasons.
-4. **All outputs or none**: files are written to a temp dir beside `--out` and moved in at the end.
+4. **All outputs or none**: files are written to a temp dir beside `--out` and moved in at the end. A target
+   that exists and is not a file (e.g. a directory named `synth-patterns.tex`) stops the run before any file
+   is replaced.
    Anonymized seeds appear in the .tex files only by their label; the CSV and JSON copy raw reason and
    feedback texts and stay local.
 
@@ -43,6 +52,10 @@ or skipped. Like `vexds report paper` ([[2026-11-17-paper-report]]) it reads onl
 of 46 summed `metrics.json`'s non-admitted attempts only: pyyaml CVE-2017-18342's one attempt is admitted there
 (`synth.rejected_by: fixed_run`), yet it has a `rejected/attempt-0` record. With that counted, every seed's
 records match `metrics.json` (no `CHECK` line).
+
+15 rejected attempts have `v_stat_ok: false`, all real-world transitive. Every real-world seed with a stored
+`seed.json` (6 of 6) is `advisory`, so 6 of them (dtale, openml.org, one undisclosed app; 2 each) do not list `v_stat`;
+ats-resume-analyzer (8) and featurebyte (1) have no `seed.json` and list `v_stat?`. No pattern depends on V_stat.
 
 | Pattern | Attempts | Where |
 |---|---|---|
