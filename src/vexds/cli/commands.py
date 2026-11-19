@@ -67,6 +67,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("realism", "vexds.evaluate.metrics.realism:main", "Structural realism metrics, synthetic vs real programs."),
         ("paper", "vexds.evaluate.metrics.paper:main",
          "Paper tables and figures: per-CVE results, Sankeys, complexity, SYNTH failure causes."),
+        ("rejections", "vexds.evaluate.metrics.rejections:main",
+         "Why SYNTH attempts were rejected (per attempt, patterns) and why mutation forms were refused or skipped."),
     ],
     "nat": [
         ("plan", "vexds.evaluate.generators.nat.runner:main plan",
