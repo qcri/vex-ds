@@ -235,3 +235,38 @@ generators:
       weights: "Qwen/Qwen3.8-27B-FP8@c3a462cc3d38cf351f3b26cbd763469eeb74ef81"
       server: "vllm/vllm-openai:v0.33.0"
       note: "Open model, not the synth model: not confounded. No web search. Thinking off."
+
+  # nat3-gemma4-26b-a4b's model, server, weights, temperatures and token cap, on the blueprint
+  # of PR #218 (NVIDIA-AI-Blueprints/vulnerability-analysis, Jawed's CISA VEX vocabulary option):
+  # NVIDIA's develop (3 commits past 3.0.0, same nvidia-nat 1.8.0 pin) + the PR's 3 commits,
+  # at 501a448, run with its config-cisa-vex.yml, whose VEX categorizer answers in CISA's
+  # statuses and justifications (mapped by runner.map_cisa, no CycloneDX table). Image build:
+  # src/vexds/evaluate/generators/nat3/README.md. Not 3.0.0: its rows never mix with the others.
+  nat3-cisa-gemma4-26b-a4b:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: gemma-4-26b-a4b-it-fp8
+    generator_version: "vuln-analysis develop@501a448 (PR #218, CISA vocabulary) / nvidia-nat 1.8.0 / no web search / gemma-4-26b-a4b-it-fp8"
+    metrics_suffix: nat3-cisa-gemma4-26b-a4b
+    image: "vuln-analysis:pr218-501a448"
+    blueprint_source:
+      repo: "https://github.com/NVIDIA-AI-Blueprints/vulnerability-analysis.git"
+      ref: "refs/pull/218/head"      # the PR; the commit is also on JK-code505/vulnerability-analysis
+      commit: "501a448952525bceb01e36e71c162196b3261903"
+    blueprint_config: config-cisa-vex.yml
+    skip_web_research: true
+    secrets: []
+    docker_network: vexds-llm
+    llm:
+      provider: litellm
+      model: hosted_vllm/gemma-4-26b-a4b-it
+      base_url: "http://vexds-vllm:8000/v1"
+      drop_sampling: false
+      max_tokens_cap: 16384        # prompt + max_tokens must fit vLLM's --max-model-len
+    provenance:
+      synth_model: claude-opus-4-6
+      weights: "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic@ed35d7abe5d940da41b4ff06eb482feb0be8cb44"
+      server: "vllm/vllm-openai:v0.33.0"
+      max_tokens_cap: "Kept on purpose (128k context): in the 11-16 Gemma runs 5 of 11,728 calls hit the 16k output cap (p99 output 2,067 tokens)."
+      note: "Open model, not the synth model: not confounded. No web search. CISA vocabulary from the blueprint itself."
