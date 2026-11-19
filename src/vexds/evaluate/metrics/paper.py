@@ -34,6 +34,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
+import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -189,7 +191,7 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
         kind=kind, separate=separate, run=str(seed_dir.parent), seed_id=m["seed_id"],
         cve=m.get("cve") or seed.cve.id,
         library=seed.library.purl.split("/")[-1].lower(), version=seed.library.version,
-        profile=profile_for(seed),
+        profile=profile_for(seed), profile_set=seed.mutation_profile is not None,
         build="transitive" if kind.endswith("transitive") else "direct",
         admitted=bool(synth.get("admitted")) and not synth.get("rejected_by"),
         rejected_by=synth.get("rejected_by"), crashed=crashed,
@@ -198,6 +200,7 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
         canonical_labelled=len(labelled),
         obf_kept=sum(obf_kept.values()), obf_tried=sum(obf_kept.values()) + sum(obf_broken.values()),
         obf_planned=len(supported_obfuscators()) * len(labelled),
+        obf_refused=(m.get("counts") or {}).get("held_out_refused", 0),
         obf_kept_by_label=dict(obf_kept), obf_broken_by_label=dict(obf_broken),
         pysa=py, codeql=cq, wall_min=round((m.get("wall_s") or 0) / 60, 1),
         cost_usd=round(synth.get("cost_usd") or 0.0, 4),
@@ -206,6 +209,25 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
         labels=dict(Counter(_label(s) for s in labelled)),
         rejection_causes=causes, failed_attempts=n_failed,
     )
+
+
+def one_profile_per_cve(rows: list[dict]) -> list[str]:
+    """Give the builds of one CVE one profile, so the CVE is counted once. A stored seed.json
+    written before `mutation_profile` existed falls back to its CWEs; the profile a seed sets wins."""
+    by_cve = defaultdict(list)
+    for r in rows:
+        by_cve[(r["library"], r["cve"])].append(r)
+    out = []
+    for (lib, cve), group in sorted(by_cve.items()):
+        profiles = {r["profile"] for r in group}
+        if len(profiles) < 2:
+            continue
+        chosen = sorted({r["profile"] for r in group if r.get("profile_set")} or profiles)[0]
+        for r in group:
+            r["profile"] = chosen
+        out.append(f"{cve} ({lib}): builds disagree on the profile ({', '.join(sorted(profiles))}); "
+                   f"all shown as {chosen}")
+    return out
 
 
 def load_rows(parts: list[tuple[str, Path, bool]], specs: dict[str, Path] | None = None) -> list[dict]:
@@ -229,7 +251,11 @@ def _tex(s: str) -> str:
     return s.replace("_", r"\_")
 
 
-def _cells(r: dict, app_col: bool) -> list[str]:
+def _obf(kept, built, refused, planned, refused_col: bool) -> str:
+    return "/".join(map(str, (kept, built, refused, planned) if refused_col else (kept, built, planned)))
+
+
+def _cells(r: dict, app_col: bool, refused_col: bool = False) -> list[str]:
     if r["crashed"]:                                 # nothing was recorded, not zero
         return ["--"] * (2 if app_col else 1) + \
                [r"\multicolumn{7}{c}{\emph{build crashed after admission}}", "--", "--", str(r["n"])]
@@ -239,7 +265,8 @@ def _cells(r: dict, app_col: bool) -> list[str]:
         body = [r"\multicolumn{7}{c}{\emph{" + why + "}}"]
     else:
         body = [_flagged(MARK[r["forms"][k]], r.get("flags", {}).get(k)) for _, k in FORMS] + \
-               [f'{r["obf_kept"]}/{r["obf_tried"]}/{r["obf_planned"]}', _vs(r["pysa"]), _vs(r["codeql"])]
+               [_obf(r["obf_kept"], r["obf_tried"], r.get("obf_refused", 0), r["obf_planned"], refused_col),
+                _vs(r["pysa"]), _vs(r["codeql"])]
     return tries + body + [f'{r["wall_min"]:.1f}', f'{r["cost_usd"]:.2f}', str(r["n"])]
 
 
@@ -262,22 +289,31 @@ def _flag_caption(rows: list[dict]) -> str:
     return text + ".}"
 
 
+def _key(refused_col: bool) -> str:
+    obf = (r"\textsc{obf}: obfuscated variants that keep the label / variants built / refused / planned "
+           r"(two obfuscators per admitted sample; an obfuscator with nothing to rewrite builds none; a refused "
+           r"variant failed the rename-back check or did not run, and is not stored). "
+           if refused_col else
+           r"\textsc{obf}: obfuscated variants that keep the label / variants built / planned (two obfuscators "
+           r"per admitted sample; an obfuscator with nothing to rewrite builds none). ")
+    return KEY.replace("<OBF>", obf)
+
+
 KEY = (r"\checkmark~admitted; $\times$~built, then rejected (an oracle disagreed; the sample stays "
        r"\textsf{under\_investigation}); --~the mutation does not apply to the program; $\circ$~skipped by "
        r"the seed. \emph{PoC} (and \emph{App}): programs \textsc{synth} wrote until the first admission or "
-       r"the end of the budget. \textsc{obf}: obfuscated variants that keep the label / variants built / "
-       r"planned (two obfuscators per admitted sample; an obfuscator with nothing to rewrite builds none). "
-       r"$V_{\text{stat}}$: path found by each engine on the \textsf{affected} sample (n/a: the engine did "
-       r"not finish). \emph{Time}: wall clock for the whole seed. \emph{Cost}: \textsc{synth} LLM calls.")
+       r"the end of the budget. <OBF>"
+       r"$V_{\text{stat}}$: path found by each engine on the \textsf{affected} sample (n/a: the engine gave "
+       r"no verdict). \emph{Time}: wall clock for the whole seed. \emph{Cost}: \textsc{synth} LLM calls.")
 
 
-def _totals(rows: list[dict], lead: list[str], app_col: bool) -> str:
+def _totals(rows: list[dict], lead: list[str], app_col: bool, refused_col: bool = False) -> str:
     adm = [r for r in rows if r["admitted"]]
     cells = lead + ([str(sum(r["apps"] for r in rows))] if app_col else []) + \
         [str(sum(r["pocs"] for r in rows))] + \
         [str(sum(r["forms"][k] == "yes" for r in adm)) for _, k in FORMS] + \
-        [f'{sum(r["obf_kept"] for r in rows)}/{sum(r["obf_tried"] for r in rows)}/'
-         f'{sum(r["obf_planned"] for r in rows)}', "", "",
+        [_obf(*(sum(r.get(k, 0) for r in rows) for k in ("obf_kept", "obf_tried", "obf_refused", "obf_planned")),
+              refused_col), "", "",
          f'{sum(r["wall_min"] for r in rows):.0f}', f'{sum(r["cost_usd"] for r in rows):.2f}',
          str(sum(r["n"] for r in rows))]
     return "    " + " & ".join(cells) + r" \\"
@@ -289,10 +325,12 @@ def per_cve_synthetic(rows: list[dict]) -> str:
     for r in syn:
         by_cve[(r["profile"], r["library"], r["cve"])].append(r)
     sep = any(r["separate"] for r in syn)
+    rc = any(r.get("obf_refused") for r in syn)
+    obf_head = "kept/built/refused/planned" if rc else "kept/built/planned"
     L = [r"% Generated by `vexds report paper`.",
          r"\begin{table*}[tbp]", r"  \centering", r"  \scriptsize", r"  \setlength{\tabcolsep}{3.2pt}",
          r"  \caption{Synthetic apps, per CVE: one row per build, the library imported by the app "
-         r"(direct) or through a wrapper package (transitive). " + KEY +
+         r"(direct) or through a wrapper package (transitive). " + _key(rc) +
          (r" $\dagger$~a transitive build from a separate run." if sep else "") + _flag_caption(syn) + "}",
          r"  \label{tab:per-cve-synthetic}",
          r"  \begin{tabular}{@{}l l l rr cccc r cc rrr@{}}", r"    \toprule",
@@ -300,7 +338,7 @@ def per_cve_synthetic(rows: list[dict]) -> str:
          r"(\textsf{not\_affected})} & \textsc{obf} & \multicolumn{2}{c}{$V_{\text{stat}}$} & & & \\",
          r"    \cmidrule(lr){4-5}\cmidrule(lr){6-9}\cmidrule(lr){11-12}",
          r"    \textbf{Library} & \textbf{CVE} & \textbf{Build} & App & PoC & CNP & VCNP & VCNIEP & VCCA & "
-         r"kept/built/planned & Pysa & CodeQL & Time (min) & Cost (\$) & $N$ \\", r"    \midrule"]
+         + obf_head + r" & Pysa & CodeQL & Time (min) & Cost (\$) & $N$ \\", r"    \midrule"]
     for prof in PROFILES:
         keys = sorted(k for k in by_cve if k[0] == prof)
         if not keys:
@@ -312,10 +350,10 @@ def per_cve_synthetic(rows: list[dict]) -> str:
             for i, r in enumerate(group):
                 lead = [r"\texttt{" + _tex(r["library"]) + "}" if i == 0 else "", r["cve"] if i == 0 else "",
                         r["build"] + (r"$^{\dagger}$" if r["separate"] else "")]
-                L.append("    " + " & ".join(lead + _cells(r, True)) + r" \\")
+                L.append("    " + " & ".join(lead + _cells(r, True, rc)) + r" \\")
         L.append(r"    \midrule")
     L[-1] = r"    \midrule[\heavyrulewidth]"
-    L.append(_totals(syn, [r"\textbf{Total}", "", f"{len(syn)} builds"], True))
+    L.append(_totals(syn, [r"\textbf{Total}", "", f"{len(syn)} builds"], True, rc))
     L += [r"    \bottomrule", r"  \end{tabular}", r"\end{table*}", ""]
     return "\n".join(L)
 
@@ -325,11 +363,13 @@ def per_cve_realworld(rows: list[dict], anonymize: dict[str, str]) -> str:
     by_cve = defaultdict(list)
     for r in real:
         by_cve[(r["cve"], r["library"])].append(r)
+    rc = any(r.get("obf_refused") for r in real)
+    obf_head = "kept/built/refused/planned" if rc else "kept/built/planned"
     L = [r"% Generated by `vexds report paper`." +
          (" Anonymized: " + ", ".join(sorted(anonymize.values())) + "." if anonymize else ""),
          r"\begin{table*}[tbp]", r"  \centering", r"  \scriptsize", r"  \setlength{\tabcolsep}{2.2pt}",
          r"  \caption{Real-world apps, per CVE. The app is given, so \textsc{synth} writes only the PoC." +
-         (r" Apps that are live and unpatched are not named." if anonymize else "") + " " + KEY +
+         (r" Apps that are live and unpatched are not named." if anonymize else "") + " " + _key(rc) +
          _flag_caption(real) + "}",
          r"  \label{tab:per-cve-realworld}",
          r"  \begin{tabular}{@{}l l l r cccc r cc rrr@{}}", r"    \toprule",
@@ -337,15 +377,15 @@ def per_cve_realworld(rows: list[dict], anonymize: dict[str, str]) -> str:
          r"\textsc{obf} & \multicolumn{2}{c}{$V_{\text{stat}}$} & & & \\",
          r"    \cmidrule(lr){5-8}\cmidrule(lr){10-11}",
          r"    \textbf{CVE (library)} & \textbf{App} & \textbf{Build} & PoC & CNP & VCNP & VCNIEP & VCCA & "
-         r"kept/built/planned & Pysa & CodeQL & Time (min) & Cost (\$) & $N$ \\", r"    \midrule"]
+         + obf_head + r" & Pysa & CodeQL & Time (min) & Cost (\$) & $N$ \\", r"    \midrule"]
     for (cve, lib), group in sorted(by_cve.items()):
         for i, r in enumerate(sorted(group, key=lambda r: (r["build"], r["seed_id"]))):
             name = anonymize.get(r["seed_id"]) or r"\texttt{" + _tex(app_name(r["seed_id"])) + "}"
             lead = [f"{cve} (\\texttt{{{_tex(lib)}}})" if i == 0 else "", name, r["build"]]
-            L.append("    " + " & ".join(lead + _cells(r, False)) + r" \\")
+            L.append("    " + " & ".join(lead + _cells(r, False, rc)) + r" \\")
         L.append(r"    \midrule")
     L[-1] = r"    \midrule[\heavyrulewidth]"
-    L.append(_totals(real, [r"\textbf{Total}", f"{len(real)} apps", ""], False))
+    L.append(_totals(real, [r"\textbf{Total}", f"{len(real)} apps", ""], False, rc))
     L += [r"    \bottomrule", r"  \end{tabular}", r"\end{table*}", ""]
     return "\n".join(L)
 
@@ -510,24 +550,25 @@ def failures_table(rows: list[dict]) -> tuple[str, dict]:
          r"$V_{\text{stat}}$ is advisory and never rejects.}",
          r"  \label{tab:synth-failures}",
          r"  \begin{tabular}{@{}l l " + "r" * (len(kinds) + 1) + "@{}}", r"    \toprule",
-         r"    \textbf{Cause} & \textbf{Blamed on} & " + " & ".join(title[k] for k in kinds) + r" & Total \\",
+         "    " + " & ".join([r"\textbf{Cause}", r"\textbf{Blamed on}", *(title[k] for k in kinds), "Total"]) +
+         r" \\",
          r"    \midrule"]
+
+    def line(text, blame, counts):                   # one cell per column, whatever the kinds
+        return "    " + " & ".join([text, blame, *map(str, counts), str(sum(counts))]) + r" \\"
+
     for cause, blame, text in CAUSES:
         counts = [tally[k][cause] for k in kinds]
-        if not sum(counts):
-            continue
-        L.append(f"    {text} & {blame} & " + " & ".join(map(str, counts)) + f" & {sum(counts)}" + r" \\")
+        if sum(counts):
+            L.append(line(text, blame, counts))
     L.append(r"    \midrule")
-    tot = [sum(tally[k].values()) for k in kinds]
-    L.append(r"    \textbf{Rejected attempts} & & " + " & ".join(map(str, tot)) + f" & {sum(tot)}" + r" \\")
-    att = [sum(r["pocs"] for r in rows if r["kind"] == k) for k in kinds]
-    L.append(r"    All attempts & & " + " & ".join(map(str, att)) + f" & {sum(att)}" + r" \\")
-    nos = [sum(1 for r in rows if r["kind"] == k and not r["admitted"] and not r["crashed"]) for k in kinds]
-    L.append(r"    Seeds with no sample & & " + " & ".join(map(str, nos)) + f" & {sum(nos)}" + r" \\")
+    L.append(line(r"\textbf{Rejected attempts}", "", [sum(tally[k].values()) for k in kinds]))
+    L.append(line("All attempts", "", [sum(r["pocs"] for r in rows if r["kind"] == k) for k in kinds]))
+    L.append(line("Seeds with no sample", "",
+                  [sum(1 for r in rows if r["kind"] == k and not r["admitted"] and not r["crashed"]) for k in kinds]))
     crashed = [sum(1 for r in rows if r["kind"] == k and r["crashed"]) for k in kinds]
     if sum(crashed):
-        L.append(r"    Builds that crashed after admission & & " + " & ".join(map(str, crashed)) +
-                 f" & {sum(crashed)}" + r" \\")
+        L.append(line("Builds that crashed after admission", "", crashed))
     L += [r"    \bottomrule", r"  \end{tabular}", r"\end{table}", ""]
     return "\n".join(L), {k: dict(v) for k, v in tally.items()}
 
@@ -593,8 +634,26 @@ def main(argv: list[str] | None = None) -> None:
         if seed_id not in by_id or form not in dict((k, k) for _, k in FORMS):
             ap.error(f"--flag {target}: no such seed, or FORM is not one of {', '.join(k for _, k in FORMS)}")
         by_id[seed_id].setdefault("flags", {})[form] = note
-    out = args.out
-    out.mkdir(parents=True, exist_ok=True)
+    checks = one_profile_per_cve(rows)
+    # Everything is written to a temp dir next to --out and moved in at the end: a run that
+    # fails leaves no .tex behind without its numbers.json.
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix=f".{args.out.name}-", dir=args.out.parent))
+    try:
+        written, checks = _write(out, rows, parts, anonymize, args.no_complexity, checks)
+        args.out.mkdir(exist_ok=True)
+        for f in written:
+            (out / f).replace(args.out / f)
+    finally:
+        shutil.rmtree(out, ignore_errors=True)
+    print(f"wrote {', '.join(written)} to {args.out}")
+    for line in checks:
+        print(f"CHECK: {line}")
+
+
+def _write(out: Path, rows: list[dict], parts, anonymize: dict[str, str], no_complexity: bool,
+           checks: list[str]) -> tuple[list[str], list[str]]:
+    """Every output file into `out`: (the file names, the consistency lines)."""
     numbers: dict = {"parts": [[k, str(d), s] for k, d, s in parts], "seeds": rows}
 
     if any(r["kind"].startswith("synthetic") for r in rows):
@@ -624,17 +683,16 @@ def main(argv: list[str] | None = None) -> None:
     (out / "synth-failures.tex").write_text(tex)
     numbers["synth_failures"] = tally
 
-    if not args.no_complexity:
+    if not no_complexity:
         # One program per seed with a sample: a build that crashed keeps synth/ but has none.
         cx = realism.measure_parts([(k, d) for k, d, _ in parts], {r["seed_id"] for r in rows if r["n"]})
-        (out / "complexity.tex").write_text(realism.table(cx, "vexds report paper"))
+        if cx:                                       # no program with a sample: no table
+            (out / "complexity.tex").write_text(realism.table(cx, "vexds report paper"))
         numbers["complexity"] = cx
 
-    numbers["consistency"] = consistency(rows)
+    numbers["consistency"] = checks + consistency(rows)
     (out / "numbers.json").write_text(json.dumps(numbers, indent=1, default=str))
-    print(f"wrote {', '.join(sorted(p.name for p in out.iterdir()))} to {out}")
-    for line in numbers["consistency"]:
-        print(f"CHECK: {line}")
+    return sorted(p.name for p in out.iterdir()), numbers["consistency"]
 
 
 if __name__ == "__main__":

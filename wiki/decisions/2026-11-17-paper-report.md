@@ -26,6 +26,11 @@ was rewritten from scratch and computes the complexity table for both commands. 
      misfiles banks, flask-reuploaded and titiler);
    - a seed admitted by SYNTH and then rejected by its fixed-release run has no sample (pyyaml CVE-2017-18342);
    - obfuscated variants are kept / built / planned: an obfuscator with nothing to rewrite leaves no record;
+     a twin refused since #142 (`counts.held_out_refused`) adds a "refused" column, only to a table that has one;
+   - a V_stat cell is n/a only when the engine gave no verdict: `codeql_ok` / `pysa_ok` say whether the engine
+     agreed with the label, so a finished run with no path is ✗ (#139 review);
+   - a CVE whose builds disagree on the profile (an old stored `seed.json` with no `mutation_profile`, banks)
+     is shown under the profile a seed sets, counted once, with a CHECK line;
    - `under_investigation` samples are counted apart, never as a label;
    - forms skipped by the seed are shown apart from forms the mutation refused;
    - a seed whose SYNTH failed (no `seed.json`) is read from its spec; a build that stopped after SYNTH (no
@@ -47,6 +52,9 @@ was rewritten from scratch and computes the complexity table for both commands. 
 
    On the freeze run every app gets a depth: 1 for synthetic direct, 2 for synthetic transitive, 2-5 for the real
    apps. titiler (4) and LegalAssistant (3) were checked by hand against their source.
+
+5. **All or nothing.** The files are written to a temp dir next to `--out` and moved in at the end, so a run
+   that fails (e.g. `PreReworkProgramError` on an old dataset) leaves no `.tex` without its `numbers.json`.
 
 ## Checks
 

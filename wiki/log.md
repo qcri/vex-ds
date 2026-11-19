@@ -726,3 +726,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] decision | #127 review: the 8 transitive copies regenerated after #138; equality test | claude (vex-ds-v4-53)
 - decisions/2026-11-11-seed-transitive-command: the 8 `-transitive` folders in datasets/paper10 written again with `vexds seed transitive` from the #138 direct seeds (now with `vulnerable_functions` and `upstream_fix`); no other change but the header's origin commit. New `test_a_transitive_seed_keeps_its_direct_seeds_facts` runs `_same_facts` on every committed `X-transitive` against `X`; the 7 hand-converted seeds' own fields (interface, named `reach_via`, monai/snorkel `v_stat.mode`) listed in `HAND_SET`. It failed on the 8 old copies.
+
+## [2026-11-19] update | #139 review: report paper fixes (Copilot's 6 points, Cathrine's review) | claude (session 48c4a4b7)
+- decisions/2026-11-17-paper-report: V_stat n/a only without a verdict; refused twins column; one profile per CVE; output written all or nothing. On freeze-2026-11, 11 V_stat cells move from n/a to ✗; real-world cyclomatic complexity and LOC move (nested defs, bracketed strings).
