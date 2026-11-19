@@ -3,8 +3,8 @@ title: Mutations: how a not_affected sample is made for each VEX justification
 type: concept
 status: draft
 sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/, ../../src/vexds/build/strip_comments.py, ../../src/vexds/build/run.py]
-updated: 2026-11-18
-updated_by: claude
+updated: 2026-11-19
+updated_by: claude (vex-ds-v4-53)
 ---
 
 A mutation turns an **affected** program (the SYNTH parent, which the PoC exploits) into a
@@ -71,9 +71,23 @@ current plan; Table 2 and the strip notes are history.
      `rejected/`, no samples). Both rejections archive a transitive parent's whole promoted closure
      (`run.reject_by_fixed_run`): `code/` = `synth/code/` (app + helper modules), `deps/` = a copy of
      `shared/deps/` (the packaged M), so a `--reuse-app` parent loses neither (PR #140 review).
-   - **What:** the tokenizer finds the comments (`build/strip_comments.py`), so `#` in strings and
-     docstrings stays; a shebang on line 1 and a PEP 263 encoding line on line 1 or 2 stay. Docstrings
-     are not comments and are kept.
+   - **What:** the tokenizer finds the comments (`build/strip_comments.py`), so `#` in strings
+     stays; a shebang on line 1 and a PEP 263 encoding line on line 1 or 2 stay.
+   - **Docstrings go too** (Mohannad's #140 review, 2026-11-19): after the comment strip, 3 of the 22
+     nat-smoke parents still named the vulnerability in a docstring of M (pyjwt-transitive
+     "attacker-controlled, enabling SSRF (CWE-918)", terminal-controller-transitive "with no
+     sanitization", monai-transitive "raw bytes into monai's pickle_operations"). A module, class or
+     function docstring's lines become empty lines; `pass` takes its first line when it was the body's
+     only statement, code after its `;` moves to that line. Counted apart (`docstrings_stripped` in
+     metrics). The tree check then compares with the original's tree minus its docstrings (`pass`
+     where a body was its docstring alone). A docstring is runtime data a library can read (ply's
+     `yacc` builds its grammar from `p_*` docstrings, click shows one as help), which neither the tree
+     check nor a search for `__doc__` sees. So a parent that lost a docstring is **re-verified**
+     (`run.reverify_stripped_parent`): `verify` with the benign baseline, then the fixed run, over the
+     stripped program, in the image over the stripped M; the new verdict becomes the parent's. Not
+     admitted, or an error: the unstripped files are restored and the seed is refused
+     (`rejected_by: comment_strip`, `parent_reverify` in metrics). Comments alone need no
+     re-verification (the tree is identical).
    - **Scope:** synthetic apps only, direct and transitive, SYNTH-written or re-staged with `--reuse-app`:
      the app's own files (a closure's `synth/code/`) and a transitive seed's wrapper M under
      `shared/deps/<dist>/` (reported as `shared/deps/<dist>/...` in `comments_stripped`). M is SYNTH's
@@ -91,6 +105,11 @@ current plan; Table 2 and the strip notes are history.
    - The 2026-11-17 offline check over the 22 synthetic parents in `nat-smoke/synthetic-{direct,transitive}`:
      7 change (banks 1 comment, copier 6, dulwich 1, linuxfabrik-lib 1, pyjwt 4, snorkel 1,
      terminal-controller 1), all synthetic-direct; every tree check passes, no line count changes.
+     With docstrings (2026-11-19, `p12-docstring-check` in the session scratchpad): no synthetic-direct
+     parent has one; the M of 5 transitive seeds has one each (monai, pyjwt, pyyaml, snorkel,
+     terminal-controller), so those 5 would be re-verified; every tree check passes, and no hint word
+     of the three seeds above is left. No program imports ply, click, typer, docopt or fire or reads
+     `__doc__` (click and typer are only in two locks: flask-reuploaded, terminal-controller).
 
 ## Order of the work (Mohannad's, accepted 2026-10-12)
 1. Fix the transformers to the forms on the five pages.
