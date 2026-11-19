@@ -58,7 +58,17 @@ sink:
   - fsspec/implementations/reference.py: ReferenceFileSystem._process_references1
   - fsspec/implementations/reference.py: ReferenceFileSystem._process_templates
   - fsspec/implementations/reference.py: ReferenceFileSystem._process_gen
+  # VCCA's check (#143 review, 2026-11-19): the harmless run must execute one of these calls,
+  # inside the vulnerable functions, as the library's code writes the callee.
+  # The unsandboxed templates (fsspec 2024.9.0 fsspec/implementations/reference.py:957
+  # _render_jinja in _process_references1, :990 the lambda _process_templates makes, :1014,
+  # 1015, 1018, 1021 in _process_gen's loop). Entering _process_gen is not enough: with
+  # `gens=[]` its loop never runs (#143 review).
+  harmful_calls: [jinja2.Template]
 provenance:
+  sink.harmful_calls:
+    by: human
+    source: "read from fsspec 2024.9.0 fsspec/implementations/reference.py:957,990,1014-1021, 2026-11-19 (#143)"
   advisory.dates:
     by: auto
     source: 'GitHub advisory GHSA-27vj-qcqg-25rc: published_at and nvd_published_at'

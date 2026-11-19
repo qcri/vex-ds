@@ -252,6 +252,62 @@
     "bytes": 4460
   },
   {
+    "seed_file": "datasets/paper10/spec/seeds/copier-cve-2025-55214-transitive",
+    "seed_id": "copier-cve-2025-55214-transitive",
+    "target": "app",
+    "snapshot": "copier-cve-2025-55214-transitive.app.txt",
+    "bytes": 3728
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/copier-cve-2025-55214-transitive",
+    "seed_id": "copier-cve-2025-55214-transitive",
+    "target": "poc",
+    "snapshot": "copier-cve-2025-55214-transitive.poc.txt",
+    "bytes": 4504
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/dulwich-cve-2026-42563-transitive",
+    "seed_id": "dulwich-cve-2026-42563-transitive",
+    "target": "app",
+    "snapshot": "dulwich-cve-2026-42563-transitive.app.txt",
+    "bytes": 3473
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/dulwich-cve-2026-42563-transitive",
+    "seed_id": "dulwich-cve-2026-42563-transitive",
+    "target": "poc",
+    "snapshot": "dulwich-cve-2026-42563-transitive.poc.txt",
+    "bytes": 4528
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/flask-reuploaded-cve-2026-27641-transitive",
+    "seed_id": "flask-reuploaded-cve-2026-27641-transitive",
+    "target": "app",
+    "snapshot": "flask-reuploaded-cve-2026-27641-transitive.app.txt",
+    "bytes": 3564
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/flask-reuploaded-cve-2026-27641-transitive",
+    "seed_id": "flask-reuploaded-cve-2026-27641-transitive",
+    "target": "poc",
+    "snapshot": "flask-reuploaded-cve-2026-27641-transitive.poc.txt",
+    "bytes": 4622
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/linuxfabrik-lib-cve-2026-55426-transitive",
+    "seed_id": "linuxfabrik-lib-cve-2026-55426-transitive",
+    "target": "app",
+    "snapshot": "linuxfabrik-lib-cve-2026-55426-transitive.app.txt",
+    "bytes": 3055
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/linuxfabrik-lib-cve-2026-55426-transitive",
+    "seed_id": "linuxfabrik-lib-cve-2026-55426-transitive",
+    "target": "poc",
+    "snapshot": "linuxfabrik-lib-cve-2026-55426-transitive.poc.txt",
+    "bytes": 4516
+  },
+  {
     "seed_file": "datasets/paper10/spec/seeds/monai-cve-2025-58757-transitive",
     "seed_id": "monai-cve-2025-58757-transitive",
     "target": "app",
@@ -264,6 +320,20 @@
     "target": "poc",
     "snapshot": "monai-cve-2025-58757-transitive.poc.txt",
     "bytes": 4336
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/owlmixin-cve-2017-16618-transitive",
+    "seed_id": "owlmixin-cve-2017-16618-transitive",
+    "target": "app",
+    "snapshot": "owlmixin-cve-2017-16618-transitive.app.txt",
+    "bytes": 3065
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/owlmixin-cve-2017-16618-transitive",
+    "seed_id": "owlmixin-cve-2017-16618-transitive",
+    "target": "poc",
+    "snapshot": "owlmixin-cve-2017-16618-transitive.poc.txt",
+    "bytes": 3211
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/pyjwt-cve-2026-48522-transitive",
@@ -294,6 +364,20 @@
     "bytes": 3336
   },
   {
+    "seed_file": "datasets/paper10/spec/seeds/redshift-connector-cve-2026-8838-transitive",
+    "seed_id": "redshift-connector-cve-2026-8838-transitive",
+    "target": "app",
+    "snapshot": "redshift-connector-cve-2026-8838-transitive.app.txt",
+    "bytes": 3193
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/redshift-connector-cve-2026-8838-transitive",
+    "seed_id": "redshift-connector-cve-2026-8838-transitive",
+    "target": "poc",
+    "snapshot": "redshift-connector-cve-2026-8838-transitive.poc.txt",
+    "bytes": 4494
+  },
+  {
     "seed_file": "datasets/paper10/spec/seeds/snorkel-cve-2026-31223-transitive",
     "seed_id": "snorkel-cve-2026-31223-transitive",
     "target": "app",
@@ -308,6 +392,20 @@
     "bytes": 3535
   },
   {
+    "seed_file": "datasets/paper10/spec/seeds/templated_dictionary-cve-2023-6395-transitive",
+    "seed_id": "templated_dictionary-cve-2023-6395-transitive",
+    "target": "app",
+    "snapshot": "templated_dictionary-cve-2023-6395-transitive.app.txt",
+    "bytes": 3461
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/templated_dictionary-cve-2023-6395-transitive",
+    "seed_id": "templated_dictionary-cve-2023-6395-transitive",
+    "target": "poc",
+    "snapshot": "templated_dictionary-cve-2023-6395-transitive.poc.txt",
+    "bytes": 3832
+  },
+  {
     "seed_file": "datasets/paper10/spec/seeds/terminal-controller-cve-2025-61492-transitive",
     "seed_id": "terminal-controller-cve-2025-61492-transitive",
     "target": "app",
@@ -320,6 +418,20 @@
     "target": "poc",
     "snapshot": "terminal-controller-cve-2025-61492-transitive.poc.txt",
     "bytes": 3218
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/transmute-core-cve-2023-47204-transitive",
+    "seed_id": "transmute-core-cve-2023-47204-transitive",
+    "target": "app",
+    "snapshot": "transmute-core-cve-2023-47204-transitive.app.txt",
+    "bytes": 3162
+  },
+  {
+    "seed_file": "datasets/paper10/spec/seeds/transmute-core-cve-2023-47204-transitive",
+    "seed_id": "transmute-core-cve-2023-47204-transitive",
+    "target": "poc",
+    "snapshot": "transmute-core-cve-2023-47204-transitive.poc.txt",
+    "bytes": 3003
   },
   {
     "seed_file": "datasets/paper10/spec/seeds/utcp-cli-cve-2026-45369-transitive",

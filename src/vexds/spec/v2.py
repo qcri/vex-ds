@@ -33,7 +33,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from ..paths import RESOURCES
-from .models import LibraryFunction, upstream_fix_problem
+from .models import LibraryFunction, harmful_calls_problem, upstream_fix_problem
 
 FILES = ("seed", "synth", "verification", "mutation")
 
@@ -208,6 +208,22 @@ class Sink(_Strict):
     safe_alternatives_note: str | None = None   # LLM-written free text from the fix (#18); provenance only
     # [human] the functions the fix changes or makes unreachable (#46): VCNP's dummies.
     vulnerable_functions: list[LibraryFunction] = Field(default_factory=list)
+    # [human] the calls inside vulnerable_functions where the harm happens (#143 review,
+    # Jawed 2026-11-19), each the callee's dotted text as the library's code writes it
+    # (`jinja2.Template`, `urlopen`, `pickle.load`; exact, not a suffix): a VCCA mutant's
+    # harmless run must execute the line of one. `entry`: the harm runs on every path
+    # through the function, so entering it is the test. Left out while
+    # vulnerable_functions is set: the build refuses VCCA for the seed. Needs
+    # vulnerable_functions.
+    harmful_calls: list[str] | str | None = None
+
+    @model_validator(mode="after")
+    def _harmful_calls_valid(self):
+        problem = harmful_calls_problem(self.harmful_calls, self.vulnerable_functions,
+                                        "sink.harmful_calls")
+        if problem:
+            raise ValueError(problem)
+        return self
 
     @model_validator(mode="after")
     def _fq_call_form(self):

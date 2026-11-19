@@ -714,6 +714,49 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - decisions/2026-11-17-vcnp-check-only-fix (new): Jawed's rewording of rule 4 (the vulnerable code is the library functions where the harmful operation runs; a fix that only adds a check names the function the check protects); both pyjwt seeds list `PyJWKClient.fetch_data`, not `__init__`; pyjwt x2 to rebuild.
 - concepts/mutations: rule 4 reworded; the #16 check-only question marked answered. concepts/mutation-vcnp: the check-only case under "Current", dated notes on the 2026-10-18 target rule, the per-seed table and Q1. decisions/2026-10-25-vcnp-vulnerable-functions: dated note on the pyjwt row.
 
+## [2026-11-11] decision | vexds seed transitive: plan approved before code | claude (vex-ds-v4-07)
+- decisions/2026-11-11-seed-transitive-command (new, draft): the folder layout checked against spec/v2.py (copy + 5 edits, no new keys or provenance); `semgrep` and `codeql` are one engine since #78 (REACH_ENGINES), so `engine: codeql` is a label edit; the wrapper name chosen by SYNTH and checked against PyPI in a loop before the app; 8 of the 10 seeds built apart from the freeze. Handoff handoff/2026-11-11-seed-transitive.md.
+
+## [2026-11-11] source | transitive10: the 8 seeds from `vexds seed transitive` built | claude (vex-ds-v4-07)
+- sources/2026-11-11-transitive10-run (new): ad16033, apart from the freeze; 6 of 8 admitted, 82 samples, 1 disagreement (copier VCCA, mkdtemp args, #126 item 8); 8/8 wrappers named, one PyPI collision caught; linuxfabrik and redshift crashed in `uv lock` on `requires-python ==3.11.*` (fixed separately). Cites raw/2026-11-11-transitive10/ (new).
+- decisions/2026-11-11-seed-transitive-command: 8 folders, not 10; the run's result.
+
+## [2026-11-19] decision | #127 review: the 8 transitive copies regenerated after #138; equality test | claude (vex-ds-v4-53)
+- decisions/2026-11-11-seed-transitive-command: the 8 `-transitive` folders in datasets/paper10 written again with `vexds seed transitive` from the #138 direct seeds (now with `vulnerable_functions` and `upstream_fix`); no other change but the header's origin commit. New `test_a_transitive_seed_keeps_its_direct_seeds_facts` runs `_same_facts` on every committed `X-transitive` against `X`; the 7 hand-converted seeds' own fields (interface, named `reach_via`, monai/snorkel `v_stat.mode`) listed in `HAND_SET`. It failed on the 8 old copies.
+
+## [2026-11-18] update | #128 review: the uv image's tag holds the harness base's image ID | claude (vex-ds-v4-53)
+- decisions/2026-11-04-older-app-python: `ensure_uv_image` tags `vexds-harness:uv-<uv>-py<ver>-<base id[:12]>-<IMAGE_VERSION>` (new `sandbox/docker._image_id`). Cached by tag alone, a uv image outlived a rebuilt base on a newer `python:3.11-slim` patch and `uv lock` refused `requires-python = "==<new patch>"` (Mohannad). The ID goes before IMAGE_VERSION so the `-v0-2-0$` rmi recipe still matches.
+
+## [2026-11-17] decision | P5 (#136): a VCCA mutant's harmless run must reach one of the seed's vulnerable_functions | claude (vex-ds-v4-53)
+- Built on `vex-ds-v4-53/p5-vcca-reach-vulnerable` (Jawed's decision, 2026-11-17): new benign-run probe
+  `vulnerable_function_reached`, decisive for VCCA when the seed lists `vulnerable_functions` and its library_reach is
+  not excepted; unmeasured rejects. pyyaml's constant reaches `load` only, so its 2 VCCA samples are expected to lose
+  VCCA; the other VCCA samples are expected unchanged (Docker re-verify pending).
+- Ticked the checklist item in concepts/mutation-vcca; added the update to concepts/vdyn-flow §6 (also: `vexds replay`
+  does not take the benign run, so it does not apply the benign probes).
+
+## [2026-11-19] decision | VCCA's reach check is line-level: seed field `sink.harmful_calls` (#143 review) | claude (vex-ds-v4-53)
+- concepts/mutation-vcca (To do, new item) and concepts/vdyn-flow (§6, amendment to the P5 update): Mohannad's titiler case (fsspec `_process_gen` entered with `gens=[]`, its `jinja2.Template` never run, the entry test passed). Jawed's three states: a list of call names (the call line must run, exact callee match), `entry` (the entry test), absent with `vulnerable_functions` (VCCA refused at mutation, no fallback). Filled by hand on the 31 VCCA seeds that list `vulnerable_functions` (transitive copies equal to their direct seeds) and the pyyaml fixtures.
+
+## [2026-11-17] concept | P12: a synthetic parent loses SYNTH's comments before it is mutated | claude (vex-ds-v4-53)
+- concepts/mutations: rule 6. Jawed's decision (2026-11-17): strip the comments of an admitted synthetic
+  parent before it is archived, mutated and obfuscated; full-line comment -> empty line, trailing comment
+  removed, shebang/encoding kept, tree check (`ast.dump` equal) or the seed is refused. Synthetic apps
+  only (not real apps, not hand fixtures, not the PoC, not M under shared/deps/). New
+  `src/vexds/build/strip_comments.py`, `run.strip_synthetic_parent`.
+- Offline check on nat-smoke's 22 synthetic parents: the 7 expected synthetic-direct seeds change
+  (banks, copier, dulwich, linuxfabrik-lib, pyjwt, snorkel, terminal-controller), all tree checks pass.
+  Their samples need a rebuild (`--reuse-app`) and a NAT re-run (#133).
+
+## [2026-11-17] concept | PR #140 review: a rejected transitive parent is archived with its whole closure | claude (vex-ds-v4-53)
+- concepts/mutations (rule 6), decisions/2026-09-30-synth-targets (fixed run): `reject_by_fixed_run` (fixed run and comment strip) now archives the promoted `synth/code/` (helpers too) and a copy of `shared/deps/` (M) under `rejected/attempt-<n>/{code/, deps/}`; a `--reuse-app` parent used to keep app.py only. Direct seeds unchanged.
+
+## [2026-11-18] concept | PR #140 review: the comment strip covers M too | claude (vex-ds-v4-53)
+- concepts/mutations (rule 6): `strip_synthetic_parent` also strips a closure's wrapper M under `shared/deps/` (same tree check, reported as `shared/deps/<dist>/...`), since NAT's image installs M and NAT reads installed packages (Mohannad, #140 review). nat-smoke: only pyjwt-transitive's M has comments (4). When M changed, the sandbox moves to the app image over the stripped M (`run.install_stripped_m`), so mutants and twins run the archived bytes.
+
+## [2026-11-19] concept | P12, #140 review: docstrings are stripped with the comments; a parent that lost one is re-verified | claude (vex-ds-v4-53)
+- concepts/mutations (rule 6): Mohannad's condition on #140. Module/class/function docstrings are removed (empty lines, `pass` for a docstring-only body, line numbers kept); the tree check compares with the original minus its docstrings; `docstrings_stripped` in metrics. Since libraries read docstrings at run time (ply, click), the parent is re-verified (verify + fixed run) over the stripped program when a docstring went; not admitted restores the unstripped files and refuses the seed (`rejected_by: comment_strip`). nat-smoke offline: docstrings only in the M of 5 transitive seeds, all tree checks pass, the pyjwt/terminal-controller/monai hint words are gone.
+
 ## [2026-11-18] create | `vexds seed vulnerable-functions`, #146 first version | claude (CathrineShalby)
 - concepts/vulnerable-functions-from-fix (new), index: AST diff of the affected and fixed wheels (or the fix commit), qualified names and installed paths; picks by linked fix commit, then advisory, then CWE keywords; check-only fixes map to the calls after the guard (rule 4); removed module-level registrations count (pyyaml 5.4). `--check` on the 20 seeds with a hand list: 13 same, 18 among the candidates, every disagreement flagged; the 2 without candidates have `upstream_fix: none`.
 

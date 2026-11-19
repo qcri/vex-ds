@@ -20,7 +20,9 @@ what they have in common:
                                 app modules + any file this program overrides
                                 (e.g. a mutated requirements.lock). Never PoC material.
             sample.json         the dataset record (label, evidence, provenance)
-        rejected/attempt-<n>/   synth attempts that were not admitted
+        rejected/attempt-<n>/   synth attempts that were not admitted: code/, poc.py,
+                                verdict.json; a transitive parent the fixed run or the
+                                comment strip rejects also keeps its packaged M (deps/)
 
 Nothing Docker-specific is stored. `assemble_context` rebuilds a program's
 self-contained build context (Dockerfile, harness.json, run_harness.py,

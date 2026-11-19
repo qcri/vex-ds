@@ -497,6 +497,24 @@ def _looks_like_file_path(value: object) -> bool:
     return value[1:].split("/", 1)[0] in _FS_ROOTS
 
 
+def _is_loopback_url(value: object) -> bool:
+    """An http(s) URL on the run's own machine (127.0.0.0/8, localhost, ::1): a
+    file the PoC serves itself, the attack's bytes at the same URL (P8, #126
+    item 7). The runner's `_loopback_url` makes the same test."""
+    import ipaddress
+    from urllib.parse import urlsplit
+    if not isinstance(value, str):
+        return False
+    try:
+        u = urlsplit(value)
+        host = (u.hostname or "").rstrip(".").lower()
+        if u.scheme.lower() not in ("http", "https") or not host:
+            return False
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
     """Replace every positional argument of every location call with a constant.
 
@@ -573,6 +591,11 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
                     continue
                 if isinstance(v, dict) and key in v:
                     rec = {"name": key, "repr": repr(v[key]), "literal": True}
+                    # The file or loopback URL copy the runner saved for that entry
+                    # (D6, P8).
+                    f = (a.get("entry_files") or {}).get(key)
+                    if f:
+                        rec["file"] = f
                     break
         return self._literal(rec, f"`**` entry `{key}`", quals, call, key)
 
@@ -599,13 +622,29 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
             # written to a temp file; the sink never reads them. The name says nothing
             # of the form or the label (rule 9): `vcca_benign_` was in the app's code,
             # and NAT's leak scan refused snorkel's mutant and twins over it.
+            # P8: a loopback URL the benign run downloaded is shipped the same way,
+            # and the constant is the local file's name in the URL's place.
             shipped = f"data_{captured['sha256'][:12]}{captured.get('ext', '')}"
             self.shipped[shipped] = self.sink_files[captured["saved_as"]]
             self.benign_values.append({
                 "argument": argument, "value": repr(shipped), "call": call["qualname"],
                 "source": "parent benign run", "file_sha256": captured["sha256"],
-                "file_size": captured.get("size")})
+                "file_size": captured.get("size"),
+                **({"source_url": captured.get("source_url") or value}
+                   if captured.get("url") else {})})
             return cst.SimpleString(repr(shipped))
+        if _is_loopback_url(value):
+            # P8 fallback (#126 item 7): the PoC serves the attack's bytes at the
+            # same URL, so the URL is no constant, and there is no copy to ship. A
+            # URL on another host stays: there the URL itself is the input (an
+            # SSRF sink's `https://example.com/...`).
+            why = (" (too big)" if captured.get("too_big") else
+                   f" ({captured['fetch_failed']})" if captured.get("fetch_failed") else "")
+            raise NotImplementedError(
+                "vulnerable_code_cannot_be_controlled_by_adversary: the benign value of "
+                f"{which} is a URL on the run's own machine ({value[:60]}), whose content the "
+                f"PoC serves, and the parent's benign run left no copy of it to ship with "
+                f"the mutant{why} (P8, #126 item 7)")
         if captured.get("too_big") or _looks_like_file_path(value):
             raise NotImplementedError(
                 "vulnerable_code_cannot_be_controlled_by_adversary: the sink takes a file path "
@@ -787,6 +826,19 @@ def _receiver_vars(tree: cst.Module, location: VulnLocation, alias_map: dict[str
 
 def _apply_constant_arg(source: str, location: VulnLocation,
                         ctx: "MutationContext | None" = None) -> tuple[str, int]:
+    """VCCA, `constant_arg` (wiki/concepts/mutation-vcca.md). Refused for a seed
+    that lists `vulnerable_functions` but gives no `harmful_calls`: V_dyn checks
+    that the harmless run executes one of those calls (or, with `entry`, enters a
+    vulnerable function), and without the field there is nothing it may check, so
+    the mutant is not built (#143 review, Jawed 2026-11-19; no fallback to the
+    entry test, as VCNP has none to fq_call's def). A seed with no
+    vulnerable_functions is built as before."""
+    if location.vulnerable_functions and location.harmful_calls is None:
+        raise ValueError(
+            "vulnerable_code_cannot_be_controlled_by_adversary refused: the seed lists "
+            "vulnerable_functions but no sink.harmful_calls, the calls inside them where the "
+            "harm runs (or `entry` when it runs on every path), so the harmless run's reach "
+            "of the vulnerable code cannot be checked")
     tree = cst.parse_module(source)
     alias_map, var_map = _receiver_maps(tree)
     t = _ReplaceLocationArgsWithConstant(
