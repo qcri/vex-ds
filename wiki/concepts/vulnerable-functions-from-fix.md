@@ -28,14 +28,21 @@ the functions the check protects.
    fixed code. Releases are read from their wheels, so paths are installed paths
    (`owlmixin/util.py`) and names are qualified (`Worker._render_file`): the
    seed's `file: Class.method` form. A commit is read from GitHub at the commit
-   and its parent, and its repo paths are mapped onto the wheel's
-   (`src/copier/_main.py` -> `copier/_main.py`). Kinds:
-   - `changed`: the code differs (docstrings and formatting do not count);
+   and its parent, and its repo paths are mapped onto the affected wheel's
+   (`src/copier/_main.py` -> `copier/_main.py`; a renamed file under its old,
+   installed name). A commit path the affected wheel does not install (setup.py,
+   scripts) is dropped: VCNP cannot stub it. Only `.py` files are read; a fix
+   commit that changes compiled sources (`.pyx`, `.pxi`, `.c`, ...) is flagged
+   (pyarrow GHSA-5wvp-7f3h-6wmm: the fix is in `types.pxi`). Kinds:
+   - `changed`: the code differs (docstrings, nested ones too, and formatting do
+     not count);
    - `referenced`: module- or class-level code the fix removes or changes refers
      to the def. PyYAML 5.4 fixes CVE-2020-14343 this way: it removes
      FullConstructor's registrations of `construct_python_object` and friends
      and changes none of their bodies;
-   - `added` (not a candidate: it did not exist in the affected version), `removed`.
+   - `added` (not a candidate: it did not exist in the affected version);
+   - `removed`, with its old lines, so the class keywords below can match it
+     (monai: the fix commit deletes `pickle_operations`).
    A nested def is dropped when its enclosing def is listed (the enclosing stub
    covers it). Every def under one name is compared (`@overload` stubs and the
    implementation, a property's getter and setter). A file that does not parse on
@@ -47,14 +54,21 @@ the functions the check protects.
    candidates are narrowed by what links them to this CVE, strongest first:
    changed by a fix commit linked from the advisory; named in the advisory (a
    plain word such as `load` or `target` only when written as code: `` `load` ``,
-   `load(`, `.load`); else all. Among those, when some but not all have changed
+   `load(`, `.load`; a constructor `C.__init__` when the class `C` is named);
+   else all. Among those, when some but not all have changed
    lines that match the CVE class's keywords (the harvester's `classify._RULES`,
    e.g. `yaml.safe`/`pickle` for CWE-502), those are kept.
-   **Check-only fixes (rule 4):** a change that only adds code, including a
-   `raise`, is a guard; it is replaced by the same-file functions called after
-   the guard in the same block (copier 9.9.1: the check in
-   `Worker._render_template`'s loop -> `_render_file`, `_render_folder`,
-   `_render_symlink`).
+   **Check-only fixes (rule 4):** a change that only adds statements, one of
+   them holding a `raise`, is a guard. Statements are matched by position on the
+   AST, so a reformat or docstring edit beside the check does not hide it, and a
+   new `raise` that repeats an existing one still counts. The guard is replaced
+   by the same-file functions called after it in the same block (copier 9.9.1:
+   the check in `Worker._render_template`'s loop -> `_render_file`,
+   `_render_folder`, `_render_symlink`). When nothing is called after it (a
+   constructor validating an argument), it is replaced by the class's methods
+   that read the `self` attribute the check guards (pyjwt 2.13.0:
+   `PyJWKClient.__init__` checks the scheme of `uri`, stored as `self.uri`,
+   which `fetch_data` reads), and flagged.
 4. **Output.** The list, why it was picked, every candidate with its signals
    (`--json`), and `needs_human` when: nothing links the changed functions to the
    CVE; more than 3 are picked; it is a check-only fix (confirm what it guards,
@@ -62,7 +76,7 @@ the functions the check protects.
    upstream fix; the advisory links several fix commits and one was read; a fix
    commit or a wheel could not be read (with no `GITHUB_TOKEN`, GitHub allows 60
    API calls an hour, and an unread commit would otherwise silently drop its
-   signal); a file did not parse. A commit fix with no readable affected wheel
+   signal); a file did not parse; a fix commit changes compiled sources. A commit fix with no readable affected wheel
    stops there: its repo paths cannot be mapped to installed paths.
    `--check` reads both seed spellings, `{path: qualname}` and
    `{file: ..., function: ...}`.
@@ -70,35 +84,48 @@ the functions the check protects.
 ## Agreement with the hand-filled lists (#146 step 5)
 
 `vexds seed vulnerable-functions --check` over the 20 seeds with a list in
-`datasets/paper10-direct`, `datasets/realworld-direct` and
-`datasets/realworld-transitive` (the `paper10` transitive copies repeat the
-direct seeds), with the seeds' own `upstream_fix` hidden, on main after #138
-and #144 merged (2026-11-19, `GITHUB_TOKEN` set; same result as two identical
-runs on #138's head the day before):
+`datasets/*/spec/seeds` of `paper10-direct`, `realworld-direct` and
+`realworld-transitive` (the `paper10` transitive copies repeat the direct
+seeds), with the seeds' own `upstream_fix` hidden, on #149 merged with main
+2d6b3e7f (2026-11-19, `GITHUB_TOKEN` set). The 20 seeds are 16 CVEs: the five
+pdfminer apps share one; `--check` prints both counts, and a CVE counts when
+all its seeds do.
 
-- **Same list: 13/20.** dulwich, flask-reuploaded, linuxfabrik-lib, owlmixin,
-  pyyaml, redshift-connector, transmute-core, utcp-cli, and the five pdfminer
-  apps (plagiarism-detection, ats-resume-analyzer, legalassistant, docsifer, studlyf).
-- **Hand list among the candidates: 18/20.** The other 5 are all flagged:
+| | seeds | CVEs |
+|---|---|---|
+| same list | 13/20 | 9/16 |
+| hand list among the candidates | 18/20 | 14/16 |
+| no upstream fix, so no candidate | 2/20 | 2/16 |
+
+- **Same list:** dulwich, flask-reuploaded, linuxfabrik-lib, owlmixin, pyyaml,
+  redshift-connector, transmute-core, utcp-cli, and the five pdfminer apps
+  (plagiarism-detection, ats-resume-analyzer, legalassistant, docsifer, studlyf).
+- **Found but not the same, all flagged:**
   - copier: the three writes plus `Worker.jinja_env` and `match_exclude`, also
     called after the check (check-only flag);
-  - monai: the linked fix commit changes 6 other functions, all matching CWE-502
-    keywords; `pickle_operations` is a candidate from the release diff but not
-    in the commit (flag: pick the security change);
-  - pyjwt: picks `PyJWS.encode` (named as `.encode` in the advisory, a
-    check-only change that guards nothing after it); the hand list,
-    `PyJWKClient.fetch_data` (#144), is a candidate (flagged);
+  - monai: the linked fix commit changes 7 functions, all matching CWE-502
+    keywords, including `pickle_operations`, which it deletes (flag: pick the
+    security change). Before #149's review a deleted function had no lines, so
+    the keyword filter dropped it; it is in the commit and named in the advisory;
+  - pyjwt: `PyJWKClient.fetch_data`, from the check in `__init__` that guards
+    `self.uri`, plus `PyJWS.encode`, named as `.encode(` in the advisory's PoC
+    and itself a check-only change that guards nothing after it (both flagged);
   - templated_dictionary: read commit 0740bd0ca8 of the two linked; gives
     `__render_string` and `__init__` (flag: check the other commit; the seed
     uses bcd90f0daf);
   - titiler (fsspec): the fix commit changes 8 functions (flag).
-- **No candidate: 2/20**, snorkel and terminal-controller, which have no
-  upstream fix (`upstream_fix: none`); the tool says so. These need step 2 of
-  #146, the library frames on the call stack when the PoC's effect happens.
+- **No candidate:** snorkel and terminal-controller have no upstream fix
+  (`upstream_fix: none`); the tool says so. These need step 2 of #146, the
+  library frames on the call stack when the PoC's effect happens.
 - **`upstream_fix` agrees on 19/20**; templated_dictionary differs as above.
+- **The 7 seeds without a hand list** (banks, numexpr, pyyaml CVE-2017-18342,
+  and the 4 pyarrow apps) are all flagged; the pyarrow ones say the fix commit
+  changes only `types.pxi`, which the diff cannot read and VCNP cannot stub.
 
-No seed got a wrong list without a flag: every unflagged proposal equals the
-hand list.
+On these seeds every unflagged proposal equals the hand list. The rules were
+built on these same seeds, so that is not yet evidence for new CVEs: a check
+on CVEs whose lists are filled by hand without the tool is still to do
+(Mohannad on #149).
 
 ## Not done yet
 

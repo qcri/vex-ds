@@ -7,8 +7,8 @@ functions that check protects. Until now every list was read off the fix diff
 by hand (#125, #138). This module does the mechanical part and says how sure it is:
 
 1. **The fix** (`library.upstream_fix`): the seed's own value when set, else the
-   first fixed release (seed `fixed_version`, then the advisories), else a linked
-   fix commit, else `none`.
+   first fixed release (the advisories, then the seed's `fixed_version`), else a
+   linked fix commit, else `none`.
 2. **Candidates**: an AST diff of the affected and the fixed code, function by
    function, with qualified names (`Class.method`) and installed paths
    (`pkg/mod.py`), so they are already in the seed's `file: Class.method` form.
@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import copy
 import difflib
 import hashlib
 import io
@@ -94,12 +95,9 @@ def release_files(name: str, version: str) -> dict[str, str]:
     return _cached(f"wheel|{name}|{version}", fetch)
 
 
-def commit_files(owner: str, repo: str, sha: str) -> tuple[dict[str, str], dict[str, str]] | None:
-    """(before, after): the non-test .py files a GitHub commit changes, at its
-    first parent and at the commit, keyed by the path at the commit (a renamed
-    file is read under its old name at the parent). None when GitHub cannot be
-    read, or when a file that should exist could not be downloaded: a partial
-    pair would make changed functions look added or removed."""
+def _commit_meta(owner: str, repo: str, sha: str) -> dict:
+    """A GitHub commit's full sha, first parent and changed files (path, status,
+    previous path). {} when GitHub cannot be read."""
     def fetch_meta() -> dict:
         meta = _get_json(f"https://api.github.com/repos/{owner}/{repo}/commits/{sha}") or {}
         if not meta.get("parents"):
@@ -107,7 +105,26 @@ def commit_files(owner: str, repo: str, sha: str) -> tuple[dict[str, str], dict[
         return {"sha": meta["sha"], "parent": meta["parents"][0]["sha"],
                 "files": [{"path": f["filename"], "status": f.get("status", "modified"),
                            "previous": f.get("previous_filename")} for f in meta.get("files", [])]}
-    meta = _cached(f"ghmeta2|{owner}/{repo}|{sha}", fetch_meta)
+    return _cached(f"ghmeta2|{owner}/{repo}|{sha}", fetch_meta)
+
+
+_COMPILED = (".pyx", ".pxd", ".pxi", ".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".rs")
+
+
+def compiled_sources(owner: str, repo: str, sha: str) -> list[str]:
+    """The non-Python sources (Cython, C, C++, Rust) a GitHub commit changes:
+    the diff does not read them and VCNP cannot stub what they build."""
+    return [f["path"] for f in _commit_meta(owner, repo, sha).get("files", [])
+            if f["path"].endswith(_COMPILED) and not is_test_path(f["path"])]
+
+
+def commit_files(owner: str, repo: str, sha: str) -> tuple[dict[str, str], dict[str, str]] | None:
+    """(before, after): the non-test .py files a GitHub commit changes, at its
+    first parent and at the commit, keyed by the path at the parent (a renamed
+    file keeps its affected-version name, the one installed). None when GitHub
+    cannot be read, or when a file that should exist could not be downloaded: a
+    partial pair would make changed functions look added or removed."""
+    meta = _commit_meta(owner, repo, sha)
     if not meta:
         return None
     full, parent = meta["sha"], meta["parent"]
@@ -121,7 +138,7 @@ def commit_files(owner: str, repo: str, sha: str) -> tuple[dict[str, str], dict[
                 absent_ok = f["status"] == ("added" if before else "removed")
                 status, data = _get(f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{p}")
                 if status == 200 and data is not None:
-                    out[f["path"]] = data.decode(errors="replace")
+                    out[f["previous"] or f["path"]] = data.decode(errors="replace")
                 elif not (absent_ok and status == 404):
                     return None              # incomplete: not cached, so a rerun fetches again
             return out
@@ -169,16 +186,29 @@ def _defs(src: str) -> dict[str, list[ast.AST]] | None:
     return out
 
 
+_DOC_OWNERS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module)
+
+
+def _strip_doc(node: ast.AST) -> ast.AST:
+    """A copy of `node` without docstrings, its own and those of every def and
+    class inside it."""
+    node = copy.deepcopy(node)
+    for n in ast.walk(node):
+        body = getattr(n, "body", None)
+        if isinstance(n, _DOC_OWNERS) and body and isinstance(body[0], ast.Expr) \
+                and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+            n.body = body[1:]
+    return node
+
+
+def _dump(node: ast.AST) -> str:
+    return ast.dump(_strip_doc(node), include_attributes=False)
+
+
 def _code(node: ast.AST) -> str:
-    """The def's code without position info and without its docstring, so a
-    reformat or a docstring edit is not a change."""
-    node = ast.fix_missing_locations(node)
-    body = list(getattr(node, "body", []))
-    if body and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], "value", None), ast.Constant) \
-            and isinstance(body[0].value.value, str):
-        body = body[1:]
-    clone = type(node)(**{**{f: getattr(node, f, None) for f in node._fields}, "body": body})
-    return ast.dump(clone, include_attributes=False)
+    """The def's code without position info and without docstrings (nested
+    ones too), so a reformat or a docstring edit is not a change."""
+    return _dump(node)
 
 
 def _lines(src: str, node: ast.AST) -> list[str]:
@@ -196,38 +226,105 @@ def _diff_lines(old_src: str, old: ast.AST, new_src: str, new: ast.AST) -> tuple
 _BLOCKS = ("body", "orelse", "finalbody")
 
 
-def _guarded(old_src: str, old: ast.AST, new_src: str, new: ast.AST) -> list[ast.stmt] | None:
-    """For a fix that only adds a check (rule 4): the statements the check
-    guards. The change must only add code, and add a `raise`; the guard is the
-    added statement (an `if` or the `raise`) that holds it, and what it guards is
-    the statements after it in the same block. None when the change is not of
-    that kind."""
-    removed, added = _diff_lines(old_src, old, new_src, new)
-    if removed or not any(a.startswith("raise ") or a == "raise" for a in added):
-        return None
-    kept = set(_lines(old_src, old))
-    src = new_src.splitlines()
-    raises = [n.lineno for n in ast.walk(new) if isinstance(n, ast.Raise)
-              and src[n.lineno - 1].strip() not in kept]
-    if not raises:
-        return None
-    line = raises[0]
+def _header(st: ast.AST) -> str:
+    """A statement without its blocks (`if x:` without its body and else)."""
+    c = copy.copy(st)
+    for f in _BLOCKS + ("handlers",):
+        if hasattr(c, f):
+            setattr(c, f, [])
+    return _dump(c)
 
-    def search(stmts: list) -> list[ast.stmt] | None:
-        for i, st in enumerate(stmts):
-            if not (st.lineno <= line <= st.end_lineno):
-                continue
-            if src[st.lineno - 1].strip() not in kept:      # the added guard
-                return list(stmts[i + 1:])
-            for f in _BLOCKS:
-                if (r := search(getattr(st, f, None) or [])) is not None:
-                    return r
-            for h in getattr(st, "handlers", None) or []:
-                if (r := search(h.body)) is not None:
-                    return r
-            return []
+
+def _insertions(a: list[ast.stmt], b: list[ast.stmt]) -> list[tuple[ast.stmt, list[ast.stmt], int]] | None:
+    """The statements `b` adds to `a`, as (statement, its block, its index),
+    matched by position on docstring-free ASTs (formatting and docstring edits
+    do not count, and a statement that repeats an existing one is still new).
+    None when `b` also removes or changes a statement of `a`."""
+    out = []
+    ops = difflib.SequenceMatcher(None, [_dump(s) for s in a], [_dump(s) for s in b], autojunk=False)
+    for tag, i1, i2, j1, j2 in ops.get_opcodes():
+        if tag == "equal":
+            continue
+        if tag == "insert":
+            out += [(b[j], b, j) for j in range(j1, j2)]
+            continue
+        if tag != "replace" or i2 - i1 > j2 - j1:
+            return None
+        # each old statement pairs, in order, with a new one of the same kind and
+        # header (code added inside it); the new ones left over are added
+        matched, i = [], i1
+        for j in range(j1, j2):
+            if i < i2 and type(a[i]) is type(b[j]) and _header(a[i]) == _header(b[j]):
+                matched.append((a[i], b[j]))
+                i += 1
+            else:
+                out.append((b[j], b, j))
+        if i < i2:
+            return None
+        for x, y in matched:
+            hx, hy = getattr(x, "handlers", None) or [], getattr(y, "handlers", None) or []
+            if len(hx) != len(hy) or any(_header(p) != _header(q) for p, q in zip(hx, hy)):
+                return None
+            pairs = [(getattr(x, f, None) or [], getattr(y, f, None) or []) for f in _BLOCKS]
+            for p, q in pairs + [(p.body, q.body) for p, q in zip(hx, hy)]:
+                r = _insertions(p, q)
+                if r is None:
+                    return None
+                out += r
+    return out
+
+
+def _guarded(old: ast.AST, new: ast.AST) -> tuple[ast.stmt, list[ast.stmt]] | None:
+    """For a fix that only adds a check (rule 4): (the guard, the statements it
+    guards). The change must only add statements, one of them holding a
+    `raise`; that one is the guard (an `if` or the `raise`), and what it guards
+    is the statements after it in the same block. None when the change is not
+    of that kind."""
+    old, new = _strip_doc(old), _strip_doc(new)
+    if _header(old) != _header(new):
         return None
-    return search(new.body) or []
+    for st, block, j in _insertions(old.body, new.body) or []:
+        if any(isinstance(n, ast.Raise) for n in ast.walk(st)):
+            return st, block[j + 1:]
+    return None
+
+
+def _checked_attrs(guard: ast.stmt, fn: ast.AST) -> list[str]:
+    """The `self` attributes a guard checks: read in its test, or assigned from
+    a local the test depends on (`scheme = urlparse(uri)...; if scheme ...:
+    raise` then `self.uri = uri` -> `uri`)."""
+    test = guard.test if isinstance(guard, ast.If) else guard
+    names = {n.id for n in ast.walk(test) if isinstance(n, ast.Name)}
+    attrs = {n.attr for n in ast.walk(test) if isinstance(n, ast.Attribute)
+             and isinstance(n.value, ast.Name) and n.value.id == "self"}
+    assigns = [(n.targets if isinstance(n, ast.Assign) else [n.target], n.value)
+               for n in ast.walk(fn) if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None]
+    grew = True
+    while grew:                                     # the locals the test depends on
+        grew = False
+        for targets, value in assigns:
+            if {t.id for t in targets if isinstance(t, ast.Name)} & names:
+                more = {n.id for n in ast.walk(value) if isinstance(n, ast.Name)} - names
+                if more:
+                    names |= more
+                    grew = True
+    for targets, value in assigns:
+        if {n.id for n in ast.walk(value) if isinstance(n, ast.Name)} & names:
+            attrs |= {t.attr for t in targets if isinstance(t, ast.Attribute)
+                      and isinstance(t.value, ast.Name) and t.value.id == "self"}
+    return sorted(attrs)
+
+
+def _readers(attrs: list[str], qualname: str, defs: dict[str, list[ast.AST]]) -> list[str]:
+    """The other methods of the def's class that read any of `self.<attrs>`."""
+    if "." not in qualname or not attrs:
+        return []
+    cls = qualname.rsplit(".", 1)[0] + "."
+    return [q for q, nodes in defs.items()
+            if q.startswith(cls) and q != qualname and "." not in q[len(cls):]
+            and any(isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "self"
+                    and n.attr in attrs and isinstance(n.ctx, ast.Load)
+                    for node in nodes for n in ast.walk(node))]
 
 
 def _callees(nodes: list[ast.AST], qualname: str, defs: dict[str, list[ast.AST]]) -> list[str]:
@@ -294,6 +391,7 @@ class Change:
     kind: str                     # changed | added | removed | referenced (see diff_functions) | protected
     check_only: bool = False
     protects: list[str] = field(default_factory=list)   # callees, when check_only
+    via: list[str] = field(default_factory=list)   # self attributes the check guards, when protects are their readers
     in_fix_commit: bool = False
     named_in_advisory: bool = False
     touches_class: bool = False   # changed lines match the CVE class's keywords (classify._RULES)
@@ -321,8 +419,8 @@ def diff_functions(old: dict[str, str], new: dict[str, str],
                 unparsed.append(path)
             continue
         for q, nodes in a.items():
-            if q not in b:
-                out.append(Change(path, q, "removed"))
+            if q not in b:     # its old lines, so the class keywords can match a deleted function
+                out.append(Change(path, q, "removed", lines=[ln for n in nodes for ln in _lines(a_src, n)]))
                 continue
             # every def under this name, paired in source order (overloads, getter/setter)
             pairs = [(x, y) for x, y in zip_longest(nodes, b[q])
@@ -338,10 +436,18 @@ def diff_functions(old: dict[str, str], new: dict[str, str],
                     lines += _lines(a_src, x) if x is not None else _lines(b_src, y)
             c = Change(path, q, "changed", lines=lines)
             if len(pairs) == 1 and None not in pairs[0]:
-                guarded = _guarded(a_src, pairs[0][0], b_src, pairs[0][1])
-                if guarded is not None:
+                g = _guarded(*pairs[0])
+                if g is not None:
+                    guard, after = g
                     c.check_only = True
-                    c.protects = [x for x in _callees(guarded, q, b) if x in a]
+                    c.protects = [x for x in _callees(after, q, b) if x in a]
+                    if not c.protects:
+                        # a check that calls nothing after it (a constructor validating an
+                        # argument): the methods that read what it checks
+                        c.via = _checked_attrs(guard, pairs[0][1])
+                        c.protects = [x for x in _readers(c.via, q, b) if x in a]
+                        if not c.protects:
+                            c.via = []
             out.append(c)
         out.extend(Change(path, q, "added") for q in b if q not in a)
         listed = {c.qualname for c in out if c.path == path}
@@ -373,8 +479,10 @@ class Proposal:
 
 def _named(text: str, qualname: str) -> bool:
     """The advisory names the function. A plain lowercase word (`load`,
-    `target`) counts only when written as code: `name`, name(, .name."""
-    name = qualname.rsplit(".", 1)[-1]
+    `target`) counts only when written as code: `name`, name(, .name. A
+    constructor is named by its class (`PyJWKClient` for `PyJWKClient.__init__`)."""
+    parts = qualname.split(".")
+    name = parts[-2] if parts[-1] == "__init__" and len(parts) > 1 else parts[-1]
     if len(name) < 3 or name.startswith("__"):
         return False
     n = re.escape(name)
@@ -419,7 +527,12 @@ def _pick(cands: list[Change]) -> tuple[list[Change], str, str | None]:
                      f"{len(live)} changed functions")
     if len(hit) > 3:
         flags.append(f"{len(hit)} functions {label}: pick the security change")
-    if any(c.check_only and c.protects for c in hit):
+    for c in hit:
+        if c.check_only and c.via:
+            attrs = ", ".join(f"self.{x}" for x in c.via)
+            flags.append(f"check-only fix in {c.qualname}: the check guards {attrs}, so the list is "
+                         "the methods that read it (rule 4); confirm which runs the harmful operation")
+    if any(c.check_only and c.protects and not c.via for c in hit):
         flags.append("check-only fix: the list is what the function calls after the added check "
                      "(rule 4); confirm those run the harmful operation")
     if any(c.check_only and not c.protects for c in hit):
@@ -459,12 +572,26 @@ def propose(seed: dict, advisory=None) -> Proposal:
     # 2. candidates
     installed = list(release_files(name, affected)) if affected else []
     commit_changed: set[tuple[str, str]] = set()
-    unread, unparsed = [], []
+    unread, unparsed, unmapped, compiled = [], [], set(), {}
+    inst = set(installed)
+
+    def mapped(pair):
+        # repo paths -> installed paths; a path the affected wheel does not have
+        # (setup.py, scripts, a helper outside the package) cannot be a VCNP target
+        out = []
+        for t in pair:
+            m_ = map_paths(t, installed)
+            unmapped.update(p for p in m_ if p not in inst)
+            out.append({p: x for p, x in m_.items() if p in inst})
+        return out
+
     for owner, repo, sha in commits:
         pair = commit_files(owner, repo, sha)
         if not pair:
             unread.append(sha[:10])
         if pair:
+            if cs := compiled_sources(owner, repo, sha):
+                compiled[sha[:10]] = cs
             before, after = (map_paths(t, installed) for t in pair)
             commit_changed |= {(c.path, c.qualname) for c in diff_functions(before, after, unparsed)}
     m = re.fullmatch(r"commit ([0-9a-f]{7,40})", up)
@@ -482,7 +609,9 @@ def propose(seed: dict, advisory=None) -> Proposal:
         if not pair:
             return Proposal(seed_id, up, up_from, [], [], "the fix commit could not be read",
                             f"fix commit {m.group(1)} not found among the advisory's fix commits on GitHub")
-        old, new = (map_paths(t, installed) for t in pair)
+        if cs := compiled_sources(repo[0], repo[1], m.group(1)):
+            compiled[m.group(1)[:10]] = cs
+        old, new = mapped(pair)
     else:
         if not affected:
             return Proposal(seed_id, up, up_from, [], [], "no affected version", "seed has no affected_version")
@@ -493,8 +622,8 @@ def propose(seed: dict, advisory=None) -> Proposal:
             missing = up
             for owner, repo, sha in commits:
                 pair = commit_files(owner, repo, sha)
-                if pair and diff_functions(*(map_paths(t, installed) for t in pair)):
-                    old, new = (map_paths(t, installed) for t in pair)
+                if pair and diff_functions(*mapped(pair)):
+                    old, new = mapped(pair)
                     up = f"commit {sha[:10]}"
                     up_from = f"fix commit linked from the advisory ({name} {missing} is not on PyPI)"
                     break
@@ -518,6 +647,16 @@ def propose(seed: dict, advisory=None) -> Proposal:
     if unparsed:
         more = (f"{', '.join(sorted(set(unparsed)))} did not parse (Python syntax this interpreter "
                 "does not read), so its functions were not compared")
+        flag = f"{flag}; {more}" if flag else more
+    if compiled:
+        more = "; ".join(f"fix commit {k} changes compiled sources ({', '.join(v[:3])}"
+                         f"{', ...' if len(v) > 3 else ''})" for k, v in compiled.items())
+        more += (": the diff reads only .py files, so a fix there is not among the candidates, "
+                 "and VCNP cannot stub compiled code")
+        flag = f"{flag}; {more}" if flag else more
+    if up.startswith("commit ") and not cands and unmapped:
+        more = (f"the fix commit changes only files the affected wheel does not install "
+                f"({', '.join(sorted(unmapped)[:3])})")
         flag = f"{flag}; {more}" if flag else more
     if up.startswith("commit ") and len(commits) > 1 and lib.get("upstream_fix") is None:
         more = f"the advisory links {len(commits)} fix commits; this read {up}: check the others"
@@ -557,6 +696,7 @@ def check(seed: dict, prop: Proposal) -> dict:
     hand_up = (seed.get("library") or {}).get("upstream_fix")
     return {
         "seed_id": prop.seed_id,
+        "cve": (seed.get("advisory") or {}).get("id"),
         "hand": sorted(f"{p}: {q}" for p, q in hand),
         "auto": sorted(f"{p}: {q}" for p, q in auto),
         "same_list": hand == auto,
@@ -613,7 +753,15 @@ def main(argv: list[str] | None = None) -> int:
                   + (f"\n       needs_human: {r['needs_human']}" if r["needs_human"] else ""))
         same = sum(r["same_list"] for r in rows)
         found = sum(not r["hand_missed"] for r in rows)
-        print(f"\n{len(rows)} seeds: same list {same}, hand list within the candidates {found}")
+        # seeds of one CVE (several apps on one library bug) share one diff: count CVEs too;
+        # a CVE counts when all its seeds do
+        cves: dict[str, list[dict]] = {}
+        for r in rows:
+            cves.setdefault(r["cve"] or r["seed_id"], []).append(r)
+        c_same = sum(all(r["same_list"] for r in rs) for rs in cves.values())
+        c_found = sum(all(not r["hand_missed"] for r in rs) for rs in cves.values())
+        print(f"\n{len(rows)} seeds: same list {same}, hand list within the candidates {found}"
+              f"\n{len(cves)} CVEs: same list {c_same}, hand list within the candidates {c_found}")
     return 0
 
 

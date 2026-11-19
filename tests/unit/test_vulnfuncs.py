@@ -153,6 +153,7 @@ def test_map_paths_onto_the_installed_layout():
     ("uses yaml.load where", "YamlSerializer.load", True),
     ("Load YAML strings", "util.load", False),
     ("the __init__ method", "C.__init__", False),
+    ("uses PyJWKClient with a jku URL", "PyJWKClient.__init__", True),
 ])
 def test_named_in_advisory(text, name, hit):
     assert vf._named(text, name) is hit
@@ -194,6 +195,12 @@ SEED = {"seed_id": "demo-cve-1", "library": {"purl": "pkg:pypi/demo", "affected_
 
 def _adv(**kw):
     return SimpleNamespace(**{"merged_text": "", "fix_commits": [], "fixed": "1.1", "cwe_ids": [], **kw})
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    """No test reaches GitHub: a commit's metadata is empty unless a test says otherwise."""
+    monkeypatch.setattr(vf, "compiled_sources", lambda *a: [], raising=False)
 
 
 @pytest.fixture
@@ -316,7 +323,8 @@ def test_commit_files_keeps_expected_absence_and_renames(monkeypatch, tmp_path):
            f"{'p' * 40}/pkg/old.py": (200, OLD.encode()), f"{'c' * 40}/pkg/m.py": (200, NEW.encode())}
     _github(monkeypatch, tmp_path, files, raw)
     before, after = vf.commit_files("o", "r", "c" * 40)
-    assert before == {"pkg/m.py": OLD} and set(after) == {"pkg/new.py", "pkg/m.py"}
+    # keyed by the affected version's path, the one installed
+    assert before == {"pkg/old.py": OLD} and after["pkg/old.py"] == NEW and "pkg/new.py" in after
 
 
 def test_commit_files_with_a_failed_download_is_unread_and_not_cached(monkeypatch, tmp_path):
@@ -343,3 +351,138 @@ def test_check_reads_both_entry_spellings(releases):
     seed = {**SEED, "sink": {"vulnerable_functions": [{"file": "pkg/m.py", "function": "load_yaml"}]}}
     row = vf.check(seed, vf.propose(seed, advisory=_adv()))
     assert row["same_list"] and row["hand"] == ["pkg/m.py: load_yaml"] and not row["hand_missed"]
+
+
+# ---- Mohannad's review and Copilot's second pass on #149
+
+def test_a_deleted_function_keeps_its_lines_for_the_class_keywords():
+    old = _src('''
+        import pickle
+
+        def pickle_operations(b):
+            return pickle.loads(b)
+
+        def helper(x):
+            return x
+    ''')
+    new = "def helper(x):\n    return x + 1\n"
+    ch = _by_name(vf.diff_functions({"pkg/m.py": old}, {"pkg/m.py": new}))
+    assert ch["pickle_operations"].kind == "removed" and "return pickle.loads(b)" in ch["pickle_operations"].lines
+    for c in ch.values():
+        c.in_fix_commit = True
+        c.touches_class = any("pickle" in ln for ln in c.lines)
+    picked, _, _ = vf._pick(list(ch.values()))
+    assert [c.qualname for c in picked] == ["pickle_operations"]
+
+
+JWKS_OLD = _src('''
+    class Client:
+        def __init__(self, uri, headers=None):
+            """Make one."""
+            if headers is None:
+                headers = {}
+            if not isinstance(uri, str):
+                raise ClientError("bad uri")
+            self.uri = uri
+            self.headers = headers
+
+        def fetch_data(self):
+            return urlopen(Request(url=self.uri, headers=self.headers))
+
+        def get_headers(self):
+            return self.headers
+''')
+
+
+def test_an_added_check_is_found_by_position_and_follows_the_checked_attribute():
+    new = JWKS_OLD.replace('        """Make one."""\n', '        """Make one client."""\n').replace(
+        "        self.uri = uri\n",
+        "        scheme = urlparse(uri).scheme.lower()\n"
+        "        if scheme not in (\"http\", \"https\"):\n"
+        "            raise ClientError(\"bad uri\")\n"         # repeats an existing raise
+        "        self.uri = uri\n")
+    assert new.count('raise ClientError("bad uri")') == 2
+    c = _by_name(vf.diff_functions({"pkg/c.py": JWKS_OLD}, {"pkg/c.py": new}))["Client.__init__"]
+    assert c.check_only and c.via == ["uri"] and c.protects == ["Client.fetch_data"]
+    c.in_fix_commit = True
+    picked, _, flag = vf._pick([c])
+    assert [(p.qualname, p.kind) for p in picked] == [("Client.fetch_data", "protected")]
+    assert "guards self.uri" in flag
+
+
+def test_a_check_next_to_a_reformat_is_still_check_only():
+    old = _src('''
+        def render(path, data):
+            """Render."""
+            out = transform(data,
+                            strict=True)
+            write_file(path, out)
+
+        def write_file(path, out):
+            open(path, "w").write(out)
+    ''')
+    new = (old.replace('"""Render."""', '"""Render, safely."""')
+              .replace("transform(data,\n                    strict=True)", "transform(data, strict=True)")
+              .replace("    write_file(path, out)\n",
+                       "    if \"..\" in path:\n        raise ValueError(path)\n    write_file(path, out)\n", 1))
+    c = _by_name(vf.diff_functions({"pkg/r.py": old}, {"pkg/r.py": new}))["render"]
+    assert c.check_only and c.protects == ["write_file"]
+
+
+def test_a_nested_docstring_edit_is_not_a_change():
+    old = "def outer():\n    def inner():\n        \"\"\"Old.\"\"\"\n        return 1\n    return inner\n"
+    assert vf.diff_functions({"pkg/m.py": old}, {"pkg/m.py": old.replace("Old.", "New text.")}) == []
+
+
+def test_a_fix_in_compiled_code_is_flagged(monkeypatch):
+    monkeypatch.setattr(vf, "release_files", lambda name, v: {"pkg/m.py": OLD} if v == "1.0" else {"pkg/m.py": NEW})
+    monkeypatch.setattr(vf, "commit_files", lambda o, r, s: ({}, {}))
+    monkeypatch.setattr(vf, "compiled_sources", lambda o, r, s: ["python/pkg/types.pxi"])
+    adv = _adv(fix_commits=["https://github.com/o/r/commit/abcdef0123456789abcdef0123456789abcdef01"])
+    p = vf.propose(SEED, advisory=adv)
+    assert "changes compiled sources (python/pkg/types.pxi)" in p.needs_human
+    assert "VCNP cannot stub compiled code" in p.needs_human
+
+
+def test_commit_paths_the_wheel_does_not_install_are_not_proposed(monkeypatch):
+    monkeypatch.setattr(vf, "release_files", lambda name, v: {"pkg/m.py": OLD} if v == "1.0" else {})
+    helper_old, helper_new = "def build():\n    return 1\n", "def build():\n    return 2\n"
+    monkeypatch.setattr(vf, "commit_files", lambda o, r, s: ({"src/pkg/m.py": OLD, "scripts/build.py": helper_old},
+                                                             {"src/pkg/m.py": NEW, "scripts/build.py": helper_new}))
+    sha = "abcdef0123456789abcdef0123456789abcdef01"
+    seed = {**SEED, "library": {**SEED["library"], "upstream_fix": f"commit {sha[:10]}"}}
+    p = vf.propose(seed, advisory=_adv(fix_commits=[f"https://github.com/o/r/commit/{sha}"]))
+    assert all(c.path == "pkg/m.py" for c in p.candidates)
+    assert {"pkg/m.py": "load_yaml"} in p.vulnerable_functions
+
+
+def test_main_check_counts_cves_as_well_as_seeds(releases, monkeypatch, tmp_path, capsys):
+    import yaml
+    for d in ("a", "b"):          # two apps on one CVE
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "seed.yaml").write_text(yaml.safe_dump({**SEED, "seed_id": f"demo-{d}"}))
+    monkeypatch.setattr("vexds.harvest.sources.aggregate", lambda *a, **k: _adv())
+    assert vf.main(["--check", str(tmp_path / "a"), str(tmp_path / "b")]) == 0
+    out = capsys.readouterr().out
+    assert "2 seeds: same list 2" in out and "1 CVEs: same list 1" in out
+
+
+def test_a_new_statement_next_to_a_block_that_gains_a_check():
+    # copier 9.9.1: `cwd = Path.cwd()` added before the loop, the check added inside it
+    old = _src('''
+        class W:
+            def render(self, paths):
+                for p in paths:
+                    self.write(p)
+
+            def write(self, p):
+                open(p, "w")
+    ''')
+    new = old.replace("        for p in paths:\n            self.write(p)\n",
+                      "        cwd = Path.cwd()\n        for p in paths:\n"
+                      "            if not cwd.joinpath(p).resolve().is_relative_to(cwd):\n"
+                      "                raise ForbiddenPathError(path=p)\n"
+                      "            self.write(p)\n")
+    assert new != old
+    c = _by_name(vf.diff_functions({"pkg/w.py": old}, {"pkg/w.py": new}))["W.render"]
+    assert c.check_only and c.protects == ["W.write"]

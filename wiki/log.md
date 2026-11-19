@@ -762,3 +762,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] update | vulnerable-functions: Copilot's review on #149 | claude (CathrineShalby)
 - concepts/vulnerable-functions-from-fix: every def under a name is compared (overloads, getter/setter); a file that does not parse is skipped and flagged; a commit with a failed download counts as unread and is not cached; a commit fix with no readable affected wheel stops; `--check` reads both entry spellings. The 20-seed check is unchanged (13 same, 18 found).
+
+## [2026-11-19] update | vulnerable-functions: Mohannad's and Copilot's second review on #149 | claude (CathrineShalby)
+- concepts/vulnerable-functions-from-fix: deleted functions keep their lines (monai keeps `pickle_operations`; the earlier "not in the commit" was wrong); check-only fixes found by AST position, past docstring and format edits; a constructor check maps to the methods reading the guarded `self` attribute (pyjwt -> `fetch_data`); compiled-source fixes flagged (pyarrow `types.pxi`); commit paths outside the affected wheel dropped; nested docstrings ignored; agreement per CVE (9/16 same, 14/16 found) next to per seed (13/20, 18/20).
