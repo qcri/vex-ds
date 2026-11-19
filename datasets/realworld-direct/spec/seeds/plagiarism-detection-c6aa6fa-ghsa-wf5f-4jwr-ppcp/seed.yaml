@@ -21,6 +21,7 @@ library:
   purl: pkg:pypi/pdfminer.six
   affected_version: '20221105'
   fixed_version: '20251107'
+  upstream_fix: '20251107'
   python_version: '3.11'
 advisory:
   id: CVE-2025-64512

@@ -38,8 +38,8 @@ import shlex
 import shutil
 from pathlib import Path
 
-from vexds.sandbox.docker import (REPLAY_USER, deps_install, deps_names, pip_cache, pip_check,
-                                  effective_pyver, harness_base_tag)
+from vexds.sandbox.docker import (_REFRESH_INSTALLED, REPLAY_USER, deps_install, deps_names,
+                                  pip_cache, pip_check, effective_pyver, harness_base_tag)
 from vexds.spec.models import Seed, VexJustification, load_stored_seed
 
 
@@ -495,7 +495,7 @@ def read_library(program_dir: Path) -> tuple[dict[str, str], dict | None, str] |
 #: The file it replaces must be the one the mutant was built from (its hash in the
 #: record's `originals`, read as `read_installed` reads it), or replay stops: a
 #: different build of the library would otherwise get our file silently.
-_VCNP_INSTALL = r"""
+_VCNP_INSTALL = _REFRESH_INSTALLED + r"""
 import hashlib, importlib.util, json, pathlib, shutil, sys
 here = pathlib.Path(__file__).parent
 for i, entry in enumerate(json.loads((here / "files.json").read_text())):
@@ -519,6 +519,7 @@ for i, entry in enumerate(json.loads((here / "files.json").read_text())):
         if hashlib.sha256(text.encode()).hexdigest() != original:
             sys.exit(f"{rel}: this image's file is not the one the mutant was built from")
     shutil.copyfile(src, dst)
+    refresh_installed(site, rel)
 """
 
 

@@ -132,6 +132,7 @@ def test_the_installed_listing_runs_on_38(image):
     assert r["rc"] == 0, r["stderr"]
     out = json.loads(r["stdout"])
     assert "pip" in out["dists"] and out["top"].get("pip") == ["pip"], out
+    assert out["python"].startswith("3.8."), out
 
 
 def test_the_vcnp_replay_installer_runs_on_38(image):

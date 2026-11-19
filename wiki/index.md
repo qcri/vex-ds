@@ -35,12 +35,13 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 ## Concepts
 - [mutations](concepts/mutations.md) - how each not_affected sample is made: shared rules (parent must test its CVE, mutant must still work, one label in CISA order), the order of the work, who does what, the per-seed and VCNP-technique tables (design 2026-10-12, not built)
 - [mutation-cnp](concepts/mutation-cnp.md) - CNP: the library stays declared in the manifest but is uninstalled from the image; the app guards its import
-- [mutation-vcnp](concepts/mutation-vcnp.md) - VCNP: the functions the fix changes (the seed's `vulnerable_functions`, else fq_call's def) become dummies in the installed library, names and app unchanged (2026-10-25); V_spec checks the library, then the app. Earlier designs (renamed dummy, fix-diff dummy, patch flow, strip) kept as history
+- [mutation-vcnp](concepts/mutation-vcnp.md) - VCNP: the functions the fix changes (the seed's `vulnerable_functions`, required since 2026-11-18) become dummies in the installed library, names and app unchanged (2026-10-25); V_spec checks the library, then the app. Earlier designs (renamed dummy, fix-diff dummy, patch flow, strip) kept as history
 - [mutation-examples](concepts/mutation-examples.md) - the forms on the two gate seeds (pyyaml, utcp-cli) with each mutant's diff from the 25 Oct run; IMAE not built, with what it would be (a sanitizer for utcp-cli, a rejecting check for pyyaml) and how it differs from VCCA
 - [mutation-vcniep](concepts/mutation-vcniep.md) - VCNIEP: dead guard with the names bound in `else`, or a dead (never called) function; the safe-API swap is retired
 - [mutation-vcca](concepts/mutation-vcca.md) - VCCA: a benign literal from a harvester LLM field `vcca_constant` (a shipped file for path sinks); the vulnerable code must still run
 - [mutation-imae](concepts/mutation-imae.md) - IMAE: a check per CWE pattern, values from a harvester LLM field `imae_allowlist`; 3 of 10 seeds, none for CWE-502/1336
 - [vdyn-flow](concepts/vdyn-flow.md) - how V_dyn and the PoC work today: where the PoC comes from, the Docker hop, v_dyn() step by step, the verdict, the probe registry (§6), every config that shapes it
+- [obfuscation](concepts/obfuscation.md) - the held-out twins: alias_imports / rename_locals rename by binding (libcst scopes), a rename-back check refuses any other rewrite, and a refused or not-runnable twin is not emitted, only recorded in metrics.json (P11, 2026-11-17)
 
 ## Entities
 _none yet_
@@ -73,6 +74,7 @@ _none yet_
 - [2026-11-10-file-read-witness](decisions/2026-11-10-file-read-witness.md) - a third V_dyn witness, `file_read`: V_dyn plants /tmp/vexds_read/secret.txt and the app's audit hook records an `open` of it from inside the seed library (`via_lib`); no answer channel; the PoC is told the path and may not open it; pyjwt moves to it (#98) (draft)
 - [2026-11-10-direct-replay-lock](decisions/2026-11-10-direct-replay-lock.md) - a direct sample keeps a freeze of its per-CVE image in `shared/requirements.lock`; replay installs it with `--no-deps` (from `_vexds_lock/`, removed from /app); requirements.txt unchanged (draft)
 - [2026-11-10-witness-check](decisions/2026-11-10-witness-check.md) - a not_affected witness names the check behind its rule (V_spec, plus `component_absent` for CNP), V_stat's outcome is evidence; with `reach_via` the VCNIEP and VCCA rules name the wrapper call (#99 points 1 and 3)
+- [2026-11-16-freeze-ats-rebuild](decisions/2026-11-16-freeze-ats-rebuild.md) - the freeze's ATS entry (no sample on freeze-2026-11-11) is rebuilt from the seed at a71381d (#130: 60 s start, Gemini fails at once offline, VCCA skipped): 9 samples, 0 disagreements; framework code is the tag's (draft)
 - [2026-11-10-realapp-mutants](decisions/2026-11-10-realapp-mutants.md) - real apps get not_affected mutants, all or nothing over the app files that call the location; V_spec over every file; CNP refused when other packages need L, call-only guard when M imports without L; VCCA through a same-function `**dict` literal, with a runtime sink-argument check; `library_not_reached` decides VCNIEP and CNP; every refusal recorded (#109) (draft)
 - [2026-11-11-seed-transitive-command](decisions/2026-11-11-seed-transitive-command.md) - `vexds seed transitive`: a direct seed's transitive setting is a copy with 5 edits (no new keys); `reach_via` empty, the build has SYNTH name M and checks it against PyPI in a loop before the app, and refuses to verify while empty (#37 harvester part) (draft)
 ## Suggestions
