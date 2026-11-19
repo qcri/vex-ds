@@ -141,7 +141,7 @@ def to_seed(b: SeedBundle) -> Seed:
         library=Library(
             purl=s.library.purl, version=s.library.affected_version,
             python_version=s.library.python_version, extra_reqs=s.library.extra_reqs,
-            fixed_version=s.library.fixed_version),
+            fixed_version=s.library.fixed_version, upstream_fix=s.library.upstream_fix),
         cve=CveRecord(
             id=s.advisory.id, cwe=s.advisory.cwe, advisory_uri=s.advisory.uri,
             advisory_text=s.advisory.description,
