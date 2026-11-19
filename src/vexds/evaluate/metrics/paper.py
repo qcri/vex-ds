@@ -123,11 +123,14 @@ def _label(sample: dict) -> str:
 
 
 def _vstat(sample: dict) -> tuple[str, str]:
-    """(Pysa, CodeQL) on one sample: path / none / n/a (the engine did not finish)."""
+    """(Pysa, CodeQL) on one sample: path / none / n/a (the engine did not finish).
+
+    `codeql_ok` / `pysa_ok` say whether the engine agreed with the label (None: no verdict),
+    so a finished run with no path on an affected sample is False, and still `none`."""
     alerts = (sample.get("evidence") or {}).get("v_stat_alerts") or []
     e = (alerts[0].get("engines") if alerts else None) or {}
-    cq = ("path" if e.get("n_taint", 0) > 0 else "none") if e.get("codeql_ok") else "n/a"
-    py = ("path" if e.get("pysa_issues", 0) > 0 else "none") if e.get("pysa_ok") else "n/a"
+    cq = "n/a" if e.get("codeql_ok") is None else ("path" if (e.get("n_taint") or 0) > 0 else "none")
+    py = "n/a" if e.get("pysa_ok") is None else ("path" if (e.get("pysa_issues") or 0) > 0 else "none")
     return py, cq
 
 
@@ -229,7 +232,7 @@ def _tex(s: str) -> str:
 def _cells(r: dict, app_col: bool) -> list[str]:
     if r["crashed"]:                                 # nothing was recorded, not zero
         return ["--"] * (2 if app_col else 1) + \
-               [r"\multicolumn{7}{c}{\emph{build crashed after admission}}", "--", "--", "0"]
+               [r"\multicolumn{7}{c}{\emph{build crashed after admission}}", "--", "--", str(r["n"])]
     tries = ([str(r["apps"])] if app_col else []) + [str(r["pocs"])]
     if not r["admitted"]:
         why = "rejected by the fixed release" if r["rejected_by"] == "fixed_run" else "no affected sample"
@@ -414,6 +417,8 @@ def sankey_tikz(sk: dict, groups: list[str], what: str, label: str) -> str:
     if n_broken:
         right["broken"] = [y - GAP, y - GAP - n_broken * U]
     for col in (left, mid, right):                     # centre each column
+        if not col:                                    # no kept variant: every build failed
+            continue
         lo = min(v[1] for v in col.values())
         for v in col.values():
             v[0] -= lo / 2

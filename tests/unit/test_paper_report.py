@@ -108,3 +108,30 @@ def test_a_flagged_form_is_red_and_a_likely_one_has_a_question_mark():
     assert cells[3] == r"\textcolor{red}{\checkmark}" and cells[5] == r"\textcolor{red}{\checkmark?}"
     caption = paper._flag_caption([row])
     assert r"\#136 P7" in caption and "not checked (\\#136 P5)" in caption
+
+
+def _affected(**engines):
+    return {"vex": {"statements": [{"status": "affected"}]},
+            "evidence": {"v_stat_alerts": [{"engines": engines}]}}
+
+
+@pytest.mark.parametrize("engines, expected", [
+    ({"codeql_ok": True, "n_taint": 3, "pysa_ok": True, "pysa_issues": 1}, ("path", "path")),
+    # finished with no path on an affected sample: disagrees with the label, still ran
+    ({"codeql_ok": False, "n_taint": 0, "pysa_ok": False, "pysa_issues": 0}, ("none", "none")),
+    ({"codeql_ok": True, "n_taint": 2, "pysa_ok": None, "pysa_issues": None}, ("n/a", "path")),
+    ({}, ("n/a", "n/a")),
+])
+def test_vstat_tells_no_path_from_no_verdict(engines, expected):
+    assert paper._vstat(_affected(**engines)) == expected
+
+
+def test_a_crashed_build_shows_the_samples_it_recovered():
+    row = {"crashed": True, "n": 5}
+    assert paper._cells(row, False)[-1] == "5"
+
+
+def test_a_cohort_where_every_build_failed_still_draws():
+    rows = [{"admitted": False, "crashed": False, "kind": "synthetic-direct"}]
+    sk = paper.sankey_flows(rows, lambda r: "g")
+    assert "no affected sample" in paper.sankey_tikz(sk, ["g"], "seeds", "fig:x")

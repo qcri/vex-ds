@@ -62,6 +62,27 @@ def test_a_handler_that_calls_the_library_has_depth_one(tmp_path, imports, body,
     assert (depth, note) == (expected, "route handler")
 
 
+def test_an_import_alias_matches_by_the_name_it_imports(tmp_path):
+    seed = _seed("yaml", "yaml.full_load")
+    aliased = HANDLER.format(imports="from yaml import full_load as parse", body="        parse(body)")
+    assert _depth(tmp_path, {"app.py": aliased}, seed) == (1, "route handler")
+    safe = HANDLER.format(imports="from yaml import safe_load as full_load", body="        full_load(body)")
+    assert _depth(tmp_path, {"app.py": safe}, seed)[0] is None
+
+
+def test_an_aliased_first_party_helper_keeps_its_edge(tmp_path):
+    files = {"app.py": """
+        from flask import Flask
+        from helpers import parse as p
+        app = Flask(__name__)
+        @app.route("/parse", methods=["POST"])
+        def parse_route():
+            return p("x")
+        """,
+             "helpers.py": "import yaml\ndef parse(text):\n    return yaml.full_load(text)\n"}
+    assert _depth(tmp_path, files, _seed("yaml", "yaml.full_load")) == (2, "route handler")
+
+
 def test_a_helper_between_the_route_and_the_call_adds_one(tmp_path):
     files = {"app.py": """
         from flask import Flask
@@ -138,6 +159,16 @@ def test_app_files_leave_out_scaffolding_tests_and_staged_wrappers(tmp_path):
 def test_lines_of_code_leave_out_blanks_comments_and_docstrings():
     src = '"""Module doc."""\n\n# a comment\ndef f(x):\n    """Doc."""\n    return x  # trailing\n'
     assert realism.loc(src) == 2
+
+
+def test_strings_continued_inside_brackets_are_code():
+    assert realism.loc('x = (\n    "a"\n    "b"\n)\n') == 4
+
+
+def test_cyclomatic_leaves_out_nested_functions():
+    fn = ast.parse("def outer():\n    def helper(a):\n        if a:\n            return 1\n"
+                   "    return helper(0)\n").body[0]
+    assert realism.cyclomatic(fn) == 1
 
 
 def test_cyclomatic_counts_branches_loops_and_boolean_operands():

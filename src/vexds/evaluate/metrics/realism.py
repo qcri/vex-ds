@@ -96,12 +96,14 @@ def loc(src: str) -> int:
     lines, prev = set(), None
     skip = (tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT,
             tokenize.ENDMARKER, tokenize.ENCODING)
+    # A statement starts after these; NL (a line break inside brackets) and comments do not end one.
+    starts = (tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING)
     try:
         for t in tokenize.generate_tokens(io.StringIO(src).readline):
             if t.type in skip:
-                prev = t if t.type != tokenize.COMMENT else prev
+                prev = t if t.type in starts else prev
                 continue
-            if t.type == tokenize.STRING and (prev is None or prev.type in skip):
+            if t.type == tokenize.STRING and (prev is None or prev.type in starts):
                 prev = t                             # a string statement on its own: a docstring
                 continue
             lines.update(range(t.start[0], t.end[0] + 1))
@@ -112,9 +114,15 @@ def loc(src: str) -> int:
 
 
 def cyclomatic(fn: ast.AST) -> int:
-    """McCabe: 1 + branches, loops, handlers, comprehension ifs and extra boolean operands."""
+    """McCabe: 1 + branches, loops, handlers, comprehension ifs and extra boolean operands.
+    Nested functions and classes are left out: `measure` counts each def on its own."""
     n = 1
-    for node in ast.walk(fn):
+    todo = list(ast.iter_child_nodes(fn))
+    while todo:
+        node = todo.pop()
+        if isinstance(node, (*_FUNCS, ast.ClassDef)):
+            continue
+        todo.extend(ast.iter_child_nodes(node))
         if isinstance(node, _DECISIONS):
             n += 1 + (len(node.ifs) if isinstance(node, ast.comprehension) else 0)
         elif isinstance(node, ast.BoolOp):
@@ -250,8 +258,11 @@ class _Module:
                 continue                             # their own entry; a lambda is followed by name only
             if isinstance(n, ast.Call):
                 last = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", None)
+                path = self.resolve(n.func, names, attrs)
+                if isinstance(n.func, ast.Name) and path and not path.endswith(("()", "[]")):
+                    last = path.rsplit(".", 1)[-1].removeprefix("fp:")   # `full_load as parse` -> full_load
                 if last:
-                    calls.append((self.resolve(n.func, names, attrs), last))
+                    calls.append((path, last))
             todo.extend(ast.iter_child_nodes(n))
         return calls
 
