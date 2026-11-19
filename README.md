@@ -109,7 +109,7 @@ build context from these folders when it is needed. A dataset built by vexds 0.2
 | `vexds run` | One pass over one seed (direct-import path) |
 | `vexds relabel direct\|pysa\|pysa-report\|validity-table` | Independent re-labelers and label validity |
 | `vexds score` | Score a VEX generator over a dataset |
-| `vexds report rq1\|rq2\|rq3\|rq3-flips\|realism\|paper` | Metrics and tables from a dataset |
+| `vexds report rq1\|rq2\|rq3\|rq3-flips\|realism\|paper\|rejections` | Metrics and tables from a dataset |
 | `vexds nat plan\|preflight\|up\|down\|run\|inputs` | The NAT generator's Docker stack |
 | `vexds db stats\|programs\|show`, `vexds replay`, `vexds export` | Inspect the store; re-run a stored program in Docker; write its build context |
 | `vexds migrate-layout` | Convert a dataset built by vexds 0.2 to the layout above |

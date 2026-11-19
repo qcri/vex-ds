@@ -10,7 +10,7 @@ rejected/attempt-*/verdict.json -- and calls no LLM, analyzer or Docker (#90).
         --separate synthetic-transitive=../freeze-test/transitive10/run1 \
         --part realworld-direct=datasets/freeze-2026-11/realworld-direct \
         --part realworld-transitive=datasets/freeze-2026-11/realworld-transitive \
-        --anonymize plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp="undisclosed app A"
+        --anonymize <seed id of a live app>="undisclosed app A"
 
 Writes, into --out:
   synth-attempts.csv   one row per rejected attempt: every failed deciding check, the

@@ -732,3 +732,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-18] update | #128 review: the uv image's tag holds the harness base's image ID | claude (vex-ds-v4-53)
 - decisions/2026-11-04-older-app-python: `ensure_uv_image` tags `vexds-harness:uv-<uv>-py<ver>-<base id[:12]>-<IMAGE_VERSION>` (new `sandbox/docker._image_id`). Cached by tag alone, a uv image outlived a rebuilt base on a newer `python:3.11-slim` patch and `uv lock` refused `requires-python = "==<new patch>"` (Mohannad). The ID goes before IMAGE_VERSION so the `-v0-2-0$` rmi recipe still matches.
+
+## [2026-11-19] decision | `vexds report rejections` (#90) | claude (vex-ds-v4-45)
+- decisions/2026-11-19-rejection-report (new): per rejected attempt every failed deciding check, a pattern (V_spec, fixed release, harmless input, PoC attacked itself, PoC client other, function not reached, no effect) and its evidence; mutation forms' outcomes and grouped refusal/skip reasons. Freeze run: 47 rejected attempts (42 PoC, 4 app, 1 fixed_run; the earlier 46 missed pyyaml CVE-2017-18342, admitted by SYNTH, rejected by the fixed release).

@@ -1,0 +1,66 @@
+---
+title: "`vexds report rejections`: why SYNTH attempts and mutation forms fail"
+type: decision
+status: draft
+sources: [../../src/vexds/evaluate/metrics/rejections.py, ../../src/vexds/resources/probes.yaml, ../../tests/unit/test_rejections.py]
+updated: 2026-11-19
+updated_by: claude (vex-ds-v4-45)
+---
+
+Issue #90 asks, for each rejected SYNTH attempt, which verifier said no and why, and for the causes to be
+tallied from the run records. `vexds report rejections` does that, and also says why mutation forms were refused
+or skipped. Like `vexds report paper` ([[2026-11-17-paper-report]]) it reads only what a build stored
+(`metrics.json`, `seed.json`, `rejected/attempt-*/verdict.json`): no LLM, Docker or analyzer. Same options:
+`--part KIND=DIR`, `--separate KIND=DIR`, `--anonymize SEED=LABEL`, `--out DIR`.
+
+## Decisions
+
+1. **One row per rejected attempt** (`synth-attempts.csv`), from `rejected/attempt-N/verdict.json`: every
+   deciding check that failed (not only the first; `?` marks a probe that was not measured), the pattern, the
+   evidence behind it (app HTTP statuses from the stored stderr tail, the harmless run's statuses, the PoC's
+   own file events from `poc_client`, the vulnerable function and whether it was reached, files in the watch
+   dir, the fixed release) and the first 200 characters of the feedback the next attempt got. Blame comes from
+   `metrics.json`; an attempt SYNTH admitted and the fixed-release run then rejected gets `fixed_run`.
+2. **Patterns by fixed precedence, first that holds** (`synth-patterns.tex`, `tab:synth-patterns`):
+   V_spec refused the app; `fixed_no_effect` failed (effect also on the fixed release); `benign_handled` failed
+   (the app crashes on the harmless input); `poc_client` failed with recorded violations (the PoC carried out
+   the attack itself) or without (PoC client failed, other); `library_reach` failed (vulnerable function not
+   reached); `fs_region` failed (payload had no effect); else other. A probe that was not measured never decides
+   a pattern, as in `paper.rejection_cause`. The order differs from paper's causes only in splitting
+   `poc_client` in two.
+3. **Mutation forms** (`mut-forms.tex`): admitted / rejected / refused / skipped per form, synthetic vs
+   real-world, over the seeds with an admitted affected sample (`paper.form_outcome`). Refusal and seed-skip
+   reasons (`mut-refusals.tex`, `mut-skips.tex`, raw text in the CSVs) are grouped by ordered regular
+   expressions on the stored text; a reason none matches is `other`, so a new reason shows up instead of
+   being misfiled. The skip table includes IMAE, which every seed skips with one of two recorded reasons.
+4. **All outputs or none**: files are written to a temp dir beside `--out` and moved in at the end.
+   Anonymized seeds appear in the .tex files only by their label; the CSV and JSON copy raw reason and
+   feedback texts and stay local.
+
+## On the freeze run (freeze-2026-11, four parts, plus transitive10/run1 as separate)
+
+47 rejected attempts; `metrics.json` blames 42 on the PoC, 4 on the app, and 1 is `fixed_run`. An earlier tally
+of 46 summed `metrics.json`'s non-admitted attempts only: pyyaml CVE-2017-18342's one attempt is admitted there
+(`synth.rejected_by: fixed_run`), yet it has a `rejected/attempt-0` record. With that counted, every seed's
+records match `metrics.json` (no `CHECK` line).
+
+| Pattern | Attempts | Where |
+|---|---|---|
+| payload had no effect | 24 | all 15 numexpr; copier, pyyaml CVE-2020-14343 and templated_dictionary (direct and transitive, 1 each); flask-reuploaded (2, transitive10); one pdfminer app (1) |
+| PoC carried out the attack itself | 12 | the three pdfminer apps (the PoC opened `*.pickle.gz` files itself) |
+| vulnerable function not reached | 4 | openml.org (2), two pdfminer apps (1 each) |
+| app crashes on the harmless input | 3 | banks (2), dulwich (1) |
+| PoC client failed (other) | 2 | dtale |
+| effect also on the fixed release | 1 | pyyaml CVE-2017-18342 |
+| V_spec refused the app | 1 | featurebyte |
+
+Mutation forms, 28 synthetic and 6 real-world seeds: CNP 26/0/2/0 and 1/1/4/0, VCNP 26/0/0/2 and 3/0/0/3,
+VCNIEP 28/0/0/0 and 3/0/0/3, VCCA 23/2/3/0 and 0/1/2/3 (admitted/rejected/refused/skipped). Every refusal and
+skip reason matched a rule (no `other`).
+
+The verdict keeps only the tail of the app's stderr, so the HTTP status column usually shows the last request
+only.
+
+## See also
+- [[2026-11-17-paper-report]] - the paper tables; `synth-failures.tex` there counts the first failed check
+- [[2026-11-10-realapp-mutants]] - the real-app rules behind the refused and skipped forms
