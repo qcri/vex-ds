@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from vexds.build import run as run_rq1
 from vexds.build import synth as synthmod
@@ -23,7 +24,7 @@ from vexds.build.prompt import wrapper_name_messages
 from vexds.cli.commands import COMMANDS
 from vexds.harvest import cli as harvest_cli
 from vexds.harvest import emit_v2
-from vexds.harvest.transitive import TransitiveError, main, make_transitive
+from vexds.harvest.transitive import SUFFIX, TransitiveError, _same_facts, main, make_transitive
 from vexds.spec.models import is_transitive, load_seed
 from vexds.spec.v2 import SeedBundle
 from vexds.verify.gate import verify
@@ -107,6 +108,92 @@ def test_the_hand_converted_seeds_keep_their_facts(committed, tmp_path):
         assert _dump(made, name, "provenance") == _dump(c, name, "provenance")
     assert made.verification.v_dyn == c.verification.v_dyn
     assert made.verification.v_stat.engine == c.verification.v_stat.engine == "codeql"
+
+
+# --------------------------------------------------------------------------
+# Every committed transitive seed stays equal to its direct seed (#127 review)
+# --------------------------------------------------------------------------
+
+SEED_ROOTS = sorted((REPO / "datasets").glob("*/spec/seeds"))
+DIRECT_BY_ID = {p.name: p for root in SEED_ROOTS for p in root.iterdir()
+                if (p / "seed.yaml").is_file() and not p.name.endswith(SUFFIX)}
+COPIES = sorted((t, DIRECT_BY_ID[t.name.removesuffix(SUFFIX)]) for root in SEED_ROOTS
+                for t in root.iterdir() if t.name.endswith(SUFFIX)
+                and t.name.removesuffix(SUFFIX) in DIRECT_BY_ID)
+
+#: The 7 converted by hand before the command (#111): their wrapper is named and their
+#: interface chosen by hand, and monai's and snorkel's V_stat mode was set to advisory after
+#: their runs. Only these fields may differ from the direct seed; `_same_facts` checks the rest.
+_HAND = {"synth.app.launch.http", "synth.reach_via"}
+HAND_SET = {
+    "banks-cve-2026-44209-transitive": _HAND,
+    "monai-cve-2025-58757-transitive": _HAND | {"verification.v_stat.mode"},
+    "pyjwt-cve-2026-48522-transitive": _HAND,
+    "pyyaml-cve-2020-14343-transitive": _HAND,
+    "snorkel-cve-2026-31223-transitive": _HAND | {"verification.v_stat.mode"},
+    "terminal-controller-cve-2025-61492-transitive": _HAND,
+    "utcp-cli-cve-2026-45369-transitive": _HAND,
+}
+
+
+def _docs(folder: Path) -> dict:
+    return {n: yaml.safe_load((folder / f"{n}.yaml").read_text()) or {}
+            for n in ("seed", "synth", "verification", "mutation")}
+
+
+def _take_direct(transitive: Path, direct: Path, fields: set[str]) -> SeedBundle:
+    """`transitive` loaded with each of `fields` set back to the direct seed's value."""
+    docs, theirs = _docs(transitive), _docs(direct)
+    for field in fields:
+        *parents, key = field.split(".")
+        mine, src = docs, theirs
+        for k in parents:
+            mine, src = mine.setdefault(k, {}), (src or {}).get(k) or {}
+        mine.pop(key, None)
+        if key in src:
+            mine[key] = src[key]
+    return SeedBundle(**docs)
+
+
+def _differing(a, b, at: str = "") -> list[str]:
+    if isinstance(a, dict) and isinstance(b, dict):
+        return [f for k in sorted(set(a) | set(b), key=str)
+                for f in _differing(a.get(k), b.get(k), f"{at}.{k}" if at else k)]
+    return [] if a == b else [at]
+
+
+def _unexpected(direct: SeedBundle, made: SeedBundle) -> list[str]:
+    """The fields that differ, but for the five edits when they hold the command's values."""
+    edits = {"synth.transitive": made.synth.transitive is True,
+             "synth.reach_via": made.synth.reach_via == [],
+             "verification.v_stat.engine": made.verification.v_stat.engine == "codeql"}
+    return [f for n in ("seed", "synth", "verification", "mutation")
+            for f in _differing(getattr(direct, n).model_dump(exclude={"seed_id"}),
+                                getattr(made, n).model_dump(exclude={"seed_id"}), n)
+            if not edits.get(f)]
+
+
+def test_every_transitive_copy_is_paired_with_its_direct_seed():
+    names = {t.name for t, _ in COPIES}
+    assert {p.name for p in TRANSITIVE_DIR.iterdir() if p.is_dir()} <= names
+    assert set(HAND_SET) <= names
+
+
+@pytest.mark.parametrize("transitive,direct", COPIES, ids=[t.name for t, _ in COPIES])
+def test_a_transitive_seed_keeps_its_direct_seeds_facts(transitive, direct):
+    """The facts are copied, so a fix to the direct seed fails here until the copy is
+    written again (Mohannad on #127): remove the folder, run `vexds seed transitive`."""
+    d = SeedBundle.load(direct)
+    made = _take_direct(transitive, direct, HAND_SET.get(transitive.name, set()))
+    try:
+        _same_facts(d, made)
+        return
+    except TransitiveError as e:
+        why = str(e)
+    pytest.fail(f"{transitive.relative_to(REPO)} differs from {direct.relative_to(REPO)} in "
+                f"{', '.join(_unexpected(d, made)) or '?'} ({why}); remove it and run `vexds seed "
+                f"transitive {direct.relative_to(REPO)} --out {transitive.parent.relative_to(REPO)}`",
+                pytrace=False)
 
 
 def test_refusals(tmp_path):
