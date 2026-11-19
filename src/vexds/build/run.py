@@ -41,6 +41,7 @@ import statistics
 import tempfile
 import time
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from vexds.paths import REPO_ROOT  # noqa: E402
@@ -451,18 +452,39 @@ def mark_rejected_by_fixed_run(m: dict) -> None:
 M_STRIP_KEY = f"{progstore.SHARED_DIR}/{progstore.DEPS_DIR}/"
 
 
-def strip_synthetic_parent(seed, synth, workdir: Path) -> tuple[SynthResult, dict[str, int]]:
+@dataclass(frozen=True)
+class ParentStrip:
+    """What `strip_synthetic_parent` did: the synth with the stripped files,
+    {file: comments removed} and {file: docstrings removed} for the files that lost
+    any, and the bytes each rewritten file on disk had before (`restore`)."""
+    synth: SynthResult
+    comments: dict[str, int]
+    docstrings: dict[str, int]
+    originals: dict[Path, bytes]
+
+    @property
+    def changed(self) -> set[str]:
+        """The files the strip rewrote (keyed as in `comments`)."""
+        return set(self.comments) | set(self.docstrings)
+
+    def restore(self) -> None:
+        """Put back every rewritten file as it was before the strip, byte for byte."""
+        for path, data in self.originals.items():
+            path.write_bytes(data)
+
+
+def strip_synthetic_parent(seed, synth, workdir: Path) -> ParentStrip:
     """P12 (Jawed, 2026-11-17): the admitted synthetic parent without SYNTH's
-    comments, before it is archived, mutated and obfuscated (build/strip_comments.py).
+    comments and docstrings (Mohannad's #140 review), before it is archived,
+    mutated and obfuscated (build/strip_comments.py).
     The app's own Python files are stripped: a closure's promoted code dir, else
     SYNTH's `app_files`; never the PoC. So is a closure's wrapper M packaged under
     shared/deps/ (keyed `shared/deps/<dist>/...`): it is SYNTH's code too, NAT's
     image installs it and NAT reads installed packages (#140 review). Each changed
     app file is rewritten in the code dir and in the sandbox workdir, so the mutants
     are verified over the stripped app too; M's in shared/deps/, the only copy on
-    disk (the workdir has none). Returns the synth with the stripped files and
-    {file: comments removed} for the files that changed. Raises
-    `CommentStripRefused` (the tree check) before any file is written."""
+    disk (the workdir has none). Raises `CommentStripRefused` (the tree check)
+    before any file is written."""
     import dataclasses
     from vexds.sandbox import resolve_repo_path
     code = progstore._app_source_dir(seed)        # a closure's synth/code/; None for a direct seed
@@ -483,14 +505,19 @@ def strip_synthetic_parent(seed, synth, workdir: Path) -> tuple[SynthResult, dic
             stripped[rel] = strip_comments(text)
         except CommentStripRefused as exc:
             raise CommentStripRefused(f"{rel}: {exc}") from exc
-    removed = {rel: s.removed for rel, s in stripped.items() if s.removed}
-    for rel in removed:
+    comments = {rel: s.removed for rel, s in stripped.items() if s.removed}
+    docstrings = {rel: s.docstrings for rel, s in stripped.items() if s.docstrings}
+    writes = {}
+    for rel in sorted(set(comments) | set(docstrings)):
         if rel.startswith(m_key):
-            (deps / rel.removeprefix(m_key)).write_text(stripped[rel].source)
+            writes[deps / rel.removeprefix(m_key)] = stripped[rel].source
             continue
         for root in (code, workdir):
             if root is not None and (root / rel).is_file():
-                (root / rel).write_text(stripped[rel].source)
+                writes[root / rel] = stripped[rel].source
+    originals = {path: path.read_bytes() for path in writes}
+    for path, text in writes.items():
+        path.write_text(text)
     # SYNTH's `app_files` hold M under its package path (`_package_wrapper`), the
     # path below shared/deps/<dist>/.
     m_of = {rel.removeprefix(m_key).partition("/")[2]: rel for rel in stripped if rel.startswith(m_key)}
@@ -498,21 +525,62 @@ def strip_synthetic_parent(seed, synth, workdir: Path) -> tuple[SynthResult, dic
     for rel, text in (synth.app_files or {}).items():
         key = rel if rel in stripped else m_of.get(rel)
         app_files[rel] = stripped[key].source if key else text
-    return dataclasses.replace(synth, app_files=app_files), removed
+    return ParentStrip(dataclasses.replace(synth, app_files=app_files),
+                       comments, docstrings, originals)
 
 
-def install_stripped_m(sandbox, seed, stripped: dict[str, int]) -> None:
+def install_stripped_m(sandbox, seed, changed) -> None:
     """When the strip changed M, point the sandbox at the app image over the stripped
     M (`ensure_app_image`; the one `_write_closure_manifests` builds anyway): the
-    parent was verified in an image with M as SYNTH wrote it, the same tree in other
-    bytes. So the mutants, the twins and the CNP/VCNP images made from
+    parent was verified in an image with M as SYNTH wrote it. So the parent's
+    re-verification, the mutants, the twins and the CNP/VCNP images made from
     `sandbox.docker_image` run the bytes of the archived M, which NAT's and replay's
-    images install (#140 review). No image call otherwise (a direct seed has no M)."""
-    if not any(rel.startswith(M_STRIP_KEY) for rel in stripped):
+    images install (#140 review). `changed`: the files the strip rewrote. No image
+    call otherwise (a direct seed has no M)."""
+    if not any(rel.startswith(M_STRIP_KEY) for rel in changed):
         return
     from vexds.sandbox import docker as dockersandbox
     sandbox.docker_image = dockersandbox.ensure_app_image(
         seed.app, python_version=seed.library.python_version)
+
+
+def reverify_stripped_parent(sandbox, seed, strip: ParentStrip, m: dict):
+    """P12, Mohannad's #140 review: a parent that lost a docstring is admitted again
+    over the stripped program. A docstring is runtime data: ply's yacc builds its
+    grammar from `p_*` docstrings, click shows a command's docstring as help, and
+    neither the tree check nor a search for `__doc__` in the app sees such a read.
+    (Comments alone need no re-verification: the tree is the same.) So the parent's
+    admission is run again as the synth loop ran it, `verify` with the benign
+    baseline and then the fixed run, in the sandbox the mutants use (its workdir
+    holds the stripped app, its image the stripped M: `install_stripped_m` ran).
+    Returns the new verdict, which becomes the parent's (its evidence, benign output
+    and sink calls are the stored program's). A parent no longer admitted, or a
+    re-verification that errors, restores the unstripped files and raises
+    `CommentStripRefused`: the seed is refused, as when the tree check fails,
+    rather than mutated over a program that changed. Recorded in
+    `m["parent_reverify"]`."""
+    try:
+        v = verify(sandbox, seed, strip.synth.app_py, expect_affected=True, baseline=True)
+        rec = {k: val for k, val in dbmod.verdict_summary(v).items() if k != "evidence"}
+        if v.admitted:
+            reading = fixed_run(sandbox, seed)
+            rec["fixed_run"] = fixed_state(reading)
+            rec["admitted"] = apply_fixed_reading(v, reading)
+    except Exception as exc:  # noqa: BLE001 - refused and recorded, never a half-stripped seed
+        m["parent_reverify"] = {"admitted": False,
+                                "error": f"{type(exc).__name__}: {exc}"[:300]}
+        strip.restore()
+        raise CommentStripRefused(
+            f"re-verifying the parent without its docstrings errored: {exc}") from exc
+    m["parent_reverify"] = rec
+    if not rec["admitted"]:
+        strip.restore()
+        failed = [name for name in ("v_spec_ok", "v_stat_ok", "v_dyn_ok") if not rec[name]]
+        raise CommentStripRefused(
+            "without its docstrings the parent is no longer admitted (re-verify, P12): "
+            + (", ".join(failed) + " failed" if failed else "the fixed run fires"))
+    log.info("  parent re-verified without its docstrings (P12): admitted")
+    return v
 
 
 def fixed_state(reading) -> str:
@@ -1398,12 +1466,20 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         # real project, a hand-written fixture) keeps its own. A strip that changes
         # the program refuses the seed, as the fixed run does.
         if synth is not None and not is_provided_app(seed) and (pre_sr is not None or not has_app):
+            # A docstring removed re-verifies the parent over the stripped program
+            # (reverify_stripped_parent); its verdict becomes the parent's. `synth`
+            # stays SYNTH's until the strip is kept, so a refusal archives it unstripped.
             try:
-                synth, stripped = strip_synthetic_parent(seed, synth, sandbox.workdir)
-                m["comments_stripped"] = stripped
-                if stripped:
-                    log.info("  comments stripped (P12): %s", stripped)
-                install_stripped_m(sandbox, seed, stripped)
+                strip = strip_synthetic_parent(seed, synth, sandbox.workdir)
+                m["comments_stripped"] = strip.comments
+                m["docstrings_stripped"] = strip.docstrings
+                if strip.changed:
+                    log.info("  stripped (P12): comments %s, docstrings %s",
+                             strip.comments, strip.docstrings)
+                install_stripped_m(sandbox, seed, strip.changed)
+                if strip.docstrings:
+                    aff = reverify_stripped_parent(sandbox, seed, strip, m)
+                synth = strip.synth
             except CommentStripRefused as exc:
                 reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
                                     synth, dbmod.verdict_summary(aff))
