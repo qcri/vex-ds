@@ -61,3 +61,4 @@ branch: <git branch, if any>
 - After changing framework code, run `make test-slow` with fresh images (`docker rmi` every image whose tag ends in `-v<version>` or `_v<version>`, e.g. `docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '[-_]v0-2-0$' | xargs -r docker rmi`), or the Docker tests run stale in-container code.
 - `wiki/raw/` is immutable: add files, never edit them.
 - Restructuring proposals live in `wiki/suggestions/`. Do not move code without a decision page in `wiki/decisions/`.
+- A follow-up agreed in a PR review goes into an open issue before the PR merges, either the parent issue's checklist or a new issue, and the review links it. Unticked boxes in a merged PR are not tracked.
