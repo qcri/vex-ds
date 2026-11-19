@@ -85,8 +85,10 @@ docker run -d --name vexds-vllm --network vexds-llm --gpus all --ipc=host \
     --revision ed35d7abe5d940da41b4ff06eb482feb0be8cb44 \
     --served-model-name gemma-4-26b-a4b-it --tensor-parallel-size 2 \
     --max-model-len 131072 --kv-cache-dtype fp8 --gpu-memory-utilization 0.80 \
-    --max-num-seqs 8 --enable-auto-tool-choice --tool-call-parser gemma4 \
-    --reasoning-parser gemma4 --chat-template examples/tool_chat_template_gemma4.jinja
+    --max-num-seqs 8 --max-num-batched-tokens 8192 --enable-auto-tool-choice \
+    --tool-call-parser gemma4 --reasoning-parser gemma4 \
+    --chat-template /vllm-workspace/examples/tool_chat_template_gemma4.jinja \
+    --limit-mm-per-prompt '{"image":0,"audio":0,"video":0}'
 curl -s http://127.0.0.1:8090/v1/models    # lists gemma-4-26b-a4b-it when ready
 ```
 
