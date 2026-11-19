@@ -37,7 +37,12 @@ the functions the check protects.
      and changes none of their bodies;
    - `added` (not a candidate: it did not exist in the affected version), `removed`.
    A nested def is dropped when its enclosing def is listed (the enclosing stub
-   covers it).
+   covers it). Every def under one name is compared (`@overload` stubs and the
+   implementation, a property's getter and setter). A file that does not parse on
+   either side is skipped and flagged, not read as "every function removed". A
+   commit whose files could not all be downloaded counts as unread (an added file
+   missing at the parent, or a removed one at the commit, is expected), and is not
+   cached.
 3. **Pick.** A release diff spans every change between two versions, so the
    candidates are narrowed by what links them to this CVE, strongest first:
    changed by a fix commit linked from the advisory; named in the advisory (a
@@ -57,7 +62,10 @@ the functions the check protects.
    upstream fix; the advisory links several fix commits and one was read; a fix
    commit or a wheel could not be read (with no `GITHUB_TOKEN`, GitHub allows 60
    API calls an hour, and an unread commit would otherwise silently drop its
-   signal).
+   signal); a file did not parse. A commit fix with no readable affected wheel
+   stops there: its repo paths cannot be mapped to installed paths.
+   `--check` reads both seed spellings, `{path: qualname}` and
+   `{file: ..., function: ...}`.
 
 ## Agreement with the hand-filled lists (#146 step 5)
 

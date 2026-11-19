@@ -256,3 +256,90 @@ def test_main_check_prints_agreement(releases, monkeypatch, tmp_path, capsys):
     assert vf.main(["--check", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert "same   demo-cve-1" in out and "1 seeds: same list 1" in out
+
+
+# ---- Copilot's review on #149
+
+def test_every_def_under_a_name_is_compared():
+    old = _src('''
+        from typing import overload
+
+        @overload
+        def load(s: str) -> dict: ...
+        def load(s):
+            return yaml.load(s)
+
+        class C:
+            @property
+            def x(self):
+                return self._x
+            @x.setter
+            def x(self, v):
+                self._x = v
+    ''')
+    new = (old.replace("return yaml.load(s)", "return yaml.safe_load(s)")
+              .replace("self._x = v", "self._x = check(v)"))
+    ch = _by_name(vf.diff_functions({"pkg/m.py": old}, {"pkg/m.py": new}))
+    assert ch["load"].kind == "changed" and "return yaml.safe_load(s)" in ch["load"].lines
+    assert ch["C.x"].kind == "changed" and "self._x = check(v)" in ch["C.x"].lines
+
+
+def test_a_file_that_does_not_parse_is_skipped_and_flagged(monkeypatch):
+    unparsed = []
+    assert vf.diff_functions({"pkg/m.py": OLD}, {"pkg/m.py": "def f(:"}, unparsed) == []
+    assert unparsed == ["pkg/m.py"]
+    monkeypatch.setattr(vf, "release_files", lambda name, v: {"pkg/m.py": OLD} if v == "1.0"
+                        else {"pkg/m.py": NEW, "pkg/n.py": "def g(:"})
+    monkeypatch.setattr(vf, "commit_files", lambda *a: None)
+    p = vf.propose(SEED, advisory=_adv())
+    assert p.vulnerable_functions == [{"pkg/m.py": "load_yaml"}]
+    assert "pkg/n.py did not parse" in p.needs_human
+
+
+def _github(monkeypatch, tmp_path, files, raw):
+    monkeypatch.setattr(vf, "_SRC_CACHE", tmp_path)
+    monkeypatch.setattr(vf, "_get_json", lambda url: {"sha": "c" * 40, "parents": [{"sha": "p" * 40}],
+                                                       "files": files})
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        return raw.get(url.split("/r/", 1)[1], (404, None))
+    monkeypatch.setattr(vf, "_get", get)
+    return calls
+
+
+def test_commit_files_keeps_expected_absence_and_renames(monkeypatch, tmp_path):
+    files = [{"filename": "pkg/new.py", "status": "added"},
+             {"filename": "pkg/m.py", "status": "renamed", "previous_filename": "pkg/old.py"}]
+    raw = {f"{'c' * 40}/pkg/new.py": (200, b"def a(): pass\n"),
+           f"{'p' * 40}/pkg/old.py": (200, OLD.encode()), f"{'c' * 40}/pkg/m.py": (200, NEW.encode())}
+    _github(monkeypatch, tmp_path, files, raw)
+    before, after = vf.commit_files("o", "r", "c" * 40)
+    assert before == {"pkg/m.py": OLD} and set(after) == {"pkg/new.py", "pkg/m.py"}
+
+
+def test_commit_files_with_a_failed_download_is_unread_and_not_cached(monkeypatch, tmp_path):
+    files = [{"filename": "pkg/m.py", "status": "modified"}, {"filename": "pkg/n.py", "status": "modified"}]
+    raw = {f"{'p' * 40}/pkg/m.py": (200, OLD.encode()), f"{'c' * 40}/pkg/m.py": (200, NEW.encode()),
+           f"{'p' * 40}/pkg/n.py": (200, b"x = 1\n"), f"{'c' * 40}/pkg/n.py": (500, None)}
+    calls = _github(monkeypatch, tmp_path, files, raw)
+    assert vf.commit_files("o", "r", "c" * 40) is None
+    raw[f"{'c' * 40}/pkg/n.py"] = (200, b"x = 2\n")
+    n = len(calls)
+    assert vf.commit_files("o", "r", "c" * 40) is not None and len(calls) > n   # refetched
+
+
+def test_commit_fix_without_the_affected_wheel_stops(monkeypatch):
+    monkeypatch.setattr(vf, "release_files", lambda name, v: {})
+    monkeypatch.setattr(vf, "commit_files", lambda o, r, s: ({"src/pkg/m.py": OLD}, {"src/pkg/m.py": NEW}))
+    sha = "abcdef0123456789abcdef0123456789abcdef01"
+    seed = {**SEED, "library": {**SEED["library"], "upstream_fix": f"commit {sha[:10]}"}}
+    p = vf.propose(seed, advisory=_adv(fix_commits=[f"https://github.com/o/r/commit/{sha}"]))
+    assert p.vulnerable_functions == [] and "cannot be mapped to installed paths" in p.needs_human
+
+
+def test_check_reads_both_entry_spellings(releases):
+    seed = {**SEED, "sink": {"vulnerable_functions": [{"file": "pkg/m.py", "function": "load_yaml"}]}}
+    row = vf.check(seed, vf.propose(seed, advisory=_adv()))
+    assert row["same_list"] and row["hand"] == ["pkg/m.py: load_yaml"] and not row["hand_missed"]

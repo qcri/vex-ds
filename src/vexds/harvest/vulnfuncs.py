@@ -44,6 +44,7 @@ import re
 import sys
 import zipfile
 from dataclasses import asdict, dataclass, field
+from itertools import zip_longest
 from pathlib import Path
 
 from .fixcommit import is_test_path
@@ -57,12 +58,12 @@ _COMMIT_URL = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/commit/([0-9a-f]
 
 # ------------------------------------------------------------------ fetching code
 
-def _cached(key: str, fetch) -> dict[str, str]:
+def _cached(key: str, fetch):
     cf = _SRC_CACHE / (hashlib.sha1(key.encode()).hexdigest() + ".json")
     if cf.exists():
         return json.loads(cf.read_text())
     files = fetch()
-    if files:                                    # only a successful fetch is cached
+    if files:                                    # only a successful fetch is cached (not {} or None)
         try:
             _SRC_CACHE.mkdir(parents=True, exist_ok=True)
             cf.write_text(json.dumps(files))
@@ -95,29 +96,40 @@ def release_files(name: str, version: str) -> dict[str, str]:
 
 def commit_files(owner: str, repo: str, sha: str) -> tuple[dict[str, str], dict[str, str]] | None:
     """(before, after): the non-test .py files a GitHub commit changes, at its
-    first parent and at the commit. None when GitHub cannot be read."""
+    first parent and at the commit, keyed by the path at the commit (a renamed
+    file is read under its old name at the parent). None when GitHub cannot be
+    read, or when a file that should exist could not be downloaded: a partial
+    pair would make changed functions look added or removed."""
     def fetch_meta() -> dict:
         meta = _get_json(f"https://api.github.com/repos/{owner}/{repo}/commits/{sha}") or {}
         if not meta.get("parents"):
             return {}
         return {"sha": meta["sha"], "parent": meta["parents"][0]["sha"],
-                "paths": [f["filename"] for f in meta.get("files", [])]}
-    meta = _cached(f"ghmeta|{owner}/{repo}|{sha}", fetch_meta)
+                "files": [{"path": f["filename"], "status": f.get("status", "modified"),
+                           "previous": f.get("previous_filename")} for f in meta.get("files", [])]}
+    meta = _cached(f"ghmeta2|{owner}/{repo}|{sha}", fetch_meta)
     if not meta:
         return None
     full, parent = meta["sha"], meta["parent"]
-    paths = [p for p in meta["paths"] if p.endswith(".py") and not is_test_path(p)]
+    files = [f for f in meta["files"] if f["path"].endswith(".py") and not is_test_path(f["path"])]
 
-    def at(ref: str):
-        def fetch() -> dict[str, str]:
+    def at(ref: str, before: bool):
+        def fetch() -> dict[str, str] | None:
             out = {}
-            for p in paths:
+            for f in files:
+                p = (f["previous"] or f["path"]) if before else f["path"]
+                absent_ok = f["status"] == ("added" if before else "removed")
                 status, data = _get(f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{p}")
                 if status == 200 and data is not None:
-                    out[p] = data.decode(errors="replace")
+                    out[f["path"]] = data.decode(errors="replace")
+                elif not (absent_ok and status == 404):
+                    return None              # incomplete: not cached, so a rerun fetches again
             return out
-        return _cached(f"gh|{owner}/{repo}|{ref}|{'|'.join(paths)}", fetch)
-    return at(parent), at(full)
+        return _cached(f"gh2|{owner}/{repo}|{ref}|{'|'.join(f['path'] for f in files)}", fetch)
+    before, after = at(parent, True), at(full, False)
+    if before is None or after is None:
+        return None
+    return before, after
 
 
 def map_paths(files: dict[str, str], installed: list[str]) -> dict[str, str]:
@@ -132,20 +144,22 @@ def map_paths(files: dict[str, str], installed: list[str]) -> dict[str, str]:
 
 # ------------------------------------------------------------------ the AST diff
 
-def _defs(src: str) -> dict[str, ast.AST]:
-    """qualname -> def node, for every function and method (nested defs as
-    `outer.inner`, as the seed lists write them). {} when the file does not parse."""
+def _defs(src: str) -> dict[str, list[ast.AST]] | None:
+    """qualname -> its def nodes in source order, for every function and method
+    (nested defs as `outer.inner`, as the seed lists write them). A name can
+    have several: `@overload` stubs and the implementation, a property's getter
+    and setter, defs under `if`/`else`. None when the file does not parse."""
     try:
         tree = ast.parse(src)
     except (SyntaxError, ValueError):
-        return {}
-    out: dict[str, ast.AST] = {}
+        return None
+    out: dict[str, list[ast.AST]] = {}
 
     def walk(node, prefix):
         for ch in ast.iter_child_nodes(node):
             if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 q = prefix + ch.name
-                out.setdefault(q, ch)
+                out.setdefault(q, []).append(ch)
                 walk(ch, q + ".")
             elif isinstance(ch, ast.ClassDef):
                 walk(ch, prefix + ch.name + ".")
@@ -216,7 +230,7 @@ def _guarded(old_src: str, old: ast.AST, new_src: str, new: ast.AST) -> list[ast
     return search(new.body) or []
 
 
-def _callees(nodes: list[ast.AST], qualname: str, defs: dict[str, ast.AST]) -> list[str]:
+def _callees(nodes: list[ast.AST], qualname: str, defs: dict[str, list[ast.AST]]) -> list[str]:
     """Functions of the same file called in `nodes`: `self.m(...)` / `cls.m(...)`
     as methods of the def's own class, `f(...)` as module-level defs. In source order."""
     cls = qualname.rsplit(".", 1)[0] + "." if "." in qualname else ""
@@ -253,7 +267,7 @@ def _loose_statements(src: str) -> list[ast.stmt]:
     return out
 
 
-def _referenced(old_src: str, new_src: str, defs: dict[str, ast.AST]) -> list[str]:
+def _referenced(old_src: str, new_src: str, defs: dict[str, list[ast.AST]]) -> list[str]:
     """Defs of the old file that its module- or class-level code refers to in a
     statement the fix removes or changes (`Name.attr` or `name`), in order."""
     new = {ast.dump(st, include_attributes=False) for st in _loose_statements(new_src)}
@@ -290,26 +304,45 @@ class Change:
         return {self.path: self.qualname}
 
 
-def diff_functions(old: dict[str, str], new: dict[str, str]) -> list[Change]:
+def diff_functions(old: dict[str, str], new: dict[str, str],
+                   unparsed: list[str] | None = None) -> list[Change]:
     """Every function whose code differs between two trees of .py files (test,
-    doc and example files dropped), in file then source order."""
+    doc and example files dropped), in file then source order. A file that does
+    not parse on either side is not compared (it would make every function look
+    removed or added); its path goes to `unparsed`."""
     out: list[Change] = []
     for path in sorted(set(old) | set(new)):
         if not path.endswith(".py") or is_test_path(path) or old.get(path) == new.get(path):
             continue
         a_src, b_src = old.get(path, ""), new.get(path, "")
         a, b = _defs(a_src), _defs(b_src)
-        for q, node in a.items():
+        if a is None or b is None:
+            if unparsed is not None:
+                unparsed.append(path)
+            continue
+        for q, nodes in a.items():
             if q not in b:
                 out.append(Change(path, q, "removed"))
-            elif _code(node) != _code(b[q]):
-                removed, added = _diff_lines(a_src, node, b_src, b[q])
-                c = Change(path, q, "changed", lines=removed + added)
-                guarded = _guarded(a_src, node, b_src, b[q])
+                continue
+            # every def under this name, paired in source order (overloads, getter/setter)
+            pairs = [(x, y) for x, y in zip_longest(nodes, b[q])
+                     if x is None or y is None or _code(x) != _code(y)]
+            if not pairs:
+                continue
+            lines: list[str] = []
+            for x, y in pairs:
+                if x is not None and y is not None:
+                    removed, added = _diff_lines(a_src, x, b_src, y)
+                    lines += removed + added
+                else:
+                    lines += _lines(a_src, x) if x is not None else _lines(b_src, y)
+            c = Change(path, q, "changed", lines=lines)
+            if len(pairs) == 1 and None not in pairs[0]:
+                guarded = _guarded(a_src, pairs[0][0], b_src, pairs[0][1])
                 if guarded is not None:
                     c.check_only = True
                     c.protects = [x for x in _callees(guarded, q, b) if x in a]
-                out.append(c)
+            out.append(c)
         out.extend(Change(path, q, "added") for q in b if q not in a)
         listed = {c.qualname for c in out if c.path == path}
         out.extend(Change(path, q, "referenced") for q in _referenced(a_src, b_src, a) if q not in listed)
@@ -426,16 +459,23 @@ def propose(seed: dict, advisory=None) -> Proposal:
     # 2. candidates
     installed = list(release_files(name, affected)) if affected else []
     commit_changed: set[tuple[str, str]] = set()
-    unread = []
+    unread, unparsed = [], []
     for owner, repo, sha in commits:
         pair = commit_files(owner, repo, sha)
         if not pair:
             unread.append(sha[:10])
         if pair:
             before, after = (map_paths(t, installed) for t in pair)
-            commit_changed |= {(c.path, c.qualname) for c in diff_functions(before, after)}
+            commit_changed |= {(c.path, c.qualname) for c in diff_functions(before, after, unparsed)}
     m = re.fullmatch(r"commit ([0-9a-f]{7,40})", up)
     if m:
+        if not installed:
+            # without the affected wheel, repo paths (`src/pkg/m.py`) cannot be
+            # mapped to the installed paths VCNP reads
+            return Proposal(seed_id, up, up_from, [], [], "the affected release could not be read",
+                            f"could not read a wheel of {name} {affected or '(no affected_version)'} "
+                            "from PyPI, so the fix commit's paths cannot be mapped to installed paths "
+                            "(not released as a wheel, or the fetch failed: rerun)")
         hit = [(o, r, s) for o, r, s in commits if s.startswith(m.group(1)) or m.group(1).startswith(s)]
         repo = hit[0] if hit else None
         pair = commit_files(repo[0], repo[1], m.group(1)) if repo else None
@@ -462,8 +502,8 @@ def propose(seed: dict, advisory=None) -> Proposal:
             return Proposal(seed_id, up, up_from, [], [], "a release could not be read",
                             f"could not read a wheel of {name} {affected if not old else up} from PyPI "
                             "(not released as a wheel, or the fetch failed: rerun)")
-    cands = diff_functions(old, new)
-    pats = _class_patterns(list(adv.get("cwe") or []) + (advisory.cwe_ids if advisory else []))
+    cands = diff_functions(old, new, unparsed)
+    pats =_class_patterns(list(adv.get("cwe") or []) + (advisory.cwe_ids if advisory else []))
     for c in cands:
         c.in_fix_commit = (c.path, c.qualname) in commit_changed
         c.named_in_advisory = _named(text, c.qualname)
@@ -474,6 +514,10 @@ def propose(seed: dict, advisory=None) -> Proposal:
     if unread:
         more = (f"fix commit(s) {', '.join(unread)} could not be read from GitHub (rate limit? "
                 "set GITHUB_TOKEN and rerun), so they did not narrow the list")
+        flag = f"{flag}; {more}" if flag else more
+    if unparsed:
+        more = (f"{', '.join(sorted(set(unparsed)))} did not parse (Python syntax this interpreter "
+                "does not read), so its functions were not compared")
         flag = f"{flag}; {more}" if flag else more
     if up.startswith("commit ") and len(commits) > 1 and lib.get("upstream_fix") is None:
         more = f"the advisory links {len(commits)} fix commits; this read {up}: check the others"
@@ -494,7 +538,15 @@ def _hand_list(seed: dict) -> list[dict[str, str]]:
 
 
 def _key(entries) -> set[tuple[str, str]]:
-    return {(p, q) for e in entries for p, q in e.items()}
+    """(path, qualname) pairs from either spelling the seed schema accepts
+    (spec.models.LibraryFunction): `{path: qualname}` or `{file: ..., function: ...}`."""
+    out = set()
+    for e in entries:
+        if "file" in e and "function" in e:
+            out.add((e["file"], e["function"]))
+        else:
+            out.update(e.items())
+    return out
 
 
 def check(seed: dict, prop: Proposal) -> dict:

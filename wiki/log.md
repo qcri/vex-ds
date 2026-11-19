@@ -716,3 +716,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-18] create | `vexds seed vulnerable-functions`, #146 first version | claude (CathrineShalby)
 - concepts/vulnerable-functions-from-fix (new), index: AST diff of the affected and fixed wheels (or the fix commit), qualified names and installed paths; picks by linked fix commit, then advisory, then CWE keywords; check-only fixes map to the calls after the guard (rule 4); removed module-level registrations count (pyyaml 5.4). `--check` on the 20 seeds with a hand list: 13 same, 18 among the candidates, every disagreement flagged; the 2 without candidates have `upstream_fix: none`.
+
+## [2026-11-19] update | vulnerable-functions: Copilot's review on #149 | claude (CathrineShalby)
+- concepts/vulnerable-functions-from-fix: every def under a name is compared (overloads, getter/setter); a file that does not parse is skipped and flagged; a commit with a failed download counts as unread and is not cached; a commit fix with no readable affected wheel stops; `--check` reads both entry spellings. The 20-seed check is unchanged (13 same, 18 found).
