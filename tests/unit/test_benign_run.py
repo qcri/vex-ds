@@ -46,6 +46,11 @@ HTTP_SEED = Seed.model_validate(yaml.safe_load(
     (REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml").read_text()))
 STDIN_SEED = Seed.model_validate(yaml.safe_load(
     (REPO / "tests/fixtures/seeds/pyyaml_cli_stdin_cve_2020_14343.yaml").read_text()))
+#: HTTP_SEED with no `vulnerable_functions` (#138 gave the fixture one): on a VCCA
+#: mutant `vulnerable_function_reached` then only records, so a VCCA test here reads
+#: the checks it is about (`benign_sink_args`, `sink_args_constant`), not #136's probe.
+_LOCATION = HTTP_SEED.cve.location.model_copy(update={"vulnerable_functions": []})
+NO_VF_SEED = HTTP_SEED.model_copy(update={"cve": HTTP_SEED.cve.model_copy(update={"location": _LOCATION})})
 BENIGN = (BASELINE_PROBE, HANDLED_PROBE, ANSWER_PROBE, SINK_ARGS_PROBE, COMPONENT_PROBE,
           FEATURE_OFF_HANDLED_PROBE)
 
@@ -772,7 +777,7 @@ def test_a_harmless_input_that_misses_the_sink_rejects_only_a_vcca_mutant(
     stub = Stub(_main(expect_reached=False), _seen())
     (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
     monkeypatch.setattr(dyn, "v_dyn", stub)
-    res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
+    res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), NO_VF_SEED, expect_reached=False,
                               baseline=True, parent_output="200 ok", justification=justification)
     sink = _r(res, SINK_ARGS_PROBE)
     assert sink.measured and not sink.triggered
@@ -846,8 +851,9 @@ def test_a_vcca_mutant_whose_poc_run_dropped_sink_calls_is_rejected(monkeypatch,
     stub = Stub(main, _seen())
     (tmp_path / "poc.py").write_text(_KNOWS_BENIGN)
     monkeypatch.setattr(dyn, "v_dyn", stub)
-    res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), HTTP_SEED, expect_reached=False,
+    res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), NO_VF_SEED, expect_reached=False,
                               baseline=True, parent_output="200 ok", justification=vcca)
+    assert res.probe(VULN_REACHED_PROBE).role == ROLE_RECORDED     # not #136's probe deciding
     assert stub.poc_sink_calls == (SINK_CALLS if measured else None)
     sac = res.probe(SINK_CONSTANT_PROBE)
     assert sac is not None and sac.measured is measured

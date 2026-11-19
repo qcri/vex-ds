@@ -36,8 +36,18 @@ SEEDS = REPO / "datasets/paper10/spec/seeds"
 VCCA = "vulnerable_code_cannot_be_controlled_by_adversary"
 #: Lists three FullConstructor methods as vulnerable_functions; not excepted.
 PYYAML = load_seed(SEEDS / "pyyaml-cve-2020-14343-transitive")
-#: Lists none (a fixture seed).
-NO_VF = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+#: Lists `yaml/__init__.py: load` (#138 gave the pyyaml fixtures that list); not excepted.
+FIXTURE = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+
+
+def _without_vulnerable_functions(seed):
+    location = seed.cve.location.model_copy(update={"vulnerable_functions": []})
+    return seed.model_copy(update={"cve": seed.cve.model_copy(update={"location": location})})
+
+
+#: Lists none: the fixture with its list cleared, built here so a fixture edit cannot
+#: change what it stands for.
+NO_VF = _without_vulnerable_functions(FIXTURE)
 #: Lists one, and the catalogue excepts its library_reach.
 EXCEPTED = load_seed(SEEDS / "utcp-cli-cve-2026-45369-transitive")
 
@@ -48,7 +58,11 @@ def test_the_seeds_are_what_the_tests_assume():
         "yaml/constructor.py:FullConstructor.construct_python_object",
         "yaml/constructor.py:FullConstructor.construct_python_module"]
     assert not library_reach_exception(PYYAML.seed_id)
+    assert [f"{f.file}:{f.function}" for f in FIXTURE.cve.location.vulnerable_functions] == [
+        "yaml/__init__.py:load"]
+    assert not library_reach_exception(FIXTURE.seed_id)
     assert not NO_VF.cve.location.vulnerable_functions
+    assert FIXTURE.cve.location.vulnerable_functions           # the copy left the fixture alone
     assert EXCEPTED.cve.location.vulnerable_functions and library_reach_exception(EXCEPTED.seed_id)
 
 
@@ -254,6 +268,7 @@ def test_the_catalogue_lists_the_probe_in_the_benign_run():
 
 @pytest.mark.parametrize("seed,role", [
     (PYYAML, ROLE_DECIDES_NOT_AFFECTED),
+    (FIXTURE, ROLE_DECIDES_NOT_AFFECTED),
     (NO_VF, ROLE_RECORDED),          # no vulnerable_functions: the old check (the sink reached)
     (EXCEPTED, ROLE_RECORDED),       # library_reach excepted in the catalogue
     (None, ROLE_RECORDED),
