@@ -32,6 +32,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Harvest draft seeds from CVE ids (current format and schema v2)."),
         ("validate", "vexds.harvest.cli:validate_main",
          "Validate seed files (current format) and v2 seed directories."),
+        ("transitive", "vexds.harvest.transitive:main",
+         "Write the transitive setting of v2 direct seeds (<seed_id>-transitive/, #37)."),
         ("recipe", "vexds.harvest.cli:recipe_main",
          "Write a run-verified sink_recipe for an existing seed (#54)."),
         ("advisory", "vexds.harvest.cli:advisory_main",

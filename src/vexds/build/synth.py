@@ -43,8 +43,10 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import keyword
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Mapping
@@ -52,7 +54,7 @@ from typing import Mapping
 from dotenv import load_dotenv
 from openai import AzureOpenAI, OpenAI
 
-from vexds.build.prompt import TARGET_APP, TARGET_POC, TARGETS, build_messages
+from vexds.build.prompt import TARGET_APP, TARGET_POC, TARGETS, build_messages, wrapper_name_messages
 from vexds.spec.models import Seed, is_transitive
 
 
@@ -494,3 +496,67 @@ def synthesize(
     return SynthResult(
         poc_py=_require_python("poc_py", parsed.get("poc_py")),
         per_target={TARGET_POC: prov}, raw_responses={TARGET_POC: raw})
+
+
+# ===========================================================================
+# The wrapper's name, before the app (#37,
+# wiki/decisions/2026-11-11-seed-transitive-command.md)
+# ===========================================================================
+
+#: How many names the model may propose before the seed is refused.
+WRAPPER_NAME_TRIES = 5
+WRAPPER_NAME_MAX_TOKENS = 200
+_SNAKE = re.compile(r"[a-z][a-z0-9_]*")
+
+
+def wrapper_name_problem(seed: Seed, package: object, function: object, on_pypi) -> str | None:
+    """Why `package.function` cannot name the seed's wrapper M, or None. The local
+    rules first; PyPI last, since it is a network lookup (`on_pypi(dist)`)."""
+    for what, name in (("package", package), ("function", function)):
+        if not isinstance(name, str) or not _SNAKE.fullmatch(name) or keyword.iskeyword(name):
+            return f"the {what} {name!r} is not a lowercase snake_case Python name"
+    lib = seed.library.purl.split("/")[-1].lower().replace("-", "_").replace(".", "_")
+    if package in {lib, seed.cve.location.module.split(".")[0].lower()}:
+        return "the vulnerable library itself"
+    if package == "app":
+        return "it would shadow app.py"
+    if package in sys.stdlib_module_names:
+        return "a standard-library module"
+    if on_pypi(package.replace("_", "-")):
+        return "a project on PyPI"
+    return None
+
+
+def choose_wrapper_name(seed: Seed, *, model: str | None = None,
+                        tries: int = WRAPPER_NAME_TRIES, on_pypi=None) -> dict:
+    """Have the model name a transitive seed's wrapper M (`package.function`) before
+    its app is written, each name checked as `wrapper_name_problem` says (#108's rule:
+    M's name is not a project on PyPI). A refused name goes back to the model with the
+    reason. Returns {"reach_via", "tries": [{"name", "refused"}], "model", "backend",
+    "prompt_tokens", "completion_tokens"}; raises ValueError after `tries` refusals,
+    naming every name tried. A failed PyPI lookup raises (a build needs PyPI anyway)."""
+    if on_pypi is None:
+        from vexds.build.manifests import pypi_has_project as on_pypi
+    rec = {"reach_via": None, "tries": [], "model": None, "backend": None,
+           "prompt_tokens": 0, "completion_tokens": 0}
+    refused: list[tuple[str, str]] = []
+    for _ in range(tries):
+        raw, backend, model_id, ptok, ctok = _chat(wrapper_name_messages(seed, refused), model,
+                                                   max_tokens=WRAPPER_NAME_MAX_TOKENS)
+        rec.update(model=model_id, backend=backend)
+        rec["prompt_tokens"] += ptok or 0
+        rec["completion_tokens"] += ctok or 0
+        try:
+            answer = _extract_json_object(raw, key="package")
+            package, function = answer.get("package"), answer.get("function")
+            name = f"{package}.{function}"
+            why = wrapper_name_problem(seed, package, function, on_pypi)
+        except ValueError as exc:
+            name, why = raw.strip()[:80], f"no usable answer ({exc})"
+        rec["tries"].append({"name": name, "refused": why})
+        if why is None:
+            rec["reach_via"] = name
+            return rec
+        refused.append((name, why))
+    raise ValueError(f"{seed.seed_id}: no usable wrapper name after {tries} tries: "
+                     + "; ".join(f"{n} ({w})" for n, w in refused))

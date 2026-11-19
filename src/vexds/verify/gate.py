@@ -256,6 +256,10 @@ def verify(
     (see `_verify_docker`); on the default host backend they run in-process /
     as host subprocesses, exactly as before.
     """
+    if is_transitive(seed) and not seed.cve.location.reach_via:
+        # Cathrine's rule on #37: the build names the wrapper first (`build.run.run_seed`).
+        raise ValueError(f"{seed.seed_id}: a transitive seed is verified only once its wrapper "
+                         "is named (reach_via is empty)")
     if getattr(sandbox, "backend", "host") == "docker":
         return _verify_docker(
             sandbox, seed, source,
