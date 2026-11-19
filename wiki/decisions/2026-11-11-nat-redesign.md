@@ -3,8 +3,8 @@ title: NAT moves to vulnerability-analysis 3.0.0, one clean container per sample
 type: decision
 status: draft
 sources: [../../src/vexds/evaluate/generators/nat3/, ../../configs/generators.yml, ../../src/vexds/store/progstore.py, ../../src/vexds/evaluate/score.py]
-updated: 2026-11-15
-updated_by: claude (vex-ds-v4-e8)
+updated: 2026-11-19
+updated_by: claude (for vex-ds-v4-53)
 ---
 
 **Decision.** The VEX tool scored in RQ2 is NVIDIA's vulnerability-analysis blueprint at tag
@@ -316,6 +316,12 @@ code, never the library or M. All 189 images were built and leak-scanned first: 
 twins of snorkel `eb19f4` are refused (`vcca_benign_<hash>.pkl` names the form, as for their
 parent). Run `obf1-<dataset>` under `nat3-claude-opus-4-6-noweb`, one at a time
 (`nat-smoke/run-obf.sh`), side by side with session 6a's Gemma run.
+
+## Later: PR #218 entry and `vexds nat3 run` (2026-11-19)
+
+An entry can now pin a blueprint commit and base config; `nat3-cisa-gemma4-26b-a4b` runs PR #218
+(CISA vocabulary) at 501a448 with Gemma, and `vexds nat3 run` replaces the run scripts. See
+[[2026-11-19-nat3-cisa-pr218-and-run-command]].
 
 ## Rollback (machine)
 | Change | Undo |

@@ -762,3 +762,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-16] ingest | NAT 3.0.0 with Gemma 4 26B-A4B on a local vLLM (run gemma1) | claude (vex-ds-v4, session fb0ff5b9)
 - Added sources/2026-11-16-nat3-gemma4-run (draft): setup (RedHatAI FP8 checkpoint, vLLM v0.33.0, TP=2, 128k, fp8 KV), why not 31B, the repetition loop and Jawed's >50%-failures temperature rule (not triggered: 0 failed at 30 and 60 min), full truth x prediction tables for Gemma and Claude on 114 samples, the 3 under_investigation samples. Branch claude/nat3-gemma (local). Handoff handoff/2026-11-16-nat3-gemma.md.
+
+## [2026-11-19] decision | nat3: PR #218 (CISA vocabulary) entry with Gemma, and `vexds nat3 run` | claude (for vex-ds-v4-53)
+- decisions/2026-11-19-nat3-cisa-pr218-and-run-command (new, draft): registry entry `nat3-cisa-gemma4-26b-a4b` (NVIDIA develop + PR #218 at 501a448, nvidia-nat 1.8.0, `config-cisa-vex.yml`, Gemma's model/server/cap), entries can pin `blueprint_source` + `blueprint_config`, CISA answers mapped by `runner.map_cisa`; `vexds nat3 run` (canonical/twins/all, skip globs, resumable, START/DONE lines, RUN.txt) replaces the bash run scripts. decisions/2026-11-11-nat-redesign: pointer section. Branch vex-ds-v4-53/nat3-run carries e8's nat3 work and the Gemma/Qwen entries onto main.
