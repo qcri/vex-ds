@@ -731,3 +731,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
   VCCA; the other VCCA samples are expected unchanged (Docker re-verify pending).
 - Ticked the checklist item in concepts/mutation-vcca; added the update to concepts/vdyn-flow §6 (also: `vexds replay`
   does not take the benign run, so it does not apply the benign probes).
+
+## [2026-11-19] decision | VCCA's reach check is line-level: seed field `sink.harmful_calls` (#143 review) | claude (vex-ds-v4-53)
+- concepts/mutation-vcca (To do, new item) and concepts/vdyn-flow (§6, amendment to the P5 update): Mohannad's titiler case (fsspec `_process_gen` entered with `gens=[]`, its `jinja2.Template` never run, the entry test passed). Jawed's three states: a list of call names (the call line must run, exact callee match), `entry` (the entry test), absent with `vulnerable_functions` (VCCA refused at mutation, no fallback). Filled by hand on the 31 VCCA seeds that list `vulnerable_functions` (transitive copies equal to their direct seeds) and the pyyaml fixtures.

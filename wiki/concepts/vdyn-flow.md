@@ -3,8 +3,8 @@ title: V_dyn and the PoC - how the dynamic oracle works today
 type: concept
 status: draft
 sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/, ../../src/vexds/resources/probes.yaml, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/prompt.py, ../../src/vexds/spec/models.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/store/progstore.py, ../../src/vexds/store/replay.py, ../../tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py, ../../tests/fixtures/apps/transitive/banks-cve-2026-44209/poc.py, ../../tests/integration/test_poc_client.py]
-updated: 2026-11-17
-updated_by: claude
+updated: 2026-11-19
+updated_by: claude (vex-ds-v4-53)
 ---
 
 V_dyn is the exploitability leg of the gate V = V_spec ∧ V_stat ∧ V_dyn. It runs the program
@@ -322,6 +322,12 @@ benign role that depends on the seed, so `benign_probes_for` now takes `seed=`):
 constant reached `yaml.load` and no `FullConstructor.construct_python_*`, and both pyyaml VCCA
 mutants were admitted. See [[mutation-vcca]] (To do). `vexds replay` does not take the benign run
 (`progstore.assemble_context` leaves `baseline` off), so a replay does not apply this probe.
+**Amended 2026-11-19 (#143 review):** what counts as run is the seed's `sink.harmful_calls`. A list
+of call names (`VEXDS_HARMFUL_CALLS`): one of those calls' lines inside a vulnerable def ran (exact
+dotted callee, coverage line data; trace `harmful_calls_found` / `_reached`), because entering is not
+enough (titiler's `_process_gen` entered with `gens=[]`, its `jinja2.Template` never run). `entry`:
+the entry test above. Absent with `vulnerable_functions`: VCCA refused at mutation, the probe
+unmeasured, no fallback. See [[mutation-vcca]].
 
 **Update 2026-10-01, branch `claude/synth-targets`: the app is audited too.** A seventh probe,
 `app_audit` (`probes/generic.py::AppAuditProbe`, family diagnostics), is `supporting` for every

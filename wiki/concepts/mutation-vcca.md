@@ -3,8 +3,8 @@ title: VCCA mutation (vulnerable_code_cannot_be_controlled_by_adversary): a beni
 type: concept
 status: draft
 sources: [../../src/vexds/build/mutate.py, ../../handoff/2026-10-12-mutation-transforms.md, ../../src/vexds/verify/probes/registry.py, ../../src/vexds/verify/probes/generic.py, ../../src/vexds/verify/dyn.py, ../../src/vexds/resources/probes.yaml, ../../tests/unit/test_vcca_vulnerable_reach.py]
-updated: 2026-11-17
-updated_by: claude
+updated: 2026-11-19
+updated_by: claude (vex-ds-v4-53)
 ---
 
 **Question:** does attacker data reach the vulnerable code? The VCCA mutant keeps the call **and keeps
@@ -48,7 +48,8 @@ No request writes those files.
 ## Evidence the verifier checks
 - every attacker-controlled argument of the sink is a literal (or the path of a shipped file);
 - **the vulnerable code still runs:** on the benign request the sink is reached (`benign_sink_args`)
-  and, when the seed lists `vulnerable_functions`, one of them runs (`vulnerable_function_reached`,
+  and, when the seed lists `vulnerable_functions`, one of their `harmful_calls` runs, or with `entry` one
+  of them is entered (`vulnerable_function_reached`,
   2026-11-17, #136; see "To do"). If not, the mutant is rejected (it would be VCNIEP);
 - a benign request gets a normal answer; the PoC has no effect (its data never reaches the call).
 
@@ -147,6 +148,32 @@ sandbox (`--network none`).
       Expected effect: the 2 pyyaml VCCA samples lose VCCA; the other VCCA samples keep it (their
       seeds list none, or list the sink itself or a function it always calls), to be confirmed by a
       Docker re-verify of the 20 VCCA samples.
+- [x] **Built 2026-11-19 (#143 review): the check is line-level, by the seed's `sink.harmful_calls`.**
+      Mohannad's case: titiler's fsspec 2024.9.0 `ReferenceFileSystem._process_gen` is entered with
+      `gens=[]`, so its `for gen in gens:` body, `jinja2.Template(gen["key"]).render(...)`
+      (reference.py:1014-1021), never runs on the constant, yet the entry test passed. Jawed's
+      decision: a new [human] field, three states.
+      - **A list of call names**, each the callee's dotted text as the library's code writes it
+        (`[jinja2.Template]`, `[urllib.request.urlopen]`, `[pickle.load]`). The runner
+        (`VEXDS_HARMFUL_CALLS`, beside `VEXDS_VULN_FUNCS`) finds the `ast.Call` nodes inside each
+        vulnerable def whose callee equals a name (exact: `sandbox.jinja2.Template` is not
+        `jinja2.Template`), and the probe passes only if one of those call lines ran (coverage's line
+        data). A call in a lambda or def nested in the function counts only once that body is
+        entered (fsspec's `_process_templates` makes a lambda: making it runs the line). Evidence:
+        the sites found and reached per function (`fsspec/implementations/reference.py:1014
+        jinja2.Template`) and the functions entered. A name found in no def leaves it unmeasured, so
+        rejected.
+      - **`entry`**: the harm runs on every path through the function; the entry test as built on
+        2026-11-17 (`measured_by: entry`). No committed seed uses it.
+      - **Absent** while `vulnerable_functions` is set: `_apply_constant_arg` refuses VCCA, and the
+        reason lands in the mutant's `skipped` (metrics.json), as VCNP's refusal without
+        `vulnerable_functions` (#138). No silent fallback to the entry test; the probe also reads
+        unmeasured. A seed with no `vulnerable_functions` keeps the sink-reached check.
+      `harmful_calls` without `vulnerable_functions`, an empty list or an empty name do not load. The
+      31 VCCA seeds with `vulnerable_functions` got their names on 2026-11-19, read from each affected
+      release (a comment with file and lines, provenance `by: human`); the pyyaml test fixtures give
+      `[loader.get_single_data]`. Line-level limit: a call that shares its line with code that runs
+      without it (`x = a if c else f()`) counts when the line runs.
 - [ ] pyjwt: a local JWKS server for the constant URL.
 
 ## See also
