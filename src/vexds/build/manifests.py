@@ -197,9 +197,12 @@ def refuse_published(packages: tuple[str, ...]) -> None:
 
 
 def ensure_uv_image(pyver: str, *, build_timeout_s: int = 900) -> str:
-    """The seed's harness base with a pinned uv, for `uv lock`."""
+    """The seed's harness base with a pinned uv, for `uv lock`. The tag holds the base's
+    image ID, so a rebuilt base (newer Python patch) gets a new uv image (Mohannad, #128)."""
     base = dockersandbox.ensure_harness_base(pyver)
-    tag = f"{dockersandbox.BASE_REPO}:uv-{UV_VERSION.replace('.', '-')}-py{pyver}-{dockersandbox.IMAGE_VERSION}"
+    base_id = dockersandbox._image_id(base)[:12]
+    tag = (f"{dockersandbox.BASE_REPO}:uv-{UV_VERSION.replace('.', '-')}-py{pyver}-{base_id}"
+           f"-{dockersandbox.IMAGE_VERSION}")
     if dockersandbox._image_exists(tag):
         return tag
     pin = f"uv=={UV_VERSION}"

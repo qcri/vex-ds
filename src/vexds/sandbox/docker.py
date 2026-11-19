@@ -88,6 +88,14 @@ def _image_exists(tag: str) -> bool:
     ).returncode == 0
 
 
+def _image_id(tag: str) -> str:
+    """The image's ID, hex without the `sha256:` prefix."""
+    return subprocess.run(
+        ["docker", "image", "inspect", "-f", "{{.Id}}", tag],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip().removeprefix("sha256:")
+
+
 def harness_base_tag(pyver: str) -> str:
     return f"{BASE_REPO}:base-py{pyver}-{IMAGE_VERSION}"
 
