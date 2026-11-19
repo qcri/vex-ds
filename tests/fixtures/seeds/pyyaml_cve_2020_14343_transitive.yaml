@@ -5,6 +5,7 @@ category: deserialization
 library:
   purl: pkg:pypi/pyyaml
   version: 5.3.1
+  upstream_fix: '5.4'
   python_version: '3.11'
 cve:
   id: CVE-2020-14343
@@ -21,6 +22,11 @@ cve:
     reach_via:
     - config_ingest.parse_config
     transitive: true
+    # VCNP's dummy (no fallback since #138, 2026-11-18): yaml.load's own def, the
+    # door the app reaches, as the direct fixture. The fix's own functions
+    # (FullConstructor's three constructors) are in datasets/paper10's transitive seed.
+    vulnerable_functions:
+    - yaml/__init__.py: load
 synth:
   sink_recipe: |
     import yaml

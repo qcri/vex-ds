@@ -33,7 +33,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from ..paths import RESOURCES
-from .models import LibraryFunction
+from .models import LibraryFunction, upstream_fix_problem
 
 FILES = ("seed", "synth", "verification", "mutation")
 
@@ -139,6 +139,13 @@ class Library(_Strict):
     import_name: str | None = None      # only when it differs from the dist name
     affected_version: str
     fixed_version: str | None = None    # enables the patched-version check
+    # [human] where sink.vulnerable_functions were read from: the release ("9.9.1") or
+    # commit ("commit bcd90f0daf") that fixes the CVE, whose diff names them; or "none",
+    # no upstream fix (the list then names the def that holds the dangerous line, from
+    # the advisory and the code). Required with a non-empty list (#138 review,
+    # 2026-11-18). Not fixed_version, a release the fixed image builds from: a known
+    # fix may have none (templated_dictionary, linuxfabrik-lib).
+    upstream_fix: str | None = None
     python_version: str
     extra_reqs: list[str] = Field(default_factory=list)
     system_deps: list[str] = Field(default_factory=list)
@@ -239,6 +246,14 @@ class SeedFile(_File):
         if len(found) == 1 and found[0] != self.mutation_profile:
             raise ValueError(f"mutation_profile {self.mutation_profile!r}, but CWEs "
                              f"{self.advisory.cwe} give {found[0]!r}: leave it out")
+        return self
+
+    @model_validator(mode="after")
+    def _vulnerable_functions_have_a_source(self):
+        problem = upstream_fix_problem(self.library.upstream_fix, self.sink.vulnerable_functions,
+                                       "sink.vulnerable_functions")
+        if problem:
+            raise ValueError(problem)
         return self
 
     @property

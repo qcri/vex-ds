@@ -4,6 +4,7 @@ category: deserialization
 library:
   purl: "pkg:pypi/pyyaml"
   version: "5.3.1"
+  upstream_fix: "5.4"
 cve:
   id: CVE-2020-14343
   cwe: ["CWE-20", "CWE-502"]
@@ -17,6 +18,12 @@ cve:
     # yaml.load(x, Loader=yaml.SafeLoader) or yaml.safe_load(x) are not.
     safe_alternatives:
       - yaml.safe_load
+    # VCNP's dummy (no fallback since #138, 2026-11-18): yaml.load's own def, the
+    # door the app calls, so the harmless request reaches the raise in the tests that
+    # build this fixture. The fix's own functions (FullConstructor's three
+    # constructors) are in datasets/paper10-direct's pyyaml-cve-2020-14343.
+    vulnerable_functions:
+      - yaml/__init__.py: load
 synth:
   expected_entrypoint: "python app.py"
   expected_port: 8200
