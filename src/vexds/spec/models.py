@@ -449,19 +449,21 @@ class Seed(BaseModel):
         that has no wrapper.
 
           reach_via set        -> transitive      (the wrapper the app calls)
-          transitive           -> reach_via       (a wrapper)
+          transitive + app:    -> reach_via       (a wrapper)
 
         A synthetic transitive seed has no `app:` block: the build makes one around
         a freeze of the library's dependencies (#111, `build.run._synthetic_app`).
-        A real transitive project brings its own. An `app:` block alone is allowed:
-        a staged direct app (a real application that uses the library itself) is
-        not transitive."""
+        Its `reach_via` may be empty: the build has SYNTH name the wrapper before the
+        app is written, and the gate refuses to verify until it is named (#37,
+        `build.synth.choose_wrapper_name`). A real transitive project brings its own
+        `app:` and `reach_via`. An `app:` block alone is allowed: a staged direct app
+        (a real application that uses the library itself) is not transitive."""
         loc = self.cve.location
         if loc.reach_via and not loc.transitive:
             raise ValueError(
                 f"seed {self.seed_id!r}: location.reach_via is set but location.transitive "
                 "is false; a seed with a wrapper is transitive")
-        if loc.transitive and not loc.reach_via:
+        if loc.transitive and not loc.reach_via and self.app is not None:
             raise ValueError(
                 f"seed {self.seed_id!r}: location.transitive is true but location.reach_via "
                 "is empty; name the wrapper symbol the app calls")

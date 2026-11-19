@@ -322,6 +322,34 @@ def feedback_section(feedback: list[str] | None) -> str:
             "what went wrong:\n\n" + attempts)
 
 
+def wrapper_name_messages(seed: Seed, refused: list[tuple[str, str]] | None = None) -> list[dict]:
+    """The prompt that names a transitive seed's wrapper M before its app is written
+    (#37): a package and the function the app calls. `refused` holds each name already
+    turned down and why ("on PyPI"), so the next answer avoids them."""
+    loc = seed.cve.location
+    lib = seed.library.purl.split("/")[-1]
+    system = ("You name first-party Python code for a software-supply-chain security "
+              "benchmark. Answer with one JSON object and nothing else.")
+    tried = "\n".join(f"  - {name}: {why}" for name, why in refused or [])
+    user = "\n\n".join(part for part in [
+        textwrap.dedent(f"""\
+            An app will call a first-party wrapper package M, which you name here. M is the
+            ONLY module that imports `{lib}`; it forwards the app's raw input into
+            {loc.fq_call} (in module `{loc.module}`).
+            THE APP IS: {_interface(seed)}."""),
+        textwrap.dedent(f"""\
+            RULES for the names:
+              - package: a lowercase snake_case name (letters, digits, underscores) of one or two
+                words saying what the code is for in this app (e.g. `config_ingest`,
+                `report_builder`); not `{lib}`, not `app`, not a standard-library module, and
+                not the name of a project on PyPI.
+              - function: a lowercase snake_case name of what it does (e.g. `parse_config`)."""),
+        ("NAMES ALREADY REFUSED (do not reuse them):\n" + tried) if tried else "",
+        'OUTPUT -- strict JSON: {"package": "<package>", "function": "<function>"}',
+    ] if part)
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
 def _app_messages(seed: Seed, feedback: list[str] | None = None) -> list[dict]:
     system = (
         "You build small Python programs for a software-supply-chain security "
@@ -334,7 +362,11 @@ def _app_messages(seed: Seed, feedback: list[str] | None = None) -> list[dict]:
 
     if _topology_is_transitive(seed):
         loc = seed.cve.location
-        dotted = (loc.reach_via or ["wrapper.handle"])[0]
+        if not loc.reach_via:
+            # The build names the wrapper first (`build.synth.choose_wrapper_name`, #37).
+            raise ValueError(f"{seed.seed_id}: the wrapper is not named yet (reach_via is "
+                             "empty); the app prompt needs its name")
+        dotted = loc.reach_via[0]
         pkg = dotted.split(".")[0]
         l_top = loc.module.split(".")[0]
         topology = textwrap.dedent(
