@@ -37,7 +37,7 @@ transformers:
     fn: _apply_uninstall_from_image
     status: built
     needs: [per_mutant_image]
-  dummy_function:         # VCNP: the functions the CVE's fix changes (the seed's vulnerable_functions, else fq_call's def) become dummies raising the feature-off error in the installed library; names, app and version unchanged (decision 2026-10-25-vcnp-vulnerable-functions)
+  dummy_function:         # VCNP: the functions the CVE's fix changes (the seed's vulnerable_functions; none refuses VCNP) become dummies raising the feature-off error in the installed library; names, app and version unchanged (decision 2026-10-25-vcnp-vulnerable-functions)
     justification: vulnerable_code_not_present
     fn: _apply_dummy_function
     status: built

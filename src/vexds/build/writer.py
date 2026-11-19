@@ -45,9 +45,8 @@ STRUCT_RULES: dict[VexJustification, tuple[frozenset[str], str]] = {
     ),
     VexJustification.vulnerable_code_not_present: (
         frozenset({"dummy_function"}),
-        "every function in vulnerable_functions -- or fq_call's own definition when that "
-        "list is empty -- has a body that only raises in the installed library, and the "
-        "manifest still declares the library",
+        "every function in vulnerable_functions has a body that only raises in the "
+        "installed library, and the manifest still declares the library",
     ),
     VexJustification.vulnerable_code_not_in_execute_path: (
         frozenset({"dead_guard"}),
