@@ -39,6 +39,7 @@ def test_a_v2_directory_path_is_taken_as_it_is_and_loads(monkeypatch):
 
 
 SEED_DIRS = ["datasets/paper10/spec/seeds", "datasets/paper10-direct/spec/seeds",
+             "datasets/realworld-direct/spec/seeds", "datasets/realworld-transitive/spec/seeds",
              "tests/fixtures/seeds", "tests/fixtures/seeds_v2"]
 
 
