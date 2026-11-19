@@ -37,12 +37,19 @@ the functions the check protects.
    - `changed`: the code differs (docstrings, nested ones too, and formatting do
      not count);
    - `referenced`: module- or class-level code the fix removes or changes refers
-     to the def. PyYAML 5.4 fixes CVE-2020-14343 this way: it removes
-     FullConstructor's registrations of `construct_python_object` and friends
-     and changes none of their bodies;
+     to the def, with that statement's lines (for the class keywords). PyYAML
+     5.4 fixes CVE-2020-14343 this way: it removes FullConstructor's
+     registrations of `construct_python_object` and friends and changes none of
+     their bodies;
    - `added` (not a candidate: it did not exist in the affected version);
    - `removed`, with its old lines, so the class keywords below can match it
      (monai: the fix commit deletes `pickle_operations`).
+   Test, doc and example files are skipped by directory (`tests/`, `docs/`,
+   `examples/`) and by test-file name (`test_*.py`, `*_test.py`, `conftest.py`),
+   so modules such as `jinja2/tests.py` are read. A wheel's
+   `.data/purelib/` and `.data/platlib/` files are read under their installed
+   paths. A commit's changed-file list is read across GitHub's pages (a list
+   longer than GitHub serves counts as unread).
    A nested def is dropped when its enclosing def is listed (the enclosing stub
    covers it). Every def under one name is compared (`@overload` stubs and the
    implementation, a property's getter and setter). A file that does not parse on
@@ -76,7 +83,11 @@ the functions the check protects.
    upstream fix; the advisory links several fix commits and one was read; a fix
    commit or a wheel could not be read (with no `GITHUB_TOKEN`, GitHub allows 60
    API calls an hour, and an unread commit would otherwise silently drop its
-   signal); a file did not parse; a fix commit changes compiled sources. A commit fix with no readable affected wheel
+   signal); an advisory source could not be reached; a file did not parse; a fix
+   commit changes compiled sources; a proposed name is not where VCNP looks in
+   the affected release (`verify.vcnp.find_def`: module and class level), as for
+   a def under `if`/`try`, a nested def, or a function a fix commit changes that
+   the pinned release does not have yet. A commit fix with no readable affected wheel
    stops there: its repo paths cannot be mapped to installed paths.
    `--check` reads both seed spellings, `{path: qualname}` and
    `{file: ..., function: ...}`.

@@ -486,3 +486,107 @@ def test_a_new_statement_next_to_a_block_that_gains_a_check():
     assert new != old
     c = _by_name(vf.diff_functions({"pkg/w.py": old}, {"pkg/w.py": new}))["W.render"]
     assert c.check_only and c.protects == ["W.write"]
+
+
+# ---- Copilot's third pass on #149
+
+@pytest.mark.parametrize("path,skip", [
+    ("jinja2/tests.py", False), ("pkg/attestation.py", False), ("pkg/m.py", False),
+    ("tests/test_m.py", True), ("pkg/tests/helpers.py", True), ("pkg/test_m.py", True),
+    ("pkg/m_test.py", True), ("conftest.py", True), ("docs/conf.py", True), ("examples/run.py", True),
+])
+def test_test_paths_by_directory_and_file_name(path, skip):
+    assert vf.is_test_path(path) is skip
+
+
+def test_wheel_data_purelib_is_read_as_installed(monkeypatch, tmp_path):
+    import io, zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("pkg/__init__.py", "")
+        z.writestr("demo-1.0.data/purelib/extra/m.py", "def f():\n    pass\n")
+        z.writestr("demo-1.0.data/scripts/tool.py", "print(1)\n")
+        z.writestr("demo-1.0.dist-info/METADATA", "")
+    monkeypatch.setattr(vf, "_SRC_CACHE", tmp_path)
+    monkeypatch.setattr(vf, "_get_json", lambda url: {"urls": [{"filename": "demo-1.0-py3-none-any.whl",
+                                                                "url": "https://x/w.whl"}]})
+    monkeypatch.setattr(vf, "_get", lambda url: (200, buf.getvalue()))
+    assert set(vf.release_files("demo", "1.0")) == {"pkg/__init__.py", "extra/m.py"}
+
+
+def test_commit_file_list_is_read_across_pages(monkeypatch, tmp_path):
+    monkeypatch.setattr(vf, "_SRC_CACHE", tmp_path)
+    pages = {1: 100, 2: 5}
+
+    def meta(url):
+        n = pages.get(int(url.rsplit("page=", 1)[1]), 0)
+        return {"sha": "c" * 40, "parents": [{"sha": "p" * 40}],
+                "files": [{"filename": f"pkg/m{url[-1]}_{i}.py"} for i in range(n)]}
+    monkeypatch.setattr(vf, "_get_json", meta)
+    assert len(vf._commit_meta("o", "r", "c" * 40)["files"]) == 105
+    pages = {i: 100 for i in range(1, 40)}                 # longer than GitHub serves: incomplete
+    assert vf._commit_meta("o", "r", "d" * 40) == {}
+
+
+def test_a_rename_snapshot_is_not_reused_by_the_next_commit(monkeypatch, tmp_path):
+    a, b, p = "a" * 40, "b" * 40, "p" * 40
+    metas = {a: {"sha": a, "parents": [{"sha": p}],
+                 "files": [{"filename": "pkg/new.py", "status": "renamed", "previous_filename": "pkg/old.py"}]},
+             b: {"sha": b, "parents": [{"sha": a}], "files": [{"filename": "pkg/new.py", "status": "modified"}]}}
+    raw = {f"{p}/pkg/old.py": OLD, f"{a}/pkg/new.py": OLD, f"{b}/pkg/new.py": NEW}
+    monkeypatch.setattr(vf, "_SRC_CACHE", tmp_path)
+    monkeypatch.setattr(vf, "_get_json", lambda url: metas[url.split("/commits/")[1].split("?")[0]])
+    monkeypatch.setattr(vf, "_get", lambda url: (200, raw[url.split("/r/", 1)[1]].encode())
+                        if url.split("/r/", 1)[1] in raw else (404, None))
+    assert set(vf.commit_files("o", "r", a)[1]) == {"pkg/old.py"}
+    before, after = vf.commit_files("o", "r", b)
+    assert set(before) == set(after) == {"pkg/new.py"}
+
+
+def test_a_registration_candidate_carries_the_removed_statement():
+    old = _src('''
+        def unsafe_load(s):
+            return pickle.loads(s)
+        registry.register("python/pickle", unsafe_load)
+    ''')
+    new = "def unsafe_load(s):\n    return pickle.loads(s)\n"
+    c = _by_name(vf.diff_functions({"pkg/m.py": old}, {"pkg/m.py": new}))["unsafe_load"]
+    assert c.kind == "referenced" and 'registry.register("python/pickle", unsafe_load)' in c.lines
+
+
+def test_a_name_vcnp_cannot_find_in_the_affected_release_is_flagged(monkeypatch):
+    old = "import yaml\nif True:\n    def load_yaml(s):\n        return yaml.load(s)\n"
+    new = old.replace("yaml.load(s)", "yaml.safe_load(s)")
+    monkeypatch.setattr(vf, "release_files", lambda name, v: {"pkg/m.py": old if v == "1.0" else new})
+    monkeypatch.setattr(vf, "commit_files", lambda *a: None)
+    p = vf.propose(SEED, advisory=_adv())
+    assert p.vulnerable_functions == [{"pkg/m.py": "load_yaml"}]
+    assert "pkg/m.py: load_yaml not found where VCNP looks" in p.needs_human
+
+
+def test_a_commit_parent_newer_than_the_affected_release_is_flagged(monkeypatch):
+    # the commit changes a function the pinned release does not have yet
+    monkeypatch.setattr(vf, "release_files", lambda name, v: {"pkg/m.py": OLD} if v == "1.0" else {})
+    later_old = OLD + "\ndef load_safely(s):\n    return yaml.load(s)\n"
+    later_new = OLD + "\ndef load_safely(s):\n    return yaml.safe_load(s)\n"
+    monkeypatch.setattr(vf, "commit_files", lambda o, r, s: ({"pkg/m.py": later_old}, {"pkg/m.py": later_new}))
+    adv = _adv(fix_commits=["https://github.com/o/r/commit/abcdef0123456789abcdef0123456789abcdef01"])
+    p = vf.propose(SEED, advisory=adv)
+    assert p.vulnerable_functions == [{"pkg/m.py": "load_safely"}]
+    assert "pkg/m.py: load_safely not found where VCNP looks" in p.needs_human
+
+
+def test_a_fallback_commit_that_deletes_a_module_is_kept(monkeypatch):
+    monkeypatch.setattr(vf, "release_files", lambda name, v: {"pkg/m.py": OLD} if v == "1.0" else {})
+    monkeypatch.setattr(vf, "commit_files", lambda o, r, s: ({"pkg/m.py": OLD}, {}))
+    adv = _adv(fix_commits=["https://github.com/o/r/commit/abcdef0123456789abcdef0123456789abcdef01"])
+    p = vf.propose(SEED, advisory=adv)
+    assert p.upstream_fix == "commit abcdef0123"
+    assert {c.qualname for c in p.candidates} >= {"load_yaml", "untouched"}
+    assert all(c.kind == "removed" for c in p.candidates)
+
+
+def test_unreachable_advisory_sources_are_flagged(releases):
+    p = vf.propose(SEED, advisory=_adv(fetch_failures=["osv"]))
+    assert p.vulnerable_functions == [{"pkg/m.py": "load_yaml"}]
+    assert "advisory source(s) osv could not be reached" in p.needs_human

@@ -765,3 +765,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] update | vulnerable-functions: Mohannad's and Copilot's second review on #149 | claude (CathrineShalby)
 - concepts/vulnerable-functions-from-fix: deleted functions keep their lines (monai keeps `pickle_operations`; the earlier "not in the commit" was wrong); check-only fixes found by AST position, past docstring and format edits; a constructor check maps to the methods reading the guarded `self` attribute (pyjwt -> `fetch_data`); compiled-source fixes flagged (pyarrow `types.pxi`); commit paths outside the affected wheel dropped; nested docstrings ignored; agreement per CVE (9/16 same, 14/16 found) next to per seed (13/20, 18/20).
+
+## [2026-11-19] update | vulnerable-functions: Copilot's third review on #149 | claude (CathrineShalby)
+- concepts/vulnerable-functions-from-fix: own test-path rule (by directory and file name); wheel `.data/purelib|platlib` read; commit file lists read across pages; snapshot cache keyed by side and file metadata; `referenced` candidates carry the removed statement; a commit fallback that deletes a module is kept; unreachable advisory sources and names VCNP cannot find in the affected release are flagged. The 20-seed and 7-seed runs are unchanged.

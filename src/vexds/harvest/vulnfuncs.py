@@ -48,13 +48,25 @@ from dataclasses import asdict, dataclass, field
 from itertools import zip_longest
 from pathlib import Path
 
-from .fixcommit import is_test_path
 from .classify import _RULES
 from .sources import CACHE_DIR, _get, _get_json
 
 _SRC_CACHE = CACHE_DIR / "fix-sources"
 _SHA = re.compile(r"^[0-9a-f]{7,40}$")
 _COMMIT_URL = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/commit/([0-9a-f]{7,40})")
+
+
+_SKIP_DIRS = {"test", "tests", "doc", "docs", "example", "examples"}
+
+
+def is_test_path(path: str) -> bool:
+    """Test, doc and example files, by directory and test-file name, so a
+    module such as `jinja2/tests.py` or `pkg/attestation.py` is still read.
+    (Stricter than `fixcommit.is_test_path`, which the harvester's commit
+    scoring uses and which matches "test" anywhere in the path.)"""
+    *dirs, base = path.lower().split("/")
+    return (any(d in _SKIP_DIRS for d in dirs) or base == "conftest.py"
+            or (base.startswith("test_") and base.endswith(".py")) or base.endswith("_test.py"))
 
 
 # ------------------------------------------------------------------ fetching code
@@ -87,25 +99,53 @@ def release_files(name: str, version: str) -> dict[str, str]:
                 continue
             try:
                 with zipfile.ZipFile(io.BytesIO(data)) as z:
-                    return {n: z.read(n).decode(errors="replace") for n in z.namelist()
-                            if n.endswith(".py") and ".dist-info/" not in n and ".data/" not in n}
+                    out = {}
+                    for n in z.namelist():
+                        if not n.endswith(".py") or ".dist-info/" in n.split("/", 1)[0] + "/":
+                            continue
+                        top, _, rest = n.partition("/")
+                        if top.endswith(".data"):
+                            # purelib/platlib install into site-packages; scripts, data, headers do not
+                            scheme, _, inst = rest.partition("/")
+                            if scheme not in ("purelib", "platlib"):
+                                continue
+                            n_inst = inst
+                        else:
+                            n_inst = n
+                        out[n_inst] = z.read(n).decode(errors="replace")
+                    return out
             except (zipfile.BadZipFile, OSError):
                 continue
         return {}
-    return _cached(f"wheel|{name}|{version}", fetch)
+    return _cached(f"wheel2|{name}|{version}", fetch)
 
 
 def _commit_meta(owner: str, repo: str, sha: str) -> dict:
     """A GitHub commit's full sha, first parent and changed files (path, status,
     previous path). {} when GitHub cannot be read."""
     def fetch_meta() -> dict:
-        meta = _get_json(f"https://api.github.com/repos/{owner}/{repo}/commits/{sha}") or {}
-        if not meta.get("parents"):
+        # GitHub pages the changed files (100 a page here, 3000 at most): read them all;
+        # a commit whose list cannot be read in full counts as unread
+        files: list[dict] = []
+        meta = {}
+        for page in range(1, _MAX_FILE_PAGES + 1):
+            meta = _get_json(f"https://api.github.com/repos/{owner}/{repo}/commits/{sha}"
+                             f"?per_page={_FILES_PER_PAGE}&page={page}") or {}
+            if not meta.get("parents"):
+                return {}
+            got = meta.get("files", [])
+            files += got
+            if len(got) < _FILES_PER_PAGE:
+                break
+        else:
             return {}
         return {"sha": meta["sha"], "parent": meta["parents"][0]["sha"],
                 "files": [{"path": f["filename"], "status": f.get("status", "modified"),
-                           "previous": f.get("previous_filename")} for f in meta.get("files", [])]}
-    return _cached(f"ghmeta2|{owner}/{repo}|{sha}", fetch_meta)
+                           "previous": f.get("previous_filename")} for f in files]}
+    return _cached(f"ghmeta3|{owner}/{repo}|{sha}", fetch_meta)
+
+
+_FILES_PER_PAGE, _MAX_FILE_PAGES = 100, 30
 
 
 _COMPILED = (".pyx", ".pxd", ".pxi", ".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".rs")
@@ -142,7 +182,8 @@ def commit_files(owner: str, repo: str, sha: str) -> tuple[dict[str, str], dict[
                 elif not (absent_ok and status == 404):
                     return None              # incomplete: not cached, so a rerun fetches again
             return out
-        return _cached(f"gh2|{owner}/{repo}|{ref}|{'|'.join(f['path'] for f in files)}", fetch)
+        side = "before" if before else "after"
+        return _cached(f"gh3|{owner}/{repo}|{ref}|{side}|{json.dumps(files, sort_keys=True)}", fetch)
     before, after = at(parent, True), at(full, False)
     if before is None or after is None:
         return None
@@ -364,11 +405,13 @@ def _loose_statements(src: str) -> list[ast.stmt]:
     return out
 
 
-def _referenced(old_src: str, new_src: str, defs: dict[str, list[ast.AST]]) -> list[str]:
+def _referenced(old_src: str, new_src: str, defs: dict[str, list[ast.AST]]) -> dict[str, list[str]]:
     """Defs of the old file that its module- or class-level code refers to in a
-    statement the fix removes or changes (`Name.attr` or `name`), in order."""
+    statement the fix removes or changes (`Name.attr` or `name`), in order, each
+    with the lines of those statements (for the class keywords: the removed
+    `add_constructor(..., construct_python_object)` is the security change)."""
     new = {ast.dump(st, include_attributes=False) for st in _loose_statements(new_src)}
-    out = []
+    out: dict[str, list[str]] = {}
     for st in _loose_statements(old_src):
         if ast.dump(st, include_attributes=False) in new:
             continue
@@ -379,8 +422,9 @@ def _referenced(old_src: str, new_src: str, defs: dict[str, list[ast.AST]]) -> l
                 q = n.id
             else:
                 continue
-            if q in defs and q not in out:
-                out.append(q)
+            if q in defs:
+                lines = out.setdefault(q, [])
+                lines += [ln for ln in _lines(old_src, st) if ln not in lines]
     return out
 
 
@@ -451,7 +495,8 @@ def diff_functions(old: dict[str, str], new: dict[str, str],
             out.append(c)
         out.extend(Change(path, q, "added") for q in b if q not in a)
         listed = {c.qualname for c in out if c.path == path}
-        out.extend(Change(path, q, "referenced") for q in _referenced(a_src, b_src, a) if q not in listed)
+        out.extend(Change(path, q, "referenced", lines=lines)
+                   for q, lines in _referenced(a_src, b_src, a).items() if q not in listed)
     # A nested def is part of its enclosing def's code: when that one is listed,
     # its stub covers the nested one too.
     named = {(c.path, c.qualname) for c in out}
@@ -541,6 +586,22 @@ def _pick(cands: list[Change]) -> tuple[list[Change], str, str | None]:
     return picked, label, ("; ".join(flags) or None)
 
 
+def _unresolved(entries: list[dict[str, str]], files: dict[str, str]) -> list[str]:
+    """Entries that VCNP (`verify.vcnp.find_def`: module and class bodies only)
+    cannot find in the affected release's files."""
+    from vexds.verify.vcnp import find_def
+    out = []
+    for e in entries:
+        for path, q in e.items():
+            try:
+                ok = path in files and find_def(ast.parse(files[path]), q) is not None
+            except (SyntaxError, ValueError):
+                continue                       # reported as unparsed
+            if not ok:
+                out.append(f"{path}: {q}")
+    return out
+
+
 def propose(seed: dict, advisory=None) -> Proposal:
     """The proposal for one seed (schema v2 dict). `advisory` is the harvester's
     MultiAdvisory for the seed's CVE (aggregate() is called when it is None)."""
@@ -570,7 +631,8 @@ def propose(seed: dict, advisory=None) -> Proposal:
                         "or the effect's call stack once #146 step 2 lands)")
 
     # 2. candidates
-    installed = list(release_files(name, affected)) if affected else []
+    affected_files = release_files(name, affected) if affected else {}
+    installed = list(affected_files)
     commit_changed: set[tuple[str, str]] = set()
     unread, unparsed, unmapped, compiled = [], [], set(), {}
     inst = set(installed)
@@ -615,7 +677,8 @@ def propose(seed: dict, advisory=None) -> Proposal:
     else:
         if not affected:
             return Proposal(seed_id, up, up_from, [], [], "no affected version", "seed has no affected_version")
-        old, new = release_files(name, affected), release_files(name, up)
+        old, new = affected_files, release_files(name, up)
+        from_commit = False
         if old and not new and commits and lib.get("upstream_fix") is None:
             # the advisories' fixed release is not on PyPI: read the fix commits instead
             old, new = {}, {}
@@ -626,8 +689,13 @@ def propose(seed: dict, advisory=None) -> Proposal:
                     old, new = mapped(pair)
                     up = f"commit {sha[:10]}"
                     up_from = f"fix commit linked from the advisory ({name} {missing} is not on PyPI)"
+                    from_commit = True      # a commit that deletes a module leaves one side empty
                     break
-        if not old or not new:
+            if not from_commit:
+                return Proposal(seed_id, up, up_from, [], [], "a release could not be read",
+                                f"{name} {missing} is not on PyPI and no linked fix commit could be "
+                                "read with a change (rerun with GITHUB_TOKEN)")
+        if not from_commit and (not old or not new):
             return Proposal(seed_id, up, up_from, [], [], "a release could not be read",
                             f"could not read a wheel of {name} {affected if not old else up} from PyPI "
                             "(not released as a wheel, or the fetch failed: rerun)")
@@ -643,6 +711,15 @@ def propose(seed: dict, advisory=None) -> Proposal:
     if unread:
         more = (f"fix commit(s) {', '.join(unread)} could not be read from GitHub (rate limit? "
                 "set GITHUB_TOKEN and rerun), so they did not narrow the list")
+        flag = f"{flag}; {more}" if flag else more
+    if failed := list(getattr(advisory, "fetch_failures", None) or []):
+        more = (f"advisory source(s) {', '.join(failed)} could not be reached, so a fix commit or "
+                "fixed release they list may be missing: rerun")
+        flag = f"{flag}; {more}" if flag else more
+    if missing_defs := _unresolved([c.entry for c in picked], affected_files):
+        more = (f"{', '.join(missing_defs)} not found where VCNP looks in {name} {affected} "
+                "(module or class level): defined under if/try, nested in a function, or not in "
+                "this version; name the def by hand")
         flag = f"{flag}; {more}" if flag else more
     if unparsed:
         more = (f"{', '.join(sorted(set(unparsed)))} did not parse (Python syntax this interpreter "
