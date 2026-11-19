@@ -737,3 +737,22 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] decision | VCCA's reach check is line-level: seed field `sink.harmful_calls` (#143 review) | claude (vex-ds-v4-53)
 - concepts/mutation-vcca (To do, new item) and concepts/vdyn-flow (§6, amendment to the P5 update): Mohannad's titiler case (fsspec `_process_gen` entered with `gens=[]`, its `jinja2.Template` never run, the entry test passed). Jawed's three states: a list of call names (the call line must run, exact callee match), `entry` (the entry test), absent with `vulnerable_functions` (VCCA refused at mutation, no fallback). Filled by hand on the 31 VCCA seeds that list `vulnerable_functions` (transitive copies equal to their direct seeds) and the pyyaml fixtures.
+
+## [2026-11-17] concept | P12: a synthetic parent loses SYNTH's comments before it is mutated | claude (vex-ds-v4-53)
+- concepts/mutations: rule 6. Jawed's decision (2026-11-17): strip the comments of an admitted synthetic
+  parent before it is archived, mutated and obfuscated; full-line comment -> empty line, trailing comment
+  removed, shebang/encoding kept, tree check (`ast.dump` equal) or the seed is refused. Synthetic apps
+  only (not real apps, not hand fixtures, not the PoC, not M under shared/deps/). New
+  `src/vexds/build/strip_comments.py`, `run.strip_synthetic_parent`.
+- Offline check on nat-smoke's 22 synthetic parents: the 7 expected synthetic-direct seeds change
+  (banks, copier, dulwich, linuxfabrik-lib, pyjwt, snorkel, terminal-controller), all tree checks pass.
+  Their samples need a rebuild (`--reuse-app`) and a NAT re-run (#133).
+
+## [2026-11-17] concept | PR #140 review: a rejected transitive parent is archived with its whole closure | claude (vex-ds-v4-53)
+- concepts/mutations (rule 6), decisions/2026-09-30-synth-targets (fixed run): `reject_by_fixed_run` (fixed run and comment strip) now archives the promoted `synth/code/` (helpers too) and a copy of `shared/deps/` (M) under `rejected/attempt-<n>/{code/, deps/}`; a `--reuse-app` parent used to keep app.py only. Direct seeds unchanged.
+
+## [2026-11-18] concept | PR #140 review: the comment strip covers M too | claude (vex-ds-v4-53)
+- concepts/mutations (rule 6): `strip_synthetic_parent` also strips a closure's wrapper M under `shared/deps/` (same tree check, reported as `shared/deps/<dist>/...`), since NAT's image installs M and NAT reads installed packages (Mohannad, #140 review). nat-smoke: only pyjwt-transitive's M has comments (4). When M changed, the sandbox moves to the app image over the stripped M (`run.install_stripped_m`), so mutants and twins run the archived bytes.
+
+## [2026-11-19] concept | P12, #140 review: docstrings are stripped with the comments; a parent that lost one is re-verified | claude (vex-ds-v4-53)
+- concepts/mutations (rule 6): Mohannad's condition on #140. Module/class/function docstrings are removed (empty lines, `pass` for a docstring-only body, line numbers kept); the tree check compares with the original minus its docstrings; `docstrings_stripped` in metrics. Since libraries read docstrings at run time (ply, click), the parent is re-verified (verify + fixed run) over the stripped program when a docstring went; not admitted restores the unstripped files and refuses the seed (`rejected_by: comment_strip`). nat-smoke offline: docstrings only in the M of 5 transitive seeds, all tree checks pass, the pyjwt/terminal-controller/monai hint words are gone.

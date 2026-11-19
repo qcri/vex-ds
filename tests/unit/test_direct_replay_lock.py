@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from vexds.build import run as run_rq1
+from vexds.build.synth import SynthResult
 from vexds.sandbox import docker as dockersandbox
 from vexds.spec.models import VexJustification, load_seed
 from vexds.store import progstore
@@ -134,8 +135,7 @@ def _stub_build(monkeypatch, tmp_path, freeze):
         wd.mkdir(exist_ok=True)
         yield SimpleNamespace(workdir=wd)
 
-    synth = SimpleNamespace(poc_py="print('poc')\n", app_py="import yaml\n", poc_kind="client",
-                            model="m", backend="b")
+    synth = SynthResult(app_files={"app.py": "import yaml\n"}, poc_py="print('poc')\n")
     monkeypatch.setattr(run_rq1, "SEEDS_DIR", DIRECT_SEED.parent)
     monkeypatch.setattr(run_rq1, "open_sandbox", fake_open_sandbox)
     monkeypatch.setattr(run_rq1, "synth_with_retry", lambda *a, **kw: {
