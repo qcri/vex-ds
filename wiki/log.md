@@ -724,6 +724,20 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-19] decision | #127 review: the 8 transitive copies regenerated after #138; equality test | claude (vex-ds-v4-53)
 - decisions/2026-11-11-seed-transitive-command: the 8 `-transitive` folders in datasets/paper10 written again with `vexds seed transitive` from the #138 direct seeds (now with `vulnerable_functions` and `upstream_fix`); no other change but the header's origin commit. New `test_a_transitive_seed_keeps_its_direct_seeds_facts` runs `_same_facts` on every committed `X-transitive` against `X`; the 7 hand-converted seeds' own fields (interface, named `reach_via`, monai/snorkel `v_stat.mode`) listed in `HAND_SET`. It failed on the 8 old copies.
 
+## [2026-11-18] update | #128 review: the uv image's tag holds the harness base's image ID | claude (vex-ds-v4-53)
+- decisions/2026-11-04-older-app-python: `ensure_uv_image` tags `vexds-harness:uv-<uv>-py<ver>-<base id[:12]>-<IMAGE_VERSION>` (new `sandbox/docker._image_id`). Cached by tag alone, a uv image outlived a rebuilt base on a newer `python:3.11-slim` patch and `uv lock` refused `requires-python = "==<new patch>"` (Mohannad). The ID goes before IMAGE_VERSION so the `-v0-2-0$` rmi recipe still matches.
+
+## [2026-11-17] decision | P5 (#136): a VCCA mutant's harmless run must reach one of the seed's vulnerable_functions | claude (vex-ds-v4-53)
+- Built on `vex-ds-v4-53/p5-vcca-reach-vulnerable` (Jawed's decision, 2026-11-17): new benign-run probe
+  `vulnerable_function_reached`, decisive for VCCA when the seed lists `vulnerable_functions` and its library_reach is
+  not excepted; unmeasured rejects. pyyaml's constant reaches `load` only, so its 2 VCCA samples are expected to lose
+  VCCA; the other VCCA samples are expected unchanged (Docker re-verify pending).
+- Ticked the checklist item in concepts/mutation-vcca; added the update to concepts/vdyn-flow §6 (also: `vexds replay`
+  does not take the benign run, so it does not apply the benign probes).
+
+## [2026-11-19] decision | VCCA's reach check is line-level: seed field `sink.harmful_calls` (#143 review) | claude (vex-ds-v4-53)
+- concepts/mutation-vcca (To do, new item) and concepts/vdyn-flow (§6, amendment to the P5 update): Mohannad's titiler case (fsspec `_process_gen` entered with `gens=[]`, its `jinja2.Template` never run, the entry test passed). Jawed's three states: a list of call names (the call line must run, exact callee match), `entry` (the entry test), absent with `vulnerable_functions` (VCCA refused at mutation, no fallback). Filled by hand on the 31 VCCA seeds that list `vulnerable_functions` (transitive copies equal to their direct seeds) and the pyyaml fixtures.
+
 ## [2026-11-17] concept | P12: a synthetic parent loses SYNTH's comments before it is mutated | claude (vex-ds-v4-53)
 - concepts/mutations: rule 6. Jawed's decision (2026-11-17): strip the comments of an admitted synthetic
   parent before it is archived, mutated and obfuscated; full-line comment -> empty line, trailing comment

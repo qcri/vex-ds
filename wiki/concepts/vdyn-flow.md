@@ -3,8 +3,8 @@ title: V_dyn and the PoC - how the dynamic oracle works today
 type: concept
 status: draft
 sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/, ../../src/vexds/resources/probes.yaml, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/build/synth.py, ../../src/vexds/build/prompt.py, ../../src/vexds/spec/models.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/store/progstore.py, ../../src/vexds/store/replay.py, ../../tests/fixtures/apps/transitive/pyyaml-cve-2020-14343/poc.py, ../../tests/fixtures/apps/transitive/banks-cve-2026-44209/poc.py, ../../tests/integration/test_poc_client.py]
-updated: 2026-10-28
-updated_by: claude
+updated: 2026-11-19
+updated_by: claude (vex-ds-v4-53)
 ---
 
 V_dyn is the exploitability leg of the gate V = V_spec ∧ V_stat ∧ V_dyn. It runs the program
@@ -232,7 +232,7 @@ read. Decision [[2026-10-27-probe-taxonomy]]. The catalogue key `witness_support
 | control | the same effect in a control run (harmless input, fixed library), where it must be absent | `benign_no_effect`, `fixed_no_effect` |
 | liveness | the program and the test: it started, the input arrived, a normal request was answered | `runnable`, `poc_delivered`, `benign_handled`, `benign_answer`, `feature_off_handled` |
 | attribution | the path the effect took: through the real library, made by the app and not the PoC | `library_reach`, `poc_client` |
-| justification | the mutation itself: the library uninstalled, the feature-off raise on the attack's path, the sink still reached with the constant | `component_absent`, `feature_off_reached`, `benign_sink_args` |
+| justification | the mutation itself: the library uninstalled, the feature-off raise on the attack's path, the sink still reached with the constant | `component_absent`, `feature_off_reached`, `benign_sink_args`, `vulnerable_function_reached` (since 2026-11-17) |
 | diagnostic | what the app did, to explain failures | `app_audit` |
 
 **Six probes** (the table below is the original four; `fs_region` and `poc_client` were added
@@ -305,6 +305,29 @@ catches the resulting TypeError and answers with its message raised nothing the 
 the unhandled-error check alone passed it. **Removed 2026-10-21:** the dead guard and CNP now raise
 a deliberate error, and `feature_off_handled` decides their harmless run by where each unhandled error
 was raised (the runner records `unhandled_origins`); see [[2026-10-21-feature-off-expected-error]].
+
+**Update 2026-11-17, branch `vex-ds-v4-53/p5-vcca-reach-vulnerable` (P5, #136): a VCCA mutant's
+harmless run must reach a vulnerable function.** New benign-run probe `vulnerable_function_reached`
+(family justification, observes coverage, `probes/generic.py::VulnerableFunctionReachedProbe`),
+taken on VCCA mutants only (`registry.JUSTIFICATION_ONLY`). In the benign run `v_dyn` hands the
+runner the seed's `vulnerable_functions` in `VEXDS_VULN_FUNCS` (`dyn.vulnerable_functions_env`);
+the runner finds each def by its file under a site-packages (or dist-packages) entry of sys.path
+and its exact qualname (`_def_node`: class, then method), and counts it as run by the arc test
+`library_reach` uses (`_entered`, factored out of `_func_executed_in`); the trace gets
+`vulnerable_functions_found` / `_reached`. Role per seed (`registry.vcca_reach_role`, the first
+benign role that depends on the seed, so `benign_probes_for` now takes `seed=`):
+`decides_not_affected` when the seed lists `vulnerable_functions` and the catalogue's
+`exceptions: library_reach:` does not name it, else recorded. It is in `v_dyn_baselined`'s
+`must_measure` beside `sink_args_constant`: decisive and unmeasured rejects. Why: pyyaml's VCCA
+constant reached `yaml.load` and no `FullConstructor.construct_python_*`, and both pyyaml VCCA
+mutants were admitted. See [[mutation-vcca]] (To do). `vexds replay` does not take the benign run
+(`progstore.assemble_context` leaves `baseline` off), so a replay does not apply this probe.
+**Amended 2026-11-19 (#143 review):** what counts as run is the seed's `sink.harmful_calls`. A list
+of call names (`VEXDS_HARMFUL_CALLS`): one of those calls' lines inside a vulnerable def ran (exact
+dotted callee, coverage line data; trace `harmful_calls_found` / `_reached`), because entering is not
+enough (titiler's `_process_gen` entered with `gens=[]`, its `jinja2.Template` never run). `entry`:
+the entry test above. Absent with `vulnerable_functions`: VCCA refused at mutation, the probe
+unmeasured, no fallback. See [[mutation-vcca]].
 
 **Update 2026-10-01, branch `claude/synth-targets`: the app is audited too.** A seventh probe,
 `app_audit` (`probes/generic.py::AppAuditProbe`, family diagnostics), is `supporting` for every
