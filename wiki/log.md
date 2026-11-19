@@ -710,5 +710,19 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-18] decision | seed field `library.upstream_fix`, where `vulnerable_functions` came from (#138 review) | claude (vex-ds-v4-53)
 - decisions/2026-10-25-vcnp-vulnerable-functions ("What the seed says") and concepts/mutation-vcnp ("No fallback to fq_call's def"): new [human] field, the release or commit whose diff gives the list, or `none` with no upstream fix; required with a non-empty list (Mohannad's suggestion, Jawed 2026-11-18); set on the 24 dataset seeds with a list and the 6 pyyaml fixtures (`5.4`).
 
+## [2026-11-17] decision | VCNP on a check-only fix: pyjwt's vulnerable function is fetch_data (P10, #136) | claude (vex-ds-v4-53)
+- decisions/2026-11-17-vcnp-check-only-fix (new): Jawed's rewording of rule 4 (the vulnerable code is the library functions where the harmful operation runs; a fix that only adds a check names the function the check protects); both pyjwt seeds list `PyJWKClient.fetch_data`, not `__init__`; pyjwt x2 to rebuild.
+- concepts/mutations: rule 4 reworded; the #16 check-only question marked answered. concepts/mutation-vcnp: the check-only case under "Current", dated notes on the 2026-10-18 target rule, the per-seed table and Q1. decisions/2026-10-25-vcnp-vulnerable-functions: dated note on the pyjwt row.
+
+## [2026-11-11] decision | vexds seed transitive: plan approved before code | claude (vex-ds-v4-07)
+- decisions/2026-11-11-seed-transitive-command (new, draft): the folder layout checked against spec/v2.py (copy + 5 edits, no new keys or provenance); `semgrep` and `codeql` are one engine since #78 (REACH_ENGINES), so `engine: codeql` is a label edit; the wrapper name chosen by SYNTH and checked against PyPI in a loop before the app; 8 of the 10 seeds built apart from the freeze. Handoff handoff/2026-11-11-seed-transitive.md.
+
+## [2026-11-11] source | transitive10: the 8 seeds from `vexds seed transitive` built | claude (vex-ds-v4-07)
+- sources/2026-11-11-transitive10-run (new): ad16033, apart from the freeze; 6 of 8 admitted, 82 samples, 1 disagreement (copier VCCA, mkdtemp args, #126 item 8); 8/8 wrappers named, one PyPI collision caught; linuxfabrik and redshift crashed in `uv lock` on `requires-python ==3.11.*` (fixed separately). Cites raw/2026-11-11-transitive10/ (new).
+- decisions/2026-11-11-seed-transitive-command: 8 folders, not 10; the run's result.
+
+## [2026-11-19] decision | #127 review: the 8 transitive copies regenerated after #138; equality test | claude (vex-ds-v4-53)
+- decisions/2026-11-11-seed-transitive-command: the 8 `-transitive` folders in datasets/paper10 written again with `vexds seed transitive` from the #138 direct seeds (now with `vulnerable_functions` and `upstream_fix`); no other change but the header's origin commit. New `test_a_transitive_seed_keeps_its_direct_seeds_facts` runs `_same_facts` on every committed `X-transitive` against `X`; the 7 hand-converted seeds' own fields (interface, named `reach_via`, monai/snorkel `v_stat.mode`) listed in `HAND_SET`. It failed on the 8 old copies.
+
 ## [2026-11-18] update | #128 review: the uv image's tag holds the harness base's image ID | claude (vex-ds-v4-53)
 - decisions/2026-11-04-older-app-python: `ensure_uv_image` tags `vexds-harness:uv-<uv>-py<ver>-<base id[:12]>-<IMAGE_VERSION>` (new `sandbox/docker._image_id`). Cached by tag alone, a uv image outlived a rebuilt base on a newer `python:3.11-slim` patch and `uv lock` refused `requires-python = "==<new patch>"` (Mohannad). The ID goes before IMAGE_VERSION so the `-v0-2-0$` rmi recipe still matches.
