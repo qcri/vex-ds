@@ -93,8 +93,8 @@ current plan; Table 2 and the strip notes are history.
      `shared/deps/<dist>/` (reported as `shared/deps/<dist>/...` in `comments_stripped`). M is SYNTH's
      code too, and NAT's image installs it (`evaluate/generators/nat3/images.py`, `build_context`) and
      NAT reads installed packages (it read stale `.pyc` files in #135); Mohannad's #140 review,
-     2026-11-18. In nat-smoke only pyjwt-transitive's M has comments (4, and a docstring naming the
-     SSRF, which stays). The parent itself was verified in an image with M as SYNTH wrote it (same
+     2026-11-18. In nat-smoke only pyjwt-transitive's M has comments (4; its docstring naming the
+     SSRF now goes too, see above). The parent itself was verified in an image with M as SYNTH wrote it (same
      tree, other bytes); when the strip changed M, the sandbox moves to the app image over the
      stripped M (`run.install_stripped_m`, the image `_write_closure_manifests` builds anyway), so the
      mutants, the twins and the CNP/VCNP images made from it run the bytes of the archived M, which
@@ -105,7 +105,7 @@ current plan; Table 2 and the strip notes are history.
    - The 2026-11-17 offline check over the 22 synthetic parents in `nat-smoke/synthetic-{direct,transitive}`:
      7 change (banks 1 comment, copier 6, dulwich 1, linuxfabrik-lib 1, pyjwt 4, snorkel 1,
      terminal-controller 1), all synthetic-direct; every tree check passes, no line count changes.
-     With docstrings (2026-11-19, `p12-docstring-check` in the session scratchpad): no synthetic-direct
+     With docstrings (2026-11-19, offline, read-only): no synthetic-direct
      parent has one; the M of 5 transitive seeds has one each (monai, pyjwt, pyyaml, snorkel,
      terminal-controller), so those 5 would be re-verified; every tree check passes, and no hint word
      of the three seeds above is left. No program imports ply, click, typer, docopt or fire or reads
