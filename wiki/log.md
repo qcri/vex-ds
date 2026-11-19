@@ -701,6 +701,15 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-16] decision | the freeze's ATS entry is rebuilt from a71381d | claude (for Cathrine)
 - decisions/2026-11-16-freeze-ats-rebuild: Jawed's question on #130. Why the freeze run gave ATS no sample (8 s start, Gemini retry offline, VCCA constant = upload path), the seed-only fix, and the 2026-11-12 rebuild with --reuse-app (SYNTH PoC from 2026-11-06): 9 samples, 0 disagreements, fixed run clean.
 
+## [2026-11-17] decision | VCNP: the fq_call fallback only for a seed with no fixed version (P7, #133, #136) | claude (vex-ds-v4-53)
+- concepts/mutation-vcnp: the build refuses `dummy_function` when the seed has `library.fixed_version` but no `vulnerable_functions`; 8 synthetic seeds get theirs from the release diffs, 3 of them (owlmixin, copier, templated_dictionary) a different function than the fallback stubbed.
+
+## [2026-11-18] decision | VCNP: no fq_call fallback; copier's vulnerable_functions are the writes its fix protects (#138 review) | claude (vex-ds-v4-53)
+- concepts/mutation-vcnp, decisions/2026-10-25-vcnp-vulnerable-functions (amended), concepts/mutations and index (one phrase each): an empty `vulnerable_functions` refuses VCNP with or without `library.fixed_version` (Mohannad's #138 review, Jawed 2026-11-18); no VCNP-building seed used the fallback; the pyyaml test fixtures list `yaml/__init__.py: load`. copier lists `Worker._render_file`, `_render_folder`, `_render_symlink`, the writes the fix's check in `_render_template` protects (the pyjwt rule of #144).
+
+## [2026-11-18] decision | seed field `library.upstream_fix`, where `vulnerable_functions` came from (#138 review) | claude (vex-ds-v4-53)
+- decisions/2026-10-25-vcnp-vulnerable-functions ("What the seed says") and concepts/mutation-vcnp ("No fallback to fq_call's def"): new [human] field, the release or commit whose diff gives the list, or `none` with no upstream fix; required with a non-empty list (Mohannad's suggestion, Jawed 2026-11-18); set on the 24 dataset seeds with a list and the 6 pyyaml fixtures (`5.4`).
+
 ## [2026-11-17] decision | P5 (#136): a VCCA mutant's harmless run must reach one of the seed's vulnerable_functions | claude (vex-ds-v4-53)
 - Built on `vex-ds-v4-53/p5-vcca-reach-vulnerable` (Jawed's decision, 2026-11-17): new benign-run probe
   `vulnerable_function_reached`, decisive for VCCA when the seed lists `vulnerable_functions` and its library_reach is
