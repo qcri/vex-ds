@@ -729,3 +729,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] update | #139 review: report paper fixes (Copilot's 6 points, Cathrine's review) | claude (session 48c4a4b7)
 - decisions/2026-11-17-paper-report: V_stat n/a only without a verdict; refused twins column; one profile per CVE; output written all or nothing. On freeze-2026-11, 11 V_stat cells move from n/a to ✗; real-world cyclomatic complexity and LOC move (nested defs, bracketed strings).
+
+## [2026-11-18] update | #128 review: the uv image's tag holds the harness base's image ID | claude (vex-ds-v4-53)
+- decisions/2026-11-04-older-app-python: `ensure_uv_image` tags `vexds-harness:uv-<uv>-py<ver>-<base id[:12]>-<IMAGE_VERSION>` (new `sandbox/docker._image_id`). Cached by tag alone, a uv image outlived a rebuilt base on a newer `python:3.11-slim` patch and `uv lock` refused `requires-python = "==<new patch>"` (Mohannad). The ID goes before IMAGE_VERSION so the `-v0-2-0$` rmi recipe still matches.

@@ -196,6 +196,38 @@ def test_requires_python_leaves_no_older_patch_for_uv_to_solve():
     assert all(v in soupsieve for v in requires.filter(["3.11.0", "3.11.4", "3.11.15"]))
 
 
+def test_a_rebuilt_harness_base_gets_a_new_uv_image(monkeypatch):
+    """Mohannad's #128 review: a uv image cached by tag alone kept the old base's Python
+    patch after the base was rebuilt, and `uv lock` refused `==<new patch>`."""
+    from vexds.build import manifests
+    from vexds.sandbox import docker
+    base_id, built, existing = ["a" * 64], [], set()
+    monkeypatch.setattr(docker, "ensure_harness_base", lambda *a, **k: "base")
+    monkeypatch.setattr(docker, "_image_id", lambda tag: base_id[0])
+    monkeypatch.setattr(docker, "_image_exists", lambda tag: tag in existing)
+
+    def fake_build(args, **k):
+        built.append(args[1])
+        existing.add(args[1])
+        return subprocess.CompletedProcess(args, 0, "", "")
+    monkeypatch.setattr(docker, "docker_build", fake_build)
+
+    old = manifests.ensure_uv_image("3.11")
+    uv = manifests.UV_VERSION.replace(".", "-")
+    assert old == f"{docker.BASE_REPO}:uv-{uv}-py3.11-aaaaaaaaaaaa-{docker.IMAGE_VERSION}"
+    assert manifests.ensure_uv_image("3.11") == old and built == [old]      # same base: reused
+    base_id[0] = "b" * 64                                                    # the base is rebuilt
+    new = manifests.ensure_uv_image("3.11")
+    assert new != old and built == [old, new] and "-bbbbbbbbbbbb-" in new
+
+
+def test_image_id_drops_the_sha256_prefix(monkeypatch):
+    from vexds.sandbox import docker
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(
+        cmd, 0, f"sha256:{'c' * 64}\n" if cmd[-3:] == ["-f", "{{.Id}}", "img"] else "", ""))
+    assert docker._image_id("img") == "c" * 64
+
+
 def test_installed_reads_the_images_interpreter(monkeypatch):
     import json
     import subprocess
