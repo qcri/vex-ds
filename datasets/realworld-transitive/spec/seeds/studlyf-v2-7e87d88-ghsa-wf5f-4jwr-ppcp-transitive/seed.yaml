@@ -71,7 +71,14 @@ sink:
   # pickle load, which now refuses a path outside the CMap directory. Same name in 20221105 and 20231228.
   vulnerable_functions:
   - pdfminer/cmapdb.py: CMapDB._load_data
+  # VCCA's check (#143 review, 2026-11-19): the harmless run must execute one of these calls,
+  # inside the vulnerable functions, as the library's code writes the callee.
+  # The unpickling of the CMap file (pdfminer.six 20231228 pdfminer/cmapdb.py:253).
+  harmful_calls: [pickle.loads]
 provenance:
+  sink.harmful_calls:
+    by: human
+    source: "read from pdfminer.six 20231228 pdfminer/cmapdb.py:253, 2026-11-19 (#143)"
   advisory.dates:
     by: auto
     source: 'GitHub advisory GHSA-wf5f-4jwr-ppcp: published_at and nvd_published_at'

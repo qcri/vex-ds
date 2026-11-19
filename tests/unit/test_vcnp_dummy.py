@@ -266,6 +266,8 @@ PYYAML_FIX = [{"yaml/constructor.py": f"FullConstructor.{f}"}
 def _seed_with(functions) -> Seed:
     data = SEED.model_dump(mode="json")
     data["cve"]["location"]["vulnerable_functions"] = functions
+    if not functions:
+        data["cve"]["location"].pop("harmful_calls", None)    # it needs the list (#143 review)
     return Seed.model_validate(data)
 
 
@@ -357,6 +359,7 @@ def test_vulnerable_functions_take_both_spellings():
         ("yaml/constructor.py", "A.b"), ("yaml/x.py", "c")]
     data = SEED.model_dump(mode="json")
     del data["cve"]["location"]["vulnerable_functions"]
+    del data["cve"]["location"]["harmful_calls"]
     assert Seed.model_validate(data).cve.location.vulnerable_functions == []
 
 

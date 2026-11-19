@@ -7,6 +7,12 @@ pyyaml VCCA mutants were admitted. The probe `vulnerable_function_reached` reads
 benign run's coverage of those defs; it decides for a VCCA mutant whose seed lists
 them, unless the catalogue excepts the seed's library_reach.
 
+Since the #143 review (Jawed, 2026-11-19) the seed's `sink.harmful_calls` says what
+counts as run: a list of call names -> the line of one of those calls inside a
+vulnerable function ran (titiler: `_process_gen` entered with `gens=[]`, its
+`jinja2.Template` never run); `entry` -> a jump into the function; absent with a
+list of vulnerable_functions -> VCCA refused at mutation, the probe unmeasured.
+
 The coverage runner runs for real against a small library under a `site-packages`
 folder (as in test_sink_args.py); the verdict uses a stubbed `v_dyn` (as in
 test_benign_run.py). No Docker.
@@ -23,7 +29,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from vexds.spec.models import load_seed
+from vexds.build.mutate import apply_mutation
+from vexds.spec.models import MutationSpec, Seed, VexJustification, load_seed
+from vexds.spec.v2 import SeedBundle, Sink
+from vexds.spec.adapt import to_seed
 from vexds.verify import dyn
 from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
@@ -40,9 +49,13 @@ PYYAML = load_seed(SEEDS / "pyyaml-cve-2020-14343-transitive")
 FIXTURE = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
 
 
-def _without_vulnerable_functions(seed):
-    location = seed.cve.location.model_copy(update={"vulnerable_functions": []})
+def _with_location(seed, **update):
+    location = seed.cve.location.model_copy(update=update)
     return seed.model_copy(update={"cve": seed.cve.model_copy(update={"location": location})})
+
+
+def _without_vulnerable_functions(seed):
+    return _with_location(seed, vulnerable_functions=[], harmful_calls=None)
 
 
 #: Lists none: the fixture with its list cleared, built here so a fixture edit cannot
@@ -50,6 +63,10 @@ def _without_vulnerable_functions(seed):
 NO_VF = _without_vulnerable_functions(FIXTURE)
 #: Lists one, and the catalogue excepts its library_reach.
 EXCEPTED = load_seed(SEEDS / "utcp-cli-cve-2026-45369-transitive")
+#: PYYAML with `harmful_calls: entry`: the function-entry test (#143 as built).
+ENTRY = _with_location(PYYAML, harmful_calls="entry")
+#: PYYAML with no `harmful_calls`: refused at mutation, unmeasured in V_dyn.
+NO_HC = _with_location(PYYAML, harmful_calls=None)
 
 
 def test_the_seeds_are_what_the_tests_assume():
@@ -64,6 +81,102 @@ def test_the_seeds_are_what_the_tests_assume():
     assert not NO_VF.cve.location.vulnerable_functions
     assert FIXTURE.cve.location.vulnerable_functions           # the copy left the fixture alone
     assert EXCEPTED.cve.location.vulnerable_functions and library_reach_exception(EXCEPTED.seed_id)
+    assert PYYAML.cve.location.harmful_calls == [
+        "self.construct_python_object_apply", "self.make_python_instance", "self.find_python_module"]
+    assert FIXTURE.cve.location.harmful_calls == ["loader.get_single_data"]
+    assert EXCEPTED.cve.location.harmful_calls == ["str"]
+    assert NO_VF.cve.location.harmful_calls is None and FIXTURE.cve.location.harmful_calls
+
+
+def _bundles():
+    return [SeedBundle.load(p.parent) for p in sorted(REPO.glob("datasets/*/spec/seeds/*/seed.yaml"))]
+
+
+def test_every_committed_seed_that_builds_vcca_with_vulnerable_functions_gives_harmful_calls():
+    """The guard: the build refuses VCCA for a seed that lists vulnerable_functions and
+    gives no harmful_calls (#143 review), so a committed VCCA seed must give them."""
+    lacking = []
+    for b in _bundles():
+        seed = to_seed(b)
+        if not any(m.target_justification.value == VCCA for m in seed.mutations):
+            continue
+        if seed.cve.location.vulnerable_functions and seed.cve.location.harmful_calls is None:
+            lacking.append(b.seed.seed_id)
+    assert lacking == []
+
+
+def test_every_seed_with_harmful_calls_records_where_they_were_read():
+    for b in _bundles():
+        if b.seed.sink.harmful_calls is None:
+            continue
+        p = b.seed.provenance.get("sink.harmful_calls")
+        assert p is not None and p.by == "human" and p.source.startswith("read from "), b.seed.seed_id
+
+
+@pytest.mark.parametrize("value,error", [
+    (["jinja2.Template"], None),
+    (["urllib.request.urlopen", "eval"], None),
+    ("entry", None),
+    ([], "empty list"),
+    ([""], "non-empty"),
+    (["  "], "non-empty"),
+    (["jinja2.Template("], "dotted callee"),
+    ("Entry", "list of call names or 'entry'"),
+])
+def test_harmful_calls_values(value, error):
+    data = FIXTURE.model_dump(mode="json")
+    data["cve"]["location"]["harmful_calls"] = value
+    if error is None:
+        assert Seed.model_validate(data).cve.location.harmful_calls == value
+        assert Sink(fq_call="a.b", vulnerable_functions=[{"a/b.py": "f"}],
+                    harmful_calls=value).harmful_calls == value
+        return
+    with pytest.raises(ValueError, match=error):
+        Seed.model_validate(data)
+    with pytest.raises(ValueError, match=error):
+        Sink(fq_call="a.b", vulnerable_functions=[{"a/b.py": "f"}], harmful_calls=value)
+
+
+def test_harmful_calls_without_vulnerable_functions_do_not_load():
+    data = FIXTURE.model_dump(mode="json")
+    data["cve"]["location"]["vulnerable_functions"] = []
+    with pytest.raises(ValueError, match="harmful_calls is set but there are no vulnerable_functions"):
+        Seed.model_validate(data)
+    with pytest.raises(ValueError, match="sink.harmful_calls is set but there are no vulnerable_functions"):
+        Sink(fq_call="a.b", harmful_calls=["eval"])
+    with pytest.raises(ValueError, match="no vulnerable_functions"):
+        Sink(fq_call="a.b", harmful_calls="entry")
+
+
+def test_the_v2_value_reaches_the_legacy_seed():
+    b = SeedBundle.load(REPO / "datasets/realworld-direct/spec/seeds/titiler-multidim-ghsa-27vj-qcqg-25rc")
+    assert b.seed.sink.harmful_calls == ["jinja2.Template"]
+    assert to_seed(b).cve.location.harmful_calls == ["jinja2.Template"]
+
+
+# --------------------------------------------------------------------------
+# Mutation: no harmful_calls with vulnerable_functions refuses VCCA
+# --------------------------------------------------------------------------
+
+_VCCA_SPEC = MutationSpec(id="vcca", description="", form="constant_arg",
+                          target_justification=VexJustification(VCCA))
+_YAML_APP = "import yaml\n\ndef handle(body):\n    return yaml.load(body, Loader=yaml.FullLoader)\n"
+
+
+def test_vcca_is_refused_when_the_seed_lists_vulnerable_functions_without_harmful_calls():
+    """No silent fallback to the entry test: the reason is what the build loop writes
+    into the mutant's `skipped` in metrics.json, as VCNP's refusal (#138)."""
+    seed = _with_location(FIXTURE, harmful_calls=None)
+    with pytest.raises(ValueError, match="vulnerable_code_cannot_be_controlled_by_adversary refused: "
+                                         "the seed lists vulnerable_functions but no sink.harmful_calls"):
+        apply_mutation(_YAML_APP, _VCCA_SPEC, seed)
+
+
+@pytest.mark.parametrize("seed", [FIXTURE, _with_location(FIXTURE, harmful_calls="entry"), NO_VF],
+                         ids=["list", "entry", "no vulnerable_functions"])
+def test_vcca_is_built_with_harmful_calls_or_without_vulnerable_functions(seed):
+    mut = apply_mutation(_YAML_APP, _VCCA_SPEC, seed)
+    assert mut.new_source != _YAML_APP
 
 
 # --------------------------------------------------------------------------
@@ -111,7 +224,8 @@ VULN = [{"file": "fakeyaml/constructor.py", "function": "FullConstructor.constru
 
 
 def _run(tmp_path: Path, app_src: str, vuln: list[dict] | None = VULN,
-         work_files: dict[str, str] | None = None, site_files: dict[str, str] | None = None) -> dict:
+         work_files: dict[str, str] | None = None, site_files: dict[str, str] | None = None,
+         harmful: list[str] | None = None) -> dict:
     site = tmp_path / "site-packages"
     for rel, src in {"fakeyaml/__init__.py": INIT, "fakeyaml/constructor.py": CONSTRUCTOR,
                      **(site_files or {})}.items():
@@ -130,8 +244,11 @@ def _run(tmp_path: Path, app_src: str, vuln: list[dict] | None = VULN,
                 "VEXDS_LOCATION_FILE_SUB": "app.py", "VEXDS_LOCATION_FUNC": "main",
                 "PYTHONPATH": str(site)})
     env.pop("VEXDS_VULN_FUNCS", None)
+    env.pop("VEXDS_HARMFUL_CALLS", None)
     if vuln is not None:
         env["VEXDS_VULN_FUNCS"] = json.dumps(vuln)
+    if harmful is not None:
+        env["VEXDS_HARMFUL_CALLS"] = json.dumps(harmful)
     subprocess.run([sys.executable, str(work / "_runner.py")], cwd=str(work), env=env,
                    capture_output=True, text=True, timeout=60)
     return json.loads(trace.read_text())
@@ -213,7 +330,120 @@ def test_the_env_carries_the_seeds_vulnerable_functions():
     assert json.loads(env["VEXDS_VULN_FUNCS"]) == [
         {"file": "yaml/constructor.py", "function": f"FullConstructor.{n}"}
         for n in ("construct_python_object_new", "construct_python_object", "construct_python_module")]
+    assert json.loads(env["VEXDS_HARMFUL_CALLS"]) == PYYAML.cve.location.harmful_calls
     assert dyn.vulnerable_functions_env(NO_VF) == {}
+    for seed in (ENTRY, NO_HC):         # entry and absent: the defs only, no names
+        assert set(dyn.vulnerable_functions_env(seed)) == {"VEXDS_VULN_FUNCS"}
+
+
+# --------------------------------------------------------------------------
+# The runner with harmful_calls: which call lines ran (#143 review)
+# --------------------------------------------------------------------------
+
+#: An fsspec-shaped library (titiler's case): `_process_gen` renders in a loop over
+#: `gens`, `_process_templates` makes a lambda that renders when called, and
+#: `_process_safe` calls a Template of another module whose dotted text ends the same.
+JINJA = "class Template:\n    def __init__(self, s):\n        self.s = s\n" \
+        "    def render(self, **kw):\n        return self.s\n"
+SANDBOX = "import fakejinja\n"
+REFERENCE = '''import fakejinja
+from fakejinja import sandbox
+
+
+class ReferenceFileSystem:
+    def __init__(self):
+        self.templates = {}
+
+    def _process_gen(self, gens):
+        out = {}
+        for gen in gens:
+            key = fakejinja.Template(gen["key"]).render()
+            out[key] = gen
+        return out
+
+    def _process_templates(self, tmp):
+        for k, v in tmp.items():
+            self.templates[k] = lambda temp=v: fakejinja.Template(temp).render()
+
+    def _process_safe(self, s):
+        return sandbox.fakejinja.Template(s).render()
+'''
+REF = "fakefs/reference.py"
+GEN_LINE = 1 + REFERENCE.splitlines().index(
+    '            key = fakejinja.Template(gen["key"]).render()')
+LAMBDA_LINE = 1 + next(i for i, l in enumerate(REFERENCE.splitlines()) if "lambda" in l)
+SAFE_LINE = 1 + next(i for i, l in enumerate(REFERENCE.splitlines()) if "sandbox.fakejinja" in l)
+FS_SITE = {"fakejinja/__init__.py": JINJA, "fakejinja/sandbox.py": SANDBOX,
+           "fakefs/__init__.py": "", REF: REFERENCE}
+GEN = f"{REF}:ReferenceFileSystem._process_gen"
+TPL = f"{REF}:ReferenceFileSystem._process_templates"
+SAFE = f"{REF}:ReferenceFileSystem._process_safe"
+FS_VULN = [{"file": REF, "function": f"ReferenceFileSystem.{n}"}
+           for n in ("_process_gen", "_process_templates")]
+
+
+def _fs_app(body: str) -> str:
+    return ("from fakefs.reference import ReferenceFileSystem\n"
+            "def main():\n    fs = ReferenceFileSystem()\n"
+            + "".join(f"    {line}\n" for line in body.splitlines()) + "main()\n")
+
+
+def _fs_run(tmp_path, body, harmful=("fakejinja.Template",), vuln=FS_VULN, work_files=None):
+    pytest.importorskip("coverage")
+    return _run(tmp_path, _fs_app(body), vuln=vuln, site_files=FS_SITE,
+                harmful=list(harmful), work_files=work_files)
+
+
+def test_a_harmful_call_in_a_loop_that_never_runs_is_not_reached(tmp_path):
+    """titiler: `_process_gen` is entered with `gens=[]`, so its jinja2.Template line
+    never runs, though the function was entered."""
+    t = _fs_run(tmp_path, "fs._process_gen([])")
+    assert GEN in t["vulnerable_functions_reached"]                 # entered
+    assert t["harmful_calls_found"][GEN] == [f"{REF}:{GEN_LINE} fakejinja.Template"]
+    assert t["harmful_calls_reached"] == {}
+
+
+def test_a_harmful_call_whose_line_runs_is_reached(tmp_path):
+    t = _fs_run(tmp_path, "fs._process_gen([{'key': 'a'}])")
+    assert t["harmful_calls_reached"] == {GEN: [f"{REF}:{GEN_LINE} fakejinja.Template"]}
+
+
+@pytest.mark.parametrize("call,reached", [(False, {}),
+                                          (True, {TPL: [f"{REF}:{LAMBDA_LINE} fakejinja.Template"]})])
+def test_a_call_in_a_lambda_counts_only_when_the_lambda_runs(tmp_path, call, reached):
+    """fsspec's `_process_templates` makes a lambda that renders: making it runs the
+    line, calling it runs the template."""
+    body = "fs._process_templates({'t': '{{ x }}'})" + ("\nfs.templates['t']()" if call else "")
+    assert _fs_run(tmp_path, body)["harmful_calls_reached"] == reached
+
+
+def test_a_name_matches_the_callee_exactly_not_a_suffix(tmp_path):
+    """`fakejinja.Template` is not `sandbox.fakejinja.Template`, and `Template` is
+    neither: a different callee with the same suffix does not count."""
+    vuln = [{"file": REF, "function": "ReferenceFileSystem._process_safe"}]
+    t = _fs_run(tmp_path, "fs._process_safe('a')", vuln=vuln)
+    assert t["vulnerable_functions_reached"] == [SAFE]
+    assert t["harmful_calls_found"] == {SAFE: []} and t["harmful_calls_reached"] == {}
+    t = _fs_run(tmp_path, "fs._process_gen([{'key': 'a'}])", harmful=["Template"])
+    assert t["harmful_calls_found"] == {GEN: [], TPL: []} and t["harmful_calls_reached"] == {}
+    t = _fs_run(tmp_path, "fs._process_safe('a')", vuln=vuln, harmful=["sandbox.fakejinja.Template"])
+    assert t["harmful_calls_reached"] == {SAFE: [f"{REF}:{SAFE_LINE} sandbox.fakejinja.Template"]}
+
+
+#: A transitive wrapper M beside app.py with a method of the same class and name,
+#: whose `fakejinja.Template` line runs.
+WRAPPER = (
+    "import fakejinja\n"
+    "class ReferenceFileSystem:\n"
+    "    def _process_gen(self, gens):\n"
+    "        return fakejinja.Template('wrapped').render()\n")
+
+
+def test_a_transitive_wrappers_same_named_call_does_not_count(tmp_path):
+    body = "import wrapper\nwrapper.ReferenceFileSystem()._process_gen([])\nfs._process_gen([])"
+    t = _fs_run(tmp_path, body, work_files={"wrapper.py": WRAPPER})
+    assert t["harmful_calls_found"][GEN] == [f"{REF}:{GEN_LINE} fakejinja.Template"]
+    assert t["harmful_calls_reached"] == {}
 
 
 # --------------------------------------------------------------------------
@@ -232,26 +462,83 @@ YAML_FOUND = [f"{f.file}:{f.function}" for f in PYYAML.cve.location.vulnerable_f
 
 
 @pytest.mark.parametrize("seed,trace,ran,measured,triggered", [
-    (PYYAML, {"vulnerable_functions_found": YAML_FOUND,
-              "vulnerable_functions_reached": YAML_FOUND[1:2]}, True, True, True),
-    (PYYAML, {"vulnerable_functions_found": YAML_FOUND,
-              "vulnerable_functions_reached": []}, True, True, False),     # only `load` ran
-    (PYYAML, {"vulnerable_functions_found": YAML_FOUND,
-              "vulnerable_functions_reached": []}, False, False, False),   # the app did not run
-    (PYYAML, {"vulnerable_functions_found": [],
-              "vulnerable_functions_reached": []}, True, False, False),    # not in the library
-    (PYYAML, {}, True, False, False),                                      # the runner did not look
-    (NO_VF, {}, True, False, False),                                       # the seed lists none
+    (ENTRY, {"vulnerable_functions_found": YAML_FOUND,
+             "vulnerable_functions_reached": YAML_FOUND[1:2]}, True, True, True),
+    (ENTRY, {"vulnerable_functions_found": YAML_FOUND,
+             "vulnerable_functions_reached": []}, True, True, False),     # only `load` ran
+    (ENTRY, {"vulnerable_functions_found": YAML_FOUND,
+             "vulnerable_functions_reached": []}, False, False, False),   # the app did not run
+    (ENTRY, {"vulnerable_functions_found": [],
+             "vulnerable_functions_reached": []}, True, False, False),    # not in the library
+    (ENTRY, {}, True, False, False),                                      # the runner did not look
+    (NO_VF, {}, True, False, False),                                      # the seed lists none
+    (NO_HC, {"vulnerable_functions_found": YAML_FOUND,                    # no harmful_calls: no
+             "vulnerable_functions_reached": YAML_FOUND}, True, False, False),   # fallback to entry
 ])
-def test_the_probe_reading(seed, trace, ran, measured, triggered):
+def test_the_probe_reading_with_entry(seed, trace, ran, measured, triggered):
     r = _check(seed, trace, ran)
     assert (r.measured, r.triggered) == (measured, triggered), r.evidence
+    if seed is ENTRY and measured:
+        assert r.evidence["measured_by"] == "entry"
+
+
+def test_no_harmful_calls_says_why():
+    r = _check(NO_HC, {"vulnerable_functions_found": YAML_FOUND,
+                       "vulnerable_functions_reached": YAML_FOUND})
+    assert "no sink.harmful_calls" in r.evidence["reason"]
 
 
 def test_a_def_missing_from_the_library_is_named():
-    r = _check(PYYAML, {"vulnerable_functions_found": YAML_FOUND[:2],
-                        "vulnerable_functions_reached": YAML_FOUND[:1]})
+    r = _check(ENTRY, {"vulnerable_functions_found": YAML_FOUND[:2],
+                       "vulnerable_functions_reached": YAML_FOUND[:1]})
     assert r.triggered and r.evidence["missing"] == YAML_FOUND[2:]
+
+
+#: What the runner reports for PYYAML's three harmful calls, one in each function.
+YAML_SITES = {
+    YAML_FOUND[0]: ["yaml/constructor.py:659 self.construct_python_object_apply"],
+    YAML_FOUND[1]: ["yaml/constructor.py:617 self.make_python_instance"],
+    YAML_FOUND[2]: ["yaml/constructor.py:577 self.find_python_module"]}
+
+
+def _harmful_trace(reached: dict, entered=(), found=YAML_FOUND, sites=None) -> dict:
+    return {"vulnerable_functions_found": list(found), "vulnerable_functions_reached": list(entered),
+            "harmful_calls_found": YAML_SITES if sites is None else sites,
+            "harmful_calls_reached": reached}
+
+
+@pytest.mark.parametrize("trace,ran,measured,triggered", [
+    (_harmful_trace({YAML_FOUND[1]: YAML_SITES[YAML_FOUND[1]]}, entered=YAML_FOUND[1:2]),
+     True, True, True),                                                  # a harmful line ran
+    (_harmful_trace({}, entered=YAML_FOUND[1:2]), True, True, False),    # entered, the line not run
+    (_harmful_trace({}), True, True, False),                             # nothing entered
+    (_harmful_trace({}), False, False, False),                           # the app did not run
+    ({"vulnerable_functions_found": YAML_FOUND,                          # a stale runner: no
+      "vulnerable_functions_reached": YAML_FOUND}, True, False, False),  # call sites reported
+    (_harmful_trace({}, sites={**YAML_SITES, YAML_FOUND[2]: []}),        # a name found nowhere
+     True, False, False),
+])
+def test_the_probe_reading_with_harmful_calls(trace, ran, measured, triggered):
+    r = _check(PYYAML, trace, ran)
+    assert (r.measured, r.triggered) == (measured, triggered), r.evidence
+    assert r.evidence["measured_by"] == "harmful_calls"
+
+
+def test_the_harmful_evidence_names_the_lines():
+    hit = {YAML_FOUND[1]: YAML_SITES[YAML_FOUND[1]]}
+    r = _check(PYYAML, _harmful_trace(hit, entered=YAML_FOUND[1:2]))
+    assert r.evidence["harmful_calls_reached"] == hit
+    assert r.evidence["harmful_calls_found"] == YAML_SITES
+    assert r.evidence["entered"] == YAML_FOUND[1:2]
+    r = _check(PYYAML, _harmful_trace({}, entered=YAML_FOUND[1:2]))
+    assert r.evidence["reason"] == ("no harmful call's line ran on the harmless input "
+                                    "(the function was entered)")
+
+
+def test_a_harmful_name_found_nowhere_is_unmeasured_and_named():
+    r = _check(PYYAML, _harmful_trace({}, sites={**YAML_SITES, YAML_FOUND[2]: []}))
+    assert not r.measured and r.evidence["calls_not_found"] == ["self.find_python_module"]
+    assert "not found in any of the vulnerable functions" in r.evidence["reason"]
 
 
 # --------------------------------------------------------------------------
@@ -340,28 +627,55 @@ def _found(seed) -> list[str]:
     return [f"{f.file}:{f.function}" for f in seed.cve.location.vulnerable_functions]
 
 
-def test_a_constant_that_reaches_only_the_entry_is_rejected(monkeypatch, tmp_path):
+@pytest.mark.parametrize("seed", [ENTRY, PYYAML], ids=["entry", "harmful_calls"])
+def test_a_constant_that_reaches_only_the_entry_is_rejected(monkeypatch, tmp_path, seed):
     """pyyaml: `load` ran, no FullConstructor.construct_python_* did."""
-    res = _vcca(monkeypatch, tmp_path, PYYAML,
-                {"vulnerable_functions_found": _found(PYYAML), "vulnerable_functions_reached": []})
+    trace = {"vulnerable_functions_found": _found(seed), "vulnerable_functions_reached": []}
+    if seed is PYYAML:
+        trace.update(harmful_calls_found=YAML_SITES, harmful_calls_reached={})
+    res = _vcca(monkeypatch, tmp_path, seed, trace)
     r = res.probe(VULN_REACHED_PROBE)
     assert r.role == ROLE_DECIDES_NOT_AFFECTED and r.measured and not r.triggered
     assert res.probe(SINK_CONSTANT_PROBE).triggered          # the rest of VCCA's check held
     assert res.ok is False and "REJECTED by the benign run: vulnerable_function_reached" in res.detail
 
 
-def test_a_constant_that_reaches_a_vulnerable_function_is_admitted(monkeypatch, tmp_path):
+def test_entered_but_the_harmful_line_not_run_is_rejected(monkeypatch, tmp_path):
+    """titiler's case: the function entered, its harmful call never run (a loop over
+    an empty list). With `entry` it would pass; with the list it is rejected."""
     found = _found(PYYAML)
     res = _vcca(monkeypatch, tmp_path, PYYAML,
-                {"vulnerable_functions_found": found, "vulnerable_functions_reached": found[1:2]})
+                _harmful_trace({}, entered=found))
+    r = res.probe(VULN_REACHED_PROBE)
+    assert r.measured and not r.triggered and res.ok is False
+    res = _vcca(monkeypatch, tmp_path, ENTRY,
+                {"vulnerable_functions_found": found, "vulnerable_functions_reached": found})
     assert res.probe(VULN_REACHED_PROBE).triggered and res.ok is True, res.detail
 
 
-def test_an_unmeasured_reading_rejects_instead_of_abstaining(monkeypatch, tmp_path):
-    """The runner did not look (a stale image's runner, a def not in the library):
-    nothing shows the vulnerable code ran, so the VCCA mutant is rejected, as an
-    unmeasured `sink_args_constant` rejects it (#109)."""
-    res = _vcca(monkeypatch, tmp_path, PYYAML, {})
+@pytest.mark.parametrize("seed", [ENTRY, PYYAML], ids=["entry", "harmful_calls"])
+def test_a_constant_that_reaches_the_vulnerable_code_is_admitted(monkeypatch, tmp_path, seed):
+    found = _found(seed)
+    trace = ({"vulnerable_functions_found": found, "vulnerable_functions_reached": found[1:2]}
+             if seed is ENTRY else
+             _harmful_trace({found[1]: YAML_SITES[found[1]]}, entered=found[1:2]))
+    res = _vcca(monkeypatch, tmp_path, seed, trace)
+    assert res.probe(VULN_REACHED_PROBE).triggered and res.ok is True, res.detail
+
+
+@pytest.mark.parametrize("seed,trace", [
+    (ENTRY, {}),                                             # the runner did not look
+    (PYYAML, {}),
+    (PYYAML, _harmful_trace({}, sites={**YAML_SITES, YAML_FOUND[0]: []})),   # a name not found
+    (NO_HC, {"vulnerable_functions_found": YAML_FOUND,       # no harmful_calls: no fallback
+             "vulnerable_functions_reached": YAML_FOUND}),
+], ids=["entry, not looked", "list, not looked", "a name not found", "no harmful_calls"])
+def test_an_unmeasured_reading_rejects_instead_of_abstaining(monkeypatch, tmp_path, seed, trace):
+    """The runner did not look (a stale image's runner, a def not in the library), a
+    harmful call the library does not have, or no harmful_calls at all: nothing shows
+    the vulnerable code ran, so the VCCA mutant is rejected, as an unmeasured
+    `sink_args_constant` rejects it (#109)."""
+    res = _vcca(monkeypatch, tmp_path, seed, trace)
     assert not res.probe(VULN_REACHED_PROBE).measured
     assert res.ok is False
 

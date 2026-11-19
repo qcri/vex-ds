@@ -49,7 +49,7 @@ STDIN_SEED = Seed.model_validate(yaml.safe_load(
 #: HTTP_SEED with no `vulnerable_functions` (#138 gave the fixture one): on a VCCA
 #: mutant `vulnerable_function_reached` then only records, so a VCCA test here reads
 #: the checks it is about (`benign_sink_args`, `sink_args_constant`), not #136's probe.
-_LOCATION = HTTP_SEED.cve.location.model_copy(update={"vulnerable_functions": []})
+_LOCATION = HTTP_SEED.cve.location.model_copy(update={"vulnerable_functions": [], "harmful_calls": None})
 NO_VF_SEED = HTTP_SEED.model_copy(update={"cve": HTTP_SEED.cve.model_copy(update={"location": _LOCATION})})
 BENIGN = (BASELINE_PROBE, HANDLED_PROBE, ANSWER_PROBE, SINK_ARGS_PROBE, COMPONENT_PROBE,
           FEATURE_OFF_HANDLED_PROBE)

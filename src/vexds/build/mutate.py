@@ -787,6 +787,19 @@ def _receiver_vars(tree: cst.Module, location: VulnLocation, alias_map: dict[str
 
 def _apply_constant_arg(source: str, location: VulnLocation,
                         ctx: "MutationContext | None" = None) -> tuple[str, int]:
+    """VCCA, `constant_arg` (wiki/concepts/mutation-vcca.md). Refused for a seed
+    that lists `vulnerable_functions` but gives no `harmful_calls`: V_dyn checks
+    that the harmless run executes one of those calls (or, with `entry`, enters a
+    vulnerable function), and without the field there is nothing it may check, so
+    the mutant is not built (#143 review, Jawed 2026-11-19; no fallback to the
+    entry test, as VCNP has none to fq_call's def). A seed with no
+    vulnerable_functions is built as before."""
+    if location.vulnerable_functions and location.harmful_calls is None:
+        raise ValueError(
+            "vulnerable_code_cannot_be_controlled_by_adversary refused: the seed lists "
+            "vulnerable_functions but no sink.harmful_calls, the calls inside them where the "
+            "harm runs (or `entry` when it runs on every path), so the harmless run's reach "
+            "of the vulnerable code cannot be checked")
     tree = cst.parse_module(source)
     alias_map, var_map = _receiver_maps(tree)
     t = _ReplaceLocationArgsWithConstant(

@@ -307,7 +307,13 @@ probes:
       runner (VEXDS_VULN_FUNCS) finds each def by its file under site-packages and
       its exact qualname (class, then method: `construct_python_object` is never
       `construct_python_object_new`), so a transitive seed's wrapper M never stands
-      in for L, and counts it as run by the arc test library_reach uses. Decisive
+      in for L. What counts as run is the seed's sink.harmful_calls (#143 review,
+      2026-11-19): a list of call names (VEXDS_HARMFUL_CALLS) -> the line of one of
+      those calls inside a def ran (callee's dotted text, exact; coverage's line
+      data), since entering the def is not enough (titiler's `_process_gen` entered
+      with `gens=[]`, its jinja2.Template never run); `entry` -> a jump into a def,
+      the arc test library_reach uses; absent -> unmeasured (the build refuses VCCA
+      for such a seed). A listed name found in no def is unmeasured. Decisive
       on a VCCA mutant whose seed lists vulnerable_functions, unless the seed is
       under `exceptions: library_reach:` (then recorded, like library_reach). When
       decisive, an unmeasured reading rejects, like sink_args_constant. Recorded when the seed
