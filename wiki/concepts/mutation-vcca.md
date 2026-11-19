@@ -115,6 +115,36 @@ sandbox (`--network none`).
       reads them. Staged as bytes, removed after the mutant, archived with it and with its
       obfuscations; `mutation.benign_values` records the file's hash. Not Docker-run on ply / monai /
       snorkel yet (their recorded PoCs predate `--benign`).
+- [x] **Built 2026-11-17: a loopback URL argument, P8 option B, #126 item 7** (Jawed's decision,
+      2026-11-17). titiler-multidim's harmless run passed `fsspec.filesystem("reference",
+      fo='http://127.0.0.1:9876/reference.json')`, a file the PoC's own server returns, harmless
+      under `--benign` and the Jinja payload in the attack, at the same URL. The VCCA mutant took
+      the URL as its constant, so the attacker still chose the content; V_dyn saw the effect and the
+      sample is under_investigation. Now:
+      - *Capture.* In the benign run only (`VEXDS_SINK_FETCH_URLS=1`, set by `v_dyn` for
+        `benign`), a sink argument that is an http(s) URL on 127.0.0.0/8, `localhost` or `::1` is
+        downloaded once, at the sink's call (the PoC's server is up then: the sink is about to read
+        the URL; titiler's PoC stops its server right after the app answers), no proxy, 5 s
+        timeout, up to 1 MiB, and saved through D6's save path: the same `file` record (`saved_as`,
+        `size`, `sha256`, `ext` from the URL path) plus `url: true` and `source_url`. A failed or
+        too-big download records `fetch_failed` / `too_big` and no `saved_as`. The entries of a
+        `**kwargs` dict argument (fsspec's `storage_options`, where `fo` arrives) get the same
+        check, recorded under the argument's `entry_files` by key (so a file path there is now
+        D6-saved too). Code: `_sink_url`, `_save_sink_bytes`, `_sink_entry_files` in
+        `verify/dyn.py`'s runner; `parent_sink_files` (`build/run.py`) reads `entry_files`.
+      - *Ship.* The mutant ships the copy as `data_<hash12><ext>` and the constant is that name,
+        e.g. `reference_args = {"fo": 'data_3fa1c2d9e8b7.json', ...}`; `benign_values` records the
+        source URL and the file's hash.
+      - *Fallback.* A loopback-URL constant with no copy (not downloaded, too big, download failed)
+        is refused with the reason (lands in `metrics.json`). A URL on another host is unchanged:
+        for an SSRF sink (pyjwt's `https://example.com/...`) the URL itself is the input.
+      - *Verified as usual.* A sink that does not take a local path where it took a URL fails its
+        harmless run and V_dyn rejects the mutant. fsspec 2024.9.0's `ReferenceFileSystem.__init__`
+        opens a string `fo` through `url_to_fs`, so a relative local name works; the harmless JSON
+        (`version: 1`, refs only) goes `_process_references` -> `_process_references1`, which
+        always calls `_process_templates` and `_process_gen` (with empty input), so all three of
+        the seed's vulnerable functions are entered (read in the wheel; to be confirmed by the
+        rebuild with `--reuse-app`).
 - [ ] (The original plan.) Capture the benign value at build time (D5 decided 2026-10-14: **a probe**). The coverage
       runner wraps the sink function during the parent's benign run and records the arguments it
       receives (literal-checkable repr). When an argument is a path to an existing file it also

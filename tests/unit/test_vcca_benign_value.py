@@ -284,3 +284,93 @@ def test_only_a_filesystem_path_counts_as_a_file(value, refused):
     else:
         out, n, _ = _mutate(src, YAML, calls)
         assert n == 1 and f"yaml.load({value})" in out
+
+
+# ---- P8 (#126 item 7): a loopback URL the PoC serves is shipped as a file ----
+
+FSSPEC = VulnLocation(module="fsspec", symbol="filesystem", fq_call="fsspec.filesystem")
+#: titiler-multidim's shape: the request's URL rides a `**` dict entry.
+TITILER_APP = '''import fsspec
+
+def get_filesystem(src_path: str, protocol: str, anon: bool = True):
+    if protocol == "reference":
+        reference_args = {"fo": src_path, "remote_options": {"anon": anon}}
+        return fsspec.filesystem("reference", **reference_args).get_mapper("")
+    return None
+'''
+URL = "http://127.0.0.1:9876/reference.json"
+REF = b'{"version": 1, "refs": {".zgroup": "{\\"zarr_format\\": 2}"}}'
+REF_SHA = "3fa1c2d9e8b7" + "0" * 52
+REF_SAVED = f"_vexds_sink_{REF_SHA[:16]}.json"
+URL_REC = {"url": True, "source_url": URL, "saved_as": REF_SAVED, "size": len(REF),
+           "sha256": REF_SHA, "ext": ".json"}
+
+
+def _titiler_calls(entry_files):
+    storage = _arg("storage_options", repr({"fo": URL, "remote_options": {"anon": True}}))
+    if entry_files is not None:
+        storage["entry_files"] = entry_files
+    return [{"qualname": "filesystem", "args": [_arg("protocol", "'reference'"), storage]}]
+
+
+def test_a_loopback_url_in_a_star_entry_ships_the_file_the_benign_run_downloaded():
+    """titiler-multidim: the harmless run passed `fo=<the PoC's own URL>`; the mutant
+    ships the bytes the runner downloaded there and `fo` names that file."""
+    ctx = MutationContext(sink_calls=_titiler_calls({"fo": URL_REC}), sink_files={REF_SAVED: REF})
+    out, n = _apply_constant_arg(TITILER_APP, FSSPEC, ctx)
+    name = "data_3fa1c2d9e8b7.json"
+    assert n >= 1 and f'"fo": {name!r}' in out and URL not in out
+    assert ctx.shipped == {name: REF}
+    used = next(v for v in ctx.benign_values if v["argument"] == "fo")
+    assert used["value"] == repr(name) and used["source_url"] == URL
+    assert used["file_sha256"] == REF_SHA
+    for word in LABEL_WORDS:
+        assert word not in out.lower() and not any(word in f.lower() for f in ctx.shipped)
+        assert word.encode() not in REF.lower()
+
+
+def test_a_loopback_url_argument_ships_the_downloaded_file():
+    src = "import yaml\ndef h(url):\n    return yaml.load(url)\n"
+    calls = [{"qualname": "load", "args": [_arg("stream", repr(URL)) | {"file": URL_REC}]}]
+    ctx = MutationContext(sink_calls=calls, sink_files={REF_SAVED: REF})
+    out, n = _apply_constant_arg(src, YAML, ctx)
+    assert n == 1 and "yaml.load('data_3fa1c2d9e8b7.json')" in out
+    assert ctx.benign_values[0]["source_url"] == URL
+
+
+@pytest.mark.parametrize("entry_files,why", [
+    (None, r"URL on the run's own machine .*no copy of it to ship"),
+    ({"fo": {"url": True, "source_url": URL, "fetch_failed": "URLError"}}, r"\(URLError\)"),
+    ({"fo": {"url": True, "source_url": URL, "size": 2 << 20, "too_big": True}}, r"\(too big\)"),
+    ({"fo": URL_REC}, "no copy of it to ship"),         # recorded, but the file is gone
+])
+def test_a_loopback_url_without_a_copy_is_refused(entry_files, why):
+    with pytest.raises(NotImplementedError, match=why):
+        _apply_constant_arg(TITILER_APP, FSSPEC, MutationContext(sink_calls=_titiler_calls(entry_files)))
+
+
+@pytest.mark.parametrize("url", ["http://localhost:8000/a.json", "https://[::1]/a", "http://127.8.0.1/a"])
+def test_every_loopback_host_counts(url):
+    src = "import yaml\ndef h(url):\n    return yaml.load(url)\n"
+    with pytest.raises(NotImplementedError, match="own machine"):
+        _mutate(src, YAML, [{"qualname": "load", "args": [_arg("stream", repr(url))]}])
+
+
+@pytest.mark.parametrize("url", ["https://example.com/.well-known/jwks.json", "http://10.0.0.5/x",
+                                 "ftp://127.0.0.1/x", "127.0.0.1/reference.json"])
+def test_a_url_on_another_host_stays_the_constant(url):
+    """pyjwt's SSRF sink: the URL itself is the input, and a URL on another host is
+    no file the PoC serves. It is kept as today."""
+    src = "import yaml\ndef h(url):\n    return yaml.load(url)\n"
+    out, n, used = _mutate(src, YAML, [{"qualname": "load", "args": [_arg("stream", repr(url))]}])
+    assert n == 1 and f"yaml.load({url!r})" in out and "source_url" not in used[0]
+
+
+def test_parent_sink_files_reads_url_copies_and_entry_files(tmp_path):
+    from vexds.build.run import parent_sink_files
+    (tmp_path / REF_SAVED).write_bytes(REF)
+    (tmp_path / SAVED).write_bytes(PKL)
+    calls = _titiler_calls({"fo": URL_REC, "x": {"saved_as": "../escape.json"}})
+    calls.append({"qualname": "load", "args": [{"name": "stream", "file": FILE_REC},
+                                               {"name": "u", "file": {"url": True, "fetch_failed": "URLError"}}]})
+    assert parent_sink_files(calls, tmp_path) == {REF_SAVED: REF, SAVED: PKL}

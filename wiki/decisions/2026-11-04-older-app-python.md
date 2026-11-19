@@ -3,8 +3,8 @@ title: An app on an older Python keeps its interpreter; the pipeline runs on its
 type: decision
 status: draft
 sources: [../../docker/harness.Dockerfile, ../../src/vexds/sandbox/docker.py, ../../tests/unit/test_older_app_python.py]
-updated: 2026-11-04
-updated_by: claude
+updated: 2026-11-18
+updated_by: claude (vex-ds-v4-53)
 ---
 
 Decided by Cathrine on 2026-11-04.
@@ -23,8 +23,9 @@ build that uv fetches into `/opt/vexds-python`; uv itself goes to a throwaway `-
 not the app's site-packages). On 3.11+ the venv is made from the system interpreter as before
 (`/opt/vexds-python-path` names the interpreter either way, so `pyvenv.cfg` keeps
 `home = /usr/local/bin`). uv is the version `build/manifests.py` pins for `uv lock` (0.11.7; a
-unit test keeps them equal). Everything the pipeline runs under the app's interpreter runs on
-Python 3.8: V_dyn's coverage runner and PoC audit runner, the image's resolve/smoke/emit scripts,
+unit test keeps them equal; the uv image's tag holds the harness base's image ID, so a
+rebuilt base gets a new uv image on the same Python patch, Mohannad's #128 review).
+Everything the pipeline runs under the app's interpreter runs on Python 3.8: V_dyn's coverage runner and PoC audit runner, the image's resolve/smoke/emit scripts,
 the recipe, resolver and PoC-context source probes, the Pysa resolver, the manifests' installed
 listing and the replay image's VCNP installer. A sample's `program.config.runtime` is the app's
 interpreter (`cpython-3.8`), not the pipeline's.
