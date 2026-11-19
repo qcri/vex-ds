@@ -72,6 +72,35 @@ def test_an_empty_list_counts_as_set_only_when_checked():
     SeedFile(**doc)                                            # unchecked and declared so
 
 
+@pytest.mark.parametrize("line", ["upstream_fix: none", "upstream_fix: 9.9.1",
+                                  "upstream_fix: commit bcd90f0daf", "upstream_fix: '5.4'"])
+def test_vulnerable_functions_with_their_source_are_accepted(line):
+    """#138 review (2026-11-18): the list's source is recorded, the release or commit
+    whose diff names it, or `none` (YAML reads it as the string, not null)."""
+    doc = _seed(vulnerable_functions=[{"ply/yacc.py": "yacc"}])
+    doc["library"].update(yaml.safe_load(line))
+    assert SeedFile(**doc).library.upstream_fix == line.split(": ", 1)[1].strip("'")
+
+
+@pytest.mark.parametrize("fix, error", [
+    (None, "sink.vulnerable_functions is set but library.upstream_fix is not"),
+    ("", "library.upstream_fix is empty"),
+    ("None", "write \"none\", lowercase"),
+])
+def test_vulnerable_functions_without_their_source_are_refused(fix, error):
+    doc = _seed(vulnerable_functions=[{"ply/yacc.py": "yacc"}])
+    if fix is not None:
+        doc["library"]["upstream_fix"] = fix
+    with pytest.raises(ValidationError, match=error):
+        SeedFile(**doc)
+
+
+def test_no_list_needs_no_source():
+    doc = _seed()
+    assert not doc["sink"].get("vulnerable_functions") and "upstream_fix" not in doc["library"]
+    SeedFile(**doc)
+
+
 # ------------------------------------------------------------------ the harvester against the reference
 
 # The live reference is a paper seed we still build: ply's advisory data no longer names a

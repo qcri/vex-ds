@@ -56,6 +56,21 @@ class LibraryFunction(BaseModel):
         return v
 
 
+def upstream_fix_problem(upstream_fix: str | None, vulnerable_functions: list, where: str) -> str | None:
+    """Why `library.upstream_fix` does not go with the list at `where` (None when it
+    does). A list needs its source recorded: the release or commit whose diff names
+    it, or "none" when there is no upstream fix (#138 review, 2026-11-18)."""
+    if upstream_fix is not None and not upstream_fix.strip():
+        return "library.upstream_fix is empty: name the release or commit that fixes the CVE, or \"none\""
+    if upstream_fix is not None and upstream_fix.lower() == "none" and upstream_fix != "none":
+        return f"library.upstream_fix {upstream_fix!r}: write \"none\", lowercase"
+    if vulnerable_functions and upstream_fix is None:
+        return (f"{where} is set but library.upstream_fix is not: name the release "
+                "(\"9.9.1\") or commit (\"commit bcd90f0daf\") whose diff the list was read from, or "
+                "\"none\" when there is no upstream fix (the list names the def holding the dangerous line)")
+    return None
+
+
 class VulnLocation(BaseModel):
     module: str
     symbol: str
@@ -94,7 +109,8 @@ class VulnLocation(BaseModel):
     # The functions the CVE's fix changes or makes unreachable, in the installed
     # library (written by hand from the fix, #46). VCNP's dummies replace them, so
     # the bug is gone through every entry point (Jawed, 2026-10-25, option (b) of
-    # #62); empty = fq_call's own def (no upstream fix).
+    # #62); with no upstream fix, the def that holds the dangerous line. Empty =
+    # no VCNP (no fallback to fq_call's own def; #138 review, 2026-11-18).
     vulnerable_functions: list[LibraryFunction] = Field(default_factory=list)
 
     @field_validator("fq_call")
@@ -142,6 +158,10 @@ class Library(BaseModel):
     # fix (ply, snorkel, terminal-controller, ai-prompter): the check is recorded
     # as unavailable, not blocking (#42 review, 2026-10-14).
     fixed_version: str | None = None
+    # Where `cve.location.vulnerable_functions` was read from: the release or commit
+    # that fixes the CVE, or "none" (schema v2 `library.upstream_fix`). Required with
+    # a non-empty list.
+    upstream_fix: str | None = None
 
 
 class AppSpec(BaseModel):
@@ -429,22 +449,35 @@ class Seed(BaseModel):
         that has no wrapper.
 
           reach_via set        -> transitive      (the wrapper the app calls)
-          transitive           -> reach_via       (a wrapper)
+          transitive + app:    -> reach_via       (a wrapper)
 
         A synthetic transitive seed has no `app:` block: the build makes one around
         a freeze of the library's dependencies (#111, `build.run._synthetic_app`).
-        A real transitive project brings its own. An `app:` block alone is allowed:
-        a staged direct app (a real application that uses the library itself) is
-        not transitive."""
+        Its `reach_via` may be empty: the build has SYNTH name the wrapper before the
+        app is written, and the gate refuses to verify until it is named (#37,
+        `build.synth.choose_wrapper_name`). A real transitive project brings its own
+        `app:` and `reach_via`. An `app:` block alone is allowed: a staged direct app
+        (a real application that uses the library itself) is not transitive."""
         loc = self.cve.location
         if loc.reach_via and not loc.transitive:
             raise ValueError(
                 f"seed {self.seed_id!r}: location.reach_via is set but location.transitive "
                 "is false; a seed with a wrapper is transitive")
-        if loc.transitive and not loc.reach_via:
+        if loc.transitive and not loc.reach_via and self.app is not None:
             raise ValueError(
                 f"seed {self.seed_id!r}: location.transitive is true but location.reach_via "
                 "is empty; name the wrapper symbol the app calls")
+        return self
+
+    @model_validator(mode="after")
+    def _vulnerable_functions_have_a_source(self, info: ValidationInfo):
+        # A seed.json a build froze before the field existed is read as written.
+        if (info.context or {}).get("stored"):
+            return self
+        problem = upstream_fix_problem(self.library.upstream_fix, self.cve.location.vulnerable_functions,
+                                       "cve.location.vulnerable_functions")
+        if problem:
+            raise ValueError(f"seed {self.seed_id!r}: {problem}")
         return self
 
     @model_validator(mode="after")

@@ -44,7 +44,12 @@ def harvest_main(argv: list[str] | None = None) -> int:
                     help="have the same LLM write the sink's exact call form from the library's source, and "
                          "keep it (synth sink_recipe) only once running it in the Docker sandbox reached the "
                          "sink (#54); implies --resolve")
+    ap.add_argument("--transitive", action="store_true",
+                    help="v2: also write each seed's transitive setting, <seed_id>-transitive/ "
+                         "(`vexds seed transitive`); its wrapper is named by the build (#37)")
     a = ap.parse_args(argv)
+    if a.transitive and a.format == "legacy":
+        ap.error("--transitive writes v2 seeds: use --format v2 or both")
 
     ids = list(a.ids)
     if a.from_file:
@@ -81,6 +86,12 @@ def harvest_main(argv: list[str] | None = None) -> int:
         if write and a.format in ("v2", "both"):
             path, res = emit_v2.write(h, a.out / "v2")
             row["v2"] = {"path": str(path), **res}
+            if a.transitive:
+                from .transitive import make_transitive
+                try:
+                    row["v2_transitive"] = {"path": str(make_transitive(path, path.parent))}
+                except (ValueError, FileNotFoundError) as e:
+                    row["v2_transitive"] = {"error": str(e)}
         rows.append(row)
         print(f"[harvest] {vid}: {h.disposition:<18} pkg={h.pypi_name} class={h.category} "
               f"c.api={row['c_api']} [{row['c_api_confidence']}] disclosed={h.disclosed} "

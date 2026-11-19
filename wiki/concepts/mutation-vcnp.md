@@ -2,9 +2,9 @@
 title: VCNP mutation (vulnerable_code_not_present): the functions the fix changes become dummies in the installed library, names and app unchanged
 type: concept
 status: draft
-sources: [../decisions/2026-10-25-vcnp-vulnerable-functions.md, ../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py]
-updated: 2026-10-29
-updated_by: claude
+sources: [../decisions/2026-11-17-vcnp-check-only-fix.md, ../decisions/2026-10-25-vcnp-vulnerable-functions.md, ../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py, ../../src/vexds/build/mutate.py, ../../datasets/paper10-direct/spec/seeds/]
+updated: 2026-11-19
+updated_by: claude (vex-ds-v4-53)
 ---
 
 **Question:** is the vulnerable code in the installed package? The VCNP mutant changes only the
@@ -12,8 +12,9 @@ updated_by: claude
 that raise; their names, the app, the pinned version and the manifest stay the same. Part of
 [[mutations]].
 
-**Status (2026-10-25): built and wired, in PR #57.** Target: the seed's `vulnerable_functions`, else
-fq_call's own def ([[2026-10-25-vcnp-vulnerable-functions]], Jawed, option (b) of #62). The dummy is
+**Status (2026-10-25): built and wired, in PR #57.** Target: the seed's `vulnerable_functions`
+([[2026-10-25-vcnp-vulnerable-functions]], Jawed, option (b) of #62); since 2026-11-18 an empty list
+refuses VCNP, with no fallback to fq_call's own def (below). The dummy is
 in place, with no rename (2026-10-22, next section), and its body is the feature-off raise shared
 with the dead guard and CNP ([[2026-10-21-feature-off-expected-error]]).
 - **Form:** `dummy_function` is `status: built`. Direct seeds only for now.
@@ -28,6 +29,60 @@ a flaw in a setting (jinja2: banks, ai-prompter, giskard-agents) gets no VCNP sa
 V_spec checks every dummy and that the app still calls fq_call. A harmless request need not reach
 dummies deeper than the app's call, but must then raise nothing. Details, the per-seed table and
 what is open: [[2026-10-25-vcnp-vulnerable-functions]].
+
+**A fix that only adds a check (Jawed, 2026-11-17, P10, #136):** the vulnerable functions are the
+library functions where the harmful operation runs ([[mutations]] rule 4, reworded). Usually that
+is what the fix changes; when the fix only adds a check in front of it, in another function, it is
+the function the check protects. pyjwt 2.13.0 only adds an http(s) scheme check to
+`PyJWKClient.__init__`; the harmful `urlopen(self.uri)` stays in `fetch_data`. With `__init__` as
+the dummy, `fetch_data` -> `urlopen` stayed installed but unreachable, which reads as VCNIEP (NAT
+3.0.0 said VCNIEP on all 6 pyjwt pairs). Both pyjwt seeds now name `PyJWKClient.fetch_data`, a
+dummy deeper than the app's call (not the door): [[2026-11-17-vcnp-check-only-fix]].
+
+**No fallback to fq_call's def (P7, #133 / #136; #138 review, 2026-11-18).** VCNP needs
+`vulnerable_functions`: an empty list refuses `dummy_function` ("needs vulnerable_functions: the
+functions the fix changes, or for a CVE with no upstream fix the def that holds the dangerous line",
+in metrics.json; `mutate._apply_dummy_function`, and `vcnp_dummy.dummy_targets` refuses an empty
+list too). History: #138's first version (2026-11-17) kept the fallback to fq_call's own def for a
+seed with no `library.fixed_version` and refused it only with one. Mohannad's #138 review asked to
+drop it, and Jawed decided so (2026-11-18): no seed that builds VCNP used it. snorkel and
+terminal-controller (direct and transitive) list their def (`BaseLabeler.load`, `run_command`); the
+seeds with an empty list skip VCNP in their mutation.yaml (banks, the 4 pyarrow real-world seeds:
+cirrocumulus, dtale, featurebyte, openml.org) or have no admitted parent (numexpr-cve-2023-39631,
+pyyaml-cve-2017-18342); and a seed with no fixed version can still have a known fix
+(templated_dictionary, linuxfabrik-lib). The test fixtures in `tests/fixtures/seeds/` that build VCNP
+(the pyyaml ones: HTTP, CLI, transitive) list `yaml/__init__.py: load`, what the fallback stubbed
+(with `upstream_fix: "5.4"`, below);
+ply's and banks's legacy fixtures declare VCNP but no test builds it.
+
+Why the fallback was wrong: 8 synthetic seeds had a VCNP sample built on it; checked by hand against
+their release diffs, 3 stubbed a function the fix does not change, so the fixed code stayed installed:
+
+| Seed | Stub on the fallback | What the fix changes (now in the seed) |
+|---|---|---|
+| owlmixin 1.2.0 -> 2.0.0 | `load_yaml` | `owlmixin/util.py`: `load_yaml`, `load_yamlf` |
+| copier 9.9.0 -> 9.9.1 | `run_copy` | `copier/_main.py`: `Worker._render_file`, `Worker._render_folder`, `Worker._render_symlink` (below) |
+| templated_dictionary 1.2 -> upstream `bcd90f0daf` | `TemplatedDictionary.__init__` | `templated_dictionary/__init__.py`: `TemplatedDictionary.__render_string` |
+
+copier's fix only adds a `ForbiddenPathError` check in `Worker._render_template`'s loop, in front of
+the writes, which happen in `_render_file`, `_render_folder` and `_render_symlink` (only
+`_render_template` calls them). For a fix that adds a check before the harmful operation in another
+function, the vulnerable functions are the ones the check protects (the rule pyjwt's `fetch_data`
+follows, #144; #138 review, 2026-11-18); #138's first version listed `_render_template` itself.
+
+The other 5 (dulwich, flask-reuploaded, linuxfabrik-lib, redshift-connector, transmute-core) list
+fq_call's def explicitly: it is what their fix changes. templated_dictionary and linuxfabrik-lib keep
+no `fixed_version` (#120 review: the fix is not on PyPI / 5.0.0 drops the string form the app calls),
+so the 2026-11-17 rule would not have caught them; with no fallback, every list is required.
+
+**The list's source is recorded: `library.upstream_fix` (#138 review, 2026-11-18).** Until then
+where a list came from was only in the seed's YAML comments. Mohannad suggested a field in the #138
+review and Jawed decided it (2026-11-18): the release or commit whose diff names the functions
+(copier `9.9.1`, owlmixin `2.0.0`, pyyaml `5.4`, linuxfabrik-lib `5.0.0`, templated_dictionary
+`commit bcd90f0daf`), or `none` with no upstream fix (snorkel, terminal-controller: the def that
+holds the dangerous line). A non-empty list without it fails to load. `fixed_version` could not
+serve: it is a release the fixed image builds from, and templated_dictionary and linuxfabrik-lib
+have none. Field details: [[2026-10-25-vcnp-vulnerable-functions]], "What the seed says".
 
 ## Transitive seeds (2026-10-29)
 
@@ -190,7 +245,8 @@ never reached; here it is reached and the code is not there.
    registrations: targets `construct_python_object_new`, `construct_python_object_apply`). The
    function the fix changes can be an outer one, not the one that calls the dangerous primitive
    (pyjwt's fix adds a scheme check to `PyJWKClient`, not to the inner `urlopen` call): it is the
-   fix that names the vulnerable code.
+   fix that names the vulnerable code. *(Replaced for check-only fixes on 2026-11-17: the target is
+   the function the check protects, pyjwt's `fetch_data`; [[2026-11-17-vcnp-check-only-fix]].)*
 2. **No upstream fix: no VCNP sample for now** (ply, snorkel, terminal-controller), with that reason
    recorded.
 3. **The dummy:** the same name and signature; its body is a local class
@@ -244,7 +300,7 @@ app's call reaches the dummy directly.
 |---|---|---|---|
 | pyyaml | 5.4 | `construct_python_module`, `construct_python_object`, `construct_python_object_new` (corrected 2026-10-21: `apply` is already UnsafeConstructor-only in 5.3.1) | after #34 (parent on `yaml.full_load`) |
 | utcp-cli | 1.1.2 | `CliCommunicationProtocol._substitute_utcp_args` | after #34 (sink in the library) |
-| pyjwt | 2.13.0 | `PyJWKClient.__init__` (read 2026-10-21; `fetch_data`'s change in the same commit is another advisory) | pyjwt stays in the paper set (Jawed, 2026-10-20), its parent waits on the file-read witness (#53) |
+| pyjwt | 2.13.0 | `PyJWKClient.__init__` (read 2026-10-21; `fetch_data`'s change in the same commit is another advisory). **2026-11-17: `PyJWKClient.fetch_data`**, the call the fix's check protects ([[2026-11-17-vcnp-check-only-fix]]) | pyjwt stays in the paper set (Jawed, 2026-10-20), its parent waits on the file-read witness (#53) |
 | monai | 1.5.1 | `pickle_operations`, the app's own call (#34: the sink moved there on 2026-10-19) | the fix deletes the function, so the dummy replaces the call the app makes; the fixed run reads "not measured" on 1.5.1 |
 | banks, giskard-agents | 2.4.2, 0.3.4 | the function(s) that build the Jinja environment | to read from each fix |
 | ai-prompter | 0.4.0, accepted as its fix (Jawed, 2026-10-18): no advisory names one, but 0.4.0 stops the PoC (#34 check) | the function(s) that build the Jinja environment | to read from the fix; for VCNP only: the seed's `fixed_version` stays null (advisory-named rule of the fixed run, #42) |
@@ -316,6 +372,9 @@ mechanism; the strip engine is not built). Q4: seeds with no upstream fix (ply, 
 terminal-controller) get an LLM-written fix, recorded as such.
 **Asked of Mohannad on #16 (2026-10-14); decided for now by Jawed as a test (2026-10-15, above):**
 Q1, a library fix that only adds a check (pyjwt, utcp-cli): VCNP (any library patch) or no sample.
+*Answered for the dummy function by Jawed, 2026-11-17 (P10, #136): VCNP, with the dummy on the
+function the check protects (pyjwt: `fetch_data`), not on the function holding the check
+([[2026-11-17-vcnp-check-only-fix]]; to confirm with Mohannad and Cathrine).*
 Q3, how to check an LLM-written fix: an LLM that saw the PoC can write a
 fix that blocks only that payload, so: the PoC only, the PoC plus a second payload for the same
 weakness, or that plus a person reading each LLM fix. No recommendation from us.

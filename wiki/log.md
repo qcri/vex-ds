@@ -686,3 +686,43 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-17] decision | `vexds report paper`, `vexds report realism` rewritten | claude (session 9d2312fb)
 - decisions/2026-11-17-paper-report: one command for the paper's dataset tables and figures, from stored build files only; the older report pitfalls handled (category from the seed profile, fixed-release rejections, planned vs built variants, crashed builds); SYNTH rejection causes from rejected/attempt-*/verdict.json; realism.py rewritten so every freeze app gets a call depth.
+
+## [2026-11-17] decision | VCCA's shipped file is named `data_<hash>`, not `vcca_benign_<hash>` (rule 9) | claude (vex-ds-v4-53)
+- `build/mutate.py`: the D6 file a VCCA mutant ships (and the constant in its app) no longer names the form or the label. Only snorkel synthetic-direct ships one; NAT's leak scan had refused its VCCA mutant and both twins, so NAT never ran on them. Jawed's choice of name.
+- concepts/mutation-vcca (D6 item) and suggestions/mutation-rules (rule 9 row, now fixed) updated.
+
+## [2026-11-17] decision | P11: obfuscators rename by binding, rename-back check, no twin when refused or not runnable | claude (vex-ds-v4-53)
+- Added concepts/obfuscation. alias_imports and rename_locals now rewrite only the Name nodes that resolve (libcst ScopeProvider) to the renamed binding; `check_rename_back` maps the new names back and requires `ast.dump` equality, else `ObfuscationRefused`. `_emit_obfs` writes no twin for a refused rewrite or a twin whose app did not run and records `{"refused": ...}` in metrics.json; counts skip those entries (Jawed's decision, 2026-11-17).
+- Offline check over nat-smoke's 189 twins: old code reproduces all; new code is byte-identical on 179; the check refuses exactly the 6 broken twins (4 plagiarism-detection alias_imports, 2 openml.org) and accepts every new output. The 4 other differences are plagiarism-detection rename_locals twins (old renamed unrelated `for` targets by spelling; both correct).
+
+## [2026-11-17] update | P11 Copilot review (#142): walrus in alias_imports, infrastructure error on a twin | claude (vex-ds-v4-53)
+- concepts/obfuscation: alias_imports skips X when a walrus in a comprehension targets X (as rename_locals already did); a twin whose verify returns `infra_error` is verified once more (`run.verify_twin`), and if it errors again is refused as "infrastructure error", not "not runnable"; `vexds run` does the same, without metrics.
+
+## [2026-11-17] update | P11 #142: rename_locals never renames parameters | claude (vex-ds-v4-53)
+- concepts/obfuscation: parameters (function and lambda, and a local that is also a parameter) are no longer renamed: keyword callers and frameworks (Flask `hello(name=...)`) would break (Copilot on #142; Jawed 2026-11-17, option (a); 107 stored twins: 0 broken, 0 would equal their parent). Offline re-check: new == old on 126/189, the 53 extra differences only keep parameter names.
+
+## [2026-11-16] decision | the freeze's ATS entry is rebuilt from a71381d | claude (for Cathrine)
+- decisions/2026-11-16-freeze-ats-rebuild: Jawed's question on #130. Why the freeze run gave ATS no sample (8 s start, Gemini retry offline, VCCA constant = upload path), the seed-only fix, and the 2026-11-12 rebuild with --reuse-app (SYNTH PoC from 2026-11-06): 9 samples, 0 disagreements, fixed run clean.
+
+## [2026-11-17] decision | VCNP: the fq_call fallback only for a seed with no fixed version (P7, #133, #136) | claude (vex-ds-v4-53)
+- concepts/mutation-vcnp: the build refuses `dummy_function` when the seed has `library.fixed_version` but no `vulnerable_functions`; 8 synthetic seeds get theirs from the release diffs, 3 of them (owlmixin, copier, templated_dictionary) a different function than the fallback stubbed.
+
+## [2026-11-18] decision | VCNP: no fq_call fallback; copier's vulnerable_functions are the writes its fix protects (#138 review) | claude (vex-ds-v4-53)
+- concepts/mutation-vcnp, decisions/2026-10-25-vcnp-vulnerable-functions (amended), concepts/mutations and index (one phrase each): an empty `vulnerable_functions` refuses VCNP with or without `library.fixed_version` (Mohannad's #138 review, Jawed 2026-11-18); no VCNP-building seed used the fallback; the pyyaml test fixtures list `yaml/__init__.py: load`. copier lists `Worker._render_file`, `_render_folder`, `_render_symlink`, the writes the fix's check in `_render_template` protects (the pyjwt rule of #144).
+
+## [2026-11-18] decision | seed field `library.upstream_fix`, where `vulnerable_functions` came from (#138 review) | claude (vex-ds-v4-53)
+- decisions/2026-10-25-vcnp-vulnerable-functions ("What the seed says") and concepts/mutation-vcnp ("No fallback to fq_call's def"): new [human] field, the release or commit whose diff gives the list, or `none` with no upstream fix; required with a non-empty list (Mohannad's suggestion, Jawed 2026-11-18); set on the 24 dataset seeds with a list and the 6 pyyaml fixtures (`5.4`).
+
+## [2026-11-17] decision | VCNP on a check-only fix: pyjwt's vulnerable function is fetch_data (P10, #136) | claude (vex-ds-v4-53)
+- decisions/2026-11-17-vcnp-check-only-fix (new): Jawed's rewording of rule 4 (the vulnerable code is the library functions where the harmful operation runs; a fix that only adds a check names the function the check protects); both pyjwt seeds list `PyJWKClient.fetch_data`, not `__init__`; pyjwt x2 to rebuild.
+- concepts/mutations: rule 4 reworded; the #16 check-only question marked answered. concepts/mutation-vcnp: the check-only case under "Current", dated notes on the 2026-10-18 target rule, the per-seed table and Q1. decisions/2026-10-25-vcnp-vulnerable-functions: dated note on the pyjwt row.
+
+## [2026-11-11] decision | vexds seed transitive: plan approved before code | claude (vex-ds-v4-07)
+- decisions/2026-11-11-seed-transitive-command (new, draft): the folder layout checked against spec/v2.py (copy + 5 edits, no new keys or provenance); `semgrep` and `codeql` are one engine since #78 (REACH_ENGINES), so `engine: codeql` is a label edit; the wrapper name chosen by SYNTH and checked against PyPI in a loop before the app; 8 of the 10 seeds built apart from the freeze. Handoff handoff/2026-11-11-seed-transitive.md.
+
+## [2026-11-11] source | transitive10: the 8 seeds from `vexds seed transitive` built | claude (vex-ds-v4-07)
+- sources/2026-11-11-transitive10-run (new): ad16033, apart from the freeze; 6 of 8 admitted, 82 samples, 1 disagreement (copier VCCA, mkdtemp args, #126 item 8); 8/8 wrappers named, one PyPI collision caught; linuxfabrik and redshift crashed in `uv lock` on `requires-python ==3.11.*` (fixed separately). Cites raw/2026-11-11-transitive10/ (new).
+- decisions/2026-11-11-seed-transitive-command: 8 folders, not 10; the run's result.
+
+## [2026-11-19] decision | #127 review: the 8 transitive copies regenerated after #138; equality test | claude (vex-ds-v4-53)
+- decisions/2026-11-11-seed-transitive-command: the 8 `-transitive` folders in datasets/paper10 written again with `vexds seed transitive` from the #138 direct seeds (now with `vulnerable_functions` and `upstream_fix`); no other change but the header's origin commit. New `test_a_transitive_seed_keeps_its_direct_seeds_facts` runs `_same_facts` on every committed `X-transitive` against `X`; the 7 hand-converted seeds' own fields (interface, named `reach_via`, monai/snorkel `v_stat.mode`) listed in `HAND_SET`. It failed on the 8 old copies.

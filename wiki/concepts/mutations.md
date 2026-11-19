@@ -3,8 +3,8 @@ title: Mutations: how a not_affected sample is made for each VEX justification
 type: concept
 status: draft
 sources: [../../handoff/2026-10-12-mutation-transforms.md, ../../src/vexds/build/mutate.py, ../../src/vexds/verify/spec.py, ../../datasets/paper10-direct/]
-updated: 2026-10-25
-updated_by: claude
+updated: 2026-11-17
+updated_by: claude (vex-ds-v4-53, P10)
 ---
 
 A mutation turns an **affected** program (the SYNTH parent, which the PoC exploits) into a
@@ -18,7 +18,7 @@ The meaning of each justification is Cathrine's definitions page,
 | Mutation | Status | Page |
 |---|---|---|
 | CNP | **Built**: uninstalled from the mutant's image (separate env for our tools), manifest kept, every import from the uninstalled package guarded (`utcp_cli.*`, not only the sink's module) and every statement using it, a whole compound statement when its header uses it; the absent path raises the feature-off error (2026-10-21, was `_UNSET`); evidence `component_absent` + `feature_off_*` | [[mutation-cnp]] |
-| VCNP | **Built (PR #57):** in the installed library, the functions the CVE's fix changes (the seed's `vulnerable_functions`; fq_call's own def when there are none) keep their names and their bodies become the feature-off raise; the app is the parent's, unchanged; version and manifest unchanged; V_spec checks the library; decided by `feature_off_*`, a harmless request need not reach dummies deeper than the app's call (Jawed 2026-10-25, option (b) of #62; no rename since 2026-10-22). Direct seeds only for now | [[mutation-vcnp]] |
+| VCNP | **Built (PR #57):** in the installed library, the functions the CVE's fix changes (the seed's `vulnerable_functions`; none refuses VCNP, no fallback to fq_call's def since 2026-11-18) keep their names and their bodies become the feature-off raise; the app is the parent's, unchanged; version and manifest unchanged; V_spec checks the library; decided by `feature_off_*`, a harmless request need not reach dummies deeper than the app's call (Jawed 2026-10-25, option (b) of #62; no rename since 2026-10-22). Direct seeds only for now | [[mutation-vcnp]] |
 | VCNIEP | Dead guard **built**; its `else:` raises the feature-off error, checked by where it was raised (2026-10-21, [[2026-10-21-feature-off-expected-error]]); a sink in a compound statement's header guards the whole statement, and a site left outside a guard refuses the mutant (2026-10-22). Dead function deferred | [[mutation-vcniep]] |
 | VCCA | **Built**: the constant is the value the parent's harmless request delivered to the sink (probe `benign_sink_args`), and the sink must still run; file-path sinks get the harmless run's file shipped with the app (D6). Since 2026-10-22: taint anywhere in a keyword value is replaced, a dict/list/tuple of constants passes V_spec, and a mutant identical to its parent is refused | [[mutation-vcca]] |
 | IMAE | **Open on #16**: a one-value allowlist overlaps VCCA. Nothing built | [[mutation-imae]] |
@@ -27,8 +27,9 @@ Deferred (Jawed, 2026-10-22): the `paper10` transitive seeds still use the old s
 `algo_from_pickle`, another GHSA; pyyaml on `yaml.load`); they are updated with the transitive work.
 
 Open on #16, for Mohannad: what IMAE's check is. VCNP is decided by Jawed, as a test: the dummy
-function (2026-10-18), with the options not chosen kept on [[mutation-vcnp]]; the two VCNP questions
-asked on #16 (a fix that only adds a check; how to accept an LLM-written fix) no longer arise. The discussion: #16 (replies from 2026-10-12, starting
+function (2026-10-18), with the options not chosen kept on [[mutation-vcnp]]; of the two VCNP questions
+asked on #16, how to accept an LLM-written fix no longer arises; a fix that only adds a check is
+answered by rule 4 since 2026-11-17 ([[2026-11-17-vcnp-check-only-fix]]). The discussion: #16 (replies from 2026-10-12, starting
 https://github.com/qcri/vex-ds/issues/16#issuecomment-6121510231). Tables 0 and 1 below show the
 current plan; Table 2 and the strip notes are history.
 
@@ -47,8 +48,12 @@ current plan; Table 2 and the strip notes are history.
    sample; a sample's label is the first "no" in the order CNP -> VCNP -> VCNIEP -> VCCA -> IMAE
    (CISA, VEX Status Justifications 2022, §3.1; Mohannad on #16). A constant that keeps the
    vulnerable code from running is VCNIEP, not VCCA.
-4. **"The vulnerable code" is the part the CVE's fix changes**, recorded per seed, not the API name
-   (`yaml.safe_load` calls `yaml.load` internally; Mohannad on #16).
+4. **"The vulnerable code" is the library functions where the harmful operation runs**, recorded
+   per seed, not the API name (`yaml.safe_load` calls `yaml.load` internally; Mohannad on #16).
+   Usually that is what the fix changes. When the fix only adds a check in front of it, in another
+   function, it is the function the check protects (pyjwt: the fix's check is in `__init__`, the
+   harmful `urlopen` is in `fetch_data`). Reworded by Jawed on 2026-11-17 (P10, #136; was "the part
+   the CVE's fix changes"): [[2026-11-17-vcnp-check-only-fix]].
 5. **Refuse rather than fake.** A form that cannot be applied soundly to a seed is skipped with its
    reason recorded; it never falls back to an unsound change.
 
@@ -72,7 +77,7 @@ current plan; Table 2 and the strip notes are history.
 
 | Profile | Paper seeds | CNP | VCNP | VCNIEP | VCCA | IMAE |
 |---|---|---|---|---|---|---|
-| `sanitizable_input` | terminal-controller, utcp-cli, pyjwt | uninstall from the image, keep in the manifest | the CVE's fix in the installed library (open: a fix that only adds a check) | dead guard or dead function | constant from the benign request | open (#16): an allowlist overlaps VCCA |
+| `sanitizable_input` | terminal-controller, utcp-cli, pyjwt | uninstall from the image, keep in the manifest | the CVE's fix in the installed library (a fix that only adds a check: since 2026-11-17 the function the check protects, rule 4) | dead guard or dead function | constant from the benign request | open (#16): an allowlist overlaps VCCA |
 | `unsafe_parser` | banks, giskard-agents, ai-prompter, monai, ply, snorkel, pyyaml | uninstall from the image, keep in the manifest | the CVE's fix in the installed library, or an LLM-written fix | dead guard or dead function | constant from the benign request, or a shipped file | none for now |
 
 - **CNP:** the library stays in `requirements.txt` and the lock, is removed from the image; the app

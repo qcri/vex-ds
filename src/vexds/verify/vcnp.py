@@ -2,7 +2,7 @@
 the V_spec check, on the installed library first, then the app.
 
 Each vulnerable function in the installed library (the seed's
-`vulnerable_functions`, else fq_call's own def; `vexds.build.vcnp_dummy`) keeps
+`vulnerable_functions`, required; `vexds.build.vcnp_dummy`) keeps
 its name and its body becomes the feature-off raise shared with the dead guard
 and CNP (verify/feature_off.py,
 wiki/decisions/2026-10-21-feature-off-expected-error.md):

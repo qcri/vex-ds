@@ -1,0 +1,42 @@
+# Seed schema v2 -- synth.yaml: what SYNTH writes and how the app is launched.
+#                                                                 (vexds.spec.v2.SynthFile)
+# reach_via names the app's call site as written: service.py:88 `md_converter.convert(source)`, where md_converter is
+# self._basic_markitdown (= MarkItDown(), service.py:37) or a MarkItDown built in a helper (service.py:65-72). The
+# matcher cannot follow either back to MarkItDown(), so `MarkItDown.convert` finds no call (checked 2026-11-15 with
+# v_spec_through_m: 0 calls; `md_converter.convert`: 1, and pdfminer only through M).
+
+schema_version: 2
+seed_id: docsifer-db8f4bb-ghsa-wf5f-4jwr-ppcp-transitive
+transitive: true
+consumer: provided
+reach_via:
+- md_converter.convert
+app:
+  launch:
+    entrypoint: python app.py
+    transport: http
+    http:
+      port: 8000
+      method: POST
+      path: /v1/convert
+      content_type: multipart/form-data
+  source: app/
+  commit: db8f4bbe05093873a33107a9f12dea415ba2c522
+  lockfile: app/requirements.lock
+  library_pin: pdfminer.six==20240706
+  # libmagic1t64: python-magic (service.py:44); the harness base is Debian 13 (trixie), where libmagic1 became
+  # libmagic1t64 (apt installs it for libmagic1, but the dpkg check then finds no package of that name: 2026-11-15
+  # build on 10.4.64.27). git: markitdown is installed from its git commit (requirements.txt).
+  system_deps:
+  - libmagic1t64
+  - git
+provenance:
+  reach_via:
+    by: human
+    source: staged from the pdfminer saved-uploads screen (lh0x00/docsifer db8f4bb), 2026-11-15
+  app.launch:
+    by: human
+    source: staged from the pdfminer saved-uploads screen (lh0x00/docsifer db8f4bb), 2026-11-15
+  app.commit:
+    by: human
+    source: https://github.com/lh0x00/docsifer

@@ -596,8 +596,10 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
             # D6: the sink took a file path. The mutant ships the file the parent's
             # benign run passed, beside app.py, and the constant is its name (the
             # app runs in its own directory). The request's bytes may still be
-            # written to a temp file; the sink never reads them.
-            shipped = f"vcca_benign_{captured['sha256'][:12]}{captured.get('ext', '')}"
+            # written to a temp file; the sink never reads them. The name says nothing
+            # of the form or the label (rule 9): `vcca_benign_` was in the app's code,
+            # and NAT's leak scan refused snorkel's mutant and twins over it.
+            shipped = f"data_{captured['sha256'][:12]}{captured.get('ext', '')}"
             self.shipped[shipped] = self.sink_files[captured["saved_as"]]
             self.benign_values.append({
                 "argument": argument, "value": repr(shipped), "call": call["qualname"],
@@ -1350,13 +1352,21 @@ def _apply_dummy_function(source: str, location: VulnLocation,
     library (`ctx.installed`), each vulnerable function keeps its name and its
     body becomes the feature-off raise: the seed's `vulnerable_functions` (the
     functions the CVE's fix changes or makes unreachable; Jawed, 2026-10-25,
-    option (b) of #62), else fq_call's own def. The app is the parent's,
-    unchanged. The rewritten library files and the VCNP record go to
-    `ctx.library_files` / `ctx.vcnp`; the caller builds the mutant's image from
-    them (`sandbox.docker.ensure_patched_image`). Returns the app's calls to
-    fq_call as the count; none refuses the mutation. A transitive app whose M is
-    a dependency (`reach_via` set) calls the wrapper, which reaches fq_call in M."""
+    option (b) of #62; with no upstream fix, the def that holds the dangerous
+    line: snorkel, terminal-controller). An empty list refuses VCNP: fq_call's
+    own def need not be what the fix changes (P7, #133: owlmixin, copier,
+    templated_dictionary), so there is no fallback to it (#138 review, Jawed,
+    2026-11-18). The app is the parent's, unchanged. The rewritten library
+    files and the VCNP record go to `ctx.library_files` / `ctx.vcnp`; the caller
+    builds the mutant's image from them (`sandbox.docker.ensure_patched_image`).
+    Returns the app's calls to fq_call as the count; none refuses the mutation.
+    A transitive app whose M is a dependency (`reach_via` set) calls the
+    wrapper, which reaches fq_call in M."""
     from vexds.build.vcnp_dummy import dummy_in_place, dummy_targets, vcnp_record
+    if not location.vulnerable_functions:
+        raise ValueError("vulnerable_code_not_present (dummy_function) needs vulnerable_functions: "
+                         "the functions the fix changes, or for a CVE with no upstream fix the def "
+                         "that holds the dangerous line")
     installed = (ctx.installed if ctx is not None else None) or {}
     if not installed.get("def") or not installed.get("files"):
         raise ValueError("vulnerable_code_not_present (dummy_function) needs the installed "

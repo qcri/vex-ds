@@ -1,0 +1,32 @@
+# Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+#                                                                    (vexds.spec.v2.SynthFile)
+# A provided app: https://github.com/akashkumar-1808/Studlyf_v2 at 7e87d88; `app/` holds its files as staged and
+# verified (the upstream code it needs, the deployment glue app.py, the lock).
+
+schema_version: 2
+seed_id: studlyf-v2-7e87d88-ghsa-wf5f-4jwr-ppcp-transitive
+transitive: true
+consumer: provided
+reach_via:
+- pdfplumber.open
+- Page.extract_text
+app:
+  launch:
+    entrypoint: python app.py
+    transport: http
+    http:
+      port: 8000
+      method: POST
+      path: /api/user/{user_id}/upload-resume
+      content_type: multipart/form-data
+  source: app/
+  commit: 7e87d8800cd4589a3e5d3c6d08270bfab962424e
+  lockfile: app/requirements.lock
+  library_pin: pdfminer.six==20231228
+provenance:
+  app.launch:
+    by: human
+    source: staged from the pdfminer screen's draft seed (Studlyf_v2-7e87d88), 2026-11-12
+  app.commit:
+    by: human
+    source: https://github.com/akashkumar-1808/Studlyf_v2
