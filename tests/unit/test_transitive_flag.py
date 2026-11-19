@@ -42,7 +42,10 @@ def _seed(doc: dict) -> Seed:
 def test_every_committed_seed_agrees_with_itself(path):
     seed = _seed(_doc(path))
     loc = seed.cve.location
-    assert is_transitive(seed) == bool(loc.reach_via)
+    if loc.reach_via:
+        assert is_transitive(seed)
+    if is_transitive(seed) and not loc.reach_via:
+        assert seed.app is None          # the build names its wrapper (#37)
     if is_transitive(seed) and "datasets" in path.parts:
         assert seed.app is None          # a synthetic transitive seed: the build makes it (#111)
 
@@ -62,11 +65,21 @@ def test_a_wrapper_without_the_flag_is_rejected():
         _seed(doc)
 
 
-def test_the_flag_without_a_wrapper_is_rejected():
-    doc = _doc(TRANSITIVE)
+def test_the_flag_without_a_wrapper_is_rejected_for_a_staged_app():
+    """A staged transitive app brings its own wrapper, so it must name it."""
+    doc = _doc(STAGED_TRANSITIVE)
     doc["cve"]["location"]["reach_via"] = []
     with pytest.raises(ValidationError, match="reach_via\nis empty|reach_via is empty|is empty"):
         _seed(doc)
+
+
+def test_a_synthetic_transitive_seed_may_leave_its_wrapper_to_the_build():
+    """#37: a synthetic transitive seed's wrapper is named by the build, before its app
+    is written (`build.synth.choose_wrapper_name`)."""
+    doc = _doc(TRANSITIVE)
+    doc["cve"]["location"]["reach_via"] = []
+    seed = _seed(doc)
+    assert is_transitive(seed) and seed.app is None
 
 
 def test_a_synthetic_transitive_seed_needs_no_app_block():
@@ -101,9 +114,11 @@ def test_the_prompt_and_the_parser_follow_the_flag_not_reach_via():
     assert parse_app_response(direct, {"app_py": "x = 1\n"}) == {"app.py": "x = 1\n"}
 
     trans = _seed(_doc(TRANSITIVE)).model_copy(deep=True)
-    trans.cve.location.reach_via = []                      # flag stays true
     text = "\n".join(m["content"] for m in build_messages(trans, TARGET_APP))
     assert "MUST NOT import" in text
+    trans.cve.location.reach_via = []                      # flag stays true
+    with pytest.raises(ValueError, match="not named yet"):
+        build_messages(trans, TARGET_APP)                  # no `wrapper.handle` (#37)
     with pytest.raises(ValueError, match="wrapper_files"):
         parse_app_response(trans, {"app_py": "x = 1\n"})
 
