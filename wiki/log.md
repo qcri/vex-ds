@@ -738,3 +738,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] update | #151 review (Copilot): `report rejections` lists only the checks that gate SYNTH | claude (vex-ds-v4-45)
 - decisions/2026-11-19-rejection-report: V_stat listed only when the seed's v_stat.mode is hard (`v_stat?` without a stored seed.json); only `decides_both`/`decides_affected` probes listed or pick a pattern; an unmeasured `library_reach` leaves "reached" empty; a verdict-less record keeps its error as detail; a non-file output target stops the write before any file is replaced. Freeze run: only 15 failed-checks cells change, tables identical.
+
+## [2026-11-19] update | #151 review (Copilot, round 2): legacy probe roles, V_spec detail, write rollback | claude (vex-ds-v4-45)
+- decisions/2026-11-19-rejection-report: pre-#77 roles (`required`, `attribution`) read through `LEGACY_ROLES` before the role filter; the CSV keeps `detail` on `v_spec` rows too (featurebyte's now explains itself); a failed move during the write puts the old output back. Freeze run: tables and JSON identical, one CSV cell filled.

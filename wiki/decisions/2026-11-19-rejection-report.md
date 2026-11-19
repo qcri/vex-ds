@@ -24,9 +24,12 @@ or skipped. Like `vexds report paper` ([[2026-11-17-paper-report]]) it reads onl
    The checks that gate SYNTH (which admits the affected program): V_spec; V_stat only when the seed's
    `verification.v_stat.mode` is `hard` (`verify/gate.py`; the verdict does not store `v_stat_required`, so the
    mode is read from the stored `seed.json`, and a seed without one, which SYNTH never admitted, lists
-   `v_stat?`); probes whose role is `decides_both` or `decides_affected`. A `?` marks a probe that was not
-   measured. A record written without a verify run (`{"verdict": null, "error": ...}`, e.g. a PoC that does
-   not handle `--benign`) is `other`, its error in the detail column.
+   `v_stat?`); probes whose role is `decides_both` or `decides_affected` (a pre-#77 role, `required` or
+   `attribution`, is read as its new name through `verify/probes/base.LEGACY_ROLES`). A `?` marks a probe that
+   was not measured. The CSV's `detail` column is filled only for `v_spec` (V_spec's own explanation) and
+   `other` rows; the other patterns have their evidence columns. A record written without a verify run
+   (`{"verdict": null, "error": ...}`, e.g. a PoC that does not handle `--benign`) is `other`, its error in
+   the detail column.
 2. **Patterns by fixed precedence, first that holds** (`synth-patterns.tex`, `tab:synth-patterns`):
    V_spec refused the app; `fixed_no_effect` failed (effect also on the fixed release); `benign_handled` failed
    (the app crashes on the harmless input); `poc_client` failed with recorded violations (the PoC carried out
@@ -42,7 +45,8 @@ or skipped. Like `vexds report paper` ([[2026-11-17-paper-report]]) it reads onl
    being misfiled. The skip table includes IMAE, which every seed skips with one of two recorded reasons.
 4. **All outputs or none**: files are written to a temp dir beside `--out` and moved in at the end. A target
    that exists and is not a file (e.g. a directory named `synth-patterns.tex`) stops the run before any file
-   is replaced.
+   is replaced. Each old file is moved to a backup in the temp dir before its new one is moved in; if a move
+   fails, the files already moved in are removed, the backups put back, and the error re-raised.
    Anonymized seeds appear in the .tex files only by their label; the CSV and JSON copy raw reason and
    feedback texts and stay local.
 

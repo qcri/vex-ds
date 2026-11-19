@@ -84,6 +84,14 @@ def test_probes_parsed_from_the_detail_line_when_no_list_is_stored():
     assert rj.classify(v) == ("not_reached", ["fs_region", "library_reach"])
 
 
+def test_legacy_roles_are_read_as_their_new_names():
+    stored = _verdict([_probe("fs_region", False, "required"), _probe("library_reach", True, "attribution"),
+                       _probe("runnable", False, "liveness")])
+    parsed = {"verdict": {"v_spec_ok": True, "evidence": {"v_dyn": {
+        "detail": "probes: fs_region=False(required), poc_client=True(attribution), runnable=False(liveness)"}}}}
+    assert rj.classify(stored) == rj.classify(parsed) == ("no_effect", ["fs_region"])
+
+
 def test_evidence_summary_reads_statuses_violations_and_reach():
     v = _verdict(_with(_probe("poc_client", False, violations=[{"event": "open", "target": "/tmp/e.gz"}]),
                        _probe("library_reach", False, library_reach_function="_load_data")),
@@ -265,6 +273,38 @@ def test_the_seed_v_stat_mode_decides_whether_v_stat_is_listed(tmp_path):
     rows = {r["seed"]: r["failed_checks"] for r in csv.DictReader((tmp_path / "out" / "synth-attempts.csv").open())}
     assert rows == {"hardlib-cve-1": "v_stat fs_region", "advisorylib-cve-1": "fs_region",
                     "nolib-cve-1": "v_stat? fs_region"}
+
+
+def test_a_failed_move_puts_the_old_output_back(dataset, monkeypatch):
+    root, args = dataset
+    out = root / "out"
+    rj.main(args + ["--out", str(out)])
+    (out / "synth-attempts.csv").unlink()           # moved in first: new, so removed again
+    (out / "synth-patterns.tex").write_text("old")  # moved in second: restored
+    before = {p.name: p.read_text() for p in out.iterdir()}
+    real, ins = rj.os.replace, []
+
+    def replace(src, dst):
+        if dst.parent == out:
+            ins.append(dst.name)
+            if len(ins) == 2:
+                raise OSError("disk full")
+        real(src, dst)
+    monkeypatch.setattr(rj.os, "replace", replace)
+    with pytest.raises(OSError, match="disk full"):
+        rj.main(args + ["--out", str(out)])
+    assert {p.name: p.read_text() for p in out.iterdir()} == before
+    assert not [p for p in root.iterdir() if p.name.startswith(".out-")]
+
+
+def test_the_csv_keeps_the_v_spec_detail(tmp_path):
+    syn = tmp_path / "syn"
+    _seed(syn, "lib-cve-1", [_attempt(0), _attempt(1), _attempt(2, admitted=True)],
+          {0: _verdict(spec=False), 1: _verdict(_with(_probe("fs_region", False, "decides_both")))})
+    rj.main(["--part", f"synthetic-direct={syn}", "--out", str(tmp_path / "out")])
+    rows = list(csv.DictReader((tmp_path / "out" / "synth-attempts.csv").open()))
+    assert [(r["pattern"], r["detail"]) for r in rows] == [
+        ("V_spec refused the app", "expected presence of `f`; found 0"), ("payload had no effect", "")]
 
 
 def test_a_missing_rejected_record_is_reported(tmp_path):

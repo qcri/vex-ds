@@ -48,6 +48,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from vexds.evaluate.metrics.paper import FORMS, KINDS, _kv, app_name, form_outcome
+from vexds.verify.probes.base import LEGACY_ROLES
 
 GROUPS = [("Synthetic", ("synthetic-direct", "synthetic-transitive")),
           ("Real-world", ("realworld-direct", "realworld-transitive"))]
@@ -122,13 +123,15 @@ def _evidence(verdict: dict) -> dict:
 
 
 def probes(v_dyn: dict) -> dict[str, dict]:
-    """name -> probe; from the stored list, else parsed from the detail line (older verdicts)."""
+    """name -> probe; from the stored list, else parsed from the detail line (older verdicts).
+    A pre-#77 role (`required`, `attribution`, ...) is read as its new name."""
     stored = v_dyn.get("probes")
     if stored:
-        return {p["name"]: p for p in stored if p.get("name")}
+        return {p["name"]: dict(p, role=LEGACY_ROLES.get(p.get("role"), p.get("role")))
+                for p in stored if p.get("name")}
     out = {}
     for name, val, role in _PROBE.findall(v_dyn.get("detail") or ""):
-        out.setdefault(name, {"name": name, "role": role, "triggered": val == "True",
+        out.setdefault(name, {"name": name, "role": LEGACY_ROLES.get(role, role), "triggered": val == "True",
                               "measured": val != "?", "evidence": {}})
     return out
 
@@ -477,9 +480,10 @@ REASON_COLS = ["group", "kind", "seed", "form", "category", "reason"]
 def build(seeds: list[dict], kinds: list[str], parts) -> dict[str, str]:
     """Every output file's text, by name."""
     attempts = [a for s in seeds for a in s["attempts"]]
+    # Detail only where no evidence column explains the pattern.
     csv_rows = [dict(a, kind=a["kind"] + (" (separate)" if a["separate"] else ""),
                      pattern=PATTERN_TEXT[a["pattern"]],
-                     detail=a.get("detail", "") if a["pattern"] == "other" else "") for a in attempts]
+                     detail=a.get("detail", "") if a["pattern"] in ("v_spec", "other") else "") for a in attempts]
     files = {"synth-attempts.csv": _csv(csv_rows, ATTEMPT_COLS)}
     numbers: dict = {"parts": [[k, str(d), s] for k, d, s in parts]}
 
@@ -510,7 +514,8 @@ def build(seeds: list[dict], kinds: list[str], parts) -> dict[str, str]:
 
 
 def write(files: dict[str, str], out: Path) -> None:
-    """All files or none: written to a temp dir beside --out, then moved in."""
+    """All files or none: written to a temp dir beside --out, then moved in; if a move
+    fails, the files already moved in are taken out and the old ones put back."""
     if out.exists() and not out.is_dir():
         raise SystemExit(f"{out}: not a directory")
     bad = [name for name in files if (out / name).exists() and not (out / name).is_file()]
@@ -522,8 +527,20 @@ def write(files: dict[str, str], out: Path) -> None:
         for name, text in files.items():
             (tmp / name).write_text(text)
         out.mkdir(exist_ok=True)
-        for name in files:
-            os.replace(tmp / name, out / name)
+        backup, moved = tmp / "backup", []
+        backup.mkdir()
+        try:
+            for name in files:
+                if (out / name).exists():
+                    os.replace(out / name, backup / name)
+                moved.append(name)
+                os.replace(tmp / name, out / name)
+        except BaseException:
+            for name in moved:
+                (out / name).unlink(missing_ok=True)
+                if (backup / name).exists():
+                    os.replace(backup / name, out / name)
+            raise
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
