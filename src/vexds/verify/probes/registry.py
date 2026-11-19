@@ -32,6 +32,13 @@ the selection is DERIVED from the field that already encodes it:
       `exceptions: library_reach:`           -> library_reach     (recorded)
     always                                   -> runnable          (decides_not_affected)
 
+The benign run's probes (`benign_probes_for`) take their roles from BENIGN_ROLES,
+per direction, with a not_affected mutant's justification overriding some of them
+(JUSTIFICATION_BENIGN_ROLES). One override also depends on the seed: a VCCA
+mutant's `vulnerable_function_reached` decides only when the seed lists
+`vulnerable_functions` and the catalogue does not except its library_reach
+(`vcca_reach_role`).
+
 The filesystem row changed on 2026-09-30 (wiki/decisions/2026-09-30-synth-
 targets.md, decision 5): the witness is now a dedicated watched
 directory, and the old named marker is recorded only. Programs whose PoC still
@@ -64,6 +71,7 @@ from vexds.verify.probes.generic import (
     LibraryReachProbe,
     PocClientProbe,
     PocDeliveredProbe,
+    VulnerableFunctionReachedProbe,
 )
 from vexds.verify.probes.net import CanaryHttpHitProbe, canary_port
 from vexds.verify.probes.rerun import (
@@ -102,6 +110,10 @@ SINK_CONSTANT_PROBE = "sink_args_constant"
 #: (#109), on those mutants only.
 LIBRARY_NOT_REACHED_PROBE = "library_not_reached"
 NOT_REACHED = frozenset({VCNIEP, CNP})
+#: One of the seed's `vulnerable_functions` ran in the benign run (#136, P5): a VCCA
+#: mutant's constant must still reach the vulnerable code, not only the entry point
+#: (pyyaml's constant reached `load`, never `FullConstructor.construct_python_*`).
+VULN_REACHED_PROBE = "vulnerable_function_reached"
 
 #: The benign run's roles, per direction. `benign_handled` decides both ways: a
 #: parent or a mutant that crashes on a harmless input is rejected, so it takes
@@ -117,10 +129,11 @@ BENIGN_ROLES: dict[str, tuple[str, str]] = {
     COMPONENT_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
     FEATURE_OFF_HANDLED_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
     SINK_CONSTANT_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
+    VULN_REACHED_PROBE: (ROLE_RECORDED, ROLE_RECORDED),
 }
 
 #: Benign-run probes taken only on a mutant of one justification.
-JUSTIFICATION_ONLY: dict[str, str] = {SINK_CONSTANT_PROBE: VCCA}
+JUSTIFICATION_ONLY: dict[str, str] = {SINK_CONSTANT_PROBE: VCCA, VULN_REACHED_PROBE: VCCA}
 
 #: Roles that one justification's mutants take instead of BENIGN_ROLES' not_affected
 #: role. VCCA (wiki/concepts/mutation-vcca.md, "Evidence the verifier checks"): the
@@ -168,7 +181,8 @@ CHECKS: dict[str, type[Probe]] = {
                 NoEffectProbe, RequestHandledProbe, SameAnswerProbe, SinkArgsProbe,
                 ComponentAbsentProbe,
                 FeatureOffReachedProbe, FeatureOffHandledProbe,
-                PocSinkArgsProbe, SinkArgsConstantProbe, LibraryNotReachedProbe)
+                PocSinkArgsProbe, SinkArgsConstantProbe, LibraryNotReachedProbe,
+                VulnerableFunctionReachedProbe)
 }
 
 
@@ -356,15 +370,33 @@ def probes_for(seed, justification: str | None = None) -> list[Probe]:
     return probes
 
 
-def benign_probes_for(*, expect_affected: bool, justification: str | None = None) -> list[Probe]:
+def vcca_reach_role(seed) -> str:
+    """`vulnerable_function_reached`'s role on a VCCA mutant's benign run (#136, P5).
+
+    Decisive when the seed lists `vulnerable_functions` (the functions the CVE's fix
+    changes): the constant must make one of them run, by the same arc coverage as
+    `library_reach`, or the mutant is rejected (its honest label is VCNIEP, which has
+    its own form). Recorded when the seed lists none (the sink reached, read by
+    `benign_sink_args`, stays the check, as before) or when the catalogue excepts
+    the seed's `library_reach` (coverage cannot see its library path)."""
+    if seed is None or not seed.cve.location.vulnerable_functions:
+        return ROLE_RECORDED
+    return ROLE_RECORDED if library_reach_exception(seed.seed_id) else ROLE_DECIDES_NOT_AFFECTED
+
+
+def benign_probes_for(*, expect_affected: bool, justification: str | None = None,
+                      seed=None) -> list[Probe]:
     """The benign run's probes (the catalogue's `benign_run`), each in its role for
     this direction, and for a mutant of `justification` the roles that
-    JUSTIFICATION_BENIGN_ROLES gives it. Fresh instances per call, like `probes_for`."""
+    JUSTIFICATION_BENIGN_ROLES gives it (and, for VCCA, `vcca_reach_role(seed)`).
+    Fresh instances per call, like `probes_for`."""
     names = load_catalogue().get("benign_run") or []
     unknown = [n for n in names if n not in BENIGN_ROLES]
     if unknown:
         raise ProbeCatalogueError(f"benign_run lists probes with no role: {unknown}")
-    override = {} if expect_affected else JUSTIFICATION_BENIGN_ROLES.get(justification or "", {})
+    override = {} if expect_affected else dict(JUSTIFICATION_BENIGN_ROLES.get(justification or "", {}))
+    if not expect_affected and justification == VCCA:
+        override[VULN_REACHED_PROBE] = vcca_reach_role(seed)
     names = [n for n in names if n not in JUSTIFICATION_ONLY
              or (not expect_affected and JUSTIFICATION_ONLY[n] == justification)]
     built = [_build(n, override.get(n, BENIGN_ROLES[n][0 if expect_affected else 1])) for n in names]
