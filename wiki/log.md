@@ -710,6 +710,10 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-18] decision | seed field `library.upstream_fix`, where `vulnerable_functions` came from (#138 review) | claude (vex-ds-v4-53)
 - decisions/2026-10-25-vcnp-vulnerable-functions ("What the seed says") and concepts/mutation-vcnp ("No fallback to fq_call's def"): new [human] field, the release or commit whose diff gives the list, or `none` with no upstream fix; required with a non-empty list (Mohannad's suggestion, Jawed 2026-11-18); set on the 24 dataset seeds with a list and the 6 pyyaml fixtures (`5.4`).
 
+## [2026-11-17] decision | VCNP on a check-only fix: pyjwt's vulnerable function is fetch_data (P10, #136) | claude (vex-ds-v4-53)
+- decisions/2026-11-17-vcnp-check-only-fix (new): Jawed's rewording of rule 4 (the vulnerable code is the library functions where the harmful operation runs; a fix that only adds a check names the function the check protects); both pyjwt seeds list `PyJWKClient.fetch_data`, not `__init__`; pyjwt x2 to rebuild.
+- concepts/mutations: rule 4 reworded; the #16 check-only question marked answered. concepts/mutation-vcnp: the check-only case under "Current", dated notes on the 2026-10-18 target rule, the per-seed table and Q1. decisions/2026-10-25-vcnp-vulnerable-functions: dated note on the pyjwt row.
+
 ## [2026-11-17] concept | P12: a synthetic parent loses SYNTH's comments before it is mutated | claude (vex-ds-v4-53)
 - concepts/mutations: rule 6. Jawed's decision (2026-11-17): strip the comments of an admitted synthetic
   parent before it is archived, mutated and obfuscated; full-line comment -> empty line, trailing comment
