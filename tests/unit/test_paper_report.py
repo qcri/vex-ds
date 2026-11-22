@@ -194,3 +194,79 @@ def test_a_cve_whose_builds_disagree_on_the_profile_is_counted_once():
     [check] = paper.one_profile_per_cve(rows)
     assert [r["profile"] for r in rows] == ["sanitizable_input", "sanitizable_input", "unsafe_parser"]
     assert check.startswith("CVE-1 (banks)")
+
+
+# ---- --synth-from: SYNTH facts from the build a --reuse-app rebuild reused ----------------
+
+def _row(seed_id="s", **kw):
+    """A built row as the rebuild stores it: one reused try, no cost."""
+    return {"seed_id": seed_id, "kind": "synthetic-direct", "crashed": False, "admitted": True,
+            "rejected_by": None, "apps": 1, "pocs": 1,
+            "forms": {"CNP": "yes", "VCNP": "rejected", "VCNIEP": "yes", "VCCA": "refused"},
+            "obf_kept": 5, "obf_tried": 6, "obf_planned": 6, "pysa": "path", "codeql": "none",
+            "wall_min": 3.0, "cost_usd": 0.0, "n": 10, "rejection_causes": [], "failed_attempts": 0, **kw}
+
+
+def _freeze_seed(ds, seed_id="s", wall_s=600, cost=0.12):
+    """A seed dir of the earlier build: two apps, three PoCs, one rejected attempt on record."""
+    d = ds / seed_id
+    (d / "rejected" / "attempt-0").mkdir(parents=True)
+    (d / "metrics.json").write_text(json.dumps({
+        "seed_id": seed_id, "wall_s": wall_s,
+        "synth": {"admitted": True, "cost_usd": cost, "attempts": [
+            {"app_try": 0, "admitted": False}, {"app_try": 1, "admitted": False}, {"app_try": 1, "admitted": True}]}}))
+    (d / "rejected" / "attempt-0" / "verdict.json").write_text(json.dumps(_verdict(spec=False)))
+    return d
+
+
+def test_synth_from_takes_the_synth_facts_and_keeps_the_labels(tmp_path):
+    freeze = tmp_path / "freeze"
+    _freeze_seed(freeze)
+    rows = [_row(), _row("only-rebuilt")]
+    paper.take_synth_from(rows, paper.synth_sources([freeze]))
+    r, other = rows
+    assert (r["apps"], r["pocs"], r["wall_min"], r["cost_usd"]) == (2, 3, 10.0, 0.12)
+    assert (r["rejection_causes"], r["failed_attempts"]) == (["v_spec"], 2)
+    assert (r["forms"], r["obf_kept"], r["pysa"], r["codeql"], r["n"]) == \
+        (_row()["forms"], 5, "path", "none", 10)
+    assert r["synth_from"] == str(freeze)
+    assert other == {**_row("only-rebuilt"), "synth_from": "part"}
+
+
+def test_a_seed_in_two_synth_from_datasets_is_an_error(tmp_path):
+    _freeze_seed(tmp_path / "a")
+    _freeze_seed(tmp_path / "b")
+    with pytest.raises(SystemExit, match="is in both"):
+        paper.synth_sources([tmp_path / "a", tmp_path / "b"])
+
+
+def test_a_seed_that_crashed_in_the_earlier_build_shows_no_synth_facts(tmp_path):
+    """The earlier build stopped after SYNTH (seed.json, no metrics.json): -- in App, PoC,
+    Time and Cost, the labels of the rebuild, and a crashed build in the failures table."""
+    (tmp_path / "freeze" / "s").mkdir(parents=True)
+    (tmp_path / "freeze" / "s" / "seed.json").write_text("{}")
+    rows = [_row()]
+    paper.take_synth_from(rows, paper.synth_sources([tmp_path / "freeze"]))
+    cells = paper._cells(rows[0], True)
+    assert cells[:2] == ["--", "--"] and cells[-3:] == ["--", "--", "10"]
+    assert cells[2:6] == [r"\checkmark", r"$\times$", r"\checkmark", "--"]
+    tex, _ = paper.failures_table(rows)
+    assert "Builds that crashed after admission &  & 1 & 1" in tex
+
+
+def test_a_failed_seed_given_as_part_and_synth_from_renders_as_without(failed_seed, tmp_path):
+    """numexpr from a copy of the earlier build: same row, one caption sentence more."""
+    def table(*extra):
+        out = tmp_path / f"out{len(extra)}"
+        paper.main(["--part", f"synthetic-direct={failed_seed}", "--seeds", str(SPEC), "--no-complexity",
+                    "--out", str(out), *extra])
+        return out
+    plain, merged = table(), table("--synth-from", str(failed_seed))
+    for name in ("per-cve-synthetic.tex", "synth-failures.tex"):
+        a, b = (p.joinpath(name).read_text().splitlines() for p in (plain, merged))
+        assert [x for x in a if "caption" not in x] == [x for x in b if "caption" not in x]
+        assert "reused from" not in "\n".join(a) and "reused from" in "\n".join(b)
+    numbers = json.loads((merged / "numbers.json").read_text())
+    assert numbers["synth_from"] == [str(failed_seed)]
+    assert [r["synth_from"] for r in numbers["seeds"]] == [str(failed_seed)]
+    assert "synth_from" not in json.loads((plain / "numbers.json").read_text())
