@@ -13,6 +13,12 @@ src/vexds/evaluate/generators/
   nat/                  tool: nat          — NVIDIA vulnerability-analysis blueprint (agentic, Docker)
   llm_oneshot/          tool: llm_oneshot  — single-shot LLM baseline (one prompt, no tools)
   osv_scanner/          tool: osv_scanner  — OSV-Scanner package-presence baseline
+  trivy/                tool: trivy        — Trivy package-presence baseline
+  depscan/              tool: depscan      — OWASP dep-scan, atom reachability (rule-based)
+  agent_cli/            tool: agent_cli    — Claude Code in Docker: VEX-Bench setup, hve-core
+                                             CVE Analyzer, SCARVA analyst (`agent:` picks one)
+  owasp_sbomvex/        tool: owasp_sbomvex — OWASP SBOM-VEX-Taint-Analysis (.NET agents) via a LiteLLM proxy
+  staging.py            the tool's copy of a staged sample, the tool cache, the label mapping
 ```
 
 ## The generators today
@@ -23,6 +29,33 @@ src/vexds/evaluate/generators/
 | `nat-qwen` | nat | the paper's frozen run (Qwen); metrics are a pure DB read | — (already scored) | — |
 | `llm-oneshot` | llm_oneshot | single-shot LLM: one prompt with the same code+CVE context, no agent/RAG/tools | GLM key | ~3 s |
 | `osv-scanner` | osv_scanner | OSV database lookup on `requirements.txt`; blind to code | Docker (or `VEXDS_OSV_BIN`) | ~2 s |
+| `trivy` | trivy | `trivy fs` on the staged program; CVE reported -> affected; blind to code | Docker | ~2 s (first: DB download) |
+| `depscan` | depscan | dep-scan 6.3.2 VDR; target CVE with the Reachable insight -> affected, without -> not_affected (Off) | Docker + 5 GB vdb in `~/.cache/vexds` | ~20 s |
+| `vexbench-claude-opus-4-6` | agent_cli | VEX-Bench's prompt + Claude Code, 12 categories | Docker + Foundry key | ~1-2 min, ~$0.3 |
+| `hvecore-claude-opus-4-6` | agent_cli | hve-core CVE Analyzer + `vex` skill, OpenVEX status + justification | Docker + Foundry key | ~2 min, ~$0.5 |
+| `scarva-claude-opus-4-6` | agent_cli | SCARVA analyst (GOAL.md, app + library repos), 8 states | Docker + Foundry key | ~5 min, ~$1 |
+| `owasp-sbomvex-claude-opus-4-6` | owasp_sbomvex | OWASP SBOM-VEX-Taint-Analysis, CycloneDX VEX | Docker + Foundry key | ~1 min |
+
+The rows from `trivy` down are the "other VEX tools" (handoff/2026-11-22-other-vex-tools.md):
+each tool's own labels map through `resources/other_tools_cisa_mapping.json`, and the raw
+label stays in the DB. Score one dataset with one generator at a time: every runner restages
+the sample into the shared `<dataset>/nat_workspace/<sid>/`, so two scorers on one dataset
+race (use a copy of the dataset per parallel run).
+
+Images: Trivy, OSV-Scanner, dep-scan and LiteLLM are pulled at their pinned tags. The others
+are built locally:
+
+```bash
+G=src/vexds/evaluate/generators
+docker build -f $G/agent_cli/claude.Dockerfile -t vexds-agent-claude:2.1.150 $G/agent_cli
+# SCARVA: the anonymous artifact's own Claude image (zip sha256 377006cd3b2b24ba...)
+curl -L -o scarva.zip https://anonymous.4open.science/api/repo/scarva/zip && unzip -q scarva.zip -d scarva
+docker build -f scarva/docker/claude/Dockerfile --build-arg CLAUDE_PROFILE=anthropic \
+  -t vexds-scarva-claude:377006cd3b2b scarva
+# OWASP SBOM-VEX at the pinned commit
+git clone https://github.com/OWASP/SBOM-VEX-Taint-Analysis sbomvex && git -C sbomvex checkout 983933e6dbd1
+docker build -f $G/owasp_sbomvex/sbomvex.Dockerfile -t vexds-owasp-sbomvex:983933e6dbd1 sbomvex
+```
 
 These span the axis the benchmark exposes: **package-presence** (OSV) →
 **code-aware single-shot** (LLM) → **agentic** (NAT). That three-way spread is

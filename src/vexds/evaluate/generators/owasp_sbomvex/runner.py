@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+r"""OWASP SBOM-VEX-Taint-Analysis runner.
+
+The tool (github.com/OWASP/SBOM-VEX-Taint-Analysis, pinned `source_commit`) reads an SBOM,
+looks every component up in OSV/NVD/EPSS, searches the code under --workspace for the
+component, and has three agents write a CycloneDX 1.6 VEX. Per sample we give it
+
+  --sbom       a CycloneDX 1.6 SBOM of the program's manifest (one component per
+               `name==version` line: the same package facts NAT's manual SBOM carries)
+  --workspace  the staged program (read-only)
+
+and read the target CVE's `analysis.state` / `analysis.justification` from its VEX.
+
+Its LLM client speaks the OpenAI API only (VLLM_BASE_URL). Claude on Azure AI Foundry
+speaks the Anthropic API, so setup starts a LiteLLM proxy (pinned image) on a private
+Docker network and the tool talks to it; the proxy holds the Foundry key (passed by name).
+Qdrant (its RAG of past signed rulings) is not started: the tool then answers "no past
+decisions", which is right for a benchmark run.
+
+The tool falls back to a rule-based VEX when the LLM errors or times out
+("Deterministic Evidence-Based Synthesis": affected iff the package name occurs in the
+code). Such a run is a run failure here (rc=4), never a verdict.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import secrets
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+from vexds.evaluate.generators.agent_cli.runner import copy_program
+from vexds.evaluate.generators.base import ScoreResult
+from vexds.evaluate.generators.nat.runner import ENV_FILE, load_env_file
+from vexds.evaluate.generators.staging import (CACHE, image_present, load_mapping, map_label,
+                                               require_docker)
+
+log = logging.getLogger("owasp_sbomvex.runner")
+
+HERE = Path(__file__).resolve().parent
+FOUNDRY_SECRETS = ("ANTHROPIC_FOUNDRY_RESOURCE", "ANTHROPIC_FOUNDRY_API_KEY")
+NETWORK = "vexds-owasp"
+#: Log lines of the rule-based fallback (MultiAgentVexPipeline.cs): an aborted LLM workflow,
+#: or agent output that failed the tool's own CycloneDX check on both attempts.
+FALLBACK_MARKERS = ("LLM Endpoint Notice", "Synthesizing CycloneDX 1.6 VEX verdicts from collected")
+_REQ = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;#]+)")
+
+
+def manifest_sbom(requirements: str) -> dict:
+    """A CycloneDX 1.6 SBOM with one library component per pinned `name==version` line."""
+    comps = []
+    for line in requirements.splitlines():
+        m = _REQ.match(line)
+        if m:
+            name, ver = m.group(1).lower(), m.group(2)
+            comps.append({"type": "library", "bom-ref": f"pkg:pypi/{name}@{ver}",
+                          "name": name, "version": ver, "purl": f"pkg:pypi/{name}@{ver}",
+                          "scope": "required"})
+    return {"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
+            "metadata": {"component": {"type": "application", "name": "app"}},
+            "components": comps}
+
+
+def cve_aliases(cve_id: str) -> set[str]:
+    """The CVE and its OSV aliases (GHSA-/PYSEC-), cached in <tool cache>/osv-aliases."""
+    path = CACHE / "osv-aliases" / f"{cve_id}.json"
+    if not path.is_file():
+        try:
+            doc = json.loads(urllib.request.urlopen(
+                f"https://api.osv.dev/v1/vulns/{cve_id}", timeout=30).read())
+        except Exception:                               # offline or unknown: the id alone
+            return {cve_id}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(doc.get("aliases") or []))
+    return {cve_id, *json.loads(path.read_text())}
+
+
+def vex_label(vex: dict, ids: set[str]) -> tuple[str, dict | None]:
+    """Label 'state' or 'not_affected/<justification>' of the first VEX entry about `ids`."""
+    for v in vex.get("vulnerabilities") or []:
+        if v.get("id") not in ids:
+            continue
+        a = v.get("analysis") or {}
+        state = (a.get("state") or "").lower()
+        just = (a.get("justification") or "").lower()
+        if state == "not_affected" and just:
+            return f"not_affected/{just}", v
+        return state or "missing_state", v
+    return "not_found", None
+
+
+class OwaspSbomVexRunner:
+    """OWASP SBOM-VEX per sample, Claude via a LiteLLM proxy (generators.base.GeneratorRunner)."""
+
+    def __init__(self, spec, dataset: Path):
+        self.spec = spec
+        self.dataset = Path(dataset)
+        raw = spec.raw
+        self.image = raw["image"]
+        self.proxy_image = raw["proxy_image"]
+        self.model = raw["model"]
+        self.timeout = int(raw.get("timeout", 1800))
+        self.run_dir = (self.dataset / "agent_runs" / spec.name).resolve()
+        self.proxy = f"vexds-litellm-{spec.name}"
+        self.mapping = load_mapping("owasp_sbomvex")
+        # The proxy's key, fresh per run: the proxy refuses to start without one, and the
+        # tool sends it as its OpenAI key. Passed by name only, like the Foundry key.
+        self.proxy_key = "sk-" + secrets.token_hex(24)
+
+    def build_env(self) -> dict[str, str]:
+        env = dict(os.environ)
+        env.update(load_env_file(ENV_FILE))
+        if env.get("ANTHROPIC_FOUNDRY_RESOURCE"):
+            env["FOUNDRY_ANTHROPIC_BASE"] = (
+                f"https://{env['ANTHROPIC_FOUNDRY_RESOURCE']}.services.ai.azure.com/anthropic")
+        env["LITELLM_MASTER_KEY"] = env["OPENAI_API_KEY"] = self.proxy_key
+        return env
+
+    def preflight(self) -> None:
+        require_docker(self.spec.name)
+        problems = []
+        for img in (self.image, self.proxy_image):
+            if not image_present(img):
+                problems.append(f"image {img} missing: see src/vexds/evaluate/generators/README.md (Images)")
+        env = self.build_env()
+        for name in FOUNDRY_SECRETS:
+            if not env.get(name):
+                problems.append(f"{name} not set (configs/nat/.env or environment)")
+        if problems:
+            raise SystemExit(f"{self.spec.name} preflight failed:\n  - " + "\n  - ".join(problems))
+
+    def setup(self) -> None:
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        if subprocess.run(["docker", "network", "inspect", NETWORK],
+                          capture_output=True).returncode != 0:
+            subprocess.run(["docker", "network", "create", NETWORK], check=True,
+                           capture_output=True)
+        cfg = self.run_dir / "litellm.yaml"
+        cfg.write_text(
+            "model_list:\n"
+            f"  - model_name: {self.model}\n"
+            "    litellm_params:\n"
+            f"      model: anthropic/{self.model}\n"
+            "      api_base: os.environ/FOUNDRY_ANTHROPIC_BASE\n"
+            "      api_key: os.environ/ANTHROPIC_FOUNDRY_API_KEY\n"
+            "litellm_settings:\n"
+            "  drop_params: true\n")
+        subprocess.run(["docker", "rm", "-f", self.proxy], capture_output=True)
+        subprocess.run(["docker", "run", "-d", "--name", self.proxy, "--network", NETWORK,
+                        "-e", "ANTHROPIC_FOUNDRY_API_KEY", "-e", "FOUNDRY_ANTHROPIC_BASE",
+                        "-e", "LITELLM_MASTER_KEY",
+                        "-v", f"{cfg}:/app/litellm.yaml:ro", self.proxy_image,
+                        "--config", "/app/litellm.yaml", "--port", "4000"],
+                       check=True, capture_output=True, text=True, env=self.build_env())
+        probe = ("import urllib.request;"
+                 "urllib.request.urlopen('http://localhost:4000/health/liveliness', timeout=3)")
+        for _ in range(60):
+            if subprocess.run(["docker", "exec", self.proxy, "python", "-c", probe],
+                              capture_output=True).returncode == 0:
+                return
+            time.sleep(2)
+        logs = subprocess.run(["docker", "logs", "--tail", "30", self.proxy],
+                              capture_output=True, text=True)
+        raise SystemExit(f"LiteLLM proxy did not come up:\n{logs.stdout}{logs.stderr}")
+
+    def teardown(self) -> None:
+        subprocess.run(["docker", "rm", "-f", self.proxy], capture_output=True)
+
+    def score(self, sample: dict, prepared) -> ScoreResult:
+        sid = sample["sample_id"]
+        sdir = self.run_dir / sid
+        io = sdir / "io"
+        io.mkdir(parents=True, exist_ok=True)
+        t0 = time.monotonic()
+        work = copy_program(prepared.stage_dir, sdir / "work")
+        manifest = next((work / f for f in ("requirements.txt", "requirements.lock")
+                         if (work / f).is_file()), None)
+        sbom = manifest_sbom(manifest.read_text() if manifest else "")
+        (io / "sbom.json").write_text(json.dumps(sbom, indent=2))
+        out = io / "out.vex.json"
+        out.unlink(missing_ok=True)
+        argv = ["docker", "run", "--rm", "--name", f"vexds-owasp-{self.spec.name}-{sid}",
+                "--network", NETWORK, "--user", f"{os.getuid()}:{os.getgid()}",
+                "-e", f"VLLM_BASE_URL=http://{self.proxy}:4000/v1",
+                "-e", f"LLM_MODEL={self.model}", "-e", "OPENAI_API_KEY",
+                "-e", "QDRANT_URL=http://127.0.0.1:9", "-e", "HOME=/tmp",
+                "-v", f"{work}:/work:ro", "-v", f"{io}:/io",
+                self.image, "analyse", "--sbom", "/io/sbom.json",
+                "--output", "/io/out.vex.json", "--workspace", "/work"]
+        try:
+            cp = subprocess.run(argv, capture_output=True, text=True, timeout=self.timeout,
+                                env=self.build_env())
+            log_text, rc = cp.stdout + cp.stderr, cp.returncode
+        except subprocess.TimeoutExpired:
+            subprocess.run(["docker", "rm", "-f", f"vexds-owasp-{self.spec.name}-{sid}"],
+                           capture_output=True)
+            log_text, rc = "timeout", -1
+        (sdir / "owasp.log").write_text(log_text)
+        elapsed = time.monotonic() - t0
+        blob = {"image": self.image, "model": self.model, "rc": rc, "run_dir": str(sdir),
+                "elapsed_s": round(elapsed, 1), "sbom_components": len(sbom["components"])}
+        fallback = [m for m in FALLBACK_MARKERS if m in log_text]
+        if fallback:
+            blob["error"] = f"LLM not used, rule-based fallback ({fallback[0]})"
+            blob["log_tail"] = log_text[-800:]
+            return ScoreResult(None, None, None, None, rc=4, elapsed=elapsed, raw_blob=blob)
+        if rc != 0 or not out.is_file():
+            blob["error"] = f"no VEX written (rc={rc})"
+            blob["log_tail"] = log_text[-800:]
+            return ScoreResult(None, None, None, None, rc=rc or 1, elapsed=elapsed, raw_blob=blob)
+        ids = cve_aliases(sample["cve_id"])
+        label, entry = vex_label(json.loads(out.read_text()), ids)
+        status, just = map_label(self.mapping, label)
+        blob.update({"matched_ids": sorted(ids), "entry": entry})
+        return ScoreResult(status_raw=label, label_raw=label, mapped_status=status,
+                           mapped_justification=just, rc=0, elapsed=elapsed, raw_blob=blob)

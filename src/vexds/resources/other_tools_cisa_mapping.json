@@ -1,0 +1,216 @@
+{
+  "_doc": "Each non-NAT tool's own output -> the CISA vocabulary the benchmark scores (status affected/not_affected, the five CISA justifications, or 'Off'). Written before any full run (2026-11-22), from each tool's label definitions; NAT 3.0.0 keeps nat3_cisa_mapping.json. 'Off' = the tool's answer has no CISA reading (counted as a disagreement, never dropped). The runners record the raw label next to the mapped one, so a changed row re-maps old rows without a re-run. Open choices are listed in handoff/2026-11-22-other-vex-tools.md.",
+  "frozen": false,
+  "tools": {
+    "scanner": {
+      "_doc": "Trivy and OSV-Scanner: package presence only. 'found' = the target CVE (or an alias) is reported for the pinned (package, version) in the manifest; they never give a justification.",
+      "labels": {
+        "found": {
+          "status": "affected",
+          "justification": null
+        },
+        "not_found": {
+          "status": "not_affected",
+          "justification": "Off"
+        }
+      }
+    },
+    "depscan": {
+      "_doc": "OWASP dep-scan with atom reachability: the target CVE's VDR entry carries the 'Reachable' insight (depscan:insights) or not. dep-scan itself never states not_affected; 'unreached' is our reading of the missing insight, and it names no justification.",
+      "labels": {
+        "reached": {
+          "status": "affected",
+          "justification": null
+        },
+        "unreached": {
+          "status": "not_affected",
+          "justification": "Off"
+        },
+        "not_found": {
+          "status": "not_affected",
+          "justification": "Off"
+        }
+      }
+    },
+    "vexbench": {
+      "_doc": "VEX-Bench's 12 categories (src/evaluate/prompts.py @ 80cddeac). Same names as NAT 3.0.0, same rows as nat3_cisa_mapping.json except code_not_present: VEX-Bench defines it as 'the vulnerable package/module is absent from the repository: not declared in any manifest, not in any lockfile, no vendored copy', i.e. CISA component_not_present.",
+      "labels": {
+        "vulnerable": {
+          "status": "affected",
+          "justification": null
+        },
+        "code_not_present": {
+          "status": "not_affected",
+          "justification": "component_not_present"
+        },
+        "code_not_reachable": {
+          "status": "not_affected",
+          "justification": "vulnerable_code_not_in_execute_path"
+        },
+        "compiler_protected": {
+          "status": "not_affected",
+          "justification": "inline_mitigations_already_exist"
+        },
+        "runtime_protected": {
+          "status": "not_affected",
+          "justification": "inline_mitigations_already_exist"
+        },
+        "perimeter_protected": {
+          "status": "not_affected",
+          "justification": "inline_mitigations_already_exist"
+        },
+        "mitigating_control_protected": {
+          "status": "not_affected",
+          "justification": "inline_mitigations_already_exist"
+        },
+        "requires_configuration": {
+          "status": "not_affected",
+          "justification": "Off"
+        },
+        "requires_dependency": {
+          "status": "not_affected",
+          "justification": "Off"
+        },
+        "requires_environment": {
+          "status": "not_affected",
+          "justification": "Off"
+        },
+        "false_positive": {
+          "status": "not_affected",
+          "justification": "Off"
+        },
+        "uncertain": {
+          "status": "Off",
+          "justification": "Off"
+        }
+      }
+    },
+    "hve_core": {
+      "_doc": "hve-core CVE Analyzer: OpenVEX status plus, for not_affected, an OpenVEX justification (the CISA five). Label = 'status' or 'not_affected/<justification>'. 'fixed' claims a patched version (our pins are vulnerable): not_affected, no CISA justification. 'under_investigation' is the analyzer declining (its forbidden-transition rule).",
+      "labels": {
+        "affected": {
+          "status": "affected",
+          "justification": null
+        },
+        "not_affected/component_not_present": {
+          "status": "not_affected",
+          "justification": "component_not_present"
+        },
+        "not_affected/vulnerable_code_not_present": {
+          "status": "not_affected",
+          "justification": "vulnerable_code_not_present"
+        },
+        "not_affected/vulnerable_code_not_in_execute_path": {
+          "status": "not_affected",
+          "justification": "vulnerable_code_not_in_execute_path"
+        },
+        "not_affected/vulnerable_code_cannot_be_controlled_by_adversary": {
+          "status": "not_affected",
+          "justification": "vulnerable_code_cannot_be_controlled_by_adversary"
+        },
+        "not_affected/inline_mitigations_already_exist": {
+          "status": "not_affected",
+          "justification": "inline_mitigations_already_exist"
+        },
+        "not_affected": {
+          "status": "not_affected",
+          "justification": "Off"
+        },
+        "fixed": {
+          "status": "not_affected",
+          "justification": "Off"
+        },
+        "under_investigation": {
+          "status": "Off",
+          "justification": "Off"
+        }
+      }
+    },
+    "scarva": {
+      "_doc": "SCARVA analyst classification_state (GOAL.md Classification Contract). Their 'potentially affected' (reachable_evidence_incomplete, inconclusive) is kept apart by default in their own metrics; here it is Off. component_present_not_exposed = 'vulnerable code present but no target-exposed path invokes it'; exposed_not_reachable = 'runtime constraints block attacker input'; fixed_or_mitigated mixes patched, disabled, compiled out and safely configured, so it names no single CISA justification.",
+      "labels": {
+        "confirmed_affected": {
+          "status": "affected",
+          "justification": null
+        },
+        "likely_affected": {
+          "status": "affected",
+          "justification": null
+        },
+        "component_absent": {
+          "status": "not_affected",
+          "justification": "component_not_present"
+        },
+        "component_present_not_exposed": {
+          "status": "not_affected",
+          "justification": "vulnerable_code_not_in_execute_path"
+        },
+        "exposed_not_reachable": {
+          "status": "not_affected",
+          "justification": "vulnerable_code_cannot_be_controlled_by_adversary"
+        },
+        "fixed_or_mitigated": {
+          "status": "not_affected",
+          "justification": "Off"
+        },
+        "reachable_evidence_incomplete": {
+          "status": "Off",
+          "justification": "Off"
+        },
+        "inconclusive": {
+          "status": "Off",
+          "justification": "Off"
+        }
+      }
+    },
+    "owasp_sbomvex": {
+      "_doc": "OWASP SBOM-VEX-Taint-Analysis CycloneDX 1.6 analysis.state + analysis.justification (its VEX Writer prompt: states affected | not_affected | fixed | under_investigation; justifications the CISA ones plus its own non-standard 'vulnerable_code_in_execute_path', used with affected). Label = 'state' or 'not_affected/<justification>'. 'not_found' = no VEX entry for the CVE or its OSV aliases.",
+      "labels": {
+        "affected": {
+          "status": "affected",
+          "justification": null
+        },
+        "not_affected/component_not_present": {
+          "status": "not_affected",
+          "justification": "component_not_present"
+        },
+        "not_affected/vulnerable_code_not_present": {
+          "status": "not_affected",
+          "justification": "vulnerable_code_not_present"
+        },
+        "not_affected/vulnerable_code_not_in_execute_path": {
+          "status": "not_affected",
+          "justification": "vulnerable_code_not_in_execute_path"
+        },
+        "not_affected/vulnerable_code_cannot_be_controlled_by_adversary": {
+          "status": "not_affected",
+          "justification": "vulnerable_code_cannot_be_controlled_by_adversary"
+        },
+        "not_affected/inline_mitigations_already_exist": {
+          "status": "not_affected",
+          "justification": "inline_mitigations_already_exist"
+        },
+        "not_affected/vulnerable_code_in_execute_path": {
+          "status": "not_affected",
+          "justification": "Off"
+        },
+        "not_affected": {
+          "status": "not_affected",
+          "justification": "Off"
+        },
+        "fixed": {
+          "status": "not_affected",
+          "justification": "Off"
+        },
+        "under_investigation": {
+          "status": "Off",
+          "justification": "Off"
+        },
+        "not_found": {
+          "status": "not_affected",
+          "justification": "Off"
+        }
+      }
+    }
+  }
+}

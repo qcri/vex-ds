@@ -90,6 +90,7 @@ generators:
     generator_model: osv-db              # DB cache-key field (it's a DB lookup, not a model)
     generator_version: "osv-scanner 2.4"
     metrics_suffix: osv                   # -> rq2_metrics.osv.json
+    image: "ghcr.io/google/osv-scanner:v2.4.0"   # pinned to the version above (was :latest)
     provenance:
       note: "Package-presence baseline (OSV database lookup on requirements.txt); no code analysis, no CISA justification. Python reachability unsupported by OSV-Scanner."
 
@@ -270,3 +271,107 @@ generators:
       server: "vllm/vllm-openai:v0.33.0"
       max_tokens_cap: "Kept on purpose (128k context): in the 11-16 Gemma runs 5 of 11,728 calls hit the 16k output cap (p99 output 2,067 tokens)."
       note: "Open model, not the synth model: not confounded. No web search. CISA vocabulary from the blueprint itself."
+
+  # ── Other VEX tools (handoff/2026-11-22-other-vex-tools.md). Each maps its own labels
+  #    through resources/other_tools_cisa_mapping.json; raw labels are kept in the DB. ──
+
+  # Tier 3: Trivy, package presence like OSV (VEX-Bench's scanner baseline). DB cached
+  # in ~/.cache/vexds/trivy.
+  trivy:
+    tool: trivy
+    enabled: true
+    generator: trivy
+    generator_model: trivy-db
+    generator_version: "trivy 0.75.0"
+    metrics_suffix: trivy
+    image: "aquasec/trivy:0.75.0"
+    provenance:
+      note: "Package-presence baseline: CVE reported for the pinned package -> affected; no code analysis, no justification."
+
+  # Tier 2: OWASP dep-scan, atom reachability (FrameworkReachability) for Python. Reached ->
+  # affected; found but not reached -> not_affected, justification Off. vdb (app, 10y) in
+  # ~/.cache/vexds/depscan-vdb.
+  depscan:
+    tool: depscan
+    enabled: true
+    generator: depscan
+    generator_model: atom-reachability
+    generator_version: "dep-scan 6.3.2 / --profile research / vdb app 10y"
+    metrics_suffix: depscan
+    image: "ghcr.io/owasp-dep-scan/dep-scan:v6.3.2"
+    args: ["--profile", "research"]
+    timeout: 1800
+    provenance:
+      note: "Rule-based reachability; dep-scan never says not_affected, the unreached reading is ours (see the mapping)."
+
+  # Tier 1: LLM agents in Claude Code (agent_cli), Claude Opus 4.6 through Azure AI Foundry
+  # (ANTHROPIC_FOUNDRY_RESOURCE / ANTHROPIC_FOUNDRY_API_KEY in configs/nat/.env).
+  # CONFOUNDED: same model as SYNTH (claude-opus-4-6). Tool tests only, like nat3-claude-opus-4-6.
+  vexbench-claude-opus-4-6:
+    tool: agent_cli
+    agent: vexbench
+    enabled: true
+    generator: vexbench
+    generator_model: claude-opus-4-6
+    generator_version: "vex-bench 80cddeac prompt vuln / claude-code 2.1.150"
+    metrics_suffix: vexbench-claude-opus-4-6
+    image: "vexds-agent-claude:2.1.150"
+    model: claude-opus-4-6
+    effort: high                    # VEX-Bench's EFFORT_BY_MODEL for claude-opus-4-6
+    timeout: 600                    # VEX-Bench's default per-task timeout
+    provenance:
+      synth_model: claude-opus-4-6
+      source: "https://github.com/steven1518/vex-bench @ 80cddeac3132826bfd47227ad59b2e6618a681bd (MIT)"
+      note: "CONFOUNDED (generator model = synth model): tool tests only."
+
+  hvecore-claude-opus-4-6:
+    tool: agent_cli
+    agent: hve_core
+    enabled: true
+    generator: hve_core
+    generator_model: claude-opus-4-6
+    generator_version: "hve-core e13fbf9c cve-analyzer + vex skill / claude-code 2.1.150"
+    metrics_suffix: hvecore-claude-opus-4-6
+    image: "vexds-agent-claude:2.1.150"
+    model: claude-opus-4-6
+    hve_core_commit: "e13fbf9cdd3f93eacdfbb3c3ea0631c3cbe79e83"
+    timeout: 900
+    provenance:
+      synth_model: claude-opus-4-6
+      source: "https://github.com/microsoft/hve-core @ e13fbf9c (MIT / CC-BY-4.0 / Apache-2.0 per file)"
+      note: "CONFOUNDED: tool tests only. The orchestrator's Trivy scan + enrichment replaced by the known CVE profile."
+
+  scarva-claude-opus-4-6:
+    tool: agent_cli
+    agent: scarva
+    enabled: true
+    generator: scarva
+    generator_model: claude-opus-4-6
+    generator_version: "scarva anon 377006cd analyst only / claude-code 2.1.280"
+    metrics_suffix: scarva-claude-opus-4-6
+    image: "vexds-scarva-claude:377006cd3b2b"
+    model: claude-opus-4-6
+    timeout: 3600
+    provenance:
+      synth_model: claude-opus-4-6
+      source: "https://anonymous.4open.science/r/scarva (zip sha256 377006cd3b2b24ba..., MIT), arXiv 2611.26131"
+      note: "CONFOUNDED: tool tests only. Analyst only: no judge, no Firecrawl/Playwright/OTel tooling stack."
+
+  # OWASP SBOM-VEX-Taint-Analysis (.NET 10 multi-agent): SBOM of the manifest + the code.
+  # Its OpenAI-only client reaches Claude on Foundry through a LiteLLM proxy (setup starts it).
+  owasp-sbomvex-claude-opus-4-6:
+    tool: owasp_sbomvex
+    enabled: true
+    generator: owasp_sbomvex
+    generator_model: claude-opus-4-6
+    generator_version: "owasp sbom-vex-taint-analysis 983933e6 / litellm 1.106.10"
+    metrics_suffix: owasp-sbomvex-claude-opus-4-6
+    image: "vexds-owasp-sbomvex:983933e6dbd1"
+    proxy_image: "ghcr.io/berriai/litellm:v1.106.10"
+    source_commit: "983933e6dbd1fc9ee57f09c985594f4a4a9a5dc8"
+    model: claude-opus-4-6
+    timeout: 1800
+    provenance:
+      synth_model: claude-opus-4-6
+      source: "https://github.com/OWASP/SBOM-VEX-Taint-Analysis @ 983933e6 (Apache-2.0)"
+      note: "CONFOUNDED: tool tests only. No Qdrant (no past rulings). A rule-based fallback run is a failure, not a verdict."

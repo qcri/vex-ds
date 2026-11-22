@@ -29,10 +29,11 @@ import time
 from pathlib import Path
 
 from vexds.evaluate.generators.base import ScoreResult
+from vexds.evaluate.generators.staging import scan_copy
 
 log = logging.getLogger("osv.runner")
 
-OSV_IMAGE = os.environ.get("VEXDS_OSV_IMAGE", "ghcr.io/google/osv-scanner:latest")
+OSV_IMAGE = os.environ.get("VEXDS_OSV_IMAGE", "ghcr.io/google/osv-scanner:latest")  # registry `image:` wins
 OSV_BIN = os.environ.get("VEXDS_OSV_BIN")     # if set, use this local binary instead of Docker
 
 
@@ -43,6 +44,8 @@ class OsvScannerRunner:
         self.spec = spec
         self.dataset = Path(dataset)
         self.use_docker = not OSV_BIN
+        self.image = spec.raw.get("image", OSV_IMAGE)
+        self.work = self.dataset / "tool_workspace" / spec.name
 
     # ── lifecycle ─────────────────────────────────────────────────────────────
 
@@ -60,8 +63,8 @@ class OsvScannerRunner:
 
     def setup(self) -> None:
         if self.use_docker:
-            log.info("OSV-Scanner via docker image %s", OSV_IMAGE)
-            subprocess.run(["docker", "pull", OSV_IMAGE], capture_output=True, text=True)
+            log.info("OSV-Scanner via docker image %s", self.image)
+            subprocess.run(["docker", "pull", self.image], capture_output=True, text=True)
         else:
             log.info("OSV-Scanner via binary %s", OSV_BIN)
 
@@ -79,7 +82,7 @@ class OsvScannerRunner:
         if self.use_docker:
             argv = [
                 "docker", "run", "--rm", "-v", f"{req_path.parent.resolve()}:/src:ro",
-                OSV_IMAGE, "scan", "source",
+                self.image, "scan", "source",
                 "-L", "requirements.txt:/src/" + req_path.name,
                 "--format", "json",
             ]
@@ -112,8 +115,10 @@ class OsvScannerRunner:
     # ── scoring ───────────────────────────────────────────────────────────────
 
     def score(self, sample: dict, prepared) -> ScoreResult:
-        req = prepared.stage_dir / "requirements.txt"
         t0 = time.monotonic()
+        # A transitive or provided-app program's manifest is requirements.lock; scan_copy
+        # hands it over as requirements.txt (OSV-Scanner reads only the latter by name).
+        req = scan_copy(prepared.stage_dir, self.work / sample["sample_id"]) / "requirements.txt"
         if not req.exists():
             return ScoreResult(None, None, None, None, rc=1,
                                elapsed=time.monotonic() - t0,
@@ -147,5 +152,6 @@ class OsvScannerRunner:
                 "elapsed_s": round(elapsed, 1),
                 "osv_ids_found": sorted(found)[:60],
                 "backend": "docker" if self.use_docker else "binary",
+                "image": self.image if self.use_docker else OSV_BIN,
             },
         )

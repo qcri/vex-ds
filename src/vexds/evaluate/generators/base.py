@@ -59,6 +59,18 @@ def make_runner(spec, dataset):
     if tool == "osv_scanner":
         from vexds.evaluate.generators.osv_scanner.runner import OsvScannerRunner
         return OsvScannerRunner(spec, dataset)
+    if tool == "trivy":
+        from vexds.evaluate.generators.trivy.runner import TrivyRunner
+        return TrivyRunner(spec, dataset)
+    if tool == "depscan":
+        from vexds.evaluate.generators.depscan.runner import DepScanRunner
+        return DepScanRunner(spec, dataset)
+    if tool == "agent_cli":
+        from vexds.evaluate.generators.agent_cli.runner import AgentCliRunner
+        return AgentCliRunner(spec, dataset)
+    if tool == "owasp_sbomvex":
+        from vexds.evaluate.generators.owasp_sbomvex.runner import OwaspSbomVexRunner
+        return OwaspSbomVexRunner(spec, dataset)
     raise SystemExit(
         f"unknown generator tool {tool!r} (registry entry {spec.name!r}); "
-        f"known tools: nat, nat3, llm_oneshot, osv_scanner")
+        f"known tools: nat, nat3, llm_oneshot, osv_scanner, trivy, depscan, agent_cli, owasp_sbomvex")
