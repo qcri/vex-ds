@@ -768,3 +768,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] update | vulnerable-functions: Copilot's third review on #149 | claude (CathrineShalby)
 - concepts/vulnerable-functions-from-fix: own test-path rule (by directory and file name); wheel `.data/purelib|platlib` read; commit file lists read across pages; snapshot cache keyed by side and file metadata; `referenced` candidates carry the removed statement; a commit fallback that deletes a module is kept; unreachable advisory sources and names VCNP cannot find in the affected release are flagged. The 20-seed and 7-seed runs are unchanged.
+
+## [2026-11-22] update | vulnerable-functions: `--check` counts only seeds with a hand list | claude (CathrineShalby)
+- concepts/vulnerable-functions-from-fix: seeds with no hand list are printed as `nolist` and reported apart ("not compared; N flagged"), so an empty list no longer counts as found or the same (Mohannad on #149: all 27 seeds gave "same 14, found 25"; now 13/20 and 18/20, 7 with no list, all flagged).

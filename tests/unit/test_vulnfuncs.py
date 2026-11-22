@@ -262,7 +262,7 @@ def test_main_check_prints_agreement(releases, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr("vexds.harvest.sources.aggregate", lambda *a, **k: _adv())
     assert vf.main(["--check", str(tmp_path)]) == 0
     out = capsys.readouterr().out
-    assert "same   demo-cve-1" in out and "1 seeds: same list 1" in out
+    assert "same   demo-cve-1" in out and "1 seeds with a hand list: same list 1" in out
 
 
 # ---- Copilot's review on #149
@@ -464,7 +464,7 @@ def test_main_check_counts_cves_as_well_as_seeds(releases, monkeypatch, tmp_path
     monkeypatch.setattr("vexds.harvest.sources.aggregate", lambda *a, **k: _adv())
     assert vf.main(["--check", str(tmp_path / "a"), str(tmp_path / "b")]) == 0
     out = capsys.readouterr().out
-    assert "2 seeds: same list 2" in out and "1 CVEs: same list 1" in out
+    assert "2 seeds with a hand list: same list 2" in out and "1 CVEs with a hand list: same list 1" in out
 
 
 def test_a_new_statement_next_to_a_block_that_gains_a_check():
@@ -590,3 +590,17 @@ def test_unreachable_advisory_sources_are_flagged(releases):
     p = vf.propose(SEED, advisory=_adv(fetch_failures=["osv"]))
     assert p.vulnerable_functions == [{"pkg/m.py": "load_yaml"}]
     assert "advisory source(s) osv could not be reached" in p.needs_human
+
+
+def test_main_check_leaves_seeds_without_a_hand_list_out_of_the_counts(releases, monkeypatch, tmp_path, capsys):
+    import yaml
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "seed.yaml").write_text(yaml.safe_dump(SEED))
+    (tmp_path / "b").mkdir()     # no hand list: would count as found (Mohannad on #149)
+    (tmp_path / "b" / "seed.yaml").write_text(yaml.safe_dump({**SEED, "seed_id": "demo-b", "sink": {}}))
+    monkeypatch.setattr("vexds.harvest.sources.aggregate", lambda *a, **k: _adv())
+    assert vf.main(["--check", str(tmp_path / "a"), str(tmp_path / "b")]) == 0
+    out = capsys.readouterr().out
+    assert "nolist demo-b" in out
+    assert "1 seeds with a hand list: same list 1, hand list within the candidates 1" in out
+    assert "1 seeds with no hand list (not compared; 0 flagged)" in out

@@ -100,7 +100,8 @@ the functions the check protects.
 seeds), with the seeds' own `upstream_fix` hidden, on #149 merged with main
 2d6b3e7f (2026-11-19, `GITHUB_TOKEN` set). The 20 seeds are 16 CVEs: the five
 pdfminer apps share one; `--check` prints both counts, and a CVE counts when
-all its seeds do.
+all its seeds do. Seeds with no hand list are printed as `nolist` and counted
+apart (an empty list would otherwise count as found).
 
 | | seeds | CVEs |
 |---|---|---|

@@ -822,23 +822,30 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  candidates: {len(prop.candidates)} functions changed by the fix")
     if a.check and not a.json:
         for r in rows:
-            mark = "same" if r["same_list"] else ("found" if not r["hand_missed"] else "MISSED")
+            mark = ("nolist" if not r["hand"] else "same" if r["same_list"]
+                    else "found" if not r["hand_missed"] else "MISSED")
             up = r["upstream_fix"]
             print(f"{mark:6} {r['seed_id']}\n       hand: {r['hand']}\n       auto: {r['auto']}"
                   + (f"\n       missed: {r['hand_missed']}" if r["hand_missed"] else "")
                   + f"\n       upstream_fix hand={up['hand']} auto={up['auto']}"
                   + (f"\n       needs_human: {r['needs_human']}" if r["needs_human"] else ""))
-        same = sum(r["same_list"] for r in rows)
-        found = sum(not r["hand_missed"] for r in rows)
+        # only seeds with a hand list are compared: an empty list would count as found
+        # (and an empty proposal as the same list)
+        listed = [r for r in rows if r["hand"]]
+        same = sum(r["same_list"] for r in listed)
+        found = sum(not r["hand_missed"] for r in listed)
         # seeds of one CVE (several apps on one library bug) share one diff: count CVEs too;
         # a CVE counts when all its seeds do
         cves: dict[str, list[dict]] = {}
-        for r in rows:
+        for r in listed:
             cves.setdefault(r["cve"] or r["seed_id"], []).append(r)
         c_same = sum(all(r["same_list"] for r in rs) for rs in cves.values())
         c_found = sum(all(not r["hand_missed"] for r in rs) for rs in cves.values())
-        print(f"\n{len(rows)} seeds: same list {same}, hand list within the candidates {found}"
-              f"\n{len(cves)} CVEs: same list {c_same}, hand list within the candidates {c_found}")
+        unlisted = len(rows) - len(listed)
+        flagged = sum(bool(r["needs_human"]) for r in rows if not r["hand"])
+        print(f"\n{len(listed)} seeds with a hand list: same list {same}, hand list within the candidates {found}"
+              f"\n{len(cves)} CVEs with a hand list: same list {c_same}, hand list within the candidates {c_found}"
+              + (f"\n{unlisted} seeds with no hand list (not compared; {flagged} flagged)" if unlisted else ""))
     return 0
 
 
