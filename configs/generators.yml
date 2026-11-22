@@ -88,9 +88,11 @@ generators:
     enabled: true
     generator: osv_scanner               # DB cache-key field
     generator_model: osv-db              # DB cache-key field (it's a DB lookup, not a model)
-    generator_version: "osv-scanner 2.4"
+    # Was "osv-scanner 2.4" (:latest image, -L requirements.txt only). Now the pinned image
+    # scans the sample's repository view recursively (staging.tool_view): its own rows.
+    generator_version: "osv-scanner 2.4.0 / recursive tool view"
     metrics_suffix: osv                   # -> rq2_metrics.osv.json
-    image: "ghcr.io/google/osv-scanner:v2.4.0"   # pinned to the version above (was :latest)
+    image: "ghcr.io/google/osv-scanner:v2.4.0"
     provenance:
       note: "Package-presence baseline (OSV database lookup on requirements.txt); no code analysis, no CISA justification. Python reachability unsupported by OSV-Scanner."
 

@@ -21,6 +21,9 @@ Model: Claude through Azure AI Foundry (CLAUDE_CODE_USE_FOUNDRY=1). The resource
 key come from configs/nat/.env (ANTHROPIC_FOUNDRY_RESOURCE, ANTHROPIC_FOUNDRY_API_KEY)
 and reach the container by name only (`-e NAME`), never on the command line.
 
+Every agent gets the sample's repository view (staging.tool_view: code, manifests, deps/ of
+a transitive project, leak-scanned, a fresh one-commit git repo with a neutral author).
+
 Per sample, <dataset>/agent_runs/<entry>/<sid>/ keeps the workspace, the stream-json
 transcript (result.jsonl) and the parsed answer. A run without a parseable answer is a
 run failure (rc != 0): not cached, retried by the next `vexds score`.
@@ -43,8 +46,8 @@ from pathlib import Path
 
 from vexds.evaluate.generators.base import ScoreResult
 from vexds.evaluate.generators.nat.runner import ENV_FILE, load_env_file
-from vexds.evaluate.generators.staging import (CACHE, image_present, load_mapping, map_label,
-                                               require_docker)
+from vexds.evaluate.generators.staging import (CACHE, git_init, image_present, load_mapping,
+                                               map_label, require_docker, tool_view)
 from vexds.spec.models import load_stored_seed
 from vexds.store import progstore
 
@@ -160,26 +163,6 @@ def parse_scarva(report: dict | None, text: str) -> str | None:
 # ── workspace helpers ─────────────────────────────────────────────────────────
 
 
-def copy_program(stage_dir: Path, dest: Path) -> Path:
-    """The staged program as the agent sees it: files and the one-commit git repo, names kept."""
-    if dest.exists():
-        shutil.rmtree(dest)
-    shutil.copytree(stage_dir, dest)
-    return dest
-
-
-def _git_repo(path: Path, message: str, tag: str | None = None) -> None:
-    def git(*args: str) -> None:
-        subprocess.run(["git", "-C", str(path), "-c", "user.email=vexds@localhost",
-                        "-c", "user.name=vexds", "-c", "commit.gpgsign=false", *args],
-                       check=True, capture_output=True, text=True)
-    git("init", "-q")
-    git("add", "-A")
-    git("commit", "-q", "-m", message)
-    if tag:
-        git("tag", tag)
-
-
 def library_source(package: str, version: str) -> Path:
     """The library's PyPI sdist (else its wheel) unpacked as a git repo tagged v<version>,
     cached in <tool cache>/libsrc. Downloaded from the PyPI JSON API and never run."""
@@ -215,7 +198,7 @@ def library_source(package: str, version: str) -> Path:
             zf.extractall(tmp)
     inner = [p for p in tmp.iterdir()]
     root = inner[0] if len(inner) == 1 and inner[0].is_dir() else tmp
-    _git_repo(root, f"{package} {version} from PyPI ({pick['filename']})", tag=f"v{version}")
+    git_init(root, f"{package} {version} from PyPI ({pick['filename']})", tag=f"v{version}")
     shutil.move(str(root), dest)
     shutil.rmtree(tmp, ignore_errors=True)
     return dest
@@ -319,7 +302,7 @@ class AgentCliRunner:
     # ── per-kind workspaces ───────────────────────────────────────────────────
 
     def _vexbench(self, sample: dict, prepared, sdir: Path) -> tuple[list[str], list[str], str]:
-        work = copy_program(prepared.stage_dir, sdir / "work")
+        work = tool_view(sample, self.dataset, prepared.stage_dir, sdir / "work", git=True)
         prompt = (HERE / "vexbench_prompt.txt").read_text().strip().replace(
             "{cve_id}", sample["cve_id"])
         mounts = ["-v", f"{work}:/work", "-w", "/work"]
@@ -327,7 +310,7 @@ class AgentCliRunner:
         return mounts, flags, prompt
 
     def _hve_core(self, sample: dict, prepared, sdir: Path) -> tuple[list[str], list[str], str]:
-        work = copy_program(prepared.stage_dir, sdir / "work")
+        work = tool_view(sample, self.dataset, prepared.stage_dir, sdir / "work", git=True)
         meta = prepared.meta
         agent = strip_front_matter((self.hve_dir / "agent").read_text())
         prompt = (
@@ -358,18 +341,16 @@ class AgentCliRunner:
             shutil.rmtree(ws)
         (ws / "analysis").mkdir(parents=True)
         (ws / "notes").mkdir()
-        app = copy_program(prepared.stage_dir, ws / "repos" / "app")
+        app = tool_view(sample, self.dataset, prepared.stage_dir, ws / "repos" / "app", git=True)
         lib = library_source(pkg, ver)
         pdir = (self.dataset / sample["repo_path"]).resolve()
         seed = load_stored_seed(progstore.seed_file_for(pdir).read_text())
-        manifest = next((f for f in ("requirements.txt", "requirements.lock")
-                         if (app / f).is_file()), "requirements.txt")
         fill = {
             "@@CASE_ID@@": "case-" + hashlib.sha1(sample["sample_id"].encode()).hexdigest()[:8],
             "@@CVE@@": sample["cve_id"],
             "@@TARGET@@": "app",
             "@@TARGET_SCOPE@@": (f"app at its single commit (/workspace/repos/app); a Python "
-                                 f"program whose {manifest} pins {pkg}=={ver}"),
+                                 f"program deployed with {pkg}=={ver} installed"),
             "@@COMPONENT@@": pkg,
             "@@VERSIONS@@": ver,
             "@@SUMMARY@@": " ".join((seed.cve.advisory_text or "").split()),

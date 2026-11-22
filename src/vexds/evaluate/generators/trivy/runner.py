@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 r"""Trivy runner: a package-presence VEX baseline.
 
-For each sample it runs `trivy fs --scanners vuln` on the staged program (code +
-requirements.txt) and asks one question: does Trivy report the sample's TARGET CVE?
+For each sample it runs `trivy fs --scanners vuln` on the sample's repository view
+(staging.tool_view: code + manifests) and asks one question: does Trivy report the sample's TARGET CVE?
 -> 'found' (affected) else 'not_found' (not_affected, no justification). Like
 OSV-Scanner it never reads the code, so a seed's affected and not_affected variants
 get the same verdict.
@@ -20,8 +20,8 @@ import time
 from pathlib import Path
 
 from vexds.evaluate.generators.base import ScoreResult
-from vexds.evaluate.generators.staging import (CACHE, load_mapping, map_label, require_docker,
-                                               scan_copy)
+from vexds.evaluate.generators.staging import (CACHE, LeakError, load_mapping, map_label,
+                                               require_docker, tool_view)
 
 log = logging.getLogger("trivy.runner")
 
@@ -78,7 +78,12 @@ class TrivyRunner:
 
     def score(self, sample: dict, prepared) -> ScoreResult:
         t0 = time.monotonic()
-        src = scan_copy(prepared.stage_dir, self.work / sample["sample_id"])
+        try:
+            src = tool_view(sample, self.dataset, prepared.stage_dir,
+                            self.work / sample["sample_id"], manifest_as_txt=True)
+        except LeakError as e:
+            return ScoreResult(None, None, None, None, rc=5, elapsed=time.monotonic() - t0,
+                               raw_blob={"error": str(e)})
         rc, report, err = self._scan(src)
         elapsed = time.monotonic() - t0
         if report is None:

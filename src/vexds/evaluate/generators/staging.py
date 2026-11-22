@@ -1,11 +1,14 @@
-"""Shared helpers for the scanner and agent generators (trivy, osv_scanner, depscan,
-agent_cli): the tool's view of a staged sample, the tool cache, the label mapping.
+"""Shared helpers for the other VEX tools (trivy, osv_scanner, depscan, agent_cli,
+owasp_sbomvex): the tool's view of a sample, the tool cache, the label mapping.
 
-Every runner starts from the program `inputs.prepare_sample` staged (code + the
-dependency manifest, scaffolding stripped, a one-commit git repo). A transitive or
-provided-app program's manifest is `requirements.lock` (progstore.program_requirements),
-a name no scanner reads, so `scan_copy` hands it over as `requirements.txt`: same
-content, pip's format.
+`tool_view` is the sample's repository as a tool sees it: the same files as /app of the
+sample's nat3 image (nat3/images.build_context: the shared manifests under its denylist,
+the program's code, the program's manifest), plus `deps/` when the seed packages its
+wrapper M there. A synthetic transitive project declares M as a path dependency
+(pyproject.toml `[tool.uv.sources] config-ingest = { path = "deps/config-ingest" }`, uv.lock),
+so a checkout of that project contains deps/; NAT 3 finds M installed in the image instead.
+The view then passes nat3's leak scan (forbidden files and dirs, words that name the form,
+the seed or the sample); a view that fails it is never handed to a tool.
 """
 
 from __future__ import annotations
@@ -16,7 +19,10 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from vexds.evaluate.generators.nat3.images import (FORBIDDEN_DIRS, FORBIDDEN_FILES,
+                                                   leak_tokens)
 from vexds.paths import RESOURCES
+from vexds.store import progstore
 
 #: Tool databases and downloads that outlive one sample (Trivy DB, dep-scan vdb,
 #: library sources, pinned tool files). Never inside a dataset.
@@ -24,17 +30,76 @@ CACHE = Path(os.environ.get("VEXDS_TOOL_CACHE", Path.home() / ".cache" / "vexds"
 
 MAPPING_FILE = RESOURCES / "other_tools_cisa_mapping.json"
 
+_SKIP = shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", ".mypy_cache")
 
-def scan_copy(stage_dir: Path, dest: Path, *, keep_git: bool = False) -> Path:
-    """Copy a staged program to `dest` (fresh) for a tool, the manifest as requirements.txt."""
+
+class LeakError(RuntimeError):
+    """The tool's view of a sample holds something that names its form or label."""
+
+
+def tool_view(sample: dict, dataset: Path, stage_dir: Path, dest: Path, *,
+              manifest_as_txt: bool = False, git: bool = False) -> Path:
+    """Write the sample's repository view into `dest` (fresh) and return it.
+
+    manifest_as_txt: a program whose only manifest is requirements.lock (direct seeds keep
+    requirements.txt; provided apps have the lock alone) gets it as requirements.txt, the
+    name scanners read; same content, pip's format. git: make it a one-commit repo with a
+    neutral author and message (agents read `git log`)."""
+    dest = Path(dest)
     if dest.exists():
         shutil.rmtree(dest)
-    ignore = None if keep_git else shutil.ignore_patterns(".git")
-    shutil.copytree(stage_dir, dest, ignore=ignore)
-    lock = dest / "requirements.lock"
-    if lock.is_file() and not (dest / "requirements.txt").exists():
+    shutil.copytree(stage_dir, dest, ignore=_SKIP)
+    shared = (Path(dataset) / sample["repo_path"]).resolve().parent / progstore.SHARED_DIR
+    if shared.is_dir():
+        for entry in sorted(shared.iterdir()):
+            if (entry.is_file() and entry.name != progstore.LOCK_FILE
+                    and entry.name not in FORBIDDEN_FILES and not (dest / entry.name).exists()):
+                shutil.copy2(entry, dest / entry.name)
+        if (shared / progstore.DEPS_DIR).is_dir():
+            shutil.copytree(shared / progstore.DEPS_DIR, dest / progstore.DEPS_DIR, ignore=_SKIP)
+    problems = scan_view(dest, leak_tokens(sample, sample.get("seed_id")))
+    if problems:
+        raise LeakError(f"{sample['sample_id']}: tool view not handed over: "
+                        + "; ".join(problems[:5]))
+    lock = dest / progstore.LOCK_FILE
+    if manifest_as_txt and lock.is_file() and not (dest / "requirements.txt").exists():
         lock.rename(dest / "requirements.txt")
+    if git:
+        git_init(dest, "Initial commit")
     return dest
+
+
+def scan_view(root: Path, tokens: list[str]) -> list[str]:
+    """nat3's leak rules over a directory: forbidden files and dirs at any depth, and
+    forbidden words in paths and in the text of files under 2 MB."""
+    problems = []
+    lowered = [t.lower() for t in tokens]
+    for p in sorted(Path(root).rglob("*")):
+        rel = p.relative_to(root).as_posix()
+        if p.is_symlink():
+            continue
+        if p.is_file() and p.name in FORBIDDEN_FILES:
+            problems.append(f"forbidden file: {rel}")
+        if p.is_dir() and p.name in FORBIDDEN_DIRS:
+            problems.append(f"forbidden dir: {rel}")
+        problems += [f"forbidden word {t!r} in path {rel}" for t in lowered if t in rel.lower()]
+        if p.is_file() and p.stat().st_size < 2_000_000:
+            text = p.read_text(errors="replace").lower()
+            problems += [f"forbidden word {t!r} in {rel}" for t in lowered if t in text]
+    return problems
+
+
+def git_init(path: Path, message: str, tag: str | None = None) -> None:
+    """A one-commit repo with a neutral author (agents read `git log`)."""
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(path), "-c", "user.email=dev@localhost",
+                        "-c", "user.name=dev", "-c", "commit.gpgsign=false", *args],
+                       check=True, capture_output=True, text=True)
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", message)
+    if tag:
+        git("tag", tag)
 
 
 def load_mapping(tool: str) -> dict:

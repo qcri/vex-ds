@@ -34,11 +34,10 @@ import time
 import urllib.request
 from pathlib import Path
 
-from vexds.evaluate.generators.agent_cli.runner import copy_program
 from vexds.evaluate.generators.base import ScoreResult
 from vexds.evaluate.generators.nat.runner import ENV_FILE, load_env_file
-from vexds.evaluate.generators.staging import (CACHE, image_present, load_mapping, map_label,
-                                               require_docker)
+from vexds.evaluate.generators.staging import (CACHE, LeakError, image_present, load_mapping,
+                                               map_label, require_docker, tool_view)
 
 log = logging.getLogger("owasp_sbomvex.runner")
 
@@ -177,8 +176,14 @@ class OwaspSbomVexRunner:
         io = sdir / "io"
         io.mkdir(parents=True, exist_ok=True)
         t0 = time.monotonic()
-        work = copy_program(prepared.stage_dir, sdir / "work")
-        manifest = next((work / f for f in ("requirements.txt", "requirements.lock")
+        try:
+            work = tool_view(sample, self.dataset, prepared.stage_dir, sdir / "work")
+        except LeakError as e:
+            return ScoreResult(None, None, None, None, rc=5, elapsed=time.monotonic() - t0,
+                               raw_blob={"error": str(e)})
+        # The pinned closure first: a transitive project's requirements.txt names only its
+        # path dependency (./deps/<M>).
+        manifest = next((work / f for f in ("requirements.lock", "requirements.txt")
                          if (work / f).is_file()), None)
         sbom = manifest_sbom(manifest.read_text() if manifest else "")
         (io / "sbom.json").write_text(json.dumps(sbom, indent=2))

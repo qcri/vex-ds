@@ -74,17 +74,64 @@ def test_new_entries_have_their_own_cache_keys():
 # ── staging ───────────────────────────────────────────────────────────────────
 
 
-def test_scan_copy_hands_a_lock_over_as_requirements_txt_and_drops_git(tmp_path):
+def _program(tmp_path, *, transitive: bool, app: str = "import yaml\n"):
+    """A dataset with one program (<seed>/synth) and its staged dir, as prepare_sample leaves them."""
+    ds = tmp_path / "ds"
+    shared = ds / "seed-x" / "shared"
+    shared.mkdir(parents=True)
+    (shared / "poc.py").write_text("print('exploit')\n")
+    (shared / "requirements.lock").write_text("PyYAML==5.3.1\n")
+    if transitive:
+        (shared / "pyproject.toml").write_text('[project]\ndependencies = ["m==1.0"]\n')
+        (shared / "uv.lock").write_text("version = 1\n")
+        (shared / "requirements.txt").write_text("./deps/m\n")
+        (shared / "deps" / "m" / "m").mkdir(parents=True)
+        (shared / "deps" / "m" / "m" / "__init__.py").write_text("import yaml\n")
     stage = tmp_path / "stage"
     stage.mkdir()
-    (stage / "app.py").write_text("import yaml\n")
+    (stage / "app.py").write_text(app)
     (stage / "requirements.lock").write_text("PyYAML==5.3.1\n")
     subprocess.run(["git", "init", "-q", str(stage)], check=True)
-    out = staging.scan_copy(stage, tmp_path / "out")
-    assert (out / "requirements.txt").read_text() == "PyYAML==5.3.1\n"
-    assert not (out / "requirements.lock").exists()
-    assert not (out / ".git").exists()
-    assert (staging.scan_copy(stage, tmp_path / "out2", keep_git=True) / ".git").is_dir()
+    subprocess.run(["git", "-C", str(stage), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(stage), "-c", "user.email=v@x", "-c", "user.name=vexds",
+                    "commit", "-q", "-m", "vexds: staged program source for NAT scoring"],
+                   check=True)
+    sample = {"sample_id": "vexds-1", "seed_id": "seed-x", "repo_path": "seed-x/synth"}
+    return ds, stage, sample
+
+
+def test_tool_view_of_a_direct_program_hands_the_lock_over_as_requirements_txt(tmp_path):
+    ds, stage, sample = _program(tmp_path, transitive=False)
+    view = staging.tool_view(sample, ds, stage, tmp_path / "v", manifest_as_txt=True)
+    assert sorted(p.name for p in view.iterdir()) == ["app.py", "requirements.txt"]
+    assert (view / "requirements.txt").read_text() == "PyYAML==5.3.1\n"
+
+
+def test_tool_view_of_a_transitive_project_has_its_manifests_and_deps_never_the_poc(tmp_path):
+    ds, stage, sample = _program(tmp_path, transitive=True)
+    view = staging.tool_view(sample, ds, stage, tmp_path / "v", manifest_as_txt=True)
+    names = sorted(p.name for p in view.iterdir())
+    assert names == ["app.py", "deps", "pyproject.toml", "requirements.lock",
+                     "requirements.txt", "uv.lock"]
+    assert (view / "deps" / "m" / "m" / "__init__.py").is_file()
+    assert (view / "requirements.txt").read_text() == "./deps/m\n"
+
+
+def test_tool_view_for_an_agent_is_a_fresh_repo_that_does_not_name_the_benchmark(tmp_path):
+    ds, stage, sample = _program(tmp_path, transitive=False)
+    view = staging.tool_view(sample, ds, stage, tmp_path / "v", git=True)
+    log = subprocess.run(["git", "-C", str(view), "log", "--format=%an %ae %s"],
+                         capture_output=True, text=True, check=True).stdout
+    assert log.strip() == "dev dev@localhost Initial commit"
+    assert (view / "requirements.lock").is_file()        # names kept for agents
+
+
+@pytest.mark.parametrize("app", ["model.load('vcca_benign_bdc8.pkl')\n",
+                                 "# not_affected on purpose\n"])
+def test_tool_view_refuses_a_word_that_names_the_form(tmp_path, app):
+    ds, stage, sample = _program(tmp_path, transitive=False, app=app)
+    with pytest.raises(staging.LeakError):
+        staging.tool_view(sample, ds, stage, tmp_path / "v")
 
 
 # ── scanners ──────────────────────────────────────────────────────────────────

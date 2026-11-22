@@ -85,6 +85,10 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("run", "vexds.evaluate.generators.nat3.run:main",
          "Score datasets with a nat3 entry, one sample at a time, resumable (replaces the run scripts)."),
     ],
+    "tools": [
+        ("run", "vexds.evaluate.generators.tools_run:main",
+         "Score datasets with the other VEX tools (Trivy, dep-scan, agents...), one after the other, resumable."),
+    ],
 }
 
 GROUP_HELP = {
@@ -95,6 +99,8 @@ GROUP_HELP = {
     "nat": "NVIDIA NAT generator: Docker stack and input building.",
     "nat3": "NVIDIA vulnerability-analysis (3.0.0, or a pinned commit): one clean image per "
             "sample; score with `vexds nat3 run --generator nat3-...`.",
+    "tools": "The other VEX tools next to NAT (scanners, dep-scan, LLM agents): "
+             "handoff/2026-11-22-other-vex-tools.md.",
 }
 
 

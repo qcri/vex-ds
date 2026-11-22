@@ -18,7 +18,8 @@ src/vexds/evaluate/generators/
   agent_cli/            tool: agent_cli    — Claude Code in Docker: VEX-Bench setup, hve-core
                                              CVE Analyzer, SCARVA analyst (`agent:` picks one)
   owasp_sbomvex/        tool: owasp_sbomvex — OWASP SBOM-VEX-Taint-Analysis (.NET agents) via a LiteLLM proxy
-  staging.py            the tool's copy of a staged sample, the tool cache, the label mapping
+  staging.py            the tool view of a sample (leak-scanned), the tool cache, the label mapping
+  tools_run.py          `vexds tools run`: several generators over datasets, resumable
 ```
 
 ## The generators today
@@ -38,9 +39,12 @@ src/vexds/evaluate/generators/
 
 The rows from `trivy` down are the "other VEX tools" (handoff/2026-11-22-other-vex-tools.md):
 each tool's own labels map through `resources/other_tools_cisa_mapping.json`, and the raw
-label stays in the DB. Score one dataset with one generator at a time: every runner restages
-the sample into the shared `<dataset>/nat_workspace/<sid>/`, so two scorers on one dataset
-race (use a copy of the dataset per parallel run).
+label stays in the DB. Each tool gets the sample's repository view (`staging.tool_view`: the
+files of /app in the sample's nat3 image, plus `deps/` of a transitive project, leak-scanned).
+Run them with `vexds tools run --dataset <copy> --generator <key> ...` (resumable, one
+generator after the other: every runner restages into the shared
+`<dataset>/nat_workspace/<sid>/`, so two scorers on one dataset race; use one copy per
+parallel run).
 
 Images: Trivy, OSV-Scanner, dep-scan and LiteLLM are pulled at their pinned tags. The others
 are built locally:

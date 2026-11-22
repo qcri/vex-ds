@@ -27,8 +27,8 @@ import time
 from pathlib import Path
 
 from vexds.evaluate.generators.base import ScoreResult
-from vexds.evaluate.generators.staging import (CACHE, load_mapping, map_label, require_docker,
-                                               scan_copy)
+from vexds.evaluate.generators.staging import (CACHE, LeakError, load_mapping, map_label,
+                                               require_docker, tool_view)
 
 log = logging.getLogger("depscan.runner")
 
@@ -86,7 +86,12 @@ class DepScanRunner:
     def score(self, sample: dict, prepared) -> ScoreResult:
         t0 = time.monotonic()
         sdir = self.work / sample["sample_id"]
-        src = scan_copy(prepared.stage_dir, sdir / "src")
+        try:
+            src = tool_view(sample, self.dataset, prepared.stage_dir, sdir / "src",
+                            manifest_as_txt=True)
+        except LeakError as e:
+            return ScoreResult(None, None, None, None, rc=5, elapsed=time.monotonic() - t0,
+                               raw_blob={"error": str(e)})
         reports = sdir / "reports"
         reports.mkdir(parents=True, exist_ok=True)
         argv = ["docker", "run", "--rm", "-e", "VDB_HOME=/vdb", "-e", "FETCH_LICENSE=false",

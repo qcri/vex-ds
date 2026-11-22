@@ -8,36 +8,55 @@ branch: vex-ds-v4-c7/other-vex-tools (on top of PR #153 `vex-ds-v4-53/nat3-run` 
 
 ## Goal
 
-Score the other VEX tools on the VEX-DS samples with the same pipeline as NAT
-(`vexds score --generator <key>`, verdicts in `generator_verdicts`, metrics by
-`vexds report rq2 --generator <key>`), so they can run once the dataset is final.
+Score the other VEX tools on the VEX-DS samples with the same pipeline as NAT, so they can
+run on the rebuilt dataset (all parts: synthetic direct and transitive, real-world direct and
+transitive, transitive10) as soon as it is final: one command, `vexds tools run` (the
+counterpart of `vexds nat3 run`), verdicts in `generator_verdicts`, metrics by
+`vexds report rq2 --generator <key>`.
 The tool list is Jawed's (three tiers: LLM agents, rule-based reachability, scanners).
 
 ## What is built (branch, not pushed)
 
 | Tier | Tool | Registry key | Runner | Input it gets | Its answer | Pinned at |
 |---|---|---|---|---|---|---|
-| 1 | VEX-Bench setup | `vexbench-claude-opus-4-6` | `agent_cli` (`agent: vexbench`) | staged program as `/work`, their prompt with the CVE id | 1 of 12 categories + reasoning | vex-bench 80cddeac, claude-code 2.1.150 (their pin) |
-| 1 | SCARVA | `scarva-claude-opus-4-6` | `agent_cli` (`agent: scarva`) | their GOAL.md (case filled in), `repos/app` + the library's PyPI sdist as git repos | `classification_state` (8) in `analysis/report.json` | anonymous zip sha256 377006cd..., their Claude image (claude-code 2.1.280) |
-| 1 | hve-core VEX | `hvecore-claude-opus-4-6` | `agent_cli` (`agent: hve_core`) | CVE Analyzer agent text + `vex` skill, profile = CVE, package, version, CWE | OpenVEX status + justification | microsoft/hve-core e13fbf9c |
-| 1 | OWASP SBOM-VEX-Taint-Analysis | `owasp-sbomvex-claude-opus-4-6` | `owasp_sbomvex` | CycloneDX SBOM of the manifest + the code as `--workspace` | CycloneDX VEX state + justification | 983933e6, LiteLLM proxy v1.106.10 |
-| 2 | OWASP dep-scan | `depscan` | `depscan` | staged program | VDR; target CVE has the `Reachable` insight or not | dep-scan v6.3.2, vdb app 10y |
+| 1 | VEX-Bench setup | `vexbench-claude-opus-4-6` | `agent_cli` (`agent: vexbench`) | the sample's repository view as `/work`, their prompt with the CVE id | 1 of 12 categories + reasoning | vex-bench 80cddeac, claude-code 2.1.150 (their pin) |
+| 1 | SCARVA | `scarva-claude-opus-4-6` | `agent_cli` (`agent: scarva`) | their GOAL.md (case filled in), `repos/app` (the view) + the library's PyPI sdist as git repos | `classification_state` (8) in `analysis/report.json` | anonymous zip sha256 377006cd..., their Claude image (claude-code 2.1.280) |
+| 1 | hve-core VEX | `hvecore-claude-opus-4-6` | `agent_cli` (`agent: hve_core`) | the view + CVE Analyzer agent text + `vex` skill, profile = CVE, package, version, CWE | OpenVEX status + justification | microsoft/hve-core e13fbf9c |
+| 1 | OWASP SBOM-VEX-Taint-Analysis | `owasp-sbomvex-claude-opus-4-6` | `owasp_sbomvex` | CycloneDX SBOM of the pinned closure + the view as `--workspace` | CycloneDX VEX state + justification | 983933e6, LiteLLM proxy v1.106.10 |
+| 2 | OWASP dep-scan | `depscan` | `depscan` | the view | VDR; target CVE has the `Reachable` insight or not | dep-scan v6.3.2, vdb app 10y |
 | 2 | Kubescape | **not built** | - | - | - | see decision 1 |
-| 3 | Trivy | `trivy` | `trivy` | staged program | CVE reported or not | trivy 0.75.0 |
-| 3 | OSV-Scanner | `osv-scanner` (existed) | `osv_scanner` | staged program | CVE reported or not | now pinned v2.4.0 (was `:latest`); also reads `requirements.lock` now |
+| 3 | Trivy | `trivy` | `trivy` | the view | CVE reported or not | trivy 0.75.0 |
+| 3 | OSV-Scanner | `osv-scanner` (existed) | `osv_scanner` | the view, recursively | CVE reported or not | now pinned v2.4.0 (was `:latest`); new generator_version, its old rows stay apart |
 
+- **The view** (`staging.tool_view`): what a checkout of the sample's project holds, the same
+  files as /app of its NAT 3 image (#153's `build_context` rule: shared manifests minus the
+  denylist, the code, the program's manifest), plus `deps/` of a synthetic transitive project
+  (its `pyproject.toml` declares M as `path = "deps/<M>"`, so the checkout has it; NAT 3 finds
+  M installed instead). It then passes #153's leak scan (forbidden files and dirs, words that
+  name the form, seed or sample); a view that fails is never handed to a tool (run failure).
+  Agents get it as a fresh one-commit git repo, author `dev`, message `Initial commit`.
+- **The pipeline**: `vexds tools run --dataset <copy> ... --generator <key> ...` runs the
+  generators one after the other per dataset (no staging race), resumes (skips samples the
+  generator_version already scored), keeps going past a failed sample, leaves out
+  `under_investigation` truth by default (the oracle-disagreement samples the NAT analyses
+  leave out; they cost agent runs), logs to `<dataset>/tool_runs/<tag>/<generator>/` and prints
+  a summary line per generator. It reuses `vexds nat3 run`'s selection (`--samples`,
+  `--skip-seed`, `--skip-form`, `--sample-id`, `--limit`, `--dry-run`).
 - Every tool's own label goes to the CISA vocabulary through one file,
   `src/vexds/resources/other_tools_cisa_mapping.json`, written before any full run. The raw
   label is stored next to the mapped one, so changing a row re-maps without re-running.
 - The LLM tools use **Claude Opus 4.6 on Azure AI Foundry** (the key NAT was tested with,
   copied from `../.wt-nat-redesign/configs/nat/.env` into this worktree's git-ignored
   `configs/nat/.env`). Secrets reach containers by name only.
-- Files: `src/vexds/evaluate/generators/{staging.py,trivy/,depscan/,agent_cli/,owasp_sbomvex/}`,
-  `base.py` (dispatch), `osv_scanner/runner.py`, `configs/generators.yml` (6 entries + OSV pin),
-  `generators/README.md` (table + image builds), `tests/unit/test_other_vex_tools.py` (26 tests).
-  Unit suite: 2555 passed, 4 skipped (`-m "not slow"`).
+- Files: `src/vexds/evaluate/generators/{staging.py,tools_run.py,trivy/,depscan/,agent_cli/,
+  owasp_sbomvex/}`, `base.py` (dispatch), `osv_scanner/runner.py`, `cli/commands.py` (`tools`
+  group), `configs/generators.yml` (6 entries + OSV), `generators/README.md` (table + image
+  builds), `tests/unit/test_other_vex_tools.py` (30 tests). Unit suite: 2559 passed, 4 skipped
+  (`-m "not slow"`).
 
 ## Smoke test (2026-11-22)
+
+### Round 1: synthetic direct, every tool
 
 10 samples from a scratch copy of the freeze's synthetic-direct part: pyyaml
 CVE-2020-14343 and owlmixin CVE-2017-16618, every form (affected, CNP, VCNP, VCNIEP, VCCA).
@@ -70,6 +89,34 @@ fail = no verdict (run failure, not cached).
   $0.36 / 110 s, SCARVA $0.91 / 322 s (26-44 turns), OWASP ~7k tokens / 45 s. Smoke total ~$17.
 - Two VEX-Bench samples and one hve-core sample first failed on the staging race (Gotchas) and
   were rerun one at a time.
+- **Caveat found in review:** these agent runs got the staging repo, whose only commit says
+  "vexds: staged program source for NAT scoring"; SCARVA read it with `git log` in 18 runs.
+  Fixed (the view's neutral repo); round 1 was not re-run (it would cost ~$17 again).
+
+### Round 2 (review): transitive and real-world parts, through `vexds tools run`
+
+Staging works on every part of the freeze (96 synthetic-transitive, 21 real-world-direct, 10
+real-world-transitive, 82 transitive10 samples, no error), and the view passes the leak scan on
+all of them except the 3 snorkel VCCA samples (item 10).
+
+Synthetic transitive, pyyaml (app -> config-ingest -> PyYAML), with the view (pyproject.toml,
+uv.lock, deps/config-ingest):
+
+| sample | truth | trivy | osv | depscan | vexbench | hve_core |
+|---|---|---|---|---|---|---|
+| 6a00ff | affected | aff (ok) | aff (ok) | n/a Off (x) | aff (ok) | aff (ok) |
+| 5074c7 | VCNIEP | aff (x) | aff (x) | n/a Off (st) | n/a VCNIEP (ok) | n/a VCNIEP (ok) |
+| 3a1673 | VCNP | aff (x) | aff (x) | n/a Off (st) | aff (x) | aff (x) |
+| ccb7a2 | CNP | aff (x) | aff (x) | n/a Off (st) | aff (x) | aff (x) |
+
+- Before the view had deps/, the agents saw only `import config_ingest` with no code behind it
+  (the package exists nowhere public): on the affected sample VEX-Bench said
+  `code_not_reachable` and hve-core `under_investigation`. With deps/ both are right.
+- Real-world (local tools only: Trivy, OSV, dep-scan; no code left the machine): titiler,
+  plagiarism-detection, LegalAssistant, dtale. **Trivy misses plagiarism-detection's
+  CVE-2025-64512**: the lock says `pdfminer-six==20221105` (the normalised name Poetry writes),
+  and Trivy matches only `pdfminer.six` (checked: same file with the dotted name -> found). A
+  Trivy limitation on real lockfiles, kept as is. OSV finds it. dep-scan: unreached on all.
 
 ## Needs Jawed: decisions and blockers
 
@@ -125,8 +172,11 @@ Python loads `.py` files at import, so the signal exists. It needs:
 - **It reached nothing.** atom's FrameworkReachability starts from known web-framework entry
   points; our synthetic apps are `http.server` handlers, so even the affected pyyaml sample
   is `unreached` (atom saw `yaml.full_load` in its usage slices, but no reachable flow).
-  Flask/FastAPI real apps may do better. Option: try `--reachability-analyzer
-  SemanticReachability` (needs a lifecycle BOM dir), or accept as the tool's limit.
+  The real-world apps (FastAPI titiler, Flask dtale, ...) are unreached too; atom did trace
+  flows in dtale (14 MB of reachable slices), none to the vulnerable package. Our call is
+  the documented one (`-t python`, research BOM profile); the guide says Python "may need
+  additional semantic tags" for flows. Option: try `--reachability-analyzer
+  SemanticReachability` (needs a lifecycle BOM dir), or accept it as the tool's limit.
 - **Its vulnerability DB misses CVE-2017-16618** (owlmixin): only the transitive pyyaml CVE is
   in its VDR, while Trivy and OSV report owlmixin's. Recorded as `not_found`.
 - Status accuracy 8/10 in the table is an artefact (it says not_affected on all 10 and 8
@@ -136,8 +186,8 @@ Python loads `.py` files at import, so the signal exists. It needs:
 
 - Code is only on anonymous.4open.science (review artifact, MIT in its LICENSE.md), pinned
   by the zip's sha256. If they publish a real repo, re-pin.
-- Run as **analyst only**: no JUDGE (their paper's gain comes from the judge: +0.07 to
-  +0.16 balanced accuracy), and without their tooling stack (Firecrawl / Playwright MCP for
+- Run as **analyst only**: no JUDGE (in their table the judge changes balanced accuracy by
+  -0.03 to +0.16; their best, Qwen 3.8 + a 4-model panel, is +0.15), and without their tooling stack (Firecrawl / Playwright MCP for
   web research, OTel -> Loki recording of tool calls the judge reads). The analyst keeps
   Claude Code's built-in web tools. **Option:** add the judge (needs the tooling stack and a
   second model call per sample, ~2x cost).
@@ -168,7 +218,7 @@ Python loads `.py` files at import, so the signal exists. It needs:
   means downloading their 20 Python repos at the task commits and ~20 runs (~$6).
   Want it?
 
-### 7. Fairness: source-only tools cannot see CNP and VCNP
+### 7. Fairness: tools that read the project cannot see CNP and VCNP
 
 CNP keeps the library in the manifest and removes it from the image; VCNP changes the
 installed library. Every tool here except NAT 3 (which analyses the image) reads source +
@@ -176,7 +226,8 @@ manifest, so CNP and VCNP look exactly like the affected parent (smoke test: VEX
 hve-core and SCARVA all said affected on them). Options: (a) each tool keeps its native
 input and the paper reports CNP/VCNP separately as "needs the installed environment";
 (b) also give the agent tools the installed `site-packages` of the per-CVE image.
-**Recommendation: (a)**: (b) changes the tools.
+**Recommendation: (a)**: (b) changes the tools. (Transitive is not in this item any more:
+the view now carries M's source in deps/, as the project declares it.)
 
 ### 8. Model: Claude Opus 4.6 is confounded
 
@@ -193,12 +244,30 @@ few cents. About $110 for the three agents on one 69-sample part, ~9 h sequentia
 is 5 of those). Run one generator per dataset copy to go in parallel.
 Scanners and dep-scan: minutes, no cost.
 
+### 10. Dataset leak: snorkel's VCCA constant names its form (for the dataset owner)
+
+`snorkel-cve-2026-31223/mut-vccnbca_constant_arg` (and its 2 twins) loads
+`model.load('vcca_benign_bdc8232ac06e.pkl')`: the shipped constant's file name says "vcca".
+#153's NAT 3 leak scan uses the same word list, so NAT should refuse these samples too. The
+tool view refuses them (run failure, never scored). Fix in the dataset (rename the shipped
+file), or accept 3 samples fewer?
+
 ## How to run
+
+When the rebuild is final, on a COPY of each part:
 
 ```bash
 WT=../.wt-c7-vex-tools; PY=/home/user/Documents/Vex-DS/vex-ds-v4/.venv-host/bin/python
-cd $WT && PYTHONPATH=$WT/src $PY -m vexds score --dataset <COPY of a dataset> --generator trivy
-PYTHONPATH=$WT/src $PY -m vexds report rq2 --dataset <copy> --generator trivy
+cd $WT
+# free, local: scanners + dep-scan, all parts
+PYTHONPATH=$WT/src $PY -m vexds tools run --run-tag r1 --dataset <copy>/synthetic-direct \
+    --dataset <copy>/synthetic-transitive --dataset <copy>/realworld-direct \
+    --dataset <copy>/realworld-transitive --generator trivy --generator osv-scanner --generator depscan
+# paid agents (Foundry): synthetic parts only until you OK real apps on a cloud model
+PYTHONPATH=$WT/src $PY -m vexds tools run --run-tag r1 --dataset <copy>/synthetic-direct \
+    --generator vexbench-claude-opus-4-6 --generator hvecore-claude-opus-4-6 \
+    --generator scarva-claude-opus-4-6 [--dry-run]
+PYTHONPATH=$WT/src $PY -m vexds report rq2 --dataset <copy>/synthetic-direct --generator trivy
 ```
 
 Images to build first: `src/vexds/evaluate/generators/README.md` (Images). Scratch copy used
@@ -209,8 +278,10 @@ synthetic-direct), driver `run-smoke.sh`, logs `smoke-*.log`.
 
 - **One scorer per dataset.** Every runner restages into the shared
   `<dataset>/nat_workspace/<sid>/`; three agents in parallel on one copy crashed 3 samples
-  (rmtree / git races). Same content is restaged, so a run never saw a wrong program, but
-  use one dataset copy per parallel run.
+  (rmtree / git races). Same content is restaged, so a run never saw a wrong program.
+  `vexds tools run` runs its generators one after the other; for parallel runs use one
+  dataset copy each.
+- Never hand a tool the staging repo itself: its commit message names the benchmark.
 - **Never score into a frozen dataset**: `vexds score` writes `generator_verdicts` into its
   `vexds.db`. Use a copy.
 - dep-scan's default vdb (2020+) misses older CVEs; the runner mounts an `--time 10y` app vdb

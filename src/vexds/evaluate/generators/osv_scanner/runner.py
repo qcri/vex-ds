@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 r"""OSV-Scanner runner — a package-presence VEX baseline.
 
-For each sample it scans the staged `requirements.txt` with Google's OSV-Scanner
+For each sample it scans the sample's repository view (staging.tool_view: code +
+manifests, recursively, so a transitive project's uv.lock counts) with Google's OSV-Scanner
 and asks a single question: is the sample's TARGET CVE known for this
 (package, version)?  -> 'affected'; otherwise -> 'not_affected'. It never inspects
 the consumer code, so a seed's affected and not_affected variants get the SAME
@@ -29,7 +30,7 @@ import time
 from pathlib import Path
 
 from vexds.evaluate.generators.base import ScoreResult
-from vexds.evaluate.generators.staging import scan_copy
+from vexds.evaluate.generators.staging import LeakError, tool_view
 
 log = logging.getLogger("osv.runner")
 
@@ -73,22 +74,19 @@ class OsvScannerRunner:
 
     # ── scan ──────────────────────────────────────────────────────────────────
 
-    def _scan(self, req_path: Path) -> tuple[int, dict | None, str]:
-        """Run OSV-Scanner on one requirements.txt; return (rc, parsed_json, log).
+    def _scan(self, src: Path) -> tuple[int, dict | None, str]:
+        """Run OSV-Scanner over the view `src` (recursive); return (rc, parsed_json, log).
 
         OSV-Scanner exits 1 when vulns ARE found (normal), 0 when none, >1 on a
         real error — so we parse JSON on 0/1 and only treat >1 (or unparseable) as
         a failure."""
         if self.use_docker:
             argv = [
-                "docker", "run", "--rm", "-v", f"{req_path.parent.resolve()}:/src:ro",
-                self.image, "scan", "source",
-                "-L", "requirements.txt:/src/" + req_path.name,
-                "--format", "json",
+                "docker", "run", "--rm", "-v", f"{src.resolve()}:/src:ro",
+                self.image, "scan", "source", "-r", "/src", "--format", "json",
             ]
         else:
-            argv = [OSV_BIN, "scan", "source",
-                    "-L", f"requirements.txt:{req_path}", "--format", "json"]
+            argv = [OSV_BIN, "scan", "source", "-r", str(src), "--format", "json"]
         try:
             cp = subprocess.run(argv, capture_output=True, text=True, timeout=300)
         except subprocess.TimeoutExpired:
@@ -116,14 +114,16 @@ class OsvScannerRunner:
 
     def score(self, sample: dict, prepared) -> ScoreResult:
         t0 = time.monotonic()
-        # A transitive or provided-app program's manifest is requirements.lock; scan_copy
-        # hands it over as requirements.txt (OSV-Scanner reads only the latter by name).
-        req = scan_copy(prepared.stage_dir, self.work / sample["sample_id"]) / "requirements.txt"
-        if not req.exists():
-            return ScoreResult(None, None, None, None, rc=1,
-                               elapsed=time.monotonic() - t0,
-                               raw_blob={"error": f"no requirements.txt in {prepared.stage_dir}"})
-        rc, scan, err = self._scan(req)
+        # The sample's repository view (staging.tool_view), scanned recursively: a provided
+        # app's requirements.lock comes as requirements.txt, a transitive project brings its
+        # uv.lock.
+        try:
+            src = tool_view(sample, self.dataset, prepared.stage_dir,
+                            self.work / sample["sample_id"], manifest_as_txt=True)
+        except LeakError as e:
+            return ScoreResult(None, None, None, None, rc=5, elapsed=time.monotonic() - t0,
+                               raw_blob={"error": str(e)})
+        rc, scan, err = self._scan(src)
         elapsed = time.monotonic() - t0
         if scan is None:
             return ScoreResult(None, None, None, None, rc=rc or 1, elapsed=elapsed,
