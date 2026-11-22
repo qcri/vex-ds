@@ -759,3 +759,18 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] decision | Review follow-ups go into an open issue before the PR merges | claude (Mohannad)
 - AGENTS.md (ground rules): a follow-up agreed in a PR review is recorded in an issue that stays open after the PR merges, the parent issue's checklist or a new issue, and the review links it. If the PR closes the parent issue, a new issue is used (Copilot's review on #152). Unticked boxes in a merged PR's comments are not tracked. Prompted by #149, whose remaining follow-ups went to #146.
+
+## [2026-11-18] create | `vexds seed vulnerable-functions`, #146 first version | claude (CathrineShalby)
+- concepts/vulnerable-functions-from-fix (new), index: AST diff of the affected and fixed wheels (or the fix commit), qualified names and installed paths; picks by linked fix commit, then advisory, then CWE keywords; check-only fixes map to the calls after the guard (rule 4); removed module-level registrations count (pyyaml 5.4). `--check` on the 20 seeds with a hand list: 13 same, 18 among the candidates, every disagreement flagged; the 2 without candidates have `upstream_fix: none`.
+
+## [2026-11-19] update | vulnerable-functions: Copilot's review on #149 | claude (CathrineShalby)
+- concepts/vulnerable-functions-from-fix: every def under a name is compared (overloads, getter/setter); a file that does not parse is skipped and flagged; a commit with a failed download counts as unread and is not cached; a commit fix with no readable affected wheel stops; `--check` reads both entry spellings. The 20-seed check is unchanged (13 same, 18 found).
+
+## [2026-11-19] update | vulnerable-functions: Mohannad's and Copilot's second review on #149 | claude (CathrineShalby)
+- concepts/vulnerable-functions-from-fix: deleted functions keep their lines (monai keeps `pickle_operations`; the earlier "not in the commit" was wrong); check-only fixes found by AST position, past docstring and format edits; a constructor check maps to the methods reading the guarded `self` attribute (pyjwt -> `fetch_data`); compiled-source fixes flagged (pyarrow `types.pxi`); commit paths outside the affected wheel dropped; nested docstrings ignored; agreement per CVE (9/16 same, 14/16 found) next to per seed (13/20, 18/20).
+
+## [2026-11-19] update | vulnerable-functions: Copilot's third review on #149 | claude (CathrineShalby)
+- concepts/vulnerable-functions-from-fix: own test-path rule (by directory and file name); wheel `.data/purelib|platlib` read; commit file lists read across pages; snapshot cache keyed by side and file metadata; `referenced` candidates carry the removed statement; a commit fallback that deletes a module is kept; unreachable advisory sources and names VCNP cannot find in the affected release are flagged. The 20-seed and 7-seed runs are unchanged.
+
+## [2026-11-22] update | vulnerable-functions: `--check` counts only seeds with a hand list | claude (CathrineShalby)
+- concepts/vulnerable-functions-from-fix: seeds with no hand list are printed as `nolist` and reported apart ("not compared; N flagged"), so an empty list no longer counts as found or the same (Mohannad on #149: all 27 seeds gave "same 14, found 25"; now 13/20 and 18/20, 7 with no list, all flagged).
