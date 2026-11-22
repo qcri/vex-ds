@@ -55,11 +55,26 @@ was rewritten from scratch and computes the complexity table for both commands. 
 
 5. **All or nothing.** The files are written to a temp dir next to `--out` and moved in at the end, so a run
    that fails (e.g. `PreReworkProgramError` on an old dataset) leaves no `.tex` without its `numbers.json`.
+6. **`--synth-from DATASET`: SYNTH facts from the build the apps were reused from** (2026-11-22, Jawed).
+   A `vexds build --reuse-app` rebuild re-stages each seed's admitted app and PoC and re-verifies them, so its
+   labels are the new truth, but its SYNTH facts are those of a reuse: App 1, PoC 1, cost 0, no rejected
+   attempt, and a time without SYNTH. For every seed with a dir in a `--synth-from` dataset, App, PoC, Time (that
+   build's wall time for the whole seed), Cost and the rejected attempts (`synth-failures.tex`) come from that
+   dir; the outcome cells, OBF, V_stat, N, the Sankeys and the flags stay the `--part`'s. A seed in two
+   `--synth-from` datasets is an error; a seed in none keeps its own facts. A seed whose earlier build crashed
+   after SYNTH (no `metrics.json`: transitive10's linuxfabrik and redshift) shows -- in the SYNTH columns and the
+   rebuild's labels, and still counts as a crashed build in `synth-failures.tex`. `numbers.json` gives each row's
+   `synth_from` (the dataset, or `part`) and the list of datasets; the captions say where the columns come from.
+   `reused_from` names the dataset dir the rebuild copied (`transitive10` for `v4-transitive10/run1`), so it is
+   not checked against the `--synth-from` path.
 
 ## Checks
 
 Totals equal `vexds report rq1`'s on the five datasets used (freeze-2026-11's four parts and transitive10/run1).
 Unit tests: `tests/unit/test_paper_report.py`, `tests/unit/test_realism.py`.
+On the 2026-11-19 rebuild with `--synth-from` the freeze's synthetic-direct, synthetic-transitive and
+transitive10/run1: every row of `per-cve-synthetic.tex` has the freeze table's App, PoC, Time and Cost and the
+rebuild table's other columns, and `synth-failures.tex` has the freeze table's counts.
 
 ## See also
 - [[2026-11-10-realapp-mutants]] - the real-app mutation rules behind the skipped and refused forms

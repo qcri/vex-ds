@@ -732,3 +732,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-18] update | #128 review: the uv image's tag holds the harness base's image ID | claude (vex-ds-v4-53)
 - decisions/2026-11-04-older-app-python: `ensure_uv_image` tags `vexds-harness:uv-<uv>-py<ver>-<base id[:12]>-<IMAGE_VERSION>` (new `sandbox/docker._image_id`). Cached by tag alone, a uv image outlived a rebuilt base on a newer `python:3.11-slim` patch and `uv lock` refused `requires-python = "==<new patch>"` (Mohannad). The ID goes before IMAGE_VERSION so the `-v0-2-0$` rmi recipe still matches.
+
+## [2026-11-22] update | report paper --synth-from: SYNTH facts from the build a --reuse-app rebuild reused | claude (subagent, claude/paper-report)
+- decisions/2026-11-17-paper-report: decision 6. App, PoC, Time, Cost and the rejected attempts of a seed come from its dir in a `--synth-from` dataset; labels, OBF, V_stat, N, Sankeys and flags from `--part`. A seed in two datasets is an error; a seed the earlier build crashed on shows -- in the SYNTH columns. Checked on rebuild-2026-11-19 against the freeze tables (32 rows, 0 differences); without the option the output is byte-identical.
