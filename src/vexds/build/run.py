@@ -156,7 +156,8 @@ def _archive_program(recorder, run_id, step, program_dir: Path, *, seed, source,
     return None
 
 
-def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int = 0) -> dict:
+def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int = 0,
+                   reuse_root: Path | None = None) -> dict:
     """app: (transitive) mode — the affected sample is the STAGED app (a faithful
     P->M->L fixture, or a real app); no app Synth. Returns the same shape as
     synth_with_retry with a staged 'synth' stand-in.
@@ -166,9 +167,22 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
     `retry_poc` attempts that each learn why the last was rejected (#80) and see the
     installed code around the sink (`staged_poc_loop`). With `retry_poc` 0 it has no
     PoC (`canonical_payload` is no longer read, decision 2 of
-    wiki/decisions/2026-09-30-synth-targets.md)."""
+    wiki/decisions/2026-09-30-synth-targets.md).
+
+    With --reuse-app (`reuse_root`), the PoC is the one a previous build admitted
+    (<reuse_root>/<seed_id>/shared/poc.py), recorded as `reused`, and no model is
+    called; the app is still staged from the seed, as it was in that build."""
     app_py = (sandbox.workdir / "app.py").read_text()
     script = sandbox.workdir / "poc.py"
+    poc_prov = TargetProvenance.staged()
+    reused_from = None
+    if reuse_root is not None:
+        src_poc_py = Path(reuse_root) / seed.seed_id / progstore.SHARED_DIR / "poc.py"
+        if not src_poc_py.is_file():
+            raise FileNotFoundError(f"--reuse-app: no admitted PoC at {src_poc_py}")
+        script.write_text(src_poc_py.read_text())
+        poc_prov = TargetProvenance.reused(_recorded_path(reuse_root))
+        reused_from = _recorded_path(src_poc_py, reuse_root)
     poc_py = script.read_text() if script.is_file() else None
     if poc_py is None and retry_poc > 0:
         return staged_poc_loop(seed, sandbox, retry_poc, seed_dir=seed_dir)
@@ -177,7 +191,7 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
     synth = SynthResult(
         app_files={"app.py": app_py}, poc_py=poc_py,
         per_target={TARGET_APP: TargetProvenance.staged(),
-                    TARGET_POC: TargetProvenance.staged()})
+                    TARGET_POC: poc_prov})
     t = time.monotonic()
     v = verify(sandbox, seed, app_py, expect_affected=True, baseline=True)
     if not v.admitted and seed_dir is not None:
@@ -186,7 +200,8 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
            "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
-           "baseline": baseline_state(v)}
+           "baseline": baseline_state(v),
+           **({"reused_from": reused_from} if reused_from is not None else {})}
     log.info("  staged affected: admitted=%s baseline=%s (V %.1fs)",
              v.admitted, rec["baseline"], rec["verify_s"])
     return {"attempts": [rec], "synth": synth if v.admitted else None,
@@ -1468,7 +1483,9 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         if pre_sr is not None:
             sr = pre_sr
         elif has_app:
-            sr = stage_affected(seed, sandbox, seed_dir=out_dir, retry_poc=retry_poc)
+            # A real direct app is staged from its seed; --reuse-app brings the PoC.
+            sr = stage_affected(seed, sandbox, seed_dir=out_dir, retry_poc=retry_poc,
+                                reuse_root=reuse_from)
         elif reuse_from is not None:
             sr = reuse_affected(seed, sandbox, reuse_from, seed_dir=out_dir)
         else:
