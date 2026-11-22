@@ -1,15 +1,3 @@
-"""Deployment glue for meshackbahati/plagiarism-detection at c6aa6fa (backend/), local sandbox only.
-
-Stands up what the app's docker-compose provides, inside this one container and on 127.0.0.1 only:
-  - PostgreSQL + pgvector (compose: ankane/pgvector), initialised in a fresh temp dir;
-  - Redis (compose: redis:7), the Celery broker that POST /api/v1/analyze enqueues to;
-then runs the app's own seeding step (python -m app.core.database_seed, as backend/startup.sh does:
-Base.metadata.create_all + admin user) and serves app.main:app with uvicorn on 127.0.0.1:8000
-(startup.sh uses gunicorn + UvicornWorker on 0.0.0.0:8000). No Celery worker is started: /analyze
-saves and parses the upload inline and only enqueues the plagiarism/AI step. Storage is local
-(STORAGE_TYPE=local -> <this dir>/uploads/<batch_id>/<filename>); no MinIO, no LLM keys, no model
-download. The app's code is unchanged.
-"""
 import atexit
 import os
 import pwd
@@ -27,7 +15,7 @@ HOST, PORT = "127.0.0.1", 8000
 PG_PORT, REDIS_PORT = 5432, 6379
 DB_NAME = "plagiarism_db"
 
-os.chdir(HERE)  # StorageService writes to the relative dir "uploads"
+os.chdir(HERE)
 os.environ.update({
     "ENVIRONMENT": "development",
     "DATABASE_URL": f"postgresql+asyncpg://postgres@{HOST}:{PG_PORT}/{DB_NAME}",
@@ -75,7 +63,7 @@ def start_postgres():
     bindir = sorted(glob("/usr/lib/postgresql/*/bin"))[-1]
     as_user = {}
     datadir = tempfile.mkdtemp(prefix="pg-")
-    if os.geteuid() == 0:  # postgres refuses to run as root
+    if os.geteuid() == 0:
         pw = pwd.getpwnam("postgres")
         os.chown(datadir, pw.pw_uid, pw.pw_gid)
         as_user = {"user": pw.pw_uid, "group": pw.pw_gid, "extra_groups": []}
@@ -84,9 +72,6 @@ def start_postgres():
     try:
         pwd.getpwuid(os.geteuid())
     except KeyError:
-        # The sandbox runs as the host's uid, which has no passwd entry in the image, and initdb /
-        # postgres look their own user up. nss_wrapper (Debian libnss-wrapper, a system_dep) gives
-        # these two processes one, without root; nothing else sees it.
         uid, gid = os.geteuid(), os.getegid()
         with open(os.path.join(datadir, "passwd"), "w") as f:
             f.write(f"postgres:x:{uid}:{gid}:postgres:{datadir}:/bin/sh\n")
@@ -105,7 +90,7 @@ def start_postgres():
                          env=env, stdout=subprocess.DEVNULL, **as_user)
     _procs.append(p)
     _wait_port(PG_PORT, "postgres")
-    import psycopg2  # in the app's lockfile (psycopg2-binary)
+    import psycopg2
     for _ in range(50):
         try:
             conn = psycopg2.connect(host=HOST, port=PG_PORT, user="postgres", dbname="postgres")
@@ -117,7 +102,7 @@ def start_postgres():
     conn.close()
     conn = psycopg2.connect(host=HOST, port=PG_PORT, user="postgres", dbname=DB_NAME)
     conn.autocommit = True
-    conn.cursor().execute("CREATE EXTENSION IF NOT EXISTS vector")  # compose image ships it enabled-able
+    conn.cursor().execute("CREATE EXTENSION IF NOT EXISTS vector")
     conn.close()
 
 
@@ -131,8 +116,6 @@ def start_redis():
 
 
 def seed():
-    # The app's own init step (startup.sh: python -m app.core.database_seed). It swallows its own
-    # errors, so check the schema afterwards.
     subprocess.run([sys.executable, "-m", "app.core.database_seed"], check=True, cwd=HERE)
     import psycopg2
     conn = psycopg2.connect(host=HOST, port=PG_PORT, user="postgres", dbname=DB_NAME)
