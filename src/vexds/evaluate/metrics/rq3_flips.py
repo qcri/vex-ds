@@ -19,6 +19,11 @@ Replaces the flip counting that previously lived only in
 results/PAPER/investigations/nat_forensics.py (hardcoded path, not rerunnable)
 and a by-hand McNemar.
 
+Only admitted labels are paired: a pair whose twin's or parent's truth_status
+is neither affected nor not_affected (under_investigation, a mutation never
+admitted) is dropped and counted as n_excluded_unadmitted, matching the
+marginal scopes in rq2.py.
+
 Merged populations: --dataset is repeatable. Twins pair with their canonical
 parent WITHIN their own dataset (program ids are per DB; nothing joins across
 DBs). Each dataset's raw counts (pairs, flips, unmatched, every direction) are
@@ -27,7 +32,7 @@ SUMMED counts (never an average of per-dataset statistics). The merged result
 adds "datasets", the per-dataset raw counts under "per_dataset", and tags each
 flipped sample with its dataset. There is no single dataset dir for the default
 metrics file, so --metrics is required with several datasets. One --dataset
-behaves exactly as before.
+keeps the single-dataset output.
 
 Usage:
     vexds report rq3-flips --dataset datasets/rq1_llm_synth_final
@@ -47,7 +52,7 @@ from vexds.store import db as dbmod  # noqa: E402
 from vexds.evaluate.generators.registry import load_generator  # noqa: E402
 
 from vexds.evaluate.stats import mcnemar, rate  # noqa: E402
-from vexds.evaluate.metrics.rq2 import as_datasets, db_paths  # noqa: E402
+from vexds.evaluate.metrics.rq2 import SCORED_TRUTH, as_datasets, db_paths  # noqa: E402
 
 MASKING = "affected -> not_affected"
 FALSE_ALARM = "not_affected -> affected"
@@ -58,7 +63,7 @@ def flip_counts(conn, spec) -> dict:
 
     Pairs are matched inside this DB only (programs.parent_program_id)."""
     rows = conn.execute(
-        """SELECT g.sample_id, g.mapped_status, s.held_out,
+        """SELECT g.sample_id, g.mapped_status, g.truth_status, s.held_out,
                   g.program_id, p.parent_program_id
            FROM generator_verdicts g
            JOIN samples s ON g.sample_id = s.sample_id
@@ -66,18 +71,23 @@ def flip_counts(conn, spec) -> dict:
            WHERE g.generator=? AND g.generator_model=? AND g.nat_version=?""",
         (spec.generator, spec.generator_model, spec.generator_version),
     ).fetchall()
-    verdict_by_program = {r["program_id"]: r["mapped_status"] for r in rows}
+    verdict_by_program = {r["program_id"]: r for r in rows}
 
-    pairs = flips = unmatched = 0
+    pairs = flips = unmatched = excluded = 0
     directions: dict[str, int] = {}
     flipped_samples: list[dict] = []
     for r in rows:
         if not r["held_out"]:
             continue
-        parent_status = verdict_by_program.get(r["parent_program_id"])
-        if parent_status is None:  # parent unscored: logged + excluded, never guessed
+        parent = verdict_by_program.get(r["parent_program_id"])
+        if parent is None:  # parent unscored: logged + excluded, never guessed
             unmatched += 1
             continue
+        if (r["truth_status"] not in SCORED_TRUTH
+                or parent["truth_status"] not in SCORED_TRUTH):
+            excluded += 1  # an unadmitted label on either side: not a scored pair
+            continue
+        parent_status = parent["mapped_status"]
         pairs += 1
         if parent_status != r["mapped_status"]:
             flips += 1
@@ -85,15 +95,16 @@ def flip_counts(conn, spec) -> dict:
             directions[key] = directions.get(key, 0) + 1
             flipped_samples.append({"sample_id": r["sample_id"], "flip": key})
     return {"n_pairs": pairs, "n_flips": flips, "n_unmatched_excluded": unmatched,
-            "directions": directions, "flipped_samples": flipped_samples}
+            "n_excluded_unadmitted": excluded, "directions": directions, "flipped_samples": flipped_samples}
 
 
 def sum_flip_counts(per_dataset: list[tuple[str, dict]]) -> dict:
     """Add up several datasets' flip_counts; each flipped sample keeps its dataset."""
     total = {"n_pairs": 0, "n_flips": 0, "n_unmatched_excluded": 0,
+             "n_excluded_unadmitted": 0,
              "directions": {}, "flipped_samples": []}
     for label, c in per_dataset:
-        for k in ("n_pairs", "n_flips", "n_unmatched_excluded"):
+        for k in ("n_pairs", "n_flips", "n_unmatched_excluded", "n_excluded_unadmitted"):
             total[k] += c[k]
         for key, v in c["directions"].items():
             total["directions"][key] = total["directions"].get(key, 0) + v
@@ -122,6 +133,7 @@ def flip_stats(counts: dict, spec) -> dict:
         "nat_version": spec.generator_version,
         "n_pairs": counts["n_pairs"],
         "n_unmatched_excluded": counts["n_unmatched_excluded"],
+        "n_excluded_unadmitted": counts["n_excluded_unadmitted"],
         "flip_rate": rate(counts["n_flips"], counts["n_pairs"]),
         "directions": directions,
         "masking_flips": b,
@@ -146,6 +158,7 @@ def paired_flips_merged(per_dataset: list[tuple[str, dict]], spec) -> dict:
     result["per_dataset"] = [
         {"dataset": label, "n_pairs": c["n_pairs"], "n_flips": c["n_flips"],
          "n_unmatched_excluded": c["n_unmatched_excluded"],
+         "n_excluded_unadmitted": c["n_excluded_unadmitted"],
          "directions": c["directions"]}
         for label, c in per_dataset]
     return result
@@ -155,7 +168,7 @@ def merge_into(dataset, metrics_path: Path | None = None, spec=None) -> Path:
     """Compute the flips and merge them into the dataset's rq3 metrics file.
 
     dataset: one dataset dir, or a list of them (a merged population; then
-    metrics_path is required). A single dataset gives the same result as before."""
+    metrics_path is required). A single dataset gives the single-dataset result."""
     if spec is None:
         spec = load_generator(None)
     datasets = as_datasets(dataset)
@@ -192,6 +205,9 @@ def merge_into(dataset, metrics_path: Path | None = None, spec=None) -> Path:
     print(f"McNemar (masking vs false-alarm): chi2_cc={mn['chi2_cc']} "
           f"exact two-sided p={mn['p_exact_two_sided']} "
           f"over {mn['n_discordant']} discordant pairs")
+    if result["n_excluded_unadmitted"]:
+        print(f"excluded pairs (twin or parent truth not affected/not_affected) = "
+              f"{result['n_excluded_unadmitted']}")
     print(f"merged into {metrics_path}")
     return metrics_path
 

@@ -3,8 +3,10 @@
 Marginal scopes: build_metrics on the union of every dataset's rows.
 Paired flips: twins pair inside their own DB, counts are summed, and the
 Wilson CI and McNemar are recomputed from the sums.
-One --dataset: byte-identical JSON and console output to the code before
---dataset became repeatable (golden files made with commit 4dd37f6b).
+One --dataset: the same JSON and console output as the code before --dataset
+became repeatable (golden files made with commit 4dd37f6b), plus only the
+n_excluded_unadmitted fields, on a fixture with no unadmitted rows.
+Unadmitted rows (truth under_investigation) leave every metric and every pair.
 """
 
 import json
@@ -179,6 +181,31 @@ def _normalized(path: Path, ds: Path) -> str:
     return path.read_text().replace(str(ds), PLACEHOLDER)
 
 
+def _golden_plus_exclusion_fields(name: str) -> str:
+    """The pre-change golden JSON with the n_excluded_unadmitted fields (all 0)
+    added where the new code writes them; nothing else may differ."""
+    old = json.loads((GOLDEN / name).read_text())
+    assert (GOLDEN / name).read_text() == json.dumps(old, indent=2)
+    old["definitions"]["n_excluded_unadmitted"] = rq2_definition()
+    for scope, m in old["scopes"].items():
+        old["scopes"][scope] = {k: v for k, v in m.items() if k != "n"}
+        old["scopes"][scope] = {"n": m["n"], "n_excluded_unadmitted": 0, **old["scopes"][scope]}
+    if "paired_flips" in old:
+        pf = {}
+        for k, v in old["paired_flips"].items():
+            pf[k] = v
+            if k == "n_unmatched_excluded":
+                pf["n_excluded_unadmitted"] = 0
+        old["paired_flips"] = pf
+    return json.dumps(old, indent=2)
+
+
+def rq2_definition() -> str:
+    return ("verdict rows whose ground truth is neither affected nor not_affected "
+            "(under_investigation: the mutation was never admitted); left out of every "
+            "metric of the scope, and of the paired flips.")
+
+
 def test_single_dataset_output_is_unchanged(tmp_path, capsys):
     """Golden files were written by the pre-change code (commit 4dd37f6b)."""
     ds = make_dataset(tmp_path, "dsA", DATASET_A)
@@ -189,12 +216,78 @@ def test_single_dataset_output_is_unchanged(tmp_path, capsys):
     rq3_out = capsys.readouterr().out.replace(str(ds), PLACEHOLDER)
 
     # Default output paths are unchanged, inside the dataset dir.
-    assert _normalized(ds / "rq2_metrics.json", ds) == (GOLDEN / "single.rq2.json").read_text()
-    assert _normalized(ds / "rq3_metrics.json", ds) == (GOLDEN / "single.rq3.json").read_text()
+    assert _normalized(ds / "rq2_metrics.json", ds) == _golden_plus_exclusion_fields("single.rq2.json")
+    assert _normalized(ds / "rq3_metrics.json", ds) == _golden_plus_exclusion_fields("single.rq3.json")
     assert rq2_out == (GOLDEN / "single.rq2.stdout").read_text()
     assert rq3_out == (GOLDEN / "single.rq3.stdout").read_text()
     data = json.loads((ds / "rq3_metrics.json").read_text())
     assert data["dataset"] == str(ds) and "datasets" not in data
+
+
+# DATASET_A plus unadmitted labels: an under_investigation canonical (u1) with a
+# twin, and an under_investigation twin (t6) of a scored parent.
+DATASET_A_UNADMITTED = DATASET_A + [
+    ("u1", None, 0, "under_investigation", None, "Off", "Off"),
+    ("tu1", "u1", 1, "affected", None, "affected", None),
+    ("t6", "p1", 1, "under_investigation", None, "not_affected", NIEP),
+]
+
+
+def test_unadmitted_row_leaves_every_metric():
+    rows = [dict(r) for r in _rows_of(DATASET_A, held_out=0)]
+    ui = {"truth_status": "under_investigation", "truth_justification": None,
+          "mapped_status": "Off", "mapped_justification": "Off", "agree_status": 0}
+    clean, dirty = rq2.build_metrics(rows), rq2.build_metrics(rows + [ui])
+    assert dirty["n"] == clean["n"] == 4
+    assert dirty["status_accuracy"] == clean["status_accuracy"]
+    assert dirty["n_off_out_of_vocab"] == clean["n_off_out_of_vocab"]
+    assert (clean["n_excluded_unadmitted"], dirty["n_excluded_unadmitted"]) == (0, 1)
+    assert {k: v for k, v in dirty.items() if k != "n_excluded_unadmitted"} == \
+        {k: v for k, v in clean.items() if k != "n_excluded_unadmitted"}
+
+
+def _rows_of(programs, held_out):
+    return [{"truth_status": ts, "truth_justification": tj, "mapped_status": ms,
+             "mapped_justification": mj, "agree_status": int(ms == ts)}
+            for _, _, h, ts, tj, ms, mj in programs if h == held_out and ms is not None]
+
+
+def test_unadmitted_rows_in_scopes_and_flips(tmp_path):
+    clean = make_dataset(tmp_path, "clean", DATASET_A)
+    dirty = make_dataset(tmp_path, "dirty", DATASET_A_UNADMITTED)
+    got = {}
+    for ds in (clean, dirty):
+        out = tmp_path / f"{ds.name}.json"
+        rq3.main(["--dataset", str(ds), "--out", str(out)])
+        got[ds.name] = json.loads(out.read_text())
+    c, d = got["clean"], got["dirty"]
+    for scope, excluded in (("canonical", 1), ("held_out", 1), ("combined", 2)):
+        assert d["scopes"][scope]["n_excluded_unadmitted"] == excluded
+        assert c["scopes"][scope]["n_excluded_unadmitted"] == 0
+    # Canonical: u1 leaves every metric.
+    for key in ("n", "status_accuracy", "fnr", "fpr", "rawr", "n_off_out_of_vocab", "table6"):
+        assert d["scopes"]["canonical"][key] == c["scopes"]["canonical"][key], key
+    # Held-out: t6 leaves; tu1 has an admitted label, so it is scored (1 more,
+    # truth affected, predicted affected) even though it cannot be paired.
+    dh, ch = d["scopes"]["held_out"], c["scopes"]["held_out"]
+    assert dh["n"] == ch["n"] + 1
+    assert (ch["status_accuracy"]["raw"], dh["status_accuracy"]["raw"]) == ("3/5", "4/6")
+    assert dh["n_off_out_of_vocab"] == ch["n_off_out_of_vocab"]
+    # tu1 (parent unadmitted) and t6 (twin unadmitted) are not pairs.
+    cf, df = c["paired_flips"], d["paired_flips"]
+    assert (df["n_pairs"], df["n_excluded_unadmitted"]) == (cf["n_pairs"], 2)
+    assert cf["n_excluded_unadmitted"] == 0
+    assert df["flip_rate"] == cf["flip_rate"]
+    assert df["directions"] == cf["directions"]
+    assert df["n_unmatched_excluded"] == cf["n_unmatched_excluded"]
+
+    # Merged: the exclusions add up too.
+    out = tmp_path / "merged.json"
+    rq3.main(["--dataset", str(dirty), "--dataset", str(clean), "--out", str(out)])
+    m = json.loads(out.read_text())
+    assert m["scopes"]["combined"]["n_excluded_unadmitted"] == 2
+    assert m["paired_flips"]["n_excluded_unadmitted"] == 2
+    assert [p["n_excluded_unadmitted"] for p in m["paired_flips"]["per_dataset"]] == [2, 0]
 
 
 @pytest.mark.parametrize("argv_tail, module", [
