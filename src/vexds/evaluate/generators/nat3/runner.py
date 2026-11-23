@@ -16,7 +16,9 @@ is mapped by map_cisa; the 3.0.0 CycloneDX-style labels by nat3_cisa_mapping.jso
 The model backend is the registry entry's `llm:` block, applied to every NAT role
 (the blueprint's NVIDIA defaults when absent). Secrets stay in configs/nat/.env and
 reach the container as environment variables only; the generated NAT config names
-the variables, never their values.
+the variables, never their values. An entry's `env:` passes non-secret settings by value
+(the *-searxng entries point Tavily at the local shim, tavily_shim.py, with a dummy key per
+sample), and `requires_containers:` names services preflight wants running.
 
 Per sample, under <dataset>/nat3_runs/<run_id>/<opaque>/: input.json, the NAT log,
 the four Markdown reports and the VEX JSON (outputs/), usage.jsonl (one line per
@@ -288,6 +290,11 @@ class Nat3Runner:
         for name in self._secret_names():
             if not env.get(name):
                 problems.append(f"{name} not set (configs/nat/.env or environment)")
+        for name in self.spec.raw.get("requires_containers") or []:   # e.g. SearXNG + shim
+            cp = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", name],
+                                capture_output=True, text=True)
+            if cp.stdout.strip() != "true":
+                problems.append(f"container {name} is not running: start it (README, web search)")
         if not (self.dataset / "vexds.db").is_file():
             problems.append(f"no vexds.db in {self.dataset}")
         if problems:
@@ -360,7 +367,13 @@ class Nat3Runner:
                 "PYTHONPATH=/hooks",
                 "VULN_ANALYSIS_STAGE_CACHE=/work/cache/stages",
                 "VULN_ANALYSIS_IMAGE_CACHE=/work/cache/images"]
-        names = self._secret_names() + (["NAT3_LLM_BASE_URL"] if self.llm else [])
+        # The entry's `env:` holds settings, not secrets, so they go by value; `{opaque}` and
+        # `{nonce}` make one value per sample run (the search shim's per-sample cap key).
+        nonce = secrets.token_hex(4)
+        envs += [f"{k}={str(v).format(opaque=t.opaque, nonce=nonce)}"
+                 for k, v in sorted((self.spec.raw.get("env") or {}).items())]
+        names = [n for n in self._secret_names() + (["NAT3_LLM_BASE_URL"] if self.llm else [])
+                 if n not in (self.spec.raw.get("env") or {})]
         argv = ["docker", "run", "--rm", "--name", self.container_name(t.opaque),
                 "--user", f"{os.getuid()}:{os.getgid()}"]
         for e in envs:

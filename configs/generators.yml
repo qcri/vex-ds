@@ -270,3 +270,44 @@ generators:
       server: "vllm/vllm-openai:v0.33.0"
       max_tokens_cap: "Kept on purpose (128k context): in the 11-16 Gemma runs 5 of 11,728 calls hit the 16k output cap (p99 output 2,067 tokens)."
       note: "Open model, not the synth model: not confounded. No web search. CISA vocabulary from the blueprint itself."
+
+  # nat3-cisa-gemma4-26b-a4b with web search: same blueprint, config, model and server, but
+  # NAT's Tavily client is pointed at a local Tavily-compatible shim over a self-hosted
+  # SearXNG (no API key; configs/nat/searxng/compose.yml, nat3/tavily_shim.py). Not the
+  # blueprint's search engine: the paper must say so
+  # (wiki/decisions/2026-11-23-nat3-web-search-searxng-shim.md). The shim caps each sample at
+  # 40 searches and 40 extracts and logs every query; a change to the SearXNG image, the shim
+  # version or a cap needs a new generator_version.
+  nat3-cisa-gemma4-26b-a4b-searxng:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: gemma-4-26b-a4b-it-fp8
+    generator_version: "vuln-analysis develop@501a448 (PR #218, CISA vocabulary) / nvidia-nat 1.8.0 / web search: SearXNG 2026.11.9-57ff753ad via vexds tavily_shim v1 (40 searches + 40 extracts per sample) / gemma-4-26b-a4b-it-fp8"
+    metrics_suffix: nat3-cisa-gemma4-26b-a4b-searxng
+    image: "vuln-analysis:pr218-501a448"
+    blueprint_source:
+      repo: "https://github.com/NVIDIA-AI-Blueprints/vulnerability-analysis.git"
+      ref: "refs/pull/218/head"
+      commit: "501a448952525bceb01e36e71c162196b3261903"
+    blueprint_config: config-cisa-vex.yml
+    skip_web_research: true        # container_analyzer's registry research only; cve_researcher still searches
+    secrets: []
+    env:                           # settings, not secrets: passed by value, one key per sample run
+      TAVILY_API_KEY: "vexds-{opaque}-{nonce}"     # dummy; the shim keys its per-sample caps and log on it
+      TAVILY_API_BASE_URL: "http://vexds-tavily-shim:8000"
+    requires_containers: [vexds-searxng, vexds-tavily-shim]
+    docker_network: vexds-llm
+    llm:
+      provider: litellm
+      model: hosted_vllm/gemma-4-26b-a4b-it
+      base_url: "http://vexds-vllm:8000/v1"
+      drop_sampling: false
+      max_tokens_cap: 16384        # prompt + max_tokens must fit vLLM's --max-model-len
+    provenance:
+      synth_model: claude-opus-4-6
+      weights: "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic@ed35d7abe5d940da41b4ff06eb482feb0be8cb44"
+      server: "vllm/vllm-openai:v0.33.0"
+      search: "searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2, default engines (configs/nat/searxng/settings.yml), behind src/vexds/evaluate/generators/nat3/tavily_shim.py v1"
+      query_log: "results/tavily-shim/queries.jsonl (key vexds-<opaque>-<nonce>; opaque -> sample via the run's manifest.json)"
+      note: "Open model, not the synth model: not confounded. Web search through SearXNG, not Tavily: state it in the paper."

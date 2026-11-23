@@ -377,6 +377,43 @@ def test_noweb_entry_passes_no_tavily_key_and_has_its_own_identity(tmp_path):
     assert "ANTHROPIC_FOUNDRY_API_KEY" in argv
 
 
+def test_searxng_entry_points_tavily_at_the_shim_with_a_key_per_sample(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "a-real-key-from-.env")
+    plain, web = load_generator("nat3-cisa-gemma4-26b-a4b"), load_generator("nat3-cisa-gemma4-26b-a4b-searxng")
+    # the stored rows of the plain entry stay attributable: its identity is untouched
+    assert plain.generator_version.endswith("/ no web search / gemma-4-26b-a4b-it-fp8")
+    assert web.generator_version != plain.generator_version and "SearXNG" in web.generator_version
+    assert {k: web.raw[k] for k in ("image", "blueprint_config", "llm", "docker_network")} == \
+        {k: plain.raw[k] for k in ("image", "blueprint_config", "llm", "docker_network")}
+    runner = make_runner(web, tmp_path)
+    keys = []
+    for opaque in ("t0123", "t0123", "t4567"):
+        t = PreparedTarget(sample_id="vexds-1", opaque=opaque, image_tag=f"vexds-target/app:{opaque}",
+                           image_digest="sha256:0", work=tmp_path / "w", host_input_path=tmp_path / "i")
+        argv = runner.docker_argv(t)
+        env = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
+        assert "TAVILY_API_BASE_URL=http://vexds-tavily-shim:8000" in env
+        key, = [e.split("=", 1)[1] for e in env if e.startswith("TAVILY_API_KEY")]
+        assert key.startswith(f"vexds-{opaque}-")
+        keys.append(key)
+        assert "a-real-key-from-.env" not in " ".join(argv) and "TAVILY_API_KEY" not in env
+    assert len(set(keys)) == 3                       # a rerun of a sample gets a fresh cap
+
+
+def test_preflight_wants_the_required_containers_running(tmp_path, monkeypatch):
+    spec = SimpleNamespace(raw={"requires_containers": ["vexds-searxng"]}, name="x",
+                           generator_version="v", generator_model="m")
+    calls = []
+
+    def fake_run(argv, **kw):
+        calls.append(argv)
+        return SimpleNamespace(returncode=0, stdout="false\n" if argv[1] == "inspect" else "")
+    monkeypatch.setattr("vexds.evaluate.generators.nat3.runner.subprocess.run", fake_run)
+    with pytest.raises(SystemExit, match="vexds-searxng is not running"):
+        Nat3Runner(spec, tmp_path).preflight()
+    assert ["docker", "inspect", "-f", "{{.State.Running}}", "vexds-searxng"] in calls
+
+
 # ── recategorize: the CISA categorizer prompts on stored reports ─────────────────────────
 
 from vexds.evaluate.generators.nat3 import recategorize as recat  # noqa: E402
