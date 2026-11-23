@@ -783,3 +783,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-22] update | report paper --synth-from: SYNTH facts from the build a --reuse-app rebuild reused | claude (subagent, claude/paper-report)
 - decisions/2026-11-17-paper-report: decision 6. App, PoC, Time, Cost and the rejected attempts of a seed come from its dir in a `--synth-from` dataset; labels, OBF, V_stat, N, Sankeys and flags from `--part`. A seed in two datasets is an error; a seed the earlier build crashed on shows -- in the SYNTH columns. Checked on rebuild-2026-11-19 against the freeze tables (32 rows, 0 differences); without the option the output is byte-identical.
+
+## [2026-11-23] decision | report paper: live apps hidden by a seed marker (`app.disclosure: pending` + `app.alias`) | claude (subagent, claude/paper-report)
+- decisions/2026-11-17-paper-report: decision 7 (#139 review, Mohannad and Cathrine). The real-world table shows a marked seed's alias with no flag; `--anonymize` wins. Read from the repo spec, else the stored seed.json. decisions/2026-11-09-v2-provided-apps: the two fields. Marked: plagiarism-detection (App A), ATS (B), LegalAssistant (C), Studlyf_v2 (D), per Cathrine on #150 (2026-11-23). On the 2026-11-22 rebuild the output with no flag equals run-report.sh's with its `--anonymize` flags.
