@@ -23,6 +23,8 @@ app:
   commit: f410a2d7f7543e991c5587326a93f0be96b5bc24
   lockfile: app/requirements.lock
   library_pin: pdfminer.six==20231228
+  disclosure: pending
+  alias: App C
 provenance:
   app.launch:
     by: human
@@ -30,3 +32,9 @@ provenance:
   app.commit:
     by: human
     source: https://github.com/Manemax937/LegalAssistant
+  app.disclosure:
+    by: human
+    source: "Cathrine on #150, 2026-11-23: one of the four live apps, kept anonymized in every table; repo no longer public, the contact request is gone (#139 review). https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337"
+  app.alias:
+    by: human
+    source: "Cathrine's tab:rq2-apps names, #150 2026-11-23. https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337"

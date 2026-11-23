@@ -23,6 +23,8 @@ app:
   commit: d9700a122fd596c88cc883afcf8f1eae6af6ea37
   lockfile: app/requirements.lock
   library_pin: pdfminer.six==20250506
+  disclosure: pending
+  alias: App B
 provenance:
   app.launch:
     by: human
@@ -30,3 +32,9 @@ provenance:
   app.commit:
     by: human
     source: https://github.com/Nikhilp29/ATS-Resume-Analyzer
+  app.disclosure:
+    by: human
+    source: "Cathrine on #150, 2026-11-23: one of the four live apps, kept anonymized in every table; its owner hasn't been told yet (#150, 2026-11-22). https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337"
+  app.alias:
+    by: human
+    source: "Cathrine's tab:rq2-apps names, #150 2026-11-23. https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337"
