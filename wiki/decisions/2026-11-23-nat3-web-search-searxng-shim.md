@@ -19,7 +19,8 @@ so the rows already stored stay attributable to it.
 
 - No key is needed, so any machine can run the entry, with no account and no cost per query.
 - Tavily's terms allow one free account per person, so one free key cannot be shared
-  across the team or across parallel runs.
+  across the team or across parallel runs (https://tavily.com/terms §4.1, "one per Customer";
+  checked 2026-11-23). A full Gemma rerun needs about 13,700 credits, about 14 free 1,000-credit keys.
 - The Gemma runs had no search at all. NAT's `web_search` answered "No web search:
   TAVILY_API_KEY is not set" (`vuln_analysis/tools/web_tools.py:169-170` in
   `vuln-analysis:pr218-501a448`). In one no-search run Gemma called `web_search` 541 times
