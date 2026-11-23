@@ -41,7 +41,9 @@ JSON's `definitions`.
 ## Validation against the hand analysis (2026-11-23, rebuild-2026-11-22, 382 runs incl. unadmitted)
 
 The command matches b8's numbers except on items 3c and 7. In the table, "hand" is b8's count
-and "incl." is the command run with `--include-unadmitted`.
+and "incl." is the command run with `--include-unadmitted`. The counts come from text and
+tool-call rules, so each borderline run can go either way; b8 (11-23) kept the command's rules
+as they are (the hand counts did not record their per-run calls) and the paper quotes the command.
 
 | item | hand (b8) | incl. | admitted only |
 |---|---|---|---|

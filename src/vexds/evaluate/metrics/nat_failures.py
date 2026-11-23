@@ -77,7 +77,8 @@ Pre-triage = the first "Pre-triage: found=True|False" line.
 
 Items and their rules (the same text is written into the JSON under "definitions")
 --------------------------------------------------------------------------------
-All regexes are case-insensitive module constants.
+All regexes are case-insensitive module constants. The counts come from these text and
+tool-call rules, not from reading each run, so a borderline run can go either way.
  1  no_cve_info: the CVE report's Overview value "| **Vulnerable Versions** | v |" AND its
     "- **Function:** f" value both begin with Unknown / N/A / none or are empty
     (UNKNOWN_VALUE_RE  ^(?:unknown|n/a|none)\b|^$). A missing report or field = unknown.
