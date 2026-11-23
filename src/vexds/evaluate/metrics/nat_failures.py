@@ -401,7 +401,15 @@ def parse_log(text: str) -> dict:
 # loading
 # ---------------------------------------------------------------------------------------
 def _connect_ro(db_path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    """Open the DB read-only without creating anything next to it.
+
+    A WAL database opened with mode=ro alone still makes SQLite create an empty -wal
+    and a -shm file beside it. When no -wal file exists there is nothing pending to
+    read, so the DB is opened immutable (no side files). When a -wal exists (a writer
+    is or was active), it is opened mode=ro so the pending pages are read."""
+    wal = db_path.with_name(db_path.name + "-wal")
+    flags = "mode=ro" if wal.exists() else "mode=ro&immutable=1"
+    conn = sqlite3.connect(f"file:{db_path}?{flags}", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 

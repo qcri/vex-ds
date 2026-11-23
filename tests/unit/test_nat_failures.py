@@ -505,3 +505,14 @@ def test_the_report_opens_the_db_read_only(tmp_path):
     conn = nf._connect_ro(ds.path / "vexds.db")
     with pytest.raises(sqlite3.OperationalError):
         conn.execute("INSERT INTO runs (run_id) VALUES ('x')")
+
+
+def test_reading_a_wal_db_creates_no_side_files(tmp_path):
+    ds = DS(tmp_path, "synthetic-direct")
+    ds.seed("pyyaml-cve-2020-14343", "pkg:pypi/pyyaml")
+    ds.sample("pyyaml-cve-2020-14343")
+    ds.conn.close()                     # a clean close removes the -wal and -shm
+    assert not (ds.path / "vexds.db-wal").exists()
+    runs, _ = nf.load_runs([ds.path], SPEC, ["tag"])
+    assert len(runs) == 1
+    assert sorted(p.name for p in ds.path.glob("vexds.db*")) == ["vexds.db"]
