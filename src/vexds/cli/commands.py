@@ -38,6 +38,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Write a run-verified sink_recipe for an existing seed (#54)."),
         ("advisory", "vexds.harvest.cli:advisory_main",
          "Print an existing seed's advisory text, shown to the PoC prompt."),
+        ("vulnerable-functions", "vexds.harvest.vulnfuncs:main",
+         "Propose a seed's vulnerable_functions and upstream_fix from the fix diff (#146)."),
         ("import-cwe", "vexds.spec.cwe:import_main",
          "Rebuild resources/cwe_catalog.json from MITRE's CWE and CAPEC catalogues."),
     ],
