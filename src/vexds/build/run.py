@@ -33,6 +33,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -158,9 +159,9 @@ def _archive_program(recorder, run_id, step, program_dir: Path, *, seed, source,
 
 def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int = 0,
                    reuse_root: Path | None = None) -> dict:
-    """app: (transitive) mode — the affected sample is the STAGED app (a faithful
-    P->M->L fixture, or a real app); no app Synth. Returns the same shape as
-    synth_with_retry with a staged 'synth' stand-in.
+    """A seed with an `app:` block, direct or transitive: the affected sample is the
+    STAGED app (a faithful P->M->L fixture, or a real app); no app Synth. Returns the
+    same shape as synth_with_retry with a staged 'synth' stand-in.
 
     The PoC is the script the fixture ships (staged into the workdir with the app),
     run and verified once. An app that ships none gets its PoC from SYNTH, with
@@ -170,17 +171,22 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
     wiki/decisions/2026-09-30-synth-targets.md).
 
     With --reuse-app (`reuse_root`), the PoC is the one a previous build admitted
-    (<reuse_root>/<seed_id>/shared/poc.py), recorded as `reused`, and no model is
-    called; the app is still staged from the seed, as it was in that build."""
+    (<reuse_root>/<seed_id>/shared/poc.py), recorded as `reused` with its sha256, and no
+    model is called, even when the gate rejects it; the app is still staged from the
+    seed, as it was in that build."""
     app_py = (sandbox.workdir / "app.py").read_text()
     script = sandbox.workdir / "poc.py"
     poc_prov = TargetProvenance.staged()
-    reused_from = None
+    reused_from = reused_sha = None
     if reuse_root is not None:
         src_poc_py = Path(reuse_root) / seed.seed_id / progstore.SHARED_DIR / "poc.py"
         if not src_poc_py.is_file():
             raise FileNotFoundError(f"--reuse-app: no admitted PoC at {src_poc_py}")
-        script.write_text(src_poc_py.read_text())
+        if script.is_file():
+            log.info("  --reuse-app: the reused PoC replaces the poc.py the staged app ships")
+        reused_text = src_poc_py.read_text()
+        script.write_text(reused_text)
+        reused_sha = hashlib.sha256(reused_text.encode()).hexdigest()
         poc_prov = TargetProvenance.reused(_recorded_path(reuse_root))
         reused_from = _recorded_path(src_poc_py, reuse_root)
     poc_py = script.read_text() if script.is_file() else None
@@ -201,7 +207,8 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
            "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
            "baseline": baseline_state(v),
-           **({"reused_from": reused_from} if reused_from is not None else {})}
+           **({"reused_from": reused_from, "reused_sha256": reused_sha}
+              if reused_from is not None else {})}
     log.info("  staged affected: admitted=%s baseline=%s (V %.1fs)",
              v.admitted, rec["baseline"], rec["verify_s"])
     return {"attempts": [rec], "synth": synth if v.admitted else None,

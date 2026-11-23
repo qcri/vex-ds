@@ -18,6 +18,7 @@ the default `make test`. They cover:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from contextlib import contextmanager
@@ -285,6 +286,24 @@ def test_a_staged_app_takes_its_poc_from_the_reused_build(tmp_path, monkeypatch,
     rec = sr["attempts"][0]
     assert rec["prompt_tokens"] == 0
     assert rec["reused_from"] == f"frozen/{SEED_ID}/shared/poc.py"
+    assert rec["reused_sha256"] == hashlib.sha256(FROZEN_POC.encode()).hexdigest()
+
+
+def test_a_rejected_reused_poc_does_not_ask_synth_for_another(tmp_path, monkeypatch, seed):
+    """With --reuse-app no model is called even when the gate rejects the reused PoC:
+    one verify, no sample, and no `staged_poc_loop` despite `retry_poc`."""
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(run_rq1, "baseline_state", lambda v: "clean")
+    monkeypatch.setattr(run_rq1, "staged_poc_loop",
+                        lambda *a, **kw: pytest.fail("no SYNTH with --reuse-app"))
+    _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=False)
+    _make_frozen(tmp_path / "frozen")
+    sb = _staged_workdir(tmp_path)
+
+    sr = run_rq1.stage_affected(seed, sb, retry_poc=3, reuse_root=tmp_path / "frozen")
+
+    assert sr["synth"] is None and sr["aff_verdict"] is None
+    assert [a["admitted"] for a in sr["attempts"]] == [False]
 
 
 def test_a_reused_poc_replaces_the_one_the_staged_app_ships(tmp_path, monkeypatch, seed):
