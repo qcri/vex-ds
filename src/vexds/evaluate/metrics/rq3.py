@@ -10,11 +10,15 @@ Writes <dataset>/rq3_metrics.json containing BOTH halves of the RQ3 result:
 The paper reads the PAIRED flip rate as the RQ3 result and the marginal
 Delta-acc only as a foil, so a single command must produce both.
 
+Only rows with an admitted truth label (affected / not_affected) are scored;
+under_investigation rows are dropped from the scopes and the pairs and counted
+as n_excluded_unadmitted.
+
 --dataset is repeatable: several datasets are scored as ONE merged population
 (marginal scopes over the union of their verdict rows; paired flips matched
 within each dataset, then summed, with the Wilson CI and McNemar recomputed
-from the sums). --out is then required. One --dataset behaves exactly as
-before. See rq2.py and rq3_flips.py for the JSON shape.
+from the sums). --out is then required. One --dataset keeps the single-
+dataset output. See rq2.py and rq3_flips.py for the JSON shape.
 
 Usage:
     vexds report rq3 --dataset datasets/rq1_llm_synth_final

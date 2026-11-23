@@ -22,6 +22,12 @@ the justification confusion matrix and the RQ2 metrics:
   * per-justification accuracy (justification correct | truth = that justification).
   * Every rate as raw n/d + Wilson 95% CI.
 
+Scored population: only rows whose truth_status is affected or not_affected.
+generator_verdicts can also hold under_investigation rows (a sample whose
+mutation was never admitted); they are dropped from EVERY metric of the scope
+(n, status accuracy, Off, Table 6, FNR/FPR/RAWR, per-justification) and
+counted per scope as n_excluded_unadmitted.
+
 Writes <dataset>/rq2_metrics.json (canonical RQ2) or <dataset>/rq3_metrics.json
 (--both / --held-out RQ3 marginal scopes), so the RQ2 and RQ3 results live with
 the dataset and never overwrite each other. Override with --out. For the FULL
@@ -34,9 +40,9 @@ and build_metrics runs ONCE on the union, so every number (Table 6, FNR strict
 and lenient, the FNR split, FPR, RAWR, Off, per-justification accuracy) covers
 the merged population. There is then no single dataset dir for the default
 output, so --out is required. The JSON keeps "dataset" as a string: the path
-itself for one dataset (output unchanged), the paths joined with " + " for
-several, which also adds "datasets": [<path>, ...]. One --dataset behaves
-exactly as before.
+itself for one dataset, the paths joined with " + " for several, which also
+adds "datasets": [<path>, ...]. One --dataset keeps the single-dataset
+output: default path, no "datasets" key, the same console report.
 
 Usage:
     vexds report rq2 --dataset datasets/rq1_llm_synth_final
@@ -71,10 +77,17 @@ CISA_FIVE = [
     "inline_mitigations_already_exist",
 ]
 OFF = "Off"
+SCORED_TRUTH = ("affected", "not_affected")
 
 
 def build_metrics(rows: list) -> dict:
-    """Compute Table 6 + FNR/FPR/RAWR/per-just accuracy from stored rows."""
+    """Compute Table 6 + FNR/FPR/RAWR/per-just accuracy from stored rows.
+
+    Rows whose truth_status is not affected/not_affected (under_investigation:
+    the mutation was never admitted) are dropped here, the one place, so every
+    metric uses the same population; their count is n_excluded_unadmitted."""
+    n_excluded = sum(1 for r in rows if r["truth_status"] not in SCORED_TRUTH)
+    rows = [r for r in rows if r["truth_status"] in SCORED_TRUTH]
     n = len(rows)
 
     # ── Table 6 confusion matrix ──────────────────────────────────────────────
@@ -153,6 +166,7 @@ def build_metrics(rows: list) -> dict:
 
     return {
         "n": n,
+        "n_excluded_unadmitted": n_excluded,
         "n_truth_affected": len(truth_affected),
         "n_truth_not_affected": len(truth_not_aff),
         "n_off_out_of_vocab": n_off,
@@ -241,8 +255,8 @@ def write_metrics(dataset, *, mode: str = "canonical",
     <dataset>/vexds.db are concatenated and build_metrics runs once on the
     union. `out` is then required (no single dataset dir for the default
     path), and the JSON gets "datasets": [...] next to "dataset" (the paths
-    joined with " + "). A single dataset (a Path or a one-item list) gives the
-    same JSON, path and console output as before.
+    joined with " + "). A single dataset (a Path or a one-item list) keeps
+    the single-dataset output (default path, "dataset" only).
     mode: "canonical" (RQ2), "held_out", or "both" (RQ3 marginal scopes).
     spec: GeneratorSpec (identity + output path); defaults to the registry default.
     Returns the path written. Extracted from main() so rq3_metrics.py can
@@ -316,6 +330,10 @@ def write_metrics(dataset, *, mode: str = "canonical",
                     "samples, fraction with the wrong CISA justification.",
             "Off": "out-of-vocab: NAT label with no CISA mapping (e.g. uncertain) OR no "
                    "parseable verdict; COUNTED as a disagreement, never dropped.",
+            "n_excluded_unadmitted": "verdict rows whose ground truth is neither affected "
+                                     "nor not_affected (under_investigation: the "
+                                     "mutation was never admitted); left out of every "
+                                     "metric of the scope, and of the paired flips.",
         },
         "cisa_mapping_file": "src/vexds/resources/cisa_mapping.json",
         "scopes": {},
@@ -343,6 +361,9 @@ def write_metrics(dataset, *, mode: str = "canonical",
         print(f"  RAWR            = {m['rawr']['raw']} = {m['rawr']['value']}  "
               f"Wilson95 {m['rawr']['wilson95']}")
         print(f"  Off(out-of-vocab) = {m['n_off_out_of_vocab']}/{m['n']}")
+        if m["n_excluded_unadmitted"]:
+            print(f"  excluded (truth not affected/not_affected, unadmitted) = "
+                  f"{m['n_excluded_unadmitted']}")
         print("  per-justification accuracy:")
         for j, r in m["per_justification_accuracy"].items():
             print(f"    {j:52} {r['raw']} = {r['value']}  Wilson95 {r['wilson95']}")
