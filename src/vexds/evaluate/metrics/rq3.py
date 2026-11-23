@@ -4,7 +4,8 @@
 Writes <dataset>/rq3_metrics.json containing BOTH halves of the RQ3 result:
   1. the marginal scopes (canonical / held-out / combined acc, FNR, FPR, RAWR,
      Off) -- computed by rq2_metrics.write_metrics(mode="both"), and
-  2. the paired per-sample analysis (flip rate + directions + McNemar) --
+  2. the paired per-sample analysis (flip rate + directions + McNemar, and
+     the same flips per truth label, with justification flips) --
      computed by rq3_flips.merge_into.
 
 The paper reads the PAIRED flip rate as the RQ3 result and the marginal
