@@ -781,6 +781,12 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-22] update | vulnerable-functions: `--check` counts only seeds with a hand list | claude (CathrineShalby)
 - concepts/vulnerable-functions-from-fix: seeds with no hand list are printed as `nolist` and reported apart ("not compared; N flagged"), so an empty list no longer counts as found or the same (Mohannad on #149: all 27 seeds gave "same 14, found 25"; now 13/20 and 18/20, 7 with no list, all flagged).
 
+## [2026-11-22] update | report paper --synth-from: SYNTH facts from the build a --reuse-app rebuild reused | claude (subagent, claude/paper-report)
+- decisions/2026-11-17-paper-report: decision 6. App, PoC, Time, Cost and the rejected attempts of a seed come from its dir in a `--synth-from` dataset; labels, OBF, V_stat, N, Sankeys and flags from `--part`. A seed in two datasets is an error; a seed the earlier build crashed on shows -- in the SYNTH columns. Checked on rebuild-2026-11-19 against the freeze tables (32 rows, 0 differences); without the option the output is byte-identical.
+
+## [2026-11-23] decision | report paper: live apps hidden by a seed marker (`app.disclosure: pending` + `app.alias`) | claude (subagent, claude/paper-report)
+- decisions/2026-11-17-paper-report: decision 7 (#139 review, Mohannad and Cathrine). The real-world table shows a marked seed's alias with no flag; `--anonymize` wins. Read from the repo spec, else the stored seed.json. decisions/2026-11-09-v2-provided-apps: the two fields. Marked: plagiarism-detection (App A), ATS (B), LegalAssistant (C), Studlyf_v2 (D), per Cathrine on #150 (2026-11-23). On the 2026-11-22 rebuild the output with no flag equals run-report.sh's with its `--anonymize` flags.
+
 ## [2026-11-19] decision | `vexds report rejections` (#90) | claude (vex-ds-v4-45)
 - decisions/2026-11-19-rejection-report (new): per rejected attempt every failed deciding check, a pattern (V_spec, fixed release, harmless input, PoC attacked itself, PoC client other, function not reached, no effect) and its evidence; mutation forms' outcomes and grouped refusal/skip reasons. Freeze run: 47 rejected attempts (42 PoC, 4 app, 1 fixed_run; the earlier 46 missed pyyaml CVE-2017-18342, admitted by SYNTH, rejected by the fixed release).
 

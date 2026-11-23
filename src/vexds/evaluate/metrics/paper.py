@@ -9,14 +9,22 @@ numbers.json, so a value in the paper can be traced to its sample.
 
 Parts are named by kind; a kind may take several dataset dirs. Rows from a
 `--separate` dir are marked with a dagger (a run apart from the main one).
+`--synth-from DATASET` takes the SYNTH facts of a seed (tries, cost, time, rejected
+attempts) from the earlier build a `vexds build --reuse-app` reused its app and PoC
+from: the rebuild's own SYNTH facts are those of a reuse (one try, no cost).
+
+A real app whose seed says `app.disclosure: pending` (synth.yaml) is live and not yet
+disclosed: the real-world table shows its `app.alias` ("App B") instead of its name, with
+no flag; an `--anonymize` label wins over the alias. The marker is read from the seed's
+spec in the repo when there is one (an app's disclosure can change after the build), else
+from the seed the build stored.
 
     vexds report paper --out results/paper \
         --part synthetic-direct=datasets/freeze-2026-11/synthetic-direct \
         --part synthetic-transitive=datasets/freeze-2026-11/synthetic-transitive \
         --separate synthetic-transitive=../freeze-test/transitive10/run1 \
         --part realworld-direct=datasets/freeze-2026-11/realworld-direct \
-        --part realworld-transitive=datasets/freeze-2026-11/realworld-transitive \
-        --anonymize plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp="undisclosed app A"
+        --part realworld-transitive=datasets/freeze-2026-11/realworld-transitive
 
 Known pitfalls of the older report code, handled here:
   - the category is the seed's mutation profile (`profile_for`), not a guess
@@ -44,6 +52,7 @@ from vexds.build.obfuscate import supported_obfuscators
 from vexds.evaluate.metrics import realism
 from vexds.paths import REPO_ROOT
 from vexds.spec.models import load_seed, load_stored_seed
+from vexds.spec.v2 import SeedBundle
 from vexds.store import progstore
 
 KINDS = ["synthetic-direct", "synthetic-transitive", "realworld-direct", "realworld-transitive"]
@@ -152,6 +161,42 @@ def _seed(seed_dir: Path, specs: dict[str, Path]):
                      f"(pass the seeds dir with --seeds)")
 
 
+def undisclosed_alias(seed_dir: Path, seed, specs: dict[str, Path]) -> str | None:
+    """The alias of a live, undisclosed app (`app.disclosure: pending`), else None. Its spec
+    says so when the repo has one, since the app may have been disclosed (or found live)
+    after the build; else the seed the build stored. An unreadable spec stops the report."""
+    app = SeedBundle.load(specs[seed_dir.name]).synth.app if seed_dir.name in specs else seed.app
+    return app.alias if getattr(app, "disclosure", None) == "pending" else None
+
+
+def anonymized(rows: list[dict], given: dict[str, str]) -> dict[str, str]:
+    """seed_id -> the name the real-world table shows instead of the app's: the alias of every
+    seed marked `app.disclosure: pending`, then every `--anonymize` (`given`), which wins."""
+    return {**{r["seed_id"]: r["alias"] for r in rows if r.get("alias")}, **given}
+
+
+def synth_facts(seed_dir: Path) -> dict:
+    """What SYNTH spent on a seed: app and PoC tries, cost, the seed's wall time and why
+    each rejected attempt failed. A build with no metrics.json recorded none of it."""
+    mj = seed_dir / "metrics.json"
+    m = json.loads(mj.read_text()) if mj.is_file() else {}
+    synth = m.get("synth") or {}
+    attempts = synth.get("attempts") or []
+    causes = []
+    for vj in sorted((seed_dir / "rejected").glob("attempt-*/verdict.json")):
+        try:
+            causes.append(rejection_cause(json.loads(vj.read_text())))
+        except (OSError, json.JSONDecodeError):
+            causes.append("other")
+    return dict(
+        synth_crashed=not mj.is_file(),
+        apps=max((a.get("app_try", 0) for a in attempts), default=-1) + 1, pocs=len(attempts),
+        wall_min=round((m.get("wall_s") or 0) / 60, 1), cost_usd=round(synth.get("cost_usd") or 0.0, 4),
+        rejection_causes=causes,
+        failed_attempts=sum(1 for a in attempts if not a.get("admitted")) + (1 if synth.get("rejected_by") else 0),
+    )
+
+
 def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Path] | None = None) -> dict:
     seed = _seed(seed_dir, specs or {})
     mj = seed_dir / "metrics.json"
@@ -159,7 +204,7 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
     crashed = not mj.is_file()
     m = json.loads(mj.read_text()) if not crashed else {"seed_id": seed.seed_id}
     synth = m.get("synth") or {}
-    attempts = synth.get("attempts") or []
+    f = synth_facts(seed_dir)
     samples = _samples(seed_dir)
     by_id = {s["sample_id"]: s for s in samples}
 
@@ -179,14 +224,6 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
         plabel = _label(parent) if parent else "?"
         (obf_broken if _label(s) == "under_investigation" else obf_kept)[plabel] += 1
 
-    causes = []
-    for vj in sorted((seed_dir / "rejected").glob("attempt-*/verdict.json")):
-        try:
-            causes.append(rejection_cause(json.loads(vj.read_text())))
-        except (OSError, json.JSONDecodeError):
-            causes.append("other")
-    n_failed = sum(1 for a in attempts if not a.get("admitted")) + (1 if synth.get("rejected_by") else 0)
-
     return dict(
         kind=kind, separate=separate, run=str(seed_dir.parent), seed_id=m["seed_id"],
         cve=m.get("cve") or seed.cve.id,
@@ -194,20 +231,19 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
         profile=profile_for(seed), profile_set=seed.mutation_profile is not None,
         build="transitive" if kind.endswith("transitive") else "direct",
         admitted=bool(synth.get("admitted")) and not synth.get("rejected_by"),
-        rejected_by=synth.get("rejected_by"), crashed=crashed,
-        apps=max((a.get("app_try", 0) for a in attempts), default=-1) + 1, pocs=len(attempts),
+        rejected_by=synth.get("rejected_by"), crashed=crashed, apps=f["apps"], pocs=f["pocs"],
         forms={k: form_outcome(m.get("mutants") or [], j) for j, k in FORMS},
         canonical_labelled=len(labelled),
         obf_kept=sum(obf_kept.values()), obf_tried=sum(obf_kept.values()) + sum(obf_broken.values()),
         obf_planned=len(supported_obfuscators()) * len(labelled),
         obf_refused=(m.get("counts") or {}).get("held_out_refused", 0),
         obf_kept_by_label=dict(obf_kept), obf_broken_by_label=dict(obf_broken),
-        pysa=py, codeql=cq, wall_min=round((m.get("wall_s") or 0) / 60, 1),
-        cost_usd=round(synth.get("cost_usd") or 0.0, 4),
+        pysa=py, codeql=cq, wall_min=f["wall_min"], cost_usd=f["cost_usd"],
         n=(m.get("counts") or {}).get("n_samples", len(samples)),
         disagreements=(m.get("counts") or {}).get("disagreements", 0),
         labels=dict(Counter(_label(s) for s in labelled)),
-        rejection_causes=causes, failed_attempts=n_failed,
+        rejection_causes=f["rejection_causes"], failed_attempts=f["failed_attempts"],
+        alias=undisclosed_alias(seed_dir, seed, specs or {}),
     )
 
 
@@ -241,6 +277,29 @@ def load_rows(parts: list[tuple[str, Path, bool]], specs: dict[str, Path] | None
     return rows
 
 
+def synth_sources(dirs: list[Path]) -> dict[str, Path]:
+    """seed_id -> its seed dir in one of the --synth-from datasets; a seed in two is an error."""
+    out: dict[str, Path] = {}
+    for ds in dirs:
+        for d in sorted(p for p in ds.iterdir() if p.is_dir()):
+            if not ((d / "metrics.json").is_file() or (d / progstore.SEED_FILE).is_file()):
+                continue
+            if d.name in out:
+                raise SystemExit(f"--synth-from: {d.name} is in both {out[d.name].parent} and {ds}")
+            out[d.name] = d
+    return out
+
+
+def take_synth_from(rows: list[dict], sources: dict[str, Path]) -> None:
+    """Replace the SYNTH facts of every row with a seed dir in `sources` by that dir's. The
+    outcome (admitted, crashed, forms, OBF, V_stat, N) stays the row's own: a rebuild that
+    reused its app re-verified it."""
+    for r in rows:
+        src = sources.get(r["seed_id"])
+        r.update(synth_facts(src) if src else {})
+        r["synth_from"] = str(src.parent) if src else "part"
+
+
 # ---- per-CVE tables ------------------------------------------------------------
 
 def _vs(x: str) -> str:
@@ -256,10 +315,13 @@ def _obf(kept, built, refused, planned, refused_col: bool) -> str:
 
 
 def _cells(r: dict, app_col: bool, refused_col: bool = False) -> list[str]:
-    if r["crashed"]:                                 # nothing was recorded, not zero
-        return ["--"] * (2 if app_col else 1) + \
-               [r"\multicolumn{7}{c}{\emph{build crashed after admission}}", "--", "--", str(r["n"])]
-    tries = ([str(r["apps"])] if app_col else []) + [str(r["pocs"])]
+    # A build that crashed recorded no SYNTH facts: --, not zero. With --synth-from, the
+    # build they come from is not always the one the labels come from.
+    synth = not r.get("synth_crashed", r["crashed"])
+    tries = (([str(r["apps"])] if app_col else []) + [str(r["pocs"])]) if synth else ["--"] * (2 if app_col else 1)
+    spent = [f'{r["wall_min"]:.1f}', f'{r["cost_usd"]:.2f}'] if synth else ["--", "--"]
+    if r["crashed"]:
+        return tries + [r"\multicolumn{7}{c}{\emph{build crashed after admission}}"] + spent + [str(r["n"])]
     if not r["admitted"]:
         why = "rejected by the fixed release" if r["rejected_by"] == "fixed_run" else "no affected sample"
         body = [r"\multicolumn{7}{c}{\emph{" + why + "}}"]
@@ -267,7 +329,7 @@ def _cells(r: dict, app_col: bool, refused_col: bool = False) -> list[str]:
         body = [_flagged(MARK[r["forms"][k]], r.get("flags", {}).get(k)) for _, k in FORMS] + \
                [_obf(r["obf_kept"], r["obf_tried"], r.get("obf_refused", 0), r["obf_planned"], refused_col),
                 _vs(r["pysa"]), _vs(r["codeql"])]
-    return tries + body + [f'{r["wall_min"]:.1f}', f'{r["cost_usd"]:.2f}', str(r["n"])]
+    return tries + body + spent + [str(r["n"])]
 
 
 def _flagged(mark: str, note: str | None) -> str:
@@ -307,6 +369,13 @@ KEY = (r"\checkmark~admitted; $\times$~built, then rejected (an oracle disagreed
        r"no verdict). \emph{Time}: wall clock for the whole seed. \emph{Cost}: \textsc{synth} LLM calls.")
 
 
+def _synth_caption(rows: list[dict], cols: str) -> str:
+    """One sentence when some rows took their SYNTH facts from --synth-from."""
+    if not any(r.get("synth_from", "part") != "part" for r in rows):
+        return ""
+    return " " + cols + r" come from the earlier build the apps and PoCs were reused from."
+
+
 def _totals(rows: list[dict], lead: list[str], app_col: bool, refused_col: bool = False) -> str:
     adm = [r for r in rows if r["admitted"]]
     cells = lead + ([str(sum(r["apps"] for r in rows))] if app_col else []) + \
@@ -331,7 +400,8 @@ def per_cve_synthetic(rows: list[dict]) -> str:
          r"\begin{table*}[tbp]", r"  \centering", r"  \scriptsize", r"  \setlength{\tabcolsep}{3.2pt}",
          r"  \caption{Synthetic apps, per CVE: one row per build, the library imported by the app "
          r"(direct) or through a wrapper package (transitive). " + _key(rc) +
-         (r" $\dagger$~a transitive build from a separate run." if sep else "") + _flag_caption(syn) + "}",
+         (r" $\dagger$~a transitive build from a separate run." if sep else "") +
+         _synth_caption(syn, r"\emph{App}, \emph{PoC}, \emph{Time} and \emph{Cost}") + _flag_caption(syn) + "}",
          r"  \label{tab:per-cve-synthetic}",
          r"  \begin{tabular}{@{}l l l rr cccc r cc rrr@{}}", r"    \toprule",
          r"    & & & \multicolumn{2}{c}{\textsc{synth}} & \multicolumn{4}{c}{\textsc{mut} "
@@ -370,7 +440,7 @@ def per_cve_realworld(rows: list[dict], anonymize: dict[str, str]) -> str:
          r"\begin{table*}[tbp]", r"  \centering", r"  \scriptsize", r"  \setlength{\tabcolsep}{2.2pt}",
          r"  \caption{Real-world apps, per CVE. The app is given, so \textsc{synth} writes only the PoC." +
          (r" Apps that are live and unpatched are not named." if anonymize else "") + " " + _key(rc) +
-         _flag_caption(real) + "}",
+         _synth_caption(real, r"\emph{PoC}, \emph{Time} and \emph{Cost}") + _flag_caption(real) + "}",
          r"  \label{tab:per-cve-realworld}",
          r"  \begin{tabular}{@{}l l l r cccc r cc rrr@{}}", r"    \toprule",
          r"    & & & \textsc{synth} & \multicolumn{4}{c}{\textsc{mut} (\textsf{not\_affected})} & "
@@ -547,7 +617,7 @@ def failures_table(rows: list[dict]) -> tuple[str, dict]:
          r"\begin{table}[tbp]", r"  \centering", r"  \small", r"  \setlength{\tabcolsep}{4pt}",
          r"  \caption{Why \textsc{synth} attempts were rejected: the first deciding check that failed, per "
          r"attempt (one app and one PoC). The checks are taken in the order listed. On a real-world app "
-         r"$V_{\text{stat}}$ is advisory and never rejects.}",
+         r"$V_{\text{stat}}$ is advisory and never rejects." + _synth_caption(rows, "The attempts") + "}",
          r"  \label{tab:synth-failures}",
          r"  \begin{tabular}{@{}l l " + "r" * (len(kinds) + 1) + "@{}}", r"    \toprule",
          "    " + " & ".join([r"\textbf{Cause}", r"\textbf{Blamed on}", *(title[k] for k in kinds), "Total"]) +
@@ -566,7 +636,8 @@ def failures_table(rows: list[dict]) -> tuple[str, dict]:
     L.append(line("All attempts", "", [sum(r["pocs"] for r in rows if r["kind"] == k) for k in kinds]))
     L.append(line("Seeds with no sample", "",
                   [sum(1 for r in rows if r["kind"] == k and not r["admitted"] and not r["crashed"]) for k in kinds]))
-    crashed = [sum(1 for r in rows if r["kind"] == k and r["crashed"]) for k in kinds]
+    # A build that crashed recorded no attempt: counted where the SYNTH facts come from.
+    crashed = [sum(1 for r in rows if r["kind"] == k and r.get("synth_crashed", r["crashed"])) for k in kinds]
     if sum(crashed):
         L.append(line("Builds that crashed after admission", "", crashed))
     L += [r"    \bottomrule", r"  \end{tabular}", r"\end{table}", ""]
@@ -610,13 +681,18 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--separate", type=_kv, action="append", default=[], metavar="KIND=DATASET",
                     help="like --part, from a separate run: its rows are marked with a dagger")
     ap.add_argument("--anonymize", type=_kv, action="append", default=[], metavar="SEED_ID=LABEL",
-                    help="name a real app by LABEL instead of its seed id")
+                    help="name a real app by LABEL instead of its seed id. A seed marked "
+                         "`app.disclosure: pending` is shown as its `app.alias` without this flag; "
+                         "the flag wins over the alias")
     ap.add_argument("--flag", type=_kv, action="append", default=[], metavar="SEED_ID:FORM=NOTE",
                     help="mark a form's cell in red: its label is wrong (NOTE, e.g. the issue); a NOTE "
                          "ending in ? marks a likely case not checked")
+    ap.add_argument("--synth-from", type=Path, action="append", default=[], metavar="DATASET",
+                    help="take the SYNTH facts (App, PoC, Time, Cost, rejected attempts) of every seed with a dir "
+                         "in DATASET from that dir: the build a `vexds build --reuse-app` reused the app from")
     ap.add_argument("--seeds", type=Path, action="append", default=[], metavar="DIR",
-                    help="seed spec dir(s) for seeds whose build stored no seed.json "
-                         "(default: every datasets/*/spec/seeds of the repo)")
+                    help="seed spec dir(s) for seeds whose build stored no seed.json, and where "
+                         "`app.disclosure` is read (default: every datasets/*/spec/seeds of the repo)")
     ap.add_argument("--no-complexity", action="store_true", help="skip the complexity table (slow on big apps)")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
@@ -625,9 +701,11 @@ def main(argv: list[str] | None = None) -> None:
     bad = [k for k, _, _ in parts if k not in KINDS]
     if bad or not parts:
         ap.error(f"KIND must be one of {', '.join(KINDS)} (got {bad or 'no --part'})")
-    anonymize = dict(args.anonymize)
     specs = spec_seeds(args.seeds or sorted((REPO_ROOT / "datasets").glob("*/spec/seeds")))
     rows = load_rows(parts, specs)
+    anonymize = anonymized(rows, dict(args.anonymize))
+    if args.synth_from:
+        take_synth_from(rows, synth_sources(args.synth_from))
     by_id = {r["seed_id"]: r for r in rows}
     for target, note in args.flag:
         seed_id, _, form = target.partition(":")
@@ -640,7 +718,7 @@ def main(argv: list[str] | None = None) -> None:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix=f".{args.out.name}-", dir=args.out.parent))
     try:
-        written, checks = _write(out, rows, parts, anonymize, args.no_complexity, checks)
+        written, checks = _write(out, rows, parts, anonymize, args.no_complexity, checks, args.synth_from)
         args.out.mkdir(exist_ok=True)
         for f in written:
             (out / f).replace(args.out / f)
@@ -652,9 +730,11 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _write(out: Path, rows: list[dict], parts, anonymize: dict[str, str], no_complexity: bool,
-           checks: list[str]) -> tuple[list[str], list[str]]:
+           checks: list[str], synth_from: list[Path] = ()) -> tuple[list[str], list[str]]:
     """Every output file into `out`: (the file names, the consistency lines)."""
     numbers: dict = {"parts": [[k, str(d), s] for k, d, s in parts], "seeds": rows}
+    if synth_from:
+        numbers["synth_from"] = [str(d) for d in synth_from]
 
     if any(r["kind"].startswith("synthetic") for r in rows):
         (out / "per-cve-synthetic.tex").write_text(per_cve_synthetic(rows))

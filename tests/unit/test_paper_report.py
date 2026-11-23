@@ -194,3 +194,174 @@ def test_a_cve_whose_builds_disagree_on_the_profile_is_counted_once():
     [check] = paper.one_profile_per_cve(rows)
     assert [r["profile"] for r in rows] == ["sanitizable_input", "sanitizable_input", "unsafe_parser"]
     assert check.startswith("CVE-1 (banks)")
+
+
+# ---- --synth-from: SYNTH facts from the build a --reuse-app rebuild reused ----------------
+
+def _row(seed_id="s", **kw):
+    """A built row as the rebuild stores it: one reused try, no cost."""
+    return {"seed_id": seed_id, "kind": "synthetic-direct", "crashed": False, "admitted": True,
+            "rejected_by": None, "apps": 1, "pocs": 1,
+            "forms": {"CNP": "yes", "VCNP": "rejected", "VCNIEP": "yes", "VCCA": "refused"},
+            "obf_kept": 5, "obf_tried": 6, "obf_planned": 6, "pysa": "path", "codeql": "none",
+            "wall_min": 3.0, "cost_usd": 0.0, "n": 10, "rejection_causes": [], "failed_attempts": 0, **kw}
+
+
+def _freeze_seed(ds, seed_id="s", wall_s=600, cost=0.12):
+    """A seed dir of the earlier build: two apps, three PoCs, one rejected attempt on record."""
+    d = ds / seed_id
+    (d / "rejected" / "attempt-0").mkdir(parents=True)
+    (d / "metrics.json").write_text(json.dumps({
+        "seed_id": seed_id, "wall_s": wall_s,
+        "synth": {"admitted": True, "cost_usd": cost, "attempts": [
+            {"app_try": 0, "admitted": False}, {"app_try": 1, "admitted": False}, {"app_try": 1, "admitted": True}]}}))
+    (d / "rejected" / "attempt-0" / "verdict.json").write_text(json.dumps(_verdict(spec=False)))
+    return d
+
+
+def test_synth_from_takes_the_synth_facts_and_keeps_the_labels(tmp_path):
+    freeze = tmp_path / "freeze"
+    _freeze_seed(freeze)
+    rows = [_row(), _row("only-rebuilt")]
+    paper.take_synth_from(rows, paper.synth_sources([freeze]))
+    r, other = rows
+    assert (r["apps"], r["pocs"], r["wall_min"], r["cost_usd"]) == (2, 3, 10.0, 0.12)
+    assert (r["rejection_causes"], r["failed_attempts"]) == (["v_spec"], 2)
+    assert (r["forms"], r["obf_kept"], r["pysa"], r["codeql"], r["n"]) == \
+        (_row()["forms"], 5, "path", "none", 10)
+    assert r["synth_from"] == str(freeze)
+    assert other == {**_row("only-rebuilt"), "synth_from": "part"}
+
+
+def test_a_seed_in_two_synth_from_datasets_is_an_error(tmp_path):
+    _freeze_seed(tmp_path / "a")
+    _freeze_seed(tmp_path / "b")
+    with pytest.raises(SystemExit, match="is in both"):
+        paper.synth_sources([tmp_path / "a", tmp_path / "b"])
+
+
+def test_a_seed_that_crashed_in_the_earlier_build_shows_no_synth_facts(tmp_path):
+    """The earlier build stopped after SYNTH (seed.json, no metrics.json): -- in App, PoC,
+    Time and Cost, the labels of the rebuild, and a crashed build in the failures table."""
+    (tmp_path / "freeze" / "s").mkdir(parents=True)
+    (tmp_path / "freeze" / "s" / "seed.json").write_text("{}")
+    rows = [_row()]
+    paper.take_synth_from(rows, paper.synth_sources([tmp_path / "freeze"]))
+    cells = paper._cells(rows[0], True)
+    assert cells[:2] == ["--", "--"] and cells[-3:] == ["--", "--", "10"]
+    assert cells[2:6] == [r"\checkmark", r"$\times$", r"\checkmark", "--"]
+    tex, _ = paper.failures_table(rows)
+    assert "Builds that crashed after admission &  & 1 & 1" in tex
+
+
+def test_a_failed_seed_given_as_part_and_synth_from_renders_as_without(failed_seed, tmp_path):
+    """numexpr from a copy of the earlier build: same row, one caption sentence more."""
+    def table(*extra):
+        out = tmp_path / f"out{len(extra)}"
+        paper.main(["--part", f"synthetic-direct={failed_seed}", "--seeds", str(SPEC), "--no-complexity",
+                    "--out", str(out), *extra])
+        return out
+    plain, merged = table(), table("--synth-from", str(failed_seed))
+    for name in ("per-cve-synthetic.tex", "synth-failures.tex"):
+        a, b = (p.joinpath(name).read_text().splitlines() for p in (plain, merged))
+        assert [x for x in a if "caption" not in x] == [x for x in b if "caption" not in x]
+        assert "reused from" not in "\n".join(a) and "reused from" in "\n".join(b)
+    numbers = json.loads((merged / "numbers.json").read_text())
+    assert numbers["synth_from"] == [str(failed_seed)]
+    assert [r["synth_from"] for r in numbers["seeds"]] == [str(failed_seed)]
+    assert "synth_from" not in json.loads((plain / "numbers.json").read_text())
+
+
+# ---- live apps: `app.disclosure: pending` + `app.alias` in the seed, no flag needed ----------
+
+RW_SPEC = REPO_ROOT / "datasets" / "realworld-transitive" / "spec" / "seeds"
+ATS = "ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive"     # pending, alias App B
+DOCSIFER = "docsifer-db8f4bb-ghsa-wf5f-4jwr-ppcp-transitive"           # no marker
+
+
+@pytest.fixture
+def live_part(tmp_path):
+    """A real-world part with a marked seed (ATS) and an unmarked one (docsifer), both failed
+    in SYNTH (metrics.json, no seed.json), so each is read from its spec."""
+    if not all((RW_SPEC / s).is_dir() for s in (ATS, DOCSIFER)):
+        pytest.skip("real-world specs not in this checkout")
+    for seed_id in (ATS, DOCSIFER):
+        d = tmp_path / "ds" / seed_id
+        d.mkdir(parents=True)
+        (d / "metrics.json").write_text(json.dumps({
+            "seed_id": seed_id, "cve": "CVE-2025-64512", "mutants": [],
+            "synth": {"admitted": False, "attempts": [{"app_try": 0, "admitted": False}]},
+            "counts": {"n_samples": 0, "disagreements": 0}}))
+    return tmp_path / "ds"
+
+
+def _realworld_table(part, out, *extra) -> str:
+    paper.main(["--part", f"realworld-transitive={part}", "--seeds", str(RW_SPEC), "--no-complexity",
+                "--out", str(out), *extra])
+    return (out / "per-cve-realworld.tex").read_text()
+
+
+def test_a_seed_marked_pending_shows_its_alias_without_a_flag(live_part, tmp_path):
+    tex = _realworld_table(live_part, tmp_path / "out")
+    assert "ats-resume-analyzer" not in tex and " & App B & transitive & " in tex
+    assert r"\texttt{docsifer}" in tex                      # no marker: named
+    assert "Apps that are live and unpatched are not named." in tex
+    numbers = json.loads((tmp_path / "out" / "numbers.json").read_text())
+    assert {r["seed_id"]: r["alias"] for r in numbers["seeds"]} == {ATS: "App B", DOCSIFER: None}
+
+
+def test_anonymize_wins_over_the_alias_and_still_hides_an_unmarked_seed(live_part, tmp_path):
+    tex = _realworld_table(live_part, tmp_path / "out", "--anonymize", f"{ATS}=App X",
+                           "--anonymize", f"{DOCSIFER}=App Z")
+    assert " & App X & " in tex and " & App Z & " in tex and "App B" not in tex
+    assert "ats-resume-analyzer" not in tex and "docsifer" not in tex
+
+
+def test_without_a_marker_or_a_flag_no_app_is_hidden():
+    assert paper.anonymized([{"seed_id": DOCSIFER, "alias": None}], {}) == {}
+    assert paper.anonymized([{"seed_id": ATS, "alias": "App B"}], {}) == {ATS: "App B"}
+
+
+def test_the_spec_decides_disclosure_over_the_seed_the_build_stored(tmp_path):
+    """An app disclosed (or found live) after its build: the repo's spec says so; a seed with
+    no spec in the repo falls back to the stored seed."""
+    from types import SimpleNamespace
+    if not (RW_SPEC / ATS).is_dir():
+        pytest.skip("real-world specs not in this checkout")
+    stored = lambda d, a: SimpleNamespace(app=SimpleNamespace(disclosure=d, alias=a))  # noqa: E731
+    specs = paper.spec_seeds([RW_SPEC])
+    assert paper.undisclosed_alias(tmp_path / ATS, stored(None, None), specs) == "App B"
+    assert paper.undisclosed_alias(tmp_path / DOCSIFER, stored("pending", "App Q"), specs) is None
+    assert paper.undisclosed_alias(tmp_path / "elsewhere", stored("pending", "App Q"), specs) == "App Q"
+    assert paper.undisclosed_alias(tmp_path / "elsewhere", SimpleNamespace(app=None), specs) is None
+
+
+@pytest.mark.parametrize("consumer, app, error", [
+    ("provided", {"disclosure": "disclosed", "alias": "App B"}, "pending"),   # the one value
+    ("provided", {"disclosure": "pending"}, "needs app.alias"),
+    ("provided", {"disclosure": "pending", "alias": " "}, "needs app.alias"),
+    ("provided", {"alias": "App B"}, "set app.disclosure: pending"),
+    ("synthesized", {"disclosure": "pending", "alias": "App B"}, "provided app"),  # no owner to tell
+])
+def test_an_invalid_disclosure_is_refused(consumer, app, error):
+    import yaml
+    from pydantic import ValidationError
+    from vexds.spec.v2 import SynthFile
+    if not (RW_SPEC / ATS).is_dir():
+        pytest.skip("real-world specs not in this checkout")
+    doc = yaml.safe_load((RW_SPEC / ATS / "synth.yaml").read_text())
+    doc["consumer"] = consumer
+    doc["app"] = {**{k: v for k, v in doc["app"].items() if k not in ("disclosure", "alias")}, **app}
+    with pytest.raises(ValidationError, match=error):
+        SynthFile(**doc)
+
+
+def test_the_legacy_app_block_carries_the_marker_and_refuses_a_bad_one():
+    from pydantic import ValidationError
+    from vexds.spec.models import AppSpec
+    app = AppSpec(source="a/", lockfile="a/r.lock", disclosure="pending", alias="App B")
+    assert (app.disclosure, app.alias) == ("pending", "App B")
+    assert AppSpec(source="a/", lockfile="a/r.lock").disclosure is None
+    for bad in ({"disclosure": "yes", "alias": "App B"}, {"disclosure": "pending"}, {"alias": "App B"}):
+        with pytest.raises(ValidationError):
+            AppSpec(source="a/", lockfile="a/r.lock", **bad)

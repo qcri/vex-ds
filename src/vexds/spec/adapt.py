@@ -118,7 +118,8 @@ def app_spec(b: SeedBundle) -> AppSpec | None:
         return None
     a = b.synth.app
     return AppSpec(source=_seed_path(b, a.source), lockfile=_seed_path(b, a.lockfile),
-                   library_pin=a.library_pin, system_deps=list(a.system_deps), consumer="provided")
+                   library_pin=a.library_pin, system_deps=list(a.system_deps), consumer="provided",
+                   disclosure=a.disclosure, alias=a.alias)
 
 
 def category(profile: str) -> str:
