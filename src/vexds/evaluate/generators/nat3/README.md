@@ -92,6 +92,47 @@ docker run -d --name vexds-vllm --network vexds-llm --gpus all --ipc=host \
 curl -s http://127.0.0.1:8090/v1/models    # lists gemma-4-26b-a4b-it when ready
 ```
 
+### Web search without a Tavily key (SearXNG + shim)
+
+The Gemma entries above have no web search: with no `TAVILY_API_KEY`, NAT's `web_search`
+answers "No web search: TAVILY_API_KEY is not set." `nat3-cisa-gemma4-26b-a4b-searxng` is
+`nat3-cisa-gemma4-26b-a4b` with search: NAT's own Tavily client is pointed
+(`TAVILY_API_BASE_URL`) at `tavily_shim.py`, a stdlib Tavily look-alike over a self-hosted
+SearXNG. No key, no blueprint change. Why, and what the paper must say:
+`wiki/decisions/2026-11-23-nat3-web-search-searxng-shim.md`.
+
+- `configs/nat/searxng/compose.yml` starts both on `vexds-llm`: `vexds-searxng` (pinned
+  image, `settings.yml`: default engines, JSON on, English) with no host port, and
+  `vexds-tavily-shim` (`python:3.12-slim` running this folder's `tavily_shim.py`) on
+  `127.0.0.1:8091`.
+- `/search` sends the query to SearXNG (`format=json`) and returns Tavily's shape (`title`,
+  `url`, `content` = the engine snippet, `score` scaled to 0..1), at most `max_results`.
+  `/extract` fetches the URLs itself (public http(s) hosts only, 15 s, 2 MB, 100k characters)
+  and strips the HTML.
+- The entry's `env:` gives each sample run its own dummy key, `vexds-<opaque>-<nonce>`. The
+  shim caps each key at 40 searches and 40 extracts (a refused call gets HTTP 429, which NAT
+  reports to the agent as a failed search) and paces all searches to one a second.
+- Every call goes to `results/tavily-shim/queries.jsonl` (time, key, query or URLs, number of
+  results, status): check it for answer leaks. The run's `manifest.json` maps the opaque id
+  in the key to the sample.
+- `requires_containers:` makes preflight refuse to start when either container is down, so
+  no row of this entry is scored without search.
+
+```bash
+docker network create vexds-llm 2>/dev/null || true     # made with vexds-vllm already
+mkdir -p results/tavily-shim                            # else Docker makes it root-owned
+docker compose -f configs/nat/searxng/compose.yml up -d
+curl -s -X POST http://127.0.0.1:8091/search -H 'Authorization: Bearer x' \
+    -d '{"query": "CVE-2020-14343 PyYAML", "max_results": 3}'     # Tavily-shaped results
+vexds nat3 run --generator nat3-cisa-gemma4-26b-a4b-searxng --run-tag searxng1 --samples canonical \
+    --dataset $D/synthetic-direct ...                      # as in Run below
+docker compose -f configs/nat/searxng/compose.yml down
+```
+
+The caps, the pacing and the fetch limits are the `SHIM_*` variables in the compose file.
+Changing them, the SearXNG image or `settings.yml` changes what the agent sees: give the
+entry a new `generator_version`.
+
 ## Run
 
 One command, `vexds nat3 run`, per sample set. It scores the given datasets in order, one
