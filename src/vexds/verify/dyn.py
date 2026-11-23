@@ -343,21 +343,158 @@ _COVERAGE_RUNNER = textwrap.dedent(
             entries = [(-a, b) for a, b in (data.arcs(fname) or []) if a < 0]
         except Exception:
             return False
-        def _first_line(n):
-            return min([n.lineno] + [d.lineno for d in getattr(n, "decorator_list", [])])
-
         module_first = _first_line(tree.body[0]) if tree.body else None
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == funcname:
-                first = _first_line(node)
-                hi = getattr(node, "end_lineno", node.lineno)
-                for f, ln in entries:
-                    if f != first or not node.lineno <= ln <= hi:
-                        continue
-                    if first == 1 and ln == module_first:
-                        continue            # the module's own entry, not a call
+                if _entered(node, entries, module_first):
                     return True
         return False
+
+    def _first_line(n):
+        return min([n.lineno] + [d.lineno for d in getattr(n, "decorator_list", [])])
+
+    def _entered(node, entries, module_first):
+        # The arc data `entries` ((first, line) for each jump into a code object) has
+        # a jump into this def: `first` its first line, `line` inside it.
+        first = _first_line(node)
+        hi = getattr(node, "end_lineno", node.lineno)
+        for f, ln in entries:
+            if f != first or not node.lineno <= ln <= hi:
+                continue
+            if first == 1 and ln == module_first:
+                continue            # the module's own entry, not a call
+            return True
+        return False
+
+    def _def_node(tree, qual):
+        # The def a qualname names, walked one exact name at a time through the
+        # module's classes and defs: `FullConstructor.construct_python_object` is
+        # that class's method of exactly that name, never `..._object_new`, and
+        # never a same-named function elsewhere in the file. None when absent.
+        body, node = tree.body, None
+        for part in qual.split("."):
+            node = next((n for n in body if isinstance(n, (ast.ClassDef, ast.FunctionDef,
+                         ast.AsyncFunctionDef)) and n.name == part), None)
+            if node is None:
+                return None
+            body = node.body
+        return node if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else None
+
+    def _in_installed_dir(p):
+        p = p.replace(os.sep, "/")
+        return "/site-packages" in p or "/dist-packages" in p
+
+    def _callee(func):
+        # The dotted text of a call's func expression (`jinja2.Template`,
+        # `urllib.request.urlopen`, `self.loader.load`); None for any other shape
+        # (a call on a call's result, a subscript).
+        parts = []
+        while isinstance(func, ast.Attribute):
+            parts.append(func.attr)
+            func = func.value
+        if not isinstance(func, ast.Name):
+            return None
+        parts.append(func.id)
+        return ".".join(reversed(parts))
+
+    def _harmful_sites(node, names):
+        # The calls inside the def `node` whose callee's dotted text is one of
+        # `names`, each with the innermost lambda or def nested in `node` whose body
+        # holds it (None when it is `node`'s own code). A lambda's line runs when the
+        # lambda is made, not only when it is called (fsspec's `_process_templates`
+        # makes `lambda temp=v, **kw: jinja2.Template(temp).render(**kw)`), so a call
+        # in a nested body counts only once that body is entered. Defaults and
+        # decorators run in the enclosing code.
+        scopes = (ast.Lambda, ast.FunctionDef, ast.AsyncFunctionDef)
+        out = []
+
+        def walk(n, scope):
+            for field, value in ast.iter_fields(n):
+                inner = n if field == "body" and n is not node and isinstance(n, scopes) else scope
+                for c in (value if isinstance(value, list) else [value]):
+                    if not isinstance(c, ast.AST):
+                        continue
+                    if isinstance(c, ast.Call) and _callee(c.func) in names:
+                        out.append((c, inner))
+                    walk(c, inner)
+        walk(node, None)
+        return sorted(out, key=lambda cs: (cs[0].lineno, cs[0].col_offset))
+
+    def _vulnerable_reached(data):
+        # The seed's `vulnerable_functions` (VEXDS_VULN_FUNCS: [{file, function}], the
+        # file inside site-packages, the function's qualname there) that were ENTERED
+        # in this run, by the same arc test as `_func_executed_in` (#136, P5: a VCCA
+        # mutant's harmless run must reach one). Looked up in the installed library
+        # only (a sys.path entry under site-packages or dist-packages), so a
+        # transitive app's wrapper M staged beside app.py never stands in for L.
+        # (found, reached, calls) with found/reached as "file:function"; found =
+        # those whose def exists.
+        # With VEXDS_HARMFUL_CALLS (the seed's `harmful_calls`, a JSON list of call
+        # names; #143 review, 2026-11-19), also the harmful call sites: inside each
+        # found def, every ast.Call whose callee's dotted text EQUALS one of the names
+        # (exact, not a suffix), as "file:line name", and those whose lines ran (any
+        # line of the call's own span in coverage's line data). `calls` is then
+        # {"found": {function: [site]}, "reached": {function: [site]}}, else None.
+        try:
+            defs = json.loads(os.environ.get("VEXDS_VULN_FUNCS") or "[]")
+        except Exception:
+            return [], [], None
+        try:
+            names = (set(json.loads(os.environ["VEXDS_HARMFUL_CALLS"]))
+                     if os.environ.get("VEXDS_HARMFUL_CALLS") else None)
+        except Exception:
+            names = None
+        calls = {"found": {}, "reached": {}} if names is not None else None
+        measured = {}
+        for fname in data.measured_files():
+            measured.setdefault(os.path.realpath(fname), fname)
+        found, reached = [], []
+        for d in defs:
+            rel, qual = d.get("file", ""), d.get("function", "")
+            path = next((os.path.join(p, rel) for p in sys.path
+                         if p and _in_installed_dir(p) and os.path.isfile(os.path.join(p, rel))),
+                        None)
+            if not path or not qual:
+                continue
+            try:
+                with open(path) as fh:
+                    tree = ast.parse(fh.read())
+            except (OSError, SyntaxError, ValueError):
+                continue
+            node = _def_node(tree, qual)
+            if node is None:
+                continue
+            name = rel + ":" + qual
+            found.append(name)
+            sites = []
+            if names is not None:
+                sites = _harmful_sites(node, names)
+                calls["found"][name] = ["%s:%d %s" % (rel, c.lineno, _callee(c.func))
+                                        for c, _ in sites]
+            fname = measured.get(os.path.realpath(path))
+            if fname is None:
+                continue                    # no line of the file ran
+            try:
+                entries = [(-a, b) for a, b in (data.arcs(fname) or []) if a < 0]
+            except Exception:
+                continue
+            module_first = _first_line(tree.body[0]) if tree.body else None
+            if _entered(node, entries, module_first):
+                reached.append(name)
+            if sites:
+                try:
+                    ran = set(data.lines(fname) or [])
+                except Exception:
+                    ran = set()
+                # A site ran when a line of the call's own span did (the call starts
+                # on its first line; a statement before it on that line is the
+                # line-level limit), inside an entered nested body if it has one.
+                hit = ["%s:%d %s" % (rel, c.lineno, _callee(c.func)) for c, scope in sites
+                       if any(ln in ran for ln in range(c.lineno, (c.end_lineno or c.lineno) + 1))
+                       and (scope is None or _entered(scope, entries, module_first))]
+                if hit:
+                    calls["reached"][name] = hit
+        return found, reached, calls
 
     def _is_library_file(fname, sub):
         # Does `fname` belong to the CVE'd library L (identified by `sub`)?
@@ -455,6 +592,7 @@ _COVERAGE_RUNNER = textwrap.dedent(
                 if LIBREACH_FUNC and _func_executed_in(fname, LIBREACH_FUNC, data):
                     library_function_reached = True
         off_found, off_reached = _feature_off(data, app_real)
+        vuln = _vulnerable_reached(data) if os.environ.get("VEXDS_VULN_FUNCS") else None
         try:
             with open(OUT, "w") as fh:
                 json.dump({
@@ -474,6 +612,11 @@ _COVERAGE_RUNNER = textwrap.dedent(
                                                for q, d in _sink_dropped.items()}}
                        if _SINK_QUALNAMES else {}),
                     **({"component_installed": _installed(_COMPONENT)} if _COMPONENT else {}),
+                    **({"vulnerable_functions_found": vuln[0],
+                        "vulnerable_functions_reached": vuln[1]} if vuln is not None else {}),
+                    **({"harmful_calls_found": vuln[2]["found"],
+                        "harmful_calls_reached": vuln[2]["reached"]}
+                       if vuln is not None and vuln[2] is not None else {}),
                 }, fh)
         except Exception:
             pass
@@ -1046,6 +1189,28 @@ def sink_capture_env(seed: Seed) -> dict[str, str]:
                 wq.add(".".join(parts[-2:]))
         env["VEXDS_WRAPPER_PKG"] = loc.reach_via[0].split(".")[0]
         env["VEXDS_WRAPPER_QUALNAMES"] = ",".join(sorted(wq))
+    return env
+
+
+def vulnerable_functions_env(seed: Seed) -> dict[str, str]:
+    """The seed's `vulnerable_functions` for the runner (`VEXDS_VULN_FUNCS`, read in
+    the benign run by `vulnerable_function_reached`, #136): each def's file inside
+    site-packages and its qualname there, as the seed names them. For a transitive
+    seed they are L's, so the runner looks in L's files, never in the wrapper M's.
+    Empty when the seed lists none (the runner then does not look).
+
+    With a list of `harmful_calls` (#143 review, 2026-11-19), also
+    `VEXDS_HARMFUL_CALLS`, a JSON list of the call names: the runner then finds
+    those calls inside each def and reports which of their lines ran. A sibling
+    variable, so the defs' format is unchanged; `entry` or no value sets none (the
+    probe then reads the function entries, or refuses to judge)."""
+    loc = seed.cve.location
+    defs = [{"file": f.file, "function": f.function} for f in loc.vulnerable_functions]
+    if not defs:
+        return {}
+    env = {"VEXDS_VULN_FUNCS": json.dumps(defs)}
+    if isinstance(loc.harmful_calls, list):
+        env["VEXDS_HARMFUL_CALLS"] = json.dumps(list(loc.harmful_calls))
     return env
 
 
@@ -1738,6 +1903,7 @@ def v_dyn(
     if benign:
         # Whether the library is installed (`component_absent`).
         env["VEXDS_COMPONENT"] = (seed.cve.location.module or "").split(".")[0]
+        env.update(vulnerable_functions_env(seed))
     try:
         (sandbox.workdir / APP_AUDIT_FILE).unlink(missing_ok=True)
     except OSError:
@@ -2099,7 +2265,8 @@ def _benign_run(
     watched directory or the canary port, so it cannot produce the effect by
     accident; a "harmless" input that does is an exploit.
     """
-    probes = benign_probes_for(expect_affected=expect_affected, justification=justification)
+    probes = benign_probes_for(expect_affected=expect_affected, justification=justification,
+                               seed=seed)
 
     def unmeasured(reason: str) -> tuple[list[ProbeResult], dict]:
         return [p.result(False, measured=False, reason=reason) for p in probes], {}
@@ -2154,7 +2321,8 @@ def v_dyn_baselined(
     if not (baseline and res.ok):
         return res
     from vexds.verify.probes.registry import (FEATURE_OFF, FEATURE_OFF_HANDLED_PROBE,
-                                              POC_SINK_ARGS_PROBE, SINK_CONSTANT_PROBE, VCCA)
+                                              POC_SINK_ARGS_PROBE, SINK_CONSTANT_PROBE, VCCA,
+                                              VULN_REACHED_PROBE)
     poc_args = res.probe(POC_SINK_ARGS_PROBE)
     readings, output = _benign_run(sandbox, seed, expect_affected=expect_reached,
                                    parent_output=parent_output, justification=justification,
@@ -2168,10 +2336,15 @@ def v_dyn_baselined(
     # A feature-off mutant (dead guard, CNP, VCNP) must show the harmless request
     # reaching its raise and nothing else failing: there an unmeasured reading
     # rejects instead of abstaining (#57 review, point 5). So must a VCCA mutant
-    # show its sink's arguments unchanged by the attack (#109).
+    # show its sink's arguments unchanged by the attack (#109), and one of the seed's
+    # vulnerable functions run on the harmless input (#136, P5): a reading that could
+    # not look cannot show the vulnerable code still runs. Where that reading is only
+    # recorded (no vulnerable_functions, or the catalogue's library_reach exception),
+    # it never decides, measured or not.
     must_measure = ({FEATURE_OFF_HANDLED_PROBE}
                     if not expect_reached and justification in FEATURE_OFF else
-                    {SINK_CONSTANT_PROBE} if not expect_reached and justification == VCCA
+                    {SINK_CONSTANT_PROBE, VULN_REACHED_PROBE}
+                    if not expect_reached and justification == VCCA
                     else set())
     judged = [r for r in res.probes
               if r.name not in benign or r.measured or r.name in must_measure]

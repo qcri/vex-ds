@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from vexds.spec.models import HARMFUL_ENTRY
 from vexds.verify.probes.base import Probe, ProbeContext, ProbeResult
 
 
@@ -325,3 +326,84 @@ class LibraryNotReachedProbe(Probe):
             library_reach_file=ctx.spec.library_reach_file,
             library_reach_function=ctx.spec.library_reach_function,
             **({} if measured else {"reason": "the seed names no library_reach_file"}))
+
+
+class VulnerableFunctionReachedProbe(Probe):
+    """`vulnerable_function_reached` (benign run): the seed's vulnerable code ran on
+    the harmless input (#136, P5). A VCCA mutant keeps the vulnerable code running
+    with a constant; reaching the entry point is not enough when the constant takes a
+    path that never enters the vulnerable code (pyyaml: `b'hello: world\\nfoo: 42\\n'`
+    reaches `load` but no `FullConstructor.construct_python_*`, which only a
+    `!!python/` tag calls).
+
+    The runner looks each of the seed's `vulnerable_functions` up by its file inside
+    site-packages and its exact qualname (class, then method). What counts as run
+    depends on the seed's `harmful_calls` (#143 review, Jawed 2026-11-19):
+
+    - a list of call names: one of those calls' lines ran. The runner finds, inside
+      each def, the calls whose callee's dotted text equals a name and reads coverage's
+      line data (`VEXDS_HARMFUL_CALLS`, `trace.harmful_calls_found` / `_reached`).
+      Entering the function is not enough: titiler's `_process_gen` is entered with
+      `gens=[]`, so its loop body, `jinja2.Template(...)`, never runs. A name found in
+      none of the defs leaves the reading unmeasured (the seed or the installed
+      library is not what was read).
+    - `entry`: the harm runs on every path through the function, so a jump into one
+      of the defs (coverage's arc data, the test `library_reach` uses;
+      `trace.vulnerable_functions_found` / `_reached`) is the test.
+    - absent: unmeasured. The build refuses VCCA for such a seed; nothing here falls
+      back to the entry test.
+
+    Unmeasured also when the seed lists no vulnerable_functions, the runner did not
+    look, none of the defs exists in the installed library, or the app did not run."""
+
+    check_key = "vulnerable_function_reached"
+
+    def check(self, ctx: ProbeContext) -> ProbeResult:
+        loc = ctx.seed.cve.location
+        listed = [f"{f.file}:{f.function}" for f in loc.vulnerable_functions]
+        if not listed:
+            return self.result(False, measured=False,
+                               reason="the seed lists no vulnerable_functions")
+        harmful = loc.harmful_calls
+        if harmful is None:
+            return self.result(False, measured=False, listed=listed,
+                               reason="the seed gives no sink.harmful_calls (the calls where the "
+                                      "harm runs, or `entry`); VCCA is refused for it at build")
+        if "vulnerable_functions_found" not in ctx.trace:
+            return self.result(False, measured=False, listed=listed,
+                               reason="the runner did not look for the vulnerable functions")
+        found = list(ctx.trace.get("vulnerable_functions_found") or [])
+        entered = list(ctx.trace.get("vulnerable_functions_reached") or [])
+        missing = [f for f in listed if f not in found]
+        if not found:
+            return self.result(False, measured=False, listed=listed,
+                               reason="none of the vulnerable functions is in the installed library")
+        if harmful == HARMFUL_ENTRY:
+            if not entered and not ctx.app_ran:
+                return self.result(False, measured=False, found=found, measured_by="entry",
+                                   reason="the app did not run")
+            return self.result(
+                bool(entered), measured_by="entry", reached=entered, found=found,
+                **({"missing": missing} if missing else {}),
+                **({} if entered else {"reason": "no vulnerable function ran on the harmless input"}))
+        evidence = {"measured_by": "harmful_calls", "harmful_calls": list(harmful),
+                    "found": found, "entered": entered,
+                    **({"missing": missing} if missing else {})}
+        if "harmful_calls_found" not in ctx.trace:
+            return self.result(False, measured=False, **evidence,
+                               reason="the runner did not look for the harmful calls")
+        sites = {f: list(v) for f, v in (ctx.trace.get("harmful_calls_found") or {}).items()}
+        hit = {f: list(v) for f, v in (ctx.trace.get("harmful_calls_reached") or {}).items() if v}
+        evidence.update(harmful_calls_found=sites, harmful_calls_reached=hit)
+        seen = {site.rsplit(" ", 1)[-1] for v in sites.values() for site in v}
+        absent = [n for n in harmful if n not in seen]
+        if absent:
+            return self.result(False, measured=False, **evidence, calls_not_found=absent,
+                               reason=f"harmful call(s) {', '.join(absent)} not found in any of the "
+                                      "vulnerable functions in the installed library")
+        if not hit and not ctx.app_ran:
+            return self.result(False, measured=False, **evidence, reason="the app did not run")
+        return self.result(
+            bool(hit), **evidence,
+            **({} if hit else {"reason": "no harmful call's line ran on the harmless input"
+                                         + (" (the function was entered)" if entered else "")}))

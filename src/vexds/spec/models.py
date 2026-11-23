@@ -71,6 +71,35 @@ def upstream_fix_problem(upstream_fix: str | None, vulnerable_functions: list, w
     return None
 
 
+#: `harmful_calls`' explicit choice of the function-entry test (#143 review, Jawed,
+#: 2026-11-19): the harm runs on every path through each vulnerable function.
+HARMFUL_ENTRY = "entry"
+
+
+def harmful_calls_problem(harmful_calls, vulnerable_functions: list, where: str) -> str | None:
+    """Why `harmful_calls` is not a valid value beside `vulnerable_functions` (None
+    when it is). A list of call names, each the dotted callee as the library's code
+    writes it (`jinja2.Template`, `urlopen`, `pickle.load`), or `entry`; absent is
+    allowed here (the build refuses VCCA for a seed that lists vulnerable_functions
+    without it). It reads the vulnerable functions, so it needs them."""
+    if harmful_calls is None:
+        return None
+    if not vulnerable_functions:
+        return (f"{where} is set but there are no vulnerable_functions: the harmful calls "
+                "are looked up inside them")
+    if isinstance(harmful_calls, str):
+        return None if harmful_calls == HARMFUL_ENTRY else (
+            f"{where} {harmful_calls!r}: give a list of call names or {HARMFUL_ENTRY!r}")
+    if not harmful_calls:
+        return f"{where} is an empty list: name at least one call, or write {HARMFUL_ENTRY!r}"
+    bad = [n for n in harmful_calls
+           if not (isinstance(n, str) and n.strip() and all(p.isidentifier() for p in n.split(".")))]
+    if bad:
+        return (f"{where} {bad}: each name is the call's dotted callee as the library's code "
+                "writes it (`jinja2.Template`, `urlopen`), non-empty")
+    return None
+
+
 class VulnLocation(BaseModel):
     module: str
     symbol: str
@@ -112,6 +141,23 @@ class VulnLocation(BaseModel):
     # #62); with no upstream fix, the def that holds the dangerous line. Empty =
     # no VCNP (no fallback to fq_call's own def; #138 review, 2026-11-18).
     vulnerable_functions: list[LibraryFunction] = Field(default_factory=list)
+    # The calls inside `vulnerable_functions` where the harm happens (schema v2
+    # `sink.harmful_calls`, #143 review, Jawed 2026-11-19): each the callee's dotted
+    # text as the library's code writes it (`jinja2.Template`). A VCCA mutant's
+    # harmless run must execute the line of one of them (`vulnerable_function_reached`):
+    # entering the function is not enough (titiler: `_process_gen` entered with
+    # `gens=[]`, its jinja2.Template never runs). `entry`: the harm runs on every
+    # path through the function, so entering it is the test. None with
+    # vulnerable_functions listed: VCCA is refused at mutation (no silent fallback).
+    harmful_calls: list[str] | str | None = None
+
+    @model_validator(mode="after")
+    def _harmful_calls_valid(self):
+        problem = harmful_calls_problem(self.harmful_calls, self.vulnerable_functions,
+                                        "cve.location.harmful_calls")
+        if problem:
+            raise ValueError(problem)
+        return self
 
     @field_validator("fq_call")
     @classmethod

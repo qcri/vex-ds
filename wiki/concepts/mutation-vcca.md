@@ -2,9 +2,9 @@
 title: VCCA mutation (vulnerable_code_cannot_be_controlled_by_adversary): a benign constant from the parent's benign request
 type: concept
 status: draft
-sources: [../../src/vexds/build/mutate.py, ../../src/vexds/verify/dyn.py, ../../handoff/2026-10-12-mutation-transforms.md]
-updated: 2026-11-17
-updated_by: claude
+sources: [../../src/vexds/build/mutate.py, ../../handoff/2026-10-12-mutation-transforms.md, ../../src/vexds/verify/probes/registry.py, ../../src/vexds/verify/probes/generic.py, ../../src/vexds/verify/dyn.py, ../../src/vexds/resources/probes.yaml, ../../tests/unit/test_vcca_vulnerable_reach.py]
+updated: 2026-11-19
+updated_by: claude (vex-ds-v4-53)
 ---
 
 **Question:** does attacker data reach the vulnerable code? The VCCA mutant keeps the call **and keeps
@@ -47,8 +47,10 @@ No request writes those files.
 
 ## Evidence the verifier checks
 - every attacker-controlled argument of the sink is a literal (or the path of a shipped file);
-- **the vulnerable code still runs:** V_dyn's library-reach probe sees the library function reached on
-  the benign request. If it is not reached, the mutant is rejected (it would be VCNIEP);
+- **the vulnerable code still runs:** on the benign request the sink is reached (`benign_sink_args`)
+  and, when the seed lists `vulnerable_functions`, one of their `harmful_calls` runs, or with `entry` one
+  of them is entered (`vulnerable_function_reached`,
+  2026-11-17, #136; see "To do"). If not, the mutant is rejected (it would be VCNIEP);
 - a benign request gets a normal answer; the PoC has no effect (its data never reaches the call).
 
 ## Why not today's constant
@@ -153,7 +155,55 @@ sandbox (`--network none`).
       mutant calls `asyncio.run(execute_command("pwd"))`.
 - [ ] Mutator: replace the argument with that value (literal check); build and ship the file for path
       sinks; record the value and its source in the sample.
-- [ ] V_dyn: make "library function reached" required for VCCA; reject otherwise.
+- [x] **Built 2026-11-17 (P5, #136): V_dyn requires a vulnerable function reached for VCCA.**
+      The case: pyyaml's constant `b'hello: world\nfoo: 42\n'` reaches `yaml.load` (the seed's
+      `library_reach_function`) but none of its `vulnerable_functions`
+      (`FullConstructor.construct_python_object_new` / `_object` / `_module`, called only for a
+      `!!python/` tag), and both pyyaml VCCA mutants (direct, transitive) were admitted: the only
+      benign check was `benign_sink_args` (fq_call reached), and `library_reach` decides the
+      affected side only. The rule as built: the benign-run probe `vulnerable_function_reached`
+      (family justification, VCCA mutants only) reads the runner's coverage of the seed's
+      `vulnerable_functions` (`VEXDS_VULN_FUNCS`: each def by its file under site-packages and its
+      exact qualname, class then method, so `construct_python_object` is never
+      `construct_python_object_new` and a same-named def elsewhere does not count; entered by the
+      arc test `library_reach` uses). It is `decides_not_affected` when the seed lists
+      `vulnerable_functions` and `exceptions: library_reach:` does not name the seed, else recorded
+      (`registry.vcca_reach_role`): without `vulnerable_functions` the old check (the sink reached)
+      stays. A VCCA mutant whose constant reaches none is rejected; its honest label is VCNIEP,
+      which has its own form. Decisive and unmeasured (the runner did not look, none of the defs is
+      in the installed library, the app did not run) rejects, like `sink_args_constant` (#109),
+      not abstains like the other benign readings: nothing shows the vulnerable code ran. A
+      transitive seed's functions are L's: only sys.path entries under site-packages are searched,
+      so the wrapper M beside app.py never stands in. Tests: `tests/unit/test_vcca_vulnerable_reach.py`.
+      Expected effect: the 2 pyyaml VCCA samples lose VCCA; the other VCCA samples keep it (their
+      seeds list none, or list the sink itself or a function it always calls), to be confirmed by a
+      Docker re-verify of the 20 VCCA samples.
+- [x] **Built 2026-11-19 (#143 review): the check is line-level, by the seed's `sink.harmful_calls`.**
+      Mohannad's case: titiler's fsspec 2024.9.0 `ReferenceFileSystem._process_gen` is entered with
+      `gens=[]`, so its `for gen in gens:` body, `jinja2.Template(gen["key"]).render(...)`
+      (reference.py:1014-1021), never runs on the constant, yet the entry test passed. Jawed's
+      decision: a new [human] field, three states.
+      - **A list of call names**, each the callee's dotted text as the library's code writes it
+        (`[jinja2.Template]`, `[urllib.request.urlopen]`, `[pickle.load]`). The runner
+        (`VEXDS_HARMFUL_CALLS`, beside `VEXDS_VULN_FUNCS`) finds the `ast.Call` nodes inside each
+        vulnerable def whose callee equals a name (exact: `sandbox.jinja2.Template` is not
+        `jinja2.Template`), and the probe passes only if one of those call lines ran (coverage's line
+        data). A call in a lambda or def nested in the function counts only once that body is
+        entered (fsspec's `_process_templates` makes a lambda: making it runs the line). Evidence:
+        the sites found and reached per function (`fsspec/implementations/reference.py:1014
+        jinja2.Template`) and the functions entered. A name found in no def leaves it unmeasured, so
+        rejected.
+      - **`entry`**: the harm runs on every path through the function; the entry test as built on
+        2026-11-17 (`measured_by: entry`). No committed seed uses it.
+      - **Absent** while `vulnerable_functions` is set: `_apply_constant_arg` refuses VCCA, and the
+        reason lands in the mutant's `skipped` (metrics.json), as VCNP's refusal without
+        `vulnerable_functions` (#138). No silent fallback to the entry test; the probe also reads
+        unmeasured. A seed with no `vulnerable_functions` keeps the sink-reached check.
+      `harmful_calls` without `vulnerable_functions`, an empty list or an empty name do not load. The
+      31 VCCA seeds with `vulnerable_functions` got their names on 2026-11-19, read from each affected
+      release (a comment with file and lines, provenance `by: human`); the pyyaml test fixtures give
+      `[loader.get_single_data]`. Line-level limit: a call that shares its line with code that runs
+      without it (`x = a if c else f()`) counts when the line runs.
 - [ ] pyjwt: a local JWKS server for the constant URL.
 
 ## See also
