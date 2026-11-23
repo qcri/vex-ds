@@ -8,7 +8,13 @@ the justification confusion matrix and the RQ2 metrics:
 
   * Table 6 : rows = ground-truth labels present in D (affected + the CISA
               justifications that occur), cols = the CISA five + 'Off' (out-of-vocab).
-  * FNR     = P(pred not_affected | truth affected)   -- the DANGEROUS miss.
+  * FNR     = strict FNR, the DANGEROUS miss: among truth-affected samples, the
+              fraction NOT predicted affected, i.e. pred not_affected OR Off
+              (Off = no CISA label) -- an Off answer counts as a miss.
+  * FNR (lenient) = among truth-affected samples with a CISA label (Off
+              dropped from the denominator), the fraction predicted
+              not_affected: #(not_affected) / #(not Off). The split behind
+              both (n truth-affected, # pred not_affected, # Off) is emitted.
   * FPR     = P(pred affected     | truth not_affected).
     FNR and FPR reported SEPARATELY (never one F1 -- the paper is explicit).
   * RAWR    = right-answer-wrong-reason = among samples where STATUS is correct
@@ -90,9 +96,20 @@ def build_metrics(rows: list) -> dict:
     truth_affected = [r for r in rows if r["truth_status"] == "affected"]
     truth_not_aff = [r for r in rows if r["truth_status"] == "not_affected"]
 
-    # FNR: among truth-affected, predicted NOT affected (incl. Off) — the miss.
+    # FNR (strict): among truth-affected, predicted NOT affected (incl. Off) — the miss.
     fn = sum(1 for r in truth_affected if r["mapped_status"] != "affected")
     fnr = rate(fn, len(truth_affected))
+
+    # FNR (lenient): Off answers dropped from the denominator; only confident
+    # not_affected calls count as misses.
+    fn_na = sum(1 for r in truth_affected if r["mapped_status"] == "not_affected")
+    fn_off = sum(1 for r in truth_affected if r["mapped_status"] == OFF)
+    fnr_lenient = rate(fn_na, len(truth_affected) - fn_off)
+    fnr_split = {
+        "n_truth_affected": len(truth_affected),
+        "pred_not_affected": fn_na,
+        "pred_off": fn_off,
+    }
 
     # FPR: among truth-not_affected, predicted affected.
     fp = sum(1 for r in truth_not_aff if r["mapped_status"] == "affected")
@@ -135,6 +152,8 @@ def build_metrics(rows: list) -> dict:
         },
         "status_accuracy": status_acc,
         "fnr": fnr,
+        "fnr_lenient": fnr_lenient,
+        "fnr_split": fnr_split,
         "fpr": fpr,
         "rawr": rawr,
         "per_justification_accuracy": per_just,
@@ -230,7 +249,14 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
             "llm_base_url": spec.env.get("NVIDIA_API_BASE"),
         },
         "definitions": {
-            "FNR": "P(pred not_affected | truth affected) -- the dangerous miss.",
+            "FNR": "strict FNR, the dangerous miss: among truth-affected samples, the "
+                   "fraction NOT predicted affected (pred not_affected OR Off); an Off "
+                   "answer counts as a miss.",
+            "FNR_lenient": "among truth-affected samples with a CISA label (Off dropped "
+                           "from the denominator), the fraction predicted not_affected.",
+            "FNR_split": "n_truth_affected = pred affected + pred_not_affected + pred_off; "
+                         "strict = (pred_not_affected + pred_off) / n_truth_affected, "
+                         "lenient = pred_not_affected / (n_truth_affected - pred_off).",
             "FPR": "P(pred affected | truth not_affected).",
             "reporting": "FNR and FPR reported SEPARATELY (never one F1).",
             "RAWR": "right-answer-wrong-reason: among status-correct & truth-not_affected "
@@ -253,7 +279,12 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
         print(f"  status accuracy = {m['status_accuracy']['raw']} = "
               f"{m['status_accuracy']['value']}  Wilson95 {m['status_accuracy']['wilson95']}")
         print(f"  FNR (miss)      = {m['fnr']['raw']} = {m['fnr']['value']}  "
-              f"Wilson95 {m['fnr']['wilson95']}")
+              f"Wilson95 {m['fnr']['wilson95']}  (strict: Off counts as a miss)")
+        print(f"  FNR (lenient)   = {m['fnr_lenient']['raw']} = {m['fnr_lenient']['value']}  "
+              f"Wilson95 {m['fnr_lenient']['wilson95']}  (Off dropped)")
+        sp = m["fnr_split"]
+        print(f"    truth-affected = {sp['n_truth_affected']}: "
+              f"pred not_affected {sp['pred_not_affected']}, Off {sp['pred_off']}")
         print(f"  FPR             = {m['fpr']['raw']} = {m['fpr']['value']}  "
               f"Wilson95 {m['fpr']['wilson95']}")
         print(f"  RAWR            = {m['rawr']['raw']} = {m['rawr']['value']}  "
