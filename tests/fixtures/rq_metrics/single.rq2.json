@@ -1,0 +1,160 @@
+{
+  "dataset": "<DATASET>",
+  "generator": "nat",
+  "generator_config": "nat-test",
+  "generator_model": "test-model",
+  "nat_version": "v-test",
+  "provenance": {
+    "note": "unit-test spec",
+    "embedder": null,
+    "llm_base_url": null
+  },
+  "definitions": {
+    "FNR": "strict FNR, the dangerous miss: among truth-affected samples, the fraction NOT predicted affected (pred not_affected OR Off); an Off answer counts as a miss.",
+    "FNR_lenient": "among truth-affected samples with a CISA label (Off dropped from the denominator), the fraction predicted not_affected.",
+    "FNR_split": "n_truth_affected = pred affected + pred_not_affected + pred_off; strict = (pred_not_affected + pred_off) / n_truth_affected, lenient = pred_not_affected / (n_truth_affected - pred_off).",
+    "FPR": "P(pred affected | truth not_affected).",
+    "reporting": "FNR and FPR reported SEPARATELY (never one F1).",
+    "RAWR": "right-answer-wrong-reason: among status-correct & truth-not_affected samples, fraction with the wrong CISA justification.",
+    "Off": "out-of-vocab: NAT label with no CISA mapping (e.g. uncertain) OR no parseable verdict; COUNTED as a disagreement, never dropped."
+  },
+  "cisa_mapping_file": "src/vexds/resources/cisa_mapping.json",
+  "scopes": {
+    "canonical": {
+      "n": 4,
+      "n_truth_affected": 2,
+      "n_truth_not_affected": 2,
+      "n_off_out_of_vocab": 1,
+      "table6": {
+        "row_labels": [
+          "affected",
+          "component_not_present",
+          "vulnerable_code_not_present",
+          "vulnerable_code_not_in_execute_path",
+          "vulnerable_code_cannot_be_controlled_by_adversary",
+          "inline_mitigations_already_exist"
+        ],
+        "col_labels": [
+          "affected",
+          "component_not_present",
+          "vulnerable_code_not_present",
+          "vulnerable_code_not_in_execute_path",
+          "vulnerable_code_cannot_be_controlled_by_adversary",
+          "inline_mitigations_already_exist",
+          "Off"
+        ],
+        "cells": {
+          "affected": {
+            "affected": 1,
+            "component_not_present": 0,
+            "vulnerable_code_not_present": 0,
+            "vulnerable_code_not_in_execute_path": 0,
+            "vulnerable_code_cannot_be_controlled_by_adversary": 0,
+            "inline_mitigations_already_exist": 0,
+            "Off": 1
+          },
+          "component_not_present": {
+            "affected": 0,
+            "component_not_present": 0,
+            "vulnerable_code_not_present": 0,
+            "vulnerable_code_not_in_execute_path": 0,
+            "vulnerable_code_cannot_be_controlled_by_adversary": 0,
+            "inline_mitigations_already_exist": 0,
+            "Off": 0
+          },
+          "vulnerable_code_not_present": {
+            "affected": 0,
+            "component_not_present": 0,
+            "vulnerable_code_not_present": 0,
+            "vulnerable_code_not_in_execute_path": 0,
+            "vulnerable_code_cannot_be_controlled_by_adversary": 0,
+            "inline_mitigations_already_exist": 0,
+            "Off": 0
+          },
+          "vulnerable_code_not_in_execute_path": {
+            "affected": 0,
+            "component_not_present": 1,
+            "vulnerable_code_not_present": 0,
+            "vulnerable_code_not_in_execute_path": 1,
+            "vulnerable_code_cannot_be_controlled_by_adversary": 0,
+            "inline_mitigations_already_exist": 0,
+            "Off": 0
+          },
+          "vulnerable_code_cannot_be_controlled_by_adversary": {
+            "affected": 0,
+            "component_not_present": 0,
+            "vulnerable_code_not_present": 0,
+            "vulnerable_code_not_in_execute_path": 0,
+            "vulnerable_code_cannot_be_controlled_by_adversary": 0,
+            "inline_mitigations_already_exist": 0,
+            "Off": 0
+          },
+          "inline_mitigations_already_exist": {
+            "affected": 0,
+            "component_not_present": 0,
+            "vulnerable_code_not_present": 0,
+            "vulnerable_code_not_in_execute_path": 0,
+            "vulnerable_code_cannot_be_controlled_by_adversary": 0,
+            "inline_mitigations_already_exist": 0,
+            "Off": 0
+          }
+        }
+      },
+      "status_accuracy": {
+        "value": 0.75,
+        "raw": "3/4",
+        "wilson95": [
+          0.3006,
+          0.9544
+        ]
+      },
+      "fnr": {
+        "value": 0.5,
+        "raw": "1/2",
+        "wilson95": [
+          0.0945,
+          0.9055
+        ]
+      },
+      "fnr_lenient": {
+        "value": 0.0,
+        "raw": "0/1",
+        "wilson95": [
+          0.0,
+          0.7935
+        ]
+      },
+      "fnr_split": {
+        "n_truth_affected": 2,
+        "pred_not_affected": 0,
+        "pred_off": 1
+      },
+      "fpr": {
+        "value": 0.0,
+        "raw": "0/2",
+        "wilson95": [
+          0.0,
+          0.6576
+        ]
+      },
+      "rawr": {
+        "value": 0.5,
+        "raw": "1/2",
+        "wilson95": [
+          0.0945,
+          0.9055
+        ]
+      },
+      "per_justification_accuracy": {
+        "vulnerable_code_not_in_execute_path": {
+          "value": 0.5,
+          "raw": "1/2",
+          "wilson95": [
+            0.0945,
+            0.9055
+          ]
+        }
+      }
+    }
+  }
+}

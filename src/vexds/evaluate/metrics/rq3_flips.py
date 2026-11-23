@@ -19,8 +19,19 @@ Replaces the flip counting that previously lived only in
 results/PAPER/investigations/nat_forensics.py (hardcoded path, not rerunnable)
 and a by-hand McNemar.
 
+Merged populations: --dataset is repeatable. Twins pair with their canonical
+parent WITHIN their own dataset (program ids are per DB; nothing joins across
+DBs). Each dataset's raw counts (pairs, flips, unmatched, every direction) are
+summed, and the flip rate's Wilson CI and McNemar are recomputed from the
+SUMMED counts (never an average of per-dataset statistics). The merged result
+adds "datasets", the per-dataset raw counts under "per_dataset", and tags each
+flipped sample with its dataset. There is no single dataset dir for the default
+metrics file, so --metrics is required with several datasets. One --dataset
+behaves exactly as before.
+
 Usage:
     vexds report rq3-flips --dataset datasets/rq1_llm_synth_final
+    vexds report rq3-flips --dataset A --dataset B --metrics merged.rq3.json
 """
 
 from __future__ import annotations
@@ -36,13 +47,16 @@ from vexds.store import db as dbmod  # noqa: E402
 from vexds.evaluate.generators.registry import load_generator  # noqa: E402
 
 from vexds.evaluate.stats import mcnemar, rate  # noqa: E402
+from vexds.evaluate.metrics.rq2 import as_datasets, db_paths  # noqa: E402
 
 MASKING = "affected -> not_affected"
 FALSE_ALARM = "not_affected -> affected"
 
 
-def paired_flips(conn, spec) -> dict:
-    """Compute the paired parent-vs-variant status flips from stored verdicts."""
+def flip_counts(conn, spec) -> dict:
+    """Raw paired parent-vs-variant status counts from one dataset's DB.
+
+    Pairs are matched inside this DB only (programs.parent_program_id)."""
     rows = conn.execute(
         """SELECT g.sample_id, g.mapped_status, s.held_out,
                   g.program_id, p.parent_program_id
@@ -70,9 +84,29 @@ def paired_flips(conn, spec) -> dict:
             key = f"{parent_status} -> {r['mapped_status']}"
             directions[key] = directions.get(key, 0) + 1
             flipped_samples.append({"sample_id": r["sample_id"], "flip": key})
+    return {"n_pairs": pairs, "n_flips": flips, "n_unmatched_excluded": unmatched,
+            "directions": directions, "flipped_samples": flipped_samples}
 
+
+def sum_flip_counts(per_dataset: list[tuple[str, dict]]) -> dict:
+    """Add up several datasets' flip_counts; each flipped sample keeps its dataset."""
+    total = {"n_pairs": 0, "n_flips": 0, "n_unmatched_excluded": 0,
+             "directions": {}, "flipped_samples": []}
+    for label, c in per_dataset:
+        for k in ("n_pairs", "n_flips", "n_unmatched_excluded"):
+            total[k] += c[k]
+        for key, v in c["directions"].items():
+            total["directions"][key] = total["directions"].get(key, 0) + v
+        total["flipped_samples"].extend(
+            {"dataset": label, **f} for f in c["flipped_samples"])
+    return total
+
+
+def flip_stats(counts: dict, spec) -> dict:
+    """Turn raw flip counts into the reported result (flip rate, McNemar)."""
     # McNemar over the binary discordant pairs ONLY; any 'Off'-involving flip
     # stays visible in `directions` but is not folded into the test.
+    directions = counts["directions"]
     b = directions.get(MASKING, 0)
     c = directions.get(FALSE_ALARM, 0)
     return {
@@ -86,32 +120,62 @@ def paired_flips(conn, spec) -> dict:
         "generator_config": spec.name,
         "generator_model": spec.generator_model,
         "nat_version": spec.generator_version,
-        "n_pairs": pairs,
-        "n_unmatched_excluded": unmatched,
-        "flip_rate": rate(flips, pairs),
+        "n_pairs": counts["n_pairs"],
+        "n_unmatched_excluded": counts["n_unmatched_excluded"],
+        "flip_rate": rate(counts["n_flips"], counts["n_pairs"]),
         "directions": directions,
         "masking_flips": b,
         "false_alarm_flips": c,
         "mcnemar_masking_vs_false_alarm": mcnemar(b, c),
-        "flipped_samples": flipped_samples,
+        "flipped_samples": counts["flipped_samples"],
     }
 
 
-def merge_into(dataset: Path, metrics_path: Path | None = None, spec=None) -> Path:
-    """Compute the flips and merge them into the dataset's rq3 metrics file."""
+def paired_flips(conn, spec) -> dict:
+    """Compute the paired parent-vs-variant status flips from stored verdicts."""
+    return flip_stats(flip_counts(conn, spec), spec)
+
+
+def paired_flips_merged(per_dataset: list[tuple[str, dict]], spec) -> dict:
+    """Paired flips of a merged population from each dataset's flip_counts.
+
+    Counts are summed and the Wilson CI and McNemar recomputed from the sums.
+    Adds "datasets" and the per-dataset raw counts ("per_dataset")."""
+    result = flip_stats(sum_flip_counts(per_dataset), spec)
+    result["datasets"] = [label for label, _ in per_dataset]
+    result["per_dataset"] = [
+        {"dataset": label, "n_pairs": c["n_pairs"], "n_flips": c["n_flips"],
+         "n_unmatched_excluded": c["n_unmatched_excluded"],
+         "directions": c["directions"]}
+        for label, c in per_dataset]
+    return result
+
+
+def merge_into(dataset, metrics_path: Path | None = None, spec=None) -> Path:
+    """Compute the flips and merge them into the dataset's rq3 metrics file.
+
+    dataset: one dataset dir, or a list of them (a merged population; then
+    metrics_path is required). A single dataset gives the same result as before."""
     if spec is None:
         spec = load_generator(None)
-    metrics_path = metrics_path or spec.metrics_path(dataset, "rq3")
+    datasets = as_datasets(dataset)
+    if len(datasets) > 1 and metrics_path is None:
+        raise SystemExit("several --dataset values need --metrics: there is no single "
+                         "dataset dir for the default metrics path")
+    metrics_path = metrics_path or spec.metrics_path(datasets[0], "rq3")
     if not metrics_path.exists():
         raise SystemExit(
             f"no {metrics_path}; run vexds report rq3 (or "
             f"vexds report rq2 --both) first so the marginal scopes exist")
-    db_path = dataset / "vexds.db"
-    if not db_path.exists():
-        raise SystemExit(f"no DB at {db_path}")
-    conn = dbmod.connect(db_path)
-    result = paired_flips(conn, spec)
-    conn.close()
+    per_dataset = []
+    for d, db_path in zip(datasets, db_paths(datasets)):
+        conn = dbmod.connect(db_path)
+        per_dataset.append((str(d), flip_counts(conn, spec)))
+        conn.close()
+    if len(datasets) == 1:
+        result = flip_stats(per_dataset[0][1], spec)
+    else:
+        result = paired_flips_merged(per_dataset, spec)
 
     metrics = json.loads(metrics_path.read_text())
     metrics["paired_flips"] = result
@@ -119,6 +183,9 @@ def merge_into(dataset: Path, metrics_path: Path | None = None, spec=None) -> Pa
 
     fr = result["flip_rate"]
     mn = result["mcnemar_masking_vs_false_alarm"]
+    if len(datasets) > 1:
+        for pd in result["per_dataset"]:
+            print(f"  {pd['dataset']}: {pd['n_flips']}/{pd['n_pairs']} pairs flipped")
     print(f"paired flips: {fr['raw']} = {fr['value']}  Wilson95 {fr['wilson95']}")
     for k, v in sorted(result["directions"].items()):
         print(f"  {k}: {v}")
@@ -132,12 +199,16 @@ def merge_into(dataset: Path, metrics_path: Path | None = None, spec=None) -> Pa
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dataset", type=Path, required=True)
+    ap.add_argument("--dataset", type=Path, action="append", required=True,
+                    help="dataset dir holding vexds.db; repeat to pool several "
+                         "datasets (pairs stay within each dataset; then --metrics "
+                         "is required)")
     ap.add_argument("--generator", default=None,
                     help="registry key (default: registry 'default', currently nat-glm)")
     ap.add_argument("--metrics", type=Path, default=None,
                     help="rq3 metrics JSON to merge into "
-                         "(default: <dataset>/rq3_metrics[.<suffix>].json)")
+                         "(default: <dataset>/rq3_metrics[.<suffix>].json); "
+                         "required with several --dataset")
     args = ap.parse_args(argv)
     merge_into(args.dataset, args.metrics, spec=load_generator(args.generator))
 

@@ -28,9 +28,20 @@ the dataset and never overwrite each other. Override with --out. For the FULL
 RQ3 result (marginal scopes + the paired flip rate + McNemar) run
 vexds/evaluate/metrics/rq3.py, which orchestrates this module and rq3_flips.py.
 
+Merged populations: --dataset is repeatable. With several datasets, the
+generator_verdicts rows of every <dataset>/vexds.db are concatenated per scope
+and build_metrics runs ONCE on the union, so every number (Table 6, FNR strict
+and lenient, the FNR split, FPR, RAWR, Off, per-justification accuracy) covers
+the merged population. There is then no single dataset dir for the default
+output, so --out is required. The JSON keeps "dataset" as a string: the path
+itself for one dataset (output unchanged), the paths joined with " + " for
+several, which also adds "datasets": [<path>, ...]. One --dataset behaves
+exactly as before.
+
 Usage:
     vexds report rq2 --dataset datasets/rq1_llm_synth_final
     vexds report rq2 --dataset datasets/rq1_llm_synth_final --both  # RQ3 scopes
+    vexds report rq2 --dataset A --dataset B --both --out merged.rq3.json
 """
 
 from __future__ import annotations
@@ -160,7 +171,7 @@ def build_metrics(rows: list) -> dict:
     }
 
 
-def render_table6(m: dict, scope: str, dataset: Path, spec) -> None:
+def render_table6(m: dict, scope: str, dataset, spec) -> None:
     t = m["table6"]
     rows = [r for r in t["row_labels"] if r in t["cells"]]
     cols = t["col_labels"]
@@ -195,10 +206,43 @@ def resolve_spec(generator: str | None):
     return load_generator(generator)
 
 
-def write_metrics(dataset: Path, *, mode: str = "canonical",
-                  out: Path | None = None, spec=None) -> Path:
-    """Build and write the metrics JSON for one dataset.
+def as_datasets(dataset) -> list[Path]:
+    """One dataset path, or a sequence of them, as a list of Paths."""
+    if isinstance(dataset, (str, Path)):
+        return [Path(dataset)]
+    datasets = [Path(d) for d in dataset]
+    if not datasets:
+        raise SystemExit("no --dataset given")
+    if len(set(datasets)) != len(datasets):
+        raise SystemExit(f"a dataset is given more than once: {[str(d) for d in datasets]}")
+    return datasets
 
+
+def dataset_label(datasets: list[Path]) -> str:
+    """The JSON "dataset" string: the path for one dataset, " + "-joined for several."""
+    return " + ".join(str(d) for d in datasets)
+
+
+def db_paths(datasets: list[Path]) -> list[Path]:
+    """<dataset>/vexds.db for each dataset; the first missing one is a hard error."""
+    paths = [d / "vexds.db" for d in datasets]
+    for db_path in paths:
+        if not db_path.exists():
+            raise SystemExit(f"no DB at {db_path}")
+    return paths
+
+
+def write_metrics(dataset, *, mode: str = "canonical",
+                  out: Path | None = None, spec=None) -> Path:
+    """Build and write the metrics JSON for one dataset or a merged population.
+
+    dataset: one dataset dir, or a list of them. Several datasets are scored as
+    ONE population: per scope, the generator_verdicts rows of every
+    <dataset>/vexds.db are concatenated and build_metrics runs once on the
+    union. `out` is then required (no single dataset dir for the default
+    path), and the JSON gets "datasets": [...] next to "dataset" (the paths
+    joined with " + "). A single dataset (a Path or a one-item list) gives the
+    same JSON, path and console output as before.
     mode: "canonical" (RQ2), "held_out", or "both" (RQ3 marginal scopes).
     spec: GeneratorSpec (identity + output path); defaults to the registry default.
     Returns the path written. Extracted from main() so rq3_metrics.py can
@@ -206,10 +250,12 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
     """
     if spec is None:
         spec = resolve_spec(None)
-    db_path = dataset / "vexds.db"
-    if not db_path.exists():
-        raise SystemExit(f"no DB at {db_path}")
-    conn = dbmod.connect(db_path)
+    datasets = as_datasets(dataset)
+    if len(datasets) > 1 and out is None:
+        raise SystemExit("several --dataset values need --out: there is no single "
+                         "dataset dir for the default output path")
+    conns = [dbmod.connect(p) for p in db_paths(datasets)]
+    label = dataset_label(datasets)
     # Default output lives WITH the dataset, RQ2 vs RQ3 go to distinct files, and
     # each generator gets its OWN suffix (spec.metrics_path) so GLM never clobbers
     # the frozen qwen numbers:
@@ -218,14 +264,18 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
     if out is not None:
         out_path = out
     elif mode in ("both", "held_out"):
-        out_path = spec.metrics_path(dataset, "rq3")
+        out_path = spec.metrics_path(datasets[0], "rq3")
     else:
-        out_path = spec.metrics_path(dataset, "rq2")
+        out_path = spec.metrics_path(datasets[0], "rq2")
 
     def rows_for(held_out):
-        return dbmod.generator_scored(
-            conn, spec.generator, spec.generator_model, spec.generator_version,
-            held_out=held_out)
+        # Union over the datasets; rows never join across DBs.
+        rows = []
+        for conn in conns:
+            rows.extend(dbmod.generator_scored(
+                conn, spec.generator, spec.generator_model, spec.generator_version,
+                held_out=held_out))
+        return rows
 
     scopes = {}
     if mode == "both":
@@ -236,9 +286,12 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
         scopes["held_out"] = rows_for(True)
     else:
         scopes["canonical"] = rows_for(False)
+    for conn in conns:
+        conn.close()
 
     metrics = {
-        "dataset": str(dataset),
+        "dataset": label,
+        **({"datasets": [str(d) for d in datasets]} if len(datasets) > 1 else {}),
         "generator": spec.generator,
         "generator_config": spec.name,
         "generator_model": spec.generator_model,
@@ -275,7 +328,7 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
             continue
         m = build_metrics(rows)
         metrics["scopes"][scope] = m
-        render_table6(m, scope, dataset, spec)
+        render_table6(m, scope, label, spec)
         print(f"  status accuracy = {m['status_accuracy']['raw']} = "
               f"{m['status_accuracy']['value']}  Wilson95 {m['status_accuracy']['wilson95']}")
         print(f"  FNR (miss)      = {m['fnr']['raw']} = {m['fnr']['value']}  "
@@ -295,7 +348,6 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
             print(f"    {j:52} {r['raw']} = {r['value']}  Wilson95 {r['wilson95']}")
 
     out_path.write_text(json.dumps(metrics, indent=2))
-    conn.close()
     print(f"\nwrote {out_path}")
     return out_path
 
@@ -303,8 +355,9 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dataset", type=Path,
-                    required=True)
+    ap.add_argument("--dataset", type=Path, action="append", required=True,
+                    help="dataset dir holding vexds.db; repeat to score several "
+                         "datasets as one merged population (then --out is required)")
     ap.add_argument("--held-out", action="store_true",
                     help="score the held-out (obfuscated) partition instead of canonical (RQ3)")
     ap.add_argument("--both", action="store_true",
@@ -314,7 +367,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--out", type=Path, default=None,
                     help="metrics json (default: <dataset>/rq2_metrics[.<suffix>].json for "
                          "canonical, rq3_metrics[.<suffix>].json for --both/--held-out; the "
-                         "per-generator suffix keeps runs alongside each other)")
+                         "per-generator suffix keeps runs alongside each other); "
+                         "required with several --dataset")
     args = ap.parse_args(argv)
     mode = "both" if args.both else ("held_out" if args.held_out else "canonical")
     write_metrics(args.dataset, mode=mode, out=args.out, spec=resolve_spec(args.generator))
