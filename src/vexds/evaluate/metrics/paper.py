@@ -13,13 +13,18 @@ Parts are named by kind; a kind may take several dataset dirs. Rows from a
 attempts) from the earlier build a `vexds build --reuse-app` reused its app and PoC
 from: the rebuild's own SYNTH facts are those of a reuse (one try, no cost).
 
+A real app whose seed says `app.disclosure: pending` (synth.yaml) is live and not yet
+disclosed: the real-world table shows its `app.alias` ("App B") instead of its name, with
+no flag; an `--anonymize` label wins over the alias. The marker is read from the seed's
+spec in the repo when there is one (an app's disclosure can change after the build), else
+from the seed the build stored.
+
     vexds report paper --out results/paper \
         --part synthetic-direct=datasets/freeze-2026-11/synthetic-direct \
         --part synthetic-transitive=datasets/freeze-2026-11/synthetic-transitive \
         --separate synthetic-transitive=../freeze-test/transitive10/run1 \
         --part realworld-direct=datasets/freeze-2026-11/realworld-direct \
-        --part realworld-transitive=datasets/freeze-2026-11/realworld-transitive \
-        --anonymize plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp="undisclosed app A"
+        --part realworld-transitive=datasets/freeze-2026-11/realworld-transitive
 
 Known pitfalls of the older report code, handled here:
   - the category is the seed's mutation profile (`profile_for`), not a guess
@@ -47,6 +52,7 @@ from vexds.build.obfuscate import supported_obfuscators
 from vexds.evaluate.metrics import realism
 from vexds.paths import REPO_ROOT
 from vexds.spec.models import load_seed, load_stored_seed
+from vexds.spec.v2 import SeedBundle
 from vexds.store import progstore
 
 KINDS = ["synthetic-direct", "synthetic-transitive", "realworld-direct", "realworld-transitive"]
@@ -155,6 +161,20 @@ def _seed(seed_dir: Path, specs: dict[str, Path]):
                      f"(pass the seeds dir with --seeds)")
 
 
+def undisclosed_alias(seed_dir: Path, seed, specs: dict[str, Path]) -> str | None:
+    """The alias of a live, undisclosed app (`app.disclosure: pending`), else None. Its spec
+    says so when the repo has one, since the app may have been disclosed (or found live)
+    after the build; else the seed the build stored. An unreadable spec stops the report."""
+    app = SeedBundle.load(specs[seed_dir.name]).synth.app if seed_dir.name in specs else seed.app
+    return app.alias if getattr(app, "disclosure", None) == "pending" else None
+
+
+def anonymized(rows: list[dict], given: dict[str, str]) -> dict[str, str]:
+    """seed_id -> the name the real-world table shows instead of the app's: the alias of every
+    seed marked `app.disclosure: pending`, then every `--anonymize` (`given`), which wins."""
+    return {**{r["seed_id"]: r["alias"] for r in rows if r.get("alias")}, **given}
+
+
 def synth_facts(seed_dir: Path) -> dict:
     """What SYNTH spent on a seed: app and PoC tries, cost, the seed's wall time and why
     each rejected attempt failed. A build with no metrics.json recorded none of it."""
@@ -223,6 +243,7 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
         disagreements=(m.get("counts") or {}).get("disagreements", 0),
         labels=dict(Counter(_label(s) for s in labelled)),
         rejection_causes=f["rejection_causes"], failed_attempts=f["failed_attempts"],
+        alias=undisclosed_alias(seed_dir, seed, specs or {}),
     )
 
 
@@ -660,7 +681,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--separate", type=_kv, action="append", default=[], metavar="KIND=DATASET",
                     help="like --part, from a separate run: its rows are marked with a dagger")
     ap.add_argument("--anonymize", type=_kv, action="append", default=[], metavar="SEED_ID=LABEL",
-                    help="name a real app by LABEL instead of its seed id")
+                    help="name a real app by LABEL instead of its seed id. A seed marked "
+                         "`app.disclosure: pending` is shown as its `app.alias` without this flag; "
+                         "the flag wins over the alias")
     ap.add_argument("--flag", type=_kv, action="append", default=[], metavar="SEED_ID:FORM=NOTE",
                     help="mark a form's cell in red: its label is wrong (NOTE, e.g. the issue); a NOTE "
                          "ending in ? marks a likely case not checked")
@@ -668,8 +691,8 @@ def main(argv: list[str] | None = None) -> None:
                     help="take the SYNTH facts (App, PoC, Time, Cost, rejected attempts) of every seed with a dir "
                          "in DATASET from that dir: the build a `vexds build --reuse-app` reused the app from")
     ap.add_argument("--seeds", type=Path, action="append", default=[], metavar="DIR",
-                    help="seed spec dir(s) for seeds whose build stored no seed.json "
-                         "(default: every datasets/*/spec/seeds of the repo)")
+                    help="seed spec dir(s) for seeds whose build stored no seed.json, and where "
+                         "`app.disclosure` is read (default: every datasets/*/spec/seeds of the repo)")
     ap.add_argument("--no-complexity", action="store_true", help="skip the complexity table (slow on big apps)")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
@@ -678,9 +701,9 @@ def main(argv: list[str] | None = None) -> None:
     bad = [k for k, _, _ in parts if k not in KINDS]
     if bad or not parts:
         ap.error(f"KIND must be one of {', '.join(KINDS)} (got {bad or 'no --part'})")
-    anonymize = dict(args.anonymize)
     specs = spec_seeds(args.seeds or sorted((REPO_ROOT / "datasets").glob("*/spec/seeds")))
     rows = load_rows(parts, specs)
+    anonymize = anonymized(rows, dict(args.anonymize))
     if args.synth_from:
         take_synth_from(rows, synth_sources(args.synth_from))
     by_id = {r["seed_id"]: r for r in rows}
