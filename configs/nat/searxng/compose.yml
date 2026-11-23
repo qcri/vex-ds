@@ -1,0 +1,47 @@
+# Web search for the nat3 *-searxng registry entries, with no API key: a self-hosted SearXNG
+# and a Tavily-compatible shim in front of it (src/vexds/evaluate/generators/nat3/tavily_shim.py).
+# Both join vexds-llm, the network of the vexds-vllm server, where the NAT containers reach the
+# shim as http://vexds-tavily-shim:8000 (TAVILY_API_BASE_URL). Why: wiki/decisions/2026-11-23-nat3-web-search-searxng-shim.md
+#
+#   docker network create vexds-llm         # once, if vexds-vllm has not made it yet
+#   mkdir -p results/tavily-shim            # the query log; Docker would create it root-owned
+#   docker compose -f configs/nat/searxng/compose.yml up -d
+#   curl -s -X POST http://127.0.0.1:8091/search -H 'Authorization: Bearer x' -d '{"query":"CVE-2020-14343"}'
+#   docker compose -f configs/nat/searxng/compose.yml down
+#
+# Changing the SearXNG image, settings.yml, the shim version or a cap changes what the NAT
+# agent sees: give the registry entry a new generator_version.
+name: vexds-search
+
+services:
+  vexds-searxng:
+    image: searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2
+    container_name: vexds-searxng
+    networks: [vexds-llm]                    # no host port: only the shim talks to it
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    restart: "no"
+
+  vexds-tavily-shim:
+    image: python:3.12-slim@sha256:46cb7cc2877e60fbd5e21a9ae6115c30ace7a077b9f8772da879e4590c18c2e3
+    container_name: vexds-tavily-shim
+    user: "${VEXDS_UID:-1000}:${VEXDS_GID:-1000}"
+    networks: [vexds-llm]
+    ports: ["127.0.0.1:8091:8000"]           # for curl from the host
+    volumes:
+      - ../../../src/vexds/evaluate/generators/nat3/tavily_shim.py:/shim/tavily_shim.py:ro
+      - ${VEXDS_SHIM_LOG_DIR:-../../../results/tavily-shim}:/logs
+    environment:
+      SHIM_SEARXNG_URL: http://vexds-searxng:8080
+      SHIM_LOG: /logs/queries.jsonl
+      SHIM_MAX_SEARCHES_PER_KEY: "40"        # per sample (the runner gives each sample run its own key)
+      SHIM_MAX_EXTRACTS_PER_KEY: "40"
+      SHIM_MIN_INTERVAL_S: "1.0"             # global pacing of the upstream engines
+      SHIM_FETCH_TIMEOUT_S: "15"
+    command: ["python", "-u", "/shim/tavily_shim.py"]
+    depends_on: [vexds-searxng]
+    restart: "no"
+
+networks:
+  vexds-llm:
+    external: true

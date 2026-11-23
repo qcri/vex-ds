@@ -1,0 +1,23 @@
+# SearXNG settings for the nat3 web search (configs/nat/searxng/compose.yml). Everything not
+# set here is SearXNG's default, engines included (the image is pinned, so they are fixed).
+use_default_settings: true
+
+general:
+  instance_name: vexds-searxng
+
+search:
+  safe_search: 0
+  default_lang: "en"               # else the engines answer in the host's locale (dates, snippets)
+  formats: [html, json]            # the shim reads format=json
+
+server:
+  # The instance has no host port and serves the vexds-llm Docker network only;
+  # the key just has to differ from SearXNG's placeholder, which it refuses.
+  secret_key: "vexds-local-searxng-not-exposed"
+  limiter: false                   # the shim paces and caps the calls itself
+  public_instance: false
+  image_proxy: false
+
+outgoing:
+  request_timeout: 5.0
+  max_request_timeout: 10.0
