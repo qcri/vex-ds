@@ -3,7 +3,7 @@ title: NAT 3 (PR #218, Gemma 4 26B) run errors and bugs on the 2026-11-22 rebuil
 type: source
 status: draft
 sources: [/home/user/Documents/Vex-DS/rebuild-2026-11-22/RUN-nat.txt, /home/user/Documents/Vex-DS/rebuild-2026-11-22/nat-cisa-rebuild1.log, /home/user/Documents/Vex-DS/rebuild-2026-11-22/nat-cisa-rebuild1-obf.log, /home/user/Documents/Vex-DS/rebuild-2026-11-22/nat-cisa-rebuild1-2.log, ../../handoff/2026-11-23-nat3-hyphen-pretriage-bug.md]
-updated: 2026-11-23
+updated: 2026-11-24
 updated_by: claude (vex-ds-v4-e9, session d9882cfd)
 ---
 
@@ -45,6 +45,15 @@ redshift-connector, terminal-controller, transmute-core, utcp-cli): `Pre-triage:
 seeds, admitted samples). Measured by `vexds report nat-failures` item 6 (PR #158). The paper
 keeps the released tool's numbers and explains the bug (Jawed, 11-23); details, repro plan and the
 upstream issue draft are in the handoff `handoff/2026-11-23-nat3-hyphen-pretriage-bug.md`.
+
+**Fix (2026-11-24, branch vex-ds-v4-e9/nat3-searxng):** `configs/nat/pep503/pre-triage-pep503.patch`
+matches the dist-info dir and `_names_match` on the PEP 503 / wheel-normalised name
+(case-insensitive; upper case, e.g. `PyYAML-*.dist-info`, was missed too). It runs as its own tool,
+image `vuln-analysis:pr218-501a448-pep503`, entries `nat3-cisa-gemma4-26b-a4b-pep503` and
+`nat3-cisa-gemma4-26b-a4b-searxng-pep503` (`src/vexds/evaluate/generators/nat3/README.md`,
+"Patched blueprint"); the released-tool entries and rows are unchanged. Smoke test on 3 samples:
+`Pre-triage: found=True` for flask-reuploaded and utcp-cli where installed, found=False on the CNP
+sample. NVIDIA's develop (a524fef, 2026-09-09) has the same `pre_triage.py` as 501a448: not fixed.
 
 ## Behaviour, not bugs
 

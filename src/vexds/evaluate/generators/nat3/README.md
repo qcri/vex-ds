@@ -4,7 +4,8 @@ Scores VEX-DS samples with NVIDIA's vulnerability-analysis blueprint, tag 3.0.0 
 Agent Toolkit 1.8.0). Why 3.0.0, and the design: `wiki/decisions/2026-11-11-nat-redesign.md`.
 A registry entry can instead run the blueprint at a pinned git commit with another base
 config: `nat3-cisa-gemma4-26b-a4b` runs PR #218 (CISA VEX vocabulary) at 501a448
-(`wiki/decisions/2026-11-19-nat3-cisa-pr218-and-run-command.md`).
+(`wiki/decisions/2026-11-19-nat3-cisa-pr218-and-run-command.md`). The `*-pep503` entries run
+that commit plus a vexds fix to its pre-triage (see "Patched blueprint" below).
 
 ## How a sample is scored
 
@@ -132,6 +133,41 @@ docker compose -f configs/nat/searxng/compose.yml down
 The caps, the pacing and the fetch limits are the `SHIM_*` variables in the compose file.
 Changing them, the SearXNG image or `settings.yml` changes what the agent sees: give the
 entry a new `generator_version`.
+
+### Patched blueprint: the pre-triage PEP 503 name fix (`*-pep503`)
+
+At 501a448 (and on NVIDIA's develop as of 2026-11-24) the pre-triage looks for a Python
+package with `sp.glob(f"{name}*.dist-info")` on the raw, lower-cased PyPI name. Installed
+dist-info dirs carry the wheel-normalised name (`-` and `.` become `_`, case as in the
+metadata: `Flask_Reuploaded-1.4.0.dist-info`, `utcp_cli-…`), so a package with a hyphen, a
+dot or upper case in its dist-info name is never found, and NAT leans to
+`component_not_present` (`wiki/sources/2026-11-23-nat3-run-errors.md`).
+`configs/nat/pep503/pre-triage-pep503.patch` matches on the normalised name instead
+(`re.sub(r"[-_.]+", "_", name).lower()`, for the dist-info lookup and `_names_match`); the
+conda-meta lookup already lower-cases and maps `-` to `_`, and is left as is.
+
+The patched blueprint is not NVIDIA's release, so it is its own tool:
+`nat3-cisa-gemma4-26b-a4b-pep503` and `nat3-cisa-gemma4-26b-a4b-searxng-pep503` are the two
+entries above on the image `vuln-analysis:pr218-501a448-pep503`, each with its own
+`generator_version` ("… + pre-triage PEP 503 name fix (vexds patch sha256:f8359a70) …"). The
+released-tool entries and their stored rows are unchanged. The entry's
+`blueprint_patch: {file, sha256}` makes preflight refuse an image whose
+`vexds.blueprint.patch` label differs, or a patch file that no longer hashes to `sha256` (a
+changed patch is a new entry). Build it on top of `vuln-analysis:pr218-501a448` (above):
+
+```bash
+P=configs/nat/pep503/pre-triage-pep503.patch
+docker build -f configs/nat/pep503/Dockerfile \
+    --label vexds.blueprint.patch=$(sha256sum $P | cut -d' ' -f1) \
+    -t vuln-analysis:pr218-501a448-pep503 configs/nat/pep503
+docker image inspect -f '{{json .Config.Labels}}' vuln-analysis:pr218-501a448-pep503
+```
+
+The commit label is inherited from the base image. `tests/integration/test_nat3_pep503_docker.py`
+runs the blueprint's own `verify_package` in both images (found=False / found=True for a
+hyphenated package). Run the entry like the others, e.g.
+`vexds nat3 run --generator nat3-cisa-gemma4-26b-a4b-searxng-pep503 …` (SearXNG and the shim
+up, as above).
 
 ## Run
 
