@@ -775,6 +775,11 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-22] update | vulnerable-functions: `--check` counts only seeds with a hand list | claude (CathrineShalby)
 - concepts/vulnerable-functions-from-fix: seeds with no hand list are printed as `nolist` and reported apart ("not compared; N flagged"), so an empty list no longer counts as found or the same (Mohannad on #149: all 27 seeds gave "same 14, found 25"; now 13/20 and 18/20, 7 with no list, all flagged).
 
+## [2026-11-22] ingest | --reuse-app for real direct apps; real-world rebuild after the P fixes | claude (vex-ds-v4-57)
+- Bug: a direct seed with an `app:` block took the staged path before the --reuse-app check, so SYNTH asked the model for a new PoC (11-19 rebuild: cirrocumulus, plagiarism-detection, titiler failed on "No LLM credentials"). Fixed in `stage_affected(reuse_root=...)`: app staged from the seed, PoC from `<reuse>/<seed>/shared/poc.py`, recorded `reused`.
+- dtale and openml.org's 11-19 `docker build` timeouts (1800 s) were PyPI at 26-80 kB/s that evening (`docker buildx history logs`), not a code change: on 11-22 both built in ~4 min. Check the build history before raising a timeout.
+- Rerun on the fix (`/home/user/Documents/Vex-DS/rebuild-2026-11-22/realworld-*`, local, with DB): 6/6 admitted, 31 samples, every mutation's admitted/skipped state equal to freeze-2026-11. Titiler's VCCA (file constant, #145) is rejected by the #143 line check; its parent stays admitted.
+
 ## [2026-11-12] decision | NAT moves to vulnerability-analysis 3.0.0, one clean container per sample | claude (vex-ds-v4-e8)
 - decisions/2026-11-11-nat-redesign (draft): new generator tool `nat3` next to 2.x; `vexds nat3 images` builds one clean image per sample mirroring V_dyn's environment; leak scan; results in `generator_verdicts` under their own generator_version, plus raw outputs in `<dataset>/nat3_runs/`; fresh container and caches per sample; smoke test on 5 pyyaml samples (status 4/5, justification 2/5).
 - decisions/2026-11-11-nat-redesign: 10-sample test through `vexds score` (dulwich direct, pyyaml transitive): status 9/10, justification 4/10; CNP/VCCA misses are 3.0.0 labels vs the frozen map, pyyaml VCNP a real miss; rate-limit retries and PIP_NO_CACHE_DIR added. Handoff handoff/2026-11-12-nat3.md.
