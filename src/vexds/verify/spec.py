@@ -159,6 +159,7 @@ def _call_matches_symbol(
       alias.attr(...)       ``import Head as alias`` (or ``import pkg.Head as alias``)
       v.attr(...)           ``v = Head(...)`` then ``v.attr(...)``  (instance via var)
       Head(...).attr(...)   instance method on a fresh object       (instance chain)
+      alias.Head.attr(...)  ``import pkg as alias``, Head a submodule of pkg
     plus bare ``attr(...)``. Instance forms are gated on the receiver resolving to
     ``Head`` -- an unrelated ``foo.attr(...)`` is NOT matched, so module/classmethod
     checks are not loosened.
@@ -195,6 +196,18 @@ def _call_matches_symbol(
             return receiver_is_head(name)
         if isinstance(base, cst.Call) and isinstance(base.func, cst.Name):
             return receiver_is_head(base.func.value)
+        if isinstance(base, cst.Attribute):
+            # A submodule reached through its package (``import pyarrow as pa;
+            # pa.ipc.open_stream(...)``): the receiver's first name is followed through the
+            # imports. Only an imported name or one the target itself names counts, so
+            # ``self.ipc.open_stream(...)`` is not ``ipc.open_stream``.
+            dotted = _dotted_name(base)
+            if dotted is None:
+                return False
+            first, _, rest = dotted.partition(".")
+            if first not in alias_to_module and first not in parts[:-1]:
+                return False
+            return receiver_is_head(f"{alias_to_module.get(first, first)}.{rest}")
         return False
     if isinstance(func, cst.Name):
         real = alias_to_module.get(func.value)
