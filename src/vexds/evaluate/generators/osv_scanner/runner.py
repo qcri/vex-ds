@@ -2,6 +2,7 @@
 r"""OSV-Scanner runner — a package-presence VEX baseline.
 
 For each sample it scans the staged `requirements.txt` with Google's OSV-Scanner
+(or, when there is none, the staged `requirements.lock`: see `_manifest`)
 and asks a single question: is the sample's TARGET CVE known for this
 (package, version)?  -> 'affected'; otherwise -> 'not_affected'. It never inspects
 the consumer code, so a seed's affected and not_affected variants get the SAME
@@ -111,13 +112,27 @@ class OsvScannerRunner:
 
     # ── scoring ───────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _manifest(stage_dir: Path) -> Path | None:
+        """The file to scan: `requirements.txt`, else `requirements.lock`.
+
+        A transitive sample's stage has no `requirements.txt`: the app declares
+        only its wrapper package M (a local path), and the vulnerable library is
+        pinned in the lock, which is pip-freeze output and so parses as a
+        requirements file. A dependency scanner reads the lock in that case too."""
+        for name in ("requirements.txt", "requirements.lock"):
+            if (stage_dir / name).is_file():
+                return stage_dir / name
+        return None
+
     def score(self, sample: dict, prepared) -> ScoreResult:
-        req = prepared.stage_dir / "requirements.txt"
+        req = self._manifest(prepared.stage_dir)
         t0 = time.monotonic()
-        if not req.exists():
+        if req is None:
             return ScoreResult(None, None, None, None, rc=1,
                                elapsed=time.monotonic() - t0,
-                               raw_blob={"error": f"no requirements.txt in {prepared.stage_dir}"})
+                               raw_blob={"error": "no requirements.txt or requirements.lock "
+                                                  f"in {prepared.stage_dir}"})
         rc, scan, err = self._scan(req)
         elapsed = time.monotonic() - t0
         if scan is None:
@@ -146,6 +161,7 @@ class OsvScannerRunner:
                 "hit": hit,
                 "elapsed_s": round(elapsed, 1),
                 "osv_ids_found": sorted(found)[:60],
+                "manifest": req.name,
                 "backend": "docker" if self.use_docker else "binary",
             },
         )
