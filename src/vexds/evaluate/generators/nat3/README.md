@@ -5,7 +5,8 @@ Agent Toolkit 1.8.0). Why 3.0.0, and the design: `wiki/decisions/2026-11-11-nat-
 A registry entry can instead run the blueprint at a pinned git commit with another base
 config: `nat3-cisa-gemma4-26b-a4b` runs PR #218 (CISA VEX vocabulary) at 501a448
 (`wiki/decisions/2026-11-19-nat3-cisa-pr218-and-run-command.md`). The `*-pep503` entries run
-that commit plus a vexds fix to its pre-triage, the `*-pretriage2` entries that commit plus two
+that commit plus a vexds fix to its pre-triage, the `*-pretriage2` entries that commit plus two,
+the `*-pretriage3` entries that commit plus six pre-triage and tool fixes from our fork
 (see "Patched blueprint" below).
 
 ## How a sample is scored
@@ -199,6 +200,73 @@ fixes: PEP 503 names, reverse dependencies (vexds patch sha256:fe7b91eb) …"). 
 entries, their image and their rows are unchanged. `tests/integration/test_nat3_pretriage2_docker.py`
 runs the blueprint's own `verify_package` + `_compute_reverse_dependencies` in the three images
 ([] / [] / [M]).
+
+### Patched blueprint 3: six pre-triage and tool fixes (`*-pretriage3`)
+
+An audit of the 2026-11-22 rebuild run found four more blueprint bugs that change results.
+Each fix is one commit on our fork JK-code505/vulnerability-analysis (local, not pushed):
+branch `pretriage-fixes` on NVIDIA develop a524fef (one future upstream PR per commit) and
+the same six cherry-picked onto 501a448 as `pr218-vexds-fixes` (no conflicts). Table of
+commits and the build: `configs/nat/pretriage3/README.md`.
+
+1. PEP 503 names (as `*-pep503`).
+2. Reverse dependencies (as `*-pretriage2`).
+3. File tools and rootfs paths: pre-triage's Filesystem Layout gives rootfs-relative paths
+   (`usr/local/lib/python3.11/site-packages`, `srv`) and the agent also uses container paths
+   (`/srv/app`), but `list_directory`, `read_file`, `grep_search`, `glob_find` and the package
+   tools resolved them against the process cwd or the host: 1,141 of 3,971 exploitability tool
+   calls in the rebuild run returned an error (212 of 413 runs). They are now resolved under
+   the filesystem root, still sandboxed (`..` and symlinks cannot leave it).
+4. Package hint: pre-triage searched only the CVE report's "Affected Package"; with web search
+   the researcher can rename it (NVD's `terminal-controller-mcp` for `terminal-controller`).
+   It now also searches the input's `package_hint` (the runner's L).
+5. `list_python_packages(search_path=<a site-packages dir>)` answered "No Python packages
+   found"; it now lists that dir.
+6. Fixed-version early exit: when the CVE report's version text alone puts every installation
+   outside the vulnerable range, pre-triage ended the analysis as NOT APPLICABLE (NAT `fixed`,
+   Off for us), with no model looking at the image; 4/4 such exits in the rebuild run were
+   wrong (made-up fixed versions such as PyYAML "< 5.3.1, fixed 5.3.1"). Those installations
+   are now `unknown` with the report's claim as evidence, and Phase 2 runs.
+
+`configs/nat/pretriage3/pre-triage-tool-fixes.patch` is `git diff 501a448 d2856e1 -- src`
+of the fork; `configs/nat/pretriage3/Dockerfile` applies it on the released image ->
+`vuln-analysis:pr218-501a448-pretriage3`. Entries `nat3-cisa-gemma4-26b-a4b-pretriage3` (no
+search) and `nat3-cisa-gemma4-26b-a4b-searxng-pretriage3` (SearXNG settings v2 + shim v2,
+below) have their own `generator_version` ("… + pre-triage/tool fixes: PEP 503 names, reverse
+deps, rootfs paths, package hint, site-packages listing, fixed-version early exit (fork
+commits 501a448..d2856e1, vexds patch sha256:47614f78) …"). The -pep503 and -pretriage2
+entries, images and rows are unchanged. `tests/integration/test_nat3_pretriage3_docker.py`
+runs each fixed function in the released and the patched image.
+
+### Search v2: SearXNG settings v2 and tavily_shim v2 (fail loudly)
+
+With shim v1, when SearXNG's engines time out or are suspended (too many requests, CAPTCHA),
+SearXNG returns no results plus `unresponsive_engines`, and the shim passed on HTTP 200 with
+0 results: the agent was silently left without search (57 of 58 searches in ten minutes of
+the 2026-11-24 pilot). v2:
+
+- `settings.yml` v2 adds keyless web engines to the default ones (bing, mojeek, startpage,
+  qwant; brave, duckduckgo and wikipedia stay), puts github and pypi in the `general`
+  category the shim asks, gives each engine 6 s, and shortens SearXNG's suspensions (2 to 30
+  min instead of up to 15 days) so a blocked engine comes back within a run. Live from this
+  host (2026-11-24, 5 CVE queries per engine): brave 5/5 and bing 5/5 with results, google cse
+  answers in the general search, github 1/5, pypi 0/5 (no error); duckduckgo and wikipedia
+  time out, mojeek, qwant and google get "access denied", startpage a CAPTCHA. A suspended
+  engine is skipped, so the blocked ones cost nothing; they stay on in case the block lifts.
+- The shim logs each search's `unresponsive` engines and `attempts`; an empty answer with
+  unresponsive engines is retried twice (after 2 s, 4 s); after 5 such empty searches in a
+  row it answers HTTP 503 ("web search unavailable: …") until a search returns results.
+- `GET /usage` reports search health: totals (`searches`, `empty`, `engine_failure_empty`,
+  `errors`, `retries`), `degraded`, the zero-result rate over the last 50 searches, and how
+  often each engine was unresponsive.
+- `vexds nat3 search-health [--generator E]` reads it and exits 1 when the shim is down, is not
+  the version the entry names, is degraded, or more than half of the last ≥10 searches were
+  empty. `vexds nat3 run` makes the same check before every sample of an entry that needs the
+  shim and stops the run (exit 3, `SEARCH-UNHEALTHY` / `STOPPED`); rerun the same command
+  after fixing search, it resumes.
+
+The older `*-searxng*` entries name `tavily_shim v1`: this checkout's run refuses them (the
+running shim is v2). Rerun them from the commit that recorded them.
 
 ## Run
 
