@@ -3,8 +3,8 @@ title: A provided app (a real project) is a v2 seed, with its staged files insid
 type: decision
 status: draft
 sources: [../../src/vexds/spec/v2.py, ../../src/vexds/spec/adapt.py, ../../tests/unit/test_seed_adapt.py]
-updated: 2026-11-10
-updated_by: claude
+updated: 2026-11-23
+updated_by: claude (subagent, claude/paper-report)
 ---
 
 Decided by Cathrine on 2026-11-09. Phase 2 of the v2 migration (#37) is split: provided apps here, synthesized
@@ -26,6 +26,8 @@ transitive seeds in #111 (Jawed), announced on #111.
     (~24 MB in #107 after its review: ATS's `nltk_data` trimmed to what the app reads; the full build archives are
     on the shared disk, `/export/cyb-ai-research-data/cshalby/vexds-realworld-archives/`, not in git).
 - `app.system_deps` is new in v2 (apt packages: plagiarism-detection's PostgreSQL and Redis, titiler's libexpat1).
+- `app.disclosure: pending` with `app.alias` (added 2026-11-23, #139 review): a live app not yet disclosed, which
+  `vexds report paper` shows only under its alias ([[2026-11-17-paper-report]] decision 7). Provided apps only.
 - Real apps get no mutants yet (#109): each `mutation.yaml` skips every form of its profile with that reason.
 
 **Conversion check** (2026-11-09, `~/vexds-work/tools/realapp_to_v2.py`). Each of the 8 v2 seeds loads to the same

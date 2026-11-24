@@ -23,6 +23,8 @@ app:
   commit: 7e87d8800cd4589a3e5d3c6d08270bfab962424e
   lockfile: app/requirements.lock
   library_pin: pdfminer.six==20231228
+  disclosure: pending
+  alias: App D
 provenance:
   app.launch:
     by: human
@@ -30,3 +32,9 @@ provenance:
   app.commit:
     by: human
     source: https://github.com/akashkumar-1808/Studlyf_v2
+  app.disclosure:
+    by: human
+    source: "Cathrine on #150, 2026-11-23: one of the four live apps, kept anonymized in every table. https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337"
+  app.alias:
+    by: human
+    source: "Cathrine's tab:rq2-apps names, #150 2026-11-23. https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337"
