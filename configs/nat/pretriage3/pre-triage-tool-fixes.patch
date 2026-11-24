@@ -1,0 +1,355 @@
+diff --git a/src/vuln_analysis/data_models/exploitability_analyzer.py b/src/vuln_analysis/data_models/exploitability_analyzer.py
+index 75aa06e..630b2cc 100644
+--- a/src/vuln_analysis/data_models/exploitability_analyzer.py
++++ b/src/vuln_analysis/data_models/exploitability_analyzer.py
+@@ -30,6 +30,10 @@ class ExploitabilityAnalyzerInput(BaseModel):
+     vulnerability_report_path: str
+     container_report_path: str
+     filesystem_path: str
++    # The caller's package name for this vulnerability (``CVEEntry.package_hint``,
++    # usually the scanner's). Pre-triage searches it along with the report's
++    # Affected Package, which the CVE researcher may spell differently.
++    package_hint: str | None = None
+ 
+     @model_validator(mode="after")
+     def _check_required(self):
+diff --git a/src/vuln_analysis/pipeline/exploitability.py b/src/vuln_analysis/pipeline/exploitability.py
+index 8bcfbfc..2565b17 100644
+--- a/src/vuln_analysis/pipeline/exploitability.py
++++ b/src/vuln_analysis/pipeline/exploitability.py
+@@ -54,6 +54,7 @@ async def run_exploitability_for(
+     container_name = extract_container_name_from_path(container_report.report_path)
+     cve_id = resolve_cve_id(cve_report.report_path)
+     filename = derive_exploitability_filename(cve_id, container_name)
++    package_hint = _package_hint_for(inp_data, _identifier)
+     path_bindings = {
+         "filesystem_path": inp_data["filesystem_path"],
+         "vulnerability_report_path": cve_report.report_path,
+@@ -72,6 +73,9 @@ async def run_exploitability_for(
+             ),
+             "report_policy_version": EXPLOITABILITY_REPORT_POLICY_VERSION,
+         }
++        if package_hint:
++            # Pre-triage searches the hint too; keys without a hint are unchanged.
++            identity["package_hint"] = package_hint
+         cache_request = context.cache_request(
+             inp_data,
+             "exploitability_analyzer",
+@@ -101,6 +105,7 @@ async def run_exploitability_for(
+             vulnerability_report_path=cve_report.report_path,
+             container_report_path=container_report.report_path,
+             filesystem_path=inp_data["filesystem_path"],
++            package_hint=package_hint,
+         )
+         cache_lookup = context.lookup_stage_cache(
+             cache_request,
+@@ -214,6 +219,14 @@ async def run_exploitability_for(
+     )
+ 
+ 
++def _package_hint_for(inp_data: dict, identifier: str) -> str | None:
++    """Return the input entry's package hint for *identifier*, if any."""
++    for entry in inp_data.get("vulns") or []:
++        if isinstance(entry, dict) and entry.get("vuln_id") == identifier:
++            return (entry.get("package_hint") or "").strip() or None
++    return None
++
++
+ def _promoted_report_validation_failures(
+     agent_inp: ExploitabilityAnalyzerInput,
+     content: str | None,
+diff --git a/src/vuln_analysis/standalone_inputs.py b/src/vuln_analysis/standalone_inputs.py
+index 09e551c..6a6f115 100644
+--- a/src/vuln_analysis/standalone_inputs.py
++++ b/src/vuln_analysis/standalone_inputs.py
+@@ -159,6 +159,7 @@ def generate_standalone_inputs(
+             vulnerability_report_path=_workspace_path(vulnerability_report, workspace_root),
+             container_report_path=_workspace_path(container_report, workspace_root),
+             filesystem_path=_workspace_path(rootfs, workspace_root),
++            package_hint=entry.package_hint,
+         )
+ 
+     exploitability_report = _available_report(selected.exploitability_analyzer)
+diff --git a/src/vuln_analysis/tools/filesystem_tools.py b/src/vuln_analysis/tools/filesystem_tools.py
+index ba57870..722b581 100644
+--- a/src/vuln_analysis/tools/filesystem_tools.py
++++ b/src/vuln_analysis/tools/filesystem_tools.py
+@@ -91,12 +91,34 @@ def get_filesystem_root() -> Path | None:
+     return cfg.filesystem_root if cfg else None
+ 
+ 
++def map_into_filesystem_root(path: str | Path, root: Path) -> Path:
++    """Interpret a tool path as a path inside the container filesystem at *root*.
++
++    Pre-triage and the reports describe the container with paths relative to its
++    root (``usr/local/lib/python3.12/site-packages``, ``srv``) or as the container
++    sees them (``/srv/app``, ``/usr/local/lib``). Both are mapped under *root*. A
++    path that is already under *root* (``/work/rootfs/srv``) is kept as is. The
++    result is not resolved: callers resolve it and check that it stays inside
++    the allowed roots, so ``..`` and symlinks still cannot escape.
++    """
++    candidate = Path(path)
++    if not candidate.is_absolute():
++        return root / candidate
++    if candidate == root or root in candidate.parents:
++        return candidate
++    return root.joinpath(*candidate.parts[1:])
++
++
+ def resolve_within_filesystem_root(path: str | Path) -> Path:
+-    """Resolve *path* and require it to remain within the configured filesystem root."""
++    """Resolve *path* and require it to remain within the configured filesystem root.
++
++    Relative and container-absolute paths are resolved under the root
++    (see ``map_into_filesystem_root``).
++    """
+     root = get_filesystem_root()
+     if root is None:
+         raise RuntimeError("Filesystem root not configured.")
+-    resolved = Path(path).resolve()
++    resolved = map_into_filesystem_root(path, root).resolve()
+     if not resolved.is_relative_to(root):
+         raise ValueError(f"Path '{path}' resolves outside the configured filesystem root.")
+     return resolved
+@@ -186,15 +208,19 @@ class FilesystemToolkit:
+                     "in the agent function before running the agentic loop."
+                 )
+ 
++        def allowed(candidate: Path) -> bool:
++            return candidate in files or any(candidate.is_relative_to(root) for root in roots)
++
+         resolved = Path(path_str).resolve()
+-        if resolved in files:
++        if allowed(resolved):
+             return resolved
+-        for root in roots:
+-            try:
+-                resolved.relative_to(root)
+-                return resolved
+-            except ValueError:
+-                continue
++        # A relative or container-absolute path ("srv/app", "/usr/local/lib") names a
++        # path inside the container filesystem, not on the host.
++        fs_root = self.filesystem_root
++        if fs_root is not None:
++            mapped = map_into_filesystem_root(path_str, fs_root).resolve()
++            if allowed(mapped):
++                return mapped
+         raise ValueError(f"Path '{path_str}' resolves to '{resolved}' which is outside all allowed roots.")
+ 
+     def read_file(self, path: str) -> str:
+diff --git a/src/vuln_analysis/tools/package_tools.py b/src/vuln_analysis/tools/package_tools.py
+index bdd1358..d6b16f0 100644
+--- a/src/vuln_analysis/tools/package_tools.py
++++ b/src/vuln_analysis/tools/package_tools.py
+@@ -21,6 +21,7 @@ filesystem.
+ """
+ 
+ import concurrent.futures
++import itertools
+ import json
+ import logging
+ import os
+@@ -351,8 +352,14 @@ async def list_python_packages_tool(config: ListPythonPackagesConfig, builder: B
+         if not search_root.exists():
+             return f"Error: path not found: {search_path}"
+         packages_by_env: dict[str, list[str]] = {}
++        # rglob never yields the search root itself, so a site-packages dir given
++        # as search_path is listed explicitly.
++        site_pkg_candidates = itertools.chain(
++            [search_root] if search_root.name == "site-packages" else [],
++            search_root.rglob("site-packages"),
++        )
+         try:
+-            for site_pkg_candidate in search_root.rglob("site-packages"):
++            for site_pkg_candidate in site_pkg_candidates:
+                 site_pkg = _resolve_discovered_artifact(site_pkg_candidate)
+                 if site_pkg is None or not site_pkg.is_dir():
+                     continue
+diff --git a/src/vuln_analysis/utils/pre_triage.py b/src/vuln_analysis/utils/pre_triage.py
+index 36f799a..7a49c47 100644
+--- a/src/vuln_analysis/utils/pre_triage.py
++++ b/src/vuln_analysis/utils/pre_triage.py
+@@ -520,6 +520,40 @@ def resolve_package_names(
+     return search_names, ecosystem
+ 
+ 
++def _add_package_hint(
++    search_names: list[str],
++    ecosystem: str,
++    package_hint: str | None,
++) -> tuple[list[str], str]:
++    """Add the caller's package hint to the report's search names.
++
++    The report's Affected Package is written by the CVE researcher and can name
++    the package differently from the caller (NVD's product name
++    ``terminal-controller-mcp`` for the PyPI project ``terminal-controller``).
++    The hint's names, and for pip its PEP 503 spelling, are searched too when
++    they resolve to the same ecosystem, or alone when the report gave no name.
++    """
++    if not package_hint or not package_hint.strip():
++        return search_names, ecosystem
++    hint_names, hint_ecosystem = resolve_package_names(package_hint, None)
++    if not hint_names:
++        return search_names, ecosystem
++    if hint_ecosystem == "pip":
++        hint_names = hint_names + [re.sub(r"[-_.]+", "-", name) for name in hint_names]
++    if not search_names:
++        return list(dict.fromkeys(hint_names)), hint_ecosystem
++    if hint_ecosystem != ecosystem:
++        return search_names, ecosystem
++    merged = list(dict.fromkeys(search_names + hint_names))
++    if len(merged) > len(search_names):
++        logger.info(
++            "Pre-triage: package hint %r adds search names %s",
++            package_hint,
++            merged[len(search_names):],
++        )
++    return merged, ecosystem
++
++
+ _CPYTHON_NAMES = frozenset({"cpython", "python", "python3"})
+ 
+ 
+@@ -732,7 +766,13 @@ def _verify_python_package(
+         if not sp.is_dir():
+             continue
+         for name in search_names:
+-            for dist_info in sp.glob(f"{name}*.dist-info"):
++            # Installed dist-info dirs carry the normalised name (wheel spec: "-" and "."
++            # become "_", case as in the metadata, e.g. Flask_Reuploaded-1.4.0.dist-info),
++            # so match on the normalised name, not a case-sensitive glob of the raw one.
++            norm_name = _normalize_dist_name(name)
++            for dist_info in sp.glob("*.dist-info"):
++                if not _normalize_dist_name(dist_info.name).startswith(norm_name):
++                    continue
+                 metadata_file = dist_info / "METADATA"
+                 if not metadata_file.is_file():
+                     continue
+@@ -818,11 +858,18 @@ def _verify_python_package(
+     )
+ 
+ 
++def _normalize_dist_name(name: str) -> str:
++    """PEP 503 / wheel-spec name normalisation: runs of "-", "_" and "." become one "_",
++    lower case (``Flask-Reuploaded`` and ``Flask_Reuploaded-1.4.0.dist-info`` both start
++    with ``flask_reuploaded``)."""
++    return re.sub(r"[-_.]+", "_", name).lower()
++
++
+ def _names_match(found: str, search_names: list[str]) -> bool:
+     """Case-insensitive, dash/underscore-normalized name comparison."""
+-    normalized_found = found.lower().replace("-", "_").replace(".", "_")
++    normalized_found = _normalize_dist_name(found)
+     for sn in search_names:
+-        normalized_sn = sn.lower().replace("-", "_").replace(".", "_")
++        normalized_sn = _normalize_dist_name(sn)
+         if not normalized_sn:
+             continue
+         if normalized_found == normalized_sn or normalized_found.startswith(normalized_sn):
+@@ -1298,9 +1345,12 @@ def _match_go_dep_lines(
+ 
+ 
+ _REQUIRES_DIST_NAME_RE = re.compile(
+-    r"^Requires-Dist:\s*([A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?)",
++    r"^Requires-Dist:\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(.*)$",
+     re.MULTILINE,
+ )
++# An environment marker that makes the requirement optional (an extra): such a package does
++# not depend on the vulnerable one unless that extra is installed.
++_EXTRA_MARKER_RE = re.compile(r";.*\bextra\s*==")
+ 
+ 
+ def _compute_reverse_dependencies(
+@@ -1318,8 +1368,11 @@ def _compute_reverse_dependencies(
+     if not primary or primary.source != "pip":
+         return []
+ 
+-    site_packages_rel = os.path.dirname(os.path.dirname(primary.location))
++    # primary.location is the dist-info dir itself (usr/.../site-packages/X-1.0.dist-info),
++    # so its parent is the site-packages dir.
++    site_packages_rel = os.path.dirname(primary.location.rstrip("/"))
+     site_packages_abs = os.path.join(fs_root, site_packages_rel)
++    wanted = {_normalize_dist_name(n) for n in search_names if n}
+ 
+     if not os.path.isdir(site_packages_abs):
+         return []
+@@ -1346,12 +1399,14 @@ def _compute_reverse_dependencies(
+         if not dep_names:
+             continue
+ 
+-        matched = False
+-        for dep_name_tuple in dep_names:
+-            dep_name = dep_name_tuple[0] if isinstance(dep_name_tuple, tuple) else dep_name_tuple
+-            if _names_match(dep_name, search_names):
+-                matched = True
+-                break
++        # Exact match on the normalised name (Flask_Reuploaded == flask-reuploaded), not a
++        # prefix match (pyarrow-hotfix does not depend on pyarrow); extras-only requirements
++        # are skipped.
++        matched = any(
++            _normalize_dist_name(dep_name) in wanted
++            and not _EXTRA_MARKER_RE.search(rest)
++            for dep_name, rest in dep_names
++        )
+ 
+         if not matched:
+             continue
+@@ -1739,6 +1794,7 @@ def run_pre_triage(
+         vuln_report.package_name,
+         vuln_report.ecosystem_hint,
+     )
++    search_names, ecosystem = _add_package_hint(search_names, ecosystem, inp.package_hint)
+ 
+     logger.info(
+         "Pre-triage: search_names=%s ecosystem=%s",
+@@ -1987,6 +2043,33 @@ def _assess_installations(
+     _recalculate_package_aggregate(pkg)
+ 
+ 
++def _defer_report_only_patched_status(
++    vuln_report: ParsedVulnReport,
++    pkg: PackageVerification,
++) -> None:
++    """Turn "patched" from the report's version text alone into an open question.
++
++    The report's Vulnerable Versions, Fixed In and Affected Version Ranges are
++    written by the CVE researcher (an LLM), not taken from an advisory database,
++    and the pipeline was asked about this CVE for this image. When that text
++    alone says every installation is patched, keep the claim as evidence but
++    mark the status ``unknown`` so Phase 2 checks it instead of an early exit
++    ending the analysis on it.
++    """
++    for inst in pkg.installations:
++        if inst.assessment.version_status != "not_affected":
++            continue
++        inst.assessment.version_status = "unknown"
++        inst.assessment.version_reason = "report_fixed_version_unverified"
++        inst.assessment.version_evidence = (
++            f"The vulnerability report puts version {inst.version} outside "
++            f"{vuln_report.vulnerable_versions} (fixed in {vuln_report.fixed_in}), "
++            "but these fixed versions come only from the report's text; confirm "
++            "them (e.g. with an advisory lookup) before treating this version as patched"
++        )
++    _recalculate_package_aggregate(pkg)
++
++
+ def _decide_after_verification(
+     vuln_report: ParsedVulnReport,
+     container_report: ParsedContainerReport,
+@@ -2036,6 +2119,15 @@ def _decide_after_verification(
+                 "Pre-triage: primary package patched but additional affected "
+                 "package evidence is found or incomplete — skipping early exit",
+             )
++        elif pkg.backport_status != "patched":
++            # Only the report's version text says "patched": defer to Phase 2.
++            _defer_report_only_patched_status(vuln_report, pkg)
++            all_patched = False
++            logger.info(
++                "Pre-triage: every installation is outside the report's vulnerable "
++                "versions, but the report's fixed versions are unverified — "
++                "skipping early exit",
++            )
+         else:
+             versions_summary = ", ".join(
+                 f"{inst.version} ({inst.source}, env={inst.environment})"
