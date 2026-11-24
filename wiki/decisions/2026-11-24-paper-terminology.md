@@ -20,7 +20,7 @@ Decision 5 is still provisional.
 | Say | Not | Code / data name |
 |---|---|---|
 | consumer (real-world / synthesized) | application, app, driver, supplied consumer | `app.py`, `--reuse-app`, seed `app:` block |
-| (obfuscated) variant | twin, held-out sample | `<parent>.obf-<id>`, `held_out: true` |
+| (obfuscated) variant | twin, held-out sample | "twin" in the code; folder `<parent>.obf-<id>`, `provenance.held_out: true`, `provenance.obfuscation.parent_sample_id` |
 | parent | source (for lineage) | `parent_sample_id` |
 | label ν = ⟨σ, j⟩ | label including the witness | `status`, `justification` |
 | target label / label / emitted status | proposed / imposed / admitted / construction label | none |
@@ -46,7 +46,9 @@ Decision 5 is still provisional.
 
 2. **Obfuscated variant** is the name at first use, then **variant**. A variant is P_o in D_OBF.
    "Twin" does not appear in the paper except for one sentence in the schema part, which says
-   the code calls variants twins (`<parent>.obf-<id>`, `held_out`). The harvester term
+   the code calls variants twins. A variant's `sample_id` is a fresh `vexds-YYYYMMDD-<hex>` like every
+   record; `<parent>.obf-<id>` is its folder name (`store/progstore.py`), and the record points to its parent
+   through `provenance.obfuscation.parent_sample_id`. The harvester term
    "transitive twin" (impl.tex, harvester table) is a different concept and stays.
 
 3. **Parent** names the derived-from relation along the whole lineage. P_s is the parent of
