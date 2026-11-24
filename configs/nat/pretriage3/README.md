@@ -8,12 +8,12 @@ branch `pretriage-fixes`, one future upstream PR each (fork commits are local un
 
 | # | fix | pr218-vexds-fixes | pretriage-fixes (on develop) |
 |---|---|---|---|
-| 1 | pre-triage finds dist-info dirs by the PEP 503 / wheel-normalised name | 68b598a | 4373d8a |
-| 2 | reverse dependencies: scan site-packages, exact `Requires-Dist` names, no extras-only lines | 0471a0c | d8eef20 |
-| 3 | file tools resolve rootfs-relative and container-absolute paths under the filesystem root | 9c6f86b | 6356f10 |
-| 4 | pre-triage also searches the input's `package_hint` | aaa1a9a | 93e61ef |
-| 5 | `list_python_packages` lists a site-packages dir given as `search_path` | ee7656b | 6b43136 |
-| 6 | no NOT APPLICABLE early exit on fixed versions only the CVE report states | d2856e1 | 5ecf308 |
+| 1 | pre-triage finds dist-info dirs by the PEP 503 / wheel-normalised name | 68b598a | 96e272d |
+| 2 | reverse dependencies: scan site-packages, exact `Requires-Dist` names, no extras-only lines | 0471a0c | 142262b |
+| 3 | file tools resolve rootfs-relative and container-absolute paths under the filesystem root | 9c6f86b | 847e55b |
+| 4 | pre-triage also searches the input's `package_hint` | aaa1a9a | 77422b2 |
+| 5 | `list_python_packages` lists a site-packages dir given as `search_path` | ee7656b | 50994a0 |
+| 6 | no NOT APPLICABLE early exit on fixed versions only the CVE report states | d2856e1 | 3d5588c |
 
 The cherry-picks applied without conflicts; the fork's own tests pass on both branches
 (980 on develop + fixes, 1048 on 501a448 + fixes). The patch has no test files: the image's

@@ -73,21 +73,21 @@ run's logs found four more blueprint bugs that change results. Each fix (and the
 commit on our fork JK-code505/vulnerability-analysis (local, not pushed; drafts of one upstream PR
 each in the handoff): branch `pretriage-fixes` on NVIDIA develop a524fef, and `pr218-vexds-fixes`
 = 501a448 + the six cherry-picked (no conflicts). Commits (pretriage-fixes / pr218-vexds-fixes):
-1. PEP 503 dist-info names: 4373d8a / 68b598a.
-2. Reverse dependencies: d8eef20 / 0471a0c.
+1. PEP 503 dist-info names: 96e272d / 68b598a.
+2. Reverse dependencies: 142262b / 0471a0c.
 3. File tools reject the rootfs-relative and container paths the prompt gives them
    (`filesystem_tools.py:94-102`, `package_tools.py:337-345`; layout paths from
    `pre_triage.py:568,576,757`): 1,141 of 3,971 exploitability tool calls returned an error, in
    212 of 413 runs (`Path 'srv' resolves to '/workspace/srv' …`). Fixed by resolving relative and
-   container-absolute paths under the filesystem root, still sandboxed: 6356f10 / 9c6f86b.
+   container-absolute paths under the filesystem root, still sandboxed: 847e55b / 9c6f86b.
 4. Pre-triage searched only the report's "Affected Package", not the input's package hint; with web
    search the researcher renamed terminal-controller to NVD's `terminal-controller-mcp`, so
-   found=False: 93e61ef / aaa1a9a.
-5. `list_python_packages` on a site-packages dir answered "No Python packages found": 6b43136 / ee7656b.
+   found=False: 77422b2 / aaa1a9a.
+5. `list_python_packages` on a site-packages dir answered "No Python packages found": 50994a0 / ee7656b.
 6. A fixed version that only the CVE report states ended the run as NOT APPLICABLE (NAT `fixed`,
    Off): all 4 such early exits in this run were wrong (PyYAML 5.3.1 vs "< 5.3.1, fixed 5.3.1";
    templated-dictionary 1.2 vs "< 1.2"; owlmixin 1.2.0 vs "< 0.1.1"; PyJWT 2.12.1 vs branch rows
-   2.7.x/2.8.x). Now those installations are `unknown` and Phase 2 runs: 5ecf308 / d2856e1.
+   2.7.x/2.8.x). Now those installations are `unknown` and Phase 2 runs: 3d5588c / d2856e1.
 
 `configs/nat/pretriage3/` (patch = `git diff 501a448 d2856e1 -- src`, sha256 47614f78) builds
 `vuln-analysis:pr218-501a448-pretriage3` (sha256:4e05587083b4); entries
