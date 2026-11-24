@@ -187,6 +187,29 @@ def test_refused_twins_get_a_column_only_when_there_are_some():
     assert "kept/built/planned" in paper.per_cve_synthetic([{**row, "obf_refused": 0}])
 
 
+def test_the_tables_use_the_paper_terms():
+    """decisions/2026-11-24-paper-terminology: consumer, intermediate package $M$, a role rejects
+    a candidate; the data names (`disagreement`, the colour cdisagreement) stay."""
+    tex = paper.per_cve_synthetic([_row(profile=paper.PROFILES[0], library="lib", cve="CVE-1",
+                                        build="transitive", separate=False)])
+    assert "Synthesized consumers, per CVE" in tex and "through an intermediate package $M$" in tex
+    assert "a role rejected it; the rejected candidate stays" in tex and r"(and \emph{Consumer})" in tex
+    assert r"\textbf{Build} & Consumer & PoC &" in tex
+    sk = paper.sankey_flows([_row(profile="p", obf_kept_by_label={}, obf_broken_by_label={})], lambda r: "g")
+    assert sk["flows"][("g", "disagreement")] == 1
+    fig = paper.sankey_tikz(sk, ["g"], "synthesized consumers", "fig:x")
+    assert "{rejected ($1$)}" in fig and r"\fill[cdisagreement," in fig
+    assert "plans five samples" in fig and "lost to a rejection by a role" in fig
+    failures, _ = paper.failures_table([_row(rejection_causes=["v_spec", "benign_handled", "poc_client"],
+                                             failed_attempts=3, pocs=4)])
+    assert r"$V_{\text{spec}}$ refused the consumer & consumer & " in failures
+    assert "consumer fails on a harmless input & consumer & " in failures
+    assert "not through the consumer & PoC & " in failures and "one consumer and one PoC" in failures
+    for text in (tex, fig, failures):
+        for old in ("apps", "App}", "wrapper", "oracle", "canonical", "disagreement ("):
+            assert old not in text, old
+
+
 def test_a_cve_whose_builds_disagree_on_the_profile_is_counted_once():
     rows = [{"library": "banks", "cve": "CVE-1", "profile": "unsafe_parser", "profile_set": False},
             {"library": "banks", "cve": "CVE-1", "profile": "sanitizable_input", "profile_set": True},
@@ -305,7 +328,8 @@ def test_a_seed_marked_pending_shows_its_alias_without_a_flag(live_part, tmp_pat
     tex = _realworld_table(live_part, tmp_path / "out")
     assert "ats-resume-analyzer" not in tex and " & App B & transitive & " in tex
     assert r"\texttt{docsifer}" in tex                      # no marker: named
-    assert "Apps that are live and unpatched are not named." in tex
+    assert "Consumers that are live and unpatched are not named." in tex
+    assert r"\textbf{CVE (library)} & \textbf{Consumer} &" in tex and " 2 consumers & " in tex
     numbers = json.loads((tmp_path / "out" / "numbers.json").read_text())
     assert {r["seed_id"]: r["alias"] for r in numbers["seeds"]} == {ATS: "App B", DOCSIFER: None}
 
