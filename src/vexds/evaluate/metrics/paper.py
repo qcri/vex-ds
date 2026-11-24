@@ -595,7 +595,7 @@ def sankey_tikz(sk: dict, groups: list[str], what: str, label: str) -> str:
           r"{\textsc{synth}+\textsc{mut}};",
           f"  \\node[font=\\scriptsize\\itshape] at ({(XM + XR) / 2 + W / 2},{top:.3f}) {{\\textsc{{obf}}}};",
           r"\end{tikzpicture}}",
-          f"\\caption{{Dataset flow, {what}. Every seed plans five samples: one "
+          f"\\caption{{Dataset flow, {what}. Every seed plans five candidates: one "
           r"\textsf{affected} from \textsc{synth} and one \textsf{not\_affected} mutant per built "
           f"justification (${n_plan}$ for ${sum(sk['seeds'][g] for g in groups)}$ seeds); ${n_adm}$ are "
           r"admitted. The others are lost to a rejection by a role, a mutation that does not apply to the "
