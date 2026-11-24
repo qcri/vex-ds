@@ -66,6 +66,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("rq2", "vexds.evaluate.metrics.rq2:main", "RQ2 generator metrics from stored verdicts."),
         ("rq3", "vexds.evaluate.metrics.rq3:main", "RQ3 obfuscation robustness (scopes + paired flips)."),
         ("rq3-flips", "vexds.evaluate.metrics.rq3_flips:main", "RQ3 paired flips and McNemar only."),
+        ("rq3-tables", "vexds.evaluate.metrics.rq3_tables:main",
+         "RQ3 paper tables and figures (.tex) from `report rq3` JSON, one per build."),
         ("realism", "vexds.evaluate.metrics.realism:main", "Structural realism metrics, synthetic vs real programs."),
         ("paper", "vexds.evaluate.metrics.paper:main",
          "Paper tables and figures: per-CVE results, Sankeys, complexity, SYNTH failure causes."),
