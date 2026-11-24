@@ -775,5 +775,10 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-22] update | vulnerable-functions: `--check` counts only seeds with a hand list | claude (CathrineShalby)
 - concepts/vulnerable-functions-from-fix: seeds with no hand list are printed as `nolist` and reported apart ("not compared; N flagged"), so an empty list no longer counts as found or the same (Mohannad on #149: all 27 seeds gave "same 14, found 25"; now 13/20 and 18/20, 7 with no list, all flagged).
 
+## [2026-11-22] ingest | --reuse-app for real direct apps; real-world rebuild after the P fixes | claude (vex-ds-v4-57)
+- Bug: a direct seed with an `app:` block took the staged path before the --reuse-app check, so SYNTH asked the model for a new PoC (11-19 rebuild: cirrocumulus, plagiarism-detection, titiler failed on "No LLM credentials"). Fixed in `stage_affected(reuse_root=...)`: app staged from the seed, PoC from `<reuse>/<seed>/shared/poc.py`, recorded `reused`.
+- dtale and openml.org's 11-19 `docker build` timeouts (1800 s) were PyPI at 26-80 kB/s that evening (`docker buildx history logs`), not a code change: on 11-22 both built in ~4 min. Check the build history before raising a timeout.
+- Rerun on the fix (`/home/user/Documents/Vex-DS/rebuild-2026-11-22/realworld-*`, local, with DB): 6/6 admitted, 31 samples, every mutation's admitted/skipped state equal to freeze-2026-11. Titiler's VCCA (file constant, #145) is rejected by the #143 line check; its parent stays admitted.
+
 ## [2026-11-23] update | `vexds report rq2`/`rq3` emit the lenient FNR next to the strict one | claude (vex-ds-v4-e9)
 - `src/vexds/evaluate/metrics/rq2.py` adds `fnr_lenient` (Off answers dropped from the denominator) and `fnr_split` (n truth-affected, # pred not_affected, # Off) to every scope; `fnr` stays the strict FNR (Off counts as a miss). The paper reports both, and its numbers must come from a `vexds` command (AGENTS.md). Synthetic-direct (nat, gemma-4-26b-a4b): canonical strict 4/15, lenient 2/13; combined 11/40 and 4/33 (final data, after the NAT retries).
