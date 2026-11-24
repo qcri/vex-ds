@@ -1,0 +1,29 @@
+# Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+#                                                                    (vexds.spec.v2.SynthFile)
+# A provided app: https://github.com/featurebyte/featurebyte at 43650b9; `app/` holds its files as staged and
+# verified (the upstream code it needs, the deployment glue app.py, the lock).
+
+schema_version: 2
+seed_id: featurebyte-43650b9-ghsa-5wvp-7f3h-6wmm-direct
+transitive: false
+consumer: provided
+app:
+  launch:
+    entrypoint: python app.py
+    transport: http
+    http:
+      port: 8000
+      method: POST
+      path: /feature_list/historical_features_sql
+      content_type: multipart/form-data
+  source: app/
+  commit: 43650b997ff9df7d99931322d8f971f3e7f603fc
+  lockfile: app/requirements.lock
+  library_pin: pyarrow==10.0.1
+provenance:
+  app.launch:
+    by: human
+    source: #150 (Cathrine's read of featurebyte 43650b9, direct route), go-ahead from Jawed 2026-11-24
+  app.commit:
+    by: human
+    source: https://github.com/featurebyte/featurebyte

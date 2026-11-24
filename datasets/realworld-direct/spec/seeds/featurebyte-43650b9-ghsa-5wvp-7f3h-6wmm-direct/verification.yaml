@@ -1,0 +1,23 @@
+# Seed schema v2 -- verification.yaml: settings for the three verifiers.
+#                                                             (vexds.spec.v2.VerificationFile)
+
+schema_version: 2
+seed_id: featurebyte-43650b9-ghsa-5wvp-7f3h-6wmm-direct
+v_dyn:
+  witness: filesystem
+  library_reach_function: open_stream
+  library_reach_file: pyarrow
+  entry_function: get_historical_features_sql
+  entry_file: featurebyte/routes/feature_list/controller.py
+  timeout_seconds: 60
+v_stat:
+  engine: semgrep
+  mode: advisory
+v_spec:
+  must_call: pyarrow.ipc.open_stream
+provenance:
+  v_dyn.library_reach_function:
+    by: human
+    source: #150 (Cathrine's read of featurebyte 43650b9, direct route), go-ahead from Jawed 2026-11-24
+    verified: true
+unverified: []

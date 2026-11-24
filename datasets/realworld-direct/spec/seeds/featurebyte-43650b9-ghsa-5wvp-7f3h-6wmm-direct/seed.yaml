@@ -1,0 +1,75 @@
+# Seed schema v2 -- seed.yaml: the vulnerability itself.            (vexds.spec.v2.SeedFile)
+# Written 2026-11-24 from the transitive seed featurebyte-43650b9-ghsa-5wvp-7f3h-6wmm-transitive (same app, glue,
+# lock and advisory), for the app's DIRECT route (#150): V_spec refuses that seed as transitive because featurebyte
+# imports pyarrow itself.
+#
+# Real app at a past commit, DIRECT (P -> L). Local only, nothing sent to any deployment or the owners.
+# featurebyte/featurebyte at 43650b99 (2023-11-03), before pyarrow 14.0.1 (2023-11-08); pyproject pins pyarrow "^10"
+# and the commit's poetry.lock pins pyarrow 10.0.1 (vulnerable range 0.14.0-14.0.0); the project later bumped it
+# ("[vuln] Bump pyarrow to 14.0.2", cdde64e4, 2024-01-19; today pyarrow>=23.0.1): a past fixed commit.
+# POST /feature_list/historical_features_sql (featurebyte/routes/feature_list/api.py:225 get_historical_features_sql;
+# no auth, the service builds a fixed default User() per request, featurebyte/app.py:69): the form field `payload` is
+# parsed as FeatureListGetHistoricalFeatures (featurebyte/schema/feature_list.py:167; feature_list_id alone passes
+# its validator), then FeatureListController.get_historical_features_sql (featurebyte/routes/feature_list/
+# controller.py:377) calls dataframe_from_arrow_stream(observation_set.file) -> featurebyte/common/utils.py:138
+# pyarrow.ipc.open_stream (L), called by the app itself, before any database call; pyarrow < 14.0.1 deserializes
+# data named by the stream's schema metadata (CVE-2023-47248 covers the IPC reader).
+# REQUEST SHAPE: multipart/form-data, header `active-catalog-id: <any 24-hex ObjectId>`, form field `payload`
+# JSON {"feature_list_id": "<24-hex>"}, file part `observation_set` (an Arrow IPC stream).
+
+schema_version: 2
+seed_id: featurebyte-43650b9-ghsa-5wvp-7f3h-6wmm-direct
+language: python
+library:
+  purl: pkg:pypi/pyarrow
+  affected_version: 10.0.1
+  fixed_version: 14.0.1
+  python_version: '3.8'
+advisory:
+  id: CVE-2023-47248
+  aliases:
+  - GHSA-5wvp-7f3h-6wmm
+  uri: https://github.com/advisories/GHSA-5wvp-7f3h-6wmm
+  cwe:
+  - CWE-502
+  disclosed: '2023-11-09'
+  disclosed_by: ghsa:GHSA-5wvp-7f3h-6wmm
+  dates:
+    ghsa:GHSA-5wvp-7f3h-6wmm: '2023-11-09'
+    nvd:CVE-2023-47248: '2023-11-09'
+  description: 'Deserialization of untrusted data in IPC and Parquet readers in PyArrow versions 0.14.0 to 14.0.0
+    allows arbitrary code execution. An application is vulnerable if it reads Arrow IPC, Feather or Parquet data
+    from untrusted sources (for example user-supplied input files).
+
+
+    This vulnerability only affects PyArrow, not other Apache Arrow implementations or bindings.
+
+
+    It is recommended that users of PyArrow upgrade to 14.0.1. Similarly, it is recommended that downstream libraries
+    upgrade their dependency requirements to PyArrow 14.0.1 or later. PyPI packages are already available, and we
+    hope that conda-forge packages will be available soon.
+
+
+    If it is not possible to upgrade, we provide a separate package `pyarrow-hotfix` that disables the vulnerability
+    on older PyArrow versions. See  https://pypi.org/project/pyarrow-hotfix/  for instructions.
+
+    '
+mutation_profile: unsafe_parser
+sink:
+  module: pyarrow.ipc
+  fq_call: ipc.open_stream
+  safe_alternatives: []
+provenance:
+  advisory.dates:
+    by: auto
+    source: 'GitHub advisory GHSA-5wvp-7f3h-6wmm: published_at and nvd_published_at'
+  advisory.disclosed:
+    by: derived
+    source: earliest of advisory.dates
+  sink.module: &id001
+    by: human
+    source: #150 (Cathrine's read of featurebyte 43650b9, direct route), go-ahead from Jawed 2026-11-24
+    verified: true
+  sink.fq_call: *id001
+  sink.safe_alternatives: *id001
+unverified: []
