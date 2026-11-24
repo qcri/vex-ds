@@ -84,6 +84,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Re-run only NAT 3.0.0's categorizer, with a CISA prompt, on stored reports."),
         ("run", "vexds.evaluate.generators.nat3.run:main",
          "Score datasets with a nat3 entry, one sample at a time, resumable (replaces the run scripts)."),
+        ("search-health", "vexds.evaluate.generators.nat3.search_health:main",
+         "Check the SearXNG search shim (*-searxng entries): exit 1 when search is failing."),
     ],
 }
 

@@ -169,3 +169,96 @@ def test_http_endpoints_speak_the_tavily_client_protocol(server, tmp_path):
     with urllib.request.urlopen(server + "/usage", timeout=5) as r:
         assert json.loads(r.read())["shim"] == ts.VERSION
     assert {r["key"] for r in _log(tmp_path)} == {"tvly-dummy"}
+
+
+# ── v2: engine failures are retried, counted, and end in a 503 ────────────────────────────
+
+DOWN = {"results": [], "unresponsive_engines": [["brave", "Suspended: too many requests"],
+                                                ["duckduckgo", "timeout"]]}
+NONE = {"results": [], "unresponsive_engines": []}          # the engines answered: nothing found
+
+
+class SeqGet:
+    """SearXNG answers from a list, one per /search call (the last one repeats)."""
+
+    def __init__(self, *docs):
+        self.docs, self.calls = list(docs), []
+
+    def __call__(self, url, timeout, max_bytes):
+        self.calls.append(url)
+        doc = self.docs.pop(0) if len(self.docs) > 1 else self.docs[0]
+        return "application/json", json.dumps(doc).encode()
+
+
+def test_empty_results_with_unresponsive_engines_are_retried_with_backoff(tmp_path):
+    slept = []
+    shim = _shim(tmp_path, get=SeqGet(DOWN, DOWN, SEARX), sleep=slept.append, retry_backoff=2.0)
+    status, doc = shim.search("k", {"query": "CVE-2020-14343"})
+    assert status == 200 and len(doc["results"]) == 5
+    assert len(shim.get.calls) == 3 and slept == [2.0, 4.0]
+    rec, = _log(tmp_path)
+    assert rec["attempts"] == 3 and rec["unresponsive"] == []
+    st = shim.stats()
+    assert (st["searches"], st["empty"], st["engine_failure_empty"], st["retries"]) == (1, 0, 0, 2)
+    assert st["unresponsive_engines"] == {"brave": 2, "duckduckgo": 2}
+
+
+def test_a_genuine_empty_result_is_not_retried(tmp_path):
+    shim = _shim(tmp_path, get=SeqGet(NONE), sleep=lambda s: pytest.fail("no retry"))
+    status, doc = shim.search("k", {"query": "nothing matches this"})
+    assert status == 200 and doc["results"] == []
+    st = shim.stats()
+    assert (st["empty"], st["engine_failure_empty"], st["consecutive_engine_failures"]) == (1, 0, 0)
+
+
+def test_engine_failure_empties_are_logged_and_counted(tmp_path):
+    shim = _shim(tmp_path, get=SeqGet(DOWN), sleep=lambda s: None, empty_retries=1)
+    status, doc = shim.search("k", {"query": "q"})
+    assert status == 200 and doc["results"] == []            # below the limit: still a 200
+    rec, = _log(tmp_path)
+    assert rec["n_results"] == 0 and rec["attempts"] == 2
+    assert rec["unresponsive"] == DOWN["unresponsive_engines"]
+    st = shim.stats()
+    assert (st["empty"], st["engine_failure_empty"], st["consecutive_engine_failures"]) == (1, 1, 1)
+    assert st["recent"] == {"window": 50, "searches": 1, "empty": 1, "zero_rate": 1.0}
+
+
+def test_after_n_engine_failures_in_a_row_search_answers_503_until_it_recovers(tmp_path):
+    get = SeqGet(DOWN)
+    shim = _shim(tmp_path, get=get, sleep=lambda s: None, empty_retries=0, max_engine_failures=3)
+    assert [shim.search(k, {"query": "q"})[0] for k in "abc"] == [200, 200, 503]
+    status, doc = shim.search("d", {"query": "q"})
+    assert status == 503 and "4 searches in a row" in doc["detail"]["error"]
+    assert "brave: Suspended: too many requests" in doc["detail"]["error"]
+    assert shim.stats()["degraded"] is True
+    get.docs = [SEARX]                                        # the engines are back
+    assert shim.search("e", {"query": "q"})[0] == 200
+    st = shim.stats()
+    assert st["degraded"] is False and st["consecutive_engine_failures"] == 0
+    assert st["recent"]["searches"] == 5 and st["recent"]["empty"] == 4
+    assert [r["status"] for r in _log(tmp_path)] == [200, 200, 503, 503, 200]
+
+
+def test_a_searxng_error_counts_as_an_engine_failure(tmp_path):
+    def boom(url, timeout, max_bytes):
+        raise OSError("connection refused")
+    shim = _shim(tmp_path, get=boom, max_engine_failures=2)
+    assert [shim.search("k", {"query": "q"})[0] for _ in range(2)] == [502, 502]
+    st = shim.stats()
+    assert st["errors"] == 2 and st["degraded"] is True
+
+
+def test_the_recent_window_keeps_the_last_searches_only(tmp_path):
+    shim = _shim(tmp_path, get=SeqGet(NONE, NONE, SEARX), recent_window=2)
+    for _ in range(3):
+        shim.search("k", {"query": "q"})
+    assert shim.stats()["recent"] == {"window": 2, "searches": 2, "empty": 1, "zero_rate": 0.5}
+    assert shim.stats()["searches"] == 3
+
+
+def test_usage_reports_search_health(server):
+    with urllib.request.urlopen(server + "/usage", timeout=5) as r:
+        doc = json.loads(r.read())
+    assert doc["shim"] == "2"
+    assert {"searches", "empty", "engine_failure_empty", "degraded", "recent",
+            "unresponsive_engines"} <= set(doc["search"])

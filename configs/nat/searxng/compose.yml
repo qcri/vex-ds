@@ -7,6 +7,7 @@
 #   mkdir -p results/tavily-shim            # the query log; Docker would create it root-owned
 #   docker compose -f configs/nat/searxng/compose.yml up -d
 #   curl -s -X POST http://127.0.0.1:8091/search -H 'Authorization: Bearer x' -d '{"query":"CVE-2020-14343"}'
+#   vexds nat3 search-health                # shim v2: SEARCH-OK / SEARCH-UNHEALTHY (exit 1)
 #   docker compose -f configs/nat/searxng/compose.yml down
 #
 # Changing the SearXNG image, settings.yml, the shim version or a cap changes what the NAT
@@ -38,6 +39,10 @@ services:
       SHIM_MAX_EXTRACTS_PER_KEY: "40"
       SHIM_MIN_INTERVAL_S: "1.0"             # global pacing of the upstream engines
       SHIM_FETCH_TIMEOUT_S: "15"
+      SHIM_EMPTY_RETRIES: "2"                # v2: an empty answer with unresponsive engines is retried,
+      SHIM_RETRY_BACKOFF_S: "2.0"            #     after 2 s, then 4 s
+      SHIM_MAX_ENGINE_FAILURES: "5"          #     this many such empty searches in a row -> HTTP 503
+      SHIM_RECENT_WINDOW: "50"               #     /usage: zero-result rate over the last 50 searches
     command: ["python", "-u", "/shim/tavily_shim.py"]
     depends_on: [vexds-searxng]
     restart: "no"

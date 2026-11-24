@@ -10,7 +10,9 @@ Per dataset:
     <dataset>/nat3_runs/<run-tag>-<dataset>/;
   - a failed sample records nothing (the next run retries it) and the loop goes on;
   - prints START and DONE (rc + short verdict) per sample and a summary; the full log goes
-    to run.log, and RUN.txt gets the vexds commit, the entry and the start/end times.
+    to run.log, and RUN.txt gets the vexds commit, the entry and the start/end times;
+  - for an entry that needs the search shim (*-searxng), checks search before every sample
+    (search_health) and stops the whole run, exit code 3, when search is failing.
 
 --sample-id selects those samples whatever --samples says. --skip-seed and --skip-form are
 shell-style patterns (fnmatch) on the seed id and on the sample's form: `synth` or the
@@ -35,6 +37,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 from vexds.evaluate import inputs as biv
+from vexds.evaluate.generators.nat3 import search_health
 from vexds.evaluate.generators.nat3.runner import Nat3Runner, blueprint_config_path
 from vexds.evaluate.generators.registry import load_generator
 from vexds.evaluate.score import score_one
@@ -44,6 +47,23 @@ from vexds.store import db as dbmod
 log = logging.getLogger("nat3.run")
 
 SAMPLE_SETS = {"canonical": (0,), "twins": (1,), "all": (0, 1)}
+
+
+class SearchUnhealthy(Exception):
+    """The web search an entry needs is failing: stop before the next sample."""
+
+
+def search_gate(spec) -> None:
+    """For an entry that needs the search shim: refuse to start a sample unless search
+    works (`vexds nat3 search-health`: the shim answers, is the version the entry names,
+    is not degraded, and its recent zero-result rate is below the threshold)."""
+    if not search_health.uses_shim(spec):
+        return
+    ok, line = search_health.check(
+        want_version=search_health.shim_version_of(spec.generator_version))
+    if not ok:
+        raise SearchUnhealthy(line)
+    log.info("search: %s", line)
 
 
 def sample_form(repo_path: str | None) -> str:
@@ -157,6 +177,12 @@ def run_dataset(dataset: Path, spec, args) -> dict:
     try:
         for i, s in enumerate(todo, 1):
             sid = s["sample_id"]
+            try:
+                search_gate(spec)
+            except SearchUnhealthy as e:
+                _say(f"SEARCH-UNHEALTHY {dataset.name} before {sid} [{i}/{len(todo)}] {_now()}: {e}")
+                end = "stopped: search unhealthy"
+                raise
             _say(f"START {dataset.name} {sid} [{i}/{len(todo)}] {_now()}")
             try:
                 out = score_one(conn, dataset, recorder, runner, spec, s, label=f"[{i}/{len(todo)}]")
@@ -217,7 +243,12 @@ def main(argv: list[str] | None = None) -> int:
     _say(f"RUN {spec.name} tag={args.run_tag} samples={args.samples} {_now()}")
     total = {"new": 0, "cached": 0, "failed": []}
     for d in args.dataset:
-        st = run_dataset(d.resolve(), spec, args)
+        try:
+            st = run_dataset(d.resolve(), spec, args)
+        except SearchUnhealthy:
+            _say(f"STOPPED {_now()}: web search is failing (vexds nat3 search-health); fix it and "
+                 f"rerun the same command, it resumes. new {total['new']}, failed {len(total['failed'])}")
+            return 3
         for k in ("new", "cached"):
             total[k] += st[k]
         total["failed"] += st["failed"]
