@@ -80,7 +80,7 @@ was rewritten from scratch and computes the complexity table for both commands. 
    plagiarism-detection = App A, ATS-Resume-Analyzer = App B, LegalAssistant = App C, Studlyf_v2 = App D.
    On the 2026-11-22 rebuild, the report with no `--anonymize` writes the same `.tex` files, byte for byte, as
    `paper-tables-2026-11-22/run-report.sh` with its three `--anonymize` flags.
-8. **Two more paper tables are `vexds report` subcommands** (2026-11-24), ported from the scratch scripts
+9. **Two more paper tables are `vexds report` subcommands** (2026-11-24), ported from the scratch scripts
    `rq3_tables.py` and `seed_table.py` (scratchpad `paper-tables-2026-11-22/`), so every number in the paper comes
    from a `vexds` command. They are separate modules, not part of `report paper`, which reads datasets only.
    - `vexds report rq3-tables --out DIR NAME=PATH ...` writes `rq3-verdicts.tex`, `rq3-utility.tex`,
@@ -108,7 +108,7 @@ Unit tests: `tests/unit/test_paper_report.py`, `tests/unit/test_realism.py`.
 On the 2026-11-19 rebuild with `--synth-from` the freeze's synthetic-direct, synthetic-transitive and
 transitive10/run1: every row of `per-cve-synthetic.tex` has the freeze table's App, PoC, Time and Cost and the
 rebuild table's other columns, and `synth-failures.tex` has the freeze table's counts.
-`report rq3-tables` and `report seed-set` (decision 8), on the inputs of the paper's tables of 2026-11-24 (the
+`report rq3-tables` and `report seed-set` (decision 9), on the inputs of the paper's tables of 2026-11-24 (the
 `rebuild-2026-11-22/tables/nat/*.rq3.json` and the rebuild's seeds): the output differs from the scratch scripts'
 only in the header comment and, in `seed-set.tex`, the caption and column-header wording. Unit tests:
 `tests/unit/test_rq3_tables.py`, `tests/unit/test_seed_set.py`.
