@@ -311,3 +311,82 @@ generators:
       search: "searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2, default engines (configs/nat/searxng/settings.yml), behind src/vexds/evaluate/generators/nat3/tavily_shim.py v1"
       query_log: "results/tavily-shim/queries.jsonl (key vexds-<opaque>-<nonce>; opaque -> sample via the run's manifest.json)"
       note: "Open model, not the synth model: not confounded. Web search through SearXNG, not Tavily: state it in the paper."
+
+  # The two Gemma CISA entries above on a patched blueprint: 501a448 + the vexds pre-triage
+  # fix configs/nat/pep503/pre-triage-pep503.patch (the Python package lookup globbed the raw
+  # PyPI name, so a dist-info dir with the wheel-normalised name, Flask_Reuploaded-1.4.0.dist-info,
+  # was never found: found=False in 152/152 runs on the 6 hyphenated seeds of the 2026-11-22
+  # rebuild; wiki/sources/2026-11-23-nat3-run-errors.md). Not NVIDIA's release: its own tool,
+  # its own generator_version; the released-tool entries and their rows stay as they are.
+  # Image: configs/nat/pep503/Dockerfile (README, "Patched blueprint"); preflight checks the
+  # image's vexds.blueprint.patch label and the file against blueprint_patch.sha256.
+  nat3-cisa-gemma4-26b-a4b-pep503:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: gemma-4-26b-a4b-it-fp8
+    generator_version: "vuln-analysis develop@501a448 (PR #218, CISA vocabulary) + pre-triage PEP 503 name fix (vexds patch sha256:f8359a70) / nvidia-nat 1.8.0 / no web search / gemma-4-26b-a4b-it-fp8"
+    metrics_suffix: nat3-cisa-gemma4-26b-a4b-pep503
+    image: "vuln-analysis:pr218-501a448-pep503"
+    blueprint_source:
+      repo: "https://github.com/NVIDIA-AI-Blueprints/vulnerability-analysis.git"
+      ref: "refs/pull/218/head"
+      commit: "501a448952525bceb01e36e71c162196b3261903"
+    blueprint_patch:
+      file: configs/nat/pep503/pre-triage-pep503.patch
+      sha256: "f8359a705b64aa535db8e58029fc6f7eca61c4d7f2718997f8fad4eaebeac9a0"
+    blueprint_config: config-cisa-vex.yml
+    skip_web_research: true
+    secrets: []
+    docker_network: vexds-llm
+    llm:
+      provider: litellm
+      model: hosted_vllm/gemma-4-26b-a4b-it
+      base_url: "http://vexds-vllm:8000/v1"
+      drop_sampling: false
+      max_tokens_cap: 16384        # prompt + max_tokens must fit vLLM's --max-model-len
+    provenance:
+      synth_model: claude-opus-4-6
+      weights: "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic@ed35d7abe5d940da41b4ff06eb482feb0be8cb44"
+      server: "vllm/vllm-openai:v0.33.0"
+      max_tokens_cap: "Kept on purpose (128k context): in the 11-16 Gemma runs 5 of 11,728 calls hit the 16k output cap (p99 output 2,067 tokens)."
+      blueprint_patch: "configs/nat/pep503/pre-triage-pep503.patch (src/vuln_analysis/utils/pre_triage.py: dist-info lookup and _names_match on the PEP 503 / wheel-normalised name, case-insensitive), applied by configs/nat/pep503/Dockerfile on vuln-analysis:pr218-501a448 (image sha256:03245f89bdff); built image vuln-analysis:pr218-501a448-pep503 sha256:b0bc1dc22af2 (2026-11-24)"
+      note: "Open model, not the synth model: not confounded. No web search. Patched blueprint (not NVIDIA's release): pairs with nat3-cisa-gemma4-26b-a4b to measure the fix alone."
+
+  nat3-cisa-gemma4-26b-a4b-searxng-pep503:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: gemma-4-26b-a4b-it-fp8
+    generator_version: "vuln-analysis develop@501a448 (PR #218, CISA vocabulary) + pre-triage PEP 503 name fix (vexds patch sha256:f8359a70) / nvidia-nat 1.8.0 / web search: SearXNG 2026.11.9-57ff753ad via vexds tavily_shim v1 (40 searches + 40 extracts per sample) / gemma-4-26b-a4b-it-fp8"
+    metrics_suffix: nat3-cisa-gemma4-26b-a4b-searxng-pep503
+    image: "vuln-analysis:pr218-501a448-pep503"
+    blueprint_source:
+      repo: "https://github.com/NVIDIA-AI-Blueprints/vulnerability-analysis.git"
+      ref: "refs/pull/218/head"
+      commit: "501a448952525bceb01e36e71c162196b3261903"
+    blueprint_patch:
+      file: configs/nat/pep503/pre-triage-pep503.patch
+      sha256: "f8359a705b64aa535db8e58029fc6f7eca61c4d7f2718997f8fad4eaebeac9a0"
+    blueprint_config: config-cisa-vex.yml
+    skip_web_research: true        # container_analyzer's registry research only; cve_researcher still searches
+    secrets: []
+    env:                           # settings, not secrets: passed by value, one key per sample run
+      TAVILY_API_KEY: "vexds-{opaque}-{nonce}"     # dummy; the shim keys its per-sample caps and log on it
+      TAVILY_API_BASE_URL: "http://vexds-tavily-shim:8000"
+    requires_containers: [vexds-searxng, vexds-tavily-shim]
+    docker_network: vexds-llm
+    llm:
+      provider: litellm
+      model: hosted_vllm/gemma-4-26b-a4b-it
+      base_url: "http://vexds-vllm:8000/v1"
+      drop_sampling: false
+      max_tokens_cap: 16384        # prompt + max_tokens must fit vLLM's --max-model-len
+    provenance:
+      synth_model: claude-opus-4-6
+      weights: "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic@ed35d7abe5d940da41b4ff06eb482feb0be8cb44"
+      server: "vllm/vllm-openai:v0.33.0"
+      search: "searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2, default engines (configs/nat/searxng/settings.yml), behind src/vexds/evaluate/generators/nat3/tavily_shim.py v1"
+      query_log: "results/tavily-shim/queries.jsonl (key vexds-<opaque>-<nonce>; opaque -> sample via the run's manifest.json)"
+      blueprint_patch: "configs/nat/pep503/pre-triage-pep503.patch (src/vuln_analysis/utils/pre_triage.py: dist-info lookup and _names_match on the PEP 503 / wheel-normalised name, case-insensitive), applied by configs/nat/pep503/Dockerfile on vuln-analysis:pr218-501a448 (image sha256:03245f89bdff); built image vuln-analysis:pr218-501a448-pep503 sha256:b0bc1dc22af2 (2026-11-24)"
+      note: "Open model, not the synth model: not confounded. Web search through SearXNG, not Tavily: state it in the paper. Patched blueprint (not NVIDIA's release)."
