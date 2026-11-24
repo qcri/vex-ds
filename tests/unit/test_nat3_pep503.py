@@ -145,7 +145,7 @@ def test_a_pep503_entry_is_its_base_on_the_patched_image(name):
 
 def test_every_generator_version_is_distinct():
     versions = [s.generator_version for s in load_registry().values()]
-    pep = [v for v in versions if "PEP 503" in v]
+    pep = [v for v in versions if "PEP 503 name fix" in v]   # not the *-pretriage2 ones
     assert len(pep) == 2 and len(set(pep)) == 2
     for v in pep:
         assert versions.count(v) == 1

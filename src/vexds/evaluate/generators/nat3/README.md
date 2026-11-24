@@ -5,7 +5,8 @@ Agent Toolkit 1.8.0). Why 3.0.0, and the design: `wiki/decisions/2026-11-11-nat-
 A registry entry can instead run the blueprint at a pinned git commit with another base
 config: `nat3-cisa-gemma4-26b-a4b` runs PR #218 (CISA VEX vocabulary) at 501a448
 (`wiki/decisions/2026-11-19-nat3-cisa-pr218-and-run-command.md`). The `*-pep503` entries run
-that commit plus a vexds fix to its pre-triage (see "Patched blueprint" below).
+that commit plus a vexds fix to its pre-triage, the `*-pretriage2` entries that commit plus two
+(see "Patched blueprint" below).
 
 ## How a sample is scored
 
@@ -168,6 +169,36 @@ runs the blueprint's own `verify_package` in both images (found=False / found=Tr
 hyphenated package). Run the entry like the others, e.g.
 `vexds nat3 run --generator nat3-cisa-gemma4-26b-a4b-searxng-pep503 …` (SearXNG and the shim
 up, as above).
+
+### Patched blueprint 2: PEP 503 names + reverse dependencies (`*-pretriage2`)
+
+A second pre-triage bug, same file: `_compute_reverse_dependencies` (pre_triage.py:1306 at
+501a448 and on develop) takes `os.path.dirname(os.path.dirname(primary.location))`, but
+`location` is the dist-info dir itself (line 757), so it lists `…/python3.X/`, not
+`site-packages/`, and always returns [] ("found 0 reverse dependencies" in every run of the
+2026-11-22 rebuild). The list feeds the exploitability prompt's "## Reverse Dependencies"
+section, which tells the agent which installed packages depend on the vulnerable one: for a
+transitive sample, M, the app's way in to L.
+
+`configs/nat/pretriage2/pre-triage-fixes.patch` is one patch on 501a448 with both fixes: the
+PEP 503 hunks (identical to `configs/nat/pep503/`), and the scan of the dist-info dir's parent
+with `Requires-Dist` matched on the exact normalised name (not a prefix: `pyarrow-hotfix`
+does not depend on `pyarrow`), skipping extras-only lines (`; extra == "…"`). It is applied on
+the released image, not on the -pep503 one, so the image label names one patch:
+
+```bash
+P=configs/nat/pretriage2/pre-triage-fixes.patch
+docker build -f configs/nat/pretriage2/Dockerfile \
+    --label vexds.blueprint.patch=$(sha256sum $P | cut -d' ' -f1) \
+    -t vuln-analysis:pr218-501a448-pretriage2 configs/nat/pretriage2
+```
+
+Entries `nat3-cisa-gemma4-26b-a4b-pretriage2` and `nat3-cisa-gemma4-26b-a4b-searxng-pretriage2`
+are the -pep503 entries on that image, with their own `generator_version` ("… + pre-triage
+fixes: PEP 503 names, reverse dependencies (vexds patch sha256:fe7b91eb) …"). The -pep503
+entries, their image and their rows are unchanged. `tests/integration/test_nat3_pretriage2_docker.py`
+runs the blueprint's own `verify_package` + `_compute_reverse_dependencies` in the three images
+([] / [] / [M]).
 
 ## Run
 
