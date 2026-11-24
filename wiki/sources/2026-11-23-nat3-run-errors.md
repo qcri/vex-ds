@@ -55,6 +55,19 @@ image `vuln-analysis:pr218-501a448-pep503`, entries `nat3-cisa-gemma4-26b-a4b-pe
 `Pre-triage: found=True` for flask-reuploaded and utcp-cli where installed, found=False on the CNP
 sample. NVIDIA's develop (a524fef, 2026-09-09) has the same `pre_triage.py` as 501a448: not fixed.
 
+**Second pre-triage bug: reverse dependencies always [] (fixed 2026-11-24, same branch).**
+`_compute_reverse_dependencies` (`pre_triage.py:1306`) takes `dirname(dirname(location))`, but
+`location` is the dist-info dir (line 757), so it lists `…/python3.X/`, not `site-packages/`:
+"found 0 reverse dependencies" in every rebuild run that reached it, so the exploitability
+prompt's "## Reverse Dependencies" section (which names M on a transitive sample) never showed.
+`configs/nat/pretriage2/pre-triage-fixes.patch` carries both fixes (PEP 503 hunks + the
+site-packages dir, exact normalised `Requires-Dist` match, extras-only lines skipped); image
+`vuln-analysis:pr218-501a448-pretriage2`, entries `nat3-cisa-gemma4-26b-a4b-pretriage2` and
+`-searxng-pretriage2` (README, "Patched blueprint 2"). Smoke test (`-searxng-pretriage2`, 2
+synthetic-transitive samples): monai VCNIEP sample f4cb49 "found 1 reverse dependencies", the
+prompt section lists `algo-loader==1.0`, verdict VCNIEP = truth (released run: affected).
+Same code on develop a524fef; no upstream issue.
+
 ## Behaviour, not bugs
 
 Counted by `vexds report nat-failures` on the same run (admitted samples): the CVE research found
