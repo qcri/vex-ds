@@ -801,3 +801,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] decision | nat3: PR #218 (CISA vocabulary) entry with Gemma, and `vexds nat3 run` | claude (for vex-ds-v4-53)
 - decisions/2026-11-19-nat3-cisa-pr218-and-run-command (new, draft): registry entry `nat3-cisa-gemma4-26b-a4b` (NVIDIA develop + PR #218 at 501a448, nvidia-nat 1.8.0, `config-cisa-vex.yml`, Gemma's model/server/cap), entries can pin `blueprint_source` + `blueprint_config`, CISA answers mapped by `runner.map_cisa`; `vexds nat3 run` (canonical/twins/all, skip globs, resumable, START/DONE lines, RUN.txt) replaces the bash run scripts. decisions/2026-11-11-nat-redesign: pointer section. Branch vex-ds-v4-53/nat3-run carries e8's nat3 work and the Gemma/Qwen entries onto main.
+
+## [2026-11-25] update | `vexds nat3 run` skips unadmitted samples by default | claude (for vex-ds-v4-e9)
+- `vexds nat3 run` leaves out samples whose truth is not affected/not_affected (under_investigation; the rq2/rq3 rule) and prints `skipped unadmitted N` in TODO/SUMMARY, dry runs included; `--include-unadmitted` runs them. decisions/2026-11-19-nat3-cisa-pr218-and-run-command: one bullet. Branch vex-ds-v4-e9/nat3-skip-unadmitted (off vex-ds-v4-53/nat3-run).
