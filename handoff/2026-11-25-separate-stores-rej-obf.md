@@ -51,6 +51,10 @@ r_rej = |D_rej| / (|D| + |D_OBF| + |D_rej|)) come from a vexds command.
 
 ## Gotchas / do not repeat
 
+- **Merge order agreed 11-25 with vex-ds-v4-65** (full-runs-vstat-rule): this PR merges first, 65 rebases.
+  `_emit_obfs` / `verify_twin` signatures unchanged; `_archive_program` and `record_program` get `store=`;
+  new `_refuse_variant` helper. Tell 65 before pushing if that shape changes.
+
 - **Coordinate on `src/vexds/build/run.py`**: the full-runs handoff edits the MUT/OBF verification there.
   Keep your run.py changes to the store calls, and agree the order of merges through the two handoff files.
 - The rebuild reused apps (`--reuse-app`), so every rebuild seed shows `n_attempts = 1`; real attempt counts
