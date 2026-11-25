@@ -66,6 +66,22 @@ def manifest_sbom(requirements: str) -> dict:
             "components": comps}
 
 
+def seed_library(dataset: Path, sample: dict) -> str | None:
+    """The seed's vulnerable library as a normalised PyPI name, from the seed.json next to the
+    sample's program (`library.purl`, e.g. pkg:pypi/PyYAML -> pyyaml)."""
+    seed_json = (Path(dataset) / sample["repo_path"]).resolve().parent / "seed.json"
+    try:
+        purl = json.loads(seed_json.read_text())["library"]["purl"]
+    except (OSError, KeyError, ValueError):
+        return None
+    return pep503(purl.split("/")[-1].split("@")[0])
+
+
+def pep503(name: str) -> str:
+    """A PyPI name normalised as PEP 503 does (PyYAML, pdfminer.six -> pyyaml, pdfminer-six)."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
 def osv_aliases(vuln_id: str) -> list[str] | None:
     """OSV's aliases of one record (CVE-, GHSA-, PYSEC-), cached in <tool cache>/osv-aliases;
     [] for an id OSV does not know (404, cached), None when OSV could not be asked (not cached)."""
@@ -146,6 +162,7 @@ class OwaspSbomVexRunner:
         self.proxy_image = raw.get("proxy_image")
         self.model = llm.get("model") or raw["model"]
         self.timeout = int(raw.get("timeout", 1800))
+        self.sbom_scope = raw.get("sbom", "closure")      # closure | library (#155 defect #11)
         self.run_dir = (self.dataset / "agent_runs" / spec.name).resolve()
         self.proxy = f"vexds-litellm-{spec.name}"
         self.mapping = load_mapping("owasp_sbomvex")
@@ -246,6 +263,12 @@ class OwaspSbomVexRunner:
         manifest = next((work / f for f in ("requirements.lock", "requirements.txt")
                          if (work / f).is_file()), None)
         sbom = manifest_sbom(manifest.read_text() if manifest else "")
+        if self.sbom_scope == "library":
+            # #155 defect #11: the tool cuts its prompt after a fixed length, so with the whole
+            # pinned closure the vulnerable library can be cut off. Keep only its component, as
+            # a user checking one CVE would; its version is the pin the manifest declares.
+            lib = seed_library(self.dataset, sample)
+            sbom["components"] = [c for c in sbom["components"] if lib and pep503(c["name"]) == lib]
         (io / "sbom.json").write_text(json.dumps(sbom, indent=2))
         out = io / "out.vex.json"
         out.unlink(missing_ok=True)

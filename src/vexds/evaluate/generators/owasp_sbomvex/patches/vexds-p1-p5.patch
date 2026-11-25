@@ -1,0 +1,165 @@
+diff --git a/SbomVexAgent/Zone2/OwaspGuardrailMiddleware.cs b/SbomVexAgent/Zone2/OwaspGuardrailMiddleware.cs
+index c61d4a2..ed1e384 100644
+--- a/SbomVexAgent/Zone2/OwaspGuardrailMiddleware.cs
++++ b/SbomVexAgent/Zone2/OwaspGuardrailMiddleware.cs
+@@ -17,7 +17,7 @@ namespace SbomVexAgent.Zone2;
+ public sealed partial class OwaspGuardrailMiddleware
+ {
+     public const int MaxMessageCount = 20;
+-    public const long DefaultTokenBudget = 32_000;
++    public const long DefaultTokenBudget = 400_000; // vexds patch P4 (#7): was 32_000, shared by both attempts
+ 
+     private static readonly string[] PromptInjectionPatterns =
+     [
+diff --git a/SbomVexAgent/Zone3/MultiAgentVexPipeline.cs b/SbomVexAgent/Zone3/MultiAgentVexPipeline.cs
+index 7a30ef0..abf408a 100644
+--- a/SbomVexAgent/Zone3/MultiAgentVexPipeline.cs
++++ b/SbomVexAgent/Zone3/MultiAgentVexPipeline.cs
+@@ -26,11 +26,11 @@ namespace SbomVexAgent.Zone3;
+ /// </summary>
+ public sealed partial class MultiAgentVexPipeline
+ {
+-    public const int DefaultPerAgentTimeoutSeconds = 90;
++    public const int DefaultPerAgentTimeoutSeconds = 600; // vexds patch P4 (#7): was 90
+     public const int MaxVulnDescriptionChars = 350;
+-    public const int MaxCodebaseContextChars = 900;
++    public const int MaxCodebaseContextChars = 4000; // vexds patch P5: was 900
+     public const int MaxRagContextChars = 700;
+-    public const int MaxTotalPromptChars = 3500;
++    public const int MaxTotalPromptChars = 60000; // vexds patch P5 (#10/#11): was 3500, cut later components
+ 
+     private readonly string _endpointUrl;
+     private readonly string _modelId;
+@@ -253,7 +253,7 @@ public sealed partial class MultiAgentVexPipeline
+                     Be direct and concise. Do not output lengthy reasoning chains.
+                     """,
+                 Temperature = 0.1f,
+-                MaxOutputTokens = 500,
++                MaxOutputTokens = 2048, // vexds patch P3 (#5b): was 500
+                 Tools = analystTools
+             }
+         });
+@@ -284,7 +284,7 @@ public sealed partial class MultiAgentVexPipeline
+                     Output a concise verdict list (< 200 words) for the VEX_Writer containing for each vulnerability: ID, PURL ref, state, justification, and a 1-2 sentence technical detail citing the exact file/line or scope.
+                     """,
+                 Temperature = 0.1f,
+-                MaxOutputTokens = 500,
++                MaxOutputTokens = 2048, // vexds patch P3 (#5b): was 500
+                 Tools = reasonerTools
+             }
+         });
+@@ -321,7 +321,7 @@ public sealed partial class MultiAgentVexPipeline
+                     }
+                     """,
+                 Temperature = 0.0f,
+-                MaxOutputTokens = 700
++                MaxOutputTokens = 6144 // vexds patch P3 (#5b): was 700, the VEX JSON was cut off
+             }
+         });
+ 
+@@ -379,9 +379,10 @@ public sealed partial class MultiAgentVexPipeline
+             var searchTerms = new List<string>();
+             if (!string.IsNullOrEmpty(comp.Purl))
+             {
+-                string withoutPrefix = comp.Purl
+-                    .Replace("pkg:maven/", "", StringComparison.OrdinalIgnoreCase)
+-                    .Replace("pkg:npm/", "", StringComparison.OrdinalIgnoreCase)
++                // vexds patch P1 (#1, #3): strip any "pkg:<type>/" prefix, not only maven/npm,
++                // so "pkg:pypi" is no search term.
++                string withoutPrefix = System.Text.RegularExpressions.Regex.Replace(
++                        comp.Purl, @"^pkg:[A-Za-z0-9.+-]+/", "")
+                     .Split('@')[0];
+                 string[] parts = withoutPrefix.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                 if (parts.Length >= 2)
+@@ -398,6 +399,22 @@ public sealed partial class MultiAgentVexPipeline
+             {
+                 searchTerms.Add(comp.Name);
+             }
++            // vexds patch P1 (#1): a PyPI distribution is imported under a module name that can
++            // differ from its own: '-' and '.' become '_' (redshift-connector -> redshift_connector),
++            // and a leading "py" is often dropped (pyjwt -> jwt, pyyaml -> yaml). Generic rules, no
++            // per-package table; a distribution whose module has another name entirely is still missed.
++            if (comp.Purl.StartsWith("pkg:pypi/", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(comp.Name))
++            {
++                string n = comp.Name.ToLowerInvariant();
++                foreach (string t in new[] { n.Replace('-', '_').Replace('.', '_'),
++                                             n.StartsWith("py") && n.Length > 4 ? n[2..].Replace('-', '_') : "" })
++                {
++                    if (t.Length > 2 && !searchTerms.Contains(t))
++                    {
++                        searchTerms.Add(t);
++                    }
++                }
++            }
+ 
+             var codeSearchSb = new StringBuilder();
+             foreach (string term in searchTerms.Distinct())
+@@ -454,7 +471,7 @@ public sealed partial class MultiAgentVexPipeline
+                 if (errorContents.Count > 0)
+                 {
+                     EmitLog("zone3:warn", $"[Zone 3 | LLM Endpoint Notice] Workflow halted on agent error/timeout: {errorContents[0].Message?.Split('\n')[0]}");
+-                    break;
++                    continue; // vexds patch P4 (#7): was break, which skipped the second attempt
+                 }
+ 
+                 string rawOutput = response.Text ?? string.Empty;
+@@ -472,7 +489,7 @@ public sealed partial class MultiAgentVexPipeline
+             catch (Exception ex)
+             {
+                 EmitLog("zone3:warn", $"[Zone 3 | LLM Endpoint Notice] Pipeline execution aborted ({ex.GetType().Name}: {ex.Message.Split('\n')[0]}).");
+-                break;
++                continue; // vexds patch P4 (#7): was break
+             }
+         }
+ 
+@@ -517,7 +534,7 @@ public sealed partial class MultiAgentVexPipeline
+             sb.AppendLine($"PURL: {comp.Purl}");
+             sb.AppendLine($"Declared SBOM Scope: {comp.Scope}");
+             sb.AppendLine("Vulnerabilities (OSV / NVD / EPSS):");
+-            foreach (var v in vulns.Take(5))
++            foreach (var v in vulns) // vexds patch P5 (#10): was vulns.Take(5), which hid a target listed 6th or later
+             {
+                 sb.AppendLine($"  - ID: {v.Id}");
+                 sb.AppendLine($"    Description: {TruncateToBudget(v.Description, MaxVulnDescriptionChars)}");
+@@ -542,21 +559,32 @@ public sealed partial class MultiAgentVexPipeline
+             return false;
+         }
+ 
+-        string jsonCandidate = rawText.Trim();
+-        Match fencedMatch = JsonFenceRegex().Match(jsonCandidate);
+-        if (fencedMatch.Success)
++        // vexds patch P2 (#5a): the workflow text holds every agent's output, and the first fenced
++        // block (any language) was taken; an earlier agent's JSON hid the VEX_Writer's document.
++        // Try each fenced block from the last back, then the brace span, and keep the first that
++        // validates.
++        string trimmed = rawText.Trim();
++        var candidates = JsonFenceRegex().Matches(trimmed).Select(m => m.Groups[1].Value.Trim()).Reverse().ToList();
++        int firstBrace = trimmed.IndexOf('{');
++        int lastBrace = trimmed.LastIndexOf('}');
++        if (firstBrace >= 0 && lastBrace > firstBrace)
+         {
+-            jsonCandidate = fencedMatch.Groups[1].Value.Trim();
++            candidates.Add(trimmed[firstBrace..(lastBrace + 1)]);
+         }
+-        else
++        foreach (string candidate in candidates)
+         {
+-            int firstBrace = jsonCandidate.IndexOf('{');
+-            int lastBrace = jsonCandidate.LastIndexOf('}');
+-            if (firstBrace >= 0 && lastBrace > firstBrace)
++            if (TryParseOneVexJson(candidate, defaultSerialNumber, out vexDoc))
+             {
+-                jsonCandidate = jsonCandidate[firstBrace..(lastBrace + 1)];
++                return true;
+             }
+         }
++        vexDoc = null;
++        return false;
++    }
++
++    private static bool TryParseOneVexJson(string jsonCandidate, string? defaultSerialNumber, out CycloneDxVexDocument? vexDoc)
++    {
++        vexDoc = null;
+ 
+         try
+         {

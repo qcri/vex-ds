@@ -399,3 +399,28 @@ generators:
       server: "vllm/vllm-openai:v0.33.0"
       source: "https://github.com/OWASP/SBOM-VEX-Taint-Analysis @ 983933e6 (Apache-2.0)"
       note: "Same model and server as nat3-cisa-gemma4-26b-a4b: not confounded. Tool as shipped: its own temperatures and output caps (700/500 tokens), no patches. No web search; it calls OSV, NVD and EPSS for every component. No Qdrant. A rule-based fallback run is a failure, not a verdict."
+
+  owasp-sbomvex-gemma4-26b-a4b-patched:
+    tool: owasp_sbomvex
+    enabled: true
+    generator: owasp_sbomvex
+    generator_model: gemma-4-26b-a4b-it-fp8
+    generator_version: "owasp sbom-vex-taint-analysis 983933e6 + vexds-p1-p5 (5fac78fc8b90) / vllm 0.33.0 / gemma-4-26b-a4b-it-fp8 / sbom: library"
+    metrics_suffix: owasp-sbomvex-gemma4-26b-a4b-patched
+    image: "vexds-owasp-sbomvex:983933e6dbd1-p1p5"   # Docker: build from the checkout with the patch applied
+    source_commit: "983933e6dbd1fc9ee57f09c985594f4a4a9a5dc8"
+    patch: src/vexds/evaluate/generators/owasp_sbomvex/patches/vexds-p1-p5.patch
+    patch_sha256_12: "5fac78fc8b90"
+    model: gemma-4-26b-a4b-it
+    timeout: 3600
+    sbom: library                     # only the seed's vulnerable library (#155 defect #11)
+    docker_network: vexds-llm
+    llm:
+      base_url: "http://vexds-vllm:8000/v1"
+      model: gemma-4-26b-a4b-it
+    provenance:
+      synth_model: claude-opus-4-6
+      weights: "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic@ed35d7abe5d940da41b4ff06eb482feb0be8cb44"
+      server: "vllm/vllm-openai:v0.33.0"
+      source: "https://github.com/OWASP/SBOM-VEX-Taint-Analysis @ 983933e6 (Apache-2.0) + our patch"
+      note: "The as-shipped entry with the #155 defects patched: P1 PyPI import names (#1, #3: no pkg:<type>/ term; '-'/'.' -> '_', leading 'py' dropped), P2 validator tries every fenced block last first (#5a), P3 output caps 2048/2048/6144 (#5b), P4 retry on agent error or timeout, 600 s per agent, token budget 400k (#7), P5 every OSV entry in the prompt, prompt budget 60k chars (#10, #8). Adapter: SBOM of the vulnerable library only (#11). Same model and settings otherwise; a rule-based fallback is still a failure."
