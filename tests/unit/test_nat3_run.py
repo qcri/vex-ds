@@ -43,8 +43,9 @@ SAMPLES = [
 ]
 
 
-def _db(path: Path, done: dict[str, str] | None = None):
-    """A DB with SAMPLES; `done` maps sample_id -> the nat_version of a stored row."""
+def _db(path: Path, done: dict[str, str] | None = None, truth: dict[str, str] | None = None):
+    """A DB with SAMPLES; `done` maps sample_id -> the nat_version of a stored row, `truth`
+    sample_id -> its vex_status (default affected)."""
     conn = dbmod.connect(path / "vexds.db")
     for sid, seed, repo, held in SAMPLES:
         conn.execute("INSERT OR IGNORE INTO seeds (seed_id, library_purl, library_version, cve_id)"
@@ -54,7 +55,8 @@ def _db(path: Path, done: dict[str, str] | None = None):
         conn.execute("INSERT INTO programs (program_id, run_id, repo_path) VALUES (?, ?, ?)",
                      (f"p-{sid}", f"run-{seed}", repo))
         conn.execute("INSERT INTO samples (sample_id, program_id, vex_status, held_out) "
-                     "VALUES (?, ?, 'affected', ?)", (sid, f"p-{sid}", held))
+                     "VALUES (?, ?, ?, ?)",
+                     (sid, f"p-{sid}", (truth or {}).get(sid, "affected"), held))
     for sid, version in (done or {}).items():
         conn.execute("INSERT INTO generator_verdicts (program_id, sample_id, nat_version) "
                      "VALUES (?, ?, ?)", (f"p-{sid}", sid, version))
@@ -91,14 +93,47 @@ def test_skip_seed_and_skip_form_cover_the_twins_too(tmp_path):
     todo, counts = nrun.select_todo(conn, V, "all", skip_seeds=["pyyaml-*"],
                                     skip_forms=["vcnp_dummy_function"])
     assert _ids(todo) == ["s-a-synth", "s-a-synth-obf"]
-    assert counts == {"done": 0, "skipped": 4}
+    assert counts == {"done": 0, "skipped": 4, "unadmitted": 0}
 
 
 def test_resume_skips_rows_of_this_generator_version_only(tmp_path):
     conn = _db(tmp_path, done={"s-a-synth": V, "s-a-vcnp": "another version"})
     todo, counts = nrun.select_todo(conn, V, "canonical")
     assert _ids(todo) == ["s-a-vcnp", "s-b-synth"]
-    assert counts == {"done": 1, "skipped": 0}
+    assert counts == {"done": 1, "skipped": 0, "unadmitted": 0}
+
+
+UNADMITTED = {"s-b-synth": "under_investigation", "s-a-vcnp": "not_affected"}
+
+
+def test_unadmitted_samples_are_skipped_and_counted_by_default(tmp_path):
+    conn = _db(tmp_path, done={"s-b-synth": V}, truth=UNADMITTED)
+    todo, counts = nrun.select_todo(conn, V, "canonical")
+    assert _ids(todo) == ["s-a-synth", "s-a-vcnp"]                        # not_affected stays
+    assert counts == {"done": 0, "skipped": 0, "unadmitted": 1}            # counted before done
+    todo, _ = nrun.select_todo(conn, V, "canonical", sample_ids=["s-b-synth"])
+    assert todo == []
+
+
+def test_include_unadmitted_keeps_them(tmp_path):
+    conn = _db(tmp_path, truth=UNADMITTED)
+    todo, counts = nrun.select_todo(conn, V, "canonical", include_unadmitted=True)
+    assert _ids(todo) == ["s-a-synth", "s-a-vcnp", "s-b-synth"]
+    assert counts["unadmitted"] == 0
+
+
+def test_dry_run_and_summary_show_the_unadmitted_skip(tmp_path, monkeypatch, capsys):
+    _db(tmp_path, truth=UNADMITTED).close()
+    monkeypatch.setattr(nrun, "Nat3Runner", None)          # never constructed
+    base = ["--dataset", str(tmp_path), "--generator", CISA, "--run-tag", "x", "--dry-run"]
+    assert nrun.main(base) == 0
+    out = capsys.readouterr().out
+    assert f"TODO {tmp_path.name} 2 (already done 0, skipped 0, skipped unadmitted 1)" in out
+    assert "skipped 0, skipped unadmitted 1" in out.split("SUMMARY ", 1)[1]
+    assert "s-b-synth" not in out
+    assert nrun.main(base + ["--include-unadmitted"]) == 0
+    out = capsys.readouterr().out
+    assert f"TODO {tmp_path.name} 3 " in out and "unadmitted included" in out and "s-b-synth" in out
 
 
 def test_sample_id_wins_over_the_sample_set_and_limit_cuts(tmp_path):
@@ -144,7 +179,8 @@ class FakeRunner:
 
 def _args(datasets, **kw):
     a = dict(dataset=datasets, generator=CISA, run_tag="cisa1", samples="canonical",
-             skip_seed=[], skip_form=[], sample_id=[], limit=None, dry_run=False)
+             skip_seed=[], skip_form=[], sample_id=[], limit=None, include_unadmitted=False,
+             dry_run=False)
     a.update(kw)
     a["argv"] = ["--run-tag", a["run_tag"]]
     return SimpleNamespace(**a)
