@@ -49,6 +49,16 @@ Two code changes Jawed decided on 2026-11-25, then ONE rebuild that carries both
   claim commit only, no code yet; it will touch the OBF/rejected write path next to `_emit_obfs`, so
   agree the order with 81. #151/#153/#158/#167 touch `cli/commands.py` only (rebase noise).
 
+- **Decided (Jawed, 11-25):** `v_stat.mode` stays as a field, validated: synthesized program must be `hard`;
+  on a provided program it is recorded, never gates. CNP fixed run: explained again, answer pending (A skip +
+  record "n/a: L absent" / B rerun in the CNP image).
+- **Merge order agreed with vex-ds-v4-25/81 (11-25):** separate-stores merges FIRST, this branch rebases on it.
+  Their shape: `_emit_obfs`, `verify_twin` keep signatures; `_archive_program` / `Recorder.record_program`
+  get `store=` (D | D_obf | D_rej | refused); new `_refuse_variant(...)` for refused rewrites; rejected
+  mutants/variants land in D_rej by `admitted` False (sample.json kept). So a fixed run that shows the
+  effect only has to leave `admitted` False; call `_refuse_variant` only for a non-runnable result.
+  They message before changing this shape. Rebuild writes the new `<seed>/<store>/` layout.
+
 ## Next steps
 
 0. **Check GitHub first** (Jawed, 11-25): `git fetch`, then look at what landed on `origin/main` since
