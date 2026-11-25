@@ -66,7 +66,7 @@ from vexds.verify.spec import app_sink_sites, staged_app_files  # noqa: E402
 from vexds.verify.dyn import knows_benign_source  # noqa: E402
 from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
 from vexds.verify.probes import (  # noqa: E402
-    ANSWER_PROBE, BASELINE_PROBE, COMPONENT_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
+    ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
     SINK_ARGS_PROBE, library_reach_missing)
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
@@ -668,9 +668,16 @@ def reverify_stripped_parent(sandbox, seed, strip: ParentStrip, m: dict):
     return v
 
 
+#: The fixed run's state of a not_affected sample (a mutant, or an obfuscation of
+#: one): it shows no effect, so the fixed run has none to remove and is not run
+#: (2026-11-25-full-runs-and-vstat-rule).
+FIXED_NA = "n/a"
+
+
 def fixed_state(reading) -> str:
     """The fixed run's reading for the metrics: "clean" (no effect on the fixed
-    version), "fires" (the parent is rejected), or "unavailable" (no reading)."""
+    version), "fires" (the parent or the obfuscation is rejected), or "unavailable"
+    (no reading). A sample with no fixed run records FIXED_NA."""
     if not reading.measured:
         return "unavailable"
     return "clean" if reading.triggered else "fires"
@@ -955,11 +962,15 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                parent_program_id=None, wrapper_override=None,
                parent_name: str = "synth", extra_overrides=None,
                vcnp: dict | None = None, library=None,
-               parent_probes=None) -> list[bool]:
-    # `parent_probes`: the parent's V_dyn probe readings. An obfuscation gets the
-    # attack run only, so a component_not_present one takes its parent's
-    # `component_absent` reading, marked inherited: it runs in the parent's image,
-    # and that probe reads the image, not app.py (#121 review).
+               parent_benign: str | None = None) -> list[bool]:
+    # Each obfuscation gets the runs of the sample it rewrites
+    # (wiki/decisions/2026-11-25-full-runs-and-vstat-rule.md): the attack run and the
+    # harmless run, in that sample's roles (an affected parent's, or a mutant's
+    # justification roles: VCCA's constant, CNP's absent component, the feature-off
+    # error), the benign answer compared with `parent_benign`, the admitted parent's
+    # (as for a mutant). An affected one also gets the fixed run: the effect must be
+    # gone with the library at its fixed version. A not_affected one shows no effect,
+    # so it has none to remove: `fixed_run: n/a`.
     # `parent_name` is the parent program's lineage folder; each obfuscation is
     # written to <out_dir>/<store>/<parent_name>.obf-<obfuscator id>/.
     # `wrapper_override` = (rel_path, content) of a transitive mutant's MUTATED
@@ -1012,7 +1023,8 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
         tv = time.monotonic()
         v = verify_twin(lambda: verify(
             sandbox, seed, obf.new_source, expect_affected=expect_affected,
-            justification=None if expect_affected else justification, vcnp=vcnp), obf_id)
+            justification=None if expect_affected else justification,
+            baseline=True, parent_output=parent_benign, vcnp=vcnp), obf_id)
         vs = round(time.monotonic() - tv, 3)
         # Docker failed twice: nothing is known about the twin, so it is not
         # recorded as a broken rewrite ("not runnable") but as what happened.
@@ -1037,11 +1049,14 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                             source=obf.new_source, reason="not runnable",
                             detail=v.v_dyn.detail[:600], verdict=v, **refuse)
             continue
-        if justification == VexJustification.component_not_present and parent_probes:
-            import dataclasses
-            v.v_dyn.probes = [*v.v_dyn.probes, *(
-                dataclasses.replace(p, evidence={**p.evidence, "inherited_from": parent_id})
-                for p in parent_probes if p.name == COMPONENT_PROBE)]
+        # The app.py verify() staged is the twin's, so the fixed run fires at it.
+        fixed = FIXED_NA
+        if expect_affected and v.admitted:
+            reading = fixed_run(sandbox, seed)
+            fixed = fixed_state(reading)
+            if not apply_fixed_reading(v, reading):
+                log.warning("  obf %s: the effect also fires on %s", obf_id, seed.library.fixed_version)
+        vs = round(time.monotonic() - tv, 3)
         sid = fresh_sample_id()
         obf_status = status if v.admitted else VexStatus.under_investigation
         obf_just = justification if v.admitted else None
@@ -1074,7 +1089,8 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                                    held_out=True, json_path=path)
         preserved.append(v.admitted)
         metrics_obfs.append({"parent": parent_id, "obfuscator": obf.obfuscator_id,
-                             "label_preserved": v.admitted, "verify_s": vs})
+                             "label_preserved": v.admitted, "verify_s": vs,
+                             "baseline": baseline_state(v), "fixed_run": fixed})
     return preserved
 
 
@@ -1667,7 +1683,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         log.info("  admitted affected [%s]", aff_id)
         _emit_obfs(seed, sandbox, aff_id, synth.app_py, synth.poc_py,
                    VexStatus.affected, None, out_dir, synth, m["obfuscations"],
-                   recorder=recorder, run_id=run_id, parent_program_id=synth_pid)
+                   recorder=recorder, run_id=run_id, parent_program_id=synth_pid,
+                   parent_benign=parent_output(aff))
 
         # ---- status-changing mutations + their obfuscations ----
         # Transitive (P->M->L) seeds mutate the WRAPPER file M, not app.py. Cache
@@ -1785,6 +1802,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                             baseline=True, parent_output=parent_output(aff), vcnp=mut.vcnp)
                 entry["verify_s"] = round(time.monotonic() - tv, 3)
                 entry["admitted"] = na.admitted
+                entry["fixed_run"] = FIXED_NA
                 m["mutants"].append(entry)
                 mut_store = progstore.store_of(na.admitted, held_out=False)
                 mut_dir = progstore.store_path(out_dir, mut_store,
@@ -1827,7 +1845,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                                extra_overrides=mut_overrides, vcnp=mut.vcnp,
                                library=((mut.library_files, installed["site"])
                                         if mut.library_files else None),
-                               parent_probes=na.v_dyn.probes)
+                               parent_benign=parent_output(aff))
             finally:
                 for added in staged_new:
                     added.unlink(missing_ok=True)

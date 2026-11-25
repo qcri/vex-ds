@@ -379,11 +379,14 @@ def _verdict(*, runnable: bool, ok: bool, infra_error: str | None = None):
 
 
 def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdicts=None,
-          no_code=False):
+          no_code=False, fixed=None, justification=None, calls=None):
     """Run _emit_obfs on an affected parent with one fake obfuscator; returns
     (metrics entries, archived program kwargs, sample.json files, verify calls).
     `verdicts`, when given, are what successive verify() calls return. `no_code`: the
-    refused rewrite carries no source."""
+    refused rewrite carries no source. `fixed`: the fixed run's reading (ProbeResult),
+    else the real one (unavailable: no Docker). `justification`: the source is a
+    not_affected mutant of it instead. `calls` collects each verify() call's keyword
+    arguments and each fixed run."""
     import json
     from types import SimpleNamespace
     from vexds.build import run
@@ -401,15 +404,19 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdic
     monkeypatch.setattr(run, "apply_obfuscator", fake_obf)
     verified = []
     queue = list(verdicts or [])
-    monkeypatch.setattr(run, "verify", lambda *a, **kw: verified.append(1) or (
+    calls = calls if calls is not None else []
+    monkeypatch.setattr(run, "verify", lambda *a, **kw: verified.append(1) or calls.append(kw) or (
         queue.pop(0) if queue else _verdict(runnable=runnable, ok=ok)))
+    if fixed is not None:
+        monkeypatch.setattr(run, "fixed_run", lambda sb, sd: calls.append("fixed") or fixed)
     archived = []
     monkeypatch.setattr(run, "_archive_program", lambda *a, **kw: archived.append(kw))
     synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}},
                             poc_py=None)
     metrics: list = []
-    run._emit_obfs(seed, None, "parent-id", "import yaml\n", None, VexStatus.affected, None,
-                   tmp_path, synth, metrics)
+    status = VexStatus.affected if justification is None else VexStatus.not_affected
+    run._emit_obfs(seed, None, "parent-id", "import yaml\n", None, status, justification,
+                   tmp_path, synth, metrics, parent_benign="parent answer")
     samples = [json.loads(p.read_text()) for p in tmp_path.rglob("sample.json")]
     return metrics, archived, samples, verified
 
@@ -481,6 +488,46 @@ def test_a_twin_that_did_not_run_without_infra_error_is_verified_once(tmp_path, 
     metrics, _, samples, verified = _emit(tmp_path, monkeypatch, runnable=False, ok=False)
     assert len(verified) == 1
     assert metrics[0]["refused"] == "not runnable" and samples == []
+
+
+def _fixed(triggered: bool):
+    from vexds.verify.probes.base import ProbeResult
+    return ProbeResult(name="fixed_no_effect", family="rerun", triggered=triggered,
+                       role="decides_affected", evidence={"fixed_version": "5.4"})
+
+
+@pytest.mark.parametrize("triggered,state,status", [
+    (True, "clean", "affected"),                  # no effect on the fixed version: kept
+    (False, "fires", "under_investigation"),      # the effect also fires: rejected
+])
+def test_an_affected_twin_gets_the_harmless_and_the_fixed_run(tmp_path, monkeypatch,
+                                                              triggered, state, status):
+    """2026-11-25-full-runs-and-vstat-rule: an affected twin gets the runs of its parent."""
+    calls: list = []
+    metrics, _, samples, _ = _emit(tmp_path, monkeypatch, fixed=_fixed(triggered), calls=calls)
+    kw, fixed = calls
+    assert kw["baseline"] is True and kw["parent_output"] == "parent answer"
+    assert kw["expect_affected"] is True and kw["justification"] is None
+    assert fixed == "fixed"
+    (entry,) = metrics
+    assert entry["fixed_run"] == state and entry["label_preserved"] is (state == "clean")
+    (sample,) = samples
+    assert sample["vex"]["statements"][0]["status"] == status
+
+
+def test_a_not_affected_twin_gets_the_harmless_run_in_its_justifications_roles(tmp_path, monkeypatch):
+    """The mutant's justification decides the twin's harmless run (here CNP: the component
+    is measured absent by the twin itself, no reading inherited); no effect, so no fixed run."""
+    from vexds.spec.models import VexJustification
+    calls: list = []
+    cnp = VexJustification.component_not_present
+    metrics, _, _, _ = _emit(tmp_path, monkeypatch, fixed=_fixed(False), justification=cnp,
+                             calls=calls)
+    (kw,) = calls                                   # no "fixed" entry: the fixed run never ran
+    assert kw["baseline"] is True and kw["parent_output"] == "parent answer"
+    assert kw["expect_affected"] is False and kw["justification"] == cnp
+    (entry,) = metrics
+    assert entry["fixed_run"] == "n/a"
 
 
 @pytest.mark.parametrize("verdicts,n_verify,written", [

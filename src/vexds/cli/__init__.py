@@ -213,6 +213,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         recorder=recorder,
         run_id=run_id,
         parent_program_id=synth_pid,
+        parent_benign=parent_output(aff_verdict),
         parent_name=synth_dir.name,
     )
 
@@ -316,6 +317,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
                 recorder=recorder,
                 run_id=run_id,
                 parent_program_id=mut_pid,
+                parent_benign=parent_output(aff_verdict),
                 parent_name=mut_dir.name,
                 vcnp=mut.vcnp,
                 library=library,
@@ -352,6 +354,7 @@ def _emit_obfuscations(
     parent_name: str = "synth",
     vcnp: dict | None = None,
     library=None,
+    parent_benign: str | None = None,
 ) -> None:
     """Produce a held-out obfuscated variant per registered obfuscator,
     written to <out_dir>/<store>/<parent_name>.obf-<obfuscator id>/.
@@ -362,6 +365,10 @@ def _emit_obfuscations(
     fresh witness, and a rewrite that accidentally changed behavior is
     recorded as a disagreement (under_investigation) instead of being
     admitted on faith.
+
+    As in `vexds build` (2026-11-25-full-runs-and-vstat-rule): each variant gets the
+    harmless run in its source's roles, its benign answer compared with
+    `parent_benign`, and an affected one also the fixed run.
     """
     expect_affected = status == VexStatus.affected
     refuse = dict(seed=seed, parent_name=parent_name, poc_py=poc_py,
@@ -389,6 +396,8 @@ def _emit_obfuscations(
             obf.new_source,
             expect_affected=expect_affected,
             justification=None if expect_affected else justification,
+            baseline=True,
+            parent_output=parent_benign,
             vcnp=vcnp,
         ), obf_id)
         # As in build/run.py `_emit_obfs` (P11): a refused rewrite (ObfuscationRefused
@@ -406,6 +415,8 @@ def _emit_obfuscations(
                             detail=obf_verdict.v_dyn.detail[:600], verdict=obf_verdict,
                             **refuse)
             continue
+        if expect_affected and obf_verdict.admitted:
+            apply_fixed_reading(obf_verdict, fixed_run(sandbox, seed))
         admitted = obf_verdict.admitted
         obf_store = progstore.store_of(admitted, held_out=True)
         obf_dir = progstore.store_path(out_dir, obf_store, progstore.lineage_name(
