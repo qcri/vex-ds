@@ -8,7 +8,11 @@ analyzer or Docker. Every number written to a .tex file is also in
 numbers.json, so a value in the paper can be traced to its sample.
 
 Parts are named by kind; a kind may take several dataset dirs. Rows from a
-`--separate` dir are marked with a dagger (a run apart from the main one).
+`--separate` dir are marked with a dagger (a run apart from the main one). A dir whose
+seeds are of several kinds (`vexds dataset merge` output) takes each seed's kind from
+its seed: realworld when `app.consumer` is provided, transitive when
+`cve.location.transitive`; its KIND is then only a placeholder, and `--separate` daggers
+every row of it.
 `--synth-from DATASET` takes the SYNTH facts of a seed (tries, cost, time, rejected
 attempts) from the earlier build a `vexds build --reuse-app` reused its app and PoC
 from: the rebuild's own SYNTH facts are those of a reuse (one try, no cost).
@@ -51,7 +55,7 @@ from vexds.build.mutate import profile_for
 from vexds.build.obfuscate import supported_obfuscators
 from vexds.evaluate.metrics import realism
 from vexds.paths import REPO_ROOT
-from vexds.spec.models import load_seed, load_stored_seed
+from vexds.spec.models import is_provided_app, is_transitive, load_seed, load_stored_seed
 from vexds.spec.v2 import SeedBundle
 from vexds.store import progstore
 
@@ -266,14 +270,34 @@ def one_profile_per_cve(rows: list[dict]) -> list[str]:
     return out
 
 
+def seed_kind(seed) -> str:
+    """A seed's own kind: realworld for a provided app (`app.consumer`), else synthetic;
+    transitive when `cve.location.transitive`, else direct."""
+    return (("realworld" if is_provided_app(seed) else "synthetic") + "-"
+            + ("transitive" if is_transitive(seed) else "direct"))
+
+
 def load_rows(parts: list[tuple[str, Path, bool]], specs: dict[str, Path] | None = None) -> list[dict]:
     """One row per seed dir: built (metrics.json), failed in SYNTH (metrics.json, no
-    seed.json) or crashed after SYNTH (seed.json, no metrics.json)."""
+    seed.json) or crashed after SYNTH (seed.json, no metrics.json).
+
+    A part's seeds take its KIND, unless they are of several kinds (a folder made by
+    `vexds dataset merge`): then each seed takes its own (`seed_kind`), and its row is
+    marked `kind_from_seed`."""
     rows = []
     for kind, ds, separate in parts:
-        for d in sorted(p for p in ds.iterdir() if p.is_dir()):
-            if (d / "metrics.json").is_file() or (d / progstore.SEED_FILE).is_file():
-                rows.append(load_seed_row(d, kind, separate, specs))
+        dirs = [d for d in sorted(p for p in ds.iterdir() if p.is_dir())
+                if (d / "metrics.json").is_file() or (d / progstore.SEED_FILE).is_file()]
+        own = {d: seed_kind(_seed(d, specs or {})) for d in dirs}
+        mixed = len(set(own.values())) > 1
+        if mixed:
+            print(f"part {ds}: seeds of several kinds, each seed's kind is read from its seed "
+                  f"(--part {kind}=... names no kind here)")
+        for d in dirs:
+            row = load_seed_row(d, own[d] if mixed else kind, separate, specs)
+            if mixed:
+                row["kind_from_seed"] = True
+            rows.append(row)
     return rows
 
 
@@ -766,6 +790,9 @@ def _write(out: Path, rows: list[dict], parts, anonymize: dict[str, str], no_com
     if not no_complexity:
         # One program per seed with a sample: a build that crashed keeps synth/ but has none.
         cx = realism.measure_parts([(k, d) for k, d, _ in parts], {r["seed_id"] for r in rows if r["n"]})
+        own = {r["seed_id"]: r["kind"] for r in rows if r.get("kind_from_seed")}
+        for c in cx:                                 # a seed of a mixed part: its own kind
+            c["kind"] = own.get(c["seed"], c["kind"])
         if cx:                                       # no program with a sample: no table
             (out / "complexity.tex").write_text(realism.table(cx, "vexds report paper"))
         numbers["complexity"] = cx
