@@ -40,8 +40,22 @@ Two code changes Jawed decided on 2026-11-25, then ONE rebuild that carries both
   `FIXED_ROLES` :165, today `fixed_no_effect` decides affected only); run groups in
   `src/vexds/resources/probes.yaml` (`benign_run`, `fixed_run`, lines ~383-385).
 
+- **Step 0 done (11-25, GitHub check):** `origin/main` = f0d870c6, nothing new; branch stays on it.
+  Open PRs that matter: **#162** (3f, `report seed-set`) prints a "V_stat mode" column from
+  `seed.verification.v_stat.mode` (hard / advis.) and its test sets `mode="advisory"`: if the field goes or
+  becomes derived, #162 must follow (or the column becomes "gates: synthetic yes / provided no").
+  **#164** (Cathrine, changes requested) edits `run.py` `blame()` only (~:257): no overlap expected.
+  **#165** (`dataset merge`) is needed for the rebuild step 7. **Separate stores** (81, `.wt-81-stores`):
+  claim commit only, no code yet; it will touch the OBF/rejected write path next to `_emit_obfs`, so
+  agree the order with 81. #151/#153/#158/#167 touch `cli/commands.py` only (rebase noise).
+
 ## Next steps
 
+0. **Check GitHub first** (Jawed, 11-25): `git fetch`, then look at what landed on `origin/main` since
+   f0d870c6 and at the open PRs (`gh pr list --repo qcri/vex-ds`, e.g. #151, #153, #158, #165, #166) and
+   open issues. New code may already touch run.py, the store, `report`, `dataset merge` or the seeds.
+   Base your branch on the current `origin/main`, say which PRs you depend on or must wait for, and
+   tell Jawed before coding if something changes the plan.
 1. Claim this file (owner + `status: in-progress`, commit alone). Branch `vex-ds-v4-<you>/full-runs-vstat-rule`.
 2. Write a decision page `wiki/decisions/2026-11-25-full-runs-and-vstat-rule.md` (rule, why, what
    changes), log it in `wiki/log.md`.
@@ -60,10 +74,11 @@ Two code changes Jawed decided on 2026-11-25, then ONE rebuild that carries both
 6. Tests (unit + new cases for each kind), `pytest tests/unit -m "not slow" -o addopts=""`, then
    `make test-slow` with fresh images. PR text shown to Jawed before any push.
 7. **Rebuild** (after the PR merges, and after the separate-stores PR if it is ready): same seeds and
-   flags as `rebuild-2026-11-22` (`--reuse-app`, no LLM), except **snorkel-T**, which must be built
-   WITHOUT `--reuse-app` so SYNTH can try new consumers under hard mode (up to 5); it either gets a
-   consumer the engines follow or is honestly dropped. Then `vexds dataset merge` -> new `all/`,
-   `vexds report paper` for every table.
+   flags as `rebuild-2026-11-22` (`--reuse-app`, no LLM). **No Claude API key any more (Jawed, 11-25):**
+   SYNTH cannot generate new consumers, so **snorkel-T is built with `--reuse-app` like the others and,
+   under hard mode, is expected to be dropped** (both engines report no path on its affected parent).
+   Record it as dropped with the reason; do not try another model or key. Then `vexds dataset merge` ->
+   new `all/`, `vexds report paper` for every table.
 8. Report back to Jawed: per kind, what the new runs rejected (counts from a vexds command), snorkel-T's
    outcome, any OBF variant that changed. Update `.claude/WORKBOARD.md` items 35-36.
 
@@ -75,7 +90,8 @@ Two code changes Jawed decided on 2026-11-25, then ONE rebuild that carries both
 - Every Docker use goes through the shared lock: `flock /run/user/1000/vexds-docker.lock bash -c
   '/home/user/Documents/Vex-DS/freeze-test/docker-fresh.sh && <run>'`. Keep `vexds-harness:pysa-check-py3.11`.
   The NAT no-search run (`rebuild-2026-11-22/RUN-nat-nosearch.txt`, started 11-25 12:01, ~11 h) may hold it.
-- `--reuse-app` with a rejected reused PoC does no SYNTH (#156), hence the snorkel-T exception above.
+- `--reuse-app` with a rejected reused PoC does no SYNTH (#156). With no LLM key that is what we want: a seed whose
+  reused consumer fails the new rules is dropped, not regenerated (snorkel-T).
 - **NAT scores.** RQ3 tables score NAT on the current samples. If OBF is deterministic and a variant's code
   is unchanged, its NAT score stays valid; changed or new samples need a NAT run (11 h for all 431). Check
   determinism first and tell Jawed what must be rerun.
