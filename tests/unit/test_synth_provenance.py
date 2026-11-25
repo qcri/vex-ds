@@ -125,7 +125,7 @@ def test_the_script_reaches_the_replay_context(tmp_path):
 def test_a_rejected_attempt_keeps_its_script(tmp_path):
     progstore.write_rejected(tmp_path, 3, files={"app.py": "a\n"},
                              poc_py="p\n", verdict={"admitted": False})
-    assert (tmp_path / "rejected" / "attempt-3" / "poc.py").read_text() == "p\n"
+    assert (tmp_path / "D_rej" / "synth.attempt-3" / "poc.py").read_text() == "p\n"
 
 
 def test_poc_scripts_never_become_program_code(tmp_path):

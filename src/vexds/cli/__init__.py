@@ -37,9 +37,9 @@ from vexds.store import progstore
 from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
-from vexds.build.run import (parent_output, parent_sink_calls, patched_sandbox,
-                             uninstalled_sandbox, vcnp_installed, verify_twin)
-from vexds.build.obfuscate import apply_obfuscator, supported_obfuscators
+from vexds.build.run import (_refuse_variant, parent_output, parent_sink_calls,
+                             patched_sandbox, uninstalled_sandbox, vcnp_installed, verify_twin)
+from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
 from vexds.build.prompt import TARGET_APP, TARGET_POC
 from vexds.build.synth import synthesize
@@ -104,13 +104,15 @@ def _archive(recorder, run_id, step, program_dir: Path, **kw):
     """Write a program into its lineage folder; index it when a DB is open."""
     if recorder is not None:
         return recorder.record_program(run_id, step, program_dir=program_dir, **kw)
+    kw.pop("store", None)
     progstore.materialize(program_dir, source=kw["source"], seed=kw["seed"])
     return None
 
 
 def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
     # Same dataset layout as `vexds build` (store/progstore.py): one folder per
-    # seed, one lineage-named folder per program.
+    # seed, one lineage-named folder per program in its store. The parent is
+    # archived once V has decided, in D or (rejected) D_rej.
     seed_dir = out_dir / seed.seed_id
     log.info("running Synth: app, then PoC given that app")
     app = synthesize(seed, TARGET_APP)
@@ -126,13 +128,6 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
     progstore.write_shared(seed_dir, seed, poc_py=synth.poc_py)
     if recorder is not None:
         run_id = recorder.start_run(seed, synth_model=synth.model, synth_backend=synth.backend)
-    synth_dir = seed_dir / progstore.lineage_name("synth")
-    synth_pid = _archive(
-        recorder, run_id, "synth", synth_dir, seed=seed, source=synth.app_py,
-        poc_py=synth.poc_py, expect_affected=True,
-    )
-    if recorder is not None:
-        log.info("recorded run %s, synth program %s", run_id, synth_pid)
 
     log.info("verifying as `affected`")
     aff_verdict = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
@@ -140,6 +135,14 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         # The fixed run (#34), as in `vexds build`: a parent that still fires with
         # the library at its fixed version is rejected (#42 review).
         apply_fixed_reading(aff_verdict, fixed_run(sandbox, seed))
+    synth_store = progstore.store_of(aff_verdict.admitted, held_out=False)
+    synth_dir = progstore.store_path(seed_dir, synth_store, progstore.lineage_name("synth"))
+    synth_pid = _archive(
+        recorder, run_id, "synth", synth_dir, seed=seed, source=synth.app_py,
+        poc_py=synth.poc_py, expect_affected=True, store=synth_store,
+    )
+    if recorder is not None:
+        log.info("recorded run %s, synth program %s", run_id, synth_pid)
     log.info("V_spec: %s", aff_verdict.v_spec.detail)
     log.info("V_stat: %s", aff_verdict.v_stat.detail)
     log.info("V_dyn : %s", aff_verdict.v_dyn.detail)
@@ -250,13 +253,15 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         log.info("V_stat: %s", na_verdict.v_stat.detail)
         log.info("V_dyn : %s", na_verdict.v_dyn.detail)
 
-        mut_dir = seed_dir / progstore.lineage_name("mutate", spec.id)
+        mut_store = progstore.store_of(na_verdict.admitted, held_out=False)
+        mut_dir = progstore.store_path(seed_dir, mut_store,
+                                       progstore.lineage_name("mutate", spec.id))
         mut_pid = _archive(
             recorder, run_id, "mutate", mut_dir, seed=seed, source=mut.new_source,
             poc_py=synth.poc_py, expect_affected=False,
             justification=spec.target_justification,
             parent_program_id=synth_pid,
-            transform=spec.id,
+            transform=spec.id, store=mut_store,
         )
         if library is not None:
             progstore.write_library(mut_dir, library[0], mut.vcnp, library[1])
@@ -341,7 +346,7 @@ def _emit_obfuscations(
     library=None,
 ) -> None:
     """Produce a held-out obfuscated variant per registered obfuscator,
-    written to <out_dir>/<parent_name>.obf-<obfuscator id>/.
+    written to <out_dir>/<store>/<parent_name>.obf-<obfuscator id>/.
 
     The obfuscated sample carries the parent's label/justification, but V
     is re-run on the obfuscated source to *confirm* the semantics-preserving
@@ -351,9 +356,17 @@ def _emit_obfuscations(
     admitted on faith.
     """
     expect_affected = status == VexStatus.affected
+    refuse = dict(seed=seed, parent_name=parent_name, poc_py=poc_py,
+                  expect_affected=expect_affected, justification=justification,
+                  parent_program_id=parent_program_id)
     for obf_id in supported_obfuscators():
         try:
             obf = apply_obfuscator(program_source, obf_id, salt=parent_sample_id)
+        except ObfuscationRefused as exc:
+            log.warning("obfuscator %s refused for %s: %s", obf_id, parent_sample_id, exc)
+            _refuse_variant(recorder, run_id, out_dir, obf_id=obf_id, source=exc.new_source,
+                            reason=str(exc)[:600], **refuse)
+            continue
         except Exception as exc:
             log.warning("obfuscator %s skipped for %s: %s", obf_id, parent_sample_id, exc)
             continue
@@ -370,9 +383,9 @@ def _emit_obfuscations(
             justification=None if expect_affected else justification,
             vcnp=vcnp,
         ), obf_id)
-        # As in build/run.py `_emit_obfs` (P11): a refused rewrite raised above
-        # (ObfuscationRefused) and is skipped; a twin whose verify errored twice, or
-        # whose app did not run, tested no label and is not emitted either.
+        # As in build/run.py `_emit_obfs` (P11): a refused rewrite (ObfuscationRefused
+        # above, or an app that did not run) goes to the `refused` store; a twin whose
+        # verify errored twice tested nothing and is only logged.
         if getattr(obf_verdict, "infra_error", None):
             log.warning("obfuscator %s skipped for %s: verify errored twice (%s)",
                         obf_id, parent_sample_id, obf_verdict.infra_error)
@@ -380,16 +393,21 @@ def _emit_obfuscations(
         if not obf_verdict.v_dyn.runnable:
             log.warning("obfuscator %s refused for %s: the app did not run",
                         obf_id, parent_sample_id)
+            _refuse_variant(recorder, run_id, out_dir, obf_id=obf.obfuscator_id,
+                            source=obf.new_source, reason="not runnable",
+                            detail=obf_verdict.v_dyn.detail[:600], verdict=obf_verdict,
+                            **refuse)
             continue
         admitted = obf_verdict.admitted
-        obf_dir = out_dir / progstore.lineage_name(
-            "obfuscate", obf.obfuscator_id, parent=parent_name)
+        obf_store = progstore.store_of(admitted, held_out=True)
+        obf_dir = progstore.store_path(out_dir, obf_store, progstore.lineage_name(
+            "obfuscate", obf.obfuscator_id, parent=parent_name))
         obf_pid = _archive(
             recorder, run_id, "obfuscate", obf_dir, seed=seed, source=obf.new_source,
             poc_py=poc_py, expect_affected=expect_affected,
             justification=None if expect_affected else justification,
             parent_program_id=parent_program_id,
-            transform=obf.obfuscator_id,
+            transform=obf.obfuscator_id, store=obf_store,
         )
         if library is not None:              # a VCNP mutant's rewritten library (files, site)
             progstore.write_library(obf_dir, library[0], vcnp, library[1])

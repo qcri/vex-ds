@@ -227,16 +227,16 @@ def test_a_rejected_transitive_parent_leaves_no_promoted_closure(tmp_path):
     """#42 review point 7: the closure is promoted when the parent is admitted."""
     from vexds.build.run import drop_promoted_closure
     from vexds.store import progstore
-    code = tmp_path / progstore.lineage_name("synth") / progstore.CODE_DIR
+    code = progstore.store_path(tmp_path, progstore.STORE_D, "synth") / progstore.CODE_DIR
     code.mkdir(parents=True)
     (code / "app.py").write_text("x = 1\n")
     lock = tmp_path / progstore.SHARED_DIR / progstore.LOCK_FILE
     lock.parent.mkdir(parents=True)
     lock.write_text("banks==2.4.1\n")
-    (tmp_path / "rejected").mkdir()
+    (tmp_path / progstore.STORE_REJ).mkdir()
     drop_promoted_closure(tmp_path)
-    assert not (tmp_path / progstore.lineage_name("synth")).exists() and not lock.exists()
-    assert (tmp_path / "rejected").is_dir()
+    assert not (progstore.store_path(tmp_path, progstore.STORE_D, "synth")).exists() and not lock.exists()
+    assert (tmp_path / progstore.STORE_REJ).is_dir()
     drop_promoted_closure(tmp_path)                     # a direct seed: nothing there, no error
 
 
@@ -284,17 +284,17 @@ def test_a_rejected_transitive_parent_keeps_its_wrapper_in_rejected(tmp_path):
     from types import SimpleNamespace
     from vexds.build.run import reject_by_fixed_run
     from vexds.store import progstore
-    promoted = tmp_path / progstore.lineage_name("synth") / "code" / "wrapper_m"
+    promoted = progstore.store_path(tmp_path, progstore.STORE_D, "synth") / "code" / "wrapper_m"
     promoted.mkdir(parents=True)
     (promoted / "__init__.py").write_text("def entry(x): return x\n")
     synth = SimpleNamespace(app_py="import wrapper_m\n", poc_py="print('poc')\n",
                             app_files={"app.py": "import wrapper_m\n",
                                        "wrapper_m/__init__.py": "def entry(x): return x\n"})
     reject_by_fixed_run(tmp_path, 3, synth, {"admitted": False})
-    code = tmp_path / progstore.REJECTED_DIR / "attempt-3" / progstore.CODE_DIR
+    code = tmp_path / progstore.STORE_REJ / "synth.attempt-3" / progstore.CODE_DIR
     assert (code / "app.py").read_text() == "import wrapper_m\n"
     assert (code / "wrapper_m" / "__init__.py").read_text() == "def entry(x): return x\n"
-    assert not (tmp_path / progstore.lineage_name("synth")).exists()   # the closure is dropped
+    assert not (progstore.store_path(tmp_path, progstore.STORE_D, "synth")).exists()   # the closure is dropped
 
 
 def test_a_rejected_closure_keeps_its_binary_files_byte_for_byte(tmp_path):
@@ -304,7 +304,7 @@ def test_a_rejected_closure_keeps_its_binary_files_byte_for_byte(tmp_path):
     from vexds.build.run import reject_by_fixed_run
     from vexds.store import progstore
     png = b"\x89PNG\r\n\x00\xff\xfe"
-    code = tmp_path / progstore.lineage_name("synth") / progstore.CODE_DIR
+    code = progstore.store_path(tmp_path, progstore.STORE_D, "synth") / progstore.CODE_DIR
     (code / "utils").mkdir(parents=True)
     (code / "__pycache__").mkdir()
     (code / "app.py").write_text("promoted\n")
@@ -312,11 +312,11 @@ def test_a_rejected_closure_keeps_its_binary_files_byte_for_byte(tmp_path):
     (code / "__pycache__" / "app.cpython-311.pyc").write_bytes(b"\x00\xff")
     synth = SimpleNamespace(app_py="synth\n", poc_py=None, app_files={"app.py": "synth\n"})
     reject_by_fixed_run(tmp_path, 1, synth, None)
-    archived = tmp_path / progstore.REJECTED_DIR / "attempt-1" / progstore.CODE_DIR
+    archived = tmp_path / progstore.STORE_REJ / "synth.attempt-1" / progstore.CODE_DIR
     assert (archived / "utils" / "photo.png").read_bytes() == png
     assert (archived / "app.py").read_text() == "synth\n"
     assert not (archived / "__pycache__").exists()
-    assert not (tmp_path / progstore.lineage_name("synth")).exists()
+    assert not (progstore.store_path(tmp_path, progstore.STORE_D, "synth")).exists()
 
 
 def test_a_rejected_direct_parent_keeps_its_app(tmp_path):
@@ -325,7 +325,7 @@ def test_a_rejected_direct_parent_keeps_its_app(tmp_path):
     from vexds.store import progstore
     reject_by_fixed_run(tmp_path, 0, SimpleNamespace(app_py="x = 1\n", poc_py=None, app_files=None),
                         None)
-    archive = tmp_path / progstore.REJECTED_DIR / "attempt-0"
+    archive = tmp_path / progstore.STORE_REJ / "synth.attempt-0"
     assert sorted(p.relative_to(archive).as_posix() for p in archive.rglob("*") if p.is_file()) \
         == ["code/app.py", "verdict.json"]                 # nothing promoted, nothing more
 
@@ -360,7 +360,7 @@ def test_a_rejected_reused_closure_keeps_its_helpers_and_m(tmp_path, monkeypatch
     """--reuse-app over a transitive seed: SYNTH's stand-in holds app.py alone, so
     the archive is read from the promoted closure. Both rejections (the fixed run
     and the comment strip, P12) keep app.py, the helper module and the packaged M
-    under rejected/ before synth/ and shared/deps/ are dropped."""
+    under D_rej/ before D/synth/ and shared/deps/ are dropped."""
     from contextlib import contextmanager
     from vexds.build.strip_comments import CommentStripRefused
     from vexds.store import progstore
@@ -396,13 +396,13 @@ def test_a_rejected_reused_closure_keeps_its_helpers_and_m(tmp_path, monkeypatch
 
     out = tmp_path / "out" / seed.seed_id
     assert m["synth"]["rejected_by"] == by and m["counts"]["n_samples"] == 0
-    archive = out / progstore.REJECTED_DIR / "attempt-0"
+    archive = out / progstore.STORE_REJ / "synth.attempt-0"
     assert (archive / "code" / "app.py").read_text() == "import config_ingest\nfrom helpers import util\n"
     assert (archive / "code" / "helpers" / "util.py").read_text() == "X = 1\n"
     assert (archive / "deps" / "config-ingest" / "config_ingest" / "__init__.py").read_text() == M_INIT
     assert (archive / "deps" / "config-ingest" / "pyproject.toml").read_text() == M_TOML
     assert (archive / "poc.py").read_text() == "print('poc')\n"
-    assert not (out / progstore.lineage_name("synth")).exists()
+    assert not (out / progstore.STORE_D).exists()
     assert not (out / progstore.SHARED_DIR / progstore.DEPS_DIR).exists()
 
 

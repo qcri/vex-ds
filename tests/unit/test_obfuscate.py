@@ -391,7 +391,9 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdic
 
     def fake_obf(src, oid, **kw):
         if refuse:
-            raise ObfuscationRefused("rename-back: line 2 differs once renamed back: x")
+            exc = ObfuscationRefused("rename-back: line 2 differs once renamed back: x")
+            exc.new_source = src + "# bad\n"
+            raise exc
         return SimpleNamespace(new_source=src + "# obf\n", obfuscator_id=oid, description="d")
     monkeypatch.setattr(run, "supported_obfuscators", lambda: ["alias_imports"])
     monkeypatch.setattr(run, "apply_obfuscator", fake_obf)
@@ -410,21 +412,34 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdic
     return metrics, archived, samples, verified
 
 
-def test_a_refused_obfuscation_writes_nothing_and_is_recorded(tmp_path, monkeypatch):
+def _refused_store(tmp_path):
+    """What a refused twin leaves: only refused/synth.obf-alias_imports/ (its code is
+    archived through `_archive_program`, stubbed here), with reason.json."""
+    import json
+    assert [p.name for p in tmp_path.iterdir()] == ["refused"]
+    return json.loads((tmp_path / "refused" / "synth.obf-alias_imports" / "reason.json").read_text())
+
+
+def test_a_refused_obfuscation_goes_to_the_refused_store(tmp_path, monkeypatch):
+    """P11 + the stores: a rewrite the rename-back check refuses is not a sample; its
+    code and reason are kept apart, outside D_rej (2026-11-25)."""
     metrics, archived, samples, verified = _emit(tmp_path, monkeypatch, refuse=True)
-    assert metrics == [{"parent": "parent-id", "obfuscator": "alias_imports",
-                        "refused": "rename-back: line 2 differs once renamed back: x"}]
-    assert archived == [] and samples == [] and verified == []
-    assert not any(tmp_path.iterdir())
+    reason = "rename-back: line 2 differs once renamed back: x"
+    assert metrics == [{"parent": "parent-id", "obfuscator": "alias_imports", "refused": reason}]
+    assert samples == [] and verified == []
+    (kw,) = archived
+    assert (kw["store"], kw["source"], kw["transform"]) == ("refused", "import yaml\n# bad\n",
+                                                            "alias_imports")
+    assert _refused_store(tmp_path) == {"refused": reason}
 
 
-def test_a_twin_whose_app_did_not_run_writes_nothing_and_is_recorded(tmp_path, monkeypatch):
+def test_a_twin_whose_app_did_not_run_goes_to_the_refused_store(tmp_path, monkeypatch):
     metrics, archived, samples, _ = _emit(tmp_path, monkeypatch, runnable=False, ok=False)
     (entry,) = metrics
     assert entry["refused"] == "not runnable" and entry["detail"] == "program did not run"
     assert "label_preserved" not in entry
-    assert archived == [] and samples == []
-    assert not any(tmp_path.iterdir())
+    assert samples == [] and [kw["store"] for kw in archived] == ["refused"]
+    assert _refused_store(tmp_path) == {"refused": "not runnable", "detail": "program did not run"}
 
 
 _DOCKER_FAIL = "docker verify failed: timeout (exit=None); stderr: ''"

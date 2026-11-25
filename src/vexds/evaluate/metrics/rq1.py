@@ -22,6 +22,7 @@ import glob
 import hashlib
 import json
 import os
+import sqlite3
 from collections import defaultdict
 from pathlib import Path
 
@@ -38,10 +39,10 @@ CATEGORIES = ["deserialization", "taint_style"]
 
 def load_samples(dataset: Path) -> list[dict]:
     """Every sample record in a built dataset, in either layout:
-    `<seed>/<lineage>/sample.json` (lineage layout, wiki/decisions/
-    2026-09-28-dataset-layout.md) or `<seed>/vexds-*.json` (vexds 0.2)."""
+    `<seed>/<store>/<lineage>/sample.json` (store layout, wiki/decisions/
+    2026-11-25-separate-stores.md) or `<seed>/vexds-*.json` (vexds 0.2)."""
     out = []
-    files = (glob.glob(str(dataset / "*" / "*" / "sample.json"))
+    files = (glob.glob(str(dataset / "*" / "*" / "*" / "sample.json"))
              + glob.glob(str(dataset / "*" / "*.json")))
     for f in sorted(files):
         if os.path.basename(f) in ("metrics.json", "FROZEN.json"):
@@ -57,6 +58,42 @@ def load_samples(dataset: Path) -> list[dict]:
         if isinstance(d, dict) and "sample_id" in d:
             out.append(d)
     return out
+
+
+STAGES = {"synth": "SYNTH", "mutate": "MUT", "obfuscate": "OBF"}
+
+
+def store_counts(dataset: Path) -> dict | None:
+    """The paper's sets from `<dataset>/vexds.db` (`programs.store`): |D|, |D_OBF|,
+    |D_rej| (also per stage) and the refused rewrites, with
+    r_rej = |D_rej| / (|D| + |D_OBF| + |D_rej|). None without a DB. A DB written
+    before the stores has rows without a store: run `vexds migrate-stores`."""
+    db = dataset / "vexds.db"
+    if not db.is_file():
+        return None
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(programs)")}
+        unset = (conn.execute("SELECT COUNT(*) FROM programs WHERE store IS NULL").fetchone()[0]
+                 if "store" in cols else None)
+        if unset is None or unset:
+            raise SystemExit(f"{db}: built before the stores (programs.store missing or empty); "
+                             f"convert it with `vexds migrate-stores`")
+        rows = conn.execute("SELECT store, step, COUNT(*) FROM programs "
+                            "GROUP BY store, step").fetchall()
+    finally:
+        conn.close()
+    n = defaultdict(int)
+    rej = defaultdict(int)
+    for store, step, c in rows:
+        n[store] += c
+        if store == "D_rej":
+            rej[STAGES.get(step, step)] += c
+    total = n["D"] + n["D_obf"] + n["D_rej"]
+    return {"D": n["D"], "D_obf": n["D_obf"], "D_rej": n["D_rej"],
+            "D_rej_by_stage": {s: rej[s] for s in STAGES.values() if rej[s]},
+            "refused": n["refused"],
+            "r_rej": round(n["D_rej"] / total, 4) if total else 0.0}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -157,6 +194,11 @@ def main(argv: list[str] | None = None) -> None:
     print(f"{'D_disagree (under_investigation)':{colw}} {'':>7} {'':>7} {disagreements:>7}")
     print(f"\nabstract:  N={n_total}  j={len(justifs_seen)}  "
           f"d={round(disagreements/n_total*100,2)}%  kappa={kappa_str}")
+    sets = store_counts(args.dataset)
+    if sets is not None:
+        by_stage = ", ".join(f"{k} {v}" for k, v in sets["D_rej_by_stage"].items())
+        print(f"sets:      |D|={sets['D']}  |D_OBF|={sets['D_obf']}  |D_rej|={sets['D_rej']}"
+              f" ({by_stage or 'none'})  refused={sets['refused']}  r_rej={sets['r_rej']}")
 
     # ---- freeze marker ----
     frozen = {
@@ -171,6 +213,7 @@ def main(argv: list[str] | None = None) -> None:
         "table5_cells": {c: dict(cell[c]) for c in CATEGORIES},
         "sample_id_sha256": id_digest.hexdigest(),
         "kappa": kappa_obj,
+        "sets": sets,
         "frozen": True,
         "note": "Frozen D for RQ2/RQ3/RQ4 scoring. Synth is stochastic; do not "
                 "regenerate. " + (

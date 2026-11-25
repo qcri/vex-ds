@@ -11,10 +11,11 @@ with the instrumentation the paper's RQ1 needs:
   * admission yields Y_Synth / Y_Mut / Y_Obf and the disagreement stream.
 
 Outputs, under --out (the layout is documented in store/progstore.py):
-  <out>/<seed_id>/<lineage>/       one folder per program: synth, mut-<id>,
-                                   <parent>.obf-<id>, each with code/ + sample.json
+  <out>/<seed_id>/<store>/<lineage>/  one folder per program, in its store (D, D_obf,
+                                   D_rej, refused): synth, mut-<id>, <parent>.obf-<id>,
+                                   each with code/ + sample.json; rejected SYNTH
+                                   attempts are D_rej/synth.attempt-<n>/
   <out>/<seed_id>/shared/          what the seed's programs share (PoC, lock file)
-  <out>/<seed_id>/rejected/        synth attempts that were not admitted
   <out>/<seed_id>/metrics.json     per-seed instrumentation
   <out>/rq1_metrics.json           aggregate (the numbers that fill Table 5 /
                                    the yield-cost box / abstract N,j,d)
@@ -143,18 +144,63 @@ def _cost(prompt_tokens, completion_tokens, cost_in, cost_out) -> float | None:
 def _archive_program(recorder, run_id, step, program_dir: Path, *, seed, source,
                      poc_py, expect_affected, justification=None,
                      parent_program_id=None, transform=None,
-                     extra_file_overrides=None) -> str | None:
-    """Write a program's code into its lineage folder and, with a DB, index it.
-    Returns the program_id (None without a DB)."""
+                     extra_file_overrides=None, store=progstore.STORE_D) -> str | None:
+    """Write a program's code into its lineage folder (inside `store`) and, with a
+    DB, index it. Returns the program_id (None without a DB)."""
     if recorder is not None:
         return recorder.record_program(
             run_id, step, seed=seed, source=source, program_dir=program_dir,
             poc_py=poc_py, expect_affected=expect_affected,
             justification=justification, parent_program_id=parent_program_id,
-            transform=transform, extra_file_overrides=extra_file_overrides)
+            transform=transform, extra_file_overrides=extra_file_overrides, store=store)
     progstore.materialize(program_dir, source=source, seed=seed,
                           extra_file_overrides=extra_file_overrides)
     return None
+
+
+def _refuse_variant(recorder, run_id, out_dir: Path, *, seed, obf_id: str, parent_name: str,
+                    source: str | None, reason: str, detail: str | None = None, verdict=None,
+                    poc_py, expect_affected: bool, justification=None,
+                    parent_program_id=None, extra_file_overrides=None) -> str | None:
+    """Record a rewrite refused as faulty (P11, paper §3.3.3) in the `refused` store:
+    its code when one was made, `reason.json`, and with a DB a program row and the
+    verdict when one ran. It is not a sample: no sample.json, no samples row, and it
+    is outside D_rej. Returns the program_id (None without a DB)."""
+    pdir = progstore.store_path(out_dir, progstore.STORE_REFUSED,
+                                progstore.lineage_name("obfuscate", obf_id, parent=parent_name))
+    label = dict(expect_affected=expect_affected,
+                 justification=None if expect_affected else justification,
+                 parent_program_id=parent_program_id, transform=obf_id)
+    pid = None
+    if source is not None:
+        pid = _archive_program(recorder, run_id, "obfuscate", pdir, seed=seed, source=source,
+                               poc_py=poc_py, extra_file_overrides=extra_file_overrides,
+                               store=progstore.STORE_REFUSED, **label)
+    elif recorder is not None:
+        pdir.mkdir(parents=True, exist_ok=True)
+        pid = recorder.index_program(run_id, "obfuscate", seed=seed, program_dir=pdir,
+                                     store=progstore.STORE_REFUSED, source_sha=None,
+                                     has_poc=poc_py is not None, **label)
+    pdir.mkdir(parents=True, exist_ok=True)
+    (pdir / progstore.REASON_FILE).write_text(json.dumps(
+        {"refused": reason, **({"detail": detail} if detail else {})}, indent=2))
+    if pid is not None and verdict is not None:
+        recorder.record_verdict(pid, expect_affected=expect_affected, breakdown=verdict)
+    return pid
+
+
+def _record_rejected_attempts(recorder, run_id, seed, out_dir: Path, m: dict) -> None:
+    """Index the seed's rejected SYNTH attempts (D_rej/synth.attempt-<n>/) in the DB
+    once the seed is done. A seed SYNTH never admitted has no run yet: it gets one
+    here, closed as `rejected`."""
+    if recorder is None or not any((out_dir / progstore.STORE_REJ).glob("synth.attempt-*")):
+        return
+    if run_id is None:
+        synth = m.get("synth") or {}
+        run_id = recorder.start_run(seed, synth_model=synth.get("model"),
+                                    synth_backend=synth.get("backend"))
+        recorder.finish_run(run_id, "rejected")
+    recorder.record_attempts(run_id, seed, out_dir)
 
 
 def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int = 0,
@@ -301,11 +347,11 @@ def parent_output(v) -> str | None:
 
 
 def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None) -> None:
-    """Archive a parent the fixed run rejected under rejected/, with EVERY file of
+    """Archive a parent the fixed run rejected under D_rej/, with EVERY file of
     its app (a transitive app's wrapper M too, as the synth loop's own rejections
     do), and only then drop its promoted closure, which held the only other copy
     of M (#42 review, second round, point 4). Also a parent the comment strip
-    refuses (P12).
+    refuses (P12), and a --reuse-app closure the current gate rejects.
 
     A transitive closure is archived whole from where it was promoted, not only
     from `synth`: a --reuse-app parent's `app_files` holds app.py alone
@@ -317,7 +363,7 @@ def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None
     archive = progstore.write_rejected(out_dir, attempt,
                                        files=dict(synth.app_files or {"app.py": synth.app_py}),
                                        poc_py=synth.poc_py, verdict=verdict)
-    _copy_missing(out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR,
+    _copy_missing(progstore.store_path(out_dir, progstore.STORE_D, "synth") / progstore.CODE_DIR,
                   archive / progstore.CODE_DIR)
     deps = out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR
     if deps.is_dir():
@@ -452,8 +498,12 @@ def drop_promoted_closure(out_dir: Path) -> None:
     """A transitive parent's closure is promoted into the dataset when it is
     admitted (`_promote_closure`); one the fixed run then rejects must not stay
     there as if it had made samples (#42 review). The attempt itself is kept under
-    rejected/ by `write_rejected`. No-op for a direct seed."""
-    shutil.rmtree(out_dir / progstore.lineage_name("synth"), ignore_errors=True)
+    D_rej/ by `write_rejected`. No-op for a direct seed."""
+    shutil.rmtree(progstore.store_path(out_dir, progstore.STORE_D, "synth"), ignore_errors=True)
+    try:
+        (out_dir / progstore.STORE_D).rmdir()       # nothing else is in D yet
+    except OSError:
+        pass
     (out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).unlink(missing_ok=True)
     shutil.rmtree(out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR, ignore_errors=True)
     _drop_manifests(out_dir)
@@ -837,7 +887,7 @@ def synth_with_retry(seed, sandbox, retry_app: int, retry_poc: int,
 
     Returns a dict with the winning SynthResult (or None), the affected verdict,
     and per-attempt instrumentation. Each rejected pair is archived under
-    <seed_dir>/rejected/ when given."""
+    <seed_dir>/D_rej/ when given."""
     @contextmanager
     def candidate(app):
         def attempt(pair):
@@ -901,7 +951,7 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     # `component_absent` reading, marked inherited: it runs in the parent's image,
     # and that probe reads the image, not app.py (#121 review).
     # `parent_name` is the parent program's lineage folder; each obfuscation is
-    # written to <out_dir>/<parent_name>.obf-<obfuscator id>/.
+    # written to <out_dir>/<store>/<parent_name>.obf-<obfuscator id>/.
     # `wrapper_override` = (rel_path, content) of a transitive mutant's MUTATED
     # wrapper M. Obfuscation only rewrites app.py, so M is unchanged across the
     # loop; we archive the same mutated M with each obfuscation program. The
@@ -928,8 +978,12 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     preserve = {recv} if recv else None
     # A twin tests the label only if it is the parent with names changed (the
     # rename-back check, inside apply_obfuscator) and its app ran. One that fails
-    # either is not a sample: no program, no sample.json, no DB row; metrics.json
-    # keeps a `refused` entry with the reason, which the counts below skip (P11).
+    # either is not a sample: it goes to the `refused` store (code, reason.json, a
+    # program row, no sample.json), and metrics.json keeps a `refused` entry with the
+    # reason, which the counts below skip (P11).
+    refuse = dict(seed=seed, parent_name=parent_name, poc_py=poc_py,
+                  expect_affected=expect_affected, justification=justification,
+                  parent_program_id=parent_program_id, extra_file_overrides=obf_overrides)
     for obf_id in supported_obfuscators():
         try:
             obf = apply_obfuscator(source, obf_id, salt=parent_id, preserve=preserve)
@@ -937,6 +991,8 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             log.warning("  obf %s refused: %s", obf_id, exc)
             metrics_obfs.append({"parent": parent_id, "obfuscator": obf_id,
                                  "refused": str(exc)[:600]})
+            _refuse_variant(recorder, run_id, out_dir, obf_id=obf_id, source=exc.new_source,
+                            reason=str(exc)[:600], **refuse)
             continue
         except Exception as exc:  # noqa: BLE001
             log.warning("  obf %s skipped: %s", obf_id, exc)
@@ -967,6 +1023,9 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             metrics_obfs.append({"parent": parent_id, "obfuscator": obf.obfuscator_id,
                                  "refused": "not runnable",
                                  "detail": v.v_dyn.detail[:600], "verify_s": vs})
+            _refuse_variant(recorder, run_id, out_dir, obf_id=obf.obfuscator_id,
+                            source=obf.new_source, reason="not runnable",
+                            detail=v.v_dyn.detail[:600], verdict=v, **refuse)
             continue
         if justification == VexJustification.component_not_present and parent_probes:
             import dataclasses
@@ -976,14 +1035,15 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
         sid = fresh_sample_id()
         obf_status = status if v.admitted else VexStatus.under_investigation
         obf_just = justification if v.admitted else None
-        obf_dir = out_dir / progstore.lineage_name(
-            "obfuscate", obf.obfuscator_id, parent=parent_name)
+        obf_store = progstore.store_of(v.admitted, held_out=True)
+        obf_dir = progstore.store_path(out_dir, obf_store, progstore.lineage_name(
+            "obfuscate", obf.obfuscator_id, parent=parent_name))
         obf_pid = _archive_program(
             recorder, run_id, "obfuscate", obf_dir, seed=seed, source=obf.new_source,
             poc_py=poc_py, expect_affected=expect_affected,
             justification=None if expect_affected else justification,
             parent_program_id=parent_program_id, transform=obf.obfuscator_id,
-            extra_file_overrides=obf_overrides)
+            extra_file_overrides=obf_overrides, store=obf_store)
         if library is not None:
             progstore.write_library(obf_dir, library[0], vcnp, library[1])
         path = write_sample(make_sample(
@@ -1153,11 +1213,12 @@ def _freeze_dependencies(seed, stage: Path) -> Path:
 
 
 def _promote_closure(seed, out_dir: Path, code: Path, lock: Path, deps: Path | None = None):
-    """Move an admitted closure into the dataset: code -> <seed>/synth/code/,
+    """Move an admitted closure into the dataset: code -> <seed>/D/synth/code/,
     lock file -> <seed>/shared/requirements.lock, the packaged M ->
     <seed>/shared/deps/. Returns the seed retargeted at the promoted copy (what
     the sandbox, mutations and archive then use)."""
-    final_code = (out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR).resolve()
+    final_code = (progstore.store_path(out_dir, progstore.STORE_D, "synth")
+                  / progstore.CODE_DIR).resolve()
     final_lock = (out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).resolve()
     final_deps = (out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR).resolve()
     if final_code.exists():
@@ -1208,10 +1269,10 @@ def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc:
     closure (see two_call_loop for what is retried).
 
     Returns the synth_with_retry-shaped dict. On success `seed` is a temp seed
-    retargeted at the generated closure, promoted to <seed>/synth/code/ (see
+    retargeted at the generated closure, promoted to <seed>/D/synth/code/ (see
     _promote_closure), so the real sandbox, the mutations, the obfuscations AND
     the program archive all operate on the model's output rather than a staged
-    fixture. Rejected attempts are archived under <seed>/rejected/. On total
+    fixture. Rejected attempts are archived under <seed>/D_rej/. On total
     failure `synth` is None and `seed` is unchanged."""
     from vexds.build.context import gather
     _refuse_a_published_wrapper_name(seed)
@@ -1249,7 +1310,8 @@ def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc:
 
 def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     """--reuse-app: re-stage the frozen LLM-synthesized closure archived at
-    <reuse_root>/<seed_id>/synth/code/ (+ shared/requirements.lock and the PoC script
+    <reuse_root>/<seed_id>/D/synth/code/ (synth/code/ in a dataset from before the
+    stores, such as the freeze) (+ shared/requirements.lock and the PoC script
     shared/poc.py) instead of calling the model again. A dataset built before the PoC
     was a script has no shared/poc.py and cannot be reused. The closure is COPIED into this run's out_dir and the seed
     retargeted at the copy, exactly like _generate_transitive_closure.
@@ -1260,9 +1322,10 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
 
     Admission is NOT inherited: the copy is re-verified expect_affected under
     the CURRENT gate. On failure `synth` is None, the copy is removed and `seed`
-    is unchanged -- that seed then needs a real re-synth (--synthesize)."""
+    is unchanged -- that seed then needs a real re-synth (--synthesize). A closure
+    the gate rejects is archived in D_rej, as a SYNTH attempt is."""
     frozen = reuse_root / seed.seed_id
-    src_code = frozen / progstore.lineage_name("synth") / progstore.CODE_DIR
+    src_code = progstore.find_program_dir(frozen, "synth") / progstore.CODE_DIR
     src_lock = frozen / progstore.SHARED_DIR / progstore.LOCK_FILE
     src_poc_py = frozen / progstore.SHARED_DIR / "poc.py"
     if not (src_code.is_dir() and src_lock.is_file() and src_poc_py.is_file()):
@@ -1273,7 +1336,7 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     src_deps = frozen / progstore.SHARED_DIR / progstore.DEPS_DIR
     tseed = _promote_closure(seed, out_dir, src_code, src_lock,
                              src_deps if src_deps.is_dir() else None)
-    gen_code = out_dir / progstore.lineage_name("synth") / progstore.CODE_DIR
+    gen_code = progstore.store_path(out_dir, progstore.STORE_D, "synth") / progstore.CODE_DIR
     app_py = (gen_code / "app.py").read_text()
     origin = _recorded_path(reuse_root)
     synth = SynthResult(
@@ -1286,10 +1349,7 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
            "poc_kind": synth.poc_kind, "error": None, "reused_from": _recorded_path(src_code, reuse_root)}
 
     def _unstage():
-        shutil.rmtree(gen_code.parent, ignore_errors=True)
-        (out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).unlink(missing_ok=True)
-        shutil.rmtree(out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR, ignore_errors=True)
-        _drop_manifests(out_dir)
+        drop_promoted_closure(out_dir)
 
     tv = time.monotonic()
     try:
@@ -1310,20 +1370,21 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     log.info("  frozen closure %s: admitted=%s (V %.1fs)",
              src_code, v.admitted, rec["verify_s"])
     if not v.admitted:
-        _unstage()
+        reject_by_fixed_run(out_dir, 0, synth, dbmod.verdict_summary(v))
         return {"attempts": [rec], "synth": None, "aff_verdict": None, "seed": seed}
     return {"attempts": [rec], "synth": synth, "aff_verdict": v, "seed": tseed}
 
 
 def reuse_affected(seed, sandbox, reuse_root: Path, seed_dir: Path | None = None) -> dict:
     """--reuse-app for a direct seed: re-stage the parent admitted in a previous
-    build (<reuse_root>/<seed_id>/synth/code/ + shared/poc.py) instead of calling
+    build (<reuse_root>/<seed_id>/D/synth/code/, or synth/code/ before the stores,
+    + shared/poc.py) instead of calling
     the model, so the mutations can be rebuilt on the same parents through
     `vexds build` (#57 review, point 8). Admission is NOT inherited: the copy is
     re-verified expect_affected under the CURRENT gate. Returns the same shape as
     synth_with_retry; both targets are recorded as `reused` (decision 6)."""
     frozen = Path(reuse_root) / seed.seed_id
-    src_code = frozen / progstore.lineage_name("synth") / progstore.CODE_DIR
+    src_code = progstore.find_program_dir(frozen, "synth") / progstore.CODE_DIR
     src_poc_py = frozen / progstore.SHARED_DIR / "poc.py"
     if not ((src_code / "app.py").is_file() and src_poc_py.is_file()):
         raise FileNotFoundError(
@@ -1473,6 +1534,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             m["counts"] = {"affected": 0, "not_affected": 0, "held_out": 0,
                            "disagreements": 0, "n_samples": 0}
             (out_dir / "metrics.json").write_text(json.dumps(m, indent=2))
+            _record_rejected_attempts(recorder, run_id, seed, out_dir, m)
             return m
 
     sandbox_kwargs = dict(python_version=seed.library.python_version,
@@ -1558,6 +1620,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             m["counts"] = {"affected": 0, "not_affected": 0, "held_out": 0,
                            "disagreements": 0, "n_samples": 0}
             (out_dir / "metrics.json").write_text(json.dumps(m, indent=2))
+            _record_rejected_attempts(recorder, run_id, seed, out_dir, m)
             return m
 
         # ---- open the DB run now that Synth admitted a program ----
@@ -1571,7 +1634,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         if recorder is not None:
             run_id = recorder.start_run(seed, synth_model=synth.model,
                                         synth_backend=synth.backend)
-        synth_dir = out_dir / progstore.lineage_name("synth")
+        synth_dir = progstore.store_path(out_dir, progstore.STORE_D, "synth")
         synth_pid = _archive_program(
             recorder, run_id, "synth", synth_dir, seed=seed, source=synth.app_py,
             poc_py=synth.poc_py, expect_affected=True)
@@ -1711,13 +1774,15 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 entry["verify_s"] = round(time.monotonic() - tv, 3)
                 entry["admitted"] = na.admitted
                 m["mutants"].append(entry)
-                mut_dir = out_dir / progstore.lineage_name("mutate", spec.id)
+                mut_store = progstore.store_of(na.admitted, held_out=False)
+                mut_dir = progstore.store_path(out_dir, mut_store,
+                                               progstore.lineage_name("mutate", spec.id))
                 mut_pid = _archive_program(
                     recorder, run_id, "mutate", mut_dir, seed=seed, source=mut.new_source,
                     poc_py=synth.poc_py, expect_affected=False,
                     justification=spec.target_justification,
                     parent_program_id=synth_pid, transform=spec.id,
-                    extra_file_overrides=mut_overrides)
+                    extra_file_overrides=mut_overrides, store=mut_store)
                 if mut.library_files:
                     progstore.write_library(mut_dir, mut.library_files, mut.vcnp, installed["site"])
                 na_id = fresh_sample_id()
@@ -1782,6 +1847,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                    "disagreements": n_mut_disagree + n_obf_disagree,
                    "n_samples": n_samples}
     m["wall_s"] = round(time.monotonic() - t_seed, 3)
+    _record_rejected_attempts(recorder, run_id, seed, out_dir, m)
     if recorder is not None and run_id is not None:
         recorder.finish_run(run_id, "disagreement" if m["counts"]["disagreements"] else "ok")
     (out_dir / "metrics.json").write_text(json.dumps(m, indent=2))

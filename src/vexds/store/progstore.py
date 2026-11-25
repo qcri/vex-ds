@@ -13,16 +13,30 @@ what they have in common:
                                 image installs. Direct seeds: a freeze of the per-CVE
                                 image, for replay only; requirements.txt stays the
                                 manifest a tool reads (2026-11-10)
-        synth/                  one folder per program, named by lineage:
-        synth.obf-<obf_id>/       synth, mut-<mutation_id>, <parent>.obf-<obf_id>
-        mut-<mutation_id>/
-            code/               the program: app.py + wrapper package(s) + other
+        D/                      the benchmark: the admitted parent and mutants
+            synth/              one folder per program, named by lineage:
+            mut-<mutation_id>/    synth, mut-<mutation_id>, <parent>.obf-<obf_id>
+                code/           the program: app.py + wrapper package(s) + other
                                 app modules + any file this program overrides
                                 (e.g. a mutated requirements.lock). Never PoC material.
-            sample.json         the dataset record (label, evidence, provenance)
-        rejected/attempt-<n>/   synth attempts that were not admitted: code/, poc.py,
-                                verdict.json; a transitive parent the fixed run or the
-                                comment strip rejects also keeps its packaged M (deps/)
+                sample.json     the dataset record (label, evidence, provenance)
+        D_obf/                  the admitted obfuscated variants (<parent>.obf-<obf_id>/)
+        D_rej/                  every rejected candidate, with its verdict:
+            synth.attempt-<n>/  a SYNTH attempt V, the fixed run or the comment strip
+                                rejected: code/, poc.py, verdict.json; a transitive
+                                parent also keeps its packaged M (deps/)
+            mut-<mutation_id>/  a mutant or variant V rejected: code/, sample.json
+            <parent>.obf-<obf_id>/  (status under_investigation)
+        refused/                rewrites refused as faulty (an obfuscation the
+            <parent>.obf-<obf_id>/  rename-back check refuses, or whose app does not
+                                start): code/ when one was made, reason.json
+
+The four stores are the paper's D, D_OBF, D_rej and the refused rewrites
+(wiki/decisions/2026-11-25-separate-stores.md); `programs.store` says the same in
+the DB. A dataset built before the stores has the program folders directly
+under the seed folder and `rejected/attempt-<n>/`; `seed_dir_of` and
+`find_program_dir` still read it (--reuse-app reads the freeze), and
+`vexds migrate-stores` converts one.
 
 Nothing Docker-specific is stored. `assemble_context` rebuilds a program's
 self-contained build context (Dockerfile, harness.json, run_harness.py,
@@ -325,7 +339,15 @@ DEPS_CONTEXT_DIR = "_vexds_deps"
 #: requirements.txt, where the verifier (`build_manifest`) and the realism metric
 #: would read it instead.
 REPLAY_LOCK_CONTEXT_DIR = "_vexds_lock"
+#: Before the stores (2026-11-25): rejected SYNTH attempts, `rejected/attempt-<n>/`.
 REJECTED_DIR = "rejected"
+#: The stores, one folder each in a seed folder (wiki/decisions/2026-11-25-separate-stores.md).
+STORE_D = "D"
+STORE_OBF = "D_obf"
+STORE_REJ = "D_rej"
+STORE_REFUSED = "refused"
+STORES = (STORE_D, STORE_OBF, STORE_REJ, STORE_REFUSED)
+REASON_FILE = "reason.json"
 
 # Top-level entries of an app source that are not program code: build inputs
 # (the closure is recorded once as shared/requirements.lock) and the exploit
@@ -340,9 +362,10 @@ _NOT_CODE = BUILD_INPUTS | POC_SCRIPTS | {"__pycache__", ".git"}
 
 
 def lineage_name(step: str, transform: str | None = None, parent: str | None = None) -> str:
-    """Folder name of a program: `synth`, `mut-<mutation id>`, `<parent>.obf-<obf id>`."""
+    """Folder name of a program: `synth`, `mut-<mutation id>`, `<parent>.obf-<obf id>`;
+    a rejected SYNTH attempt is `synth.attempt-<n>` (transform `attempt-<n>`)."""
     if step == "synth":
-        return "synth"
+        return f"synth.{transform}" if transform else "synth"
     if step == "mutate":
         return f"mut-{transform}"
     if step == "obfuscate":
@@ -354,9 +377,40 @@ def code_dir(program_dir: Path) -> Path:
     return Path(program_dir) / CODE_DIR
 
 
+def store_path(seed_dir: Path, store: str, lineage: str) -> Path:
+    """Where a program of `store` is written: `<seed_dir>/<store>/<lineage>`."""
+    if store not in STORES:
+        raise ValueError(f"unknown store {store!r}")
+    return Path(seed_dir) / store / lineage
+
+
+def store_of(admitted: bool, *, held_out: bool) -> str:
+    """The store of a verified candidate: D or D_obf when V admitted it, else D_rej."""
+    if not admitted:
+        return STORE_REJ
+    return STORE_OBF if held_out else STORE_D
+
+
+def seed_dir_of(program_dir: Path) -> Path:
+    """The seed folder of a program folder, in the store layout or the one before it."""
+    parent = Path(program_dir).parent
+    return parent.parent if parent.name in STORES else parent
+
+
+def find_program_dir(seed_dir: Path, lineage: str) -> Path:
+    """An admitted program's folder for reading, in either layout: `D/` or `D_obf/`
+    first, then the seed folder itself (a dataset from before the stores, such as
+    the freeze --reuse-app reads)."""
+    seed_dir = Path(seed_dir)
+    for store in (STORE_D, STORE_OBF):
+        if (seed_dir / store / lineage).is_dir():
+            return seed_dir / store / lineage
+    return seed_dir / lineage
+
+
 def seed_file_for(program_dir: Path) -> Path:
     """The effective seed of the program in `program_dir`."""
-    return Path(program_dir).parent / SEED_FILE
+    return seed_dir_of(program_dir) / SEED_FILE
 
 
 def _app_source_dir(seed: Seed) -> Path | None:
@@ -535,9 +589,10 @@ def write_rejected(
     poc_py: str | None = None,
 ) -> Path:
     """Archive a synth attempt that was not admitted under
-    `rejected/attempt-<n>/`: its code, its PoC script, and why it was rejected
-    (the per-oracle verdict, or the error)."""
-    d = Path(seed_dir) / REJECTED_DIR / f"attempt-{attempt}"
+    `D_rej/synth.attempt-<n>/`: its code, its PoC script, and why it was rejected
+    (the per-oracle verdict, or the error). Its DB rows are written when the seed
+    is done (`db.Recorder.record_attempts`)."""
+    d = store_path(seed_dir, STORE_REJ, lineage_name("synth", f"attempt-{attempt}"))
     if d.exists():
         shutil.rmtree(d)
     code = d / CODE_DIR
@@ -560,7 +615,7 @@ def program_requirements(program_dir: Path, seed: Seed) -> tuple[str, str]:
     program_dir = Path(program_dir)
     if seed.app is not None:
         for lock in (code_dir(program_dir) / LOCK_FILE,
-                     program_dir.parent / SHARED_DIR / LOCK_FILE):
+                     seed_dir_of(program_dir) / SHARED_DIR / LOCK_FILE):
             if lock.is_file():
                 return LOCK_FILE, lock.read_text()
     return "requirements.txt", _direct_requirements(seed)
@@ -600,10 +655,10 @@ def refuse_pre_rework_program(program_dir: Path) -> None:
     no attack sent), so every way of running or exporting one refuses and says where
     to replay it instead. `assemble_context` calls this, which covers `vexds replay`,
     `vexds export` and the realism metric."""
-    shared = Path(program_dir).parent / SHARED_DIR
+    shared = seed_dir_of(program_dir) / SHARED_DIR
     if (shared / "poc.txt").is_file() and not (shared / "poc.py").is_file():
         raise PreReworkProgramError(
-            f"{Path(program_dir).parent.name} was built before the V_dyn rework (it stores "
+            f"{seed_dir_of(program_dir).name} was built before the V_dyn rework (it stores "
             f"its exploit as shared/poc.txt, not a poc.py script), so this version cannot "
             f"run it faithfully. Use the code at commit {PRE_REWORK_COMMIT} "
             f"(`git worktree add ../pre-rework {PRE_REWORK_COMMIT}`); the step-10 rebuild "
@@ -633,7 +688,7 @@ def assemble_context(
     program_dir = Path(program_dir)
     refuse_pre_rework_program(program_dir)
     seed = load_stored_seed(seed_file_for(program_dir).read_text())
-    shared = program_dir.parent / SHARED_DIR
+    shared = seed_dir_of(program_dir) / SHARED_DIR
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     if shared.is_dir():

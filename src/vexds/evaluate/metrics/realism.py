@@ -358,7 +358,7 @@ def programs(dataset: Path, workdir: Path, only: set[str] | None = None):
     for seed_dir in sorted(p for p in dataset.iterdir() if (p / progstore.SEED_FILE).is_file()):
         if only is not None and seed_dir.name not in only:
             continue
-        synth = seed_dir / progstore.lineage_name("synth")
+        synth = progstore.store_path(seed_dir, progstore.STORE_D, progstore.lineage_name("synth"))
         if not progstore.code_dir(synth).is_dir():
             continue
         try:

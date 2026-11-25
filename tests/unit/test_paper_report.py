@@ -63,12 +63,9 @@ def test_app_name_from_a_real_app_seed_id(seed_id, name):
 
 
 @pytest.fixture
-def committed():
-    parts = [("synthetic-direct", REPO_ROOT / "datasets" / "paper10-direct"),
-             ("synthetic-transitive", REPO_ROOT / "datasets" / "paper10")]
-    if not all(d.is_dir() for _, d in parts):
-        pytest.skip("committed datasets not in this checkout")
-    return parts
+def committed(migrated_dataset):
+    return [("synthetic-direct", migrated_dataset("paper10-direct")),
+            ("synthetic-transitive", migrated_dataset("paper10"))]
 
 
 def test_totals_match_rq1_on_the_committed_datasets(committed, tmp_path):
@@ -210,12 +207,12 @@ def _row(seed_id="s", **kw):
 def _freeze_seed(ds, seed_id="s", wall_s=600, cost=0.12):
     """A seed dir of the earlier build: two apps, three PoCs, one rejected attempt on record."""
     d = ds / seed_id
-    (d / "rejected" / "attempt-0").mkdir(parents=True)
+    (d / "D_rej" / "synth.attempt-0").mkdir(parents=True)
     (d / "metrics.json").write_text(json.dumps({
         "seed_id": seed_id, "wall_s": wall_s,
         "synth": {"admitted": True, "cost_usd": cost, "attempts": [
             {"app_try": 0, "admitted": False}, {"app_try": 1, "admitted": False}, {"app_try": 1, "admitted": True}]}}))
-    (d / "rejected" / "attempt-0" / "verdict.json").write_text(json.dumps(_verdict(spec=False)))
+    (d / "D_rej" / "synth.attempt-0" / "verdict.json").write_text(json.dumps(_verdict(spec=False)))
     return d
 
 

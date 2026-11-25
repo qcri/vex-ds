@@ -63,6 +63,16 @@ def _make_frozen(root: Path, seed_id: str = SEED_ID, poc_py: str | None = FROZEN
     return root / seed_id
 
 
+def _verdict(admitted: bool):
+    """A verdict with every oracle `admitted` (a rejected one is archived with its summary)."""
+    from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
+    return VerdictBreakdown(
+        v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
+        v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
+        v_dyn=VDynResult(ok=admitted, location_reached=True, side_effect_observed=admitted,
+                         runnable=True, server_exit_code=0, duration_s=0.1, detail="dyn", probes=[]))
+
+
 def _stub_sandbox_and_verify(monkeypatch, tmp_path: Path, admitted: bool):
     calls = {}
 
@@ -77,7 +87,7 @@ def _stub_sandbox_and_verify(monkeypatch, tmp_path: Path, admitted: bool):
         calls["verified_seed"] = seed
         calls["expect_affected"] = expect_affected
         calls["baseline"] = baseline
-        return SimpleNamespace(admitted=admitted)
+        return _verdict(admitted)
 
     monkeypatch.setattr(run_rq1, "open_sandbox", fake_open_sandbox)
     monkeypatch.setattr(run_rq1, "verify", fake_verify)
@@ -102,7 +112,7 @@ def test_reuse_stages_copy_and_marks_both_targets_reused(tmp_path, monkeypatch, 
     assert sr["synth"] is not None
     assert sr["aff_verdict"].admitted is True
     # the closure was COPIED into the new run's out_dir...
-    gen = out_dir / "synth" / "code"
+    gen = out_dir / "D" / "synth" / "code"
     assert (gen / "app.py").exists()
     assert (gen / "config_ingest" / "__init__.py").exists()
     assert (out_dir / "shared" / "requirements.lock").exists()
@@ -184,8 +194,11 @@ def test_reuse_does_not_inherit_admission(tmp_path, monkeypatch, seed):
     assert sr["aff_verdict"] is None
     assert sr["seed"] is seed          # unchanged: seed needs a real re-synth
     assert sr["attempts"][0]["admitted"] is False
-    # the unadmitted copy does not linger as if it were a synth program
-    assert not (out_dir / "synth").exists()
+    # the unadmitted copy does not linger as if it were a synth program: it is in
+    # D_rej, as a rejected SYNTH attempt
+    assert not (out_dir / "D").exists()
+    archived = out_dir / "D_rej" / "synth.attempt-0"
+    assert (archived / "code" / "app.py").is_file() and (archived / "verdict.json").is_file()
 
 
 def test_reuse_missing_closure_fails_loudly(tmp_path, monkeypatch, seed):

@@ -245,13 +245,13 @@ def test_the_build_archives_mutates_and_obfuscates_the_stripped_parent(tmp_path,
     assert m["comments_stripped"] == {"app.py": 2}
 
     # The parent: its code, its sample and the workdir the mutants are verified in.
-    assert (out / "synth" / "code" / "app.py").read_text() == stripped
-    sample = json.loads((out / "synth" / "sample.json").read_text())
+    assert (out / "D" / "synth" / "code" / "app.py").read_text() == stripped
+    sample = json.loads((out / "D" / "synth" / "sample.json").read_text())
     assert sample["program"]["source_archive_uri"] == _sha(stripped) != _sha(APP)
     assert (workdir / "app.py").read_text() == stripped
 
     # The mutants and every twin: no comment but the shebang and encoding line.
-    progs = {p.parent.parent.name: p.read_text() for p in out.glob("*/code/app.py")}
+    progs = {p.parent.parent.name: p.read_text() for p in out.glob("*/*/code/app.py")}
     assert {"mut-vcniep_dead_guard", "mut-vccnbca_constant_arg"} <= set(progs)
     assert "if False:" in progs["mut-vcniep_dead_guard"]
     assert "yaml.load('a: 1'" in progs["mut-vccnbca_constant_arg"]
@@ -281,8 +281,8 @@ def test_a_refused_strip_makes_no_samples(tmp_path, monkeypatch):
     assert m["synth"]["admitted"] is False and m["synth"]["rejected_by"] == "comment_strip"
     assert "app.py" in m["synth"]["error"] and "tree check" in m["synth"]["error"]
     assert m["counts"]["n_samples"] == 0
-    assert not (out / "synth").exists() and not list(out.glob("mut-*"))
-    rejected = list(out.glob("rejected/*/code/app.py"))
+    assert not (out / "D" / "synth").exists() and not list(out.glob("*/mut-*"))
+    rejected = list(out.glob("D_rej/synth.attempt-*/code/app.py"))
     assert rejected and rejected[0].read_text() == APP          # kept as SYNTH wrote it
     assert json.loads((out / "metrics.json").read_text())["synth"]["rejected_by"] == "comment_strip"
 
@@ -618,7 +618,7 @@ def test_a_removed_docstring_re_verifies_the_parent_over_the_stripped_program(tm
     assert verified.parent == [stripped]                     # once, the stripped app
     assert m["parent_reverify"] == {"v_spec_ok": True, "v_stat_ok": True, "v_dyn_ok": True,
                                     "admitted": True, "fixed_run": "clean"}
-    assert (out / "synth" / "code" / "app.py").read_text() == stripped
+    assert (out / "D" / "synth" / "code" / "app.py").read_text() == stripped
     assert m["counts"]["n_samples"] > 0
 
 
@@ -640,8 +640,8 @@ def test_a_failed_re_verification_restores_the_parent_and_refuses_the_seed(tmp_p
     assert m["parent_reverify"]["admitted"] is False
     assert m["counts"]["n_samples"] == 0 and verified == []      # no mutant, no twin verified
     assert (workdir / "app.py").read_text() == APP                 # restored
-    assert not (out / "synth").exists() and not list(out.glob("mut-*"))
-    rejected = list(out.glob("rejected/*/code/app.py"))
+    assert not (out / "D" / "synth").exists() and not list(out.glob("*/mut-*"))
+    rejected = list(out.glob("D_rej/synth.attempt-*/code/app.py"))
     assert rejected and rejected[0].read_text() == APP
 
 

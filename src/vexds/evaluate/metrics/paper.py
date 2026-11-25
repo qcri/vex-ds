@@ -3,7 +3,7 @@ r"""Paper tables and figures from built datasets: per-CVE results, dataset flow
 (Sankey), app complexity and SYNTH failure causes.
 
 Reads only what a build stored -- each seed's metrics.json, seed.json,
-sample.json files and rejected/attempt-*/verdict.json -- and calls no LLM,
+sample.json files and D_rej/synth.attempt-*/verdict.json -- and calls no LLM,
 analyzer or Docker. Every number written to a .tex file is also in
 numbers.json, so a value in the paper can be traced to its sample.
 
@@ -117,8 +117,11 @@ def app_name(seed_id: str) -> str:
 
 
 def _samples(seed_dir: Path) -> list[dict]:
+    """Every sample record of a seed: D, D_obf and the rejected mutants and variants
+    in D_rej (under_investigation). Refused rewrites have none."""
     out = []
-    for sj in sorted(seed_dir.glob("*/sample.json")):
+    for sj in sorted(p for store in (progstore.STORE_D, progstore.STORE_OBF, progstore.STORE_REJ)
+                     for p in (seed_dir / store).glob("*/sample.json")):
         try:
             out.append(json.loads(sj.read_text()))
         except (OSError, json.JSONDecodeError):
@@ -183,7 +186,8 @@ def synth_facts(seed_dir: Path) -> dict:
     synth = m.get("synth") or {}
     attempts = synth.get("attempts") or []
     causes = []
-    for vj in sorted((seed_dir / "rejected").glob("attempt-*/verdict.json")):
+    for vj in sorted((seed_dir / progstore.STORE_REJ).glob("synth.attempt-*/verdict.json"),
+                     key=lambda p: int(p.parent.name.rsplit("-", 1)[1])):
         try:
             causes.append(rejection_cause(json.loads(vj.read_text())))
         except (OSError, json.JSONDecodeError):
