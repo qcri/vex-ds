@@ -68,7 +68,8 @@ Two code changes Jawed decided on 2026-11-25, then ONE rebuild that carries both
   7 synthetic seeds -> hard; `_emit_obfs` and `vexds run`'s `_emit_obfuscations`: `baseline=True`,
   `parent_output=parent_benign`, fixed run for an admitted affected twin, metrics `fixed_run` / `baseline`;
   CNP twin's inherited `component_absent` removed (measured by its own harmless run). Unit: 2570 passed.
-  NOT yet: `make test-slow` (lock held by the NAT no-search run until ~23:00 11-25), PR text, rebase on
+  `make test-slow` 11-25 20:11 on fresh images at 90bc4f70: 2637 passed, 5 skipped (run outside the lock beside
+  the NAT run, Jawed OK; NAT uses no -v0-2-0 image). NOT yet: PR (text in scratchpad e0b0a7e3), rebase on
   separate-stores.
 
 ## Next steps
