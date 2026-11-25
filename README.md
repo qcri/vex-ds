@@ -113,6 +113,7 @@ build context from these folders when it is needed. A dataset built by vexds 0.2
 | `vexds nat plan\|preflight\|up\|down\|run\|inputs` | The NAT generator's Docker stack |
 | `vexds db stats\|programs\|show`, `vexds replay`, `vexds export` | Inspect the store; re-run a stored program in Docker; write its build context |
 | `vexds migrate-layout` | Convert a dataset built by vexds 0.2 to the layout above |
+| `vexds dataset merge` | Copy several built datasets into one folder (ids kept, collisions refused, `--skip-seed DATASET:GLOB`) |
 
 Each command forwards its options to the module that implements it, so
 `vexds <command> --help` lists them.
