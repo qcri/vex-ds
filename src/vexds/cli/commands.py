@@ -61,6 +61,10 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("codefirst", "vexds.crawl.codefirst:main",
          "Code where an outside input meets the vulnerable call, then the pinned version and the maintained bar."),
     ],
+    "dataset": [
+        ("merge", "vexds.store.merge:main",
+         "Merge several built datasets into one folder (copies; ids kept, collisions refused)."),
+    ],
     "report": [
         ("rq1", "vexds.evaluate.metrics.rq1:main", "RQ1 table + FROZEN.json from a built dataset."),
         ("rq2", "vexds.evaluate.metrics.rq2:main", "RQ2 generator metrics from stored verdicts."),
@@ -85,6 +89,7 @@ GROUP_HELP = {
     "seed": "Seed harvesting (CVE -> draft seed) and seed validation.",
     "relabel": "Independent, tool-disjoint re-labelers (label validity).",
     "crawl": "The transitive crawl: real apps that reach a vulnerable library through another package.",
+    "dataset": "Operations on built dataset folders.",
     "report": "Metrics and tables computed from a dataset (no LLM or analyzer calls).",
     "nat": "NVIDIA NAT generator: Docker stack and input building.",
 }
