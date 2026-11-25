@@ -3,7 +3,7 @@ title: NAT failure modes, counted by `vexds report nat-failures`
 type: concept
 status: draft
 sources: [../../src/vexds/evaluate/metrics/nat_failures.py, ../raw/nat3-failure-modes-2026-11-23/README.md, ../../tests/unit/test_nat_failures.py]
-updated: 2026-11-23
+updated: 2026-11-25
 updated_by: claude (vex-ds-v4-e9)
 ---
 
@@ -29,6 +29,9 @@ vexds report nat-failures --generator nat3-cisa-gemma4-26b-a4b \
 - **Run folder:** found through `<dataset>/nat3_runs/<tag>-<dataset>/manifest.json`. The command uses
   the run named in the stored verdict's `raw_output` (`run_id` and `opaque`). A NAT rerun of a
   failed sample rewrites the same opaque folder, so there is only one folder per tag.
+  A `vexds dataset merge` output keeps each source's `nat3_runs/<tag>-<source>/`: the command then tries
+  `<tag>-<name>` for every `sources[].name` in `<dataset>/MERGE.json` (2026-11-25). When verdicts exist
+  but no run folder is found at all, it prints a WARNING on stderr instead of a silent "0 runs".
 - **Groups:** scope (canonical = `held_out` 0, twins = 1) × build (seed.json
   `cve.location.transitive`, else the dataset name), plus per scope, per build and pooled. Every count
   is written as `n/d`.
