@@ -1,0 +1,67 @@
+# SearXNG settings for the nat3 web search (configs/nat/searxng/compose.yml). vexds settings v2.
+# Everything not set here is SearXNG's default (the image is pinned, so the defaults are fixed).
+# v1 (the *-searxng, -pep503 and -pretriage2 entries) used the default engines: in the
+# 2026-11-24 pilot the few default web engines got suspended (too many requests / CAPTCHA) and
+# 57 of 58 searches in ten minutes came back empty. v2 (the -searxng-pretriage3 entry) adds
+# web engines that need no key, so one blocked engine no longer empties the results, and
+# shortens the suspensions so a blocked engine comes back within a run. A change here changes
+# what the agent sees: give the registry entry a new generator_version.
+use_default_settings: true
+
+general:
+  instance_name: vexds-searxng
+
+search:
+  safe_search: 0
+  default_lang: "en"               # else the engines answer in the host's locale (dates, snippets)
+  formats: [html, json]            # the shim reads format=json
+  ban_time_on_fail: 5              # seconds after an engine error (default), doubling ...
+  max_ban_time_on_fail: 120        # ... up to two minutes (default)
+  suspended_times:                 # seconds; SearXNG's defaults reach 15 days for Cloudflare
+    SearxEngineAccessDenied: 300
+    SearxEngineCaptcha: 600
+    SearxEngineTooManyRequests: 120
+    cf_SearxEngineCaptcha: 1800
+    cf_SearxEngineAccessDenied: 1800
+    recaptcha_SearxEngineCaptcha: 1800
+
+server:
+  # The instance has no host port and serves the vexds-llm Docker network only;
+  # the key just has to differ from SearXNG's placeholder, which it refuses.
+  secret_key: "vexds-local-searxng-not-exposed"
+  limiter: false                   # the shim paces and caps the calls itself
+  public_instance: false
+  image_proxy: false
+
+outgoing:
+  request_timeout: 5.0             # per engine (SearXNG's default is 3.0)
+  max_request_timeout: 10.0
+
+# The shim asks the "general" category (SearXNG's default). Merged by name into the default
+# engine list: keyless web engines switched on, and code/package engines added to "general".
+engines:
+  - name: brave                    # default: on
+    timeout: 6.0
+  - name: duckduckgo               # default: on
+    timeout: 6.0
+  - name: bing
+    disabled: false
+    timeout: 6.0
+  - name: mojeek
+    inactive: false
+    disabled: false
+    timeout: 6.0
+  - name: startpage
+    inactive: false
+    disabled: false
+    timeout: 6.0
+  - name: qwant
+    disabled: false
+    timeout: 6.0
+  - name: wikipedia                # default: on
+  - name: github
+    categories: [general, it, repos]
+    timeout: 6.0
+  - name: pypi
+    categories: [general, it, packages]
+    timeout: 6.0

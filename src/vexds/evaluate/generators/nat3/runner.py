@@ -9,14 +9,17 @@ from one sample to the next, so no verdict can leak from a parent to its mutants
 
 The blueprint is the entry's `image` (3.0.0 by default; an entry with `blueprint_source:`
 names the repo + commit its image was built from, checked through the image label
-COMMIT_LABEL) and its base config the entry's `blueprint_config` (config.yml by default).
+COMMIT_LABEL; one with `blueprint_patch:` also names the vexds patch applied on top,
+checked through PATCH_LABEL) and its base config the entry's `blueprint_config` (config.yml by default).
 A config whose VEX categorizer answers in the CISA vocabulary (`vocabulary: cisa`, PR #218)
 is mapped by map_cisa; the 3.0.0 CycloneDX-style labels by nat3_cisa_mapping.json.
 
 The model backend is the registry entry's `llm:` block, applied to every NAT role
 (the blueprint's NVIDIA defaults when absent). Secrets stay in configs/nat/.env and
 reach the container as environment variables only; the generated NAT config names
-the variables, never their values.
+the variables, never their values. An entry's `env:` passes non-secret settings by value
+(the *-searxng entries point Tavily at the local shim, tavily_shim.py, with a dummy key per
+sample), and `requires_containers:` names services preflight wants running.
 
 Per sample, under <dataset>/nat3_runs/<run_id>/<opaque>/: input.json, the NAT log,
 the four Markdown reports and the VEX JSON (outputs/), usage.jsonl (one line per
@@ -26,6 +29,7 @@ LiteLLM call). <run_id>/manifest.json maps each opaque id to its sample (host on
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
 import json
 import logging
 import os
@@ -42,7 +46,7 @@ import yaml
 from vexds.evaluate.generators.base import ScoreResult
 from vexds.evaluate.generators.nat.runner import ENV_FILE, load_env_file
 from vexds.evaluate.generators.nat3 import images
-from vexds.paths import RESOURCES
+from vexds.paths import REPO_ROOT, RESOURCES
 from vexds.store import db as dbmod
 
 log = logging.getLogger("nat3.runner")
@@ -53,6 +57,9 @@ BLUEPRINT_CONFIG_DIR = "/workspace/src/vuln_analysis/configs"
 BLUEPRINT_CONFIG = f"{BLUEPRINT_CONFIG_DIR}/config.yml"
 #: Image label holding the blueprint commit an image was built from (see the README).
 COMMIT_LABEL = "vexds.blueprint.commit"
+#: Image label holding the sha256 of the vexds patch applied on top of that commit (an
+#: entry's `blueprint_patch:`, e.g. configs/nat/pep503/: the pre-triage PEP 503 name fix).
+PATCH_LABEL = "vexds.blueprint.patch"
 RUN_TIMEOUT = int(os.environ.get("VEXDS_NAT3_TIMEOUT", "3600"))
 #: 3.0.0's own mapping to the CISA vocabulary (labels + exploitability verdict). The 2.x
 #: rows keep cisa_mapping.json; see the decision page's Mapping section.
@@ -284,14 +291,42 @@ class Nat3Runner:
         elif src and cp.stdout.strip() != src["commit"]:
             problems.append(f"image {self.image} has {COMMIT_LABEL}={cp.stdout.strip()!r}, "
                             f"not {src['commit']}: rebuild it from {where} (README)")
+        if cp.returncode == 0:
+            problems += self._patch_problems()
         env = self.build_env()
         for name in self._secret_names():
             if not env.get(name):
                 problems.append(f"{name} not set (configs/nat/.env or environment)")
+        for name in self.spec.raw.get("requires_containers") or []:   # e.g. SearXNG + shim
+            cp = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", name],
+                                capture_output=True, text=True)
+            if cp.stdout.strip() != "true":
+                problems.append(f"container {name} is not running: start it (README, web search)")
         if not (self.dataset / "vexds.db").is_file():
             problems.append(f"no vexds.db in {self.dataset}")
         if problems:
             raise SystemExit("nat3 preflight failed:\n  - " + "\n  - ".join(problems))
+
+    def _patch_problems(self) -> list[str]:
+        """An entry with `blueprint_patch: {file, sha256}` runs an image built with exactly
+        that patch: the file must still hash to `sha256` (a changed patch is a new entry)
+        and the image's PATCH_LABEL must say the same."""
+        patch = self.spec.raw.get("blueprint_patch")
+        if not patch:
+            return []
+        problems = []
+        path = REPO_ROOT / patch["file"]
+        have = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+        if have != patch["sha256"]:
+            problems.append(f"{patch['file']} has sha256 {have}, the entry says "
+                            f"{patch['sha256']}: a changed patch needs a new entry")
+        cp = subprocess.run(["docker", "image", "inspect", "-f",
+                             '{{index .Config.Labels "' + PATCH_LABEL + '"}}', self.image],
+                            capture_output=True, text=True)
+        if cp.stdout.strip() != patch["sha256"]:
+            problems.append(f"image {self.image} has {PATCH_LABEL}={cp.stdout.strip()!r}, not "
+                            f"{patch['sha256']}: rebuild it with {patch['file']} (README)")
+        return problems
 
     def setup(self) -> None:
         self.run_dir.mkdir(parents=True, exist_ok=True)
@@ -360,7 +395,13 @@ class Nat3Runner:
                 "PYTHONPATH=/hooks",
                 "VULN_ANALYSIS_STAGE_CACHE=/work/cache/stages",
                 "VULN_ANALYSIS_IMAGE_CACHE=/work/cache/images"]
-        names = self._secret_names() + (["NAT3_LLM_BASE_URL"] if self.llm else [])
+        # The entry's `env:` holds settings, not secrets, so they go by value; `{opaque}` and
+        # `{nonce}` make one value per sample run (the search shim's per-sample cap key).
+        nonce = secrets.token_hex(4)
+        envs += [f"{k}={str(v).format(opaque=t.opaque, nonce=nonce)}"
+                 for k, v in sorted((self.spec.raw.get("env") or {}).items())]
+        names = [n for n in self._secret_names() + (["NAT3_LLM_BASE_URL"] if self.llm else [])
+                 if n not in (self.spec.raw.get("env") or {})]
         argv = ["docker", "run", "--rm", "--name", self.container_name(t.opaque),
                 "--user", f"{os.getuid()}:{os.getgid()}"]
         for e in envs:
@@ -430,6 +471,7 @@ class Nat3Runner:
             "generator_model": self.spec.generator_model,
             "blueprint_tag": self.spec.raw.get("blueprint_tag"),
             "blueprint_source": self.spec.raw.get("blueprint_source"),
+            "blueprint_patch": self.spec.raw.get("blueprint_patch"),
             "blueprint_config": blueprint_config_path(self.spec.raw),
             "log_tail": out[-4000:],
         }

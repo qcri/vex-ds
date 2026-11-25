@@ -1,0 +1,88 @@
+diff --git a/src/vuln_analysis/utils/pre_triage.py b/src/vuln_analysis/utils/pre_triage.py
+index 36f799a..ba56b85 100644
+--- a/src/vuln_analysis/utils/pre_triage.py
++++ b/src/vuln_analysis/utils/pre_triage.py
+@@ -732,7 +732,13 @@ def _verify_python_package(
+         if not sp.is_dir():
+             continue
+         for name in search_names:
+-            for dist_info in sp.glob(f"{name}*.dist-info"):
++            # Installed dist-info dirs carry the normalised name (wheel spec: "-" and "."
++            # become "_", case as in the metadata, e.g. Flask_Reuploaded-1.4.0.dist-info),
++            # so match on the normalised name, not a case-sensitive glob of the raw one.
++            norm_name = _normalize_dist_name(name)
++            for dist_info in sp.glob("*.dist-info"):
++                if not _normalize_dist_name(dist_info.name).startswith(norm_name):
++                    continue
+                 metadata_file = dist_info / "METADATA"
+                 if not metadata_file.is_file():
+                     continue
+@@ -818,11 +824,18 @@ def _verify_python_package(
+     )
+ 
+ 
++def _normalize_dist_name(name: str) -> str:
++    """PEP 503 / wheel-spec name normalisation: runs of "-", "_" and "." become one "_",
++    lower case (``Flask-Reuploaded`` and ``Flask_Reuploaded-1.4.0.dist-info`` both start
++    with ``flask_reuploaded``)."""
++    return re.sub(r"[-_.]+", "_", name).lower()
++
++
+ def _names_match(found: str, search_names: list[str]) -> bool:
+     """Case-insensitive, dash/underscore-normalized name comparison."""
+-    normalized_found = found.lower().replace("-", "_").replace(".", "_")
++    normalized_found = _normalize_dist_name(found)
+     for sn in search_names:
+-        normalized_sn = sn.lower().replace("-", "_").replace(".", "_")
++        normalized_sn = _normalize_dist_name(sn)
+         if not normalized_sn:
+             continue
+         if normalized_found == normalized_sn or normalized_found.startswith(normalized_sn):
+@@ -1298,9 +1311,12 @@ def _match_go_dep_lines(
+ 
+ 
+ _REQUIRES_DIST_NAME_RE = re.compile(
+-    r"^Requires-Dist:\s*([A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?)",
++    r"^Requires-Dist:\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(.*)$",
+     re.MULTILINE,
+ )
++# An environment marker that makes the requirement optional (an extra): such a package does
++# not depend on the vulnerable one unless that extra is installed.
++_EXTRA_MARKER_RE = re.compile(r";.*\bextra\s*==")
+ 
+ 
+ def _compute_reverse_dependencies(
+@@ -1318,8 +1334,11 @@ def _compute_reverse_dependencies(
+     if not primary or primary.source != "pip":
+         return []
+ 
+-    site_packages_rel = os.path.dirname(os.path.dirname(primary.location))
++    # primary.location is the dist-info dir itself (usr/.../site-packages/X-1.0.dist-info),
++    # so its parent is the site-packages dir.
++    site_packages_rel = os.path.dirname(primary.location.rstrip("/"))
+     site_packages_abs = os.path.join(fs_root, site_packages_rel)
++    wanted = {_normalize_dist_name(n) for n in search_names if n}
+ 
+     if not os.path.isdir(site_packages_abs):
+         return []
+@@ -1346,12 +1365,14 @@ def _compute_reverse_dependencies(
+         if not dep_names:
+             continue
+ 
+-        matched = False
+-        for dep_name_tuple in dep_names:
+-            dep_name = dep_name_tuple[0] if isinstance(dep_name_tuple, tuple) else dep_name_tuple
+-            if _names_match(dep_name, search_names):
+-                matched = True
+-                break
++        # Exact match on the normalised name (Flask_Reuploaded == flask-reuploaded), not a
++        # prefix match (pyarrow-hotfix does not depend on pyarrow); extras-only requirements
++        # are skipped.
++        matched = any(
++            _normalize_dist_name(dep_name) in wanted
++            and not _EXTRA_MARKER_RE.search(rest)
++            for dep_name, rest in dep_names
++        )
+ 
+         if not matched:
+             continue

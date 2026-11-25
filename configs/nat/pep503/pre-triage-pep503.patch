@@ -1,0 +1,40 @@
+diff --git a/src/vuln_analysis/utils/pre_triage.py b/src/vuln_analysis/utils/pre_triage.py
+index 36f799a..6307c36 100644
+--- a/src/vuln_analysis/utils/pre_triage.py
++++ b/src/vuln_analysis/utils/pre_triage.py
+@@ -732,7 +732,13 @@ def _verify_python_package(
+         if not sp.is_dir():
+             continue
+         for name in search_names:
+-            for dist_info in sp.glob(f"{name}*.dist-info"):
++            # Installed dist-info dirs carry the normalised name (wheel spec: "-" and "."
++            # become "_", case as in the metadata, e.g. Flask_Reuploaded-1.4.0.dist-info),
++            # so match on the normalised name, not a case-sensitive glob of the raw one.
++            norm_name = _normalize_dist_name(name)
++            for dist_info in sp.glob("*.dist-info"):
++                if not _normalize_dist_name(dist_info.name).startswith(norm_name):
++                    continue
+                 metadata_file = dist_info / "METADATA"
+                 if not metadata_file.is_file():
+                     continue
+@@ -818,11 +824,18 @@ def _verify_python_package(
+     )
+ 
+ 
++def _normalize_dist_name(name: str) -> str:
++    """PEP 503 / wheel-spec name normalisation: runs of "-", "_" and "." become one "_",
++    lower case (``Flask-Reuploaded`` and ``Flask_Reuploaded-1.4.0.dist-info`` both start
++    with ``flask_reuploaded``)."""
++    return re.sub(r"[-_.]+", "_", name).lower()
++
++
+ def _names_match(found: str, search_names: list[str]) -> bool:
+     """Case-insensitive, dash/underscore-normalized name comparison."""
+-    normalized_found = found.lower().replace("-", "_").replace(".", "_")
++    normalized_found = _normalize_dist_name(found)
+     for sn in search_names:
+-        normalized_sn = sn.lower().replace("-", "_").replace(".", "_")
++        normalized_sn = _normalize_dist_name(sn)
+         if not normalized_sn:
+             continue
+         if normalized_found == normalized_sn or normalized_found.startswith(normalized_sn):
