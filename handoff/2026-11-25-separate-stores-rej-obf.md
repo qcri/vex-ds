@@ -1,0 +1,66 @@
+---
+topic: separate stores for D, D_OBF and D_rej (rejected attempts and refused variants included)
+status: in-progress
+owner: vex-ds-v4-81
+created: 2026-11-25
+branch: vex-ds-v4-81/separate-stores
+---
+
+## Goal
+
+Jawed (2026-11-25): keep the rejected candidates and the obfuscated variants in their own stores,
+separate from the benchmark, so the paper's three sets exist as such in the output:
+
+- **D**: admitted parents P_s and admitted mutants P_m (the benchmark).
+- **D_OBF**: admitted obfuscated variants P_o.
+- **D_rej**: every rejected candidate of every stage, with its verdict: rejected SYNTH attempts
+  (consumer or PoC), mutants rejected by V (today kept as under_investigation), rejected variants.
+- Refused faulty rewrites (OBF reversal check fails, or the variant's program does not start) are
+  recorded too, but marked as refused, outside D_rej (paper §3.3.3).
+
+Each store must be readable by `vexds report` so the paper's counts (attempts, rejection rate
+r_rej = |D_rej| / (|D| + |D_OBF| + |D_rej|)) come from a vexds command.
+
+## Current state (verified 2026-11-25, session vex-ds-v4-3f)
+
+- Run DB `vexds.db` (`src/vexds/store/db.py`, tables :39-193): `programs` holds synth, mutate and
+  obfuscate programs only; under_investigation mutants are rows there. Everything is in one DB.
+- Rejected SYNTH attempts are NOT in the DB: per seed, `<out>/<seed>/rejected/attempt-<n>/`
+  (`code/`, `poc.py`, `verdict.json`; `store/progstore.py:528-552` `write_rejected`) and
+  `metrics.json` `synth.attempts[]` (`build/run.py` `_new_rec` :631, `two_call_loop` :640-801).
+  Example: freeze `synthetic-direct/banks-cve-2026-44209/rejected/attempt-{0,1}/`.
+- Refused OBF variants: only `metrics.json` `obfuscations[]` (`build/run.py` `_emit_obfs` :893-970),
+  counts `held_out_refused`, run-level `obf_refused`. 0 refused in the 2026-11-22 rebuild.
+- `vexds dataset merge` builds `rebuild-2026-11-22/all/` from 7 parts (PR #165).
+- A `vexds report rejections` exists on PR #151 (session vex-ds-v4-45, stacked on #139): read it first,
+  it may already cover part of the reporting.
+
+## Next steps
+
+1. Claim this file (owner + `status: in-progress`, commit alone). Branch `vex-ds-v4-<you>/separate-stores`.
+2. Propose the layout to Jawed before coding (separate DB files `D.db` / `D_obf.db` / `D_rej.db`, or
+   separate tables in one DB with the dataset export split in three folders). Show one concrete example
+   (banks: where its 2 rejected attempts, its admitted parent, a mutant and a variant end up). Write the
+   chosen layout as `wiki/decisions/2026-11-25-separate-stores.md`, log it.
+3. Implement: build writes each candidate to its store at the moment its verdict is known; `dataset merge`
+   and `vexds report` (paper, rq1, rejections) read the new layout. Keep reading the old single-DB layout
+   or provide a one-shot migration for `rebuild-2026-11-22/` (tell Jawed which).
+4. Tests, `pytest tests/unit -m "not slow" -o addopts=""`, `make test-slow` with fresh images. PR text shown
+   to Jawed before any push.
+5. Tell the owner of `2026-11-25-full-runs-and-vstat-rule.md` when merged, so its rebuild uses the new stores.
+
+## Gotchas / do not repeat
+
+- **Coordinate on `src/vexds/build/run.py`**: the full-runs handoff edits the MUT/OBF verification there.
+  Keep your run.py changes to the store calls, and agree the order of merges through the two handoff files.
+- The rebuild reused apps (`--reuse-app`), so every rebuild seed shows `n_attempts = 1`; real attempt counts
+  are in the freeze (`/home/user/Documents/Vex-DS/local-paper-freeze-dataset/v4-freeze/freeze-2026-11/`).
+- `target` in `synth.attempts[]` reads "poc" for every generated pair; use `app_try`/`poc_try`.
+- Docker only through the shared lock (`flock /run/user/1000/vexds-docker.lock ... docker-fresh.sh`).
+- Do not commit datasets or results. Never touch `configs/nat/.env`.
+
+## Relevant wiki pages and files
+
+- Paper sets: Overleaf clone, `formalization.tex` (D, D_OBF, D_rej, admission), `impl.tex` "What is recorded".
+- Code answers: `/tmp/claude-1000/-home-user-Documents-Vex-DS-vex-ds-v4/0dae8204-c439-44b6-85b8-fa53921880f2/scratchpad/comments-part2-code.md`
+  (Q40 refused variants, Q41/Q57 rejected attempts).
