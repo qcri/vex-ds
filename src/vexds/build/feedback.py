@@ -119,11 +119,15 @@ def poc_acted_itself(reading, effect_observed: bool) -> bool:
     the app, not that the script cheated, so it is judged like any run without the effect
     (featurebyte, #150). With an effect, native code in the script could have written it
     without an audit event (decision 2026-11-05-poc-native-lib), so it stays the script's.
-    A reading from before `n_violations` was recorded counts as acting itself, as before."""
+    A reading from before `n_violations` was recorded (missing or null) counts as acting
+    itself, as before; so does one whose app showed execution from the library (that run
+    failed for another reason the probe saw, not for a payload that never worked)."""
     if not _failed(reading):
         return False
     ev = getattr(reading, "evidence", None) or {}
-    return effect_observed or ev.get("n_violations", 1) > 0 or not ev.get("allowed_native")
+    n = ev.get("n_violations")
+    return (effect_observed or (1 if n is None else n) > 0
+            or not ev.get("allowed_native") or bool(ev.get("app_exec_events")))
 
 
 def retry_feedback(v, target: str, seed) -> str:
@@ -194,4 +198,4 @@ def keep(history: list[str], new: str) -> list[str]:
     return [*history, new][-KEEP:]
 
 
-__all__ = ["KEEP", "POC_NO_BENIGN", "TEXT_CAP", "keep", "retry_feedback", "scrub"]
+__all__ = ["KEEP", "POC_NO_BENIGN", "TEXT_CAP", "keep", "poc_acted_itself", "retry_feedback", "scrub"]
