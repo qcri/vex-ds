@@ -595,3 +595,42 @@ def test_refused_obfuscations_are_not_counted(tmp_path):
     assert y["yields"]["obf_attempted"] == 2 and y["yields"]["obf_refused"] == 3
     assert y["yields"]["Y_obf"] == 0.5
     assert y["N_total_samples"] == 1 + 2
+
+
+@pytest.mark.parametrize("layout", ["old", "stores"])
+def test_a_reused_build_gives_its_parent_id_as_the_obfuscation_salt(tmp_path, layout):
+    """2026-11-25: with --reuse-app, a twin is salted with its parent's id in the reused
+    build, read in either layout, so it is byte-identical to that build's twin."""
+    import json
+    from vexds.build import run
+    seed_dir = tmp_path / "seed-x"
+    lineage = seed_dir / ("D" if layout == "stores" else "") / "mut-vcniep_dead_guard"
+    lineage.mkdir(parents=True)
+    (lineage / "sample.json").write_text(json.dumps({"sample_id": "vexds-20261122-541595"}))
+    assert run._reused_sample_id(tmp_path, "seed-x", "mut-vcniep_dead_guard") == "vexds-20261122-541595"
+    assert run._reused_sample_id(tmp_path, "seed-x", "synth") is None      # nothing there
+    assert run._reused_sample_id(None, "seed-x", "mut-vcniep_dead_guard") is None
+
+
+def test_the_salt_reproduces_the_reused_builds_twin(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from vexds.build import run
+    from vexds.paths import REPO_ROOT
+    from vexds.spec.models import VexStatus, load_seed
+    seed = load_seed(REPO_ROOT / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+    src = "import yaml\n\ndef handle(body):\n    data = yaml.load(body, Loader=yaml.Loader)\n    return str(data)\n"
+    old = apply_obfuscator(src, "rename_locals", salt="vexds-20261122-old").new_source
+    monkeypatch.setattr(run, "supported_obfuscators", lambda: ["rename_locals"])
+    monkeypatch.setattr(run, "verify", lambda sb, sd, source, **kw: calls.append(source) or
+                        _verdict(runnable=True, ok=True))
+    monkeypatch.setattr(run, "_archive_program", lambda *a, **kw: None)
+    synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}},
+                            poc_py=None)
+    calls: list = []
+    run._emit_obfs(seed, None, "vexds-20261125-new", src, None, VexStatus.affected, None,
+                   tmp_path, synth, [], salt="vexds-20261122-old")
+    assert calls == [old]
+    (sample,) = [json.loads(p.read_text()) for p in tmp_path.rglob("sample.json")]
+    assert sample["provenance"]["obfuscation"]["salt"] == "vexds-20261122-old"
+    assert sample["provenance"]["obfuscation"]["parent_sample_id"] == "vexds-20261125-new"

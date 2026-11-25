@@ -64,6 +64,16 @@ evidence only (35 of 47 hard-mode drops were real-world samples, 8 of 9 apps emp
 **snorkel-T** is rebuilt with `--reuse-app` like every seed (no LLM key, so SYNTH cannot write another consumer)
 and is expected to be dropped, with the reason recorded.
 
+## 3. A rebuild reproduces the OBF code it reuses (Jawed, 2026-11-25)
+
+The obfuscators hash their new names with a salt, which was the parent's fresh (random) sample id, so every
+build wrote different OBF code and the NAT verdicts on the previous variants could not be reused. With
+`--reuse-app`, an obfuscation is now salted with its parent's sample id **in the reused build**
+(`_reused_sample_id`, either store layout), and the salt is recorded in `provenance.obfuscation.salt`.
+Checked before the change: re-obfuscating each parent of `rebuild-2026-11-22/` with its old id gives the stored
+variant byte for byte, 266 of 266. A generator's verdict on an old sample can then be carried to the new sample
+with the same program (same files, same hash); only samples without such a match need a new generator run.
+
 ## Related
 - [[2026-11-10-witness-check]]: V_stat is evidence, never the witness.
 - [[2026-11-11-seed-transitive-command]]: the transitive seed copies the direct seed's V_stat block.

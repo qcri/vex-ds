@@ -962,7 +962,7 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                parent_program_id=None, wrapper_override=None,
                parent_name: str = "synth", extra_overrides=None,
                vcnp: dict | None = None, library=None,
-               parent_benign: str | None = None) -> list[bool]:
+               parent_benign: str | None = None, salt: str | None = None) -> list[bool]:
     # Each obfuscation gets the runs of the sample it rewrites
     # (wiki/decisions/2026-11-25-full-runs-and-vstat-rule.md): the attack run and the
     # harmless run, in that sample's roles (an affected parent's, or a mutant's
@@ -971,6 +971,8 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     # (as for a mutant). An affected one also gets the fixed run: the effect must be
     # gone with the library at its fixed version. A not_affected one shows no effect,
     # so it has none to remove: `fixed_run: n/a`.
+    # `salt`: the names the obfuscators make are hashed with it; the parent's id in
+    # the build --reuse-app reuses (`_reused_sample_id`), else `parent_id`.
     # `parent_name` is the parent program's lineage folder; each obfuscation is
     # written to <out_dir>/<store>/<parent_name>.obf-<obfuscator id>/.
     # `wrapper_override` = (rel_path, content) of a transitive mutant's MUTATED
@@ -1007,7 +1009,7 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                   parent_program_id=parent_program_id, extra_file_overrides=obf_overrides)
     for obf_id in supported_obfuscators():
         try:
-            obf = apply_obfuscator(source, obf_id, salt=parent_id, preserve=preserve)
+            obf = apply_obfuscator(source, obf_id, salt=salt or parent_id, preserve=preserve)
         except ObfuscationRefused as exc:
             log.warning("  obf %s refused: %s", obf_id, exc)
             metrics_obfs.append({"parent": parent_id, "obfuscator": obf_id,
@@ -1079,7 +1081,8 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             justification=obf_just, breakdown=v,
             synth=synth.provenance(),
             obfuscation={"parent_sample_id": parent_id, "obfuscator_id": obf.obfuscator_id,
-                         "description": obf.description, "label_preserved": v.admitted},
+                         "description": obf.description, "label_preserved": v.admitted,
+                         "salt": salt or parent_id},
             held_out=True,
         ), obf_dir)
         if recorder is not None:
@@ -1471,6 +1474,21 @@ def _reused_reach_via(frozen: Path) -> list[str]:
     return list(via)
 
 
+def _reused_sample_id(reuse_from: Path | None, seed_id: str, lineage: str) -> str | None:
+    """The sample id `lineage`'s program had in the build --reuse-app reuses, or None.
+    Its obfuscations are salted with it, so they come out byte-identical to that
+    build's and a generator's verdicts on them still hold (2026-11-25; checked on the
+    266 twins of rebuild-2026-11-22). None (no reuse, or no admitted program there):
+    the fresh sample id is the salt, as before."""
+    if reuse_from is None:
+        return None
+    path = progstore.find_program_dir(Path(reuse_from) / seed_id, lineage) / "sample.json"
+    try:
+        return json.loads(path.read_text())["sample_id"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_in, cost_out,
              recorder=None, synthesize: bool = False,
              reuse_from: Path | None = None) -> dict:
@@ -1684,7 +1702,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         _emit_obfs(seed, sandbox, aff_id, synth.app_py, synth.poc_py,
                    VexStatus.affected, None, out_dir, synth, m["obfuscations"],
                    recorder=recorder, run_id=run_id, parent_program_id=synth_pid,
-                   parent_benign=parent_output(aff))
+                   parent_benign=parent_output(aff),
+                   salt=_reused_sample_id(reuse_from, seed.seed_id, "synth"))
 
         # ---- status-changing mutations + their obfuscations ----
         # Transitive (P->M->L) seeds mutate the WRAPPER file M, not app.py. Cache
@@ -1845,7 +1864,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                                extra_overrides=mut_overrides, vcnp=mut.vcnp,
                                library=((mut.library_files, installed["site"])
                                         if mut.library_files else None),
-                               parent_benign=parent_output(aff))
+                               parent_benign=parent_output(aff),
+                               salt=_reused_sample_id(reuse_from, seed.seed_id, mut_dir.name))
             finally:
                 for added in staged_new:
                     added.unlink(missing_ok=True)
