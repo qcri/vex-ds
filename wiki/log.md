@@ -885,3 +885,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - `tests/unit/test_rq3_tables.py`: the hand-made builds now have counts that agree (the real-world build had accuracy 7/4); new tests run `report rq2 --both` + `rq3-flips` on a small DB and draw the tables from that JSON.
 - The paper's four tables (`rebuild-2026-11-22/tables/nat/*.rq3.json`, and the same JSON rewritten by the stacked producers on copies of the DBs) are byte-identical to the Overleaf ones. Decision 9 of [[2026-11-17-paper-report]] updated.
 
+## [2026-11-25] decision | V_spec matcher: alias.sub.attr calls; SYNTH retry: a native load without reach is not the script acting itself | claude (for Cathrine)
+- `verify/spec.py` `_call_matches_symbol` follows the receiver's first name through the imports for `pa.ipc.open_stream(...)`; only featurebyte's direct seed (#150) changes, checked old vs new on the 11 real-world seeds and the paper10/paper10-direct programs.
+- `build/feedback.py` `poc_acted_itself`, used by `blame` and `retry_feedback`: a failed `poc_client` with no violation, only `allowed_native`, and no effect falls through to "the effect did not appear"; with an effect it stays the script's (decisions/2026-11-05-poc-native-lib).
