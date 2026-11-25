@@ -31,6 +31,7 @@ import re
 import secrets
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -65,18 +66,43 @@ def manifest_sbom(requirements: str) -> dict:
             "components": comps}
 
 
-def cve_aliases(cve_id: str) -> set[str]:
-    """The CVE and its OSV aliases (GHSA-/PYSEC-), cached in <tool cache>/osv-aliases."""
-    path = CACHE / "osv-aliases" / f"{cve_id}.json"
+def osv_aliases(vuln_id: str) -> list[str] | None:
+    """OSV's aliases of one record (CVE-, GHSA-, PYSEC-), cached in <tool cache>/osv-aliases;
+    [] for an id OSV does not know (404, cached), None when OSV could not be asked (not cached)."""
+    path = CACHE / "osv-aliases" / f"{vuln_id}.json"
     if not path.is_file():
         try:
             doc = json.loads(urllib.request.urlopen(
-                f"https://api.osv.dev/v1/vulns/{cve_id}", timeout=30).read())
-        except Exception:                               # offline or unknown: the id alone
-            return {cve_id}
+                f"https://api.osv.dev/v1/vulns/{vuln_id}", timeout=30).read())
+            aliases = doc.get("aliases") or []
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                return None
+            aliases = []
+        except Exception:                               # offline
+            return None
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(doc.get("aliases") or []))
-    return {cve_id, *json.loads(path.read_text())}
+        path.write_text(json.dumps(aliases))
+    return json.loads(path.read_text())
+
+
+def cve_aliases(cve_id: str) -> set[str]:
+    """The CVE and its OSV aliases (GHSA-/PYSEC-), as OSV files them under the CVE id."""
+    return {cve_id, *(osv_aliases(cve_id) or [])}
+
+
+def target_ids(cve_id: str, vex: dict) -> set[str]:
+    """The ids that name the target CVE in this VEX: the CVE's own aliases, plus every entry
+    id whose OSV record lists the CVE as an alias. The tool writes the GHSA/PYSEC id it got
+    from OSV's package query, and OSV does not always file a record under the CVE id itself
+    (CVE-2026-45369: no record by that id, but GHSA-33p6-5jxp-p3x4 lists it), so the lookup
+    by the CVE alone can miss the tool's answer and score a not_found."""
+    ids = cve_aliases(cve_id)
+    for v in vex.get("vulnerabilities") or []:
+        vid = v.get("id")
+        if vid and vid not in ids and cve_id in (osv_aliases(vid) or []):
+            ids |= {vid, *(osv_aliases(vid) or [])}
+    return ids
 
 
 def vex_label(vex: dict, ids: set[str]) -> tuple[str, dict | None]:
@@ -269,8 +295,9 @@ class OwaspSbomVexRunner:
             blob["error"] = f"no VEX written (rc={rc})"
             blob["log_tail"] = log_text[-800:]
             return ScoreResult(None, None, None, None, rc=rc or 1, elapsed=elapsed, raw_blob=blob)
-        ids = cve_aliases(sample["cve_id"])
-        label, entry = vex_label(json.loads(out.read_text()), ids)
+        vex = json.loads(out.read_text())
+        ids = target_ids(sample["cve_id"], vex)
+        label, entry = vex_label(vex, ids)
         status, just = map_label(self.mapping, label)
         blob.update({"matched_ids": sorted(ids), "entry": entry})
         return ScoreResult(status_raw=label, label_raw=label, mapped_status=status,
