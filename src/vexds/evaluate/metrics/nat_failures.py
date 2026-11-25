@@ -12,7 +12,10 @@ Inputs
   --generator G    registry key (configs/generators.yml), e.g. nat3-cisa-gemma4-26b-a4b.
   --run-tag T      (repeatable) the `vexds nat3 run --run-tag`, e.g. cisa-rebuild1 and
                    cisa-rebuild1-obf. Run folders are found through
-                   <D>/nat3_runs/<T>-<D.name>/manifest.json (opaque id -> sample id).
+                   <D>/nat3_runs/<T>-<D.name>/manifest.json (opaque id -> sample id);
+                   for a `vexds dataset merge` output, <T>-<name> for every source
+                   name in <D>/MERGE.json. Verdicts with no run folder at all
+                   give a WARNING on stderr.
   --out X.json     (required) the JSON written.
 
 Which samples are scored
@@ -448,16 +451,28 @@ def _pred_label(row) -> str:
     return "Off"
 
 
+def source_names(dataset: Path) -> list[str]:
+    """The dataset names its run folders are named after: the sources of a
+    `vexds dataset merge` output (<D>/MERGE.json), else the folder's own name."""
+    merge = dataset / "MERGE.json"
+    if merge.is_file():
+        names = [s["name"] for s in json.loads(merge.read_text()).get("sources") or []]
+        if names:
+            return names
+    return [dataset.name]
+
+
 def _candidates(dataset: Path, run_tags: list[str]) -> dict[str, list[Path]]:
     out: dict[str, list[Path]] = defaultdict(list)
     for tag in run_tags:
-        run_dir = dataset / "nat3_runs" / f"{tag}-{dataset.name}"
-        man = run_dir / "manifest.json"
-        if not man.is_file():
-            continue
-        for opaque, sid in (json.loads(man.read_text()).get("samples") or {}).items():
-            if (run_dir / opaque).is_dir():
-                out[sid].append(run_dir / opaque)
+        for name in source_names(dataset):
+            run_dir = dataset / "nat3_runs" / f"{tag}-{name}"
+            man = run_dir / "manifest.json"
+            if not man.is_file():
+                continue
+            for opaque, sid in (json.loads(man.read_text()).get("samples") or {}).items():
+                if (run_dir / opaque).is_dir():
+                    out[sid].append(run_dir / opaque)
     return out
 
 
@@ -916,6 +931,10 @@ def main(argv: list[str] | None = None) -> int:
     spec = load_generator(args.generator)
     runs, stats = load_runs(args.dataset, spec, args.run_tag,
                             include_unadmitted=args.include_unadmitted)
+    if not runs and stats.get("n_no_run_folder"):
+        print(f"WARNING: {stats['n_no_run_folder']} verdicts but no run folder found under "
+              f"<dataset>/nat3_runs/<run-tag>-<dataset name>/ for run tags {', '.join(args.run_tag)}: "
+              "check --run-tag and the dataset folder name", file=sys.stderr)
     rep, pair_rep = build_report(runs)
     synth = [r for r in runs if r.synthetic]
     doc = {

@@ -516,3 +516,57 @@ def test_reading_a_wal_db_creates_no_side_files(tmp_path):
     runs, _ = nf.load_runs([ds.path], SPEC, ["tag"])
     assert len(runs) == 1
     assert sorted(p.name for p in ds.path.glob("vexds.db*")) == ["vexds.db"]
+
+
+# ---------------------------------------------------------------------------------------
+# a `vexds dataset merge` output: run folders keep their source dataset's name
+# ---------------------------------------------------------------------------------------
+def _merged(tmp_path, names=("synthetic-direct", "transitive10")) -> DS:
+    """One folder holding the runs of two source datasets, as `vexds dataset merge` writes it:
+    nat3_runs/<tag>-<source name>/ and MERGE.json naming the sources."""
+    ds = DS(tmp_path, "all")
+    ds.seed("pyyaml-cve-2020-14343", "pkg:pypi/pyyaml")
+    for i, name in enumerate(names):
+        sid = f"vexds-merged-{i:03d}"
+        ds.sample("pyyaml-cve-2020-14343", sample_id=sid,
+                  raw_output={"run_id": f"tag-{name}", "opaque": "t" + sid.replace("-", "")[-12:]})
+        # DS writes the run under <tag>-<folder name>; the merge keeps the source's name
+        (ds.path / "nat3_runs" / "tag-all").rename(ds.path / "nat3_runs" / f"tag-{name}")
+    (ds.path / "MERGE.json").write_text(json.dumps({"sources": [{"name": n} for n in names]}))
+    return ds
+
+
+def test_source_names_come_from_merge_json_else_the_folder(tmp_path):
+    ds = DS(tmp_path, "realworld-direct")
+    assert nf.source_names(ds.path) == ["realworld-direct"]
+    (ds.path / "MERGE.json").write_text(json.dumps({"sources": [{"name": "a"}, {"name": "b"}]}))
+    assert nf.source_names(ds.path) == ["a", "b"]
+
+
+def test_a_merged_dataset_finds_the_run_folders_of_every_source(tmp_path):
+    ds = _merged(tmp_path)
+    runs, stats = load(ds)
+    assert len(runs) == 2 and stats.get("n_no_run_folder", 0) == 0
+    assert {r.run_dir.parent.name for r in runs} == {"tag-synthetic-direct", "tag-transitive10"}
+    assert all(r.selection == "raw_output" for r in runs)
+
+
+def test_without_merge_json_a_merged_folder_finds_nothing(tmp_path):
+    ds = _merged(tmp_path)
+    (ds.path / "MERGE.json").unlink()
+    runs, stats = load(ds)
+    assert runs == [] and stats["n_no_run_folder"] == 2
+
+
+def test_verdicts_without_any_run_folder_warn_on_stderr(tmp_path, monkeypatch, capsys):
+    ds = DS(tmp_path, "synthetic-direct")
+    ds.seed("pyyaml-cve-2020-14343", "pkg:pypi/pyyaml")
+    ds.sample("pyyaml-cve-2020-14343")
+    ds.conn.close()
+    monkeypatch.setattr(nf, "load_generator", lambda name: SPEC)
+    args = ["--dataset", str(ds.path), "--generator", "x", "--out", str(tmp_path / "o.json")]
+    assert nf.main(args + ["--run-tag", "another-tag"]) == 0
+    err = capsys.readouterr().err
+    assert err.startswith("WARNING: 1 verdicts but no run folder found") and "another-tag" in err
+    nf.main(args + ["--run-tag", "tag"])                   # the right tag: no warning
+    assert "WARNING" not in capsys.readouterr().err
