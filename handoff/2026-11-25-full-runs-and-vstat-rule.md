@@ -59,6 +59,18 @@ Two code changes Jawed decided on 2026-11-25, then ONE rebuild that carries both
   effect only has to leave `admitted` False; call `_refuse_variant` only for a non-runnable result.
   They message before changing this shape. Rebuild writes the new `<seed>/<store>/` layout.
 
+- **Scope narrowed (Jawed, 11-25, after the reasoning in the decision page):** fixed run only where the
+  attack shows the effect = affected parents (as today) + OBF variants of an affected parent; mutants and
+  their variants record `fixed_run: n/a`. Harmless run for EVERY OBF variant. So steps 4-5 below are done
+  in that narrower form and the CNP question is moot. CNP answer: no fixed run (Jawed).
+- **Code done (11-25, vex-ds-v4-65), branch commits f7cf2903, 1473baf3, 5aeffb02:** decision page + log/index;
+  `SeedBundle._cross_file` checks `v_stat.mode == vstat_mode_for(consumer)`; harvester always `hard`;
+  7 synthetic seeds -> hard; `_emit_obfs` and `vexds run`'s `_emit_obfuscations`: `baseline=True`,
+  `parent_output=parent_benign`, fixed run for an admitted affected twin, metrics `fixed_run` / `baseline`;
+  CNP twin's inherited `component_absent` removed (measured by its own harmless run). Unit: 2570 passed.
+  NOT yet: `make test-slow` (lock held by the NAT no-search run until ~23:00 11-25), PR text, rebase on
+  separate-stores.
+
 ## Next steps
 
 0. **Check GitHub first** (Jawed, 11-25): `git fetch`, then look at what landed on `origin/main` since
