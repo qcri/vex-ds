@@ -60,6 +60,22 @@ def test_a_script_that_acted_itself_is_still_told_so(evidence):
     assert fb.retry_feedback(v, "poc", SEED).startswith(fb.POC_CAUSED_EFFECT)
 
 
+def test_app_side_execution_beside_the_load_stays_the_scripts():
+    v = _v(_client(**dict(FEATUREBYTE, app_exec_events=[{"event": "pickle.find_class"}])))
+    assert run.blame(v) == "poc"
+    assert fb.retry_feedback(v, "poc", SEED).startswith(fb.POC_CAUSED_EFFECT)
+
+
+def test_a_null_n_violations_does_not_crash_blame_or_feedback():
+    v = _v(_client(**dict(FEATUREBYTE, n_violations=None)))
+    assert run.blame(v) == "poc"
+    assert fb.retry_feedback(v, "poc", SEED).startswith(fb.POC_CAUSED_EFFECT)
+
+
+def test_poc_acted_itself_is_exported():
+    assert "poc_acted_itself" in fb.__all__
+
+
 def test_an_effect_beside_the_load_stays_the_scripts():
     # native code in the script could have written the effect without an audit event
     v = _v(_client(**FEATUREBYTE), effect=True)
@@ -75,6 +91,11 @@ def test_an_effect_beside_the_load_stays_the_scripts():
     (_client(**FEATUREBYTE), True, True),
     (_client(n_violations=2), False, True),
     (SimpleNamespace(measured=True, triggered=False), False, True),   # no evidence attribute
+    # the app ran code from the library: not a payload that never worked (#164 review)
+    (_client(**dict(FEATUREBYTE, app_exec_events=[{"event": "os.system", "via_lib": True}])),
+     False, True),
+    # a stored null n_violations: as a missing one, no TypeError (#164 review)
+    (_client(**dict(FEATUREBYTE, n_violations=None)), False, True),
 ])
 def test_poc_acted_itself(reading, effect, acted):
     assert fb.poc_acted_itself(reading, effect) is acted
