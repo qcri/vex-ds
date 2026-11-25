@@ -19,7 +19,10 @@ decisions", which is right for a benchmark run.
 
 The tool falls back to a rule-based VEX when the LLM errors or times out
 ("Deterministic Evidence-Based Synthesis": affected iff the package name occurs in the
-code). Such a run is a run failure here (rc=4), never a verdict.
+code). That VEX is what a user of the tool gets, so it is scored as the tool's answer and
+marked (`raw_output.fallback`), never dropped: dropping it graded each version on a different
+set of samples (Jawed, 2026-11-25). VEXDS_OWASP_REUSE=1 re-reads the runs already made (their
+owasp.log and VEX in the run dir) instead of running the tool, to apply such a change to them.
 """
 
 from __future__ import annotations
@@ -45,9 +48,11 @@ log = logging.getLogger("owasp_sbomvex.runner")
 HERE = Path(__file__).resolve().parent
 FOUNDRY_SECRETS = ("ANTHROPIC_FOUNDRY_RESOURCE", "ANTHROPIC_FOUNDRY_API_KEY")
 NETWORK = "vexds-owasp"
-#: Log lines of the rule-based fallback (MultiAgentVexPipeline.cs): an aborted LLM workflow,
-#: or agent output that failed the tool's own CycloneDX check on both attempts.
-FALLBACK_MARKERS = ("LLM Endpoint Notice", "Synthesizing CycloneDX 1.6 VEX verdicts from collected")
+#: The log line of the rule-based fallback (MultiAgentVexPipeline.cs), written only when the
+#: rule-based VEX replaces the LLM's: after an aborted LLM workflow, or agent output that
+#: failed the tool's own CycloneDX check on every attempt. "LLM Endpoint Notice" is not one:
+#: it marks one failed attempt, and a patched tool retries after it (a later attempt can pass).
+FALLBACK_MARKERS = ("Synthesizing CycloneDX 1.6 VEX verdicts from collected",)
 _REQ = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;#]+)")
 
 
@@ -163,6 +168,7 @@ class OwaspSbomVexRunner:
         self.model = llm.get("model") or raw["model"]
         self.timeout = int(raw.get("timeout", 1800))
         self.sbom_scope = raw.get("sbom", "closure")      # closure | library (#155 defect #11)
+        self.reuse = os.environ.get("VEXDS_OWASP_REUSE") == "1"   # re-read stored runs, run nothing
         self.run_dir = (self.dataset / "agent_runs" / spec.name).resolve()
         self.proxy = f"vexds-litellm-{spec.name}"
         self.mapping = load_mapping("owasp_sbomvex")
@@ -183,6 +189,8 @@ class OwaspSbomVexRunner:
         return env
 
     def preflight(self) -> None:
+        if self.reuse:
+            return                  # re-reads stored runs: no tool, no model, no Docker
         if self.native_dll:
             if not Path(self.native_dll).is_file():
                 raise SystemExit(f"{self.spec.name}: VEXDS_OWASP_DLL={self.native_dll} does not exist")
@@ -253,67 +261,86 @@ class OwaspSbomVexRunner:
         io = sdir / "io"
         io.mkdir(parents=True, exist_ok=True)
         t0 = time.monotonic()
-        try:
-            work = tool_view(sample, self.dataset, prepared.stage_dir, sdir / "work")
-        except LeakError as e:
-            return ScoreResult(None, None, None, None, rc=5, elapsed=time.monotonic() - t0,
-                               raw_blob={"error": str(e)})
-        # The pinned closure first: a transitive project's requirements.txt names only its
-        # path dependency (./deps/<M>).
-        manifest = next((work / f for f in ("requirements.lock", "requirements.txt")
-                         if (work / f).is_file()), None)
-        sbom = manifest_sbom(manifest.read_text() if manifest else "")
-        if self.sbom_scope == "library":
-            # #155 defect #11: the tool cuts its prompt after a fixed length, so with the whole
-            # pinned closure the vulnerable library can be cut off. Keep only its component, as
-            # a user checking one CVE would; its version is the pin the manifest declares.
-            lib = seed_library(self.dataset, sample)
-            sbom["components"] = [c for c in sbom["components"] if lib and pep503(c["name"]) == lib]
-        (io / "sbom.json").write_text(json.dumps(sbom, indent=2))
         out = io / "out.vex.json"
-        out.unlink(missing_ok=True)
-        env, cwd = self.build_env(), None
-        if self.native_dll:
-            # Run inside the view with --workspace ., so the paths the tool quotes are the same
-            # relative ones as under /work in the container (no dataset path reaches the prompt);
-            # the SBOM and the output stay outside the workspace, as in the container.
-            home = sdir / "home"
-            home.mkdir(exist_ok=True)
-            env.update({"VLLM_BASE_URL": self.base_url, "LLM_MODEL": self.model,
-                        "QDRANT_URL": "http://127.0.0.1:9", "HOME": str(home),
-                        "DOTNET_CLI_TELEMETRY_OPTOUT": "1"})
-            argv = [self.dotnet, self.native_dll, "analyse", "--sbom", str(io / "sbom.json"),
-                    "--output", str(out), "--workspace", "."]
-            cwd = work
+        if self.reuse:
+            # Re-read a run this generator already made (its owasp.log and out.vex.json in
+            # the run dir), with no tool and no model call: how a changed reading (e.g. a
+            # fallback scored as the tool's answer) is applied to runs already made.
+            log_file = sdir / "owasp.log"
+            if not log_file.is_file():
+                return ScoreResult(None, None, None, None, rc=6, elapsed=0.0,
+                                   raw_blob={"error": f"reuse: no stored run in {sdir}"})
+            log_text = log_file.read_text()
+            rc = 0 if out.is_file() else 1
+            sbom_file = io / "sbom.json"
+            sbom = json.loads(sbom_file.read_text()) if sbom_file.is_file() else {"components": []}
         else:
-            argv = ["docker", "run", "--rm", "--name", f"vexds-owasp-{self.spec.name}-{sid}",
-                    "--network", self.network if self.base_url else NETWORK,
-                    "--user", f"{os.getuid()}:{os.getgid()}",
-                    "-e", f"VLLM_BASE_URL={self.base_url or f'http://{self.proxy}:4000/v1'}",
-                    "-e", f"LLM_MODEL={self.model}", "-e", "OPENAI_API_KEY",
-                    "-e", "QDRANT_URL=http://127.0.0.1:9", "-e", "HOME=/tmp",
-                    "-v", f"{work}:/work:ro", "-v", f"{io}:/io",
-                    self.image, "analyse", "--sbom", "/io/sbom.json",
-                    "--output", "/io/out.vex.json", "--workspace", "/work"]
-        try:
-            cp = subprocess.run(argv, capture_output=True, text=True, timeout=self.timeout,
-                                env=env, cwd=cwd)
-            log_text, rc = cp.stdout + cp.stderr, cp.returncode
-        except subprocess.TimeoutExpired:
-            if not self.native_dll:
-                subprocess.run(["docker", "rm", "-f", f"vexds-owasp-{self.spec.name}-{sid}"],
-                               capture_output=True)
-            log_text, rc = "timeout", -1
-        (sdir / "owasp.log").write_text(log_text)
+            try:
+                work = tool_view(sample, self.dataset, prepared.stage_dir, sdir / "work")
+            except LeakError as e:
+                return ScoreResult(None, None, None, None, rc=5, elapsed=time.monotonic() - t0,
+                                   raw_blob={"error": str(e)})
+            # The pinned closure first: a transitive project's requirements.txt names only its
+            # path dependency (./deps/<M>).
+            manifest = next((work / f for f in ("requirements.lock", "requirements.txt")
+                             if (work / f).is_file()), None)
+            sbom = manifest_sbom(manifest.read_text() if manifest else "")
+            if self.sbom_scope == "library":
+                # #155 defect #11: the tool cuts its prompt after a fixed length, so with the whole
+                # pinned closure the vulnerable library can be cut off. Keep only its component, as
+                # a user checking one CVE would; its version is the pin the manifest declares.
+                lib = seed_library(self.dataset, sample)
+                sbom["components"] = [c for c in sbom["components"] if lib and pep503(c["name"]) == lib]
+            (io / "sbom.json").write_text(json.dumps(sbom, indent=2))
+            out = io / "out.vex.json"
+            out.unlink(missing_ok=True)
+            env, cwd = self.build_env(), None
+            if self.native_dll:
+                # Run inside the view with --workspace ., so the paths the tool quotes are the same
+                # relative ones as under /work in the container (no dataset path reaches the prompt);
+                # the SBOM and the output stay outside the workspace, as in the container.
+                home = sdir / "home"
+                home.mkdir(exist_ok=True)
+                env.update({"VLLM_BASE_URL": self.base_url, "LLM_MODEL": self.model,
+                            "QDRANT_URL": "http://127.0.0.1:9", "HOME": str(home),
+                            "DOTNET_CLI_TELEMETRY_OPTOUT": "1"})
+                argv = [self.dotnet, self.native_dll, "analyse", "--sbom", str(io / "sbom.json"),
+                        "--output", str(out), "--workspace", "."]
+                cwd = work
+            else:
+                argv = ["docker", "run", "--rm", "--name", f"vexds-owasp-{self.spec.name}-{sid}",
+                        "--network", self.network if self.base_url else NETWORK,
+                        "--user", f"{os.getuid()}:{os.getgid()}",
+                        "-e", f"VLLM_BASE_URL={self.base_url or f'http://{self.proxy}:4000/v1'}",
+                        "-e", f"LLM_MODEL={self.model}", "-e", "OPENAI_API_KEY",
+                        "-e", "QDRANT_URL=http://127.0.0.1:9", "-e", "HOME=/tmp",
+                        "-v", f"{work}:/work:ro", "-v", f"{io}:/io",
+                        self.image, "analyse", "--sbom", "/io/sbom.json",
+                        "--output", "/io/out.vex.json", "--workspace", "/work"]
+            try:
+                cp = subprocess.run(argv, capture_output=True, text=True, timeout=self.timeout,
+                                    env=env, cwd=cwd)
+                log_text, rc = cp.stdout + cp.stderr, cp.returncode
+            except subprocess.TimeoutExpired:
+                if not self.native_dll:
+                    subprocess.run(["docker", "rm", "-f", f"vexds-owasp-{self.spec.name}-{sid}"],
+                                   capture_output=True)
+                log_text, rc = "timeout", -1
+            (sdir / "owasp.log").write_text(log_text)
         elapsed = time.monotonic() - t0
         blob = {"image": self.native_dll or self.image, "model": self.model,
                 "base_url": self.base_url, "rc": rc, "run_dir": str(sdir),
                 "elapsed_s": round(elapsed, 1), "sbom_components": len(sbom["components"])}
         fallback = [m for m in FALLBACK_MARKERS if m in log_text]
         if fallback:
-            blob["error"] = f"LLM not used, rule-based fallback ({fallback[0]})"
+            # The tool's own rule-based VEX replaced the LLM's (its output failed the tool's
+            # check, or the LLM errored): that VEX is what a user of the tool gets, so it is
+            # scored as the tool's answer and marked, never dropped (Jawed, 2026-11-25). Dropping
+            # it graded each version on a different set of samples.
+            blob["fallback"] = fallback[0]
             blob["log_tail"] = log_text[-800:]
-            return ScoreResult(None, None, None, None, rc=4, elapsed=elapsed, raw_blob=blob)
+        if self.reuse:
+            blob["reused"] = True
         if rc != 0 or not out.is_file():
             blob["error"] = f"no VEX written (rc={rc})"
             blob["log_tail"] = log_text[-800:]
