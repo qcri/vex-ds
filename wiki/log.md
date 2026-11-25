@@ -791,3 +791,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-23] decision | report paper: live apps hidden by a seed marker (`app.disclosure: pending` + `app.alias`) | claude (subagent, claude/paper-report)
 - decisions/2026-11-17-paper-report: decision 7 (#139 review, Mohannad and Cathrine). The real-world table shows a marked seed's alias with no flag; `--anonymize` wins. Read from the repo spec, else the stored seed.json. decisions/2026-11-09-v2-provided-apps: the two fields. Marked: plagiarism-detection (App A), ATS (B), LegalAssistant (C), Studlyf_v2 (D), per Cathrine on #150 (2026-11-23). On the 2026-11-22 rebuild the output with no flag equals run-report.sh's with its `--anonymize` flags.
+
+## [2026-11-25] decision | vexds dataset merge, rebuild-2026-11-22/all | claude (subagent, vex-ds-v4-e9/dataset-merge)
+- decisions/2026-11-25-dataset-merge (new): the command and the merged 2026-11-22 rebuild. 7 folders, App B's first attempt in realworld-p150 left out: 436 - 5 = 431 samples (167 canonical, 264 twins); rows per table equal the parts' sum; rq2 JSON for both NAT generators equals the 7-part run. `report paper` on one folder puts every seed in one kind (per-kind symlink view used, all 9 real apps listed); `report nat-failures` needs MERGE.json's source names to find run folders (fix suggested, not made).
