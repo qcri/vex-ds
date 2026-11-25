@@ -20,21 +20,26 @@ The new dataset is a copy (OLD is not changed):
     metrics.json only.
 With `--attempts-from FREEZE`, a seed's rejected SYNTH attempts are taken from the
 same seed in FREEZE (old or new layout), for a build that reused its apps
-(`vexds build --reuse-app`) and so made no attempts of its own. A seed of FREEZE that
-NEW does not have (SYNTH never admitted it, so the rebuild had no app to reuse) gets a
-folder in NEW holding only its attempts: they are rejected candidates too. Its
-metrics.json is not copied, so the seed rows of `report paper` do not change. Each
-copied attempt records where it came from in `origin.json`.
+(`vexds build --reuse-app`) and so made no attempts of its own. A dataset already in
+the store layout (a --reuse-app build on the current code) is accepted for this. With
+`--add-unbuilt`, a seed of FREEZE that NEW does not have (SYNTH never admitted it, so
+the rebuild had no app to reuse) also gets a folder in NEW holding only its attempts:
+they are rejected candidates too. Its metrics.json is not copied, so the seed rows of
+`report paper` do not change. `--skip-seed GLOB` leaves FREEZE's matching seeds out
+(a seed rebuilt in another part). Each copied attempt records where it came from in
+`origin.json`.
 
 No LLM, Docker or analyzer call.
 
 Usage:
-    vexds migrate-stores --dataset OLD --out NEW [--attempts-from FREEZE]
+    vexds migrate-stores --dataset OLD --out NEW [--attempts-from FREEZE [--add-unbuilt]
+                         [--skip-seed GLOB ...]]
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import shutil
@@ -121,7 +126,7 @@ def _store_programs(conn: sqlite3.Connection, new: Path) -> None:
                      (str(dst / ps.SAMPLE_FILE), r["program_id"]))
 
 
-def _move_attempts(seed_dir: Path, freeze: Path | None) -> None:
+def _move_attempts(seed_dir: Path, freeze: Path | None, skip: tuple[str, ...] = ()) -> None:
     """`rejected/attempt-<n>/` -> `D_rej/synth.attempt-<n>/`; with `freeze`, the same
     seed's attempts there are copied in (refused when the seed has its own)."""
     rej = seed_dir / ps.STORE_REJ
@@ -130,8 +135,12 @@ def _move_attempts(seed_dir: Path, freeze: Path | None) -> None:
         d.rename(rej / ps.lineage_name("synth", d.name))
     if (seed_dir / ps.REJECTED_DIR).is_dir():
         (seed_dir / ps.REJECTED_DIR).rmdir()
-    if freeze is not None and (freeze / seed_dir.name).is_dir():
+    if freeze is not None and (freeze / seed_dir.name).is_dir() and not _skipped(seed_dir.name, skip):
         _copy_attempts(freeze / seed_dir.name, seed_dir)
+
+
+def _skipped(seed_id: str, skip: tuple[str, ...]) -> bool:
+    return any(fnmatch.fnmatch(seed_id, g) for g in skip)
 
 
 def _copy_attempts(src_seed: Path, seed_dir: Path) -> None:
@@ -167,6 +176,8 @@ def _refused(conn: sqlite3.Connection, rec: dbmod.Recorder, seed_dir: Path, seed
             raise SystemExit(f"{seed_dir.name}: refused variant of unknown parent {o.get('parent')}")
         pdir = ps.store_path(seed_dir, ps.STORE_REFUSED, ps.lineage_name(
             "obfuscate", o["obfuscator"], parent=Path(parent["repo_path"]).name))
+        if (pdir / ps.REASON_FILE).is_file():
+            continue                     # recorded by the build, or by an earlier run of this
         pdir.mkdir(parents=True, exist_ok=True)
         (pdir / ps.REASON_FILE).write_text(json.dumps(
             {"refused": o["refused"], **({"detail": o["detail"]} if o.get("detail") else {})}, indent=2))
@@ -178,8 +189,10 @@ def _refused(conn: sqlite3.Connection, rec: dbmod.Recorder, seed_dir: Path, seed
                           parent_program_id=parent["program_id"], transform=o["obfuscator"])
 
 
-def migrate(old: Path, new: Path, freeze: Path | None = None) -> dict:
-    """Write `new`, the store-layout copy of `old`. Returns the programs per store."""
+def migrate(old: Path, new: Path, freeze: Path | None = None, *, add_unbuilt: bool = False,
+            skip: tuple[str, ...] = ()) -> dict:
+    """Write `new`, the store-layout copy of `old`, with the attempts of `freeze`
+    (see the module docstring). Returns the programs per store."""
     if new.exists() and any(new.iterdir()):
         raise SystemExit(f"{new} exists and is not empty")
     if not (old / "vexds.db").is_file():
@@ -188,7 +201,9 @@ def migrate(old: Path, new: Path, freeze: Path | None = None) -> dict:
     try:
         if "store" in {r[1] for r in src.execute("PRAGMA table_info(programs)")} and \
                 src.execute("SELECT COUNT(*) FROM programs WHERE store IS NOT NULL").fetchone()[0]:
-            raise SystemExit(f"{old} is already in the store layout")
+            if freeze is None:
+                raise SystemExit(f"{old} is already in the store layout (nothing to do without "
+                                 f"--attempts-from)")
         shutil.copytree(old, new, symlinks=True, dirs_exist_ok=True, ignore=_copy_ignore)
         dst = sqlite3.connect(new / "vexds.db")
         src.backup(dst)                  # a consistent copy, WAL included
@@ -201,10 +216,11 @@ def migrate(old: Path, new: Path, freeze: Path | None = None) -> dict:
     conn.commit()
     seed_dirs = _seed_dirs(new)
     for seed_dir in seed_dirs:
-        _move_attempts(seed_dir, freeze)
-    if freeze is not None:
+        _move_attempts(seed_dir, freeze, skip)
+    if freeze is not None and add_unbuilt:
         for src_seed in _seed_dirs(freeze):
-            if _attempts(src_seed) and not (new / src_seed.name).exists():
+            if _attempts(src_seed) and not (new / src_seed.name).exists() \
+                    and not _skipped(src_seed.name, skip):
                 _copy_attempts(src_seed, new / src_seed.name)
                 seed_dirs.append(new / src_seed.name)
     for seed_dir in seed_dirs:
@@ -227,9 +243,16 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--out", required=True, type=Path, help="where to write the converted copy")
     ap.add_argument("--attempts-from", type=Path, default=None,
                     help="take each seed's rejected SYNTH attempts from this dataset "
-                         "(the build a --reuse-app rebuild reused)")
+                         "(the build that made them, e.g. the freeze a --reuse-app rebuild goes back to)")
+    ap.add_argument("--add-unbuilt", action="store_true",
+                    help="also add the attempts of --attempts-from's seeds this dataset does not have")
+    ap.add_argument("--skip-seed", action="append", default=[], metavar="GLOB",
+                    help="leave --attempts-from's seeds matching GLOB out (repeatable)")
     args = ap.parse_args(argv)
-    counts = migrate(args.dataset, args.out, args.attempts_from)
+    if (args.add_unbuilt or args.skip_seed) and args.attempts_from is None:
+        ap.error("--add-unbuilt and --skip-seed need --attempts-from")
+    counts = migrate(args.dataset, args.out, args.attempts_from,
+                     add_unbuilt=args.add_unbuilt, skip=tuple(args.skip_seed))
     print(f"wrote {args.out}: " + ", ".join(f"{k} {counts.get(k, 0)}" for k in ps.STORES))
 
 

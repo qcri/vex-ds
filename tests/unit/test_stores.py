@@ -220,7 +220,7 @@ def test_migrate_moves_every_candidate_to_its_store(tmp_path):
         "SELECT COUNT(*) FROM programs WHERE store IS NOT NULL").fetchone()[0] == 0
 
 
-def test_migrate_refuses_a_dataset_already_in_stores_and_a_non_empty_out(tmp_path):
+def test_migrate_refuses_a_non_empty_out_and_a_store_dataset_without_attempts(tmp_path):
     old = tmp_path / "old"
     _old_dataset(old)
     migrate(old, tmp_path / "new")
@@ -228,6 +228,21 @@ def test_migrate_refuses_a_dataset_already_in_stores_and_a_non_empty_out(tmp_pat
         migrate(tmp_path / "new", tmp_path / "again")
     with pytest.raises(SystemExit, match="not empty"):
         migrate(old, tmp_path / "new")
+
+
+def test_a_store_dataset_built_with_reuse_gets_its_attempts_from_the_freeze(tmp_path):
+    """A --reuse-app build on the current code is in stores already but made no
+    attempts: --attempts-from adds them, programs stay where they are."""
+    old = tmp_path / "old"
+    sd = _old_dataset(old)
+    shutil.rmtree(sd / "rejected")
+    shutil.rmtree(old / "failed-seed")
+    migrate(old, tmp_path / "built")                          # stands for the store-layout build
+    freeze = tmp_path / "freeze"
+    _attempt(freeze / sd.name / "rejected" / "attempt-0", dbmod.verdict_summary(_verdict(False)))
+    counts = migrate(tmp_path / "built", tmp_path / "new", freeze)
+    assert counts == {"D": 2, "D_obf": 1, "D_rej": 3, "refused": 1}
+    assert (tmp_path / "new" / sd.name / "D_rej" / "synth.attempt-0" / "origin.json").is_file()
 
 
 def test_attempts_from_a_freeze_fill_a_rebuild_that_reused_its_apps(tmp_path):
@@ -241,7 +256,11 @@ def test_attempts_from_a_freeze_fill_a_rebuild_that_reused_its_apps(tmp_path):
     shutil.rmtree(sd / "rejected")
     _attempt(freeze / sd.name / "rejected" / "attempt-3", dbmod.verdict_summary(_verdict(False)))
     (freeze / "failed-seed" / "metrics.json").write_text("{}")    # SYNTH never admitted it
-    counts = migrate(old, tmp_path / "new2", freeze)
+    _attempt(freeze / "rebuilt-elsewhere" / "rejected" / "attempt-0", None, "x")
+    (freeze / "rebuilt-elsewhere" / "metrics.json").write_text("{}")
+    assert migrate(old, tmp_path / "plain", freeze)["D_rej"] == 3    # no --add-unbuilt
+    counts = migrate(old, tmp_path / "new2", freeze, add_unbuilt=True,
+                     skip=("rebuilt-*",))
     # 2 rejected programs + 1 copied attempt + the attempt of the seed only FREEZE has
     assert counts["D_rej"] == 4
     copied = tmp_path / "new2" / sd.name / "D_rej" / "synth.attempt-3"
@@ -250,6 +269,7 @@ def test_attempts_from_a_freeze_fill_a_rebuild_that_reused_its_apps(tmp_path):
     failed = tmp_path / "new2" / "failed-seed"
     assert sorted(p.name for p in failed.iterdir()) == ["D_rej"]      # no metrics.json
     assert (failed / "D_rej" / "synth.attempt-0" / "origin.json").is_file()
+    assert not (tmp_path / "new2" / "rebuilt-elsewhere").exists()
 
 
 def test_migrate_copies_symlinks_as_links_and_skips_pipes(tmp_path):

@@ -86,11 +86,15 @@ on main yet; they move to this layout when they are.
 `vexds migrate-stores --dataset OLD --out NEW` writes a copy of an old dataset in this layout: `rejected/attempt-<n>/`
 becomes `D_rej/synth.attempt-<n>/` with a program and verdict row, `under_investigation` mutants and variants
 move to `D_rej/`, refused entries of `metrics.json` `obfuscations[]` become `refused/` rows (reason only: their
-code was never kept; an infrastructure error is not a refused rewrite). OLD is not changed; a dataset already in
-stores, or a non-empty NEW, is refused. The rebuild of 2026-11-22 reused apps, so its seeds have no rejected
-attempts; `--attempts-from FREEZE` copies them from the same seed in the freeze (each with `origin.json` naming
-where it came from), and stops when a seed has attempts in both. The committed `datasets/paper10*` stay as they
-are; the tests read them through a migrated temp copy.
+code was never kept; an infrastructure error is not a refused rewrite). OLD is not changed, and
+a non-empty NEW is refused. The rebuild of 2026-11-22 reused apps, so its seeds have no rejected attempts;
+`--attempts-from FREEZE` copies them from the same seed in the build that made them (each with `origin.json`
+naming where it came from), and stops when a seed has attempts in both. A dataset already in the store layout
+(a `--reuse-app` build on the current code) is accepted with `--attempts-from`: only the attempts are added.
+`--add-unbuilt` also brings in the attempts of FREEZE's seeds that NEW does not have (SYNTH never admitted a
+parent there, e.g. numexpr's 15), as a seed folder holding only `D_rej/`; `--skip-seed GLOB` leaves out a seed
+rebuilt in another part, so no attempt is counted twice. The committed `datasets/paper10*` stay as they are;
+the tests read them through a migrated temp copy.
 
 ## See also
 - [[2026-09-28-dataset-layout]] - the per-seed lineage layout this splits by store
