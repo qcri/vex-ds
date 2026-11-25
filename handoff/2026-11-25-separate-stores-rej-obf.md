@@ -35,6 +35,18 @@ r_rej = |D_rej| / (|D| + |D_OBF| + |D_rej|)) come from a vexds command.
 - A `vexds report rejections` exists on PR #151 (session vex-ds-v4-45, stacked on #139): read it first,
   it may already cover part of the reporting.
 
+### Progress 2026-11-25 (vex-ds-v4-81)
+
+- Layout chosen by Jawed: one vexds.db with `programs.store`, a folder per store in each seed, one-shot
+  migration (`vexds migrate-stores`), rejected mutants/variants keep sample.json. Decision page written.
+- Implemented on `vex-ds-v4-81/separate-stores` (7b1eb574 code, 90a7b3d3 docs; local, not pushed):
+  build, `vexds run`, DB, `report rq1` (sets + r_rej), `report paper`, `realism`, `migrate-stores`.
+  Unit: 2576 passed. `make test-slow`: see below.
+- Real data (scratch copy only): rebuild-2026-11-22's 4 parts migrated with `--attempts-from` the freeze;
+  every freeze attempt accounted for; report paper unchanged except SYNTH rejection causes.
+- Not yet: #151 `report rejections` and #165 `dataset merge` readers (not on main); a migrated copy of the
+  freeze for `report paper --synth-from`; transitive10 and realworld-p150 parts not tried.
+
 ## Next steps
 
 1. Claim this file (owner + `status: in-progress`, commit alone). Branch `vex-ds-v4-<you>/separate-stores`.
