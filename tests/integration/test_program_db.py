@@ -250,10 +250,13 @@ def test_cli_mutate_records_specific_transform_id(tmp_path, monkeypatch):
     assert expected == {spec.id for spec in seed.mutations}
     assert mutate_transforms == expected, mutate_transforms
     assert "T_Delta" not in mutate_transforms
-    # Every program sits in its lineage folder, with its sample.json beside the code.
+    # Every program sits in its lineage folder inside its store (<seed>/<store>/<lineage>,
+    # 2026-11-25-separate-stores), its code in code/; a sample.json beside it, except a
+    # refused rewrite, which is not a sample (vex-ds-v4-65 found this in make test-slow).
+    from vexds.store import progstore
     for r in rows:
         pdir = tmp_path / r["repo_path"]
-        assert pdir.parent.name == seed.seed_id
+        assert pdir.parent.name == r["store"] and pdir.parent.parent.name == seed.seed_id
         assert (pdir / "code" / "app.py").is_file()
-        assert (pdir / "sample.json").is_file()
+        assert (pdir / "sample.json").is_file() == (r["store"] != progstore.STORE_REFUSED)
     assert {f"mut-{t}" for t in expected} <= {Path(r["repo_path"]).name for r in rows}
