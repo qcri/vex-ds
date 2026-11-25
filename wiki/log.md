@@ -794,3 +794,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-25] decision | separate stores for D, D_OBF, D_rej (and refused rewrites) | claude (vex-ds-v4-81)
 - Added decisions/2026-11-25-separate-stores (Jawed's choices: one DB with a store column, one-shot migration, rejected mutants/variants keep sample.json). Not implemented yet.
+
+## [2026-11-25] decision | separate stores implemented (branch vex-ds-v4-81/separate-stores) | claude (vex-ds-v4-81)
+- decisions/2026-11-25-separate-stores: readers, migration details; concepts/obfuscation: refused twins kept in refused/; decisions/2026-09-28-dataset-layout: pointer to the stores; README layout block.
+- Migrated rebuild-2026-11-22 (4 parts, attempts from the freeze, scratch copy only): every freeze attempt accounted for (22 + 1 + 5 + 15), report paper unchanged except the SYNTH rejection causes.

@@ -55,7 +55,7 @@ Banks had no rejected mutant or variant and no refused rewrite.
 | Candidate | Store | DB rows |
 |---|---|---|
 | SYNTH attempt admitted (and not rejected by the fixed run) | D | program, verdict, sample |
-| SYNTH attempt rejected by V, by the fixed run, or with no verify run (error) | D_rej | program (`step = synth`, `transform = attempt-<n>`), verdict (the error in `evidence` when there was no run) |
+| SYNTH attempt rejected by V, by the fixed run or the comment strip, or with no verify run (error); a `--reuse-app` parent the current gate rejects | D_rej | program (`step = synth`, `transform = attempt-<n>`), verdict (the error in `evidence` when there was no run), written when the seed is done (`Recorder.record_attempts`); a seed SYNTH never admitted gets a run closed as `rejected` |
 | Mutant admitted / rejected by V | D / D_rej | program, verdict, sample (`under_investigation` when rejected) |
 | Variant admitted / rejected by V | D_obf / D_rej | program, verdict, sample (`held_out`; `under_investigation` when rejected) |
 | Variant refused (rename-back check fails, or its app does not start) | refused | program, verdict when one ran; reason in `reason.json` |
@@ -64,15 +64,33 @@ Not candidates, so not in any store: a variant whose verify failed twice on Dock
 a mutation form refused or skipped before a program was made. Both stay in `metrics.json`, as today.
 
 A rejected mutant or variant keeps its `sample.json` (Jawed's choice): the record is the same as today, only its
-folder and store change. Scorers select by store (D for RQ2, D_obf for RQ3), never D_rej or refused.
+folder and store change. The scorers are not changed here: PR #166 (open, on #153) makes the NAT run skip unadmitted
+(`under_investigation`) samples, and `programs.store` gives the same set without reading the label.
+
+`vexds run` (one seed) writes the same layout; its parent is archived once V has decided, in `D/synth/` or,
+rejected, `D_rej/synth/` with its sample.json, as before.
+
+## Readers
+
+`vexds report rq1` prints |D|, |D_OBF|, |D_rej| (per stage), the refused rewrites and r_rej from `programs.store`,
+and writes them to FROZEN.json (`sets`); on a DB without stores it stops and names `vexds migrate-stores`.
+`report paper` reads samples from D, D_obf and D_rej and the rejected attempts from `D_rej/synth.attempt-*`;
+`report realism` reads `D/synth`. Readers of single programs go through `programs.repo_path`
+(`replay`, `export`, relabelers, NAT staging) and find the seed folder with `progstore.seed_dir_of`, which also
+accepts the old layout. `--reuse-app` reads the reused build in either layout (`progstore.find_program_dir`),
+because the freeze it reuses predates the stores. `report rejections` (#151) and `dataset merge` (#165) are not
+on main yet; they move to this layout when they are.
 
 ## Old datasets
 
-`vexds dataset migrate-stores OLD NEW` writes a copy of an old dataset in this layout: `rejected/attempt-<n>/`
+`vexds migrate-stores --dataset OLD --out NEW` writes a copy of an old dataset in this layout: `rejected/attempt-<n>/`
 becomes `D_rej/synth.attempt-<n>/` with a program and verdict row, `under_investigation` mutants and variants
 move to `D_rej/`, refused entries of `metrics.json` `obfuscations[]` become `refused/` rows (reason only: their
-code was never kept). OLD is not changed. The rebuild of 2026-11-22 reused apps, so its seeds have no rejected
-attempts; `--attempts-from FREEZE` takes them from the freeze's `rejected/` folders.
+code was never kept; an infrastructure error is not a refused rewrite). OLD is not changed; a dataset already in
+stores, or a non-empty NEW, is refused. The rebuild of 2026-11-22 reused apps, so its seeds have no rejected
+attempts; `--attempts-from FREEZE` copies them from the same seed in the freeze (each with `origin.json` naming
+where it came from), and stops when a seed has attempts in both. The committed `datasets/paper10*` stay as they
+are; the tests read them through a migrated temp copy.
 
 ## See also
 - [[2026-09-28-dataset-layout]] - the per-seed lineage layout this splits by store

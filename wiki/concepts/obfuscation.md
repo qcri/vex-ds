@@ -3,17 +3,19 @@ title: Obfuscation (held-out twins): what the obfuscators guarantee and when a t
 type: concept
 status: stable
 sources: [../../src/vexds/build/obfuscate.py, ../../src/vexds/build/run.py, ../../tests/unit/test_obfuscate.py]
-updated: 2026-11-17
-updated_by: claude (vex-ds-v4-53, P11 Copilot fixes; parameters not renamed)
+updated: 2026-11-25
+updated_by: claude (vex-ds-v4-81, refused twins go to the refused store)
 ---
 
 Every admitted parent (the affected synth and each admitted not_affected mutant)
-gets one held-out twin per obfuscator, written to `<parent>.obf-<obfuscator>/`
-(`build/run.py` `_emit_obfs`). A twin renames identifiers only, so it should keep
+gets one held-out twin per obfuscator, written to `<parent>.obf-<obfuscator>/` in
+its store: `D_obf/` when admitted, `D_rej/` when V rejects it, `refused/` when it is
+refused ([[2026-11-25-separate-stores]]; `build/run.py` `_emit_obfs`). A twin renames identifiers only, so it should keep
 its parent's label; V re-runs it with the parent's PoC to confirm. RQ3 reads the
 twins (`evaluate/metrics/rq3*.py`). Since P11 (2026-11-17) the obfuscators rename
 by binding, every rewrite passes a rename-back check, and a twin that fails the
-check or whose app does not start is not emitted.
+check or whose app does not start is not emitted: it is not a sample, and since
+2026-11-25 it is kept in the `refused` store.
 
 ## The two obfuscators
 
@@ -59,27 +61,27 @@ sample id: a twin is reproducible from its parent.
 
 ## Build rule (`_emit_obfs`)
 
-- A rewrite the check refuses is not verified or written. metrics.json gets
-  `{"parent", "obfuscator", "refused": "rename-back: line N differs ..."}`.
+- A rewrite the check refuses is not verified. metrics.json gets
+  `{"parent", "obfuscator", "refused": "rename-back: line N differs ..."}`, and the
+  rewrite goes to `refused/<parent>.obf-<id>/` (`run._refuse_variant`): `code/`,
+  `reason.json`, a program row with `store = refused`; no sample.json, no samples row.
 - A twin whose verdict says the app did not run (`v.v_dyn.runnable` false) is not
-  written either: its verdict says nothing about the label, and its parent was
+  a sample either: its verdict says nothing about the label, and its parent was
   admitted, so it did run. metrics.json gets `{"parent", "obfuscator", "refused":
-  "not runnable", "detail", "verify_s"}`. The test comes right after `verify()`,
-  which writes only into the sandbox, and before `_archive_program`,
-  `write_library`, `write_sample` and the recorder, so no program folder,
-  sample.json or DB row is left.
+  "not runnable", "detail", "verify_s"}`; it goes to `refused/` as above, with its
+  verdict row. (Until 2026-11-25 neither left a folder or a DB row.)
 - A verdict with `infra_error` set (the Docker run failed or printed no verdict;
   `verify/gate.py` also sets `runnable` false then) says nothing about the twin:
   `run.verify_twin` runs the same twin once more. If it errors again, metrics.json
   gets `{"parent", "obfuscator", "refused": "infrastructure error", "detail",
   "verify_s"}` instead of "not runnable", and nothing is written.
 - A runnable twin whose label differs stays as before: `under_investigation`,
-  `label_preserved: false`, the RQ3 record.
+  `label_preserved: false`, the RQ3 record; its folder is in `D_rej/`.
 - Counts skip refused entries (`run.emitted_obfs`): per-seed `held_out`,
   `held_out_preserved` and disagreements, aggregate `obf_attempted`, `Y_obf`,
   `N_total_samples`; `held_out_refused` / `obf_refused` count them. `vexds run`
-  (cli `_emit_obfuscations`) skips refused and not-runnable twins too, without
-  metrics, and retries a twin once on an infrastructure error the same way.
+  (cli `_emit_obfuscations`) puts refused and not-runnable twins in `refused/` too,
+  without metrics, and retries a twin once on an infrastructure error the same way.
 
 ## What P11 fixed in the data (nat-smoke, 2026-11)
 

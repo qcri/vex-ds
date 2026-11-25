@@ -87,12 +87,23 @@ datasets/<name>/
     seed.json                       the seed the build used
     metrics.json                    synth attempts, mutants applied/skipped, timings
     shared/                         poc.txt, requirements.lock (transitive), poc.py
-    synth/                          code/  sample.json
-    synth.obf-rename_locals/        code/  sample.json
-    mut-<mutation id>/              code/  sample.json
-    mut-<mutation id>.obf-<obf id>/ code/  sample.json
-    rejected/attempt-<n>/           a synth attempt that was not admitted, and why
+    D/                              the benchmark: admitted parent and mutants
+      synth/                        code/  sample.json
+      mut-<mutation id>/            code/  sample.json
+    D_obf/                          admitted obfuscated variants
+      synth.obf-rename_locals/      code/  sample.json
+      mut-<mutation id>.obf-<obf id>/
+    D_rej/                          every rejected candidate, with its verdict
+      synth.attempt-<n>/            code/  poc.py  verdict.json
+      mut-<mutation id>/            code/  sample.json (under_investigation)
+    refused/                        rewrites refused as faulty: code/  reason.json
 ```
+
+`vexds.db` says the same: `programs.store` is `D`, `D_obf`, `D_rej` or `refused`, and
+`vexds report rq1` prints |D|, |D_OBF|, |D_rej| and r_rej from it. A dataset built before
+the stores (program folders directly under the seed, `rejected/attempt-<n>/`) is copied
+into this layout with `vexds migrate-stores --dataset OLD --out NEW`; `--attempts-from`
+takes the rejected SYNTH attempts from the build a `--reuse-app` rebuild reused.
 
 `code/` holds only the program (app.py, wrapper packages), never the PoC or
 harness files. `vexds replay` and `vexds export` assemble a program's full Docker
