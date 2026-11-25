@@ -398,9 +398,15 @@ class VDyn(_Strict):
     start_timeout_seconds: float = 8.0
 
 
+def vstat_mode_for(consumer: str) -> str:
+    """`v_stat.mode` a seed must declare: `hard` (V_stat gates admission) for a synthesized
+    program, `advisory` (run and recorded, never gating) for a provided one (2026-11-25)."""
+    return "advisory" if consumer == "provided" else "hard"
+
+
 class VStat(_Strict):
     engine: Literal["codeql", "semgrep", "bandit"] = "codeql"
-    mode: Literal["hard", "advisory"] = "hard"
+    mode: Literal["hard", "advisory"] = "hard"   # follows synth.consumer (`vstat_mode_for`)
     rule: str | None = None             # bandit test id; codeql/semgrep key on sink.fq_call
 
     @model_validator(mode="after")
@@ -479,6 +485,13 @@ class SeedBundle(BaseModel):
             if j not in allowed:
                 raise ValueError(f"no built form for {j} in mutation profile {profile} "
                                  "(resources/mutation_profiles.yaml)")
+        # V_stat gates every synthesized program and no provided one: the mode follows
+        # the consumer, it is not a per-seed choice (decisions/2026-11-25-full-runs-and-vstat-rule).
+        want = vstat_mode_for(self.synth.consumer)
+        if self.verification.v_stat.mode != want:
+            raise ValueError(f"verification.yaml: v_stat.mode is {self.verification.v_stat.mode}, but "
+                             f"consumer: {self.synth.consumer} requires {want} (V_stat gates a synthesized "
+                             "program, and is recorded only for a provided one)")
         return self
 
     # --- derived values the pipeline consumes -------------------------------

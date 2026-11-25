@@ -22,7 +22,7 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from ..spec.v2 import FILES, SeedBundle, _profile_of_cwes, registered
+from ..spec.v2 import FILES, SeedBundle, _profile_of_cwes, registered, vstat_mode_for
 from .facts import DEFAULT_PYTHON, Harvest
 
 # Keys of the first v2 proposal that the aligned schema no longer has.
@@ -186,7 +186,7 @@ def build(h: Harvest) -> dict[str, dict]:
             "source": f"prompt {rc['prompt_id']} v{rc['prompt_version']}; {rc['checked']}"
                       + ("; SAME model as SYNTH: schema v2 model separation not met"
                          if rc.get("same_model_as_synth") else "")}
-    v_stat = {"engine": h.vstat_engine, "mode": h.vstat_mode}
+    v_stat = {"engine": h.vstat_engine, "mode": vstat_mode_for(synth["consumer"])}
     if h.vstat_engine == "bandit":
         v_stat["rule"] = "B000"
     verification = {

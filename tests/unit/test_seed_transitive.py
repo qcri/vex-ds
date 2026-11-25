@@ -100,7 +100,7 @@ def test_inline_comments_on_the_edited_lines_stay(tmp_path):
                          ids=lambda p: p.name)
 def test_the_hand_converted_seeds_keep_their_facts(committed, tmp_path):
     """The 7 converted by hand (#111) are what the command writes, but for their own
-    port and path and the advisory mode set after their runs (monai, snorkel)."""
+    port and path."""
     made = SeedBundle.load(make_transitive(DIRECT_DIR / committed.name.removesuffix("-transitive"),
                                            tmp_path))
     c = SeedBundle.load(committed)
@@ -122,15 +122,16 @@ COPIES = sorted((t, DIRECT_BY_ID[t.name.removesuffix(SUFFIX)]) for root in SEED_
                 and t.name.removesuffix(SUFFIX) in DIRECT_BY_ID)
 
 #: The 7 converted by hand before the command (#111): their wrapper is named and their
-#: interface chosen by hand, and monai's and snorkel's V_stat mode was set to advisory after
-#: their runs. Only these fields may differ from the direct seed; `_same_facts` checks the rest.
+#: interface chosen by hand. Only these fields may differ from the direct seed; `_same_facts`
+#: checks the rest. (monai's and snorkel's V_stat mode, set to advisory after their runs, is hard
+#: again since V_stat gates every synthesized program: 2026-11-25-full-runs-and-vstat-rule.)
 _HAND = {"synth.app.launch.http", "synth.reach_via"}
 HAND_SET = {
     "banks-cve-2026-44209-transitive": _HAND,
-    "monai-cve-2025-58757-transitive": _HAND | {"verification.v_stat.mode"},
+    "monai-cve-2025-58757-transitive": _HAND,
     "pyjwt-cve-2026-48522-transitive": _HAND,
     "pyyaml-cve-2020-14343-transitive": _HAND,
-    "snorkel-cve-2026-31223-transitive": _HAND | {"verification.v_stat.mode"},
+    "snorkel-cve-2026-31223-transitive": _HAND,
     "terminal-controller-cve-2025-61492-transitive": _HAND,
     "utcp-cli-cve-2026-45369-transitive": _HAND,
 }
