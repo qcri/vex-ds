@@ -377,3 +377,25 @@ generators:
       synth_model: claude-opus-4-6
       source: "https://github.com/OWASP/SBOM-VEX-Taint-Analysis @ 983933e6 (Apache-2.0)"
       note: "CONFOUNDED: tool tests only. No Qdrant (no past rulings). A rule-based fallback run is a failure, not a verdict."
+
+  owasp-sbomvex-gemma4-26b-a4b:
+    tool: owasp_sbomvex
+    enabled: true
+    generator: owasp_sbomvex
+    generator_model: gemma-4-26b-a4b-it-fp8
+    generator_version: "owasp sbom-vex-taint-analysis 983933e6 (as shipped) / vllm 0.33.0 / gemma-4-26b-a4b-it-fp8"
+    metrics_suffix: owasp-sbomvex-gemma4-26b-a4b
+    image: "vexds-owasp-sbomvex:983933e6dbd1"
+    source_commit: "983933e6dbd1fc9ee57f09c985594f4a4a9a5dc8"
+    model: gemma-4-26b-a4b-it
+    timeout: 1800
+    docker_network: vexds-llm         # the vLLM server of nat3-cisa-gemma4-26b-a4b (nat3/README.md)
+    llm:
+      base_url: "http://vexds-vllm:8000/v1"
+      model: gemma-4-26b-a4b-it
+    provenance:
+      synth_model: claude-opus-4-6
+      weights: "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic@ed35d7abe5d940da41b4ff06eb482feb0be8cb44"
+      server: "vllm/vllm-openai:v0.33.0"
+      source: "https://github.com/OWASP/SBOM-VEX-Taint-Analysis @ 983933e6 (Apache-2.0)"
+      note: "Same model and server as nat3-cisa-gemma4-26b-a4b: not confounded. Tool as shipped: its own temperatures and output caps (700/500 tokens), no patches. No web search; it calls OSV, NVD and EPSS for every component. No Qdrant. A rule-based fallback run is a failure, not a verdict."

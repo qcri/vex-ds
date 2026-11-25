@@ -94,15 +94,21 @@ def vex_label(vex: dict, ids: set[str]) -> tuple[str, dict | None]:
 
 
 class OwaspSbomVexRunner:
-    """OWASP SBOM-VEX per sample, Claude via a LiteLLM proxy (generators.base.GeneratorRunner)."""
+    """OWASP SBOM-VEX per sample (generators.base.GeneratorRunner): Claude via a LiteLLM proxy,
+    or, when the entry has `llm.base_url`, an OpenAI-compatible server the tool talks to
+    directly (the local vLLM of the nat3 Gemma entries: `docker_network` + `llm.base_url`,
+    key `EMPTY`), with no proxy and no secret."""
 
     def __init__(self, spec, dataset: Path):
         self.spec = spec
         self.dataset = Path(dataset)
         raw = spec.raw
         self.image = raw["image"]
-        self.proxy_image = raw["proxy_image"]
-        self.model = raw["model"]
+        llm = raw.get("llm") or {}
+        self.base_url = llm.get("base_url")            # set: direct mode, no proxy
+        self.network = raw.get("docker_network", NETWORK)
+        self.proxy_image = raw.get("proxy_image")
+        self.model = llm.get("model") or raw["model"]
         self.timeout = int(raw.get("timeout", 1800))
         self.run_dir = (self.dataset / "agent_runs" / spec.name).resolve()
         self.proxy = f"vexds-litellm-{spec.name}"
@@ -113,6 +119,9 @@ class OwaspSbomVexRunner:
 
     def build_env(self) -> dict[str, str]:
         env = dict(os.environ)
+        if self.base_url:
+            env["OPENAI_API_KEY"] = "EMPTY"
+            return env
         env.update(load_env_file(ENV_FILE))
         if env.get("ANTHROPIC_FOUNDRY_RESOURCE"):
             env["FOUNDRY_ANTHROPIC_BASE"] = (
@@ -123,18 +132,26 @@ class OwaspSbomVexRunner:
     def preflight(self) -> None:
         require_docker(self.spec.name)
         problems = []
-        for img in (self.image, self.proxy_image):
+        for img in (self.image,) if self.base_url else (self.image, self.proxy_image):
             if not image_present(img):
                 problems.append(f"image {img} missing: see src/vexds/evaluate/generators/README.md (Images)")
-        env = self.build_env()
-        for name in FOUNDRY_SECRETS:
-            if not env.get(name):
-                problems.append(f"{name} not set (configs/nat/.env or environment)")
+        if self.base_url:
+            if subprocess.run(["docker", "network", "inspect", self.network],
+                              capture_output=True).returncode != 0:
+                problems.append(f"docker network {self.network} missing: start the model server "
+                                "first (generators/nat3/README.md)")
+        else:
+            env = self.build_env()
+            for name in FOUNDRY_SECRETS:
+                if not env.get(name):
+                    problems.append(f"{name} not set (configs/nat/.env or environment)")
         if problems:
             raise SystemExit(f"{self.spec.name} preflight failed:\n  - " + "\n  - ".join(problems))
 
     def setup(self) -> None:
         self.run_dir.mkdir(parents=True, exist_ok=True)
+        if self.base_url:
+            return
         if subprocess.run(["docker", "network", "inspect", NETWORK],
                           capture_output=True).returncode != 0:
             subprocess.run(["docker", "network", "create", NETWORK], check=True,
@@ -168,7 +185,8 @@ class OwaspSbomVexRunner:
         raise SystemExit(f"LiteLLM proxy did not come up:\n{logs.stdout}{logs.stderr}")
 
     def teardown(self) -> None:
-        subprocess.run(["docker", "rm", "-f", self.proxy], capture_output=True)
+        if not self.base_url:
+            subprocess.run(["docker", "rm", "-f", self.proxy], capture_output=True)
 
     def score(self, sample: dict, prepared) -> ScoreResult:
         sid = sample["sample_id"]
@@ -190,8 +208,9 @@ class OwaspSbomVexRunner:
         out = io / "out.vex.json"
         out.unlink(missing_ok=True)
         argv = ["docker", "run", "--rm", "--name", f"vexds-owasp-{self.spec.name}-{sid}",
-                "--network", NETWORK, "--user", f"{os.getuid()}:{os.getgid()}",
-                "-e", f"VLLM_BASE_URL=http://{self.proxy}:4000/v1",
+                "--network", self.network if self.base_url else NETWORK,
+                "--user", f"{os.getuid()}:{os.getgid()}",
+                "-e", f"VLLM_BASE_URL={self.base_url or f'http://{self.proxy}:4000/v1'}",
                 "-e", f"LLM_MODEL={self.model}", "-e", "OPENAI_API_KEY",
                 "-e", "QDRANT_URL=http://127.0.0.1:9", "-e", "HOME=/tmp",
                 "-v", f"{work}:/work:ro", "-v", f"{io}:/io",
