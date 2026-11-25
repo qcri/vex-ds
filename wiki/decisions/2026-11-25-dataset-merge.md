@@ -78,19 +78,26 @@ Checks made on 2026-11-25:
 
 ## Readers that depend on the folder name
 
-- **`vexds report paper` takes a kind per `--part`, not per seed.** With `--part realworld-transitive=all`,
-  the real-world table lists all 9 real apps, but it also lists the 30 synthetic seeds, and every row's
-  Build reads transitive. A per-kind view works: one folder of symlinks into `all/` per kind, with the kind
-  read from the seed's `seed.json` (realworld when `app.consumer: provided`; transitive when
-  `cve.location.transitive`). That view's real-world table lists the 9 apps, with 49 samples:
-  cirrocumulus, dtale, openml.org, docsifer, titiler-multidim, App A, App B (the retry), App C and App D.
-  Outputs and the commands used are in `rebuild-2026-11-22/tables/all-paper/` (`one-part/`, `by-kind/`,
-  `RUN.txt`). A fix in the report itself, such as taking the kind from the seed, has not been made.
-- **`vexds report nat-failures`** (branch `vex-ds-v4-e9/nat-failure-modes`) finds run folders at
-  `<D>/nat3_runs/<tag>-<D.name>/`. On `all` it finds none, and it exits 0 with "0 runs (425 verdicts
-  without a run folder)". The smallest fix is in `_candidates`: try `<tag>-<name>` for every
-  `sources[].name` in `<D>/MERGE.json` (else `D.name`). With that fix applied in a test, the JSON for `all`
-  equals the 7-part JSON except for the `datasets` label (425 runs).
+- **`vexds report paper` took a kind per `--part`, not per seed.** With `--part realworld-transitive=all`,
+  the real-world table listed all 9 real apps, but it also listed the 30 synthetic seeds, and every row's
+  Build read transitive (`tables/all-paper/one-part/`). It is fixed in this branch:
+  [[2026-11-17-paper-report]] decision 8. A part whose seeds are of several kinds now takes each seed's
+  kind from the seed: realworld when `app.consumer: provided`, and transitive when `cve.location.transitive`.
+  `vexds report paper --part realworld-transitive=all` (`tables/all-paper/per-seed/`) gives a real-world
+  table of the 9 apps, with 49 samples: cirrocumulus, dtale, openml.org, docsifer, titiler-multidim,
+  App A, App B (the retry), App C and App D. The other `.tex` files are the same as those of a per-kind
+  symlink view built before the fix (`by-kind/`). One difference: the real-world total time reads 180
+  instead of 181. The 9 times add up to 180.5 min; a different row order changes the float sum, and
+  `:.0f` rounds half to even. transitive10's dagger is not kept inside `all`; use the original parts
+  for the daggers.
+- **`vexds report nat-failures`** (branch `vex-ds-v4-e9/nat-failure-modes`, PR #158) found run folders at
+  `<D>/nat3_runs/<tag>-<D.name>/` only. On `all` it found none and exited 0 with "0 runs (425 verdicts
+  without a run folder)". Fixed on that branch (local commit 732d10ef, 2026-11-25): it now tries
+  `<tag>-<name>` for every `sources[].name` in `<D>/MERGE.json`, falling back to `D.name`. It also
+  prints a WARNING on stderr when verdicts exist but no run folder is found. On `all` versus the 7
+  parts, the JSON differs only in its `datasets` label (425 runs, all picked through raw_output). This
+  holds for the released run (`cisa-rebuild1` and `-obf`, `nat3-cisa-gemma4-26b-a4b`) and for the
+  fixed run (`cisa-pretriage3-1` and `-obf`, `nat3-cisa-gemma4-26b-a4b-searxng-pretriage3`).
 - **`vexds nat3 run`** names new run folders `<tag>-all`, and its opaque ids hash the folder name.
   Samples that already have a verdict for the generator version are skipped. A new sample would get
   a new image tag; nothing breaks.

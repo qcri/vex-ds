@@ -3,7 +3,7 @@ title: "`vexds report paper` and a rewritten `vexds report realism`"
 type: decision
 status: stable
 sources: [../../src/vexds/evaluate/metrics/paper.py, ../../src/vexds/evaluate/metrics/realism.py, ../../src/vexds/spec/v2.py]
-updated: 2026-11-23
+updated: 2026-11-25
 updated_by: claude (subagent, claude/paper-report, for Jawed)
 ---
 
@@ -80,6 +80,17 @@ was rewritten from scratch and computes the complexity table for both commands. 
    plagiarism-detection = App A, ATS-Resume-Analyzer = App B, LegalAssistant = App C, Studlyf_v2 = App D.
    On the 2026-11-22 rebuild, the report with no `--anonymize` writes the same `.tex` files, byte for byte, as
    `paper-tables-2026-11-22/run-report.sh` with its three `--anonymize` flags.
+8. **A part of several kinds takes each seed's kind** (2026-11-25, Jawed, for `vexds dataset merge`
+   output; [[2026-11-25-dataset-merge]]). When the seeds of one `--part` folder are of several kinds, each seed
+   takes its own kind: realworld when its app is provided (`is_provided_app`: `app.consumer: provided`),
+   else synthetic; transitive when `cve.location.transitive`, else direct. The given KIND is then a
+   placeholder, the run prints a line saying so, and the row gets `kind_from_seed: true` in `numbers.json`.
+   The complexity rows follow the seed's kind. A part whose seeds share one kind keeps the KIND it is given,
+   so the earlier commands are unchanged: b8's 2026-11-22 `run-report.sh` command and the 7 original parts
+   of the 2026-11-22 rebuild give byte-identical files with origin/main's code (f0d870c6) and with this one.
+   `--separate` still marks a whole part: inside one merged folder it cannot dagger only transitive10's
+   seeds, since the folder does not record which source a seed came from. Use the original parts for the
+   daggers.
 
 ## Checks
 
