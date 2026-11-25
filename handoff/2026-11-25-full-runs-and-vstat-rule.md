@@ -72,6 +72,20 @@ Two code changes Jawed decided on 2026-11-25, then ONE rebuild that carries both
   the NAT run, Jawed OK; NAT uses no -v0-2-0 image). NOT yet: PR (text in scratchpad e0b0a7e3), rebase on
   separate-stores.
 
+- **11-25 evening (vex-ds-v4-65):** rebased onto vex-ds-v4-81/separate-stores (22d4e266); OBF salted with the
+  reused build's parent id (f72f0daf; 266/266 old twins reproduce byte for byte); `vexds carry-verdicts` on
+  branch vex-ds-v4-65/dataset-carry (554dbe4d, worktree ../.wt-65-carry): id-map.json + NAT verdicts carried by
+  program hash. Rebuild script: /home/user/Documents/Vex-DS/rebuild-2026-11-25/run-rebuild.sh (test-slow first,
+  then 3 parallel streams, reuse from rebuild-2026-11-22). First try stopped at test-slow: 81's layout broke
+  tests/integration/test_program_db.py (expected <seed>/<lineage>); fixed here, 81 told.
+- **After the rebuild (81, 11-25):** rejected SYNTH attempts are not in a --reuse-app build; per part run
+  `vexds migrate-stores --dataset <part> --out <copy> --attempts-from <source>` (needs 81's 31ca8b29):
+  F=local-paper-freeze-dataset/v4-freeze/freeze-2026-11; synthetic-direct $F/synthetic-direct;
+  synthetic-transitive $F/synthetic-transitive; realworld-direct $F/realworld-direct; realworld-transitive
+  $F/realworld-transitive --skip-seed 'ats-resume-analyzer-*'; realworld-p150 $F/realworld-transitive (no
+  --add-unbuilt); transitive10 freeze-test/transitive10/run1. `--add-unbuilt` (numexpr 15, pyyaml-2017 1,
+  featurebyte 1 attempts) changes r_rej: Jawed to decide. Carry NAT only after the no-search run ends.
+
 ## Next steps
 
 0. **Check GitHub first** (Jawed, 11-25): `git fetch`, then look at what landed on `origin/main` since
