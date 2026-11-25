@@ -97,7 +97,13 @@ class OwaspSbomVexRunner:
     """OWASP SBOM-VEX per sample (generators.base.GeneratorRunner): Claude via a LiteLLM proxy,
     or, when the entry has `llm.base_url`, an OpenAI-compatible server the tool talks to
     directly (the local vLLM of the nat3 Gemma entries: `docker_network` + `llm.base_url`,
-    key `EMPTY`), with no proxy and no secret."""
+    key `EMPTY`), with no proxy and no secret.
+
+    Native mode, for a host without Docker (Panther's GPU nodes): in direct mode,
+    `VEXDS_OWASP_DLL` (the tool built from the same `source_commit` with `dotnet publish`)
+    runs it as `$VEXDS_DOTNET <dll> analyse ...` instead of `docker run`, same arguments and
+    environment; `VEXDS_OWASP_BASE_URL` overrides the entry's `llm.base_url` (the server on
+    the same node, e.g. http://127.0.0.1:8000/v1)."""
 
     def __init__(self, spec, dataset: Path):
         self.spec = spec
@@ -106,6 +112,10 @@ class OwaspSbomVexRunner:
         self.image = raw["image"]
         llm = raw.get("llm") or {}
         self.base_url = llm.get("base_url")            # set: direct mode, no proxy
+        self.native_dll = os.environ.get("VEXDS_OWASP_DLL") if self.base_url else None
+        self.dotnet = os.environ.get("VEXDS_DOTNET", "dotnet")
+        if self.base_url and os.environ.get("VEXDS_OWASP_BASE_URL"):
+            self.base_url = os.environ["VEXDS_OWASP_BASE_URL"]
         self.network = raw.get("docker_network", NETWORK)
         self.proxy_image = raw.get("proxy_image")
         self.model = llm.get("model") or raw["model"]
@@ -130,6 +140,12 @@ class OwaspSbomVexRunner:
         return env
 
     def preflight(self) -> None:
+        if self.native_dll:
+            if not Path(self.native_dll).is_file():
+                raise SystemExit(f"{self.spec.name}: VEXDS_OWASP_DLL={self.native_dll} does not exist")
+            if subprocess.run([self.dotnet, "--list-runtimes"], capture_output=True).returncode != 0:
+                raise SystemExit(f"{self.spec.name}: {self.dotnet} does not run (VEXDS_DOTNET)")
+            return
         require_docker(self.spec.name)
         problems = []
         for img in (self.image,) if self.base_url else (self.image, self.proxy_image):
@@ -207,26 +223,42 @@ class OwaspSbomVexRunner:
         (io / "sbom.json").write_text(json.dumps(sbom, indent=2))
         out = io / "out.vex.json"
         out.unlink(missing_ok=True)
-        argv = ["docker", "run", "--rm", "--name", f"vexds-owasp-{self.spec.name}-{sid}",
-                "--network", self.network if self.base_url else NETWORK,
-                "--user", f"{os.getuid()}:{os.getgid()}",
-                "-e", f"VLLM_BASE_URL={self.base_url or f'http://{self.proxy}:4000/v1'}",
-                "-e", f"LLM_MODEL={self.model}", "-e", "OPENAI_API_KEY",
-                "-e", "QDRANT_URL=http://127.0.0.1:9", "-e", "HOME=/tmp",
-                "-v", f"{work}:/work:ro", "-v", f"{io}:/io",
-                self.image, "analyse", "--sbom", "/io/sbom.json",
-                "--output", "/io/out.vex.json", "--workspace", "/work"]
+        env, cwd = self.build_env(), None
+        if self.native_dll:
+            # Run inside the view with --workspace ., so the paths the tool quotes are the same
+            # relative ones as under /work in the container (no dataset path reaches the prompt);
+            # the SBOM and the output stay outside the workspace, as in the container.
+            home = sdir / "home"
+            home.mkdir(exist_ok=True)
+            env.update({"VLLM_BASE_URL": self.base_url, "LLM_MODEL": self.model,
+                        "QDRANT_URL": "http://127.0.0.1:9", "HOME": str(home),
+                        "DOTNET_CLI_TELEMETRY_OPTOUT": "1"})
+            argv = [self.dotnet, self.native_dll, "analyse", "--sbom", str(io / "sbom.json"),
+                    "--output", str(out), "--workspace", "."]
+            cwd = work
+        else:
+            argv = ["docker", "run", "--rm", "--name", f"vexds-owasp-{self.spec.name}-{sid}",
+                    "--network", self.network if self.base_url else NETWORK,
+                    "--user", f"{os.getuid()}:{os.getgid()}",
+                    "-e", f"VLLM_BASE_URL={self.base_url or f'http://{self.proxy}:4000/v1'}",
+                    "-e", f"LLM_MODEL={self.model}", "-e", "OPENAI_API_KEY",
+                    "-e", "QDRANT_URL=http://127.0.0.1:9", "-e", "HOME=/tmp",
+                    "-v", f"{work}:/work:ro", "-v", f"{io}:/io",
+                    self.image, "analyse", "--sbom", "/io/sbom.json",
+                    "--output", "/io/out.vex.json", "--workspace", "/work"]
         try:
             cp = subprocess.run(argv, capture_output=True, text=True, timeout=self.timeout,
-                                env=self.build_env())
+                                env=env, cwd=cwd)
             log_text, rc = cp.stdout + cp.stderr, cp.returncode
         except subprocess.TimeoutExpired:
-            subprocess.run(["docker", "rm", "-f", f"vexds-owasp-{self.spec.name}-{sid}"],
-                           capture_output=True)
+            if not self.native_dll:
+                subprocess.run(["docker", "rm", "-f", f"vexds-owasp-{self.spec.name}-{sid}"],
+                               capture_output=True)
             log_text, rc = "timeout", -1
         (sdir / "owasp.log").write_text(log_text)
         elapsed = time.monotonic() - t0
-        blob = {"image": self.image, "model": self.model, "rc": rc, "run_dir": str(sdir),
+        blob = {"image": self.native_dll or self.image, "model": self.model,
+                "base_url": self.base_url, "rc": rc, "run_dir": str(sdir),
                 "elapsed_s": round(elapsed, 1), "sbom_components": len(sbom["components"])}
         fallback = [m for m in FALLBACK_MARKERS if m in log_text]
         if fallback:

@@ -89,3 +89,61 @@ def test_direct_mode_preflight_wants_the_server_network(tmp_path, monkeypatch, p
     else:
         with pytest.raises(SystemExit, match="vexds-llm"):
             r.preflight()
+
+
+# ── native mode (no Docker: Panther's GPU nodes) ──────────────────────────────
+
+
+def _native(tmp_path, monkeypatch):
+    dll = tmp_path / "SbomVexAgent.dll"
+    dll.write_text("")
+    monkeypatch.setenv("VEXDS_OWASP_DLL", str(dll))
+    monkeypatch.setenv("VEXDS_DOTNET", "/opt/dotnet/dotnet")
+    monkeypatch.setenv("VEXDS_OWASP_BASE_URL", "http://127.0.0.1:8000/v1")
+    return make_runner(load_generator(GEMMA), tmp_path), dll
+
+
+def test_native_mode_runs_dotnet_inside_the_view_with_the_node_local_server(tmp_path, monkeypatch):
+    r, dll = _native(tmp_path, monkeypatch)
+    work = tmp_path / "view"
+    work.mkdir()
+    (work / "requirements.txt").write_text("pyyaml==5.3.1\n")
+    monkeypatch.setattr(owasp, "tool_view", lambda *a, **k: work)
+    seen = {}
+
+    def fake_run(argv, **kw):
+        seen.update(argv=list(argv), **kw)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    res = r.score({"sample_id": "s1", "cve_id": "CVE-2020-14343"}, SimpleNamespace(stage_dir=tmp_path))
+    argv, env = seen["argv"], seen["env"]
+    assert argv[:3] == ["/opt/dotnet/dotnet", str(dll), "analyse"]
+    assert argv[argv.index("--workspace") + 1] == "." and seen["cwd"] == work
+    sbom = argv[argv.index("--sbom") + 1]
+    assert not sbom.startswith(str(work))               # the SBOM stays outside the workspace
+    assert env["VLLM_BASE_URL"] == "http://127.0.0.1:8000/v1"
+    assert env["LLM_MODEL"] == "gemma-4-26b-a4b-it" and env["OPENAI_API_KEY"] == "EMPTY"
+    assert "docker" not in argv
+    assert res.raw_blob["image"] == str(dll) and res.raw_blob["base_url"] == "http://127.0.0.1:8000/v1"
+
+
+def test_native_mode_preflight_needs_no_docker(tmp_path, monkeypatch):
+    r, _ = _native(tmp_path, monkeypatch)
+    monkeypatch.setattr(owasp, "require_docker", lambda name: pytest.fail("docker checked"))
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: SimpleNamespace(returncode=0))
+    r.preflight()
+    r.setup()
+    r.teardown()
+
+
+def test_native_mode_preflight_refuses_a_missing_build(tmp_path, monkeypatch):
+    r, dll = _native(tmp_path, monkeypatch)
+    dll.unlink()
+    with pytest.raises(SystemExit, match="VEXDS_OWASP_DLL"):
+        r.preflight()
+
+
+def test_the_claude_entry_ignores_the_native_settings(tmp_path, monkeypatch):
+    _native(tmp_path, monkeypatch)
+    r = make_runner(load_generator(CLAUDE), tmp_path)
+    assert r.native_dll is None and r.base_url is None
