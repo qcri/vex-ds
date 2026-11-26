@@ -68,7 +68,9 @@ def open_ro(db_path: Path) -> sqlite3.Connection:
     if wal.is_file() and wal.stat().st_size > 0:
         raise MergeError(f"{wal} is not empty: a writer has pages not yet in {db_path.name}; "
                          "let it finish (or checkpoint the DB) and merge again")
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro&immutable=1", uri=True)
+    # as_uri() escapes '#', '?' and '%': raw in a URI they would end the path, drop
+    # mode=ro&immutable=1 and let SQLite create an empty DB at the cut path.
+    conn = sqlite3.connect(db_path.absolute().as_uri() + "?mode=ro&immutable=1", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 

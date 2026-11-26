@@ -187,3 +187,13 @@ def test_cli_main_reports_counts_and_errors(tmp_path, two, capsys):
         "vexds dataset merge --dataset")
     assert merge.main(["--dataset", str(a), "--out", str(tmp_path / "all")]) == 2
     assert "not empty" in capsys.readouterr().err
+
+
+def test_a_source_path_with_uri_characters_is_read_not_created(tmp_path):
+    # Unescaped, '#' would end the URI's path: SQLite would create an empty DB at
+    # <tmp>/rebuild and drop mode=ro&immutable=1.
+    a = _dataset(tmp_path / "rebuild#1?x%20", "part-a", {"lib1-cve-1": [("s-a1", 0)]})
+    prov = merge.merge([a], tmp_path / "all")
+    assert prov["total"]["samples"] == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["all", "rebuild#1?x%20"]
+    assert sorted(p.name for p in a.iterdir() if p.name.startswith("vexds.db")) == ["vexds.db"]
