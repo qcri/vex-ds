@@ -1,0 +1,10 @@
+# count_vstat_fixed.py /home/user/Documents/Vex-DS/rebuild-2026-11-25/stores
+
+## 1. Real-world: admitted samples without V_stat in oracle_agreement
+admitted real-world samples: 47 (D 22, D_obf 25)
+admitted without V_stat: 26 of 47 (D 13, D_obf 13)
+applications with an admitted affected program: 9; its affected program without V_stat: 8 (cirrocumulus, titiler, dtale, legalassistant, openml.org, ats, docsifer, studlyf)
+
+## 2. Synthetic: fixed-release reading of the admitted affected programs (metrics.json fixed_run)
+admitted affected programs: 29; clean 22, unavailable 7
+not clean: linuxfabrik-lib-cve-2026-55426:unavailable, snorkel-cve-2026-31223:unavailable, templated_dictionary-cve-2023-6395:unavailable, terminal-controller-cve-2025-61492:unavailable, terminal-controller-cve-2025-61492-transitive:unavailable, linuxfabrik-lib-cve-2026-55426-transitive:unavailable, templated_dictionary-cve-2023-6395-transitive:unavailable
