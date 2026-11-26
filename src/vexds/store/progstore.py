@@ -21,19 +21,20 @@ what they have in common:
                                 (e.g. a mutated requirements.lock). Never PoC material.
                 sample.json     the dataset record (label, evidence, provenance)
         D_obf/                  the admitted obfuscated variants (<parent>.obf-<obf_id>/)
-        D_rej/                  every rejected candidate, with its verdict:
+        D_rej/                  every rejected candidate that produced a program, each
+                                with rejection.json (kind, cause, blamed; store/rejection.py):
             synth.attempt-<n>/  a SYNTH attempt V, the fixed run or the comment strip
                                 rejected: code/, poc.py, verdict.json; a transitive
                                 parent also keeps its packaged M (deps/)
             mut-<mutation_id>/  a mutant or variant V rejected: code/, sample.json
-            <parent>.obf-<obf_id>/  (status under_investigation)
-        refused/                rewrites refused as faulty (an obfuscation the
-            <parent>.obf-<obf_id>/  rename-back check refuses, or whose app does not
-                                start): code/ when one was made, reason.json
+            <parent>.obf-<obf_id>/  (status under_investigation); or a rewrite refused
+                                as faulty (the rename-back check fails, or its app does
+                                not start): code/, no sample.json
 
-The four stores are the paper's D, D_OBF, D_rej and the refused rewrites
+The three stores are the paper's D, D_OBF and D_rej
 (wiki/decisions/2026-11-25-separate-stores.md); `programs.store` says the same in
-the DB. A dataset built before the stores has the program folders directly
+the DB, and `programs.rej_kind` which kind of rejection a D_rej program is. A
+dataset built before the stores has the program folders directly
 under the seed folder and `rejected/attempt-<n>/`; `seed_dir_of` and
 `find_program_dir` still read it (--reuse-app reads the freeze), and
 `vexds migrate-stores` converts one.
@@ -57,6 +58,7 @@ from pathlib import Path
 from vexds.sandbox.docker import (_REFRESH_INSTALLED, REPLAY_USER, deps_install, deps_names,
                                   pip_cache, pip_check, effective_pyver, harness_base_tag)
 from vexds.spec.models import Seed, VexJustification, load_stored_seed
+from vexds.store import rejection
 
 
 # In-container driver. Reuses the *actual* `vexds.verify` oracle (the base image
@@ -345,9 +347,7 @@ REJECTED_DIR = "rejected"
 STORE_D = "D"
 STORE_OBF = "D_obf"
 STORE_REJ = "D_rej"
-STORE_REFUSED = "refused"
-STORES = (STORE_D, STORE_OBF, STORE_REJ, STORE_REFUSED)
-REASON_FILE = "reason.json"
+STORES = (STORE_D, STORE_OBF, STORE_REJ)
 
 # Top-level entries of an app source that are not program code: build inputs
 # (the closure is recorded once as shared/requirements.lock) and the exploit
@@ -587,11 +587,19 @@ def write_rejected(
     verdict: dict | None,
     error: str | None = None,
     poc_py: str | None = None,
+    cause: str | None = None,
+    blamed: str | None = None,
+    detail: str | None = None,
 ) -> Path:
     """Archive a synth attempt that was not admitted under
-    `D_rej/synth.attempt-<n>/`: its code, its PoC script, and why it was rejected
-    (the per-oracle verdict, or the error). Its DB rows are written when the seed
-    is done (`db.Recorder.record_attempts`)."""
+    `D_rej/synth.attempt-<n>/`: its code, its PoC script, why it was rejected
+    (verdict.json: the per-oracle verdict, or the error) and its rejection.json
+    (`cause`, by default the first failed check of `verdict`; `blamed`, the attempt's
+    blame as rej_blamed). Its DB rows are written when the seed is done
+    (`db.Recorder.record_attempts`). An attempt whose verify errored is not a
+    rejected candidate and is refused here (a `cause` given says it was rejected)."""
+    if cause is None and rejection.is_infra_error({"verdict": verdict, "error": error}):
+        raise ValueError(f"attempt {attempt}: an infrastructure error is not a rejection ({error})")
     d = store_path(seed_dir, STORE_REJ, lineage_name("synth", f"attempt-{attempt}"))
     if d.exists():
         shutil.rmtree(d)
@@ -604,6 +612,9 @@ def write_rejected(
     if poc_py is not None:
         (d / "poc.py").write_text(poc_py)
     (d / "verdict.json").write_text(json.dumps({"verdict": verdict, "error": error}, indent=2))
+    rejection.write(d, rejection.record(rejection.SYNTH_REJECTED,
+                                        cause or rejection.synth_cause(verdict, error), blamed),
+                    detail)
     return d
 
 

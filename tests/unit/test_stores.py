@@ -1,6 +1,7 @@
-"""The stores D, D_obf, D_rej and refused (wiki/decisions/2026-11-25-separate-stores.md):
-the folders, the `programs.store` rows, rejected attempts in the DB, and
-`vexds migrate-stores`.
+"""The stores D, D_obf and D_rej (wiki/decisions/2026-11-25-separate-stores.md): the
+folders, the `programs.store` rows, the rejection record of every D_rej program
+(kind, cause, blamed: store/rejection.py, Jawed's change of 2026-11-26), rejected
+attempts in the DB, and `vexds migrate-stores`.
 
 Pure Python: no Docker, no LLM.
 """
@@ -19,6 +20,7 @@ from vexds.build import run
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.store import db as dbmod
 from vexds.store import progstore
+from vexds.store import rejection
 from vexds.store.migrate_stores import _seed_dirs, migrate
 from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
 
@@ -62,16 +64,120 @@ def test_seed_dir_and_programs_are_found_in_either_layout(tmp_path):
 
 # ---- the DB ---------------------------------------------------------------------
 
-def test_an_old_db_gains_the_store_column(tmp_path):
+def test_an_old_db_gains_the_store_and_rejection_columns(tmp_path):
     db = tmp_path / "vexds.db"
     dbmod.connect(db).close()
     conn = sqlite3.connect(db)
     conn.execute("DROP INDEX idx_programs_store")
-    conn.execute("ALTER TABLE programs DROP COLUMN store")
+    for col in ("store", "rej_kind", "rej_cause", "rej_blamed"):
+        conn.execute(f"ALTER TABLE programs DROP COLUMN {col}")
     conn.commit()
     conn.close()
     conn = dbmod.connect(db)
-    assert "store" in {r["name"] for r in conn.execute("PRAGMA table_info(programs)")}
+    assert {"store", "rej_kind", "rej_cause", "rej_blamed"} <= \
+        {r["name"] for r in conn.execute("PRAGMA table_info(programs)")}
+
+
+def test_a_d_rej_row_needs_a_rejection_record_and_only_it_has_one(tmp_path):
+    seed = load_seed(DIRECT_SEED)
+    rec = dbmod.Recorder(dbmod.connect(tmp_path / "vexds.db"), tmp_path)
+    run_id = rec.start_run(seed, synth_model="m", synth_backend=None)
+    kw = dict(seed=seed, source_sha=None, has_poc=False, expect_affected=True)
+    with pytest.raises(ValueError, match="needs rejection"):
+        rec.index_program(run_id, "synth", program_dir=tmp_path / "s" / "D_rej" / "x",
+                          store="D_rej", **kw)
+    with pytest.raises(ValueError, match="has no rejection"):
+        rec.index_program(run_id, "synth", program_dir=tmp_path / "s" / "D" / "synth", store="D",
+                          rejection=rejection.record("synth_rejected", "v_spec"), **kw)
+    with pytest.raises(ValueError, match="unknown store"):
+        rec.index_program(run_id, "obfuscate", program_dir=tmp_path / "s" / "refused" / "x",
+                          store="refused", **kw)
+    with pytest.raises(ValueError, match="unknown rejection kind"):
+        rejection.record("refused", "x")
+
+
+# ---- the rejection record ---------------------------------------------------------
+
+def _summary(*, spec=True, stat=True, dyn=False, detail=""):
+    return {"v_spec_ok": spec, "v_stat_ok": stat, "v_dyn_ok": dyn,
+            "evidence": {"v_dyn": {"detail": detail}}}
+
+
+@pytest.mark.parametrize("verdict, error, cause", [
+    (_summary(spec=False, stat=False), None, "v_spec"),
+    (_summary(detail="fs_region=False(decides_both), library_reach=False(decides_affected)"), None,
+     "library_reach"),
+    # V_stat decided only when V_dyn passed (snorkel-T: 0 paths, the attack worked)
+    (_summary(stat=False, dyn=True), None, "v_stat"),
+    (_summary(stat=False, dyn=False), None, "other"),        # an advisory V_stat is not named
+    (None, "poc: does not handle --benign", "unverified"),
+    (None, "verify: RuntimeError: docker", "other"),
+])
+def test_a_synth_cause_is_the_first_failed_check(verdict, error, cause):
+    assert rejection.synth_cause(verdict, error) == cause
+
+
+def test_failed_roles_name_an_advisory_v_stat_only_when_it_gates():
+    assert rejection.failed_roles(True, False, False) == "v_stat+v_dyn"
+    assert rejection.failed_roles(True, False, False, v_stat_required=False) == "v_dyn"
+    assert rejection.failed_roles(False, True, True) == "v_spec"
+    assert rejection.failed_roles(True, True, True) == "other"
+    assert rejection.verified("mutate", _verdict(False)) == \
+        {"rej_kind": "mut_rejected", "rej_cause": "v_dyn", "rej_blamed": None}
+    assert rejection.refused("not runnable")["rej_cause"] == "not_runnable"
+    assert rejection.refused("rename-back: x")["rej_cause"] == "reversal_failed"
+    assert [rejection.blamed(t) for t in ("app", "poc", None)] == ["consumer", "poc", None]
+
+
+def test_an_infrastructure_error_is_not_archived_as_a_rejected_attempt(tmp_path):
+    """Rule 3 (2026-11-26): an attempt whose verify errored produced no verdict and is
+    not a rejected candidate; a PoC without --benign is (cause unverified)."""
+    with pytest.raises(ValueError, match="infrastructure error"):
+        progstore.write_rejected(tmp_path, 0, files={"app.py": "a\n"}, verdict=None,
+                                 error="verify: RuntimeError: docker build failed")
+    assert not (tmp_path / "D_rej").exists()
+    d = progstore.write_rejected(tmp_path, 1, files={"app.py": "a\n"}, verdict=None,
+                                 error="poc: does not handle --benign", blamed="poc")
+    assert json.loads((d / "rejection.json").read_text()) == \
+        {"rej_kind": "synth_rejected", "rej_cause": "unverified", "rej_blamed": "poc"}
+
+
+def _loop_stubs(monkeypatch, verdicts):
+    from vexds.build.synth import SynthResult, TargetProvenance
+    calls = []
+
+    def synthesize(seed, target, given=None, **_):
+        calls.append(target)
+        if target == "app":
+            return SynthResult(app_files={"app.py": "app\n"},
+                               per_target={"app": TargetProvenance("p", "m", "b", 1, 1)})
+        return SynthResult(poc_py="poc\n", per_target={"poc": TargetProvenance("p", "m", "b", 1, 1)})
+
+    from contextlib import contextmanager
+
+    @contextmanager
+    def candidate(app):
+        def attempt(pair):
+            v = verdicts.pop(0)
+            if isinstance(v, Exception):
+                raise v
+            return v
+        yield attempt, None
+    monkeypatch.setattr(run, "synthesize", synthesize)
+    monkeypatch.setattr(run, "knows_benign_source", lambda src: True)
+    return candidate
+
+
+def test_synth_archives_a_rejected_pair_with_its_blame_and_drops_an_infra_error(tmp_path, monkeypatch):
+    """The two-call loop: a pair V rejects goes to D_rej with its cause and blame; a pair
+    whose verify errored twice is not archived (it was before 2026-11-26), as OBF drops one."""
+    seed = load_seed(DIRECT_SEED)
+    candidate = _loop_stubs(monkeypatch, [_verdict(False), RuntimeError("docker"), RuntimeError("docker")])
+    out = run.two_call_loop(seed, 1, 2, candidate=candidate, seed_dir=tmp_path)
+    assert [a["error"] is None for a in out["attempts"]] == [True, False]
+    assert sorted(p.name for p in (tmp_path / "D_rej").iterdir()) == ["synth.attempt-0"]
+    assert json.loads((tmp_path / "D_rej" / "synth.attempt-0" / "rejection.json").read_text()) == \
+        {"rej_kind": "synth_rejected", "rej_cause": "other", "rej_blamed": "poc"}
 
 
 def test_rejected_attempts_get_a_program_and_a_verdict_row_once(tmp_path):
@@ -98,6 +204,24 @@ def test_rejected_attempts_get_a_program_and_a_verdict_row_once(tmp_path):
     assert (rows[0]["admitted"], rows[0]["v_dyn_ok"]) == (0, 0)
     assert json.loads(rows[1]["evidence"]) == {"error": "the PoC does not take --benign"}
     assert dbmod.stats(rec.conn)["programs_by_store"] == {"D_rej": 2}
+    kinds = rec.conn.execute("SELECT rej_kind, rej_cause, rej_blamed FROM programs "
+                             "ORDER BY transform").fetchall()
+    assert [tuple(r) for r in kinds] == [("synth_rejected", "other", None),
+                                         ("synth_rejected", "unverified", None)]
+
+
+def test_an_attempt_copied_without_a_record_gets_one_and_an_infra_error_none(tmp_path):
+    """record_attempts types an attempt with no rejection.json (from an older build) from
+    its verdict.json, and skips one whose verify errored."""
+    seed = load_seed(DIRECT_SEED)
+    seed_dir = tmp_path / seed.seed_id
+    _attempt(seed_dir / "D_rej" / "synth.attempt-0", _summary(spec=False))
+    _attempt(seed_dir / "D_rej" / "synth.attempt-1", None, "verify: timeout")
+    rec = dbmod.Recorder(dbmod.connect(tmp_path / "vexds.db"), tmp_path)
+    run_id = rec.start_run(seed, synth_model="m", synth_backend=None)
+    assert len(rec.record_attempts(run_id, seed, seed_dir)) == 1
+    assert rejection.read(seed_dir / "D_rej" / "synth.attempt-0")["rej_cause"] == "v_spec"
+    assert rec.conn.execute("SELECT rej_cause FROM programs").fetchone()[0] == "v_spec"
 
 
 def test_a_seed_synth_never_admitted_gets_a_rejected_run_for_its_attempts(tmp_path):
@@ -114,7 +238,7 @@ def test_a_seed_synth_never_admitted_gets_a_rejected_run_for_its_attempts(tmp_pa
     assert rec.conn.execute("SELECT run_id, store FROM programs").fetchone()[:] == (r["run_id"], "D_rej")
 
 
-def test_a_refused_rewrite_is_recorded_apart_and_is_not_a_sample(tmp_path):
+def test_a_refused_rewrite_is_in_d_rej_and_is_not_a_sample(tmp_path):
     seed = load_seed(DIRECT_SEED)
     out = tmp_path / seed.seed_id
     rec = dbmod.Recorder(dbmod.connect(tmp_path / "vexds.db"), tmp_path)
@@ -124,15 +248,22 @@ def test_a_refused_rewrite_is_recorded_apart_and_is_not_a_sample(tmp_path):
                               reason="not runnable", detail="boom", verdict=_verdict(False),
                               poc_py=None, expect_affected=False,
                               justification=VexJustification.component_not_present)
-    pdir = out / "refused" / "mut-cnp.obf-rename_locals"
+    pdir = out / "D_rej" / "mut-cnp.obf-rename_locals"
     assert (pdir / "code" / "app.py").read_text() == "import yaml as y\n"
-    assert json.loads((pdir / "reason.json").read_text()) == {"refused": "not runnable", "detail": "boom"}
-    assert not (pdir / "sample.json").exists()
+    assert json.loads((pdir / "rejection.json").read_text()) == {
+        "rej_kind": "obf_refused", "rej_cause": "not_runnable", "rej_blamed": None,
+        "detail": "not runnable: boom"}
+    assert not (pdir / "sample.json").exists() and not (out / "refused").exists()
     row = dbmod.get_program(rec.conn, pid)
-    assert (row["store"], row["step"], row["justification"]) == \
-        ("refused", "obfuscate", "component_not_present")
+    assert (row["store"], row["step"], row["justification"], row["rej_kind"], row["rej_cause"]) == \
+        ("D_rej", "obfuscate", "component_not_present", "obf_refused", "not_runnable")
     assert rec.conn.execute("SELECT COUNT(*) FROM verdicts").fetchone()[0] == 1
     assert rec.conn.execute("SELECT COUNT(*) FROM samples").fetchone()[0] == 0
+    # A refusal that made no code produced no program: nothing is recorded (rule 3).
+    assert run._refuse_variant(rec, run_id, out, seed=seed, obf_id="alias_imports",
+                               parent_name="synth", source=None, reason="rename-back: x",
+                               poc_py=None, expect_affected=True) is None
+    assert not (out / "D_rej" / "synth.obf-alias_imports").exists()
 
 
 # ---- vexds migrate-stores -----------------------------------------------------------
@@ -140,8 +271,9 @@ def test_a_refused_rewrite_is_recorded_apart_and_is_not_a_sample(tmp_path):
 def _old_dataset(root: Path) -> Path:
     """A small dataset in the layout before the stores: a built seed (parent, an
     admitted and a rejected mutant, an admitted and a rejected variant, a rejected
-    attempt, a refused rewrite and an infrastructure error in metrics.json) and a seed
-    SYNTH never admitted (no seed.json, two attempts)."""
+    attempt blamed on the app, a refused rewrite and an infrastructure error in
+    metrics.json) and a seed SYNTH never admitted (no seed.json, a rejected attempt and
+    one whose verify errored)."""
     seed = load_seed(DIRECT_SEED)
     sd = root / seed.seed_id
     progstore.write_shared(sd, seed, poc_py="print('poc')\n")
@@ -177,7 +309,10 @@ def _old_dataset(root: Path) -> Path:
     conn.commit()
     conn.close()
     _attempt(sd / "rejected" / "attempt-0", dbmod.verdict_summary(_verdict(False)))
-    (sd / "metrics.json").write_text(json.dumps({"obfuscations": [
+    (sd / "metrics.json").write_text(json.dumps({
+        "synth": {"attempts": [{"attempt": 0, "admitted": False, "blame": "app"},
+                               {"attempt": 1, "admitted": True}]},
+        "obfuscations": [
         {"parent": "s-mut-cnp", "obfuscator": "rename_locals", "refused": "rename-back: x"},
         {"parent": "s-synth", "obfuscator": "rename_locals", "refused": "infrastructure error"}]}))
     failed = root / "failed-seed"
@@ -187,33 +322,50 @@ def _old_dataset(root: Path) -> Path:
     return sd
 
 
+KINDS = {"synth_rejected": 2, "mut_rejected": 1, "obf_rejected": 1, "obf_refused": 1}
+
+
 def test_migrate_moves_every_candidate_to_its_store(tmp_path):
     old = tmp_path / "old"
     sd = _old_dataset(old)
     counts = migrate(old, tmp_path / "new")
-    assert counts == {"D": 2, "D_obf": 1, "D_rej": 5, "refused": 1}
+    assert counts == {"D": 2, "D_obf": 1, "D_rej": 5, "by_kind": KINDS, "infra_dropped": 1}
     new = tmp_path / "new" / sd.name
     assert {p.relative_to(new).as_posix() for p in new.glob("*/*")
             if p.is_dir() and p.parent.name in progstore.STORES} == {
         "D/synth", "D/mut-cnp", "D_obf/synth.obf-alias_imports",
         "D_rej/mut-vcca", "D_rej/mut-cnp.obf-alias_imports", "D_rej/synth.attempt-0",
-        "refused/mut-cnp.obf-rename_locals"}
-    assert not (new / "rejected").exists()
-    assert json.loads((new / "refused" / "mut-cnp.obf-rename_locals" / "reason.json").read_text()) \
-        == {"refused": "rename-back: x"}
+        "D_rej/mut-cnp.obf-rename_locals"}
+    assert not (new / "rejected").exists() and not (new / "refused").exists()
+    # Every D_rej folder has its rejection.json, the same as its row.
     conn = dbmod.connect(tmp_path / "new" / "vexds.db")
     rows = {r["repo_path"]: r for r in conn.execute("SELECT * FROM programs")}
-    assert rows[f"{sd.name}/D_rej/mut-vcca"]["store"] == "D_rej"
-    refused = rows[f"{sd.name}/refused/mut-cnp.obf-rename_locals"]
+    for d in (tmp_path / "new").glob("*/D_rej/*"):
+        row = rows[d.relative_to(tmp_path / "new").as_posix()]
+        assert rejection.read(d) == {k: row[k] for k in dbmod.REJ_COLUMNS}
+    assert json.loads((new / "D_rej" / "mut-cnp.obf-rename_locals" / "rejection.json").read_text()) \
+        == {"rej_kind": "obf_refused", "rej_cause": "reversal_failed", "rej_blamed": None,
+            "detail": "rename-back: x"}
+    assert not list((new / "D_rej" / "mut-cnp.obf-rename_locals").glob("code"))   # reason only
+    assert {k: tuple(rows[f"{sd.name}/D_rej/{k}"][c] for c in dbmod.REJ_COLUMNS) for k in
+            ("mut-vcca", "mut-cnp.obf-alias_imports", "synth.attempt-0")} == {
+        "mut-vcca": ("mut_rejected", "v_dyn", None),
+        "mut-cnp.obf-alias_imports": ("obf_rejected", "v_dyn", None),
+        "synth.attempt-0": ("synth_rejected", "other", "consumer")}      # metrics.json's blame
+    assert all(rows[p]["rej_kind"] is None for p in rows if "/D_rej/" not in p)
+    refused = rows[f"{sd.name}/D_rej/mut-cnp.obf-rename_locals"]
     assert refused["parent_program_id"] == rows[f"{sd.name}/D/mut-cnp"]["program_id"]
     assert refused["justification"] == "component_not_present"
     (jp,) = conn.execute("SELECT json_path FROM samples WHERE sample_id = 's-mut-vcca'").fetchone()
     assert jp == str(new / "D_rej" / "mut-vcca" / "sample.json")
-    # The seed SYNTH never admitted: a run closed as rejected, with its two attempts.
+    # The seed SYNTH never admitted: a run closed as rejected, with its rejected attempt;
+    # the one whose verify errored is left out (rule 3).
     failed = conn.execute("SELECT run_id, status FROM runs WHERE seed_id = 'failed-seed'").fetchall()
     assert [r["status"] for r in failed] == ["rejected"]
     assert conn.execute("SELECT COUNT(*) FROM programs WHERE run_id = ?",
-                        (failed[0]["run_id"],)).fetchone()[0] == 2
+                        (failed[0]["run_id"],)).fetchone()[0] == 1
+    assert sorted(p.name for p in (tmp_path / "new" / "failed-seed" / "D_rej").iterdir()) == \
+        ["synth.attempt-0"]
     # OLD is left as it was.
     assert (sd / "mut-vcca").is_dir() and (sd / "rejected" / "attempt-0").is_dir()
     assert sorted(p.name for p in old.glob("vexds.db*")) == ["vexds.db"]     # no -wal/-shm made
@@ -244,7 +396,9 @@ def test_a_store_dataset_built_with_reuse_gets_its_attempts_from_the_freeze(tmp_
     freeze = tmp_path / "freeze"
     _attempt(freeze / sd.name / "rejected" / "attempt-0", dbmod.verdict_summary(_verdict(False)))
     counts = migrate(tmp_path / "built", tmp_path / "new", freeze)
-    assert counts == {"D": 2, "D_obf": 1, "D_rej": 3, "refused": 1}
+    # The refused rewrite is not imported a second time from metrics.json.
+    assert counts == {"D": 2, "D_obf": 1, "D_rej": 4, "infra_dropped": 0,
+                      "by_kind": {**KINDS, "synth_rejected": 1}}
     assert (tmp_path / "new" / sd.name / "D_rej" / "synth.attempt-0" / "origin.json").is_file()
     # The samples point into NEW, not into the store-layout build they were copied from.
     paths = [p for (p,) in sqlite3.connect(tmp_path / "new" / "vexds.db").execute(
@@ -257,7 +411,7 @@ def test_attempts_from_a_freeze_fill_a_rebuild_that_reused_its_apps(tmp_path):
     old = tmp_path / "old"
     sd = _old_dataset(old)
     freeze = tmp_path / "freeze"
-    _attempt(freeze / "failed-seed" / "rejected" / "attempt-0", None, "x")
+    _attempt(freeze / "failed-seed" / "rejected" / "attempt-0", dbmod.verdict_summary(_verdict(False)))
     with pytest.raises(SystemExit, match="both here and in"):        # failed-seed has its own
         migrate(old, tmp_path / "new1", freeze)
     shutil.rmtree(old / "failed-seed")
@@ -266,11 +420,11 @@ def test_attempts_from_a_freeze_fill_a_rebuild_that_reused_its_apps(tmp_path):
     (freeze / "failed-seed" / "metrics.json").write_text("{}")    # SYNTH never admitted it
     _attempt(freeze / "rebuilt-elsewhere" / "rejected" / "attempt-0", None, "x")
     (freeze / "rebuilt-elsewhere" / "metrics.json").write_text("{}")
-    assert migrate(old, tmp_path / "plain", freeze)["D_rej"] == 3    # no --add-unbuilt
+    assert migrate(old, tmp_path / "plain", freeze)["D_rej"] == 4    # no --add-unbuilt
     counts = migrate(old, tmp_path / "new2", freeze, add_unbuilt=True,
                      skip=("rebuilt-*",))
-    # 2 rejected programs + 1 copied attempt + the attempt of the seed only FREEZE has
-    assert counts["D_rej"] == 4
+    # 2 rejected programs + 1 refused + 1 copied attempt + the attempt of the seed only FREEZE has
+    assert counts["D_rej"] == 5
     copied = tmp_path / "new2" / sd.name / "D_rej" / "synth.attempt-3"
     assert json.loads((copied / "origin.json").read_text()) == {
         "copied_from": str((freeze / sd.name / "rejected" / "attempt-3").resolve())}
@@ -297,3 +451,106 @@ def test_migrate_copies_symlinks_as_links_and_skips_pipes(tmp_path):
     copied = tmp_path / "new" / "nat3_runs" / "run" / "rootfs"
     assert (copied / "lib").is_symlink() and os.readlink(copied / "lib") == str(outside)
     assert not (copied / "initctl").exists()
+
+
+def test_migrate_types_attempts_from_the_build_that_made_them(tmp_path):
+    """An attempt's cause and blame come from the metrics.json of the build it was copied
+    from: the fixed run on the admitted attempt, a reused parent the gate rejected
+    (reuse_gate, its check as detail), else its verdict and `blame`. One whose verify
+    errored is left out and counted."""
+    old = tmp_path / "old"
+    sd = _old_dataset(old)
+    shutil.rmtree(sd / "rejected")
+    shutil.rmtree(old / "failed-seed")
+    freeze = tmp_path / "freeze"
+    fs = freeze / sd.name / "rejected"
+    _attempt(fs / "attempt-0", dbmod.verdict_summary(_verdict(False)))
+    _attempt(fs / "attempt-1", None, "verify: RuntimeError: docker")
+    _attempt(fs / "attempt-2", dbmod.verdict_summary(_verdict(True)))
+    (freeze / sd.name / "metrics.json").write_text(json.dumps({"synth": {
+        "rejected_by": "fixed_run", "attempts": [
+            {"attempt": 0, "admitted": False, "blame": "poc"},
+            {"attempt": 1, "admitted": False, "error": "verify: RuntimeError: docker"},
+            {"attempt": 2, "admitted": True}]}}))
+    _attempt(freeze / "reused" / "rejected" / "attempt-0", _summary(stat=False, dyn=True))
+    (freeze / "reused" / "metrics.json").write_text(json.dumps({"synth": {"attempts": [
+        {"attempt": 0, "admitted": False, "reused_from": "freeze/reused/synth/code"}]}}))
+    counts = migrate(old, tmp_path / "new", freeze, add_unbuilt=True)
+    assert counts["infra_dropped"] == 1
+    new = tmp_path / "new"
+    assert sorted(p.name for p in (new / sd.name / "D_rej").glob("synth.*")) == \
+        ["synth.attempt-0", "synth.attempt-2"]
+    assert rejection.read(new / sd.name / "D_rej" / "synth.attempt-0") == \
+        {"rej_kind": "synth_rejected", "rej_cause": "other", "rej_blamed": "poc"}
+    assert rejection.read(new / sd.name / "D_rej" / "synth.attempt-2")["rej_cause"] == "fixed_run"
+    reused = json.loads((new / "reused" / "D_rej" / "synth.attempt-0" / "rejection.json").read_text())
+    assert (reused["rej_cause"], reused["detail"]) == ("reuse_gate", "v_stat")
+    causes = {r[0] for r in sqlite3.connect(new / "vexds.db").execute(
+        "SELECT rej_cause FROM programs WHERE rej_kind = 'synth_rejected'")}
+    assert causes == {"other", "fixed_run", "reuse_gate"}
+
+
+def test_migrate_types_a_store_dataset_written_before_the_rejection_kinds(tmp_path):
+    """A dataset migrated by this branch before 2026-11-26: refused rewrites in a
+    `refused/` store with reason.json, D_rej rows without rej_kind. Migrating it again
+    (no --attempts-from needed) moves them into D_rej and types every row; report rq1
+    stops on it until then."""
+    from vexds.evaluate.metrics import rq1
+    old = tmp_path / "old"
+    sd = _old_dataset(old)
+    migrate(old, tmp_path / "typed")
+    legacy = tmp_path / "legacy"
+    shutil.copytree(tmp_path / "typed", legacy)
+    lin = "mut-cnp.obf-rename_locals"
+    (legacy / sd.name / "refused").mkdir()
+    (legacy / sd.name / "D_rej" / lin).rename(legacy / sd.name / "refused" / lin)
+    (legacy / sd.name / "refused" / lin / "rejection.json").unlink()
+    (legacy / sd.name / "refused" / lin / "reason.json").write_text(json.dumps({"refused": "rename-back: x"}))
+    for d in (legacy).glob("*/D_rej/*"):
+        (d / "rejection.json").unlink()
+    conn = sqlite3.connect(legacy / "vexds.db")
+    conn.execute("UPDATE programs SET store = 'refused', repo_path = ? WHERE repo_path = ?",
+                 (f"{sd.name}/refused/{lin}", f"{sd.name}/D_rej/{lin}"))
+    conn.execute("UPDATE programs SET rej_kind = NULL, rej_cause = NULL, rej_blamed = NULL")
+    conn.commit()
+    conn.close()
+    with pytest.raises(SystemExit, match="migrate-stores"):
+        rq1.store_counts(legacy)
+    counts = migrate(legacy, tmp_path / "again")
+    assert (counts["D_rej"], counts["by_kind"]) == (5, KINDS)
+    again = tmp_path / "again" / sd.name
+    assert not (again / "refused").exists()
+    assert rejection.read(again / "D_rej" / lin)["rej_cause"] == "reversal_failed"
+    assert rejection.read(again / "D_rej" / "mut-vcca") == rejection.read(
+        tmp_path / "typed" / sd.name / "D_rej" / "mut-vcca")
+    assert rq1.store_counts(tmp_path / "again")["D_rej_by_kind"] == KINDS
+
+
+# ---- vexds run (cli) follows the same rules ---------------------------------------------
+
+def test_vexds_run_types_its_rejected_and_refused_twins(tmp_path, monkeypatch):
+    """A twin V rejects goes to D_rej as obf_rejected, one whose app did not run as
+    obf_refused, each with its rejection.json, without a DB too."""
+    from types import SimpleNamespace
+    from vexds import cli
+    seed = load_seed(DIRECT_SEED)
+    dead = _verdict(False)
+    dead.v_dyn.runnable = False
+    queue = [_verdict(False), dead]
+    monkeypatch.setattr(cli, "supported_obfuscators", lambda: ["alias_imports", "rename_locals"])
+    monkeypatch.setattr(cli, "apply_obfuscator", lambda src, oid, **kw: SimpleNamespace(
+        new_source=src + f"# {oid}\n", obfuscator_id=oid, description="d"))
+    monkeypatch.setattr(cli, "verify", lambda *a, **kw: queue.pop(0))
+    synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}},
+                            poc_py=None)
+    cli._emit_obfuscations(seed=seed, sandbox=None, parent_sample_id="parent-id",
+                           program_source="import yaml\n", poc_py=None,
+                           status=VexStatus.affected, justification=None, synth=synth,
+                           out_dir=tmp_path)
+    rej = tmp_path / "D_rej"
+    assert rejection.read(rej / "synth.obf-alias_imports") == \
+        {"rej_kind": "obf_rejected", "rej_cause": "v_dyn", "rej_blamed": None}
+    assert (rej / "synth.obf-alias_imports" / "sample.json").is_file()
+    assert rejection.read(rej / "synth.obf-rename_locals")["rej_kind"] == "obf_refused"
+    assert not (rej / "synth.obf-rename_locals" / "sample.json").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["D_rej"]

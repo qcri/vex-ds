@@ -252,11 +252,16 @@ def test_cli_mutate_records_specific_transform_id(tmp_path, monkeypatch):
     assert "T_Delta" not in mutate_transforms
     # Every program sits in its lineage folder inside its store (<seed>/<store>/<lineage>,
     # 2026-11-25-separate-stores), its code in code/; a sample.json beside it, except a
-    # refused rewrite, which is not a sample (vex-ds-v4-65 found this in make test-slow).
-    from vexds.store import progstore
+    # refused rewrite (D_rej, obf_refused since 2026-11-26), which is not a sample
+    # (vex-ds-v4-65 found this in make test-slow). Every D_rej program, and only one, has
+    # a rejection record, in its row and in rejection.json.
+    from vexds.store import rejection
     for r in rows:
         pdir = tmp_path / r["repo_path"]
         assert pdir.parent.name == r["store"] and pdir.parent.parent.name == seed.seed_id
         assert (pdir / "code" / "app.py").is_file()
-        assert (pdir / "sample.json").is_file() == (r["store"] != progstore.STORE_REFUSED)
+        assert (pdir / "sample.json").is_file() == (r["rej_kind"] != rejection.OBF_REFUSED)
+        assert (r["rej_kind"] is not None) == (r["store"] == "D_rej")
+        assert rejection.read(pdir) == ({k: r[k] for k in dbmod.REJ_COLUMNS}
+                                        if r["rej_kind"] else None)
     assert {f"mut-{t}" for t in expected} <= {Path(r["repo_path"]).name for r in rows}

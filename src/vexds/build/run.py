@@ -50,6 +50,7 @@ from vexds.paths import REPO_ROOT  # noqa: E402
 
 from vexds.store import db as dbmod  # noqa: E402
 from vexds.store import progstore  # noqa: E402
+from vexds.store import rejection as rejmod  # noqa: E402
 from vexds.spec.models import (VexJustification, VexStatus, is_provided_app, is_transitive,  # noqa: E402
                                load_seed, seed_paths)
 from vexds.build.mutate import apply_mutation, apply_mutation_files, apply_mutation_transitive  # noqa: E402
@@ -144,15 +145,21 @@ def _cost(prompt_tokens, completion_tokens, cost_in, cost_out) -> float | None:
 def _archive_program(recorder, run_id, step, program_dir: Path, *, seed, source,
                      poc_py, expect_affected, justification=None,
                      parent_program_id=None, transform=None,
-                     extra_file_overrides=None, store=progstore.STORE_D) -> str | None:
+                     extra_file_overrides=None, store=progstore.STORE_D,
+                     rejection=None, detail=None) -> str | None:
     """Write a program's code into its lineage folder (inside `store`) and, with a
-    DB, index it. Returns the program_id (None without a DB)."""
+    DB, index it. A D_rej program also gets its `rejection` record (store/rejection.py)
+    in rejection.json, with `detail` when given, and in its row. Returns the
+    program_id (None without a DB)."""
+    if rejection is not None:
+        rejmod.write(program_dir, rejection, detail)
     if recorder is not None:
         return recorder.record_program(
             run_id, step, seed=seed, source=source, program_dir=program_dir,
             poc_py=poc_py, expect_affected=expect_affected,
             justification=justification, parent_program_id=parent_program_id,
-            transform=transform, extra_file_overrides=extra_file_overrides, store=store)
+            transform=transform, extra_file_overrides=extra_file_overrides, store=store,
+            rejection=rejection)
     progstore.materialize(program_dir, source=source, seed=seed,
                           extra_file_overrides=extra_file_overrides)
     return None
@@ -162,28 +169,23 @@ def _refuse_variant(recorder, run_id, out_dir: Path, *, seed, obf_id: str, paren
                     source: str | None, reason: str, detail: str | None = None, verdict=None,
                     poc_py, expect_affected: bool, justification=None,
                     parent_program_id=None, extra_file_overrides=None) -> str | None:
-    """Record a rewrite refused as faulty (P11, paper §3.3.3) in the `refused` store:
-    its code when one was made, `reason.json`, and with a DB a program row and the
-    verdict when one ran. It is not a sample: no sample.json, no samples row, and it
-    is outside D_rej. Returns the program_id (None without a DB)."""
-    pdir = progstore.store_path(out_dir, progstore.STORE_REFUSED,
+    """Record a rewrite refused as faulty (P11, paper §3.3.3) in D_rej, as kind
+    `obf_refused` (Jawed, 2026-11-26): its code, rejection.json (cause
+    `reversal_failed` or `not_runnable`, the reason as `detail`), and with a DB a
+    program row and the verdict when one ran. It is not a sample: no sample.json, no
+    samples row. A refusal that made no code (no `source`) produced no program and is
+    not recorded: metrics.json keeps it. Returns the program_id (None without a DB)."""
+    if source is None:
+        return None
+    pdir = progstore.store_path(out_dir, progstore.STORE_REJ,
                                 progstore.lineage_name("obfuscate", obf_id, parent=parent_name))
-    label = dict(expect_affected=expect_affected,
-                 justification=None if expect_affected else justification,
-                 parent_program_id=parent_program_id, transform=obf_id)
-    pid = None
-    if source is not None:
-        pid = _archive_program(recorder, run_id, "obfuscate", pdir, seed=seed, source=source,
-                               poc_py=poc_py, extra_file_overrides=extra_file_overrides,
-                               store=progstore.STORE_REFUSED, **label)
-    elif recorder is not None:
-        pdir.mkdir(parents=True, exist_ok=True)
-        pid = recorder.index_program(run_id, "obfuscate", seed=seed, program_dir=pdir,
-                                     store=progstore.STORE_REFUSED, source_sha=None,
-                                     has_poc=poc_py is not None, **label)
-    pdir.mkdir(parents=True, exist_ok=True)
-    (pdir / progstore.REASON_FILE).write_text(json.dumps(
-        {"refused": reason, **({"detail": detail} if detail else {})}, indent=2))
+    pid = _archive_program(recorder, run_id, "obfuscate", pdir, seed=seed, source=source,
+                           poc_py=poc_py, extra_file_overrides=extra_file_overrides,
+                           store=progstore.STORE_REJ, rejection=rejmod.refused(reason),
+                           detail=reason + (f": {detail}" if detail else ""),
+                           expect_affected=expect_affected,
+                           justification=None if expect_affected else justification,
+                           parent_program_id=parent_program_id, transform=obf_id)
     if pid is not None and verdict is not None:
         recorder.record_verdict(pid, expect_affected=expect_affected, breakdown=verdict)
     return pid
@@ -247,8 +249,11 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
     t = time.monotonic()
     v = verify(sandbox, seed, app_py, expect_affected=True, baseline=True)
     if not v.admitted and seed_dir is not None:
+        # A reused parent the current gate rejects: cause reuse_gate, the check in `detail`.
+        summary = dbmod.verdict_summary(v)
         progstore.write_rejected(seed_dir, 0, files={"app.py": app_py},
-                                 poc_py=poc_py, verdict=dbmod.verdict_summary(v))
+                                 poc_py=poc_py, verdict=summary,
+                                 **(_reuse_gate(summary) if reuse_root is not None else {}))
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
            "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
@@ -346,7 +351,14 @@ def parent_output(v) -> str | None:
     return reading.evidence.get("output") or reading.evidence.get("answer") or None
 
 
-def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None) -> None:
+def _reuse_gate(summary: dict) -> dict:
+    """write_rejected's cause and detail for a --reuse-app parent the current gate
+    rejects: `reuse_gate`, and the first check it failed as the detail."""
+    return {"cause": rejmod.REUSE_GATE, "detail": rejmod.synth_cause(summary)}
+
+
+def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None, *,
+                        cause: str, detail: str | None = None) -> None:
     """Archive a parent the fixed run rejected under D_rej/, with EVERY file of
     its app (a transitive app's wrapper M too, as the synth loop's own rejections
     do), and only then drop its promoted closure, which held the only other copy
@@ -359,10 +371,12 @@ def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None
     packaged M only in shared/deps/. So code/ gets SYNTH's own `app_files` and,
     copied as bytes, every other file of the promoted code dir (a real app's
     closure, reused, has databases, PDFs, images), and deps/ a copy of shared/deps/
-    (PR #140 review). A direct seed has neither: code/ is its `app_files`, as before."""
+    (PR #140 review). A direct seed has neither: code/ is its `app_files`, as before.
+    `cause` (fixed_run, comment_strip, reuse_gate) and `detail` go to rejection.json."""
     archive = progstore.write_rejected(out_dir, attempt,
                                        files=dict(synth.app_files or {"app.py": synth.app_py}),
-                                       poc_py=synth.poc_py, verdict=verdict)
+                                       poc_py=synth.poc_py, verdict=verdict, cause=cause,
+                                       detail=detail)
     _copy_missing(progstore.store_path(out_dir, progstore.STORE_D, "synth") / progstore.CODE_DIR,
                   archive / progstore.CODE_DIR)
     deps = out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR
@@ -797,7 +811,8 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                     if seed_dir is not None:
                         progstore.write_rejected(
                             seed_dir, rec["attempt"], files=app.app_files,
-                            poc_py=pair.poc_py, verdict=None, error=rec["error"])
+                            poc_py=pair.poc_py, verdict=None, error=rec["error"],
+                            blamed=rejmod.blamed(rec["blame"]))
                     poc_fb = fb.keep(poc_fb, fb.POC_NO_BENIGN)
                     log.warning("  poc attempt %d.%d does not handle --benign", a, b)
                     continue
@@ -807,13 +822,11 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                     rec["verify_s"] = round(time.monotonic() - tv, 3)
                     rec["error"] = error
                     attempts.append(rec)
-                    if seed_dir is not None:
-                        progstore.write_rejected(
-                            seed_dir, rec["attempt"], files=app.app_files,
-                            poc_py=pair.poc_py, verdict=None, error=rec["error"])
                     # An infrastructure error twice in a row says nothing about the
                     # app or the PoC, so regenerating either would be a paid call
-                    # for nothing (PR #33 review): stop the seed.
+                    # for nothing (PR #33 review): stop the seed. Nothing was
+                    # rejected, so nothing goes to D_rej (rule 3 of 2026-11-26, as OBF
+                    # does): metrics.json keeps the error.
                     log.error("  attempt %d.%d: verify errored twice, stopping the seed: %s",
                               a, b, rec["error"])
                     return {"attempts": attempts, "synth": None, "aff_verdict": None,
@@ -831,7 +844,8 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                 if seed_dir is not None:
                     progstore.write_rejected(
                         seed_dir, rec["attempt"], files=app.app_files,
-                        poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v))
+                        poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v),
+                        blamed=rejmod.blamed(rec["blame"]))
                 why = fb.retry_feedback(v, rec["blame"], seed)
                 if rec["blame"] == TARGET_APP:
                     if given_app is not None:
@@ -978,9 +992,9 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     preserve = {recv} if recv else None
     # A twin tests the label only if it is the parent with names changed (the
     # rename-back check, inside apply_obfuscator) and its app ran. One that fails
-    # either is not a sample: it goes to the `refused` store (code, reason.json, a
-    # program row, no sample.json), and metrics.json keeps a `refused` entry with the
-    # reason, which the counts below skip (P11).
+    # either is not a sample: it goes to D_rej as `obf_refused` (code, rejection.json,
+    # a program row, no sample.json; Jawed, 2026-11-26), and metrics.json keeps a
+    # `refused` entry with the reason, which the counts below skip (P11).
     refuse = dict(seed=seed, parent_name=parent_name, poc_py=poc_py,
                   expect_affected=expect_affected, justification=justification,
                   parent_program_id=parent_program_id, extra_file_overrides=obf_overrides)
@@ -1043,7 +1057,8 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             poc_py=poc_py, expect_affected=expect_affected,
             justification=None if expect_affected else justification,
             parent_program_id=parent_program_id, transform=obf.obfuscator_id,
-            extra_file_overrides=obf_overrides, store=obf_store)
+            extra_file_overrides=obf_overrides, store=obf_store,
+            rejection=None if v.admitted else rejmod.verified("obfuscate", v))
         if library is not None:
             progstore.write_library(obf_dir, library[0], vcnp, library[1])
         path = write_sample(make_sample(
@@ -1370,7 +1385,8 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     log.info("  frozen closure %s: admitted=%s (V %.1fs)",
              src_code, v.admitted, rec["verify_s"])
     if not v.admitted:
-        reject_by_fixed_run(out_dir, 0, synth, dbmod.verdict_summary(v))
+        summary = dbmod.verdict_summary(v)
+        reject_by_fixed_run(out_dir, 0, synth, summary, **_reuse_gate(summary))
         return {"attempts": [rec], "synth": None, "aff_verdict": None, "seed": seed}
     return {"attempts": [rec], "synth": synth, "aff_verdict": v, "seed": tseed}
 
@@ -1406,8 +1422,9 @@ def reuse_affected(seed, sandbox, reuse_root: Path, seed_dir: Path | None = None
     t = time.monotonic()
     v = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
     if not v.admitted and seed_dir is not None:
+        summary = dbmod.verdict_summary(v)
         progstore.write_rejected(seed_dir, 0, files=app_files, poc_py=synth.poc_py,
-                                 verdict=dbmod.verdict_summary(v))
+                                 verdict=summary, **_reuse_gate(summary))
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
            "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
@@ -1579,7 +1596,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             log.info("  fixed run: %s", m["fixed_run"])
             if not apply_fixed_reading(aff, reading):
                 reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
-                                    synth, dbmod.verdict_summary(aff))
+                                    synth, dbmod.verdict_summary(aff), cause=rejmod.FIXED_RUN)
                 log.error("  REJECTED by the fixed run: the effect also fires on %s; "
                           "no samples", seed.library.fixed_version)
                 mark_rejected_by_fixed_run(m)
@@ -1606,7 +1623,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 synth = strip.synth
             except CommentStripRefused as exc:
                 reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
-                                    synth, dbmod.verdict_summary(aff))
+                                    synth, dbmod.verdict_summary(aff),
+                                    cause=rejmod.COMMENT_STRIP, detail=str(exc)[:300])
                 log.error("  REFUSED by the comment strip (P12): %s; no samples", exc)
                 m["synth"]["admitted"] = False
                 m["synth"]["rejected_by"] = "comment_strip"
@@ -1782,7 +1800,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     poc_py=synth.poc_py, expect_affected=False,
                     justification=spec.target_justification,
                     parent_program_id=synth_pid, transform=spec.id,
-                    extra_file_overrides=mut_overrides, store=mut_store)
+                    extra_file_overrides=mut_overrides, store=mut_store,
+                    rejection=None if na.admitted else rejmod.verified("mutate", na))
                 if mut.library_files:
                     progstore.write_library(mut_dir, mut.library_files, mut.vcnp, installed["site"])
                 na_id = fresh_sample_id()

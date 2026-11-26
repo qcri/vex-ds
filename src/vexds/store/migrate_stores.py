@@ -5,19 +5,26 @@ Old layout:
     <dataset>/<seed_id>/{seed.json, metrics.json, shared/, <lineage>/, rejected/attempt-<n>/}
 
 New layout:
-    <dataset>/<seed_id>/{seed.json, metrics.json, shared/,
-                         D/, D_obf/, D_rej/, refused/}
+    <dataset>/<seed_id>/{seed.json, metrics.json, shared/, D/, D_obf/, D_rej/}
 
 The new dataset is a copy (OLD is not changed):
   - each program folder moves to its store: an admitted parent or mutant to D, an
     admitted variant to D_obf, a program V rejected (under_investigation) to D_rej;
     `programs.store`, `repo_path` and `samples.json_path` follow;
   - `rejected/attempt-<n>/` becomes `D_rej/synth.attempt-<n>/` with a program and a
-    verdict row (a seed SYNTH never admitted gets a run, status `rejected`);
+    verdict row (a seed SYNTH never admitted gets a run, status `rejected`). An
+    attempt whose verify errored (no verify run, not a PoC without --benign) is not a
+    rejected candidate and is left out (counted as `infra_dropped`);
   - a refused rewrite, which only metrics.json `obfuscations[]` recorded, gets a
-    `refused/<parent>.obf-<id>/reason.json` and a program row without code (its code
-    was never kept). An infrastructure error is not a refused rewrite and stays in
-    metrics.json only.
+    `D_rej/<parent>.obf-<id>/` folder with only its rejection.json and a program row
+    without code (its code was never kept). An infrastructure error is not a refused
+    rewrite and stays in metrics.json only.
+Every D_rej program gets its kind, cause and blame (store/rejection.py) in its row
+and in rejection.json. An attempt's come from the metrics.json of the build that made
+it (`synth.attempts[].blame`, `synth.rejected_by`, a `reused_from` parent), its cause
+otherwise from its verdict.json. A dataset in the store layout written before the
+rejection columns (D_rej rows without `rej_kind`, a `refused/` store) is typed the
+same way, its `refused/` folders moved into D_rej.
 With `--attempts-from FREEZE`, a seed's rejected SYNTH attempts are taken from the
 same seed in FREEZE (old or new layout), for a build that reused its apps
 (`vexds build --reuse-app`) and so made no attempts of its own. A dataset already in
@@ -50,10 +57,15 @@ from pathlib import Path
 from vexds.spec.models import VexJustification, load_stored_seed
 from vexds.store import db as dbmod
 from vexds.store import progstore as ps
+from vexds.store import rejection as rej
 
 #: metrics.json `refused` text of a variant whose verify failed twice on Docker:
 #: nothing is known about it, so it is not a refused rewrite.
 INFRA_REFUSAL = "infrastructure error"
+#: The store refused rewrites had before they went into D_rej (2026-11-26), and
+#: the file their reason was in.
+LEGACY_REFUSED = "refused"
+LEGACY_REASON = "reason.json"
 
 
 def _copy_ignore(directory: str, names: list[str]) -> set[str]:
@@ -132,35 +144,87 @@ def _store_programs(conn: sqlite3.Connection, new: Path) -> None:
                      (str(new / r["repo_path"] / ps.SAMPLE_FILE), r["sample_id"]))
 
 
-def _move_attempts(seed_dir: Path, freeze: Path | None, skip: tuple[str, ...] = ()) -> None:
+def _infra_error(attempt_dir: Path) -> bool:
+    """An attempt whose verify errored: no verify run and not a PoC without --benign."""
+    vj = attempt_dir / "verdict.json"
+    return vj.is_file() and rej.is_infra_error(json.loads(vj.read_text()))
+
+
+def _attempt_records(src_seed: Path) -> tuple[dict, dict]:
+    """(the metrics.json synth block, its attempt records by number) of the build that
+    made a seed's attempts."""
+    mj = src_seed / "metrics.json"
+    synth = (json.loads(mj.read_text()).get("synth") or {}) if mj.is_file() else {}
+    return synth, {a.get("attempt"): a for a in synth.get("attempts") or []}
+
+
+def _type_attempt(dst: Path, src_seed: Path) -> None:
+    """rejection.json of an attempt copied or moved into D_rej (one it has is kept):
+    the fixed run or the comment strip when metrics.json says the admitted attempt was
+    rejected by it, reuse_gate for a reused parent the gate rejected, else the first
+    failed check of its verdict; blamed from the attempt's `blame`."""
+    if rej.read(dst) is not None:
+        return
+    synth, by_no = _attempt_records(src_seed)
+    a = by_no.get(dbmod._attempt_no(dst.name)) or {}
+    stored = json.loads((dst / "verdict.json").read_text())
+    check = rej.synth_cause(stored.get("verdict"), stored.get("error"))
+    detail = None
+    if a.get("admitted") and synth.get("rejected_by") in (rej.FIXED_RUN, rej.COMMENT_STRIP):
+        cause = synth["rejected_by"]
+    elif a.get("reused_from") and not a.get("admitted"):
+        cause, detail = rej.REUSE_GATE, check
+    else:
+        cause = check
+    rej.write(dst, rej.record(rej.SYNTH_REJECTED, cause, rej.blamed(a.get("blame"))), detail)
+
+
+def _move_attempts(seed_dir: Path, freeze: Path | None, skip: tuple[str, ...] = ()) -> int:
     """`rejected/attempt-<n>/` -> `D_rej/synth.attempt-<n>/`; with `freeze`, the same
-    seed's attempts there are copied in (refused when the seed has its own)."""
-    rej = seed_dir / ps.STORE_REJ
+    seed's attempts there are copied in (refused when the seed has its own). Each gets
+    its rejection.json; one whose verify errored is left out. Returns how many were."""
+    dropped = 0
+    rej_dir = seed_dir / ps.STORE_REJ
     for d in (seed_dir / ps.REJECTED_DIR).glob("attempt-*"):
-        rej.mkdir(exist_ok=True)
-        d.rename(rej / ps.lineage_name("synth", d.name))
+        if _infra_error(d):
+            shutil.rmtree(d)
+            dropped += 1
+            continue
+        rej_dir.mkdir(exist_ok=True)
+        dst = rej_dir / ps.lineage_name("synth", d.name)
+        d.rename(dst)
+        _type_attempt(dst, seed_dir)
     if (seed_dir / ps.REJECTED_DIR).is_dir():
         (seed_dir / ps.REJECTED_DIR).rmdir()
     if freeze is not None and (freeze / seed_dir.name).is_dir() and not _skipped(seed_dir.name, skip):
-        _copy_attempts(freeze / seed_dir.name, seed_dir)
+        dropped += _copy_attempts(freeze / seed_dir.name, seed_dir)
+    return dropped
 
 
 def _skipped(seed_id: str, skip: tuple[str, ...]) -> bool:
     return any(fnmatch.fnmatch(seed_id, g) for g in skip)
 
 
-def _copy_attempts(src_seed: Path, seed_dir: Path) -> None:
-    """Copy the rejected attempts of `src_seed` (either layout) into `seed_dir`'s D_rej."""
-    rej = seed_dir / ps.STORE_REJ
+def _copy_attempts(src_seed: Path, seed_dir: Path) -> int:
+    """Copy the rejected attempts of `src_seed` (either layout) into `seed_dir`'s D_rej,
+    typed from `src_seed`'s metrics.json; one whose verify errored is left out. Returns
+    how many were."""
+    rej_dir = seed_dir / ps.STORE_REJ
     theirs = _attempts(src_seed)
-    if theirs and list(rej.glob("synth.attempt-*")):
+    if theirs and list(rej_dir.glob("synth.attempt-*")):
         raise SystemExit(f"{seed_dir.name}: rejected attempts both here and in {src_seed.parent}; "
                          f"not merging them")
+    dropped = 0
     for d in theirs:
+        if _infra_error(d):
+            dropped += 1
+            continue
         n = dbmod._attempt_no(d.name)
-        dst = rej / ps.lineage_name("synth", f"attempt-{n}")
+        dst = rej_dir / ps.lineage_name("synth", f"attempt-{n}")
         shutil.copytree(d, dst, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
         (dst / "origin.json").write_text(json.dumps({"copied_from": str(d.resolve())}, indent=2))
+        _type_attempt(dst, src_seed)
+    return dropped
 
 
 def _refusals(seed_dir: Path) -> list[dict]:
@@ -172,7 +236,10 @@ def _refusals(seed_dir: Path) -> list[dict]:
 
 def _refused(conn: sqlite3.Connection, rec: dbmod.Recorder, seed_dir: Path, seed,
              run_id: str) -> None:
-    """The refused rewrites metrics.json recorded, as `refused/` folders and rows."""
+    """The refused rewrites metrics.json recorded, as D_rej `obf_refused` folders (only
+    rejection.json: the code was never kept) and rows. One with a row at its path
+    already (recorded by the build, or by an earlier run of this) is not added again."""
+    base = seed_dir.parent
     for o in _refusals(seed_dir):
         parent = conn.execute(
             "SELECT p.program_id, p.repo_path, p.expect_affected, p.justification "
@@ -180,42 +247,119 @@ def _refused(conn: sqlite3.Connection, rec: dbmod.Recorder, seed_dir: Path, seed
             "WHERE s.sample_id = ?", (o.get("parent"),)).fetchone()
         if parent is None:
             raise SystemExit(f"{seed_dir.name}: refused variant of unknown parent {o.get('parent')}")
-        pdir = ps.store_path(seed_dir, ps.STORE_REFUSED, ps.lineage_name(
+        pdir = ps.store_path(seed_dir, ps.STORE_REJ, ps.lineage_name(
             "obfuscate", o["obfuscator"], parent=Path(parent["repo_path"]).name))
-        if (pdir / ps.REASON_FILE).is_file():
-            continue                     # recorded by the build, or by an earlier run of this
-        pdir.mkdir(parents=True, exist_ok=True)
-        (pdir / ps.REASON_FILE).write_text(json.dumps(
-            {"refused": o["refused"], **({"detail": o["detail"]} if o.get("detail") else {})}, indent=2))
+        if conn.execute("SELECT 1 FROM programs WHERE repo_path = ?",
+                        (pdir.relative_to(base).as_posix(),)).fetchone():
+            continue
+        record = rej.refused(o["refused"])
+        rej.write(pdir, record, o["refused"] + (f": {o['detail']}" if o.get("detail") else ""))
         just = parent["justification"]
-        rec.index_program(run_id, "obfuscate", seed=seed, program_dir=pdir, store=ps.STORE_REFUSED,
+        rec.index_program(run_id, "obfuscate", seed=seed, program_dir=pdir, store=ps.STORE_REJ,
                           source_sha=None, has_poc=False,
                           expect_affected=bool(parent["expect_affected"]),
                           justification=VexJustification(just) if just else None,
-                          parent_program_id=parent["program_id"], transform=o["obfuscator"])
+                          parent_program_id=parent["program_id"], transform=o["obfuscator"],
+                          rejection=record)
+
+
+def _untyped(conn: sqlite3.Connection) -> int:
+    """Rows a store-layout dataset written before the rejection columns still has to
+    type: D_rej rows without a kind, and the old `refused` store."""
+    return conn.execute("SELECT COUNT(*) FROM programs WHERE store = ? OR "
+                        "(store = ? AND rej_kind IS NULL)",
+                        (LEGACY_REFUSED, ps.STORE_REJ)).fetchone()[0]
+
+
+def _type_rejections(conn: sqlite3.Connection, new: Path) -> int:
+    """Give every D_rej row without a kind its rejection record (row and rejection.json),
+    moving the old `refused/` store's folders into D_rej. A mutant or variant: the roles
+    its latest verdict failed (V_stat only when the seed's mode is hard); a refused
+    rewrite: its reason.json; an attempt: as `_type_attempt` (`vexds run`'s rejected
+    parent, which has no verdict.json: its verdict row). An attempt row whose
+    verify errored is removed with its folder (not a rejected candidate). Returns how
+    many were removed."""
+    dropped = 0
+    rows = conn.execute(
+        "SELECT p.program_id, p.step, p.repo_path, p.store, v.v_spec_ok, v.v_stat_ok, v.v_dyn_ok, "
+        "v.evidence "
+        "FROM programs p LEFT JOIN verdicts v ON v.verdict_id = (SELECT MAX(verdict_id) "
+        "FROM verdicts WHERE program_id = p.program_id) "
+        "WHERE p.store = ? OR (p.store = ? AND p.rej_kind IS NULL)",
+        (LEGACY_REFUSED, ps.STORE_REJ)).fetchall()
+    for r in rows:
+        rel = Path(r["repo_path"])
+        pdir = new / rel
+        detail = None
+        if r["store"] == LEGACY_REFUSED:
+            reason = json.loads((pdir / LEGACY_REASON).read_text()) \
+                if (pdir / LEGACY_REASON).is_file() else {"refused": ""}
+            record = rej.refused(reason["refused"])
+            detail = reason["refused"] + (f": {reason['detail']}" if reason.get("detail") else "")
+            rel = rel.parent.parent / ps.STORE_REJ / rel.name
+            if pdir.is_dir():
+                (new / rel).parent.mkdir(parents=True, exist_ok=True)
+                pdir.rename(new / rel)
+                (new / rel / LEGACY_REASON).unlink(missing_ok=True)
+                if not any((new / rel.parent.parent / LEGACY_REFUSED).iterdir()):
+                    (new / rel.parent.parent / LEGACY_REFUSED).rmdir()
+            pdir = new / rel
+        elif r["step"] == "synth" and not (pdir / "verdict.json").is_file():
+            # `vexds run`'s rejected parent (D_rej/synth/, a sample.json): its verdict row.
+            record = rej.record(rej.SYNTH_REJECTED, rej.synth_cause(
+                {k: None if r[k] is None else bool(r[k]) for k in ("v_spec_ok", "v_stat_ok", "v_dyn_ok")}
+                | {"evidence": r["evidence"]}))
+        elif r["step"] == "synth":
+            if _infra_error(pdir):
+                conn.execute("DELETE FROM verdicts WHERE program_id = ?", (r["program_id"],))
+                conn.execute("DELETE FROM programs WHERE program_id = ?", (r["program_id"],))
+                shutil.rmtree(pdir, ignore_errors=True)
+                dropped += 1
+                continue
+            _type_attempt(pdir, ps.seed_dir_of(pdir))
+            record = rej.read(pdir)
+        else:
+            seed = _seed_of(ps.seed_dir_of(pdir))
+            hard = seed is None or seed.verification.v_stat.mode == "hard"
+            record = rej.record(rej.KIND_OF_STEP[r["step"]], rej.failed_roles(
+                r["v_spec_ok"], r["v_stat_ok"], r["v_dyn_ok"], hard))
+        if record is None:
+            continue
+        rej.write(pdir, record, detail)
+        conn.execute("UPDATE programs SET store = ?, repo_path = ?, rej_kind = ?, rej_cause = ?, "
+                     "rej_blamed = ? WHERE program_id = ?",
+                     (ps.STORE_REJ, rel.as_posix(), record["rej_kind"], record["rej_cause"],
+                      record["rej_blamed"], r["program_id"]))
+    return dropped
+
+
+def _typed_store_layout(src: sqlite3.Connection) -> tuple[bool, bool]:
+    """(in the store layout, with nothing to type) for OLD's DB."""
+    cols = {r[1] for r in src.execute("PRAGMA table_info(programs)")}
+    stores = "store" in cols and \
+        src.execute("SELECT COUNT(*) FROM programs WHERE store IS NOT NULL").fetchone()[0] > 0
+    typed = stores and "rej_kind" in cols and _untyped(src) == 0
+    return stores, typed
 
 
 def migrate(old: Path, new: Path, freeze: Path | None = None, *, add_unbuilt: bool = False,
             skip: tuple[str, ...] = ()) -> dict:
     """Write `new`, the store-layout copy of `old`, with the attempts of `freeze`
-    (see the module docstring). Returns the programs per store."""
+    (see the module docstring). Returns the programs per store, D_rej per kind
+    (`by_kind`) and the SYNTH attempts left out as infrastructure errors (`infra_dropped`)."""
     if new.exists() and any(new.iterdir()):
         raise SystemExit(f"{new} exists and is not empty")
     if new.resolve().is_relative_to(old.resolve()):
         raise SystemExit(f"{new} is inside {old}, which is left unchanged")
     if not (old / "vexds.db").is_file():
         raise SystemExit(f"{old}: no vexds.db")
-    # Read-only still makes empty -wal/-shm files beside a WAL database, which would change
-    # OLD (a freeze); with no WAL content the file is complete and opened as immutable.
-    wal = old / "vexds.db-wal"
-    immutable = "" if wal.is_file() and wal.stat().st_size else "&immutable=1"
-    src = sqlite3.connect(f"file:{old / 'vexds.db'}?mode=ro{immutable}", uri=True)
+    # OLD (a freeze) gets no -wal/-shm files: dbmod.open_readonly.
+    src = dbmod.open_readonly(old / "vexds.db")
     try:
-        if "store" in {r[1] for r in src.execute("PRAGMA table_info(programs)")} and \
-                src.execute("SELECT COUNT(*) FROM programs WHERE store IS NOT NULL").fetchone()[0]:
-            if freeze is None:
-                raise SystemExit(f"{old} is already in the store layout (nothing to do without "
-                                 f"--attempts-from)")
+        in_stores, typed = _typed_store_layout(src)
+        if typed and freeze is None:
+            raise SystemExit(f"{old} is already in the store layout (nothing to do without "
+                             f"--attempts-from)")
         shutil.copytree(old, new, symlinks=True, dirs_exist_ok=True, ignore=_copy_ignore)
         dst = sqlite3.connect(new / "vexds.db")
         src.backup(dst)                  # a consistent copy, WAL included
@@ -225,28 +369,38 @@ def migrate(old: Path, new: Path, freeze: Path | None = None, *, add_unbuilt: bo
     conn = dbmod.connect(new / "vexds.db")
     rec = dbmod.Recorder(conn, new)
     _store_programs(conn, new)
+    dropped = _type_rejections(conn, new)
     conn.commit()
     seed_dirs = _seed_dirs(new)
     for seed_dir in seed_dirs:
-        _move_attempts(seed_dir, freeze, skip)
+        dropped += _move_attempts(seed_dir, freeze, skip)
     if freeze is not None and add_unbuilt:
         for src_seed in _seed_dirs(freeze):
             if _attempts(src_seed) and not (new / src_seed.name).exists() \
                     and not _skipped(src_seed.name, skip):
-                _copy_attempts(src_seed, new / src_seed.name)
-                seed_dirs.append(new / src_seed.name)
+                dropped += _copy_attempts(src_seed, new / src_seed.name)
+                if (new / src_seed.name).is_dir():           # not when every attempt was dropped
+                    seed_dirs.append(new / src_seed.name)
     for seed_dir in seed_dirs:
         seed = _seed_of(seed_dir)
-        if not (any((seed_dir / ps.STORE_REJ).glob("synth.attempt-*")) or _refusals(seed_dir)):
+        # A store-layout build recorded its own refusals (one with no code is left out
+        # on purpose, rule 3): only metrics.json of the old layout is imported.
+        refusals = [] if in_stores else _refusals(seed_dir)
+        if not (any((seed_dir / ps.STORE_REJ).glob("synth.attempt-*")) or refusals):
             continue
         run_id = _run_of(conn, rec, seed_dir, seed)
         rec.record_attempts(run_id, seed, seed_dir)
-        _refused(conn, rec, seed_dir, seed, run_id)
+        if refusals:
+            _refused(conn, rec, seed_dir, seed, run_id)
     conn.commit()
     counts = {r["store"]: r["c"] for r in conn.execute(
         "SELECT store, COUNT(*) AS c FROM programs GROUP BY store")}
+    kinds = {r["rej_kind"]: r["c"] for r in conn.execute(
+        "SELECT rej_kind, COUNT(*) AS c FROM programs WHERE store = ? GROUP BY rej_kind",
+        (ps.STORE_REJ,))}
     conn.close()
-    return counts
+    return {**{k: counts.get(k, 0) for k in ps.STORES},
+            "by_kind": {k: kinds.get(k, 0) for k in rej.KINDS}, "infra_dropped": dropped}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -265,7 +419,10 @@ def main(argv: list[str] | None = None) -> None:
         ap.error("--add-unbuilt and --skip-seed need --attempts-from")
     counts = migrate(args.dataset, args.out, args.attempts_from,
                      add_unbuilt=args.add_unbuilt, skip=tuple(args.skip_seed))
-    print(f"wrote {args.out}: " + ", ".join(f"{k} {counts.get(k, 0)}" for k in ps.STORES))
+    kinds = ", ".join(f"{k} {n}" for k, n in counts["by_kind"].items())
+    print(f"wrote {args.out}: " + ", ".join(f"{k} {counts[k]}" for k in ps.STORES) +
+          f" ({kinds}); {counts['infra_dropped']} SYNTH attempts left out "
+          f"(verify errored, no verify run)")
 
 
 if __name__ == "__main__":

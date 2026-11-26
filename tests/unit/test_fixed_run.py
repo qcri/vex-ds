@@ -290,7 +290,7 @@ def test_a_rejected_transitive_parent_keeps_its_wrapper_in_rejected(tmp_path):
     synth = SimpleNamespace(app_py="import wrapper_m\n", poc_py="print('poc')\n",
                             app_files={"app.py": "import wrapper_m\n",
                                        "wrapper_m/__init__.py": "def entry(x): return x\n"})
-    reject_by_fixed_run(tmp_path, 3, synth, {"admitted": False})
+    reject_by_fixed_run(tmp_path, 3, synth, {"admitted": False}, cause="fixed_run")
     code = tmp_path / progstore.STORE_REJ / "synth.attempt-3" / progstore.CODE_DIR
     assert (code / "app.py").read_text() == "import wrapper_m\n"
     assert (code / "wrapper_m" / "__init__.py").read_text() == "def entry(x): return x\n"
@@ -311,7 +311,7 @@ def test_a_rejected_closure_keeps_its_binary_files_byte_for_byte(tmp_path):
     (code / "utils" / "photo.png").write_bytes(png)
     (code / "__pycache__" / "app.cpython-311.pyc").write_bytes(b"\x00\xff")
     synth = SimpleNamespace(app_py="synth\n", poc_py=None, app_files={"app.py": "synth\n"})
-    reject_by_fixed_run(tmp_path, 1, synth, None)
+    reject_by_fixed_run(tmp_path, 1, synth, None, cause="comment_strip", detail="a comment")
     archived = tmp_path / progstore.STORE_REJ / "synth.attempt-1" / progstore.CODE_DIR
     assert (archived / "utils" / "photo.png").read_bytes() == png
     assert (archived / "app.py").read_text() == "synth\n"
@@ -324,10 +324,12 @@ def test_a_rejected_direct_parent_keeps_its_app(tmp_path):
     from vexds.build.run import reject_by_fixed_run
     from vexds.store import progstore
     reject_by_fixed_run(tmp_path, 0, SimpleNamespace(app_py="x = 1\n", poc_py=None, app_files=None),
-                        None)
+                        None, cause="fixed_run")
     archive = tmp_path / progstore.STORE_REJ / "synth.attempt-0"
     assert sorted(p.relative_to(archive).as_posix() for p in archive.rglob("*") if p.is_file()) \
-        == ["code/app.py", "verdict.json"]                 # nothing promoted, nothing more
+        == ["code/app.py", "rejection.json", "verdict.json"]   # nothing promoted, nothing more
+    assert json.loads((archive / "rejection.json").read_text()) == \
+        {"rej_kind": "synth_rejected", "rej_cause": "fixed_run", "rej_blamed": None}
 
 
 # ---- PR #140 review: a reused transitive closure is archived whole ----

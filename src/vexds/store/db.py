@@ -12,7 +12,9 @@ Schema (one row per the obvious thing):
     runs           one pipeline invocation over a seed
     programs       one program generated at ANY step (synth | mutate |
                    obfuscate), linked to its parent by parent_program_id;
-                   `store` says which set it is in: D | D_obf | D_rej | refused
+                   `store` says which set it is in: D | D_obf | D_rej, and
+                   `rej_kind` / `rej_cause` / `rej_blamed` why a D_rej one was
+                   rejected (store/rejection.py; NULL outside D_rej)
                    (wiki/decisions/2026-11-25-separate-stores.md)
     verdicts       the V = V_spec /\\ V_stat /\\ V_dyn result for a program
     samples        the emitted JSON sample (the admitted/labelled view)
@@ -31,7 +33,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from vexds.store import progstore
+from vexds.store import progstore, rejection
 from vexds.spec.models import Seed, VexJustification, VexStatus
 from vexds.verify import VerdictBreakdown
 from vexds.verify.stat import engine_verdicts
@@ -78,7 +80,10 @@ CREATE TABLE IF NOT EXISTS programs (
     expect_affected   INTEGER,      -- which label the replay harness re-checks
     justification     TEXT,         -- target justification (null when affected)
     created_at        TEXT,
-    store             TEXT          -- D | D_obf | D_rej | refused (null: built before the stores)
+    store             TEXT,         -- D | D_obf | D_rej (null: built before the stores)
+    rej_kind          TEXT,         -- D_rej only: synth_rejected | mut_rejected | obf_rejected | obf_refused
+    rej_cause         TEXT,         -- D_rej only: the failed check or roles (store/rejection.py)
+    rej_blamed        TEXT          -- D_rej SYNTH attempts: consumer | poc | seed (null: unknown)
 );
 
 CREATE TABLE IF NOT EXISTS verdicts (
@@ -238,6 +243,22 @@ def _attempt_no(name: str) -> int:
     return int(name.rsplit("-", 1)[1])
 
 
+#: The rejection columns of `programs`, added to an older DB when it is opened.
+REJ_COLUMNS = ("rej_kind", "rej_cause", "rej_blamed")
+
+
+def open_readonly(db_path: str | Path) -> sqlite3.Connection:
+    """Open a DB without changing it or its folder: read-only, and immutable when it
+    has no WAL content, since a read-only open of a WAL database still makes empty
+    -wal/-shm files beside it (a freeze must stay byte-identical)."""
+    db_path = Path(db_path)
+    wal = db_path.with_name(db_path.name + "-wal")
+    immutable = "" if wal.is_file() and wal.stat().st_size else "&immutable=1"
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro{immutable}", uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -261,6 +282,11 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(programs)")}
     if "store" not in cols:
         conn.execute("ALTER TABLE programs ADD COLUMN store TEXT")
+    # Nor the rejection columns (Jawed, 2026-11-26): a D_rej row without them is typed
+    # by `vexds migrate-stores`.
+    for col in REJ_COLUMNS:
+        if col not in cols:
+            conn.execute(f"ALTER TABLE programs ADD COLUMN {col} TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_programs_store ON programs(store)")
     conn.commit()
     return conn
@@ -407,6 +433,7 @@ class Recorder:
         transform: str | None = None,
         extra_file_overrides: dict[str, str] | None = None,
         store: str = progstore.STORE_D,
+        rejection: dict | None = None,
     ) -> str:
         """Persist a program: write its code to `<program_dir>/code/`
         (progstore.materialize) and insert the pointer row. `program_dir` is the
@@ -416,6 +443,7 @@ class Recorder:
         (code-relative path -> content) replaces pristine wrapper files -- used to
         archive a transitive mutant's MUTATED wrapper M. `poc_py` is the program's PoC
         script (None when it has none); the row records where it is stored.
+        `rejection`: a D_rej program's record (store/rejection.py `record`).
         Returns the new program_id."""
         pdir = progstore.materialize(
             program_dir, source=source, seed=seed,
@@ -425,7 +453,7 @@ class Recorder:
             run_id, step, seed=seed, program_dir=pdir, store=store,
             source_sha=progstore.content_sha(source), has_poc=poc_py is not None,
             expect_affected=expect_affected, justification=justification,
-            parent_program_id=parent_program_id, transform=transform)
+            parent_program_id=parent_program_id, transform=transform, rejection=rejection)
 
     def index_program(
         self,
@@ -441,13 +469,19 @@ class Recorder:
         justification: VexJustification | None = None,
         parent_program_id: str | None = None,
         transform: str | None = None,
+        rejection: dict | None = None,
     ) -> str:
         """Insert the pointer row of a program folder that is already written
         (a rejected SYNTH attempt, a refused rewrite, a migrated dataset).
         `seed` None (a migrated seed SYNTH never admitted, which stored no
-        seed.json) leaves the harness columns empty. Returns the new program_id."""
+        seed.json) leaves the harness columns empty. `rejection` (the rej_* columns)
+        is given for a D_rej program and only for one. Returns the new program_id."""
         if store not in progstore.STORES:
             raise ValueError(f"unknown store {store!r}")
+        if (rejection is not None) != (store == progstore.STORE_REJ):
+            raise ValueError(f"a {store} program {'needs' if rejection is None else 'has no'} "
+                             f"rejection record")
+        rej = rejection or {}
         program_id = _new_program_id()
         harness = progstore.build_harness_spec(
             seed,
@@ -462,8 +496,8 @@ class Recorder:
             "INSERT INTO programs (program_id, run_id, step, parent_program_id, "
             "transform, repo_path, source_sha, entry_point, runtime, manifest, "
             "poc_path, expected_effect, exposed_port, expect_affected, "
-            "justification, created_at, store) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "justification, created_at, store, rej_kind, rej_cause, rej_blamed) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 program_id,
                 run_id,
@@ -485,6 +519,9 @@ class Recorder:
                 justification.value if justification else None,
                 _now(),
                 store,
+                rej.get("rej_kind"),
+                rej.get("rej_cause"),
+                rej.get("rej_blamed"),
             ),
         )
         self.conn.commit()
@@ -493,8 +530,11 @@ class Recorder:
     def record_attempts(self, run_id: str, seed: Seed | None, seed_dir: Path) -> list[str]:
         """Index the rejected SYNTH attempts of a seed (`D_rej/synth.attempt-<n>/`,
         written by `progstore.write_rejected`) that have no row yet: one program
-        row (step synth, transform `attempt-<n>`, store D_rej) and one verdict row
-        from its verdict.json. Returns the new program ids, by attempt number."""
+        row (step synth, transform `attempt-<n>`, store D_rej, the rej_* columns
+        from its rejection.json) and one verdict row from its verdict.json. An
+        attempt with no rejection.json (copied from an older build) gets one from its
+        verdict, and one whose verify errored is skipped: it is not a rejected candidate.
+        Returns the new program ids, by attempt number."""
         rej = Path(seed_dir) / progstore.STORE_REJ
         known = {r["repo_path"] for r in self.conn.execute(
             "SELECT repo_path FROM programs WHERE store = ?", (progstore.STORE_REJ,))}
@@ -503,13 +543,20 @@ class Recorder:
             rel = d.resolve().relative_to(self.base_dir.resolve()).as_posix()
             if rel in known or not (d / "verdict.json").is_file():
                 continue
+            stored = json.loads((d / "verdict.json").read_text())
+            rec = rejection.read(d)
+            if rec is None:
+                if rejection.is_infra_error(stored):
+                    continue
+                rec = rejection.record(rejection.SYNTH_REJECTED, rejection.synth_cause(
+                    stored.get("verdict"), stored.get("error")))
+                rejection.write(d, rec)
             app = progstore.code_dir(d) / "app.py"
             pid = self.index_program(
                 run_id, "synth", seed=seed, program_dir=d, store=progstore.STORE_REJ,
                 source_sha=progstore.content_sha(app.read_text()) if app.is_file() else None,
                 has_poc=(d / "poc.py").is_file(), expect_affected=True,
-                transform=d.name.split(".", 1)[1])
-            stored = json.loads((d / "verdict.json").read_text())
+                transform=d.name.split(".", 1)[1], rejection=rec)
             self.record_verdict_summary(pid, expect_affected=True,
                                         summary=stored.get("verdict"), error=stored.get("error"))
             new.append(pid)

@@ -34,11 +34,13 @@ import click
 
 from vexds.store import db as dbmod
 from vexds.store import progstore
+from vexds.store import rejection as rejmod
 from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
-from vexds.build.run import (_refuse_variant, parent_output, parent_sink_calls,
-                             patched_sandbox, uninstalled_sandbox, vcnp_installed, verify_twin)
+from vexds.build.run import (_archive_program, _refuse_variant, blame, parent_output,
+                             parent_sink_calls, patched_sandbox, uninstalled_sandbox,
+                             vcnp_installed, verify_twin)
 from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
 from vexds.build.prompt import TARGET_APP, TARGET_POC
@@ -101,12 +103,9 @@ def run(seed_path: Path, out_dir: Path, use_db: bool, verbose: bool) -> None:
 
 
 def _archive(recorder, run_id, step, program_dir: Path, **kw):
-    """Write a program into its lineage folder; index it when a DB is open."""
-    if recorder is not None:
-        return recorder.record_program(run_id, step, program_dir=program_dir, **kw)
-    kw.pop("store", None)
-    progstore.materialize(program_dir, source=kw["source"], seed=kw["seed"])
-    return None
+    """Write a program into its lineage folder (a D_rej one with its rejection.json);
+    index it when a DB is open. The same as `vexds build` (build/run.py)."""
+    return _archive_program(recorder, run_id, step, program_dir, **kw)
 
 
 def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
@@ -131,15 +130,23 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
 
     log.info("verifying as `affected`")
     aff_verdict = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
+    rejected = None
     if aff_verdict.admitted:
         # The fixed run (#34), as in `vexds build`: a parent that still fires with
         # the library at its fixed version is rejected (#42 review).
-        apply_fixed_reading(aff_verdict, fixed_run(sandbox, seed))
+        if not apply_fixed_reading(aff_verdict, fixed_run(sandbox, seed)):
+            rejected = rejmod.record(rejmod.SYNTH_REJECTED, rejmod.FIXED_RUN)
+    else:
+        # Rejected by V: its first failed check, blamed as `vexds build` blames an attempt.
+        rejected = rejmod.record(rejmod.SYNTH_REJECTED,
+                                 rejmod.synth_cause(dbmod.verdict_summary(aff_verdict)),
+                                 rejmod.blamed(blame(aff_verdict)))
     synth_store = progstore.store_of(aff_verdict.admitted, held_out=False)
     synth_dir = progstore.store_path(seed_dir, synth_store, progstore.lineage_name("synth"))
     synth_pid = _archive(
         recorder, run_id, "synth", synth_dir, seed=seed, source=synth.app_py,
         poc_py=synth.poc_py, expect_affected=True, store=synth_store,
+        rejection=rejected,
     )
     if recorder is not None:
         log.info("recorded run %s, synth program %s", run_id, synth_pid)
@@ -262,6 +269,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
             justification=spec.target_justification,
             parent_program_id=synth_pid,
             transform=spec.id, store=mut_store,
+            rejection=None if na_verdict.admitted else rejmod.verified("mutate", na_verdict),
         )
         if library is not None:
             progstore.write_library(mut_dir, library[0], mut.vcnp, library[1])
@@ -384,7 +392,7 @@ def _emit_obfuscations(
             vcnp=vcnp,
         ), obf_id)
         # As in build/run.py `_emit_obfs` (P11): a refused rewrite (ObfuscationRefused
-        # above, or an app that did not run) goes to the `refused` store; a twin whose
+        # above, or an app that did not run) goes to D_rej as obf_refused; a twin whose
         # verify errored twice tested nothing and is only logged.
         if getattr(obf_verdict, "infra_error", None):
             log.warning("obfuscator %s skipped for %s: verify errored twice (%s)",
@@ -408,6 +416,7 @@ def _emit_obfuscations(
             justification=None if expect_affected else justification,
             parent_program_id=parent_program_id,
             transform=obf.obfuscator_id, store=obf_store,
+            rejection=None if admitted else rejmod.verified("obfuscate", obf_verdict),
         )
         if library is not None:              # a VCNP mutant's rewritten library (files, site)
             progstore.write_library(obf_dir, library[0], vcnp, library[1])

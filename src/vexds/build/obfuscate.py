@@ -66,8 +66,8 @@ class ObfuscationResult:
 class ObfuscationRefused(ValueError):
     """The obfuscated program is not the original with identifiers renamed (the
     rename-back check failed). The message is a short reason for metrics.json;
-    `new_source` is the refused rewrite (set by `apply_obfuscator`), kept in the
-    `refused` store."""
+    `new_source` is the refused rewrite (set by `apply_obfuscator`), kept in D_rej
+    as `obf_refused`."""
 
     new_source: str | None = None
 

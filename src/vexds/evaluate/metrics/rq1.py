@@ -22,9 +22,11 @@ import glob
 import hashlib
 import json
 import os
-import sqlite3
 from collections import defaultdict
 from pathlib import Path
+
+from vexds.store import db as dbmod
+from vexds.store import rejection as rej
 
 # CISA five, in paper order.
 JUSTIFS = [
@@ -60,18 +62,24 @@ def load_samples(dataset: Path) -> list[dict]:
     return out
 
 
-STAGES = {"synth": "SYNTH", "mutate": "MUT", "obfuscate": "OBF"}
+def _rate(num: int, den: int) -> float:
+    return round(num / den, 4) if den else 0.0
 
 
 def store_counts(dataset: Path) -> dict | None:
-    """The paper's sets from `<dataset>/vexds.db` (`programs.store`): |D|, |D_OBF|,
-    |D_rej| (also per stage) and the refused rewrites, with
-    r_rej = |D_rej| / (|D| + |D_OBF| + |D_rej|). None without a DB. A DB written
-    before the stores has rows without a store: run `vexds migrate-stores`."""
+    """The paper's sets from `<dataset>/vexds.db` (`programs.store`, `programs.rej_kind`):
+    |D| (P_s and P_m), |D_OBF|, |D_rej| per kind, the rejection rate of each stage and
+    the pooled one (Jawed, 2026-11-26):
+        r_SYNTH = |synth_rejected| / (|synth_rejected| + |P_s|)
+        r_MUT   = |mut_rejected| / (|mut_rejected| + |P_m|)
+        r_OBF   = (|obf_rejected| + |obf_refused|) / (|D_OBF| + both), also split
+        r_rej   = |D_rej| / (|D| + |D_OBF| + |D_rej|)
+    None without a DB. A DB written before the stores, or before the rejection kinds
+    (a D_rej row without one, the old `refused` store), stops here: run `vexds migrate-stores`."""
     db = dataset / "vexds.db"
     if not db.is_file():
         return None
-    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    conn = dbmod.open_readonly(db)
     try:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(programs)")}
         unset = (conn.execute("SELECT COUNT(*) FROM programs WHERE store IS NULL").fetchone()[0]
@@ -79,21 +87,36 @@ def store_counts(dataset: Path) -> dict | None:
         if unset is None or unset:
             raise SystemExit(f"{db}: built before the stores (programs.store missing or empty); "
                              f"convert it with `vexds migrate-stores`")
-        rows = conn.execute("SELECT store, step, COUNT(*) FROM programs "
-                            "GROUP BY store, step").fetchall()
+        untyped = (conn.execute("SELECT COUNT(*) FROM programs WHERE store NOT IN ('D', 'D_obf', 'D_rej') "
+                                "OR (store = 'D_rej' AND rej_kind IS NULL)").fetchone()[0]
+                   if "rej_kind" in cols else None)
+        if untyped is None or untyped:
+            raise SystemExit(f"{db}: D_rej without rejection kinds (programs.rej_kind missing or empty, "
+                             f"or a `refused` store); convert it with `vexds migrate-stores`")
+        rows = conn.execute("SELECT store, step, rej_kind, COUNT(*) FROM programs "
+                            "GROUP BY store, step, rej_kind").fetchall()
     finally:
         conn.close()
     n = defaultdict(int)
-    rej = defaultdict(int)
-    for store, step, c in rows:
+    kind = defaultdict(int)
+    parents = defaultdict(int)
+    for store, step, rej_kind, c in rows:
         n[store] += c
         if store == "D_rej":
-            rej[STAGES.get(step, step)] += c
-    total = n["D"] + n["D_obf"] + n["D_rej"]
-    return {"D": n["D"], "D_obf": n["D_obf"], "D_rej": n["D_rej"],
-            "D_rej_by_stage": {s: rej[s] for s in STAGES.values() if rej[s]},
-            "refused": n["refused"],
-            "r_rej": round(n["D_rej"] / total, 4) if total else 0.0}
+            kind[rej_kind] += c
+        elif store == "D":
+            parents[step] += c
+    p_s, p_m = parents["synth"], parents["mutate"]
+    obf_rej = kind[rej.OBF_REJECTED] + kind[rej.OBF_REFUSED]
+    obf_den = n["D_obf"] + obf_rej
+    return {"D": n["D"], "P_s": p_s, "P_m": p_m, "D_obf": n["D_obf"], "D_rej": n["D_rej"],
+            "D_rej_by_kind": {k: kind[k] for k in rej.KINDS},
+            "r_SYNTH": _rate(kind[rej.SYNTH_REJECTED], kind[rej.SYNTH_REJECTED] + p_s),
+            "r_MUT": _rate(kind[rej.MUT_REJECTED], kind[rej.MUT_REJECTED] + p_m),
+            "r_OBF": _rate(obf_rej, obf_den),
+            "r_OBF_rejected": _rate(kind[rej.OBF_REJECTED], obf_den),
+            "r_OBF_refused": _rate(kind[rej.OBF_REFUSED], obf_den),
+            "r_rej": _rate(n["D_rej"], n["D"] + n["D_obf"] + n["D_rej"])}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -196,9 +219,12 @@ def main(argv: list[str] | None = None) -> None:
     print(f"\nabstract:  N={n_total}  j={len(justifs_seen)}  "
           f"d={round(disagreements/n_total*100,2) if n_total else 0}%  kappa={kappa_str}")
     if sets is not None:
-        by_stage = ", ".join(f"{k} {v}" for k, v in sets["D_rej_by_stage"].items())
-        print(f"sets:      |D|={sets['D']}  |D_OBF|={sets['D_obf']}  |D_rej|={sets['D_rej']}"
-              f" ({by_stage or 'none'})  refused={sets['refused']}  r_rej={sets['r_rej']}")
+        by_kind = ", ".join(f"{k} {v}" for k, v in sets["D_rej_by_kind"].items())
+        print(f"sets:      |D|={sets['D']} (P_s {sets['P_s']}, P_m {sets['P_m']})  "
+              f"|D_OBF|={sets['D_obf']}  |D_rej|={sets['D_rej']} ({by_kind})")
+        print(f"rates:     r_SYNTH={sets['r_SYNTH']}  r_MUT={sets['r_MUT']}  r_OBF={sets['r_OBF']} "
+              f"(rejected {sets['r_OBF_rejected']}, refused {sets['r_OBF_refused']})  "
+              f"r_rej={sets['r_rej']} (pooled)")
 
     # ---- freeze marker ----
     frozen = {
