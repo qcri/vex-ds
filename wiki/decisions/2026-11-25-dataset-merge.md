@@ -3,7 +3,7 @@ title: "`vexds dataset merge` and the merged 2026-11-22 rebuild (`rebuild-2026-1
 type: decision
 status: draft
 sources: [../../src/vexds/store/merge.py, ../../tests/unit/test_dataset_merge.py, ../../src/vexds/evaluate/metrics/paper.py]
-updated: 2026-11-25
+updated: 2026-11-26
 updated_by: claude (subagent, vex-ds-v4-e9/dataset-merge, for Jawed)
 ---
 
@@ -29,8 +29,16 @@ samples: 3 canonical and 2 twins). App B's retry, the folder written `realworld-
 3. **raw_output points at the copy.** `generator_verdicts.raw_output.run_dir` is an absolute path
    into the source's `nat3_runs/`. A JSON string that starts with `<source>/nat3_runs/` is rewritten
    to `<out>/nat3_runs/`, so the copied run folders are the ones used. The number of rewrites per
-   source is in `MERGE.json`. Other stored paths are left as they were: `samples.json_path` (the
-   build host's path, which already did not resolve) and `seeds.raw_yaml`.
+   source is in `MERGE.json`. Both the resolved source path and the path as given are matched, so a
+   dataset built through a symlink is rewritten too. After the rewrite every `run_dir` is checked: the
+   rows with a `run_dir` and those still pointing outside `<out>/nat3_runs/` are counted in
+   `MERGE.json` (`raw_output_run_dirs`, `raw_output_run_dirs_outside_merge`), and a WARNING on stderr
+   names them. It is a warning, not an error: a dataset moved after its NAT run already pointed nowhere,
+   its run folders are copied all the same, and failing would leave no way to merge it without editing
+   the source DB. Other stored paths are left as they were: `samples.json_path` and `seeds.raw_yaml`.
+   `json_path` points into the source folders, not into `<out>`: in `all`, 413 of 431 resolve into the
+   source folders; the 18 of `realworld-p150` and `realworld-p150-<B>` name the host they were built on
+   and do not resolve.
 4. **`--skip-seed DATASET:GLOB`**, where DATASET is a `--dataset` folder name and the option can be
    repeated. It leaves out the matching seeds of that one dataset: the seed folder, the `seeds` and
    `runs` rows, and every row of their programs (programs, verdicts, samples, generator verdicts,
@@ -41,8 +49,12 @@ samples: 3 canonical and 2 twins). App B's retry, the folder written `realworld-
    offsets, the raw_output rewrites, and the top-level files not copied (`rq1_metrics.json`,
    `FROZEN.json`, `RUN.txt`: each describes its own dataset only). After the merge,
    `vexds reaggregate --dataset <out>` writes the merged `rq1_metrics.json`.
-6. **`--out` must not exist or must be empty.** The merge is built in a temporary folder next to it
-   and moved in at the end, so a failed merge leaves nothing behind.
+6. **`--out` must not exist or must be empty, and must not lie inside a `--dataset` folder** (both
+   paths resolved): in a seed folder, the copy would hold its own staging folder, and the merge would
+   write into a source. The merge is built in a temporary folder next to `--out` and moved in at the
+   end, so a failed merge leaves nothing behind.
+7. **Source DBs are opened through `Path.as_uri()`.** Unescaped, a `#` or `?` in a source path ends the
+   URI's path, drops `mode=ro&immutable=1`, and SQLite creates an empty DB at the cut path.
 
 ## The merged dataset
 
@@ -71,7 +83,8 @@ Checks made on 2026-11-25:
   samples). Every sample joins its own verdict. Every `run_dir` lies in `all/nat3_runs/` and
   exists. `PRAGMA integrity_check` is ok. The copied file trees match the sources file for file
   (20,173 files).
-- `vexds report rq2` (the multi-`--dataset` code of `.wt-p3-reports`), for `nat3-cisa-gemma4-26b-a4b`
+- `vexds report rq2` (the multi-`--dataset` code of `.wt-p3-reports`, not on main: it comes with
+  PR #168), for `nat3-cisa-gemma4-26b-a4b`
   and `nat3-cisa-gemma4-26b-a4b-searxng-pretriage3`, canonical and `--both`: the JSON for `all`
   equals the JSON for the 7 parts given as repeated `--dataset`, except for the `dataset`/`datasets`
   labels. Canonical scores n=161, with 6 unadmitted samples excluded.

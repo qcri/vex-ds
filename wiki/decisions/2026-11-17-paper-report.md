@@ -3,7 +3,7 @@ title: "`vexds report paper` and a rewritten `vexds report realism`"
 type: decision
 status: stable
 sources: [../../src/vexds/evaluate/metrics/paper.py, ../../src/vexds/evaluate/metrics/realism.py, ../../src/vexds/spec/v2.py]
-updated: 2026-11-25
+updated: 2026-11-26
 updated_by: claude (subagent, claude/paper-report, for Jawed)
 ---
 
@@ -85,7 +85,8 @@ was rewritten from scratch and computes the complexity table for both commands. 
    takes its own kind: realworld when its app is provided (`is_provided_app`: `app.consumer: provided`),
    else synthetic; transitive when `cve.location.transitive`, else direct. The given KIND is then a
    placeholder, the run prints a line saying so, and the row gets `kind_from_seed: true` in `numbers.json`.
-   The complexity rows follow the seed's kind. A part whose seeds share one kind keeps the KIND it is given,
+   The complexity rows follow the seed's kind, within that part only: the same seed in a one-kind part
+   keeps that part's KIND in its complexity row (parts are measured one by one). A part whose seeds share one kind keeps the KIND it is given,
    so the earlier commands are unchanged: b8's 2026-11-22 `run-report.sh` command and the 7 original parts
    of the 2026-11-22 rebuild give byte-identical files with origin/main's code (f0d870c6) and with this one.
    `--separate` still marks a whole part: inside one merged folder it cannot dagger only transitive10's
