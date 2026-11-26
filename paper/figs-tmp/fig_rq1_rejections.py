@@ -53,16 +53,23 @@ KINDS = ["synthetic-direct", "synthetic-transitive"]
 # Store parts of the synthetic part of the build (transitive10 is synthetic, transitive).
 PARTS = ["synthetic-direct", "synthetic-transitive", "transitive10"]
 # The checks of `vexds report paper` (CAUSES in evaluate/metrics/paper.py), plus V_stat (Table blame, row 2),
-# grouped by the program blamed.
+# grouped by the program blamed as Table blame and build/run.py blame() blame it: the effect appearing without the
+# code of L (library_reach, row 7) is the consumer's (on a real-world app, the app's), not the PoC's as report
+# paper's CAUSES says (Jawed, 2026-11-26: follow the table).
 GROUPS = [("consumer", [("v_spec", r"$V_{\text{spec}}$ refused the consumer"),
                         ("v_stat", r"$V_{\text{stat}}$ finds no path in the consumer"),
-                        ("benign_handled", "consumer fails on a harmless input")]),
+                        ("benign_handled", "consumer fails on a harmless input"),
+                        ("library_reach", r"effect appears without the code of $L$")]),
           ("PoC", [("poc_client", "PoC causes the effect itself, not through the consumer"),
-                   ("library_reach", "PoC does not reach the library"),
                    ("fs_region", "no effect observed")]),
           ("seed", [("fixed_no_effect", "effect also on the fixed release")])]
-# Order in which the first failed check is taken (report paper's CAUSES order, V_stat after V_spec).
-DYN_ORDER = ["fixed_no_effect", "benign_handled", "poc_client", "library_reach", "fs_region"]
+# Row text of a check in report paper's tables/synth-failures.tex where it differs from GROUPS (the --check-table
+# checks match either).
+REPORT_TEXT = {"library_reach": "PoC does not reach the library"}
+# Order in which the first failed check is taken: build/run.py blame() and Table blame (poc_client row 4,
+# benign_handled 6, library_reach 7, fs_region 8), after the seed's own check; V_stat after V_spec. Report paper's
+# CAUSES takes benign_handled before poc_client; no stored verdict of either part fails both, so the counts agree.
+DYN_ORDER = ["fixed_no_effect", "poc_client", "benign_handled", "library_reach", "fs_region"]
 _PROBE = re.compile(r"(\w+)=(False|\?)\((decides_\w+)\)")
 # Causes of a refused rewrite (rej_cause of PR #169).
 REFUSED = [("reversal_failed", "refused: fails the reversal check"),
@@ -296,7 +303,7 @@ def notes_realworld(a, tex, chart, rows, st, rw_mut, part_dirs, tally, rejected,
             if len(cells) < 7:
                 continue
             for cz, t in texts.items():
-                if cells[0] == t:
+                if cells[0] in (t, REPORT_TEXT.get(cz)):
                     tab["direct"][cz], tab["transitive"][cz] = int(cells[4]), int(cells[5])
             if cells[0] in (r"\textbf{Rejected attempts}", "All attempts"):
                 tot[cells[0]] = (int(cells[4]), int(cells[5]))
@@ -448,7 +455,8 @@ def main() -> None:
           f" {by_build['transitive'][0]} of the {by_build['transitive'][1]} on the transitive ones)."
           r" On a real-world app $V_{\text{stat}}$ is advisory and never rejects. The \textsc{SYNTH} attempts come from"
           r" the build that produced the admitted PoC, for some seeds an earlier build than the one that re-verified it;"
-          r" most rejected attempts are PoCs that cause the effect themselves or do not reach the library."
+          r" most rejected attempts are PoCs that cause the effect themselves, or runs in which the effect appears"
+          r" without the code of $L$, which blames the app."
           r" A refused variant is a faulty rewrite, not a test of the label.}}")
         T(r"  \label{fig:rq2-rejections}")
     T(r"\end{figure}")
@@ -514,7 +522,7 @@ def main() -> None:
             if len(cells) < 6:
                 continue
             for cz, t in texts.items():
-                if cells[0] in (t, t.replace("consumer", "app")):     # report paper says "app"
+                if cells[0] in (t, t.replace("consumer", "app"), REPORT_TEXT.get(cz)):     # report paper says "app"
                     tab[cz] = int(cells[2]) + int(cells[3])
             if cells[0] == r"\textbf{Rejected attempts}":
                 tab_rej = int(cells[2]) + int(cells[3])

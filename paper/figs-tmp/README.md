@@ -154,6 +154,19 @@ python3 $H/fig_rq1_rejections.py --part realworld --stores $B/stores --add-part 
   stores `realworld-{direct,transitive,p150}` + `--add-part` (featurebyte direct). "consumer" -> "app"; no V_stat
   row, and V_stat is dropped from a rejected mutant's roles (dtale CNP: V_dyn+V_stat -> V_dyn), since V_stat never
   rejects on a real-world app. Shown: SYNTH 33/43 (direct 11/15, transitive 22/28; V_spec 1, PoC causes the effect
-  itself 18, does not reach the library 10, no effect 4), MUT 2/15 (V_dyn: dtale CNP, titiler VCCA), OBF 0/26
+  itself 18, effect without the code of L 10 (app since 2026-11-26, see below), no effect 4), MUT 2/15 (V_dyn: dtale CNP, titiler VCCA), OBF 0/26
   rejected, 0 refused. Checks against `synth-failures.tex` (Real direct / Real trans.), `per-cve-realworld.tex`
   (PoC 43, 2 x marks, 26/26/46) and numbers.json `synth_failures`: yes.
+
+## Effect without the code of L blames the consumer (2026-11-26, Table blame)
+
+`library_reach` (the effect appeared, but not from the code of L) moved from the PoC group to the consumer group
+("app" with `--part realworld`) and reads "effect appears without the code of $L$", as Table `tab:blame` (row 7),
+impl.tex and `blame()` in src/vexds/build/run.py have it (Jawed: follow the table). `vexds report paper` CAUSES still
+blames the PoC and says "PoC does not reach the library"; the `--check-table` checks accept that row text
+(`REPORT_TEXT`). `DYN_ORDER` now follows `blame()`: poc_client before benign_handled (report paper has the reverse).
+No stored verdict of either part fails both checks (RQ2 recomputed from the synth-from builds' verdicts: same 33
+causes either way), so no count changed: RQ1 library_reach 0, RQ2 10 (now under the app; PoC group 18 + 4).
+The RQ2 caption says "most rejected attempts are PoCs that cause the effect themselves, or runs in which the
+effect appears without the code of $L$, which blames the app". Same commands as the figures' header lines
+(the RQ1 one with `--out` into a scratch dir); notes and numbers.md rows updated; the scripts as they were: this file's git history.

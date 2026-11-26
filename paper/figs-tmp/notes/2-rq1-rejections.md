@@ -8,8 +8,8 @@ Source: the stores `/home/user/Documents/Vex-DS/rebuild-2026-11-25/stores` (synt
 | consumer / $V_{\text{spec}}$ refused the consumer | 0 |
 |  / $V_{\text{stat}}$ finds no path in the consumer | 1 |
 |  / consumer fails on a harmless input | 3 |
+|  / effect appears without the code of $L$ | 0 |
 | PoC / PoC causes the effect itself, not through the consumer | 0 |
-|  / PoC does not reach the library | 0 |
 |  / no effect observed | 23 |
 | seed / effect also on the fixed release | 1 |
 | **\textsc{MUT}: 3 of 109 mutants rejected** |  |
