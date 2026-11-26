@@ -188,18 +188,19 @@ def test_refused_twins_get_a_column_only_when_there_are_some():
 
 
 def test_the_tables_use_the_paper_terms():
-    """decisions/2026-11-24-paper-terminology: consumer, intermediate package $M$, a role rejects
+    """decisions/2026-11-24-paper-terminology: consumer, intermediate package $M$, $V$ rejects
     a candidate; the data names (`disagreement`, the colour cdisagreement) stay."""
     tex = paper.per_cve_synthetic([_row(profile=paper.PROFILES[0], library="lib", cve="CVE-1",
                                         build="transitive", separate=False)])
     assert "Synthesized consumers, per CVE" in tex and "through an intermediate package $M$" in tex
-    assert "a role rejected it; the rejected candidate stays" in tex and r"(and \emph{Consumer})" in tex
+    assert "($V$ rejected it; the rejected candidate stays" in tex and r"(and \emph{Consumer})" in tex
     assert r"\textbf{Build} & Consumer & PoC &" in tex
     sk = paper.sankey_flows([_row(profile="p", obf_kept_by_label={}, obf_broken_by_label={})], lambda r: "g")
     assert sk["flows"][("g", "disagreement")] == 1
     fig = paper.sankey_tikz(sk, ["g"], "synthesized consumers", "fig:x")
     assert "{rejected ($1$)}" in fig and r"\fill[cdisagreement," in fig
     assert "plans five candidates" in fig and "lost to a rejection by a role" in fig
+    assert fig.count("proportional to candidate count") == 2 and "sample count" not in fig
     failures, _ = paper.failures_table([_row(rejection_causes=["v_spec", "benign_handled", "poc_client"],
                                              failed_attempts=3, pocs=4)])
     assert r"$V_{\text{spec}}$ refused the consumer & consumer & " in failures
