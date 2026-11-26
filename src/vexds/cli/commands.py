@@ -88,6 +88,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
     "tools": [
         ("run", "vexds.evaluate.generators.tools_run:main",
          "Score datasets with the other VEX tools (Trivy, dep-scan, agents...), one after the other, resumable."),
+        ("remap", "vexds.evaluate.generators.tools_remap:main",
+         "Re-apply other_tools_cisa_mapping.json to stored verdicts of one tool (no re-run)."),
     ],
 }
 
