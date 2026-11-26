@@ -4,7 +4,7 @@ Marginal scopes: build_metrics on the union of every dataset's rows.
 Paired flips: twins pair inside their own DB, counts are summed, and the
 Wilson CI and McNemar are recomputed from the sums.
 One --dataset: the same JSON and console output as the code before --dataset
-became repeatable (golden files made with commit 4dd37f6b), plus only the
+became repeatable (golden files made with #157 at 23d76639), plus only the
 n_excluded_unadmitted fields, on a fixture with no unadmitted rows.
 Unadmitted rows (truth under_investigation) leave every metric and every pair.
 """
@@ -207,7 +207,7 @@ def rq2_definition() -> str:
 
 
 def test_single_dataset_output_is_unchanged(tmp_path, capsys):
-    """Golden files were written by the pre-change code (commit 4dd37f6b)."""
+    """Golden files were written by the pre-change code (#157 at 23d76639)."""
     ds = make_dataset(tmp_path, "dsA", DATASET_A)
 
     rq2.main(["--dataset", str(ds)])
