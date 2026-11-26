@@ -127,3 +127,12 @@ Links: VEX-Bench https://arxiv.org/abs/2609.08040 ; SCARVA https://arxiv.org/abs
 - Waiting on Jawed: (A) freeze the mapping as is; (B) fallback = tool's verdict (current code) or Off. Raw labels stored:
   either answer re-maps / re-reads (VEXDS_OWASP_REUSE=1) without a rerun.
 - Full runs started 18:51 (run tag full1, both versions in parallel under the Docker lock), log `full-<v>.log`.
+- Full1 stopped 19:47 (subset decision); **full2 DONE** (run tag full2, `--skip-form 'cnp_*' --skip-form 'vcnp_*'`, code
+  28398e12): patched 20:33, shipped 22:16; 261/261 per version, 0 failed. Mapping (Jawed): not_found, fixed, not_affected with
+  no or the tool's own justification = Off (30f6aa21, `vexds tools remap`; unit 2588, `make test-slow` fresh images 2655 passed,
+  0 failed). Rows remapped on the scoring mirrors only: 1 shipped smoke row changed, mapping owasp_sbomvex@d6b87ed70a06.
+- **Tables** (`owasp-run-2026-11-26/tables/`, sent to 3f 22:20): `run-tables.sh check|nat|owasp`; `owasp-subset/` and
+  `nat-subset/` = `vexds report rq3 --skip-form` per group; `COMPARE.md` (compare.py), `NOTES.md` (not_found per seed:
+  shipped 41/261, patched 32/261 = all of their Off). Report code: branch `vex-ds-v4-6d/rq3-skip-form` (1fa648b0 +
+  --skip-form c3f70259 + rule_fallback 09960afa + status_justification_accuracy f59bd2cd; unit 2551 passed).
+- Next: Jawed's OK to push the two branches (nothing pushed); then archive this handoff's OWASP part.
