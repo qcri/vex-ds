@@ -111,3 +111,19 @@ Links: VEX-Bench https://arxiv.org/abs/2609.08040 ; SCARVA https://arxiv.org/abs
 - Dataset: Cathrine's Panther results are not available -> **we run both versions ourselves** on the same dataset as the paper's latest NAT numbers (asked session 3f which one).
 - Dataset (from 3f, 11-26) = exactly the paper's NAT set: `/home/user/Documents/Vex-DS/rebuild-2026-11-25/all` (418; score the 413 labeled, 5 under_investigation excluded) + featurebyte direct store `rebuild-2026-11-25/fb-direct-2026-11-24-v2/stores/realworld-direct` (2) = 415 (158 canonical + 257 OBF). Report in 3 groups like NAT: synthetic-direct 68+109, transitive 67+122, real-world 23+26 (realworld-merged, not pooled). NAT scoring script to mirror: `rebuild-2026-11-25/tables/nat-3f-fbd/run-nat-3f-fbd.sh` (rq3 per part on a scratch mirror of stores/<part>), `COMPARE-2way.txt`.
 - Code: `origin/claude/owasp-fallback-score` (contains claude/owasp-gemma): entries `owasp-sbomvex-gemma4-26b-a4b` (shipped) and `-patched` (P1-P5 patch + `sbom: library`), Cathrine's handoff `handoff/2026-11-25-owasp-nat-comparison.md` on that branch. OPEN: shipped entry's note says "a rule-based fallback run is a failure", 2c87b3c7 scores the fallback as the tool's answer -> Jawed decides (raw label is stored either way).
+
+## OWASP run state (vex-ds-v4-6d, 2026-11-26)
+- Everything under `/home/user/Documents/Vex-DS/owasp-run-2026-11-26/` (run record `RUN.txt`). Code: branch `vex-ds-v4-6d/owasp-run`
+  (worktree `../.wt-6d-owasp-run`, local) = claude/owasp-fallback-score + not_found=Off (9721a6e2) + store-layout fix
+  (128de525 cherry-pick + seed_dir_of in tool_view/seed_library, c4cef664). Unit 2587 passed; `make test-slow` fresh images
+  2654 passed, 0 failed. Images rebuilt 11-26: shipped 92da54d7156d, patched ad349c2f184a.
+- Scoring: worktree `../.wt-6d-owasp-report` = 3f's rq3 code 1fa648b0 + the two OWASP registry entries (2bdfb092), same
+  3 groups as run-nat-3f-fbd.sh. Data: full copies of the 7 stores per version (`shipped/`, `patched/`); paper folders untouched.
+- Step 1 done: `STEP1-walkthrough.md` (real SBOM, the 3 agents' prompts + replies, VEX, mapping; logging proxy).
+  Findings: the LLM sees only grep hits of the package name (import line), never the call site; the VEX writer prompt offers
+  no VCCA (4 CISA justifications + its own vulnerable_code_in_execute_path); shipped prompt truncation -> fallback on real apps.
+- Smoke (10 samples x 2, 0 failed): shipped not_found 4/10, fallbacks 2/10; patched not_found 2/10 (the CVE_Analyst's
+  "<200 words" briefing drops the target GHSA, pyjwt), fallbacks 0/10.
+- Waiting on Jawed: (A) freeze the mapping as is; (B) fallback = tool's verdict (current code) or Off. Raw labels stored:
+  either answer re-maps / re-reads (VEXDS_OWASP_REUSE=1) without a rerun.
+- Full runs started 18:51 (run tag full1, both versions in parallel under the Docker lock), log `full-<v>.log`.
