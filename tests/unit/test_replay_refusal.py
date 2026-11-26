@@ -69,5 +69,5 @@ def test_the_realism_metric_exits_with_the_message(tmp_path):
     (seed_dir / "shared" / "poc.txt").write_text("x\n")
     (seed_dir / "seed.json").write_text("{}")
     with pytest.raises(SystemExit, match="05e1120"):
-        realism.synthetic_programs(tmp_path, tmp_path / "work")
+        list(realism.programs(tmp_path, tmp_path / "work"))
 

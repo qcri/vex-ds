@@ -10,13 +10,13 @@
     "llm_base_url": null
   },
   "definitions": {
-    "FNR": "strict FNR, the dangerous miss: among truth-affected samples, the fraction NOT predicted affected (pred not_affected OR Off); an Off answer counts as a miss.",
-    "FNR_lenient": "among truth-affected samples with a CISA label (Off dropped from the denominator), the fraction predicted not_affected.",
-    "FNR_split": "n_truth_affected = pred affected + pred_not_affected + pred_off; strict = (pred_not_affected + pred_off) / n_truth_affected, lenient = pred_not_affected / (n_truth_affected - pred_off).",
+    "FNR": "strict FNR, the dangerous miss: among truth-affected samples, the fraction NOT predicted affected (pred not_affected with any justification, OR no status, i.e. mapped_status 'Off'); an abstention counts as a miss.",
+    "FNR_lenient": "among truth-affected samples whose answer has a status (abstentions, mapped_status 'Off', dropped from the denominator), the fraction predicted not_affected. A not_affected answer with an invalid or out-of-vocab justification (justification 'Off', e.g. osv-scanner not_in_db) still counts as a miss.",
+    "FNR_split": "pred_off = answers with no status (mapped_status 'Off'); Table 6's Off column also counts not_affected answers with an Off justification, so it can be larger; n_truth_affected = pred affected + pred_not_affected + pred_off; strict = (pred_not_affected + pred_off) / n_truth_affected, lenient = pred_not_affected / (n_truth_affected - pred_off).",
     "FPR": "P(pred affected | truth not_affected).",
     "reporting": "FNR and FPR reported SEPARATELY (never one F1).",
     "RAWR": "right-answer-wrong-reason: among status-correct & truth-not_affected samples, fraction with the wrong CISA justification.",
-    "Off": "out-of-vocab: NAT label with no CISA mapping (e.g. uncertain) OR no parseable verdict; COUNTED as a disagreement, never dropped."
+    "Off": "out-of-vocab: no status (mapped_status 'Off': NAT uncertain/UNKNOWN or no parseable verdict) OR not_affected with no CISA justification (justification 'Off'). n_off_out_of_vocab and Table 6's Off column count both; COUNTED as a disagreement, never dropped (only FNR_lenient drops answers with no status)."
   },
   "cisa_mapping_file": "src/vexds/resources/cisa_mapping.json",
   "scopes": {

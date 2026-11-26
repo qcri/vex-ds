@@ -4,10 +4,10 @@ Marginal scopes: build_metrics on the union of every dataset's rows.
 Paired flips: twins pair inside their own DB, counts are summed, and the
 Wilson CI and McNemar are recomputed from the sums.
 One --dataset: the same JSON and console output as the code before --dataset
-became repeatable (golden files made with commit 4dd37f6b), plus only the
+became repeatable (golden files made with #157 at 23d76639), plus only the
 n_excluded_unadmitted fields and the per-label paired flips (JSON keys after
 flipped_samples, a console table before the last line), on a fixture with no
-unadmitted rows. The golden files themselves are unchanged.
+unadmitted rows. The per-label change leaves the golden files unchanged.
 Unadmitted rows (truth under_investigation) leave every metric and every pair.
 Per-label paired flips: keyed by the parent's truth label, summing to the
 pooled counts; justification flips for not_affected labels; twin/parent truth
@@ -240,7 +240,7 @@ def rq2_definition() -> str:
 
 
 def test_single_dataset_output_is_unchanged(tmp_path, capsys):
-    """Golden files were written by the pre-change code (commit 4dd37f6b)."""
+    """Golden files were written by the pre-change code (#157 at 23d76639)."""
     ds = make_dataset(tmp_path, "dsA", DATASET_A)
 
     rq2.main(["--dataset", str(ds)])
@@ -467,3 +467,51 @@ def test_truth_label_mismatch_is_counted(tmp_path, capsys):
     assert m["n_truth_label_mismatch"] == 2
     assert {x["dataset"] for x in m["truth_label_mismatches"]} == {str(tmp_path / "dsM")}
     assert m["per_label"][NIEP]["n_truth_mismatch"] == 1
+
+
+def test_unadmitted_twin_of_an_unscored_parent_is_excluded_not_unmatched(tmp_path):
+    ds = make_dataset(tmp_path, "dsA", DATASET_A + [
+        ("p9", None, 0, "affected", None, None, None),                # unscored parent
+        ("t9", "p9", 1, "under_investigation", None, "affected", None),
+    ])
+    clean = _flips(make_dataset(tmp_path, "clean", DATASET_A))
+    got = _flips(ds)
+    assert got["n_excluded_unadmitted"] == clean["n_excluded_unadmitted"] + 1
+    assert got["n_unmatched_excluded"] == clean["n_unmatched_excluded"]
+
+
+def test_same_dataset_spelled_twice_is_an_error(two, tmp_path, monkeypatch):
+    a, _ = two
+    monkeypatch.chdir(a.parent)
+    for spelling in (Path(a.name), a / ".." / a.name):
+        with pytest.raises(SystemExit, match="more than once"):
+            rq2.write_metrics([a, spelling], mode="both", out=tmp_path / "m.json", spec=SPEC)
+
+
+def test_sample_in_two_datasets_is_an_error(tmp_path):
+    # Same name in two roots: the same sample ids in two DBs.
+    a = make_dataset(tmp_path / "x", "dsA", DATASET_A)
+    b = make_dataset(tmp_path / "y", "dsA", DATASET_A)
+    metrics = tmp_path / "m.json"
+    with pytest.raises(SystemExit, match="scored in two datasets"):
+        rq2.write_metrics([a, b], mode="both", out=metrics, spec=SPEC)
+    metrics.write_text(json.dumps({"dataset": f"{a} + {b}", "datasets": [str(a), str(b)]}))
+    with pytest.raises(SystemExit, match="scored in two datasets"):
+        rq3_flips.merge_into([a, b], metrics, spec=SPEC)
+
+
+def test_rq3_flips_metrics_of_another_population_is_an_error(two, tmp_path):
+    a, b = two
+    metrics = tmp_path / "m.json"
+    rq2.write_metrics([a, b], mode="both", out=metrics, spec=SPEC)
+    before = metrics.read_text()
+    for given in ([a], [a, b, tmp_path / "dsC"]):
+        with pytest.raises(SystemExit, match="not the --dataset values"):
+            rq3_flips.merge_into(given, metrics, spec=SPEC)
+    assert metrics.read_text() == before
+    # Same population, other spelling and order: accepted.
+    rq3_flips.merge_into([b, a / ".." / "dsA"], metrics, spec=SPEC)
+    single = tmp_path / "single.json"
+    rq2.write_metrics(a, mode="both", out=single, spec=SPEC)
+    with pytest.raises(SystemExit, match="not the --dataset values"):
+        rq3_flips.merge_into(b, single, spec=SPEC)

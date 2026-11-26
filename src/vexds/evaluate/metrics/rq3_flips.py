@@ -22,7 +22,8 @@ and a by-hand McNemar.
 Only admitted labels are paired: a pair whose twin's or parent's truth_status
 is neither affected nor not_affected (under_investigation, a mutation never
 admitted) is dropped and counted as n_excluded_unadmitted, matching the
-marginal scopes in rq2.py.
+marginal scopes in rq2.py. An unadmitted twin counts there even when its
+parent is unscored, never as unmatched.
 
 Per truth label ("per_label"): the same pairs broken down by the pair's
 ground-truth label, keyed like the rq2 Table 6 rows (affected, or the
@@ -49,7 +50,9 @@ counts are summed the same way and each label's rates recomputed from the sums. 
 adds "datasets", the per-dataset raw counts under "per_dataset", and tags each
 flipped sample with its dataset. There is no single dataset dir for the default
 metrics file, so --metrics is required with several datasets. One --dataset
-keeps the single-dataset output.
+keeps the single-dataset output. The metrics JSON must score the same
+datasets ("datasets", or "dataset" for one; paths compared resolved), and no
+sample may be scored in two of them; either mismatch is a hard error.
 
 Usage:
     vexds report rq3-flips --dataset datasets/rq1_llm_synth_final
@@ -70,7 +73,7 @@ from vexds.evaluate.generators.registry import load_generator  # noqa: E402
 
 from vexds.evaluate.stats import mcnemar, rate  # noqa: E402
 from vexds.evaluate.metrics.rq2 import (  # noqa: E402
-    CISA_FIVE, OFF, SCORED_TRUTH, as_datasets, db_paths)
+    CISA_FIVE, OFF, SCORED_TRUTH, as_datasets, check_disjoint_samples, db_paths)
 
 MASKING = "affected -> not_affected"
 FALSE_ALARM = "not_affected -> affected"
@@ -146,13 +149,17 @@ def flip_counts(conn, spec) -> dict:
     for r in rows:
         if not r["held_out"]:
             continue
+        # An unadmitted twin is never a pair, whether or not its parent is
+        # scored, so it is counted here before the unmatched check.
+        if r["truth_status"] not in SCORED_TRUTH:
+            excluded += 1
+            continue
         parent = verdict_by_program.get(r["parent_program_id"])
         if parent is None:  # parent unscored: logged + excluded, never guessed
             unmatched += 1
             continue
-        if (r["truth_status"] not in SCORED_TRUTH
-                or parent["truth_status"] not in SCORED_TRUTH):
-            excluded += 1  # an unadmitted label on either side: not a scored pair
+        if parent["truth_status"] not in SCORED_TRUTH:
+            excluded += 1  # an unadmitted parent: not a scored pair
             continue
         parent_status = parent["mapped_status"]
         pairs += 1
@@ -288,7 +295,9 @@ def merge_into(dataset, metrics_path: Path | None = None, spec=None) -> Path:
     """Compute the flips and merge them into the dataset's rq3 metrics file.
 
     dataset: one dataset dir, or a list of them (a merged population; then
-    metrics_path is required). A single dataset gives the single-dataset result."""
+    metrics_path is required). A single dataset gives the single-dataset result.
+    The metrics file must have been written for the same datasets, so its
+    marginal scopes and the flips describe one population."""
     if spec is None:
         spec = load_generator(None)
     datasets = as_datasets(dataset)
@@ -300,17 +309,26 @@ def merge_into(dataset, metrics_path: Path | None = None, spec=None) -> Path:
         raise SystemExit(
             f"no {metrics_path}; run vexds report rq3 (or "
             f"vexds report rq2 --both) first so the marginal scopes exist")
-    per_dataset = []
-    for d, db_path in zip(datasets, db_paths(datasets)):
-        conn = dbmod.connect(db_path)
-        per_dataset.append((str(d), flip_counts(conn, spec)))
+    metrics = json.loads(metrics_path.read_text())
+    # The flips must be over the population the marginal scopes were scored on.
+    scored = metrics.get("datasets") or [metrics.get("dataset")]
+    if None in scored or (sorted(Path(d).resolve() for d in scored)
+                          != sorted(d.resolve() for d in datasets)):
+        raise SystemExit(
+            f"{metrics_path} scores {scored}, not the --dataset values "
+            f"{[str(d) for d in datasets]}; run vexds report rq2 --both with the "
+            f"same --dataset values first")
+    conns = [dbmod.connect(p) for p in db_paths(datasets)]
+    if len(datasets) > 1:
+        check_disjoint_samples(datasets, conns, spec)
+    per_dataset = [(str(d), flip_counts(conn, spec)) for d, conn in zip(datasets, conns)]
+    for conn in conns:
         conn.close()
     if len(datasets) == 1:
         result = flip_stats(per_dataset[0][1], spec)
     else:
         result = paired_flips_merged(per_dataset, spec)
 
-    metrics = json.loads(metrics_path.read_text())
     metrics["paired_flips"] = result
     metrics_path.write_text(json.dumps(metrics, indent=2))
 
