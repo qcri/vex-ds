@@ -15,7 +15,8 @@ Everything is copied, nothing is moved, and the sources are only read:
   * every top-level folder (one per seed) is copied; a folder name in two datasets
     is an error. nat3_runs/<run>/ folders are copied into <out>/nat3_runs/ and the
     absolute paths into them that generator_verdicts.raw_output records (run_dir)
-    are pointed at the copy.
+    are pointed at the copy. A run_dir left pointing outside the copy (a dataset moved
+    after its NAT run) is counted in MERGE.json and warned about.
   * --skip-seed DATASET:GLOB leaves out, in that dataset only, every seed whose id
     matches GLOB: its folder, its seeds/runs/programs rows and every row of those
     programs (verdicts, samples, generator verdicts, ...). A GLOB that matches
@@ -125,6 +126,8 @@ def _row_skipped(row: sqlite3.Row, cols: list[str], skip: dict[str, set]) -> boo
 class Source:
     def __init__(self, path: Path, globs: list[str]):
         self.path = path.resolve()
+        # run_dir paths were recorded through the path NAT was given, which may be a symlink
+        self.prefixes = sorted({f"{p}/{NAT_RUNS}/" for p in (self.path, path.absolute())})
         self.name = self.path.name
         self.globs = globs
         db = self.path / DB_FILE
@@ -232,6 +235,17 @@ def _rewrite_paths(text, old: str, new: str) -> tuple[str, int]:
     return (text.replace(needle, json.dumps(new)[:-1]) if n else text), n
 
 
+def _run_dir(text):
+    """raw_output's run_dir, or None (no run, or not a JSON object)."""
+    if not isinstance(text, str) or '"run_dir"' not in text:
+        return None
+    try:
+        v = json.loads(text)
+    except ValueError:
+        return None
+    return v.get("run_dir") if isinstance(v, dict) else None
+
+
 def _sample_counts(conn: sqlite3.Connection, skip: dict[str, set]) -> dict:
     rows = [r for r in conn.execute("SELECT sample_id, held_out FROM samples")
             if r[0] not in skip["sample_id"]]
@@ -270,7 +284,7 @@ def merge(datasets: list[Path], out: Path, skip_values: list[str] = (),
         report = []
         for s in sources:
             offsets = dict(next_id)
-            rewritten = 0
+            rewritten = run_rows = outside = 0
             rows_kept, rows_skipped = {}, {}
             for table, info in tables.items():
                 kept, n_skip = s.rows(table)
@@ -285,9 +299,14 @@ def merge(datasets: list[Path], out: Path, skip_values: list[str] = (),
                         if vals[col] is not None:
                             vals[col] += offsets[ref]
                     if "raw_output" in vals:
-                        vals["raw_output"], n = _rewrite_paths(
-                            vals["raw_output"], f"{s.path}/{NAT_RUNS}/", f"{out}/{NAT_RUNS}/")
-                        rewritten += n
+                        for old in s.prefixes:
+                            vals["raw_output"], n = _rewrite_paths(
+                                vals["raw_output"], old, f"{out}/{NAT_RUNS}/")
+                            rewritten += n
+                        run_dir = _run_dir(vals["raw_output"])
+                        if run_dir:
+                            run_rows += 1
+                            outside += not run_dir.startswith(f"{out}/{NAT_RUNS}/")
                     conn.execute(q, [vals[c] for c in cols])
                 rows_kept[table], rows_skipped[table] = len(kept), n_skip
             for d in s.dirs:
@@ -299,6 +318,12 @@ def merge(datasets: list[Path], out: Path, skip_values: list[str] = (),
                     shutil.copytree(src, dst, symlinks=True)
                 else:
                     shutil.copy2(src, dst)
+            if outside:
+                # A warning, not an error: a dataset moved after its NAT run already pointed
+                # nowhere; its run folders are copied all the same.
+                print(f"WARNING: {s.name}: {outside} of {run_rows} raw_output run_dir paths do not "
+                      f"start with {' or '.join(s.prefixes)} and still point outside the merge "
+                      "(the dataset was moved or copied after its NAT run?)", file=sys.stderr)
             counts = _sample_counts(s.conn, s.skip)
             report.append({
                 "name": s.name, "path": str(s.path), **counts,
@@ -310,6 +335,8 @@ def merge(datasets: list[Path], out: Path, skip_values: list[str] = (),
                             "rows": {t: n for t, n in rows_skipped.items() if n}},
                 "id_offsets": {t: o for t, o in offsets.items()},
                 "raw_output_paths_rewritten": rewritten,
+                "raw_output_run_dirs": run_rows,
+                "raw_output_run_dirs_outside_merge": outside,
                 "files_not_copied": s.files_left,
             })
         conn.commit()

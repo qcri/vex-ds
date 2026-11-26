@@ -207,3 +207,32 @@ def test_out_inside_a_source_is_refused(tmp_path, two, inside):
     with pytest.raises(merge.MergeError, match="is inside --dataset"):
         merge.merge(list(two), out)
     assert sorted(two[0].rglob("*")) == before
+
+
+def test_a_dataset_built_through_a_symlink_gets_its_run_dirs_rewritten(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    a = _dataset(tmp_path / "link", "part-a", {"lib1-cve-1": [("s-a1", 0), ("s-a2", 1)]})
+    out = tmp_path / "all"
+    [src] = merge.merge([a], out)["sources"]
+    assert (src["raw_output_paths_rewritten"], src["raw_output_run_dirs"],
+            src["raw_output_run_dirs_outside_merge"]) == (2, 2, 0)
+    for (raw,) in _rows(out / "vexds.db", "SELECT raw_output FROM generator_verdicts"):
+        assert Path(json.loads(raw)["run_dir"]).is_relative_to(out / "nat3_runs")
+
+
+def test_run_dirs_left_outside_the_merge_are_counted_and_warned(tmp_path, capsys):
+    _dataset(tmp_path / "old", "part-a", {"lib1-cve-1": [("s-a1", 0), ("s-a2", 1)]})
+    (tmp_path / "old").rename(tmp_path / "moved")          # run_dir still names old/
+    [src] = merge.merge([tmp_path / "moved" / "part-a"], tmp_path / "all")["sources"]
+    assert (src["raw_output_paths_rewritten"], src["raw_output_run_dirs"],
+            src["raw_output_run_dirs_outside_merge"]) == (0, 2, 2)
+    assert "WARNING: part-a: 2 of 2 raw_output run_dir paths" in capsys.readouterr().err
+    assert (tmp_path / "all" / "nat3_runs" / "tag1-part-a" / "t-s-a1").is_dir()   # copied all the same
+
+
+def test_a_dataset_without_nat_runs_is_not_warned_about(tmp_path, capsys):
+    a = _dataset(tmp_path, "part-a", {"lib1-cve-1": [("s-a1", 0)]}, verdict_runs=False)
+    [src] = merge.merge([a], tmp_path / "all")["sources"]
+    assert (src["raw_output_run_dirs"], src["raw_output_run_dirs_outside_merge"]) == (0, 0)
+    assert "WARNING" not in capsys.readouterr().err
