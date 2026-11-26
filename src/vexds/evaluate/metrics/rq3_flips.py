@@ -53,7 +53,8 @@ from vexds.store import db as dbmod  # noqa: E402
 from vexds.evaluate.generators.registry import load_generator  # noqa: E402
 
 from vexds.evaluate.stats import mcnemar, rate  # noqa: E402
-from vexds.evaluate.metrics.rq2 import SCORED_TRUTH, as_datasets, db_paths  # noqa: E402
+from vexds.evaluate.metrics.rq2 import (  # noqa: E402
+    SCORED_TRUTH, as_datasets, check_disjoint_samples, db_paths)
 
 MASKING = "affected -> not_affected"
 FALSE_ALARM = "not_affected -> affected"
@@ -185,10 +186,11 @@ def merge_into(dataset, metrics_path: Path | None = None, spec=None) -> Path:
         raise SystemExit(
             f"no {metrics_path}; run vexds report rq3 (or "
             f"vexds report rq2 --both) first so the marginal scopes exist")
-    per_dataset = []
-    for d, db_path in zip(datasets, db_paths(datasets)):
-        conn = dbmod.connect(db_path)
-        per_dataset.append((str(d), flip_counts(conn, spec)))
+    conns = [dbmod.connect(p) for p in db_paths(datasets)]
+    if len(datasets) > 1:
+        check_disjoint_samples(datasets, conns, spec)
+    per_dataset = [(str(d), flip_counts(conn, spec)) for d, conn in zip(datasets, conns)]
+    for conn in conns:
         conn.close()
     if len(datasets) == 1:
         result = flip_stats(per_dataset[0][1], spec)

@@ -323,3 +323,23 @@ def test_unadmitted_twin_of_an_unscored_parent_is_excluded_not_unmatched(tmp_pat
     got = _flips(ds)
     assert got["n_excluded_unadmitted"] == clean["n_excluded_unadmitted"] + 1
     assert got["n_unmatched_excluded"] == clean["n_unmatched_excluded"]
+
+
+def test_same_dataset_spelled_twice_is_an_error(two, tmp_path, monkeypatch):
+    a, _ = two
+    monkeypatch.chdir(a.parent)
+    for spelling in (Path(a.name), a / ".." / a.name):
+        with pytest.raises(SystemExit, match="more than once"):
+            rq2.write_metrics([a, spelling], mode="both", out=tmp_path / "m.json", spec=SPEC)
+
+
+def test_sample_in_two_datasets_is_an_error(tmp_path):
+    # Same name in two roots: the same sample ids in two DBs.
+    a = make_dataset(tmp_path / "x", "dsA", DATASET_A)
+    b = make_dataset(tmp_path / "y", "dsA", DATASET_A)
+    metrics = tmp_path / "m.json"
+    with pytest.raises(SystemExit, match="scored in two datasets"):
+        rq2.write_metrics([a, b], mode="both", out=metrics, spec=SPEC)
+    metrics.write_text(json.dumps({"dataset": f"{a} + {b}", "datasets": [str(a), str(b)]}))
+    with pytest.raises(SystemExit, match="scored in two datasets"):
+        rq3_flips.merge_into([a, b], metrics, spec=SPEC)

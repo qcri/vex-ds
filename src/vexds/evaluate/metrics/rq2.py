@@ -235,7 +235,9 @@ def as_datasets(dataset) -> list[Path]:
     datasets = [Path(d) for d in dataset]
     if not datasets:
         raise SystemExit("no --dataset given")
-    if len(set(datasets)) != len(datasets):
+    # Compare resolved paths: dsA and /abs/dsA are the same DB, counted twice.
+    # The given spellings stay as the output labels.
+    if len({d.resolve() for d in datasets}) != len(datasets):
         raise SystemExit(f"a dataset is given more than once: {[str(d) for d in datasets]}")
     return datasets
 
@@ -252,6 +254,23 @@ def db_paths(datasets: list[Path]) -> list[Path]:
         if not db_path.exists():
             raise SystemExit(f"no DB at {db_path}")
     return paths
+
+
+def check_disjoint_samples(datasets: list[Path], conns: list, spec) -> None:
+    """Several datasets are one population only if no scored sample_id is in
+    two of them (e.g. a part and a merged folder that contains it); otherwise
+    its rows and pairs would be counted twice. A hard error, never a dedup."""
+    seen: dict[str, Path] = {}
+    for d, conn in zip(datasets, conns):
+        for r in conn.execute(
+                "SELECT DISTINCT sample_id FROM generator_verdicts "
+                "WHERE generator=? AND generator_model=? AND nat_version=?",
+                (spec.generator, spec.generator_model, spec.generator_version)):
+            sid = r["sample_id"]
+            if sid in seen:
+                raise SystemExit(f"sample {sid} is scored in two datasets, {seen[sid]} "
+                                 f"and {d}: the populations overlap")
+            seen[sid] = d
 
 
 def write_metrics(dataset, *, mode: str = "canonical",
@@ -277,6 +296,8 @@ def write_metrics(dataset, *, mode: str = "canonical",
         raise SystemExit("several --dataset values need --out: there is no single "
                          "dataset dir for the default output path")
     conns = [dbmod.connect(p) for p in db_paths(datasets)]
+    if len(datasets) > 1:
+        check_disjoint_samples(datasets, conns, spec)
     label = dataset_label(datasets)
     # Default output lives WITH the dataset, RQ2 vs RQ3 go to distinct files, and
     # each generator gets its OWN suffix (spec.metrics_path) so GLM never clobbers
