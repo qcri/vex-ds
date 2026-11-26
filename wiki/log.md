@@ -798,3 +798,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-25] decision | separate stores implemented (branch vex-ds-v4-81/separate-stores) | claude (vex-ds-v4-81)
 - decisions/2026-11-25-separate-stores: readers, migration details; concepts/obfuscation: refused twins kept in refused/; decisions/2026-09-28-dataset-layout: pointer to the stores; README layout block.
 - Migrated rebuild-2026-11-22 (4 parts, attempts from the freeze, scratch copy only): every freeze attempt accounted for (22 + 1 + 5 + 15), report paper unchanged except the SYNTH rejection causes.
+
+## [2026-11-26] decision | freeze-only seeds' attempts count in D_rej | claude (vex-ds-v4-81)
+- decisions/2026-11-25-separate-stores: Jawed decided that the attempts of seeds SYNTH never admitted count in D_rej and r_rej (`--add-unbuilt`), and migrate-stores leaves OLD's DB without -wal/-shm files.
+- A migrated copy of the freeze for `report paper --synth-from` is kept locally outside the repo, next to the freeze, as `freeze-2026-11-stores/` (regen.sh, MIGRATED.txt).

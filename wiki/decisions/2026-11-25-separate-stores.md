@@ -3,7 +3,7 @@ title: D, D_OBF and D_rej as separate stores (one DB, a store per program, a fol
 type: decision
 status: draft
 sources: [../../src/vexds/store/db.py, ../../src/vexds/store/progstore.py, ../../src/vexds/build/run.py, ../../handoff/2026-11-25-separate-stores-rej-obf.md]
-updated: 2026-11-25
+updated: 2026-11-26
 updated_by: claude (vex-ds-v4-81)
 ---
 
@@ -93,7 +93,9 @@ naming where it came from), and stops when a seed has attempts in both. A datase
 (a `--reuse-app` build on the current code) is accepted with `--attempts-from`: only the attempts are added.
 `--add-unbuilt` also brings in the attempts of FREEZE's seeds that NEW does not have (SYNTH never admitted a
 parent there, e.g. numexpr's 15), as a seed folder holding only `D_rej/`; `--skip-seed GLOB` leaves out a seed
-rebuilt in another part, so no attempt is counted twice. The committed `datasets/paper10*` stay as they are;
+rebuilt in another part, so no attempt is counted twice. Those attempts count in D_rej and r_rej (Jawed, 2026-11-26),
+so the paper's parts are migrated with `--add-unbuilt`. OLD's DB is opened read-only, and immutable when it has no WAL
+content, so a freeze gets no `-wal`/`-shm` files. The committed `datasets/paper10*` stay as they are;
 the tests read them through a migrated temp copy.
 
 ## See also
