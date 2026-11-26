@@ -216,6 +216,7 @@ def test_migrate_moves_every_candidate_to_its_store(tmp_path):
                         (failed[0]["run_id"],)).fetchone()[0] == 2
     # OLD is left as it was.
     assert (sd / "mut-vcca").is_dir() and (sd / "rejected" / "attempt-0").is_dir()
+    assert sorted(p.name for p in old.glob("vexds.db*")) == ["vexds.db"]     # no -wal/-shm made
     assert sqlite3.connect(old / "vexds.db").execute(
         "SELECT COUNT(*) FROM programs WHERE store IS NOT NULL").fetchone()[0] == 0
 

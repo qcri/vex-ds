@@ -197,7 +197,11 @@ def migrate(old: Path, new: Path, freeze: Path | None = None, *, add_unbuilt: bo
         raise SystemExit(f"{new} exists and is not empty")
     if not (old / "vexds.db").is_file():
         raise SystemExit(f"{old}: no vexds.db")
-    src = sqlite3.connect(f"file:{old / 'vexds.db'}?mode=ro", uri=True)
+    # Read-only still makes empty -wal/-shm files beside a WAL database, which would change
+    # OLD (a freeze); with no WAL content the file is complete and opened as immutable.
+    wal = old / "vexds.db-wal"
+    immutable = "" if wal.is_file() and wal.stat().st_size else "&immutable=1"
+    src = sqlite3.connect(f"file:{old / 'vexds.db'}?mode=ro{immutable}", uri=True)
     try:
         if "store" in {r[1] for r in src.execute("PRAGMA table_info(programs)")} and \
                 src.execute("SELECT COUNT(*) FROM programs WHERE store IS NOT NULL").fetchone()[0]:
