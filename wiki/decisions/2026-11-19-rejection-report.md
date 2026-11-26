@@ -3,15 +3,15 @@ title: "`vexds report rejections`: why SYNTH attempts and mutation forms fail"
 type: decision
 status: draft
 sources: [../../src/vexds/evaluate/metrics/rejections.py, ../../src/vexds/resources/probes.yaml, ../../tests/unit/test_rejections.py]
-updated: 2026-11-19
-updated_by: claude (vex-ds-v4-45)
+updated: 2026-11-26
+updated_by: claude (subagent, vex-ds-v4-45/synth-rejections, for Jawed)
 ---
 
 Issue #90 asks, for each rejected SYNTH attempt, which verifier said no and why, and for the causes to be
 tallied from the run records. `vexds report rejections` does that, and also says why mutation forms were refused
 or skipped. Like `vexds report paper` ([[2026-11-17-paper-report]]) it reads only what a build stored
 (`metrics.json`, `seed.json`, `rejected/attempt-*/verdict.json`): no LLM, Docker or analyzer. Same options:
-`--part KIND=DIR`, `--separate KIND=DIR`, `--anonymize SEED=LABEL`, `--out DIR`.
+`--part KIND=DIR`, `--separate KIND=DIR`, `--anonymize SEED=LABEL`, `--synth-from DIR`, `--seeds DIR`, `--out DIR`.
 
 ## Decisions
 
@@ -29,15 +29,24 @@ or skipped. Like `vexds report paper` ([[2026-11-17-paper-report]]) it reads onl
    was not measured. The CSV's `detail` column is filled only for `v_spec` (V_spec's own explanation) and
    `other` rows; the other patterns have their evidence columns. A record written without a verify run
    (`{"verdict": null, "error": ...}`, e.g. a PoC that does not handle `--benign`) is `other`, its error in
-   the detail column.
+   the detail column. A comment-strip refusal (`synth.rejected_by: comment_strip`) archives the admitted
+   verdict, so its detail is `metrics.json`'s `synth.error`. A verdict with no stored probe list (older
+   builds) has no probe evidence: the fixed release's effect is read from `fixed_no_effect` itself (it
+   triggers when the effect was not seen, `verify/probes/rerun.py`).
 2. **Patterns by fixed precedence, first that holds** (`synth-patterns.tex`, `tab:synth-patterns`):
    V_spec refused the app; `fixed_no_effect` failed (effect also on the fixed release); `benign_handled` failed
    (the app crashes on the harmless input); `poc_client` failed with recorded violations (the PoC carried out
-   the attack itself) or without (PoC client failed, other); `library_reach` failed (vulnerable function not
+   the attack itself), or without violations and with `library_reach` failed too (the PoC never delivered its
+   input to the app), or otherwise (PoC client failed, other); `library_reach` failed (vulnerable function not
    reached); `fs_region` failed (payload had no effect); else other. Only a probe whose role decides the
    affected verdict selects a pattern, and a probe that was not measured never does, as in
    `paper.rejection_cause`. The order differs from paper's causes only in splitting
-   `poc_client` in two.
+   `poc_client` in three.
+   *Never delivered* (2026-11-26, Jawed, from Cathrine on #151): her featurebyte direct build had 3 attempts
+   whose `poc_client` failed with `n_violations: 0` (only `allowed_native: pyarrow`, no app exec) and
+   `library_reach` failed: the PoC built its payload with the library and the request never reached
+   `open_stream`. They were "PoC client failed (other)". The retry feedback those attempts got ("Your script
+   must only deliver input to the app...") is wrong for this case; Cathrine fixes it in a separate PR.
 3. **Mutation forms** (`mut-forms.tex`): admitted / rejected / refused / skipped per form, synthetic vs
    real-world, over the seeds with an admitted affected sample (`paper.form_outcome`). Refusal and seed-skip
    reasons (`mut-refusals.tex`, `mut-skips.tex`, raw text in the CSVs) are grouped by ordered regular
@@ -47,10 +56,25 @@ or skipped. Like `vexds report paper` ([[2026-11-17-paper-report]]) it reads onl
    that exists and is not a file (e.g. a directory named `synth-patterns.tex`) stops the run before any file
    is replaced. Each old file is moved to a backup in the temp dir before its new one is moved in; if a move
    fails, the files already moved in are removed, the backups put back, and the error re-raised.
-   Anonymized seeds appear in the .tex files only by their label; the CSV and JSON copy raw reason and
-   feedback texts and stay local.
+   Old outputs are backed up and restored with `os.path.lexists`, so a symlink that dangles once moved
+   into the backup dir is still put back.
+5. **Live apps hidden as in `report paper`** (2026-11-26, Jawed, #151 review): a seed marked
+   `app.disclosure: pending` is shown by its `app.alias` with no flag, through `paper.undisclosed_alias`
+   (the repo's spec, `--seeds`, by default every `datasets/*/spec/seeds`; else the stored `seed.json`);
+   `--anonymize` wins over the alias. Decision 7 of [[2026-11-17-paper-report]]. Before this, the report named
+   every real app unless `--anonymize` was given: on the freeze run tab:synth-patterns showed
+   ats-resume-analyzer, plagiarism-detection and legalassistant; it now shows App B, A and C, and no live name
+   is in any output file. Hidden seeds appear in the .tex files only by their alias or label; the CSV and JSON
+   copy raw reason and feedback texts and stay local.
+6. **`--synth-from DIR`** (2026-11-26, Jawed), as in `report paper`: a seed with a dir in DIR takes its SYNTH
+   attempts (`metrics.json`'s attempts, `rejected/attempt-*`) from that dir, the earlier build a
+   `vexds build --reuse-app` rebuild took its app and PoC from. The forms and the outcome stay the part's own.
+   The caption adds one sentence when a seed took its attempts this way; `rejections.json` lists the dirs.
 
 ## On the freeze run (freeze-2026-11, four parts, plus transitive10/run1 as separate)
+
+Rerun 2026-11-26 after decisions 5 and 6 and the never-delivered pattern: the same counts below, no attempt
+moves to the new pattern (dtale's two reach the library), and only the live app names changed.
 
 47 rejected attempts; `metrics.json` blames 42 on the PoC, 4 on the app, and 1 is `fixed_run`. An earlier tally
 of 46 summed `metrics.json`'s non-admitted attempts only: pyyaml CVE-2017-18342's one attempt is admitted there

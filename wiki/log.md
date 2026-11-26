@@ -800,3 +800,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] update | #151 review (Copilot, round 2): legacy probe roles, V_spec detail, write rollback | claude (vex-ds-v4-45)
 - decisions/2026-11-19-rejection-report: pre-#77 roles (`required`, `attribution`) read through `LEGACY_ROLES` before the role filter; the CSV keeps `detail` on `v_spec` rows too (featurebyte's now explains itself); a failed move during the write puts the old output back. Freeze run: tables and JSON identical, one CSV cell filled.
+
+## [2026-11-26] decision | report rejections: live apps hidden by their seed marker, --synth-from, "PoC never delivered its input" | claude (subagent, vex-ds-v4-45/synth-rejections)
+- decisions/2026-11-19-rejection-report: decisions 5 (a seed marked `app.disclosure: pending` shows its alias with no flag, through `paper.undisclosed_alias`; `--anonymize` wins) and 6 (`--synth-from`, as in `report paper`), per Jawed on the #151 review. Decision 2: new pattern "PoC never delivered its input to the app" (`poc_client` failed with no violation and `library_reach` failed), from Cathrine's featurebyte case. Decision 1: comment-strip detail from `synth.error`, fixed-release effect of a parsed verdict. Freeze run: same counts, no live app name in any output.
