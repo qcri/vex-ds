@@ -74,6 +74,14 @@ Checked before the change: re-obfuscating each parent of `rebuild-2026-11-22/` w
 variant byte for byte, 266 of 266. A generator's verdict on an old sample can then be carried to the new sample
 with the same program (same files, same hash); only samples without such a match need a new generator run.
 
+On `rebuild-2026-11-25` (`vexds carry-verdicts`), 91 pairs did not match:
+- **70 synthetic-direct samples** (6 seeds) differ only in `shared/requirements.lock`. The rebuild re-resolves the
+  lock, and unrelated packages moved to newer patch releases (certifi, charset-normalizer, filelock, boto3/botocore,
+  grpcio, Markdown, sse-starlette). Jawed (2026-11-26) accepted carrying them: `--accept-lock-drift`, with the changed
+  pins in `carried_from.lock_drift`. A change of the seed library's own pin, or of any code, still blocks the carry.
+- **21 realworld-direct samples** differ in `code/app.py`: the deployment glue gained a header comment and `noqa`
+  marks (the glue cleanup). The generator's LLM reads that text, so these get a new NAT run.
+
 ## Related
 - [[2026-11-10-witness-check]]: V_stat is evidence, never the witness.
 - [[2026-11-11-seed-transitive-command]]: the transitive seed copies the direct seed's V_stat block.
