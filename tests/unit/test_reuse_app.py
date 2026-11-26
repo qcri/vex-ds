@@ -18,6 +18,7 @@ the default `make test`. They cover:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from contextlib import contextmanager
@@ -248,3 +249,109 @@ def test_a_direct_seed_without_an_admitted_parent_fails_loudly(tmp_path, monkeyp
     with run_rq1.open_sandbox(seed.library.purl, seed.library.version) as sb:
         with pytest.raises(FileNotFoundError, match="no admitted parent"):
             run_rq1.reuse_affected(seed, sb, tmp_path / "nothing-here")
+
+
+# ---- a real direct app: staged from its seed, PoC reused (rebuild 2026-11-22) ----
+
+STAGED_APP = "import yaml\n"
+
+
+def _staged_workdir(tmp_path: Path) -> SimpleNamespace:
+    wd = tmp_path / "staged-workdir"
+    wd.mkdir()
+    (wd / "app.py").write_text(STAGED_APP)
+    return SimpleNamespace(workdir=wd)
+
+
+def test_a_staged_app_takes_its_poc_from_the_reused_build(tmp_path, monkeypatch, seed):
+    """A real app is staged from its seed, never by SYNTH, so --reuse-app brings only
+    the PoC that build admitted; no model is asked for one."""
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(run_rq1, "baseline_state", lambda v: "clean")
+    monkeypatch.setattr(run_rq1, "staged_poc_loop",
+                        lambda *a, **kw: pytest.fail("no SYNTH with --reuse-app"))
+    calls = _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=True)
+    _make_frozen(tmp_path / "frozen")
+    sb = _staged_workdir(tmp_path)
+
+    sr = run_rq1.stage_affected(seed, sb, retry_poc=3, reuse_root=tmp_path / "frozen")
+
+    assert (sb.workdir / "poc.py").read_text() == FROZEN_POC
+    assert (sb.workdir / "app.py").read_text() == STAGED_APP
+    assert calls["expect_affected"] is True and calls["baseline"] is True
+    assert sr["synth"].poc_py == FROZEN_POC
+    assert sr["synth"].provenance() == {
+        "app": {"prompt_id": "staged", "model": None},
+        "poc": {"prompt_id": "reused", "model": None, "from": "frozen"}}
+    rec = sr["attempts"][0]
+    assert rec["prompt_tokens"] == 0
+    assert rec["reused_from"] == f"frozen/{SEED_ID}/shared/poc.py"
+    assert rec["reused_sha256"] == hashlib.sha256(FROZEN_POC.encode()).hexdigest()
+
+
+def test_a_rejected_reused_poc_does_not_ask_synth_for_another(tmp_path, monkeypatch, seed):
+    """With --reuse-app no model is called even when the gate rejects the reused PoC:
+    one verify, no sample, and no `staged_poc_loop` despite `retry_poc`."""
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(run_rq1, "baseline_state", lambda v: "clean")
+    monkeypatch.setattr(run_rq1, "staged_poc_loop",
+                        lambda *a, **kw: pytest.fail("no SYNTH with --reuse-app"))
+    _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=False)
+    _make_frozen(tmp_path / "frozen")
+    sb = _staged_workdir(tmp_path)
+
+    sr = run_rq1.stage_affected(seed, sb, retry_poc=3, reuse_root=tmp_path / "frozen")
+
+    assert sr["synth"] is None and sr["aff_verdict"] is None
+    assert [a["admitted"] for a in sr["attempts"]] == [False]
+
+
+def test_a_reused_poc_replaces_the_one_the_staged_app_ships(tmp_path, monkeypatch, seed):
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(run_rq1, "baseline_state", lambda v: "clean")
+    _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=True)
+    _make_frozen(tmp_path / "frozen")
+    sb = _staged_workdir(tmp_path)
+    (sb.workdir / "poc.py").write_text("print('shipped')\n")
+
+    sr = run_rq1.stage_affected(seed, sb, reuse_root=tmp_path / "frozen")
+    assert sr["synth"].poc_py == FROZEN_POC
+
+
+def test_a_staged_app_without_a_reused_poc_fails_loudly(tmp_path, monkeypatch, seed):
+    _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=True)
+    _make_frozen(tmp_path / "frozen", poc_py=None)
+    sb = _staged_workdir(tmp_path)
+    with pytest.raises(FileNotFoundError, match="no admitted PoC"):
+        run_rq1.stage_affected(seed, sb, retry_poc=3, reuse_root=tmp_path / "frozen")
+    assert not (sb.workdir / "poc.py").exists()
+
+
+def test_run_seed_hands_the_reuse_root_to_a_direct_staged_app(tmp_path, monkeypatch, seed):
+    """The 11-19 rebuild bug: a direct seed with an `app:` block (a real app) took the
+    staged path without the reuse root, and SYNTH asked the model for a new PoC."""
+    class _Stop(Exception):
+        pass
+
+    @contextmanager
+    def fake_open_sandbox(purl, version, **kwargs):
+        wd = tmp_path / "workdir"
+        wd.mkdir(exist_ok=True)
+        yield SimpleNamespace(workdir=wd)
+
+    got = {}
+
+    def fake_stage(seed, sandbox, **kw):
+        got.update(kw)
+        raise _Stop
+
+    monkeypatch.setattr(run_rq1, "load_seed", lambda path: seed)
+    monkeypatch.setattr(run_rq1, "is_transitive", lambda s: False)
+    monkeypatch.setattr(run_rq1, "open_sandbox", fake_open_sandbox)
+    monkeypatch.setattr(run_rq1, "stage_affected", fake_stage)
+    monkeypatch.setattr(run_rq1, "reuse_affected",
+                        lambda *a, **kw: pytest.fail("a staged app is not a SYNTH parent"))
+    with pytest.raises(_Stop):
+        run_rq1.run_seed(SEED_ID, tmp_path / "out", retry_app=1, retry_poc=3, cost_in=0,
+                         cost_out=0, reuse_from=tmp_path / "frozen")
+    assert got["reuse_root"] == tmp_path / "frozen"

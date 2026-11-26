@@ -1,523 +1,451 @@
 #!/usr/bin/env python3
-r"""Realism analysis: structural metrics, synthetic vs. real-consumer programs.
+r"""Size, complexity and reach of the apps in built datasets.
 
-Answers the reviewer's "the synthetic programs may be too clean" by measuring
-simple structural metrics over BOTH cohorts and reporting them side by side. The
-honest story it surfaces: the synthetic programs match real consumers on CODE
-SHAPE (files / imports / AST size / call-depth-to-sink), but are deliberately
-smaller on DEPENDENCY CLOSURE (we pin one library; a real app pulls its whole
-resolved lockfile). The real-consumer (RQ4) cohort is what covers the closure.
+One program per seed with a sample: its affected (synth) program, assembled as
+the verifiers see it. Everything is read with the stdlib (`ast`, `tokenize`);
+nothing is installed or run.
 
-Everything is stdlib -- `ast`, `pathlib`, `json`, and `sys.stdlib_module_names`.
-No CodeQL / tree-sitter / network / install. It walks files already on disk.
+Metrics per program, over the app's own code (the scaffolding run_harness.py,
+poc.py, gen_payload.py and conftest.py, test files, and the wrapper sources a
+transitive build stages under `_vexds_*/` are left out):
+  loc            lines holding code: no blank lines, comments or docstrings
+  files          .py files
+  functions      function and method definitions
+  cc_mean/max    McCabe cyclomatic complexity per function
+  imports        import statements
+  ast_nodes      AST nodes
+  dep_closure    pinned packages (requirements.lock, else requirements.txt)
+  call_depth     app functions on the shortest path from an entry point to the
+                 call that leaves the app towards the vulnerable library, plus
+                 one for the wrapper package of a transitive seed. None when no
+                 such path is found; `depth_note` says why.
 
-Metrics per program (a dir with app.py + optional wrapper packages + a lockfile):
-  files          .py files of first-party code (app + wrappers), scaffolding excluded
-  imports        # import / from-import statements, summed over first-party files
-  ast_nodes      # AST nodes, summed over first-party files
-  wrappers       # first-party packages (sub-dirs with __init__.py)
-  transitive     True if the program reaches the CVE'd library through a wrapper
-  call_depth     shortest first-party call chain from an app entry to a call into a
-                 THIRD-PARTY module (stdlib + first-party excluded) -- measured from
-                 the real code, NOT read back from the seed's reach_via
-  dep_closure    # pinned packages in requirements.lock (else requirements.txt)
+The call that leaves the app is the seed's `fq_call` (direct) or one of its
+`reach_via` calls (transitive), matched on its last name and on the library
+(or wrapper) it comes from. Receivers are followed through imports, aliases,
+submodule imports, objects built from the library, `with ... as`, `for` loops
+and `self.<attr>`. Entry points are route handlers (`@app.route`, `@router.get`,
+...), `do_GET`-style handler methods, else app.py's functions and module code.
+First-party calls are linked by name, so the depth can only come out short.
 
-Usage:
-    vexds report realism
-    vexds report realism --latex --out results/realism
+    vexds report realism --out results/realism \
+        --part synthetic-direct=datasets/freeze-2026-11/synthetic-direct \
+        --part realworld-direct=datasets/freeze-2026-11/realworld-direct
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import csv
+import io
 import json
 import statistics
-import sys
 import tempfile
+import tokenize
+from collections import deque
 from pathlib import Path
 
-from vexds.paths import REPO_ROOT  # noqa: E402
-import os  # noqa: E402
+from vexds.spec.models import load_stored_seed
+from vexds.store import progstore
 
-# Seed files live with the dataset spec (--seeds-dir / VEXDS_SEEDS_DIR). No
-# default: the framework ships no seeds.
-SEEDS_DIR: Path | None = (Path(os.environ["VEXDS_SEEDS_DIR"])
-                          if os.environ.get("VEXDS_SEEDS_DIR") else None)
-
-# Files that are pipeline scaffolding / exploit input, never the consumer's code.
-_SKIP_FILES = {"run_harness.py", "poc.py", "gen_payload.py", "conftest.py"}
-_STDLIB = set(getattr(sys, "stdlib_module_names", set()))
-
-
-# --------------------------------------------------------------------------
-# First-party file discovery
-# --------------------------------------------------------------------------
+KINDS = ["synthetic-direct", "synthetic-transitive", "realworld-direct", "realworld-transitive"]
+_SCAFFOLDING = {"run_harness.py", "poc.py", "gen_payload.py", "conftest.py"}
+_ROUTE_DECORATORS = {"route", "get", "post", "put", "patch", "delete", "api_route", "websocket", "head", "options"}
+_HANDLER_METHODS = {"do_GET", "do_POST", "do_PUT", "do_PATCH", "do_DELETE", "do_HEAD"}
+_DECISIONS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp, ast.Assert,
+              ast.comprehension, ast.match_case)
+_FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-def _first_party_files(prog: Path) -> list[Path]:
-    """app.py + every .py inside a first-party package dir; scaffolding excluded."""
-    out: list[Path] = []
+# ---- files ---------------------------------------------------------------------------
+
+def app_files(prog: Path) -> list[Path]:
+    """The app's own .py files."""
+    out = []
     for p in sorted(prog.rglob("*.py")):
-        if "__pycache__" in p.parts or p.name in _SKIP_FILES:
+        rel = p.relative_to(prog).parts
+        if (p.name in _SCAFFOLDING or "__pycache__" in rel or any(x.startswith("_vexds") for x in rel)
+                or any(x in ("tests", "test") for x in rel[:-1])
+                or p.name.startswith("test_") or p.name.endswith("_test.py")):
             continue
         out.append(p)
     return out
 
 
-def _wrapper_packages(prog: Path) -> list[Path]:
-    return [d for d in sorted(prog.iterdir())
-            if d.is_dir() and (d / "__init__.py").exists() and d.name != "__pycache__"]
-
-
-def _first_party_top_modules(prog: Path) -> set[str]:
-    """Top-level module names that resolve to first-party code in this program."""
-    mods = set()
-    if (prog / "app.py").exists():
-        mods.add("app")
-    for d in _wrapper_packages(prog):
-        mods.add(d.name)
-    # single-file first-party modules at the top level
-    for p in prog.glob("*.py"):
-        if p.name not in _SKIP_FILES:
-            mods.add(p.stem)
-    return mods
-
-
-# --------------------------------------------------------------------------
-# Simple counts (robust, stdlib ast)
-# --------------------------------------------------------------------------
-
-
 def _parse(f: Path) -> ast.Module | None:
     try:
         return ast.parse(f.read_text(errors="replace"))
-    except Exception:  # noqa: BLE001
+    except (SyntaxError, ValueError):
         return None
 
 
-def _imports_and_ast_size(files: list[Path]) -> tuple[int, int, int]:
-    imports = nodes = parsed = 0
-    for f in files:
-        tree = _parse(f)
-        if tree is None:
-            continue
-        parsed += 1
-        for n in ast.walk(tree):
-            nodes += 1
-            if isinstance(n, (ast.Import, ast.ImportFrom)):
-                imports += 1
-    return imports, nodes, parsed
-
-
-# --------------------------------------------------------------------------
-# Dependency closure (lockfile package count)
-# --------------------------------------------------------------------------
-
-
-def _dep_closure(prog: Path) -> tuple[int, str]:
-    # A pinned lockfile is the real resolved closure; requirements.txt is the
-    # declared set; pyproject.toml is the fallback for a library repo that ships
-    # neither (its `project.dependencies` are DECLARED, not a resolved closure --
-    # dep_source records which, so the comparison stays honest).
+def dep_closure(prog: Path) -> int | None:
     for name in ("requirements.lock", "requirements.txt"):
         f = prog / name
-        if f.exists():
-            n = 0
-            for ln in f.read_text().splitlines():
-                ln = ln.strip()
-                if not ln or ln.startswith("#") or ln.startswith("-"):
-                    continue
-                n += 1
-            return n, name
-    pp = prog / "pyproject.toml"
-    if pp.exists():
-        try:
-            import tomllib
-            data = tomllib.loads(pp.read_text())
-            proj = data.get("project", {})
-            deps = list(proj.get("dependencies", []) or [])
-            for extra in (proj.get("optional-dependencies", {}) or {}).values():
-                deps += list(extra or [])
-            return len(deps), "pyproject(declared)"
-        except Exception:  # noqa: BLE001
-            pass
-    return 0, "(none)"
-
-
-# --------------------------------------------------------------------------
-# Call depth to a third-party call, from the REAL code (cross-file, stdlib ast)
-# --------------------------------------------------------------------------
-
-
-def _target_module(prog: Path) -> str | None:
-    """Top import module of the CVE'd sink (e.g. yaml, jwt, banks, monai).
-
-    This is `cve.location.module` -- the *import* name, which differs from the
-    pip package (pyyaml->yaml, pyjwt->jwt). Read from seed.json for a synthetic
-    program, or from the matching seed file for a real app dir. Returning None
-    makes call_depth decline rather than aim at the wrong (framework) call.
-    """
-    sj = prog / "seed.json"
-    if sj.exists():
-        try:
-            m = json.loads(sj.read_text())["cve"]["location"]["module"]
-            return (m or "").split(".")[0] or None
-        except Exception:  # noqa: BLE001
-            pass
-    base = prog.name.replace("-", "_")
-    if SEEDS_DIR is None:
-        return None
-    for cand in (f"{base}_transitive.yaml", f"{base}.yaml"):
-        sp = SEEDS_DIR / cand
-        if sp.exists():
-            try:
-                import yaml
-                y = yaml.safe_load(sp.read_text())
-                m = y["cve"]["location"]["module"]
-                return (m or "").split(".")[0] or None
-            except Exception:  # noqa: BLE001
-                pass
+        if f.is_file():
+            return sum(1 for ln in f.read_text().splitlines()
+                       if ln.strip() and not ln.strip().startswith(("#", "-")))
     return None
 
 
-def _call_depth(prog: Path, files: list[Path], fp_mods: set[str],
-                target_top: str | None) -> int | None:
-    """Shortest first-party call chain from an app entry to a call into the CVE'd
-    library module `target_top` (NOT any third party -- a real app calls its web
-    framework in app.py, which would short-circuit depth to 1).
+# ---- size and complexity --------------------------------------------------------------
 
-    Build a first-party call graph: each first-party function -> the first-party
-    functions it calls, plus a flag for whether it directly calls into
-    `target_top`. BFS from the app entries; depth = number of first-party
-    functions on the shortest path whose last node calls the library. Returns
-    None if target unknown or unreachable (measurement declines, not guesses).
-    """
-    if not target_top:
+def loc(src: str) -> int:
+    """Lines holding code: not blank, not only a comment, not a docstring."""
+    lines, prev = set(), None
+    skip = (tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT,
+            tokenize.ENDMARKER, tokenize.ENCODING)
+    # A statement starts after these; NL (a line break inside brackets) and comments do not end one.
+    starts = (tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING)
+    try:
+        for t in tokenize.generate_tokens(io.StringIO(src).readline):
+            if t.type in skip:
+                prev = t if t.type in starts else prev
+                continue
+            if t.type == tokenize.STRING and (prev is None or prev.type in starts):
+                prev = t                             # a string statement on its own: a docstring
+                continue
+            lines.update(range(t.start[0], t.end[0] + 1))
+            prev = t
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return sum(1 for ln in src.splitlines() if ln.strip() and not ln.strip().startswith("#"))
+    return len(lines)
+
+
+def cyclomatic(fn: ast.AST) -> int:
+    """McCabe: 1 + branches, loops, handlers, comprehension ifs and extra boolean operands.
+    Nested functions and classes are left out: `measure` counts each def on its own."""
+    n = 1
+    todo = list(ast.iter_child_nodes(fn))
+    while todo:
+        node = todo.pop()
+        if isinstance(node, (*_FUNCS, ast.ClassDef)):
+            continue
+        todo.extend(ast.iter_child_nodes(node))
+        if isinstance(node, _DECISIONS):
+            n += 1 + (len(node.ifs) if isinstance(node, ast.comprehension) else 0)
+        elif isinstance(node, ast.BoolOp):
+            n += len(node.values) - 1
+    return n
+
+
+# ---- call depth -------------------------------------------------------------------------
+
+def targets(seed) -> tuple[set[str], set[str], bool]:
+    """(modules the call may come from, last names it may have, transitive?).
+
+    Direct: the library and the last name of `fq_call`. Transitive: the wrapper
+    calls in `reach_via`; their first name is the wrapper's module when it is not
+    a class (`pdfplumber.open`, but `Page.extract_text`)."""
+    loc_ = seed.cve.location
+    transitive = bool(loc_.transitive or loc_.reach_via)
+    calls = list(loc_.reach_via) if transitive else [loc_.fq_call]
+    modules = {(loc_.module or "").split(".")[0]} - {""}
+    if transitive:
+        modules |= {c.split(".")[0] for c in calls if "." in c and not c.split(".")[0][:1].isupper()}
+    return modules, {c.split(".")[-1] for c in calls}, transitive
+
+
+class _Module:
+    """One file: its import bindings, and per function the calls it makes."""
+
+    def __init__(self, tree: ast.Module, first_party: set[str]):
+        self.first_party = first_party
+        self.names: dict[str, str] = {}             # local name -> dotted path ("fp:" = first-party)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.asname:
+                        self.names[a.asname] = self._mark(a.name)
+                    else:
+                        top = a.name.split(".")[0]
+                        self.names[top] = self._mark(top)
+            elif isinstance(node, ast.ImportFrom):
+                base = "fp:" if node.level else self._mark(node.module or "")
+                for a in node.names:
+                    if a.name != "*":
+                        self.names[a.asname or a.name] = (f"{base}.{a.name}" if node.module or not node.level
+                                                          else f"fp:{a.name}")
+        self._bind(tree.body, self.names, {})
+
+    def _mark(self, module: str) -> str:
+        return f"fp:{module}" if module.split(".")[0] in self.first_party else module
+
+    def resolve(self, expr: ast.AST, names: dict[str, str], attrs: dict[str, str]) -> str | None:
+        """The dotted path an expression stands for, or None."""
+        if isinstance(expr, ast.Name):
+            return names.get(expr.id)
+        if isinstance(expr, ast.Attribute):
+            if isinstance(expr.value, ast.Name) and expr.value.id == "self" and f"self.{expr.attr}" in attrs:
+                return attrs[f"self.{expr.attr}"]
+            base = self.resolve(expr.value, names, attrs)
+            return f"{base}.{expr.attr}" if base else None
+        if isinstance(expr, ast.Call):
+            base = self.resolve(expr.func, names, attrs)
+            return f"{base}()" if base else None
+        if isinstance(expr, ast.Subscript):
+            base = self.resolve(expr.value, names, attrs)
+            return f"{base}[]" if base else None
+        if isinstance(expr, ast.Await):
+            return self.resolve(expr.value, names, attrs)
         return None
-    # name -> top-level module it was imported from (for attribute calls like m.f)
-    # and set of names bound by `from mod import name`.
-    funcs: dict[str, dict] = {}          # "module.qualname" -> {calls:set, ext:bool}
-    entry_funcs: list[str] = []
 
+    def _bind(self, body: list[ast.stmt], names: dict[str, str], attrs: dict[str, str]) -> None:
+        """Names bound in a body (not in nested defs) to something we can resolve. Two
+        passes, so `a = lib.X(); b = a.y()` resolves in either order."""
+        stmts = []
+        todo = list(body)
+        while todo:
+            s = todo.pop()
+            if isinstance(s, (*_FUNCS, ast.ClassDef)):
+                continue
+            stmts.append(s)
+            for field in ("body", "orelse", "finalbody", "handlers"):
+                todo.extend(getattr(s, field, None) or [])
+        for _ in range(2):
+            for s in stmts:
+                pairs = []
+                if isinstance(s, (ast.Assign, ast.AnnAssign)) and s.value is not None:
+                    pairs = [(t, s.value) for t in (s.targets if isinstance(s, ast.Assign) else [s.target])]
+                elif isinstance(s, (ast.With, ast.AsyncWith)):
+                    pairs = [(i.optional_vars, i.context_expr) for i in s.items if i.optional_vars is not None]
+                elif isinstance(s, (ast.For, ast.AsyncFor)):
+                    pairs = [(s.target, ast.Subscript(value=s.iter, slice=ast.Constant(0)))]
+                for target, value in pairs:
+                    path = self.resolve(value, names, attrs)
+                    if not path:
+                        continue
+                    if isinstance(target, ast.Name):
+                        names[target.id] = path
+                    elif (isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name)
+                          and target.value.id == "self"):
+                        attrs[f"self.{target.attr}"] = path
+
+    def functions(self, tree: ast.Module, rel: str):
+        """(qualified name, is an entry point, [(resolved path or None, last name)]) per function,
+        plus the module body as `<module>`."""
+        class_attrs: dict[ast.ClassDef, dict[str, str]] = {}
+        for cls in [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]:
+            attrs: dict[str, str] = {}
+            for fn in [n for n in cls.body if isinstance(n, _FUNCS)]:
+                self._bind(fn.body, dict(self.names), attrs)
+            class_attrs[cls] = attrs
+        out = []
+
+        def visit(node, prefix, attrs):
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, ast.ClassDef):
+                    visit(child, f"{prefix}{child.name}.", class_attrs.get(child, {}))
+                elif isinstance(child, _FUNCS):
+                    names = dict(self.names)
+                    self._bind(child.body, names, attrs)
+                    out.append((f"{rel}:{prefix}{child.name}", _is_entry(child), self._calls(child, names, attrs)))
+                    visit(child, f"{prefix}{child.name}.", attrs)
+
+        visit(tree, "", {})
+        module_body = ast.Module(body=[s for s in tree.body if not isinstance(s, (*_FUNCS, ast.ClassDef))],
+                                 type_ignores=[])
+        out.append((f"{rel}:<module>", False, self._calls(module_body, self.names, {})))
+        return out
+
+    def _calls(self, node, names, attrs) -> list[tuple[str | None, str]]:
+        calls = []
+        todo = list(ast.iter_child_nodes(node))
+        while todo:
+            n = todo.pop()
+            if isinstance(n, (*_FUNCS, ast.ClassDef, ast.Lambda)):
+                continue                             # their own entry; a lambda is followed by name only
+            if isinstance(n, ast.Call):
+                last = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", None)
+                path = self.resolve(n.func, names, attrs)
+                if isinstance(n.func, ast.Name) and path and not path.endswith(("()", "[]")):
+                    last = path.rsplit(".", 1)[-1].removeprefix("fp:")   # `full_load as parse` -> full_load
+                if last:
+                    calls.append((path, last))
+            todo.extend(ast.iter_child_nodes(n))
+        return calls
+
+
+def _is_entry(fn) -> bool:
+    if fn.name in _HANDLER_METHODS:
+        return True
+    for d in fn.decorator_list:
+        d = d.func if isinstance(d, ast.Call) else d
+        if isinstance(d, ast.Attribute) and d.attr in _ROUTE_DECORATORS:
+            return True
+    return False
+
+
+def call_depth(prog: Path, files: list[Path], seed) -> tuple[int | None, str]:
+    """(depth, note). See the module docstring for what is counted."""
+    modules, last_names, transitive = targets(seed)
+    if not modules or not last_names:
+        return None, "the seed names no library call"
+    # The app's own module names: top-level dirs and files, and every file's stem (an
+    # app run from a sub-dir imports its siblings by bare name).
+    first_party = ({p.stem if p.is_file() else p.name for p in prog.iterdir()
+                    if not p.name.startswith(("_vexds", "."))}
+                   | {f.stem for f in files} | {f.parent.name for f in files if f.name == "__init__.py"})
+    first_party -= modules                           # an app dir named like the library is still the library
+    graph: dict[str, list[str]] = {}
+    leaves: set[str] = set()
+    by_name: dict[str, list[str]] = {}
+    entries, app_py = [], []
     for f in files:
         tree = _parse(f)
         if tree is None:
             continue
-        module = "app" if f.name == "app.py" else f.stem
-        # import bindings in this file that resolve to the TARGET library
-        target_aliases: set[str] = set()  # local names bound to the target module
-        from_target: set[str] = set()     # names imported `from target... import x`
-        for n in ast.walk(tree):
-            if isinstance(n, ast.Import):
-                for a in n.names:
-                    if a.name.split(".")[0] == target_top:
-                        target_aliases.add(a.asname or a.name.split(".")[0])
-            elif isinstance(n, ast.ImportFrom):
-                if (n.module or "").split(".")[0] == target_top:
-                    for a in n.names:
-                        from_target.add(a.asname or a.name)
-
-        # walk each function def, record first-party calls + a call-into-target flag
-        for node in ast.walk(tree):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            qual = f"{module}.{node.name}"
-            rec = funcs.setdefault(qual, {"calls": set(), "ext": False})
-            is_entry = (module == "app")
-            for c in ast.walk(node):
-                if not isinstance(c, ast.Call):
-                    continue
-                fn = c.func
-                if isinstance(fn, ast.Attribute):
-                    root = fn.value
-                    # target.method(...) or alias.method(...) into the library
-                    if isinstance(root, ast.Name) and root.id in target_aliases:
-                        rec["ext"] = True
-                    # first-party wrapper call like pkg.func(...)
-                    if isinstance(root, ast.Name) and root.id in fp_mods:
-                        rec["calls"].add(root.id)          # module-level target
-                    rec["calls"].add(fn.attr)              # method/func name target
-                elif isinstance(fn, ast.Name):
-                    if fn.id in from_target:
-                        rec["ext"] = True
-                    rec["calls"].add(fn.id)                 # first-party func name target
+        rel = str(f.relative_to(prog))
+        mod = _Module(tree, first_party)
+        for qual, is_entry, calls in mod.functions(tree, rel):
+            by_name.setdefault(qual.rsplit(".", 1)[-1].split(":")[-1], []).append(qual)
+            out = graph.setdefault(qual, [])
+            for path, last in calls:
+                if path and not path.startswith("fp:"):
+                    root = path.split(".")[0]
+                    if root in modules and last in last_names:
+                        leaves.add(qual)
+                    continue                         # a third-party call: no first-party edge
+                out.append(last)
             if is_entry:
-                entry_funcs.append(qual)
-
-    if not funcs:
-        return None
-
-    # name-target index: a called simple-name -> the qualified funcs it could hit
-    by_name: dict[str, list[str]] = {}
-    for qual in funcs:
-        by_name.setdefault(qual.split(".")[-1], []).append(qual)
-        by_name.setdefault(qual.split(".")[0], []).append(qual)  # module-level ref
-
-    # BFS from entries; depth = # first-party funcs on the path ending in an ext call
-    from collections import deque
-    start = entry_funcs or list(funcs)
-    seen = set(start)
-    dq = deque((q, 1) for q in start)
+                entries.append(qual)
+            elif rel == "app.py":
+                app_py.append(qual)
+    start = entries or app_py or list(graph)
+    seen, dq = set(start), deque((q, 1) for q in start)
     while dq:
         qual, depth = dq.popleft()
-        rec = funcs.get(qual)
-        if rec is None:
-            continue
-        if rec["ext"]:
-            return depth
-        for tgt_name in rec["calls"]:
-            for nxt in by_name.get(tgt_name, ()):
+        if qual in leaves:
+            return depth + (1 if transitive else 0), "route handler" if entries else "app.py"
+        for name in graph.get(qual, ()):
+            for nxt in by_name.get(name, ()):
                 if nxt not in seen:
                     seen.add(nxt)
                     dq.append((nxt, depth + 1))
-    return None
+    if not leaves:
+        return None, f"no call to {'/'.join(sorted(last_names))} from {'/'.join(sorted(modules))} found"
+    return None, "the call is not reachable from an entry point by name"
 
 
-# --------------------------------------------------------------------------
-# One program -> metrics
-# --------------------------------------------------------------------------
+# ---- one program, one dataset ------------------------------------------------------------
+
+def measure(prog: Path, seed) -> dict:
+    files = app_files(prog)
+    n_loc = funcs = imports = nodes = 0
+    ccs = []
+    for f in files:
+        n_loc += loc(f.read_text(errors="replace"))
+        tree = _parse(f)
+        if tree is None:
+            continue
+        for node in ast.walk(tree):
+            nodes += 1
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                imports += 1
+            elif isinstance(node, _FUNCS):
+                funcs += 1
+                ccs.append(cyclomatic(node))
+    depth, note = call_depth(prog, files, seed)
+    return {"loc": n_loc, "files": len(files), "functions": funcs,
+            "cc_mean": round(statistics.mean(ccs), 2) if ccs else 0.0, "cc_max": max(ccs, default=0),
+            "imports": imports, "ast_nodes": nodes, "dep_closure": dep_closure(prog),
+            "call_depth": depth, "depth_note": note}
 
 
-def measure(prog: Path) -> dict:
-    files = _first_party_files(prog)
-    fp_mods = _first_party_top_modules(prog)
-    imports, ast_nodes, _ = _imports_and_ast_size(files)
-    wrappers = len(_wrapper_packages(prog))
-    dep_n, dep_src = _dep_closure(prog)
-    target = _target_module(prog)
-    depth = _call_depth(prog, files, fp_mods, target)
-
-    # direct/transitive: prefer the seed flag if present, else infer from wrappers
-    transitive = wrappers > 0
-    seed_json = prog / "seed.json"
-    seed_id = prog.name
-    if seed_json.exists():
-        try:
-            seed = json.loads(seed_json.read_text())
-            transitive = bool(seed.get("cve", {}).get("location", {}).get("transitive")) or transitive
-            seed_id = seed.get("seed_id", seed_id)
-        except Exception:  # noqa: BLE001
-            pass
-
-    try:
-        prog_label = str(prog.resolve().relative_to(REPO_ROOT))
-    except ValueError:
-        prog_label = str(prog)
-    return {
-        "program": prog_label,
-        "seed_id": seed_id,
-        "files": len(files),
-        "imports": imports,
-        "ast_nodes": ast_nodes,
-        "wrappers": wrappers,
-        "transitive": transitive,
-        "call_depth": depth,
-        "dep_closure": dep_n,
-        "dep_source": dep_src,
-    }
-
-
-# --------------------------------------------------------------------------
-# Cohort collection
-# --------------------------------------------------------------------------
-
-
-def synthetic_programs(dataset: Path, workdir: Path) -> list[tuple[Path, str]]:
-    """One representative program per seed -- its synth program -- as
-    (assembled program dir, dataset-relative label). Each is assembled into
-    `workdir` (progstore.assemble_context) so it carries what a real app dir
-    does: the code, the dependency manifest and seed.json."""
-    from vexds.store import progstore
-    out = []
+def programs(dataset: Path, workdir: Path, only: set[str] | None = None):
+    """(seed dir, assembled affected program, seed) per seed with an admitted affected program."""
     for seed_dir in sorted(p for p in dataset.iterdir() if (p / progstore.SEED_FILE).is_file()):
+        if only is not None and seed_dir.name not in only:
+            continue
         synth = seed_dir / progstore.lineage_name("synth")
         if not progstore.code_dir(synth).is_dir():
             continue
         try:
-            ctx = progstore.assemble_context(synth, workdir / seed_dir.name,
-                                             expect_affected=True, justification=None)
+            ctx = progstore.assemble_context(synth, workdir / seed_dir.name, expect_affected=True,
+                                             justification=None)
         except progstore.PreReworkProgramError as exc:
-            raise SystemExit(str(exc))      # built before the rework: a clear refusal, no traceback
-        out.append((ctx, f"{dataset.name}/{seed_dir.name}/{synth.name}"))
-    return out
+            raise SystemExit(str(exc))
+        yield seed_dir, ctx, load_stored_seed((seed_dir / progstore.SEED_FILE).read_text())
 
 
-# The REAL-world consumer cohort = the RQ4 apps, whose source dirs are named by
-# each app:-mode seed's `app.source`. RQ4a is three real third-party repos
-# (fastmcp-openapi, kubectl-mcp, docling-eval) under apps/rq4/ -- which is
-# GITIGNORED ("RQ4 feasibility research"), so it is only present on a machine
-# that has staged those repos. RQ4b is the llama-index->banks case (apps/llamaindex).
-# We resolve the dirs from the seeds so the cohort stays honest: a real consumer
-# is one an app: seed points at, not a hand-authored apps/transitive fixture.
-_RQ4A_SEEDS = [
-    "fastmcp_openapi_cve_2026_32871",
-    "kubectl_mcp_cve_2025_65719",
-    "docling_eval_cve_2026_24009",
-]
-
-
-def _seed_app_source(seed_stem: str) -> Path | None:
-    if SEEDS_DIR is None:
-        return None
-    sp = SEEDS_DIR / f"{seed_stem}.yaml"
-    if not sp.exists():
-        return None
-    try:
-        import yaml
-        y = yaml.safe_load(sp.read_text())
-        src = (y.get("app") or {}).get("source")
-        return (REPO_ROOT / src) if src else None
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def real_programs() -> tuple[list[Path], list[str]]:
-    """(present real-consumer dirs, names of missing ones).
-
-    Returns the RQ4 real apps that are actually on disk, plus a list of the ones
-    the seeds reference but that are absent (so the report is honest about the
-    gitignored apps/rq4 repos rather than silently using a smaller cohort).
-    """
-    present, missing = [], []
-    for stem in _RQ4A_SEEDS:
-        d = _seed_app_source(stem)
-        if d and (d / "app.py").exists():
-            present.append(d)
-        else:
-            missing.append(f"{stem} -> {d if d else '(no app.source)'}")
-    # RQ4b: llama-index -> banks (dependency-transitive). The v3 checkout kept it
-    # in-repo; v4 ships no apps, so it is reported missing unless restored there.
-    li = REPO_ROOT / "apps" / "llamaindex"
-    if (li / "app.py").exists():
-        present.append(li)
-    else:
-        missing.append(f"llamaindex -> {li}")
-    return present, missing
-
-
-# --------------------------------------------------------------------------
-# Reporting
-# --------------------------------------------------------------------------
-
-_METRICS = ["files", "imports", "ast_nodes", "wrappers", "call_depth", "dep_closure"]
-
-
-def _median(rows: list[dict], key: str):
-    vals = [r[key] for r in rows if r[key] is not None]
-    return statistics.median(vals) if vals else None
-
-
-def _fmt(v) -> str:
-    """Whole medians as ints (2, not 2.0); halves kept (2.5); None as '-'."""
-    if v is None:
-        return "-"
-    if isinstance(v, float) and v.is_integer():
-        return str(int(v))
-    return str(v)
-
-
-def summarize(synth: list[dict], real: list[dict]) -> str:
-    lines = [
-        f"Realism analysis — synthetic (n={len(synth)}) vs real consumer (n={len(real)})",
-        "",
-        f"{'metric':<14}{'synthetic (median)':>20}{'real (median)':>18}",
-        "-" * 52,
-    ]
-    for m in _METRICS:
-        s, r = _median(synth, m), _median(real, m)
-        lines.append(f"{m:<14}{_fmt(s):>20}{_fmt(r):>18}")
-    # coverage note for call_depth (where measurement may decline)
-    s_cov = sum(1 for r in synth if r["call_depth"] is not None)
-    r_cov = sum(1 for r in real if r["call_depth"] is not None)
-    lines += [
-        "-" * 52,
-        f"call_depth measured on {s_cov}/{len(synth)} synthetic, {r_cov}/{len(real)} real",
-        "(dep_closure is the headline: synthetic pins ~1 lib; a real app pulls its "
-        "whole resolved lockfile)",
-    ]
-    return "\n".join(lines) + "\n"
-
-
-def to_csv(rows: list[dict], cohort: str) -> str:
-    cols = ["cohort", "seed_id", "program"] + _METRICS + ["transitive", "dep_source"]
-    out = [",".join(cols)] if cohort == "__header__" else []
-    for r in rows:
-        out.append(",".join(str(r.get(c, cohort if c == "cohort" else "")) for c in cols))
-    return "\n".join(out)
-
-
-def to_latex(synth: list[dict], real: list[dict]) -> str:
+def measure_parts(parts: list[tuple[str, Path]], only: set[str] | None = None) -> list[dict]:
     rows = []
-    for m in _METRICS:
-        s, r = _median(synth, m), _median(real, m)
-        rows.append(f"\\texttt{{{m.replace('_', chr(92)+'_')}}} & {_fmt(s)} & {_fmt(r)} \\\\")
-    return "\n".join([
-        r"% Auto-generated by `vexds report realism`",
-        r"\begin{table}[t]\centering\small",
-        r"\caption{Realism analysis: median structural metrics, synthetic vs.\ "
-        r"real-consumer programs. The cohorts match on code shape; dependency "
-        r"closure is where real apps are genuinely larger (we pin one library).}",
-        r"\label{tab:realism}",
-        r"\begin{tabular}{@{}lrr@{}}\toprule",
-        r"metric & synthetic & real consumer \\\midrule",
-        *rows,
-        r"\bottomrule\end{tabular}\end{table}",
-    ]) + "\n"
+    with tempfile.TemporaryDirectory(prefix="vexds-realism-") as td:
+        for i, (kind, ds) in enumerate(parts):
+            for seed_dir, ctx, seed in programs(ds, Path(td) / str(i), only):
+                rows.append({"kind": kind, "seed": seed_dir.name, **measure(ctx, seed)})
+    return rows
+
+
+# ---- table ---------------------------------------------------------------------------------
+
+METRICS = [("loc", "Lines of code", "{:.0f}"), ("files", "Python files", "{:.0f}"),
+           ("functions", "Functions", "{:.0f}"), ("cc_mean", "Cyclomatic complexity, mean", "{:.1f}"),
+           ("cc_max", "Cyclomatic complexity, max", "{:.0f}"), ("imports", "Import statements", "{:.0f}"),
+           ("ast_nodes", "AST nodes", "{:.0f}"), ("dep_closure", "Pinned dependencies", "{:.0f}"),
+           ("call_depth", "Call depth to the library", "{:.0f}")]
+COLUMNS = [("synthetic-direct", "Synthetic, direct"), ("synthetic-transitive", "Synthetic, transitive"),
+           ("realworld", "Real-world")]
+
+
+def _column(row: dict) -> str:
+    return "realworld" if row["kind"].startswith("realworld") else row["kind"]
+
+
+def table(rows: list[dict], generated_by: str) -> str:
+    cols = [(c, t) for c, t in COLUMNS if any(_column(r) == c for r in rows)]
+    L = [f"% Generated by `{generated_by}`.",
+         r"\begin{table}[tbp]", r"  \centering", r"  \small", r"  \setlength{\tabcolsep}{4pt}",
+         r"  \caption{Size and complexity of the apps (the \textsf{affected} program of each seed with a "
+         r"sample), median [min--max]. Lines of code leave out blank lines, comments and docstrings; "
+         r"cyclomatic complexity is McCabe's, per function; test files and our test harness are left out. "
+         r"Call depth: app functions on the shortest path from an entry point (a route or request handler) "
+         r"to the vulnerable call, plus one for the wrapper package of a transitive app.}",
+         r"  \label{tab:complexity}", r"  \begin{tabular}{@{}l " + "c" * len(cols) + "@{}}", r"    \toprule",
+         "    & " + " & ".join(f"{t} ($n={sum(_column(r) == c for r in rows)}$)" for c, t in cols) + r" \\",
+         r"    \midrule"]
+    for key, name, fmt in METRICS:
+        cells = []
+        for c, _ in cols:
+            n = sum(_column(r) == c for r in rows)
+            xs = [r[key] for r in rows if _column(r) == c and r.get(key) is not None]
+            cell = (f"{fmt.format(statistics.median(xs))} [{fmt.format(min(xs))}--{fmt.format(max(xs))}]"
+                    if xs else "--")
+            if xs and len(xs) < n:
+                cell += f" ({len(xs)}/{n})"
+            cells.append(cell)
+        L.append(f"    {name} & " + " & ".join(cells) + r" \\")
+    L += [r"    \bottomrule", r"  \end{tabular}", r"\end{table}", ""]
+    return "\n".join(L)
+
+
+def write_csv(rows: list[dict], path: Path) -> None:
+    fields = ["kind", "seed"] + [k for k, _, _ in METRICS] + ["depth_note"]
+    with path.open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+
+
+def _kv(text: str) -> tuple[str, str]:
+    k, sep, v = text.partition("=")
+    if not sep or k not in KINDS or not v:
+        raise argparse.ArgumentTypeError(f"expected KIND=DATASET with KIND one of {', '.join(KINDS)}")
+    return k, v
 
 
 def main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dataset", type=Path,
-                    required=True,
-                    help="synthetic materialized dataset")
-    ap.add_argument("--latex", action="store_true")
-    ap.add_argument("--out", type=Path, default=None, help="dir for CSV + tex artifacts")
-    ap.add_argument("--real-dir", type=Path, default=None,
-                    help="measure each immediate sub-dir as a real program (e.g. "
-                         "realism_repos/ of cloned real repos), instead of the "
-                         "seed-driven RQ4 apps")
-    ap.add_argument("--seeds-dir", type=Path, default=None,
-                    help="seed .yaml directory the seed-driven RQ4 apps and "
-                         "real-dir target modules are resolved from "
-                         "(default: $VEXDS_SEEDS_DIR)")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--part", type=_kv, action="append", required=True, metavar="KIND=DATASET")
+    ap.add_argument("--out", type=Path, default=None, help="dir for realism_per_program.csv and realism_table.tex")
     args = ap.parse_args(argv)
-    global SEEDS_DIR
-    if args.seeds_dir is not None:
-        SEEDS_DIR = args.seeds_dir
-
-    with tempfile.TemporaryDirectory(prefix="vexds-realism-") as td:
-        synth = []
-        for ctx, label in synthetic_programs(args.dataset, Path(td)):
-            row = measure(ctx)
-            row["program"] = label
-            synth.append(row)
-    if args.real_dir:
-        real_dirs = [d for d in sorted(args.real_dir.iterdir())
-                     if d.is_dir() and any(d.rglob("*.py"))]
-        missing = []
-    else:
-        real_dirs, missing = real_programs()
-    real = [measure(p) for p in real_dirs]
-
-    if missing:
-        print("NOTE: real-consumer apps not on disk (the framework ships none; "
-              "pass --real-dir, or --seeds-dir for the seed-driven RQ4 apps); "
-              "measured only the real apps present:")
-        for m in missing:
-            print(f"  missing: {m}")
-        print()
-    print(summarize(synth, real))
-    if args.latex:
-        print(to_latex(synth, real))
+    rows = measure_parts([(k, Path(d)) for k, d in args.part])
+    print(json.dumps(rows, indent=1))
     if args.out:
         args.out.mkdir(parents=True, exist_ok=True)
-        csv = to_csv([], "__header__")
-        csv += "\n" + to_csv(synth, "synthetic")
-        csv += "\n" + to_csv(real, "real")
-        (args.out / "realism_per_program.csv").write_text(csv + "\n")
-        (args.out / "realism_table.tex").write_text(to_latex(synth, real))
+        write_csv(rows, args.out / "realism_per_program.csv")
+        (args.out / "realism_table.tex").write_text(table(rows, "vexds report realism"))
         print(f"wrote {args.out}/realism_per_program.csv + realism_table.tex")
 
 

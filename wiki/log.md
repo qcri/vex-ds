@@ -684,6 +684,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - decisions/2026-11-10-realapp-mutants: VCCA compares each argument by the sha256 of its whole repr; the runner keeps 50 calls per sink name and a call dropped during a request makes the check unmeasured (c3d17d2, ef83ccf); CNP's call-only mode is read from the calls; new rule: VCNIEP and VCCA on a provided app need every request route to L through the sink sites, else the seed's `skip:` names the other route (openml.org, cirrocumulus, featurebyte keep CNP only); decision 7's condition narrowed to the 5 seeds run, the synthetic freeze run on e837df6 being the full check.
 - sources/2026-11-10-realapp-mutants-check: adds the ply (bd8986e) and pyjwt-transitive runs; cites raw/2026-11-10-realapp-mutants-check/ (each seed's metrics.json, new).
 
+## [2026-11-17] decision | `vexds report paper`, `vexds report realism` rewritten | claude (session 9d2312fb)
+- decisions/2026-11-17-paper-report: one command for the paper's dataset tables and figures, from stored build files only; the older report pitfalls handled (category from the seed profile, fixed-release rejections, planned vs built variants, crashed builds); SYNTH rejection causes from rejected/attempt-*/verdict.json; realism.py rewritten so every freeze app gets a call depth.
+
 ## [2026-11-17] decision | VCCA's shipped file is named `data_<hash>`, not `vcca_benign_<hash>` (rule 9) | claude (vex-ds-v4-53)
 - `build/mutate.py`: the D6 file a VCCA mutant ships (and the constant in its app) no longer names the form or the label. Only snorkel synthetic-direct ships one; NAT's leak scan had refused its VCCA mutant and both twins, so NAT never ran on them. Jawed's choice of name.
 - concepts/mutation-vcca (D6 item) and suggestions/mutation-rules (rule 9 row, now fixed) updated.
@@ -723,6 +726,9 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] decision | #127 review: the 8 transitive copies regenerated after #138; equality test | claude (vex-ds-v4-53)
 - decisions/2026-11-11-seed-transitive-command: the 8 `-transitive` folders in datasets/paper10 written again with `vexds seed transitive` from the #138 direct seeds (now with `vulnerable_functions` and `upstream_fix`); no other change but the header's origin commit. New `test_a_transitive_seed_keeps_its_direct_seeds_facts` runs `_same_facts` on every committed `X-transitive` against `X`; the 7 hand-converted seeds' own fields (interface, named `reach_via`, monai/snorkel `v_stat.mode`) listed in `HAND_SET`. It failed on the 8 old copies.
+
+## [2026-11-19] update | #139 review: report paper fixes (Copilot's 6 points, Cathrine's review) | claude (session 48c4a4b7)
+- decisions/2026-11-17-paper-report: V_stat n/a only without a verdict; refused twins column; one profile per CVE; output written all or nothing. On freeze-2026-11, 11 V_stat cells move from n/a to ✗; real-world cyclomatic complexity and LOC move (nested defs, bracketed strings).
 
 ## [2026-11-18] update | #128 review: the uv image's tag holds the harness base's image ID | claude (vex-ds-v4-53)
 - decisions/2026-11-04-older-app-python: `ensure_uv_image` tags `vexds-harness:uv-<uv>-py<ver>-<base id[:12]>-<IMAGE_VERSION>` (new `sandbox/docker._image_id`). Cached by tag alone, a uv image outlived a rebuilt base on a newer `python:3.11-slim` patch and `uv lock` refused `requires-python = "==<new patch>"` (Mohannad). The ID goes before IMAGE_VERSION so the `-v0-2-0$` rmi recipe still matches.
@@ -774,6 +780,17 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-22] update | vulnerable-functions: `--check` counts only seeds with a hand list | claude (CathrineShalby)
 - concepts/vulnerable-functions-from-fix: seeds with no hand list are printed as `nolist` and reported apart ("not compared; N flagged"), so an empty list no longer counts as found or the same (Mohannad on #149: all 27 seeds gave "same 14, found 25"; now 13/20 and 18/20, 7 with no list, all flagged).
+
+## [2026-11-22] ingest | --reuse-app for real direct apps; real-world rebuild after the P fixes | claude (vex-ds-v4-57)
+- Bug: a direct seed with an `app:` block took the staged path before the --reuse-app check, so SYNTH asked the model for a new PoC (11-19 rebuild: cirrocumulus, plagiarism-detection, titiler failed on "No LLM credentials"). Fixed in `stage_affected(reuse_root=...)`: app staged from the seed, PoC from `<reuse>/<seed>/shared/poc.py`, recorded `reused`.
+- dtale and openml.org's 11-19 `docker build` timeouts (1800 s) were PyPI at 26-80 kB/s that evening (`docker buildx history logs`), not a code change: on 11-22 both built in ~4 min. Check the build history before raising a timeout.
+- Rerun on the fix (`/home/user/Documents/Vex-DS/rebuild-2026-11-22/realworld-*`, local, with DB): 6/6 admitted, 31 samples, every mutation's admitted/skipped state equal to freeze-2026-11. Titiler's VCCA (file constant, #145) is rejected by the #143 line check; its parent stays admitted.
+
+## [2026-11-22] update | report paper --synth-from: SYNTH facts from the build a --reuse-app rebuild reused | claude (subagent, claude/paper-report)
+- decisions/2026-11-17-paper-report: decision 6. App, PoC, Time, Cost and the rejected attempts of a seed come from its dir in a `--synth-from` dataset; labels, OBF, V_stat, N, Sankeys and flags from `--part`. A seed in two datasets is an error; a seed the earlier build crashed on shows -- in the SYNTH columns. Checked on rebuild-2026-11-19 against the freeze tables (32 rows, 0 differences); without the option the output is byte-identical.
+
+## [2026-11-23] decision | report paper: live apps hidden by a seed marker (`app.disclosure: pending` + `app.alias`) | claude (subagent, claude/paper-report)
+- decisions/2026-11-17-paper-report: decision 7 (#139 review, Mohannad and Cathrine). The real-world table shows a marked seed's alias with no flag; `--anonymize` wins. Read from the repo spec, else the stored seed.json. decisions/2026-11-09-v2-provided-apps: the two fields. Marked: plagiarism-detection (App A), ATS (B), LegalAssistant (C), Studlyf_v2 (D), per Cathrine on #150 (2026-11-23). On the 2026-11-22 rebuild the output with no flag equals run-report.sh's with its `--anonymize` flags.
 
 ## [2026-11-23] update | `vexds report rq2`/`rq3` emit the lenient FNR next to the strict one | claude (vex-ds-v4-e9)
 - `src/vexds/evaluate/metrics/rq2.py` adds `fnr_lenient` (Off answers dropped from the denominator) and `fnr_split` (n truth-affected, # pred not_affected, # Off) to every scope; `fnr` stays the strict FNR (Off counts as a miss). The paper reports both, and its numbers must come from a `vexds` command (AGENTS.md). Synthetic-direct (nat, gemma-4-26b-a4b): canonical strict 4/15, lenient 2/13; combined 11/40 and 4/33 (final data, after the NAT retries).
