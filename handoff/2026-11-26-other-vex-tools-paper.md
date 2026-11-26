@@ -1,7 +1,7 @@
 ---
 topic: other VEX tools next to NAT (runs + paper)
 status: in-progress
-owner: Claude session vex-ds-v4-6d (ace375d9), OWASP SBOM-VEX runs only (scope cut 11-26; took over from dfe6e5ea, never started)
+owner: Claude session vex-ds-v4-6d (dfe6e5ea, ace375d9 after /clear), OWASP SBOM-VEX runs only (scope cut 11-26)
 created: 2026-11-26
 branch: vex-ds-v4-6d/owasp-run (worktree ../.wt-6d-owasp-run, based on origin/claude/owasp-fallback-score)
 ---
