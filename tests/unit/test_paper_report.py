@@ -41,7 +41,13 @@ def _verdict(spec=True, detail=""):
     (_verdict(spec=False), "v_spec"),
     (_verdict(detail="fs_region=False(decides_both), library_reach=False(decides_affected), "
                      "poc_client=False(decides_affected)"), "poc_client"),
-    (_verdict(detail="fs_region=False(decides_both), library_reach=False(decides_affected)"), "library_reach"),
+    # no effect at all: the PoC's (build.run.blame), whether the library ran or not
+    (_verdict(detail="fs_region=False(decides_both), library_reach=False(decides_affected)"), "fs_region"),
+    # the effect appeared without the library's code: the app made it
+    (_verdict(detail="fs_region=True(decides_both), library_reach=False(decides_affected)"), "library_reach"),
+    # the PoC's checks come before the harmless input's, as in build.run.blame
+    (_verdict(detail="fs_region=True(decides_both), poc_client=False(decides_affected); "
+                     "benign run: benign_handled=False(decides_affected)"), "poc_client"),
     (_verdict(detail="fs_region=True(decides_both), fixed_no_effect=False(decides_affected)"), "fixed_no_effect"),
     (_verdict(detail="fs_region=True(decides_both); benign run: benign_handled=False(decides_affected)"),
      "benign_handled"),
@@ -51,6 +57,25 @@ def _verdict(spec=True, detail=""):
 ])
 def test_rejection_cause_is_the_first_deciding_check_that_failed(verdict, cause):
     assert paper.rejection_cause(verdict) == cause
+
+
+def test_an_effect_without_the_library_is_blamed_on_the_app():
+    """Only library_reach failed: the effect appeared, the library's code did not run.
+    SYNTH (build.run.blame) regenerates the app for that, so the table blames it."""
+    v = _verdict(detail="fs_region=True(decides_both), library_reach=False(decides_affected), "
+                        "poc_client=True(decides_affected)")
+    cause = paper.rejection_cause(v)
+    assert cause == "library_reach"
+    assert {c: b for c, b, _ in paper.CAUSES}[cause] == "app"
+
+
+def test_the_causes_follow_synths_blame_order():
+    """The table's order is build.run.blame's: the PoC's own check, then the harmless
+    input, then whether any effect appeared, then whether the library made it."""
+    order = [c for c, _, _ in paper.CAUSES]
+    assert order.index("poc_client") < order.index("benign_handled") < order.index("fs_region") \
+        < order.index("library_reach")
+    assert paper.PROBE_CAUSES == [c for c in order if c not in ("v_spec", "other")]
 
 
 @pytest.mark.parametrize("seed_id, name", [
@@ -365,3 +390,25 @@ def test_the_legacy_app_block_carries_the_marker_and_refuses_a_bad_one():
     for bad in ({"disclosure": "yes", "alias": "App B"}, {"disclosure": "pending"}, {"alias": "App B"}):
         with pytest.raises(ValidationError):
             AppSpec(source="a/", lockfile="a/r.lock", **bad)
+
+
+@pytest.mark.parametrize("failed, effect", [
+    ({"library_reach"}, True),
+    ({"fs_region", "library_reach"}, False),
+    ({"fs_region"}, False),
+    ({"poc_client"}, True),
+    ({"poc_client", "benign_handled"}, True),
+    ({"benign_handled"}, True),
+    ({"fs_region", "library_reach", "poc_client"}, False),
+])
+def test_the_blamed_target_is_synths(failed, effect):
+    """The table's "Blamed on" equals the target SYNTH regenerates for the same readings."""
+    from types import SimpleNamespace as NS
+    from vexds.build.run import blame
+    names = ["fs_region", "library_reach", "poc_client", "benign_handled"]
+    readings = {n: NS(measured=True, triggered=n not in failed) for n in names}
+    v = NS(v_spec=NS(ok=True), v_stat=NS(ok=True), v_stat_required=True,
+           v_dyn=NS(runnable=True, side_effect_observed=effect, probe=readings.get))
+    detail = ", ".join(f"{n}={n not in failed}(decides_affected)" for n in names)
+    cause = paper.rejection_cause(_verdict(detail=detail))
+    assert {c: b.lower() for c, b, _ in paper.CAUSES}[cause] == blame(v)

@@ -66,15 +66,21 @@ MARK = {"yes": r"\checkmark", "rejected": r"$\times$", "refused": "--", "skip": 
 
 # Why a SYNTH attempt was rejected: its first deciding check, in this order.
 # (cause, blamed on, text for the table)
+# The order and the blame are SYNTH's own (`build.run.blame`): the PoC's checks
+# before the harmless-input one, and an effect that appeared without the
+# library's code running is the app's, but only once the effect was seen at all
+# (`fs_region` before `library_reach`): with no effect, the PoC is at fault.
 CAUSES = [
     ("v_spec", "app", r"$V_{\text{spec}}$ refused the app"),
     ("fixed_no_effect", "seed", "effect also on the fixed release"),
-    ("benign_handled", "app", "app fails on a harmless input"),
     ("poc_client", "PoC", "PoC causes the effect itself, not through the app"),
-    ("library_reach", "PoC", "PoC does not reach the library"),
+    ("benign_handled", "app", "app fails on a harmless input"),
     ("fs_region", "PoC", "no effect observed"),
+    ("library_reach", "app", "effect appears without the code of the library"),
     ("other", "-", "other"),
 ]
+#: The causes read from V_dyn's probes, in CAUSES' order (V_spec is its own field).
+PROBE_CAUSES = [c for c, _, _ in CAUSES if c not in ("v_spec", "other")]
 _PROBE = re.compile(r"(\w+)=(False|\?)\((decides_\w+)\)")
 
 
@@ -104,7 +110,7 @@ def rejection_cause(verdict: dict) -> str:
         ev = json.loads(ev)
     failed = {m.group(1) for m in _PROBE.finditer((ev.get("v_dyn") or {}).get("detail", ""))
               if m.group(2) == "False"}
-    for cause, _, _ in CAUSES[1:-1]:
+    for cause in PROBE_CAUSES:
         if cause in failed:
             return cause
     return "other"

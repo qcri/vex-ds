@@ -3,8 +3,8 @@ title: "`vexds report paper` and a rewritten `vexds report realism`"
 type: decision
 status: stable
 sources: [../../src/vexds/evaluate/metrics/paper.py, ../../src/vexds/evaluate/metrics/realism.py, ../../src/vexds/spec/v2.py]
-updated: 2026-11-23
-updated_by: claude (subagent, claude/paper-report, for Jawed)
+updated: 2026-11-26
+updated_by: claude (subagent, vex-ds-v4-3f/blame-library-reach)
 ---
 
 The paper's dataset tables and figures come from one command, `vexds report paper`: a per-CVE table for the
@@ -36,9 +36,13 @@ was rewritten from scratch and computes the complexity table for both commands. 
    - a seed whose SYNTH failed (no `seed.json`) is read from its spec; a build that stopped after SYNTH (no
      `metrics.json`) is shown as crashed, not as zero.
 3. **SYNTH rejection causes come from `rejected/attempt-*/verdict.json`**, which every rejected attempt keeps:
-   the first deciding check that failed, in a fixed order (V_spec, fixed release, harmless input, `poc_client`,
-   `library_reach`, `fs_region`). `metrics.json`'s feedback is the next attempt's input, so the last failure of a
-   seed is not in it.
+   the first deciding check that failed, in a fixed order (V_spec, fixed release, `poc_client`, harmless input,
+   `fs_region`, `library_reach`). `metrics.json`'s feedback is the next attempt's input, so the last failure of a
+   seed is not in it. The order and the "Blamed on" column are SYNTH's own (`build.run.blame`, 2026-11-26): a
+   failed `library_reach` counts only once the effect appeared, and then blames the app ("effect appears without
+   the code of the library"); with no effect the attempt is "no effect observed", the PoC's. Until 2026-11-26 the
+   table put the harmless input before `poc_client` and `library_reach` before `fs_region`, blamed on the PoC
+   ("PoC does not reach the library"): every attempt it counted there had no effect at all.
 4. **`realism.py` was rewritten, not patched.** The old module found the call into the library only through
    `import lib` or `from lib import f`, so it gave no call depth on 6 of 15 synthetic direct apps and 4 of 6 real
    apps (`from owlmixin import util; util.load_yaml()`, `docs = UploadSet(); docs.save()`). Its real-world cohort
