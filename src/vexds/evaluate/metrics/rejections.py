@@ -9,8 +9,7 @@ rejected/attempt-*/verdict.json -- and calls no LLM, analyzer or Docker (#90).
         --part synthetic-transitive=datasets/freeze-2026-11/synthetic-transitive \
         --separate synthetic-transitive=../freeze-test/transitive10/run1 \
         --part realworld-direct=datasets/freeze-2026-11/realworld-direct \
-        --part realworld-transitive=datasets/freeze-2026-11/realworld-transitive \
-        --anonymize <seed id of a live app>="undisclosed app A"
+        --part realworld-transitive=datasets/freeze-2026-11/realworld-transitive
 
 Writes, into --out:
   synth-attempts.csv   one row per rejected attempt: every failed check that gates SYNTH,
@@ -29,9 +28,16 @@ unmeasured probe never decides a pattern.
 Refusal and skip reasons are grouped by the text rules in REFUSALS and SKIPS;
 a reason no rule matches is `other`, its text kept in the CSV.
 
-The .tex files need booktabs, tabularx and ragged2e. Anonymized seeds appear in
-them only by their label; the CSV and JSON files carry the label as well, but the
-raw reason and feedback texts are copied as stored, so keep those files local.
+A live app is hidden as in `report paper`: a seed marked `app.disclosure: pending`
+is shown as its `app.alias` with no flag (read from the repo's spec, else the seed
+the build stored), and an `--anonymize` label wins over the alias.
+`--synth-from DATASET` takes a seed's SYNTH attempts (metrics.json's attempts and
+the rejected/attempt-* records) from the earlier build a `vexds build --reuse-app`
+reused its app and PoC from; its mutation forms stay the part's own.
+
+The .tex files need booktabs, tabularx and ragged2e. Hidden seeds appear in them
+only by their alias or label; the CSV and JSON files carry it as well, but the raw
+reason and feedback texts are copied as stored, so keep those files local.
 """
 
 from __future__ import annotations
@@ -46,8 +52,11 @@ import shutil
 import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
+from types import SimpleNamespace
 
-from vexds.evaluate.metrics.paper import FORMS, KINDS, _kv, app_name, form_outcome
+from vexds.evaluate.metrics.paper import (FORMS, KINDS, _kv, app_name, form_outcome, spec_seeds, synth_sources,
+                                          undisclosed_alias)
+from vexds.paths import REPO_ROOT
 from vexds.verify.probes.base import LEGACY_ROLES
 
 GROUPS = [("Synthetic", ("synthetic-direct", "synthetic-transitive")),
@@ -233,29 +242,48 @@ def _v_stat_mode(seed: dict) -> str | None:
     return vs.get("mode", "hard") if isinstance(vs, dict) else None
 
 
+def _alias(seed_dir: Path, seed: dict, specs: dict[str, Path]) -> str | None:
+    """`report paper`'s undisclosed_alias, over the seed.json this report reads as a dict."""
+    app = seed.get("app")
+    return undisclosed_alias(seed_dir, SimpleNamespace(app=SimpleNamespace(**app) if isinstance(app, dict) else None),
+                             specs)
+
+
+def _metrics(seed_dir: Path) -> dict | None:
+    mj = seed_dir / "metrics.json"
+    try:
+        return json.loads(mj.read_text()) if mj.is_file() else None
+    except (OSError, json.JSONDecodeError) as e:
+        raise SystemExit(f"{mj}: unreadable ({e})") from e
+
+
 def _feedback(a: dict | None) -> str:
     fb = (a or {}).get("feedback") or {}
     text = " | ".join(t for k in ("app", "poc") for t in fb.get(k) or [] if t)
     return " ".join(text.split())[:200]
 
 
-def load_seed(seed_dir: Path, kind: str, separate: bool, anonymize: dict[str, str]) -> dict:
-    mj = seed_dir / "metrics.json"
-    try:
-        m = json.loads(mj.read_text()) if mj.is_file() else None
-    except (OSError, json.JSONDecodeError) as e:
-        raise SystemExit(f"{mj}: unreadable ({e})") from e
+def load_seed(seed_dir: Path, kind: str, separate: bool, anonymize: dict[str, str],
+              specs: dict[str, Path] | None = None, sources: dict[str, Path] | None = None) -> dict:
+    """One seed's rejected attempts and mutants. With a dir in `sources` (--synth-from), the
+    attempts come from that dir: the build the app was reused from; the mutants and the
+    outcome stay this dir's."""
+    m = _metrics(seed_dir)
     seed_id = (m or {}).get("seed_id") or seed_dir.name
-    synth = (m or {}).get("synth") or {}
+    src = (sources or {}).get(seed_id)
+    ms = _metrics(src) if src else m
+    synth = (ms or {}).get("synth") or {}
+    own = (m or {}).get("synth") or {}
     attempts = {a.get("attempt"): a for a in synth.get("attempts") or []}
-    label = anonymize.get(seed_id, seed_id)
-    real = kind.startswith("realworld")
     seed = _stored_seed(seed_dir)
-    mode = _v_stat_mode(seed)
-    name = anonymize.get(seed_id) or (app_name(seed_id) if real else _library(seed, seed_id))
+    alias = _alias(seed_dir, seed, specs or {})
+    label = anonymize.get(seed_id) or alias or seed_id
+    real = kind.startswith("realworld")
+    mode = _v_stat_mode((_stored_seed(src) if src else {}) or seed)
+    name = anonymize.get(seed_id) or alias or (app_name(seed_id) if real else _library(seed, seed_id))
 
     rows = []
-    for ad in sorted((seed_dir / "rejected").glob("attempt-*"), key=_num):
+    for ad in sorted(((src or seed_dir) / "rejected").glob("attempt-*"), key=_num):
         n = _num(ad)
         vj = ad / "verdict.json"
         try:
@@ -275,21 +303,22 @@ def load_seed(seed_dir: Path, kind: str, separate: bool, anonymize: dict[str, st
                          app_try=a.get("app_try", ""), poc_try=a.get("poc_try", ""), blame=blame,
                          failed_checks=" ".join(checks), pattern=pattern, **ev,
                          next_feedback=_feedback(attempts.get(n + 1))))
-    return dict(kind=kind, separate=separate, seed_id=seed_id, label=label, name=name,
-                has_metrics=m is not None,
-                admitted=bool(synth.get("admitted")) and not synth.get("rejected_by"),
-                rejected_by=synth.get("rejected_by"),
+    return dict(kind=kind, separate=separate, seed_id=seed_id, label=label, name=name, alias=alias,
+                synth_from=str(src.parent) if src else "part", has_metrics=ms is not None,
+                admitted=bool(own.get("admitted")) and not own.get("rejected_by"),
+                rejected_by=own.get("rejected_by"),
                 failed_attempts=sum(1 for a in attempts.values() if not a.get("admitted"))
                 + (1 if synth.get("rejected_by") else 0),
                 mutants=(m or {}).get("mutants") or [], attempts=rows)
 
 
-def load(parts: list[tuple[str, Path, bool]], anonymize: dict[str, str]) -> list[dict]:
+def load(parts: list[tuple[str, Path, bool]], anonymize: dict[str, str], specs: dict[str, Path] | None = None,
+         sources: dict[str, Path] | None = None) -> list[dict]:
     seeds = []
     for kind, ds, separate in parts:
         for d in sorted(p for p in ds.iterdir() if p.is_dir()):
             if (d / "metrics.json").is_file() or (d / "rejected").is_dir() or (d / "seed.json").is_file():
-                seeds.append(load_seed(d, kind, separate, anonymize))
+                seeds.append(load_seed(d, kind, separate, anonymize, specs, sources))
     return seeds
 
 
@@ -332,7 +361,9 @@ def patterns_table(seeds: list[dict], kinds: list[str]) -> tuple[str, dict]:
          r"and one PoC) gets the first pattern that holds, in the order listed, from the checks of $V$ stored "
          r"with it. \emph{PoC carried out the attack itself}: the PoC script wrote or opened the payload's "
          r"files instead of sending it to the app. Examples: library (synthetic) or app (real-world), with "
-         r"the number of attempts." + (r" $^\dagger$\,a separate run." if dagger else "") + "}",
+         r"the number of attempts." + (r" $^\dagger$\,a separate run." if dagger else "")
+         + (r" The attempts of a seed whose app was reused come from the earlier build it was reused from."
+            if any(s["synth_from"] != "part" for s in seeds) else "") + "}",
          r"  \label{tab:synth-patterns}",
          r"  \begin{tabularx}{\linewidth}{@{}>{\RaggedRight\arraybackslash}p{3.6cm} " + "r" * (len(kinds) + 1)
          + r" >{\RaggedRight\arraybackslash}X@{}}", r"    \toprule",
@@ -477,7 +508,7 @@ ATTEMPT_COLS = ["kind", "seed", "attempt", "app_try", "poc_try", "blame", "faile
 REASON_COLS = ["group", "kind", "seed", "form", "category", "reason"]
 
 
-def build(seeds: list[dict], kinds: list[str], parts) -> dict[str, str]:
+def build(seeds: list[dict], kinds: list[str], parts, synth_from: list[Path] = ()) -> dict[str, str]:
     """Every output file's text, by name."""
     attempts = [a for s in seeds for a in s["attempts"]]
     # Detail only where no evidence column explains the pattern.
@@ -486,6 +517,9 @@ def build(seeds: list[dict], kinds: list[str], parts) -> dict[str, str]:
                      detail=a.get("detail", "") if a["pattern"] in ("v_spec", "other") else "") for a in attempts]
     files = {"synth-attempts.csv": _csv(csv_rows, ATTEMPT_COLS)}
     numbers: dict = {"parts": [[k, str(d), s] for k, d, s in parts]}
+    if synth_from:
+        numbers["synth_from"] = [str(d) for d in synth_from]
+        numbers["synth_from_seeds"] = {s["label"]: s["synth_from"] for s in seeds if s["synth_from"] != "part"}
 
     files["synth-patterns.tex"], numbers["synth_patterns"] = patterns_table(seeds, kinds)
     blame = defaultdict(Counter)
@@ -552,7 +586,16 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--separate", type=_kv, action="append", default=[], metavar="KIND=DATASET",
                     help="like --part, from a separate run: its examples are marked with a dagger")
     ap.add_argument("--anonymize", type=_kv, action="append", default=[], metavar="SEED_ID=LABEL",
-                    help="name a seed by LABEL instead of its seed id or app name")
+                    help="name a seed by LABEL instead of its seed id or app name. A seed marked "
+                         "`app.disclosure: pending` is shown as its `app.alias` without this flag; "
+                         "the flag wins over the alias")
+    ap.add_argument("--synth-from", type=Path, action="append", default=[], metavar="DATASET",
+                    help="take the SYNTH attempts (metrics.json's attempts, rejected/attempt-*) of every seed "
+                         "with a dir in DATASET from that dir: the build a `vexds build --reuse-app` reused "
+                         "the app from")
+    ap.add_argument("--seeds", type=Path, action="append", default=[], metavar="DIR",
+                    help="seed spec dir(s) where `app.disclosure` is read (default: every "
+                         "datasets/*/spec/seeds of the repo)")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
 
@@ -564,8 +607,10 @@ def main(argv: list[str] | None = None) -> None:
     if missing:
         ap.error(f"not a directory: {', '.join(missing)}")
     kinds = [k for k in KINDS if any(k == kk for kk, _, _ in parts)]
-    seeds = load(parts, dict(args.anonymize))
-    files = build(seeds, kinds, parts)
+    specs = spec_seeds(args.seeds or sorted((REPO_ROOT / "datasets").glob("*/spec/seeds")))
+    sources = synth_sources(args.synth_from) if args.synth_from else {}
+    seeds = load(parts, dict(args.anonymize), specs, sources)
+    files = build(seeds, kinds, parts, args.synth_from)
     write(files, args.out)
     numbers = json.loads(files["rejections.json"])
     print(f"wrote {', '.join(sorted(files))} to {args.out}")

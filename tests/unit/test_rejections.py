@@ -12,6 +12,7 @@ import json
 import pytest
 
 from vexds.evaluate.metrics import rejections as rj
+from vexds.paths import REPO_ROOT
 
 
 def _probe(name, triggered, role="decides_affected", measured=True, **evidence):
@@ -133,7 +134,7 @@ def test_tex_escapes_special_characters():
 # ---- whole report on tiny dataset dirs ---------------------------------------------
 
 def _seed(root, seed_id, attempts, verdicts, mutants=(), admitted=True, rejected_by=None, library="lib",
-          v_stat_mode=None):
+          v_stat_mode=None, app=None):
     d = root / seed_id
     d.mkdir(parents=True)
     (d / "metrics.json").write_text(json.dumps({
@@ -142,6 +143,8 @@ def _seed(root, seed_id, attempts, verdicts, mutants=(), admitted=True, rejected
     seed = {"library": {"purl": f"pkg:pypi/{library}"}}
     if v_stat_mode:
         seed["verification"] = {"v_stat": {"mode": v_stat_mode}}
+    if app:
+        seed["app"] = app
     (d / "seed.json").write_text(json.dumps(seed))
     for n, v in verdicts.items():
         (d / "rejected" / f"attempt-{n}").mkdir(parents=True)
@@ -195,8 +198,8 @@ def test_report_on_tiny_dataset(dataset):
     rj.main(args + ["--out", str(out)])
     numbers = json.loads((out / "rejections.json").read_text())
     assert numbers["synth_patterns"]["totals"] == {
-        "v_spec": 0, "fixed_release": 1, "benign_crash": 1, "poc_attacks": 1, "poc_client_other": 0,
-        "not_reached": 0, "no_effect": 1, "other": 0}
+        "v_spec": 0, "fixed_release": 1, "benign_crash": 1, "poc_attacks": 1,
+        "poc_client_other": 0, "not_reached": 0, "no_effect": 1, "other": 0}
     assert numbers["synth_blame"]["synthetic-direct"] == {"poc": 1, "app": 1, "fixed_run": 1}
     assert numbers["consistency"] == []
 
@@ -314,3 +317,74 @@ def test_a_missing_rejected_record_is_reported(tmp_path):
     rj.main(["--part", f"synthetic-direct={syn}", "--out", str(tmp_path / "out")])
     numbers = json.loads((tmp_path / "out" / "rejections.json").read_text())
     assert numbers["consistency"] == ["lib-cve-1: 2 failed attempts in metrics.json, 1 rejected/attempt-* records"]
+
+
+# ---- live apps: hidden as in `report paper`, with no flag ----------------------------
+
+RW_SPEC = REPO_ROOT / "datasets" / "realworld-transitive" / "spec" / "seeds"
+ATS = "ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive"     # pending, alias App B
+REJECTED = {0: _verdict(_with(_probe("fs_region", False, "decides_both")))}
+
+
+def _patterns(tmp_path, part, *extra) -> tuple[str, str]:
+    out = tmp_path / "out"
+    rj.main(["--part", f"realworld-transitive={part}", "--seeds", str(tmp_path / "no-specs"), "--out", str(out),
+             *extra])
+    return (out / "synth-patterns.tex").read_text(), (out / "synth-attempts.csv").read_text()
+
+
+def test_a_seed_marked_pending_shows_its_alias_without_a_flag(tmp_path):
+    real = tmp_path / "real"
+    _seed(real, PRIVATE, [_attempt(0), _attempt(1, admitted=True)], REJECTED,
+          app={"disclosure": "pending", "alias": "App Q"})
+    _seed(real, "openapp-1234567-ghsa-aaaa-bbbb-cccc", [_attempt(0), _attempt(1, admitted=True)], REJECTED)
+    tex, rows = _patterns(tmp_path, real)
+    assert "secretapp" not in tex + rows and "App Q (1)" in tex
+    assert "openapp (1)" in tex                                   # no marker: named
+
+
+def test_anonymize_wins_over_the_alias(tmp_path):
+    real = tmp_path / "real"
+    _seed(real, PRIVATE, [_attempt(0), _attempt(1, admitted=True)], REJECTED,
+          app={"disclosure": "pending", "alias": "App Q"})
+    tex, rows = _patterns(tmp_path, real, "--anonymize", f"{PRIVATE}=App X")
+    assert "App X (1)" in tex and "App Q" not in tex + rows and "secretapp" not in tex + rows
+
+
+def test_the_repo_spec_hides_a_live_app_its_build_did_not_mark(tmp_path):
+    """ats-resume-analyzer's build stored no marker; its spec in the repo has one (App B)."""
+    if not (RW_SPEC / ATS).is_dir():
+        pytest.skip("real-world specs not in this checkout")
+    real = tmp_path / "real"
+    _seed(real, ATS, [_attempt(0), _attempt(1, admitted=True)], REJECTED)
+    out = tmp_path / "out"
+    rj.main(["--part", f"realworld-transitive={real}", "--seeds", str(RW_SPEC), "--out", str(out)])
+    for name in ("synth-patterns.tex", "synth-attempts.csv", "rejections.json"):
+        assert "ats-resume-analyzer" not in (out / name).read_text(), name
+    assert "App B (1)" in (out / "synth-patterns.tex").read_text()
+
+
+# ---- --synth-from: the attempts of the build the app was reused from ------------------
+
+def test_synth_from_takes_the_attempts_from_the_reused_build(tmp_path):
+    """The rebuild reused its app (one admitted attempt, no record); the earlier build has two
+    rejected attempts. The forms stay the rebuild's own."""
+    rebuild, earlier = tmp_path / "rebuild", tmp_path / "earlier"
+    _seed(rebuild, "lib-cve-1", [_attempt(0, admitted=True)], {},
+          mutants=[_mut("vulnerable_code_not_in_execute_path", applied=True, admitted=True)])
+    _seed(earlier, "lib-cve-1", [_attempt(0), _attempt(1, blame="app"), _attempt(2, admitted=True)],
+          {0: REJECTED[0], 1: _verdict(_with(_probe("benign_handled", False)))},
+          mutants=[_mut("vulnerable_code_not_in_execute_path", applied=True, admitted=False)])
+    out = tmp_path / "out"
+    rj.main(["--part", f"synthetic-direct={rebuild}", "--synth-from", str(earlier), "--out", str(out)])
+    numbers = json.loads((out / "rejections.json").read_text())
+    assert numbers["synth_patterns"]["rejected_attempts"] == 2 and numbers["consistency"] == []
+    assert numbers["synth_blame"]["synthetic-direct"] == {"poc": 1, "app": 1}
+    assert numbers["mut_forms"]["Synthetic"]["forms"]["VCNIEP"]["admitted"] == 1
+    assert numbers["synth_from"] == [str(earlier)]
+    assert "reused come from the earlier build" in (out / "synth-patterns.tex").read_text()
+
+    plain = tmp_path / "plain"
+    rj.main(["--part", f"synthetic-direct={rebuild}", "--out", str(plain)])
+    numbers = json.loads((plain / "rejections.json").read_text())
+    assert numbers["synth_patterns"]["rejected_attempts"] == 0 and "synth_from" not in numbers
