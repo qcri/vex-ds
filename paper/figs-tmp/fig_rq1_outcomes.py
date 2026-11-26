@@ -357,13 +357,13 @@ def realworld(a) -> None:
          r"\begin{table}[tbp]",
          r"  \caption{\jawed{What the pipeline built from each real-world seed: one row per app and build"
          r" (11 seeds of 10 apps; \texttt{featurebyte} is the seed of a direct and of a transitive build), grouped by CVE."
-         r" Apps that are live and unpatched are not named (App~A--D, as in Table~\ref{tab:per-cve-realworld})."
+         r" Apps that are live and unpatched are not named (App~A--D)."
          r" The app is given, so \textsc{SYNTH} writes only the PoC."
          r" A mutation is either built and then admitted or rejected by $V$, or not built: it does not apply to the app,"
          r" or the seed skips it; every variant that was built kept its parent's label. A grey band marks a build with no"
          r" admitted \textsf{affected} program and gives the reason: the first failed check of its rejected \textsc{SYNTH}"
          r" attempts (Figure~\ref{fig:rq2-rejections}). The \textsc{SYNTH} attempts come from the build that produced"
-         r" the admitted PoC, for some seeds an earlier build than the one that re-verified it.}}",
+         r" the admitted PoC.}}",
          r"  \label{tab:rq2-outcomes}",
          r"  \centering", "  " + fl.COLORS,
          r"  \begin{tikzpicture}[" + fl.STYLES + "]"]
