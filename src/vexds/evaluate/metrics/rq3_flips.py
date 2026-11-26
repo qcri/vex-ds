@@ -22,7 +22,8 @@ and a by-hand McNemar.
 Only admitted labels are paired: a pair whose twin's or parent's truth_status
 is neither affected nor not_affected (under_investigation, a mutation never
 admitted) is dropped and counted as n_excluded_unadmitted, matching the
-marginal scopes in rq2.py.
+marginal scopes in rq2.py. An unadmitted twin counts there even when its
+parent is unscored, never as unmatched.
 
 Merged populations: --dataset is repeatable. Twins pair with their canonical
 parent WITHIN their own dataset (program ids are per DB; nothing joins across
@@ -79,13 +80,17 @@ def flip_counts(conn, spec) -> dict:
     for r in rows:
         if not r["held_out"]:
             continue
+        # An unadmitted twin is never a pair, whether or not its parent is
+        # scored, so it is counted here before the unmatched check.
+        if r["truth_status"] not in SCORED_TRUTH:
+            excluded += 1
+            continue
         parent = verdict_by_program.get(r["parent_program_id"])
         if parent is None:  # parent unscored: logged + excluded, never guessed
             unmatched += 1
             continue
-        if (r["truth_status"] not in SCORED_TRUTH
-                or parent["truth_status"] not in SCORED_TRUTH):
-            excluded += 1  # an unadmitted label on either side: not a scored pair
+        if parent["truth_status"] not in SCORED_TRUTH:
+            excluded += 1  # an unadmitted parent: not a scored pair
             continue
         parent_status = parent["mapped_status"]
         pairs += 1

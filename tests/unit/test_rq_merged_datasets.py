@@ -312,3 +312,14 @@ def test_missing_db_names_the_dataset(two, tmp_path):
     missing = tmp_path / "nope"
     with pytest.raises(SystemExit, match=f"no DB at {missing / 'vexds.db'}"):
         rq2.write_metrics([a, missing], mode="both", out=tmp_path / "m.json", spec=SPEC)
+
+
+def test_unadmitted_twin_of_an_unscored_parent_is_excluded_not_unmatched(tmp_path):
+    ds = make_dataset(tmp_path, "dsA", DATASET_A + [
+        ("p9", None, 0, "affected", None, None, None),                # unscored parent
+        ("t9", "p9", 1, "under_investigation", None, "affected", None),
+    ])
+    clean = _flips(make_dataset(tmp_path, "clean", DATASET_A))
+    got = _flips(ds)
+    assert got["n_excluded_unadmitted"] == clean["n_excluded_unadmitted"] + 1
+    assert got["n_unmatched_excluded"] == clean["n_unmatched_excluded"]
