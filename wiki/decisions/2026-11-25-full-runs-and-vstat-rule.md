@@ -79,8 +79,15 @@ On `rebuild-2026-11-25` (`vexds carry-verdicts`), 91 pairs did not match:
   lock, and unrelated packages moved to newer patch releases (certifi, charset-normalizer, filelock, boto3/botocore,
   grpcio, Markdown, sse-starlette). Jawed (2026-11-26) accepted carrying them: `--accept-lock-drift`, with the changed
   pins in `carried_from.lock_drift`. A change of the seed library's own pin, or of any code, still blocks the carry.
-- **21 realworld-direct samples** differ in `code/app.py`: the deployment glue gained a header comment and `noqa`
-  marks (the glue cleanup). The generator's LLM reads that text, so these get a new NAT run.
+- **21 realworld-direct samples** differ in `code/app.py`: `--reuse-app` stages a real direct app from its seed
+  spec, and main's spec still has the deployment glue with a header comment and `noqa` marks (the glue cleanup
+  that rebuild-2026-11-22 used is not in main). Jawed (2026-11-26) chose to rebuild realworld-direct from the
+  rebuild's commit plus the clean glue instead of a new NAT run: 21 of 21 then hold the same program as
+  rebuild-2026-11-22 and every verdict is carried. The commented build is kept aside, not used.
+
+After the carry every sample of the six parts has its three NAT verdicts; none needs a generator run. Against
+rebuild-2026-11-22, the only seed whose outcome changed is snorkel-T (dropped by the V_stat rule, as expected):
+the OBF harmless and fixed runs rejected no variant.
 
 ## Related
 - [[2026-11-10-witness-check]]: V_stat is evidence, never the witness.
