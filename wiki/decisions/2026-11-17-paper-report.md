@@ -84,7 +84,8 @@ was rewritten from scratch and computes the complexity table for both commands. 
    Captions and headers say consumer (synthesized / real-world) for app, intermediate package $M$ for wrapper
    package, "five candidates" for "five canonical samples", and "$V$ rejected it; the rejected candidate stays
    under_investigation" for "an oracle disagreed" (the key covers every rejected cell, so it names V, not one
-   role). The Sankey band "disagreement ($n$)" reads "rejected ($n$)", and band width is proportional to candidate
+   role); likewise the Sankey caption says the others are "rejected by $V$" for "lost to an oracle
+   disagreement". The Sankey band "disagreement ($n$)" reads "rejected ($n$)", and band width is proportional to candidate
    count; the SYNTH failures table blames the consumer; the `--synth-from` help names the Consumer column. Data
    names stay: the flow key `disagreement` in `numbers.json`, the colour `cdisagreement`, `--reuse-app`, the App
    A-D aliases. Only wording changed, and `numbers.json` is byte-identical: 16 lines in 7 `.tex` files on the

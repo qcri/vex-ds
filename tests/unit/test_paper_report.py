@@ -199,7 +199,7 @@ def test_the_tables_use_the_paper_terms():
     assert sk["flows"][("g", "disagreement")] == 1
     fig = paper.sankey_tikz(sk, ["g"], "synthesized consumers", "fig:x")
     assert "{rejected ($1$)}" in fig and r"\fill[cdisagreement," in fig
-    assert "plans five candidates" in fig and "lost to a rejection by a role" in fig
+    assert "plans five candidates" in fig and "The others are rejected by $V$, or lost to" in fig
     assert fig.count("proportional to candidate count") == 2 and "sample count" not in fig
     failures, _ = paper.failures_table([_row(rejection_causes=["v_spec", "benign_handled", "poc_client"],
                                              failed_attempts=3, pocs=4)])

@@ -598,7 +598,7 @@ def sankey_tikz(sk: dict, groups: list[str], what: str, label: str) -> str:
           f"\\caption{{Dataset flow, {what}. Every seed plans five candidates: one "
           r"\textsf{affected} from \textsc{synth} and one \textsf{not\_affected} mutant per built "
           f"justification (${n_plan}$ for ${sum(sk['seeds'][g] for g in groups)}$ seeds); ${n_adm}$ are "
-          r"admitted. The others are lost to a rejection by a role, a mutation that does not apply to the "
+          r"admitted. The others are rejected by $V$, or lost to a mutation that does not apply to the "
           r"program, a form the seed skips, a seed with no admitted \textsf{affected} program, or a build "
           r"that stopped after admitting it. Each admitted "
           r"sample is then obfuscated. Band width is proportional to candidate count.}",
