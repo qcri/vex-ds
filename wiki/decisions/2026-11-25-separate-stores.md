@@ -18,6 +18,7 @@ store. Old single-layout datasets are converted once by a migration command; rea
    not start) goes **into D_rej**, at `<seed>/D_rej/<parent>.obf-<id>/`. The fourth store `refused` of
    2026-11-25 is dropped.
 2. Every D_rej record carries a machine-readable type: `programs.rej_kind`, `rej_cause`, `rej_blamed`
+   (and `rej_reused`, added later the same day, see "Rejection record")
    (NULL outside D_rej, added to an older DB when it is opened), and the same fields in a
    `rejection.json` in every D_rej folder, which replaces `reason.json` (`verdict.json` stays). See
    "Rejection record" below.
@@ -38,7 +39,7 @@ those links as foreign keys and makes r_rej one `GROUP BY`.
 ## Layout
 
 ```
-<out>/vexds.db                          programs.store = D | D_obf | D_rej; rej_kind, rej_cause, rej_blamed
+<out>/vexds.db                          programs.store = D | D_obf | D_rej; rej_kind, rej_cause, rej_blamed, rej_reused
 <out>/<seed_id>/
   seed.json  metrics.json  shared/      as before (shared by every store)
   D/
@@ -80,14 +81,25 @@ All stay in `metrics.json`, as today.
 
 ## Rejection record
 
-`store/rejection.py`; the row and `rejection.json` hold the same three fields (`rejection.json` may add a
-free-text `detail`).
+`store/rejection.py`; the row and `rejection.json` hold the same four fields (`rejection.json` may add a
+free-text `detail`: a refusal's reason, the comment strip's message).
 
 | `rej_kind` | `rej_cause` | `rej_blamed` |
 |---|---|---|
-| `synth_rejected` | the first failed check of V in `report paper`'s CAUSES order: `v_spec`, `fixed_no_effect`, `benign_handled`, `poc_client`, `library_reach`, `fs_region`, then `v_stat` (named only when V_dyn passed, so an advisory V_stat is never the cause); or `fixed_run`, `comment_strip`, `reuse_gate` (detail: the check the reused parent failed), `unverified` (PoC without `--benign`); `other` | the attempt's blame: `consumer` (app), `poc`, `seed`; NULL when the attempt has none (fixed run, comment strip, reuse gate) |
+| `synth_rejected` | the first failed check of V in `report paper`'s CAUSES order: `v_spec`, `fixed_no_effect`, `benign_handled`, `poc_client`, `library_reach`, `fs_region`, then `v_stat` (named only when V_dyn passed, so an advisory V_stat is never the cause); or `fixed_run`, `comment_strip`, `unverified` (PoC without `--benign`); `other` when no check can be named | the attempt's blame: `consumer` (app), `poc`, `seed`; NULL when the attempt has none (fixed run, comment strip, a reused parent) |
 | `mut_rejected`, `obf_rejected` | the failed roles, `+`-joined: `v_dyn`, `v_stat+v_dyn`, ... (V_stat only when the seed's `v_stat.mode` is hard) | NULL |
 | `obf_refused` | `reversal_failed` or `not_runnable` (detail: the reason) | NULL |
+
+`rej_reused` (INTEGER 0/1 in the row, NULL outside D_rej; `true`/`false` in `rejection.json`) is 1 for a
+candidate taken from an earlier build with `vexds build --reuse-app` that the current gate rejects (`run.py`
+`stage_affected`, `reuse_affected`, `_stage_frozen_closure`), else 0.
+
+**Change** (Jawed, 2026-11-26, later the same day, relayed by vex-ds-v4-3f): the cause `reuse_gate` is
+dropped. A reused parent's cause is the check that actually failed, as in a fresh run (snorkel-T: `v_stat`),
+`other` when none can be named; that it was reused is said by `rej_reused`. A dataset typed with
+`reuse_gate` is fixed by migrating it again: the cause comes from its `verdict.json`, else from the `detail`
+that named the check, and `rej_reused` is set to 1 (every other D_rej row gets 0). `report paper` counts a
+cause it has no row for as `other`.
 
 A rejected mutant or variant keeps its `sample.json` (Jawed's choice): the record is the same as today, only its
 folder and store change. The scorers are not changed here: PR #166 (open, on #153) makes the NAT run skip unadmitted
@@ -111,7 +123,7 @@ On a DB without stores, or without kinds (a D_rej row with no `rej_kind`, the ol
 and names `vexds migrate-stores`.
 `report paper` reads samples from D, D_obf and D_rej; each rejected attempt's cause is its `rej_cause` in the
 part's DB (else its `rejection.json`, else its `verdict.json`), and CAUSES gained `v_stat`, `unverified`,
-`fixed_run`, `comment_strip` and `reuse_gate`. The refused rewrites are counted from D_rej (`obf_refused`),
+`fixed_run` and `comment_strip`. The refused rewrites are counted from D_rej (`obf_refused`),
 not from `metrics.json` `counts.held_out_refused`, which lists them too;
 `report realism` reads `D/synth`. Readers of single programs go through `programs.repo_path`
 (`replay`, `export`, relabelers, NAT staging) and find the seed folder with `progstore.seed_dir_of`, which also
@@ -127,7 +139,7 @@ move to `D_rej/` (typed from their latest verdict), refused entries of `metrics.
 D_rej `obf_refused` rows with only a `rejection.json` (their code was never kept; an infrastructure error is not
 a refused rewrite; one with a row at that path already is not added again). Each attempt gets its
 `rejection.json` from the `metrics.json` of the build that made it (`synth.attempts[].blame`,
-`synth.rejected_by` on the admitted attempt, a `reused_from` attempt as `reuse_gate`), else from its verdict.
+`synth.rejected_by` on the admitted attempt; a `reused_from` attempt gets `rej_reused`), else from its verdict.
 An attempt whose verify errored (no verdict, not a PoC without `--benign`) is left out and counted
 (`infra_dropped`, printed). A store-layout dataset written before the kinds is typed by migrating it again,
 its `refused/` folders moved into D_rej. OLD is not changed, and
