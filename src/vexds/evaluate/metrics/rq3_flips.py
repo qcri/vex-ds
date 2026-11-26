@@ -51,6 +51,11 @@ flipped sample with its dataset. There is no single dataset dir for the default
 metrics file, so --metrics is required with several datasets. One --dataset
 keeps the single-dataset output.
 
+Sample subset: --skip-form GLOB (repeatable), the rule of rq2's --skip-form. A
+twin is left out when its own form or its parent's matches, so only pairs whose
+parent is kept are counted; the result then records n_skipped_form (twins left
+out). Without --skip-form the output is unchanged.
+
 Usage:
     vexds report rq3-flips --dataset datasets/rq1_llm_synth_final
     vexds report rq3-flips --dataset A --dataset B --metrics merged.rq3.json
@@ -70,7 +75,7 @@ from vexds.evaluate.generators.registry import load_generator  # noqa: E402
 
 from vexds.evaluate.stats import mcnemar, rate  # noqa: E402
 from vexds.evaluate.metrics.rq2 import (  # noqa: E402
-    CISA_FIVE, OFF, SCORED_TRUTH, as_datasets, db_paths)
+    CISA_FIVE, OFF, SCORED_TRUTH, as_datasets, db_paths, skipped_samples)
 
 MASKING = "affected -> not_affected"
 FALSE_ALARM = "not_affected -> affected"
@@ -122,10 +127,11 @@ def _bump(d: dict, key: str, by: int = 1) -> None:
     d[key] = d.get(key, 0) + by
 
 
-def flip_counts(conn, spec) -> dict:
+def flip_counts(conn, spec, skip_forms=()) -> dict:
     """Raw paired parent-vs-variant status counts from one dataset's DB.
 
-    Pairs are matched inside this DB only (programs.parent_program_id)."""
+    Pairs are matched inside this DB only (programs.parent_program_id). With
+    skip_forms, a twin whose form or whose parent's form matches is left out."""
     rows = conn.execute(
         """SELECT g.sample_id, g.mapped_status, g.truth_status, s.held_out,
                   g.program_id, p.parent_program_id,
@@ -137,14 +143,23 @@ def flip_counts(conn, spec) -> dict:
         (spec.generator, spec.generator_model, spec.generator_version),
     ).fetchall()
     verdict_by_program = {r["program_id"]: r for r in rows}
+    skipped = skipped_samples(conn, skip_forms)
+    parent_sample = dict(conn.execute(
+        "SELECT p.program_id, s.sample_id FROM programs p "
+        "JOIN samples s ON s.program_id = p.program_id")) if skip_forms else {}
 
     pairs = flips = unmatched = excluded = 0
     directions: dict[str, int] = {}
     flipped_samples: list[dict] = []
     per_label: dict[str, dict] = {}
     mismatches: list[dict] = []
+    n_skip = 0
     for r in rows:
         if not r["held_out"]:
+            continue
+        if skip_forms and (r["sample_id"] in skipped
+                           or parent_sample.get(r["parent_program_id"]) in skipped):
+            n_skip += 1  # the twin or its parent is outside the subset: not a pair
             continue
         parent = verdict_by_program.get(r["parent_program_id"])
         if parent is None:  # parent unscored: logged + excluded, never guessed
@@ -180,7 +195,8 @@ def flip_counts(conn, spec) -> dict:
                 _bump(lc["justification_directions"], f"{pj} -> {tj}")
     return {"n_pairs": pairs, "n_flips": flips, "n_unmatched_excluded": unmatched,
             "n_excluded_unadmitted": excluded, "directions": directions, "flipped_samples": flipped_samples,
-            "per_label": per_label, "truth_label_mismatches": mismatches}
+            "per_label": per_label, "truth_label_mismatches": mismatches,
+            **({"n_skipped_form": n_skip} if skip_forms else {})}
 
 
 def sum_flip_counts(per_dataset: list[tuple[str, dict]]) -> dict:
@@ -192,6 +208,8 @@ def sum_flip_counts(per_dataset: list[tuple[str, dict]]) -> dict:
     for label, c in per_dataset:
         for k in ("n_pairs", "n_flips", "n_unmatched_excluded", "n_excluded_unadmitted"):
             total[k] += c[k]
+        if "n_skipped_form" in c:
+            total["n_skipped_form"] = total.get("n_skipped_form", 0) + c["n_skipped_form"]
         for key, v in c["directions"].items():
             total["directions"][key] = total["directions"].get(key, 0) + v
         total["flipped_samples"].extend(
@@ -250,6 +268,7 @@ def flip_stats(counts: dict, spec) -> dict:
         "n_pairs": counts["n_pairs"],
         "n_unmatched_excluded": counts["n_unmatched_excluded"],
         "n_excluded_unadmitted": counts["n_excluded_unadmitted"],
+        **({"n_skipped_form": counts["n_skipped_form"]} if "n_skipped_form" in counts else {}),
         "flip_rate": rate(counts["n_flips"], counts["n_pairs"]),
         "directions": directions,
         "masking_flips": b,
@@ -279,12 +298,13 @@ def paired_flips_merged(per_dataset: list[tuple[str, dict]], spec) -> dict:
         {"dataset": label, "n_pairs": c["n_pairs"], "n_flips": c["n_flips"],
          "n_unmatched_excluded": c["n_unmatched_excluded"],
          "n_excluded_unadmitted": c["n_excluded_unadmitted"],
+         **({"n_skipped_form": c["n_skipped_form"]} if "n_skipped_form" in c else {}),
          "directions": c["directions"]}
         for label, c in per_dataset]
     return result
 
 
-def merge_into(dataset, metrics_path: Path | None = None, spec=None) -> Path:
+def merge_into(dataset, metrics_path: Path | None = None, spec=None, skip_forms=()) -> Path:
     """Compute the flips and merge them into the dataset's rq3 metrics file.
 
     dataset: one dataset dir, or a list of them (a merged population; then
@@ -303,7 +323,7 @@ def merge_into(dataset, metrics_path: Path | None = None, spec=None) -> Path:
     per_dataset = []
     for d, db_path in zip(datasets, db_paths(datasets)):
         conn = dbmod.connect(db_path)
-        per_dataset.append((str(d), flip_counts(conn, spec)))
+        per_dataset.append((str(d), flip_counts(conn, spec, skip_forms)))
         conn.close()
     if len(datasets) == 1:
         result = flip_stats(per_dataset[0][1], spec)
@@ -328,6 +348,8 @@ def merge_into(dataset, metrics_path: Path | None = None, spec=None) -> Path:
     if result["n_excluded_unadmitted"]:
         print(f"excluded pairs (twin or parent truth not affected/not_affected) = "
               f"{result['n_excluded_unadmitted']}")
+    if "n_skipped_form" in result:
+        print(f"twins skipped by --skip-form (own or parent's form) = {result['n_skipped_form']}")
     print_per_label(result)
     print(f"merged into {metrics_path}")
     return metrics_path
@@ -368,8 +390,12 @@ def main(argv: list[str] | None = None) -> None:
                     help="rq3 metrics JSON to merge into "
                          "(default: <dataset>/rq3_metrics[.<suffix>].json); "
                          "required with several --dataset")
+    ap.add_argument("--skip-form", action="append", default=[], metavar="GLOB",
+                    help="leave out pairs whose twin's or parent's form matches, as rq2 "
+                         "--skip-form (repeatable)")
     args = ap.parse_args(argv)
-    merge_into(args.dataset, args.metrics, spec=load_generator(args.generator))
+    merge_into(args.dataset, args.metrics, spec=load_generator(args.generator),
+               skip_forms=args.skip_form)
 
 
 if __name__ == "__main__":

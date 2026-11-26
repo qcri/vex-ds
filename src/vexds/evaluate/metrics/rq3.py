@@ -21,9 +21,14 @@ within each dataset, then summed, with the Wilson CI and McNemar recomputed
 from the sums). --out is then required. One --dataset keeps the single-
 dataset output. See rq2.py and rq3_flips.py for the JSON shape.
 
+--skip-form GLOB (repeatable) scores a subset: samples whose form matches leave
+the scopes, and a twin whose own or parent's form matches leaves the pairs
+(the rule of `vexds tools run` --skip-form). Without it the output is unchanged.
+
 Usage:
     vexds report rq3 --dataset datasets/rq1_llm_synth_final
     vexds report rq3 --dataset A --dataset B --out merged.rq3.json
+    vexds report rq3 --dataset A --out a.rq3.json --skip-form 'cnp_*' --skip-form 'vcnp_*'
 """
 
 from __future__ import annotations
@@ -48,10 +53,14 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--out", type=Path, default=None,
                     help="metrics json (default: <dataset>/rq3_metrics[.<suffix>].json); "
                          "required with several --dataset")
+    ap.add_argument("--skip-form", action="append", default=[], metavar="GLOB",
+                    help="leave out samples whose form matches (synth or the mutation form; "
+                         "a twin has its parent's), in the scopes and the pairs (repeatable)")
     args = ap.parse_args(argv)
     spec = rq2_metrics.resolve_spec(args.generator)
-    out = rq2_metrics.write_metrics(args.dataset, mode="both", out=args.out, spec=spec)
-    rq3_flips.merge_into(args.dataset, metrics_path=out, spec=spec)
+    out = rq2_metrics.write_metrics(args.dataset, mode="both", out=args.out, spec=spec,
+                                    skip_forms=args.skip_form)
+    rq3_flips.merge_into(args.dataset, metrics_path=out, spec=spec, skip_forms=args.skip_form)
 
 
 if __name__ == "__main__":

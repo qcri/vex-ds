@@ -44,10 +44,18 @@ itself for one dataset, the paths joined with " + " for several, which also
 adds "datasets": [<path>, ...]. One --dataset keeps the single-dataset
 output: default path, no "datasets" key, the same console report.
 
+Sample subset: --skip-form GLOB (repeatable) leaves out every sample whose form
+matches, with the rule of `vexds tools run` / `nat3 run` --skip-form: the form is
+`synth` or the program's mutation form, read from repo_path, and a twin has its
+parent's form, so a canonical sample and its obfuscated twins go together. The
+filter runs before any count; the JSON then records "skip_forms" and, per scope,
+n_skipped_form. Without --skip-form the output is unchanged.
+
 Usage:
     vexds report rq2 --dataset datasets/rq1_llm_synth_final
     vexds report rq2 --dataset datasets/rq1_llm_synth_final --both  # RQ3 scopes
     vexds report rq2 --dataset A --dataset B --both --out merged.rq3.json
+    vexds report rq2 --dataset A --both --skip-form 'cnp_*' --skip-form 'vcnp_*'
 """
 
 from __future__ import annotations
@@ -56,6 +64,7 @@ import argparse
 import json
 import sys
 from collections import defaultdict
+from fnmatch import fnmatch
 from pathlib import Path
 
 from vexds.paths import REPO_ROOT  # noqa: E402
@@ -246,8 +255,20 @@ def db_paths(datasets: list[Path]) -> list[Path]:
     return paths
 
 
+def skipped_samples(conn, skip_forms) -> set[str]:
+    """Sample ids whose form matches a --skip-form glob (the rule of `tools run` /
+    `nat3 run`: `synth` or the mutation form from repo_path; a twin has its parent's)."""
+    if not skip_forms:
+        return set()
+    from vexds.evaluate.generators.nat3.run import sample_form  # heavy module: only when asked
+    rows = conn.execute("SELECT s.sample_id, p.repo_path FROM samples s "
+                        "JOIN programs p ON p.program_id = s.program_id")
+    return {r["sample_id"] for r in rows
+            if any(fnmatch(sample_form(r["repo_path"]), g) for g in skip_forms)}
+
+
 def write_metrics(dataset, *, mode: str = "canonical",
-                  out: Path | None = None, spec=None) -> Path:
+                  out: Path | None = None, spec=None, skip_forms=()) -> Path:
     """Build and write the metrics JSON for one dataset or a merged population.
 
     dataset: one dataset dir, or a list of them. Several datasets are scored as
@@ -259,6 +280,7 @@ def write_metrics(dataset, *, mode: str = "canonical",
     the single-dataset output (default path, "dataset" only).
     mode: "canonical" (RQ2), "held_out", or "both" (RQ3 marginal scopes).
     spec: GeneratorSpec (identity + output path); defaults to the registry default.
+    skip_forms: --skip-form globs; matching samples leave every scope before any count.
     Returns the path written. Extracted from main() so rq3_metrics.py can
     orchestrate it without argv games.
     """
@@ -269,6 +291,8 @@ def write_metrics(dataset, *, mode: str = "canonical",
         raise SystemExit("several --dataset values need --out: there is no single "
                          "dataset dir for the default output path")
     conns = [dbmod.connect(p) for p in db_paths(datasets)]
+    skipped = [skipped_samples(conn, skip_forms) for conn in conns]
+    n_skipped: dict = {}
     label = dataset_label(datasets)
     # Default output lives WITH the dataset, RQ2 vs RQ3 go to distinct files, and
     # each generator gets its OWN suffix (spec.metrics_path) so GLM never clobbers
@@ -285,10 +309,14 @@ def write_metrics(dataset, *, mode: str = "canonical",
     def rows_for(held_out):
         # Union over the datasets; rows never join across DBs.
         rows = []
-        for conn in conns:
-            rows.extend(dbmod.generator_scored(
+        n_skip = 0
+        for conn, skip in zip(conns, skipped):
+            got = dbmod.generator_scored(
                 conn, spec.generator, spec.generator_model, spec.generator_version,
-                held_out=held_out))
+                held_out=held_out)
+            rows.extend(r for r in got if r["sample_id"] not in skip)
+            n_skip += sum(1 for r in got if r["sample_id"] in skip)
+        n_skipped[held_out] = n_skip
         return rows
 
     scopes = {}
@@ -306,6 +334,7 @@ def write_metrics(dataset, *, mode: str = "canonical",
     metrics = {
         "dataset": label,
         **({"datasets": [str(d) for d in datasets]} if len(datasets) > 1 else {}),
+        **({"skip_forms": list(skip_forms)} if skip_forms else {}),
         "generator": spec.generator,
         "generator_config": spec.name,
         "generator_model": spec.generator_model,
@@ -334,17 +363,23 @@ def write_metrics(dataset, *, mode: str = "canonical",
                                      "nor not_affected (under_investigation: the "
                                      "mutation was never admitted); left out of every "
                                      "metric of the scope, and of the paired flips.",
+            **({"n_skipped_form": "verdict rows of samples whose form matches a --skip-form "
+                                  "glob (a twin has its parent's form); left out before any "
+                                  "count, and out of the paired flips."} if skip_forms else {}),
         },
         "cisa_mapping_file": "src/vexds/resources/cisa_mapping.json",
         "scopes": {},
     }
 
+    scope_held_out = {"canonical": False, "held_out": True, "combined": None}
     for scope, rows in scopes.items():
         if not rows:
             metrics["scopes"][scope] = {"n": 0, "note": "no generator_verdicts stored for this scope"}
             print(f"\n[{scope}] no generator_verdicts stored -- run run_rq2.py first.")
             continue
         m = build_metrics(rows)
+        if skip_forms:
+            m["n_skipped_form"] = n_skipped[scope_held_out[scope]]
         metrics["scopes"][scope] = m
         render_table6(m, scope, label, spec)
         print(f"  status accuracy = {m['status_accuracy']['raw']} = "
@@ -364,6 +399,8 @@ def write_metrics(dataset, *, mode: str = "canonical",
         if m["n_excluded_unadmitted"]:
             print(f"  excluded (truth not affected/not_affected, unadmitted) = "
                   f"{m['n_excluded_unadmitted']}")
+        if skip_forms:
+            print(f"  skipped by --skip-form {' '.join(skip_forms)} = {m['n_skipped_form']}")
         print("  per-justification accuracy:")
         for j, r in m["per_justification_accuracy"].items():
             print(f"    {j:52} {r['raw']} = {r['value']}  Wilson95 {r['wilson95']}")
@@ -390,9 +427,13 @@ def main(argv: list[str] | None = None) -> None:
                          "canonical, rq3_metrics[.<suffix>].json for --both/--held-out; the "
                          "per-generator suffix keeps runs alongside each other); "
                          "required with several --dataset")
+    ap.add_argument("--skip-form", action="append", default=[], metavar="GLOB",
+                    help="leave out samples whose form (synth or the mutation form; a twin "
+                         "has its parent's) matches, as tools run / nat3 run (repeatable)")
     args = ap.parse_args(argv)
     mode = "both" if args.both else ("held_out" if args.held_out else "canonical")
-    write_metrics(args.dataset, mode=mode, out=args.out, spec=resolve_spec(args.generator))
+    write_metrics(args.dataset, mode=mode, out=args.out, spec=resolve_spec(args.generator),
+                  skip_forms=args.skip_form)
 
 
 if __name__ == "__main__":
