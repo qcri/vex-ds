@@ -164,7 +164,7 @@
       }
     },
     "owasp_sbomvex": {
-      "_doc": "OWASP SBOM-VEX-Taint-Analysis CycloneDX 1.6 analysis.state + analysis.justification (its VEX Writer prompt: states affected | not_affected | fixed | under_investigation; justifications the CISA ones plus its own non-standard 'vulnerable_code_in_execute_path', used with affected). Label = 'state' or 'not_affected/<justification>'. 'not_found' = no VEX entry for the CVE or its OSV aliases.",
+      "_doc": "OWASP SBOM-VEX-Taint-Analysis CycloneDX 1.6 analysis.state + analysis.justification (its VEX Writer prompt: states affected | not_affected | fixed | under_investigation; justifications the CISA ones plus its own non-standard 'vulnerable_code_in_execute_path', used with affected). Label = 'state' or 'not_affected/<justification>'. 'not_found' = no VEX entry for the CVE or its OSV aliases: Off/Off, no answer (Jawed, 2026-11-26), not not_affected.",
       "labels": {
         "affected": {
           "status": "affected",
@@ -207,7 +207,7 @@
           "justification": "Off"
         },
         "not_found": {
-          "status": "not_affected",
+          "status": "Off",
           "justification": "Off"
         }
       }
