@@ -71,6 +71,8 @@ PATTERNS = [
     ("fixed_release", "effect also on the fixed release", "effect also on the fixed release"),
     ("benign_crash", "app crashes on the harmless input", "app crashes on the harmless input"),
     ("poc_attacks", "PoC carried out the attack itself", "PoC carried out the attack itself"),
+    ("poc_not_delivered", "PoC never delivered its input to the app",
+     "PoC never delivered its input to the app"),
     ("poc_client_other", "PoC client failed (other)", "PoC client failed (other)"),
     ("not_reached", "vulnerable function not reached", "vulnerable function not reached"),
     ("no_effect", "payload had no effect", "payload had no effect"),
@@ -172,7 +174,10 @@ def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[s
     elif _failed(ps.get("benign_handled")):
         pattern = "benign_crash"
     elif _failed(client):
-        pattern = "poc_attacks" if violations else "poc_client_other"
+        # No file event of its own and the vulnerable function not reached: the PoC
+        # built its payload (e.g. with the library) and never sent it to the app.
+        pattern = "poc_attacks" if violations else \
+            "poc_not_delivered" if _failed(ps.get("library_reach")) else "poc_client_other"
     elif _failed(ps.get("library_reach")):
         pattern = "not_reached"
     elif _failed(ps.get("fs_region")):
@@ -360,7 +365,10 @@ def patterns_table(seeds: list[dict], kinds: list[str]) -> tuple[str, dict]:
          r"  \caption{Why \textsc{synth} attempts were rejected, by pattern. Each rejected attempt (one app "
          r"and one PoC) gets the first pattern that holds, in the order listed, from the checks of $V$ stored "
          r"with it. \emph{PoC carried out the attack itself}: the PoC script wrote or opened the payload's "
-         r"files instead of sending it to the app. Examples: library (synthetic) or app (real-world), with "
+         r"files instead of sending it to the app. "
+         + (r"\emph{PoC never delivered its input to the app}: the PoC client check failed with no such file "
+            r"event, and the vulnerable function was not reached. " if tally["poc_not_delivered"] else "")
+         + r"Examples: library (synthetic) or app (real-world), with "
          r"the number of attempts." + (r" $^\dagger$\,a separate run." if dagger else "")
          + (r" The attempts of a seed whose app was reused come from the earlier build it was reused from."
             if any(s["synth_from"] != "part" for s in seeds) else "") + "}",

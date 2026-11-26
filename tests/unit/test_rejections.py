@@ -44,6 +44,9 @@ def _verdict(probes=None, spec=True, detail="probes: ...; stderr: ''"):
      "benign_crash"),
     (_verdict(_with(_probe("poc_client", False, violations=[{"event": "open", "target": "/tmp/x.gz"}]),
                     _probe("library_reach", False))), "poc_attacks"),
+    # Cathrine on #151: no file event of its own, and the request never reached the library
+    (_verdict(_with(_probe("poc_client", False, violations=[]), _probe("library_reach", False))),
+     "poc_not_delivered"),
     (_verdict(_with(_probe("poc_client", False, violations=[]))), "poc_client_other"),
     (_verdict(_with(_probe("library_reach", False), _probe("fs_region", False, "decides_both"))),
      "not_reached"),
@@ -198,7 +201,7 @@ def test_report_on_tiny_dataset(dataset):
     rj.main(args + ["--out", str(out)])
     numbers = json.loads((out / "rejections.json").read_text())
     assert numbers["synth_patterns"]["totals"] == {
-        "v_spec": 0, "fixed_release": 1, "benign_crash": 1, "poc_attacks": 1,
+        "v_spec": 0, "fixed_release": 1, "benign_crash": 1, "poc_attacks": 1, "poc_not_delivered": 0,
         "poc_client_other": 0, "not_reached": 0, "no_effect": 1, "other": 0}
     assert numbers["synth_blame"]["synthetic-direct"] == {"poc": 1, "app": 1, "fixed_run": 1}
     assert numbers["consistency"] == []
@@ -341,6 +344,16 @@ def test_a_seed_marked_pending_shows_its_alias_without_a_flag(tmp_path):
     tex, rows = _patterns(tmp_path, real)
     assert "secretapp" not in tex + rows and "App Q (1)" in tex
     assert "openapp (1)" in tex                                   # no marker: named
+    assert "never delivered" not in tex                           # no such attempt: no row, no caption text
+
+
+def test_the_never_delivered_pattern_has_a_row_and_a_caption_sentence(tmp_path):
+    real = tmp_path / "real"
+    _seed(real, "openapp-1234567-ghsa-aaaa-bbbb-cccc", [_attempt(0), _attempt(1, admitted=True)],
+          {0: _verdict(_with(_probe("poc_client", False, violations=[]), _probe("library_reach", False)))})
+    tex, _ = _patterns(tmp_path, real)
+    assert r"\emph{PoC never delivered its input to the app}: the PoC client check failed" in tex
+    assert "    PoC never delivered its input to the app & 1 & 1 & openapp (1)" in tex
 
 
 def test_anonymize_wins_over_the_alias(tmp_path):
