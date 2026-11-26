@@ -50,3 +50,6 @@ def test_the_sets_need_a_migrated_db(tmp_path):
     shutil.copy(REPO_ROOT / "datasets" / "paper10-direct" / "vexds.db", tmp_path / "vexds.db")
     with pytest.raises(SystemExit, match="migrate-stores"):
         rq1.store_counts(tmp_path)
+    # No sample is found in the old layout: the report still stops on that message.
+    with pytest.raises(SystemExit, match="migrate-stores"):
+        rq1.main(["--dataset", str(tmp_path)])

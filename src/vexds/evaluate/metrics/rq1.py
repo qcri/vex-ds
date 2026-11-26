@@ -144,6 +144,7 @@ def main(argv: list[str] | None = None) -> None:
             justifs_seen.add(just)
 
     n_total = len(samples)
+    sets = store_counts(args.dataset)   # first: an unmigrated DB stops here, naming migrate-stores
     # ---- kappa from the tool-disjoint re-labeler(s) (if run) -----------------
     # Kept as a SEPARATE, optional read step so table5's core output never
     # depends on the re-labeler having run. Records EVERY tool present in
@@ -193,8 +194,7 @@ def main(argv: list[str] | None = None) -> None:
     print("-" * len(header))
     print(f"{'D_disagree (under_investigation)':{colw}} {'':>7} {'':>7} {disagreements:>7}")
     print(f"\nabstract:  N={n_total}  j={len(justifs_seen)}  "
-          f"d={round(disagreements/n_total*100,2)}%  kappa={kappa_str}")
-    sets = store_counts(args.dataset)
+          f"d={round(disagreements/n_total*100,2) if n_total else 0}%  kappa={kappa_str}")
     if sets is not None:
         by_stage = ", ".join(f"{k} {v}" for k, v in sets["D_rej_by_stage"].items())
         print(f"sets:      |D|={sets['D']}  |D_OBF|={sets['D_obf']}  |D_rej|={sets['D_rej']}"

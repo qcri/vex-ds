@@ -19,7 +19,7 @@ from vexds.build import run
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.store import db as dbmod
 from vexds.store import progstore
-from vexds.store.migrate_stores import migrate
+from vexds.store.migrate_stores import _seed_dirs, migrate
 from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
 
 DIRECT_SEED = Path(__file__).resolve().parents[1] / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
@@ -229,6 +229,8 @@ def test_migrate_refuses_a_non_empty_out_and_a_store_dataset_without_attempts(tm
         migrate(tmp_path / "new", tmp_path / "again")
     with pytest.raises(SystemExit, match="not empty"):
         migrate(old, tmp_path / "new")
+    with pytest.raises(SystemExit, match="is inside"):              # would write into OLD
+        migrate(old, old / "out")
 
 
 def test_a_store_dataset_built_with_reuse_gets_its_attempts_from_the_freeze(tmp_path):
@@ -244,6 +246,11 @@ def test_a_store_dataset_built_with_reuse_gets_its_attempts_from_the_freeze(tmp_
     counts = migrate(tmp_path / "built", tmp_path / "new", freeze)
     assert counts == {"D": 2, "D_obf": 1, "D_rej": 3, "refused": 1}
     assert (tmp_path / "new" / sd.name / "D_rej" / "synth.attempt-0" / "origin.json").is_file()
+    # The samples point into NEW, not into the store-layout build they were copied from.
+    paths = [p for (p,) in sqlite3.connect(tmp_path / "new" / "vexds.db").execute(
+        "SELECT json_path FROM samples")]
+    assert paths and all(Path(p).is_relative_to(tmp_path / "new") and Path(p).is_file()
+                         for p in paths)
 
 
 def test_attempts_from_a_freeze_fill_a_rebuild_that_reused_its_apps(tmp_path):
@@ -271,6 +278,8 @@ def test_attempts_from_a_freeze_fill_a_rebuild_that_reused_its_apps(tmp_path):
     assert sorted(p.name for p in failed.iterdir()) == ["D_rej"]      # no metrics.json
     assert (failed / "D_rej" / "synth.attempt-0" / "origin.json").is_file()
     assert not (tmp_path / "new2" / "rebuilt-elsewhere").exists()
+    # NEW can itself be a later --attempts-from: its D_rej-only seed is still a seed.
+    assert failed in _seed_dirs(tmp_path / "new2")
 
 
 def test_migrate_copies_symlinks_as_links_and_skips_pipes(tmp_path):

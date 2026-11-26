@@ -70,8 +70,10 @@ def _copy_ignore(directory: str, names: list[str]) -> set[str]:
 
 
 def _seed_dirs(root: Path) -> list[Path]:
+    """Seed folders: with metrics or seed.json, or (--add-unbuilt) rejected attempts only."""
     return sorted(p for p in root.iterdir()
-                  if p.is_dir() and ((p / "metrics.json").is_file() or (p / ps.SEED_FILE).is_file()))
+                  if p.is_dir() and ((p / "metrics.json").is_file() or (p / ps.SEED_FILE).is_file()
+                                     or any((p / ps.STORE_REJ).glob("synth.attempt-*"))))
 
 
 def _attempts(seed_dir: Path) -> list[Path]:
@@ -122,8 +124,12 @@ def _store_programs(conn: sqlite3.Connection, new: Path) -> None:
             src.rename(dst)
         conn.execute("UPDATE programs SET store = ?, repo_path = ? WHERE program_id = ?",
                      (store, new_rel.as_posix(), r["program_id"]))
-        conn.execute("UPDATE samples SET json_path = ? WHERE program_id = ?",
-                     (str(dst / ps.SAMPLE_FILE), r["program_id"]))
+    # Every sample points into NEW, also those of programs already in a store (OLD in the
+    # store layout, with --attempts-from), whose json_path still names OLD.
+    for r in conn.execute("SELECT s.sample_id, p.repo_path FROM samples s "
+                          "JOIN programs p ON p.program_id = s.program_id").fetchall():
+        conn.execute("UPDATE samples SET json_path = ? WHERE sample_id = ?",
+                     (str(new / r["repo_path"] / ps.SAMPLE_FILE), r["sample_id"]))
 
 
 def _move_attempts(seed_dir: Path, freeze: Path | None, skip: tuple[str, ...] = ()) -> None:
@@ -195,6 +201,8 @@ def migrate(old: Path, new: Path, freeze: Path | None = None, *, add_unbuilt: bo
     (see the module docstring). Returns the programs per store."""
     if new.exists() and any(new.iterdir()):
         raise SystemExit(f"{new} exists and is not empty")
+    if new.resolve().is_relative_to(old.resolve()):
+        raise SystemExit(f"{new} is inside {old}, which is left unchanged")
     if not (old / "vexds.db").is_file():
         raise SystemExit(f"{old}: no vexds.db")
     # Read-only still makes empty -wal/-shm files beside a WAL database, which would change
