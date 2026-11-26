@@ -28,6 +28,7 @@ from vexds.store import db as dbmod
 CISA = "nat3-cisa-gemma4-26b-a4b"
 GEMMA = "nat3-gemma4-26b-a4b"
 V = "test-version"
+K = ("nat", "test-model", V)        #: a run_key
 
 # ── a small dataset DB ───────────────────────────────────────────────────────
 
@@ -43,8 +44,8 @@ SAMPLES = [
 ]
 
 
-def _db(path: Path, done: dict[str, str] | None = None):
-    """A DB with SAMPLES; `done` maps sample_id -> the nat_version of a stored row."""
+def _db(path: Path, done: dict[str, tuple] | None = None):
+    """A DB with SAMPLES; `done` maps sample_id -> the run_key of a stored row."""
     conn = dbmod.connect(path / "vexds.db")
     for sid, seed, repo, held in SAMPLES:
         conn.execute("INSERT OR IGNORE INTO seeds (seed_id, library_purl, library_version, cve_id)"
@@ -55,9 +56,10 @@ def _db(path: Path, done: dict[str, str] | None = None):
                      (f"p-{sid}", f"run-{seed}", repo))
         conn.execute("INSERT INTO samples (sample_id, program_id, vex_status, held_out) "
                      "VALUES (?, ?, 'affected', ?)", (sid, f"p-{sid}", held))
-    for sid, version in (done or {}).items():
-        conn.execute("INSERT INTO generator_verdicts (program_id, sample_id, nat_version) "
-                     "VALUES (?, ?, ?)", (f"p-{sid}", sid, version))
+    for sid, (gen, model, version) in (done or {}).items():
+        conn.execute("INSERT INTO generator_verdicts (program_id, sample_id, generator, "
+                     "generator_model, nat_version) VALUES (?, ?, ?, ?, ?)",
+                     (f"p-{sid}", sid, gen, model, version))
     conn.commit()
     return conn
 
@@ -78,9 +80,9 @@ def test_sample_form_is_read_from_the_repo_path(repo, form):
 
 def test_canonical_twins_and_all(tmp_path):
     conn = _db(tmp_path)
-    canonical, _ = nrun.select_todo(conn, V, "canonical")
-    twins, _ = nrun.select_todo(conn, V, "twins")
-    every, _ = nrun.select_todo(conn, V, "all")
+    canonical, _ = nrun.select_todo(conn, K, "canonical")
+    twins, _ = nrun.select_todo(conn, K, "twins")
+    every, _ = nrun.select_todo(conn, K, "all")
     assert _ids(canonical) == ["s-a-synth", "s-a-vcnp", "s-b-synth"]       # seed, then sample order
     assert _ids(twins) == ["s-a-synth-obf", "s-a-vcnp-obf", "s-b-vcca-obf"]
     assert sorted(_ids(every)) == sorted(_ids(canonical) + _ids(twins))
@@ -88,24 +90,36 @@ def test_canonical_twins_and_all(tmp_path):
 
 def test_skip_seed_and_skip_form_cover_the_twins_too(tmp_path):
     conn = _db(tmp_path)
-    todo, counts = nrun.select_todo(conn, V, "all", skip_seeds=["pyyaml-*"],
+    todo, counts = nrun.select_todo(conn, K, "all", skip_seeds=["pyyaml-*"],
                                     skip_forms=["vcnp_dummy_function"])
     assert _ids(todo) == ["s-a-synth", "s-a-synth-obf"]
     assert counts == {"done": 0, "skipped": 4}
 
 
 def test_resume_skips_rows_of_this_generator_version_only(tmp_path):
-    conn = _db(tmp_path, done={"s-a-synth": V, "s-a-vcnp": "another version"})
-    todo, counts = nrun.select_todo(conn, V, "canonical")
+    conn = _db(tmp_path, done={"s-a-synth": K, "s-a-vcnp": ("nat", "test-model", "another")})
+    todo, counts = nrun.select_todo(conn, K, "canonical")
     assert _ids(todo) == ["s-a-vcnp", "s-b-synth"]
     assert counts == {"done": 1, "skipped": 0}
 
 
+def test_resume_skips_rows_of_this_model_only(tmp_path):
+    # nat3-nemotron and nat3-claude-opus-4-6 share a generator_version: a row of one is not
+    # a done sample for the other (score_one would not find it in its cache either).
+    nemotron, claude = load_generator("nat3-nemotron"), load_generator("nat3-claude-opus-4-6")
+    assert nemotron.generator_version == claude.generator_version
+    conn = _db(tmp_path, done={"s-a-synth": nrun.run_key(claude)})
+    todo, counts = nrun.select_todo(conn, nrun.run_key(nemotron), "canonical")
+    assert _ids(todo) == ["s-a-synth", "s-a-vcnp", "s-b-synth"] and counts["done"] == 0
+    todo, counts = nrun.select_todo(conn, nrun.run_key(claude), "canonical")
+    assert _ids(todo) == ["s-a-vcnp", "s-b-synth"] and counts["done"] == 1
+
+
 def test_sample_id_wins_over_the_sample_set_and_limit_cuts(tmp_path):
     conn = _db(tmp_path)
-    todo, _ = nrun.select_todo(conn, V, "canonical", sample_ids=["s-b-vcca-obf"])
+    todo, _ = nrun.select_todo(conn, K, "canonical", sample_ids=["s-b-vcca-obf"])
     assert _ids(todo) == ["s-b-vcca-obf"]
-    todo, _ = nrun.select_todo(conn, V, "all", limit=2)
+    todo, _ = nrun.select_todo(conn, K, "all", limit=2)
     assert len(todo) == 2
 
 
@@ -170,7 +184,7 @@ def test_a_failure_records_nothing_and_the_loop_goes_on(tmp_path, monkeypatch, c
     assert spec.generator_version in run_txt and "failed 2 s-a-synth s-a-vcnp" in run_txt
 
     # a second run resumes: only the two failures are left
-    todo, counts = nrun.select_todo(conn, spec.generator_version, "canonical")
+    todo, counts = nrun.select_todo(conn, nrun.run_key(spec), "canonical")
     assert _ids(todo) == ["s-a-synth", "s-a-vcnp"] and counts["done"] == 1
 
 

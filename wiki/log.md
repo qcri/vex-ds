@@ -810,3 +810,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-26] update | report nat-failures: #158 review fixes; "body-flow" renamed "constant not acknowledged" | claude (subagent, vex-ds-v4-e9)
 - concepts/nat-failure-modes-report: a verdict whose raw_output names a run not under the given tags is skipped and counted (`n_named_run_missing`), never paired with another run's folder; a merged folder's own runs (`<tag>-<folder name>`) are found as well as its sources' (MERGE.json names, still read); item 5's not-5c count is "constant not acknowledged" (`c_constant_not_acknowledged`, was `not_c_body_traced`): it does not show that NAT traces the request body (Jawed). On rebuild-2026-11-22/all the numbers are unchanged (425 runs, all selected through raw_output; VCCA->affected 1/27 acknowledged, 26/27 not).
+
+## [2026-11-26] update | nat3 run resume key, recategorize model, source path (#153 review) | claude (vex-ds-v4, #153 review)
+- decisions/2026-11-19-nat3-cisa-pr218-and-run-command: `vexds nat3 run` resumes on (generator, generator_model, generator_version), since nat3-nemotron and nat3-claude-opus-4-6 share a version.
+- decisions/2026-11-11-nat-redesign: `nat3 recategorize` reads only the `--generator` entry's model's runs and stores rows under that entry's model (source model in raw_output).
+- sources/2026-11-16-nat3-gemma4-run: sources path now points at handoff/archive/2026-11-16-nat3-gemma.md (the handoff was archived).

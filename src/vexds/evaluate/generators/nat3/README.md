@@ -96,7 +96,8 @@ curl -s http://127.0.0.1:8090/v1/models    # lists gemma-4-26b-a4b-it when ready
 
 One command, `vexds nat3 run`, per sample set. It scores the given datasets in order, one
 sample at a time, and resumes: a sample that already has a row for the entry's
-`generator_version` is skipped, a failed sample records nothing (rerun the same command to
+`generator`, `generator_model` and `generator_version` is skipped (entries can share a
+version), a failed sample records nothing (rerun the same command to
 retry it), and the loop goes on after a failure. Canonical samples first, then the twins:
 
 ```bash

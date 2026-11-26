@@ -4,7 +4,8 @@ Replaces the bash loops of the 2026-11 NAT runs (nat-smoke/run-*.sh, nat-gemma/r
 Per dataset:
   - picks the samples to do: canonical (held_out = 0), twins (held_out = 1) or all, minus
     --skip-seed / --skip-form matches, minus every sample that already has a
-    generator_verdicts row for the entry's generator_version (so a rerun resumes);
+    generator_verdicts row for the entry's (generator, generator_model, generator_version),
+    the key `vexds score` caches on (so a rerun resumes);
   - scores them strictly one at a time through `vexds score`'s own step (score.score_one),
     with run id <run-tag>-<dataset dir name>, so the outputs land in
     <dataset>/nat3_runs/<run-tag>-<dataset>/;
@@ -53,18 +54,24 @@ def sample_form(repo_path: str | None) -> str:
     return last[len("mut-"):] if last.startswith("mut-") else last
 
 
-def done_sample_ids(conn, generator_version: str) -> set[str]:
-    """Samples that already have a row for this generator_version (any outcome stored)."""
+def run_key(spec) -> tuple[str, str, str]:
+    """(generator, generator_model, generator_version): the columns score_one writes and
+    caches on. Entries can share a generator_version (nat3-nemotron, nat3-claude-opus-4-6)."""
+    return spec.generator, spec.generator_model, spec.generator_version
+
+
+def done_sample_ids(conn, key: tuple[str, str, str]) -> set[str]:
+    """Samples that already have a row for this run_key (any outcome stored)."""
     return {sid for (sid,) in conn.execute(
-        "SELECT DISTINCT sample_id FROM generator_verdicts WHERE nat_version = ?",
-        (generator_version,))}
+        "SELECT DISTINCT sample_id FROM generator_verdicts "
+        "WHERE generator = ? AND generator_model = ? AND nat_version = ?", key)}
 
 
-def select_todo(conn, generator_version: str, samples: str = "canonical",
+def select_todo(conn, key: tuple[str, str, str], samples: str = "canonical",
                 skip_seeds=(), skip_forms=(), sample_ids=(), limit: int | None = None
                 ) -> tuple[list[dict], dict]:
-    """(samples to score in seed, sample order; counts of those left out)."""
-    done = done_sample_ids(conn, generator_version)
+    """(samples to score in seed, sample order; counts of those left out). key: run_key."""
+    done = done_sample_ids(conn, key)
     todo, counts = [], {"done": 0, "skipped": 0}
     rows = sorted(biv.selected_samples(conn, True, None),
                   key=lambda r: (r["seed_id"] or "", r["sample_id"]))
@@ -122,7 +129,7 @@ def _say(line: str) -> None:
 def run_dataset(dataset: Path, spec, args) -> dict:
     """Score one dataset; return {"new", "cached", "failed": [ids], "todo", "done", "skipped"}."""
     conn = dbmod.connect(dataset / "vexds.db")
-    todo, counts = select_todo(conn, spec.generator_version, args.samples, args.skip_seed,
+    todo, counts = select_todo(conn, run_key(spec), args.samples, args.skip_seed,
                                args.skip_form, args.sample_id, args.limit)
     stats = {"new": 0, "cached": 0, "failed": [], "todo": len(todo), **counts}
     _say(f"TODO {dataset.name} {len(todo)} (already done {counts['done']}, "

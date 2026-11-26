@@ -241,7 +241,7 @@ class Nat3Runner:
 
     def __init__(self, spec, dataset: Path, run_id: str | None = None):
         self.spec = spec
-        self.dataset = Path(dataset)
+        self.dataset = Path(dataset).resolve()     # docker -v wants absolute paths
         self.image = spec.raw.get("image", "vuln-analysis:3.0.0")
         self.llm = spec.raw.get("llm")
         self.vocabulary = "cyclonedx"          # set from the run's config in setup()
