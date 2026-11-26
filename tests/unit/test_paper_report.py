@@ -441,3 +441,22 @@ def test_a_mixed_part_fills_each_table_with_its_own_seeds(mixed_part, tmp_path, 
     numbers = json.loads((out / "numbers.json").read_text())
     assert {c["seed"]: c["kind"] for c in numbers["complexity"]} == {s: k for s, (_, k) in MIXED.items()}
     assert "Real-world ($n=2$)" in (out / "complexity.tex").read_text()
+
+
+def test_a_seed_in_a_mixed_part_and_a_one_kind_part_keeps_each_parts_kind(mixed_part, tmp_path, monkeypatch):
+    # numexpr's own kind is synthetic-direct; in a one-kind part it takes that part's KIND.
+    _failed(tmp_path / "one", "numexpr-cve-2023-39631")
+    monkeypatch.setattr(paper.realism, "measure_parts", lambda parts, only: [
+        {"kind": k, "seed": d.name, **{m: 1 for m, _, _ in paper.realism.METRICS}}
+        for k, ds in parts for d in sorted(ds.iterdir())])
+    out = tmp_path / "out"
+    args = ["--part", f"synthetic-direct={mixed_part}",
+            "--part", f"synthetic-transitive={tmp_path / 'one'}", "--out", str(out)]
+    for spec in sorted({spec for spec, _ in MIXED.values()}):
+        args += ["--seeds", str(spec)]
+    paper.main(args)
+    cx = json.loads((out / "numbers.json").read_text())["complexity"]
+    assert sorted((c["seed"], c["kind"]) for c in cx if c["seed"] == "numexpr-cve-2023-39631") == \
+        [("numexpr-cve-2023-39631", "synthetic-direct"), ("numexpr-cve-2023-39631", "synthetic-transitive")]
+    assert {c["seed"]: c["kind"] for c in cx if c["seed"] != "numexpr-cve-2023-39631"} == \
+        {s: k for s, (_, k) in MIXED.items() if s != "numexpr-cve-2023-39631"}

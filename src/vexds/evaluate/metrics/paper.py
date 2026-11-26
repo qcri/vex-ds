@@ -789,10 +789,13 @@ def _write(out: Path, rows: list[dict], parts, anonymize: dict[str, str], no_com
 
     if not no_complexity:
         # One program per seed with a sample: a build that crashed keeps synth/ but has none.
-        cx = realism.measure_parts([(k, d) for k, d, _ in parts], {r["seed_id"] for r in rows if r["n"]})
-        own = {r["seed_id"]: r["kind"] for r in rows if r.get("kind_from_seed")}
-        for c in cx:                                 # a seed of a mixed part: its own kind
-            c["kind"] = own.get(c["seed"], c["kind"])
+        only = {r["seed_id"] for r in rows if r["n"]}
+        cx = []
+        for k, d, _ in parts:      # part by part: the same seed in a one-kind part keeps its KIND
+            own = {r["seed_id"]: r["kind"] for r in rows if r.get("kind_from_seed") and r["run"] == str(d)}
+            for c in realism.measure_parts([(k, d)], only):   # a seed of a mixed part: its own kind
+                c["kind"] = own.get(c["seed"], c["kind"])
+                cx.append(c)
         if cx:                                       # no program with a sample: no table
             (out / "complexity.tex").write_text(realism.table(cx, "vexds report paper"))
         numbers["complexity"] = cx
