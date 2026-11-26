@@ -42,6 +42,7 @@ from vexds.evaluate.generators.base import ScoreResult
 from vexds.evaluate.generators.nat.runner import ENV_FILE, load_env_file
 from vexds.evaluate.generators.staging import (CACHE, LeakError, image_present, load_mapping,
                                                map_label, require_docker, tool_view)
+from vexds.store import progstore
 
 log = logging.getLogger("owasp_sbomvex.runner")
 
@@ -74,7 +75,7 @@ def manifest_sbom(requirements: str) -> dict:
 def seed_library(dataset: Path, sample: dict) -> str | None:
     """The seed's vulnerable library as a normalised PyPI name, from the seed.json next to the
     sample's program (`library.purl`, e.g. pkg:pypi/PyYAML -> pyyaml)."""
-    seed_json = (Path(dataset) / sample["repo_path"]).resolve().parent / "seed.json"
+    seed_json = progstore.seed_dir_of((Path(dataset) / sample["repo_path"]).resolve()) / "seed.json"
     try:
         purl = json.loads(seed_json.read_text())["library"]["purl"]
     except (OSError, KeyError, ValueError):

@@ -52,7 +52,7 @@ def tool_view(sample: dict, dataset: Path, stage_dir: Path, dest: Path, *,
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(stage_dir, dest, ignore=_SKIP)
-    shared = (Path(dataset) / sample["repo_path"]).resolve().parent / progstore.SHARED_DIR
+    shared = progstore.seed_dir_of((Path(dataset) / sample["repo_path"]).resolve()) / progstore.SHARED_DIR
     if shared.is_dir():
         for entry in sorted(shared.iterdir()):
             if (entry.is_file() and entry.name != progstore.LOCK_FILE
