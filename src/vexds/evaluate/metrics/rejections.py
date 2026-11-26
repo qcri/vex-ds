@@ -215,7 +215,10 @@ def evidence_summary(verdict: dict) -> dict:
     }
     if fixed and fixed.get("measured", True) is not False:
         f = pe("fixed_no_effect")
-        out["fixed_version"] = f'{f.get("fixed_version", "?")} (effect {"seen" if f.get("effect_seen") else "not seen"})'
+        # A verdict parsed from its detail line has no evidence: the probe triggers when
+        # the effect was not seen (verify/probes/rerun.py).
+        seen = f["effect_seen"] if "effect_seen" in f else not fixed.get("triggered")
+        out["fixed_version"] = f'{f.get("fixed_version", "?")} (effect {"seen" if seen else "not seen"})'
     if vd.get("v_spec_ok") is False:
         detail = (ev.get("v_spec") or {}).get("detail") or ""
     # A record written without a verify run ({"verdict": null, "error": ...}) has only its error.
@@ -304,6 +307,9 @@ def load_seed(seed_dir: Path, kind: str, separate: bool, anonymize: dict[str, st
         ev = evidence_summary(verdict) if verdict else {}
         if err:
             ev["detail"] = err
+        elif a.get("admitted") and synth.get("rejected_by") and synth.get("error"):
+            # A comment-strip refusal archives the admitted verdict; why is in synth.error.
+            ev["detail"] = synth["error"]
         rows.append(dict(kind=kind, separate=separate, seed=label, attempt=n,
                          app_try=a.get("app_try", ""), poc_try=a.get("poc_try", ""), blame=blame,
                          failed_checks=" ".join(checks), pattern=pattern, **ev,
@@ -573,14 +579,15 @@ def write(files: dict[str, str], out: Path) -> None:
         backup.mkdir()
         try:
             for name in files:
-                if (out / name).exists():
+                # lexists: a dangling symlink is still an old output to keep.
+                if os.path.lexists(out / name):
                     os.replace(out / name, backup / name)
                 moved.append(name)
                 os.replace(tmp / name, out / name)
         except BaseException:
             for name in moved:
                 (out / name).unlink(missing_ok=True)
-                if (backup / name).exists():
+                if os.path.lexists(backup / name):
                     os.replace(backup / name, out / name)
             raise
     finally:

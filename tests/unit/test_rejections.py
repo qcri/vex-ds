@@ -112,6 +112,15 @@ def test_an_unmeasured_reach_probe_leaves_reached_empty():
     assert rj.evidence_summary(v)["vuln_function_reached"] == ""
 
 
+def test_the_fixed_release_effect_of_a_parsed_verdict_comes_from_its_reading():
+    """A verdict with no stored probe list has no probe evidence: a measured, failed
+    fixed_no_effect means the effect was seen."""
+    v = {"verdict": {"v_spec_ok": True, "evidence": {"v_dyn": {
+        "detail": "probes: fixed_no_effect=False(decides_affected)"}}}}
+    assert rj.classify(v)[0] == "fixed_release"
+    assert rj.evidence_summary(v)["fixed_version"] == "? (effect seen)"
+
+
 def test_a_record_without_a_verdict_keeps_its_error():
     v = {"verdict": None, "error": "poc: does not handle --benign"}
     assert rj.classify(v, "hard") == ("other", [])
@@ -137,12 +146,13 @@ def test_tex_escapes_special_characters():
 # ---- whole report on tiny dataset dirs ---------------------------------------------
 
 def _seed(root, seed_id, attempts, verdicts, mutants=(), admitted=True, rejected_by=None, library="lib",
-          v_stat_mode=None, app=None):
+          v_stat_mode=None, app=None, error=None):
     d = root / seed_id
     d.mkdir(parents=True)
-    (d / "metrics.json").write_text(json.dumps({
-        "seed_id": seed_id, "synth": {"admitted": admitted, "rejected_by": rejected_by, "attempts": attempts},
-        "mutants": list(mutants)}))
+    synth = {"admitted": admitted, "rejected_by": rejected_by, "attempts": attempts}
+    if error:
+        synth["error"] = error
+    (d / "metrics.json").write_text(json.dumps({"seed_id": seed_id, "synth": synth, "mutants": list(mutants)}))
     seed = {"library": {"purl": f"pkg:pypi/{library}"}}
     if v_stat_mode:
         seed["verification"] = {"v_stat": {"mode": v_stat_mode}}
@@ -320,6 +330,39 @@ def test_a_missing_rejected_record_is_reported(tmp_path):
     rj.main(["--part", f"synthetic-direct={syn}", "--out", str(tmp_path / "out")])
     numbers = json.loads((tmp_path / "out" / "rejections.json").read_text())
     assert numbers["consistency"] == ["lib-cve-1: 2 failed attempts in metrics.json, 1 rejected/attempt-* records"]
+
+
+def test_a_dangling_symlink_output_is_put_back_after_a_failed_move(dataset, monkeypatch):
+    """A relative symlink moved into the backup dir no longer resolves; it is still restored."""
+    root, args = dataset
+    out = root / "out"
+    rj.main(args + ["--out", str(out)])
+    (out / "synth-attempts.csv").unlink()
+    (out / "synth-attempts.csv").symlink_to("old.csv")      # relative, resolves only in out/
+    (out / "old.csv").write_text("old")
+    real, ins = rj.os.replace, []
+
+    def replace(src, dst):
+        if dst.parent == out:
+            ins.append(dst.name)
+            if len(ins) == 2:
+                raise OSError("disk full")
+        real(src, dst)
+    monkeypatch.setattr(rj.os, "replace", replace)
+    with pytest.raises(OSError, match="disk full"):
+        rj.main(args + ["--out", str(out)])
+    link = out / "synth-attempts.csv"
+    assert link.is_symlink() and str(link.readlink()) == "old.csv" and link.read_text() == "old"
+
+
+def test_a_comment_strip_refusal_keeps_synth_error_as_detail(tmp_path):
+    syn = tmp_path / "syn"
+    _seed(syn, "lib-cve-1", [_attempt(0, admitted=True)], {0: _verdict(OK)}, admitted=False,
+          rejected_by="comment_strip", error="stripping the comments changed the program")
+    rj.main(["--part", f"synthetic-direct={syn}", "--out", str(tmp_path / "out")])
+    [row] = csv.DictReader((tmp_path / "out" / "synth-attempts.csv").open())
+    assert (row["blame"], row["pattern"], row["detail"]) == (
+        "comment_strip", "other", "stripping the comments changed the program")
 
 
 # ---- live apps: hidden as in `report paper`, with no flag ----------------------------
