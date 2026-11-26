@@ -354,9 +354,16 @@ def code_dir(program_dir: Path) -> Path:
     return Path(program_dir) / CODE_DIR
 
 
+def seed_dir_of(program_dir: Path) -> Path:
+    """The seed folder of a program folder, in the store layout or the one before it
+    (as vex-ds-v4-81/separate-stores; a program sits in <seed>/<store>/<lineage>)."""
+    parent = Path(program_dir).parent
+    return parent.parent if parent.name in ("D", "D_obf", "D_rej", "refused") else parent
+
+
 def seed_file_for(program_dir: Path) -> Path:
     """The effective seed of the program in `program_dir`."""
-    return Path(program_dir).parent / SEED_FILE
+    return seed_dir_of(program_dir) / SEED_FILE
 
 
 def _app_source_dir(seed: Seed) -> Path | None:
@@ -560,7 +567,7 @@ def program_requirements(program_dir: Path, seed: Seed) -> tuple[str, str]:
     program_dir = Path(program_dir)
     if seed.app is not None:
         for lock in (code_dir(program_dir) / LOCK_FILE,
-                     program_dir.parent / SHARED_DIR / LOCK_FILE):
+                     seed_dir_of(program_dir) / SHARED_DIR / LOCK_FILE):
             if lock.is_file():
                 return LOCK_FILE, lock.read_text()
     return "requirements.txt", _direct_requirements(seed)
@@ -600,10 +607,10 @@ def refuse_pre_rework_program(program_dir: Path) -> None:
     no attack sent), so every way of running or exporting one refuses and says where
     to replay it instead. `assemble_context` calls this, which covers `vexds replay`,
     `vexds export` and the realism metric."""
-    shared = Path(program_dir).parent / SHARED_DIR
+    shared = seed_dir_of(program_dir) / SHARED_DIR
     if (shared / "poc.txt").is_file() and not (shared / "poc.py").is_file():
         raise PreReworkProgramError(
-            f"{Path(program_dir).parent.name} was built before the V_dyn rework (it stores "
+            f"{seed_dir_of(program_dir).name} was built before the V_dyn rework (it stores "
             f"its exploit as shared/poc.txt, not a poc.py script), so this version cannot "
             f"run it faithfully. Use the code at commit {PRE_REWORK_COMMIT} "
             f"(`git worktree add ../pre-rework {PRE_REWORK_COMMIT}`); the step-10 rebuild "
@@ -633,7 +640,7 @@ def assemble_context(
     program_dir = Path(program_dir)
     refuse_pre_rework_program(program_dir)
     seed = load_stored_seed(seed_file_for(program_dir).read_text())
-    shared = program_dir.parent / SHARED_DIR
+    shared = seed_dir_of(program_dir) / SHARED_DIR
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     if shared.is_dir():
