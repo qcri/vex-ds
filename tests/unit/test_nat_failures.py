@@ -508,6 +508,10 @@ def test_cli_writes_counts_and_definitions(tmp_path, monkeypatch, capsys):
     assert set(doc["groups"]) >= {"pooled", "canonical", "twins", "direct", "transitive",
                                   "canonical/direct", "twins/transitive"}
     assert "hard-?coded" in doc["definitions"]["5c_constant_acknowledged"]
+    assert "constant not acknowledged" in doc["definitions"]["5c_constant_acknowledged"]
+    v = doc["groups"]["pooled"]["5_vcca_affected"]
+    assert (v["c_constant_acknowledged"], v["c_constant_not_acknowledged"]) == ("1/1", "0/1")
+    assert "body_traced" not in json.dumps(doc)
     assert "1 unadmitted" in capsys.readouterr().out
 
 

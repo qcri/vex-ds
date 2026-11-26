@@ -113,8 +113,10 @@ tool-call rules, not from reading each run, so a borderline run can go either wa
       (string|value|argument|input|command|template|payload|url|filename|path|parameter|
       constant|literal, optional plural) or directly by a quote/backtick, or
       "static|constant [byte] string|value|argument|input". "hardcoded to use X" and
-      "X is hardcoded" (configuration) do not match. not (c) = the report traces the
-      request body into the call.
+      "X is hardcoded" (configuration) do not match. not (c) = "constant not
+      acknowledged". It is not evidence that the report traces the request body into
+      the call: an empty report, or one that answers No / package not present, counts
+      too.
  6  hyphen seeds: the PyPI name (seed library.purl pkg:pypi/<name>, else the sample's
     library_purl) contains "-". Counts: found=False on hyphen seeds; on other seeds
     found=False on CNP and found=True on non-CNP; predicted CNP on non-CNP truth,
@@ -272,8 +274,10 @@ DEFINITIONS = {
                    "'/srv/app/app.py'.",
     "5c_constant_acknowledged": "the exploitability report or VEX .md/.json matches "
                                 f"CONSTANT_ARG_RE {CONSTANT_ARG_RE.pattern!r} (case-insensitive). "
-                                "not (5c) = the report treats the request body as reaching the "
-                                "call.",
+                                "not (5c) = constant not acknowledged "
+                                "(c_constant_not_acknowledged); an empty report or one that "
+                                "answers No / package not present counts too, so it does not "
+                                "show that the report traces the request body into the call.",
     "6_hyphen": "pre-triage = the first 'Pre-triage: found=True|False' line of nat-run.log. "
                 "Hyphen seed = the PyPI name (seed library.purl 'pkg:pypi/<name>', else the "
                 "sample's library_purl) contains '-'.",
@@ -776,7 +780,7 @@ def item_counts(runs: list[Run]) -> dict:
         "a_user_input_yes": frac(sum(user_input_yes(r) for r in vcca_aff), len(vcca_aff)),
         "b_app_read": frac(sum(app_read(r) for r in vcca_aff), len(vcca_aff)),
         "c_constant_acknowledged": frac(len(const), len(vcca_aff)),
-        "not_c_body_traced": frac(len(vcca_aff) - len(const), len(vcca_aff)),
+        "c_constant_not_acknowledged": frac(len(vcca_aff) - len(const), len(vcca_aff)),
     }
     vcca_ok = [r for r in runs if r.truth == "VCCA" and r.pred == "VCCA"]
     out["5_vcca_correct_constant_acknowledged"] = frac(
@@ -911,7 +915,8 @@ def _summary(rep: dict, pair_rep: dict, stats: dict, include_unadmitted: bool) -
     print(f"  4  CNP misses n={c['n']}  cite a declaration {c['cites_declaration']}")
     a = p["5_vcca_affected"]
     print(f"  5  VCCA->affected n={a['n']}  user input yes {a['a_user_input_yes']}, app.py read "
-          f"{a['b_app_read']}, constant acknowledged {a['c_constant_acknowledged']}")
+          f"{a['b_app_read']}, constant acknowledged {a['c_constant_acknowledged']}, "
+          f"not acknowledged {a['c_constant_not_acknowledged']}")
     h = p["6_hyphen"]
     print(f"  6  pre-triage found=False on hyphen seeds {h['hyphen_found_false']}; other: CNP "
           f"{h['other_cnp_found_false']}, non-CNP found=True {h['other_non_cnp_found_true']}; "
