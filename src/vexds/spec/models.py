@@ -56,6 +56,17 @@ class LibraryFunction(BaseModel):
         return v
 
 
+def disclosure_problem(disclosure: str | None, alias: str | None) -> str | None:
+    """Why `app.disclosure` and `app.alias` do not go together (None when they do). A live,
+    undisclosed app (`disclosure: pending`) is shown under its alias, the name the paper
+    gives it ("App B"), so it needs one; an app that may be named has no alias (#139 review)."""
+    if disclosure == "pending" and not (alias or "").strip():
+        return "app.disclosure: pending needs app.alias, the name the paper shows instead (\"App A\")"
+    if disclosure is None and alias is not None:
+        return "app.alias is the name of an undisclosed app: set app.disclosure: pending, or drop the alias"
+    return None
+
+
 def upstream_fix_problem(upstream_fix: str | None, vulnerable_functions: list, where: str) -> str | None:
     """Why `library.upstream_fix` does not go with the list at `where` (None when it
     does). A list needs its source recorded: the release or commit whose diff names
@@ -262,6 +273,17 @@ class AppSpec(BaseModel):
     # so every attempt runs its own M. None (the default): M, if any, is a folder of
     # the app's source, as before.
     deps: str | None = None
+    # schema v2's `app.disclosure` and `app.alias`: "pending" = a live app that must not
+    # be named; `vexds report paper` shows the alias instead, with no flag. None: it may be named.
+    disclosure: Literal["pending"] | None = None
+    alias: str | None = None
+
+    @model_validator(mode="after")
+    def _disclosure(self):
+        problem = disclosure_problem(self.disclosure, self.alias)
+        if problem:
+            raise ValueError(problem)
+        return self
 
 
 class CveRecord(BaseModel):

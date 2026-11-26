@@ -33,7 +33,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from ..paths import RESOURCES
-from .models import LibraryFunction, harmful_calls_problem, upstream_fix_problem
+from .models import LibraryFunction, disclosure_problem, harmful_calls_problem, upstream_fix_problem
 
 FILES = ("seed", "synth", "verification", "mutation")
 
@@ -328,6 +328,19 @@ class App(_Strict):
     # apt packages the app needs at runtime (a database, a C library), as the legacy
     # `app.system_deps`.
     system_deps: list[str] = Field(default_factory=list)
+    # A provided app only. `pending`: the app is live and its owner has not been told,
+    # or has not fixed it, so it must not be named (#139 review). `alias` is the name the
+    # paper gives it instead ("App B"); `vexds report paper` shows it with no flag. Left
+    # out: the app may be named.
+    disclosure: Literal["pending"] | None = None
+    alias: str | None = None
+
+    @model_validator(mode="after")
+    def _disclosure(self):
+        problem = disclosure_problem(self.disclosure, self.alias)
+        if problem:
+            raise ValueError(problem)
+        return self
 
 
 class SynthFile(_File):
@@ -349,6 +362,9 @@ class SynthFile(_File):
                 raise ValueError("consumer: provided requires app.source, app.commit, app.lockfile")
             if self.transitive and not self.reach_via:
                 raise ValueError("a provided transitive app must declare reach_via")
+        elif self.app.disclosure is not None or self.app.alias is not None:
+            raise ValueError("app.disclosure and app.alias are for a provided app (consumer: provided): "
+                             "a synthesized app has no owner to disclose to")
         return self
 
     @model_validator(mode="after")

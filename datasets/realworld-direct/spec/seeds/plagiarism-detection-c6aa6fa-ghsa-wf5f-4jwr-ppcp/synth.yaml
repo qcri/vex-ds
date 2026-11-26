@@ -20,6 +20,8 @@ app:
   commit: c6aa6fa01e43c06603dc05d39ed3027359818e99
   lockfile: app/requirements.lock
   library_pin: pdfminer.six==20221105
+  disclosure: pending
+  alias: App A
   system_deps:
   - postgresql
   - postgresql-17-pgvector
@@ -32,3 +34,9 @@ provenance:
   app.commit:
     by: human
     source: https://github.com/meshackbahati/plagiarism-detection
+  app.disclosure:
+    by: human
+    source: "Cathrine on #150, 2026-11-23: one of the four live apps, kept anonymized in every table; still vulnerable at HEAD; advisory sent through the owner's private reporting (#23). https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337"
+  app.alias:
+    by: human
+    source: "Cathrine's tab:rq2-apps names, #150 2026-11-23. https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337"

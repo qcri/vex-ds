@@ -69,6 +69,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("realism", "vexds.evaluate.metrics.realism:main", "Structural realism metrics, synthetic vs real programs."),
         ("nat-failures", "vexds.evaluate.metrics.nat_failures:main",
          "Why a nat3 generator fails: failure modes counted from its run logs and reports."),
+        ("paper", "vexds.evaluate.metrics.paper:main",
+         "Paper tables and figures: per-CVE results, Sankeys, complexity, SYNTH failure causes."),
     ],
     "nat": [
         ("plan", "vexds.evaluate.generators.nat.runner:main plan",
