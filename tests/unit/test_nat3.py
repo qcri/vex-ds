@@ -7,6 +7,7 @@ Pure Python: no image is built and no container runs.
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -439,7 +440,7 @@ def test_recategorize_reads_each_stored_run_once(tmp_path):
                  "not_affected", NIEP)
     conn.execute("UPDATE generator_verdicts SET raw_output = ?",
                  (json.dumps({"returncode": 0, "run_dir": "r", "opaque": "t1"}),))
-    rows = recat.source_rows(conn, None)
+    rows = recat.source_rows(conn, "nat", "m")
     assert [r[2] for r in rows] == ["s1"]
     version = recat.variant_version("default", "cd" * 32)
     rec.record_generator_verdict(
@@ -448,7 +449,51 @@ def test_recategorize_reads_each_stored_run_once(tmp_path):
         mapped_justification=NIEP, truth_status="not_affected", truth_justification=NIEP,
         raw_output={"source_gen_verdict_id": rows[0][0]})
     assert recat.done_sources(conn, version) == {rows[0][0]}
-    assert [r[2] for r in recat.source_rows(conn, None)] == ["s1"]   # a B row is never a source
+    assert [r[2] for r in recat.source_rows(conn, "nat", "m")] == ["s1"]   # a B row is never a source
+
+
+def _source_run(rec, conn, tmp_path, sid, model):
+    """A stored, successful 3.0.0 run of `model` on `sid`, with its two reports."""
+    run_dir = tmp_path / "nat3_runs" / model / "t0"
+    for sub in ("exploitability_reports", "container_reports"):
+        (run_dir / "outputs" / sub).mkdir(parents=True, exist_ok=True)
+        (run_dir / "outputs" / sub / "CVE-1.md").write_text("report")
+    rec.record_generator_verdict(
+        "p-" + sid, sample_id=sid, generator="nat", generator_model=model,
+        nat_version="vuln-analysis 3.0.0 / nvidia-nat 1.8.0 / no web search / " + model,
+        nat_status_raw="not_affected", nat_justification_raw="code_not_reachable",
+        mapped_status="not_affected", mapped_justification=NIEP, truth_status="not_affected",
+        truth_justification=NIEP,
+        raw_output={"returncode": 0, "run_dir": str(run_dir), "opaque": "t0"})
+
+
+def test_recategorize_reads_the_runs_of_its_own_model_and_stores_rows_under_it(tmp_path,
+                                                                               monkeypatch):
+    gemma = load_generator("nat3-gemma4-26b-a4b")
+    conn = dbmod.connect(tmp_path / "vexds.db")
+    conn.execute("PRAGMA foreign_keys = OFF")
+    rec = dbmod.Recorder(conn, tmp_path)
+    _source_run(rec, conn, tmp_path, "s1", "claude-opus-4-6")
+    _source_run(rec, conn, tmp_path, "s1", gemma.generator_model)
+    rows = recat.source_rows(conn, "nat", gemma.generator_model)
+    assert [r[4] for r in rows] == [gemma.generator_model]      # the Claude run is not read
+
+    rc = recat.Recategorizer(tmp_path, "default", "nat3-gemma4-26b-a4b")
+    rc.setup()
+    monkeypatch.setattr(rc.nat, "build_env", lambda: {})
+    out = "Workflow Result:\n" + json.dumps({"status": "not_affected", "justification": NIEP,
+                                               "success": True})
+    calls = []
+    monkeypatch.setattr(recat.subprocess, "run", lambda argv, **kw: calls.append(argv)
+                        or subprocess.CompletedProcess(argv, 0, out, ""))
+    assert rc.run_one(conn, rows[0])["ok"]
+    assert calls[0][calls[0].index("--network") + 1] == gemma.raw["docker_network"]
+    got = conn.execute("SELECT generator, generator_model, raw_output FROM generator_verdicts "
+                       "WHERE nat_version = ?", (rc.version,)).fetchall()
+    assert [(g, m) for g, m, _ in got] == [(gemma.generator, gemma.generator_model)]
+    blob = json.loads(got[0][2])
+    assert blob["source_gen_verdict_id"] == rows[0][0]
+    assert blob["source_generator_model"] == gemma.generator_model
 
 
 def test_variants_running_side_by_side_never_share_a_container_name(tmp_path):
