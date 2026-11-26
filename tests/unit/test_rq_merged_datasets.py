@@ -343,3 +343,20 @@ def test_sample_in_two_datasets_is_an_error(tmp_path):
     metrics.write_text(json.dumps({"dataset": f"{a} + {b}", "datasets": [str(a), str(b)]}))
     with pytest.raises(SystemExit, match="scored in two datasets"):
         rq3_flips.merge_into([a, b], metrics, spec=SPEC)
+
+
+def test_rq3_flips_metrics_of_another_population_is_an_error(two, tmp_path):
+    a, b = two
+    metrics = tmp_path / "m.json"
+    rq2.write_metrics([a, b], mode="both", out=metrics, spec=SPEC)
+    before = metrics.read_text()
+    for given in ([a], [a, b, tmp_path / "dsC"]):
+        with pytest.raises(SystemExit, match="not the --dataset values"):
+            rq3_flips.merge_into(given, metrics, spec=SPEC)
+    assert metrics.read_text() == before
+    # Same population, other spelling and order: accepted.
+    rq3_flips.merge_into([b, a / ".." / "dsA"], metrics, spec=SPEC)
+    single = tmp_path / "single.json"
+    rq2.write_metrics(a, mode="both", out=single, spec=SPEC)
+    with pytest.raises(SystemExit, match="not the --dataset values"):
+        rq3_flips.merge_into(b, single, spec=SPEC)

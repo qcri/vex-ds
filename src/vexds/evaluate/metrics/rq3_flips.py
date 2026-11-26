@@ -33,7 +33,9 @@ SUMMED counts (never an average of per-dataset statistics). The merged result
 adds "datasets", the per-dataset raw counts under "per_dataset", and tags each
 flipped sample with its dataset. There is no single dataset dir for the default
 metrics file, so --metrics is required with several datasets. One --dataset
-keeps the single-dataset output.
+keeps the single-dataset output. The metrics JSON must score the same
+datasets ("datasets", or "dataset" for one; paths compared resolved), and no
+sample may be scored in two of them; either mismatch is a hard error.
 
 Usage:
     vexds report rq3-flips --dataset datasets/rq1_llm_synth_final
@@ -174,7 +176,9 @@ def merge_into(dataset, metrics_path: Path | None = None, spec=None) -> Path:
     """Compute the flips and merge them into the dataset's rq3 metrics file.
 
     dataset: one dataset dir, or a list of them (a merged population; then
-    metrics_path is required). A single dataset gives the single-dataset result."""
+    metrics_path is required). A single dataset gives the single-dataset result.
+    The metrics file must have been written for the same datasets, so its
+    marginal scopes and the flips describe one population."""
     if spec is None:
         spec = load_generator(None)
     datasets = as_datasets(dataset)
@@ -186,6 +190,15 @@ def merge_into(dataset, metrics_path: Path | None = None, spec=None) -> Path:
         raise SystemExit(
             f"no {metrics_path}; run vexds report rq3 (or "
             f"vexds report rq2 --both) first so the marginal scopes exist")
+    metrics = json.loads(metrics_path.read_text())
+    # The flips must be over the population the marginal scopes were scored on.
+    scored = metrics.get("datasets") or [metrics.get("dataset")]
+    if None in scored or (sorted(Path(d).resolve() for d in scored)
+                          != sorted(d.resolve() for d in datasets)):
+        raise SystemExit(
+            f"{metrics_path} scores {scored}, not the --dataset values "
+            f"{[str(d) for d in datasets]}; run vexds report rq2 --both with the "
+            f"same --dataset values first")
     conns = [dbmod.connect(p) for p in db_paths(datasets)]
     if len(datasets) > 1:
         check_disjoint_samples(datasets, conns, spec)
@@ -197,7 +210,6 @@ def merge_into(dataset, metrics_path: Path | None = None, spec=None) -> Path:
     else:
         result = paired_flips_merged(per_dataset, spec)
 
-    metrics = json.loads(metrics_path.read_text())
     metrics["paired_flips"] = result
     metrics_path.write_text(json.dumps(metrics, indent=2))
 
