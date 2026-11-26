@@ -797,3 +797,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-24] update | report paper: generated captions and headers in the paper's terms | claude (subagent, vex-ds-v4-3f/report-paper-terminology)
 - decisions/2026-11-17-paper-report: decision 8. Consumer, intermediate package $M$, "a role rejected it", Sankey band "rejected ($n$)", per [[2026-11-24-paper-terminology]]. Data names, colours and aliases unchanged; on the 2026-11-22 rebuild only wording changed and `numbers.json` is byte-identical.
+
+## [2026-11-26] update | report paper terminology: #161 review wording | claude (subagent, vex-ds-v4-3f/report-paper-terminology)
+- decisions/2026-11-17-paper-report: decision 8. The key says "$V$ rejected it" (Jawed: generic, it covers every rejected cell); "five candidates", not "five samples"; Sankey band width is proportional to candidate count; the `--synth-from` help names the Consumer column. `numbers.json` byte-identical on the committed `datasets/paper10*` (main vs this branch).

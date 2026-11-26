@@ -3,7 +3,7 @@ title: "`vexds report paper` and a rewritten `vexds report realism`"
 type: decision
 status: stable
 sources: [../../src/vexds/evaluate/metrics/paper.py, ../../src/vexds/evaluate/metrics/realism.py, ../../src/vexds/spec/v2.py]
-updated: 2026-11-24
+updated: 2026-11-26
 updated_by: claude (subagent, vex-ds-v4-3f/report-paper-terminology, for Jawed)
 ---
 
@@ -82,12 +82,14 @@ was rewritten from scratch and computes the complexity table for both commands. 
    `paper-tables-2026-11-22/run-report.sh` with its three `--anonymize` flags.
 8. **The generated wording follows the paper's terminology** (2026-11-24, Jawed): [[2026-11-24-paper-terminology]].
    Captions and headers say consumer (synthesized / real-world) for app, intermediate package $M$ for wrapper
-   package, "five samples" for "five canonical samples", and "a role rejected it; the rejected candidate stays
-   under_investigation" for "an oracle disagreed" (the key covers every rejected cell, so it names no role). The
-   Sankey band "disagreement ($n$)" reads "rejected ($n$)"; the SYNTH failures table blames the consumer. Data
+   package, "five candidates" for "five canonical samples", and "$V$ rejected it; the rejected candidate stays
+   under_investigation" for "an oracle disagreed" (the key covers every rejected cell, so it names V, not one
+   role). The Sankey band "disagreement ($n$)" reads "rejected ($n$)", and band width is proportional to candidate
+   count; the SYNTH failures table blames the consumer; the `--synth-from` help names the Consumer column. Data
    names stay: the flow key `disagreement` in `numbers.json`, the colour `cdisagreement`, `--reuse-app`, the App
-   A-D aliases. On the 2026-11-22 rebuild (run-report.sh's flags) only wording changed: 16 lines in 7 `.tex` files,
-   `numbers.json` byte-identical.
+   A-D aliases. Only wording changed, and `numbers.json` is byte-identical: 16 lines in 7 `.tex` files on the
+   2026-11-22 rebuild (run-report.sh's flags, before the #161 review), 8 lines in 4 files on the committed
+   `datasets/paper10*` after it.
 
 ## Checks
 
