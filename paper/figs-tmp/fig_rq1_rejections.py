@@ -66,10 +66,10 @@ GROUPS = [("consumer", [("v_spec", r"$V_{\text{spec}}$ refused the consumer"),
 # Row text of a check in report paper's tables/synth-failures.tex where it differs from GROUPS (the --check-table
 # checks match either).
 REPORT_TEXT = {"library_reach": "PoC does not reach the library"}
-# Order in which the first failed check is taken: build/run.py blame() and Table blame (poc_client row 4,
-# benign_handled 6, library_reach 7, fs_region 8), after the seed's own check; V_stat after V_spec. Report paper's
-# CAUSES takes benign_handled before poc_client; no stored verdict of either part fails both, so the counts agree.
-DYN_ORDER = ["fixed_no_effect", "poc_client", "benign_handled", "library_reach", "fs_region"]
+# Order in which the first failed check is taken: build/run.py blame() (poc_client, benign_handled, then no effect
+# (fs_region, PoC) before library_reach: a failed library_reach is the app's only once an effect was seen), after
+# the seed's own check; V_stat after V_spec. Same order as report paper's CAUSES after PR blame-library-reach.
+DYN_ORDER = ["fixed_no_effect", "poc_client", "benign_handled", "fs_region", "library_reach"]
 _PROBE = re.compile(r"(\w+)=(False|\?)\((decides_\w+)\)")
 # Causes of a refused rewrite (rej_cause of PR #169).
 REFUSED = [("reversal_failed", "refused: fails the reversal check"),
@@ -454,9 +454,8 @@ def main() -> None:
           f" ({by_build['direct'][0]} of the {by_build['direct'][1]} attempts on the direct seeds were rejected,"
           f" {by_build['transitive'][0]} of the {by_build['transitive'][1]} on the transitive ones)."
           r" On a real-world app $V_{\text{stat}}$ is advisory and never rejects. The \textsc{SYNTH} attempts come from"
-          r" the build that produced the admitted PoC, for some seeds an earlier build than the one that re-verified it;"
-          r" most rejected attempts are PoCs that cause the effect themselves, or runs in which the effect appears"
-          r" without the code of $L$, which blames the app."
+          r" the build that produced the admitted PoC; most rejected attempts are PoCs that cause the effect themselves"
+          r" or produce no effect."
           r" A refused variant is a faulty rewrite, not a test of the label.}}")
         T(r"  \label{fig:rq2-rejections}")
     T(r"\end{figure}")
