@@ -89,7 +89,10 @@ was rewritten from scratch and computes the complexity table for both commands. 
      already holds every count, so no DB or generator spec is needed to redraw. Every printed count is copied;
      only bar widths and a label's stable pairs (`n_pairs - n_flips`) are computed. The two figures show the
      synthetic builds only: a NAME starting with `Real` is in the tables, not the figures; a bar reads `dir.` when
-     NAME contains `direct`. IMAE is never drawn.
+     NAME contains `direct`. IMAE is never drawn. It reads `fnr_lenient` (#157) and `paired_flips.per_label` (the
+     per-label PR on top of #168); a JSON without them stops with the missing keys named. A scope `report rq3` left
+     unscored (`{"n": 0, "note": ...}`) prints `--` and draws no bar; an undefined McNemar p (no A<->N flip)
+     prints `--`.
    - `vexds report seed-set --out FILE --part BUILD=DATASET ...` (BUILD `direct` or `transitive`, repeatable) writes
      `seed-set.tex` (tab:seedset): per CVE the library and version, CWEs, api_c (`sink.fq_call`) and the V_stat mode
      of the direct and transitive seed. It reads each seed the way `report paper` does (stored `seed.json`, else the
