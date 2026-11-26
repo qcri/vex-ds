@@ -554,3 +554,56 @@ def test_vexds_run_types_its_rejected_and_refused_twins(tmp_path, monkeypatch):
     assert rejection.read(rej / "synth.obf-rename_locals")["rej_kind"] == "obf_refused"
     assert not (rej / "synth.obf-rename_locals" / "sample.json").exists()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["D_rej"]
+
+
+@pytest.mark.parametrize("case, store, record", [
+    # V rejects it: no call to the sink, blamed on the app
+    ("v_spec", "D_rej", ("synth_rejected", "v_spec", "consumer")),
+    # V admits it, the fixed run rejects it: no attempt blame
+    ("fixed_run", "D_rej", ("synth_rejected", "fixed_run", None)),
+    ("admitted", "D", (None, None, None)),
+])
+def test_vexds_run_archives_its_parent_with_the_record_of_its_store(tmp_path, monkeypatch,
+                                                                   case, store, record):
+    """`vexds run`'s parent: in D_rej/synth/ with its rejection record (row and
+    rejection.json) when V or the fixed run rejects it, in D/synth/ with none when admitted.
+    Model, verifier and fixed run are stubbed: no Docker, no LLM."""
+    from types import SimpleNamespace
+    from vexds import cli
+    from vexds.build.synth import SynthResult, TargetProvenance
+    seed = load_seed(DIRECT_SEED)
+    verdict = _verdict(case != "v_spec")
+    if case == "v_spec":
+        verdict.v_spec.ok = False
+    monkeypatch.setattr(cli, "synthesize", lambda seed, target, given=None, **_: (
+        SynthResult(app_files={"app.py": "import yaml\n"},
+                    per_target={"app": TargetProvenance("p", "m", "b", 1, 1)}) if target == "app"
+        else SynthResult(poc_py="print('poc')\n", per_target={"poc": TargetProvenance("p", "m", "b", 1, 1)})))
+    monkeypatch.setattr(cli, "verify", lambda *a, **kw: verdict)
+    monkeypatch.setattr(cli, "fixed_run", lambda *a, **kw: None)
+
+    def fixed_reading(v, reading):
+        if case == "fixed_run":
+            v.v_dyn.ok = False
+        return v.admitted
+    monkeypatch.setattr(cli, "apply_fixed_reading", fixed_reading)
+    monkeypatch.setattr(cli, "_emit_obfuscations", lambda **kw: None)
+    monkeypatch.setattr(cli, "vcnp_installed", lambda *a: {"site": ""})
+
+    def no_mutation(*a, **kw):
+        raise ValueError("not built in this test")
+    monkeypatch.setattr(cli, "apply_mutation", no_mutation)
+    (tmp_path / "work").mkdir()
+    rec = dbmod.Recorder(dbmod.connect(tmp_path / "out" / "vexds.db"), tmp_path / "out")
+    try:
+        cli._run_pipeline(seed, SimpleNamespace(workdir=tmp_path / "work"), tmp_path / "out", rec)
+    except SystemExit as exc:                       # a rejected parent exits 1
+        assert case != "admitted" and exc.code == 1
+    pdir = tmp_path / "out" / seed.seed_id / store / "synth"
+    assert (pdir / "code" / "app.py").read_text() == "import yaml\n"
+    assert (pdir / "sample.json").is_file()
+    (row,) = rec.conn.execute("SELECT store, step, rej_kind, rej_cause, rej_blamed FROM programs "
+                              "WHERE step = 'synth'").fetchall()
+    assert (row["store"], tuple(row)[2:]) == (store, record)
+    found = rejection.read(pdir)
+    assert (tuple(found.values()) if found else (None, None, None)) == record
