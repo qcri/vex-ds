@@ -15,7 +15,9 @@ contains "direct", else "trans.".
 
 Every count printed is copied from the JSON; only the bar widths, and the stable pairs of
 a label (n_pairs - n_flips), are computed. No dataset, DB or generator is read, so the
-tables can be rebuilt from the JSON files alone.
+tables can be rebuilt from the JSON files alone. A scope `report rq3` left unscored
+({"n": 0, "note": ...}, e.g. a build with no variants) prints "--" and draws no bar; an
+undefined McNemar p (no affected<->not_affected flips) prints "--" too.
 
     vexds report rq3-tables --out paper/tables \
         "Synthetic, direct=results/nat/synthetic-direct.rq3.json" \
@@ -74,6 +76,11 @@ def split(row_label: str, cells: dict) -> dict:
             "reason": sum(v for k, v in row.items() if k not in (row_label, "affected", "Off"))}
 
 
+def _scored(scope: dict) -> bool:
+    """False for a scope `report rq3` left unscored: {"n": 0, "note": ...}, no metrics."""
+    return "status_accuracy" in scope
+
+
 def _raw(m: dict) -> str:
     return "--" if m["value"] is None else m["raw"]
 
@@ -83,6 +90,11 @@ def _ci(m: dict) -> str:
         return ""
     lo, hi = m["wilson95"]
     return f"{{\\scriptsize[{lo:.2f},{hi:.2f}]}}"
+
+
+def _acc(scope: dict) -> str:
+    """A scope's status accuracy as $raw$, or "--" when the scope is unscored."""
+    return f"${scope['status_accuracy']['raw']}$" if _scored(scope) else "--"
 
 
 def _off_flips(dirs: dict) -> int:
@@ -100,6 +112,8 @@ def verdicts(parts: list[Build], sources: dict[str, str] | None = None) -> str:
     for lab in LABELS:
         top = y
         for name, d in _synthetic(parts):
+            if not _scored(d["scopes"]["canonical"]):
+                continue
             cells = d["scopes"]["canonical"]["table6"]["cells"]
             if lab not in cells:
                 continue
@@ -147,6 +161,10 @@ def utility(parts: list[Build], sources: dict[str, str] | None = None) -> str:
         "\\textbf{FPR} & \\textbf{RAWR} & \\textbf{Off} \\\\", "    \\midrule"]
     for name, d in parts:
         s = d["scopes"]["canonical"]
+        if not _scored(s):
+            out.append(f"    {name} & {s['n']} & " + " & ".join(["$--$"] * 6) + " \\\\")
+            out.append("     & & " + " & ".join([""] * 6) + " \\\\")
+            continue
         ms = [s["status_accuracy"], s["fnr"], s["fnr_lenient"], s["fpr"], s["rawr"]]
         out.append(f"    {name} & {s['n']} & " + " & ".join(f"${_raw(m)}$" for m in ms)
                    + f" & ${s['n_off_out_of_vocab']}/{s['n']}$ \\\\")
@@ -174,11 +192,11 @@ def robustness(parts: list[Build], sources: dict[str, str] | None = None) -> str
         p = d["paired_flips"]
         dirs = p["directions"]
         mc = p["mcnemar_masking_vs_false_alarm"]["p_exact_two_sided"]
-        a0 = d["scopes"]["canonical"]["status_accuracy"]
-        a1 = d["scopes"]["held_out"]["status_accuracy"]
+        mc = "--" if mc is None else f"{mc:.2f}"  # None: no A<->N flips to test
+        a0, a1 = (_acc(d["scopes"][scope]) for scope in ("canonical", "held_out"))
         out.append(f"    {name} & {p['n_pairs']} & ${p['flip_rate']['raw']}$ {_ci(p['flip_rate'])} & "
                    f"{dirs.get(MASKING, 0)} & {dirs.get(FALSE_ALARM, 0)} & "
-                   f"{_off_flips(dirs)} & {mc:.2f} & ${a0['raw']}$ / ${a1['raw']}$ \\\\")
+                   f"{_off_flips(dirs)} & {mc} & {a0} / {a1} \\\\")
     out += ["    \\bottomrule", "  \\end{tabular}", "\\end{table}"]
     return "\n".join(out) + "\n"
 
@@ -254,6 +272,18 @@ def write(out: Path, parts: list[Build], sources: dict[str, str] | None = None) 
     return list(WRITERS)
 
 
+def _check_keys(name: str, d: dict, path: Path) -> None:
+    """A JSON from an older `report rq3` lacks fnr_lenient or paired_flips.per_label:
+    say which, instead of a KeyError in the middle of a table."""
+    missing = [k for k, ok in (
+        ("scopes.canonical.fnr_lenient", not _scored(d["scopes"]["canonical"])
+         or "fnr_lenient" in d["scopes"]["canonical"]),
+        ("paired_flips.per_label", "per_label" in d.get("paired_flips", {}))) if not ok]
+    if missing:
+        raise SystemExit(f"{name}: {path} has no {', '.join(missing)}; rerun `vexds report rq3` "
+                         f"for it with a version that writes them")
+
+
 def _build(text: str) -> tuple[str, Path]:
     name, sep, path = text.partition("=")
     if not sep or not name or not path:
@@ -272,6 +302,8 @@ def main(argv: list[str] | None = None) -> None:
     if len(set(names)) != len(names):
         ap.error(f"a NAME is given twice: {names}")
     parts = [(n, json.loads(p.read_text())) for n, p in args.builds]
+    for (name, d), (_, path) in zip(parts, args.builds):
+        _check_keys(name, d, path)
     written = write(args.out, parts, {n: p.name for n, p in args.builds})
     print(f"wrote {', '.join(written)} to {args.out}")
 
