@@ -801,3 +801,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-19] decision | nat3: PR #218 (CISA vocabulary) entry with Gemma, and `vexds nat3 run` | claude (for vex-ds-v4-53)
 - decisions/2026-11-19-nat3-cisa-pr218-and-run-command (new, draft): registry entry `nat3-cisa-gemma4-26b-a4b` (NVIDIA develop + PR #218 at 501a448, nvidia-nat 1.8.0, `config-cisa-vex.yml`, Gemma's model/server/cap), entries can pin `blueprint_source` + `blueprint_config`, CISA answers mapped by `runner.map_cisa`; `vexds nat3 run` (canonical/twins/all, skip globs, resumable, START/DONE lines, RUN.txt) replaces the bash run scripts. decisions/2026-11-11-nat-redesign: pointer section. Branch vex-ds-v4-53/nat3-run carries e8's nat3 work and the Gemma/Qwen entries onto main.
+
+## [2026-11-26] update | nat3 run resume key, recategorize model, source path (#153 review) | claude (vex-ds-v4, #153 review)
+- decisions/2026-11-19-nat3-cisa-pr218-and-run-command: `vexds nat3 run` resumes on (generator, generator_model, generator_version), since nat3-nemotron and nat3-claude-opus-4-6 share a version.
+- decisions/2026-11-11-nat-redesign: `nat3 recategorize` reads only the `--generator` entry's model's runs and stores rows under that entry's model (source model in raw_output).
+- sources/2026-11-16-nat3-gemma4-run: sources path now points at handoff/archive/2026-11-16-nat3-gemma.md (the handoff was archived).

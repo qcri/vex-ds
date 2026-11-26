@@ -3,8 +3,8 @@ title: nat3 runs PR #218 (CISA vocabulary) at 501a448 with Gemma; one `vexds nat
 type: decision
 status: draft
 sources: [../../configs/generators.yml, ../../src/vexds/evaluate/generators/nat3/runner.py, ../../src/vexds/evaluate/generators/nat3/run.py, ../../src/vexds/evaluate/generators/nat3/README.md, ../sources/2026-11-16-nat3-gemma4-run.md]
-updated: 2026-11-19
-updated_by: claude (for vex-ds-v4-53)
+updated: 2026-11-26
+updated_by: claude (vex-ds-v4, #153 review)
 ---
 
 **Decision (Jawed, 2026-11-19).** A new registry entry, `nat3-cisa-gemma4-26b-a4b`, scores the
@@ -60,7 +60,9 @@ through one command, `vexds nat3 run`, which replaces the bash loops of the 2026
 
 - To-do samples: the chosen set (held_out = 0, 1 or both), minus seed-id / form globs (the form
   is `synth` or the program's mutation form, read from `repo_path`; a twin has its parent's
-  form), minus samples with a `generator_verdicts` row for the entry's `generator_version`.
+  form), minus samples with a `generator_verdicts` row for the entry's `generator`,
+  `generator_model` and `generator_version` (the `score` cache key; `nat3-nemotron` and
+  `nat3-claude-opus-4-6` share a version, so the version alone is not enough).
   Ordered by seed, then sample, as the scripts were.
 - One sample at a time through `score.score_one` (the step `vexds score` runs, split out of
   `score_samples`), run id `<run-tag>-<dataset dir>`. A failed run or an exception (e.g. a leak

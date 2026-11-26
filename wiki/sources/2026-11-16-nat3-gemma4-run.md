@@ -2,9 +2,9 @@
 title: NAT 3.0.0 with Gemma 4 26B-A4B on a local vLLM (run gemma1, 117 samples)
 type: source
 status: draft
-sources: [../../configs/generators.yml, ../../src/vexds/evaluate/generators/nat3/runner.py, ../../handoff/2026-11-16-nat3-gemma.md]
-updated: 2026-11-16
-updated_by: claude (vex-ds-v4, session fb0ff5b9)
+sources: [../../configs/generators.yml, ../../src/vexds/evaluate/generators/nat3/runner.py, ../../handoff/archive/2026-11-16-nat3-gemma.md]
+updated: 2026-11-26
+updated_by: claude (vex-ds-v4, #153 review)
 ---
 
 NVIDIA vulnerability-analysis 3.0.0 (`nat3`) was run on the same 117 samples as the Claude test
