@@ -422,7 +422,9 @@ def _connect_ro(db_path: Path) -> sqlite3.Connection:
     is or was active), it is opened mode=ro so the pending pages are read."""
     wal = db_path.with_name(db_path.name + "-wal")
     flags = "mode=ro" if wal.exists() else "mode=ro&immutable=1"
-    conn = sqlite3.connect(f"file:{db_path}?{flags}", uri=True)
+    # as_uri() escapes '#', '?' and '%': raw in a URI they would end the path, drop the
+    # flags and let SQLite create an empty DB at the cut path.
+    conn = sqlite3.connect(db_path.absolute().as_uri() + "?" + flags, uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 

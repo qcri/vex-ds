@@ -534,6 +534,18 @@ def test_reading_a_wal_db_creates_no_side_files(tmp_path):
     assert sorted(p.name for p in ds.path.glob("vexds.db*")) == ["vexds.db"]
 
 
+def test_a_dataset_path_with_uri_characters_is_read_not_created(tmp_path):
+    # Unescaped, '#' would end the URI's path: SQLite would create an empty DB at
+    # <tmp>/rebuild and drop mode=ro.
+    ds = DS(tmp_path / "rebuild#1?x%20", "synthetic-direct")
+    ds.seed("pyyaml-cve-2020-14343", "pkg:pypi/pyyaml")
+    ds.sample("pyyaml-cve-2020-14343")
+    runs, _ = load(ds)
+    assert len(runs) == 1
+    assert [p.name for p in tmp_path.iterdir()] == ["rebuild#1?x%20"]
+    assert sorted(p.name for p in ds.path.glob("vexds.db*")) == ["vexds.db"]
+
+
 # ---------------------------------------------------------------------------------------
 # a `vexds dataset merge` output: run folders keep their source dataset's name
 # ---------------------------------------------------------------------------------------
