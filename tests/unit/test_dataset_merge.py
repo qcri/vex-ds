@@ -197,3 +197,13 @@ def test_a_source_path_with_uri_characters_is_read_not_created(tmp_path):
     assert prov["total"]["samples"] == 1
     assert sorted(p.name for p in tmp_path.iterdir()) == ["all", "rebuild#1?x%20"]
     assert sorted(p.name for p in a.iterdir() if p.name.startswith("vexds.db")) == ["vexds.db"]
+
+
+@pytest.mark.parametrize("inside", ["lib1-cve-1/merged", "merged", "."])
+def test_out_inside_a_source_is_refused(tmp_path, two, inside):
+    # In a seed folder, copytree would copy the staging folder into itself.
+    out = two[0] / inside
+    before = sorted(two[0].rglob("*"))
+    with pytest.raises(merge.MergeError, match="is inside --dataset"):
+        merge.merge(list(two), out)
+    assert sorted(two[0].rglob("*")) == before

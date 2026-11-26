@@ -28,8 +28,8 @@ dataset only and are not copied; MERGE.json names them. `vexds reaggregate
 --dataset <out>` writes the merged rq1_metrics.json.
 
 The DATASET in --skip-seed and the run folder names use each dataset's folder name,
-so the folder names must differ. <out> must not exist or be empty; the merge is
-built next to it and moved in at the end, so a failed merge leaves nothing behind.
+so the folder names must differ. <out> must not exist or be empty, and must not lie
+inside a --dataset folder; the merge is built next to it and moved in at the end, so a failed merge leaves nothing behind.
 """
 
 from __future__ import annotations
@@ -249,6 +249,11 @@ def merge(datasets: list[Path], out: Path, skip_values: list[str] = (),
     if dup:
         raise MergeError(f"two --dataset folders have the same name: {', '.join(dup)}")
     out = Path(out).resolve()
+    for d in datasets:      # the copy would hold its own staging folder, and the source be written
+        src = Path(d).resolve()
+        if out == src or src in out.parents:
+            raise MergeError(f"--out {out} is inside --dataset {src}: the sources are only read; "
+                             "put --out outside every --dataset folder")
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise MergeError(f"--out {out} exists and is not empty")
     skips = parse_skips(list(skip_values), names)
