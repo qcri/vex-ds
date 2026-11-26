@@ -496,6 +496,34 @@ def test_recategorize_reads_the_runs_of_its_own_model_and_stores_rows_under_it(t
     assert blob["source_generator_model"] == gemma.generator_model
 
 
+def test_two_stored_runs_of_one_sample_keep_their_own_work_dirs(tmp_path, monkeypatch):
+    conn = dbmod.connect(tmp_path / "vexds.db")
+    conn.execute("PRAGMA foreign_keys = OFF")
+    rec = dbmod.Recorder(conn, tmp_path)
+    for _ in range(2):                                       # e.g. a forced re-score
+        _source_run(rec, conn, tmp_path, "s1", "claude-opus-4-6")
+    rc = recat.Recategorizer(tmp_path, "default", "nat3-claude-opus-4-6-noweb")
+    rc.setup()
+    monkeypatch.setattr(rc.nat, "build_env", lambda: {})
+    monkeypatch.setattr(recat.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(
+        argv, 0, "Workflow Result:\n" + json.dumps({"status": "affected", "justification": "none",
+                                                     "success": True}), ""))
+    for row in recat.source_rows(conn, "nat", "claude-opus-4-6"):
+        assert rc.run_one(conn, row)["ok"]
+    dirs = [json.loads(raw)["run_dir"] for (raw,) in conn.execute(
+        "SELECT raw_output FROM generator_verdicts WHERE nat_version = ?", (rc.version,))]
+    assert len(set(dirs)) == 2 and all((Path(d) / "nat-run.log").is_file() for d in dirs)
+
+
+def test_a_relative_dataset_gives_absolute_mount_paths(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)                         # docker -v rejects relative sources
+    ds = tmp_path.resolve() / "ds"
+    rc = recat.Recategorizer(Path("ds"), "default", "nat3-claude-opus-4-6-noweb")
+    assert rc.run_dir.parent == ds / "nat3_recat"
+    r = Nat3Runner(load_generator("nat3-gemma4-26b-a4b"), Path("ds"), run_id="r")
+    assert r.run_dir == ds / "nat3_runs" / "r"
+
+
 def test_variants_running_side_by_side_never_share_a_container_name(tmp_path):
     names = {recat.Recategorizer(tmp_path, v, "nat3-claude-opus-4-6-noweb").container_name("t01")
              for v in recat.VARIANTS}

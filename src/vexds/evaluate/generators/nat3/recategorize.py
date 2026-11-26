@@ -127,7 +127,7 @@ def reports_of(run_dir: Path) -> tuple[Path, Path]:
 
 class Recategorizer:
     def __init__(self, dataset: Path, variant: str, generator: str):
-        self.dataset = Path(dataset)
+        self.dataset = Path(dataset).resolve()     # docker -v wants absolute paths
         self.variant = variant
         self.prompt = prompt_path(variant)
         self.sha = hashlib.sha256(self.prompt.read_bytes()).hexdigest()
@@ -171,7 +171,7 @@ class Recategorizer:
     def run_one(self, conn, row: tuple) -> dict:
         gid, program_id, sample_id, generator, model, truth_s, truth_j, src = row
         exploit, container = reports_of(Path(src["run_dir"]))
-        work = self.run_dir / src["opaque"]
+        work = self.run_dir / f"{src['opaque']}-{gid}"   # a sample can have several stored runs
         if work.exists():
             shutil.rmtree(work)
         (work / "home").mkdir(parents=True)
