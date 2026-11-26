@@ -7,10 +7,12 @@ analysis. Each stored run gets a fresh container running NVIDIA's standalone cat
 with the documented prompt swap (`_type: custom_vex_categorizer`) on read-only copies of
 its two reports. The prompt variants are configs/nat/cisa_<variant>_vex_categorizer.prompt.md
 (frozen; see their .sources.md). The model backend is the --generator entry's `llm:` block,
-as in the source runs.
+and only stored runs of that entry's model are read, so the categorizer runs on the model
+that wrote the reports.
 
-Verdicts are stored as their own generator_verdicts rows: nat_version names the variant and
-the prompt's sha256, raw_output["source_gen_verdict_id"] the row whose reports were read.
+Verdicts are stored as their own generator_verdicts rows under the --generator entry's
+generator and generator_model: nat_version names the variant and the prompt's sha256,
+raw_output["source_gen_verdict_id"] the row whose reports were read.
 The prompt answers in the CISA vocabulary, so the only mapping is `affected` + `none` ->
 affected and the abstention `under_investigation` -> Off.
 
@@ -91,11 +93,14 @@ def parse_result(log_text: str) -> dict | None:
     return None
 
 
-def source_rows(conn, sample_ids: list[str] | None) -> list[tuple]:
+def source_rows(conn, generator: str, generator_model: str,
+                sample_ids: list[str] | None = None) -> list[tuple]:
+    """Successful NAT 3.0.0 runs of this generator and model (any 3.0.0 version)."""
     rows = conn.execute(
         "SELECT gen_verdict_id, program_id, sample_id, generator, generator_model, "
         "truth_status, truth_justification, raw_output FROM generator_verdicts "
-        "WHERE nat_version LIKE ? ORDER BY gen_verdict_id", (SOURCE_VERSION_LIKE,)).fetchall()
+        "WHERE nat_version LIKE ? AND generator = ? AND generator_model = ? "
+        "ORDER BY gen_verdict_id", (SOURCE_VERSION_LIKE, generator, generator_model)).fetchall()
     out = []
     for r in rows:
         blob = json.loads(r[7] or "{}")
@@ -122,13 +127,13 @@ def reports_of(run_dir: Path) -> tuple[Path, Path]:
 
 class Recategorizer:
     def __init__(self, dataset: Path, variant: str, generator: str):
-        self.dataset = Path(dataset)
+        self.dataset = Path(dataset).resolve()     # docker -v wants absolute paths
         self.variant = variant
         self.prompt = prompt_path(variant)
         self.sha = hashlib.sha256(self.prompt.read_bytes()).hexdigest()
         self.version = variant_version(variant, self.sha)
-        spec = load_registry()[generator]
-        self.nat = Nat3Runner(spec, self.dataset)   # env, secrets and image of the source runs
+        self.spec = load_registry()[generator]
+        self.nat = Nat3Runner(self.spec, self.dataset)   # env, secrets and image of the source runs
         self.run_dir = self.dataset / "nat3_recat" / f"{variant}-{self.sha[:12]}"
 
     def setup(self) -> None:
@@ -151,6 +156,8 @@ class Recategorizer:
             argv += ["-e", e]
         for n in names:                      # values come from the process env, never argv
             argv += ["-e", n]
+        if self.spec.raw.get("docker_network"):  # a local model server's Docker network
+            argv += ["--network", self.spec.raw["docker_network"]]
         argv += ["-v", f"{work}:/work",
                  "-v", f"{exploit}:/reports/exploitability_reports/{exploit.name}:ro",
                  "-v", f"{container}:/reports/container_reports/{container.name}:ro",
@@ -164,7 +171,7 @@ class Recategorizer:
     def run_one(self, conn, row: tuple) -> dict:
         gid, program_id, sample_id, generator, model, truth_s, truth_j, src = row
         exploit, container = reports_of(Path(src["run_dir"]))
-        work = self.run_dir / src["opaque"]
+        work = self.run_dir / f"{src['opaque']}-{gid}"   # a sample can have several stored runs
         if work.exists():
             shutil.rmtree(work)
         (work / "home").mkdir(parents=True)
@@ -188,6 +195,7 @@ class Recategorizer:
         blob = {"returncode": rc, "elapsed_s": round(elapsed, 1), "run_dir": str(work),
                 "variant": self.variant, "prompt": self.prompt.name, "prompt_sha256": self.sha,
                 "source_gen_verdict_id": gid, "source_nat_version": src.get("nat_version"),
+                "source_generator": generator, "source_generator_model": model,
                 "source_run_dir": src["run_dir"], "opaque": src["opaque"],
                 "nat_status": status, "nat_label": label, "mapping": MAPPING_ID,
                 "success": res.get("success"), "error": res.get("error"),
@@ -201,7 +209,8 @@ class Recategorizer:
             return {"sample_id": sample_id, "ok": False, "elapsed": elapsed}
         mapped_s, mapped_j = map_cisa(status, label)
         dbmod.Recorder(conn, self.dataset).record_generator_verdict(
-            program_id, sample_id=sample_id, generator=generator, generator_model=model,
+            program_id, sample_id=sample_id, generator=self.spec.generator,
+            generator_model=self.spec.generator_model,
             nat_version=self.version, nat_status_raw=status, nat_justification_raw=label,
             mapped_status=mapped_s, mapped_justification=mapped_j, truth_status=truth_s,
             truth_justification=truth_j, raw_output=blob)
@@ -226,7 +235,8 @@ def main(argv: list[str] | None = None) -> int:
     rc = Recategorizer(args.dataset, args.variant, args.generator)
     conn = dbmod.connect(args.dataset / "vexds.db")
     done = done_sources(conn, rc.version)
-    todo = [r for r in source_rows(conn, args.sample_id) if r[0] not in done]
+    todo = [r for r in source_rows(conn, rc.spec.generator, rc.spec.generator_model,
+                                   args.sample_id) if r[0] not in done]
     print(f"{args.dataset}: {rc.version}: {len(todo)} to run, {len(done)} already done")
     if args.dry_run:
         for r in todo:

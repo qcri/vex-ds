@@ -6,7 +6,8 @@ Per dataset:
     the unadmitted ones (truth neither affected nor not_affected: under_investigation, fixed
     or no label, so no ground truth; --include-unadmitted keeps them), minus
     --skip-seed / --skip-form matches, minus every sample that already has a
-    generator_verdicts row for the entry's generator_version (so a rerun resumes);
+    generator_verdicts row for the entry's (generator, generator_model, generator_version),
+    the key `vexds score` caches on (so a rerun resumes);
   - scores them strictly one at a time through `vexds score`'s own step (score.score_one),
     with run id <run-tag>-<dataset dir name>, so the outputs land in
     <dataset>/nat3_runs/<run-tag>-<dataset>/;
@@ -62,22 +63,28 @@ def sample_form(repo_path: str | None) -> str:
     return last[len("mut-"):] if last.startswith("mut-") else last
 
 
-def done_sample_ids(conn, generator_version: str) -> set[str]:
-    """Samples that already have a row for this generator_version (any outcome stored)."""
+def run_key(spec) -> tuple[str, str, str]:
+    """(generator, generator_model, generator_version): the columns score_one writes and
+    caches on. Entries can share a generator_version (nat3-nemotron, nat3-claude-opus-4-6)."""
+    return spec.generator, spec.generator_model, spec.generator_version
+
+
+def done_sample_ids(conn, key: tuple[str, str, str]) -> set[str]:
+    """Samples that already have a row for this run_key (any outcome stored)."""
     return {sid for (sid,) in conn.execute(
-        "SELECT DISTINCT sample_id FROM generator_verdicts WHERE nat_version = ?",
-        (generator_version,))}
+        "SELECT DISTINCT sample_id FROM generator_verdicts "
+        "WHERE generator = ? AND generator_model = ? AND nat_version = ?", key)}
 
 
-def select_todo(conn, generator_version: str, samples: str = "canonical",
+def select_todo(conn, key: tuple[str, str, str], samples: str = "canonical",
                 skip_seeds=(), skip_forms=(), sample_ids=(), limit: int | None = None,
                 include_unadmitted: bool = False) -> tuple[list[dict], dict]:
-    """(samples to score in seed, sample order; counts of those left out).
+    """(samples to score in seed, sample order; counts of those left out). key: run_key.
 
     Unadmitted samples (truth not in ADMITTED_TRUTH) are left out and counted as
     `unadmitted` before the other filters, --sample-id ones included, unless
     include_unadmitted."""
-    done = done_sample_ids(conn, generator_version)
+    done = done_sample_ids(conn, key)
     todo, counts = [], {"done": 0, "skipped": 0, "unadmitted": 0}
     rows = sorted(biv.selected_samples(conn, True, None),
                   key=lambda r: (r["seed_id"] or "", r["sample_id"]))
@@ -144,7 +151,7 @@ def run_dataset(dataset: Path, spec, args) -> dict:
     """Score one dataset; return {"new", "cached", "failed": [ids], "todo", "done", "skipped",
     "unadmitted"}."""
     conn = dbmod.connect(dataset / "vexds.db")
-    todo, counts = select_todo(conn, spec.generator_version, args.samples, args.skip_seed,
+    todo, counts = select_todo(conn, run_key(spec), args.samples, args.skip_seed,
                                args.skip_form, args.sample_id, args.limit,
                                args.include_unadmitted)
     stats = {"new": 0, "cached": 0, "failed": [], "todo": len(todo), **counts}

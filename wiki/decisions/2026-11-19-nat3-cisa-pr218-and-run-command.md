@@ -4,7 +4,7 @@ type: decision
 status: draft
 sources: [../../configs/generators.yml, ../../src/vexds/evaluate/generators/nat3/runner.py, ../../src/vexds/evaluate/generators/nat3/run.py, ../../src/vexds/evaluate/generators/nat3/README.md, ../sources/2026-11-16-nat3-gemma4-run.md]
 updated: 2026-11-26
-updated_by: claude (for vex-ds-v4-53; vex-ds-v4-e9)
+updated_by: claude (for vex-ds-v4-53; vex-ds-v4-e9; #153 review)
 ---
 
 **Decision (Jawed, 2026-11-19).** A new registry entry, `nat3-cisa-gemma4-26b-a4b`, scores the
@@ -60,7 +60,9 @@ through one command, `vexds nat3 run`, which replaces the bash loops of the 2026
 
 - To-do samples: the chosen set (held_out = 0, 1 or both), minus seed-id / form globs (the form
   is `synth` or the program's mutation form, read from `repo_path`; a twin has its parent's
-  form), minus samples with a `generator_verdicts` row for the entry's `generator_version`.
+  form), minus samples with a `generator_verdicts` row for the entry's `generator`,
+  `generator_model` and `generator_version` (the `score` cache key; `nat3-nemotron` and
+  `nat3-claude-opus-4-6` share a version, so the version alone is not enough).
   Ordered by seed, then sample, as the scripts were.
 - Unadmitted samples (truth neither `affected` nor `not_affected`: `under_investigation`,
   `fixed` or no label) are left out by default (2026-11-25), since they have no ground truth;

@@ -807,3 +807,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-26] update | `vexds nat3 run` unadmitted skip: report dependency and what counts as unadmitted | claude (for vex-ds-v4-e9)
 - decisions/2026-11-19-nat3-cisa-pr218-and-run-command, nat3/README.md, run.py docstring and `--include-unadmitted` help (PR #166 review): unadmitted is any truth other than affected/not_affected (under_investigation, fixed, no label), not only under_investigation; the reports leave these samples out only once PR #168 (rq2/rq3 `SCORED_TRUTH`) and PR #158 (`report nat-failures`) merge, and before #168 a run made with the skip has a lower rq2 n than an older run of the same dataset.
+
+## [2026-11-26] update | nat3 run resume key, recategorize model, source path (#153 review) | claude (vex-ds-v4, #153 review)
+- decisions/2026-11-19-nat3-cisa-pr218-and-run-command: `vexds nat3 run` resumes on (generator, generator_model, generator_version), since nat3-nemotron and nat3-claude-opus-4-6 share a version.
+- decisions/2026-11-11-nat-redesign: `nat3 recategorize` reads only the `--generator` entry's model's runs and stores rows under that entry's model (source model in raw_output).
+- sources/2026-11-16-nat3-gemma4-run: sources path now points at handoff/archive/2026-11-16-nat3-gemma.md (the handoff was archived).

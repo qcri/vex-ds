@@ -3,8 +3,8 @@ title: NAT moves to vulnerability-analysis 3.0.0, one clean container per sample
 type: decision
 status: draft
 sources: [../../src/vexds/evaluate/generators/nat3/, ../../configs/generators.yml, ../../src/vexds/store/progstore.py, ../../src/vexds/evaluate/score.py]
-updated: 2026-11-19
-updated_by: claude (for vex-ds-v4-53)
+updated: 2026-11-26
+updated_by: claude (vex-ds-v4, #153 review)
 ---
 
 **Decision.** The VEX tool scored in RQ2 is NVIDIA's vulnerability-analysis blueprint at tag
@@ -278,7 +278,10 @@ stored report contains a CycloneDX label word (0 in 122 exploitability, 123 cont
 reports). `vexds nat3 recategorize --dataset D --variant default|relaxed` runs only the
 categorizer, in a fresh NAT container per stored run, on the reports mounted read-only. Its rows
 carry their own `nat_version` (`nat3 CISA categorizer <variant> / prompt sha256 …`), so `remap`
-never touches them. About 1.5 min per sample instead of 8.
+never touches them. About 1.5 min per sample instead of 8. It reads only the stored runs of the
+`--generator` entry's model and stores its rows under that entry's generator and model, the
+source's in `raw_output` (`source_generator_model`), so a row always names the model that answered
+(#153 review; before, any model's 3.0.0 runs were read and the row took the source's model).
 
 **Results** (117 runs, one run per sample; comment on #133):
 
