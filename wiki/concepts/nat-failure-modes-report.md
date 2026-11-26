@@ -3,7 +3,7 @@ title: NAT failure modes, counted by `vexds report nat-failures`
 type: concept
 status: draft
 sources: [../../src/vexds/evaluate/metrics/nat_failures.py, ../raw/nat3-failure-modes-2026-11-23/README.md, ../../tests/unit/test_nat_failures.py]
-updated: 2026-11-25
+updated: 2026-11-26
 updated_by: claude (vex-ds-v4-e9)
 ---
 
@@ -29,8 +29,13 @@ vexds report nat-failures --generator nat3-cisa-gemma4-26b-a4b \
 - **Run folder:** found through `<dataset>/nat3_runs/<tag>-<dataset>/manifest.json`. The command uses
   the run named in the stored verdict's `raw_output` (`run_id` and `opaque`). A NAT rerun of a
   failed sample rewrites the same opaque folder, so there is only one folder per tag.
+  When the named run is not under the given run tags, the verdict is skipped and counted
+  (`n_no_run_folder`, `n_named_run_missing`); no other folder is used, since its logs belong to another
+  run (#158 review, 2026-11-26). The single-candidate and VEX-match fallbacks are only for verdicts
+  whose `raw_output` names no run.
   A `vexds dataset merge` output keeps each source's `nat3_runs/<tag>-<source>/`: the command then tries
-  `<tag>-<name>` for every `sources[].name` in `<dataset>/MERGE.json` (2026-11-25). When verdicts exist
+  `<tag>-<name>` for every `sources[].name` in `<dataset>/MERGE.json` (2026-11-25), and also
+  `<tag>-<folder name>`, for runs made on the merged folder itself (2026-11-26). When verdicts exist
   but no run folder is found at all, it prints a WARNING on stderr instead of a silent "0 runs".
 - **Groups:** scope (canonical = `held_out` 0, twins = 1) × build (seed.json
   `cve.location.transitive`, else the dataset name), plus per scope, per build and pooled. Every count
@@ -63,6 +68,7 @@ as they are (the hand counts did not record their per-run calls) and the paper q
 | 5a user input reaches code = Yes | 27/29 | 27/29 | 25/27 |
 | 5b app.py read | 29/29 | 29/29 | 27/27 |
 | 5c constant acknowledged | 1/29 | 1/29 | 1/27 |
+| not 5c: constant not acknowledged | 28/29 | 28/29 | 26/27 |
 | 6 found=False on hyphen seeds | 152/152 | 152/152 | 152/152 |
 | 6 other seeds: CNP found=False; non-CNP found=True | 42/42; 188/188 | 42/42; 188/188 | 42/42; 184/184 |
 | 6 false CNP, hyphen vs other | 27/129 vs 0/188 | 27/129 vs 0/188 | 27/129 vs 0/184 |
@@ -74,6 +80,14 @@ as they are (the hand counts did not record their per-run calls) and the paper q
 The 4 unadmitted samples (`vexds-20261122-6c4b63`, `-0a1e71`, `-997caa`, `-1934fb`) are VCCA
 mutants, so leaving them out changes only items 1, 2 (CVE year), 5, 6 and 9.
 
+- **5c, "constant not acknowledged"** (Jawed, 2026-11-26; was "body-flow", JSON key
+  `not_c_body_traced`, now `c_constant_not_acknowledged`): the runs whose reports do not acknowledge the
+  constant argument. This is not evidence that NAT traces the request body into the call: an empty
+  report, or one that answers "No / package not present", counts too. The hand analysis says the 28
+  "report the request body as flowing into the sink"; the command does not check that, so the paper
+  quotes "constant not acknowledged". On rebuild-2026-11-22/all the counts and run selection
+  (425 runs, all through `raw_output`) are the same before and after the #158 review fixes, for
+  cisa-rebuild1 and -obf with and without cisa-pretriage3-1 and -obf.
 - **3c:** the rule needs the step-2 reason to name the version (the word or a dotted number) and to
   place it against a range or the affected status. It rejects 2 runs: `vexds-20261122-5c2028`
   ("version 0.1.7 … contains the vulnerable logic") and `-c49094` (cites the function). b8 rejected 3,
