@@ -30,7 +30,10 @@ CACHE = Path(os.environ.get("VEXDS_TOOL_CACHE", Path.home() / ".cache" / "vexds"
 
 MAPPING_FILE = RESOURCES / "other_tools_cisa_mapping.json"
 
-_SKIP = shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", ".mypy_cache")
+#: Like nat3's build_context, the program's own copies of the scaffolding files (an app's
+#: Dockerfile in a subfolder) are left out rather than refused by the leak scan.
+_SKIP = shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", ".mypy_cache",
+                               *FORBIDDEN_FILES)
 
 
 class LeakError(RuntimeError):
