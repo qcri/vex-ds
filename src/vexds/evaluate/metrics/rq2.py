@@ -20,7 +20,8 @@ the justification confusion matrix and the RQ2 metrics:
               'Off', e.g. osv-scanner not_in_db) is a confident wrong answer and
               stays a miss in both FNRs. The split behind both (n truth-affected,
               # pred not_affected, # no status) is emitted; its no-status count
-              can differ from Table 6's Off column, which counts Off justifications.
+              can be smaller than Table 6's Off column, which also counts
+              not_affected answers with an Off justification.
   * FPR     = P(pred affected     | truth not_affected).
     FNR and FPR reported SEPARATELY (never one F1 -- the paper is explicit).
   * RAWR    = right-answer-wrong-reason = among samples where STATUS is correct
@@ -266,8 +267,9 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
                            "not_affected answer with an invalid or out-of-vocab "
                            "justification (justification 'Off', e.g. osv-scanner "
                            "not_in_db) still counts as a miss.",
-            "FNR_split": "pred_off = answers with no status (mapped_status 'Off'), not "
-                         "Table 6's Off column (Off justifications); "
+            "FNR_split": "pred_off = answers with no status (mapped_status 'Off'); "
+                         "Table 6's Off column also counts not_affected answers with "
+                         "an Off justification, so it can be larger; "
                          "n_truth_affected = pred affected + pred_not_affected + pred_off; "
                          "strict = (pred_not_affected + pred_off) / n_truth_affected, "
                          "lenient = pred_not_affected / (n_truth_affected - pred_off).",
@@ -275,8 +277,10 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
             "reporting": "FNR and FPR reported SEPARATELY (never one F1).",
             "RAWR": "right-answer-wrong-reason: among status-correct & truth-not_affected "
                     "samples, fraction with the wrong CISA justification.",
-            "Off": "out-of-vocab: NAT label with no CISA mapping (e.g. uncertain) OR no "
-                   "parseable verdict; COUNTED as a disagreement, never dropped (only "
+            "Off": "out-of-vocab: no status (mapped_status 'Off': NAT uncertain/UNKNOWN "
+                   "or no parseable verdict) OR not_affected with no CISA justification "
+                   "(justification 'Off'). n_off_out_of_vocab and Table 6's Off column "
+                   "count both; COUNTED as a disagreement, never dropped (only "
                    "FNR_lenient drops answers with no status).",
         },
         "cisa_mapping_file": "src/vexds/resources/cisa_mapping.json",
@@ -304,7 +308,8 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
               f"Wilson95 {m['fpr']['wilson95']}")
         print(f"  RAWR            = {m['rawr']['raw']} = {m['rawr']['value']}  "
               f"Wilson95 {m['rawr']['wilson95']}")
-        print(f"  Off(out-of-vocab) = {m['n_off_out_of_vocab']}/{m['n']}")
+        print(f"  Off(out-of-vocab) = {m['n_off_out_of_vocab']}/{m['n']}  "
+              f"(no status or Off justification, all truths)")
         print("  per-justification accuracy:")
         for j, r in m["per_justification_accuracy"].items():
             print(f"    {j:52} {r['raw']} = {r['value']}  Wilson95 {r['wilson95']}")
