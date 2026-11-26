@@ -3,8 +3,8 @@
 Replaces the bash loops of the 2026-11 NAT runs (nat-smoke/run-*.sh, nat-gemma/run-gemma*.sh).
 Per dataset:
   - picks the samples to do: canonical (held_out = 0), twins (held_out = 1) or all, minus
-    the unadmitted ones (truth neither affected nor not_affected, i.e. under_investigation:
-    no ground truth, every report leaves them out; --include-unadmitted keeps them), minus
+    the unadmitted ones (truth neither affected nor not_affected: under_investigation, fixed
+    or no label, so no ground truth; --include-unadmitted keeps them), minus
     --skip-seed / --skip-form matches, minus every sample that already has a
     generator_verdicts row for the entry's generator_version (so a rerun resumes);
   - scores them strictly one at a time through `vexds score`'s own step (score.score_one),
@@ -47,9 +47,11 @@ log = logging.getLogger("nat3.run")
 
 SAMPLE_SETS = {"canonical": (0,), "twins": (1,), "all": (0, 1)}
 
-#: Truth statuses of admitted samples, the only ones with a ground truth. The same rule as
-#: `report rq2`/`rq3` (rq2.SCORED_TRUTH on vex-ds-v4-e9/rq-merged-datasets, not on this
-#: branch's base): any other truth (under_investigation) is unadmitted.
+#: Truth statuses of admitted samples, the only ones with a ground truth. Any other truth
+#: (under_investigation, fixed, or NULL) is unadmitted. The same rule as `report rq2`/`rq3`
+#: once PR #168 merges (rq2.SCORED_TRUTH on vex-ds-v4-e9/rq-merged-datasets); until then
+#: rq2/rq3 still count unadmitted rows, so a run made with this skip gives a lower rq2 n
+#: than an older run of the same dataset.
 ADMITTED_TRUTH = ("affected", "not_affected")
 
 
@@ -222,8 +224,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="only these samples, whatever --samples says (repeatable)")
     ap.add_argument("--limit", type=int, help="at most N samples per dataset")
     ap.add_argument("--include-unadmitted", action="store_true",
-                    help="also run the unadmitted samples (truth under_investigation: no "
-                         "ground truth, left out of every report); skipped by default")
+                    help="also run the unadmitted samples (truth neither affected nor "
+                         "not_affected: under_investigation, fixed or none, so no ground "
+                         "truth); skipped by default")
     ap.add_argument("--dry-run", action="store_true", help="list what would run, run nothing")
     args = ap.parse_args(argv)
     args.argv = list(sys.argv[1:] if argv is None else argv)
