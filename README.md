@@ -93,14 +93,18 @@ datasets/<name>/
     D_obf/                          admitted obfuscated variants
       synth.obf-rename_locals/      code/  sample.json
       mut-<mutation id>.obf-<obf id>/
-    D_rej/                          every rejected candidate, with its verdict
+    D_rej/                          every rejected candidate that made a program, each with
+                                    rejection.json (kind, cause, blamed)
       synth.attempt-<n>/            code/  poc.py  verdict.json
       mut-<mutation id>/            code/  sample.json (under_investigation)
-    refused/                        rewrites refused as faulty: code/  reason.json
+      <parent>.obf-<obf id>/        code/  sample.json, or no sample.json for a rewrite
+                                    refused as faulty
 ```
 
-`vexds.db` says the same: `programs.store` is `D`, `D_obf`, `D_rej` or `refused`, and
-`vexds report rq1` prints |D|, |D_OBF|, |D_rej| and r_rej from it. A dataset built before
+`vexds.db` says the same: `programs.store` is `D`, `D_obf` or `D_rej`, and a D_rej row's
+`rej_kind` (`synth_rejected`, `mut_rejected`, `obf_rejected`, `obf_refused`), `rej_cause` and
+`rej_blamed` say why. `vexds report rq1` prints |D|, |D_OBF|, |D_rej| per kind, each stage's
+rejection rate and the pooled r_rej from it. A dataset built before
 the stores (program folders directly under the seed, `rejected/attempt-<n>/`) is copied
 into this layout with `vexds migrate-stores --dataset OLD --out NEW`; `--attempts-from`
 takes the rejected SYNTH attempts from the build a `--reuse-app` rebuild reused.

@@ -2,17 +2,30 @@
 title: D, D_OBF and D_rej as separate stores (one DB, a store per program, a folder per store)
 type: decision
 status: draft
-sources: [../../src/vexds/store/db.py, ../../src/vexds/store/progstore.py, ../../src/vexds/build/run.py, ../../handoff/2026-11-25-separate-stores-rej-obf.md]
+sources: [../../src/vexds/store/db.py, ../../src/vexds/store/progstore.py, ../../src/vexds/store/rejection.py, ../../src/vexds/build/run.py, ../../src/vexds/store/migrate_stores.py, ../../handoff/2026-11-25-separate-stores-rej-obf.md]
 updated: 2026-11-26
 updated_by: claude (vex-ds-v4-81)
 ---
 
 **Decision** (Jawed, 2026-11-25). The build output holds the paper's three sets as separate stores:
 **D** (admitted parents P_s and admitted mutants P_m, the benchmark), **D_OBF** (admitted obfuscated
-variants P_o) and **D_rej** (every rejected candidate of every stage, with its verdict). Refused faulty
-rewrites are a fourth store, **refused**, outside D_rej (paper §3.3.3). There is still one `vexds.db`:
-each program row says which store it is in, and each seed folder has one sub-folder per store. Old
-single-layout datasets are converted once by a migration command; readers read the new layout only.
+variants P_o) and **D_rej** (every rejected candidate of every stage, with its verdict). There is still
+one `vexds.db`: each program row says which store it is in, and each seed folder has one sub-folder per
+store. Old single-layout datasets are converted once by a migration command; readers read the new layout only.
+
+**Change** (Jawed, 2026-11-26, relayed by session vex-ds-v4-3f; audit of D_rej on #169):
+1. A refused faulty rewrite (OBF rewrite that fails the rename-back check, or a variant whose app does
+   not start) goes **into D_rej**, at `<seed>/D_rej/<parent>.obf-<id>/`. The fourth store `refused` of
+   2026-11-25 is dropped.
+2. Every D_rej record carries a machine-readable type: `programs.rej_kind`, `rej_cause`, `rej_blamed`
+   (NULL outside D_rej, added to an older DB when it is opened), and the same fields in a
+   `rejection.json` in every D_rej folder, which replaces `reason.json` (`verdict.json` stays). See
+   "Rejection record" below.
+3. One rule for every stage: **only a candidate that produced a program is in D_rej**. An infrastructure
+   error (verify failed twice on Docker) stays out, in `metrics.json` only: SYNTH archived such an attempt
+   until now while OBF dropped one; both drop it. A reversal failure that made no code stays out too.
+4. Readers count D_rej by kind, from the DB only (below), with a rate per stage and the pooled one.
+5. `vexds run` follows the same rules.
 
 **Why.** Today D_rej is spread over three places: rejected SYNTH attempts only in `<seed>/rejected/attempt-<n>/`
 and `metrics.json` (no DB row), rejected mutants and variants as `under_investigation` rows and folders mixed
@@ -25,7 +38,7 @@ those links as foreign keys and makes r_rej one `GROUP BY`.
 ## Layout
 
 ```
-<out>/vexds.db                          programs.store = D | D_obf | D_rej | refused
+<out>/vexds.db                          programs.store = D | D_obf | D_rej; rej_kind, rej_cause, rej_blamed
 <out>/<seed_id>/
   seed.json  metrics.json  shared/      as before (shared by every store)
   D/
@@ -34,12 +47,11 @@ those links as foreign keys and makes r_rej one `GROUP BY`.
   D_obf/
     synth.obf-<obf id>/                 P_o, admitted
     mut-<mutation id>.obf-<obf id>/
-  D_rej/
+  D_rej/                                every folder also has rejection.json
     synth.attempt-<n>/                  rejected SYNTH attempt: code/, poc.py, verdict.json
     mut-<mutation id>/                  mutant V rejected: code/, sample.json (under_investigation)
-    <parent>.obf-<obf id>/              variant V rejected: code/, sample.json (under_investigation)
-  refused/
-    <parent>.obf-<obf id>/              rewrite refused: code/ (when one was made), reason.json
+    <parent>.obf-<obf id>/              variant V rejected: code/, sample.json (under_investigation),
+                                        or rewrite refused: code/, no sample.json
 ```
 
 `programs.repo_path` becomes `<seed_id>/<store>/<lineage>`; every reader already goes through it
@@ -48,33 +60,59 @@ those links as foreign keys and makes r_rej one `GROUP BY`.
 Banks (freeze-2026-11, CVE-2026-44209): `D_rej/synth.attempt-0/` and `D_rej/synth.attempt-1/` (both
 rejected by `benign_handled`), `D/synth/` (admitted on the third attempt), `D/mut-vccnbca_constant_arg/`,
 `D/mut-vcniep_dead_guard/`, `D/mut-cnp_uninstall_from_image/`, and its 8 variants under `D_obf/`.
-Banks had no rejected mutant or variant and no refused rewrite.
+Banks had no rejected mutant or variant and no refused rewrite. The two attempts are `synth_rejected`,
+cause `benign_handled`.
 
 ## What goes where
 
-| Candidate | Store | DB rows |
+| Candidate | Store, `rej_kind` | DB rows |
 |---|---|---|
 | SYNTH attempt admitted (and not rejected by the fixed run) | D | program, verdict, sample |
-| SYNTH attempt rejected by V, by the fixed run or the comment strip, or with no verify run (error); a `--reuse-app` parent the current gate rejects | D_rej | program (`step = synth`, `transform = attempt-<n>`), verdict (the error in `evidence` when there was no run), written when the seed is done (`Recorder.record_attempts`); a seed SYNTH never admitted gets a run closed as `rejected` |
-| Mutant admitted / rejected by V | D / D_rej | program, verdict, sample (`under_investigation` when rejected) |
-| Variant admitted / rejected by V | D_obf / D_rej | program, verdict, sample (`held_out`; `under_investigation` when rejected) |
-| Variant refused (rename-back check fails, or its app does not start) | refused | program, verdict when one ran; reason in `reason.json` |
+| SYNTH attempt rejected by V, by the fixed run or the comment strip, or a PoC without `--benign` (no verify run); a `--reuse-app` parent the current gate rejects | D_rej, `synth_rejected` | program (`step = synth`, `transform = attempt-<n>`), verdict (the error in `evidence` when there was no run), written when the seed is done (`Recorder.record_attempts`); a seed SYNTH never admitted gets a run closed as `rejected` |
+| Mutant admitted / rejected by V | D / D_rej, `mut_rejected` | program, verdict, sample (`under_investigation` when rejected) |
+| Variant admitted / rejected by V | D_obf / D_rej, `obf_rejected` | program, verdict, sample (`held_out`; `under_investigation` when rejected) |
+| Variant refused (rename-back check fails, or its app does not start) | D_rej, `obf_refused` | program, verdict when one ran; no sample |
 
-Not candidates, so not in any store: a variant whose verify failed twice on Docker (nothing is known about it),
-a mutation form refused or skipped before a program was made. Both stay in `metrics.json`, as today.
+Not candidates, so not in any store (no program was produced, rule 3): a SYNTH attempt or a variant whose
+verify failed twice on Docker (nothing is known about it), a rename-back failure that made no code, a
+model call that gave no usable response, a mutation form refused or skipped before a program was made.
+All stay in `metrics.json`, as today.
+
+## Rejection record
+
+`store/rejection.py`; the row and `rejection.json` hold the same three fields (`rejection.json` may add a
+free-text `detail`).
+
+| `rej_kind` | `rej_cause` | `rej_blamed` |
+|---|---|---|
+| `synth_rejected` | the first failed check of V in `report paper`'s CAUSES order: `v_spec`, `fixed_no_effect`, `benign_handled`, `poc_client`, `library_reach`, `fs_region`, then `v_stat` (named only when V_dyn passed, so an advisory V_stat is never the cause); or `fixed_run`, `comment_strip`, `reuse_gate` (detail: the check the reused parent failed), `unverified` (PoC without `--benign`); `other` | the attempt's blame: `consumer` (app), `poc`, `seed`; NULL when the attempt has none (fixed run, comment strip, reuse gate) |
+| `mut_rejected`, `obf_rejected` | the failed roles, `+`-joined: `v_dyn`, `v_stat+v_dyn`, ... (V_stat only when the seed's `v_stat.mode` is hard) | NULL |
+| `obf_refused` | `reversal_failed` or `not_runnable` (detail: the reason) | NULL |
 
 A rejected mutant or variant keeps its `sample.json` (Jawed's choice): the record is the same as today, only its
 folder and store change. The scorers are not changed here: PR #166 (open, on #153) makes the NAT run skip unadmitted
 (`under_investigation`) samples, and `programs.store` gives the same set without reading the label.
 
-`vexds run` (one seed) writes the same layout; its parent is archived once V has decided, in `D/synth/` or,
-rejected, `D_rej/synth/` with its sample.json, as before.
+`vexds run` (one seed) writes the same layout and records; its parent is archived once V has decided, in
+`D/synth/` or, rejected, `D_rej/synth/` with its sample.json (`synth_rejected`, cause from its verdict or
+`fixed_run`, blamed as `vexds build` blames an attempt).
 
 ## Readers
 
-`vexds report rq1` prints |D|, |D_OBF|, |D_rej| (per stage), the refused rewrites and r_rej from `programs.store`,
-and writes them to FROZEN.json (`sets`); on a DB without stores it stops and names `vexds migrate-stores`.
-`report paper` reads samples from D, D_obf and D_rej and the rejected attempts from `D_rej/synth.attempt-*`;
+`vexds report rq1` reads `programs.store` and `rej_kind` only, and writes to FROZEN.json `sets`: |D| (`P_s`,
+`P_m`), |D_OBF|, |D_rej| and `D_rej_by_kind`, and the rates (no `refused` key any more)
+
+- r_SYNTH = |synth_rejected| / (|synth_rejected| + |P_s|)
+- r_MUT = |mut_rejected| / (|mut_rejected| + |P_m|)
+- r_OBF = (|obf_rejected| + |obf_refused|) / (|D_OBF| + both), also split as `r_OBF_rejected`, `r_OBF_refused`
+- r_rej = |D_rej| / (|D| + |D_OBF| + |D_rej|), pooled.
+
+On a DB without stores, or without kinds (a D_rej row with no `rej_kind`, the old `refused` store), it stops
+and names `vexds migrate-stores`.
+`report paper` reads samples from D, D_obf and D_rej; each rejected attempt's cause is its `rej_cause` in the
+part's DB (else its `rejection.json`, else its `verdict.json`), and CAUSES gained `v_stat`, `unverified`,
+`fixed_run`, `comment_strip` and `reuse_gate`. The refused rewrites are counted from D_rej (`obf_refused`),
+not from `metrics.json` `counts.held_out_refused`, which lists them too;
 `report realism` reads `D/synth`. Readers of single programs go through `programs.repo_path`
 (`replay`, `export`, relabelers, NAT staging) and find the seed folder with `progstore.seed_dir_of`, which also
 accepts the old layout. `--reuse-app` reads the reused build in either layout (`progstore.find_program_dir`),
@@ -85,12 +123,19 @@ on main yet; they move to this layout when they are.
 
 `vexds migrate-stores --dataset OLD --out NEW` writes a copy of an old dataset in this layout: `rejected/attempt-<n>/`
 becomes `D_rej/synth.attempt-<n>/` with a program and verdict row, `under_investigation` mutants and variants
-move to `D_rej/`, refused entries of `metrics.json` `obfuscations[]` become `refused/` rows (reason only: their
-code was never kept; an infrastructure error is not a refused rewrite). OLD is not changed, and
+move to `D_rej/` (typed from their latest verdict), refused entries of `metrics.json` `obfuscations[]` become
+D_rej `obf_refused` rows with only a `rejection.json` (their code was never kept; an infrastructure error is not
+a refused rewrite; one with a row at that path already is not added again). Each attempt gets its
+`rejection.json` from the `metrics.json` of the build that made it (`synth.attempts[].blame`,
+`synth.rejected_by` on the admitted attempt, a `reused_from` attempt as `reuse_gate`), else from its verdict.
+An attempt whose verify errored (no verdict, not a PoC without `--benign`) is left out and counted
+(`infra_dropped`, printed). A store-layout dataset written before the kinds is typed by migrating it again,
+its `refused/` folders moved into D_rej. OLD is not changed, and
 a non-empty NEW is refused. The rebuild of 2026-11-22 reused apps, so its seeds have no rejected attempts;
 `--attempts-from FREEZE` copies them from the same seed in the build that made them (each with `origin.json`
 naming where it came from), and stops when a seed has attempts in both. A dataset already in the store layout
-(a `--reuse-app` build on the current code) is accepted with `--attempts-from`: only the attempts are added.
+(a `--reuse-app` build on the current code) is accepted with `--attempts-from`: only the attempts are added
+(its own refusals are not imported again from `metrics.json`).
 `--add-unbuilt` also brings in the attempts of FREEZE's seeds that NEW does not have (SYNTH never admitted a
 parent there, e.g. numexpr's 15), as a seed folder holding only `D_rej/`; `--skip-seed GLOB` leaves out a seed
 rebuilt in another part, so no attempt is counted twice. Those attempts count in D_rej and r_rej (Jawed, 2026-11-26),
@@ -101,4 +146,4 @@ the tests read them through a migrated temp copy.
 ## See also
 - [[2026-09-28-dataset-layout]] - the per-seed lineage layout this splits by store
 - [[2026-11-19-rejection-report]] - `vexds report rejections`, which reads D_rej after this change
-- [[obfuscation]] - why a refused rewrite is not a sample
+- [[obfuscation]] - why a refused rewrite is not a sample, and its D_rej record
