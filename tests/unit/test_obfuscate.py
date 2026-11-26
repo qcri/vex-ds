@@ -415,7 +415,7 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdic
 
 
 def _refused(cause):
-    return {"rej_kind": "obf_refused", "rej_cause": cause, "rej_blamed": None}
+    return {"rej_kind": "obf_refused", "rej_cause": cause, "rej_blamed": None, "rej_reused": False}
 
 
 def test_a_refused_obfuscation_goes_to_d_rej_as_refused(tmp_path, monkeypatch):
@@ -527,7 +527,7 @@ def test_a_runnable_twin_that_flips_the_label_is_still_under_investigation(tmp_p
     assert sample["provenance"]["obfuscation"]["label_preserved"] is False
     (kw,) = archived
     assert (kw["store"], kw["rejection"]) == \
-        ("D_rej", {"rej_kind": "obf_rejected", "rej_cause": "v_dyn", "rej_blamed": None})
+        ("D_rej", {"rej_kind": "obf_rejected", "rej_cause": "v_dyn", "rej_blamed": None, "rej_reused": False})
 
 
 def test_refused_obfuscations_are_not_counted(tmp_path):

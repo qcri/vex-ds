@@ -21,10 +21,11 @@ The new dataset is a copy (OLD is not changed):
     rewrite and stays in metrics.json only.
 Every D_rej program gets its kind, cause and blame (store/rejection.py) in its row
 and in rejection.json. An attempt's come from the metrics.json of the build that made
-it (`synth.attempts[].blame`, `synth.rejected_by`, a `reused_from` parent), its cause
-otherwise from its verdict.json. A dataset in the store layout written before the
-rejection columns (D_rej rows without `rej_kind`, a `refused/` store) is typed the
-same way, its `refused/` folders moved into D_rej.
+it (`synth.attempts[].blame`, `synth.rejected_by`; a `reused_from` parent is
+`rej_reused`), its cause otherwise from its verdict.json. A dataset in the store layout written before the
+rejection columns (D_rej rows without `rej_kind` or `rej_reused`, a `refused/` store,
+the `reuse_gate` cause dropped on 2026-11-26) is typed the same way, its `refused/`
+folders moved into D_rej.
 With `--attempts-from FREEZE`, a seed's rejected SYNTH attempts are taken from the
 same seed in FREEZE (old or new layout), for a build that reused its apps
 (`vexds build --reuse-app`) and so made no attempts of its own. A dataset already in
@@ -66,6 +67,9 @@ INFRA_REFUSAL = "infrastructure error"
 #: the file their reason was in.
 LEGACY_REFUSED = "refused"
 LEGACY_REASON = "reason.json"
+#: The cause a --reuse-app parent the gate rejected had until Jawed dropped it
+#: (2026-11-26): it is now the check that failed, with `rej_reused`.
+LEGACY_REUSE_GATE = "reuse_gate"
 
 
 def _copy_ignore(directory: str, names: list[str]) -> set[str]:
@@ -158,25 +162,46 @@ def _attempt_records(src_seed: Path) -> tuple[dict, dict]:
     return synth, {a.get("attempt"): a for a in synth.get("attempts") or []}
 
 
+def _retyped(pdir: Path) -> tuple[dict, str | None] | None:
+    """(record, detail) of the rejection.json a folder has, or None. One written before
+    `rej_reused` reads as not reused; a `reuse_gate` cause becomes the check that failed
+    (from verdict.json, else the detail that named it) with rej_reused set."""
+    f = pdir / rej.FILE
+    if not f.is_file():
+        return None
+    stored = json.loads(f.read_text())
+    cause, detail, reused = stored["rej_cause"], stored.get("detail"), bool(stored.get("rej_reused"))
+    if cause == LEGACY_REUSE_GATE:
+        vj = pdir / "verdict.json"
+        verdict = json.loads(vj.read_text()) if vj.is_file() else {}
+        cause = rej.synth_cause(verdict.get("verdict"), verdict.get("error"))
+        if cause == rej.OTHER and detail in rej.SYNTH_CHECKS:
+            cause = detail
+        if detail in rej.SYNTH_CHECKS:      # the detail only named the check
+            detail = None
+        reused = True
+    return rej.record(stored["rej_kind"], cause, stored.get("rej_blamed"), reused), detail
+
+
 def _type_attempt(dst: Path, src_seed: Path) -> None:
-    """rejection.json of an attempt copied or moved into D_rej (one it has is kept):
-    the fixed run or the comment strip when metrics.json says the admitted attempt was
-    rejected by it, reuse_gate for a reused parent the gate rejected, else the first
-    failed check of its verdict; blamed from the attempt's `blame`."""
-    if rej.read(dst) is not None:
+    """rejection.json of an attempt copied or moved into D_rej (one it has is kept, brought
+    up to date by `_retyped`): the fixed run or the comment strip when metrics.json says
+    the admitted attempt was rejected by it, else the first failed check of its verdict;
+    blamed from the attempt's `blame`; reused for a parent a --reuse-app build took
+    (`reused_from`) and the gate rejected."""
+    found = _retyped(dst)
+    if found is not None:
+        rej.write(dst, *found)
         return
     synth, by_no = _attempt_records(src_seed)
     a = by_no.get(dbmod._attempt_no(dst.name)) or {}
     stored = json.loads((dst / "verdict.json").read_text())
-    check = rej.synth_cause(stored.get("verdict"), stored.get("error"))
-    detail = None
     if a.get("admitted") and synth.get("rejected_by") in (rej.FIXED_RUN, rej.COMMENT_STRIP):
         cause = synth["rejected_by"]
-    elif a.get("reused_from") and not a.get("admitted"):
-        cause, detail = rej.REUSE_GATE, check
     else:
-        cause = check
-    rej.write(dst, rej.record(rej.SYNTH_REJECTED, cause, rej.blamed(a.get("blame"))), detail)
+        cause = rej.synth_cause(stored.get("verdict"), stored.get("error"))
+    rej.write(dst, rej.record(rej.SYNTH_REJECTED, cause, rej.blamed(a.get("blame")),
+                              bool(a.get("reused_from")) and not a.get("admitted")))
 
 
 def _move_attempts(seed_dir: Path, freeze: Path | None, skip: tuple[str, ...] = ()) -> int:
@@ -263,17 +288,21 @@ def _refused(conn: sqlite3.Connection, rec: dbmod.Recorder, seed_dir: Path, seed
                           rejection=record)
 
 
+#: Rows a store-layout dataset written before the rejection columns still has to type:
+#: the old `refused` store, D_rej rows without a kind or `rej_reused`, or with `reuse_gate`.
+_UNTYPED = ("p.store = ? OR (p.store = ? AND (p.rej_kind IS NULL OR p.rej_reused IS NULL "
+            "OR p.rej_cause = ?))")
+
+
 def _untyped(conn: sqlite3.Connection) -> int:
-    """Rows a store-layout dataset written before the rejection columns still has to
-    type: D_rej rows without a kind, and the old `refused` store."""
-    return conn.execute("SELECT COUNT(*) FROM programs WHERE store = ? OR "
-                        "(store = ? AND rej_kind IS NULL)",
-                        (LEGACY_REFUSED, ps.STORE_REJ)).fetchone()[0]
+    return conn.execute(f"SELECT COUNT(*) FROM programs p WHERE {_UNTYPED}",
+                        (LEGACY_REFUSED, ps.STORE_REJ, LEGACY_REUSE_GATE)).fetchone()[0]
 
 
 def _type_rejections(conn: sqlite3.Connection, new: Path) -> int:
     """Give every D_rej row without a kind its rejection record (row and rejection.json),
-    moving the old `refused/` store's folders into D_rej. A mutant or variant: the roles
+    moving the old `refused/` store's folders into D_rej. A row already typed gets
+    `rej_reused` and loses a `reuse_gate` cause (`_retyped`). A mutant or variant: the roles
     its latest verdict failed (V_stat only when the seed's mode is hard); a refused
     rewrite: its reason.json; an attempt: as `_type_attempt` (`vexds run`'s rejected
     parent, which has no verdict.json: its verdict row). An attempt row whose
@@ -281,12 +310,11 @@ def _type_rejections(conn: sqlite3.Connection, new: Path) -> int:
     many were removed."""
     dropped = 0
     rows = conn.execute(
-        "SELECT p.program_id, p.step, p.repo_path, p.store, v.v_spec_ok, v.v_stat_ok, v.v_dyn_ok, "
-        "v.evidence "
+        "SELECT p.program_id, p.step, p.repo_path, p.store, p.rej_kind, p.rej_cause, p.rej_blamed, "
+        "v.v_spec_ok, v.v_stat_ok, v.v_dyn_ok, v.evidence "
         "FROM programs p LEFT JOIN verdicts v ON v.verdict_id = (SELECT MAX(verdict_id) "
-        "FROM verdicts WHERE program_id = p.program_id) "
-        "WHERE p.store = ? OR (p.store = ? AND p.rej_kind IS NULL)",
-        (LEGACY_REFUSED, ps.STORE_REJ)).fetchall()
+        f"FROM verdicts WHERE program_id = p.program_id) WHERE {_UNTYPED}",
+        (LEGACY_REFUSED, ps.STORE_REJ, LEGACY_REUSE_GATE)).fetchall()
     for r in rows:
         rel = Path(r["repo_path"])
         pdir = new / rel
@@ -304,6 +332,9 @@ def _type_rejections(conn: sqlite3.Connection, new: Path) -> int:
                 if not any((new / rel.parent.parent / LEGACY_REFUSED).iterdir()):
                     (new / rel.parent.parent / LEGACY_REFUSED).rmdir()
             pdir = new / rel
+        elif r["rej_kind"] is not None:
+            record, detail = _retyped(pdir) or (rej.record(
+                r["rej_kind"], r["rej_cause"], r["rej_blamed"]), None)
         elif r["step"] == "synth" and not (pdir / "verdict.json").is_file():
             # `vexds run`'s rejected parent (D_rej/synth/, a sample.json): its verdict row.
             record = rej.record(rej.SYNTH_REJECTED, rej.synth_cause(
@@ -317,19 +348,17 @@ def _type_rejections(conn: sqlite3.Connection, new: Path) -> int:
                 dropped += 1
                 continue
             _type_attempt(pdir, ps.seed_dir_of(pdir))
-            record = rej.read(pdir)
+            record, detail = _retyped(pdir)
         else:
             seed = _seed_of(ps.seed_dir_of(pdir))
             hard = seed is None or seed.verification.v_stat.mode == "hard"
             record = rej.record(rej.KIND_OF_STEP[r["step"]], rej.failed_roles(
                 r["v_spec_ok"], r["v_stat_ok"], r["v_dyn_ok"], hard))
-        if record is None:
-            continue
         rej.write(pdir, record, detail)
         conn.execute("UPDATE programs SET store = ?, repo_path = ?, rej_kind = ?, rej_cause = ?, "
-                     "rej_blamed = ? WHERE program_id = ?",
+                     "rej_blamed = ?, rej_reused = ? WHERE program_id = ?",
                      (ps.STORE_REJ, rel.as_posix(), record["rej_kind"], record["rej_cause"],
-                      record["rej_blamed"], r["program_id"]))
+                      record["rej_blamed"], int(record["rej_reused"]), r["program_id"]))
     return dropped
 
 
@@ -338,7 +367,7 @@ def _typed_store_layout(src: sqlite3.Connection) -> tuple[bool, bool]:
     cols = {r[1] for r in src.execute("PRAGMA table_info(programs)")}
     stores = "store" in cols and \
         src.execute("SELECT COUNT(*) FROM programs WHERE store IS NOT NULL").fetchone()[0] > 0
-    typed = stores and "rej_kind" in cols and _untyped(src) == 0
+    typed = stores and "rej_reused" in cols and _untyped(src) == 0
     return stores, typed
 
 

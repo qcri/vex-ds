@@ -329,7 +329,7 @@ def test_a_rejected_direct_parent_keeps_its_app(tmp_path):
     assert sorted(p.relative_to(archive).as_posix() for p in archive.rglob("*") if p.is_file()) \
         == ["code/app.py", "rejection.json", "verdict.json"]   # nothing promoted, nothing more
     assert json.loads((archive / "rejection.json").read_text()) == \
-        {"rej_kind": "synth_rejected", "rej_cause": "fixed_run", "rej_blamed": None}
+        {"rej_kind": "synth_rejected", "rej_cause": "fixed_run", "rej_blamed": None, "rej_reused": False}
 
 
 # ---- PR #140 review: a reused transitive closure is archived whole ----

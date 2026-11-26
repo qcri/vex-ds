@@ -13,7 +13,7 @@ Schema (one row per the obvious thing):
     programs       one program generated at ANY step (synth | mutate |
                    obfuscate), linked to its parent by parent_program_id;
                    `store` says which set it is in: D | D_obf | D_rej, and
-                   `rej_kind` / `rej_cause` / `rej_blamed` why a D_rej one was
+                   `rej_kind` / `rej_cause` / `rej_blamed` / `rej_reused` why a D_rej one was
                    rejected (store/rejection.py; NULL outside D_rej)
                    (wiki/decisions/2026-11-25-separate-stores.md)
     verdicts       the V = V_spec /\\ V_stat /\\ V_dyn result for a program
@@ -83,7 +83,8 @@ CREATE TABLE IF NOT EXISTS programs (
     store             TEXT,         -- D | D_obf | D_rej (null: built before the stores)
     rej_kind          TEXT,         -- D_rej only: synth_rejected | mut_rejected | obf_rejected | obf_refused
     rej_cause         TEXT,         -- D_rej only: the failed check or roles (store/rejection.py)
-    rej_blamed        TEXT          -- D_rej SYNTH attempts: consumer | poc | seed (null: unknown)
+    rej_blamed        TEXT,         -- D_rej SYNTH attempts: consumer | poc | seed (null: unknown)
+    rej_reused        INTEGER       -- D_rej only: 1 when taken from an earlier build (--reuse-app)
 );
 
 CREATE TABLE IF NOT EXISTS verdicts (
@@ -243,8 +244,9 @@ def _attempt_no(name: str) -> int:
     return int(name.rsplit("-", 1)[1])
 
 
-#: The rejection columns of `programs`, added to an older DB when it is opened.
-REJ_COLUMNS = ("rej_kind", "rej_cause", "rej_blamed")
+#: The rejection columns of `programs` (and their types), added to an older DB when it is opened.
+REJ_COLUMNS = ("rej_kind", "rej_cause", "rej_blamed", "rej_reused")
+_REJ_TYPES = {"rej_reused": "INTEGER"}
 
 
 def open_readonly(db_path: str | Path) -> sqlite3.Connection:
@@ -286,7 +288,7 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     # by `vexds migrate-stores`.
     for col in REJ_COLUMNS:
         if col not in cols:
-            conn.execute(f"ALTER TABLE programs ADD COLUMN {col} TEXT")
+            conn.execute(f"ALTER TABLE programs ADD COLUMN {col} {_REJ_TYPES.get(col, 'TEXT')}")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_programs_store ON programs(store)")
     conn.commit()
     return conn
@@ -496,8 +498,8 @@ class Recorder:
             "INSERT INTO programs (program_id, run_id, step, parent_program_id, "
             "transform, repo_path, source_sha, entry_point, runtime, manifest, "
             "poc_path, expected_effect, exposed_port, expect_affected, "
-            "justification, created_at, store, rej_kind, rej_cause, rej_blamed) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "justification, created_at, store, rej_kind, rej_cause, rej_blamed, rej_reused) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 program_id,
                 run_id,
@@ -522,6 +524,7 @@ class Recorder:
                 rej.get("rej_kind"),
                 rej.get("rej_cause"),
                 rej.get("rej_blamed"),
+                int(rej["rej_reused"]) if rejection else None,
             ),
         )
         self.conn.commit()

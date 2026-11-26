@@ -590,12 +590,13 @@ def write_rejected(
     cause: str | None = None,
     blamed: str | None = None,
     detail: str | None = None,
+    reused: bool = False,
 ) -> Path:
     """Archive a synth attempt that was not admitted under
     `D_rej/synth.attempt-<n>/`: its code, its PoC script, why it was rejected
     (verdict.json: the per-oracle verdict, or the error) and its rejection.json
     (`cause`, by default the first failed check of `verdict`; `blamed`, the attempt's
-    blame as rej_blamed). Its DB rows are written when the seed is done
+    blame as rej_blamed; `reused`, a --reuse-app parent the current gate rejected). Its DB rows are written when the seed is done
     (`db.Recorder.record_attempts`). An attempt whose verify errored is not a
     rejected candidate and is refused here (a `cause` given says it was rejected)."""
     if cause is None and rejection.is_infra_error({"verdict": verdict, "error": error}):
@@ -613,7 +614,8 @@ def write_rejected(
         (d / "poc.py").write_text(poc_py)
     (d / "verdict.json").write_text(json.dumps({"verdict": verdict, "error": error}, indent=2))
     rejection.write(d, rejection.record(rejection.SYNTH_REJECTED,
-                                        cause or rejection.synth_cause(verdict, error), blamed),
+                                        cause or rejection.synth_cause(verdict, error), blamed,
+                                        reused),
                     detail)
     return d
 

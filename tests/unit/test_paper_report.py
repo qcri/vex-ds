@@ -370,8 +370,8 @@ def test_the_causes_follow_v_then_the_checks_outside_it():
     from vexds.store import rejection
     names = [c for c, _, _ in paper.CAUSES]
     assert names[:len(rejection.SYNTH_CHECKS)] == list(rejection.SYNTH_CHECKS)
-    assert {"v_stat", "comment_strip", "reuse_gate", "fixed_run", "unverified"} <= set(names)
-    assert names[-1] == "other"
+    assert {"v_stat", "comment_strip", "fixed_run", "unverified"} <= set(names)
+    assert "reuse_gate" not in names and names[-1] == "other"
 
 
 def _typed_part(tmp_path):
@@ -413,10 +413,13 @@ def test_without_a_db_the_rejection_json_is_read_before_the_verdict(tmp_path):
     d.mkdir(parents=True)
     (d / "verdict.json").write_text(json.dumps(_verdict(spec=False)))
     assert paper.seed_rejections(tmp_path / "s") == (["v_spec"], 0)
-    rejection.write(d, rejection.record("synth_rejected", "reuse_gate"), "v_spec")
+    rejection.write(d, rejection.record("synth_rejected", "comment_strip"), "a comment")
     r = tmp_path / "s" / "D_rej" / "synth.obf-rename_locals"
     rejection.write(r, rejection.refused("rename-back: x"))
-    assert paper.seed_rejections(tmp_path / "s") == (["reuse_gate"], 1)
+    assert paper.seed_rejections(tmp_path / "s") == (["comment_strip"], 1)
+    # A cause the table has no row for (`reuse_gate`, dropped 2026-11-26) counts as other.
+    rejection.write(d, rejection.record("synth_rejected", "reuse_gate"))
+    assert paper.seed_rejections(tmp_path / "s") == (["other"], 1)
 
 
 def test_an_infra_error_or_a_failed_model_call_is_not_a_failed_attempt():

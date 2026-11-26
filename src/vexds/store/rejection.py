@@ -1,17 +1,20 @@
 """Why a program is in D_rej: its kind, its cause and who is blamed
 (wiki/decisions/2026-11-25-separate-stores.md, Jawed's change of 2026-11-26).
 
-Every D_rej program carries the same three fields twice: in its `programs` row
-(`rej_kind`, `rej_cause`, `rej_blamed`, NULL outside D_rej) and in `rejection.json`
+Every D_rej program carries the same four fields twice: in its `programs` row
+(`rej_kind`, `rej_cause`, `rej_blamed`, `rej_reused`; NULL outside D_rej) and in `rejection.json`
 in its folder. They are set where the candidate is rejected (build/run.py, `vexds
 run`) or, for a dataset built before them, by `vexds migrate-stores`.
 
     rej_kind   synth_rejected | mut_rejected | obf_rejected | obf_refused
     rej_cause  synth: the first failed check of V (`SYNTH_CHECKS` order), or fixed_run,
-                      comment_strip, reuse_gate, unverified, other
+                      comment_strip, unverified, other
                mut, obf_rejected: the failed roles, e.g. `v_dyn` or `v_stat+v_dyn`
                obf_refused: reversal_failed | not_runnable
     rej_blamed synth only: consumer | poc | seed (the attempt's blame), NULL when unknown
+    rej_reused 1 for a candidate taken from an earlier build (`vexds build --reuse-app`)
+               and rejected by the current gate, else 0 (true/false in rejection.json).
+               Its cause is the check that failed, as in a fresh run (Jawed, 2026-11-26).
 
 Only a candidate that produced a program is in D_rej: an infrastructure error (the
 verify run failed twice) is not (`is_infra_error`).
@@ -35,11 +38,10 @@ KIND_OF_STEP = {"synth": SYNTH_REJECTED, "mutate": MUT_REJECTED, "obfuscate": OB
 #: `report paper`'s CAUSES). V_stat is named only when V_dyn passed: then it decided.
 SYNTH_CHECKS = ("v_spec", "fixed_no_effect", "benign_handled", "poc_client", "library_reach",
                 "fs_region", "v_stat")
-#: SYNTH causes outside V's checks: the fixed run (#34), the comment strip (P12), a
-#: --reuse-app parent the current gate rejects, a PoC without --benign (never verified).
+#: SYNTH causes outside V's checks: the fixed run (#34), the comment strip (P12), a PoC
+#: without --benign (never verified).
 FIXED_RUN = "fixed_run"
 COMMENT_STRIP = "comment_strip"
-REUSE_GATE = "reuse_gate"
 UNVERIFIED = "unverified"
 OTHER = "other"
 #: An OBF rewrite refused as faulty (P11): the rename-back check fails, or its app
@@ -56,13 +58,13 @@ FILE = "rejection.json"
 _PROBE = re.compile(r"(\w+)=(False|\?)\((decides_\w+)\)")
 
 
-def record(kind: str, cause: str, blamed: str | None = None) -> dict:
-    """The three fields, checked."""
+def record(kind: str, cause: str, blamed: str | None = None, reused: bool = False) -> dict:
+    """The four fields, checked."""
     if kind not in KINDS:
         raise ValueError(f"unknown rejection kind {kind!r}")
     if blamed is not None and blamed not in BLAMED.values():
         raise ValueError(f"unknown blame {blamed!r}")
-    return {"rej_kind": kind, "rej_cause": cause, "rej_blamed": blamed}
+    return {"rej_kind": kind, "rej_cause": cause, "rej_blamed": blamed, "rej_reused": bool(reused)}
 
 
 def blamed(target: str | None) -> str | None:
@@ -127,16 +129,18 @@ def refused(reason: str) -> dict:
 
 def write(program_dir: Path, rec: dict, detail: str | None = None) -> None:
     """`rejection.json` in a D_rej program folder: the record and, when given, `detail`
-    (a refusal's message, or the check a reused parent failed)."""
+    (a refusal's message, the comment strip's)."""
     Path(program_dir).mkdir(parents=True, exist_ok=True)
     (Path(program_dir) / FILE).write_text(json.dumps(
         {**rec, **({"detail": detail} if detail else {})}, indent=2))
 
 
 def read(program_dir: Path) -> dict | None:
-    """The record in a folder's `rejection.json` (without `detail`), or None."""
+    """The record in a folder's `rejection.json` (without `detail`), or None. One written
+    before `rej_reused` reads as not reused."""
     f = Path(program_dir) / FILE
     if not f.is_file():
         return None
     stored = json.loads(f.read_text())
-    return record(stored["rej_kind"], stored["rej_cause"], stored.get("rej_blamed"))
+    return record(stored["rej_kind"], stored["rej_cause"], stored.get("rej_blamed"),
+                  bool(stored.get("rej_reused")))

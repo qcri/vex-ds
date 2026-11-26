@@ -82,7 +82,6 @@ CAUSES = [
     (rej.UNVERIFIED, "PoC", r"PoC does not take \texttt{--benign} (not verified)"),
     (rej.FIXED_RUN, "-", "rejected by the fixed-release run"),
     (rej.COMMENT_STRIP, "-", "comment strip changes the app"),
-    (rej.REUSE_GATE, "-", "reused app rejected by the current gate"),
     (rej.OTHER, "-", "other"),
 ]
 
@@ -137,6 +136,12 @@ def rejections_in_db(ds: Path) -> dict[str, list[tuple[str, str, str]]] | None:
     return _REJ_ROWS[key]
 
 
+def _known(cause: str | None) -> str:
+    """A cause the table has a row for, else `other` (e.g. a part typed before a cause was
+    dropped), so every attempt is counted in a row."""
+    return cause if cause in {c for c, _, _ in CAUSES} else rej.OTHER
+
+
 def seed_rejections(seed_dir: Path) -> tuple[list[str], int]:
     """(the rej_cause of each rejected SYNTH attempt, by attempt number; the refused
     rewrites) of a seed, from its part's DB, else from its D_rej folders (rejection.json,
@@ -146,13 +151,14 @@ def seed_rejections(seed_dir: Path) -> tuple[list[str], int]:
         mine = rows.get(seed_dir.name, [])
         attempts = sorted((r for r in mine if r[1] == rej.SYNTH_REJECTED and ".attempt-" in r[0]),
                           key=lambda r: int(r[0].rsplit("-", 1)[1]))
-        return [r[2] for r in attempts], sum(1 for r in mine if r[1] == rej.OBF_REFUSED)
+        return [_known(r[2]) for r in attempts], sum(1 for r in mine if r[1] == rej.OBF_REFUSED)
     causes = []
     for vj in sorted((seed_dir / progstore.STORE_REJ).glob("synth.attempt-*/verdict.json"),
                      key=lambda p: int(p.parent.name.rsplit("-", 1)[1])):
         try:
             found = rej.read(vj.parent)
-            causes.append(found["rej_cause"] if found else rejection_cause(json.loads(vj.read_text())))
+            causes.append(_known(found["rej_cause"]) if found
+                          else rejection_cause(json.loads(vj.read_text())))
         except (OSError, json.JSONDecodeError, KeyError, ValueError):
             causes.append(rej.OTHER)
     refused = 0

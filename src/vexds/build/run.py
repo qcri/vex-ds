@@ -249,11 +249,11 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
     t = time.monotonic()
     v = verify(sandbox, seed, app_py, expect_affected=True, baseline=True)
     if not v.admitted and seed_dir is not None:
-        # A reused parent the current gate rejects: cause reuse_gate, the check in `detail`.
-        summary = dbmod.verdict_summary(v)
+        # A reused parent the current gate rejects: the check that failed, as in a fresh
+        # run, and rej_reused (Jawed, 2026-11-26).
         progstore.write_rejected(seed_dir, 0, files={"app.py": app_py},
-                                 poc_py=poc_py, verdict=summary,
-                                 **(_reuse_gate(summary) if reuse_root is not None else {}))
+                                 poc_py=poc_py, verdict=dbmod.verdict_summary(v),
+                                 reused=reuse_root is not None)
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
            "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
@@ -351,14 +351,9 @@ def parent_output(v) -> str | None:
     return reading.evidence.get("output") or reading.evidence.get("answer") or None
 
 
-def _reuse_gate(summary: dict) -> dict:
-    """write_rejected's cause and detail for a --reuse-app parent the current gate
-    rejects: `reuse_gate`, and the first check it failed as the detail."""
-    return {"cause": rejmod.REUSE_GATE, "detail": rejmod.synth_cause(summary)}
-
-
 def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None, *,
-                        cause: str, detail: str | None = None) -> None:
+                        cause: str | None, detail: str | None = None,
+                        reused: bool = False) -> None:
     """Archive a parent the fixed run rejected under D_rej/, with EVERY file of
     its app (a transitive app's wrapper M too, as the synth loop's own rejections
     do), and only then drop its promoted closure, which held the only other copy
@@ -372,11 +367,12 @@ def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None
     copied as bytes, every other file of the promoted code dir (a real app's
     closure, reused, has databases, PDFs, images), and deps/ a copy of shared/deps/
     (PR #140 review). A direct seed has neither: code/ is its `app_files`, as before.
-    `cause` (fixed_run, comment_strip, reuse_gate) and `detail` go to rejection.json."""
+    `cause` (fixed_run, comment_strip; None: the first failed check of `verdict`, for a
+    reused closure the gate rejects, `reused`) and `detail` go to rejection.json."""
     archive = progstore.write_rejected(out_dir, attempt,
                                        files=dict(synth.app_files or {"app.py": synth.app_py}),
                                        poc_py=synth.poc_py, verdict=verdict, cause=cause,
-                                       detail=detail)
+                                       detail=detail, reused=reused)
     _copy_missing(progstore.store_path(out_dir, progstore.STORE_D, "synth") / progstore.CODE_DIR,
                   archive / progstore.CODE_DIR)
     deps = out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR
@@ -1385,8 +1381,7 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     log.info("  frozen closure %s: admitted=%s (V %.1fs)",
              src_code, v.admitted, rec["verify_s"])
     if not v.admitted:
-        summary = dbmod.verdict_summary(v)
-        reject_by_fixed_run(out_dir, 0, synth, summary, **_reuse_gate(summary))
+        reject_by_fixed_run(out_dir, 0, synth, dbmod.verdict_summary(v), cause=None, reused=True)
         return {"attempts": [rec], "synth": None, "aff_verdict": None, "seed": seed}
     return {"attempts": [rec], "synth": synth, "aff_verdict": v, "seed": tseed}
 
@@ -1422,9 +1417,8 @@ def reuse_affected(seed, sandbox, reuse_root: Path, seed_dir: Path | None = None
     t = time.monotonic()
     v = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
     if not v.admitted and seed_dir is not None:
-        summary = dbmod.verdict_summary(v)
         progstore.write_rejected(seed_dir, 0, files=app_files, poc_py=synth.poc_py,
-                                 verdict=summary, **_reuse_gate(summary))
+                                 verdict=dbmod.verdict_summary(v), reused=True)
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
            "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
