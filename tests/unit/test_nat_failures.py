@@ -421,6 +421,18 @@ def test_the_run_named_by_the_stored_verdict_is_used(tmp_path):
     assert r.run_dir.name == "tGOOD" and r.selection == "raw_output"
 
 
+def test_a_verdict_naming_a_run_not_given_gets_no_other_runs_folder(tmp_path):
+    ds = DS(tmp_path, "synthetic-direct")
+    ds.seed("pyyaml-cve-2020-14343", "pkg:pypi/pyyaml")
+    sid = ds.sample("pyyaml-cve-2020-14343", tag="t2", pred="affected",
+                    raw_output={"run_id": "t2-synthetic-direct", "opaque": "tGOOD"})
+    # only t1 is given: its folder is the single candidate, and its VEX status even matches
+    ds.run_folder(sid, "tOLD", "t1", log="old", cve="", expl="",
+                  vex={"status": "affected", "justification": "none"})
+    runs, stats = load(ds, tags=("t1",))
+    assert runs == [] and stats["n_no_run_folder"] == 1 and stats["n_named_run_missing"] == 1
+
+
 def test_without_raw_output_the_folder_matching_the_stored_verdict_is_used(tmp_path):
     ds = DS(tmp_path, "synthetic-direct")
     ds.seed("pyyaml-cve-2020-14343", "pkg:pypi/pyyaml")

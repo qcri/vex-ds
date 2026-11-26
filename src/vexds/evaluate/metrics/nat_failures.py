@@ -37,8 +37,11 @@ and rewrites that same folder, so one run tag holds one folder per sample. A sam
 still have several when several run tags are given, or when a manifest lists more than
 one opaque id for it (a renamed dataset folder). The one used is
 the run that produced the STORED verdict: generator_verdicts.raw_output records the
-run id (<tag>-<dataset name>) and the opaque id. When raw_output lacks them, the only
-candidate folder is used; with several candidates, the one whose VEX JSON
+run id (<tag>-<dataset name>) and the opaque id. When that run is not among the
+candidates (its tag not given, or its folder gone), no folder is used: another run's
+logs would be paired with the stored verdict. The verdict is skipped and counted in
+`n_no_run_folder` and `n_named_run_missing`. Only when raw_output lacks them is the only
+candidate folder used; with several candidates, the one whose VEX JSON
 status/justification equals the stored nat_status_raw/nat_justification_raw (the
 newest such folder by mtime if several). The method used is counted per run
 (`run_selection`). A verdict with no run folder under the given run tags is skipped
@@ -222,8 +225,10 @@ DEFINITIONS = {
                   "not_affected (admitted samples); other rows are skipped and counted, unless "
                   "--include-unadmitted (then their truth label is the program's target "
                   "justification).",
-    "run_selection": "the run folder named by raw_output.run_id/opaque of the stored verdict; "
-                     "else the single candidate; else the candidate whose VEX JSON matches the "
+    "run_selection": "the run folder named by raw_output.run_id/opaque of the stored verdict, "
+                     "or none when that folder is not under the given run tags "
+                     "(n_named_run_missing). Only for a verdict whose raw_output names no run: "
+                     "the single candidate; else the candidate whose VEX JSON matches the "
                      "stored raw status/justification (newest).",
     "scope": "canonical = samples.held_out 0; twins = held_out 1.",
     "build": "seed.json cve.location.transitive; dataset name contains 'transitive' as "
@@ -485,9 +490,12 @@ def _select_run(row, cands: list[Path]) -> tuple[Path | None, str]:
         raw = {}
     rid, opq = raw.get("run_id"), raw.get("opaque")
     if rid and opq:
+        # The verdict names its run: that folder or none. Another folder holds the logs
+        # of another run, whatever its VEX status says.
         for c in cands:
             if c.parent.name == rid and c.name == opq:
                 return c, "raw_output"
+        return None, "named_run_missing"
     if len(cands) == 1:
         return cands[0], "single"
     match = []
@@ -541,6 +549,8 @@ def load_runs(datasets: list[Path], spec, run_tags: list[str], *,
             run_dir, how = _select_run(r, cands.get(sid, []))
             if run_dir is None:
                 stats["n_no_run_folder"] += 1
+                if how == "named_run_missing":
+                    stats["n_named_run_missing"] += 1
                 continue
             stats[f"selection_{how}"] += 1
             seed = _seed_info(ds, r["seed_id"], seeds)
@@ -878,7 +888,8 @@ def _summary(rep: dict, pair_rep: dict, stats: dict, include_unadmitted: bool) -
     print(f"NAT failure modes: {p['n_runs']} runs "
           f"({'INCLUDING' if include_unadmitted else 'excluding'} "
           f"{stats.get('n_unadmitted', 0)} unadmitted; "
-          f"{stats.get('n_no_run_folder', 0)} verdicts without a run folder)")
+          f"{stats.get('n_no_run_folder', 0)} verdicts without a run folder, "
+          f"{stats.get('n_named_run_missing', 0)} of them naming a run not found)")
     if include_unadmitted:
         print("  DEBUG: unadmitted samples included; these numbers are not for the paper.")
     for s in ("canonical", "twins"):
@@ -947,6 +958,7 @@ def main(argv: list[str] | None = None) -> int:
         "n_unadmitted": stats.get("n_unadmitted", 0),
         "n_skipped_unadmitted": 0 if args.include_unadmitted else stats.get("n_unadmitted", 0),
         "n_no_run_folder": stats.get("n_no_run_folder", 0),
+        "n_named_run_missing": stats.get("n_named_run_missing", 0),
         "run_selection": {k.removeprefix("selection_"): v for k, v in stats.items()
                           if k.startswith("selection_")},
         "n_real_world_runs": len(runs) - len(synth),
