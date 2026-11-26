@@ -6,6 +6,7 @@ every scope before any count, and a twin whose own or parent's form matches leav
 pairs. Without --skip-form the output is the same as before the option existed.
 """
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -129,3 +130,21 @@ def test_rq3_merged_datasets_with_skip_form(tmp_path, capsys):
     assert (pf["n_pairs"], pf["n_skipped_form"]) == (4, 6)
     assert [d["n_skipped_form"] for d in pf["per_dataset"]] == [3, 3]
     assert "skipped by --skip-form cnp_* vcnp_* = 4" in capsys.readouterr().out
+
+
+def test_rule_fallback_share_for_a_tool_that_marks_it(tmp_path):
+    ds = make_dataset(tmp_path)
+    conn = dbmod.connect(ds / "vexds.db")
+    conn.execute("UPDATE generator_verdicts SET raw_output = ? WHERE sample_id IN (?, ?)",
+                 (json.dumps({"fallback": "Synthesizing CycloneDX 1.6 VEX verdicts"}),
+                  "ds-p1", "ds-p2"))
+    conn.commit()
+    conn.close()
+    owasp = dataclasses.replace(SPEC, tool="owasp_sbomvex")
+    got = json.loads(rq2.write_metrics(ds, mode="both", out=tmp_path / "o.json", spec=owasp,
+                                       skip_forms=SKIP).read_text())
+    assert got["scopes"]["canonical"]["rule_fallback"]["raw"] == "1/2"   # p2 is skipped
+    assert got["scopes"]["held_out"]["rule_fallback"]["raw"] == "0/3"
+    nat = json.loads(rq2.write_metrics(ds, mode="both", out=tmp_path / "n.json",
+                                       spec=SPEC).read_text())
+    assert all("rule_fallback" not in s for s in nat["scopes"].values())

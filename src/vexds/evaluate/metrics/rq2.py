@@ -87,6 +87,9 @@ CISA_FIVE = [
 ]
 OFF = "Off"
 SCORED_TRUTH = ("affected", "not_affected")
+#: Tools whose runner marks a verdict that came from the tool's own rule-based fallback
+#: (raw_output.fallback) instead of its LLM; their scopes report rule_fallback.
+RULE_FALLBACK_TOOLS = ("owasp_sbomvex",)
 
 
 def build_metrics(rows: list) -> dict:
@@ -267,6 +270,14 @@ def skipped_samples(conn, skip_forms) -> set[str]:
             if any(fnmatch(sample_form(r["repo_path"]), g) for g in skip_forms)}
 
 
+def rule_fallback_samples(conn, spec) -> set[str]:
+    """Sample ids whose verdict for this generator came from the tool's rule-based fallback."""
+    return {sid for (sid,) in conn.execute(
+        "SELECT sample_id FROM generator_verdicts WHERE generator=? AND generator_model=? "
+        "AND nat_version=? AND json_extract(raw_output, '$.fallback') IS NOT NULL",
+        (spec.generator, spec.generator_model, spec.generator_version))}
+
+
 def write_metrics(dataset, *, mode: str = "canonical",
                   out: Path | None = None, spec=None, skip_forms=()) -> Path:
     """Build and write the metrics JSON for one dataset or a merged population.
@@ -293,6 +304,9 @@ def write_metrics(dataset, *, mode: str = "canonical",
     conns = [dbmod.connect(p) for p in db_paths(datasets)]
     skipped = [skipped_samples(conn, skip_forms) for conn in conns]
     n_skipped: dict = {}
+    count_fallback = spec.tool in RULE_FALLBACK_TOOLS
+    fallback = set().union(*(rule_fallback_samples(conn, spec) for conn in conns)) \
+        if count_fallback else set()
     label = dataset_label(datasets)
     # Default output lives WITH the dataset, RQ2 vs RQ3 go to distinct files, and
     # each generator gets its OWN suffix (spec.metrics_path) so GLM never clobbers
@@ -363,6 +377,9 @@ def write_metrics(dataset, *, mode: str = "canonical",
                                      "nor not_affected (under_investigation: the "
                                      "mutation was never admitted); left out of every "
                                      "metric of the scope, and of the paired flips.",
+            **({"rule_fallback": "scored verdicts that came from the tool's own rule-based "
+                                   "fallback (raw_output.fallback), not its LLM; scored as the "
+                                   "tool's answer."} if count_fallback else {}),
             **({"n_skipped_form": "verdict rows of samples whose form matches a --skip-form "
                                   "glob (a twin has its parent's form); left out before any "
                                   "count, and out of the paired flips."} if skip_forms else {}),
@@ -380,6 +397,10 @@ def write_metrics(dataset, *, mode: str = "canonical",
         m = build_metrics(rows)
         if skip_forms:
             m["n_skipped_form"] = n_skipped[scope_held_out[scope]]
+        if count_fallback:
+            m["rule_fallback"] = rate(
+                sum(1 for r in rows
+                    if r["truth_status"] in SCORED_TRUTH and r["sample_id"] in fallback), m["n"])
         metrics["scopes"][scope] = m
         render_table6(m, scope, label, spec)
         print(f"  status accuracy = {m['status_accuracy']['raw']} = "
@@ -399,6 +420,9 @@ def write_metrics(dataset, *, mode: str = "canonical",
         if m["n_excluded_unadmitted"]:
             print(f"  excluded (truth not affected/not_affected, unadmitted) = "
                   f"{m['n_excluded_unadmitted']}")
+        if count_fallback:
+            fb = m["rule_fallback"]
+            print(f"  rule fallback   = {fb['raw']} = {fb['value']}  (the tool's rule-based answer)")
         if skip_forms:
             print(f"  skipped by --skip-form {' '.join(skip_forms)} = {m['n_skipped_form']}")
         print("  per-justification accuracy:")
