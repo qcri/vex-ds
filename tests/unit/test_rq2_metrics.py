@@ -1,8 +1,10 @@
 """build_metrics: strict vs lenient FNR and the split behind them.
 
-Strict FNR (the `fnr` key): an Off answer on a truth-affected sample is a miss.
-Lenient FNR (`fnr_lenient`): Off answers leave the denominator; only confident
-not_affected calls are misses.
+Strict FNR (the `fnr` key): an answer with no status (mapped_status 'Off', an
+abstention) on a truth-affected sample is a miss.
+Lenient FNR (`fnr_lenient`): abstentions leave the denominator; not_affected
+calls are misses, including those with an Off (invalid or out-of-vocab)
+justification.
 """
 
 from vexds.evaluate.metrics.rq2 import build_metrics
@@ -71,3 +73,24 @@ def test_lenient_fnr_when_every_truth_affected_answer_is_off():
         "pred_not_affected": 0,
         "pred_off": 5,
     }
+
+
+def test_not_affected_with_off_justification_is_a_miss_in_both_fnrs():
+    # osv-scanner not_in_db, the one-shot LLM's invalid justification, NAT FALSE
+    # with no label: status not_affected, justification Off. A confident wrong
+    # answer, not an abstention, so it stays in the lenient denominator.
+    rows = (_truth_affected(3, 0, 1)
+            + [_row("affected", "not_affected", mapped_just="Off")] * 2
+            + _truth_not_affected())
+    m = build_metrics(rows)
+
+    assert m["fnr"]["raw"] == "3/6"
+    assert m["fnr_lenient"]["raw"] == "2/5"
+    assert m["fnr_split"] == {
+        "n_truth_affected": 6,
+        "pred_not_affected": 2,
+        "pred_off": 1,
+    }
+    # Table 6's Off column counts Off justifications, so it differs from the
+    # split's no-status count (1) on the affected row: 1 + 2 = 3.
+    assert m["table6"]["cells"]["affected"]["Off"] == 3
