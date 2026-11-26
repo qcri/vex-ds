@@ -13,8 +13,8 @@ Inputs
   --run-tag T      (repeatable) the `vexds nat3 run --run-tag`, e.g. cisa-rebuild1 and
                    cisa-rebuild1-obf. Run folders are found through
                    <D>/nat3_runs/<T>-<D.name>/manifest.json (opaque id -> sample id);
-                   for a `vexds dataset merge` output, <T>-<name> for every source
-                   name in <D>/MERGE.json. Verdicts with no run folder at all
+                   for a `vexds dataset merge` output, also <T>-<name> for every
+                   source name in <D>/MERGE.json. Verdicts with no run folder at all
                    give a WARNING on stderr.
   --out X.json     (required) the JSON written.
 
@@ -458,13 +458,14 @@ def _pred_label(row) -> str:
 
 def source_names(dataset: Path) -> list[str]:
     """The dataset names its run folders are named after: the sources of a
-    `vexds dataset merge` output (<D>/MERGE.json), else the folder's own name."""
+    `vexds dataset merge` output (<D>/MERGE.json), whose runs the merge copied, and the
+    folder's own name, for runs made on the folder itself (`vexds nat3 run` names them
+    <tag>-<folder name>)."""
+    names = []
     merge = dataset / "MERGE.json"
     if merge.is_file():
         names = [s["name"] for s in json.loads(merge.read_text()).get("sources") or []]
-        if names:
-            return names
-    return [dataset.name]
+    return names + [dataset.name] * (dataset.name not in names)
 
 
 def _candidates(dataset: Path, run_tags: list[str]) -> dict[str, list[Path]]:

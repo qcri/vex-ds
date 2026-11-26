@@ -548,11 +548,11 @@ def _merged(tmp_path, names=("synthetic-direct", "transitive10")) -> DS:
     return ds
 
 
-def test_source_names_come_from_merge_json_else_the_folder(tmp_path):
+def test_source_names_come_from_merge_json_and_the_folder(tmp_path):
     ds = DS(tmp_path, "realworld-direct")
     assert nf.source_names(ds.path) == ["realworld-direct"]
     (ds.path / "MERGE.json").write_text(json.dumps({"sources": [{"name": "a"}, {"name": "b"}]}))
-    assert nf.source_names(ds.path) == ["a", "b"]
+    assert nf.source_names(ds.path) == ["a", "b", "realworld-direct"]
 
 
 def test_a_merged_dataset_finds_the_run_folders_of_every_source(tmp_path):
@@ -582,3 +582,13 @@ def test_verdicts_without_any_run_folder_warn_on_stderr(tmp_path, monkeypatch, c
     assert err.startswith("WARNING: 1 verdicts but no run folder found") and "another-tag" in err
     nf.main(args + ["--run-tag", "tag"])                   # the right tag: no warning
     assert "WARNING" not in capsys.readouterr().err
+
+
+def test_a_merged_dataset_also_finds_the_runs_made_on_it(tmp_path):
+    ds = _merged(tmp_path)
+    own = ds.sample("pyyaml-cve-2020-14343", sample_id="vexds-merged-own")   # nat3_runs/tag-all/
+    runs, stats = load(ds)
+    assert stats.get("n_no_run_folder", 0) == 0
+    assert {r.sample_id: r.run_dir.parent.name for r in runs} == {
+        "vexds-merged-000": "tag-synthetic-direct", "vexds-merged-001": "tag-transitive10",
+        own: "tag-all"}
