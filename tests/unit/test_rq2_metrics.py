@@ -39,8 +39,10 @@ def _truth_not_affected():
     ]
 
 
-def test_strict_and_lenient_fnr_synthetic_direct_example():
-    # synthetic-direct: 39 truth-affected = 28 affected + 4 not_affected + 7 Off.
+def test_strict_and_lenient_fnr_synthetic_counts():
+    # Synthetic counts (synthetic-direct before the NAT retries; the final data is
+    # strict 11/40, lenient 4/33): 39 truth-affected = 28 affected
+    # + 4 not_affected + 7 no status.
     rows = _truth_affected(28, 4, 7) + _truth_not_affected()
     m = build_metrics(rows)
 
