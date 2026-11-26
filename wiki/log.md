@@ -804,3 +804,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-25] update | `vexds nat3 run` skips unadmitted samples by default | claude (for vex-ds-v4-e9)
 - `vexds nat3 run` leaves out samples whose truth is not affected/not_affected (under_investigation; the rq2/rq3 rule) and prints `skipped unadmitted N` in TODO/SUMMARY, dry runs included; `--include-unadmitted` runs them. decisions/2026-11-19-nat3-cisa-pr218-and-run-command: one bullet. Branch vex-ds-v4-e9/nat3-skip-unadmitted (off vex-ds-v4-53/nat3-run).
+
+## [2026-11-26] update | `vexds nat3 run` unadmitted skip: report dependency and what counts as unadmitted | claude (for vex-ds-v4-e9)
+- decisions/2026-11-19-nat3-cisa-pr218-and-run-command, nat3/README.md, run.py docstring and `--include-unadmitted` help (PR #166 review): unadmitted is any truth other than affected/not_affected (under_investigation, fixed, no label), not only under_investigation; the reports leave these samples out only once PR #168 (rq2/rq3 `SCORED_TRUTH`) and PR #158 (`report nat-failures`) merge, and before #168 a run made with the skip has a lower rq2 n than an older run of the same dataset.

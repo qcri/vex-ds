@@ -3,7 +3,7 @@ title: nat3 runs PR #218 (CISA vocabulary) at 501a448 with Gemma; one `vexds nat
 type: decision
 status: draft
 sources: [../../configs/generators.yml, ../../src/vexds/evaluate/generators/nat3/runner.py, ../../src/vexds/evaluate/generators/nat3/run.py, ../../src/vexds/evaluate/generators/nat3/README.md, ../sources/2026-11-16-nat3-gemma4-run.md]
-updated: 2026-11-25
+updated: 2026-11-26
 updated_by: claude (for vex-ds-v4-53; vex-ds-v4-e9)
 ---
 
@@ -62,10 +62,13 @@ through one command, `vexds nat3 run`, which replaces the bash loops of the 2026
   is `synth` or the program's mutation form, read from `repo_path`; a twin has its parent's
   form), minus samples with a `generator_verdicts` row for the entry's `generator_version`.
   Ordered by seed, then sample, as the scripts were.
-- Unadmitted samples (truth neither `affected` nor `not_affected`, i.e. `under_investigation`)
-  are left out by default (2026-11-25), since they have no ground truth and every report drops
-  them (`n_excluded_unadmitted`); `SUMMARY` and `TODO` print `skipped unadmitted N`.
-  `--include-unadmitted` (the name `report nat-failures` uses) runs them anyway.
+- Unadmitted samples (truth neither `affected` nor `not_affected`: `under_investigation`,
+  `fixed` or no label) are left out by default (2026-11-25), since they have no ground truth;
+  `SUMMARY` and `TODO` print `skipped unadmitted N`. `--include-unadmitted` (the name
+  `report nat-failures` uses) runs them anyway. The reports drop them only once PR #168
+  (rq2/rq3 `SCORED_TRUTH`, `n_excluded_unadmitted`) and PR #158 (`report nat-failures`)
+  merge; before #168, rq2/rq3 count unadmitted rows, so a run made with this skip has a
+  lower rq2 `n` than an older run of the same dataset.
 - One sample at a time through `score.score_one` (the step `vexds score` runs, split out of
   `score_samples`), run id `<run-tag>-<dataset dir>`. A failed run or an exception (e.g. a leak
   refusal) records nothing; the loop goes on and a rerun retries it.
