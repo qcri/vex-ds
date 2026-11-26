@@ -17,6 +17,9 @@ the justification confusion matrix and the RQ2 metrics:
               both (n truth-affected, # pred not_affected, # Off) is emitted.
   * FPR     = P(pred affected     | truth not_affected).
     FNR and FPR reported SEPARATELY (never one F1 -- the paper is explicit).
+  * status+justification accuracy = both right: status matches the label and, on a
+              not_affected sample, the justification too (affected: status only);
+              Off is wrong. k/n over the scope.
   * RAWR    = right-answer-wrong-reason = among samples where STATUS is correct
               AND truth is not_affected, the fraction with the WRONG justification.
   * per-justification accuracy (justification correct | truth = that justification).
@@ -155,6 +158,11 @@ def build_metrics(rows: list) -> dict:
     status_correct = sum(1 for r in rows if r["agree_status"] == 1)
     status_acc = rate(status_correct, n)
 
+    # Status + justification: both right (an affected sample has no justification to match).
+    exact = sum(1 for r in rows if r["mapped_status"] == r["truth_status"]
+                and (r["truth_status"] == "affected"
+                     or (r["mapped_justification"] or "") == (r["truth_justification"] or "")))
+
     # ── RAWR: right-answer (status correct) & truth not_affected, wrong reason ──
     status_ok_na = [r for r in truth_not_aff if r["mapped_status"] == "not_affected"]
     rawr_wrong = sum(1 for r in status_ok_na
@@ -188,6 +196,7 @@ def build_metrics(rows: list) -> dict:
             "cells": {r: {c: matrix[r].get(c, 0) for c in col_labels} for r in matrix},
         },
         "status_accuracy": status_acc,
+        "status_justification_accuracy": rate(exact, n),
         "fnr": fnr,
         "fnr_lenient": fnr_lenient,
         "fnr_split": fnr_split,
@@ -368,6 +377,10 @@ def write_metrics(dataset, *, mode: str = "canonical",
                          "strict = (pred_not_affected + pred_off) / n_truth_affected, "
                          "lenient = pred_not_affected / (n_truth_affected - pred_off).",
             "FPR": "P(pred affected | truth not_affected).",
+            "status_justification_accuracy": "both right: pred status = truth status and, on a "
+                                             "truth-not_affected sample, pred justification = "
+                                             "truth justification (affected: status only); Off "
+                                             "is wrong.",
             "reporting": "FNR and FPR reported SEPARATELY (never one F1).",
             "RAWR": "right-answer-wrong-reason: among status-correct & truth-not_affected "
                     "samples, fraction with the wrong CISA justification.",
@@ -405,6 +418,8 @@ def write_metrics(dataset, *, mode: str = "canonical",
         render_table6(m, scope, label, spec)
         print(f"  status accuracy = {m['status_accuracy']['raw']} = "
               f"{m['status_accuracy']['value']}  Wilson95 {m['status_accuracy']['wilson95']}")
+        sj = m["status_justification_accuracy"]
+        print(f"  status+just acc = {sj['raw']} = {sj['value']}  Wilson95 {sj['wilson95']}")
         print(f"  FNR (miss)      = {m['fnr']['raw']} = {m['fnr']['value']}  "
               f"Wilson95 {m['fnr']['wilson95']}  (strict: Off counts as a miss)")
         print(f"  FNR (lenient)   = {m['fnr_lenient']['raw']} = {m['fnr_lenient']['value']}  "

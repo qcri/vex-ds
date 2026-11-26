@@ -210,15 +210,27 @@ GOLDEN_A_PER_LABEL_STDOUT = (
 
 
 def _golden_plus_exclusion_fields(name: str) -> str:
-    """The pre-change golden JSON with the n_excluded_unadmitted fields (all 0)
-    and the per-label paired flips added where the new code writes them;
-    nothing else may differ."""
+    """The pre-change golden JSON with the n_excluded_unadmitted fields (all 0),
+    status_justification_accuracy and the per-label paired flips added where the
+    new code writes them; nothing else may differ."""
     old = json.loads((GOLDEN / name).read_text())
     assert (GOLDEN / name).read_text() == json.dumps(old, indent=2)
+    defs = {}
+    for k, v in old["definitions"].items():
+        defs[k] = v
+        if k == "FPR":
+            defs["status_justification_accuracy"] = rq2_sj_definition()
+    old["definitions"] = defs
     old["definitions"]["n_excluded_unadmitted"] = rq2_definition()
     for scope, m in old["scopes"].items():
         old["scopes"][scope] = {k: v for k, v in m.items() if k != "n"}
         old["scopes"][scope] = {"n": m["n"], "n_excluded_unadmitted": 0, **old["scopes"][scope]}
+        with_sj = {}
+        for k, v in old["scopes"][scope].items():
+            with_sj[k] = v
+            if k == "status_accuracy":
+                with_sj["status_justification_accuracy"] = GOLDEN_A_STATUS_JUST[scope]
+        old["scopes"][scope] = with_sj
     if "paired_flips" in old:
         pf = {}
         for k, v in old["paired_flips"].items():
@@ -231,6 +243,27 @@ def _golden_plus_exclusion_fields(name: str) -> str:
         pf["truth_label_mismatches"] = []
         old["paired_flips"] = pf
     return json.dumps(old, indent=2)
+
+
+# DATASET_A status+justification (both right; affected: status only), by hand:
+# canonical p1, p2 right; p3 (Off), p4 (CNP for VCNIEP) wrong. held_out t3, t4, t5 right.
+GOLDEN_A_STATUS_JUST = {"canonical": rate(2, 4), "held_out": rate(3, 5), "combined": rate(5, 9)}
+
+
+def rq2_sj_definition() -> str:
+    return ("both right: pred status = truth status and, on a truth-not_affected sample, "
+            "pred justification = truth justification (affected: status only); Off is wrong.")
+
+
+def _plus_status_just_lines(stdout: str, scopes: list[str]) -> str:
+    """The pre-change console output with the status+just line after each status accuracy."""
+    out, it = [], iter(scopes)
+    for line in stdout.splitlines(keepends=True):
+        out.append(line)
+        if line.startswith("  status accuracy = "):
+            r = GOLDEN_A_STATUS_JUST[next(it)]
+            out.append(f"  status+just acc = {r['raw']} = {r['value']}  Wilson95 {r['wilson95']}\n")
+    return "".join(out)
 
 
 def rq2_definition() -> str:
@@ -251,8 +284,10 @@ def test_single_dataset_output_is_unchanged(tmp_path, capsys):
     # Default output paths are unchanged, inside the dataset dir.
     assert _normalized(ds / "rq2_metrics.json", ds) == _golden_plus_exclusion_fields("single.rq2.json")
     assert _normalized(ds / "rq3_metrics.json", ds) == _golden_plus_exclusion_fields("single.rq3.json")
-    assert rq2_out == (GOLDEN / "single.rq2.stdout").read_text()
-    golden_rq3 = (GOLDEN / "single.rq3.stdout").read_text()
+    assert rq2_out == _plus_status_just_lines((GOLDEN / "single.rq2.stdout").read_text(),
+                                              ["canonical"])
+    golden_rq3 = _plus_status_just_lines((GOLDEN / "single.rq3.stdout").read_text(),
+                                         ["canonical", "held_out", "combined"])
     last = "merged into <DATASET>/rq3_metrics.json\n"
     assert golden_rq3.endswith(last)
     assert rq3_out == golden_rq3[:-len(last)] + GOLDEN_A_PER_LABEL_STDOUT + last

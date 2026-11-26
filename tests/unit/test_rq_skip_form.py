@@ -148,3 +148,27 @@ def test_rule_fallback_share_for_a_tool_that_marks_it(tmp_path):
     nat = json.loads(rq2.write_metrics(ds, mode="both", out=tmp_path / "n.json",
                                        spec=SPEC).read_text())
     assert all("rule_fallback" not in s for s in nat["scopes"].values())
+
+
+def test_status_justification_accuracy_needs_both_right(tmp_path):
+    ds = make_dataset(tmp_path)
+    got = json.loads(rq2.write_metrics(ds, mode="both", out=tmp_path / "m.json",
+                                       spec=SPEC).read_text())
+    # canonical: p1 affected/affected right; p2 status wrong; p3 status + VCNIEP right; p4 Off wrong
+    assert got["scopes"]["canonical"]["status_justification_accuracy"]["raw"] == "2/4"
+    assert got["scopes"]["canonical"]["status_accuracy"]["raw"] == "2/4"
+    # held_out: t2 CNP/CNP and t4 VCNP/VCNP right; t1, t3, t5 status wrong
+    assert got["scopes"]["held_out"]["status_justification_accuracy"]["raw"] == "2/5"
+    rows = [dict(r) for r in _scored(ds)]
+    rows[0] = {**rows[0], "truth_status": "not_affected", "truth_justification": NIEP,
+               "mapped_status": "not_affected", "mapped_justification": CNP, "agree_status": 1}
+    m = rq2.build_metrics(rows)   # status right, justification wrong: not counted
+    assert m["status_justification_accuracy"]["raw"] != m["status_accuracy"]["raw"]
+
+
+def _scored(ds: Path):
+    conn = dbmod.connect(ds / "vexds.db")
+    rows = dbmod.generator_scored(conn, SPEC.generator, SPEC.generator_model,
+                                  SPEC.generator_version, held_out=False)
+    conn.close()
+    return rows
