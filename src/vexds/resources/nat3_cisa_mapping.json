@@ -1,0 +1,50 @@
+{
+  "_doc": "NVIDIA vulnerability-analysis 3.0.0 (status, justification, exploitability_verdict) -> the CISA vocabulary the benchmark scores. Built for nat3 from the label definitions; the 2.x rows keep cisa_mapping.json. 'Off' = no CISA justification carries the label's meaning (the status is still NAT's own when it is unambiguous). See wiki/decisions/2026-11-11-nat-redesign.md (Mapping).",
+  "frozen": true,
+  "frozen_at": "2026-11-15",
+  "generator_blueprint": "nvidia vuln-analysis 3.0.0",
+  "sources": {
+    "cyclonedx": "CycloneDX 1.6 schema, definitions.impactAnalysisJustification and impactAnalysisState (NAT 3.0.0's justifications are these, four of them renamed).",
+    "nvidia": "vuln-analysis 3.0.0 src/vuln_analysis/prompts/vex_categorizer.py, JUSTIFICATION STATUS DEFINITIONS and VERDICT-TO-VEX MAPPING tables."
+  },
+  "cyclonedx_aliases": {
+    "_doc": "CycloneDX spellings -> NAT 3.0.0 spellings, in case a run emits the former.",
+    "protected_by_compiler": "compiler_protected",
+    "protected_at_runtime": "runtime_protected",
+    "protected_at_perimeter": "perimeter_protected",
+    "protected_by_mitigating_control": "mitigating_control_protected"
+  },
+  "verdict_rules": [
+    {
+      "label": "code_not_present",
+      "exploitability_verdict": "NOT APPLICABLE",
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "why": "NVIDIA's VERDICT-TO-VEX table: 'NOT APPLICABLE (package absent) -> code_not_present' and 'NOT APPLICABLE (version patched) -> false_positive'. So code_not_present with NOT APPLICABLE is the package-absent case, CISA component_not_present. Any other verdict with code_not_present is code removed from an installed package."
+    }
+  ],
+  "label_to_cisa": {
+    "vulnerable": {"status": "affected", "justification": null},
+    "code_not_present": {"status": "not_affected", "justification": "vulnerable_code_not_present"},
+    "code_not_reachable": {"status": "not_affected", "justification": "vulnerable_code_not_in_execute_path"},
+    "compiler_protected": {"status": "not_affected", "justification": "inline_mitigations_already_exist"},
+    "runtime_protected": {"status": "not_affected", "justification": "inline_mitigations_already_exist"},
+    "perimeter_protected": {"status": "not_affected", "justification": "inline_mitigations_already_exist"},
+    "mitigating_control_protected": {"status": "not_affected", "justification": "inline_mitigations_already_exist"},
+    "requires_configuration": {"status": "not_affected", "justification": "Off"},
+    "requires_dependency": {"status": "not_affected", "justification": "Off"},
+    "requires_environment": {"status": "not_affected", "justification": "Off"},
+    "false_positive": {"status": "not_affected", "justification": "Off"},
+    "uncertain": {"status": "Off", "justification": "Off"}
+  },
+  "rationale": {
+    "vulnerable": "CycloneDX state exploitable; NVIDIA 'code present and reachable'.",
+    "code_not_present": "CycloneDX 'The code has been removed or tree-shaked' = CISA vulnerable_code_not_present (the vulnerable code is gone from an installed component).",
+    "code_not_reachable": "CycloneDX 'The vulnerable code is not invoked at runtime' = CISA vulnerable_code_not_in_execute_path.",
+    "*_protected": "CycloneDX protected_by_compiler / at_runtime / at_perimeter / by_mitigating_control: controls that block exploitation = CISA inline_mitigations_already_exist. Perimeter is outside the product, so this one is the loosest; no sample in the benchmark targets it.",
+    "requires_*": "CycloneDX 'requires a configurable option / a dependency that is not present / an environment which is not present'. No CISA justification states an unmet precondition; vulnerable_code_cannot_be_controlled_by_adversary is about who controls the input, not about configuration, dependencies or environment. Status stays NAT's not_affected; justification Off.",
+    "false_positive": "A CycloneDX state, not a justification: 'falsely identified or associated'. NVIDIA uses it for a patched version or a wrong package association. Neither is a benchmark form. Status stays NAT's not_affected; justification Off.",
+    "uncertain": "NAT declines (status unknown). Off, never dropped.",
+    "not_expressible": "CISA vulnerable_code_cannot_be_controlled_by_adversary has no CycloneDX or NAT 3.0.0 justification; NAT files those cases under code_not_reachable."
+  }
+}

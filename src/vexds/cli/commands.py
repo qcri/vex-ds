@@ -83,6 +83,16 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("run", "vexds.evaluate.generators.nat.runner:main run", "Run NAT on one staged input (--input)."),
         ("inputs", "vexds.evaluate.inputs:main", "Build NAT input JSONs for a dataset's samples."),
     ],
+    "nat3": [
+        ("images", "vexds.evaluate.generators.nat3.images:main",
+         "Build one clean, label-free container image per sample (optionally export + scan)."),
+        ("remap", "vexds.evaluate.generators.nat3.remap:main",
+         "Re-apply the nat3 CISA mapping to stored NAT 3.0.0 verdicts (no re-run)."),
+        ("recategorize", "vexds.evaluate.generators.nat3.recategorize:main",
+         "Re-run only NAT 3.0.0's categorizer, with a CISA prompt, on stored reports."),
+        ("run", "vexds.evaluate.generators.nat3.run:main",
+         "Score datasets with a nat3 entry, one sample at a time, resumable (replaces the run scripts)."),
+    ],
 }
 
 GROUP_HELP = {
@@ -91,6 +101,8 @@ GROUP_HELP = {
     "crawl": "The transitive crawl: real apps that reach a vulnerable library through another package.",
     "report": "Metrics and tables computed from a dataset (no LLM or analyzer calls).",
     "nat": "NVIDIA NAT generator: Docker stack and input building.",
+    "nat3": "NVIDIA vulnerability-analysis (3.0.0, or a pinned commit): one clean image per "
+            "sample; score with `vexds nat3 run --generator nat3-...`.",
 }
 
 

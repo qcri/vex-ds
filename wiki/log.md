@@ -792,6 +792,21 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-23] decision | report paper: live apps hidden by a seed marker (`app.disclosure: pending` + `app.alias`) | claude (subagent, claude/paper-report)
 - decisions/2026-11-17-paper-report: decision 7 (#139 review, Mohannad and Cathrine). The real-world table shows a marked seed's alias with no flag; `--anonymize` wins. Read from the repo spec, else the stored seed.json. decisions/2026-11-09-v2-provided-apps: the two fields. Marked: plagiarism-detection (App A), ATS (B), LegalAssistant (C), Studlyf_v2 (D), per Cathrine on #150 (2026-11-23). On the 2026-11-22 rebuild the output with no flag equals run-report.sh's with its `--anonymize` flags.
 
+## [2026-11-12] decision | NAT moves to vulnerability-analysis 3.0.0, one clean container per sample | claude (vex-ds-v4-e8)
+- decisions/2026-11-11-nat-redesign (draft): new generator tool `nat3` next to 2.x; `vexds nat3 images` builds one clean image per sample mirroring V_dyn's environment; leak scan; results in `generator_verdicts` under their own generator_version, plus raw outputs in `<dataset>/nat3_runs/`; fresh container and caches per sample; smoke test on 5 pyyaml samples (status 4/5, justification 2/5).
+- decisions/2026-11-11-nat-redesign: 10-sample test through `vexds score` (dulwich direct, pyyaml transitive): status 9/10, justification 4/10; CNP/VCCA misses are 3.0.0 labels vs the frozen map, pyyaml VCNP a real miss; rate-limit retries and PIP_NO_CACHE_DIR added. Handoff handoff/2026-11-12-nat3.md.
+
+## [2026-11-16] ingest | NAT 3.0.0 with Gemma 4 26B-A4B on a local vLLM (run gemma1) | claude (vex-ds-v4, session fb0ff5b9)
+- Added sources/2026-11-16-nat3-gemma4-run (draft): setup (RedHatAI FP8 checkpoint, vLLM v0.33.0, TP=2, 128k, fp8 KV), why not 31B, the repetition loop and Jawed's >50%-failures temperature rule (not triggered: 0 failed at 30 and 60 min), full truth x prediction tables for Gemma and Claude on 114 samples, the 3 under_investigation samples. Branch claude/nat3-gemma (local). Handoff handoff/2026-11-16-nat3-gemma.md.
+
+## [2026-11-19] decision | nat3: PR #218 (CISA vocabulary) entry with Gemma, and `vexds nat3 run` | claude (for vex-ds-v4-53)
+- decisions/2026-11-19-nat3-cisa-pr218-and-run-command (new, draft): registry entry `nat3-cisa-gemma4-26b-a4b` (NVIDIA develop + PR #218 at 501a448, nvidia-nat 1.8.0, `config-cisa-vex.yml`, Gemma's model/server/cap), entries can pin `blueprint_source` + `blueprint_config`, CISA answers mapped by `runner.map_cisa`; `vexds nat3 run` (canonical/twins/all, skip globs, resumable, START/DONE lines, RUN.txt) replaces the bash run scripts. decisions/2026-11-11-nat-redesign: pointer section. Branch vex-ds-v4-53/nat3-run carries e8's nat3 work and the Gemma/Qwen entries onto main.
+
+## [2026-11-26] update | nat3 run resume key, recategorize model, source path (#153 review) | claude (vex-ds-v4, #153 review)
+- decisions/2026-11-19-nat3-cisa-pr218-and-run-command: `vexds nat3 run` resumes on (generator, generator_model, generator_version), since nat3-nemotron and nat3-claude-opus-4-6 share a version.
+- decisions/2026-11-11-nat-redesign: `nat3 recategorize` reads only the `--generator` entry's model's runs and stores rows under that entry's model (source model in raw_output).
+- sources/2026-11-16-nat3-gemma4-run: sources path now points at handoff/archive/2026-11-16-nat3-gemma.md (the handoff was archived).
+
 ## [2026-11-24] decision | report rq3-tables and report seed-set: the scratch RQ3 and seed-set table scripts as vexds subcommands | claude (subagent, vex-ds-v4-3f/report-paper-tables)
 - decisions/2026-11-17-paper-report: decision 9. `vexds report rq3-tables --out DIR NAME=PATH ...` (rq3-verdicts, rq3-utility, rq3-robustness, rq3-flips from `report rq3` JSON per build) and `vexds report seed-set --out FILE --part BUILD=DATASET ...` (tab:seedset from the seeds; class from `profile_for`, not numbers.json). New modules `evaluate/metrics/rq3_tables.py`, `seed_set.py`; paper.py imported, not edited. On the paper's inputs the output equals the scratch scripts' except the header comment and the seed-set caption/header wording (`$\capi$`, "the vulnerable API", "reachability role").
 
