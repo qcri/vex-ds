@@ -792,6 +792,24 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-23] decision | report paper: live apps hidden by a seed marker (`app.disclosure: pending` + `app.alias`) | claude (subagent, claude/paper-report)
 - decisions/2026-11-17-paper-report: decision 7 (#139 review, Mohannad and Cathrine). The real-world table shows a marked seed's alias with no flag; `--anonymize` wins. Read from the repo spec, else the stored seed.json. decisions/2026-11-09-v2-provided-apps: the two fields. Marked: plagiarism-detection (App A), ATS (B), LegalAssistant (C), Studlyf_v2 (D), per Cathrine on #150 (2026-11-23). On the 2026-11-22 rebuild the output with no flag equals run-report.sh's with its `--anonymize` flags.
 
+## [2026-11-25] decision | separate stores for D, D_OBF, D_rej (and refused rewrites) | claude (vex-ds-v4-81)
+- Added decisions/2026-11-25-separate-stores (Jawed's choices: one DB with a store column, one-shot migration, rejected mutants/variants keep sample.json). Not implemented yet.
+
+## [2026-11-25] decision | separate stores implemented (branch vex-ds-v4-81/separate-stores) | claude (vex-ds-v4-81)
+- decisions/2026-11-25-separate-stores: readers, migration details; concepts/obfuscation: refused twins kept in refused/; decisions/2026-09-28-dataset-layout: pointer to the stores; README layout block.
+- Migrated rebuild-2026-11-22 (4 parts, attempts from the freeze, scratch copy only): every freeze attempt accounted for (22 + 1 + 5 + 15), report paper unchanged except the SYNTH rejection causes.
+
+## [2026-11-26] decision | freeze-only seeds' attempts count in D_rej | claude (vex-ds-v4-81)
+- decisions/2026-11-25-separate-stores: Jawed decided that the attempts of seeds SYNTH never admitted count in D_rej and r_rej (`--add-unbuilt`), and migrate-stores leaves OLD's DB without -wal/-shm files.
+- A migrated copy of the freeze for `report paper --synth-from` is kept locally outside the repo, next to the freeze, as `freeze-2026-11-stores/` (regen.sh, MIGRATED.txt).
+
+## [2026-11-26] decision | D_rej typed by kind; refused rewrites into D_rej; infra errors out (Jawed) | claude (vex-ds-v4-81)
+- decisions/2026-11-25-separate-stores: Jawed's change of 2026-11-26 (relayed by vex-ds-v4-3f after the D_rej audit). Refused rewrites go into D_rej (`refused` store dropped); every D_rej program has `rej_kind` / `rej_cause` / `rej_blamed` (row + `rejection.json`, replacing `reason.json`; `store/rejection.py`); only a candidate that produced a program is in D_rej, so SYNTH stops archiving an attempt whose verify errored twice; `report rq1` gives D_rej per kind and r_SYNTH, r_MUT, r_OBF (rejected/refused) plus the pooled r_rej; `report paper` reads causes and refused rewrites from the DB and gains v_stat, unverified, fixed_run, comment_strip, reuse_gate; `migrate-stores` types attempts from the source build's metrics.json and leaves out infra-error attempts (counted). concepts/obfuscation updated.
+- The local derived copy `freeze-2026-11-stores/` regenerated: same counts per store (D 115, D_obf 184, D_rej 51: 43 synth_rejected, 3 mut_rejected, 5 obf_rejected, 0 obf_refused), 0 infra-error attempts left out; the freeze stayed byte-identical.
+
+## [2026-11-26] decision | D_rej: `reuse_gate` cause dropped, `rej_reused` added (Jawed) | claude (vex-ds-v4-81)
+- decisions/2026-11-25-separate-stores (Rejection record): a --reuse-app parent the gate rejects has the cause of the check that failed, as in a fresh run (snorkel-T: v_stat), and `rej_reused = 1` (INTEGER column, `rej_reused` true/false in rejection.json); `report paper` drops the reuse_gate row; migrate-stores retypes a dataset typed with reuse_gate. The freeze copy has no reused parent: its counts and causes are unchanged.
+
 ## [2026-11-25] decision | vexds dataset merge, rebuild-2026-11-22/all | claude (subagent, vex-ds-v4-e9/dataset-merge)
 - decisions/2026-11-25-dataset-merge (new): the command and the merged 2026-11-22 rebuild. 7 folders, App B's first attempt in realworld-p150 left out: 436 - 5 = 431 samples (167 canonical, 264 twins); rows per table equal the parts' sum; rq2 JSON for both NAT generators equals the 7-part run. `report paper` on one folder puts every seed in one kind (per-kind symlink view used, all 9 real apps listed); `report nat-failures` needs MERGE.json's source names to find run folders (fix suggested, not made).
 
@@ -892,3 +910,10 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-12-01] update | `vexds report seed-set` writes the paper's two seed tables; `report rejections`: VCCA skip rule | claude (vex-ds-v4-20)
 - `src/vexds/evaluate/metrics/seed_set.py`: `--out` is now a directory that gets `seed-set.tex` (Table 3 by class and kind, computed caption counts) and `seed-list.tex` (the appendix list, CWEs ascending, no V_stat columns). Kind names in `KIND_NAMES`; generic and other-class CWEs decide no kind. On the 2026-11-25 rebuild's seeds both files equal the paper's hand-edited ones except the header comment and `\jawed{}`. Decision 9 of [[2026-11-17-paper-report]] updated.
 - `src/vexds/evaluate/metrics/rejections.py`: skip rule `attacker_constant` ("A constant the attacker still controls", eval §5.2) for the VCCA skips of ats-resume-analyzer and docsifer ("No constant path is out of the attacker's reach"), which fell into `other`. On all-c990e361 no skip or refusal reason is `other` now.
+## [2026-12-01] update | separate stores: #169 pre-merge fixes (Cathrine's review, paper finding) | claude (vex-ds-v4-81)
+- origin/main merged into vex-ds-v4-81/separate-stores (#151, #153, #157, #158, #161, #162, #164, #165, #166, #168, #170).
+- `nat3/images.py` `build_context`: `shared/` through `progstore.seed_dir_of`, so a store-layout transitive sample's image keeps `closure.lock`, `deps/` (M) and the app's manifests (#169 review point 1, #153 note).
+- decisions/2026-11-25-separate-stores: the fixed run blames `seed`, the comment strip `consumer`, a reused parent the gate rejects its verdict's `blame`; `rej_reused` on every reused path; `rejection.BLAMED_BY_CAUSE`; migrate-stores completes a dataset typed before by migrating it again, accepts a read-only OLD and removes a partial NEW on failure; pre-#77 probe roles through `LEGACY_ROLES` in `synth_cause`.
+- decisions/2026-11-19-rejection-report: `report rejections` reads `D_rej/synth.attempt-*` (an `--attempts-from` attempt with its origin's metrics.json); `dataset merge` keeps stores and rejection records (test).
+- rebuild-2026-11-25 re-typed on scratch copies: only pyyaml CVE-2017-18342 (fixed_run: blamed NULL -> seed) and snorkel-T's reused closure (v_stat: NULL -> consumer, rej_reused 1) change; `report rq1` sets (|D| 157, |D_OBF| 256, |D_rej| 53) and `report paper` numbers.json unchanged.
+- handoff/2026-11-25-separate-stores-rej-obf.md archived (status done).

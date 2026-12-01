@@ -65,7 +65,11 @@ class ObfuscationResult:
 
 class ObfuscationRefused(ValueError):
     """The obfuscated program is not the original with identifiers renamed (the
-    rename-back check failed). The message is a short reason for metrics.json."""
+    rename-back check failed). The message is a short reason for metrics.json;
+    `new_source` is the refused rewrite (set by `apply_obfuscator`), kept in D_rej
+    as `obf_refused`."""
+
+    new_source: str | None = None
 
 
 def _deterministic_alias(name: str, salt: str) -> str:
@@ -431,7 +435,8 @@ def apply_obfuscator(
     *, preserve: set[str] | None = None,
 ) -> ObfuscationResult:
     """Obfuscate `source` and run the rename-back check on the result.
-    Raises `ObfuscationRefused` (a ValueError) when the check fails."""
+    Raises `ObfuscationRefused` (a ValueError) when the check fails, carrying the
+    refused rewrite."""
     fn = _REGISTRY.get(obfuscator_id)
     if fn is None:
         raise NotImplementedError(f"unknown obfuscator: {obfuscator_id}")
@@ -440,5 +445,9 @@ def apply_obfuscator(
     else:
         result = fn(source, salt)
     if result.new_source != source:
-        check_rename_back(source, result.new_source, result.renames, obfuscator_id)
+        try:
+            check_rename_back(source, result.new_source, result.renames, obfuscator_id)
+        except ObfuscationRefused as exc:
+            exc.new_source = result.new_source
+            raise
     return result
