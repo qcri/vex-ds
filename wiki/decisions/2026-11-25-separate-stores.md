@@ -108,6 +108,10 @@ dropped. A reused parent's cause is the check that actually failed, as in a fres
 that named the check, and `rej_reused` is set to 1 (every other D_rej row gets 0). `report paper` counts a
 cause it has no row for as `other`.
 
+The failed checks are read from V_dyn's detail line; a verdict from before #77 names its probe roles the old
+way (`required`, `attribution`, ...), read as the new ones through `verify.probes.base.LEGACY_ROLES`, as
+`report rejections` reads them (#169 review point 3).
+
 A rejected mutant or variant keeps its `sample.json` (Jawed's choice): the record is the same as today, only its
 folder and store change. The scorers are not changed here: PR #166 (open, on #153) makes the NAT run skip unadmitted
 (`under_investigation`) samples, and `programs.store` gives the same set without reading the label.

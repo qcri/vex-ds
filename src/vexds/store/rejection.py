@@ -65,7 +65,9 @@ BLAMED_BY_CAUSE = {"v_spec": "consumer", "fixed_no_effect": "seed", "benign_hand
                    COMMENT_STRIP: "consumer"}
 
 FILE = "rejection.json"
-_PROBE = re.compile(r"(\w+)=(False|\?)\((decides_\w+)\)")
+#: A probe in V_dyn's detail line: `name=False(role)`. A pre-#77 role (`required`,
+#: `attribution`, ...) is read as its new name (`LEGACY_ROLES`, as `report rejections` does).
+_PROBE = re.compile(r"(\w+)=(False|\?)\((\w+)\)")
 
 
 def record(kind: str, cause: str, blamed: str | None = None, reused: bool = False) -> dict:
@@ -103,8 +105,10 @@ def synth_cause(verdict: dict | None, error: str | None = None) -> str:
     ev = verdict.get("evidence") or {}
     if isinstance(ev, str):
         ev = json.loads(ev)
+    from vexds.verify.probes.base import LEGACY_ROLES      # here: vexds.verify imports the store
     failed = {m.group(1) for m in _PROBE.finditer((ev.get("v_dyn") or {}).get("detail", ""))
-              if m.group(2) == "False"}
+              if m.group(2) == "False"
+              and LEGACY_ROLES.get(m.group(3), m.group(3)).startswith("decides_")}
     for check in SYNTH_CHECKS[1:-1]:
         if check in failed:
             return check

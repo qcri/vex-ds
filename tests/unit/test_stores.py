@@ -111,6 +111,10 @@ def _summary(*, spec=True, stat=True, dyn=False, detail=""):
     # V_stat decided only when V_dyn passed (snorkel-T: 0 paths, the attack worked)
     (_summary(stat=False, dyn=True), None, "v_stat"),
     (_summary(stat=False, dyn=False), None, "other"),        # an advisory V_stat is not named
+    # a verdict from before #77 names its roles the old way (#169 review point 3)
+    (_summary(detail="fs_region=False(required), benign_handled=False(attribution)"), None,
+     "benign_handled"),
+    (_summary(detail="benign_handled=False(supporting), fs_region=False(required)"), None, "fs_region"),
     (None, "poc: does not handle --benign", "unverified"),
     (None, "verify: RuntimeError: docker", "other"),
 ])
