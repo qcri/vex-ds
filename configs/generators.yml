@@ -113,3 +113,160 @@ generators:
     provenance:
       synth_model: claude-opus-4-6
       note: "Frozen de-confounded run scored via ollama-qwen (the paper's numbers)."
+
+  # ── NVIDIA vulnerability-analysis 3.0.0 (tool: nat3), one clean container per
+  #    sample (`vexds nat3 images`; wiki/decisions/2026-11-11-nat-redesign.md).
+  #    generator_version keeps these rows apart from every 2.x row. `secrets` are
+  #    the .env variables the run needs; `llm`, when present, replaces the model of
+  #    every NAT role (secret values never appear here or in the generated config).
+  #    Image: built from the blueprint tag (see nat3/README.md).
+  nat3-nemotron:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: nemotron-3-ultra-550b-a55b
+    generator_version: "vuln-analysis 3.0.0 / nvidia-nat 1.8.0"
+    metrics_suffix: nat3-nemotron
+    image: "vuln-analysis:3.0.0"
+    blueprint_tag: "3.0.0"
+    skip_web_research: true
+    secrets: [NVIDIA_API_KEY, TAVILY_API_KEY]
+    provenance:
+      synth_model: claude-opus-4-6
+      note: "The blueprint's own NVIDIA-hosted models (nemotron ultra + lightning sub-agents)."
+
+  # Tests only: Claude via Azure Foundry is the SYNTH model too (confounded).
+  nat3-claude-opus-4-6:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: claude-opus-4-6
+    generator_version: "vuln-analysis 3.0.0 / nvidia-nat 1.8.0"
+    metrics_suffix: nat3-claude-opus-4-6
+    image: "vuln-analysis:3.0.0"
+    blueprint_tag: "3.0.0"
+    skip_web_research: true
+    secrets: [TAVILY_API_KEY, ANTHROPIC_FOUNDRY_RESOURCE]
+    llm:
+      provider: litellm
+      model: anthropic/claude-opus-4-6
+      base_url: "https://${ANTHROPIC_FOUNDRY_RESOURCE}.services.ai.azure.com/anthropic"
+      api_key_env: ANTHROPIC_FOUNDRY_API_KEY
+      drop_sampling: true          # Claude rejects temperature/top_p
+    provenance:
+      synth_model: claude-opus-4-6
+      note: "CONFOUNDED (generator model = synth model): tool tests only, not RQ2 numbers."
+
+  # Same, with no Tavily key passed (the plan's credit ran out on 2026-11-12): NAT's web_search
+  # answers "not set" and web_fetch fetches pages directly. Own version, so its rows stay apart.
+  nat3-claude-opus-4-6-noweb:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: claude-opus-4-6
+    generator_version: "vuln-analysis 3.0.0 / nvidia-nat 1.8.0 / no web search"
+    metrics_suffix: nat3-claude-opus-4-6-noweb
+    image: "vuln-analysis:3.0.0"
+    blueprint_tag: "3.0.0"
+    skip_web_research: true
+    secrets: [ANTHROPIC_FOUNDRY_RESOURCE]
+    llm:
+      provider: litellm
+      model: anthropic/claude-opus-4-6
+      base_url: "https://${ANTHROPIC_FOUNDRY_RESOURCE}.services.ai.azure.com/anthropic"
+      api_key_env: ANTHROPIC_FOUNDRY_API_KEY
+      drop_sampling: true          # Claude rejects temperature/top_p
+    provenance:
+      synth_model: claude-opus-4-6
+      note: "CONFOUNDED (generator model = synth model), and no web search: tool tests only."
+
+  # Gemma 4 26B-A4B-it (FP8, RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic @ ed35d7ab) on a local
+  # vLLM v0.33.0, started as container `vexds-vllm` on the Docker network `vexds-llm`; the NAT
+  # container joins that network. No key, no web search. NAT's own temperatures are kept.
+  # (31B FP8 left only ~56k context on 2 x 24 GB; 26B-A4B fits 128k: TP=2, fp8 KV cache.)
+  nat3-gemma4-26b-a4b:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: gemma-4-26b-a4b-it-fp8
+    generator_version: "vuln-analysis 3.0.0 / nvidia-nat 1.8.0 / no web search / gemma-4-26b-a4b-it-fp8"
+    metrics_suffix: nat3-gemma4-26b-a4b
+    image: "vuln-analysis:3.0.0"
+    blueprint_tag: "3.0.0"
+    skip_web_research: true
+    secrets: []
+    docker_network: vexds-llm
+    llm:
+      provider: litellm
+      model: hosted_vllm/gemma-4-26b-a4b-it
+      base_url: "http://vexds-vllm:8000/v1"
+      drop_sampling: false
+      max_tokens_cap: 16384        # prompt + max_tokens must fit vLLM's --max-model-len
+    provenance:
+      synth_model: claude-opus-4-6
+      weights: "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic@ed35d7abe5d940da41b4ff06eb482feb0be8cb44"
+      server: "vllm/vllm-openai:v0.33.0"
+      note: "Open model, not the synth model: not confounded. No web search."
+
+  # Qwen3.8-27B (official FP8, Qwen/Qwen3.8-27B-FP8 @ c3a462cc) on the same local vLLM setup
+  # (container `vexds-vllm`, network `vexds-llm`): TP=2, --language-model-only, 128k, fp8 KV,
+  # thinking off (--default-chat-template-kwargs '{"enable_thinking": false}', as Gemma ran),
+  # tool parser qwen3_coder. NAT's own temperatures are kept.
+  nat3-qwen3.8-27b:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: qwen3.8-27b-fp8
+    generator_version: "vuln-analysis 3.0.0 / nvidia-nat 1.8.0 / no web search / qwen3.8-27b-fp8"
+    metrics_suffix: nat3-qwen3.8-27b
+    image: "vuln-analysis:3.0.0"
+    blueprint_tag: "3.0.0"
+    skip_web_research: true
+    secrets: []
+    docker_network: vexds-llm
+    llm:
+      provider: litellm
+      model: hosted_vllm/qwen3.8-27b
+      base_url: "http://vexds-vllm:8000/v1"
+      drop_sampling: false
+      max_tokens_cap: 16384        # prompt + max_tokens must fit vLLM's --max-model-len
+    provenance:
+      synth_model: claude-opus-4-6
+      weights: "Qwen/Qwen3.8-27B-FP8@c3a462cc3d38cf351f3b26cbd763469eeb74ef81"
+      server: "vllm/vllm-openai:v0.33.0"
+      note: "Open model, not the synth model: not confounded. No web search. Thinking off."
+
+  # nat3-gemma4-26b-a4b's model, server, weights, temperatures and token cap, on the blueprint
+  # of PR #218 (NVIDIA-AI-Blueprints/vulnerability-analysis, Jawed's CISA VEX vocabulary option):
+  # NVIDIA's develop (3 commits past 3.0.0, same nvidia-nat 1.8.0 pin) + the PR's 3 commits,
+  # at 501a448, run with its config-cisa-vex.yml, whose VEX categorizer answers in CISA's
+  # statuses and justifications (mapped by runner.map_cisa, no CycloneDX table). Image build:
+  # src/vexds/evaluate/generators/nat3/README.md. Not 3.0.0: its rows never mix with the others.
+  nat3-cisa-gemma4-26b-a4b:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: gemma-4-26b-a4b-it-fp8
+    generator_version: "vuln-analysis develop@501a448 (PR #218, CISA vocabulary) / nvidia-nat 1.8.0 / no web search / gemma-4-26b-a4b-it-fp8"
+    metrics_suffix: nat3-cisa-gemma4-26b-a4b
+    image: "vuln-analysis:pr218-501a448"
+    blueprint_source:
+      repo: "https://github.com/NVIDIA-AI-Blueprints/vulnerability-analysis.git"
+      ref: "refs/pull/218/head"      # the PR; the commit is also on JK-code505/vulnerability-analysis
+      commit: "501a448952525bceb01e36e71c162196b3261903"
+    blueprint_config: config-cisa-vex.yml
+    skip_web_research: true
+    secrets: []
+    docker_network: vexds-llm
+    llm:
+      provider: litellm
+      model: hosted_vllm/gemma-4-26b-a4b-it
+      base_url: "http://vexds-vllm:8000/v1"
+      drop_sampling: false
+      max_tokens_cap: 16384        # prompt + max_tokens must fit vLLM's --max-model-len
+    provenance:
+      synth_model: claude-opus-4-6
+      weights: "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic@ed35d7abe5d940da41b4ff06eb482feb0be8cb44"
+      server: "vllm/vllm-openai:v0.33.0"
+      max_tokens_cap: "Kept on purpose (128k context): in the 11-16 Gemma runs 5 of 11,728 calls hit the 16k output cap (p99 output 2,067 tokens)."
+      note: "Open model, not the synth model: not confounded. No web search. CISA vocabulary from the blueprint itself."

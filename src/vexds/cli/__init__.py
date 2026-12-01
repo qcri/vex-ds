@@ -135,7 +135,9 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         # The fixed run (#34), as in `vexds build`: a parent that still fires with
         # the library at its fixed version is rejected (#42 review).
         if not apply_fixed_reading(aff_verdict, fixed_run(sandbox, seed)):
-            rejected = rejmod.record(rejmod.SYNTH_REJECTED, rejmod.FIXED_RUN)
+            # Blamed on the seed: the effect also fires on the fixed release.
+            rejected = rejmod.record(rejmod.SYNTH_REJECTED, rejmod.FIXED_RUN,
+                                     rejmod.BLAMED_BY_CAUSE[rejmod.FIXED_RUN])
     else:
         # Rejected by V: its first failed check, blamed as `vexds build` blames an attempt.
         rejected = rejmod.record(rejmod.SYNTH_REJECTED,

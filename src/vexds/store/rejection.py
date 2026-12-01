@@ -11,7 +11,8 @@ run`) or, for a dataset built before them, by `vexds migrate-stores`.
                       comment_strip, unverified, other
                mut, obf_rejected: the failed roles, e.g. `v_dyn` or `v_stat+v_dyn`
                obf_refused: reversal_failed | not_runnable
-    rej_blamed synth only: consumer | poc | seed (the attempt's blame), NULL when unknown
+    rej_blamed synth only: consumer | poc | seed (the attempt's blame), NULL when unknown;
+               the fixed run blames the seed, the comment strip the consumer (`BLAMED_BY_CAUSE`)
     rej_reused 1 for a candidate taken from an earlier build (`vexds build --reuse-app`)
                and rejected by the current gate, else 0 (true/false in rejection.json).
                Its cause is the check that failed, as in a fresh run (Jawed, 2026-11-26).
@@ -53,9 +54,20 @@ NOT_RUNNABLE_TEXT = "not runnable"
 
 #: A SYNTH attempt's blame (build/run.py `blame`: the target to regenerate) as rej_blamed.
 BLAMED = {"app": "consumer", "poc": "poc", "seed": "seed"}
+#: Who a cause blames when the attempt has no blame of its own: the fixed run (the effect
+#: also fires on the fixed release, so the seed's CVE/version facts are wrong), the comment
+#: strip (the consumer's code does not survive it; the PoC is not stripped), and, for a
+#: --reuse-app parent recorded before its blame was kept, its failed check as `blame`
+#: decides it (`report paper`'s CAUSES table). `other` names no one.
+BLAMED_BY_CAUSE = {"v_spec": "consumer", "fixed_no_effect": "seed", "benign_handled": "consumer",
+                   "poc_client": "poc", "library_reach": "poc", "fs_region": "poc",
+                   "v_stat": "consumer", UNVERIFIED: "poc", FIXED_RUN: "seed",
+                   COMMENT_STRIP: "consumer"}
 
 FILE = "rejection.json"
-_PROBE = re.compile(r"(\w+)=(False|\?)\((decides_\w+)\)")
+#: A probe in V_dyn's detail line: `name=False(role)`. A pre-#77 role (`required`,
+#: `attribution`, ...) is read as its new name (`LEGACY_ROLES`, as `report rejections` does).
+_PROBE = re.compile(r"(\w+)=(False|\?)\((\w+)\)")
 
 
 def record(kind: str, cause: str, blamed: str | None = None, reused: bool = False) -> dict:
@@ -93,8 +105,10 @@ def synth_cause(verdict: dict | None, error: str | None = None) -> str:
     ev = verdict.get("evidence") or {}
     if isinstance(ev, str):
         ev = json.loads(ev)
+    from vexds.verify.probes.base import LEGACY_ROLES      # here: vexds.verify imports the store
     failed = {m.group(1) for m in _PROBE.finditer((ev.get("v_dyn") or {}).get("detail", ""))
-              if m.group(2) == "False"}
+              if m.group(2) == "False"
+              and LEGACY_ROLES.get(m.group(3), m.group(3)).startswith("decides_")}
     for check in SYNTH_CHECKS[1:-1]:
         if check in failed:
             return check

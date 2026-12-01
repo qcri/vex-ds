@@ -1,6 +1,6 @@
 ---
 topic: separate stores for D, D_OBF and D_rej (rejected attempts and refused variants included)
-status: in-progress
+status: done
 owner: vex-ds-v4-81
 created: 2026-11-25
 branch: vex-ds-v4-81/separate-stores
@@ -47,7 +47,25 @@ r_rej = |D_rej| / (|D| + |D_OBF| + |D_rej|)) come from a vexds command.
 - Not yet: #151 `report rejections` and #165 `dataset merge` readers (not on main); a migrated copy of the
   freeze for `report paper --synth-from`; transitive10 and realworld-p150 parts not tried.
 
-## Next steps
+## Done (2026-12-01, vex-ds-v4-81)
+
+- #169 approved by Cathrine on c990e361. Pre-merge fixes on the branch (local, not pushed): origin/main merged
+  (#151, #153, #157, #158, #161, #162, #164, #165, #166, #168, #170); nat3 `build_context` finds `shared/` through
+  `seed_dir_of` (a store-layout transitive sample kept no lock and no M); the fixed run blames `seed`, the comment
+  strip `consumer`, a reused parent the gate rejects its verdict's blame, `rej_reused` on every reused path
+  (build, `vexds run`, migrate-stores, which also completes a dataset typed before by migrating it again);
+  migrate-stores on a read-only OLD; pre-#77 roles in `synth_cause`; `report rejections` (#151) reads D_rej
+  (an `--attempts-from` attempt with the metrics of the build its origin.json names); `dataset merge` (#165)
+  tested on store-layout datasets. The decision page has the rules.
+- rebuild-2026-11-25 re-typed on scratch copies: only pyyaml-2017 (fixed_run, blamed NULL -> seed) and the reused
+  snorkel-T closure (v_stat, NULL -> consumer, rej_reused 1) change; `report rq1` sets and `report paper` numbers
+  unchanged. The stored copies (`stores-c990e361/`, `all-c990e361/`, `freeze-2026-11-stores/`) are not re-typed:
+  the owner of the rebuild reruns `vexds migrate-stores --dataset <typed part> --out <new>` when this merges.
+- Follow-ups: `report paper`'s CAUSES table still shows `-` as blamed for fixed_run / comment_strip and `app` for
+  v_stat (one order and one blame table in `rejection.py`, #172 point 1); `report rejections` has no V_stat pattern
+  (snorkel-T's reused attempt is `other` there).
+
+## Next steps (as planned on 2026-11-25)
 
 1. Claim this file (owner + `status: in-progress`, commit alone). Branch `vex-ds-v4-<you>/separate-stores`.
 2. Propose the layout to Jawed before coding (separate DB files `D.db` / `D_obf.db` / `D_rej.db`, or

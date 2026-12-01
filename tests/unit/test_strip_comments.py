@@ -289,6 +289,34 @@ def test_a_refused_strip_makes_no_samples(tmp_path, monkeypatch):
     assert json.loads((out / "metrics.json").read_text())["synth"]["rejected_by"] == "comment_strip"
 
 
+@pytest.mark.parametrize("by, blamed", [("fixed_run", "seed"), ("comment_strip", "consumer")])
+def test_a_fresh_parent_rejected_after_v_is_blamed_and_not_reused(tmp_path, monkeypatch, by, blamed):
+    """#169 review: a parent SYNTH made in this run that the fixed run (the effect also
+    fires on the fixed release: the seed's facts) or the comment strip (the consumer's
+    code does not survive it) rejects has that blame and rej_reused 0, in its row and its
+    rejection.json alike."""
+    from vexds.store import db as dbmod
+    from vexds.store import rejection
+    _stub_build(monkeypatch, tmp_path)
+    if by == "fixed_run":
+        monkeypatch.setattr(run, "apply_fixed_reading", lambda aff, reading: False)
+    else:
+        def refuse(source):
+            raise CommentStripRefused("tree check")
+        monkeypatch.setattr(run, "strip_comments", refuse)
+    seed = load_seed(DIRECT_SEED)
+    rec = dbmod.Recorder(dbmod.connect(tmp_path / "out" / "vexds.db"), tmp_path / "out")
+    m = run.run_seed(seed.seed_id, tmp_path / "out", retry_app=1, retry_poc=1,
+                     cost_in=0, cost_out=0, recorder=rec)
+    assert m["synth"].get("rejected_by") == by
+    (row,) = rec.conn.execute("SELECT rej_kind, rej_cause, rej_blamed, rej_reused FROM programs "
+                              "WHERE store = 'D_rej'").fetchall()
+    found = rejection.read(tmp_path / "out" / seed.seed_id / "D_rej" / "synth.attempt-0")
+    assert found == {"rej_kind": "synth_rejected", "rej_cause": by, "rej_blamed": blamed,
+                     "rej_reused": False}
+    assert tuple(row) == ("synth_rejected", by, blamed, 0)
+
+
 # ---- what is stripped: a closure's app files and its M, not the PoC ----
 
 M_SRC = ('"""Config loader: yaml.load with the full Loader (the RCE)."""\n'

@@ -86,13 +86,20 @@ free-text `detail`: a refusal's reason, the comment strip's message).
 
 | `rej_kind` | `rej_cause` | `rej_blamed` |
 |---|---|---|
-| `synth_rejected` | the first failed check of V in `report paper`'s CAUSES order: `v_spec`, `fixed_no_effect`, `benign_handled`, `poc_client`, `library_reach`, `fs_region`, then `v_stat` (named only when V_dyn passed, so an advisory V_stat is never the cause); or `fixed_run`, `comment_strip`, `unverified` (PoC without `--benign`); `other` when no check can be named | the attempt's blame: `consumer` (app), `poc`, `seed`; NULL when the attempt has none (fixed run, comment strip, a reused parent) |
+| `synth_rejected` | the first failed check of V in `report paper`'s CAUSES order: `v_spec`, `fixed_no_effect`, `benign_handled`, `poc_client`, `library_reach`, `fs_region`, then `v_stat` (named only when V_dyn passed, so an advisory V_stat is never the cause); or `fixed_run`, `comment_strip`, `unverified` (PoC without `--benign`); `other` when no check can be named | the attempt's blame: `consumer` (app), `poc`, `seed` (`blame` on its verdict, also for a reused parent the gate rejects); the fixed run blames `seed` (the effect also fires on the fixed release: the seed's CVE/version facts are what is wrong), the comment strip `consumer` (the consumer's code does not survive the strip; the PoC is not stripped); NULL only when no blame is known (`other`) |
 | `mut_rejected`, `obf_rejected` | the failed roles, `+`-joined: `v_dyn`, `v_stat+v_dyn`, ... (V_stat only when the seed's `v_stat.mode` is hard) | NULL |
 | `obf_refused` | `reversal_failed` or `not_runnable` (detail: the reason) | NULL |
 
 `rej_reused` (INTEGER 0/1 in the row, NULL outside D_rej; `true`/`false` in `rejection.json`) is 1 for a
-candidate taken from an earlier build with `vexds build --reuse-app` that the current gate rejects (`run.py`
-`stage_affected`, `reuse_affected`, `_stage_frozen_closure`), else 0.
+candidate taken from an earlier build with `vexds build --reuse-app` and rejected in this one: by the current
+gate (`run.py` `stage_affected`, `reuse_affected`, `_stage_frozen_closure`), or after it by the fixed run or
+the comment strip; else 0.
+
+**Fix** (#169 review, 2026-12-01): until then `reject_by_fixed_run` never passed a blame, so the fixed run,
+the comment strip and a reused closure the gate rejects all had `rej_blamed` NULL, and a reused parent the
+fixed run or the strip rejected had `rej_reused` 0. `rejection.BLAMED_BY_CAUSE` holds the blame of the two
+causes outside V and, for a reused parent recorded without a blame, the blame its failed check gives
+(`report paper`'s CAUSES). A dataset typed before the fix is fixed by migrating it again (below).
 
 **Change** (Jawed, 2026-11-26, later the same day, relayed by vex-ds-v4-3f): the cause `reuse_gate` is
 dropped. A reused parent's cause is the check that actually failed, as in a fresh run (snorkel-T: `v_stat`),
@@ -100,6 +107,10 @@ dropped. A reused parent's cause is the check that actually failed, as in a fres
 `reuse_gate` is fixed by migrating it again: the cause comes from its `verdict.json`, else from the `detail`
 that named the check, and `rej_reused` is set to 1 (every other D_rej row gets 0). `report paper` counts a
 cause it has no row for as `other`.
+
+The failed checks are read from V_dyn's detail line; a verdict from before #77 names its probe roles the old
+way (`required`, `attribution`, ...), read as the new ones through `verify.probes.base.LEGACY_ROLES`, as
+`report rejections` reads them (#169 review point 3).
 
 A rejected mutant or variant keeps its `sample.json` (Jawed's choice): the record is the same as today, only its
 folder and store change. The scorers are not changed here: PR #166 (open, on #153) makes the NAT run skip unadmitted
@@ -128,8 +139,9 @@ not from `metrics.json` `counts.held_out_refused`, which lists them too;
 `report realism` reads `D/synth`. Readers of single programs go through `programs.repo_path`
 (`replay`, `export`, relabelers, NAT staging) and find the seed folder with `progstore.seed_dir_of`, which also
 accepts the old layout. `--reuse-app` reads the reused build in either layout (`progstore.find_program_dir`),
-because the freeze it reuses predates the stores. `report rejections` (#151) and `dataset merge` (#165) are not
-on main yet; they move to this layout when they are.
+because the freeze it reuses predates the stores. `report rejections` (#151) reads D_rej's attempts too (an attempt copied with
+`--attempts-from` with the metrics of the build its `origin.json` names), and `dataset merge` (#165), which copies
+folders and rows as they are, keeps every program's store and rejection record (tested on #169, 2026-12-01).
 
 ## Old datasets
 
@@ -139,7 +151,11 @@ move to `D_rej/` (typed from their latest verdict), refused entries of `metrics.
 D_rej `obf_refused` rows with only a `rejection.json` (their code was never kept; an infrastructure error is not
 a refused rewrite; one with a row at that path already is not added again). Each attempt gets its
 `rejection.json` from the `metrics.json` of the build that made it (`synth.attempts[].blame`,
-`synth.rejected_by` on the admitted attempt; a `reused_from` attempt gets `rej_reused`), else from its verdict.
+`synth.rejected_by` on the admitted attempt; a `reused_from` attempt gets `rej_reused`), else from its verdict;
+the fixed run and the comment strip are blamed as above, and a reused attempt with no `blame` in its metrics
+takes its cause's (`BLAMED_BY_CAUSE`). An attempt copied with `--attempts-from` is typed from the build its
+`origin.json` names. A store-layout dataset typed before the 2026-12-01 fix (those attempts with
+`rej_blamed` NULL) is completed by migrating it again; nothing else in it changes.
 An attempt whose verify errored (no verdict, not a PoC without `--benign`) is left out and counted
 (`infra_dropped`, printed). A store-layout dataset written before the kinds is typed by migrating it again,
 its `refused/` folders moved into D_rej. OLD is not changed, and
@@ -152,7 +168,9 @@ naming where it came from), and stops when a seed has attempts in both. A datase
 parent there, e.g. numexpr's 15), as a seed folder holding only `D_rej/`; `--skip-seed GLOB` leaves out a seed
 rebuilt in another part, so no attempt is counted twice. Those attempts count in D_rej and r_rej (Jawed, 2026-11-26),
 so the paper's parts are migrated with `--add-unbuilt`. OLD's DB is opened read-only, and immutable when it has no WAL
-content, so a freeze gets no `-wal`/`-shm` files. The committed `datasets/paper10*` stay as they are;
+content, so a freeze gets no `-wal`/`-shm` files. A read-only OLD (an extracted archive, `dr-x` folders) is
+accepted: NEW's copy is made owner-writable. A migration that fails removes what it wrote to NEW and says so,
+so it can be rerun into the same NEW (#169 review). The committed `datasets/paper10*` stay as they are;
 the tests read them through a migrated temp copy.
 
 ## See also
