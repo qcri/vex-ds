@@ -8,7 +8,20 @@ the justification confusion matrix and the RQ2 metrics:
 
   * Table 6 : rows = ground-truth labels present in D (affected + the CISA
               justifications that occur), cols = the CISA five + 'Off' (out-of-vocab).
-  * FNR     = P(pred not_affected | truth affected)   -- the DANGEROUS miss.
+  * FNR     = strict FNR, the DANGEROUS miss: among truth-affected samples, the
+              fraction NOT predicted affected, i.e. pred not_affected (any
+              justification) OR no status (mapped_status 'Off', an abstention)
+              -- an abstention counts as a miss.
+  * FNR (lenient) = the same with abstentions dropped: among truth-affected
+              samples whose answer has a status (mapped_status != 'Off'), the
+              fraction predicted not_affected: #(not_affected) / #(status not
+              Off). Only abstentions leave the denominator: a not_affected
+              answer with an invalid or out-of-vocab justification (justification
+              'Off', e.g. osv-scanner not_in_db) is a confident wrong answer and
+              stays a miss in both FNRs. The split behind both (n truth-affected,
+              # pred not_affected, # no status) is emitted; its no-status count
+              can be smaller than Table 6's Off column, which also counts
+              not_affected answers with an Off justification.
   * FPR     = P(pred affected     | truth not_affected).
     FNR and FPR reported SEPARATELY (never one F1 -- the paper is explicit).
   * RAWR    = right-answer-wrong-reason = among samples where STATUS is correct
@@ -90,9 +103,21 @@ def build_metrics(rows: list) -> dict:
     truth_affected = [r for r in rows if r["truth_status"] == "affected"]
     truth_not_aff = [r for r in rows if r["truth_status"] == "not_affected"]
 
-    # FNR: among truth-affected, predicted NOT affected (incl. Off) — the miss.
+    # FNR (strict): among truth-affected, predicted NOT affected (incl. Off) — the miss.
     fn = sum(1 for r in truth_affected if r["mapped_status"] != "affected")
     fnr = rate(fn, len(truth_affected))
+
+    # FNR (lenient): abstentions (no status, mapped_status == 'Off') dropped from
+    # the denominator. A not_affected call with an Off justification keeps its
+    # status, so it stays a miss.
+    fn_na = sum(1 for r in truth_affected if r["mapped_status"] == "not_affected")
+    fn_off = sum(1 for r in truth_affected if r["mapped_status"] == OFF)
+    fnr_lenient = rate(fn_na, len(truth_affected) - fn_off)
+    fnr_split = {
+        "n_truth_affected": len(truth_affected),
+        "pred_not_affected": fn_na,
+        "pred_off": fn_off,
+    }
 
     # FPR: among truth-not_affected, predicted affected.
     fp = sum(1 for r in truth_not_aff if r["mapped_status"] == "affected")
@@ -135,6 +160,8 @@ def build_metrics(rows: list) -> dict:
         },
         "status_accuracy": status_acc,
         "fnr": fnr,
+        "fnr_lenient": fnr_lenient,
+        "fnr_split": fnr_split,
         "fpr": fpr,
         "rawr": rawr,
         "per_justification_accuracy": per_just,
@@ -230,13 +257,31 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
             "llm_base_url": spec.env.get("NVIDIA_API_BASE"),
         },
         "definitions": {
-            "FNR": "P(pred not_affected | truth affected) -- the dangerous miss.",
+            "FNR": "strict FNR, the dangerous miss: among truth-affected samples, the "
+                   "fraction NOT predicted affected (pred not_affected with any "
+                   "justification, OR no status, i.e. mapped_status 'Off'); an "
+                   "abstention counts as a miss.",
+            "FNR_lenient": "among truth-affected samples whose answer has a status "
+                           "(abstentions, mapped_status 'Off', dropped from the "
+                           "denominator), the fraction predicted not_affected. A "
+                           "not_affected answer with an invalid or out-of-vocab "
+                           "justification (justification 'Off', e.g. osv-scanner "
+                           "not_in_db) still counts as a miss.",
+            "FNR_split": "pred_off = answers with no status (mapped_status 'Off'); "
+                         "Table 6's Off column also counts not_affected answers with "
+                         "an Off justification, so it can be larger; "
+                         "n_truth_affected = pred affected + pred_not_affected + pred_off; "
+                         "strict = (pred_not_affected + pred_off) / n_truth_affected, "
+                         "lenient = pred_not_affected / (n_truth_affected - pred_off).",
             "FPR": "P(pred affected | truth not_affected).",
             "reporting": "FNR and FPR reported SEPARATELY (never one F1).",
             "RAWR": "right-answer-wrong-reason: among status-correct & truth-not_affected "
                     "samples, fraction with the wrong CISA justification.",
-            "Off": "out-of-vocab: NAT label with no CISA mapping (e.g. uncertain) OR no "
-                   "parseable verdict; COUNTED as a disagreement, never dropped.",
+            "Off": "out-of-vocab: no status (mapped_status 'Off': NAT uncertain/UNKNOWN "
+                   "or no parseable verdict) OR not_affected with no CISA justification "
+                   "(justification 'Off'). n_off_out_of_vocab and Table 6's Off column "
+                   "count both; COUNTED as a disagreement, never dropped (only "
+                   "FNR_lenient drops answers with no status).",
         },
         "cisa_mapping_file": "src/vexds/resources/cisa_mapping.json",
         "scopes": {},
@@ -253,12 +298,18 @@ def write_metrics(dataset: Path, *, mode: str = "canonical",
         print(f"  status accuracy = {m['status_accuracy']['raw']} = "
               f"{m['status_accuracy']['value']}  Wilson95 {m['status_accuracy']['wilson95']}")
         print(f"  FNR (miss)      = {m['fnr']['raw']} = {m['fnr']['value']}  "
-              f"Wilson95 {m['fnr']['wilson95']}")
+              f"Wilson95 {m['fnr']['wilson95']}  (strict: no status counts as a miss)")
+        print(f"  FNR (lenient)   = {m['fnr_lenient']['raw']} = {m['fnr_lenient']['value']}  "
+              f"Wilson95 {m['fnr_lenient']['wilson95']}  (no status dropped)")
+        sp = m["fnr_split"]
+        print(f"    truth-affected = {sp['n_truth_affected']}: "
+              f"pred not_affected {sp['pred_not_affected']}, no status {sp['pred_off']}")
         print(f"  FPR             = {m['fpr']['raw']} = {m['fpr']['value']}  "
               f"Wilson95 {m['fpr']['wilson95']}")
         print(f"  RAWR            = {m['rawr']['raw']} = {m['rawr']['value']}  "
               f"Wilson95 {m['rawr']['wilson95']}")
-        print(f"  Off(out-of-vocab) = {m['n_off_out_of_vocab']}/{m['n']}")
+        print(f"  Off(out-of-vocab) = {m['n_off_out_of_vocab']}/{m['n']}  "
+              f"(no status or Off justification, all truths)")
         print("  per-justification accuracy:")
         for j, r in m["per_justification_accuracy"].items():
             print(f"    {j:52} {r['raw']} = {r['value']}  Wilson95 {r['wilson95']}")
