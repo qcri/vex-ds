@@ -10,8 +10,19 @@ Writes <dataset>/rq3_metrics.json containing BOTH halves of the RQ3 result:
 The paper reads the PAIRED flip rate as the RQ3 result and the marginal
 Delta-acc only as a foil, so a single command must produce both.
 
+Only rows with an admitted truth label (affected / not_affected) are scored;
+under_investigation rows are dropped from the scopes and the pairs and counted
+as n_excluded_unadmitted.
+
+--dataset is repeatable: several datasets are scored as ONE merged population
+(marginal scopes over the union of their verdict rows; paired flips matched
+within each dataset, then summed, with the Wilson CI and McNemar recomputed
+from the sums). --out is then required. One --dataset keeps the single-
+dataset output. See rq2.py and rq3_flips.py for the JSON shape.
+
 Usage:
     vexds report rq3 --dataset datasets/rq1_llm_synth_final
+    vexds report rq3 --dataset A --dataset B --out merged.rq3.json
 """
 
 from __future__ import annotations
@@ -28,11 +39,14 @@ from vexds.evaluate.metrics import rq3_flips as rq3_flips  # noqa: E402
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dataset", type=Path, required=True)
+    ap.add_argument("--dataset", type=Path, action="append", required=True,
+                    help="dataset dir holding vexds.db; repeat to score several "
+                         "datasets as one merged population (then --out is required)")
     ap.add_argument("--generator", default=None,
                     help="registry key (default: registry 'default', currently nat-glm)")
     ap.add_argument("--out", type=Path, default=None,
-                    help="metrics json (default: <dataset>/rq3_metrics[.<suffix>].json)")
+                    help="metrics json (default: <dataset>/rq3_metrics[.<suffix>].json); "
+                         "required with several --dataset")
     args = ap.parse_args(argv)
     spec = rq2_metrics.resolve_spec(args.generator)
     out = rq2_metrics.write_metrics(args.dataset, mode="both", out=args.out, spec=spec)
