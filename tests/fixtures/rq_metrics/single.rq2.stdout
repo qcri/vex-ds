@@ -1,0 +1,24 @@
+
+Table 6 -- generator=nat model=test-model (v-test)  dataset <DATASET>  scope=canonical
+(rows = ground-truth label; cols = predicted CISA justification + Off)
+
+truth \ pred                                              aff  comp_np  code_np not_exec  no_ctrl    mitig      Off    tot
+--------------------------------------------------------------------------------------------------------------------------
+affected                                                    1        0        0        0        0        0        1      2
+component_not_present                                       0        0        0        0        0        0        0      0
+vulnerable_code_not_present                                 0        0        0        0        0        0        0      0
+vulnerable_code_not_in_execute_path                         0        1        0        1        0        0        0      2
+vulnerable_code_cannot_be_controlled_by_adversary           0        0        0        0        0        0        0      0
+inline_mitigations_already_exist                            0        0        0        0        0        0        0      0
+--------------------------------------------------------------------------------------------------------------------------
+  status accuracy = 3/4 = 0.75  Wilson95 [0.3006, 0.9544]
+  FNR (miss)      = 1/2 = 0.5  Wilson95 [0.0945, 0.9055]  (strict: no status counts as a miss)
+  FNR (lenient)   = 0/1 = 0.0  Wilson95 [0.0, 0.7935]  (no status dropped)
+    truth-affected = 2: pred not_affected 0, no status 1
+  FPR             = 0/2 = 0.0  Wilson95 [0.0, 0.6576]
+  RAWR            = 1/2 = 0.5  Wilson95 [0.0945, 0.9055]
+  Off(out-of-vocab) = 1/4  (no status or Off justification, all truths)
+  per-justification accuracy:
+    vulnerable_code_not_in_execute_path                  1/2 = 0.5  Wilson95 [0.0945, 0.9055]
+
+wrote <DATASET>/rq2_metrics.json

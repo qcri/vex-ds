@@ -3,6 +3,8 @@
 Replaces the bash loops of the 2026-11 NAT runs (nat-smoke/run-*.sh, nat-gemma/run-gemma*.sh).
 Per dataset:
   - picks the samples to do: canonical (held_out = 0), twins (held_out = 1) or all, minus
+    the unadmitted ones (truth neither affected nor not_affected: under_investigation, fixed
+    or no label, so no ground truth; --include-unadmitted keeps them), minus
     --skip-seed / --skip-form matches, minus every sample that already has a
     generator_verdicts row for the entry's (generator, generator_model, generator_version),
     the key `vexds score` caches on (so a rerun resumes);
@@ -21,7 +23,7 @@ Usage:
     vexds nat3 run --generator nat3-cisa-gemma4-26b-a4b --run-tag cisa1 --samples canonical \\
         --dataset datasets/<d1> [--dataset datasets/<d2> ...] \\
         [--skip-seed 'pyyaml-*'] [--skip-form vcnp_dummy_function] \\
-        [--sample-id ID ...] [--limit N] [--dry-run]
+        [--sample-id ID ...] [--limit N] [--include-unadmitted] [--dry-run]
 """
 
 from __future__ import annotations
@@ -46,6 +48,13 @@ log = logging.getLogger("nat3.run")
 
 SAMPLE_SETS = {"canonical": (0,), "twins": (1,), "all": (0, 1)}
 
+#: Truth statuses of admitted samples, the only ones with a ground truth. Any other truth
+#: (under_investigation, fixed, or NULL) is unadmitted. The same rule as `report rq2`/`rq3`
+#: once PR #168 merges (rq2.SCORED_TRUTH on vex-ds-v4-e9/rq-merged-datasets); until then
+#: rq2/rq3 still count unadmitted rows, so a run made with this skip gives a lower rq2 n
+#: than an older run of the same dataset.
+ADMITTED_TRUTH = ("affected", "not_affected")
+
 
 def sample_form(repo_path: str | None) -> str:
     """`synth` or the mutation form of a sample's program, from its repo_path:
@@ -68,11 +77,15 @@ def done_sample_ids(conn, key: tuple[str, str, str]) -> set[str]:
 
 
 def select_todo(conn, key: tuple[str, str, str], samples: str = "canonical",
-                skip_seeds=(), skip_forms=(), sample_ids=(), limit: int | None = None
-                ) -> tuple[list[dict], dict]:
-    """(samples to score in seed, sample order; counts of those left out). key: run_key."""
+                skip_seeds=(), skip_forms=(), sample_ids=(), limit: int | None = None,
+                include_unadmitted: bool = False) -> tuple[list[dict], dict]:
+    """(samples to score in seed, sample order; counts of those left out). key: run_key.
+
+    Unadmitted samples (truth not in ADMITTED_TRUTH) are left out and counted as
+    `unadmitted` before the other filters, --sample-id ones included, unless
+    include_unadmitted."""
     done = done_sample_ids(conn, key)
-    todo, counts = [], {"done": 0, "skipped": 0}
+    todo, counts = [], {"done": 0, "skipped": 0, "unadmitted": 0}
     rows = sorted(biv.selected_samples(conn, True, None),
                   key=lambda r: (r["seed_id"] or "", r["sample_id"]))
     for r in rows:
@@ -80,6 +93,9 @@ def select_todo(conn, key: tuple[str, str, str], samples: str = "canonical",
             if r["sample_id"] not in sample_ids:
                 continue
         elif int(bool(r["held_out"])) not in SAMPLE_SETS[samples]:
+            continue
+        if not include_unadmitted and r["vex_status"] not in ADMITTED_TRUTH:
+            counts["unadmitted"] += 1
             continue
         if (any(fnmatch(r["seed_id"] or "", g) for g in skip_seeds)
                 or any(fnmatch(sample_form(r["repo_path"]), g) for g in skip_forms)):
@@ -126,14 +142,21 @@ def _say(line: str) -> None:
     log.info(line)
 
 
+def _unadmitted(n: int, args) -> str:
+    return ("unadmitted included" if args.include_unadmitted
+            else f"skipped unadmitted {n}")
+
+
 def run_dataset(dataset: Path, spec, args) -> dict:
-    """Score one dataset; return {"new", "cached", "failed": [ids], "todo", "done", "skipped"}."""
+    """Score one dataset; return {"new", "cached", "failed": [ids], "todo", "done", "skipped",
+    "unadmitted"}."""
     conn = dbmod.connect(dataset / "vexds.db")
     todo, counts = select_todo(conn, run_key(spec), args.samples, args.skip_seed,
-                               args.skip_form, args.sample_id, args.limit)
+                               args.skip_form, args.sample_id, args.limit,
+                               args.include_unadmitted)
     stats = {"new": 0, "cached": 0, "failed": [], "todo": len(todo), **counts}
     _say(f"TODO {dataset.name} {len(todo)} (already done {counts['done']}, "
-         f"skipped {counts['skipped']})")
+         f"skipped {counts['skipped']}, {_unadmitted(counts['unadmitted'], args)})")
     if args.dry_run or not todo:
         for s in todo if args.dry_run else []:
             print(f"  {s['sample_id']}  {s['seed_id']}  {sample_form(s['repo_path'])}"
@@ -158,7 +181,7 @@ def run_dataset(dataset: Path, spec, args) -> dict:
                 f"blueprint: {src.get('repo', 'tag')}@{src.get('commit', spec.raw.get('blueprint_tag', '3.0.0'))}"
                 f" config {blueprint_config_path(spec.raw)}\n"
                 f"samples: {len(todo)} to do ({args.samples}), {counts['done']} already done, "
-                f"{counts['skipped']} skipped\n")
+                f"{counts['skipped']} skipped, {_unadmitted(counts['unadmitted'], args)}\n")
     recorder = dbmod.Recorder(conn, Path("."))
     end = "interrupted"
     try:
@@ -207,6 +230,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sample-id", action="append", default=[],
                     help="only these samples, whatever --samples says (repeatable)")
     ap.add_argument("--limit", type=int, help="at most N samples per dataset")
+    ap.add_argument("--include-unadmitted", action="store_true",
+                    help="also run the unadmitted samples (truth neither affected nor "
+                         "not_affected: under_investigation, fixed or none, so no ground "
+                         "truth); skipped by default")
     ap.add_argument("--dry-run", action="store_true", help="list what would run, run nothing")
     args = ap.parse_args(argv)
     args.argv = list(sys.argv[1:] if argv is None else argv)
@@ -230,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
         total["failed"] += st["failed"]
         _say(f"SUMMARY {d.resolve().name}: {st['todo']} to do, new {st['new']}, cached "
              f"{st['cached']}, failed {len(st['failed'])}, already done {st['done']}, "
-             f"skipped {st['skipped']}")
+             f"skipped {st['skipped']}, {_unadmitted(st['unadmitted'], args)}")
     _say(f"ALL-DONE {_now()} new {total['new']}, failed {len(total['failed'])}"
          + (": " + " ".join(total["failed"]) if total["failed"] else ""))
     return 1 if total["failed"] else 0

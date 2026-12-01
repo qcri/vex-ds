@@ -44,8 +44,10 @@ SAMPLES = [
 ]
 
 
-def _db(path: Path, done: dict[str, tuple] | None = None):
-    """A DB with SAMPLES; `done` maps sample_id -> the run_key of a stored row."""
+def _db(path: Path, done: dict[str, tuple] | None = None,
+        truth: dict[str, str | None] | None = None):
+    """A DB with SAMPLES; `done` maps sample_id -> the run_key of a stored row, `truth`
+    sample_id -> its vex_status (default affected; None stores NULL)."""
     conn = dbmod.connect(path / "vexds.db")
     for sid, seed, repo, held in SAMPLES:
         conn.execute("INSERT OR IGNORE INTO seeds (seed_id, library_purl, library_version, cve_id)"
@@ -55,7 +57,8 @@ def _db(path: Path, done: dict[str, tuple] | None = None):
         conn.execute("INSERT INTO programs (program_id, run_id, repo_path) VALUES (?, ?, ?)",
                      (f"p-{sid}", f"run-{seed}", repo))
         conn.execute("INSERT INTO samples (sample_id, program_id, vex_status, held_out) "
-                     "VALUES (?, ?, 'affected', ?)", (sid, f"p-{sid}", held))
+                     "VALUES (?, ?, ?, ?)",
+                     (sid, f"p-{sid}", (truth or {}).get(sid, "affected"), held))
     for sid, (gen, model, version) in (done or {}).items():
         conn.execute("INSERT INTO generator_verdicts (program_id, sample_id, generator, "
                      "generator_model, nat_version) VALUES (?, ?, ?, ?, ?)",
@@ -93,14 +96,14 @@ def test_skip_seed_and_skip_form_cover_the_twins_too(tmp_path):
     todo, counts = nrun.select_todo(conn, K, "all", skip_seeds=["pyyaml-*"],
                                     skip_forms=["vcnp_dummy_function"])
     assert _ids(todo) == ["s-a-synth", "s-a-synth-obf"]
-    assert counts == {"done": 0, "skipped": 4}
+    assert counts == {"done": 0, "skipped": 4, "unadmitted": 0}
 
 
 def test_resume_skips_rows_of_this_generator_version_only(tmp_path):
     conn = _db(tmp_path, done={"s-a-synth": K, "s-a-vcnp": ("nat", "test-model", "another")})
     todo, counts = nrun.select_todo(conn, K, "canonical")
     assert _ids(todo) == ["s-a-vcnp", "s-b-synth"]
-    assert counts == {"done": 1, "skipped": 0}
+    assert counts == {"done": 1, "skipped": 0, "unadmitted": 0}
 
 
 def test_resume_skips_rows_of_this_model_only(tmp_path):
@@ -113,6 +116,57 @@ def test_resume_skips_rows_of_this_model_only(tmp_path):
     assert _ids(todo) == ["s-a-synth", "s-a-vcnp", "s-b-synth"] and counts["done"] == 0
     todo, counts = nrun.select_todo(conn, nrun.run_key(claude), "canonical")
     assert _ids(todo) == ["s-a-vcnp", "s-b-synth"] and counts["done"] == 1
+
+
+UNADMITTED = {"s-b-synth": "under_investigation", "s-a-vcnp": "not_affected"}
+
+
+def test_unadmitted_samples_are_skipped_and_counted_by_default(tmp_path):
+    conn = _db(tmp_path, done={"s-b-synth": K}, truth=UNADMITTED)
+    todo, counts = nrun.select_todo(conn, K, "canonical")
+    assert _ids(todo) == ["s-a-synth", "s-a-vcnp"]                        # not_affected stays
+    assert counts == {"done": 0, "skipped": 0, "unadmitted": 1}            # counted before done
+    todo, _ = nrun.select_todo(conn, K, "canonical", sample_ids=["s-b-synth"])
+    assert todo == []
+
+
+def test_include_unadmitted_keeps_them(tmp_path):
+    conn = _db(tmp_path, truth=UNADMITTED)
+    todo, counts = nrun.select_todo(conn, K, "canonical", include_unadmitted=True)
+    assert _ids(todo) == ["s-a-synth", "s-a-vcnp", "s-b-synth"]
+    assert counts["unadmitted"] == 0
+
+
+def test_an_unadmitted_twin_is_skipped_with_samples_twins(tmp_path):
+    conn = _db(tmp_path, truth={"s-a-vcnp-obf": "under_investigation"})
+    todo, counts = nrun.select_todo(conn, K, "twins")
+    assert _ids(todo) == ["s-a-synth-obf", "s-b-vcca-obf"]
+    assert counts == {"done": 0, "skipped": 0, "unadmitted": 1}
+
+
+def test_null_and_fixed_truth_are_unadmitted(tmp_path):
+    conn = _db(tmp_path, truth={"s-a-synth": None, "s-b-synth": "fixed"})
+    assert conn.execute("SELECT vex_status FROM samples WHERE sample_id = 's-a-synth'"
+                        ).fetchone()[0] is None
+    todo, counts = nrun.select_todo(conn, K, "canonical")
+    assert _ids(todo) == ["s-a-vcnp"]
+    assert counts == {"done": 0, "skipped": 0, "unadmitted": 2}
+    todo, _ = nrun.select_todo(conn, K, "canonical", include_unadmitted=True)
+    assert _ids(todo) == ["s-a-synth", "s-a-vcnp", "s-b-synth"]
+
+
+def test_dry_run_and_summary_show_the_unadmitted_skip(tmp_path, monkeypatch, capsys):
+    _db(tmp_path, truth=UNADMITTED).close()
+    monkeypatch.setattr(nrun, "Nat3Runner", None)          # never constructed
+    base = ["--dataset", str(tmp_path), "--generator", CISA, "--run-tag", "x", "--dry-run"]
+    assert nrun.main(base) == 0
+    out = capsys.readouterr().out
+    assert f"TODO {tmp_path.name} 2 (already done 0, skipped 0, skipped unadmitted 1)" in out
+    assert "skipped 0, skipped unadmitted 1" in out.split("SUMMARY ", 1)[1]
+    assert "s-b-synth" not in out
+    assert nrun.main(base + ["--include-unadmitted"]) == 0
+    out = capsys.readouterr().out
+    assert f"TODO {tmp_path.name} 3 " in out and "unadmitted included" in out and "s-b-synth" in out
 
 
 def test_sample_id_wins_over_the_sample_set_and_limit_cuts(tmp_path):
@@ -158,7 +212,8 @@ class FakeRunner:
 
 def _args(datasets, **kw):
     a = dict(dataset=datasets, generator=CISA, run_tag="cisa1", samples="canonical",
-             skip_seed=[], skip_form=[], sample_id=[], limit=None, dry_run=False)
+             skip_seed=[], skip_form=[], sample_id=[], limit=None, include_unadmitted=False,
+             dry_run=False)
     a.update(kw)
     a["argv"] = ["--run-tag", a["run_tag"]]
     return SimpleNamespace(**a)
@@ -186,6 +241,23 @@ def test_a_failure_records_nothing_and_the_loop_goes_on(tmp_path, monkeypatch, c
     # a second run resumes: only the two failures are left
     todo, counts = nrun.select_todo(conn, nrun.run_key(spec), "canonical")
     assert _ids(todo) == ["s-a-synth", "s-a-vcnp"] and counts["done"] == 1
+
+
+def test_the_loop_never_scores_an_unadmitted_sample_and_run_txt_counts_it(tmp_path,
+                                                                          monkeypatch):
+    _db(tmp_path, truth={"s-a-synth": "under_investigation", "s-a-vcnp": "fixed"}).close()
+    runners = []
+
+    class Recording(FakeRunner):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            runners.append(self)
+
+    monkeypatch.setattr(nrun, "Nat3Runner", Recording)
+    st = nrun.run_dataset(tmp_path, load_generator(CISA), _args([tmp_path]))
+    assert runners[0].scored == ["s-b-synth"] and st["unadmitted"] == 2 and not st["failed"]
+    run_txt = (tmp_path / "nat3_runs" / f"cisa1-{tmp_path.name}" / "RUN.txt").read_text()
+    assert "1 to do (canonical), 0 already done, 0 skipped, skipped unadmitted 2" in run_txt
 
 
 def test_main_refuses_a_generator_that_is_not_nat3(tmp_path):
