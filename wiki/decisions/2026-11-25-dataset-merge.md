@@ -94,7 +94,7 @@ Checks made on 2026-11-25:
 - **`vexds report paper` took a kind per `--part`, not per seed.** With `--part realworld-transitive=all`,
   the real-world table listed all 9 real apps, but it also listed the 30 synthetic seeds, and every row's
   Build read transitive (`tables/all-paper/one-part/`). It is fixed in this branch:
-  [[2026-11-17-paper-report]] decision 8. A part whose seeds are of several kinds now takes each seed's
+  [[2026-11-17-paper-report]] decision 10. A part whose seeds are of several kinds now takes each seed's
   kind from the seed: realworld when `app.consumer: provided`, and transitive when `cve.location.transitive`.
   `vexds report paper --part realworld-transitive=all` (`tables/all-paper/per-seed/`) gives a real-world
   table of the 9 apps, with 49 samples: cirrocumulus, dtale, openml.org, docsifer, titiler-multidim,

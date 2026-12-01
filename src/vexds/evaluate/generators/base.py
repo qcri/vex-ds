@@ -50,6 +50,9 @@ def make_runner(spec, dataset):
     if tool == "nat":
         from vexds.evaluate.generators.nat.runner import NatDockerRunner
         return NatDockerRunner(spec, dataset)
+    if tool == "nat3":
+        from vexds.evaluate.generators.nat3.runner import Nat3Runner
+        return Nat3Runner(spec, dataset)
     if tool == "llm_oneshot":
         from vexds.evaluate.generators.llm_oneshot.runner import OneShotLLMRunner
         return OneShotLLMRunner(spec, dataset)
@@ -58,4 +61,4 @@ def make_runner(spec, dataset):
         return OsvScannerRunner(spec, dataset)
     raise SystemExit(
         f"unknown generator tool {tool!r} (registry entry {spec.name!r}); "
-        f"known tools: nat, llm_oneshot, osv_scanner")
+        f"known tools: nat, nat3, llm_oneshot, osv_scanner")
