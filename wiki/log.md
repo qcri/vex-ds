@@ -792,6 +792,15 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-23] decision | report paper: live apps hidden by a seed marker (`app.disclosure: pending` + `app.alias`) | claude (subagent, claude/paper-report)
 - decisions/2026-11-17-paper-report: decision 7 (#139 review, Mohannad and Cathrine). The real-world table shows a marked seed's alias with no flag; `--anonymize` wins. Read from the repo spec, else the stored seed.json. decisions/2026-11-09-v2-provided-apps: the two fields. Marked: plagiarism-detection (App A), ATS (B), LegalAssistant (C), Studlyf_v2 (D), per Cathrine on #150 (2026-11-23). On the 2026-11-22 rebuild the output with no flag equals run-report.sh's with its `--anonymize` flags.
 
+## [2026-11-24] decision | paper terminology: one name per thing (10 decisions) | claude (for Jawed)
+- decisions/2026-11-24-paper-terminology: consumer (not application/app/driver), obfuscated variant, parent (not source), label ν = ⟨σ, j⟩ with the witness apart, witness vs verification record (`evidence`) vs effect channel, role vs oracle, api_c / F_c / H_c (seed `sink.fq_call` / `vulnerable_functions` / `harmful_calls`), intermediate package M (not wrapper), one table (sample, variant, candidate, rejected candidate; no "canonical"), rejection set D_rej with role disagreement as its mixed case (was D_disagree). Paper not edited yet; `vexds report paper` captions to change in a small PR; rate denominator to check (run.py:1848).
+
+## [2026-11-24] update | report paper: generated captions and headers in the paper's terms | claude (subagent, vex-ds-v4-3f/report-paper-terminology)
+- decisions/2026-11-17-paper-report: decision 8. Consumer, intermediate package $M$, "a role rejected it", Sankey band "rejected ($n$)", per [[2026-11-24-paper-terminology]]. Data names, colours and aliases unchanged; on the 2026-11-22 rebuild only wording changed and `numbers.json` is byte-identical.
+
+## [2026-11-26] update | report paper terminology: #161 review wording | claude (subagent, vex-ds-v4-3f/report-paper-terminology)
+- decisions/2026-11-17-paper-report: decision 8. The key says "$V$ rejected it" and the Sankey caption "rejected by $V$" (Jawed: generic, they cover every rejected candidate); "five candidates", not "five samples"; Sankey band width is proportional to candidate count; the `--synth-from` help names the Consumer column. `numbers.json` byte-identical on the committed `datasets/paper10*` (main vs this branch).
+
 ## [2026-11-19] decision | `vexds report rejections` (#90) | claude (vex-ds-v4-45)
 - decisions/2026-11-19-rejection-report (new): per rejected attempt every failed deciding check, a pattern (V_spec, fixed release, harmless input, PoC attacked itself, PoC client other, function not reached, no effect) and its evidence; mutation forms' outcomes and grouped refusal/skip reasons. Freeze run: 47 rejected attempts (42 PoC, 4 app, 1 fixed_run; the earlier 46 missed pyyaml CVE-2017-18342, admitted by SYNTH, rejected by the fixed release).
 

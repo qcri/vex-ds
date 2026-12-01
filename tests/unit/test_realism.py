@@ -180,4 +180,6 @@ def test_cyclomatic_counts_branches_loops_and_boolean_operands():
 def test_the_table_says_when_depth_is_missing_on_some_apps():
     rows = [{"kind": "synthetic-direct", "loc": 10, "files": 1, "functions": 1, "cc_mean": 1.0, "cc_max": 1,
              "imports": 1, "ast_nodes": 20, "dep_closure": 1, "call_depth": d} for d in (1, None)]
-    assert "1 [1--1] (1/2)" in realism.table(rows, "test")
+    tex = realism.table(rows, "test")
+    assert "1 [1--1] (1/2)" in tex
+    assert "complexity of the consumers" in tex and "intermediate package $M$ of a transitive consumer" in tex
