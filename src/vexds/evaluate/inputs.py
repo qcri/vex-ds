@@ -155,7 +155,7 @@ def selected_samples(conn, include_held_out: bool, sample_id: str | None) -> lis
     """
     rows = conn.execute(
         "SELECT s.sample_id, s.program_id, s.vex_status, s.justification, s.held_out, "
-        "p.repo_path, se.cve_id, se.library_purl, se.library_version, "
+        "p.repo_path, ru.seed_id, se.cve_id, se.library_purl, se.library_version, "
         "se.location_fq_call, se.cwe "
         "FROM samples s "
         "JOIN programs p ON s.program_id = p.program_id "
