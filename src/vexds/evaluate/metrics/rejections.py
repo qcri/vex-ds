@@ -81,6 +81,8 @@ PATTERNS = [
     ("poc_client_other", "PoC client failed (other)", "PoC client failed (other)"),
     ("not_reached", "vulnerable function not reached", "vulnerable function not reached"),
     ("no_effect", "payload had no effect", "payload had no effect"),
+    ("no_path", "V_stat found no path in the app (hard mode)",
+     r"$V_{\text{stat}}$ found no path in the app (\textsf{hard} mode)"),
     ("other", "other", "other"),
 ]
 PATTERN_TEXT = {k: t for k, t, _ in PATTERNS}
@@ -189,6 +191,10 @@ def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[s
         pattern = "not_reached"
     elif _failed(ps.get("fs_region")):
         pattern = "no_effect"
+    elif stat:
+        # V_dyn saw the attack work, only V_stat failed (e.g. snorkel-T: neither engine follows
+        # the input through M): Table blame's row 2, "no path (hard mode)".
+        pattern = "no_path"
     else:
         pattern = "other"
     return pattern, checks

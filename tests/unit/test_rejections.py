@@ -215,7 +215,7 @@ def test_report_on_tiny_dataset(dataset):
     numbers = json.loads((out / "rejections.json").read_text())
     assert numbers["synth_patterns"]["totals"] == {
         "v_spec": 0, "fixed_release": 1, "benign_crash": 1, "poc_attacks": 1, "poc_not_delivered": 0,
-        "poc_client_other": 0, "not_reached": 0, "no_effect": 1, "other": 0}
+        "poc_client_other": 0, "not_reached": 0, "no_effect": 1, "no_path": 0, "other": 0}
     assert numbers["synth_blame"]["synthetic-direct"] == {"poc": 1, "app": 1, "fixed_run": 1}
     assert numbers["consistency"] == []
 
@@ -447,3 +447,10 @@ def test_synth_from_takes_the_attempts_from_the_reused_build(tmp_path):
     rj.main(["--part", f"synthetic-direct={rebuild}", "--out", str(plain)])
     numbers = json.loads((plain / "rejections.json").read_text())
     assert numbers["synth_patterns"]["rejected_attempts"] == 0 and "synth_from" not in numbers
+
+
+@pytest.mark.parametrize("mode, pattern", [("hard", "no_path"), (None, "no_path"), ("advisory", "other")])
+def test_an_attempt_only_v_stat_rejected_is_no_path_where_v_stat_gates(mode, pattern):
+    v = _verdict()                                   # every V_dyn probe triggered
+    v["verdict"]["v_stat_ok"] = False
+    assert rj.classify(v, mode)[0] == pattern
