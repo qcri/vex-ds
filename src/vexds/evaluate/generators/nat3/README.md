@@ -114,6 +114,14 @@ vexds nat3 run --generator nat3-cisa-gemma4-26b-a4b --run-tag cisa1-obf --sample
   `--sample-id <id>` (repeatable) for given samples whatever `--samples` says.
 - `--skip-seed GLOB` and `--skip-form GLOB` (repeatable) leave samples out by seed id or by
   form (`synth` or the mutation form, e.g. `vcnp_dummy_function`; a twin has its parent's form).
+- Unadmitted samples (truth neither `affected` nor `not_affected`: `under_investigation`,
+  `fixed` or no label, so no ground truth) are skipped by default, `--sample-id` ones
+  included, and counted as `skipped unadmitted N` in the `TODO` and `SUMMARY` lines (also
+  with `--dry-run`). `--include-unadmitted` runs them anyway.
+  The reports leave them out only once PR #168 (`report rq2`/`rq3`: `SCORED_TRUTH`,
+  `n_excluded_unadmitted`) and PR #158 (`report nat-failures --include-unadmitted`) merge.
+  Before #168, rq2/rq3 still count unadmitted rows, so on a run made with this skip the rq2
+  `n` is lower than on an older run of the same dataset.
 - Output per sample: `START <dataset> <sample> [i/n] <time>` and
   `DONE <dataset> <sample> rc=<rc> <time> <verdict> truth=(...)`; then a `SUMMARY` per
   dataset and `ALL-DONE`. The exit code is 1 when a sample failed.

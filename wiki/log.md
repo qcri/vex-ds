@@ -802,6 +802,12 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-19] decision | nat3: PR #218 (CISA vocabulary) entry with Gemma, and `vexds nat3 run` | claude (for vex-ds-v4-53)
 - decisions/2026-11-19-nat3-cisa-pr218-and-run-command (new, draft): registry entry `nat3-cisa-gemma4-26b-a4b` (NVIDIA develop + PR #218 at 501a448, nvidia-nat 1.8.0, `config-cisa-vex.yml`, Gemma's model/server/cap), entries can pin `blueprint_source` + `blueprint_config`, CISA answers mapped by `runner.map_cisa`; `vexds nat3 run` (canonical/twins/all, skip globs, resumable, START/DONE lines, RUN.txt) replaces the bash run scripts. decisions/2026-11-11-nat-redesign: pointer section. Branch vex-ds-v4-53/nat3-run carries e8's nat3 work and the Gemma/Qwen entries onto main.
 
+## [2026-11-25] update | `vexds nat3 run` skips unadmitted samples by default | claude (for vex-ds-v4-e9)
+- `vexds nat3 run` leaves out samples whose truth is not affected/not_affected (under_investigation; the rq2/rq3 rule) and prints `skipped unadmitted N` in TODO/SUMMARY, dry runs included; `--include-unadmitted` runs them. decisions/2026-11-19-nat3-cisa-pr218-and-run-command: one bullet. Branch vex-ds-v4-e9/nat3-skip-unadmitted (off vex-ds-v4-53/nat3-run).
+
+## [2026-11-26] update | `vexds nat3 run` unadmitted skip: report dependency and what counts as unadmitted | claude (for vex-ds-v4-e9)
+- decisions/2026-11-19-nat3-cisa-pr218-and-run-command, nat3/README.md, run.py docstring and `--include-unadmitted` help (PR #166 review): unadmitted is any truth other than affected/not_affected (under_investigation, fixed, no label), not only under_investigation; the reports leave these samples out only once PR #168 (rq2/rq3 `SCORED_TRUTH`) and PR #158 (`report nat-failures`) merge, and before #168 a run made with the skip has a lower rq2 n than an older run of the same dataset.
+
 ## [2026-11-26] update | nat3 run resume key, recategorize model, source path (#153 review) | claude (vex-ds-v4, #153 review)
 - decisions/2026-11-19-nat3-cisa-pr218-and-run-command: `vexds nat3 run` resumes on (generator, generator_model, generator_version), since nat3-nemotron and nat3-claude-opus-4-6 share a version.
 - decisions/2026-11-11-nat-redesign: `nat3 recategorize` reads only the `--generator` entry's model's runs and stores rows under that entry's model (source model in raw_output).
