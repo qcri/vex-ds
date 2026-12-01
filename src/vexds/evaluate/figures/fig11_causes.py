@@ -41,14 +41,12 @@ SYN = ["synthetic-direct", "transitive-merged"]
 # light gap that survives greyscale); across groups dark/dark CVD dE 8.4, normal 17.3 and light/light 12.0, 16.8. None
 # is the blue, green or orange of the revision marks nor OWASP's magenta. Light grey bands behind every other cause row
 # of a group lead the eye from a label to its bars.
-SHADES = {"reason": ("00785C", "52B59A", "003D2F"),       # released, fixes, outline
-          "defect": ("A07000", "CFA22E", "5A3F00")}
-COLORS = "".join(rf"\definecolor{{grp{g}{n}}}{{HTML}}{{{h}}}" for g, sh in SHADES.items()
-                 for n, h in zip(("released", "fixes", "edge"), sh))
-STYLES = (r"rowband/.style={fill=black!5}, "
-          r"baseline/.style={black!60, line width=0.4pt}")
-BAR = {(g, v): f"fill=grp{g}{v}, draw=grp{g}edge, line width=0.4pt" for g in SHADES for v, _ in fl.VERSIONS}
-GROUP_COLOR = {g: f"grp{g}released" for g in SHADES}
+# The hexes are palette.tex's (figlib.PALETTE): vexReason* = 00785C / 52B59A / 003D2F, vexDefect* = A07000 / CFA22E /
+# 5A3F00 (released, fixes, outline).
+SHADES = {"reason": "vexReason", "defect": "vexDefect"}
+STYLES = r"baseline/.style={vexMuted, line width=0.4pt}"
+BAR = {(g, v): f"fill={c}{v.capitalize()}, draw={c}Edge, line width=0.4pt" for g, c in SHADES.items() for v, _ in fl.VERSIONS}
+GROUP_COLOR = {g: f"{c}Released" for g, c in SHADES.items()}
 
 
 def runs_with_label(d: Path, label: str) -> int:
@@ -147,7 +145,7 @@ def _panel(T, base: list, rows: dict, heads: dict, y: float, *, dx: float = 0.0,
     lx, x0, gx, gw, bh, vp, rp, gh, gg = dx + LX, dx + X0, dx + GX, dx + GW, BH, VP, RP, GH, GG
     xr = x0 + bw + 0.45                                # right end of the bands (room for a full bar's label)
     if title is not None:
-        T(f"    \\node[anchor=west, inner xsep=0pt, font=\\sffamily\\footnotesize\\bfseries] at ({fl.f(dx)},{fl.f(y)}) {{{title}}};")
+        T(f"    \\node[anchor=west, inner xsep=0pt, {fl.TITLE}] at ({fl.f(dx)},{fl.f(y)}) {{{title}}};")
         y -= 0.42
     # layout first (bands and grid go under the bars), then draw
     heads_at, rows_at, prev_grp, j_in, span = [], [], None, 0, {}
@@ -184,11 +182,11 @@ def _panel(T, base: list, rows: dict, heads: dict, y: float, *, dx: float = 0.0,
                 T(f"    \\draw[{BAR[grp, v]}] ({fl.f(x0)},{fl.f(yc + bh / 2)}) rectangle ({fl.f(x0 + w)},{fl.f(yc - bh / 2)});")
             T(f"    \\node[anchor=west, inner xsep=2pt, font=\\sffamily\\tiny] at ({fl.f(x0 + w)},{fl.f(yc)}) {{{k}}};")
         T(f"    \\node[anchor=west, inner xsep=0pt, align=left] at ({fl.f(lx)},{fl.f(ym)}) "
-          f"{{{cause}\\\\[-1pt]{{\\color{{black!60}}of {poptxt}}}}};")
-    for t, s in ((0, "0"), (0.25, "25"), (0.5, "50"), (0.75, "75"), (1, r"100\,\%")):
-        T(f"    \\node[black!60, anchor=north, inner sep=1.5pt] at ({fl.f(x0 + t * bw)},{fl.f(ybot)}) {{{s}}};")
+          f"{{{cause}\\\\[-1pt]{{\\color{{vexMuted}}of {poptxt}}}}};")
+    for t in (0, 0.25, 0.5, 0.75, 1):
+        T(f"    \\node[{fl.TICK}] at ({fl.f(x0 + t * bw)},{fl.f(ybot)}) {{{fl.share_tick(t, t == 1)}}};")
     if axis_title:
-        T(f"    \\node[black!60, anchor=north] at ({fl.f(x0 + bw / 2)},{fl.f(ybot - 0.25)}) {{share of the runs in which the cause can occur; bar labels: runs}};")
+        T(f"    \\node[{fl.AXIS}, anchor=north] at ({fl.f(x0 + bw / 2)},{fl.f(ybot - 0.25)}) {{share of the runs in which the cause can occur; bar labels: runs}};")
     return ybot - 0.3
 
 
@@ -232,33 +230,33 @@ def build(inputs: Inputs) -> tuple[str, str]:
          r"% Source: groups.pooled of " + ", ".join(f"{v}={src[v]}" for v, _ in fl.VERSIONS) + "; CNP/VCCA run counts from the rq3 JSON."]
     if two:
         L.append(r"% OWASP panel: groups.pooled.causes of " + ", ".join(f"{v}={files[v]}" for v, _ in fl.VERSIONS) + ".")
-    L += [r"\begin{figure}[tbp]", r"  \centering", "  " + fl.COLORS + COLORS]
+    L += [r"\begin{figure}[tbp]", r"  \centering", "  " + fl.COLORS]
     if side:
         L.append(r"  \resizebox{\linewidth}{!}{%")
     L.append(r"  \begin{tikzpicture}[" + fl.STYLES + ", " + STYLES + "]")
     T = L.append
-    prev = None
-    for j, (v, vname) in enumerate(fl.VERSIONS):
-        at = f"({fl.f(X0)},0.5)" if prev is None else f"($({prev}.east)+(0.35,0)$)"
-        T(f"    \\coordinate (lgc{j}) at {at};")
-        for m, g in enumerate(SHADES):                  # one swatch per group in this version's shade
-            T(f"    \\draw[{BAR[g, v]}] ($(lgc{j})+({fl.f(0.17 * m)},-0.08)$) rectangle ($(lgc{j})+({fl.f(0.17 * m + 0.14)},0.08)$);")
-        T(f"    \\node[anchor=west, inner xsep=2pt] (lgt{j}) at ($(lgc{j})+(0.31,0)$) {{{vname}}};")
-        prev = f"lgt{j}"
     heads = {"reason": "how the blueprint reasons", "defect": "a defect in its package lookup"}
     if not two:
-        _panel(T, base, rows, heads, 0.3)
+        yb = _panel(T, base, rows, heads, 0.3)
     else:
         oheads = {"reason": "how OWASP's tool reasons", "defect": "a defect in its code"}
         t1 = rf"the blueprint, {rows['released_nruns']} runs"
         t2 = rf"OWASP's tool, {orows['released_nruns']} runs"
         if side:
             bw = 3.4
-            _panel(T, base, rows, heads, 0.1, bw=bw, title=t1)
-            _panel(T, orows["released"], orows, oheads, 0.1, dx=X0 + bw + 0.9, bw=bw, title=t2)
+            yb = min(_panel(T, base, rows, heads, 0.1, bw=bw, title=t1),
+                     _panel(T, orows["released"], orows, oheads, 0.1, dx=X0 + bw + 0.9, bw=bw, title=t2))
         else:
             yb = _panel(T, base, rows, heads, 0.1, title=t1, axis_title=False)
-            _panel(T, orows["released"], orows, oheads, yb - 0.25, title=t2)
+            yb = _panel(T, orows["released"], orows, oheads, yb - 0.25, title=t2)
+    prev = None                                         # legend: one swatch per group in each version's shade
+    for j, (v, _) in enumerate(fl.VERSIONS):
+        at = f"({fl.f(LX)},{fl.f(yb - 0.45)})" if prev is None else f"($({prev}.east)+(0.35,0)$)"
+        T(f"    \\coordinate (lgc{j}) at {at};")
+        for m, g in enumerate(SHADES):
+            T(f"    \\draw[{BAR[g, v]}] ($(lgc{j})+({fl.f(0.17 * m)},-0.08)$) rectangle ($(lgc{j})+({fl.f(0.17 * m + 0.14)},0.08)$);")
+        T(f"    \\node[anchor=west, inner xsep=2pt] (lgt{j}) at ($(lgc{j})+(0.31,0)$) {{{fl.vtex(v)}}};")
+        prev = f"lgt{j}"
     T(r"  \end{tikzpicture}")
     if side:
         T(r"  }")
@@ -278,7 +276,7 @@ def build(inputs: Inputs) -> tuple[str, str]:
           r" on an earlier agent's JSON, and more of its verdicts follow the name search.}}")
     T(r"  \label{fig:rq3-causes}")
     T(r"\end{figure}")
-    tex = "\n".join(L) + "\n"
+    tex = fl.with_palette("\n".join(L) + "\n")
 
     md = ["## fig:rq3-causes (Figures/eval-rq3-causes.tex)", "",
           "Source: `groups.pooled` of `vexds report nat-failures` synthetic.json: " +

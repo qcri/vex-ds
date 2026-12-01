@@ -48,6 +48,9 @@ METRICS = [("status_accuracy", r"status accuracy\,$\uparrow$", "acc"),
 OWASP_COMPARE_COLS = {"status_accuracy": "status acc", "fnr": "strict FNR", "fpr": "FPR", "off": "Off"}
 SUBSET = r"no \textsf{CNP}, \textsf{VCNP}"           # second line of a block title: which samples
 BLOCK_SHIFT = 3.75                                    # cm between the tops of the two blocks
+# label column, panel width, gap between panels (cm); the gap leaves room between one panel's "100 %" and the next
+# one's "0" (2026-12-01 style pass: 2.1 and 0.32 before, when the ticks read 0 .5 1)
+LABW, PW, GAP = 2.55, 2.0, 0.55
 
 
 def metric(scope: dict, key: str) -> tuple[int, int, tuple[float, float]]:
@@ -113,35 +116,35 @@ def build(inputs: Inputs) -> tuple[str, str]:
             raise FigureError("fig12-blueprint-* is not the blueprint on OWASP's subset, n differs: " + "; ".join(bad))
 
     # ---- geometry (cm)
-    labw, pw, gap = 2.55, 2.1, 0.32
+    labw, pw, gap = LABW, PW, GAP
     rowh, off = 0.75, 0.22
     L = [fl.header(NAME, inputs.command()).rstrip("\n"),
          r"% Source: <part>.rq3.json (scopes.canonical) in " + ", ".join(f"{v}={src[v]}" for v, _ in fl.VERSIONS)
          + "; OWASP's tool: " + ", ".join(f"{v}={osrc[v]}" for v, _ in fl.VERSIONS),
          r"\begin{figure}[tbp]", r"  \centering", "  " + fl.COLORS,
-         r"  \begin{tikzpicture}[" + fl.STYLES + "]"]
+         r"  \begin{tikzpicture}[" + fl.STYLES + ", " + fl.TOOL_STYLES + "]"]
     ybot = -(len(fl.PARTS) - 1) * rowh - 0.48
     ytop = 0.48
     right = labw + len(METRICS) * pw + (len(METRICS) - 1) * gap
 
-    def block(T, data: dict, nsamp: dict, title: str, scope: str) -> None:
+    def block(T, data: dict, nsamp: dict, title: str, scope: str, tool: str) -> None:
         """One tool: the script's figure without its legend, under a title naming the tool and its samples."""
         T(f"    \\node[anchor=south west, inner xsep=1pt, inner ysep=2pt, align=left, font=\\sffamily\\footnotesize]"
-          f" at (0,{fl.f(ytop)}) {{\\textbf{{{title}}}\\\\[-1pt]{{\\scriptsize\\color{{black!60}}{scope}}}}};")
+          f" at (0,{fl.f(ytop)}) {{\\textbf{{{title}}}\\\\[-1pt]{{\\scriptsize\\color{{vexMuted}}{scope}}}}};")
         for i, (part, name) in enumerate(fl.PARTS):
             yc = -i * rowh
             if i % 2 == 0:
-                T(f"    \\fill[black!5] (0,{fl.f(yc + rowh / 2)}) rectangle ({fl.f(right)},{fl.f(yc - rowh / 2)});")
-            T(f"    \\node[anchor=west, inner xsep=1pt, align=left] at (0,{fl.f(yc)}) {{{name}\\\\[-1pt]{{\\color{{black!60}}$n={nsamp[part]}$}}}};")
+                T(f"    \\fill[rowband] (0,{fl.f(yc + rowh / 2)}) rectangle ({fl.f(right)},{fl.f(yc - rowh / 2)});")
+            T(f"    \\node[anchor=west, inner xsep=1pt, align=left] at (0,{fl.f(yc)}) {{{name}\\\\[-1pt]{{\\color{{vexMuted}}$n={nsamp[part]}$}}}};")
         for m, (key, mtitle, _) in enumerate(METRICS):
             x0 = labw + m * (pw + gap)
             sx = lambda v: x0 + v * pw                # noqa: E731
             for t in (0, 0.25, 0.5, 0.75, 1):
                 T(f"    \\draw[gridline] ({fl.f(sx(t))},{fl.f(ytop)}) -- ({fl.f(sx(t))},{fl.f(ybot)});")
-            T(f"    \\draw[black!60, line width=0.4pt] ({fl.f(sx(0))},{fl.f(ybot)}) -- ({fl.f(sx(1))},{fl.f(ybot)});")
-            for t, s in ((0, "0"), (0.5, ".5"), (1, "1")):
-                T(f"    \\draw[black!60, line width=0.4pt] ({fl.f(sx(t))},{fl.f(ybot)}) -- ++(0,-0.06);")
-                T(f"    \\node[black!60, anchor=north, inner sep=1.5pt] at ({fl.f(sx(t))},{fl.f(ybot - 0.05)}) {{{s}}};")
+            T(f"    \\draw[vexMuted, line width=0.4pt] ({fl.f(sx(0))},{fl.f(ybot)}) -- ({fl.f(sx(1))},{fl.f(ybot)});")
+            for t in (0, 0.5, 1):
+                T(f"    \\draw[vexMuted, line width=0.4pt] ({fl.f(sx(t))},{fl.f(ybot)}) -- ++(0,-0.06);")
+                T(f"    \\node[{fl.TICK}] at ({fl.f(sx(t))},{fl.f(ybot - 0.05)}) {{{fl.share_tick(t, t == 1)}}};")
             T(f"    \\node[anchor=south, font=\\sffamily\\footnotesize] at ({fl.f(sx(0.5))},{fl.f(ytop)}) {{{mtitle}}};")
             for i, (part, _) in enumerate(fl.PARTS):
                 yc = -i * rowh
@@ -150,23 +153,25 @@ def build(inputs: Inputs) -> tuple[str, str]:
                     if not n:                         # no sample for this rate (e.g. RAWR with no not_affected hit)
                         continue
                     y = yc + fl.offsets(off)[j]
-                    T(f"    \\draw[whisker] ({fl.f(sx(lo))},{fl.f(y)}) -- ({fl.f(sx(hi))},{fl.f(y)});")
-                    T("    " + fl.marker(v, sx(k / n), y))
+                    T(f"    \\draw[whisker, {fl.WHISKER[tool]}] ({fl.f(sx(lo))},{fl.f(y)}) -- ({fl.f(sx(hi))},{fl.f(y)});")
+                    T(f"    \\node[{fl.MSTYLE[(tool, v)]}] at ({fl.f(sx(k / n))},{fl.f(y)}) {{}};")
 
-    block(L.append, data, nsamp, "blueprint", SUBSET if on_subset else "all samples")
+    block(L.append, data, nsamp, "blueprint", SUBSET if on_subset else "all samples", "nat")
     L.append(f"    \\begin{{scope}}[yshift=-{fl.f(BLOCK_SHIFT)}cm]")
-    block(L.append, odata, onsamp, "OWASP's tool", SUBSET)
+    block(L.append, odata, onsamp, "OWASP's tool", SUBSET, "owasp")
     L.append(r"    \end{scope}")
     T = L.append
-    # legend, under both blocks
+    # legend, under both blocks: tool and version (marker colour and shape), as in Figs. 13 and 14
     y = ybot - BLOCK_SHIFT - 0.62
     prev = None
-    for j, (v, vname) in enumerate(fl.VERSIONS):
-        at = f"({fl.f(labw)},{fl.f(y)})" if prev is None else f"($({prev}.east)+(0.45,0)$)"
-        T(f"    \\coordinate (lgm{j}) at {at};")
-        T(f"    \\node[v{v}] at (lgm{j}) {{}};")
-        T(f"    \\node[anchor=west, inner xsep=2pt] (lg{j}) at ($(lgm{j})+(0.08,0)$) {{{vname}}};")
-        prev = f"lg{j}"
+    for t, tn in fl.TOOLS:
+        for v, _ in fl.VERSIONS:
+            at = f"({fl.f(labw)},{fl.f(y)})" if prev is None else f"($({prev}.east)+(0.4,0)$)"
+            j = f"{t}{v}"
+            T(f"    \\coordinate (lgm{j}) at {at};")
+            T(f"    \\node[{fl.MSTYLE[(t, v)]}] at ($(lgm{j})+(0.08,0)$) {{}};")
+            T(f"    \\node[anchor=west, inner xsep=2pt] (lg{j}) at ($(lgm{j})+(0.16,0)$) {{{tn}, {fl.vtex(v)}}};")
+            prev = f"lg{j}"
     T(r"  \end{tikzpicture}")
     samples = (r" Both tools are scored on the same samples, those labelled \textsf{affected}, \textsf{VCNIEP} or"
                r" \textsf{VCCA} (OWASP's tool is not scored on \textsf{CNP} and \textsf{VCNP})."
@@ -179,7 +184,7 @@ def build(inputs: Inputs) -> tuple[str, str]:
       r" point estimate and Wilson~95\% interval. Arrows give the better direction." + samples + "}}")
     T(r"  \label{fig:rq3-versions}")
     T(r"\end{figure}")
-    tex = "\n".join(L) + "\n"
+    tex = fl.with_palette("\n".join(L) + "\n")
 
     def table(d: dict, ns: dict) -> list[str]:
         rows = ["| part | metric | " + " | ".join(n for _, n in fl.VERSIONS) + " |", fl.mdrule(2 + len(fl.VERSIONS))]

@@ -131,24 +131,24 @@ def build(inputs: Inputs) -> tuple[str, str]:
         for i, (name, d) in enumerate(rows):
             yc = -i * rowh
             if i % 2 == 0:
-                T(f"    \\fill[black!5] ({fl.f(xl)},{fl.f(yc + rowh / 2)}) rectangle ({fl.f(x0 + pw)},{fl.f(yc - rowh / 2)});")
+                T(f"    \\fill[rowband] ({fl.f(xl)},{fl.f(yc + rowh / 2)}) rectangle ({fl.f(x0 + pw)},{fl.f(yc - rowh / 2)});")
             nt = next(iter(d.values()))[1]
             T(f"    \\node[anchor=west, inner xsep=1pt, align=left] at ({fl.f(xl)},{fl.f(yc)}) "
-              f"{{{name}\\\\[-1pt]{{\\color{{black!60}}{nt} pairs}}}};")
+              f"{{{name}\\\\[-1pt]{{\\color{{vexMuted}}{nt} pairs}}}};")
         t = 0.0
         while t <= xmax + 1e-9:
             T(f"    \\draw[gridline] ({fl.f(sx(t))},{fl.f(ytop)}) -- ({fl.f(sx(t))},{fl.f(yb)});")
-            T(f"    \\draw[black!60, line width=0.4pt] ({fl.f(sx(t))},{fl.f(yb)}) -- ++(0,-0.06);")
-            T(f"    \\node[black!60, anchor=north, inner sep=1.5pt] at ({fl.f(sx(t))},{fl.f(yb - 0.05)}) {{{t:.1f}}};")
+            T(f"    \\draw[vexMuted, line width=0.4pt] ({fl.f(sx(t))},{fl.f(yb)}) -- ++(0,-0.06);")
+            T(f"    \\node[{fl.TICK}] at ({fl.f(sx(t))},{fl.f(yb - 0.05)}) {{{fl.share_tick(round(t, 6), t + 0.2 > xmax + 1e-9)}}};")
             t += 0.2
-        T(f"    \\draw[black!60, line width=0.4pt] ({fl.f(sx(0))},{fl.f(yb)}) -- ({fl.f(sx(xmax))},{fl.f(yb)});")
-        T(f"    \\node[anchor=south west, inner xsep=0pt, font=\\sffamily\\footnotesize] at ({fl.f(xl)},{fl.f(ytop)}) {{{title}}};")
-        T(f"    \\node[black!60, anchor=north] at ({fl.f(sx(xmax / 2))},{fl.f(yb - 0.3)}) {{paired status-flip rate}};")
+        T(f"    \\draw[vexMuted, line width=0.4pt] ({fl.f(sx(0))},{fl.f(yb)}) -- ({fl.f(sx(xmax))},{fl.f(yb)});")
+        T(f"    \\node[anchor=base west, inner xsep=0pt, {fl.TITLE}] at ({fl.f(xl)},{fl.f(ytop + 0.12)}) {{{title}}};")
+        T(f"    \\node[{fl.AXIS}, anchor=north] at ({fl.f(sx(xmax / 2))},{fl.f(yb - 0.3)}) {{paired status-flip rate}};")
         by_part = rows is part_rows
         for i, (name, d) in enumerate(rows):
             yc = -i * rowh
             for j, s in enumerate(series):
-                wc = "" if s[0] == "nat" else ", figaccent!70!black"
+                wc = ", " + fl.WHISKER[s[0]]
                 marks = [(d[s], yc + offs[j] + (ip if by_part else 0), "", "")]
                 if by_part:                           # the rerun of the same variants, just below
                     marks.append((rerun[s + (fl.PARTS[i][0],)], yc + offs[j] - ip, RERUN_WHISKER, RERUN_MARK))
@@ -165,7 +165,7 @@ def build(inputs: Inputs) -> tuple[str, str]:
         T(f"    \\coordinate (lgm{j}) at {at};")
         T(f"    \\node[{fl.MSTYLE[s]}] at ($(lgm{j})+(0.08,0)$) {{}};")
         T(f"    \\node[anchor=west, inner xsep=2pt, inner ysep=1pt] (lg{j}) at ($(lgm{j})+(0.16,0)$) "
-          f"{{{dict(fl.TOOLS)[s[0]]}, {dict(fl.VERSIONS)[s[1]]}}};")
+          f"{{{dict(fl.TOOLS)[s[0]]}, {fl.vtex(s[1])}}};")
         prev = f"lg{j}"
     y2 = y - 0.42
     prev = None
@@ -188,7 +188,7 @@ def build(inputs: Inputs) -> tuple[str, str]:
       r" consistent with a status that does not depend on the code the variants change (\S\ref{sec:rq3-robustness}).}}")
     T(r"  \label{fig:rq3-robustness}")
     T(r"\end{figure}")
-    tex = "\n".join(L) + "\n"
+    tex = fl.with_palette("\n".join(L) + "\n")
 
     sname = {s: f"{dict(fl.TOOLS)[s[0]]} {dict(fl.VERSIONS)[s[1]]}" for s in series}
     md = ["## fig:rq3-robustness (Figures/eval-rq3-robustness.tex)", "",

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 # The generator versions compared, all on the same samples.
@@ -33,27 +34,76 @@ PARTS = [("synthetic-direct", "synthetic, direct"),
          ("transitive-merged", "synthetic, transitive"),
          ("realworld-merged", "real-world")]
 
-# Colours and marks, the same in every figure: greys plus one accent (Paul Tol purple,
-# not the blue, green, orange or red of the revision marks).
-COLORS = r"\definecolor{figaccent}{RGB}{170,51,119}"
+# Colours, the same in every figure and table: the paper's palette.tex, by role (2026-12-01 style pass). The figures
+# name these colours; `with_palette` adds a \providecolor line for each name a figure uses, so its output compiles on
+# its own while palette.tex (\input in main.tex) decides the colours in the paper. Keep PALETTE equal to palette.tex.
+PALETTE = {
+    # neutrals
+    "vexInk": "000000", "vexInkSoft": "404040", "vexMuted": "666666", "vexRule": "A6A6A6",
+    "vexGrid": "D9D9D9", "vexFill": "E0E0E0", "vexBand": "F2F2F2",
+    # versions x tools: shade = version (dark released, light fixes), hue = tool
+    "vexBpReleased": "000000", "vexBpFixes": "999999", "vexBpEdge": "000000",
+    "vexAccent": "AA3377", "vexOwReleased": "AA3377", "vexOwFixes": "E1B8CF", "vexOwEdge": "661F47",
+    # failure-cause groups (Fig. 11): hue = group, shade = version
+    "vexReasonReleased": "00785C", "vexReasonFixes": "52B59A", "vexReasonEdge": "003D2F",
+    "vexDefectReleased": "A07000", "vexDefectFixes": "CFA22E", "vexDefectEdge": "5A3F00",
+    # verdict outcomes (Fig. 10)
+    "vexOutCorrect": "333333", "vexOutRawr": "737373", "vexOutWrong": "D47A66", "vexOutOff": "8C8C8C",
+    # bars of rejected candidates (Figs. 8, 9)
+    "vexBar": "595959",
+}
+COLORS = "%PALETTE%"                                  # placeholder line, filled by with_palette
+
+
+def with_palette(tex: str) -> str:
+    """Replace the COLORS placeholder by one \\providecolor per palette colour the figure names (in PALETTE order)."""
+    used = [n for n in PALETTE if re.search(n + r"(?![A-Za-z])", tex)]
+    return tex.replace(COLORS, "".join(rf"\providecolor{{{n}}}{{HTML}}{{{PALETTE[n]}}}" for n in used), 1)
+
+
+# Scale of every share axis (Figs. 10-14): "percent" (0, 25, ..., 100 %) or "fraction" (0, .25, ..., 1). Switch here.
+SHARE_SCALE = "percent"
+
+
+def share_tick(t: float, last: bool = False) -> str:
+    """Tick label of a share t in [0, 1]; `last`: the axis' end tick, which carries the unit (percent)."""
+    if SHARE_SCALE == "percent":
+        return f"{round(t * 100)}" + (r"\,\%" if last else "")
+    return "0" if t == 0 else "1" if t == 1 else f"{t:g}".lstrip("0")
+
+
+# Text styles, the same in every data figure: body \sffamily\scriptsize (STYLES), panel titles TITLE, axis titles
+# AXIS (muted, under the axis), tick labels TICK.
+TITLE = r"font=\sffamily\footnotesize\bfseries"
+AXIS = "vexMuted"
+TICK = "vexMuted, anchor=north, inner sep=1.5pt"
+
 STYLES = (r"font=\sffamily\scriptsize, "
-          r"vreleased/.style={circle, fill=black, draw=black, line width=0.4pt, inner sep=0pt, minimum size=4.4pt}, "
-          r"vfixes/.style={regular polygon, regular polygon sides=3, fill=black!40, draw=black, line width=0.4pt, inner sep=0pt, minimum size=6.2pt}, "
-          r"vsearch/.style={rectangle, fill=white, draw=black, line width=0.6pt, inner sep=0pt, minimum size=4.0pt}, "
+          r"vreleased/.style={circle, fill=vexBpReleased, draw=vexBpEdge, line width=0.4pt, inner sep=0pt, minimum size=4.4pt}, "
+          r"vfixes/.style={regular polygon, regular polygon sides=3, fill=vexBpFixes, draw=vexBpEdge, line width=0.4pt, inner sep=0pt, minimum size=6.2pt}, "
+          r"vsearch/.style={rectangle, fill=white, draw=vexInk, line width=0.6pt, inner sep=0pt, minimum size=4.0pt}, "
           r"whisker/.style={line width=0.6pt}, "
-          r"gridline/.style={black!15, line width=0.3pt}")
+          r"gridline/.style={vexGrid, line width=0.3pt}, "
+          r"rowband/.style={fill=vexBand}")
 # The two tools of RQ3 (2026-11-28): the blueprint (NAT) and OWASP's SBOM-VEX-Taint-Analysis. A marker's shape is the
 # version (circle released, triangle fixes), its colour the tool (greys: blueprint, as vreleased/vfixes; accent: OWASP).
-# OWASP "shipped" = released, "patched" = fixes. Only the RQ3 figures that show both tools add TOOL_STYLES.
+# OWASP "shipped" = released, "patched" = fixes. Every RQ3 figure that shows both tools adds TOOL_STYLES.
 TOOLS = [("nat", "blueprint"), ("owasp", "OWASP's tool")]
-TOOL_STYLES = (r"oreleased/.style={circle, fill=figaccent, draw=figaccent!60!black, line width=0.4pt, inner sep=0pt, minimum size=4.4pt}, "
-               r"ofixes/.style={regular polygon, regular polygon sides=3, fill=figaccent!35, draw=figaccent!60!black, line width=0.4pt, inner sep=0pt, minimum size=6.2pt}")
+TOOL_STYLES = (r"oreleased/.style={circle, fill=vexOwReleased, draw=vexOwEdge, line width=0.4pt, inner sep=0pt, minimum size=4.4pt}, "
+               r"ofixes/.style={regular polygon, regular polygon sides=3, fill=vexOwFixes, draw=vexOwEdge, line width=0.4pt, inner sep=0pt, minimum size=6.2pt}")
 MSTYLE = {("nat", "released"): "vreleased", ("nat", "fixes"): "vfixes",
           ("owasp", "released"): "oreleased", ("owasp", "fixes"): "ofixes"}
-# Bar fills per version (Figures with bars instead of markers): same grey levels.
-BAR = {"released": "fill=black!85, draw=black",
-       "fixes": "fill=black!40, draw=black",
-       "search": "fill=white, draw=black"}
+WHISKER = {"nat": "vexInk", "owasp": "vexOwEdge"}     # whisker colour per tool
+# Bar fills per version (Figures with bars instead of markers): same shades.
+BAR = {"released": "fill=vexBpReleased, draw=vexInk",
+       "fixes": "fill=vexBpFixes, draw=vexInk",
+       "search": "fill=white, draw=vexInk"}
+
+
+def vtex(v: str) -> str:
+    """A version's name as the paper sets it: released upright, *fixes* in italics (captions, rows, legends)."""
+    name = VSHORT[v]
+    return name if v == "released" else rf"\emph{{{name}}}"
 
 
 def wilson(k: int, n: int, z: float = 1.959964) -> tuple[float, float]:

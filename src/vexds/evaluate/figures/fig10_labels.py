@@ -28,11 +28,13 @@ OPTIONAL = [f"nat-subset-{v}" for v, _ in fl.VERSIONS] + ["check-rq3-verdicts"]
 
 SYN = ["synthetic-direct", "transitive-merged"]
 # outcome categories, in bar order: (key, legend text, fill style, text colour inside the segment)
-CATS = [("ok", "correct status and justification", "fill=black!80", "white"),
+# Colours (palette.tex, 2026-12-01): greys for the right status, a muted warm colour for the wrong one, so a grey
+# never means "wrong" next to the figures where the light grey is the fixes version.
+CATS = [("ok", "correct status and justification", "fill=vexOutCorrect", "white"),
         ("reason", "correct status, wrong justification (RAWR)",
-         "fill=black!55, postaction={pattern=crosshatch dots, pattern color=white!70!black}", "white"),
-        ("status", "wrong status", "fill=black!30", "black"),
-        ("off", r"\textsf{Off}", "fill=white, postaction={pattern=north east lines, pattern color=black!45}", "black")]
+         "fill=vexOutRawr, postaction={pattern=crosshatch dots, pattern color=white!70!vexOutRawr}", "white"),
+        ("status", "wrong status", "fill=vexOutWrong", "black"),
+        ("off", r"\textsf{Off}", "fill=white, postaction={pattern=north east lines, pattern color=vexOutOff}", "black")]
 OWASP_LABELS = ["affected", "vulnerable_code_not_in_execute_path", "vulnerable_code_cannot_be_controlled_by_adversary"]
 KEYS = ("ok", "reason", "status", "off", "n")
 
@@ -120,16 +122,15 @@ def build(inputs: Inputs) -> tuple[str, str]:
          r"\begin{figure}[tbp]", r"  \centering", "  " + fl.COLORS,
          r"  \begin{tikzpicture}[" + fl.STYLES + "]"]
     T = L.append
-    # legend on top, centred over both panels
-    prev = None
-    for i, (k, txt, fill, _) in enumerate(CATS):
-        at = f"({fl.f(px['nat'])},1.0)" if prev is None else f"($({prev}.east)+(0.3,0)$)"
-        T(f"    \\coordinate (lgc{i}) at {at};")
-        T(f"    \\draw[{fill}, draw=black, line width=0.3pt] ($(lgc{i})+(0,-0.09)$) rectangle ($(lgc{i})+(0.3,0.09)$);")
-        T(f"    \\node[anchor=west, inner xsep=2pt] (lgt{i}) at ($(lgc{i})+(0.3,0)$) {{{txt}}};")
-        prev = f"lgt{i}"
+    # light bands behind every other label (as the row bands of Figs. 11, 12, 14), then the grid, then the bars
+    y = 0.05
+    for i, (lab, _) in enumerate(fl.LABELS):
+        yb = y - (len(fl.VERSIONS) - 1) * vp - bh
+        if i % 2 == 0:
+            T(f"    \\fill[rowband] ({fl.f(xlab)},{fl.f(y + gp / 2)}) rectangle ({fl.f(xn + 0.75)},{fl.f(yb - gp / 2)});")
+        y -= len(fl.VERSIONS) * vp + gp
     for t, tn in fl.TOOLS:                            # panel titles
-        T(f"    \\node[anchor=base, font=\\sffamily\\footnotesize\\bfseries, inner sep=1pt] at ({fl.f(px[t] + bw / 2)},0.4) {{{tn}}};")
+        T(f"    \\node[anchor=base, {fl.TITLE}, inner sep=1pt] at ({fl.f(px[t] + bw / 2)},0.4) {{{tn}}};")
         for g in (0, 0.25, 0.5, 0.75, 1):
             T(f"    \\draw[gridline] ({fl.f(px[t] + g * bw)},0.25) -- ({fl.f(px[t] + g * bw)},BOTTOM);")
     y = 0.05
@@ -137,7 +138,7 @@ def build(inputs: Inputs) -> tuple[str, str]:
         ytop_g = y
         for v, _ in fl.VERSIONS:
             yc = y - bh / 2
-            T(f"    \\node[anchor=west, inner xsep=0pt] at ({fl.f(xver)},{fl.f(yc)}) {{{v if v == 'released' else chr(92) + 'emph{' + v + '}'}}};")
+            T(f"    \\node[anchor=west, inner xsep=0pt] at ({fl.f(xver)},{fl.f(yc)}) {{{fl.vtex(v)}}};")
             for t, _ in fl.TOOLS:
                 if (t, v, lab) not in pooled:
                     continue
@@ -148,25 +149,31 @@ def build(inputs: Inputs) -> tuple[str, str]:
                     if o[k]:
                         T(f"    \\draw[{fill}, draw=white, line width=0.6pt] ({fl.f(xa)},{fl.f(y)}) rectangle ({fl.f(xa + w)},{fl.f(y - bh)});")
                         if w >= 0.15:
-                            bg = {"off": ", fill=white, inner sep=0.5pt", "reason": ", fill=black!55, inner sep=0.5pt"}.get(k, ", inner sep=0pt")
+                            bg = {"off": ", fill=white, inner sep=0.5pt", "reason": ", fill=vexOutRawr, inner sep=0.5pt"}.get(k, ", inner sep=0pt")
                             T(f"    \\node[{tcol}, font=\\sffamily\\tiny\\bfseries{bg}] at ({fl.f(xa + w / 2)},{fl.f(yc)}) {{{o[k]}}};")
                     xa += w
-            T(f"    \\node[anchor=west, black!60, inner xsep=2pt] at ({fl.f(xn)},{fl.f(yc)}) {{$n={pooled[('nat', v, lab)]['n']}$}};")
+            T(f"    \\node[anchor=west, {fl.AXIS}, inner xsep=2pt] at ({fl.f(xn)},{fl.f(yc)}) {{$n={pooled[('nat', v, lab)]['n']}$}};")
             y -= vp
         if lab not in OWASP_LABELS:                   # OWASP's tool is not scored on CNP and VCNP
-            T(f"    \\node[black!55, font=\\sffamily\\scriptsize\\itshape] at ({fl.f(px['owasp'] + bw / 2)},{fl.f((ytop_g + y + vp - bh) / 2)}) {{not scored on this label}};")
+            T(f"    \\node[vexMuted, font=\\sffamily\\scriptsize\\itshape] at ({fl.f(px['owasp'] + bw / 2)},{fl.f((ytop_g + y + vp - bh) / 2)}) {{not scored on this label}};")
         T(f"    \\node[anchor=west, inner xsep=0pt, font=\\sffamily\\footnotesize] at ({fl.f(xlab)},{fl.f((ytop_g + y + vp - bh) / 2)}) {{{ltex}}};")
-        T(f"    \\draw[black!25, line width=0.3pt] ({fl.f(xlab)},{fl.f(y + vp - bh - gp / 2)}) -- ({fl.f(xn)},{fl.f(y + vp - bh - gp / 2)});"
-          if lab != fl.LABELS[-1][0] else "    % last label")
         y -= gp
     ybot = y + gp - 0.02
     for t, _ in fl.TOOLS:
-        for g, s in ((0, "0"), (0.25, "25"), (0.5, "50"), (0.75, "75"), (1, r"100\,\%")):
-            T(f"    \\node[black!60, anchor=north, inner sep=1.5pt] at ({fl.f(px[t] + g * bw)},{fl.f(ybot)}) {{{s}}};")
-    T(f"    \\node[black!60, anchor=north] at ({fl.f((px['nat'] + xn) / 2)},{fl.f(ybot - 0.25)}) {{share of the admitted samples with this label}};")
+        for g in (0, 0.25, 0.5, 0.75, 1):
+            T(f"    \\node[{fl.TICK}] at ({fl.f(px[t] + g * bw)},{fl.f(ybot)}) {{{fl.share_tick(g, g == 1)}}};")
+    T(f"    \\node[{fl.AXIS}, anchor=north] at ({fl.f((px['nat'] + xn) / 2)},{fl.f(ybot - 0.25)}) {{share of the admitted samples with this label}};")
+    # legend under the axis title, from the left edge of the bars (as in every data figure)
+    prev = None
+    for i, (k, txt, fill, _) in enumerate(CATS):
+        at = f"({fl.f(px['nat'])},{fl.f(ybot - 0.95)})" if prev is None else f"($({prev}.east)+(0.3,0)$)"
+        T(f"    \\coordinate (lgc{i}) at {at};")
+        T(f"    \\draw[{fill}, draw=vexInk, line width=0.3pt] ($(lgc{i})+(0,-0.09)$) rectangle ($(lgc{i})+(0.3,0.09)$);")
+        T(f"    \\node[anchor=west, inner xsep=2pt] (lgt{i}) at ($(lgc{i})+(0.3,0)$) {{{txt}}};")
+        prev = f"lgt{i}"
     T(r"  \end{tikzpicture}")
     T(r"  \caption{\jawed{Where the verdicts of the blueprint and of OWASP's tool go, released and \emph{fixes}, per label"
-      r" of the admitted synthetic samples (direct and transitive builds together). OWASP's tool is not scored on"
+      r" of the admitted synthetic samples, run 1 (direct and transitive builds together). OWASP's tool is not scored on"
       r" \textsf{CNP} and \textsf{VCNP} samples; on the other labels both tools see the same samples. A bar splits"
       r" the samples into: correct status and justification; RAWR, the correct \textsf{not\_affected} status with"
       r" another justification than the label's; wrong status; and \textsf{Off}, an output with no counterpart in"
@@ -174,7 +181,7 @@ def build(inputs: Inputs) -> tuple[str, str]:
       r" vocabulary).}}")
     T(r"  \label{fig:rq3-labels}")
     T(r"\end{figure}")
-    tex = "\n".join(L).replace("BOTTOM", fl.f(ybot)) + "\n"
+    tex = fl.with_palette("\n".join(L).replace("BOTTOM", fl.f(ybot)) + "\n")
 
     md = ["## fig:rq3-labels (Figures/eval-rq3-labels.tex)", "",
           "Source: `scopes.canonical.table6.cells` of `synthetic-direct.rq3.json` + `transitive-merged.rq3.json` in " +

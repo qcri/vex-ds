@@ -100,7 +100,8 @@ def test_optional_check_can_be_left_out_and_required_inputs_cannot(tmp_path):
 # ---- run-to-run extension (#163) ------------------------------------------------------------------------------
 
 def _marks(tex: str) -> list[str]:
-    return [ln for ln in tex.splitlines() if ln.startswith("    \\node[v") or ln.startswith("    \\node[o")]
+    return [ln for ln in tex.splitlines()
+            if (ln.startswith("    \\node[v") or ln.startswith("    \\node[o")) and not ln.startswith("    \\node[vex")]
 
 
 def test_rerun_is_the_variants_scope_on_the_same_pairs_by_hand():

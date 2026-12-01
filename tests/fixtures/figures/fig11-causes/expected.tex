@@ -1,15 +1,7 @@
 \begin{figure}[tbp]
   \centering
-  \definecolor{figaccent}{RGB}{170,51,119}\definecolor{grpreasonreleased}{HTML}{00785C}\definecolor{grpreasonfixes}{HTML}{52B59A}\definecolor{grpreasonedge}{HTML}{003D2F}\definecolor{grpdefectreleased}{HTML}{A07000}\definecolor{grpdefectfixes}{HTML}{CFA22E}\definecolor{grpdefectedge}{HTML}{5A3F00}
-  \begin{tikzpicture}[font=\sffamily\scriptsize, vreleased/.style={circle, fill=black, draw=black, line width=0.4pt, inner sep=0pt, minimum size=4.4pt}, vfixes/.style={regular polygon, regular polygon sides=3, fill=black!40, draw=black, line width=0.4pt, inner sep=0pt, minimum size=6.2pt}, vsearch/.style={rectangle, fill=white, draw=black, line width=0.6pt, inner sep=0pt, minimum size=4.0pt}, whisker/.style={line width=0.6pt}, gridline/.style={black!15, line width=0.3pt}, rowband/.style={fill=black!5}, baseline/.style={black!60, line width=0.4pt}]
-    \coordinate (lgc0) at (4.85,0.5);
-    \draw[fill=grpreasonreleased, draw=grpreasonedge, line width=0.4pt] ($(lgc0)+(0,-0.08)$) rectangle ($(lgc0)+(0.14,0.08)$);
-    \draw[fill=grpdefectreleased, draw=grpdefectedge, line width=0.4pt] ($(lgc0)+(0.17,-0.08)$) rectangle ($(lgc0)+(0.31,0.08)$);
-    \node[anchor=west, inner xsep=2pt] (lgt0) at ($(lgc0)+(0.31,0)$) {released};
-    \coordinate (lgc1) at ($(lgt0.east)+(0.35,0)$);
-    \draw[fill=grpreasonfixes, draw=grpreasonedge, line width=0.4pt] ($(lgc1)+(0,-0.08)$) rectangle ($(lgc1)+(0.14,0.08)$);
-    \draw[fill=grpdefectfixes, draw=grpdefectedge, line width=0.4pt] ($(lgc1)+(0.17,-0.08)$) rectangle ($(lgc1)+(0.31,0.08)$);
-    \node[anchor=west, inner xsep=2pt] (lgt1) at ($(lgc1)+(0.31,0)$) {fixes};
+  \providecolor{vexInk}{HTML}{000000}\providecolor{vexMuted}{HTML}{666666}\providecolor{vexGrid}{HTML}{D9D9D9}\providecolor{vexBand}{HTML}{F2F2F2}\providecolor{vexBpReleased}{HTML}{000000}\providecolor{vexBpFixes}{HTML}{999999}\providecolor{vexBpEdge}{HTML}{000000}\providecolor{vexReasonReleased}{HTML}{00785C}\providecolor{vexReasonFixes}{HTML}{52B59A}\providecolor{vexReasonEdge}{HTML}{003D2F}\providecolor{vexDefectReleased}{HTML}{A07000}\providecolor{vexDefectFixes}{HTML}{CFA22E}\providecolor{vexDefectEdge}{HTML}{5A3F00}
+  \begin{tikzpicture}[font=\sffamily\scriptsize, vreleased/.style={circle, fill=vexBpReleased, draw=vexBpEdge, line width=0.4pt, inner sep=0pt, minimum size=4.4pt}, vfixes/.style={regular polygon, regular polygon sides=3, fill=vexBpFixes, draw=vexBpEdge, line width=0.4pt, inner sep=0pt, minimum size=6.2pt}, vsearch/.style={rectangle, fill=white, draw=vexInk, line width=0.6pt, inner sep=0pt, minimum size=4.0pt}, whisker/.style={line width=0.6pt}, gridline/.style={vexGrid, line width=0.3pt}, rowband/.style={fill=vexBand}, baseline/.style={vexMuted, line width=0.4pt}]
     \fill[rowband] (0.14,-0.08) rectangle (12.9,-0.7);
     \fill[rowband] (0.14,-1.32) rectangle (12.9,-1.94);
     \fill[rowband] (0.14,-2.56) rectangle (12.9,-3.18);
@@ -19,43 +11,51 @@
     \draw[gridline] (10.55,-0.08) -- (10.55,-4.32);
     \draw[gridline] (12.45,-0.08) -- (12.45,-4.32);
     \draw[baseline] (4.85,-0.08) -- (4.85,-4.32);
-    \fill[grpreasonreleased] (0,0.3) rectangle (0.08,-3.18);
-    \fill[grpdefectreleased] (0,-3.32) rectangle (0.08,-4.32);
+    \fill[vexReasonReleased] (0,0.3) rectangle (0.08,-3.18);
+    \fill[vexDefectReleased] (0,-3.32) rectangle (0.08,-4.32);
     \node[anchor=west, inner xsep=0pt, font=\sffamily\scriptsize\bfseries] at (0.26,0.11) {how the blueprint reasons};
     \node[anchor=west, inner xsep=0pt, font=\sffamily\scriptsize\bfseries] at (0.26,-3.51) {a defect in its package lookup};
-    \draw[fill=grpreasonreleased, draw=grpreasonedge, line width=0.4pt] (4.85,-0.205) rectangle (10.279,-0.375);
+    \draw[fill=vexReasonReleased, draw=vexReasonEdge, line width=0.4pt] (4.85,-0.205) rectangle (10.279,-0.375);
     \node[anchor=west, inner xsep=2pt, font=\sffamily\tiny] at (10.279,-0.29) {20};
-    \draw[fill=grpreasonfixes, draw=grpreasonedge, line width=0.4pt] (4.85,-0.405) rectangle (8.921,-0.575);
+    \draw[fill=vexReasonFixes, draw=vexReasonEdge, line width=0.4pt] (4.85,-0.405) rectangle (8.921,-0.575);
     \node[anchor=west, inner xsep=2pt, font=\sffamily\tiny] at (8.921,-0.49) {15};
-    \node[anchor=west, inner xsep=0pt, align=left] at (0.26,-0.39) {no vulnerable range or function in the CVE report\\[-1pt]{\color{black!60}of all 28 runs}};
-    \draw[fill=grpreasonreleased, draw=grpreasonedge, line width=0.4pt] (4.85,-0.825) rectangle (9.917,-0.995);
+    \node[anchor=west, inner xsep=0pt, align=left] at (0.26,-0.39) {no vulnerable range or function in the CVE report\\[-1pt]{\color{vexMuted}of all 28 runs}};
+    \draw[fill=vexReasonReleased, draw=vexReasonEdge, line width=0.4pt] (4.85,-0.825) rectangle (9.917,-0.995);
     \node[anchor=west, inner xsep=2pt, font=\sffamily\tiny] at (9.917,-0.91) {4};
     \node[anchor=west, inner xsep=2pt, font=\sffamily\tiny] at (4.85,-1.11) {0};
-    \node[anchor=west, inner xsep=0pt, align=left] at (0.26,-1.01) {stub file never opened\\[-1pt]{\color{black!60}of 6 \textsf{VCNP} runs}};
-    \draw[fill=grpreasonreleased, draw=grpreasonedge, line width=0.4pt] (4.85,-1.445) rectangle (8.65,-1.615);
+    \node[anchor=west, inner xsep=0pt, align=left] at (0.26,-1.01) {stub file never opened\\[-1pt]{\color{vexMuted}of 6 \textsf{VCNP} runs}};
+    \draw[fill=vexReasonReleased, draw=vexReasonEdge, line width=0.4pt] (4.85,-1.445) rectangle (8.65,-1.615);
     \node[anchor=west, inner xsep=2pt, font=\sffamily\tiny] at (8.65,-1.53) {3};
-    \draw[fill=grpreasonfixes, draw=grpreasonedge, line width=0.4pt] (4.85,-1.645) rectangle (6.117,-1.815);
+    \draw[fill=vexReasonFixes, draw=vexReasonEdge, line width=0.4pt] (4.85,-1.645) rectangle (6.117,-1.815);
     \node[anchor=west, inner xsep=2pt, font=\sffamily\tiny] at (6.117,-1.73) {1};
-    \node[anchor=west, inner xsep=0pt, align=left] at (0.26,-1.63) {missed, the declared $L$ taken as installed\\[-1pt]{\color{black!60}of 6 \textsf{CNP} runs}};
-    \draw[fill=grpreasonreleased, draw=grpreasonedge, line width=0.4pt] (4.85,-2.065) rectangle (8.65,-2.235);
+    \node[anchor=west, inner xsep=0pt, align=left] at (0.26,-1.63) {missed, the declared $L$ taken as installed\\[-1pt]{\color{vexMuted}of 6 \textsf{CNP} runs}};
+    \draw[fill=vexReasonReleased, draw=vexReasonEdge, line width=0.4pt] (4.85,-2.065) rectangle (8.65,-2.235);
     \node[anchor=west, inner xsep=2pt, font=\sffamily\tiny] at (8.65,-2.15) {3};
-    \draw[fill=grpreasonfixes, draw=grpreasonedge, line width=0.4pt] (4.85,-2.265) rectangle (6.117,-2.435);
+    \draw[fill=vexReasonFixes, draw=vexReasonEdge, line width=0.4pt] (4.85,-2.265) rectangle (6.117,-2.435);
     \node[anchor=west, inner xsep=2pt, font=\sffamily\tiny] at (6.117,-2.35) {1};
-    \node[anchor=west, inner xsep=0pt, align=left] at (0.26,-2.25) {called \textsf{affected}, constant not mentioned\\[-1pt]{\color{black!60}of 6 \textsf{VCCA} runs}};
-    \draw[fill=grpreasonreleased, draw=grpreasonedge, line width=0.4pt] (4.85,-2.685) rectangle (7.89,-2.855);
+    \node[anchor=west, inner xsep=0pt, align=left] at (0.26,-2.25) {called \textsf{affected}, constant not mentioned\\[-1pt]{\color{vexMuted}of 6 \textsf{VCCA} runs}};
+    \draw[fill=vexReasonReleased, draw=vexReasonEdge, line width=0.4pt] (4.85,-2.685) rectangle (7.89,-2.855);
     \node[anchor=west, inner xsep=2pt, font=\sffamily\tiny] at (7.89,-2.77) {2};
     \node[anchor=west, inner xsep=2pt, font=\sffamily\tiny] at (4.85,-2.97) {0};
-    \node[anchor=west, inner xsep=0pt, align=left] at (0.26,-2.87) {no agent opened the code of $M$\\[-1pt]{\color{black!60}of 5 transitive \textsf{affected} runs}};
-    \draw[fill=grpdefectreleased, draw=grpdefectedge, line width=0.4pt] (4.85,-3.825) rectangle (12.45,-3.995);
+    \node[anchor=west, inner xsep=0pt, align=left] at (0.26,-2.87) {no agent opened the code of $M$\\[-1pt]{\color{vexMuted}of 5 transitive \textsf{affected} runs}};
+    \draw[fill=vexDefectReleased, draw=vexDefectEdge, line width=0.4pt] (4.85,-3.825) rectangle (12.45,-3.995);
     \node[anchor=west, inner xsep=2pt, font=\sffamily\tiny] at (12.45,-3.91) {7};
     \node[anchor=west, inner xsep=2pt, font=\sffamily\tiny] at (4.85,-4.11) {0};
-    \node[anchor=west, inner xsep=0pt, align=left] at (0.26,-4.01) {pre-triage reports the installed $L$ absent\\[-1pt]{\color{black!60}of 7 runs with a hyphenated $L$ installed}};
-    \node[black!60, anchor=north, inner sep=1.5pt] at (4.85,-4.32) {0};
-    \node[black!60, anchor=north, inner sep=1.5pt] at (6.75,-4.32) {25};
-    \node[black!60, anchor=north, inner sep=1.5pt] at (8.65,-4.32) {50};
-    \node[black!60, anchor=north, inner sep=1.5pt] at (10.55,-4.32) {75};
-    \node[black!60, anchor=north, inner sep=1.5pt] at (12.45,-4.32) {100\,\%};
-    \node[black!60, anchor=north] at (8.65,-4.57) {share of the runs in which the cause can occur; bar labels: runs};
+    \node[anchor=west, inner xsep=0pt, align=left] at (0.26,-4.01) {pre-triage reports the installed $L$ absent\\[-1pt]{\color{vexMuted}of 7 runs with a hyphenated $L$ installed}};
+    \node[vexMuted, anchor=north, inner sep=1.5pt] at (4.85,-4.32) {0};
+    \node[vexMuted, anchor=north, inner sep=1.5pt] at (6.75,-4.32) {25};
+    \node[vexMuted, anchor=north, inner sep=1.5pt] at (8.65,-4.32) {50};
+    \node[vexMuted, anchor=north, inner sep=1.5pt] at (10.55,-4.32) {75};
+    \node[vexMuted, anchor=north, inner sep=1.5pt] at (12.45,-4.32) {100\,\%};
+    \node[vexMuted, anchor=north] at (8.65,-4.57) {share of the runs in which the cause can occur; bar labels: runs};
+    \coordinate (lgc0) at (0.26,-5.07);
+    \draw[fill=vexReasonReleased, draw=vexReasonEdge, line width=0.4pt] ($(lgc0)+(0,-0.08)$) rectangle ($(lgc0)+(0.14,0.08)$);
+    \draw[fill=vexDefectReleased, draw=vexDefectEdge, line width=0.4pt] ($(lgc0)+(0.17,-0.08)$) rectangle ($(lgc0)+(0.31,0.08)$);
+    \node[anchor=west, inner xsep=2pt] (lgt0) at ($(lgc0)+(0.31,0)$) {released};
+    \coordinate (lgc1) at ($(lgt0.east)+(0.35,0)$);
+    \draw[fill=vexReasonFixes, draw=vexReasonEdge, line width=0.4pt] ($(lgc1)+(0,-0.08)$) rectangle ($(lgc1)+(0.14,0.08)$);
+    \draw[fill=vexDefectFixes, draw=vexDefectEdge, line width=0.4pt] ($(lgc1)+(0.17,-0.08)$) rectangle ($(lgc1)+(0.31,0.08)$);
+    \node[anchor=west, inner xsep=2pt] (lgt1) at ($(lgc1)+(0.31,0)$) {\emph{fixes}};
   \end{tikzpicture}
   \caption{\jawed{Conditions behind the blueprint's failures, per version, in its 28 runs on the admitted synthetic samples and their variants. A bar is the share of the runs in which the cause can occur (named under it), its label the number of runs. The \emph{fixes} remove the failed package lookups and most runs that never open $M$, but few of the other causes.}}
   \label{fig:rq3-causes}

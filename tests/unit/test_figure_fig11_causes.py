@@ -180,7 +180,7 @@ def test_owasp_panel_rows_and_zero_bars():
     assert "first-five rule" in tex and "prompt cut" not in tex
     # check_took_other_text released 0: a label "0" at the baseline, no bar
     i = tex.index("check reads an earlier agent's JSON")
-    assert "draw=grpdefectedge" in tex[:i]
+    assert "draw=vexDefectEdge" in tex[:i]
 
 
 def test_side_layout_is_kept_as_the_alternative(monkeypatch):

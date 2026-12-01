@@ -3,11 +3,13 @@
 Fixture: tests/fixtures/figures/fig12-versions/ (data/<key>/<part>.rq3.json with scopes.canonical metrics only;
 rq3-utility.tex, COMPARE-3way.txt and COMPARE.md for the checks). expected.tex is this module's output (the figure
 with OWASP's block); script-expected.tex is the temporary script's output on the same data (header dropped): the
-blueprint block must still be exactly those lines.
+blueprint block must still put every marker and whisker where the script did, in data terms (the 2026-12-01 style pass
+changed colours, ticks and the panel width and gap, not the data).
 """
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -53,14 +55,36 @@ def test_output_equals_expected_and_the_blueprint_block_is_the_scripts_figure():
     body = fl.body(tex)
     assert body == (FIX / fig.NAME / "expected.tex").read_text()
     assert r"\label{fig:rq3-versions}" in tex
-    # the script's figure from the first row band to its legend, line for line, right after the blueprint title
-    script = (FIX / fig.NAME / "script-expected.tex").read_text().splitlines()
-    a = next(i for i, s in enumerate(script) if s.startswith(r"    \fill[black!5]"))
-    b = next(i for i, s in enumerate(script) if s.startswith(r"    \coordinate (lgm0)"))
-    out = body.splitlines()
-    t = next(i for i, s in enumerate(out) if r"\textbf{blueprint}" in s)
-    assert out[:t] == script[:a] and out[t + 1:t + 1 + b - a] == script[a:b]
-    assert out[t + 1 + b - a] == r"    \begin{scope}[yshift=-3.75cm]"
+    # the script's figure in data terms: each marker and whisker at the same share of its panel (coordinates are
+    # rounded to 0.001 cm, hence the tolerance), in the same row, for the blueprint block
+    script = (FIX / fig.NAME / "script-expected.tex").read_text()
+    out = body[:body.index(r"\begin{scope}")]
+    assert _data_marks(out, fig.PW, fig.GAP) == pytest.approx(_data_marks(script, 2.1, 0.32), abs=1.1e-3)
+    assert _kinds(out) == _kinds(script)
+    assert r"    \begin{scope}[yshift=-3.75cm]" in body
+
+
+_MARK = re.compile(r"\\node\[(vreleased|vfixes|oreleased|ofixes)\] at \((-?[\d.]+),(-?[\d.]+)\)")
+_WHISK = re.compile(r"\\draw\[whisker[^\]]*\] \((-?[\d.]+),(-?[\d.]+)\) -- \((-?[\d.]+),(-?[\d.]+)\)")
+
+
+def _share(x: float, pw: float, gap: float) -> float:
+    """x (cm) -> panel index + share of that panel (0..1)."""
+    m = int((x - fig.LABW) // (pw + gap))
+    return m + (x - fig.LABW - m * (pw + gap)) / pw
+
+
+def _data_marks(tex: str, pw: float, gap: float) -> list[float]:
+    out = []
+    for m in _MARK.finditer(tex):
+        out += [_share(float(m.group(2)), pw, gap), float(m.group(3))]
+    for m in _WHISK.finditer(tex):
+        out += [_share(float(m.group(1)), pw, gap), _share(float(m.group(3)), pw, gap), float(m.group(2))]
+    return out
+
+
+def _kinds(tex: str) -> list[str]:
+    return [m.group(1) for m in _MARK.finditer(tex)]
 
 
 def test_owasp_block_is_the_same_layout_shifted_down():
@@ -71,9 +95,11 @@ def test_owasp_block_is_the_same_layout_shifted_down():
     assert sum(r"\node[anchor=south, font=\sffamily\footnotesize]" in x for x in owasp) == 5     # same 5 metrics
     assert "$n=7$" in owasp[2] and "$n=6$" in owasp[3] and "$n=4$" in owasp[5]
     # 30 points minus the three rates with n = 0 (RAWR: direct fixes, real-world both): no marker, no whisker
-    assert sum(x.startswith(r"    \node[vreleased] at") or x.startswith(r"    \node[vfixes] at") for x in owasp) == 27
-    assert sum(x.startswith(r"    \draw[whisker]") for x in owasp) == 27
-    assert body[e + 1] == r"    \coordinate (lgm0) at (2.55,-6.35);"                     # legend under both
+    # OWASP's markers in the accent (oreleased, ofixes), as in Figs. 13 and 14
+    assert sum(x.startswith(r"    \node[oreleased] at") or x.startswith(r"    \node[ofixes] at") for x in owasp) == 27
+    assert not any(x.startswith(r"    \node[vreleased] at") or x.startswith(r"    \node[vfixes] at") for x in owasp)
+    assert sum(x.startswith(r"    \draw[whisker, vexOwEdge]") for x in owasp) == 27
+    assert body[e + 1] == r"    \coordinate (lgmnatreleased) at (2.55,-6.35);"           # legend under both
 
 
 def test_numbers_by_hand_and_the_n_for_the_caption():
@@ -111,7 +137,7 @@ def test_checks_say_no_when_the_data_disagree(tmp_path):
 def test_option_blueprint_on_owasps_subset(tmp_path):
     tex, notes = _build(_copy_inputs(tmp_path, add=OPTION))
     body = fl.body(tex)
-    assert r"{\textbf{blueprint}\\[-1pt]{\scriptsize\color{black!60}no \textsf{CNP}, \textsf{VCNP}}}" in body
+    assert r"{\textbf{blueprint}\\[-1pt]{\scriptsize\color{vexMuted}no \textsf{CNP}, \textsf{VCNP}}}" in body
     assert "Both tools are scored on the same samples" in body and "all samples}" not in body
     assert "| synthetic, direct (n=7) | acc | 4/7 [0.25, 0.84] | 6/7 [0.49, 0.97] |" in notes   # data/nat-subset-*
     assert "real-world: blueprint 4, OWASP's tool 4 (synthetic: blueprint 13, OWASP's tool 13)" in notes

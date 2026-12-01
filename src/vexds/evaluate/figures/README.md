@@ -15,7 +15,7 @@ number shown, its source and the check lines (`matches ...: yes/NO`), as the scr
 | `cli.py` | the command (registered once in `src/vexds/cli/commands.py`) |
 | `registry.py` | every planned name -> module; a name whose module is missing fails "not ported yet" |
 | `inputs.py` | the inputs file (`Inputs.get` required key, `Inputs.opt` optional check), `FigureError` |
-| `figlib.py` | port of `paper-figs-tmp/figlib.py`: versions, labels, parts, tools, styles, `wilson`, `f`, `header`, `body` |
+| `figlib.py` | port of `paper-figs-tmp/figlib.py`: versions, labels, parts, tools, styles, `wilson`, `f`, `header`, `body`; the palette (`PALETTE` = the paper's `palette.tex`, `with_palette`), `SHARE_SCALE` (percent or fraction on every share axis, one constant), `vtex` (*fixes* in italics) |
 | `fig10_labels.py` | Fig. 10 (`fig:rq3-labels`), the template |
 
 ## Inputs file
@@ -78,3 +78,13 @@ cmp <(tail -n +3 $S/ref.tex) <(tail -n +3 $S/port.tex) && cmp $S/ref.md $S/port.
 The script options come from the header of the figure the paper has now (`% Command:` line); the inputs file must
 name the same paths, written the same way (they appear in the `% Source:` line and in the notes). Fig. 10: the
 `.tex` differs only in lines 1-2 and the notes are identical (2026-11-29).
+
+## Style (2026-12-01)
+
+Every figure names the colours of the paper's `palette.tex` by role (`vexInk`, `vexMuted`, `vexGrid`, `vexBand`,
+`vexBpReleased`/`vexBpFixes`, `vexOwReleased`/`vexOwFixes`, `vexReason*`, `vexDefect*`, `vexOut*`); `figlib.with_palette`
+adds a `\providecolor` for each name a figure uses, so a figure compiles on its own and `palette.tex` decides the colours
+in the paper. `figlib.PALETTE` must equal `palette.tex`. One style per element: body `\sffamily\scriptsize`, panel titles
+`figlib.TITLE`, axis titles and tick labels muted (`AXIS`, `TICK`), light row bands, gridlines behind the data, the
+legend under the plot from its left edge, version = shape (circle released, triangle *fixes*) or shade (dark, light),
+tool = colour (greys blueprint, accent OWASP's tool). Share axes in percent (`SHARE_SCALE`).

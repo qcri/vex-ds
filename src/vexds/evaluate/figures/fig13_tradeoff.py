@@ -36,8 +36,8 @@ OPTIONAL = ["owasp-compare"]
 PANELS = [("synthetic", ["synthetic-direct", "transitive-merged"], "synthetic, direct and transitive"),
           ("real", ["realworld-merged"], "real-world")]
 METRICS = [("fnr", "strict FNR"), ("fpr", "FPR")]
-WCOL = {"nat": "black!35", "owasp": "figaccent!45"}     # light whiskers, per tool
-ACOL = {"nat": "black!70", "owasp": "figaccent"}        # arrow, per tool
+WCOL = {"nat": "vexRule", "owasp": "vexOwFixes"}       # light whiskers, per tool (the crosses would hide the arrows)
+ACOL = {"nat": "vexInkSoft", "owasp": "vexAccent"}      # arrow, per tool
 
 
 def counts(sc: dict) -> dict:
@@ -87,6 +87,7 @@ def build(inputs: Inputs) -> tuple[str, str]:
 
     # ---- geometry (cm): two square panels side by side
     side, gap, x_first = 5.3, 1.5, 0.9
+    YTITLE = 0.62 if fl.SHARE_SCALE == "percent" else 0.42   # y-axis title left of the tick labels (100 % is wider)
     L = [fl.header(NAME, inputs.command()).rstrip("\n"),
          r"% Source: scopes.canonical fnr, fpr of <part>.rq3.json (synthetic: direct and transitive k and n summed) in "
          + ", ".join(f"{t}-{v}={d}" for (t, v), d in src.items()),
@@ -103,23 +104,24 @@ def build(inputs: Inputs) -> tuple[str, str]:
         for t_ in (0, 0.25, 0.5, 0.75, 1):
             T(f"    \\draw[gridline] ({fl.f(sx(t_))},0) -- ({fl.f(sx(t_))},{fl.f(sy(1))});")
             T(f"    \\draw[gridline] ({fl.f(sx(0))},{fl.f(sy(t_))}) -- ({fl.f(sx(1))},{fl.f(sy(t_))});")
-        T(f"    \\draw[black!60, line width=0.4pt] ({fl.f(sx(0))},{fl.f(sy(1))}) -- ({fl.f(sx(0))},0) -- ({fl.f(sx(1))},0);")
-        for t_, s in ((0, "0"), (0.5, ".5"), (1, "1")):
-            T(f"    \\draw[black!60, line width=0.4pt] ({fl.f(sx(t_))},0) -- ++(0,-0.06);")
-            T(f"    \\node[black!60, anchor=north, inner sep=1.5pt] at ({fl.f(sx(t_))},-0.05) {{{s}}};")
-            T(f"    \\draw[black!60, line width=0.4pt] ({fl.f(sx(0))},{fl.f(sy(t_))}) -- ++(-0.06,0);")
-            T(f"    \\node[black!60, anchor=east, inner sep=1.5pt] at ({fl.f(sx(0) - 0.05)},{fl.f(sy(t_))}) {{{s}}};")
-        T(f"    \\node[anchor=north] at ({fl.f(sx(0.5))},-0.32) {{FPR\\,$\\downarrow$ {{\\color{{black!60}}(of {n_na} \\textsf{{not\\_affected}})}}}};")
-        T(f"    \\node[anchor=south, rotate=90] at ({fl.f(sx(0) - 0.42)},{fl.f(sy(0.5))}) {{strict FNR\\,$\\downarrow$ "
-          f"{{\\color{{black!60}}(of {n_aff} \\textsf{{affected}})}}}};")
-        T(f"    \\node[anchor=south, font=\\sffamily\\footnotesize] at ({fl.f(sx(0.5))},{fl.f(sy(1) + 0.05)}) "
-          f"{{{ptitle} {{\\color{{black!60}}$n={n_tot}$}}}};")
+        T(f"    \\draw[vexMuted, line width=0.4pt] ({fl.f(sx(0))},{fl.f(sy(1))}) -- ({fl.f(sx(0))},0) -- ({fl.f(sx(1))},0);")
+        for t_ in (0, 0.5, 1):
+            T(f"    \\draw[vexMuted, line width=0.4pt] ({fl.f(sx(t_))},0) -- ++(0,-0.06);")
+            T(f"    \\node[{fl.TICK}] at ({fl.f(sx(t_))},-0.05) {{{fl.share_tick(t_, t_ == 1)}}};")
+            T(f"    \\draw[vexMuted, line width=0.4pt] ({fl.f(sx(0))},{fl.f(sy(t_))}) -- ++(-0.06,0);")
+            T(f"    \\node[vexMuted, anchor=east, inner sep=1.5pt] at ({fl.f(sx(0) - 0.05)},{fl.f(sy(t_))}) {{{fl.share_tick(t_, t_ == 1)}}};")
+        T(f"    \\node[{fl.AXIS}, anchor=north] at ({fl.f(sx(0.5))},-0.32) {{FPR\\,$\\downarrow$ (of {n_na} \\textsf{{not\\_affected}})}};")
+        T(f"    \\node[{fl.AXIS}, anchor=south, rotate=90] at ({fl.f(sx(0) - YTITLE)},{fl.f(sy(0.5))}) {{strict FNR\\,$\\downarrow$ "
+          f"(of {n_aff} \\textsf{{affected}})}};")
+        # panel titles on one baseline (anchor=base: a descender no longer lifts one title above the other)
+        T(f"    \\node[anchor=base, {fl.TITLE}] at ({fl.f(sx(0.5))},{fl.f(sy(1) + 0.15)}) "
+          f"{{{ptitle} {{\\mdseries\\color{{vexMuted}}$n={n_tot}$}}}};")
         # reference: the line of sample-independent answers and its two ends
-        T(f"    \\draw[black!45, dashed, line width=0.4pt] ({fl.f(sx(0))},{fl.f(sy(1))}) -- ({fl.f(sx(1))},{fl.f(sy(0))});")
-        T(f"    \\draw[black, fill=white, line width=0.5pt] ({fl.f(sx(1) - 0.06)},{fl.f(sy(0) - 0.06)}) rectangle ++(0.12,0.12);")
-        T(f"    \\node[anchor=south east, black!70, inner sep=1.5pt] at ({fl.f(sx(1) - 0.42)},{fl.f(sy(0) + 0.02)}) {{always \\textsf{{affected}}}};")
-        T(f"    \\draw[black, fill=white, line width=0.5pt] ({fl.f(sx(0) - 0.06)},{fl.f(sy(1) - 0.06)}) rectangle ++(0.12,0.12);")
-        T(f"    \\node[anchor=north west, black!70, inner sep=1.5pt] at ({fl.f(sx(0) + 0.35)},{fl.f(sy(1) - 0.03)}) {{always \\textsf{{not\\_affected}}}};")
+        T(f"    \\draw[vexMuted, dashed, line width=0.4pt] ({fl.f(sx(0))},{fl.f(sy(1))}) -- ({fl.f(sx(1))},{fl.f(sy(0))});")
+        T(f"    \\draw[vexInk, fill=white, line width=0.5pt] ({fl.f(sx(1) - 0.06)},{fl.f(sy(0) - 0.06)}) rectangle ++(0.12,0.12);")
+        T(f"    \\node[anchor=south east, vexInkSoft, inner sep=1.5pt] at ({fl.f(sx(1) - 0.42)},{fl.f(sy(0) + 0.02)}) {{always \\textsf{{affected}}}};")
+        T(f"    \\draw[vexInk, fill=white, line width=0.5pt] ({fl.f(sx(0) - 0.06)},{fl.f(sy(1) - 0.06)}) rectangle ++(0.12,0.12);")
+        T(f"    \\node[anchor=north west, vexInkSoft, inner sep=1.5pt] at ({fl.f(sx(0) + 0.35)},{fl.f(sy(1) - 0.03)}) {{always \\textsf{{not\\_affected}}}};")
         # whiskers first, then arrows, then markers on top
         pts = {}
         for (t, v) in src:
@@ -144,10 +146,10 @@ def build(inputs: Inputs) -> tuple[str, str]:
             j = f"{t}{v}"
             T(f"    \\coordinate (lgm{j}) at {at};")
             T(f"    \\node[{fl.MSTYLE[(t, v)]}] at ($(lgm{j})+(0.08,0)$) {{}};")
-            T(f"    \\node[anchor=west, inner xsep=2pt] (lg{j}) at ($(lgm{j})+(0.16,0)$) {{{tn}, {vn}}};")
+            T(f"    \\node[anchor=west, inner xsep=2pt] (lg{j}) at ($(lgm{j})+(0.16,0)$) {{{tn}, {fl.vtex(v)}}};")
             prev = f"lg{j}"
-    T(f"    \\draw[black!45, dashed, line width=0.4pt] ($({prev}.east)+(0.4,0)$) -- ++(0.45,0) "
-      r"node[anchor=west, black, inner xsep=2pt] {answer independent of the sample};")
+    T(f"    \\draw[vexMuted, dashed, line width=0.4pt] ($({prev}.east)+(0.4,0)$) -- ++(0.45,0) "
+      r"node[anchor=west, vexInk, inner xsep=2pt] {answer independent of the sample};")
     T(r"  \end{tikzpicture}")
     npool = sum(nsamp[p] for p in PANELS[0][1])
     T(r"  \caption{\jawed{Misses against false alarms of the blueprint and OWASP's tool on the admitted samples both are"
@@ -158,7 +160,7 @@ def build(inputs: Inputs) -> tuple[str, str]:
       r" not depend on the sample lies on the dashed line.}}")
     T(r"  \label{fig:rq3-tradeoff}")
     T(r"\end{figure}")
-    tex = "\n".join(L) + "\n"
+    tex = fl.with_palette("\n".join(L) + "\n")
 
     vname = dict(fl.VERSIONS)
     md = ["## fig:rq3-tradeoff (Figures/eval-rq3-tradeoff.tex)", "",

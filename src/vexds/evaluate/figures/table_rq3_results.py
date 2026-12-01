@@ -333,8 +333,9 @@ def build(inputs: Inputs) -> tuple[str, str]:
         c0 += nv
     rules.append(rf"\cmidrule(l){{{c0}-{c0 + len(CONST) - 1}}}")
     T("    " + "".join(rules))
-    vh = [v if v == "released" else rf"\emph{{{v}}}" for v, _ in fl.VERSIONS]
-    T(r"    \textbf{Metric} & " + " & ".join(vh * len(fl.TOOLS)) + " & " + " & ".join(h for _, h, _ in CONST) + r" \\")
+    vh = [rf"\textbf{{{fl.vtex(v)}}}" for v, _ in fl.VERSIONS]       # bold like every column header; fixes in italics
+    T(r"    \textbf{Metric} & " + " & ".join(vh * len(fl.TOOLS)) + " & " + " & ".join(rf"\textbf{{{h}}}" for _, h, _ in CONST)
+      + r" \\")
     for i, (p, ptex) in enumerate(parts):
         T(r"    \midrule" if i == 0 else r"    \addlinespace[2pt]\midrule")
         lp = lab[p]
