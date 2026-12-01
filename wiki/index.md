@@ -44,6 +44,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [mutation-imae](concepts/mutation-imae.md) - IMAE: a check per CWE pattern, values from a harvester LLM field `imae_allowlist`; 3 of 10 seeds, none for CWE-502/1336
 - [vdyn-flow](concepts/vdyn-flow.md) - how V_dyn and the PoC work today: where the PoC comes from, the Docker hop, v_dyn() step by step, the verdict, the probe registry (§6), every config that shapes it
 - [obfuscation](concepts/obfuscation.md) - the held-out twins: alias_imports / rename_locals rename by binding (libcst scopes), a rename-back check refuses any other rewrite, and a refused or not-runnable twin is not emitted, only recorded in metrics.json (P11, 2026-11-17)
+- [nat-failure-modes-report](concepts/nat-failure-modes-report.md) - `vexds report nat-failures`: NAT's failure modes (no CVE info, Off, VCNP stub, CNP declarations, VCCA constant, hyphen pre-triage, transitive M, pair CVE-report drift, verdict contradictions) counted from the run logs over admitted samples; supersedes the 2026-11-23 hand analysis for paper numbers (draft)
 
 ## Entities
 _none yet_
