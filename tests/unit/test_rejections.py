@@ -134,6 +134,9 @@ def test_a_record_without_a_verdict_keeps_its_error():
     ("something new", rj.REFUSALS, "other"),
     ("seed: pyarrow's vulnerable code is compiled (pyarrow.lib, Cython)", rj.SKIPS, "compiled"),
     ("seed: the loader is also reached by POST /documents", rj.SKIPS, "other_route"),
+    # a VCCA skip of a real-world seed: the constant names where the attack writes its file
+    ("seed: No constant path is out of the attacker's reach: /predict saves every upload as "
+     "uploads/<client filename>", rj.SKIPS, "attacker_constant"),
 ])
 def test_reason_categories(reason, rules, key):
     assert rj.categorize(reason, rules)[0] == key

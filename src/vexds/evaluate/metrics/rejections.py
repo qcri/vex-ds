@@ -105,6 +105,8 @@ SKIPS = [
     ("no_filter", r"no sound input filter exists",
      "Not built: no sound input filter exists for an unsafe parser"),
     ("imae_open", r"IMAE is open", r"Not built yet: open until a sound check is decided (\#68)"),
+    ("attacker_constant", r"No constant path is out of the attacker's reach",
+     "A constant the attacker still controls: the attack itself writes the file the constant names"),
 ]
 OTHER = ("other", "", "other")
 
