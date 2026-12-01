@@ -41,7 +41,8 @@ def _direct(tmp_path, lineage="synth") -> Path:
     return progstore.materialize(seed_dir / lineage, source=APP, seed=seed)
 
 
-def _transitive(tmp_path) -> Path:
+def _transitive(tmp_path, store: str | None = None) -> Path:
+    """A transitive sample; `store` puts it in the store layout (`<seed>/D/synth`)."""
     seed = load_seed(TRANSITIVE)
     seed_dir = tmp_path / "ds" / seed.seed_id
     progstore.write_shared(seed_dir, seed, poc_py="print('exploit')\n")
@@ -51,7 +52,9 @@ def _transitive(tmp_path) -> Path:
     m.mkdir(parents=True)
     (m / "__init__.py").write_text("import yaml\n")
     (shared / "deps" / "config-ingest" / "pyproject.toml").write_text("[project]\nname='config-ingest'\n")
-    return progstore.materialize(seed_dir / "synth", source=APP, seed=seed)
+    (shared / "pyproject.toml").write_text("[project]\nname='app'\n")     # the app's manifest
+    pdir = seed_dir / store / "synth" if store else seed_dir / "synth"
+    return progstore.materialize(pdir, source=APP, seed=seed)
 
 
 def _dockerfile(ctx: Path) -> list[str]:
@@ -120,6 +123,20 @@ def test_transitive_image_installs_m_after_the_lock(tmp_path):
     assert lines.index(lock_run) < lines.index("COPY deps/ /tmp/deps/") < lines.index(m_run)
     assert "--no-deps" in m_run and "PIP_NO_CACHE_DIR=1" in m_run and "rm -rf /tmp/deps" in m_run
     assert (ctx / "deps" / "config-ingest" / "config_ingest" / "__init__.py").is_file()
+
+
+@pytest.mark.parametrize("store", [None, progstore.STORE_D, progstore.STORE_OBF, progstore.STORE_REJ])
+def test_the_shared_folder_is_found_in_either_layout(tmp_path, store):
+    """#169 review point 1: in the store layout the seed's shared/ is two levels up
+    (`<seed>/D/synth`), not beside the program; the context must still carry the
+    closure lock, M under deps/ and the app's manifests from shared/."""
+    ctx = images.build_context(_transitive(tmp_path, store), None, tmp_path / "ctx")
+    lines = _dockerfile(ctx)
+    assert (ctx / "closure.lock").read_text() == LOCK
+    assert any("--no-deps -r /tmp/closure.lock" in ln for ln in lines)
+    assert "COPY deps/ /tmp/deps/" in lines and any("/tmp/deps/*/" in ln for ln in lines)
+    assert (ctx / "deps" / "config-ingest" / "config_ingest" / "__init__.py").is_file()
+    assert (ctx / "app" / "pyproject.toml").is_file()
 
 
 # ── neutral names ─────────────────────────────────────────────────────────────
