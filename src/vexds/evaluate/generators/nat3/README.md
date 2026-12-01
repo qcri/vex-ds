@@ -1,0 +1,143 @@
+# nat3: NVIDIA vulnerability-analysis 3.0.0 (and pinned later commits)
+
+Scores VEX-DS samples with NVIDIA's vulnerability-analysis blueprint, tag 3.0.0 (NeMo
+Agent Toolkit 1.8.0). Why 3.0.0, and the design: `wiki/decisions/2026-11-11-nat-redesign.md`.
+A registry entry can instead run the blueprint at a pinned git commit with another base
+config: `nat3-cisa-gemma4-26b-a4b` runs PR #218 (CISA VEX vocabulary) at 501a448
+(`wiki/decisions/2026-11-19-nat3-cisa-pr218-and-run-command.md`).
+
+## How a sample is scored
+
+1. `nat3.images` builds the sample's own image, `vexds-target/app:<opaque>`.
+   - The environment is the one V_dyn verified the sample in: the frozen lock, M for a
+     transitive sample, L removed for CNP, the dummied library for VCNP.
+   - The app goes to `/srv/app`.
+   - There is no benchmark file in it, and the name says nothing about the sample.
+2. The image is flattened to a rootfs and scanned for leaks (`scan_rootfs`). A leak stops the
+   run.
+3. A fresh `vuln-analysis:3.0.0` container analyses that rootfs. Each container has its own work
+   dir and no shared cache, so nothing carries over between samples.
+4. The VEX result is mapped to the scored vocabulary. 3.0.0's CycloneDX-style labels go
+   through `resources/nat3_cisa_mapping.json`. A config whose categorizer already answers
+   in CISA's vocabulary (`vocabulary: cisa`, PR #218) goes through `runner.map_cisa`
+   (`affected` + `none` -> affected, `not_affected` + a CISA justification as is,
+   `fixed` / `under_investigation` -> Off). The row is stored in `generator_verdicts` under
+   the entry's own `generator_version`. The raw outputs go to
+   `<dataset>/nat3_runs/<run_id>/<opaque>/`.
+
+## Setup (once per machine)
+
+The blueprint image of the 3.0.0 entries (`image: vuln-analysis:3.0.0`, `blueprint_tag: 3.0.0`):
+
+```bash
+git clone --branch 3.0.0 --depth 1 --recurse-submodules --shallow-submodules \
+    https://github.com/NVIDIA-AI-Blueprints/vulnerability-analysis.git nat3-src-3.0.0
+cd nat3-src-3.0.0 && docker build -f deploy/Dockerfile --target runtime -t vuln-analysis:3.0.0 .
+```
+
+An entry with `blueprint_source: {repo, commit}` runs an image built from exactly that commit,
+under its own `image:` tag, and reads its base config `blueprint_config:` (a file in the image's
+`/workspace/src/vuln_analysis/configs/`; config.yml when absent). The build labels the image
+with the commit, and preflight refuses an image whose label differs. For
+`nat3-cisa-gemma4-26b-a4b` (PR #218 at 501a448: NVIDIA develop + the CISA VEX vocabulary
+option, nvidia-nat 1.8.0):
+
+```bash
+C=501a448952525bceb01e36e71c162196b3261903
+git clone https://github.com/NVIDIA-AI-Blueprints/vulnerability-analysis.git nat3-src-pr218-501a448
+cd nat3-src-pr218-501a448
+git fetch origin pull/218/head          # the PR's commits (also on JK-code505/vulnerability-analysis)
+git checkout --detach $C
+git submodule update --init --recursive --depth 1
+docker build -f deploy/Dockerfile --target runtime \
+    --label vexds.blueprint.commit=$C -t vuln-analysis:pr218-501a448 .
+docker image inspect -f '{{index .Config.Labels "vexds.blueprint.commit"}}' vuln-analysis:pr218-501a448
+```
+
+Secrets go in `configs/nat/.env` (git-ignored), and the registry entry's `secrets:` names the
+ones it needs:
+
+| Backend (registry entry) | Variables |
+|---|---|
+| `nat3-nemotron`: NVIDIA-hosted, the blueprint's own models | `NVIDIA_API_KEY`, `TAVILY_API_KEY` |
+| `nat3-claude-opus-4-6`: Claude via Azure Foundry (tests only: same model as SYNTH) | `ANTHROPIC_FOUNDRY_API_KEY`, `ANTHROPIC_FOUNDRY_RESOURCE`, `TAVILY_API_KEY` |
+
+For another backend (a local vLLM or Ollama, another hosted API), add an entry with an
+`llm:` block (`provider`, `model`, `base_url`, `api_key_env`). It replaces the model of every
+NAT role.
+
+A local model server (`nat3-gemma4-26b-a4b`): `api_key_env` is left out (the key is then
+`EMPTY`), and `docker_network:` names the Docker network the NAT container joins, so
+`base_url` reaches the server by its container name (`http://vexds-vllm:8000/v1`).
+
+The Gemma entries (`nat3-gemma4-26b-a4b`, `nat3-cisa-gemma4-26b-a4b`) need that server up:
+vLLM v0.33.0 serving `RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic` at the pinned revision as
+`gemma-4-26b-a4b-it`, on two 24 GB GPUs. The command below is put together from the flags
+recorded for the 2026-11-16 runs (`wiki/sources/2026-11-16-nat3-gemma4-run.md`); check it
+against that page before a scored run:
+
+```bash
+docker network create vexds-llm
+docker run -d --name vexds-vllm --network vexds-llm --gpus all --ipc=host \
+    -p 127.0.0.1:8090:8000 -v ~/.cache/huggingface:/root/.cache/huggingface \
+    vllm/vllm-openai:v0.33.0 \
+    --model RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic \
+    --revision ed35d7abe5d940da41b4ff06eb482feb0be8cb44 \
+    --served-model-name gemma-4-26b-a4b-it --tensor-parallel-size 2 \
+    --max-model-len 131072 --kv-cache-dtype fp8 --gpu-memory-utilization 0.80 \
+    --max-num-seqs 8 --max-num-batched-tokens 8192 --enable-auto-tool-choice \
+    --tool-call-parser gemma4 --reasoning-parser gemma4 \
+    --chat-template /vllm-workspace/examples/tool_chat_template_gemma4.jinja \
+    --limit-mm-per-prompt '{"image":0,"audio":0,"video":0}'
+curl -s http://127.0.0.1:8090/v1/models    # lists gemma-4-26b-a4b-it when ready
+```
+
+## Run
+
+One command, `vexds nat3 run`, per sample set. It scores the given datasets in order, one
+sample at a time, and resumes: a sample that already has a row for the entry's
+`generator`, `generator_model` and `generator_version` is skipped (entries can share a
+version), a failed sample records nothing (rerun the same command to
+retry it), and the loop goes on after a failure. Canonical samples first, then the twins:
+
+```bash
+D=<folder with the four datasets>   # synthetic-direct, synthetic-transitive, realworld-direct, realworld-transitive
+vexds nat3 run --generator nat3-cisa-gemma4-26b-a4b --run-tag cisa1 --samples canonical \
+    --dataset $D/synthetic-direct --dataset $D/synthetic-transitive \
+    --dataset $D/realworld-direct --dataset $D/realworld-transitive 2>&1 | tee cisa1.log
+vexds nat3 run --generator nat3-cisa-gemma4-26b-a4b --run-tag cisa1-obf --samples twins \
+    --dataset $D/synthetic-direct --dataset $D/synthetic-transitive \
+    --dataset $D/realworld-direct --dataset $D/realworld-transitive 2>&1 | tee cisa1-obf.log
+```
+
+- Add `--dry-run` first to list what would run, `--limit 1` for a smoke test,
+  `--sample-id <id>` (repeatable) for given samples whatever `--samples` says.
+- `--skip-seed GLOB` and `--skip-form GLOB` (repeatable) leave samples out by seed id or by
+  form (`synth` or the mutation form, e.g. `vcnp_dummy_function`; a twin has its parent's form).
+- Unadmitted samples (truth neither `affected` nor `not_affected`: `under_investigation`,
+  `fixed` or no label, so no ground truth) are skipped by default, `--sample-id` ones
+  included, and counted as `skipped unadmitted N` in the `TODO` and `SUMMARY` lines (also
+  with `--dry-run`). `--include-unadmitted` runs them anyway.
+  The reports leave them out only once PR #168 (`report rq2`/`rq3`: `SCORED_TRUTH`,
+  `n_excluded_unadmitted`) and PR #158 (`report nat-failures --include-unadmitted`) merge.
+  Before #168, rq2/rq3 still count unadmitted rows, so on a run made with this skip the rq2
+  `n` is lower than on an older run of the same dataset.
+- Output per sample: `START <dataset> <sample> [i/n] <time>` and
+  `DONE <dataset> <sample> rc=<rc> <time> <verdict> truth=(...)`; then a `SUMMARY` per
+  dataset and `ALL-DONE`. The exit code is 1 when a sample failed.
+- Per dataset, under `<dataset>/nat3_runs/<run-tag>-<dataset>/`: `run.log` (the full log),
+  `RUN.txt` (vexds commit, command, entry, image and blueprint, start and end time per
+  invocation), the NAT config, `manifest.json` and one folder per sample.
+
+Other commands:
+
+```bash
+vexds nat3 images --dataset datasets/<name> --seed <seed_id> --export /tmp/scan   # build + leak scan only
+vexds score  --dataset datasets/<name> --generator nat3-nemotron --sample-id <id>  # one sample, same scoring step
+vexds report rq2 --dataset datasets/<name> --generator nat3-cisa-gemma4-26b-a4b
+```
+
+Costs:
+- about 7–10 min per sample, with Claude on Foundry at its default rate limit;
+- the CVE research repeats for every sample (no cache is shared);
+- each rootfs is about 150 MB while it runs, and is deleted afterwards.

@@ -358,6 +358,17 @@ def verdict_summary(breakdown: VerdictBreakdown) -> dict:
     }
 
 
+
+def generator_agreement(mapped_status: str | None, mapped_justification: str | None,
+                        truth_status: str, truth_justification: str | None
+                        ) -> tuple[int, int | None]:
+    """(agree_status, agree_just) of a generator_verdicts row. agree_just is None when the
+    truth is `affected` (no justification axis); an 'Off' label is a disagreement."""
+    agree_status = int(mapped_status == truth_status)
+    if truth_status == "affected":
+        return agree_status, None
+    return agree_status, int((mapped_justification or "") == (truth_justification or ""))
+
 class Recorder:
     """Stateful writer the pipeline calls as it generates artifacts.
 
@@ -777,13 +788,8 @@ class Recorder:
         justification axis there). An 'Off' (out-of-vocab) mapped label counts as
         a disagreement, never a drop.
         """
-        agree_status = int(mapped_status == truth_status)
-        if truth_status == "affected":
-            agree_just: int | None = None
-        else:
-            agree_just = int(
-                (mapped_justification or "") == (truth_justification or "")
-            )
+        agree_status, agree_just = generator_agreement(
+            mapped_status, mapped_justification, truth_status, truth_justification)
         cur = self.conn.execute(
             "INSERT INTO generator_verdicts (program_id, sample_id, generator, "
             "generator_model, nat_version, nat_status_raw, nat_justification_raw, "

@@ -63,16 +63,67 @@ def select_samples(conn, include_held_out: bool, sample_id: str | None,
 # ── Scoring loop ──────────────────────────────────────────────────────────────
 
 
+def score_one(conn, dataset: Path, recorder, runner, spec, s: dict, *,
+              force: bool = False, label: str = "") -> dict:
+    """Score one sample with an already set-up runner, cache-first, and record it.
+
+    Returns {"outcome": "cached" | "failed" | "new", "result": ScoreResult | None,
+    "cached": the cached row | None}. A failed run (rc != 0) records nothing.
+    """
+    gen, model, version = spec.generator, spec.generator_model, spec.generator_version
+    sid = s["sample_id"]
+    if not force:
+        cached = dbmod.cached_generator_verdict(conn, sid, gen, model, version)
+        if cached is not None:
+            log.info("%s %s  CACHED -> %s/%s", label, sid,
+                     cached["mapped_status"], cached["mapped_justification"] or "")
+            return {"outcome": "cached", "result": None, "cached": cached}
+
+    log.info("%s %s  staging + scoring (%s)...", label, sid, spec.name)
+    # A runner that analyses a container (nat3) builds its own input from the
+    # sample; the others get the staged git repo of the program's code.
+    prepare = getattr(runner, "prepare", None)
+    prepared = prepare(s) if prepare else biv.prepare_sample(s, dataset)
+    res = runner.score(s, prepared)
+
+    # rc != 0 is a RUN failure (auth error, timeout, crash), NOT a verdict.
+    # Leave it uncached so a later run retries, rather than freezing a spurious 'Off'.
+    if res.rc != 0:
+        log.warning("      %s FAILED rc=%d after %.1fs -- NOT cached, will retry. %s",
+                    spec.name, res.rc, res.elapsed,
+                    str(res.raw_blob.get("error") or res.raw_blob.get("log_tail", ""))[-200:])
+        return {"outcome": "failed", "result": res, "cached": None}
+
+    recorder.record_generator_verdict(
+        s["program_id"],
+        sample_id=sid,
+        generator=gen,
+        generator_model=model,
+        nat_version=version,
+        nat_status_raw=res.status_raw,
+        nat_justification_raw=res.label_raw,
+        mapped_status=res.mapped_status,
+        mapped_justification=res.mapped_justification,
+        truth_status=s["vex_status"],
+        truth_justification=s["justification"],
+        raw_output=res.raw_blob,
+    )
+    log.info("      %s raw=(%s, %s) -> mapped=(%s, %s)  %.1fs  truth=(%s, %s)",
+             spec.name, res.status_raw, res.label_raw, res.mapped_status,
+             res.mapped_justification or "-", res.elapsed,
+             s["vex_status"], s["justification"] or "-")
+    return {"outcome": "new", "result": res, "cached": None}
+
+
 def score_samples(conn, dataset: Path, samples: list[dict], spec,
                   *, force: bool = False) -> dict:
     """Score every sample with the generator's runner (cache-first) and record.
 
     Generator-agnostic: make_runner() resolves the runner from spec.tool. The
     shared loop handles cache lookup, staging, the rc!=0 (don't-cache-failures)
-    guard, and recording; the runner turns one staged sample into a ScoreResult.
+    guard, and recording (score_one); the runner turns one staged sample into a
+    ScoreResult.
     """
-    gen, model, version = spec.generator, spec.generator_model, spec.generator_version
-
     runner = make_runner(spec, dataset)
     runner.preflight()
     runner.setup()
@@ -81,50 +132,17 @@ def score_samples(conn, dataset: Path, samples: list[dict], spec,
     n_cached = n_new = n_off = n_failed = 0
 
     for i, s in enumerate(samples, 1):
-        sid = s["sample_id"]
-        if not force:
-            cached = dbmod.cached_generator_verdict(conn, sid, gen, model, version)
-            if cached is not None:
-                n_cached += 1
-                log.info("[%d/%d] %s  CACHED -> %s/%s", i, len(samples), sid,
-                         cached["mapped_status"], cached["mapped_justification"] or "")
-                continue
-
-        log.info("[%d/%d] %s  staging + scoring (%s)...", i, len(samples), sid, spec.name)
-        prepared = biv.prepare_sample(s, dataset)
-        res = runner.score(s, prepared)
-
-        # rc != 0 is a RUN failure (auth error, timeout, crash), NOT a verdict.
-        # Leave it uncached so a later run retries, rather than freezing a spurious 'Off'.
-        if res.rc != 0:
+        out = score_one(conn, dataset, recorder, runner, spec, s, force=force,
+                        label=f"[{i}/{len(samples)}]")
+        if out["outcome"] == "cached":
+            n_cached += 1
+        elif out["outcome"] == "failed":
             n_failed += 1
-            log.warning("      %s FAILED rc=%d after %.1fs -- NOT cached, will retry. %s",
-                        spec.name, res.rc, res.elapsed,
-                        str(res.raw_blob.get("error") or res.raw_blob.get("log_tail", ""))[-200:])
-            continue
-
-        if res.mapped_status == "Off" or res.mapped_justification == "Off":
-            n_off += 1
-
-        recorder.record_generator_verdict(
-            s["program_id"],
-            sample_id=sid,
-            generator=gen,
-            generator_model=model,
-            nat_version=version,
-            nat_status_raw=res.status_raw,
-            nat_justification_raw=res.label_raw,
-            mapped_status=res.mapped_status,
-            mapped_justification=res.mapped_justification,
-            truth_status=s["vex_status"],
-            truth_justification=s["justification"],
-            raw_output=res.raw_blob,
-        )
-        n_new += 1
-        log.info("      %s raw=(%s, %s) -> mapped=(%s, %s)  %.1fs  truth=(%s, %s)",
-                 spec.name, res.status_raw, res.label_raw, res.mapped_status,
-                 res.mapped_justification or "-", res.elapsed,
-                 s["vex_status"], s["justification"] or "-")
+        else:
+            n_new += 1
+            res = out["result"]
+            if res.mapped_status == "Off" or res.mapped_justification == "Off":
+                n_off += 1
 
     runner.teardown()
     return {"n_new": n_new, "n_cached": n_cached, "n_off": n_off,

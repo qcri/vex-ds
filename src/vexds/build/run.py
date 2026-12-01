@@ -308,9 +308,11 @@ def blame(v) -> str:
     # A script that wrote the effect itself or drove a process is the PoC's fault
     # whatever else was observed: an effect seen beside it proves nothing about
     # the app. (A stub without the probe lookup, or a verdict from before this
-    # probe existed, simply has no reading.)
+    # probe existed, simply has no reading.) A library load in the script with neither
+    # execution in the app nor an effect is not acting itself: it falls through
+    # (`fb.poc_acted_itself`).
     probe = getattr(v.v_dyn, "probe", lambda name: None)("poc_client")
-    if probe is not None and probe.measured and not probe.triggered:
+    if fb.poc_acted_itself(probe, bool(v.v_dyn.side_effect_observed)):
         return TARGET_POC
     # The effect appeared in the BENIGN run too. The app is never told the watched
     # directory or the canary port, so it cannot produce the effect by accident: the

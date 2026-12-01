@@ -9,7 +9,11 @@ store/rejection.py), else each D_rej/synth.attempt-*'s rejection.json or verdict
 numbers.json, so a value in the paper can be traced to its sample.
 
 Parts are named by kind; a kind may take several dataset dirs. Rows from a
-`--separate` dir are marked with a dagger (a run apart from the main one).
+`--separate` dir are marked with a dagger (a run apart from the main one). A dir whose
+seeds are of several kinds (`vexds dataset merge` output) takes each seed's kind from
+its seed: realworld when `app.consumer` is provided, transitive when
+`cve.location.transitive`; its KIND is then only a placeholder, and `--separate` daggers
+every row of it.
 `--synth-from DATASET` takes the SYNTH facts of a seed (tries, cost, time, rejected
 attempts) from the earlier build a `vexds build --reuse-app` reused its app and PoC
 from: the rebuild's own SYNTH facts are those of a reuse (one try, no cost).
@@ -53,7 +57,7 @@ from vexds.build.mutate import profile_for
 from vexds.build.obfuscate import supported_obfuscators
 from vexds.evaluate.metrics import realism
 from vexds.paths import REPO_ROOT
-from vexds.spec.models import load_seed, load_stored_seed
+from vexds.spec.models import is_provided_app, is_transitive, load_seed, load_stored_seed
 from vexds.spec.v2 import SeedBundle
 from vexds.store import db as dbmod
 from vexds.store import progstore
@@ -72,10 +76,10 @@ MARK = {"yes": r"\checkmark", "rejected": r"$\times$", "refused": "--", "skip": 
 # this order (rejection.SYNTH_CHECKS), then the checks outside V.
 # (cause, blamed on, text for the table)
 CAUSES = [
-    ("v_spec", "app", r"$V_{\text{spec}}$ refused the app"),
+    ("v_spec", "consumer", r"$V_{\text{spec}}$ refused the consumer"),
     ("fixed_no_effect", "seed", "effect also on the fixed release"),
-    ("benign_handled", "app", "app fails on a harmless input"),
-    ("poc_client", "PoC", "PoC causes the effect itself, not through the app"),
+    ("benign_handled", "consumer", "consumer fails on a harmless input"),
+    ("poc_client", "PoC", "PoC causes the effect itself, not through the consumer"),
     ("library_reach", "PoC", "PoC does not reach the library"),
     ("fs_region", "PoC", "no effect observed"),
     ("v_stat", "app", r"$V_{\text{stat}}$ finds no path to the sink"),
@@ -333,14 +337,34 @@ def one_profile_per_cve(rows: list[dict]) -> list[str]:
     return out
 
 
+def seed_kind(seed) -> str:
+    """A seed's own kind: realworld for a provided app (`app.consumer`), else synthetic;
+    transitive when `cve.location.transitive`, else direct."""
+    return (("realworld" if is_provided_app(seed) else "synthetic") + "-"
+            + ("transitive" if is_transitive(seed) else "direct"))
+
+
 def load_rows(parts: list[tuple[str, Path, bool]], specs: dict[str, Path] | None = None) -> list[dict]:
     """One row per seed dir: built (metrics.json), failed in SYNTH (metrics.json, no
-    seed.json) or crashed after SYNTH (seed.json, no metrics.json)."""
+    seed.json) or crashed after SYNTH (seed.json, no metrics.json).
+
+    A part's seeds take its KIND, unless they are of several kinds (a folder made by
+    `vexds dataset merge`): then each seed takes its own (`seed_kind`), and its row is
+    marked `kind_from_seed`."""
     rows = []
     for kind, ds, separate in parts:
-        for d in sorted(p for p in ds.iterdir() if p.is_dir()):
-            if (d / "metrics.json").is_file() or (d / progstore.SEED_FILE).is_file():
-                rows.append(load_seed_row(d, kind, separate, specs))
+        dirs = [d for d in sorted(p for p in ds.iterdir() if p.is_dir())
+                if (d / "metrics.json").is_file() or (d / progstore.SEED_FILE).is_file()]
+        own = {d: seed_kind(_seed(d, specs or {})) for d in dirs}
+        mixed = len(set(own.values())) > 1
+        if mixed:
+            print(f"part {ds}: seeds of several kinds, each seed's kind is read from its seed "
+                  f"(--part {kind}=... names no kind here)")
+        for d in dirs:
+            row = load_seed_row(d, own[d] if mixed else kind, separate, specs)
+            if mixed:
+                row["kind_from_seed"] = True
+            rows.append(row)
     return rows
 
 
@@ -428,9 +452,9 @@ def _key(refused_col: bool) -> str:
     return KEY.replace("<OBF>", obf)
 
 
-KEY = (r"\checkmark~admitted; $\times$~built, then rejected (an oracle disagreed; the sample stays "
-       r"\textsf{under\_investigation}); --~the mutation does not apply to the program; $\circ$~skipped by "
-       r"the seed. \emph{PoC} (and \emph{App}): programs \textsc{synth} wrote until the first admission or "
+KEY = (r"\checkmark~admitted; $\times$~built, then rejected ($V$ rejected it; the rejected candidate "
+       r"stays \textsf{under\_investigation}); --~the mutation does not apply to the program; $\circ$~skipped by "
+       r"the seed. \emph{PoC} (and \emph{Consumer}): programs \textsc{synth} wrote until the first admission or "
        r"the end of the budget. <OBF>"
        r"$V_{\text{stat}}$: path found by each engine on the \textsf{affected} sample (n/a: the engine gave "
        r"no verdict). \emph{Time}: wall clock for the whole seed. \emph{Cost}: \textsc{synth} LLM calls.")
@@ -440,7 +464,7 @@ def _synth_caption(rows: list[dict], cols: str) -> str:
     """One sentence when some rows took their SYNTH facts from --synth-from."""
     if not any(r.get("synth_from", "part") != "part" for r in rows):
         return ""
-    return " " + cols + r" come from the earlier build the apps and PoCs were reused from."
+    return " " + cols + r" come from the earlier build the consumers and PoCs were reused from."
 
 
 def _totals(rows: list[dict], lead: list[str], app_col: bool, refused_col: bool = False) -> str:
@@ -465,16 +489,16 @@ def per_cve_synthetic(rows: list[dict]) -> str:
     obf_head = "kept/built/refused/planned" if rc else "kept/built/planned"
     L = [r"% Generated by `vexds report paper`.",
          r"\begin{table*}[tbp]", r"  \centering", r"  \scriptsize", r"  \setlength{\tabcolsep}{3.2pt}",
-         r"  \caption{Synthetic apps, per CVE: one row per build, the library imported by the app "
-         r"(direct) or through a wrapper package (transitive). " + _key(rc) +
+         r"  \caption{Synthesized consumers, per CVE: one row per build, the library imported by the consumer "
+         r"(direct) or through an intermediate package $M$ (transitive). " + _key(rc) +
          (r" $\dagger$~a transitive build from a separate run." if sep else "") +
-         _synth_caption(syn, r"\emph{App}, \emph{PoC}, \emph{Time} and \emph{Cost}") + _flag_caption(syn) + "}",
+         _synth_caption(syn, r"\emph{Consumer}, \emph{PoC}, \emph{Time} and \emph{Cost}") + _flag_caption(syn) + "}",
          r"  \label{tab:per-cve-synthetic}",
          r"  \begin{tabular}{@{}l l l rr cccc r cc rrr@{}}", r"    \toprule",
          r"    & & & \multicolumn{2}{c}{\textsc{synth}} & \multicolumn{4}{c}{\textsc{mut} "
          r"(\textsf{not\_affected})} & \textsc{obf} & \multicolumn{2}{c}{$V_{\text{stat}}$} & & & \\",
          r"    \cmidrule(lr){4-5}\cmidrule(lr){6-9}\cmidrule(lr){11-12}",
-         r"    \textbf{Library} & \textbf{CVE} & \textbf{Build} & App & PoC & CNP & VCNP & VCNIEP & VCCA & "
+         r"    \textbf{Library} & \textbf{CVE} & \textbf{Build} & Consumer & PoC & CNP & VCNP & VCNIEP & VCCA & "
          + obf_head + r" & Pysa & CodeQL & Time (min) & Cost (\$) & $N$ \\", r"    \midrule"]
     for prof in PROFILES:
         keys = sorted(k for k in by_cve if k[0] == prof)
@@ -505,15 +529,15 @@ def per_cve_realworld(rows: list[dict], anonymize: dict[str, str]) -> str:
     L = [r"% Generated by `vexds report paper`." +
          (" Anonymized: " + ", ".join(sorted(anonymize.values())) + "." if anonymize else ""),
          r"\begin{table*}[tbp]", r"  \centering", r"  \scriptsize", r"  \setlength{\tabcolsep}{2.2pt}",
-         r"  \caption{Real-world apps, per CVE. The app is given, so \textsc{synth} writes only the PoC." +
-         (r" Apps that are live and unpatched are not named." if anonymize else "") + " " + _key(rc) +
+         r"  \caption{Real-world consumers, per CVE. The consumer is given, so \textsc{synth} writes only the PoC." +
+         (r" Consumers that are live and unpatched are not named." if anonymize else "") + " " + _key(rc) +
          _synth_caption(real, r"\emph{PoC}, \emph{Time} and \emph{Cost}") + _flag_caption(real) + "}",
          r"  \label{tab:per-cve-realworld}",
          r"  \begin{tabular}{@{}l l l r cccc r cc rrr@{}}", r"    \toprule",
          r"    & & & \textsc{synth} & \multicolumn{4}{c}{\textsc{mut} (\textsf{not\_affected})} & "
          r"\textsc{obf} & \multicolumn{2}{c}{$V_{\text{stat}}$} & & & \\",
          r"    \cmidrule(lr){5-8}\cmidrule(lr){10-11}",
-         r"    \textbf{CVE (library)} & \textbf{App} & \textbf{Build} & PoC & CNP & VCNP & VCNIEP & VCCA & "
+         r"    \textbf{CVE (library)} & \textbf{Consumer} & \textbf{Build} & PoC & CNP & VCNP & VCNIEP & VCCA & "
          + obf_head + r" & Pysa & CodeQL & Time (min) & Cost (\$) & $N$ \\", r"    \midrule"]
     for (cve, lib), group in sorted(by_cve.items()):
         for i, r in enumerate(sorted(group, key=lambda r: (r["build"], r["seed_id"]))):
@@ -522,7 +546,7 @@ def per_cve_realworld(rows: list[dict], anonymize: dict[str, str]) -> str:
             L.append("    " + " & ".join(lead + _cells(r, False, rc)) + r" \\")
         L.append(r"    \midrule")
     L[-1] = r"    \midrule[\heavyrulewidth]"
-    L.append(_totals(real, [r"\textbf{Total}", f"{len(real)} apps", ""], False, rc))
+    L.append(_totals(real, [r"\textbf{Total}", f"{len(real)} consumers", ""], False, rc))
     L += [r"    \bottomrule", r"  \end{tabular}", r"\end{table*}", ""]
     return "\n".join(L)
 
@@ -531,6 +555,8 @@ def per_cve_realworld(rows: list[dict], anonymize: dict[str, str]) -> str:
 
 LOSSES = ["disagreement", "not applicable", "skipped by the seed", "no affected sample", "build crashed"]
 _OUTCOME = {"yes": None, "rejected": "disagreement", "refused": "not applicable", "skip": "skipped by the seed"}
+# The text a loss node shows; the key stays the data name (numbers.json, colour cdisagreement).
+SHOWN = {"disagreement": "rejected"}
 # Checked with the dataviz palette validator (light surface): every check passes; the
 # orange is under 3:1 against the surface, so every node carries a direct label.
 COLORS = {"affected": "D6604D", "CNP": "8C6BB1", "VCNP": "1B9E77", "VCNIEP": "2F5FB3", "VCCA": "E1963C",
@@ -539,7 +565,7 @@ COLORS = {"affected": "D6604D", "CNP": "8C6BB1", "VCNP": "1B9E77", "VCNIEP": "2F
 
 
 def sankey_flows(rows: list[dict], group_of) -> dict:
-    """Every seed plans five canonical samples: affected, and one per built form."""
+    """Every seed plans five candidates: affected, and one per built form."""
     flows, groups = Counter(), Counter()
     kept, broken = Counter(), Counter()
     for r in rows:
@@ -601,7 +627,7 @@ def sankey_tikz(sk: dict, groups: list[str], what: str, label: str) -> str:
             v[0] -= lo / 2
             v[1] -= lo / 2
 
-    L = [r"% Generated by `vexds report paper`. Band width is proportional to sample count.",
+    L = [r"% Generated by `vexds report paper`. Band width is proportional to candidate count.",
          r"\begin{figure*}[t]", r"\centering", r"\resizebox{\linewidth}{!}{%", r"\begin{tikzpicture}[",
          r"  band/.style={opacity=0.55, draw=none},",
          r"  nodebox/.style={fill=black!22, draw=black!45, line width=0.3pt},",
@@ -637,7 +663,7 @@ def sankey_tikz(sk: dict, groups: list[str], what: str, label: str) -> str:
     for m in mids:
         L.append(f"  \\fill[c{cname[m]},draw=black!45,line width=0.3pt] ({XM},{mid[m][0]:.3f}) rectangle "
                  f"({XM + W},{mid[m][1]:.3f});")
-        text = (r"\textsf{" + m + "}" if m in LABELS else m) + f" (${mid_n[m]}$)"
+        text = (r"\textsf{" + m + "}" if m in LABELS else SHOWN.get(m, m)) + f" (${mid_n[m]}$)"
         L.append(f"  \\node[right,lbl] at ({XM + W + 0.1},{sum(mid[m]) / 2:.3f}) {{{text}}};")
     for n in labels:
         if kept[n]:
@@ -650,7 +676,7 @@ def sankey_tikz(sk: dict, groups: list[str], what: str, label: str) -> str:
     if n_broken:
         L.append(f"  \\fill[nodebox] ({XR},{right['broken'][0]:.3f}) rectangle ({XR + W},{right['broken'][1]:.3f});")
         L.append(f"  \\node[right,font=\\scriptsize] at ({XR + W + 0.15},{sum(right['broken']) / 2:.3f}) "
-                 f"{{{n_broken} do not keep it (disagreement)}};")
+                 f"{{{n_broken} do not keep it (rejected)}};")
     top = max(v[0] for col in (left, mid, right) for v in col.values()) + 0.45
     n_plan, n_adm = sum(src_n.values()), sum(mid_n[m] for m in labels)
     L += [f"  \\node[font=\\footnotesize\\bfseries] at ({XL + W / 2},{top:.3f}) {{{n_plan} planned}};",
@@ -660,13 +686,13 @@ def sankey_tikz(sk: dict, groups: list[str], what: str, label: str) -> str:
           r"{\textsc{synth}+\textsc{mut}};",
           f"  \\node[font=\\scriptsize\\itshape] at ({(XM + XR) / 2 + W / 2},{top:.3f}) {{\\textsc{{obf}}}};",
           r"\end{tikzpicture}}",
-          f"\\caption{{Dataset flow, {what}. Every seed plans five canonical samples: one "
+          f"\\caption{{Dataset flow, {what}. Every seed plans five candidates: one "
           r"\textsf{affected} from \textsc{synth} and one \textsf{not\_affected} mutant per built "
           f"justification (${n_plan}$ for ${sum(sk['seeds'][g] for g in groups)}$ seeds); ${n_adm}$ are "
-          r"admitted. The others are lost to an oracle disagreement, a mutation that does not apply to the "
+          r"admitted. The others are rejected by $V$, or lost to a mutation that does not apply to the "
           r"program, a form the seed skips, a seed with no admitted \textsf{affected} program, or a build "
           r"that stopped after admitting it. Each admitted "
-          r"sample is then obfuscated. Band width is proportional to sample count.}",
+          r"sample is then obfuscated. Band width is proportional to candidate count.}",
           f"\\label{{{label}}}", r"\end{figure*}", ""]
     return "\n".join(L)
 
@@ -683,7 +709,7 @@ def failures_table(rows: list[dict]) -> tuple[str, dict]:
     L = [r"% Generated by `vexds report paper` from the D_rej attempts' rej_cause.",
          r"\begin{table}[tbp]", r"  \centering", r"  \small", r"  \setlength{\tabcolsep}{4pt}",
          r"  \caption{Why \textsc{synth} attempts were rejected: the first deciding check that failed, per "
-         r"attempt (one app and one PoC). The checks are taken in the order listed. On a real-world app "
+         r"attempt (one consumer and one PoC). The checks are taken in the order listed. On a real-world consumer "
          r"$V_{\text{stat}}$ is advisory and never rejects." + _synth_caption(rows, "The attempts") + "}",
          r"  \label{tab:synth-failures}",
          r"  \begin{tabular}{@{}l l " + "r" * (len(kinds) + 1) + "@{}}", r"    \toprule",
@@ -755,7 +781,7 @@ def main(argv: list[str] | None = None) -> None:
                     help="mark a form's cell in red: its label is wrong (NOTE, e.g. the issue); a NOTE "
                          "ending in ? marks a likely case not checked")
     ap.add_argument("--synth-from", type=Path, action="append", default=[], metavar="DATASET",
-                    help="take the SYNTH facts (App, PoC, Time, Cost, rejected attempts) of every seed with a dir "
+                    help="take the SYNTH facts (Consumer, PoC, Time, Cost, rejected attempts) of every seed with a dir "
                          "in DATASET from that dir: the build a `vexds build --reuse-app` reused the app from")
     ap.add_argument("--seeds", type=Path, action="append", default=[], metavar="DIR",
                     help="seed spec dir(s) for seeds whose build stored no seed.json, and where "
@@ -809,12 +835,12 @@ def _write(out: Path, rows: list[dict], parts, anonymize: dict[str, str], no_com
         (out / "per-cve-realworld.tex").write_text(per_cve_realworld(rows, anonymize))
 
     figures = [("sankey-synthetic-direct", ["synthetic-direct"], lambda r: r["profile"].replace("_", " "),
-                [p.replace("_", " ") for p in PROFILES], "synthetic apps, direct import"),
+                [p.replace("_", " ") for p in PROFILES], "synthesized consumers, direct import"),
                ("sankey-synthetic-transitive", ["synthetic-transitive"], lambda r: r["profile"].replace("_", " "),
-                [p.replace("_", " ") for p in PROFILES], "synthetic apps, transitive"),
+                [p.replace("_", " ") for p in PROFILES], "synthesized consumers, transitive"),
                ("sankey-realworld", ["realworld-direct", "realworld-transitive"],
                 lambda r: "direct" if r["build"] == "direct" else "transitive", ["direct", "transitive"],
-                "real-world apps")]
+                "real-world consumers")]
     numbers["sankey"] = {}
     for name, kinds, group_of, groups, what in figures:
         sel = [r for r in rows if r["kind"] in kinds]
@@ -832,7 +858,13 @@ def _write(out: Path, rows: list[dict], parts, anonymize: dict[str, str], no_com
 
     if not no_complexity:
         # One program per seed with a sample: a build that crashed keeps synth/ but has none.
-        cx = realism.measure_parts([(k, d) for k, d, _ in parts], {r["seed_id"] for r in rows if r["n"]})
+        only = {r["seed_id"] for r in rows if r["n"]}
+        cx = []
+        for k, d, _ in parts:      # part by part: the same seed in a one-kind part keeps its KIND
+            own = {r["seed_id"]: r["kind"] for r in rows if r.get("kind_from_seed") and r["run"] == str(d)}
+            for c in realism.measure_parts([(k, d)], only):   # a seed of a mixed part: its own kind
+                c["kind"] = own.get(c["seed"], c["kind"])
+                cx.append(c)
         if cx:                                       # no program with a sample: no table
             (out / "complexity.tex").write_text(realism.table(cx, "vexds report paper"))
         numbers["complexity"] = cx
