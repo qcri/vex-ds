@@ -788,3 +788,62 @@ def test_migrate_retypes_a_dataset_typed_with_reuse_gate(tmp_path):
 def _verdict_dict():
     """A stored verdict whose failed check cannot be named (V_dyn failed, no probe)."""
     return _summary(dyn=False)
+
+
+# ---- readers of #151 and #165 on the store layout -------------------------------------
+
+def test_report_rejections_reads_the_attempts_of_a_migrated_dataset(tmp_path):
+    """#169 review point 4: `report rejections` finds the attempts in D_rej, an attempt
+    copied with --attempts-from read with the metrics.json of the build that made it
+    (blame, consistency), and an attempt-only seed (--add-unbuilt) too; an infra-error
+    attempt, left out of D_rej, is not reported as missing."""
+    from vexds.evaluate.metrics import rejections as rj
+    old = tmp_path / "old"
+    sd = _old_dataset(old)
+    shutil.rmtree(old / "failed-seed")
+    shutil.rmtree(sd / "rejected")
+    freeze = tmp_path / "freeze"
+    fs = freeze / sd.name / "rejected"
+    _attempt(fs / "attempt-0", dbmod.verdict_summary(_verdict(False)))
+    _attempt(fs / "attempt-1", None, "verify: RuntimeError: docker")
+    (freeze / sd.name / "metrics.json").write_text(json.dumps({"seed_id": sd.name, "synth": {
+        "admitted": True, "attempts": [
+            {"attempt": 0, "admitted": False, "blame": "poc"},
+            {"attempt": 1, "admitted": False, "error": "verify: RuntimeError: docker"},
+            {"attempt": 2, "admitted": True}]}}))
+    _attempt(freeze / "unbuilt" / "rejected" / "attempt-0", dbmod.verdict_summary(_verdict(False)))
+    (freeze / "unbuilt" / "metrics.json").write_text(json.dumps({"seed_id": "unbuilt", "synth": {
+        "admitted": False, "attempts": [{"attempt": 0, "admitted": False, "blame": "app"}]}}))
+    migrate(old, tmp_path / "new", freeze, add_unbuilt=True)
+    seeds = {s["seed_id"]: s for s in rj.load([("synthetic-direct", tmp_path / "new", False)], {})}
+    assert [(a["attempt"], a["blame"]) for a in seeds[sd.name]["attempts"]] == [(0, "poc")]
+    assert [(a["attempt"], a["blame"]) for a in seeds["unbuilt"]["attempts"]] == [(0, "app")]
+    assert seeds[sd.name]["synth_from"] == str(freeze)
+    assert rj.consistency(list(seeds.values())) == []
+    # the old layout, read with --synth-from, gives the same attempts
+    old_seeds = {s["seed_id"]: s for s in rj.load([("synthetic-direct", old, False)], {},
+                                                     sources=rj.synth_sources([freeze]))}
+    assert [a["attempt"] for a in old_seeds[sd.name]["attempts"]] == [0, 1]   # the infra error too
+
+
+def test_dataset_merge_keeps_the_stores_and_rejection_records(tmp_path):
+    """`vexds dataset merge` (#165) of two store-layout datasets: every program keeps its
+    store and rejection record, every folder is where its repo_path says."""
+    from vexds.store import merge as mergemod
+    for name in ("a", "b"):
+        _old_dataset(tmp_path / f"old-{name}")
+        migrate(tmp_path / f"old-{name}", tmp_path / name)
+    sd = load_seed(DIRECT_SEED).seed_id
+    mergemod.merge([tmp_path / "a", tmp_path / "b"], tmp_path / "all", ["a:failed-seed", f"b:{sd}"])
+
+    def rows(ds):
+        return sorted(tuple(r) for r in sqlite3.connect(ds / "vexds.db").execute(
+            "SELECT repo_path, store, rej_kind, rej_cause, rej_blamed, rej_reused FROM programs"))
+    want = [r for r in rows(tmp_path / "a") if not r[0].startswith("failed-seed/")] + \
+        [r for r in rows(tmp_path / "b") if r[0].startswith("failed-seed/")]
+    assert rows(tmp_path / "all") == sorted(want)
+    for path, store, kind, *_ in want:
+        if (tmp_path / "a" / path).exists() or (tmp_path / "b" / path).exists():
+            assert (tmp_path / "all" / path).exists(), path
+        assert rejection.read(tmp_path / "all" / path) == (rejection.read(tmp_path / "a" / path)
+                                                           or rejection.read(tmp_path / "b" / path))

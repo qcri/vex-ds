@@ -139,8 +139,9 @@ not from `metrics.json` `counts.held_out_refused`, which lists them too;
 `report realism` reads `D/synth`. Readers of single programs go through `programs.repo_path`
 (`replay`, `export`, relabelers, NAT staging) and find the seed folder with `progstore.seed_dir_of`, which also
 accepts the old layout. `--reuse-app` reads the reused build in either layout (`progstore.find_program_dir`),
-because the freeze it reuses predates the stores. `report rejections` (#151) and `dataset merge` (#165) are not
-on main yet; they move to this layout when they are.
+because the freeze it reuses predates the stores. `report rejections` (#151) reads D_rej's attempts too (an attempt copied with
+`--attempts-from` with the metrics of the build its `origin.json` names), and `dataset merge` (#165), which copies
+folders and rows as they are, keeps every program's store and rejection record (tested on #169, 2026-12-01).
 
 ## Old datasets
 
