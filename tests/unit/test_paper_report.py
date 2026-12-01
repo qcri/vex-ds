@@ -390,3 +390,98 @@ def test_the_legacy_app_block_carries_the_marker_and_refuses_a_bad_one():
     for bad in ({"disclosure": "yes", "alias": "App B"}, {"disclosure": "pending"}, {"alias": "App B"}):
         with pytest.raises(ValidationError):
             AppSpec(source="a/", lockfile="a/r.lock", **bad)
+
+
+# ---- a part holding seeds of several kinds (`vexds dataset merge` output) ------------------
+
+MIXED = {   # seed id -> (spec dir, its own kind)
+    "numexpr-cve-2023-39631": (SPEC, "synthetic-direct"),
+    "banks-cve-2026-44209-transitive": (REPO_ROOT / "datasets" / "paper10" / "spec" / "seeds",
+                                        "synthetic-transitive"),
+    "titiler-multidim-ghsa-27vj-qcqg-25rc": (REPO_ROOT / "datasets" / "realworld-direct" / "spec" / "seeds",
+                                             "realworld-direct"),
+    DOCSIFER: (RW_SPEC, "realworld-transitive"),
+}
+
+
+def _failed(ds, seed_id):
+    d = ds / seed_id
+    d.mkdir(parents=True)
+    (d / "metrics.json").write_text(json.dumps({
+        "seed_id": seed_id, "mutants": [],
+        "synth": {"admitted": False, "attempts": [{"app_try": 0, "admitted": False}]},
+        "counts": {"n_samples": 0, "disagreements": 0}}))
+
+
+@pytest.fixture
+def mixed_part(tmp_path):
+    """One folder with a failed seed of each kind, each read from its spec."""
+    if not all((spec / s).is_dir() for s, (spec, _) in MIXED.items()):
+        pytest.skip("specs not in this checkout")
+    for seed_id in MIXED:
+        _failed(tmp_path / "all", seed_id)
+    return tmp_path / "all"
+
+
+def _specs():
+    return paper.spec_seeds(sorted({spec for spec, _ in MIXED.values()}))
+
+
+def test_seed_kind_reads_the_app_consumer_and_the_transitive_flag():
+    for seed_id, (spec, kind) in MIXED.items():
+        if (spec / seed_id).is_dir():
+            assert paper.seed_kind(paper.load_seed(spec / seed_id)) == kind
+
+
+def test_a_part_of_several_kinds_takes_each_seeds_own_kind(mixed_part):
+    rows = paper.load_rows([("realworld-transitive", mixed_part, False)], _specs())
+    assert {r["seed_id"]: (r["kind"], r["build"]) for r in rows} == \
+        {s: (k, k.split("-")[1]) for s, (_, k) in MIXED.items()}
+    assert all(r["kind_from_seed"] for r in rows)
+
+
+def test_a_part_of_one_kind_keeps_the_kind_it_is_given(tmp_path):
+    if not (SPEC / "numexpr-cve-2023-39631").is_dir():
+        pytest.skip("numexpr spec not in this checkout")
+    _failed(tmp_path / "ds", "numexpr-cve-2023-39631")
+    [row] = paper.load_rows([("realworld-transitive", tmp_path / "ds", False)], _specs())
+    assert (row["kind"], row["build"]) == ("realworld-transitive", "transitive")
+    assert "kind_from_seed" not in row                 # numbers.json as before
+
+
+def test_a_mixed_part_fills_each_table_with_its_own_seeds(mixed_part, tmp_path, monkeypatch):
+    # Complexity: measure_parts gives every program its part's KIND; the report corrects it.
+    monkeypatch.setattr(paper.realism, "measure_parts", lambda parts, only: [
+        {"kind": parts[0][0], "seed": s, **{k: 1 for k, _, _ in paper.realism.METRICS}} for s in MIXED])
+    out = tmp_path / "out"
+    args = ["--part", f"synthetic-direct={mixed_part}", "--out", str(out)]
+    for spec in sorted({spec for spec, _ in MIXED.values()}):
+        args += ["--seeds", str(spec)]
+    paper.main(args)
+    real = (out / "per-cve-realworld.tex").read_text()
+    assert "titiler-multidim" in real and "docsifer" in real and "numexpr" not in real
+    assert "2 consumers" in real
+    syn = (out / "per-cve-synthetic.tex").read_text()
+    assert "numexpr" in syn and "titiler" not in syn
+    numbers = json.loads((out / "numbers.json").read_text())
+    assert {c["seed"]: c["kind"] for c in numbers["complexity"]} == {s: k for s, (_, k) in MIXED.items()}
+    assert "Real-world ($n=2$)" in (out / "complexity.tex").read_text()
+
+
+def test_a_seed_in_a_mixed_part_and_a_one_kind_part_keeps_each_parts_kind(mixed_part, tmp_path, monkeypatch):
+    # numexpr's own kind is synthetic-direct; in a one-kind part it takes that part's KIND.
+    _failed(tmp_path / "one", "numexpr-cve-2023-39631")
+    monkeypatch.setattr(paper.realism, "measure_parts", lambda parts, only: [
+        {"kind": k, "seed": d.name, **{m: 1 for m, _, _ in paper.realism.METRICS}}
+        for k, ds in parts for d in sorted(ds.iterdir())])
+    out = tmp_path / "out"
+    args = ["--part", f"synthetic-direct={mixed_part}",
+            "--part", f"synthetic-transitive={tmp_path / 'one'}", "--out", str(out)]
+    for spec in sorted({spec for spec, _ in MIXED.values()}):
+        args += ["--seeds", str(spec)]
+    paper.main(args)
+    cx = json.loads((out / "numbers.json").read_text())["complexity"]
+    assert sorted((c["seed"], c["kind"]) for c in cx if c["seed"] == "numexpr-cve-2023-39631") == \
+        [("numexpr-cve-2023-39631", "synthetic-direct"), ("numexpr-cve-2023-39631", "synthetic-transitive")]
+    assert {c["seed"]: c["kind"] for c in cx if c["seed"] != "numexpr-cve-2023-39631"} == \
+        {s: k for s, (_, k) in MIXED.items() if s != "numexpr-cve-2023-39631"}
