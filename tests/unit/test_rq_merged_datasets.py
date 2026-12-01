@@ -5,8 +5,13 @@ Paired flips: twins pair inside their own DB, counts are summed, and the
 Wilson CI and McNemar are recomputed from the sums.
 One --dataset: the same JSON and console output as the code before --dataset
 became repeatable (golden files made with #157 at 23d76639), plus only the
-n_excluded_unadmitted fields, on a fixture with no unadmitted rows.
+n_excluded_unadmitted fields and the per-label paired flips (JSON keys after
+flipped_samples, a console table before the last line), on a fixture with no
+unadmitted rows. The per-label change leaves the golden files unchanged.
 Unadmitted rows (truth under_investigation) leave every metric and every pair.
+Per-label paired flips: keyed by the parent's truth label, summing to the
+pooled counts; justification flips for not_affected labels; twin/parent truth
+label mismatches counted.
 """
 
 import json
@@ -31,6 +36,7 @@ SPEC = GeneratorSpec(
 
 NIEP = "vulnerable_code_not_in_execute_path"
 CNP = "component_not_present"
+VCNP = "vulnerable_code_not_present"
 
 # (program_id, parent_program_id, held_out, truth_status, truth_just,
 #  mapped_status, mapped_just); mapped_status None = no generator verdict stored.
@@ -181,9 +187,32 @@ def _normalized(path: Path, ds: Path) -> str:
     return path.read_text().replace(str(ds), PLACEHOLDER)
 
 
+# Per-label paired flips of DATASET_A, the only addition to the golden
+# paired_flips besides n_excluded_unadmitted.
+GOLDEN_A_PER_LABEL = {
+    "affected": {
+        "n_pairs": 2, "n_flips": 2, "flip_rate": rate(2, 2),
+        "directions": {"Off -> affected": 1, "affected -> not_affected": 1},
+        "n_truth_mismatch": 0},
+    NIEP: {
+        "n_pairs": 2, "n_flips": 1, "flip_rate": rate(1, 2),
+        "directions": {"not_affected -> affected": 1},
+        "n_truth_mismatch": 0,
+        "n_both_not_affected": 1, "n_justification_flips": 1,
+        "justification_flip_rate": rate(1, 1),
+        "justification_directions": {f"{CNP} -> {NIEP}": 1}},
+}
+GOLDEN_A_PER_LABEL_STDOUT = (
+    "per truth label (status flips | justification flips among pairs both mapped not_affected):\n"
+    "  label         flips    rate  Wilson95               just    rate  Wilson95\n"
+    "  affected        2/2     1.0  [0.3424, 1.0]             -\n"
+    "  VCNIEP          1/2     0.5  [0.0945, 0.9055]        1/1     1.0  [0.2065, 1.0]\n")
+
+
 def _golden_plus_exclusion_fields(name: str) -> str:
     """The pre-change golden JSON with the n_excluded_unadmitted fields (all 0)
-    added where the new code writes them; nothing else may differ."""
+    and the per-label paired flips added where the new code writes them;
+    nothing else may differ."""
     old = json.loads((GOLDEN / name).read_text())
     assert (GOLDEN / name).read_text() == json.dumps(old, indent=2)
     old["definitions"]["n_excluded_unadmitted"] = rq2_definition()
@@ -196,6 +225,10 @@ def _golden_plus_exclusion_fields(name: str) -> str:
             pf[k] = v
             if k == "n_unmatched_excluded":
                 pf["n_excluded_unadmitted"] = 0
+        pf["per_label_definition"] = rq3_flips.PER_LABEL_DEFINITION
+        pf["per_label"] = GOLDEN_A_PER_LABEL
+        pf["n_truth_label_mismatch"] = 0
+        pf["truth_label_mismatches"] = []
         old["paired_flips"] = pf
     return json.dumps(old, indent=2)
 
@@ -219,7 +252,10 @@ def test_single_dataset_output_is_unchanged(tmp_path, capsys):
     assert _normalized(ds / "rq2_metrics.json", ds) == _golden_plus_exclusion_fields("single.rq2.json")
     assert _normalized(ds / "rq3_metrics.json", ds) == _golden_plus_exclusion_fields("single.rq3.json")
     assert rq2_out == (GOLDEN / "single.rq2.stdout").read_text()
-    assert rq3_out == (GOLDEN / "single.rq3.stdout").read_text()
+    golden_rq3 = (GOLDEN / "single.rq3.stdout").read_text()
+    last = "merged into <DATASET>/rq3_metrics.json\n"
+    assert golden_rq3.endswith(last)
+    assert rq3_out == golden_rq3[:-len(last)] + GOLDEN_A_PER_LABEL_STDOUT + last
     data = json.loads((ds / "rq3_metrics.json").read_text())
     assert data["dataset"] == str(ds) and "datasets" not in data
 
@@ -312,6 +348,125 @@ def test_missing_db_names_the_dataset(two, tmp_path):
     missing = tmp_path / "nope"
     with pytest.raises(SystemExit, match=f"no DB at {missing / 'vexds.db'}"):
         rq2.write_metrics([a, missing], mode="both", out=tmp_path / "m.json", spec=SPEC)
+
+
+# ── per-label paired flips ───────────────────────────────────────────────────
+
+def _assert_labels_sum_to_pooled(pf):
+    labels = pf["per_label"].values()
+    assert sum(e["n_pairs"] for e in labels) == pf["n_pairs"]
+    flips = sum(e["n_flips"] for e in labels)
+    assert pf["flip_rate"]["raw"] == f"{flips}/{pf['n_pairs']}"
+    summed: dict = {}
+    for e in labels:
+        for k, v in e["directions"].items():
+            summed[k] = summed.get(k, 0) + v
+    assert summed == pf["directions"]
+
+
+def test_per_label_counts(tmp_path):
+    pf = _flips(make_dataset(tmp_path, "dsA", DATASET_A))
+    assert json.loads(json.dumps(pf["per_label"])) == GOLDEN_A_PER_LABEL
+    assert list(pf["per_label"]) == ["affected", NIEP]  # rq2 Table 6 row order
+    _assert_labels_sum_to_pooled(pf)
+    assert pf["n_truth_label_mismatch"] == 0
+
+
+# Justification flips: only for not_affected labels, only when both sides are
+# mapped not_affected, and never counted as status flips.
+DATASET_JUST = [
+    ("p1", None, 0, "not_affected", VCNP, "not_affected", VCNP),
+    ("p2", None, 0, "not_affected", VCNP, "not_affected", None),  # absent = Off
+    ("p3", None, 0, "not_affected", VCNP, "affected", None),
+    ("p4", None, 0, "affected", None, "not_affected", CNP),
+    ("p5", None, 0, "not_affected", CNP, "not_affected", CNP),
+    ("t1", "p1", 1, "not_affected", VCNP, "not_affected", CNP),   # just flip
+    ("t2", "p2", 1, "not_affected", VCNP, "not_affected", "Off"),  # Off == Off
+    ("t3", "p3", 1, "not_affected", VCNP, "not_affected", NIEP),  # status flip only
+    ("t4", "p4", 1, "affected", None, "not_affected", NIEP),      # affected: no just field
+    ("t5", "p5", 1, "not_affected", CNP, "not_affected", CNP),    # no flip
+    ("t6", "p1", 1, "not_affected", VCNP, "not_affected", VCNP),  # no flip
+]
+
+
+def test_justification_flip_is_separate_from_status_flips(tmp_path):
+    pf = _flips(make_dataset(tmp_path, "dsJ", DATASET_JUST))
+    assert pf["n_pairs"] == 6
+    assert pf["flip_rate"]["raw"] == "1/6"  # only t3 flips status
+    assert pf["directions"] == {"affected -> not_affected": 1}
+    vcnp = pf["per_label"][VCNP]
+    assert (vcnp["n_pairs"], vcnp["n_flips"]) == (4, 1)
+    assert vcnp["n_both_not_affected"] == 3  # t1, t2, t6 (t3's parent is affected)
+    assert vcnp["n_justification_flips"] == 1
+    assert vcnp["justification_flip_rate"] == rate(1, 3)
+    assert vcnp["justification_directions"] == {f"{VCNP} -> {CNP}": 1}
+    cnp = pf["per_label"][CNP]
+    assert (cnp["n_both_not_affected"], cnp["n_justification_flips"]) == (1, 0)
+    assert cnp["justification_directions"] == {}
+    aff = pf["per_label"]["affected"]
+    assert "n_justification_flips" not in aff and "justification_flip_rate" not in aff
+    assert list(pf["per_label"]) == ["affected", CNP, VCNP]
+    _assert_labels_sum_to_pooled(pf)
+
+
+def test_merged_per_label_sums_counts_and_recomputes_rates(two, tmp_path):
+    a, b = two
+    fa, fb = _flips(a), _flips(b)
+    metrics = tmp_path / "m.json"
+    rq3.main(["--dataset", str(a), "--dataset", str(b), "--out", str(metrics)])
+    pf = json.loads(metrics.read_text())["paired_flips"]
+    assert set(pf["per_label"]) == set(fa["per_label"]) | set(fb["per_label"])
+    for label, e in pf["per_label"].items():
+        ea = fa["per_label"].get(label, {})
+        eb = fb["per_label"].get(label, {})
+        for k in ("n_pairs", "n_flips", "n_truth_mismatch"):
+            assert e[k] == ea.get(k, 0) + eb.get(k, 0), (label, k)
+        assert e["flip_rate"] == rate(e["n_flips"], e["n_pairs"])
+        if label != "affected":
+            n = ea.get("n_both_not_affected", 0) + eb.get("n_both_not_affected", 0)
+            k = ea.get("n_justification_flips", 0) + eb.get("n_justification_flips", 0)
+            assert (e["n_both_not_affected"], e["n_justification_flips"]) == (n, k)
+            assert e["justification_flip_rate"] == rate(k, n)
+    # affected: A 2/2 + B 3/3 pairs (B: t1, t2 masking; t4 no flip) -> 4/5.
+    assert pf["per_label"]["affected"]["flip_rate"] == rate(4, 5)
+    assert pf["per_label"]["affected"]["directions"] == {
+        "Off -> affected": 1, "affected -> not_affected": 3}
+    # CNP comes only from B (t3: affected -> Off); NIEP only from A.
+    assert pf["per_label"][CNP]["directions"] == {"affected -> Off": 1}
+    assert pf["per_label"][NIEP] == json.loads(json.dumps(fa["per_label"][NIEP]))
+    _assert_labels_sum_to_pooled(pf)
+
+
+def test_truth_label_mismatch_is_counted(tmp_path, capsys):
+    bad = DATASET_A + [
+        ("t7", "p2", 1, "not_affected", CNP, "not_affected", NIEP),  # parent NIEP
+        ("t8", "p1", 1, "not_affected", NIEP, "affected", None),     # parent affected
+    ]
+    pf = _flips(make_dataset(tmp_path, "dsM", bad))
+    # Still counted under the parent's label, and in the pooled pairs.
+    assert pf["n_pairs"] == 6
+    assert pf["per_label"][NIEP]["n_pairs"] == 3
+    assert pf["per_label"][NIEP]["n_truth_mismatch"] == 1
+    assert pf["per_label"]["affected"]["n_pairs"] == 3
+    assert pf["per_label"]["affected"]["n_truth_mismatch"] == 1
+    assert CNP not in pf["per_label"]
+    assert pf["n_truth_label_mismatch"] == 2
+    assert sorted(pf["truth_label_mismatches"], key=lambda m: m["sample_id"]) == [
+        {"sample_id": "dsM-t7", "parent_label": NIEP, "twin_label": CNP},
+        {"sample_id": "dsM-t8", "parent_label": "affected", "twin_label": NIEP},
+    ]
+    _assert_labels_sum_to_pooled(pf)
+
+    # Merged: summed, and each mismatch tagged with its dataset.
+    clean = make_dataset(tmp_path, "dsA", DATASET_A)
+    out = tmp_path / "m.json"
+    capsys.readouterr()
+    rq3.main(["--dataset", str(tmp_path / "dsM"), "--dataset", str(clean), "--out", str(out)])
+    assert "twin truth label differs from its parent's: 2 pair(s)" in capsys.readouterr().out
+    m = json.loads(out.read_text())["paired_flips"]
+    assert m["n_truth_label_mismatch"] == 2
+    assert {x["dataset"] for x in m["truth_label_mismatches"]} == {str(tmp_path / "dsM")}
+    assert m["per_label"][NIEP]["n_truth_mismatch"] == 1
 
 
 def test_unadmitted_twin_of_an_unscored_parent_is_excluded_not_unmatched(tmp_path):
