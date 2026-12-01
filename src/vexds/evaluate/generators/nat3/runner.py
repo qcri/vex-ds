@@ -56,7 +56,7 @@ BLUEPRINT_CONFIG = f"{BLUEPRINT_CONFIG_DIR}/config.yml"
 #: Image label holding the blueprint commit an image was built from (see the README).
 COMMIT_LABEL = "vexds.blueprint.commit"
 #: Image label holding the sha256 of the vexds patch applied on top of that commit (an
-#: entry's `blueprint_patch:`, e.g. configs/nat/pep503/: the pre-triage PEP 503 name fix).
+#: entry's `blueprint_patch:`, e.g. configs/nat/pretriage3/: six pre-triage and tool fixes).
 PATCH_LABEL = "vexds.blueprint.patch"
 RUN_TIMEOUT = int(os.environ.get("VEXDS_NAT3_TIMEOUT", "3600"))
 #: 3.0.0's own mapping to the CISA vocabulary (labels + exploitability verdict). The 2.x
