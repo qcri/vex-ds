@@ -86,13 +86,20 @@ free-text `detail`: a refusal's reason, the comment strip's message).
 
 | `rej_kind` | `rej_cause` | `rej_blamed` |
 |---|---|---|
-| `synth_rejected` | the first failed check of V in `report paper`'s CAUSES order: `v_spec`, `fixed_no_effect`, `benign_handled`, `poc_client`, `library_reach`, `fs_region`, then `v_stat` (named only when V_dyn passed, so an advisory V_stat is never the cause); or `fixed_run`, `comment_strip`, `unverified` (PoC without `--benign`); `other` when no check can be named | the attempt's blame: `consumer` (app), `poc`, `seed`; NULL when the attempt has none (fixed run, comment strip, a reused parent) |
+| `synth_rejected` | the first failed check of V in `report paper`'s CAUSES order: `v_spec`, `fixed_no_effect`, `benign_handled`, `poc_client`, `library_reach`, `fs_region`, then `v_stat` (named only when V_dyn passed, so an advisory V_stat is never the cause); or `fixed_run`, `comment_strip`, `unverified` (PoC without `--benign`); `other` when no check can be named | the attempt's blame: `consumer` (app), `poc`, `seed` (`blame` on its verdict, also for a reused parent the gate rejects); the fixed run blames `seed` (the effect also fires on the fixed release: the seed's CVE/version facts are what is wrong), the comment strip `consumer` (the consumer's code does not survive the strip; the PoC is not stripped); NULL only when no blame is known (`other`) |
 | `mut_rejected`, `obf_rejected` | the failed roles, `+`-joined: `v_dyn`, `v_stat+v_dyn`, ... (V_stat only when the seed's `v_stat.mode` is hard) | NULL |
 | `obf_refused` | `reversal_failed` or `not_runnable` (detail: the reason) | NULL |
 
 `rej_reused` (INTEGER 0/1 in the row, NULL outside D_rej; `true`/`false` in `rejection.json`) is 1 for a
-candidate taken from an earlier build with `vexds build --reuse-app` that the current gate rejects (`run.py`
-`stage_affected`, `reuse_affected`, `_stage_frozen_closure`), else 0.
+candidate taken from an earlier build with `vexds build --reuse-app` and rejected in this one: by the current
+gate (`run.py` `stage_affected`, `reuse_affected`, `_stage_frozen_closure`), or after it by the fixed run or
+the comment strip; else 0.
+
+**Fix** (#169 review, 2026-12-01): until then `reject_by_fixed_run` never passed a blame, so the fixed run,
+the comment strip and a reused closure the gate rejects all had `rej_blamed` NULL, and a reused parent the
+fixed run or the strip rejected had `rej_reused` 0. `rejection.BLAMED_BY_CAUSE` holds the blame of the two
+causes outside V and, for a reused parent recorded without a blame, the blame its failed check gives
+(`report paper`'s CAUSES). A dataset typed before the fix is fixed by migrating it again (below).
 
 **Change** (Jawed, 2026-11-26, later the same day, relayed by vex-ds-v4-3f): the cause `reuse_gate` is
 dropped. A reused parent's cause is the check that actually failed, as in a fresh run (snorkel-T: `v_stat`),
@@ -139,7 +146,11 @@ move to `D_rej/` (typed from their latest verdict), refused entries of `metrics.
 D_rej `obf_refused` rows with only a `rejection.json` (their code was never kept; an infrastructure error is not
 a refused rewrite; one with a row at that path already is not added again). Each attempt gets its
 `rejection.json` from the `metrics.json` of the build that made it (`synth.attempts[].blame`,
-`synth.rejected_by` on the admitted attempt; a `reused_from` attempt gets `rej_reused`), else from its verdict.
+`synth.rejected_by` on the admitted attempt; a `reused_from` attempt gets `rej_reused`), else from its verdict;
+the fixed run and the comment strip are blamed as above, and a reused attempt with no `blame` in its metrics
+takes its cause's (`BLAMED_BY_CAUSE`). An attempt copied with `--attempts-from` is typed from the build its
+`origin.json` names. A store-layout dataset typed before the 2026-12-01 fix (those attempts with
+`rej_blamed` NULL) is completed by migrating it again; nothing else in it changes.
 An attempt whose verify errored (no verdict, not a PoC without `--benign`) is left out and counted
 (`infra_dropped`, printed). A store-layout dataset written before the kinds is typed by migrating it again,
 its `refused/` folders moved into D_rej. OLD is not changed, and

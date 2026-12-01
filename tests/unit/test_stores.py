@@ -476,6 +476,11 @@ def test_migrate_types_attempts_from_the_build_that_made_them(tmp_path):
     _attempt(freeze / "reused" / "rejected" / "attempt-0", _summary(stat=False, dyn=True))
     (freeze / "reused" / "metrics.json").write_text(json.dumps({"synth": {"attempts": [
         {"attempt": 0, "admitted": False, "reused_from": "freeze/reused/synth/code"}]}}))
+    # a reused parent the gate admitted and the fixed run then rejected
+    _attempt(freeze / "reused-fixed" / "rejected" / "attempt-0", _summary(dyn=True))
+    (freeze / "reused-fixed" / "metrics.json").write_text(json.dumps({"synth": {
+        "rejected_by": "fixed_run", "attempts": [
+            {"attempt": 0, "admitted": True, "reused_from": "freeze/reused-fixed/synth/code"}]}}))
     counts = migrate(old, tmp_path / "new", freeze, add_unbuilt=True)
     assert counts["infra_dropped"] == 1
     new = tmp_path / "new"
@@ -483,12 +488,69 @@ def test_migrate_types_attempts_from_the_build_that_made_them(tmp_path):
         ["synth.attempt-0", "synth.attempt-2"]
     assert rejection.read(new / sd.name / "D_rej" / "synth.attempt-0") == \
         {"rej_kind": "synth_rejected", "rej_cause": "other", "rej_blamed": "poc", "rej_reused": False}
-    assert rejection.read(new / sd.name / "D_rej" / "synth.attempt-2")["rej_cause"] == "fixed_run"
+    # The fixed run blames the seed (#169 review: it was left NULL).
+    assert rejection.read(new / sd.name / "D_rej" / "synth.attempt-2") == \
+        {"rej_kind": "synth_rejected", "rej_cause": "fixed_run", "rej_blamed": "seed", "rej_reused": False}
     reused = json.loads((new / "reused" / "D_rej" / "synth.attempt-0" / "rejection.json").read_text())
     assert (reused["rej_cause"], reused["rej_reused"], "detail" in reused) == ("v_stat", True, False)
-    causes = set(sqlite3.connect(new / "vexds.db").execute(
-        "SELECT rej_cause, rej_reused FROM programs WHERE rej_kind = 'synth_rejected'"))
-    assert causes == {("other", 0), ("fixed_run", 0), ("v_stat", 1)}
+    assert reused["rej_blamed"] == "consumer"         # no blame in its metrics: its cause's
+    assert rejection.read(new / "reused-fixed" / "D_rej" / "synth.attempt-0") == \
+        {"rej_kind": "synth_rejected", "rej_cause": "fixed_run", "rej_blamed": "seed", "rej_reused": True}
+    rows = set(sqlite3.connect(new / "vexds.db").execute(
+        "SELECT repo_path, rej_cause, rej_blamed, rej_reused FROM programs WHERE rej_kind = 'synth_rejected'"))
+    for path, cause, blamed, reused_ in rows:       # every row as its rejection.json
+        assert rejection.read(new / path) == {"rej_kind": "synth_rejected", "rej_cause": cause,
+                                              "rej_blamed": blamed, "rej_reused": bool(reused_)}
+    assert {r[1:] for r in rows} == {("other", "poc", 0), ("fixed_run", "seed", 0),
+                                     ("v_stat", "consumer", 1), ("fixed_run", "seed", 1)}
+
+
+def test_migrating_again_fills_the_blame_a_typed_dataset_left_out(tmp_path):
+    """A store dataset typed before #169's review fix (the fixed run and a reused parent
+    with rej_blamed NULL, a fixed-run parent with rej_reused 0): migrating it again fills
+    them from the build that made each attempt (origin.json for one copied from a
+    freeze, the seed's own metrics.json otherwise), and nothing else changes."""
+    old = tmp_path / "old"
+    sd = _old_dataset(old)
+    shutil.rmtree(old / "failed-seed")
+    freeze = tmp_path / "freeze"
+    _attempt(freeze / sd.name / "rejected" / "attempt-3", _summary(dyn=True))
+    (freeze / sd.name / "metrics.json").write_text(json.dumps({"synth": {
+        "rejected_by": "fixed_run", "attempts": [{"attempt": 3, "admitted": True}]}}))
+    shutil.rmtree(sd / "rejected")
+    migrate(old, tmp_path / "typed", freeze)
+    typed = tmp_path / "typed"
+    own = typed / sd.name / "D_rej" / "synth.attempt-0"           # the rebuild's reused parent
+    _attempt(own, _summary(stat=False, dyn=True))
+    rejection.write(own, rejection.record("synth_rejected", "v_stat", None, True))
+    metrics = json.loads((typed / sd.name / "metrics.json").read_text())
+    metrics["synth"]["attempts"] = [{"attempt": 0, "admitted": False, "reused_from": "x/synth/code"}]
+    (typed / sd.name / "metrics.json").write_text(json.dumps(metrics))
+    conn = dbmod.connect(typed / "vexds.db")
+    dbmod.Recorder(conn, typed).record_attempts(
+        conn.execute("SELECT run_id FROM runs").fetchone()[0], load_seed(DIRECT_SEED), typed / sd.name)
+    copied = typed / sd.name / "D_rej" / "synth.attempt-3"
+    rejection.write(copied, rejection.record("synth_rejected", "fixed_run", None, False))   # as before
+    conn.execute("UPDATE programs SET rej_blamed = NULL WHERE transform IN ('attempt-0', 'attempt-3')")
+    conn.commit()
+    before = {r[0]: r[1:] for r in conn.execute(
+        "SELECT repo_path, rej_kind, rej_cause, rej_blamed, rej_reused FROM programs WHERE store = 'D_rej'")}
+    conn.close()
+    migrate(typed, tmp_path / "again")                # typed: no --attempts-from needed
+    again = tmp_path / "again"
+    after = {r[0]: r[1:] for r in sqlite3.connect(again / "vexds.db").execute(
+        "SELECT repo_path, rej_kind, rej_cause, rej_blamed, rej_reused FROM programs WHERE store = 'D_rej'")}
+    changed = {k: (before[k], after[k]) for k in before if before[k] != after[k]}
+    assert changed == {
+        f"{sd.name}/D_rej/synth.attempt-0": (("synth_rejected", "v_stat", None, 1),
+                                             ("synth_rejected", "v_stat", "consumer", 1)),
+        f"{sd.name}/D_rej/synth.attempt-3": (("synth_rejected", "fixed_run", None, 0),
+                                             ("synth_rejected", "fixed_run", "seed", 0))}
+    for path, (kind, cause, blamed, reused) in after.items():
+        assert rejection.read(again / path) == {"rej_kind": kind, "rej_cause": cause,
+                                                "rej_blamed": blamed, "rej_reused": bool(reused)}
+    with pytest.raises(SystemExit, match="already in the store layout"):   # nothing left to fill
+        migrate(again, tmp_path / "third")
 
 
 def test_migrate_types_a_store_dataset_written_before_the_rejection_kinds(tmp_path):
@@ -560,8 +622,8 @@ def test_vexds_run_types_its_rejected_and_refused_twins(tmp_path, monkeypatch):
 @pytest.mark.parametrize("case, store, record", [
     # V rejects it: no call to the sink, blamed on the app
     ("v_spec", "D_rej", ("synth_rejected", "v_spec", "consumer", 0)),
-    # V admits it, the fixed run rejects it: no attempt blame
-    ("fixed_run", "D_rej", ("synth_rejected", "fixed_run", None, 0)),
+    # V admits it, the fixed run rejects it: blamed on the seed (the effect fires on the fix)
+    ("fixed_run", "D_rej", ("synth_rejected", "fixed_run", "seed", 0)),
     ("admitted", "D", (None, None, None, None)),
 ])
 def test_vexds_run_archives_its_parent_with_the_record_of_its_store(tmp_path, monkeypatch,
@@ -658,12 +720,14 @@ def test_migrate_retypes_a_dataset_typed_with_reuse_gate(tmp_path):
     conn.close()
     migrate(typed, tmp_path / "again")
     rows = {r[0].rsplit("/", 1)[1]: r[1:] for r in sqlite3.connect(tmp_path / "again" / "vexds.db").execute(
-        "SELECT repo_path, rej_cause, rej_reused FROM programs WHERE store = 'D_rej'")}
-    assert rows["synth.attempt-5"] == ("v_stat", 1) and rows["synth.attempt-6"] == ("fs_region", 1)
+        "SELECT repo_path, rej_cause, rej_reused, rej_blamed FROM programs WHERE store = 'D_rej'")}
+    # A reused parent with no blame of its own takes its cause's (#169 review fix).
+    assert rows["synth.attempt-5"] == ("v_stat", 1, "consumer")
+    assert rows["synth.attempt-6"] == ("fs_region", 1, "poc")
     assert all(r[1] == 0 for k, r in rows.items() if k not in ("synth.attempt-5", "synth.attempt-6"))
     again = tmp_path / "again" / sd.name / "D_rej"
     assert json.loads((again / "synth.attempt-5" / "rejection.json").read_text()) == {
-        "rej_kind": "synth_rejected", "rej_cause": "v_stat", "rej_blamed": None, "rej_reused": True}
+        "rej_kind": "synth_rejected", "rej_cause": "v_stat", "rej_blamed": "consumer", "rej_reused": True}
     # A detail that was more than the check name is kept.
     assert json.loads((again / "mut-cnp.obf-rename_locals" / "rejection.json").read_text())["detail"] == \
         "rename-back: x"

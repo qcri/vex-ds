@@ -290,7 +290,7 @@ def test_a_rejected_transitive_parent_keeps_its_wrapper_in_rejected(tmp_path):
     synth = SimpleNamespace(app_py="import wrapper_m\n", poc_py="print('poc')\n",
                             app_files={"app.py": "import wrapper_m\n",
                                        "wrapper_m/__init__.py": "def entry(x): return x\n"})
-    reject_by_fixed_run(tmp_path, 3, synth, {"admitted": False}, cause="fixed_run")
+    reject_by_fixed_run(tmp_path, 3, synth, {"admitted": False}, cause="fixed_run", blamed="seed")
     code = tmp_path / progstore.STORE_REJ / "synth.attempt-3" / progstore.CODE_DIR
     assert (code / "app.py").read_text() == "import wrapper_m\n"
     assert (code / "wrapper_m" / "__init__.py").read_text() == "def entry(x): return x\n"
@@ -311,7 +311,8 @@ def test_a_rejected_closure_keeps_its_binary_files_byte_for_byte(tmp_path):
     (code / "utils" / "photo.png").write_bytes(png)
     (code / "__pycache__" / "app.cpython-311.pyc").write_bytes(b"\x00\xff")
     synth = SimpleNamespace(app_py="synth\n", poc_py=None, app_files={"app.py": "synth\n"})
-    reject_by_fixed_run(tmp_path, 1, synth, None, cause="comment_strip", detail="a comment")
+    reject_by_fixed_run(tmp_path, 1, synth, None, cause="comment_strip", blamed="consumer",
+                        detail="a comment")
     archived = tmp_path / progstore.STORE_REJ / "synth.attempt-1" / progstore.CODE_DIR
     assert (archived / "utils" / "photo.png").read_bytes() == png
     assert (archived / "app.py").read_text() == "synth\n"
@@ -324,12 +325,12 @@ def test_a_rejected_direct_parent_keeps_its_app(tmp_path):
     from vexds.build.run import reject_by_fixed_run
     from vexds.store import progstore
     reject_by_fixed_run(tmp_path, 0, SimpleNamespace(app_py="x = 1\n", poc_py=None, app_files=None),
-                        None, cause="fixed_run")
+                        None, cause="fixed_run", blamed="seed", reused=True)
     archive = tmp_path / progstore.STORE_REJ / "synth.attempt-0"
     assert sorted(p.relative_to(archive).as_posix() for p in archive.rglob("*") if p.is_file()) \
         == ["code/app.py", "rejection.json", "verdict.json"]   # nothing promoted, nothing more
     assert json.loads((archive / "rejection.json").read_text()) == \
-        {"rej_kind": "synth_rejected", "rej_cause": "fixed_run", "rej_blamed": None, "rej_reused": False}
+        {"rej_kind": "synth_rejected", "rej_cause": "fixed_run", "rej_blamed": "seed", "rej_reused": True}
 
 
 # ---- PR #140 review: a reused transitive closure is archived whole ----
@@ -357,15 +358,13 @@ def _frozen_closure(root: Path, seed_id: str) -> None:
     (m / "pyproject.toml").write_text(M_TOML)
 
 
-@pytest.mark.parametrize("by", ["fixed_run", "comment_strip"])
-def test_a_rejected_reused_closure_keeps_its_helpers_and_m(tmp_path, monkeypatch, by):
-    """--reuse-app over a transitive seed: SYNTH's stand-in holds app.py alone, so
-    the archive is read from the promoted closure. Both rejections (the fixed run
-    and the comment strip, P12) keep app.py, the helper module and the packaged M
-    under D_rej/ before D/synth/ and shared/deps/ are dropped."""
+def _reused_closure_build(tmp_path, monkeypatch, by, verdict=None):
+    """run_seed with --reuse-app over a frozen transitive closure, stubbed below the
+    pipeline (no Docker, no LLM), with a DB: the gate answers `verdict` (admits by
+    default); `by` = fixed_run makes the fixed run fire, comment_strip refuses the strip."""
     from contextlib import contextmanager
     from vexds.build.strip_comments import CommentStripRefused
-    from vexds.store import progstore
+    from vexds.store import db as dbmod
     from vexds.verify.gate import VerdictBreakdown, VSpecResult, VStatResult
 
     seeds = REPO / "tests/fixtures/seeds"
@@ -387,16 +386,43 @@ def test_a_rejected_reused_closure_keeps_its_helpers_and_m(tmp_path, monkeypatch
         raise CommentStripRefused("tree check")
     monkeypatch.setattr(run, "SEEDS_DIR", seeds)
     monkeypatch.setattr(run, "open_sandbox", fake_open_sandbox)
-    monkeypatch.setattr(run, "verify", lambda *a, **kw: admitted)
+    monkeypatch.setattr(run, "verify", lambda *a, **kw: verdict or admitted)
     monkeypatch.setattr(run, "fixed_run", lambda sb, seed: None)
     monkeypatch.setattr(run, "fixed_state", lambda reading: "fires" if by == "fixed_run" else "clean")
     monkeypatch.setattr(run, "apply_fixed_reading", lambda aff, reading: by != "fixed_run")
     monkeypatch.setattr(run, "strip_comments", refuse)
 
+    rec = dbmod.Recorder(dbmod.connect(tmp_path / "out" / "vexds.db"), tmp_path / "out")
     m = run.run_seed(seed.seed_id, tmp_path / "out", retry_app=0, retry_poc=0, cost_in=0,
-                     cost_out=0, reuse_from=tmp_path / "frozen")
+                     cost_out=0, reuse_from=tmp_path / "frozen", recorder=rec)
+    return m, tmp_path / "out" / seed.seed_id, rec
 
-    out = tmp_path / "out" / seed.seed_id
+
+def _stored_record(out, rec):
+    """The one D_rej attempt's rejection record, from its row and from rejection.json
+    (asserted equal)."""
+    from vexds.store import rejection
+    (row,) = rec.conn.execute("SELECT rej_kind, rej_cause, rej_blamed, rej_reused FROM programs "
+                              "WHERE store = 'D_rej'").fetchall()
+    found = rejection.read(out / "D_rej" / "synth.attempt-0")
+    assert tuple(row) == (found["rej_kind"], found["rej_cause"], found["rej_blamed"],
+                          int(found["rej_reused"]))
+    return found
+
+
+@pytest.mark.parametrize("by", ["fixed_run", "comment_strip"])
+def test_a_rejected_reused_closure_keeps_its_helpers_and_m(tmp_path, monkeypatch, by):
+    """--reuse-app over a transitive seed: SYNTH's stand-in holds app.py alone, so
+    the archive is read from the promoted closure. Both rejections (the fixed run
+    and the comment strip, P12) keep app.py, the helper module and the packaged M
+    under D_rej/ before D/synth/ and shared/deps/ are dropped. The record (row and
+    rejection.json): the fixed run blames the seed, the strip the consumer, and the
+    parent is rej_reused (#169 review)."""
+    from vexds.store import progstore
+    m, out, rec = _reused_closure_build(tmp_path, monkeypatch, by)
+    assert _stored_record(out, rec) == {
+        "rej_kind": "synth_rejected", "rej_cause": by,
+        "rej_blamed": "seed" if by == "fixed_run" else "consumer", "rej_reused": True}
     assert m["synth"]["rejected_by"] == by and m["counts"]["n_samples"] == 0
     archive = out / progstore.STORE_REJ / "synth.attempt-0"
     assert (archive / "code" / "app.py").read_text() == "import config_ingest\nfrom helpers import util\n"
@@ -406,6 +432,22 @@ def test_a_rejected_reused_closure_keeps_its_helpers_and_m(tmp_path, monkeypatch
     assert (archive / "poc.py").read_text() == "print('poc')\n"
     assert not (out / progstore.STORE_D).exists()
     assert not (out / progstore.SHARED_DIR / progstore.DEPS_DIR).exists()
+
+
+def test_a_reused_closure_the_gate_rejects_takes_its_verdicts_blame(tmp_path, monkeypatch):
+    """A --reuse-app closure the current gate rejects (snorkel-T: V_stat finds no path,
+    V_dyn passes): cause v_stat, blamed as SYNTH's `blame` blames that verdict (the
+    consumer), rej_reused; the attempt's metrics carry the same blame."""
+    from vexds.verify.gate import VerdictBreakdown, VSpecResult, VStatResult
+    no_path = VerdictBreakdown(
+        v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
+        v_stat=VStatResult(ok=False, detail="0 paths", rule="B506", issues_for_rule=0, raw={}),
+        v_dyn=VDynResult(ok=True, location_reached=True, side_effect_observed=True, runnable=True,
+                         server_exit_code=0, duration_s=0.1, detail="dyn", probes=[]))
+    m, out, rec = _reused_closure_build(tmp_path, monkeypatch, "gate", verdict=no_path)
+    assert m["synth"]["attempts"][0]["blame"] == "app"
+    assert _stored_record(out, rec) == {"rej_kind": "synth_rejected", "rej_cause": "v_stat",
+                                        "rej_blamed": "consumer", "rej_reused": True}
 
 
 def test_the_cve_image_tag_carries_the_extra_reqs():

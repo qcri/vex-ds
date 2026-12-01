@@ -248,18 +248,21 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
                     TARGET_POC: poc_prov})
     t = time.monotonic()
     v = verify(sandbox, seed, app_py, expect_affected=True, baseline=True)
-    if not v.admitted and seed_dir is not None:
-        # A reused parent the current gate rejects: the check that failed, as in a fresh
-        # run, and rej_reused (Jawed, 2026-11-26).
-        progstore.write_rejected(seed_dir, 0, files={"app.py": app_py},
-                                 poc_py=poc_py, verdict=dbmod.verdict_summary(v),
-                                 reused=reuse_root is not None)
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
            "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
            "baseline": baseline_state(v),
            **({"reused_from": reused_from, "reused_sha256": reused_sha}
               if reused_from is not None else {})}
+    if not v.admitted:
+        rec["blame"] = blame(v)
+        if seed_dir is not None:
+            # A rejected staged (or reused) parent: the check that failed and its blame,
+            # as in a fresh run, and rej_reused (Jawed, 2026-11-26).
+            progstore.write_rejected(seed_dir, 0, files={"app.py": app_py},
+                                     poc_py=poc_py, verdict=dbmod.verdict_summary(v),
+                                     blamed=rejmod.blamed(rec["blame"]),
+                                     reused=reuse_root is not None)
     log.info("  staged affected: admitted=%s baseline=%s (V %.1fs)",
              v.admitted, rec["baseline"], rec["verify_s"])
     return {"attempts": [rec], "synth": synth if v.admitted else None,
@@ -354,7 +357,7 @@ def parent_output(v) -> str | None:
 
 
 def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None, *,
-                        cause: str | None, detail: str | None = None,
+                        cause: str | None, blamed: str | None, detail: str | None = None,
                         reused: bool = False) -> None:
     """Archive a parent the fixed run rejected under D_rej/, with EVERY file of
     its app (a transitive app's wrapper M too, as the synth loop's own rejections
@@ -370,11 +373,13 @@ def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None
     closure, reused, has databases, PDFs, images), and deps/ a copy of shared/deps/
     (PR #140 review). A direct seed has neither: code/ is its `app_files`, as before.
     `cause` (fixed_run, comment_strip; None: the first failed check of `verdict`, for a
-    reused closure the gate rejects, `reused`) and `detail` go to rejection.json."""
+    reused closure the gate rejects), `blamed` (rej_blamed: `seed` for the fixed run,
+    `consumer` for the comment strip, the verdict's `blame` for a reused closure),
+    `reused` (the parent came from --reuse-app) and `detail` go to rejection.json."""
     archive = progstore.write_rejected(out_dir, attempt,
                                        files=dict(synth.app_files or {"app.py": synth.app_py}),
                                        poc_py=synth.poc_py, verdict=verdict, cause=cause,
-                                       detail=detail, reused=reused)
+                                       blamed=blamed, detail=detail, reused=reused)
     _copy_missing(progstore.store_path(out_dir, progstore.STORE_D, "synth") / progstore.CODE_DIR,
                   archive / progstore.CODE_DIR)
     deps = out_dir / progstore.SHARED_DIR / progstore.DEPS_DIR
@@ -1383,7 +1388,9 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     log.info("  frozen closure %s: admitted=%s (V %.1fs)",
              src_code, v.admitted, rec["verify_s"])
     if not v.admitted:
-        reject_by_fixed_run(out_dir, 0, synth, dbmod.verdict_summary(v), cause=None, reused=True)
+        rec["blame"] = blame(v)
+        reject_by_fixed_run(out_dir, 0, synth, dbmod.verdict_summary(v), cause=None,
+                            blamed=rejmod.blamed(rec["blame"]), reused=True)
         return {"attempts": [rec], "synth": None, "aff_verdict": None, "seed": seed}
     return {"attempts": [rec], "synth": synth, "aff_verdict": v, "seed": tseed}
 
@@ -1418,13 +1425,16 @@ def reuse_affected(seed, sandbox, reuse_root: Path, seed_dir: Path | None = None
     _stage_poc(sandbox, synth)
     t = time.monotonic()
     v = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
-    if not v.admitted and seed_dir is not None:
-        progstore.write_rejected(seed_dir, 0, files=app_files, poc_py=synth.poc_py,
-                                 verdict=dbmod.verdict_summary(v), reused=True)
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
            "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
            "baseline": baseline_state(v), "reused_from": _recorded_path(src_code, reuse_root)}
+    if not v.admitted:
+        rec["blame"] = blame(v)
+        if seed_dir is not None:
+            progstore.write_rejected(seed_dir, 0, files=app_files, poc_py=synth.poc_py,
+                                     verdict=dbmod.verdict_summary(v),
+                                     blamed=rejmod.blamed(rec["blame"]), reused=True)
     log.info("  reused parent %s: admitted=%s (V %.1fs)", src_code, v.admitted, rec["verify_s"])
     return {"attempts": [rec], "synth": synth if v.admitted else None,
             "aff_verdict": v, "seed": seed}
@@ -1576,6 +1586,9 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         aff = sr["aff_verdict"]
         attempts = sr["attempts"]
         n_attempts = len(attempts)
+        # The admitted parent came from an earlier build (--reuse-app): a rejection of it
+        # below (fixed run, comment strip) is rej_reused, as the gate's own is.
+        reused_parent = bool(attempts and attempts[-1].get("reused_from"))
         m["synth"] = _synth_block(attempts, synth, cost_in, cost_out)
 
         # The fixed run (#34): the admitted parent must not fire with the library at
@@ -1592,7 +1605,9 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             log.info("  fixed run: %s", m["fixed_run"])
             if not apply_fixed_reading(aff, reading):
                 reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
-                                    synth, dbmod.verdict_summary(aff), cause=rejmod.FIXED_RUN)
+                                    synth, dbmod.verdict_summary(aff), cause=rejmod.FIXED_RUN,
+                                    blamed=rejmod.BLAMED_BY_CAUSE[rejmod.FIXED_RUN],
+                                    reused=reused_parent)
                 log.error("  REJECTED by the fixed run: the effect also fires on %s; "
                           "no samples", seed.library.fixed_version)
                 mark_rejected_by_fixed_run(m)
@@ -1620,7 +1635,9 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             except CommentStripRefused as exc:
                 reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
                                     synth, dbmod.verdict_summary(aff),
-                                    cause=rejmod.COMMENT_STRIP, detail=str(exc)[:300])
+                                    cause=rejmod.COMMENT_STRIP,
+                                    blamed=rejmod.BLAMED_BY_CAUSE[rejmod.COMMENT_STRIP],
+                                    detail=str(exc)[:300], reused=reused_parent)
                 log.error("  REFUSED by the comment strip (P12): %s; no samples", exc)
                 m["synth"]["admitted"] = False
                 m["synth"]["rejected_by"] = "comment_strip"
