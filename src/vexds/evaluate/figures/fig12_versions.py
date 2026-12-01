@@ -183,6 +183,13 @@ def build(inputs: Inputs) -> tuple[str, str]:
       r" blueprint (top) and of OWASP's tool (bottom), on the admitted samples of each part (variants excluded):"
       r" point estimate and Wilson~95\% interval. Arrows give the better direction." + samples + "}}")
     T(r"  \label{fig:rq3-versions}")
+    T(r"  \Description{Dot plot with intervals in two panels, the blueprint (top) and OWASP's tool (bottom): for each"
+      r" part of the admitted samples and each score, one marker per version, released and fixes, with its Wilson 95"
+      r" percent interval, and an arrow by each score name giving its better direction."
+      + (r" Both tools are scored on the same samples, those labelled affected, VCNIEP or VCCA."
+         if on_subset else
+         r" The blueprint is scored on all its admitted samples, OWASP's tool only on those labelled affected,"
+         r" VCNIEP or VCCA.") + "}")
     T(r"\end{figure}")
     tex = fl.with_palette("\n".join(L) + "\n")
 

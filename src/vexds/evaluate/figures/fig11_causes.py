@@ -275,6 +275,17 @@ def build(inputs: Inputs) -> tuple[str, str]:
           r" causes; OWASP's remove the cut JSON, the first-five rule and most search misses, but its check then fails"
           r" on an earlier agent's JSON, and more of its verdicts follow the name search.}}")
     T(r"  \label{fig:rq3-causes}")
+    if not two:
+        T(r"  \Description{Horizontal bar chart with a pair of bars, released and fixes, for each condition behind the"
+          r" blueprint's failures; a bar is the share of the runs in which the cause can occur. The fixes remove the"
+          r" failed package lookups and most runs that never open the intermediate package, but few of the other"
+          r" causes.}")
+    else:
+        T(r"  \Description{Horizontal bar chart in two panels, the blueprint and OWASP's tool, with a pair of bars,"
+          r" released and fixes, for each condition behind the tool's failures, grouped into how the tool reasons and"
+          r" a defect in its code; a bar is the share of the runs in which the cause can occur. The blueprint's fixes"
+          r" remove the failed package lookups and most runs that never open the intermediate package, but few of the"
+          r" other causes; OWASP's fixes remove the cut JSON, the first-five rule and most search misses.}")
     T(r"\end{figure}")
     tex = fl.with_palette("\n".join(L) + "\n")
 

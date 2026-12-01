@@ -180,6 +180,10 @@ def build(inputs: Inputs) -> tuple[str, str]:
       r" the labels (an abstention, no statement for the CVE, \textsf{fixed}, or a justification outside the CISA"
       r" vocabulary).}}")
     T(r"  \label{fig:rq3-labels}")
+    T(r"  \Description{Stacked horizontal bar chart in two panels, the blueprint and OWASP's tool, with one bar per"
+      r" version, released and fixes, for each label of the admitted synthetic samples. Each bar splits the samples"
+      r" into correct status and justification, correct status with another justification (RAWR), wrong status, and"
+      r" Off, an output with no counterpart in the labels; OWASP's tool is not scored on CNP and VCNP samples.}")
     T(r"\end{figure}")
     tex = fl.with_palette("\n".join(L).replace("BOTTOM", fl.f(ybot)) + "\n")
 

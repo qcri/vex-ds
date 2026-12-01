@@ -113,7 +113,10 @@ def build(inputs: Inputs) -> tuple[str, str]:
 
     # ---- geometry (cm)
     panels = [("by part", part_rows, 2.45, 0.0), ("by label (synthetic, direct and transitive)", label_rows, 1.35, 7.75)]
-    pw, rowh, gp, ip = 4.7, 1.2, 0.3, 0.06            # panel width, row height, series pitch, obfuscation/rerun gap
+    # panel width, row height, series pitch; obfuscation/rerun offset a quarter of the pitch, so a by-part row's eight
+    # markers sit at one even pitch (0.18 cm, a marker's height) and none hides another where values coincide
+    pw, rowh, gp = 4.7, 1.44, 0.36
+    ip = gp / 4
     L = [fl.header(NAME, inputs.command()).rstrip("\n"),
          r"% Source: paired_flips (flip_rate; per_label n_flips/n_pairs) of <part>.rq3.json in "
          + ", ".join(f"{t}-{v}={d}" for (t, v), d in src.items()),
@@ -187,6 +190,11 @@ def build(inputs: Inputs) -> tuple[str, str]:
       + r" pairs per part, where the text gives the blueprint's flips on all its pairs. OWASP's tool flips less,"
       r" consistent with a status that does not depend on the code the variants change (\S\ref{sec:rq3-robustness}).}}")
     T(r"  \label{fig:rq3-robustness}")
+    T(r"  \Description{Dot plot with Wilson 95 percent intervals of the paired status-flip rate for the blueprint and"
+      r" OWASP's tool, released and fixes, by part (left) and, on the synthetic part, by label (right): filled"
+      r" markers give flips under obfuscation, a variant against its admitted parent, and open markers, by part only,"
+      r" flips between two runs of the same version on the same samples. Where the two rates of a series are close,"
+      r" obfuscation flips about as many verdicts as a second run does; OWASP's tool flips less.}")
     T(r"\end{figure}")
     tex = fl.with_palette("\n".join(L) + "\n")
 

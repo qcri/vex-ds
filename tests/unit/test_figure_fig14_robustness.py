@@ -116,9 +116,10 @@ def test_rerun_is_the_variants_scope_on_the_same_pairs_by_hand():
     # by part: 3 rows x 4 series x (obfuscation + rerun); by label: 3 x 4 obfuscation only; legend 4 + 2
     open_ = [ln for ln in m if ", fill=white]" in ln]
     assert len(m) == 24 + 12 + 4 + 2 and len(open_) == 12 + 1
-    # x axis 0..1 over 4.7 cm from x0 = 2.45: blueprint released direct rerun 3/6 at 2.45 + 0.5 * 4.7
-    assert r"\node[vreleased, fill=white] at (4.8,0.39) {};" in tex
-    assert r"\node[vreleased] at (5.583,0.51) {};" in tex                 # its obfuscation 4/6, just above
+    # x axis 0..1 over 4.7 cm from x0 = 2.45: blueprint released direct rerun 3/6 at 2.45 + 0.5 * 4.7; y: first
+    # series at 1.5 * 0.36 = 0.54, rerun a quarter pitch (0.09) below, obfuscation 0.09 above
+    assert r"\node[vreleased, fill=white] at (4.8,0.45) {};" in tex
+    assert r"\node[vreleased] at (5.583,0.63) {};" in tex                 # its obfuscation 4/6, just above
 
 
 def test_rerun_checks_say_yes_then_no(tmp_path):

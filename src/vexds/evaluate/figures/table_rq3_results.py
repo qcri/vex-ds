@@ -430,18 +430,21 @@ def build(inputs: Inputs) -> tuple[str, str]:
 # The .tex carries a short caption so the table fits one page; the full text is the notes' caption fragment, from
 # which the coordinator writes the paper caption.
 _FULL_TEX = (r"\jawed{RQ3 results on the same admitted samples (OWASP's subset, no \textsf{CNP} or \textsf{VCNP} samples):"
-           r" $k/n$ and Wilson 95\% interval; \emph{run 2}: the headline cells of the second run. Constant answer: a"
-           r" tool that always answers \textsf{not\_affected} with \textsf{VCNIEP} or \textsf{VCCA} (\textsf{N}+), or"
-           r" \textsf{affected} (\textsf{A}); -- where the denominator is empty.}")
+             r" $k/n$ and Wilson 95\% interval; unlabeled rows: run 1; \emph{run 2}: the headline cells of"
+             r" the second run; \emph{fixes}: each tool's defects fixed. Constant answer: a tool that always"
+             r" answers \textsf{not\_affected} with \textsf{VCNIEP} or \textsf{VCCA} (\textsf{N}+), or"
+             r" \textsf{affected} (\textsf{A}); -- where the denominator is empty.}")
 _COMPACT_TEX = (r"\jawed{RQ3 headline results on the same admitted samples (OWASP's subset, no \textsf{CNP} or"
-                r" \textsf{VCNP} samples): $k/n$ and Wilson 95\% interval; \emph{run 2}: the second run. Constant"
-                r" answer: a tool that always answers \textsf{not\_affected} with \textsf{VCNIEP} or \textsf{VCCA}"
+                r" \textsf{VCNP} samples): $k/n$ and Wilson 95\% interval; unlabeled rows: run 1;"
+                r" \emph{run 2}: the second run; \emph{fixes}: each tool's defects fixed. Constant answer: a"
+                r" tool that always answers \textsf{not\_affected} with \textsf{VCNIEP} or \textsf{VCCA}"
                 r" (\textsf{N}+), or \textsf{affected} (\textsf{A}); -- where the denominator is empty."
                 r" Table~\ref{tab:rq3-results-full} gives every metric per part.}")
 _FULL_MD = (
     "RQ3 results of both tools, released and *fixes* (OWASP's tool: shipped and patched), on the same admitted "
-    "samples: OWASP's subset, without CNP and VCNP samples. Each cell is k/n with its Wilson 95% interval; *run 2* "
-    "repeats the headline cells on the second run of every tool. Strict FNR counts an Off output on an affected "
+    "samples: OWASP's subset, without CNP and VCNP samples; *fixes* is each tool with its defects fixed. Each cell is "
+    "k/n with its Wilson 95% interval; unlabeled rows are run 1, the rows of record; *run 2* repeats the "
+    "headline cells on the second run of every tool. Strict FNR counts an Off output on an affected "
     "sample as a miss, lenient FNR leaves the Off outputs out of its denominator; RAWR is taken over the samples "
     "given the correct not_affected status; Off is never credited. Constant answer: the score of a tool that gives "
     "every sample the same answer, not_affected with VCNIEP (N+VCNIEP), with VCCA (N+VCCA), or affected (A); -- "
@@ -449,10 +452,11 @@ _FULL_MD = (
 _COMPACT_MD = (
     "RQ3 headline results of both tools, released and *fixes* (OWASP's tool: shipped and patched), on the same "
     "admitted samples: OWASP's subset, without CNP and VCNP samples; synthetic samples (direct and transitive builds "
-    "pooled) and real-world samples. Each cell is k/n with its Wilson 95% interval; *run 2* is the second run of "
-    "every tool. Strict FNR counts an Off output on an affected sample as a miss; Off is never credited. Constant "
-    "answer: the score of a tool that gives every sample the same answer, not_affected with VCNIEP (N+VCNIEP), with "
-    "VCCA (N+VCCA), or affected (A); -- where the denominator is empty. RAWR is taken over the samples given the "
+    "pooled) and real-world samples; *fixes* is each tool with its defects fixed. Each cell is k/n with its Wilson "
+    "95% interval; unlabeled rows are run 1, the rows of record; *run 2* is the second run of every "
+    "tool. Strict FNR counts an Off output on an affected sample as a miss; Off is never credited. Constant answer: "
+    "the score of a tool that gives every sample the same answer, not_affected with VCNIEP (N+VCNIEP), with VCCA "
+    "(N+VCCA), or affected (A); -- where the denominator is empty. RAWR is taken over the samples given the "
     "correct not_affected status. Table tab:rq3-results-full (appendix) gives every metric, per build.")
 CAPTION = {"full": _FULL_TEX, "compact": _COMPACT_TEX}
 CAPTION_MD = {"full": _FULL_MD, "compact": _COMPACT_MD}

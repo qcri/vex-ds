@@ -159,6 +159,10 @@ def build(inputs: Inputs) -> tuple[str, str]:
       r" Strict FNR counts an \textsf{Off} answer on an \textsf{affected} sample as a miss. A tool whose answer does"
       r" not depend on the sample lies on the dashed line.}}")
     T(r"  \label{fig:rq3-tradeoff}")
+    T(r"  \Description{Scatter plot in two panels, synthetic samples (direct and transitive builds pooled) and"
+      r" real-world samples, of strict FNR (misses) against FPR (false alarms) for the blueprint and OWASP's tool,"
+      r" each tool drawn as an arrow from its released version to its fixes version, with Wilson 95 percent"
+      r" whiskers. A dashed diagonal marks where a tool whose answer does not depend on the sample would lie.}")
     T(r"\end{figure}")
     tex = fl.with_palette("\n".join(L) + "\n")
 
