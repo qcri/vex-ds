@@ -57,6 +57,13 @@ def test_app_from_accepts_a_built_dataset_seed_folder(tmp_path):
     assert synth_cmd.resolve_app_dir(tmp_path) == code
 
 
+def test_app_from_accepts_a_store_layout_seed_folder(tmp_path):
+    code = tmp_path / "D" / "synth" / "code"
+    code.mkdir(parents=True)
+    (code / "app.py").write_text("x\n")
+    assert synth_cmd.resolve_app_dir(tmp_path) == code
+
+
 def test_app_from_without_an_app_is_an_error(tmp_path):
     with pytest.raises(FileNotFoundError):
         synth_cmd.resolve_app_dir(tmp_path)

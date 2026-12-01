@@ -64,7 +64,7 @@ def test_the_replay_names_still_work():
 def test_the_realism_metric_exits_with_the_message(tmp_path):
     from vexds.evaluate.metrics import realism
     seed_dir = tmp_path / "pyyaml-cve-2020-14343"
-    (seed_dir / "synth" / "code").mkdir(parents=True)
+    (seed_dir / "D" / "synth" / "code").mkdir(parents=True)
     (seed_dir / "shared").mkdir()
     (seed_dir / "shared" / "poc.txt").write_text("x\n")
     (seed_dir / "seed.json").write_text("{}")

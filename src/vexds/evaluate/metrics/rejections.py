@@ -2,7 +2,10 @@
 r"""Why SYNTH attempts were rejected, and why mutation forms were refused or skipped.
 
 Reads only what a build stored -- each seed's metrics.json and seed.json and
-rejected/attempt-*/verdict.json -- and calls no LLM, analyzer or Docker (#90).
+the verdict.json of each rejected attempt, D_rej/synth.attempt-*/ in the store layout
+(wiki/decisions/2026-11-25-separate-stores.md) or rejected/attempt-*/ before it -- and
+calls no LLM, analyzer or Docker (#90). An attempt `vexds migrate-stores --attempts-from`
+copied in (its origin.json) is read with the metrics.json of the build that made it.
 
     vexds report rejections --out results/rejections \
         --part synthetic-direct=datasets/freeze-2026-11/synthetic-direct \
@@ -54,9 +57,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 
-from vexds.evaluate.metrics.paper import (FORMS, KINDS, _kv, app_name, form_outcome, spec_seeds, synth_sources,
+from vexds.evaluate.metrics.paper import (FORMS, KINDS, _in_d_rej, _kv, app_name, form_outcome, spec_seeds,
+                                          synth_sources,
                                           undisclosed_alias)
 from vexds.paths import REPO_ROOT
+from vexds.store import progstore
 from vexds.verify.probes.base import LEGACY_ROLES
 
 GROUPS = [("Synthetic", ("synthetic-direct", "synthetic-transitive")),
@@ -271,6 +276,28 @@ def _feedback(a: dict | None) -> str:
     return " ".join(text.split())[:200]
 
 
+def _attempt_dirs(base: Path) -> list[Path]:
+    """A seed's rejected-attempt folders: D_rej/synth.attempt-<n>/ (store layout) and
+    rejected/attempt-<n>/ (before it)."""
+    return sorted([*(base / progstore.STORE_REJ).glob("synth.attempt-*"),
+                   *(base / progstore.REJECTED_DIR).glob("attempt-*")], key=_num)
+
+
+def _copied_from(dirs: list[Path]) -> Path | None:
+    """The seed folder of the build every one of `dirs` was copied from (`origin.json`,
+    written by `vexds migrate-stores --attempts-from`), or None."""
+    seeds = set()
+    for d in dirs:
+        o = d / "origin.json"
+        if not o.is_file():
+            return None
+        src = Path(json.loads(o.read_text())["copied_from"])
+        seeds.add(src.parent.parent if src.parent.name in (*progstore.STORES, progstore.REJECTED_DIR)
+                  else src.parent)
+    (seed,) = seeds if len(seeds) == 1 else (None,)
+    return seed if seed is not None and seed.is_dir() else None
+
+
 def load_seed(seed_dir: Path, kind: str, separate: bool, anonymize: dict[str, str],
               specs: dict[str, Path] | None = None, sources: dict[str, Path] | None = None) -> dict:
     """One seed's rejected attempts and mutants. With a dir in `sources` (--synth-from), the
@@ -279,6 +306,8 @@ def load_seed(seed_dir: Path, kind: str, separate: bool, anonymize: dict[str, st
     m = _metrics(seed_dir)
     seed_id = (m or {}).get("seed_id") or seed_dir.name
     src = (sources or {}).get(seed_id)
+    dirs = _attempt_dirs(src or seed_dir)
+    src = src or _copied_from(dirs)
     ms = _metrics(src) if src else m
     synth = (ms or {}).get("synth") or {}
     own = (m or {}).get("synth") or {}
@@ -290,8 +319,9 @@ def load_seed(seed_dir: Path, kind: str, separate: bool, anonymize: dict[str, st
     mode = _v_stat_mode((_stored_seed(src) if src else {}) or seed)
     name = anonymize.get(seed_id) or alias or (app_name(seed_id) if real else _library(seed, seed_id))
 
+    stores = any(d.parent.name == progstore.STORE_REJ for d in dirs)
     rows = []
-    for ad in sorted(((src or seed_dir) / "rejected").glob("attempt-*"), key=_num):
+    for ad in dirs:
         n = _num(ad)
         vj = ad / "verdict.json"
         try:
@@ -318,7 +348,10 @@ def load_seed(seed_dir: Path, kind: str, separate: bool, anonymize: dict[str, st
                 synth_from=str(src.parent) if src else "part", has_metrics=ms is not None,
                 admitted=bool(own.get("admitted")) and not own.get("rejected_by"),
                 rejected_by=own.get("rejected_by"),
-                failed_attempts=sum(1 for a in attempts.values() if not a.get("admitted"))
+                # In the store layout D_rej holds only the attempts that made a program (an
+                # infra error or a failed model call stays in metrics.json, rule 3 of 2026-11-26).
+                failed_attempts=sum(1 for a in attempts.values()
+                                    if (_in_d_rej(a) if stores else not a.get("admitted")))
                 + (1 if synth.get("rejected_by") else 0),
                 mutants=(m or {}).get("mutants") or [], attempts=rows)
 
@@ -328,7 +361,8 @@ def load(parts: list[tuple[str, Path, bool]], anonymize: dict[str, str], specs: 
     seeds = []
     for kind, ds, separate in parts:
         for d in sorted(p for p in ds.iterdir() if p.is_dir()):
-            if (d / "metrics.json").is_file() or (d / "rejected").is_dir() or (d / "seed.json").is_file():
+            if (d / "metrics.json").is_file() or (d / "rejected").is_dir() or (d / "seed.json").is_file() \
+                    or any((d / progstore.STORE_REJ).glob("synth.attempt-*")):
                 seeds.append(load_seed(d, kind, separate, anonymize, specs, sources))
     return seeds
 
