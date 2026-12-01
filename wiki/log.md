@@ -906,3 +906,11 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-25] decision | V_spec matcher: alias.sub.attr calls; SYNTH retry: a native load without reach is not the script acting itself | claude (for Cathrine)
 - `verify/spec.py` `_call_matches_symbol` follows the receiver's first name through the imports for `pa.ipc.open_stream(...)`; only featurebyte's direct seed (#150) changes, checked old vs new on the 11 real-world seeds and the paper10/paper10-direct programs.
 - `build/feedback.py` `poc_acted_itself`, used by `blame` and `retry_feedback`: a failed `poc_client` with no violation, only `allowed_native`, and no effect falls through to "the effect did not appear"; with an effect it stays the script's (decisions/2026-11-05-poc-native-lib).
+
+## [2026-12-01] update | separate stores: #169 pre-merge fixes (Cathrine's review, paper finding) | claude (vex-ds-v4-81)
+- origin/main merged into vex-ds-v4-81/separate-stores (#151, #153, #157, #158, #161, #162, #164, #165, #166, #168, #170).
+- `nat3/images.py` `build_context`: `shared/` through `progstore.seed_dir_of`, so a store-layout transitive sample's image keeps `closure.lock`, `deps/` (M) and the app's manifests (#169 review point 1, #153 note).
+- decisions/2026-11-25-separate-stores: the fixed run blames `seed`, the comment strip `consumer`, a reused parent the gate rejects its verdict's `blame`; `rej_reused` on every reused path; `rejection.BLAMED_BY_CAUSE`; migrate-stores completes a dataset typed before by migrating it again, accepts a read-only OLD and removes a partial NEW on failure; pre-#77 probe roles through `LEGACY_ROLES` in `synth_cause`.
+- decisions/2026-11-19-rejection-report: `report rejections` reads `D_rej/synth.attempt-*` (an `--attempts-from` attempt with its origin's metrics.json); `dataset merge` keeps stores and rejection records (test).
+- rebuild-2026-11-25 re-typed on scratch copies: only pyyaml CVE-2017-18342 (fixed_run: blamed NULL -> seed) and snorkel-T's reused closure (v_stat: NULL -> consumer, rej_reused 1) change; `report rq1` sets (|D| 157, |D_OBF| 256, |D_rej| 53) and `report paper` numbers.json unchanged.
+- handoff/2026-11-25-separate-stores-rej-obf.md archived (status done).
