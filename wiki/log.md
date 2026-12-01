@@ -888,3 +888,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-11-25] decision | V_spec matcher: alias.sub.attr calls; SYNTH retry: a native load without reach is not the script acting itself | claude (for Cathrine)
 - `verify/spec.py` `_call_matches_symbol` follows the receiver's first name through the imports for `pa.ipc.open_stream(...)`; only featurebyte's direct seed (#150) changes, checked old vs new on the 11 real-world seeds and the paper10/paper10-direct programs.
 - `build/feedback.py` `poc_acted_itself`, used by `blame` and `retry_feedback`: a failed `poc_client` with no violation, only `allowed_native`, and no effect falls through to "the effect did not appear"; with an effect it stays the script's (decisions/2026-11-05-poc-native-lib).
+
+## [2026-12-01] update | nat3: the paper's blueprint-fixes entry `nat3-cisa-gemma4-26b-a4b-pretriage3` on main, without SearXNG | claude (vex-ds-v4-20)
+- From #167 (vex-ds-v4-e9): `configs/nat/pretriage3/` (patch sha256 47614f78, Dockerfile, README), the entry, the runner's `blueprint_patch` preflight check and the Docker test of each fix. Left in #167: SearXNG, the Tavily shim, search health, the `-searxng-*`, `-pep503` and `-pretriage2` entries.
+- The entry equals e0f34fee's (the code of the paper's cisa-pretriage3-nosearch-1 runs) except `provenance.note`; the six fixes match NVIDIA PRs #221-#226 by `git patch-id`. Section added to [[2026-11-19-nat3-cisa-pr218-and-run-command]].
