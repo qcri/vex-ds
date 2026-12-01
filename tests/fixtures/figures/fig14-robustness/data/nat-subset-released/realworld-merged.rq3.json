@@ -1,0 +1,13 @@
+{
+ "paired_flips": {
+  "n_pairs": 3,
+  "flip_rate": {
+   "value": 0.6667,
+   "raw": "2/3",
+   "wilson95": [
+    0.2077,
+    0.9385
+   ]
+  }
+ }
+}

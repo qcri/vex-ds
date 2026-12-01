@@ -1,0 +1,81 @@
+\begin{table}[tbp]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \caption{\jawed{RQ3 results on the same admitted samples (OWASP's subset, no \textsf{CNP} or \textsf{VCNP} samples): $k/n$ and Wilson 95\% interval; \emph{run 2}: the headline cells of the second run. Constant answer: a tool that always answers \textsf{not\_affected} with \textsf{VCNIEP} or \textsf{VCCA} (\textsf{N}+), or \textsf{affected} (\textsf{A}); -- where the denominator is empty.}}
+  \label{tab:rq3-results-full}
+  \begin{tabular}{@{}l cc cc ccc@{}}
+    \toprule
+     & \multicolumn{2}{c}{\textbf{blueprint}} & \multicolumn{2}{c}{\textbf{OWASP's tool}} & \multicolumn{3}{c}{\textbf{constant answer}} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-8}
+    \textbf{Metric} & released & \emph{fixes} & released & \emph{fixes} & \textsf{N}+\textsf{VCNIEP} & \textsf{N}+\textsf{VCCA} & \textsf{A} \\
+    \midrule
+    \multicolumn{8}{@{}l}{\textit{Synthetic, direct}: $n=7$ (3 \textsf{affected}, 2 \textsf{VCNIEP}, 2 \textsf{VCCA})} \\
+    status accuracy $\uparrow$ & $2/7$ {\scriptsize[0.08,0.64]} & $3/7$ {\scriptsize[0.16,0.75]} & $5/7$ {\scriptsize[0.36,0.92]} & $5/7$ {\scriptsize[0.36,0.92]} & $4/7$ & $4/7$ & $3/7$ \\
+    \quad\textit{run 2} & $5/7$ {\scriptsize[0.36,0.92]} & $5/7$ {\scriptsize[0.36,0.92]} & $5/7$ {\scriptsize[0.36,0.92]} & $5/7$ {\scriptsize[0.36,0.92]} &  &  &  \\
+    status+justification acc. $\uparrow$ & $0/7$ {\scriptsize[0.00,0.35]} & $0/7$ {\scriptsize[0.00,0.35]} & $1/7$ {\scriptsize[0.03,0.51]} & $5/7$ {\scriptsize[0.36,0.92]} & $2/7$ & $2/7$ & $3/7$ \\
+    \quad\textit{run 2} & $3/7$ {\scriptsize[0.16,0.75]} & $3/7$ {\scriptsize[0.16,0.75]} & $5/7$ {\scriptsize[0.36,0.92]} & $2/7$ {\scriptsize[0.08,0.64]} &  &  &  \\
+    FNR, strict $\downarrow$ & $3/3$ {\scriptsize[0.44,1.00]} & $3/3$ {\scriptsize[0.44,1.00]} & $2/3$ {\scriptsize[0.21,0.94]} & $1/3$ {\scriptsize[0.06,0.79]} & $3/3$ & $3/3$ & $0/3$ \\
+    \quad\textit{run 2} & $2/3$ {\scriptsize[0.21,0.94]} & $0/3$ {\scriptsize[0.00,0.56]} & $1/3$ {\scriptsize[0.06,0.79]} & $1/3$ {\scriptsize[0.06,0.79]} &  &  &  \\
+    FNR, lenient $\downarrow$ & -- & $2/2$ {\scriptsize[0.34,1.00]} & $2/3$ {\scriptsize[0.21,0.94]} & $1/3$ {\scriptsize[0.06,0.79]} & $3/3$ & $3/3$ & $0/3$ \\
+    FPR $\downarrow$ & $0/4$ {\scriptsize[0.00,0.49]} & $1/4$ {\scriptsize[0.05,0.70]} & $0/4$ {\scriptsize[0.00,0.49]} & $1/4$ {\scriptsize[0.05,0.70]} & $0/4$ & $0/4$ & $4/4$ \\
+    \quad\textit{run 2} & $0/4$ {\scriptsize[0.00,0.49]} & $1/4$ {\scriptsize[0.05,0.70]} & $0/4$ {\scriptsize[0.00,0.49]} & $1/4$ {\scriptsize[0.05,0.70]} &  &  &  \\
+    RAWR $\downarrow$ & $2/2$ {\scriptsize[0.34,1.00]} & $3/3$ {\scriptsize[0.44,1.00]} & $4/4$ {\scriptsize[0.51,1.00]} & $0/3$ {\scriptsize[0.00,0.56]} & $2/4$ & $2/4$ & -- \\
+    \quad\textit{run 2} & $2/4$ {\scriptsize[0.15,0.85]} & $2/2$ {\scriptsize[0.34,1.00]} & $0/3$ {\scriptsize[0.00,0.56]} & $3/3$ {\scriptsize[0.44,1.00]} &  &  &  \\
+    \textsf{Off} share $\downarrow$ & $5/7$ {\scriptsize[0.36,0.92]} & $1/7$ {\scriptsize[0.03,0.51]} & $0/7$ {\scriptsize[0.00,0.35]} & $0/7$ {\scriptsize[0.00,0.35]} & $0/7$ & $0/7$ & $0/7$ \\
+    recall \textsf{affected} $\uparrow$ & $0/3$ {\scriptsize[0.00,0.56]} & $0/3$ {\scriptsize[0.00,0.56]} & $1/3$ {\scriptsize[0.06,0.79]} & $2/3$ {\scriptsize[0.21,0.94]} & $0/3$ & $0/3$ & $3/3$ \\
+    recall \textsf{VCNIEP} $\uparrow$ & $0/2$ {\scriptsize[0.00,0.66]} & $0/2$ {\scriptsize[0.00,0.66]} & $0/2$ {\scriptsize[0.00,0.66]} & $2/2$ {\scriptsize[0.34,1.00]} & $2/2$ & $0/2$ & $0/2$ \\
+    recall \textsf{VCCA} $\uparrow$ & $0/2$ {\scriptsize[0.00,0.66]} & $0/2$ {\scriptsize[0.00,0.66]} & $0/2$ {\scriptsize[0.00,0.66]} & $1/2$ {\scriptsize[0.09,0.91]} & $0/2$ & $2/2$ & $0/2$ \\
+    \addlinespace[2pt]\midrule
+    \multicolumn{8}{@{}l}{\textit{Synthetic, transitive}: $n=5$ (2 \textsf{affected}, 2 \textsf{VCNIEP}, 1 \textsf{VCCA})} \\
+    status accuracy $\uparrow$ & $3/5$ {\scriptsize[0.23,0.88]} & $2/5$ {\scriptsize[0.12,0.77]} & $4/5$ {\scriptsize[0.38,0.96]} & $2/5$ {\scriptsize[0.12,0.77]} & $3/5$ & $3/5$ & $2/5$ \\
+    \quad\textit{run 2} & $3/5$ {\scriptsize[0.23,0.88]} & $3/5$ {\scriptsize[0.23,0.88]} & $4/5$ {\scriptsize[0.38,0.96]} & $3/5$ {\scriptsize[0.23,0.88]} &  &  &  \\
+    status+justification acc. $\uparrow$ & $1/5$ {\scriptsize[0.04,0.62]} & $0/5$ {\scriptsize[0.00,0.43]} & $2/5$ {\scriptsize[0.12,0.77]} & $0/5$ {\scriptsize[0.00,0.43]} & $2/5$ & $1/5$ & $2/5$ \\
+    \quad\textit{run 2} & $2/5$ {\scriptsize[0.12,0.77]} & $2/5$ {\scriptsize[0.12,0.77]} & $3/5$ {\scriptsize[0.23,0.88]} & $2/5$ {\scriptsize[0.12,0.77]} &  &  &  \\
+    FNR, strict $\downarrow$ & $1/2$ {\scriptsize[0.09,0.91]} & $2/2$ {\scriptsize[0.34,1.00]} & $0/2$ {\scriptsize[0.00,0.66]} & $2/2$ {\scriptsize[0.34,1.00]} & $2/2$ & $2/2$ & $0/2$ \\
+    \quad\textit{run 2} & $0/2$ {\scriptsize[0.00,0.66]} & $1/2$ {\scriptsize[0.09,0.91]} & $1/2$ {\scriptsize[0.09,0.91]} & $1/2$ {\scriptsize[0.09,0.91]} &  &  &  \\
+    FNR, lenient $\downarrow$ & $0/1$ {\scriptsize[0.00,0.79]} & $1/1$ {\scriptsize[0.21,1.00]} & $0/2$ {\scriptsize[0.00,0.66]} & $1/1$ {\scriptsize[0.21,1.00]} & $2/2$ & $2/2$ & $0/2$ \\
+    FPR $\downarrow$ & $1/3$ {\scriptsize[0.06,0.79]} & $0/3$ {\scriptsize[0.00,0.56]} & $0/3$ {\scriptsize[0.00,0.56]} & $1/3$ {\scriptsize[0.06,0.79]} & $0/3$ & $0/3$ & $3/3$ \\
+    \quad\textit{run 2} & $2/3$ {\scriptsize[0.21,0.94]} & $1/3$ {\scriptsize[0.06,0.79]} & $0/3$ {\scriptsize[0.00,0.56]} & $1/3$ {\scriptsize[0.06,0.79]} &  &  &  \\
+    RAWR $\downarrow$ & $2/2$ {\scriptsize[0.34,1.00]} & $2/2$ {\scriptsize[0.34,1.00]} & $2/2$ {\scriptsize[0.34,1.00]} & $2/2$ {\scriptsize[0.34,1.00]} & $1/3$ & $2/3$ & -- \\
+    \quad\textit{run 2} & $1/1$ {\scriptsize[0.21,1.00]} & $1/2$ {\scriptsize[0.09,0.91]} & $1/3$ {\scriptsize[0.06,0.79]} & $1/2$ {\scriptsize[0.09,0.91]} &  &  &  \\
+    \textsf{Off} share $\downarrow$ & $1/5$ {\scriptsize[0.04,0.62]} & $2/5$ {\scriptsize[0.12,0.77]} & $1/5$ {\scriptsize[0.04,0.62]} & $1/5$ {\scriptsize[0.04,0.62]} & $0/5$ & $0/5$ & $0/5$ \\
+    recall \textsf{affected} $\uparrow$ & $1/2$ {\scriptsize[0.09,0.91]} & $0/2$ {\scriptsize[0.00,0.66]} & $2/2$ {\scriptsize[0.34,1.00]} & $0/2$ {\scriptsize[0.00,0.66]} & $0/2$ & $0/2$ & $2/2$ \\
+    recall \textsf{VCNIEP} $\uparrow$ & $0/2$ {\scriptsize[0.00,0.66]} & $0/2$ {\scriptsize[0.00,0.66]} & $0/2$ {\scriptsize[0.00,0.66]} & $0/2$ {\scriptsize[0.00,0.66]} & $2/2$ & $0/2$ & $0/2$ \\
+    recall \textsf{VCCA} $\uparrow$ & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ & $1/1$ & $0/1$ \\
+    \addlinespace[2pt]\midrule
+    \multicolumn{8}{@{}l}{\textit{Synthetic, pooled (direct + transitive)}: $n=12$ (5 \textsf{affected}, 4 \textsf{VCNIEP}, 3 \textsf{VCCA})} \\
+    status accuracy $\uparrow$ & $5/12$ {\scriptsize[0.19,0.68]} & $5/12$ {\scriptsize[0.19,0.68]} & $9/12$ {\scriptsize[0.47,0.91]} & $7/12$ {\scriptsize[0.32,0.81]} & $7/12$ & $7/12$ & $5/12$ \\
+    \quad\textit{run 2} & $8/12$ {\scriptsize[0.39,0.86]} & $8/12$ {\scriptsize[0.39,0.86]} & $9/12$ {\scriptsize[0.47,0.91]} & $8/12$ {\scriptsize[0.39,0.86]} &  &  &  \\
+    status+justification acc. $\uparrow$ & $1/12$ {\scriptsize[0.01,0.35]} & $0/12$ {\scriptsize[0.00,0.24]} & $3/12$ {\scriptsize[0.09,0.53]} & $5/12$ {\scriptsize[0.19,0.68]} & $4/12$ & $3/12$ & $5/12$ \\
+    \quad\textit{run 2} & $5/12$ {\scriptsize[0.19,0.68]} & $5/12$ {\scriptsize[0.19,0.68]} & $8/12$ {\scriptsize[0.39,0.86]} & $4/12$ {\scriptsize[0.14,0.61]} &  &  &  \\
+    FNR, strict $\downarrow$ & $4/5$ {\scriptsize[0.38,0.96]} & $5/5$ {\scriptsize[0.57,1.00]} & $2/5$ {\scriptsize[0.12,0.77]} & $3/5$ {\scriptsize[0.23,0.88]} & $5/5$ & $5/5$ & $0/5$ \\
+    \quad\textit{run 2} & $2/5$ {\scriptsize[0.12,0.77]} & $1/5$ {\scriptsize[0.04,0.62]} & $2/5$ {\scriptsize[0.12,0.77]} & $2/5$ {\scriptsize[0.12,0.77]} &  &  &  \\
+    FNR, lenient $\downarrow$ & $0/1$ {\scriptsize[0.00,0.79]} & $3/3$ {\scriptsize[0.44,1.00]} & $2/5$ {\scriptsize[0.12,0.77]} & $2/4$ {\scriptsize[0.15,0.85]} & $5/5$ & $5/5$ & $0/5$ \\
+    FPR $\downarrow$ & $1/7$ {\scriptsize[0.03,0.51]} & $1/7$ {\scriptsize[0.03,0.51]} & $0/7$ {\scriptsize[0.00,0.35]} & $2/7$ {\scriptsize[0.08,0.64]} & $0/7$ & $0/7$ & $7/7$ \\
+    \quad\textit{run 2} & $2/7$ {\scriptsize[0.08,0.64]} & $2/7$ {\scriptsize[0.08,0.64]} & $0/7$ {\scriptsize[0.00,0.35]} & $2/7$ {\scriptsize[0.08,0.64]} &  &  &  \\
+    RAWR $\downarrow$ & $4/4$ {\scriptsize[0.51,1.00]} & $5/5$ {\scriptsize[0.57,1.00]} & $6/6$ {\scriptsize[0.61,1.00]} & $2/5$ {\scriptsize[0.12,0.77]} & $3/7$ & $4/7$ & -- \\
+    \quad\textit{run 2} & $3/5$ {\scriptsize[0.23,0.88]} & $3/4$ {\scriptsize[0.30,0.95]} & $1/6$ {\scriptsize[0.03,0.56]} & $4/5$ {\scriptsize[0.38,0.96]} &  &  &  \\
+    \textsf{Off} share $\downarrow$ & $6/12$ {\scriptsize[0.25,0.75]} & $3/12$ {\scriptsize[0.09,0.53]} & $1/12$ {\scriptsize[0.01,0.35]} & $1/12$ {\scriptsize[0.01,0.35]} & $0/12$ & $0/12$ & $0/12$ \\
+    recall \textsf{affected} $\uparrow$ & $1/5$ {\scriptsize[0.04,0.62]} & $0/5$ {\scriptsize[0.00,0.43]} & $3/5$ {\scriptsize[0.23,0.88]} & $2/5$ {\scriptsize[0.12,0.77]} & $0/5$ & $0/5$ & $5/5$ \\
+    recall \textsf{VCNIEP} $\uparrow$ & $0/4$ {\scriptsize[0.00,0.49]} & $0/4$ {\scriptsize[0.00,0.49]} & $0/4$ {\scriptsize[0.00,0.49]} & $2/4$ {\scriptsize[0.15,0.85]} & $4/4$ & $0/4$ & $0/4$ \\
+    recall \textsf{VCCA} $\uparrow$ & $0/3$ {\scriptsize[0.00,0.56]} & $0/3$ {\scriptsize[0.00,0.56]} & $0/3$ {\scriptsize[0.00,0.56]} & $1/3$ {\scriptsize[0.06,0.79]} & $0/3$ & $3/3$ & $0/3$ \\
+    \addlinespace[2pt]\midrule
+    \multicolumn{8}{@{}l}{\textit{Real-world}: $n=3$ (2 \textsf{affected}, 1 \textsf{VCNIEP}, 0 \textsf{VCCA})} \\
+    status accuracy $\uparrow$ & $2/3$ {\scriptsize[0.21,0.94]} & $3/3$ {\scriptsize[0.44,1.00]} & $2/3$ {\scriptsize[0.21,0.94]} & $2/3$ {\scriptsize[0.21,0.94]} & $1/3$ & $1/3$ & $2/3$ \\
+    \quad\textit{run 2} & $2/3$ {\scriptsize[0.21,0.94]} & $1/3$ {\scriptsize[0.06,0.79]} & $2/3$ {\scriptsize[0.21,0.94]} & $2/3$ {\scriptsize[0.21,0.94]} &  &  &  \\
+    status+justification acc. $\uparrow$ & $2/3$ {\scriptsize[0.21,0.94]} & $2/3$ {\scriptsize[0.21,0.94]} & $1/3$ {\scriptsize[0.06,0.79]} & $2/3$ {\scriptsize[0.21,0.94]} & $1/3$ & $0/3$ & $2/3$ \\
+    \quad\textit{run 2} & $1/3$ {\scriptsize[0.06,0.79]} & $1/3$ {\scriptsize[0.06,0.79]} & $2/3$ {\scriptsize[0.21,0.94]} & $2/3$ {\scriptsize[0.21,0.94]} &  &  &  \\
+    FNR, strict $\downarrow$ & $0/2$ {\scriptsize[0.00,0.66]} & $0/2$ {\scriptsize[0.00,0.66]} & $1/2$ {\scriptsize[0.09,0.91]} & $1/2$ {\scriptsize[0.09,0.91]} & $2/2$ & $2/2$ & $0/2$ \\
+    \quad\textit{run 2} & $1/2$ {\scriptsize[0.09,0.91]} & $1/2$ {\scriptsize[0.09,0.91]} & $0/2$ {\scriptsize[0.00,0.66]} & $0/2$ {\scriptsize[0.00,0.66]} &  &  &  \\
+    FNR, lenient $\downarrow$ & $0/2$ {\scriptsize[0.00,0.66]} & $0/2$ {\scriptsize[0.00,0.66]} & $0/1$ {\scriptsize[0.00,0.79]} & $1/2$ {\scriptsize[0.09,0.91]} & $2/2$ & $2/2$ & $0/2$ \\
+    FPR $\downarrow$ & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ & $0/1$ & $1/1$ \\
+    \quad\textit{run 2} & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ {\scriptsize[0.00,0.79]} &  &  &  \\
+    RAWR $\downarrow$ & -- & $1/1$ {\scriptsize[0.21,1.00]} & $1/1$ {\scriptsize[0.21,1.00]} & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ & $1/1$ & -- \\
+    \quad\textit{run 2} & $1/1$ {\scriptsize[0.21,1.00]} & -- & -- & -- &  &  &  \\
+    \textsf{Off} share $\downarrow$ & $1/3$ {\scriptsize[0.06,0.79]} & $0/3$ {\scriptsize[0.00,0.56]} & $1/3$ {\scriptsize[0.06,0.79]} & $0/3$ {\scriptsize[0.00,0.56]} & $0/3$ & $0/3$ & $0/3$ \\
+    recall \textsf{affected} $\uparrow$ & $2/2$ {\scriptsize[0.34,1.00]} & $2/2$ {\scriptsize[0.34,1.00]} & $1/2$ {\scriptsize[0.09,0.91]} & $1/2$ {\scriptsize[0.09,0.91]} & $0/2$ & $0/2$ & $2/2$ \\
+    recall \textsf{VCNIEP} $\uparrow$ & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ {\scriptsize[0.00,0.79]} & $0/1$ {\scriptsize[0.00,0.79]} & $1/1$ {\scriptsize[0.21,1.00]} & $1/1$ & $0/1$ & $0/1$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}

@@ -1,0 +1,98 @@
+{
+ "scopes": {
+  "canonical": {
+   "n": 3,
+   "n_off_out_of_vocab": 1,
+   "table6": {
+    "cells": {
+     "affected": {
+      "affected": 1,
+      "component_not_present": 0,
+      "vulnerable_code_not_in_execute_path": 1,
+      "vulnerable_code_cannot_be_controlled_by_adversary": 0,
+      "Off": 0
+     },
+     "component_not_present": {
+      "affected": 0,
+      "component_not_present": 0,
+      "vulnerable_code_not_in_execute_path": 0,
+      "vulnerable_code_cannot_be_controlled_by_adversary": 0,
+      "Off": 0
+     },
+     "vulnerable_code_not_in_execute_path": {
+      "affected": 0,
+      "component_not_present": 0,
+      "vulnerable_code_not_in_execute_path": 0,
+      "vulnerable_code_cannot_be_controlled_by_adversary": 0,
+      "Off": 1
+     },
+     "vulnerable_code_cannot_be_controlled_by_adversary": {
+      "affected": 0,
+      "component_not_present": 0,
+      "vulnerable_code_not_in_execute_path": 0,
+      "vulnerable_code_cannot_be_controlled_by_adversary": 0,
+      "Off": 0
+     }
+    }
+   },
+   "status_accuracy": {
+    "value": 0.3333,
+    "raw": "1/3",
+    "wilson95": [
+     0.0615,
+     0.7923
+    ]
+   },
+   "status_justification_accuracy": {
+    "value": 0.3333,
+    "raw": "1/3",
+    "wilson95": [
+     0.0615,
+     0.7923
+    ]
+   },
+   "fnr": {
+    "value": 0.5,
+    "raw": "1/2",
+    "wilson95": [
+     0.0945,
+     0.9055
+    ]
+   },
+   "fnr_lenient": {
+    "value": 0.5,
+    "raw": "1/2",
+    "wilson95": [
+     0.0945,
+     0.9055
+    ]
+   },
+   "fpr": {
+    "value": 0.0,
+    "raw": "0/1",
+    "wilson95": [
+     0.0,
+     0.7935
+    ]
+   },
+   "rawr": {
+    "value": 0.0,
+    "raw": "0/0",
+    "wilson95": [
+     0.0,
+     0.0
+    ]
+   },
+   "per_justification_accuracy": {
+    "vulnerable_code_not_in_execute_path": {
+     "value": 0.0,
+     "raw": "0/1",
+     "wilson95": [
+      0.0,
+      0.7935
+     ]
+    }
+   }
+  }
+ }
+}

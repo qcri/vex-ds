@@ -1,0 +1,13 @@
+{
+  "format": "vexds-figure-inputs/1",
+  "description": "Unit-test inputs of fig10-labels: the hand-made rq3-mini fixture (paths relative to this file).",
+  "paths": {
+    "nat-released": "../rq3-mini/nat-released",
+    "nat-fixes": "../rq3-mini/nat-fixes",
+    "owasp-released": "../rq3-mini/owasp-released",
+    "owasp-fixes": "../rq3-mini/owasp-fixes",
+    "nat-subset-released": "../rq3-mini/nat-subset-released",
+    "nat-subset-fixes": "../rq3-mini/nat-subset-fixes",
+    "check-rq3-verdicts": "../rq3-mini/rq3-verdicts.tex"
+  }
+}

@@ -1,0 +1,7 @@
+hand-made side by side for the fig12-versions unit test (layout of COMPARE-3way.txt; third column not shown)
+cell = released -> fixes -> fixes+search
+synthetic-direct   canonical n= 10 | acc 6/10 -> 8/10 -> 7/10 | FNR 1/4 -> 0/4 -> 1/4 | FNRlen 1/3 -> 0/4 -> 0/3 | FPR 2/6 -> 1/6 -> 2/6 | Off 1 -> 0 -> 1 | RAWR 1/3 -> 1/4 -> 0/3
+synthetic-direct   held_out  n= 20 | acc 9/20 -> 9/20 -> 9/20 | FNR 1/8 -> 1/8 -> 1/8 | FPR 2/12 -> 2/12 -> 2/12 | Off 3 -> 3 -> 3 | RAWR 0/4 -> 0/4 -> 0/4
+transitive-merged  canonical n=  9 | acc 5/9 -> 7/9 -> 6/9 | FNR 2/4 -> 1/4 -> 2/4 | FNRlen 2/4 -> 0/3 -> 1/3 | FPR 1/5 -> 1/5 -> 1/5 | Off 0 -> 1 -> 0 | RAWR 2/3 -> 0/4 -> 1/3
+realworld-merged   canonical n=  5 | acc 2/5 -> 3/5 -> 3/5 | FNR 1/3 -> 0/3 -> 1/3 | FNRlen 0/2 -> 0/2 -> 0/2 | FPR 1/2 -> 1/2 -> 1/2 | Off 2 -> 1 -> 1 | RAWR 0/1 -> 0/1 -> 0/1
+realworld-merged   flips     1/5 -> 0/5 -> 1/5

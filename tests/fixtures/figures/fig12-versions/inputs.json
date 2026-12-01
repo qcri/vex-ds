@@ -1,0 +1,13 @@
+{
+  "format": "vexds-figure-inputs/1",
+  "description": "Unit-test inputs of fig12-versions: the hand-made data/ folder next to this file (paths relative to it). The option fig12-blueprint-* (blueprint on OWASP's subset) is added by the tests, pointing at data/nat-subset-*.",
+  "paths": {
+    "nat-fbd-released": "data/nat-fbd-released",
+    "nat-fbd-fixes": "data/nat-fbd-fixes",
+    "owasp-released": "data/owasp-released",
+    "owasp-fixes": "data/owasp-fixes",
+    "check-rq3-utility": "rq3-utility.tex",
+    "compare-3way": "COMPARE-3way.txt",
+    "owasp-compare": "COMPARE.md"
+  }
+}

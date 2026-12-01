@@ -81,6 +81,7 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Why SYNTH attempts were rejected (per attempt, patterns) and why mutation forms were refused or skipped."),
         ("seed-set", "vexds.evaluate.metrics.seed_set:main",
          "Paper seed-set table (.tex): per CVE, library, CWE, api_c and V_stat mode per build."),
+        ("figure", "vexds.evaluate.figures.cli:main", "One Evaluation figure/table (TikZ) from report JSON named by an inputs file."),
     ],
     "nat": [
         ("plan", "vexds.evaluate.generators.nat.runner:main plan",

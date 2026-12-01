@@ -1,0 +1,11 @@
+{
+  "format": "vexds-figure-inputs/1",
+  "description": "Unit-test inputs of fig13-tradeoff: hand-made rq3 JSON (canonical n, fnr, fpr per part) and COMPARE.md in rq3/ (paths relative to this file).",
+  "paths": {
+    "nat-subset-released": "rq3/nat-subset-released",
+    "nat-subset-fixes": "rq3/nat-subset-fixes",
+    "owasp-released": "rq3/owasp-released",
+    "owasp-fixes": "rq3/owasp-fixes",
+    "owasp-compare": "rq3/COMPARE.md"
+  }
+}
