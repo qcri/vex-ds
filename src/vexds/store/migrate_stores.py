@@ -419,11 +419,43 @@ def _typed_store_layout(src: sqlite3.Connection) -> tuple[bool, bool]:
     return stores, typed
 
 
+def _make_writable(root: Path) -> None:
+    """Give the owner write access to every folder and file under `root` (not following
+    links): a copy of a read-only OLD (an extracted archive with `dr-x` folders) keeps
+    its modes, and NEW must be changed in place."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in [*dirnames, *filenames, None]:
+            p = Path(dirpath) if name is None else Path(dirpath) / name
+            mode = os.lstat(p).st_mode
+            if stat.S_ISLNK(mode):
+                continue
+            want = mode | stat.S_IRUSR | stat.S_IWUSR | (stat.S_IXUSR if stat.S_ISDIR(mode) else 0)
+            if want != mode:
+                os.chmod(p, stat.S_IMODE(want))
+
+
+def _remove_partial(new: Path, existed: bool) -> None:
+    """Remove what a failed migration wrote to NEW (NEW itself only if this run made it)."""
+    if not new.exists():
+        return
+    _make_writable(new)
+    if existed:
+        for child in new.iterdir():
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+    else:
+        shutil.rmtree(new)
+
+
 def migrate(old: Path, new: Path, freeze: Path | None = None, *, add_unbuilt: bool = False,
             skip: tuple[str, ...] = ()) -> dict:
     """Write `new`, the store-layout copy of `old`, with the attempts of `freeze`
     (see the module docstring). Returns the programs per store, D_rej per kind
-    (`by_kind`) and the SYNTH attempts left out as infrastructure errors (`infra_dropped`)."""
+    (`by_kind`) and the SYNTH attempts left out as infrastructure errors (`infra_dropped`).
+    NEW is made writable whatever OLD's modes; when the migration fails, what it wrote
+    to NEW is removed (a rerun would refuse a non-empty NEW) and the error says so."""
     if new.exists() and any(new.iterdir()):
         raise SystemExit(f"{new} exists and is not empty")
     if new.resolve().is_relative_to(old.resolve()):
@@ -434,16 +466,46 @@ def migrate(old: Path, new: Path, freeze: Path | None = None, *, add_unbuilt: bo
     src = dbmod.open_readonly(old / "vexds.db")
     try:
         in_stores, typed = _typed_store_layout(src)
-        if typed and freeze is None:
-            raise SystemExit(f"{old} is already in the store layout (nothing to do without "
-                             f"--attempts-from)")
-        shutil.copytree(old, new, symlinks=True, dirs_exist_ok=True, ignore=_copy_ignore)
-        dst = sqlite3.connect(new / "vexds.db")
-        src.backup(dst)                  # a consistent copy, WAL included
-        dst.close()
-    finally:
+    except BaseException:
         src.close()
+        raise
+    if typed and freeze is None:
+        src.close()
+        raise SystemExit(f"{old} is already in the store layout (nothing to do without "
+                         f"--attempts-from)")
+    existed = new.exists()
+    try:
+        try:
+            shutil.copytree(old, new, symlinks=True, dirs_exist_ok=True, ignore=_copy_ignore)
+            _make_writable(new)
+            dst = sqlite3.connect(new / "vexds.db")
+            src.backup(dst)                  # a consistent copy, WAL included
+            dst.close()
+        finally:
+            src.close()
+        return _migrate_copy(new, freeze, in_stores, add_unbuilt=add_unbuilt, skip=skip)
+    except BaseException as exc:
+        _remove_partial(new, existed)
+        note = f"(the partial {new} was removed; OLD is unchanged)"
+        if isinstance(exc, SystemExit):
+            raise SystemExit(f"{exc}\n{note}") from exc
+        if isinstance(exc, Exception):
+            raise SystemExit(f"migrate-stores failed: {type(exc).__name__}: {exc}\n{note}") from exc
+        raise
+
+
+def _migrate_copy(new: Path, freeze: Path | None, in_stores: bool, *, add_unbuilt: bool,
+                  skip: tuple[str, ...]) -> dict:
+    """The migration proper, on NEW (a writable copy of OLD with its DB)."""
     conn = dbmod.connect(new / "vexds.db")
+    try:
+        return _migrate_db(conn, new, freeze, in_stores, add_unbuilt=add_unbuilt, skip=skip)
+    finally:
+        conn.close()
+
+
+def _migrate_db(conn: sqlite3.Connection, new: Path, freeze: Path | None, in_stores: bool, *,
+                add_unbuilt: bool, skip: tuple[str, ...]) -> dict:
     rec = dbmod.Recorder(conn, new)
     _store_programs(conn, new)
     dropped = _type_rejections(conn, new)
@@ -475,7 +537,6 @@ def migrate(old: Path, new: Path, freeze: Path | None = None, *, add_unbuilt: bo
     kinds = {r["rej_kind"]: r["c"] for r in conn.execute(
         "SELECT rej_kind, COUNT(*) AS c FROM programs WHERE store = ? GROUP BY rej_kind",
         (ps.STORE_REJ,))}
-    conn.close()
     return {**{k: counts.get(k, 0) for k in ps.STORES},
             "by_kind": {k: kinds.get(k, 0) for k in rej.KINDS}, "infra_dropped": dropped}
 

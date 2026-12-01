@@ -386,6 +386,53 @@ def test_migrate_refuses_a_non_empty_out_and_a_store_dataset_without_attempts(tm
         migrate(old, old / "out")
 
 
+def _tree_modes(root: Path) -> dict:
+    return {p.relative_to(root).as_posix(): (os.lstat(p).st_mode, os.lstat(p).st_size)
+            for p in [root, *root.rglob("*")]}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores the read-only modes")
+def test_migrate_reads_a_read_only_old_and_writes_a_writable_new(tmp_path):
+    """#169 review point 2: an extracted archive with `dr-x` folders and `r--` files.
+    NEW is writable (the DB opens, folders move), OLD is unchanged."""
+    old = tmp_path / "old"
+    _old_dataset(old)
+    for p in sorted(old.rglob("*"), reverse=True):
+        os.chmod(p, 0o555 if p.is_dir() else 0o444)
+    os.chmod(old, 0o555)
+    before = _tree_modes(old)
+    try:
+        counts = migrate(old, tmp_path / "new")
+        assert counts["by_kind"] == KINDS
+        new = tmp_path / "new"
+        assert all(os.stat(p).st_mode & 0o200 for p in [new, *new.rglob("*")] if not p.is_symlink())
+        assert _tree_modes(old) == before
+    finally:
+        for p in [old, *old.rglob("*")]:
+            os.chmod(p, 0o755 if p.is_dir() else 0o644)
+
+
+def test_a_failed_migration_removes_its_partial_new_and_says_so(tmp_path, monkeypatch):
+    """A migration that fails after the copy leaves no partial NEW behind (a rerun would
+    refuse it as not empty); an empty NEW that existed before is kept, emptied."""
+    from vexds.store import migrate_stores
+    old = tmp_path / "old"
+    _old_dataset(old)
+
+    def boom(conn, new):
+        raise sqlite3.OperationalError("unable to open database file")
+    monkeypatch.setattr(migrate_stores, "_store_programs", boom)
+    with pytest.raises(SystemExit, match=r"OperationalError: unable to open.*\n.*partial .*new.* was removed"):
+        migrate(old, tmp_path / "new")
+    assert not (tmp_path / "new").exists()
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(SystemExit, match="was removed"):
+        migrate(old, tmp_path / "empty")
+    assert (tmp_path / "empty").is_dir() and not any((tmp_path / "empty").iterdir())
+    monkeypatch.undo()
+    assert migrate(old, tmp_path / "new")["by_kind"] == KINDS       # a rerun then works
+
+
 def test_a_store_dataset_built_with_reuse_gets_its_attempts_from_the_freeze(tmp_path):
     """A --reuse-app build on the current code is in stores already but made no
     attempts: --attempts-from adds them, programs stay where they are."""
@@ -415,6 +462,7 @@ def test_attempts_from_a_freeze_fill_a_rebuild_that_reused_its_apps(tmp_path):
     _attempt(freeze / "failed-seed" / "rejected" / "attempt-0", dbmod.verdict_summary(_verdict(False)))
     with pytest.raises(SystemExit, match="both here and in"):        # failed-seed has its own
         migrate(old, tmp_path / "new1", freeze)
+    assert not (tmp_path / "new1").exists()                          # the partial copy is removed
     shutil.rmtree(old / "failed-seed")
     shutil.rmtree(sd / "rejected")
     _attempt(freeze / sd.name / "rejected" / "attempt-3", dbmod.verdict_summary(_verdict(False)))

@@ -163,7 +163,9 @@ naming where it came from), and stops when a seed has attempts in both. A datase
 parent there, e.g. numexpr's 15), as a seed folder holding only `D_rej/`; `--skip-seed GLOB` leaves out a seed
 rebuilt in another part, so no attempt is counted twice. Those attempts count in D_rej and r_rej (Jawed, 2026-11-26),
 so the paper's parts are migrated with `--add-unbuilt`. OLD's DB is opened read-only, and immutable when it has no WAL
-content, so a freeze gets no `-wal`/`-shm` files. The committed `datasets/paper10*` stay as they are;
+content, so a freeze gets no `-wal`/`-shm` files. A read-only OLD (an extracted archive, `dr-x` folders) is
+accepted: NEW's copy is made owner-writable. A migration that fails removes what it wrote to NEW and says so,
+so it can be rerun into the same NEW (#169 review). The committed `datasets/paper10*` stay as they are;
 the tests read them through a migrated temp copy.
 
 ## See also
