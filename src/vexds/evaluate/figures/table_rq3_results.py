@@ -1,4 +1,4 @@
-"""Tables tab:rq3-results (compact, RQ3 text) and tab:rq3-results-full (appendix): the RQ3 results of both tools, both
+r"""Tables tab:rq3-results (compact, RQ3 text) and tab:rq3-results-full (appendix): the RQ3 results of both tools, both
 versions, on the same samples, with a constant-answer baseline. New (2026-11-29, Jawed: RQ3 text states a finding with one or two numbers and points here; the tools'
 accuracy was scattered over different sample sets). No temporary script: this module is the reference.
 
