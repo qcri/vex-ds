@@ -26,6 +26,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Score a VEX generator (from configs/generators.yml) over a dataset."),
         ("migrate-layout", "vexds.store.migrate:main",
          "Convert a dataset built by vexds 0.2 to the lineage-named layout."),
+        ("migrate-stores", "vexds.store.migrate_stores:main",
+         "Copy a dataset built before the stores into the D / D_obf / D_rej / refused layout."),
     ],
     "seed": [
         ("harvest", "vexds.harvest.cli:harvest_main",

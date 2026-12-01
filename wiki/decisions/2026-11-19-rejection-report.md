@@ -3,8 +3,8 @@ title: "`vexds report rejections`: why SYNTH attempts and mutation forms fail"
 type: decision
 status: draft
 sources: [../../src/vexds/evaluate/metrics/rejections.py, ../../src/vexds/resources/probes.yaml, ../../tests/unit/test_rejections.py]
-updated: 2026-11-26
-updated_by: claude (subagent, vex-ds-v4-45/synth-rejections, for Jawed)
+updated: 2026-12-01
+updated_by: claude (subagent, vex-ds-v4-81/separate-stores)
 ---
 
 Issue #90 asks, for each rejected SYNTH attempt, which verifier said no and why, and for the causes to be
@@ -72,6 +72,12 @@ or skipped. Like `vexds report paper` ([[2026-11-17-paper-report]]) it reads onl
    The caption adds one sentence when a seed took its attempts this way; `rejections.json` lists the dirs.
 
 ## On the freeze run (freeze-2026-11, four parts, plus transitive10/run1 as separate)
+
+**Store layout** (#169, 2026-12-01): the report also reads `D_rej/synth.attempt-*/` of a dataset in the store
+layout ([[2026-11-25-separate-stores]]), and a seed folder holding only `D_rej/` (an attempt-only seed of
+`migrate-stores --add-unbuilt`). Attempts copied by `migrate-stores --attempts-from` (each has `origin.json`)
+are read with the `metrics.json` of the build they came from, as `--synth-from` does. In the store layout the
+`CHECK` compares with the attempts that made a program (an infra error or a failed model call is not in D_rej).
 
 Rerun 2026-11-26 after decisions 5 and 6 and the never-delivered pattern: the same counts below, no attempt
 moves to the new pattern (dtale's two reach the library), and only the live app names changed.

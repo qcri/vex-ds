@@ -63,6 +63,16 @@ def _make_frozen(root: Path, seed_id: str = SEED_ID, poc_py: str | None = FROZEN
     return root / seed_id
 
 
+def _verdict(admitted: bool):
+    """A verdict with every oracle `admitted` (a rejected one is archived with its summary)."""
+    from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
+    return VerdictBreakdown(
+        v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
+        v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
+        v_dyn=VDynResult(ok=admitted, location_reached=True, side_effect_observed=admitted,
+                         runnable=True, server_exit_code=0, duration_s=0.1, detail="dyn", probes=[]))
+
+
 def _stub_sandbox_and_verify(monkeypatch, tmp_path: Path, admitted: bool):
     calls = {}
 
@@ -77,7 +87,7 @@ def _stub_sandbox_and_verify(monkeypatch, tmp_path: Path, admitted: bool):
         calls["verified_seed"] = seed
         calls["expect_affected"] = expect_affected
         calls["baseline"] = baseline
-        return SimpleNamespace(admitted=admitted)
+        return _verdict(admitted)
 
     monkeypatch.setattr(run_rq1, "open_sandbox", fake_open_sandbox)
     monkeypatch.setattr(run_rq1, "verify", fake_verify)
@@ -102,7 +112,7 @@ def test_reuse_stages_copy_and_marks_both_targets_reused(tmp_path, monkeypatch, 
     assert sr["synth"] is not None
     assert sr["aff_verdict"].admitted is True
     # the closure was COPIED into the new run's out_dir...
-    gen = out_dir / "synth" / "code"
+    gen = out_dir / "D" / "synth" / "code"
     assert (gen / "app.py").exists()
     assert (gen / "config_ingest" / "__init__.py").exists()
     assert (out_dir / "shared" / "requirements.lock").exists()
@@ -184,8 +194,11 @@ def test_reuse_does_not_inherit_admission(tmp_path, monkeypatch, seed):
     assert sr["aff_verdict"] is None
     assert sr["seed"] is seed          # unchanged: seed needs a real re-synth
     assert sr["attempts"][0]["admitted"] is False
-    # the unadmitted copy does not linger as if it were a synth program
-    assert not (out_dir / "synth").exists()
+    # the unadmitted copy does not linger as if it were a synth program: it is in
+    # D_rej, as a rejected SYNTH attempt
+    assert not (out_dir / "D").exists()
+    archived = out_dir / "D_rej" / "synth.attempt-0"
+    assert (archived / "code" / "app.py").is_file() and (archived / "verdict.json").is_file()
 
 
 def test_reuse_missing_closure_fails_loudly(tmp_path, monkeypatch, seed):
@@ -355,3 +368,39 @@ def test_run_seed_hands_the_reuse_root_to_a_direct_staged_app(tmp_path, monkeypa
         run_rq1.run_seed(SEED_ID, tmp_path / "out", retry_app=1, retry_poc=3, cost_in=0,
                          cost_out=0, reuse_from=tmp_path / "frozen")
     assert got["reuse_root"] == tmp_path / "frozen"
+
+
+# ---- #169 review: a reused parent the gate rejects keeps its blame and rej_reused ----
+
+@pytest.mark.parametrize("path", ["reuse_affected", "stage_affected"])
+def test_a_rejected_reused_parent_is_blamed_and_reused_in_row_and_file(tmp_path, monkeypatch, path):
+    """A direct parent (`reuse_affected`) or a staged app's reused PoC (`stage_affected`)
+    the current gate rejects: D_rej/synth.attempt-0 with the verdict's own blame
+    (`blame`, as the synth loop gives it) and rej_reused, the same in its row and its
+    rejection.json; the attempt's metrics record the blame too."""
+    from vexds.store import db as dbmod
+    from vexds.store import rejection
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(run_rq1, "baseline_state", lambda v: "clean")
+    monkeypatch.setattr(run_rq1, "staged_poc_loop",
+                        lambda *a, **kw: pytest.fail("no SYNTH with --reuse-app"))
+    _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=False)
+    seed_dir = tmp_path / "out" / "seed"
+    if path == "reuse_affected":
+        _make_direct(tmp_path / "frozen")
+        seed = run_rq1.load_seed(run_rq1._seed_path(DIRECT_ID))
+        with run_rq1.open_sandbox(seed.library.purl, seed.library.version) as sb:
+            sr = run_rq1.reuse_affected(seed, sb, tmp_path / "frozen", seed_dir=seed_dir)
+    else:
+        _make_frozen(tmp_path / "frozen")
+        seed = run_rq1.load_seed(run_rq1._seed_path(SEED_ID))
+        sr = run_rq1.stage_affected(seed, _staged_workdir(tmp_path), seed_dir=seed_dir,
+                                    reuse_root=tmp_path / "frozen")
+    want = rejection.blamed(run_rq1.blame(_verdict(False)))
+    assert want is not None and sr["attempts"][0]["blame"] == run_rq1.blame(_verdict(False))
+    found = rejection.read(seed_dir / "D_rej" / "synth.attempt-0")
+    assert (found["rej_blamed"], found["rej_reused"]) == (want, True)
+    rec = dbmod.Recorder(dbmod.connect(tmp_path / "out" / "vexds.db"), tmp_path / "out")
+    rec.record_attempts(rec.start_run(seed, synth_model=None, synth_backend=None), seed, seed_dir)
+    (row,) = rec.conn.execute("SELECT rej_kind, rej_cause, rej_blamed, rej_reused FROM programs").fetchall()
+    assert tuple(row) == (found["rej_kind"], found["rej_cause"], want, 1)
