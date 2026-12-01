@@ -73,6 +73,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Why a nat3 generator fails: failure modes counted from its run logs and reports."),
         ("paper", "vexds.evaluate.metrics.paper:main",
          "Paper tables and figures: per-CVE results, Sankeys, complexity, SYNTH failure causes."),
+        ("rejections", "vexds.evaluate.metrics.rejections:main",
+         "Why SYNTH attempts were rejected (per attempt, patterns) and why mutation forms were refused or skipped."),
         ("seed-set", "vexds.evaluate.metrics.seed_set:main",
          "Paper seed-set table (.tex): per CVE, library, CWE, api_c and V_stat mode per build."),
     ],

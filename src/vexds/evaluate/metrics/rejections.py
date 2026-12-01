@@ -1,0 +1,639 @@
+#!/usr/bin/env python3
+r"""Why SYNTH attempts were rejected, and why mutation forms were refused or skipped.
+
+Reads only what a build stored -- each seed's metrics.json and seed.json and
+rejected/attempt-*/verdict.json -- and calls no LLM, analyzer or Docker (#90).
+
+    vexds report rejections --out results/rejections \
+        --part synthetic-direct=datasets/freeze-2026-11/synthetic-direct \
+        --part synthetic-transitive=datasets/freeze-2026-11/synthetic-transitive \
+        --separate synthetic-transitive=../freeze-test/transitive10/run1 \
+        --part realworld-direct=datasets/freeze-2026-11/realworld-direct \
+        --part realworld-transitive=datasets/freeze-2026-11/realworld-transitive
+
+Writes, into --out:
+  synth-attempts.csv   one row per rejected attempt: every failed check that gates SYNTH,
+                       the pattern, the evidence behind it, the feedback the next attempt got
+  synth-patterns.tex   rejected attempts per pattern and kind (tab:synth-patterns)
+  mut-forms.tex        outcome of each mutation form, synthetic vs real-world (tab:mut-forms)
+  mut-refusals.tex/csv why a transformation refused a program (tab:mut-refused)
+  mut-skips.tex/csv    why a seed rules a form out (tab:mut-skip)
+  rejections.json      every number in the tables
+
+A rejected attempt gets the first pattern whose rule holds, in PATTERNS order. Only
+the checks that gate SYNTH count: V_spec, V_stat when the seed's v_stat.mode is
+hard, and probes whose role decides the affected verdict. A probe that was not
+measured, or V_stat on a seed whose mode is unknown, is listed with a `?`; an
+unmeasured probe never decides a pattern.
+Refusal and skip reasons are grouped by the text rules in REFUSALS and SKIPS;
+a reason no rule matches is `other`, its text kept in the CSV.
+
+A live app is hidden as in `report paper`: a seed marked `app.disclosure: pending`
+is shown as its `app.alias` with no flag (read from the repo's spec, else the seed
+the build stored), and an `--anonymize` label wins over the alias.
+`--synth-from DATASET` takes a seed's SYNTH attempts (metrics.json's attempts and
+the rejected/attempt-* records) from the earlier build a `vexds build --reuse-app`
+reused its app and PoC from; its mutation forms stay the part's own.
+
+The .tex files need booktabs, tabularx and ragged2e. Hidden seeds appear in them
+only by their alias or label; the CSV and JSON files carry it as well, but the raw
+reason and feedback texts are copied as stored, so keep those files local.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import os
+import re
+import shutil
+import tempfile
+from collections import Counter, defaultdict
+from pathlib import Path
+from types import SimpleNamespace
+
+from vexds.evaluate.metrics.paper import (FORMS, KINDS, _kv, app_name, form_outcome, spec_seeds, synth_sources,
+                                          undisclosed_alias)
+from vexds.paths import REPO_ROOT
+from vexds.verify.probes.base import LEGACY_ROLES
+
+GROUPS = [("Synthetic", ("synthetic-direct", "synthetic-transitive")),
+          ("Real-world", ("realworld-direct", "realworld-transitive"))]
+OUTCOMES = [("yes", "admitted"), ("rejected", "rejected"), ("refused", "refused"), ("skip", "skipped")]
+IMAE = ("inline_mitigations_already_exist", "IMAE")
+FORM_KEY = dict(FORMS + [IMAE])
+
+# (key, text for the CSV, text for the .tex table), in the order the rules are tried.
+PATTERNS = [
+    ("v_spec", "V_spec refused the app", r"$V_{\text{spec}}$ refused the app"),
+    ("fixed_release", "effect also on the fixed release", "effect also on the fixed release"),
+    ("benign_crash", "app crashes on the harmless input", "app crashes on the harmless input"),
+    ("poc_attacks", "PoC carried out the attack itself", "PoC carried out the attack itself"),
+    ("poc_not_delivered", "PoC never delivered its input to the app",
+     "PoC never delivered its input to the app"),
+    ("poc_client_other", "PoC client failed (other)", "PoC client failed (other)"),
+    ("not_reached", "vulnerable function not reached", "vulnerable function not reached"),
+    ("no_effect", "payload had no effect", "payload had no effect"),
+    ("other", "other", "other"),
+]
+PATTERN_TEXT = {k: t for k, t, _ in PATTERNS}
+
+# Refusal reasons (`skipped` of a mutant with applied: false), first match wins.
+REFUSALS = [
+    ("module_level", r"at module level",
+     "The library is used at module level, so the disabled path would stop the app at startup"),
+    ("pip_check", r"pip check: .* requires",
+     "Another installed package requires the library, so an image without it does not install"),
+    ("import_no_sink", r"without calling .*guarding such imports is not built",
+     "The app imports the library in modules that do not call the sink; guarding such imports is not built"),
+    ("not_literal", r"not a plain literal",
+     "The harmless input reaches the call as an object (e.g. an uploaded file), not a literal"),
+    ("no_file", r"file path .*no file to ship",
+     "The sink takes a file path and the harmless run left no file to ship with the mutant"),
+    ("no_value", r"recorded no value", "The harmless run recorded no value for the argument"),
+]
+# Seed skip reasons (`skipped` of a `skip_*` mutant).
+SKIPS = [
+    ("setting", r"flaw is a setting", "The flaw is a setting, and removing it is the fix"),
+    ("compiled", r"vulnerable code is compiled",
+     "The vulnerable code is compiled, so no Python stub can replace it"),
+    ("other_route", r"also reached by",
+     r"Another route of the app reaches the same library code, so guarding one call site leaves the app "
+     r"\textsf{affected}"),
+    ("no_filter", r"no sound input filter exists",
+     "Not built: no sound input filter exists for an unsafe parser"),
+    ("imae_open", r"IMAE is open", r"Not built yet: open until a sound check is decided (\#68)"),
+]
+OTHER = ("other", "", "other")
+
+# Probe roles that gate SYNTH, which admits the affected program.
+AFFECTED_ROLES = ("decides_both", "decides_affected")
+_PROBE = re.compile(r"(\w+)=(True|False|\?)\((\w+)\)")
+_HTTP = re.compile(r'"(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) [^"]*" (\d{3})')
+
+
+def tex(s: str) -> str:
+    """Escape LaTeX's special characters in plain text."""
+    return re.sub(r"([\\&%$#_{}~^])", lambda m: {"\\": r"\textbackslash{}", "~": r"\textasciitilde{}",
+                                                  "^": r"\textasciicircum{}"}.get(m.group(1), "\\" + m.group(1)),
+                  s)
+
+
+def _num(p: Path) -> int:
+    m = re.search(r"(\d+)$", p.name)
+    return int(m.group(1)) if m else -1
+
+
+# ---- one rejected attempt ---------------------------------------------------------
+
+def _evidence(verdict: dict) -> dict:
+    ev = (verdict.get("verdict") or {}).get("evidence") or {}
+    return json.loads(ev) if isinstance(ev, str) else ev
+
+
+def probes(v_dyn: dict) -> dict[str, dict]:
+    """name -> probe; from the stored list, else parsed from the detail line (older verdicts).
+    A pre-#77 role (`required`, `attribution`, ...) is read as its new name."""
+    stored = v_dyn.get("probes")
+    if stored:
+        return {p["name"]: dict(p, role=LEGACY_ROLES.get(p.get("role"), p.get("role")))
+                for p in stored if p.get("name")}
+    out = {}
+    for name, val, role in _PROBE.findall(v_dyn.get("detail") or ""):
+        out.setdefault(name, {"name": name, "role": LEGACY_ROLES.get(role, role), "triggered": val == "True",
+                              "measured": val != "?", "evidence": {}})
+    return out
+
+
+def _failed(p: dict | None) -> bool:
+    """A measured probe that did not trigger (an unmeasured one decides nothing)."""
+    return bool(p) and p.get("measured", True) is not False and not p.get("triggered")
+
+
+def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[str]]:
+    """(pattern, every failed check that gates SYNTH) of one rejected attempt.
+
+    V_stat gates only when the seed's v_stat.mode is `hard` (`v_stat?` if the mode
+    is unknown); a probe only when its role decides the affected verdict."""
+    vd = verdict.get("verdict") or {}
+    ev = _evidence(verdict)
+    ps = {n: p for n, p in probes(ev.get("v_dyn") or {}).items() if p.get("role") in AFFECTED_ROLES}
+    stat = vd.get("v_stat_ok") is False and v_stat_mode != "advisory"
+    checks = (["v_spec"] if vd.get("v_spec_ok") is False else []) + \
+             (["v_stat" if v_stat_mode == "hard" else "v_stat?"] if stat else []) + \
+             [n + ("" if p.get("measured", True) is not False else "?") for n, p in ps.items()
+              if not p.get("triggered")]
+    client = ps.get("poc_client")
+    violations = ((client or {}).get("evidence") or {}).get("violations") or []
+    if vd.get("v_spec_ok") is False:
+        pattern = "v_spec"
+    elif _failed(ps.get("fixed_no_effect")):
+        pattern = "fixed_release"
+    elif _failed(ps.get("benign_handled")):
+        pattern = "benign_crash"
+    elif _failed(client):
+        # No file event of its own and the vulnerable function not reached: the PoC
+        # built its payload (e.g. with the library) and never sent it to the app.
+        pattern = "poc_attacks" if violations else \
+            "poc_not_delivered" if _failed(ps.get("library_reach")) else "poc_client_other"
+    elif _failed(ps.get("library_reach")):
+        pattern = "not_reached"
+    elif _failed(ps.get("fs_region")):
+        pattern = "no_effect"
+    else:
+        pattern = "other"
+    return pattern, checks
+
+
+def evidence_summary(verdict: dict) -> dict:
+    """The facts behind a pattern, one CSV cell each."""
+    vd = verdict.get("verdict") or {}
+    ev = _evidence(verdict)
+    dyn = ev.get("v_dyn") or {}
+    detail = dyn.get("detail") or ""
+    ps = probes(dyn)
+
+    def pe(name):
+        return (ps.get(name) or {}).get("evidence") or {}
+
+    stderr = detail[detail.find("stderr:"):] if "stderr:" in detail else ""
+    reach = ps.get("library_reach")
+    reached = "" if not reach or reach.get("measured", True) is False else \
+        ("yes" if reach.get("triggered") else "no")
+    fixed = ps.get("fixed_no_effect")
+    out = {
+        "app_http_statuses": " ".join(_HTTP.findall(stderr)),
+        "benign_statuses": " ".join(str(s) for s in pe("benign_handled").get("statuses") or []),
+        "poc_violations": "; ".join(f'{v.get("event")}:{v.get("target")}'
+                                    for v in pe("poc_client").get("violations") or []),
+        "vuln_function": pe("library_reach").get("library_reach_function") or "",
+        "vuln_function_reached": reached,
+        "watch_dir_files": "" if "n_files" not in pe("fs_region") else str(pe("fs_region")["n_files"]),
+        "fixed_version": "",
+    }
+    if fixed and fixed.get("measured", True) is not False:
+        f = pe("fixed_no_effect")
+        # A verdict parsed from its detail line has no evidence: the probe triggers when
+        # the effect was not seen (verify/probes/rerun.py).
+        seen = f["effect_seen"] if "effect_seen" in f else not fixed.get("triggered")
+        out["fixed_version"] = f'{f.get("fixed_version", "?")} (effect {"seen" if seen else "not seen"})'
+    if vd.get("v_spec_ok") is False:
+        detail = (ev.get("v_spec") or {}).get("detail") or ""
+    # A record written without a verify run ({"verdict": null, "error": ...}) has only its error.
+    out["detail"] = detail or verdict.get("error") or ""
+    return out
+
+
+# ---- loading ------------------------------------------------------------------------
+
+def _stored_seed(seed_dir: Path) -> dict:
+    try:
+        sj = json.loads((seed_dir / "seed.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return sj if isinstance(sj, dict) else {}
+
+
+def _library(seed: dict, seed_id: str) -> str:
+    """The library's name: from the stored seed, else from a synthetic seed id (`numexpr-cve-...`)."""
+    try:
+        return seed["library"]["purl"].split("/")[-1].lower()
+    except (KeyError, TypeError, AttributeError):
+        return re.split(r"-(?:cve|ghsa)-", seed_id, maxsplit=1)[0]
+
+
+def _v_stat_mode(seed: dict) -> str | None:
+    """`hard` or `advisory` (the model's default is hard); None without a stored v_stat spec."""
+    vs = (seed.get("verification") or {}).get("v_stat")
+    return vs.get("mode", "hard") if isinstance(vs, dict) else None
+
+
+def _alias(seed_dir: Path, seed: dict, specs: dict[str, Path]) -> str | None:
+    """`report paper`'s undisclosed_alias, over the seed.json this report reads as a dict."""
+    app = seed.get("app")
+    return undisclosed_alias(seed_dir, SimpleNamespace(app=SimpleNamespace(**app) if isinstance(app, dict) else None),
+                             specs)
+
+
+def _metrics(seed_dir: Path) -> dict | None:
+    mj = seed_dir / "metrics.json"
+    try:
+        return json.loads(mj.read_text()) if mj.is_file() else None
+    except (OSError, json.JSONDecodeError) as e:
+        raise SystemExit(f"{mj}: unreadable ({e})") from e
+
+
+def _feedback(a: dict | None) -> str:
+    fb = (a or {}).get("feedback") or {}
+    text = " | ".join(t for k in ("app", "poc") for t in fb.get(k) or [] if t)
+    return " ".join(text.split())[:200]
+
+
+def load_seed(seed_dir: Path, kind: str, separate: bool, anonymize: dict[str, str],
+              specs: dict[str, Path] | None = None, sources: dict[str, Path] | None = None) -> dict:
+    """One seed's rejected attempts and mutants. With a dir in `sources` (--synth-from), the
+    attempts come from that dir: the build the app was reused from; the mutants and the
+    outcome stay this dir's."""
+    m = _metrics(seed_dir)
+    seed_id = (m or {}).get("seed_id") or seed_dir.name
+    src = (sources or {}).get(seed_id)
+    ms = _metrics(src) if src else m
+    synth = (ms or {}).get("synth") or {}
+    own = (m or {}).get("synth") or {}
+    attempts = {a.get("attempt"): a for a in synth.get("attempts") or []}
+    seed = _stored_seed(seed_dir)
+    alias = _alias(seed_dir, seed, specs or {})
+    label = anonymize.get(seed_id) or alias or seed_id
+    real = kind.startswith("realworld")
+    mode = _v_stat_mode((_stored_seed(src) if src else {}) or seed)
+    name = anonymize.get(seed_id) or alias or (app_name(seed_id) if real else _library(seed, seed_id))
+
+    rows = []
+    for ad in sorted(((src or seed_dir) / "rejected").glob("attempt-*"), key=_num):
+        n = _num(ad)
+        vj = ad / "verdict.json"
+        try:
+            verdict = json.loads(vj.read_text())
+        except (OSError, json.JSONDecodeError) as e:
+            verdict, err = {}, f"no readable verdict.json ({type(e).__name__})"
+        else:
+            err = ""
+        pattern, checks = classify(verdict, mode) if verdict else ("other", [])
+        a = attempts.get(n) or {}
+        # An attempt SYNTH admitted and the fixed-release run then rejected has no blame.
+        blame = a.get("blame") or (synth.get("rejected_by") if a.get("admitted") else "") or ""
+        ev = evidence_summary(verdict) if verdict else {}
+        if err:
+            ev["detail"] = err
+        elif a.get("admitted") and synth.get("rejected_by") and synth.get("error"):
+            # A comment-strip refusal archives the admitted verdict; why is in synth.error.
+            ev["detail"] = synth["error"]
+        rows.append(dict(kind=kind, separate=separate, seed=label, attempt=n,
+                         app_try=a.get("app_try", ""), poc_try=a.get("poc_try", ""), blame=blame,
+                         failed_checks=" ".join(checks), pattern=pattern, **ev,
+                         next_feedback=_feedback(attempts.get(n + 1))))
+    return dict(kind=kind, separate=separate, seed_id=seed_id, label=label, name=name, alias=alias,
+                synth_from=str(src.parent) if src else "part", has_metrics=ms is not None,
+                admitted=bool(own.get("admitted")) and not own.get("rejected_by"),
+                rejected_by=own.get("rejected_by"),
+                failed_attempts=sum(1 for a in attempts.values() if not a.get("admitted"))
+                + (1 if synth.get("rejected_by") else 0),
+                mutants=(m or {}).get("mutants") or [], attempts=rows)
+
+
+def load(parts: list[tuple[str, Path, bool]], anonymize: dict[str, str], specs: dict[str, Path] | None = None,
+         sources: dict[str, Path] | None = None) -> list[dict]:
+    seeds = []
+    for kind, ds, separate in parts:
+        for d in sorted(p for p in ds.iterdir() if p.is_dir()):
+            if (d / "metrics.json").is_file() or (d / "rejected").is_dir() or (d / "seed.json").is_file():
+                seeds.append(load_seed(d, kind, separate, anonymize, specs, sources))
+    return seeds
+
+
+# ---- SYNTH patterns -------------------------------------------------------------------
+
+def _example(name: str, separate: bool) -> str:
+    # Plain text, not \texttt: a long app name may then break at its hyphens.
+    return tex(name) + (r"$^\dagger$" if separate else "")
+
+
+def _kind_header(kinds: list[str], first: str, last: str) -> list[str]:
+    """Two header rows: Synthetic / Real-world over direct / transitive."""
+    top, rules, col = [first], [], 2
+    for g, ks in GROUPS:
+        n = sum(k in kinds for k in ks)
+        if n:
+            top.append(r"\multicolumn{%d}{c}{%s}" % (n, g))
+            rules.append(r"\cmidrule(lr){%d-%d}" % (col, col + n - 1))
+            col += n
+    sub = [r"\textbf{Pattern}"] + ["dir." if k.endswith("direct") else "trans." for k in kinds]
+    return ["    " + " & ".join(top) + " & " + last + r" \\", "    " + "".join(rules),
+            "    " + " & ".join(sub) + r" & Total & \textbf{Examples} \\"]
+
+
+def patterns_table(seeds: list[dict], kinds: list[str]) -> tuple[str, dict]:
+    tally = {p: Counter() for p, _, _ in PATTERNS}
+    blame = {p: Counter() for p, _, _ in PATTERNS}
+    examples = {p: Counter() for p, _, _ in PATTERNS}
+    for s in seeds:
+        for a in s["attempts"]:
+            tally[a["pattern"]][s["kind"]] += 1
+            blame[a["pattern"]][a["blame"] or "-"] += 1
+            examples[a["pattern"]][_example(s["name"], s["separate"])] += 1
+    total = sum(sum(c.values()) for c in tally.values())
+    dagger = any(s["separate"] and s["attempts"] for s in seeds)
+    L = [r"% Generated by `vexds report rejections` from each seed's rejected/attempt-*/verdict.json.",
+         r"% Needs booktabs, tabularx, ragged2e.",
+         r"\begin{table}[tbp]", r"  \centering", r"  \small", r"  \setlength{\tabcolsep}{3pt}",
+         r"  \caption{Why \textsc{synth} attempts were rejected, by pattern. Each rejected attempt (one app "
+         r"and one PoC) gets the first pattern that holds, in the order listed, from the checks of $V$ stored "
+         r"with it. \emph{PoC carried out the attack itself}: the PoC script wrote or opened the payload's "
+         r"files instead of sending it to the app. "
+         + (r"\emph{PoC never delivered its input to the app}: the PoC client check failed with no such file "
+            r"event, and the vulnerable function was not reached. " if tally["poc_not_delivered"] else "")
+         + r"Examples: library (synthetic) or app (real-world), with "
+         r"the number of attempts." + (r" $^\dagger$\,a separate run." if dagger else "")
+         + (r" The attempts of a seed whose app was reused come from the earlier build it was reused from."
+            if any(s["synth_from"] != "part" for s in seeds) else "") + "}",
+         r"  \label{tab:synth-patterns}",
+         r"  \begin{tabularx}{\linewidth}{@{}>{\RaggedRight\arraybackslash}p{3.6cm} " + "r" * (len(kinds) + 1)
+         + r" >{\RaggedRight\arraybackslash}X@{}}", r"    \toprule",
+         *_kind_header(kinds, "", "&"), r"    \midrule"]
+    for key, _, text in PATTERNS:
+        counts = [tally[key][k] for k in kinds]
+        if not sum(tally[key].values()):
+            continue
+        ex = sorted(examples[key].items(), key=lambda kv: (-kv[1], kv[0]))
+        cell = ", ".join(f"{n} ({c})" for n, c in ex[:3]) + (f", +{len(ex) - 3} more" if len(ex) > 3 else "")
+        L.append(f"    {text} & " + " & ".join(map(str, counts)) + f" & {sum(tally[key].values())} & {cell}"
+                 + r" \\")
+    L.append(r"    \midrule")
+    tot = [sum(tally[p][k] for p in tally) for k in kinds]
+    L.append(r"    \textbf{Rejected attempts} & " + " & ".join(map(str, tot)) + f" & {total} &" + r" \\")
+    L += [r"    \bottomrule", r"  \end{tabularx}", r"\end{table}", ""]
+    numbers = {"by_pattern": {p: dict(c) for p, c in tally.items()},
+               "totals": {p: sum(c.values()) for p, c in tally.items()},
+               "blame_by_pattern": {p: dict(c) for p, c in blame.items() if c},
+               "rejected_attempts": total, "by_kind": dict(zip(kinds, tot))}
+    return "\n".join(L), numbers
+
+
+# ---- mutation forms ---------------------------------------------------------------------
+
+def _group(kind: str) -> str:
+    return next(g for g, ks in GROUPS if kind in ks)
+
+
+def forms_table(seeds: list[dict]) -> tuple[str, dict]:
+    adm = [s for s in seeds if s["admitted"]]
+    nseeds = Counter(_group(s["kind"]) for s in adm)
+    cnt = {g: {k: Counter() for _, k in FORMS} for g, _ in GROUPS}
+    for s in adm:
+        for j, k in FORMS:
+            cnt[_group(s["kind"])][k][form_outcome(s["mutants"], j)] += 1
+    L = [r"% Generated by `vexds report rejections`: seeds with an admitted affected sample.",
+         r"\begin{table}[tbp]", r"  \centering", r"  \small", r"  \setlength{\tabcolsep}{3.5pt}",
+         r"  \caption{Outcome of each mutation form on the seeds with an admitted \textsf{affected} sample. "
+         r"Admitted: built and admitted by $V$. Rejected: built, $V$ disagreed (kept as "
+         r"\textsf{under\_investigation}). Refused: the transformation could not rewrite the program soundly "
+         r"(Table~\ref{tab:mut-refused}). Skipped: the seed rules the form out (Table~\ref{tab:mut-skip}). "
+         r"\textsf{IMAE} is not built (no sound input filter yet).}",
+         r"  \label{tab:mut-forms}",
+         r"  \begin{tabular}{@{}l cccc cccc@{}}", r"    \toprule",
+         "    & " + " & ".join(r"\multicolumn{4}{c}{%s ($%d$ seeds)}" % (g, nseeds[g]) for g, _ in GROUPS)
+         + r" \\",
+         r"    \cmidrule(lr){2-5}\cmidrule(lr){6-9}",
+         "    Form & " + " & ".join(["Adm.", "Rej.", "Ref.", "Skip"] * len(GROUPS)) + r" \\",
+         r"    \midrule"]
+    for _, k in FORMS:
+        L.append(r"    \textsf{%s} & " % k + " & ".join(str(cnt[g][k][o]) for g, _ in GROUPS for o, _ in OUTCOMES)
+                 + r" \\")
+    L += [r"    \bottomrule", r"  \end{tabular}", r"\end{table}", ""]
+    numbers = {g: {"seeds": nseeds[g], "forms": {k: {name: cnt[g][k][o] for o, name in OUTCOMES}
+                                                 for _, k in FORMS}} for g, _ in GROUPS}
+    return "\n".join(L), numbers
+
+
+def categorize(reason: str, rules) -> tuple[str, str]:
+    for key, rx, text in rules:
+        if re.search(rx, reason or ""):
+            return key, text
+    return OTHER[0], OTHER[2]
+
+
+def reasons(seeds: list[dict], outcome: str, rules) -> list[dict]:
+    """One row per mutant with this outcome (refused / skip), on admitted seeds."""
+    rows = []
+    for s in seeds:
+        if not s["admitted"]:
+            continue
+        forms = FORMS + ([IMAE] if outcome == "skip" else [])
+        for j, k in forms:
+            xs = [x for x in s["mutants"] if x.get("justification") == j]
+            if form_outcome(s["mutants"], j) != outcome or (outcome == "skip" and not xs):
+                continue
+            raw = (xs[0].get("skipped") or "") if xs else ""
+            key, text = categorize(raw, rules)
+            rows.append(dict(group=_group(s["kind"]), kind=s["kind"], seed=s["label"], form=k,
+                             category=key, reason=raw, text=text))
+    return rows
+
+
+def reasons_table(rows: list[dict], rules, label: str, caption: str, merge: bool) -> tuple[str, dict]:
+    order = [k for _, k in FORMS] + [IMAE[1]]
+    cats = [r[0] for r in rules] + [OTHER[0]]
+    text = {r[0]: r[2] for r in rules} | {OTHER[0]: OTHER[2]}
+    cnt = Counter((r["form"], r["category"], r["group"]) for r in rows)
+    lines = []      # (forms, category, syn, real)
+    for c in cats:
+        per = [(f, cnt[(f, c, "Synthetic")], cnt[(f, c, "Real-world")]) for f in order
+               if cnt[(f, c, "Synthetic")] or cnt[(f, c, "Real-world")]]
+        # The same reason on several forms with the same counts: one row.
+        if merge and per and len({(a, b) for _, a, b in per}) == 1:
+            lines.append(([f for f, _, _ in per], c, per[0][1], per[0][2]))
+        else:
+            lines += [([f], c, a, b) for f, a, b in per]
+    lines.sort(key=lambda x: (order.index(x[0][0]), cats.index(x[1])))
+    L = [r"% Generated by `vexds report rejections` (raw reasons in the CSV of the same name).",
+         r"% Needs booktabs, tabularx, ragged2e.",
+         r"\begin{table}[tbp]", r"  \centering", r"  \small", r"  \caption{" + caption + "}",
+         r"  \label{" + label + "}",
+         r"  \begin{tabularx}{\linewidth}{@{}l >{\RaggedRight\arraybackslash}X c c@{}}", r"    \toprule",
+         r"    \textbf{Form} & \textbf{Reason} & \textbf{Syn.} & \textbf{Real} \\", r"    \midrule"]
+    for forms, c, a, b in lines:
+        L.append("    " + ", ".join(r"\textsf{%s}" % f for f in forms) + f" & {text[c]} & {a} & {b}" + r" \\")
+    if not lines:
+        L.append(r"    \multicolumn{4}{c}{\emph{none}} \\")
+    L += [r"    \bottomrule", r"  \end{tabularx}", r"\end{table}", ""]
+    numbers = {f"{f}|{c}": {"Synthetic": cnt[(f, c, "Synthetic")], "Real-world": cnt[(f, c, "Real-world")]}
+               for f in order for c in cats if cnt[(f, c, "Synthetic")] or cnt[(f, c, "Real-world")]}
+    return "\n".join(L), numbers
+
+
+# ---- checks and output ---------------------------------------------------------------------
+
+def consistency(seeds: list[dict]) -> list[str]:
+    out = []
+    for s in seeds:
+        if not s["has_metrics"]:
+            if s["attempts"]:
+                out.append(f"{s['label']}: {len(s['attempts'])} rejected/attempt-* records and no metrics.json")
+            continue
+        if len(s["attempts"]) != s["failed_attempts"]:
+            out.append(f"{s['label']}: {s['failed_attempts']} failed attempts in metrics.json, "
+                       f"{len(s['attempts'])} rejected/attempt-* records")
+    return out
+
+
+def _csv(rows: list[dict], cols: list[str]) -> str:
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore", lineterminator="\n")
+    w.writeheader()
+    w.writerows(rows)
+    return buf.getvalue()
+
+
+ATTEMPT_COLS = ["kind", "seed", "attempt", "app_try", "poc_try", "blame", "failed_checks", "pattern",
+                "app_http_statuses", "benign_statuses", "poc_violations", "vuln_function",
+                "vuln_function_reached", "watch_dir_files", "fixed_version", "detail", "next_feedback"]
+REASON_COLS = ["group", "kind", "seed", "form", "category", "reason"]
+
+
+def build(seeds: list[dict], kinds: list[str], parts, synth_from: list[Path] = ()) -> dict[str, str]:
+    """Every output file's text, by name."""
+    attempts = [a for s in seeds for a in s["attempts"]]
+    # Detail only where no evidence column explains the pattern.
+    csv_rows = [dict(a, kind=a["kind"] + (" (separate)" if a["separate"] else ""),
+                     pattern=PATTERN_TEXT[a["pattern"]],
+                     detail=a.get("detail", "") if a["pattern"] in ("v_spec", "other") else "") for a in attempts]
+    files = {"synth-attempts.csv": _csv(csv_rows, ATTEMPT_COLS)}
+    numbers: dict = {"parts": [[k, str(d), s] for k, d, s in parts]}
+    if synth_from:
+        numbers["synth_from"] = [str(d) for d in synth_from]
+        numbers["synth_from_seeds"] = {s["label"]: s["synth_from"] for s in seeds if s["synth_from"] != "part"}
+
+    files["synth-patterns.tex"], numbers["synth_patterns"] = patterns_table(seeds, kinds)
+    blame = defaultdict(Counter)
+    for a in attempts:
+        blame[a["kind"]][a["blame"] or "-"] += 1
+    numbers["synth_blame"] = {k: dict(v) for k, v in blame.items()}
+    files["mut-forms.tex"], numbers["mut_forms"] = forms_table(seeds)
+
+    refused = reasons(seeds, "refused", REFUSALS)
+    files["mut-refusals.tex"], numbers["mut_refusals"] = reasons_table(
+        refused, REFUSALS, "tab:mut-refused",
+        r"Why a mutation transformation refused a program, per form (seeds with an admitted "
+        r"\textsf{affected} sample).", merge=False)
+    files["mut-refusals.csv"] = _csv(refused, REASON_COLS)
+    skipped = reasons(seeds, "skip", SKIPS)
+    files["mut-skips.tex"], numbers["mut_skips"] = reasons_table(
+        skipped, SKIPS, "tab:mut-skip",
+        r"Why a seed rules a mutation form out, as recorded by the seed (seeds with an admitted "
+        r"\textsf{affected} sample).", merge=True)
+    files["mut-skips.csv"] = _csv(skipped, REASON_COLS)
+
+    numbers["attempts"] = attempts
+    numbers["consistency"] = consistency(seeds)
+    files["rejections.json"] = json.dumps(numbers, indent=1, default=str) + "\n"
+    return files
+
+
+def write(files: dict[str, str], out: Path) -> None:
+    """All files or none: written to a temp dir beside --out, then moved in; if a move
+    fails, the files already moved in are taken out and the old ones put back."""
+    if out.exists() and not out.is_dir():
+        raise SystemExit(f"{out}: not a directory")
+    bad = [name for name in files if (out / name).exists() and not (out / name).is_file()]
+    if bad:
+        raise SystemExit(f"{out}: not a file, nothing written: {', '.join(bad)}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f".{out.name}-", dir=out.parent))
+    try:
+        for name, text in files.items():
+            (tmp / name).write_text(text)
+        out.mkdir(exist_ok=True)
+        backup, moved = tmp / "backup", []
+        backup.mkdir()
+        try:
+            for name in files:
+                # lexists: a dangling symlink is still an old output to keep.
+                if os.path.lexists(out / name):
+                    os.replace(out / name, backup / name)
+                moved.append(name)
+                os.replace(tmp / name, out / name)
+        except BaseException:
+            for name in moved:
+                (out / name).unlink(missing_ok=True)
+                if os.path.lexists(backup / name):
+                    os.replace(backup / name, out / name)
+            raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--part", type=_kv, action="append", default=[], metavar="KIND=DATASET",
+                    help=f"a built dataset dir; KIND is one of {', '.join(KINDS)}")
+    ap.add_argument("--separate", type=_kv, action="append", default=[], metavar="KIND=DATASET",
+                    help="like --part, from a separate run: its examples are marked with a dagger")
+    ap.add_argument("--anonymize", type=_kv, action="append", default=[], metavar="SEED_ID=LABEL",
+                    help="name a seed by LABEL instead of its seed id or app name. A seed marked "
+                         "`app.disclosure: pending` is shown as its `app.alias` without this flag; "
+                         "the flag wins over the alias")
+    ap.add_argument("--synth-from", type=Path, action="append", default=[], metavar="DATASET",
+                    help="take the SYNTH attempts (metrics.json's attempts, rejected/attempt-*) of every seed "
+                         "with a dir in DATASET from that dir: the build a `vexds build --reuse-app` reused "
+                         "the app from")
+    ap.add_argument("--seeds", type=Path, action="append", default=[], metavar="DIR",
+                    help="seed spec dir(s) where `app.disclosure` is read (default: every "
+                         "datasets/*/spec/seeds of the repo)")
+    ap.add_argument("--out", type=Path, required=True)
+    args = ap.parse_args(argv)
+
+    parts = [(k, Path(d), False) for k, d in args.part] + [(k, Path(d), True) for k, d in args.separate]
+    bad = [k for k, _, _ in parts if k not in KINDS]
+    if bad or not parts:
+        ap.error(f"KIND must be one of {', '.join(KINDS)} (got {bad or 'no --part'})")
+    missing = [str(d) for _, d, _ in parts if not d.is_dir()]
+    if missing:
+        ap.error(f"not a directory: {', '.join(missing)}")
+    kinds = [k for k in KINDS if any(k == kk for kk, _, _ in parts)]
+    specs = spec_seeds(args.seeds or sorted((REPO_ROOT / "datasets").glob("*/spec/seeds")))
+    sources = synth_sources(args.synth_from) if args.synth_from else {}
+    seeds = load(parts, dict(args.anonymize), specs, sources)
+    files = build(seeds, kinds, parts, args.synth_from)
+    write(files, args.out)
+    numbers = json.loads(files["rejections.json"])
+    print(f"wrote {', '.join(sorted(files))} to {args.out}")
+    print(f"{numbers['synth_patterns']['rejected_attempts']} rejected attempts: " +
+          ", ".join(f"{PATTERN_TEXT[p]} {n}" for p, n in numbers["synth_patterns"]["totals"].items() if n))
+    for line in numbers["consistency"]:
+        print(f"CHECK: {line}")
+
+
+if __name__ == "__main__":
+    main()
