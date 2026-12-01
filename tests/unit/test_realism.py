@@ -183,3 +183,22 @@ def test_the_table_says_when_depth_is_missing_on_some_apps():
     tex = realism.table(rows, "test")
     assert "1 [1--1] (1/2)" in tex
     assert "complexity of the consumers" in tex and "intermediate package $M$ of a transitive consumer" in tex
+
+
+def test_the_table_writes_large_integers_with_a_thousands_separator():
+    rows = [{"kind": "realworld-direct", "loc": loc, "files": 6, "functions": 21, "cc_mean": 2.1, "cc_max": 10,
+             "imports": 47, "ast_nodes": nodes, "dep_closure": 40, "call_depth": 2}
+            for loc, nodes in ((450, 3502), (2692, 17024), (59293, 330095))]
+    tex = realism.table(rows, "test")
+    assert r"Lines of code & 2{,}692 [450--59{,}293] \\" in tex
+    assert r"AST nodes & 17{,}024 [3{,}502--330{,}095] \\" in tex
+    assert r"Cyclomatic complexity, mean & 2.1 [2.1--2.1] \\" in tex       # decimals keep their plain form
+
+
+def test_the_table_is_set_as_the_paper_sets_it():
+    rows = [{"kind": "synthetic-direct", "loc": 10, "files": 1, "functions": 1, "cc_mean": 1.0, "cc_max": 1,
+             "imports": 1, "ast_nodes": 20, "dep_closure": 1, "call_depth": 1}]
+    tex = realism.table(rows, "test")
+    assert r"  \footnotesize" in tex.splitlines() and r"\small" not in tex
+    assert r"& \textbf{Synthetic, direct} ($n=1$) \\" in tex                 # head bold, n regular
+    assert r"Call chain length & 1 [1--1] \\" in tex and "Call chain length: consumer functions" in tex
