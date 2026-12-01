@@ -132,3 +132,97 @@ def test_required_inputs_cannot_be_left_out(tmp_path):
     p, _ = _copy_inputs(tmp_path, drop=("nat-fixes",))
     with pytest.raises(FigureError, match="fig11-causes needs input 'nat-fixes'"):
         _build(p)
+
+
+# ---- OWASP panel (owasp-failures-released / -fixes): tests/fixtures/figures/fig11-causes/inputs-owasp.json names
+# hand-made owasp-failures synthetic.json per version (12 runs) next to the blueprint data above.
+INPUTS_OWASP = FIX / fig.NAME / "inputs-owasp.json"
+
+
+def _copy_owasp(tmp_path: Path) -> tuple[Path, Path]:
+    p, data = _copy_inputs(tmp_path)
+    raw = json.loads(p.read_text())
+    raw["paths"].update({f"owasp-failures-{v}": str(data / "owasp" / v / "synthetic.json") for v, _ in fl.VERSIONS})
+    p.write_text(json.dumps(raw))
+    return p, data
+
+
+def test_two_panels_equal_the_golden_and_keep_the_blueprint_rows():
+    tex, notes = _build(INPUTS_OWASP)
+    assert tex.splitlines()[3] == ("% OWASP panel: groups.pooled.causes of "
+                                   f"released={FIX / fig.NAME / 'data/owasp/released/synthetic.json'}, "
+                                   f"fixes={FIX / fig.NAME / 'data/owasp/fixes/synthetic.json'}.")
+    assert fl.body(tex) == (FIX / fig.NAME / "expected-owasp.tex").read_text()
+    one, _ = _build()
+    for line in fl.body(one).splitlines():                # every blueprint label is still drawn
+        if "align=left" in line:
+            assert line.split(") ", 1)[1] in tex
+    assert r"{the blueprint, 28 runs}" in tex and r"{OWASP's tool, 12 runs}" in tex
+    assert "how OWASP's tool reasons" in tex and "a defect in its code" in tex
+    assert "Conditions behind each tool's failures" in tex and "in its 12 runs on its subset of them" in tex
+    assert tex.count("bar labels: runs") == 1                                    # one axis title, at the bottom
+    assert r"\resizebox" not in tex                                              # stacked layout
+
+
+def test_owasp_counts_in_the_notes():
+    _, notes = _build(INPUTS_OWASP)
+    assert "| name found, so called \\textsf{affected} (`name_found_called_affected`) | 7 | 3 | 6 |" in notes
+    assert "| search misses $L$: PyPI name, not module (`name_defect`) | 5 | 4 | 1 |" in notes
+    assert "| CVE cut by the first-five rule (`first_five`) | 3 | 2 | 0 |" in notes
+    assert "`joined_id` released 1/12, fixes 0/12" in notes
+    assert notes.rstrip().endswith("matches eval_v2.tex text: NO")
+
+
+def test_owasp_panel_rows_and_zero_bars():
+    tex, _ = _build(INPUTS_OWASP)
+    labels = [r[2] for r in fig.OWASP_CAUSES]
+    assert [lab for lab in labels if lab in tex] == labels
+    assert "first-five rule" in tex and "prompt cut" not in tex
+    # check_took_other_text released 0: a label "0" at the baseline, no bar
+    i = tex.index("check reads an earlier agent's JSON")
+    assert "draw=grpdefectedge" in tex[:i]
+
+
+def test_side_layout_is_kept_as_the_alternative(monkeypatch):
+    monkeypatch.setattr(fig, "LAYOUT", "side")
+    tex, notes = _build(INPUTS_OWASP)
+    assert r"\resizebox{\linewidth}{!}{%" in tex and "Layout: side." in notes
+    assert tex.count("bar labels: runs") == 2
+
+
+def test_owasp_keys_both_or_neither(tmp_path):
+    p, data = _copy_inputs(tmp_path, add={"owasp-failures-released": str(FIX / fig.NAME / "data/owasp/released/synthetic.json")})
+    with pytest.raises(FigureError, match="name both owasp-failures-released and owasp-failures-fixes"):
+        _build(p)
+
+
+@pytest.mark.parametrize("edit, msg", [
+    (lambda d: d.update(n_real_world_runs=2), "released: owasp-failures JSON has 2 real-world runs"),
+    (lambda d: d.update(report="nat-failures"), "not a `vexds report owasp-failures` JSON"),
+    (lambda d: d["groups"]["pooled"]["causes"].pop("first_five"), "has no cause 'first_five'"),
+])
+def test_owasp_json_checks(tmp_path, edit, msg):
+    p, data = _copy_owasp(tmp_path)
+    _edit(data / "owasp" / "released" / "synthetic.json", edit)
+    with pytest.raises(FigureError, match=msg):
+        _build(p)
+
+
+def test_owasp_populations_must_be_equal_across_versions(tmp_path):
+    p, data = _copy_owasp(tmp_path)
+    _edit(data / "owasp" / "fixes" / "synthetic.json", lambda d: d["groups"]["pooled"]["causes"].update(name_defect="1/6"))
+    with pytest.raises(FigureError, match="fixes: OWASP populations differ from released"):
+        _build(p)
+
+
+def test_owasp_run_count_is_checked_against_its_rq3_json(tmp_path):
+    p, data = _copy_owasp(tmp_path)
+    raw = json.loads(p.read_text())
+    raw["paths"].update({f"owasp-{v}": str(data / v) for v, _ in fl.VERSIONS})   # rq3 JSON with 28 runs
+    p.write_text(json.dumps(raw))
+    with pytest.raises(FigureError, match="released: OWASP run counts differ: owasp-failures 12, rq3 28"):
+        _build(p)
+    for v, _ in fl.VERSIONS:
+        _edit(data / "owasp" / v / "synthetic.json", lambda d: d.update(n_runs=28))
+    tex, _ = _build(p)
+    assert "OWASP's tool, 28 runs" in tex

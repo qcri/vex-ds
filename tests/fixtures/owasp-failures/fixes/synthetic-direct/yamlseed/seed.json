@@ -1,0 +1,11 @@
+{
+ "library": {
+  "purl": "pkg:pypi/pyyaml@5.3.1"
+ },
+ "cve": {
+  "id": "CVE-2020-0001",
+  "location": {
+   "module": "yaml"
+  }
+ }
+}

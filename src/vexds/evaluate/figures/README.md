@@ -31,6 +31,7 @@ temporary script option each replaces:
 | `nat-subset-released`, `nat-subset-fixes` | `--nat-released`, `--nat-fixes` (tradeoff, robustness); `--nat-subset-*` (labels check) |
 | `owasp-released`, `owasp-fixes` | `--owasp-released`, `--owasp-fixes` (labels, tradeoff, robustness) |
 | `owasp-compare` | `--compare` (tradeoff, robustness) |
+| `owasp-failures-released`, `owasp-failures-fixes` (2026-11-30) | none: `vexds report owasp-failures` synthetic.json, Fig. 11's OWASP panel (optional; without them Fig. 11 has the blueprint panel only) |
 | `check-rq3-verdicts`, `check-rq3-utility` | `--check-figure` (labels), `--check-table` (versions) |
 | `replicate-*` | #163 run 2 (`--replicate` JSON, `all/` and `subset/`), for the new robustness and results items |
 

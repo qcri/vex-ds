@@ -9,6 +9,13 @@ Inputs (keys of the inputs file):
   nat-released-failures, nat-fixes-failures   (optional) synthetic.json of `vexds report nat-failures`
                                  (groups.pooled); default <dir>/nat-failures/synthetic.json, released also
                                  <dir>/../nat-failures/synthetic.json (the script's --released-failures/--fixes-failures)
+  owasp-failures-released, owasp-failures-fixes   (optional, both or neither) synthetic.json of `vexds report
+                                 owasp-failures` (groups.pooled.causes): adds a second panel for OWASP's tool, in the
+                                 same style and colour meaning (green: how the tool reasons; ochre: a defect in its
+                                 code), under the blueprint's (LAYOUT "stacked"; "side" puts it beside, scaled to the
+                                 line width, kept for comparison). Its runs must be synthetic only, as the blueprint
+                                 panel's; with owasp-released / owasp-fixes (rq3 JSON of OWASP's subset) named, its
+                                 run count is checked against them. Without these keys the figure is the one-panel one.
 VCNP runs (rq3 = nat-failures item 3 n), run counts and populations across versions are asserted equal (FigureError).
 """
 from __future__ import annotations
@@ -21,7 +28,8 @@ from vexds.evaluate.figures.inputs import FigureError, Inputs
 NAME = "fig11-causes"
 PAPER_FILE = "Figures/eval-rq3-causes.tex"           # where the paper keeps the output (informational)
 REQUIRED = [f"nat-{v}" for v, _ in fl.VERSIONS]
-OPTIONAL = [f"nat-{v}-failures" for v, _ in fl.VERSIONS]
+OPTIONAL = [f"nat-{v}-failures" for v, _ in fl.VERSIONS] + [f"owasp-failures-{v}" for v, _ in fl.VERSIONS]
+LAYOUT = "stacked"                                   # two panels: "stacked" (chosen) or "side" (the alternative)
 
 SYN = ["synthetic-direct", "transitive-merged"]
 
@@ -72,6 +80,118 @@ def causes(g: dict, pop: dict) -> list[tuple[str, str, str, int, int]]:
     ]
 
 
+# OWASP's causes (keys of `vexds report owasp-failures` groups.<g>.causes), in figure order: (group, key, label,
+# population text with {n}). Left out: prompt_cut_before_library (real-world runs only, 0 on synthetic ones) and
+# joined_id (2 released runs, a scoring artefact of the VEX id); both stay in the report and the notes.
+OWASP_CAUSES = [
+    ("reason", "name_found_called_affected", r"name found, so called \textsf{affected}", r"{n} \textsf{not\_affected} runs"),
+    ("reason", "no_agent_names_target", r"no statement: no agent names the CVE", r"all {n} runs"),
+    ("reason", "named_then_dropped", r"no statement: CVE named, then dropped", r"all {n} runs"),
+    ("defect", "name_defect", r"search misses $L$: PyPI name, not module", r"{n} runs with $L$ imported under another name"),
+    ("defect", "first_five", r"CVE cut by the first-five rule", r"{n} runs with the CVE past $L$'s fifth advisory"),
+    ("defect", "writer_json_cut", r"VEX writer's JSON cut at its output cap", r"all {n} runs"),
+    ("defect", "check_took_other_text", r"check reads an earlier agent's JSON", r"all {n} runs"),
+    ("defect", "fallback", r"rule-based fallback writes the answer", r"all {n} runs"),
+]
+OWASP_REPORT_LEFT_OUT = ("prompt_cut_before_library", "joined_id")
+
+
+def owasp_causes(doc: dict) -> list[tuple[str, str, str, int, int]]:
+    """(group, cause, population text, k, n) from one owasp-failures JSON's groups.pooled.causes."""
+    c = doc["groups"]["pooled"]["causes"]
+    out = []
+    for grp, key, label, pop in OWASP_CAUSES:
+        if key not in c:
+            raise FigureError(f"owasp-failures JSON has no cause {key!r}")
+        k, n = fl.raw(c[key])
+        out.append((grp, label, pop.replace("{n}", str(n)), k, n))
+    return out
+
+
+def _owasp(inputs: Inputs, files: dict) -> tuple[dict, dict]:
+    """rows per version (+ '<v>_nruns') and the left-out counts, with the checks."""
+    rows, left = {}, {}
+    for v, _ in fl.VERSIONS:
+        doc = fl.load(files[v])
+        if doc.get("report") != "owasp-failures":
+            raise FigureError(f"{files[v]}: not a `vexds report owasp-failures` JSON")
+        if doc.get("n_real_world_runs"):
+            raise FigureError(f"{v}: owasp-failures JSON has {doc['n_real_world_runs']} real-world runs; the "
+                              "blueprint panel is synthetic only (run the report on the synthetic parts)")
+        d = inputs.opt(f"owasp-{v}")                  # check: OWASP's subset as `vexds report rq3` scored it
+        if d is not None:
+            n_rq3 = sum(sum(fl.load(d / f"{p}.rq3.json")["scopes"][s]["n"] for s in ("canonical", "held_out"))
+                        for p in SYN)
+            if doc["n_runs"] != n_rq3:
+                raise FigureError(f"{v}: OWASP run counts differ: owasp-failures {doc['n_runs']}, rq3 {n_rq3}")
+        rows[v] = owasp_causes(doc)
+        rows[v + "_nruns"] = doc["n_runs"]
+        left[v] = {k: doc["groups"]["pooled"]["causes"].get(k) for k in OWASP_REPORT_LEFT_OUT}
+    for v, _ in fl.VERSIONS:
+        if [r[4] for r in rows[v]] != [r[4] for r in rows["released"]]:
+            raise FigureError(f"{v}: OWASP populations differ from released: {[r[4] for r in rows[v]]} vs "
+                              f"{[r[4] for r in rows['released']]}")
+    return rows, left
+
+
+# ---- geometry (cm): bands = one row per cause, labels left-aligned at LX, bars from the common baseline x0
+LX, X0, BW = 0.26, 4.85, 7.6
+GX, GW = 0.14, 0.08                                    # bands start at gx; the group side bar is [0, gw]
+BH, VP = 0.17, 0.2                                     # bar height; distance between the two bars of a row
+RP, GH, GG = 0.62, 0.38, 0.14                          # row (band) height; group heading; gap before a later group
+
+
+def _panel(T, base: list, rows: dict, heads: dict, y: float, *, dx: float = 0.0, bw: float = BW,
+           title: str | None = None, axis_title: bool = True) -> float:
+    """One panel of cause rows from y down (its left edge at dx); returns its bottom (below the tick labels)."""
+    lx, x0, gx, gw, bh, vp, rp, gh, gg = dx + LX, dx + X0, dx + GX, dx + GW, BH, VP, RP, GH, GG
+    xr = x0 + bw + 0.45                                # right end of the bands (room for a full bar's label)
+    if title is not None:
+        T(f"    \\node[anchor=west, inner xsep=0pt, font=\\sffamily\\footnotesize\\bfseries] at ({fl.f(dx)},{fl.f(y)}) {{{title}}};")
+        y -= 0.42
+    # layout first (bands and grid go under the bars), then draw
+    heads_at, rows_at, prev_grp, j_in, span = [], [], None, 0, {}
+    for i, (grp, *_rest) in enumerate(base):
+        if grp != prev_grp:
+            y -= gg if prev_grp else 0
+            heads_at.append((grp, y - gh / 2))
+            span[grp] = [y, None]
+            y -= gh
+            prev_grp, j_in = grp, 0
+        rows_at.append((y, j_in))                      # top of the row's band, index within its group
+        y -= rp
+        span[grp][1] = y
+        j_in += 1
+    ytop, ybot = rows_at[0][0], y
+    for yt, j in rows_at:
+        if j % 2 == 0:
+            T(f"    \\fill[rowband] ({fl.f(gx)},{fl.f(yt)}) rectangle ({fl.f(xr)},{fl.f(yt - rp)});")
+    for t in (0.25, 0.5, 0.75, 1):
+        T(f"    \\draw[gridline] ({fl.f(x0 + t * bw)},{fl.f(ytop)}) -- ({fl.f(x0 + t * bw)},{fl.f(ybot)});")
+    T(f"    \\draw[baseline] ({fl.f(x0)},{fl.f(ytop)}) -- ({fl.f(x0)},{fl.f(ybot)});")
+    for grp, (ya, yb) in span.items():
+        T(f"    \\fill[{GROUP_COLOR[grp]}] ({fl.f(dx)},{fl.f(ya)}) rectangle ({fl.f(gw)},{fl.f(yb)});")
+    for grp, yh in heads_at:
+        T(f"    \\node[anchor=west, inner xsep=0pt, font=\\sffamily\\scriptsize\\bfseries] at ({fl.f(lx)},{fl.f(yh)}) {{{heads[grp]}}};")
+    for i, (yt, _j) in enumerate(rows_at):
+        grp, cause, poptxt, _, n = base[i]
+        ym = yt - rp / 2
+        for jv, (v, _) in enumerate(fl.VERSIONS):
+            k = rows[v][i][3]
+            w = bw * k / n if n else 0
+            yc = ym + vp * ((len(fl.VERSIONS) - 1) / 2 - jv)
+            if k:
+                T(f"    \\draw[{BAR[grp, v]}] ({fl.f(x0)},{fl.f(yc + bh / 2)}) rectangle ({fl.f(x0 + w)},{fl.f(yc - bh / 2)});")
+            T(f"    \\node[anchor=west, inner xsep=2pt, font=\\sffamily\\tiny] at ({fl.f(x0 + w)},{fl.f(yc)}) {{{k}}};")
+        T(f"    \\node[anchor=west, inner xsep=0pt, align=left] at ({fl.f(lx)},{fl.f(ym)}) "
+          f"{{{cause}\\\\[-1pt]{{\\color{{black!60}}of {poptxt}}}}};")
+    for t, s in ((0, "0"), (0.25, "25"), (0.5, "50"), (0.75, "75"), (1, r"100\,\%")):
+        T(f"    \\node[black!60, anchor=north, inner sep=1.5pt] at ({fl.f(x0 + t * bw)},{fl.f(ybot)}) {{{s}}};")
+    if axis_title:
+        T(f"    \\node[black!60, anchor=north] at ({fl.f(x0 + bw / 2)},{fl.f(ybot - 0.25)}) {{share of the runs in which the cause can occur; bar labels: runs}};")
+    return ybot - 0.3
+
+
 def build(inputs: Inputs) -> tuple[str, str]:
     rows, src = {}, {}
     for v, _ in fl.VERSIONS:
@@ -101,70 +221,61 @@ def build(inputs: Inputs) -> tuple[str, str]:
             raise FigureError(f"{v}: populations differ from released: {[r[4] for r in rows[v]]} vs "
                               f"{[r[4] for r in base]}")
 
-    # ---- geometry (cm): bands = one row per cause, labels left-aligned at LX, bars from the common baseline x0
-    LX, x0, bw = 0.26, 4.85, 7.6
-    gx, gw = 0.14, 0.08                                # bands start at gx; the group side bar is [0, gw]
-    bh, vp = 0.17, 0.2                                 # bar height; distance between the two bars of a row
-    rp, gh, gg = 0.62, 0.38, 0.14                      # row (band) height; group heading; gap before a later group
-    xr = x0 + bw + 0.45                                # right end of the bands (room for a full bar's label)
+    files = {v: inputs.opt(f"owasp-failures-{v}") for v, _ in fl.VERSIONS}
+    if any(files.values()) and not all(files.values()):
+        raise FigureError("name both owasp-failures-released and owasp-failures-fixes, or neither")
+    orows, oleft = _owasp(inputs, files) if all(files.values()) else (None, None)
+    two = orows is not None
+    side = two and LAYOUT == "side"
+
     L = [fl.header(NAME, inputs.command()).rstrip("\n"),
-         r"% Source: groups.pooled of " + ", ".join(f"{v}={src[v]}" for v, _ in fl.VERSIONS) + "; CNP/VCCA run counts from the rq3 JSON.",
-         r"\begin{figure}[tbp]", r"  \centering", "  " + fl.COLORS + COLORS,
-         r"  \begin{tikzpicture}[" + fl.STYLES + ", " + STYLES + "]"]
+         r"% Source: groups.pooled of " + ", ".join(f"{v}={src[v]}" for v, _ in fl.VERSIONS) + "; CNP/VCCA run counts from the rq3 JSON."]
+    if two:
+        L.append(r"% OWASP panel: groups.pooled.causes of " + ", ".join(f"{v}={files[v]}" for v, _ in fl.VERSIONS) + ".")
+    L += [r"\begin{figure}[tbp]", r"  \centering", "  " + fl.COLORS + COLORS]
+    if side:
+        L.append(r"  \resizebox{\linewidth}{!}{%")
+    L.append(r"  \begin{tikzpicture}[" + fl.STYLES + ", " + STYLES + "]")
     T = L.append
     prev = None
     for j, (v, vname) in enumerate(fl.VERSIONS):
-        at = f"({fl.f(x0)},0.5)" if prev is None else f"($({prev}.east)+(0.35,0)$)"
+        at = f"({fl.f(X0)},0.5)" if prev is None else f"($({prev}.east)+(0.35,0)$)"
         T(f"    \\coordinate (lgc{j}) at {at};")
         for m, g in enumerate(SHADES):                  # one swatch per group in this version's shade
             T(f"    \\draw[{BAR[g, v]}] ($(lgc{j})+({fl.f(0.17 * m)},-0.08)$) rectangle ($(lgc{j})+({fl.f(0.17 * m + 0.14)},0.08)$);")
         T(f"    \\node[anchor=west, inner xsep=2pt] (lgt{j}) at ($(lgc{j})+(0.31,0)$) {{{vname}}};")
         prev = f"lgt{j}"
-    # layout first (bands and grid go under the bars), then draw
     heads = {"reason": "how the blueprint reasons", "defect": "a defect in its package lookup"}
-    y, heads_at, rows_at, prev_grp, j_in, span = 0.3, [], [], None, 0, {}
-    for i, (grp, *_rest) in enumerate(base):
-        if grp != prev_grp:
-            y -= gg if prev_grp else 0
-            heads_at.append((grp, y - gh / 2))
-            span[grp] = [y, None]
-            y -= gh
-            prev_grp, j_in = grp, 0
-        rows_at.append((y, j_in))                      # top of the row's band, index within its group
-        y -= rp
-        span[grp][1] = y
-        j_in += 1
-    ytop, ybot = rows_at[0][0], y
-    for yt, j in rows_at:
-        if j % 2 == 0:
-            T(f"    \\fill[rowband] ({fl.f(gx)},{fl.f(yt)}) rectangle ({fl.f(xr)},{fl.f(yt - rp)});")
-    for t in (0.25, 0.5, 0.75, 1):
-        T(f"    \\draw[gridline] ({fl.f(x0 + t * bw)},{fl.f(ytop)}) -- ({fl.f(x0 + t * bw)},{fl.f(ybot)});")
-    T(f"    \\draw[baseline] ({fl.f(x0)},{fl.f(ytop)}) -- ({fl.f(x0)},{fl.f(ybot)});")
-    for grp, (ya, yb) in span.items():
-        T(f"    \\fill[{GROUP_COLOR[grp]}] (0,{fl.f(ya)}) rectangle ({fl.f(gw)},{fl.f(yb)});")
-    for grp, yh in heads_at:
-        T(f"    \\node[anchor=west, inner xsep=0pt, font=\\sffamily\\scriptsize\\bfseries] at ({fl.f(LX)},{fl.f(yh)}) {{{heads[grp]}}};")
-    for i, (yt, _j) in enumerate(rows_at):
-        grp, cause, poptxt, _, n = base[i]
-        ym = yt - rp / 2
-        for jv, (v, _) in enumerate(fl.VERSIONS):
-            k = rows[v][i][3]
-            w = bw * k / n
-            yc = ym + vp * ((len(fl.VERSIONS) - 1) / 2 - jv)
-            if k:
-                T(f"    \\draw[{BAR[grp, v]}] ({fl.f(x0)},{fl.f(yc + bh / 2)}) rectangle ({fl.f(x0 + w)},{fl.f(yc - bh / 2)});")
-            T(f"    \\node[anchor=west, inner xsep=2pt, font=\\sffamily\\tiny] at ({fl.f(x0 + w)},{fl.f(yc)}) {{{k}}};")
-        T(f"    \\node[anchor=west, inner xsep=0pt, align=left] at ({fl.f(LX)},{fl.f(ym)}) "
-          f"{{{cause}\\\\[-1pt]{{\\color{{black!60}}of {poptxt}}}}};")
-    for t, s in ((0, "0"), (0.25, "25"), (0.5, "50"), (0.75, "75"), (1, r"100\,\%")):
-        T(f"    \\node[black!60, anchor=north, inner sep=1.5pt] at ({fl.f(x0 + t * bw)},{fl.f(ybot)}) {{{s}}};")
-    T(f"    \\node[black!60, anchor=north] at ({fl.f(x0 + bw / 2)},{fl.f(ybot - 0.25)}) {{share of the runs in which the cause can occur; bar labels: runs}};")
+    if not two:
+        _panel(T, base, rows, heads, 0.3)
+    else:
+        oheads = {"reason": "how OWASP's tool reasons", "defect": "a defect in its code"}
+        t1 = rf"the blueprint, {rows['released_nruns']} runs"
+        t2 = rf"OWASP's tool, {orows['released_nruns']} runs"
+        if side:
+            bw = 3.4
+            _panel(T, base, rows, heads, 0.1, bw=bw, title=t1)
+            _panel(T, orows["released"], orows, oheads, 0.1, dx=X0 + bw + 0.9, bw=bw, title=t2)
+        else:
+            yb = _panel(T, base, rows, heads, 0.1, title=t1, axis_title=False)
+            _panel(T, orows["released"], orows, oheads, yb - 0.25, title=t2)
     T(r"  \end{tikzpicture}")
-    T(r"  \caption{\jawed{Conditions behind the blueprint's failures, per version, in its"
-      rf" {rows['released_nruns']} runs on the admitted synthetic samples and their variants. A bar is the share of the"
-      r" runs in which the cause can occur (named under it), its label the number of runs. The"
-      r" \emph{fixes} remove the failed package lookups and most runs that never open $M$, but few of the other causes.}}")
+    if side:
+        T(r"  }")
+    if not two:
+        T(r"  \caption{\jawed{Conditions behind the blueprint's failures, per version, in its"
+          rf" {rows['released_nruns']} runs on the admitted synthetic samples and their variants. A bar is the share of the"
+          r" runs in which the cause can occur (named under it), its label the number of runs. The"
+          r" \emph{fixes} remove the failed package lookups and most runs that never open $M$, but few of the other causes.}}")
+    else:
+        T(r"  \caption{\jawed{Conditions behind each tool's failures, per version: the blueprint in its"
+          rf" {rows['released_nruns']} runs on the admitted synthetic samples and their variants, OWASP's tool in its"
+          rf" {orows['released_nruns']} runs on its subset of them (no \textsf{{CNP}} or \textsf{{VCNP}} samples)."
+          r" A bar is the share of the runs in which the cause can occur (named under it), its label the number of runs."
+          r" Green: how the tool reasons; ochre: a defect in its code. The blueprint's"
+          r" \emph{fixes} remove the failed package lookups and most runs that never open $M$, but few of the other"
+          r" causes; OWASP's remove the cut JSON, the first-five rule and most search misses, but its check then fails"
+          r" on an earlier agent's JSON, and more of its verdicts follow the name search.}}")
     T(r"  \label{fig:rq3-causes}")
     T(r"\end{figure}")
     tex = "\n".join(L) + "\n"
@@ -192,4 +303,25 @@ def build(inputs: Inputs) -> tuple[str, str]:
            "declaration; 1 of 27 VCCA->affected acknowledges the constant -> 26; 152 hyphen runs found=False incl. 23 CNP "
            "-> 129; M opened 26 of 42 -> 16; on rebuild-2026-11-22 it was 303/378, 49, 10, 26, 129, 16): matches eval_v2.tex text: "
            + ("yes" if [r[3] for r in base] == [293, 48, 9, 26, 16, 129] else "NO")]
+    if two:
+        md += ["", "### OWASP panel", "",
+               "Source: `groups.pooled.causes` of `vexds report owasp-failures` synthetic.json: " +
+               ", ".join(f"{v} = `{files[v]}`" for v, _ in fl.VERSIONS) +
+               f" ({orows['released_nruns']} runs each: OWASP's subset of the admitted synthetic samples + variants, "
+               "no CNP/VCNP forms; same scope as the blueprint panel, synthetic only). Layout: " + LAYOUT + ".", "",
+               "| cause (report key) | population | " + " | ".join(n for _, n in fl.VERSIONS) + " |",
+               fl.mdrule(2 + len(fl.VERSIONS))]
+        for i, (_g, key, *_r) in enumerate(OWASP_CAUSES):
+            r = orows["released"][i]
+            md.append(f"| {r[1]} (`{key}`) | {r[4]} | " + " | ".join(str(orows[v][i][3]) for v, _ in fl.VERSIONS) + " |")
+        ok = {key: [orows[v][i][3] for v, _ in fl.VERSIONS] for i, (_g, key, *_r) in enumerate(OWASP_CAUSES)}
+        md += ["", "Left out of the panel (in the report): " + "; ".join(
+            f"`{k}` " + ", ".join(f"{v} {oleft[v][k]}" for v, _ in fl.VERSIONS) for k in OWASP_REPORT_LEFT_OUT) +
+               " (the prompt cut before the library occurs on real-world runs only; a joined VEX id is a scoring "
+               "artefact).",
+               "Check against the RQ3.2 text (eval_v2.tex, OWASP's tool): the first-five rule removes the target in 17 "
+               "released runs, all synthetic; with the fixes an agent names the target and a later one drops it in 10 "
+               "runs and no agent names it in 21: matches eval_v2.tex text: "
+               + ("yes" if (ok["first_five"][0], ok["named_then_dropped"][1], ok["no_agent_names_target"][1])
+                  == (17, 10, 21) else "NO")]
     return tex, "\n".join(md) + "\n"

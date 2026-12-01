@@ -1,0 +1,13 @@
+{
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.6",
+ "components": [
+  {
+   "type": "library",
+   "name": "foolib",
+   "version": "1.0.0",
+   "purl": "pkg:pypi/foolib@1.0.0",
+   "bom-ref": "pkg:pypi/foolib@1.0.0"
+  }
+ ]
+}

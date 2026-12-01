@@ -1,0 +1,23 @@
+{
+ "report": "owasp-failures",
+ "version": "fixes",
+ "n_runs": 12,
+ "n_real_world_runs": 0,
+ "groups": {
+  "pooled": {
+   "n_runs": 12,
+   "causes": {
+    "name_found_called_affected": "6/7",
+    "no_agent_names_target": "2/12",
+    "named_then_dropped": "1/12",
+    "name_defect": "1/5",
+    "prompt_cut_before_library": "0/12",
+    "first_five": "0/3",
+    "writer_json_cut": "0/12",
+    "check_took_other_text": "1/12",
+    "joined_id": "0/12",
+    "fallback": "1/12"
+   }
+  }
+ }
+}
