@@ -460,7 +460,7 @@ def test_a_mixed_part_fills_each_table_with_its_own_seeds(mixed_part, tmp_path, 
     paper.main(args)
     real = (out / "per-cve-realworld.tex").read_text()
     assert "titiler-multidim" in real and "docsifer" in real and "numexpr" not in real
-    assert "2 apps" in real
+    assert "2 consumers" in real
     syn = (out / "per-cve-synthetic.tex").read_text()
     assert "numexpr" in syn and "titiler" not in syn
     numbers = json.loads((out / "numbers.json").read_text())
