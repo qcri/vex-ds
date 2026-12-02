@@ -1,0 +1,33 @@
+# Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+#                                                                    (vexds.spec.v2.SynthFile)
+# A provided app: https://github.com/EOPF-Explorer/titiler-eopf at 208a4ce; `app/` holds its files as staged and
+# verified (the upstream code it needs, the deployment glue app.py, the lock).
+
+schema_version: 2
+seed_id: titiler-eopf-ghsa-27vj-qcqg-25rc-transitive
+transitive: true
+consumer: provided
+reach_via:
+- TilerFactory
+app:
+  launch:
+    entrypoint: python app.py
+    transport: http
+    http:
+      port: 8000
+      method: GET
+      path: /info
+      content_type: application/json
+  source: app/
+  commit: 208a4ce0071906df03d00eb4cc9afce946009192
+  lockfile: app/requirements.lock
+  library_pin: fsspec==2025.7.0
+  system_deps:
+  - libexpat1
+provenance:
+  app.launch:
+    by: human
+    source: Cathrine's staged real-app seed, converted to v2 on 2026-12-02
+  app.commit:
+    by: human
+    source: https://github.com/EOPF-Explorer/titiler-eopf

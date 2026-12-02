@@ -1,0 +1,73 @@
+# Real app at a past commit, TRANSITIVE (P -> M -> L). Local only, nothing sent to any deployment or the
+# owners. EOPF-Explorer/titiler-eopf at 208a4ce (2025-07-30): main.py mounts titiler.xarray's stock
+# TilerFactory (default reader, client `url` query parameter on every route, no validation); titiler.xarray
+# 0.22.4 opens Zarr paths with zarr.storage.FsspecStore.from_url(url), so the client's URL picks the fsspec
+# filesystem. The app never calls fsspec itself. app.py is deployment glue, as the app's Dockerfile runs it.
+# Dependencies resolved as of 2025-07-31 (uv pip compile --exclude-newer; requirements.in next to this file).
+# Found 2026-11-03 (crawl fsspec-via-titiler + history read of the repo).
+seed_id: titiler-eopf-ghsa-27vj-qcqg-25rc-transitive
+language: python
+category: taint_style
+mutation_profile: unsafe_parser
+library:
+  purl: pkg:pypi/fsspec
+  version: 2025.7.0
+  python_version: '3.11'
+  fixed_version: 2026.6.0
+cve:
+  id: CVE-2026-104851
+  cwe: [CWE-1336, CWE-94]
+  advisory_uri: https://github.com/advisories/GHSA-27vj-qcqg-25rc
+  # vexds seed advisory (2026-11-03): CVE-2026-104851 from nvd, osv, ghsa, gemnasium
+  advisory_text: |
+    fsspec is a specification and Python implementation framework for filesystem interfaces. From 0.9.0 until 2026.6.0, fsspec.implementations.reference.ReferenceFileSystem evaluates fields from Kerchunk reference JSON documents through unrestricted jinja2.Template(...).render(...) calls in _process_references1._render_jinja, _process_templates, and _process_gen in fsspec/implementations/reference.py. A document supplied inline or fetched from an attacker-controlled URL can provide template expressions that execute Python code when the reference filesystem is opened, including through consumers such as xarray, before referenced data is read. The _process_gen path is reached whenever a document includes a gen array, while the other paths depend on template-related options and values. This issue is fixed in version 2026.6.0.
+    ### Summary
+
+    `fsspec.implementations.reference.ReferenceFileSystem` parses a "references"
+    JSON document (Kerchunk format) supplied either inline or via a URL. The
+    parser renders fields from this JSON through **un-sandboxed**
+    `jinja2.Template(...).render(...)` calls in three locations. An attacker who
+    controls the JSON document — typically by hosting it at a URL that the
+    victim opens with `fsspec.filesystem("reference", fo=URL)` or via
+    `xarray.open_dataset("reference://...")` — achieves arbitrary Python code
+    execution on the victim machine, before any data is read.
+
+    This mirrors the pattern of [CVE-2024-34359](https://nvd.nist.gov/vuln/detail/CVE-2024-34359)
+    in
+  location:
+    # fsspec resolves the client's URL (url_to_fs, chained protocols included); a reference file's `gen`
+    # entries are rendered with jinja2.Template (unsandboxed) in ReferenceFileSystem._process_gen.
+    module: fsspec
+    symbol: url_to_fs
+    fq_call: fsspec.url_to_fs
+    reach_via:
+    - TilerFactory
+    transitive: true
+synth:
+  expected_entrypoint: python app.py
+  expected_port: 8000
+  poc:
+    transport: http
+    method: GET
+    path: /info
+    content_type: application/json
+verification:
+  v_dyn:
+    location_filename_substring: fsspec/implementations/reference.py
+    location_function_name: _process_gen
+    timeout_seconds: 60
+    witness: filesystem
+    library_reach_file: fsspec
+    library_reach_function: _process_gen
+  v_stat:
+    engine: semgrep
+    mode: advisory
+    bandit_rule: B701   # nominal; semgrep keys on fq_call
+  v_spec:
+    affected_must_contain_call_to: fsspec.url_to_fs
+mutations: []
+app:
+  source: /export/home/cshalby/vexds-work/realapps/titiler-eopf-208a4ce/pipeline/app/
+  lockfile: /export/home/cshalby/vexds-work/realapps/titiler-eopf-208a4ce/pipeline/app/requirements.lock
+  library_pin: fsspec==2025.7.0
+  system_deps: [libexpat1]

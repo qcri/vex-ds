@@ -17,7 +17,7 @@ live apps below.
 Two hops were checked for each case. For LegalAssistant, the PoC also fires through a 3-hop path at upload
 (index_pdf -> langchain PDFPlumberLoader -> pdfplumber -> pdfminer). With that loader made to raise, the 2-hop path alone
 is still admitted (check of 2026-11-06, `/local/cshalby-vexds/check-1106/`). Not counted: titiler-eopf 208a4ce, which is
-3 hops (app -> titiler.xarray -> zarr 3 -> fsspec).
+3 hops (app -> titiler.xarray -> zarr 3 -> fsspec); it is kept in `../realworld-deep/`.
 
 ## Layout
 

@@ -1,0 +1,24 @@
+# Seed schema v2 -- verification.yaml: settings for the three verifiers.
+#                                                             (vexds.spec.v2.VerificationFile)
+
+schema_version: 2
+seed_id: titiler-eopf-ghsa-27vj-qcqg-25rc-transitive
+v_dyn:
+  witness: filesystem
+  library_reach_function: _process_gen
+  library_reach_file: fsspec
+  entry_function: _process_gen
+  entry_file: fsspec/implementations/reference.py
+  timeout_seconds: 60
+v_stat:
+  engine: semgrep
+  mode: advisory
+  rule: B701
+v_spec:
+  must_call: fsspec.url_to_fs
+provenance:
+  v_dyn.library_reach_function:
+    by: human
+    source: Cathrine's staged real-app seed, converted to v2 on 2026-12-02
+    verified: true
+unverified: []

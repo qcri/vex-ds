@@ -1,0 +1,14 @@
+12:59 1 build rc=0 admitted=0 |     "synth_attempts": 1,     "obf_attempted": 0 
+13:00 2 build rc=0 admitted=0 |     "synth_attempts": 1,     "obf_attempted": 0 
+13:02 3 build rc=0 admitted=0 |     "synth_attempts": 1,     "obf_attempted": 0 
+13:04 4 build rc=0 admitted=0 |     "synth_attempts": 1,     "obf_attempted": 0 
+13:04 done
+14:06 5 build rc=0 admitted=0 |     "synth_attempts": 1,     "obf_attempted": 0 
+14:07 6 build rc=0 admitted=0 |     "synth_attempts": 1,     "obf_attempted": 0 
+14:08 7 build rc=0 admitted=0 |     "synth_attempts": 1,     "obf_attempted": 0 
+14:53 9 build rc=0 admitted=0 |     "synth_attempts": 1,     "obf_attempted": 0 
+14:54 10 build rc=0 admitted=0 |     "synth_attempts": 1,     "obf_attempted": 0 
+14:55 11 build rc=0 admitted=0 |     "synth_attempts": 1,     "obf_attempted": 0 
+14:55 done
+15:20 12 ctx build rc=0 retry_poc=5 admitted=0 | 
+15:43 12b ctx build rc=0 retry_poc=5 admitted=1 | 2026-11-03 15:42:39,460 INFO  rq1 ::   attempt 0.0: admitted=False baseline=None (gen 420.7s, V 10.9s) 2026-11-03 15:43:31,697 INFO  rq1 ::   attempt 0.1: admitted=True baseline=clean (gen 29.6s, V 22.5s) 

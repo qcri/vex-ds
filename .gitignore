@@ -79,6 +79,7 @@ datasets/*
 # full archives live on the shared disk (see the READMEs; #107 review).
 !datasets/realworld-direct/
 !datasets/realworld-transitive/
+!datasets/realworld-deep/
 datasets/realworld-*/*
 !datasets/realworld-*/README.md
 !datasets/realworld-*/spec/
