@@ -85,6 +85,13 @@ Two code changes Jawed decided on 2026-11-25, then ONE rebuild that carries both
   $F/realworld-transitive --skip-seed 'ats-resume-analyzer-*'; realworld-p150 $F/realworld-transitive (no
   --add-unbuilt); transitive10 freeze-test/transitive10/run1. `--add-unbuilt` (numexpr 15, pyyaml-2017 1,
   featurebyte 1 attempts) changes r_rej: Jawed to decide. Carry NAT only after the no-search run ends.
+- **Status 12-02 (vex-ds-v4-65): steps 1-8 done; PR pending.** Rebuilt 11-25 at ac1562cf (realworld-direct again
+  at 7f59a1d8 with the clean glue), typed into stores, NAT verdicts carried, merged: dataset of record
+  `rebuild-2026-11-25/all-35c01bab`, tables `tables/paper-35c01bab` (D_rej re-typed with main 35c01bab, 12-01).
+  Only snorkel-T changed (dropped, v_stat); the OBF harmless and fixed runs rejected no variant. Branch rebased on
+  #169 (c990e361), then main 35c01bab merged in (b31e34f9); unit 2936 passed, test-slow 3003 passed on fresh
+  images. PR to main asked by Jawed (12-02), text shown first. `vexds carry-verdicts` (vex-ds-v4-65/dataset-carry,
+  2c merged in) is the follow-up PR; archive this handoff when both are merged.
 
 ## Next steps
 
