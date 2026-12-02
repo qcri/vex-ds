@@ -25,6 +25,8 @@ Inputs (both versions in one call: a library's place in the OSV lookup is read f
   --skip-form GLOB (repeatable; default cnp_* and vcnp_*) the forms `vexds report rq3 --skip-form` leaves out.
   --aliases X.json an OSV alias snapshot ({id: [aliases]}); default the runner's cache --alias-cache
                    (~/.cache/vexds/osv-aliases/*.json). The entries used are written to the JSON (`aliases_used`).
+  --seeds DIR      (repeatable) seed spec dir(s) where `app.disclosure` is read (default: every
+                   datasets/*/spec/seeds of the repo), as `vexds report paper` and `report rejections`.
   --out-released X.json, --out-fixes Y.json   the JSON written, one per version.
 
 Which runs are scored
@@ -41,8 +43,10 @@ Every count is "k/n" per group: pooled (every run given), each build (direct, tr
 Per run (rows in `runs`) and per attempt (rows in `attempts`)
 ------------------------------------------------------------
 The columns of logread's runs.csv and attempts.csv, with the same rules (DEFINITIONS below). A real app marked
-`app.disclosure: pending` in its seed.json appears under its `app.alias` (seed, seed_public) and without its VEX
-detail text (entry_detail empty), so no hidden app name is written.
+`app.disclosure: pending` appears under its `app.alias` (seed, seed_public) and without its VEX detail text
+(entry_detail empty), so no hidden app name is written. The mark is read as `report paper` reads it
+(paper.undisclosed_alias): from the seed's spec in the repo when there is one, since a build made before
+2026-11-23 stored no `app.disclosure`; else from the seed.json the build stored.
 
 Causes (`groups.<g>.causes`, the rows of Fig. 11's OWASP panel; each k/n, n the runs in which the cause can occur)
 -----------------------------------------------------------------------------------------------------------------
@@ -85,6 +89,10 @@ import sqlite3
 import sys
 from pathlib import Path
 from urllib.parse import quote
+
+from vexds.evaluate.metrics.paper import spec_seeds
+from vexds.evaluate.metrics.rejections import _alias
+from vexds.paths import REPO_ROOT
 
 VERSIONS = ("released", "fixes")
 BUILDS = ("direct", "transitive", "real-world")
@@ -396,24 +404,26 @@ def lib_mentions(text, name):
 
 
 # ---------------------------------------------------------------- per run
-def public_name(seed: dict, seed_id: str) -> str:
-    """The app's alias when its seed marks it live and undisclosed (`app.disclosure: pending`), else the seed id."""
-    app = seed.get("app") or {}
-    return (app.get("alias") or "hidden app") if app.get("disclosure") == "pending" else seed_id
+def public_name(seed_dir: Path, seed: dict, specs: dict[str, Path]) -> str:
+    """The app's alias when its spec (else its stored seed) marks it live and undisclosed (`app.disclosure: pending`),
+    else the seed id."""
+    return _alias(seed_dir, seed, specs) or seed_dir.name
 
 
-def read_run(version: str, run_root: Path, gen_dir: str, part: str, row, aliases: Aliases):
+def read_run(version: str, run_root: Path, gen_dir: str, part: str, row, aliases: Aliases,
+             specs: dict[str, Path] | None = None):
     """One scored run -> (run row, attempt rows): logread.read_run."""
     sid = row["sample_id"]
     rdir = run_root / part / "agent_runs" / gen_dir / sid
     blob = json.loads(row["raw_output"] or "{}")
     seed_id = row["seed_id"] or row["repo_path"].split("/")[0]
-    seed = json.loads((run_root / part / seed_id / "seed.json").read_text())
+    seed_dir = run_root / part / seed_id
+    seed = json.loads((seed_dir / "seed.json").read_text())
     cve = row["cve_id"] or seed["cve"]["id"]
     lib = re.sub(r"[-_.]+", "-", seed["library"]["purl"].split("/")[-1].split("@")[0]).lower()
     module = (seed["cve"].get("location") or {}).get("module") or ""
     top_module = module.split(".")[0]
-    pub = public_name(seed, seed_id)
+    pub = public_name(seed_dir, seed, specs or {})
     R = {"version": version, "part": part, "group": build_of(part), "sample_id": sid, "seed": pub,
          "seed_public": pub, "form": form(row["repo_path"]),
          "variant": "variant" if row["held_out"] else "canonical",
@@ -936,8 +946,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--aliases", type=Path, help="OSV alias snapshot JSON ({id: [aliases]})")
     ap.add_argument("--alias-cache", type=Path, default=Path.home() / ".cache" / "vexds" / "osv-aliases",
                     help="the runner's alias cache, used without --aliases")
+    ap.add_argument("--seeds", type=Path, action="append", default=[], metavar="DIR",
+                    help="seed spec dir(s) where `app.disclosure` is read (default: every "
+                         "datasets/*/spec/seeds of the repo)")
     args = ap.parse_args(argv)
     skip = args.skip_form or SKIP_FORMS_DEFAULT
+    specs = spec_seeds(args.seeds or sorted((REPO_ROOT / "datasets").glob("*/spec/seeds")))
     aliases = Aliases(args.aliases, None if args.aliases else args.alias_cache)
     per_v: dict[str, tuple[list, list, dict]] = {}
     for v in VERSIONS:
@@ -954,7 +968,7 @@ def main(argv: list[str] | None = None) -> int:
             rows, inv[part] = scored_rows(db, args.generator, nv, skip, run_root / part / "agent_runs" / gd)
             inv[part]["nat_version"] = nv
             for row in rows:
-                r, a = read_run(v, run_root, gd, part, row, aliases)
+                r, a = read_run(v, run_root, gd, part, row, aliases, specs)
                 runs.append(r)
                 atts += a
         per_v[v] = (runs, atts, {"run_root": str(run_root), "db_root": str(db_root), "parts": args.part,

@@ -25,13 +25,14 @@ from pathlib import Path
 import pytest
 
 from vexds.evaluate.metrics import owasp_failures as of
+from vexds.paths import REPO_ROOT
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "owasp-failures"
 NATV = {"released": "owasp test (as shipped)", "fixes": "owasp test + p1-p5"}
 
 
-def _make_dbs(tmp: Path) -> Path:
-    verdicts = json.loads((FIX / "verdicts.json").read_text())
+def _make_dbs(tmp: Path, verdicts: dict | None = None) -> Path:
+    verdicts = verdicts or json.loads((FIX / "verdicts.json").read_text())
     for v, rows in verdicts.items():
         for part in sorted({r["part"] for r in rows}):
             db = tmp / "db" / v / part / "vexds.db"
@@ -61,10 +62,11 @@ def _make_dbs(tmp: Path) -> Path:
     return tmp / "db"
 
 
-def _run(tmp: Path, parts=("synthetic-direct", "realworld-direct"), extra=()) -> dict:
-    db = _make_dbs(tmp)
-    argv = ["--released-runs", str(FIX / "released"), "--released-db", str(db / "released"),
-            "--fixes-runs", str(FIX / "fixes"), "--fixes-db", str(db / "fixes"),
+def _run(tmp: Path, parts=("synthetic-direct", "realworld-direct"), extra=(), runs: Path = FIX,
+         verdicts: dict | None = None) -> dict:
+    db = _make_dbs(tmp, verdicts)
+    argv = ["--released-runs", str(runs / "released"), "--released-db", str(db / "released"),
+            "--fixes-runs", str(runs / "fixes"), "--fixes-db", str(db / "fixes"),
             "--aliases", str(FIX / "aliases.json"),
             "--out-released", str(tmp / "out" / "released.json"), "--out-fixes", str(tmp / "out" / "fixes.json"),
             *extra]
@@ -155,6 +157,32 @@ def test_hidden_app_is_never_named(docs, tmp_path):
         rw = _runs(docs[v])["s-rw"]
         assert rw["seed"] == rw["seed_public"] == "App Z" and rw["entry_detail"] == ""
     assert _runs(docs["released"])["s-foo-na"]["entry_detail"] == "x"   # other runs keep their detail
+
+
+RW_SPEC = REPO_ROOT / "datasets" / "realworld-transitive" / "spec" / "seeds"
+ATS = "ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive"     # pending, alias App B
+
+
+def test_the_repo_spec_hides_a_live_app_its_build_did_not_mark(tmp_path):
+    """s-rw as ats-resume-analyzer built before 2026-11-23: its seed.json has no app.disclosure (nor alias), its
+    spec in the repo says pending (App B). The app's name is in the seed id, the run paths and the VEX detail."""
+    if not (RW_SPEC / ATS).is_dir():
+        pytest.skip("real-world specs not in this checkout")
+    runs = tmp_path / "runs"
+    for v in of.VERSIONS:
+        shutil.copytree(FIX / v, runs / v)
+        old = runs / v / "realworld-direct" / "secretapp-abc-ghsa"
+        seed = json.loads((old / "seed.json").read_text())
+        seed["app"] = {"consumer": "provided"}
+        (old / "seed.json").write_text(json.dumps(seed))
+        old.rename(old.with_name(ATS))
+    verdicts = json.loads((FIX / "verdicts.json").read_text().replace("secretapp-abc-ghsa", ATS)
+                          .replace("secretapp/", "ats-resume-analyzer/"))
+    docs = _run(tmp_path, runs=runs, verdicts=verdicts, extra=("--seeds", str(RW_SPEC)))
+    for v in of.VERSIONS:
+        assert "ats-resume-analyzer" not in json.dumps(docs[v])
+        rw = _runs(docs[v])["s-rw"]
+        assert rw["seed"] == rw["seed_public"] == "App B" and rw["entry_detail"] == ""
 
 
 def test_synthetic_parts_only_give_the_same_synthetic_counts(docs, tmp_path):
