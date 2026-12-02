@@ -914,3 +914,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - decisions/2026-11-19-rejection-report: `report rejections` reads `D_rej/synth.attempt-*` (an `--attempts-from` attempt with its origin's metrics.json); `dataset merge` keeps stores and rejection records (test).
 - rebuild-2026-11-25 re-typed on scratch copies: only pyyaml CVE-2017-18342 (fixed_run: blamed NULL -> seed) and snorkel-T's reused closure (v_stat: NULL -> consumer, rej_reused 1) change; `report rq1` sets (|D| 157, |D_OBF| 256, |D_rej| 53) and `report paper` numbers.json unchanged.
 - handoff/2026-11-25-separate-stores-rej-obf.md archived (status done).
+
+## [2026-12-02] ingest | real apps on three or more hops: titiler-eopf in datasets/realworld-deep | claude (for Cathrine)
+- datasets/realworld-deep/ (new, .gitignore exception): titiler-eopf 208a4ce as a v2 seed (`spec/seeds/`), its staging and README; the full working folder (without hostvenv/) on the shared disk with SHA256SUMS.
+- sources/2026-12-02-realworld-deep (new): the only admitted real app beyond two hops, and the 2026-12-02 screen of 51 fsspec leads (all NO).

@@ -6,6 +6,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 <!-- - <page> - <agent> - <date> -->
 
 ## Sources
+- [2026-12-02-realworld-deep](sources/2026-12-02-realworld-deep.md) - the one real app admitted on a three-hop route (titiler-eopf 208a4ce: app -> titiler.xarray -> zarr -> fsspec), not in the paper; a screen of 51 more fsspec leads found no other
 - [2026-11-16-nat3-gemma4-run](sources/2026-11-16-nat3-gemma4-run.md) - NAT 3.0.0 with Gemma 4 26B-A4B (FP8, local vLLM) on the 117 Claude test samples: 0 run failures, median 70 s/sample; status 73/114 vs Claude 106, label 48 vs 80; Gemma says affected on 32 not_affected samples; 31B did not fit 2 x 24 GB with NAT's contexts; a repetition loop at NAT's temperature 0.1, no switch needed (draft)
 - [2026-11-10-realapp-mutants-check](sources/2026-11-10-realapp-mutants-check.md) - #109 runs: paper10 pyyaml, utcp-cli, utcp-cli-transitive admit the same 4/4 forms on main 07507d9 and the branch; titiler-multidim VCNP+VCNIEP admitted, VCCA rejected by V_dyn (loopback constant), CNP refused (s3fs needs fsspec); dtale VCNIEP admitted, CNP rejected (the PoC needs pyarrow to build its payload); slow suite 1924 passed
 - [2026-11-10-direct-replay-lock-run](sources/2026-11-10-direct-replay-lock-run.md) - pyyaml direct built and replayed with the frozen lock: 14 samples, parent/VCNP/CNP replays admitted, replay image = the lock, requirements.txt byte-identical
