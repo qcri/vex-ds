@@ -543,7 +543,7 @@ def test_a_mixed_part_fills_each_table_with_its_own_seeds(mixed_part, tmp_path, 
     assert "numexpr" in syn and "titiler" not in syn
     numbers = json.loads((out / "numbers.json").read_text())
     assert {c["seed"]: c["kind"] for c in numbers["complexity"]} == {s: k for s, (_, k) in MIXED.items()}
-    assert "Real-world ($n=2$)" in (out / "complexity.tex").read_text()
+    assert r"\textbf{Real-world} ($n=2$)" in (out / "complexity.tex").read_text()
 
 
 def test_a_seed_in_a_mixed_part_and_a_one_kind_part_keeps_each_parts_kind(mixed_part, tmp_path, monkeypatch):

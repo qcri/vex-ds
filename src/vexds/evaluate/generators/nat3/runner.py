@@ -9,7 +9,8 @@ from one sample to the next, so no verdict can leak from a parent to its mutants
 
 The blueprint is the entry's `image` (3.0.0 by default; an entry with `blueprint_source:`
 names the repo + commit its image was built from, checked through the image label
-COMMIT_LABEL) and its base config the entry's `blueprint_config` (config.yml by default).
+COMMIT_LABEL; one with `blueprint_patch:` also names the vexds patch applied on top,
+checked through PATCH_LABEL) and its base config the entry's `blueprint_config` (config.yml by default).
 A config whose VEX categorizer answers in the CISA vocabulary (`vocabulary: cisa`, PR #218)
 is mapped by map_cisa; the 3.0.0 CycloneDX-style labels by nat3_cisa_mapping.json.
 
@@ -26,6 +27,7 @@ LiteLLM call). <run_id>/manifest.json maps each opaque id to its sample (host on
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
 import json
 import logging
 import os
@@ -42,7 +44,7 @@ import yaml
 from vexds.evaluate.generators.base import ScoreResult
 from vexds.evaluate.generators.nat.runner import ENV_FILE, load_env_file
 from vexds.evaluate.generators.nat3 import images
-from vexds.paths import RESOURCES
+from vexds.paths import REPO_ROOT, RESOURCES
 from vexds.store import db as dbmod
 
 log = logging.getLogger("nat3.runner")
@@ -53,6 +55,9 @@ BLUEPRINT_CONFIG_DIR = "/workspace/src/vuln_analysis/configs"
 BLUEPRINT_CONFIG = f"{BLUEPRINT_CONFIG_DIR}/config.yml"
 #: Image label holding the blueprint commit an image was built from (see the README).
 COMMIT_LABEL = "vexds.blueprint.commit"
+#: Image label holding the sha256 of the vexds patch applied on top of that commit (an
+#: entry's `blueprint_patch:`, e.g. configs/nat/pretriage3/: six pre-triage and tool fixes).
+PATCH_LABEL = "vexds.blueprint.patch"
 RUN_TIMEOUT = int(os.environ.get("VEXDS_NAT3_TIMEOUT", "3600"))
 #: 3.0.0's own mapping to the CISA vocabulary (labels + exploitability verdict). The 2.x
 #: rows keep cisa_mapping.json; see the decision page's Mapping section.
@@ -284,6 +289,8 @@ class Nat3Runner:
         elif src and cp.stdout.strip() != src["commit"]:
             problems.append(f"image {self.image} has {COMMIT_LABEL}={cp.stdout.strip()!r}, "
                             f"not {src['commit']}: rebuild it from {where} (README)")
+        if cp.returncode == 0:
+            problems += self._patch_problems()
         env = self.build_env()
         for name in self._secret_names():
             if not env.get(name):
@@ -292,6 +299,27 @@ class Nat3Runner:
             problems.append(f"no vexds.db in {self.dataset}")
         if problems:
             raise SystemExit("nat3 preflight failed:\n  - " + "\n  - ".join(problems))
+
+    def _patch_problems(self) -> list[str]:
+        """An entry with `blueprint_patch: {file, sha256}` runs an image built with exactly
+        that patch: the file must still hash to `sha256` (a changed patch is a new entry)
+        and the image's PATCH_LABEL must say the same."""
+        patch = self.spec.raw.get("blueprint_patch")
+        if not patch:
+            return []
+        problems = []
+        path = REPO_ROOT / patch["file"]
+        have = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+        if have != patch["sha256"]:
+            problems.append(f"{patch['file']} has sha256 {have}, the entry says "
+                            f"{patch['sha256']}: a changed patch needs a new entry")
+        cp = subprocess.run(["docker", "image", "inspect", "-f",
+                             '{{index .Config.Labels "' + PATCH_LABEL + '"}}', self.image],
+                            capture_output=True, text=True)
+        if cp.stdout.strip() != patch["sha256"]:
+            problems.append(f"image {self.image} has {PATCH_LABEL}={cp.stdout.strip()!r}, not "
+                            f"{patch['sha256']}: rebuild it with {patch['file']} (README)")
+        return problems
 
     def setup(self) -> None:
         self.run_dir.mkdir(parents=True, exist_ok=True)
@@ -430,6 +458,7 @@ class Nat3Runner:
             "generator_model": self.spec.generator_model,
             "blueprint_tag": self.spec.raw.get("blueprint_tag"),
             "blueprint_source": self.spec.raw.get("blueprint_source"),
+            "blueprint_patch": self.spec.raw.get("blueprint_patch"),
             "blueprint_config": blueprint_config_path(self.spec.raw),
             "log_tail": out[-4000:],
         }
