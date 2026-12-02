@@ -3,12 +3,17 @@ r"""Paper tables and figures from built datasets: per-CVE results, dataset flow
 (Sankey), app complexity and SYNTH failure causes.
 
 Reads only what a build stored -- each seed's metrics.json, seed.json,
-sample.json files and rejected/attempt-*/verdict.json -- and calls no LLM,
-analyzer or Docker. Every number written to a .tex file is also in
+sample.json files and the D_rej rows of the part's vexds.db (rej_kind, rej_cause;
+store/rejection.py), else each D_rej/synth.attempt-*'s rejection.json or verdict.json
+-- and calls no LLM, analyzer or Docker. Every number written to a .tex file is also in
 numbers.json, so a value in the paper can be traced to its sample.
 
 Parts are named by kind; a kind may take several dataset dirs. Rows from a
-`--separate` dir are marked with a dagger (a run apart from the main one).
+`--separate` dir are marked with a dagger (a run apart from the main one). A dir whose
+seeds are of several kinds (`vexds dataset merge` output) takes each seed's kind from
+its seed: realworld when `app.consumer` is provided, transitive when
+`cve.location.transitive`; its KIND is then only a placeholder, and `--separate` daggers
+every row of it.
 `--synth-from DATASET` takes the SYNTH facts of a seed (tries, cost, time, rejected
 attempts) from the earlier build a `vexds build --reuse-app` reused its app and PoC
 from: the rebuild's own SYNTH facts are those of a reuse (one try, no cost).
@@ -32,7 +37,8 @@ Known pitfalls of the older report code, handled here:
   - a seed admitted by SYNTH and then rejected by its fixed-version run has no
     sample and counts as a failure (`synth.rejected_by`);
   - obfuscated variants are reported as kept / tried / planned, since an
-    obfuscator that finds nothing to rewrite leaves no record;
+    obfuscator that finds nothing to rewrite leaves no record; the refused ones are
+    counted from D_rej (`obf_refused`), not from metrics.json, which lists them too;
   - `under_investigation` samples are counted apart and never as a label;
   - forms skipped by the seed are shown, apart from forms the mutation refused.
 """
@@ -51,9 +57,11 @@ from vexds.build.mutate import profile_for
 from vexds.build.obfuscate import supported_obfuscators
 from vexds.evaluate.metrics import realism
 from vexds.paths import REPO_ROOT
-from vexds.spec.models import load_seed, load_stored_seed
+from vexds.spec.models import is_provided_app, is_transitive, load_seed, load_stored_seed
 from vexds.spec.v2 import SeedBundle
+from vexds.store import db as dbmod
 from vexds.store import progstore
+from vexds.store import rejection as rej
 
 KINDS = ["synthetic-direct", "synthetic-transitive", "realworld-direct", "realworld-transitive"]
 PROFILES = ["sanitizable_input", "unsafe_parser"]
@@ -64,24 +72,22 @@ FORMS = [("component_not_present", "CNP"), ("vulnerable_code_not_present", "VCNP
 LABELS = ["affected"] + [k for _, k in FORMS]
 MARK = {"yes": r"\checkmark", "rejected": r"$\times$", "refused": "--", "skip": r"$\circ$"}
 
-# Why a SYNTH attempt was rejected: its first deciding check, in this order.
+# Why a SYNTH attempt was rejected (its rej_cause): the first deciding check of V, in
+# this order (rejection.SYNTH_CHECKS), then the checks outside V.
 # (cause, blamed on, text for the table)
-# The order and the blame are SYNTH's own (`build.run.blame`): the PoC's checks
-# before the harmless-input one, and an effect that appeared without the
-# library's code running is the app's, but only once the effect was seen at all
-# (`fs_region` before `library_reach`): with no effect, the PoC is at fault.
 CAUSES = [
-    ("v_spec", "app", r"$V_{\text{spec}}$ refused the app"),
+    ("v_spec", "consumer", r"$V_{\text{spec}}$ refused the consumer"),
     ("fixed_no_effect", "seed", "effect also on the fixed release"),
-    ("poc_client", "PoC", "PoC causes the effect itself, not through the app"),
-    ("benign_handled", "app", "app fails on a harmless input"),
+    ("benign_handled", "consumer", "consumer fails on a harmless input"),
+    ("poc_client", "PoC", "PoC causes the effect itself, not through the consumer"),
+    ("library_reach", "PoC", "PoC does not reach the library"),
     ("fs_region", "PoC", "no effect observed"),
-    ("library_reach", "app", "effect appears without the code of the library"),
-    ("other", "-", "other"),
+    ("v_stat", "app", r"$V_{\text{stat}}$ finds no path to the sink"),
+    (rej.UNVERIFIED, "PoC", r"PoC does not take \texttt{--benign} (not verified)"),
+    (rej.FIXED_RUN, "-", "rejected by the fixed-release run"),
+    (rej.COMMENT_STRIP, "-", "comment strip changes the app"),
+    (rej.OTHER, "-", "other"),
 ]
-#: The causes read from V_dyn's probes, in CAUSES' order (V_spec is its own field).
-PROBE_CAUSES = [c for c, _, _ in CAUSES if c not in ("v_spec", "other")]
-_PROBE = re.compile(r"(\w+)=(False|\?)\((decides_\w+)\)")
 
 
 # ---- loading -----------------------------------------------------------------
@@ -101,19 +107,72 @@ def form_outcome(mutants: list[dict], justification: str) -> str:
 
 
 def rejection_cause(verdict: dict) -> str:
-    """The first deciding check that failed in a rejected attempt's verdict."""
-    vd = verdict.get("verdict") or {}
-    if vd.get("v_spec_ok") is False:
-        return "v_spec"
-    ev = vd.get("evidence") or {}
-    if isinstance(ev, str):
-        ev = json.loads(ev)
-    failed = {m.group(1) for m in _PROBE.finditer((ev.get("v_dyn") or {}).get("detail", ""))
-              if m.group(2) == "False"}
-    for cause in PROBE_CAUSES:
-        if cause in failed:
-            return cause
-    return "other"
+    """The first deciding check that failed in a rejected attempt's verdict.json
+    (`rejection.synth_cause`): what an attempt with no rejection record is counted as."""
+    return rej.synth_cause(verdict.get("verdict"), verdict.get("error"))
+
+
+_REJ_ROWS: dict[tuple, dict[str, list[tuple[str, str, str]]] | None] = {}
+
+
+def rejections_in_db(ds: Path) -> dict[str, list[tuple[str, str, str]]] | None:
+    """seed_id -> its D_rej programs (folder name, rej_kind, rej_cause) from `<ds>/vexds.db`,
+    opened read-only. None when the part has no DB with rejection kinds (then the
+    folders are read). Read once per part and DB version."""
+    db = Path(ds) / "vexds.db"
+    st = db.stat() if db.is_file() else None
+    key = (str(db.resolve()), st and st.st_mtime_ns, st and st.st_size)
+    if key not in _REJ_ROWS:
+        out = None
+        if st is not None:
+            conn = dbmod.open_readonly(db)
+            try:
+                if "rej_kind" in {r[1] for r in conn.execute("PRAGMA table_info(programs)")}:
+                    out = defaultdict(list)
+                    for r in conn.execute("SELECT repo_path, rej_kind, rej_cause FROM programs "
+                                          "WHERE store = ? AND rej_kind IS NOT NULL",
+                                          (progstore.STORE_REJ,)):
+                        rel = Path(r["repo_path"])
+                        out[rel.parts[0]].append((rel.name, r["rej_kind"], r["rej_cause"]))
+            finally:
+                conn.close()
+        _REJ_ROWS[key] = out
+    return _REJ_ROWS[key]
+
+
+def _known(cause: str | None) -> str:
+    """A cause the table has a row for, else `other` (e.g. a part typed before a cause was
+    dropped), so every attempt is counted in a row."""
+    return cause if cause in {c for c, _, _ in CAUSES} else rej.OTHER
+
+
+def seed_rejections(seed_dir: Path) -> tuple[list[str], int]:
+    """(the rej_cause of each rejected SYNTH attempt, by attempt number; the refused
+    rewrites) of a seed, from its part's DB, else from its D_rej folders (rejection.json,
+    or an attempt's verdict.json)."""
+    rows = rejections_in_db(seed_dir.parent)
+    if rows is not None:
+        mine = rows.get(seed_dir.name, [])
+        attempts = sorted((r for r in mine if r[1] == rej.SYNTH_REJECTED and ".attempt-" in r[0]),
+                          key=lambda r: int(r[0].rsplit("-", 1)[1]))
+        return [_known(r[2]) for r in attempts], sum(1 for r in mine if r[1] == rej.OBF_REFUSED)
+    causes = []
+    for vj in sorted((seed_dir / progstore.STORE_REJ).glob("synth.attempt-*/verdict.json"),
+                     key=lambda p: int(p.parent.name.rsplit("-", 1)[1])):
+        try:
+            found = rej.read(vj.parent)
+            causes.append(_known(found["rej_cause"]) if found
+                          else rejection_cause(json.loads(vj.read_text())))
+        except (OSError, json.JSONDecodeError, KeyError, ValueError):
+            causes.append(rej.OTHER)
+    refused = 0
+    for d in (seed_dir / progstore.STORE_REJ).glob("*.obf-*"):
+        try:
+            found = rej.read(d)
+        except (OSError, json.JSONDecodeError, KeyError, ValueError):
+            continue
+        refused += bool(found and found["rej_kind"] == rej.OBF_REFUSED)
+    return causes, refused
 
 
 def app_name(seed_id: str) -> str:
@@ -123,8 +182,11 @@ def app_name(seed_id: str) -> str:
 
 
 def _samples(seed_dir: Path) -> list[dict]:
+    """Every sample record of a seed: D, D_obf and the rejected mutants and variants
+    in D_rej (under_investigation). Refused rewrites (D_rej too) have none."""
     out = []
-    for sj in sorted(seed_dir.glob("*/sample.json")):
+    for sj in sorted(p for store in (progstore.STORE_D, progstore.STORE_OBF, progstore.STORE_REJ)
+                     for p in (seed_dir / store).glob("*/sample.json")):
         try:
             out.append(json.loads(sj.read_text()))
         except (OSError, json.JSONDecodeError):
@@ -188,19 +250,22 @@ def synth_facts(seed_dir: Path) -> dict:
     m = json.loads(mj.read_text()) if mj.is_file() else {}
     synth = m.get("synth") or {}
     attempts = synth.get("attempts") or []
-    causes = []
-    for vj in sorted((seed_dir / "rejected").glob("attempt-*/verdict.json")):
-        try:
-            causes.append(rejection_cause(json.loads(vj.read_text())))
-        except (OSError, json.JSONDecodeError):
-            causes.append("other")
+    causes, _ = seed_rejections(seed_dir)
     return dict(
         synth_crashed=not mj.is_file(),
         apps=max((a.get("app_try", 0) for a in attempts), default=-1) + 1, pocs=len(attempts),
         wall_min=round((m.get("wall_s") or 0) / 60, 1), cost_usd=round(synth.get("cost_usd") or 0.0, 4),
         rejection_causes=causes,
-        failed_attempts=sum(1 for a in attempts if not a.get("admitted")) + (1 if synth.get("rejected_by") else 0),
+        failed_attempts=sum(1 for a in attempts if _in_d_rej(a)) + (1 if synth.get("rejected_by") else 0),
     )
+
+
+def _in_d_rej(attempt: dict) -> bool:
+    """A rejected attempt that made a program: verified and rejected, or a PoC without
+    --benign. A model call or a staging that failed made none, and an attempt whose verify
+    errored is not a rejection (rule 3 of 2026-11-26): metrics.json alone records them."""
+    return not attempt.get("admitted") and (not attempt.get("error")
+                                            or rej.is_unverified(attempt["error"]))
 
 
 def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Path] | None = None) -> dict:
@@ -242,7 +307,7 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
         canonical_labelled=len(labelled),
         obf_kept=sum(obf_kept.values()), obf_tried=sum(obf_kept.values()) + sum(obf_broken.values()),
         obf_planned=len(supported_obfuscators()) * len(labelled),
-        obf_refused=(m.get("counts") or {}).get("held_out_refused", 0),
+        obf_refused=seed_rejections(seed_dir)[1],
         obf_kept_by_label=dict(obf_kept), obf_broken_by_label=dict(obf_broken),
         pysa=py, codeql=cq, wall_min=f["wall_min"], cost_usd=f["cost_usd"],
         n=(m.get("counts") or {}).get("n_samples", len(samples)),
@@ -272,14 +337,34 @@ def one_profile_per_cve(rows: list[dict]) -> list[str]:
     return out
 
 
+def seed_kind(seed) -> str:
+    """A seed's own kind: realworld for a provided app (`app.consumer`), else synthetic;
+    transitive when `cve.location.transitive`, else direct."""
+    return (("realworld" if is_provided_app(seed) else "synthetic") + "-"
+            + ("transitive" if is_transitive(seed) else "direct"))
+
+
 def load_rows(parts: list[tuple[str, Path, bool]], specs: dict[str, Path] | None = None) -> list[dict]:
     """One row per seed dir: built (metrics.json), failed in SYNTH (metrics.json, no
-    seed.json) or crashed after SYNTH (seed.json, no metrics.json)."""
+    seed.json) or crashed after SYNTH (seed.json, no metrics.json).
+
+    A part's seeds take its KIND, unless they are of several kinds (a folder made by
+    `vexds dataset merge`): then each seed takes its own (`seed_kind`), and its row is
+    marked `kind_from_seed`."""
     rows = []
     for kind, ds, separate in parts:
-        for d in sorted(p for p in ds.iterdir() if p.is_dir()):
-            if (d / "metrics.json").is_file() or (d / progstore.SEED_FILE).is_file():
-                rows.append(load_seed_row(d, kind, separate, specs))
+        dirs = [d for d in sorted(p for p in ds.iterdir() if p.is_dir())
+                if (d / "metrics.json").is_file() or (d / progstore.SEED_FILE).is_file()]
+        own = {d: seed_kind(_seed(d, specs or {})) for d in dirs}
+        mixed = len(set(own.values())) > 1
+        if mixed:
+            print(f"part {ds}: seeds of several kinds, each seed's kind is read from its seed "
+                  f"(--part {kind}=... names no kind here)")
+        for d in dirs:
+            row = load_seed_row(d, own[d] if mixed else kind, separate, specs)
+            if mixed:
+                row["kind_from_seed"] = True
+            rows.append(row)
     return rows
 
 
@@ -360,16 +445,16 @@ def _flag_caption(rows: list[dict]) -> str:
 def _key(refused_col: bool) -> str:
     obf = (r"\textsc{obf}: obfuscated variants that keep the label / variants built / refused / planned "
            r"(two obfuscators per admitted sample; an obfuscator with nothing to rewrite builds none; a refused "
-           r"variant failed the rename-back check or did not run, and is not stored). "
+           r"variant failed the rename-back check or did not run, and is kept in $D_{\text{rej}}$, not as a sample). "
            if refused_col else
            r"\textsc{obf}: obfuscated variants that keep the label / variants built / planned (two obfuscators "
            r"per admitted sample; an obfuscator with nothing to rewrite builds none). ")
     return KEY.replace("<OBF>", obf)
 
 
-KEY = (r"\checkmark~admitted; $\times$~built, then rejected (an oracle disagreed; the sample stays "
-       r"\textsf{under\_investigation}); --~the mutation does not apply to the program; $\circ$~skipped by "
-       r"the seed. \emph{PoC} (and \emph{App}): programs \textsc{synth} wrote until the first admission or "
+KEY = (r"\checkmark~admitted; $\times$~built, then rejected ($V$ rejected it; the rejected candidate "
+       r"stays \textsf{under\_investigation}); --~the mutation does not apply to the program; $\circ$~skipped by "
+       r"the seed. \emph{PoC} (and \emph{Consumer}): programs \textsc{synth} wrote until the first admission or "
        r"the end of the budget. <OBF>"
        r"$V_{\text{stat}}$: path found by each engine on the \textsf{affected} sample (n/a: the engine gave "
        r"no verdict). \emph{Time}: wall clock for the whole seed. \emph{Cost}: \textsc{synth} LLM calls.")
@@ -379,7 +464,7 @@ def _synth_caption(rows: list[dict], cols: str) -> str:
     """One sentence when some rows took their SYNTH facts from --synth-from."""
     if not any(r.get("synth_from", "part") != "part" for r in rows):
         return ""
-    return " " + cols + r" come from the earlier build the apps and PoCs were reused from."
+    return " " + cols + r" come from the earlier build the consumers and PoCs were reused from."
 
 
 def _totals(rows: list[dict], lead: list[str], app_col: bool, refused_col: bool = False) -> str:
@@ -404,16 +489,16 @@ def per_cve_synthetic(rows: list[dict]) -> str:
     obf_head = "kept/built/refused/planned" if rc else "kept/built/planned"
     L = [r"% Generated by `vexds report paper`.",
          r"\begin{table*}[tbp]", r"  \centering", r"  \scriptsize", r"  \setlength{\tabcolsep}{3.2pt}",
-         r"  \caption{Synthetic apps, per CVE: one row per build, the library imported by the app "
-         r"(direct) or through a wrapper package (transitive). " + _key(rc) +
+         r"  \caption{Synthesized consumers, per CVE: one row per build, the library imported by the consumer "
+         r"(direct) or through an intermediate package $M$ (transitive). " + _key(rc) +
          (r" $\dagger$~a transitive build from a separate run." if sep else "") +
-         _synth_caption(syn, r"\emph{App}, \emph{PoC}, \emph{Time} and \emph{Cost}") + _flag_caption(syn) + "}",
+         _synth_caption(syn, r"\emph{Consumer}, \emph{PoC}, \emph{Time} and \emph{Cost}") + _flag_caption(syn) + "}",
          r"  \label{tab:per-cve-synthetic}",
          r"  \begin{tabular}{@{}l l l rr cccc r cc rrr@{}}", r"    \toprule",
          r"    & & & \multicolumn{2}{c}{\textsc{synth}} & \multicolumn{4}{c}{\textsc{mut} "
          r"(\textsf{not\_affected})} & \textsc{obf} & \multicolumn{2}{c}{$V_{\text{stat}}$} & & & \\",
          r"    \cmidrule(lr){4-5}\cmidrule(lr){6-9}\cmidrule(lr){11-12}",
-         r"    \textbf{Library} & \textbf{CVE} & \textbf{Build} & App & PoC & CNP & VCNP & VCNIEP & VCCA & "
+         r"    \textbf{Library} & \textbf{CVE} & \textbf{Build} & Consumer & PoC & CNP & VCNP & VCNIEP & VCCA & "
          + obf_head + r" & Pysa & CodeQL & Time (min) & Cost (\$) & $N$ \\", r"    \midrule"]
     for prof in PROFILES:
         keys = sorted(k for k in by_cve if k[0] == prof)
@@ -444,15 +529,15 @@ def per_cve_realworld(rows: list[dict], anonymize: dict[str, str]) -> str:
     L = [r"% Generated by `vexds report paper`." +
          (" Anonymized: " + ", ".join(sorted(anonymize.values())) + "." if anonymize else ""),
          r"\begin{table*}[tbp]", r"  \centering", r"  \scriptsize", r"  \setlength{\tabcolsep}{2.2pt}",
-         r"  \caption{Real-world apps, per CVE. The app is given, so \textsc{synth} writes only the PoC." +
-         (r" Apps that are live and unpatched are not named." if anonymize else "") + " " + _key(rc) +
+         r"  \caption{Real-world consumers, per CVE. The consumer is given, so \textsc{synth} writes only the PoC." +
+         (r" Consumers that are live and unpatched are not named." if anonymize else "") + " " + _key(rc) +
          _synth_caption(real, r"\emph{PoC}, \emph{Time} and \emph{Cost}") + _flag_caption(real) + "}",
          r"  \label{tab:per-cve-realworld}",
          r"  \begin{tabular}{@{}l l l r cccc r cc rrr@{}}", r"    \toprule",
          r"    & & & \textsc{synth} & \multicolumn{4}{c}{\textsc{mut} (\textsf{not\_affected})} & "
          r"\textsc{obf} & \multicolumn{2}{c}{$V_{\text{stat}}$} & & & \\",
          r"    \cmidrule(lr){5-8}\cmidrule(lr){10-11}",
-         r"    \textbf{CVE (library)} & \textbf{App} & \textbf{Build} & PoC & CNP & VCNP & VCNIEP & VCCA & "
+         r"    \textbf{CVE (library)} & \textbf{Consumer} & \textbf{Build} & PoC & CNP & VCNP & VCNIEP & VCCA & "
          + obf_head + r" & Pysa & CodeQL & Time (min) & Cost (\$) & $N$ \\", r"    \midrule"]
     for (cve, lib), group in sorted(by_cve.items()):
         for i, r in enumerate(sorted(group, key=lambda r: (r["build"], r["seed_id"]))):
@@ -461,7 +546,7 @@ def per_cve_realworld(rows: list[dict], anonymize: dict[str, str]) -> str:
             L.append("    " + " & ".join(lead + _cells(r, False, rc)) + r" \\")
         L.append(r"    \midrule")
     L[-1] = r"    \midrule[\heavyrulewidth]"
-    L.append(_totals(real, [r"\textbf{Total}", f"{len(real)} apps", ""], False, rc))
+    L.append(_totals(real, [r"\textbf{Total}", f"{len(real)} consumers", ""], False, rc))
     L += [r"    \bottomrule", r"  \end{tabular}", r"\end{table*}", ""]
     return "\n".join(L)
 
@@ -470,6 +555,8 @@ def per_cve_realworld(rows: list[dict], anonymize: dict[str, str]) -> str:
 
 LOSSES = ["disagreement", "not applicable", "skipped by the seed", "no affected sample", "build crashed"]
 _OUTCOME = {"yes": None, "rejected": "disagreement", "refused": "not applicable", "skip": "skipped by the seed"}
+# The text a loss node shows; the key stays the data name (numbers.json, colour cdisagreement).
+SHOWN = {"disagreement": "rejected"}
 # Checked with the dataviz palette validator (light surface): every check passes; the
 # orange is under 3:1 against the surface, so every node carries a direct label.
 COLORS = {"affected": "D6604D", "CNP": "8C6BB1", "VCNP": "1B9E77", "VCNIEP": "2F5FB3", "VCCA": "E1963C",
@@ -478,7 +565,7 @@ COLORS = {"affected": "D6604D", "CNP": "8C6BB1", "VCNP": "1B9E77", "VCNIEP": "2F
 
 
 def sankey_flows(rows: list[dict], group_of) -> dict:
-    """Every seed plans five canonical samples: affected, and one per built form."""
+    """Every seed plans five candidates: affected, and one per built form."""
     flows, groups = Counter(), Counter()
     kept, broken = Counter(), Counter()
     for r in rows:
@@ -540,7 +627,7 @@ def sankey_tikz(sk: dict, groups: list[str], what: str, label: str) -> str:
             v[0] -= lo / 2
             v[1] -= lo / 2
 
-    L = [r"% Generated by `vexds report paper`. Band width is proportional to sample count.",
+    L = [r"% Generated by `vexds report paper`. Band width is proportional to candidate count.",
          r"\begin{figure*}[t]", r"\centering", r"\resizebox{\linewidth}{!}{%", r"\begin{tikzpicture}[",
          r"  band/.style={opacity=0.55, draw=none},",
          r"  nodebox/.style={fill=black!22, draw=black!45, line width=0.3pt},",
@@ -576,7 +663,7 @@ def sankey_tikz(sk: dict, groups: list[str], what: str, label: str) -> str:
     for m in mids:
         L.append(f"  \\fill[c{cname[m]},draw=black!45,line width=0.3pt] ({XM},{mid[m][0]:.3f}) rectangle "
                  f"({XM + W},{mid[m][1]:.3f});")
-        text = (r"\textsf{" + m + "}" if m in LABELS else m) + f" (${mid_n[m]}$)"
+        text = (r"\textsf{" + m + "}" if m in LABELS else SHOWN.get(m, m)) + f" (${mid_n[m]}$)"
         L.append(f"  \\node[right,lbl] at ({XM + W + 0.1},{sum(mid[m]) / 2:.3f}) {{{text}}};")
     for n in labels:
         if kept[n]:
@@ -589,7 +676,7 @@ def sankey_tikz(sk: dict, groups: list[str], what: str, label: str) -> str:
     if n_broken:
         L.append(f"  \\fill[nodebox] ({XR},{right['broken'][0]:.3f}) rectangle ({XR + W},{right['broken'][1]:.3f});")
         L.append(f"  \\node[right,font=\\scriptsize] at ({XR + W + 0.15},{sum(right['broken']) / 2:.3f}) "
-                 f"{{{n_broken} do not keep it (disagreement)}};")
+                 f"{{{n_broken} do not keep it (rejected)}};")
     top = max(v[0] for col in (left, mid, right) for v in col.values()) + 0.45
     n_plan, n_adm = sum(src_n.values()), sum(mid_n[m] for m in labels)
     L += [f"  \\node[font=\\footnotesize\\bfseries] at ({XL + W / 2},{top:.3f}) {{{n_plan} planned}};",
@@ -599,13 +686,13 @@ def sankey_tikz(sk: dict, groups: list[str], what: str, label: str) -> str:
           r"{\textsc{synth}+\textsc{mut}};",
           f"  \\node[font=\\scriptsize\\itshape] at ({(XM + XR) / 2 + W / 2},{top:.3f}) {{\\textsc{{obf}}}};",
           r"\end{tikzpicture}}",
-          f"\\caption{{Dataset flow, {what}. Every seed plans five canonical samples: one "
+          f"\\caption{{Dataset flow, {what}. Every seed plans five candidates: one "
           r"\textsf{affected} from \textsc{synth} and one \textsf{not\_affected} mutant per built "
           f"justification (${n_plan}$ for ${sum(sk['seeds'][g] for g in groups)}$ seeds); ${n_adm}$ are "
-          r"admitted. The others are lost to an oracle disagreement, a mutation that does not apply to the "
+          r"admitted. The others are rejected by $V$, or lost to a mutation that does not apply to the "
           r"program, a form the seed skips, a seed with no admitted \textsf{affected} program, or a build "
           r"that stopped after admitting it. Each admitted "
-          r"sample is then obfuscated. Band width is proportional to sample count.}",
+          r"sample is then obfuscated. Band width is proportional to candidate count.}",
           f"\\label{{{label}}}", r"\end{figure*}", ""]
     return "\n".join(L)
 
@@ -619,10 +706,10 @@ def failures_table(rows: list[dict]) -> tuple[str, dict]:
         tally[r["kind"]].update(r["rejection_causes"])
     title = {"synthetic-direct": "Syn.\\ direct", "synthetic-transitive": "Syn.\\ trans.",
              "realworld-direct": "Real direct", "realworld-transitive": "Real trans."}
-    L = [r"% Generated by `vexds report paper` from each seed's rejected/attempt-*/verdict.json.",
+    L = [r"% Generated by `vexds report paper` from the D_rej attempts' rej_cause.",
          r"\begin{table}[tbp]", r"  \centering", r"  \small", r"  \setlength{\tabcolsep}{4pt}",
          r"  \caption{Why \textsc{synth} attempts were rejected: the first deciding check that failed, per "
-         r"attempt (one app and one PoC). The checks are taken in the order listed. On a real-world app "
+         r"attempt (one consumer and one PoC). The checks are taken in the order listed. On a real-world consumer "
          r"$V_{\text{stat}}$ is advisory and never rejects." + _synth_caption(rows, "The attempts") + "}",
          r"  \label{tab:synth-failures}",
          r"  \begin{tabular}{@{}l l " + "r" * (len(kinds) + 1) + "@{}}", r"    \toprule",
@@ -661,7 +748,7 @@ def consistency(rows: list[dict]) -> list[str]:
             continue
         if len(r["rejection_causes"]) != r["failed_attempts"]:
             out.append(f"{r['seed_id']}: {r['failed_attempts']} failed attempts in metrics.json, "
-                       f"{len(r['rejection_causes'])} rejected/attempt-* records")
+                       f"{len(r['rejection_causes'])} D_rej/synth.attempt-* records")
         # A variant that does not keep its label is a disagreement too: count it once.
         labelled = sum(r["labels"].values())
         canonical_dis = r["disagreements"] - (r["obf_tried"] - r["obf_kept"])
@@ -694,7 +781,7 @@ def main(argv: list[str] | None = None) -> None:
                     help="mark a form's cell in red: its label is wrong (NOTE, e.g. the issue); a NOTE "
                          "ending in ? marks a likely case not checked")
     ap.add_argument("--synth-from", type=Path, action="append", default=[], metavar="DATASET",
-                    help="take the SYNTH facts (App, PoC, Time, Cost, rejected attempts) of every seed with a dir "
+                    help="take the SYNTH facts (Consumer, PoC, Time, Cost, rejected attempts) of every seed with a dir "
                          "in DATASET from that dir: the build a `vexds build --reuse-app` reused the app from")
     ap.add_argument("--seeds", type=Path, action="append", default=[], metavar="DIR",
                     help="seed spec dir(s) for seeds whose build stored no seed.json, and where "
@@ -748,12 +835,12 @@ def _write(out: Path, rows: list[dict], parts, anonymize: dict[str, str], no_com
         (out / "per-cve-realworld.tex").write_text(per_cve_realworld(rows, anonymize))
 
     figures = [("sankey-synthetic-direct", ["synthetic-direct"], lambda r: r["profile"].replace("_", " "),
-                [p.replace("_", " ") for p in PROFILES], "synthetic apps, direct import"),
+                [p.replace("_", " ") for p in PROFILES], "synthesized consumers, direct import"),
                ("sankey-synthetic-transitive", ["synthetic-transitive"], lambda r: r["profile"].replace("_", " "),
-                [p.replace("_", " ") for p in PROFILES], "synthetic apps, transitive"),
+                [p.replace("_", " ") for p in PROFILES], "synthesized consumers, transitive"),
                ("sankey-realworld", ["realworld-direct", "realworld-transitive"],
                 lambda r: "direct" if r["build"] == "direct" else "transitive", ["direct", "transitive"],
-                "real-world apps")]
+                "real-world consumers")]
     numbers["sankey"] = {}
     for name, kinds, group_of, groups, what in figures:
         sel = [r for r in rows if r["kind"] in kinds]
@@ -771,7 +858,13 @@ def _write(out: Path, rows: list[dict], parts, anonymize: dict[str, str], no_com
 
     if not no_complexity:
         # One program per seed with a sample: a build that crashed keeps synth/ but has none.
-        cx = realism.measure_parts([(k, d) for k, d, _ in parts], {r["seed_id"] for r in rows if r["n"]})
+        only = {r["seed_id"] for r in rows if r["n"]}
+        cx = []
+        for k, d, _ in parts:      # part by part: the same seed in a one-kind part keeps its KIND
+            own = {r["seed_id"]: r["kind"] for r in rows if r.get("kind_from_seed") and r["run"] == str(d)}
+            for c in realism.measure_parts([(k, d)], only):   # a seed of a mixed part: its own kind
+                c["kind"] = own.get(c["seed"], c["kind"])
+                cx.append(c)
         if cx:                                       # no program with a sample: no table
             (out / "complexity.tex").write_text(realism.table(cx, "vexds report paper"))
         numbers["complexity"] = cx

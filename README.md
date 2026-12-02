@@ -87,12 +87,27 @@ datasets/<name>/
     seed.json                       the seed the build used
     metrics.json                    synth attempts, mutants applied/skipped, timings
     shared/                         poc.txt, requirements.lock (transitive), poc.py
-    synth/                          code/  sample.json
-    synth.obf-rename_locals/        code/  sample.json
-    mut-<mutation id>/              code/  sample.json
-    mut-<mutation id>.obf-<obf id>/ code/  sample.json
-    rejected/attempt-<n>/           a synth attempt that was not admitted, and why
+    D/                              the benchmark: admitted parent and mutants
+      synth/                        code/  sample.json
+      mut-<mutation id>/            code/  sample.json
+    D_obf/                          admitted obfuscated variants
+      synth.obf-rename_locals/      code/  sample.json
+      mut-<mutation id>.obf-<obf id>/
+    D_rej/                          every rejected candidate that made a program, each with
+                                    rejection.json (kind, cause, blamed, reused)
+      synth.attempt-<n>/            code/  poc.py  verdict.json
+      mut-<mutation id>/            code/  sample.json (under_investigation)
+      <parent>.obf-<obf id>/        code/  sample.json, or no sample.json for a rewrite
+                                    refused as faulty
 ```
+
+`vexds.db` says the same: `programs.store` is `D`, `D_obf` or `D_rej`, and a D_rej row's
+`rej_kind` (`synth_rejected`, `mut_rejected`, `obf_rejected`, `obf_refused`), `rej_cause`,
+`rej_blamed` and `rej_reused` (taken from an earlier build with `--reuse-app`) say why. `vexds report rq1` prints |D|, |D_OBF|, |D_rej| per kind, each stage's
+rejection rate and the pooled r_rej from it. A dataset built before
+the stores (program folders directly under the seed, `rejected/attempt-<n>/`) is copied
+into this layout with `vexds migrate-stores --dataset OLD --out NEW`; `--attempts-from`
+takes the rejected SYNTH attempts from the build a `--reuse-app` rebuild reused.
 
 `code/` holds only the program (app.py, wrapper packages), never the PoC or
 harness files. `vexds replay` and `vexds export` assemble a program's full Docker
@@ -109,10 +124,11 @@ build context from these folders when it is needed. A dataset built by vexds 0.2
 | `vexds run` | One pass over one seed (direct-import path) |
 | `vexds relabel direct\|pysa\|pysa-report\|validity-table` | Independent re-labelers and label validity |
 | `vexds score` | Score a VEX generator over a dataset |
-| `vexds report rq1\|rq2\|rq3\|rq3-flips\|realism\|paper` | Metrics and tables from a dataset |
+| `vexds report rq1\|rq2\|rq3\|rq3-flips\|realism\|paper\|rejections` | Metrics and tables from a dataset |
 | `vexds nat plan\|preflight\|up\|down\|run\|inputs` | The NAT generator's Docker stack |
 | `vexds db stats\|programs\|show`, `vexds replay`, `vexds export` | Inspect the store; re-run a stored program in Docker; write its build context |
 | `vexds migrate-layout` | Convert a dataset built by vexds 0.2 to the layout above |
+| `vexds dataset merge` | Copy several built datasets into one folder (ids kept, collisions refused, `--skip-seed DATASET:GLOB`) |
 
 Each command forwards its options to the module that implements it, so
 `vexds <command> --help` lists them.

@@ -110,6 +110,26 @@ def _failed(reading) -> bool:
     return reading is not None and reading.measured and not reading.triggered
 
 
+def poc_acted_itself(reading, effect_observed: bool) -> bool:
+    """A failed `poc_client` reading that shows the script acting itself: a recorded
+    violation (a file it put, a process it started). The probe also fails when the only
+    record is the seed library's native code loaded in the script to build its payload
+    and the app then showed no code execution from that library (`allowed_native`, no
+    `app_exec_events`). With no effect either, that run says the payload never worked in
+    the app, not that the script cheated, so it is judged like any run without the effect
+    (featurebyte, #150). With an effect, native code in the script could have written it
+    without an audit event (decision 2026-11-05-poc-native-lib), so it stays the script's.
+    A reading from before `n_violations` was recorded (missing or null) counts as acting
+    itself, as before; so does one whose app showed execution from the library (that run
+    failed for another reason the probe saw, not for a payload that never worked)."""
+    if not _failed(reading):
+        return False
+    ev = getattr(reading, "evidence", None) or {}
+    n = ev.get("n_violations")
+    return (effect_observed or (1 if n is None else n) > 0
+            or not ev.get("allowed_native") or bool(ev.get("app_exec_events")))
+
+
 def retry_feedback(v, target: str, seed) -> str:
     """One paragraph for the next attempt at `target` (`blame(v)`), from a rejected
     verdict. Mirrors `blame`'s order, so the sentence names the failure that put
@@ -128,7 +148,7 @@ def retry_feedback(v, target: str, seed) -> str:
         if v.v_dyn.side_effect_observed:
             return EFFECT_NOT_FROM_LIBRARY.format(fq_call=fq_call)
         return _join(APP_DID_NOT_RUN, _reported(out, "stderr"))
-    if _failed(_probe(v, "poc_client")):
+    if poc_acted_itself(_probe(v, "poc_client"), bool(v.v_dyn.side_effect_observed)):
         cli = getattr(getattr(getattr(seed, "synth", None), "poc", None), "transport", "http") != "http"
         return _join(POC_CAUSED_EFFECT, _what_the_script_did(out.get("poc_actions"), cli=cli))
     if _failed(_probe(v, "benign_no_effect")):
@@ -178,4 +198,4 @@ def keep(history: list[str], new: str) -> list[str]:
     return [*history, new][-KEEP:]
 
 
-__all__ = ["KEEP", "POC_NO_BENIGN", "TEXT_CAP", "keep", "retry_feedback", "scrub"]
+__all__ = ["KEEP", "POC_NO_BENIGN", "TEXT_CAP", "keep", "poc_acted_itself", "retry_feedback", "scrub"]

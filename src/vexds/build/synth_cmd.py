@@ -27,6 +27,7 @@ from pathlib import Path
 from vexds.build.prompt import TARGET_APP, TARGET_POC
 from vexds.build.synth import read_app_dir, synthesize
 from vexds.spec.models import load_seed
+from vexds.store.progstore import find_program_dir
 
 log = logging.getLogger("vexds.synth")
 
@@ -34,11 +35,11 @@ log = logging.getLogger("vexds.synth")
 def resolve_app_dir(app_from: Path) -> Path:
     """The directory holding the app's source for `--app-from`."""
     app_from = Path(app_from)
-    for candidate in (app_from, app_from / "synth" / "code", app_from / "code"):
+    for candidate in (app_from, find_program_dir(app_from, "synth") / "code", app_from / "code"):
         if (candidate / "app.py").is_file():
             return candidate
     raise FileNotFoundError(
-        f"no app.py under {app_from} (looked in ., synth/code/ and code/)")
+        f"no app.py under {app_from} (looked in ., D/synth/code/, synth/code/ and code/)")
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -159,7 +159,9 @@ def _call_matches_symbol(
       alias.attr(...)       ``import Head as alias`` (or ``import pkg.Head as alias``)
       v.attr(...)           ``v = Head(...)`` then ``v.attr(...)``  (instance via var)
       Head(...).attr(...)   instance method on a fresh object       (instance chain)
-    plus bare ``attr(...)``. Instance forms are gated on the receiver resolving to
+    plus bare ``attr(...)``. A target that names its package, ``pkg.Head.attr``, also
+    matches ``alias.Head.attr(...)`` after ``import pkg as alias`` (or ``pkg.Head.attr(...)``
+    after ``import pkg``): see the chain branch below. Instance forms are gated on the receiver resolving to
     ``Head`` -- an unrelated ``foo.attr(...)`` is NOT matched, so module/classmethod
     checks are not loosened.
 
@@ -195,6 +197,22 @@ def _call_matches_symbol(
             return receiver_is_head(name)
         if isinstance(base, cst.Call) and isinstance(base.func, cst.Name):
             return receiver_is_head(base.func.value)
+        if isinstance(base, cst.Attribute) and len(parts) >= 3:
+            # A submodule reached through its package (``import pyarrow as pa;
+            # pa.ipc.open_stream(...)``), only for a target that names the package
+            # (``pyarrow.ipc.open_stream``, e.g. a seed's V_spec `must_call`): the receiver,
+            # its first name followed through the imports, must BE the target's prefix. So
+            # ``otherlib.ipc``, ``settings.ipc`` (``from cfg import settings``) and the app's
+            # own ``Cfg.ipc`` never match, and a two-part target (``ipc.open_stream``, a
+            # seed's fq_call) matches exactly what it matched before this branch (#164 review).
+            dotted = _dotted_name(base)
+            if dotted is None:
+                return False
+            first, _, rest = dotted.partition(".")
+            real = alias_to_module.get(first, first)
+            if real.startswith(LOCAL + "."):
+                return False
+            return f"{real}.{rest}" == prefix
         return False
     if isinstance(func, cst.Name):
         real = alias_to_module.get(func.value)

@@ -88,12 +88,9 @@ def test_app_name_from_a_real_app_seed_id(seed_id, name):
 
 
 @pytest.fixture
-def committed():
-    parts = [("synthetic-direct", REPO_ROOT / "datasets" / "paper10-direct"),
-             ("synthetic-transitive", REPO_ROOT / "datasets" / "paper10")]
-    if not all(d.is_dir() for _, d in parts):
-        pytest.skip("committed datasets not in this checkout")
-    return parts
+def committed(migrated_dataset):
+    return [("synthetic-direct", migrated_dataset("paper10-direct")),
+            ("synthetic-transitive", migrated_dataset("paper10"))]
 
 
 def test_totals_match_rq1_on_the_committed_datasets(committed, tmp_path):
@@ -212,6 +209,30 @@ def test_refused_twins_get_a_column_only_when_there_are_some():
     assert "kept/built/planned" in paper.per_cve_synthetic([{**row, "obf_refused": 0}])
 
 
+def test_the_tables_use_the_paper_terms():
+    """decisions/2026-11-24-paper-terminology: consumer, intermediate package $M$, $V$ rejects
+    a candidate; the data names (`disagreement`, the colour cdisagreement) stay."""
+    tex = paper.per_cve_synthetic([_row(profile=paper.PROFILES[0], library="lib", cve="CVE-1",
+                                        build="transitive", separate=False)])
+    assert "Synthesized consumers, per CVE" in tex and "through an intermediate package $M$" in tex
+    assert "($V$ rejected it; the rejected candidate stays" in tex and r"(and \emph{Consumer})" in tex
+    assert r"\textbf{Build} & Consumer & PoC &" in tex
+    sk = paper.sankey_flows([_row(profile="p", obf_kept_by_label={}, obf_broken_by_label={})], lambda r: "g")
+    assert sk["flows"][("g", "disagreement")] == 1
+    fig = paper.sankey_tikz(sk, ["g"], "synthesized consumers", "fig:x")
+    assert "{rejected ($1$)}" in fig and r"\fill[cdisagreement," in fig
+    assert "plans five candidates" in fig and "The others are rejected by $V$, or lost to" in fig
+    assert fig.count("proportional to candidate count") == 2 and "sample count" not in fig
+    failures, _ = paper.failures_table([_row(rejection_causes=["v_spec", "benign_handled", "poc_client"],
+                                             failed_attempts=3, pocs=4)])
+    assert r"$V_{\text{spec}}$ refused the consumer & consumer & " in failures
+    assert "consumer fails on a harmless input & consumer & " in failures
+    assert "not through the consumer & PoC & " in failures and "one consumer and one PoC" in failures
+    for text in (tex, fig, failures):
+        for old in ("apps", "App}", "wrapper", "oracle", "canonical", "disagreement ("):
+            assert old not in text, old
+
+
 def test_a_cve_whose_builds_disagree_on_the_profile_is_counted_once():
     rows = [{"library": "banks", "cve": "CVE-1", "profile": "unsafe_parser", "profile_set": False},
             {"library": "banks", "cve": "CVE-1", "profile": "sanitizable_input", "profile_set": True},
@@ -235,12 +256,12 @@ def _row(seed_id="s", **kw):
 def _freeze_seed(ds, seed_id="s", wall_s=600, cost=0.12):
     """A seed dir of the earlier build: two apps, three PoCs, one rejected attempt on record."""
     d = ds / seed_id
-    (d / "rejected" / "attempt-0").mkdir(parents=True)
+    (d / "D_rej" / "synth.attempt-0").mkdir(parents=True)
     (d / "metrics.json").write_text(json.dumps({
         "seed_id": seed_id, "wall_s": wall_s,
         "synth": {"admitted": True, "cost_usd": cost, "attempts": [
             {"app_try": 0, "admitted": False}, {"app_try": 1, "admitted": False}, {"app_try": 1, "admitted": True}]}}))
-    (d / "rejected" / "attempt-0" / "verdict.json").write_text(json.dumps(_verdict(spec=False)))
+    (d / "D_rej" / "synth.attempt-0" / "verdict.json").write_text(json.dumps(_verdict(spec=False)))
     return d
 
 
@@ -330,7 +351,8 @@ def test_a_seed_marked_pending_shows_its_alias_without_a_flag(live_part, tmp_pat
     tex = _realworld_table(live_part, tmp_path / "out")
     assert "ats-resume-analyzer" not in tex and " & App B & transitive & " in tex
     assert r"\texttt{docsifer}" in tex                      # no marker: named
-    assert "Apps that are live and unpatched are not named." in tex
+    assert "Consumers that are live and unpatched are not named." in tex
+    assert r"\textbf{CVE (library)} & \textbf{Consumer} &" in tex and " 2 consumers & " in tex
     numbers = json.loads((tmp_path / "out" / "numbers.json").read_text())
     assert {r["seed_id"]: r["alias"] for r in numbers["seeds"]} == {ATS: "App B", DOCSIFER: None}
 
@@ -412,3 +434,164 @@ def test_the_blamed_target_is_synths(failed, effect):
     detail = ", ".join(f"{n}={n not in failed}(decides_affected)" for n in names)
     cause = paper.rejection_cause(_verdict(detail=detail))
     assert {c: b.lower() for c, b, _ in paper.CAUSES}[cause] == blame(v)
+
+
+# ---- D_rej typed by kind and cause (Jawed, 2026-11-26) --------------------------------
+
+def test_the_causes_follow_v_then_the_checks_outside_it():
+    from vexds.store import rejection
+    names = [c for c, _, _ in paper.CAUSES]
+    assert names[:len(rejection.SYNTH_CHECKS)] == list(rejection.SYNTH_CHECKS)
+    assert {"v_stat", "comment_strip", "fixed_run", "unverified"} <= set(names)
+    assert "reuse_gate" not in names and names[-1] == "other"
+
+
+def _typed_part(tmp_path):
+    """A part whose DB types its D_rej, and whose metrics.json also lists a refused rewrite."""
+    from vexds.store import db as dbmod
+    ds = tmp_path / "part"
+    seed_dir = ds / "s"
+    seed_dir.mkdir(parents=True)
+    (seed_dir / "metrics.json").write_text(json.dumps({
+        "seed_id": "s", "synth": {"attempts": [{"app_try": 0, "admitted": False},
+                                               {"app_try": 0, "admitted": False}]},
+        "obfuscations": [{"parent": "x", "obfuscator": "alias_imports", "refused": "not runnable"}],
+        "counts": {"held_out_refused": 1}}))
+    conn = dbmod.connect(ds / "vexds.db")
+    for pid, rel, kind, cause in [("a", "s/D_rej/synth.attempt-1", "synth_rejected", "v_stat"),
+                                  ("b", "s/D_rej/synth.attempt-0", "synth_rejected", "comment_strip"),
+                                  ("c", "s/D_rej/mut-x.obf-alias_imports", "obf_refused", "not_runnable"),
+                                  ("d", "s/D_rej/mut-x", "mut_rejected", "v_dyn")]:
+        conn.execute("INSERT INTO programs (program_id, repo_path, store, rej_kind, rej_cause) "
+                     "VALUES (?,?,?,?,?)", (pid, rel, "D_rej", kind, cause))
+    conn.commit()
+    conn.close()
+    return seed_dir
+
+
+def test_causes_and_refused_rewrites_are_read_from_the_db(tmp_path):
+    """The causes are the attempts' rej_cause, in attempt order; the refused rewrites are
+    counted once, from D_rej, not again from metrics.json (counts.held_out_refused)."""
+    seed_dir = _typed_part(tmp_path)
+    assert paper.seed_rejections(seed_dir) == (["comment_strip", "v_stat"], 1)
+    assert paper.synth_facts(seed_dir)["rejection_causes"] == ["comment_strip", "v_stat"]
+    (seed_dir / "metrics.json").write_text(json.dumps({"seed_id": "s", "counts": {"held_out_refused": 7}}))
+    assert paper.seed_rejections(seed_dir)[1] == 1
+
+
+def test_without_a_db_the_rejection_json_is_read_before_the_verdict(tmp_path):
+    from vexds.store import rejection
+    d = tmp_path / "s" / "D_rej" / "synth.attempt-0"
+    d.mkdir(parents=True)
+    (d / "verdict.json").write_text(json.dumps(_verdict(spec=False)))
+    assert paper.seed_rejections(tmp_path / "s") == (["v_spec"], 0)
+    rejection.write(d, rejection.record("synth_rejected", "comment_strip"), "a comment")
+    r = tmp_path / "s" / "D_rej" / "synth.obf-rename_locals"
+    rejection.write(r, rejection.refused("rename-back: x"))
+    assert paper.seed_rejections(tmp_path / "s") == (["comment_strip"], 1)
+    # A cause the table has no row for (`reuse_gate`, dropped 2026-11-26) counts as other.
+    rejection.write(d, rejection.record("synth_rejected", "reuse_gate"))
+    assert paper.seed_rejections(tmp_path / "s") == (["other"], 1)
+
+
+def test_an_infra_error_or_a_failed_model_call_is_not_a_failed_attempt():
+    """Rule 3: the consistency check compares with D_rej, which holds neither."""
+    attempts = [{"admitted": False}, {"admitted": False, "error": "poc: does not handle --benign"},
+                {"admitted": False, "error": "verify: infrastructure: timeout"},
+                {"admitted": False, "error": "app: ValueError: unusable"}, {"admitted": True}]
+    assert [paper._in_d_rej(a) for a in attempts] == [True, True, False, False, False]
+
+
+# ---- a part holding seeds of several kinds (`vexds dataset merge` output) ------------------
+
+MIXED = {   # seed id -> (spec dir, its own kind)
+    "numexpr-cve-2023-39631": (SPEC, "synthetic-direct"),
+    "banks-cve-2026-44209-transitive": (REPO_ROOT / "datasets" / "paper10" / "spec" / "seeds",
+                                        "synthetic-transitive"),
+    "titiler-multidim-ghsa-27vj-qcqg-25rc": (REPO_ROOT / "datasets" / "realworld-direct" / "spec" / "seeds",
+                                             "realworld-direct"),
+    DOCSIFER: (RW_SPEC, "realworld-transitive"),
+}
+
+
+def _failed(ds, seed_id):
+    d = ds / seed_id
+    d.mkdir(parents=True)
+    (d / "metrics.json").write_text(json.dumps({
+        "seed_id": seed_id, "mutants": [],
+        "synth": {"admitted": False, "attempts": [{"app_try": 0, "admitted": False}]},
+        "counts": {"n_samples": 0, "disagreements": 0}}))
+
+
+@pytest.fixture
+def mixed_part(tmp_path):
+    """One folder with a failed seed of each kind, each read from its spec."""
+    if not all((spec / s).is_dir() for s, (spec, _) in MIXED.items()):
+        pytest.skip("specs not in this checkout")
+    for seed_id in MIXED:
+        _failed(tmp_path / "all", seed_id)
+    return tmp_path / "all"
+
+
+def _specs():
+    return paper.spec_seeds(sorted({spec for spec, _ in MIXED.values()}))
+
+
+def test_seed_kind_reads_the_app_consumer_and_the_transitive_flag():
+    for seed_id, (spec, kind) in MIXED.items():
+        if (spec / seed_id).is_dir():
+            assert paper.seed_kind(paper.load_seed(spec / seed_id)) == kind
+
+
+def test_a_part_of_several_kinds_takes_each_seeds_own_kind(mixed_part):
+    rows = paper.load_rows([("realworld-transitive", mixed_part, False)], _specs())
+    assert {r["seed_id"]: (r["kind"], r["build"]) for r in rows} == \
+        {s: (k, k.split("-")[1]) for s, (_, k) in MIXED.items()}
+    assert all(r["kind_from_seed"] for r in rows)
+
+
+def test_a_part_of_one_kind_keeps_the_kind_it_is_given(tmp_path):
+    if not (SPEC / "numexpr-cve-2023-39631").is_dir():
+        pytest.skip("numexpr spec not in this checkout")
+    _failed(tmp_path / "ds", "numexpr-cve-2023-39631")
+    [row] = paper.load_rows([("realworld-transitive", tmp_path / "ds", False)], _specs())
+    assert (row["kind"], row["build"]) == ("realworld-transitive", "transitive")
+    assert "kind_from_seed" not in row                 # numbers.json as before
+
+
+def test_a_mixed_part_fills_each_table_with_its_own_seeds(mixed_part, tmp_path, monkeypatch):
+    # Complexity: measure_parts gives every program its part's KIND; the report corrects it.
+    monkeypatch.setattr(paper.realism, "measure_parts", lambda parts, only: [
+        {"kind": parts[0][0], "seed": s, **{k: 1 for k, _, _ in paper.realism.METRICS}} for s in MIXED])
+    out = tmp_path / "out"
+    args = ["--part", f"synthetic-direct={mixed_part}", "--out", str(out)]
+    for spec in sorted({spec for spec, _ in MIXED.values()}):
+        args += ["--seeds", str(spec)]
+    paper.main(args)
+    real = (out / "per-cve-realworld.tex").read_text()
+    assert "titiler-multidim" in real and "docsifer" in real and "numexpr" not in real
+    assert "2 consumers" in real
+    syn = (out / "per-cve-synthetic.tex").read_text()
+    assert "numexpr" in syn and "titiler" not in syn
+    numbers = json.loads((out / "numbers.json").read_text())
+    assert {c["seed"]: c["kind"] for c in numbers["complexity"]} == {s: k for s, (_, k) in MIXED.items()}
+    assert "Real-world ($n=2$)" in (out / "complexity.tex").read_text()
+
+
+def test_a_seed_in_a_mixed_part_and_a_one_kind_part_keeps_each_parts_kind(mixed_part, tmp_path, monkeypatch):
+    # numexpr's own kind is synthetic-direct; in a one-kind part it takes that part's KIND.
+    _failed(tmp_path / "one", "numexpr-cve-2023-39631")
+    monkeypatch.setattr(paper.realism, "measure_parts", lambda parts, only: [
+        {"kind": k, "seed": d.name, **{m: 1 for m, _, _ in paper.realism.METRICS}}
+        for k, ds in parts for d in sorted(ds.iterdir())])
+    out = tmp_path / "out"
+    args = ["--part", f"synthetic-direct={mixed_part}",
+            "--part", f"synthetic-transitive={tmp_path / 'one'}", "--out", str(out)]
+    for spec in sorted({spec for spec, _ in MIXED.values()}):
+        args += ["--seeds", str(spec)]
+    paper.main(args)
+    cx = json.loads((out / "numbers.json").read_text())["complexity"]
+    assert sorted((c["seed"], c["kind"]) for c in cx if c["seed"] == "numexpr-cve-2023-39631") == \
+        [("numexpr-cve-2023-39631", "synthetic-direct"), ("numexpr-cve-2023-39631", "synthetic-transitive")]
+    assert {c["seed"]: c["kind"] for c in cx if c["seed"] != "numexpr-cve-2023-39631"} == \
+        {s: k for s, (_, k) in MIXED.items() if s != "numexpr-cve-2023-39631"}

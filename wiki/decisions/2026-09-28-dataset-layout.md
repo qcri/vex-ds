@@ -7,6 +7,8 @@ updated: 2026-09-28
 updated_by: claude
 ---
 
+**Update 2026-11-25:** program folders now sit in one folder per store (D, D_obf, D_rej, refused) inside the seed folder: [[2026-11-25-separate-stores]].
+
 **Decision.** A built dataset holds one folder per program, named by how the program was
 made, with the program's code beside its dataset record, and one copy per seed of what the
 seed's programs share. Nothing Docker-specific is stored: replay and export assemble a

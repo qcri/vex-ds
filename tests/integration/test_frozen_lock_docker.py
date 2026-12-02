@@ -52,7 +52,8 @@ def _direct_replay_image(tmp_path, seed, justification=None):
     seed_dir = tmp_path / seed.seed_id
     progstore.write_shared(seed_dir, seed, poc_py="print('poc')\n")
     (seed_dir / progstore.SHARED_DIR / progstore.LOCK_FILE).write_text(lock)
-    pdir = progstore.materialize(seed_dir / "synth", source="import yaml\n", seed=seed)
+    pdir = progstore.materialize(progstore.store_path(seed_dir, progstore.STORE_D, "synth"),
+                                 source="import yaml\n", seed=seed)
     ctx = progstore.assemble_context(pdir, tmp_path / "ctx", expect_affected=justification is None,
                                      justification=justification)
     ensure_base_image(dockersandbox.effective_pyver(lib.python_version))   # as seed.json pins it

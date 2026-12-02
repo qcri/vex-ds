@@ -262,7 +262,7 @@ def test_rejected_pairs_are_archived_with_their_script(script, tmp_path, monkeyp
     s = script([_breakdown(), _breakdown(admitted=True)])
     run.two_call_loop(SEED, 2, 2, candidate=s.candidate,
                       seed_dir=tmp_path)
-    rejected = tmp_path / "rejected" / "attempt-0"
+    rejected = tmp_path / "D_rej" / "synth.attempt-0"
     assert (rejected / "poc.py").read_text() == "poc1\n"
     assert (rejected / "code" / "app.py").read_text() == "app1\n"
 
