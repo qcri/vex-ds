@@ -2,9 +2,9 @@
 title: nat3 runs PR #218 (CISA vocabulary) at 501a448 with Gemma; one `vexds nat3 run` command
 type: decision
 status: draft
-sources: [../../configs/generators.yml, ../../src/vexds/evaluate/generators/nat3/runner.py, ../../src/vexds/evaluate/generators/nat3/run.py, ../../src/vexds/evaluate/generators/nat3/README.md, ../sources/2026-11-16-nat3-gemma4-run.md]
-updated: 2026-11-26
-updated_by: claude (for vex-ds-v4-53; vex-ds-v4-e9; #153 review)
+sources: [../../configs/generators.yml, ../../configs/nat/pretriage3/README.md, ../../src/vexds/evaluate/generators/nat3/runner.py, ../../src/vexds/evaluate/generators/nat3/run.py, ../../src/vexds/evaluate/generators/nat3/README.md, ../sources/2026-11-16-nat3-gemma4-run.md]
+updated: 2026-12-01
+updated_by: claude (for vex-ds-v4-53; vex-ds-v4-e9; #153 review; vex-ds-v4-20)
 ---
 
 **Decision (Jawed, 2026-11-19).** A new registry entry, `nat3-cisa-gemma4-26b-a4b`, scores the
@@ -82,6 +82,28 @@ through one command, `vexds nat3 run`, which replaces the bash loops of the 2026
   filter: `--skip-seed` and `--skip-form` each leave out on their own. That skip was for
   P5/P8, since fixed on main.
 
+## The patched blueprint (`-pretriage3`, the paper's "fixes" runs)
+
+`nat3-cisa-gemma4-26b-a4b-pretriage3` is this entry on `vuln-analysis:pr218-501a448-pretriage3`:
+the released image + one vexds patch carrying six pre-triage and tool fixes, one fork commit
+each, posted to NVIDIA as PRs #221-#226 (issue #220); table and build in
+`configs/nat/pretriage3/README.md`. No web search, like the released entry, so the pair
+measures the six fixes. Its own `generator_version` (`... + pre-triage/tool fixes: ... vexds patch
+sha256:47614f78 ...`) keeps its rows apart. An entry's `blueprint_patch: {file, sha256}` makes
+preflight check the committed patch's sha256 and the image's `vexds.blueprint.patch` label.
+
+- It is the paper's "fixes" generator: run tags `cisa-pretriage3-nosearch-1` and `-obf`
+  (`rebuild-2026-11-22/RUN-nat-nosearch.txt`, vexds e0f34fee, image sha256:4e05587083b4,
+  label 47614f78; `rebuild-2026-11-25/tables/nat-3f/COMMIT.txt`). The entry on main equals
+  e0f34fee's field for field except `provenance.note` (it named the `-pretriage2` entry, not on
+  main).
+- First on PR #167 (vex-ds-v4-e9) with SearXNG web search; the fixes part moved to its own
+  PR. The search entry (`-searxng-pretriage3`) and the intermediate `-pep503`/`-pretriage2`
+  entries stay off main: the search results were junk and a corrected search run is planned.
+- A rerun from main skips unadmitted samples by default (#166); the paper's run at e0f34fee
+  ran them, and the reports leave them out either way.
+
 ## See also
 - [[2026-11-11-nat-redesign]] - the nat3 design (images, leak scan, store) this builds on
 - [[2026-11-16-nat3-gemma4-run]] - the Gemma setup and its 3.0.0 results
+- `configs/nat/pretriage3/README.md` - the six fixes, their fork commits and NVIDIA PRs

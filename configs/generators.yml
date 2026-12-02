@@ -270,3 +270,47 @@ generators:
       server: "vllm/vllm-openai:v0.33.0"
       max_tokens_cap: "Kept on purpose (128k context): in the 11-16 Gemma runs 5 of 11,728 calls hit the 16k output cap (p99 output 2,067 tokens)."
       note: "Open model, not the synth model: not confounded. No web search. CISA vocabulary from the blueprint itself."
+
+  # nat3-cisa-gemma4-26b-a4b on a patched blueprint: 501a448 + six fixes, one commit each on the
+  # fork JK-code505/vulnerability-analysis (branch pretriage-fixes on NVIDIA develop a524fef,
+  # cherry-picked onto 501a448 as pr218-vexds-fixes, 68b598a to d2856e1), applied as one patch,
+  # configs/nat/pretriage3/pre-triage-tool-fixes.patch (= git diff 501a448 d2856e1 -- src):
+  # (1) PEP 503 names and (2) reverse dependencies in pre-triage, (3) the file tools resolve
+  # rootfs-relative and container-absolute paths (srv, /usr/local/lib/...) under the filesystem
+  # root (1,141 of 3,971 exploitability tool calls failed on them in the 2026-11-22 run),
+  # (4) pre-triage also searches the input's package hint, (5) list_python_packages lists a
+  # site-packages dir given as search_path, (6) no NOT APPLICABLE early exit on fixed versions
+  # that only the CVE report states (4/4 such exits were wrong). No web search, as the released
+  # entry. Image: configs/nat/pretriage3/Dockerfile (README). The paper's "fixes" runs.
+  nat3-cisa-gemma4-26b-a4b-pretriage3:
+    tool: nat3
+    enabled: true
+    generator: nat
+    generator_model: gemma-4-26b-a4b-it-fp8
+    generator_version: "vuln-analysis develop@501a448 (PR #218, CISA vocabulary) + pre-triage/tool fixes: PEP 503 names, reverse deps, rootfs paths, package hint, site-packages listing, fixed-version early exit (fork commits 501a448..d2856e1, vexds patch sha256:47614f78) / nvidia-nat 1.8.0 / no web search / gemma-4-26b-a4b-it-fp8"
+    metrics_suffix: nat3-cisa-gemma4-26b-a4b-pretriage3
+    image: "vuln-analysis:pr218-501a448-pretriage3"
+    blueprint_source:
+      repo: "https://github.com/NVIDIA-AI-Blueprints/vulnerability-analysis.git"
+      ref: "refs/pull/218/head"
+      commit: "501a448952525bceb01e36e71c162196b3261903"
+    blueprint_patch:
+      file: configs/nat/pretriage3/pre-triage-tool-fixes.patch
+      sha256: "47614f7812d062bed635c8242af8d6a4e411bbb5bf1c005ba2398ba8ff06524d"
+    blueprint_config: config-cisa-vex.yml
+    skip_web_research: true
+    secrets: []
+    docker_network: vexds-llm
+    llm:
+      provider: litellm
+      model: hosted_vllm/gemma-4-26b-a4b-it
+      base_url: "http://vexds-vllm:8000/v1"
+      drop_sampling: false
+      max_tokens_cap: 16384        # prompt + max_tokens must fit vLLM's --max-model-len
+    provenance:
+      synth_model: claude-opus-4-6
+      weights: "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic@ed35d7abe5d940da41b4ff06eb482feb0be8cb44"
+      server: "vllm/vllm-openai:v0.33.0"
+      max_tokens_cap: "Kept on purpose (128k context): in the 11-16 Gemma runs 5 of 11,728 calls hit the 16k output cap (p99 output 2,067 tokens)."
+      blueprint_patch: "configs/nat/pretriage3/pre-triage-tool-fixes.patch = git diff 501a448 d2856e1 -- src of JK-code505/vulnerability-analysis pr218-vexds-fixes (commits 68b598a PEP 503 names, 0471a0c reverse deps, 9c6f86b rootfs paths, aaa1a9a package hint, ee7656b site-packages listing, d2856e1 fixed-version early exit; the same six on NVIDIA develop a524fef as pretriage-fixes 96e272d, 142262b, 847e55b, 77422b2, 50994a0, 3d5588c), applied by configs/nat/pretriage3/Dockerfile on vuln-analysis:pr218-501a448 (image sha256:03245f89bdff); built image vuln-analysis:pr218-501a448-pretriage3 sha256:4e05587083b4 (2026-11-24)"
+      note: "Open model, not the synth model: not confounded. No web search. Patched blueprint (not NVIDIA's release): pairs with nat3-cisa-gemma4-26b-a4b (released, also no search) to measure the six fixes; the paper's fixes runs (run tags cisa-pretriage3-nosearch-1 and -obf, vexds e0f34fee)."
