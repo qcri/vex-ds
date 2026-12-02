@@ -192,6 +192,33 @@ def test_synthetic_parts_only_give_the_same_synthetic_counts(docs, tmp_path):
         assert syn[v]["groups"]["pooled"]["causes"] == docs[v]["groups"]["synthetic"]["causes"]
 
 
+def test_a_merged_part_takes_each_run_s_build_from_its_seed(tmp_path):
+    """A `vexds dataset merge` folder (`all`) of synthetic direct seeds, a synthetic transitive one (yamlseed) and a
+    real-world one (secretapp, app.consumer: provided): each run's build comes from its seed.json, not from the
+    folder's name, which says direct."""
+    runs = tmp_path / "runs"
+    for v in of.VERSIONS:
+        for part in ("synthetic-direct", "realworld-direct"):
+            shutil.copytree(FIX / v / part, runs / v / "all", dirs_exist_ok=True)
+        for seed_id, transitive in (("yamlseed", True), ("fooseed", False)):
+            sj = runs / v / "all" / seed_id / "seed.json"
+            seed = json.loads(sj.read_text())
+            seed["cve"]["location"]["transitive"] = transitive
+            sj.write_text(json.dumps(seed))
+    verdicts = {v: [{**r, "part": "all"} for r in rows]
+                for v, rows in json.loads((FIX / "verdicts.json").read_text()).items()}
+    docs = _run(tmp_path, parts=("all",), runs=runs, verdicts=verdicts)
+    for v in of.VERSIONS:
+        d = docs[v]
+        assert d["n_runs"] == 8 and d["n_real_world_runs"] == 1
+        assert {g: d["groups"][g]["n_runs"] for g in ("direct", "transitive", "real-world", "synthetic")} == {
+            "direct": 6, "transitive": 1, "real-world": 1, "synthetic": 7}
+        r = _runs(d)
+        assert (r["s-yaml"]["group"], r["s-foo-na"]["group"], r["s-cop-5"]["group"], r["s-rw"]["group"]) == (
+            "transitive", "direct", "direct", "real-world")
+        assert r["s-rw"]["seed"] == "App Z" and "secretapp" not in json.dumps(d)
+
+
 def test_two_nat_versions_need_the_option(tmp_path):
     db = _make_dbs(tmp_path)
     c = sqlite3.connect(db / "fixes" / "synthetic-direct" / "vexds.db")
@@ -203,8 +230,11 @@ def test_two_nat_versions_need_the_option(tmp_path):
 
 
 def test_unit_rules():
-    assert of.build_of("transitive10") == "transitive" and of.build_of("realworld-transitive") == "real-world"
-    assert of.build_of("synthetic-direct") == "direct"
+    assert of.build_of({}, "transitive10") == "transitive" and of.build_of({}, "realworld-transitive") == "real-world"
+    assert of.build_of({}, "synthetic-direct") == "direct"
+    assert of.build_of({"cve": {"location": {"transitive": True}}}, "all") == "transitive"
+    assert of.build_of({"cve": {"location": {"transitive": False}}}, "synthetic-transitive") == "direct"
+    assert of.build_of({"app": {"consumer": "provided"}}, "all") == "real-world"
     assert of.writer_alone('```json\n{"bomFormat": "CycloneDX", "vulnerabilities": [')[2] is True
     ok = json.dumps({"bomFormat": "CycloneDX", "vulnerabilities": [{"id": "X-1", "analysis": {"state": "affected"}}]})
     assert of.check_released("```json\n{}\n```\n" + ok) == (False, "not_cyclonedx")

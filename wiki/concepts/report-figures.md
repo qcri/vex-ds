@@ -3,7 +3,7 @@ title: "`vexds report figure` and `vexds report owasp-failures`: the paper's RQ3
 type: concept
 status: stable
 sources: [../../src/vexds/evaluate/figures/README.md, ../../src/vexds/evaluate/figures/registry.py, ../../src/vexds/evaluate/figures/inputs.py, ../../src/vexds/evaluate/metrics/owasp_failures.py, ../../configs/paper-figures/inputs-2026-11-30.json, ../../tests/unit/test_figures.py, ../../handoff/2026-11-29-b1-figures-reports.md]
-updated: 2026-12-01
+updated: 2026-12-02
 updated_by: vex-ds-v4-20 (for Jawed)
 ---
 
@@ -88,11 +88,16 @@ vexds report owasp-failures \
 (`$O/tables/owasp-failures/RUN.txt`.) It scores the rows that `vexds report rq3 --skip-form 'cnp_*' --skip-form
 'vcnp_*'` scores, and writes per version: `groups` (pooled, per build, synthetic, per scope and build x scope, as
 `nat-failures`) with each cause as k/n over the runs in which it can occur, plus the per-run and per-attempt rows.
+A run's build is read from its seed.json as `nat-failures` reads it (`seed_build`: `app.consumer: provided` is
+real-world, else `cve.location.transitive`), the part's folder name only as a fallback, so a `vexds dataset merge`
+folder (e.g. `all`) keeps its real-world and transitive runs apart.
 Causes are split into *reasoning* (name found and called affected, no agent names the target, named then dropped)
 and *defects* in the tool's code (name defect, prompt cut, first-five rule, writer JSON cut, check took another
-agent's JSON, joined id, fallback); the module docstring defines each. Fig. 11 reads `groups.pooled.causes`. A real
-app marked `app.disclosure: pending` appears under its `app.alias` and without its VEX detail text
-([[2026-11-17-paper-report]] decision 7). On the data of record every count equals logread's `runs.csv`,
+agent's JSON, joined id, fallback); the module docstring defines each. Fig. 11 reads `groups.pooled.causes` and
+refuses a JSON with real-world runs. A real app marked `app.disclosure: pending` appears under its `app.alias` and
+without its VEX detail text ([[2026-11-17-paper-report]] decision 7); the mark is read from the seed's spec in the
+repo first (`--seeds`, default every `datasets/*/spec/seeds`, through `paper.undisclosed_alias` as `report paper`
+and `report rejections`), since builds made before 2026-11-23 stored no `app.disclosure`. On the data of record every count equals logread's `runs.csv`,
 `attempts.csv` and `SUMMARY.md`. Tests: `tests/unit/test_owasp_failures.py`, one hand-made run per cause.
 
 ## See also

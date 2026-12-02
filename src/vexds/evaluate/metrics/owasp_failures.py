@@ -17,8 +17,10 @@ Inputs (both versions in one call: a library's place in the OSV lookup is read f
   --released-db, --fixes-db           a version's scoring DBs: <db root>/<part>/vexds.db (generator_verdicts after
                    `vexds tools remap`, i.e. the rows `vexds report rq3` scores).
   --part P         (repeatable) the dataset parts, e.g. synthetic-direct, synthetic-transitive, transitive10,
-                   realworld-direct. Build of a part: real-world when its name holds "realworld"/"real-world",
-                   transitive when it holds "transitive", else direct.
+                   realworld-direct, or one `vexds dataset merge` folder. Build of a run, as nat-failures: real-world
+                   when its seed.json says app.consumer: provided, else transitive or direct by its
+                   cve.location.transitive; without those fields, by the part's name ("realworld"/"real-world",
+                   "transitive", else direct).
   --generator G    the generator_verdicts.generator value (default owasp_sbomvex).
   --released-nat-version, --fixes-nat-version, --released-generator-dir, --fixes-generator-dir
                    default: the only nat_version of G in each DB, the only folder under agent_runs/ (else an error).
@@ -90,6 +92,7 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
+from vexds.evaluate.metrics.nat_failures import seed_build
 from vexds.evaluate.metrics.paper import spec_seeds
 from vexds.evaluate.metrics.rejections import _alias
 from vexds.paths import REPO_ROOT
@@ -141,11 +144,10 @@ def label_of(status, just):
     return JUST.get(just or "", just or "?")
 
 
-def build_of(part: str) -> str:
-    p = part.lower()
-    if "realworld" in p or "real-world" in p:
-        return "real-world"
-    return "transitive" if "transitive" in p else "direct"
+def build_of(seed: dict, part: str) -> str:
+    """direct, transitive or real-world: `report nat-failures`' seed_build (the seed.json, else the part's name)."""
+    build, real = seed_build(seed, Path(part).name)
+    return "real-world" if real else build
 
 
 # ---------------------------------------------------------------- OSV aliases (stored data only, no network)
@@ -424,7 +426,7 @@ def read_run(version: str, run_root: Path, gen_dir: str, part: str, row, aliases
     module = (seed["cve"].get("location") or {}).get("module") or ""
     top_module = module.split(".")[0]
     pub = public_name(seed_dir, seed, specs or {})
-    R = {"version": version, "part": part, "group": build_of(part), "sample_id": sid, "seed": pub,
+    R = {"version": version, "part": part, "group": build_of(seed, part), "sample_id": sid, "seed": pub,
          "seed_public": pub, "form": form(row["repo_path"]),
          "variant": "variant" if row["held_out"] else "canonical",
          "obfuscator": row["repo_path"].split(".obf-", 1)[1] if ".obf-" in row["repo_path"] else "",
