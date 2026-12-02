@@ -36,9 +36,15 @@ KINDS = (SYNTH_REJECTED, MUT_REJECTED, OBF_REJECTED, OBF_REFUSED)
 KIND_OF_STEP = {"synth": SYNTH_REJECTED, "mutate": MUT_REJECTED, "obfuscate": OBF_REJECTED}
 
 #: V's checks a SYNTH attempt is rejected by, first deciding one first (the order of
-#: `report paper`'s CAUSES). V_stat is named only when V_dyn passed: then it decided.
-SYNTH_CHECKS = ("v_spec", "fixed_no_effect", "benign_handled", "poc_client", "library_reach",
-                "fs_region", "v_stat")
+#: `report paper`'s CAUSES). V_dyn's are in the order of SYNTH's own blame (build/run.py
+#: `blame`): the PoC acting itself before the harmless input, and no effect (`fs_region`,
+#: the PoC's) before `library_reach`, so a failed library_reach is named only once the
+#: effect appeared, without the library's code: the consumer's. V_stat is named only
+#: when V_dyn passed: then it decided.
+SYNTH_CHECKS = ("v_spec", "fixed_no_effect", "poc_client", "benign_handled", "fs_region",
+                "library_reach", "v_stat")
+#: The checks read from V_dyn's probes (V_spec and V_stat are their own fields).
+V_DYN_CHECKS = ("fixed_no_effect", "poc_client", "benign_handled", "fs_region", "library_reach")
 #: SYNTH causes outside V's checks: the fixed run (#34), the comment strip (P12), a PoC
 #: without --benign (never verified).
 FIXED_RUN = "fixed_run"
@@ -59,8 +65,8 @@ BLAMED = {"app": "consumer", "poc": "poc", "seed": "seed"}
 #: strip (the consumer's code does not survive it; the PoC is not stripped), and, for a
 #: --reuse-app parent recorded before its blame was kept, its failed check as `blame`
 #: decides it (`report paper`'s CAUSES table). `other` names no one.
-BLAMED_BY_CAUSE = {"v_spec": "consumer", "fixed_no_effect": "seed", "benign_handled": "consumer",
-                   "poc_client": "poc", "library_reach": "poc", "fs_region": "poc",
+BLAMED_BY_CAUSE = {"v_spec": "consumer", "fixed_no_effect": "seed", "poc_client": "poc",
+                   "benign_handled": "consumer", "fs_region": "poc", "library_reach": "consumer",
                    "v_stat": "consumer", UNVERIFIED: "poc", FIXED_RUN: "seed",
                    COMMENT_STRIP: "consumer"}
 
@@ -109,7 +115,7 @@ def synth_cause(verdict: dict | None, error: str | None = None) -> str:
     failed = {m.group(1) for m in _PROBE.finditer((ev.get("v_dyn") or {}).get("detail", ""))
               if m.group(2) == "False"
               and LEGACY_ROLES.get(m.group(3), m.group(3)).startswith("decides_")}
-    for check in SYNTH_CHECKS[1:-1]:
+    for check in V_DYN_CHECKS:
         if check in failed:
             return check
     if verdict.get("v_stat_ok") is False and verdict.get("v_dyn_ok"):

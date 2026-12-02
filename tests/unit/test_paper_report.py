@@ -41,7 +41,13 @@ def _verdict(spec=True, detail=""):
     (_verdict(spec=False), "v_spec"),
     (_verdict(detail="fs_region=False(decides_both), library_reach=False(decides_affected), "
                      "poc_client=False(decides_affected)"), "poc_client"),
-    (_verdict(detail="fs_region=False(decides_both), library_reach=False(decides_affected)"), "library_reach"),
+    # no effect at all: the PoC's (build.run.blame), whether the library ran or not
+    (_verdict(detail="fs_region=False(decides_both), library_reach=False(decides_affected)"), "fs_region"),
+    # the effect appeared without the library's code: the consumer made it
+    (_verdict(detail="fs_region=True(decides_both), library_reach=False(decides_affected)"), "library_reach"),
+    # the PoC's checks come before the harmless input's, as in build.run.blame
+    (_verdict(detail="fs_region=True(decides_both), poc_client=False(decides_affected); "
+                     "benign run: benign_handled=False(decides_affected)"), "poc_client"),
     (_verdict(detail="fs_region=True(decides_both), fixed_no_effect=False(decides_affected)"), "fixed_no_effect"),
     (_verdict(detail="fs_region=True(decides_both); benign run: benign_handled=False(decides_affected)"),
      "benign_handled"),
@@ -51,6 +57,15 @@ def _verdict(spec=True, detail=""):
 ])
 def test_rejection_cause_is_the_first_deciding_check_that_failed(verdict, cause):
     assert paper.rejection_cause(verdict) == cause
+
+
+def test_the_tables_blame_is_the_causes():
+    """The "Blamed on" column of V's checks is rejection.BLAMED_BY_CAUSE, which equals
+    SYNTH's own blame (build.run.blame; tests/unit/test_stores.py)."""
+    from vexds.store import rejection
+    blamed = {c: b.lower() for c, b, _ in paper.CAUSES}
+    assert {c: blamed[c] for c in rejection.SYNTH_CHECKS} == \
+        {c: rejection.BLAMED_BY_CAUSE[c] for c in rejection.SYNTH_CHECKS}
 
 
 @pytest.mark.parametrize("seed_id, name", [
@@ -528,7 +543,7 @@ def test_a_mixed_part_fills_each_table_with_its_own_seeds(mixed_part, tmp_path, 
     assert "numexpr" in syn and "titiler" not in syn
     numbers = json.loads((out / "numbers.json").read_text())
     assert {c["seed"]: c["kind"] for c in numbers["complexity"]} == {s: k for s, (_, k) in MIXED.items()}
-    assert "Real-world ($n=2$)" in (out / "complexity.tex").read_text()
+    assert r"\textbf{Real-world} ($n=2$)" in (out / "complexity.tex").read_text()
 
 
 def test_a_seed_in_a_mixed_part_and_a_one_kind_part_keeps_each_parts_kind(mixed_part, tmp_path, monkeypatch):

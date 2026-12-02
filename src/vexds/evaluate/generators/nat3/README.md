@@ -54,6 +54,21 @@ docker build -f deploy/Dockerfile --target runtime \
 docker image inspect -f '{{index .Config.Labels "vexds.blueprint.commit"}}' vuln-analysis:pr218-501a448
 ```
 
+An entry with `blueprint_patch: {file, sha256}` runs an image built from its `blueprint_source`
+image plus exactly that vexds patch: preflight checks the committed file's sha256 and the
+image's `vexds.blueprint.patch` label, and the row's raw output records the patch (a changed
+patch is a new entry). `nat3-cisa-gemma4-26b-a4b-pretriage3` is `nat3-cisa-gemma4-26b-a4b`
+on `vuln-analysis:pr218-501a448` + six pre-triage and tool fixes (NVIDIA PRs #221-#226), no
+web search; the paper's "fixes" numbers come from it. Build it on the image above
+(fixes, commits and upstream PRs: `configs/nat/pretriage3/README.md`):
+
+```bash
+P=configs/nat/pretriage3/pre-triage-tool-fixes.patch
+docker build -f configs/nat/pretriage3/Dockerfile \
+    --label vexds.blueprint.patch=$(sha256sum $P | cut -d' ' -f1) \
+    -t vuln-analysis:pr218-501a448-pretriage3 configs/nat/pretriage3
+```
+
 Secrets go in `configs/nat/.env` (git-ignored), and the registry entry's `secrets:` names the
 ones it needs:
 
@@ -70,7 +85,8 @@ A local model server (`nat3-gemma4-26b-a4b`): `api_key_env` is left out (the key
 `EMPTY`), and `docker_network:` names the Docker network the NAT container joins, so
 `base_url` reaches the server by its container name (`http://vexds-vllm:8000/v1`).
 
-The Gemma entries (`nat3-gemma4-26b-a4b`, `nat3-cisa-gemma4-26b-a4b`) need that server up:
+The Gemma entries (`nat3-gemma4-26b-a4b`, `nat3-cisa-gemma4-26b-a4b`, its `-pretriage3`) need
+that server up:
 vLLM v0.33.0 serving `RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic` at the pinned revision as
 `gemma-4-26b-a4b-it`, on two 24 GB GPUs. The command below is put together from the flags
 recorded for the 2026-11-16 runs (`wiki/sources/2026-11-16-nat3-gemma4-run.md`); check it
@@ -109,6 +125,10 @@ vexds nat3 run --generator nat3-cisa-gemma4-26b-a4b --run-tag cisa1-obf --sample
     --dataset $D/synthetic-direct --dataset $D/synthetic-transitive \
     --dataset $D/realworld-direct --dataset $D/realworld-transitive 2>&1 | tee cisa1-obf.log
 ```
+
+The paper's "fixes" runs are the same two commands with `--generator
+nat3-cisa-gemma4-26b-a4b-pretriage3` and run tags `cisa-pretriage3-nosearch-1` and
+`cisa-pretriage3-nosearch-1-obf`.
 
 - Add `--dry-run` first to list what would run, `--limit 1` for a smoke test,
   `--sample-id <id>` (repeatable) for given samples whatever `--samples` says.
