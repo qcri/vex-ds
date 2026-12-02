@@ -106,8 +106,15 @@ def _summary(*, spec=True, stat=True, dyn=False, detail=""):
 
 @pytest.mark.parametrize("verdict, error, cause", [
     (_summary(spec=False, stat=False), None, "v_spec"),
+    # no effect at all: the PoC's (build.run.blame), whether the library ran or not
     (_summary(detail="fs_region=False(decides_both), library_reach=False(decides_affected)"), None,
+     "fs_region"),
+    # the effect appeared without the library's code: the consumer made it
+    (_summary(detail="fs_region=True(decides_both), library_reach=False(decides_affected)"), None,
      "library_reach"),
+    # the PoC's own check comes before the harmless input's, as in build.run.blame
+    (_summary(detail="fs_region=True(decides_both), poc_client=False(decides_affected); "
+                     "benign run: benign_handled=False(decides_affected)"), None, "poc_client"),
     # V_stat decided only when V_dyn passed (snorkel-T: 0 paths, the attack worked)
     (_summary(stat=False, dyn=True), None, "v_stat"),
     (_summary(stat=False, dyn=False), None, "other"),        # an advisory V_stat is not named
@@ -120,6 +127,47 @@ def _summary(*, spec=True, stat=True, dyn=False, detail=""):
 ])
 def test_a_synth_cause_is_the_first_failed_check(verdict, error, cause):
     assert rejection.synth_cause(verdict, error) == cause
+
+
+def test_an_effect_without_the_library_is_blamed_on_the_consumer():
+    """Only library_reach failed: the effect appeared, the library's code did not run.
+    SYNTH (build.run.blame) regenerates the consumer for that."""
+    cause = rejection.synth_cause(_summary(detail="fs_region=True(decides_both), "
+                                                  "library_reach=False(decides_affected), "
+                                                  "poc_client=True(decides_affected)"))
+    assert cause == "library_reach"
+    assert rejection.BLAMED_BY_CAUSE[cause] == "consumer"
+
+
+def test_the_synth_checks_follow_synths_blame_order():
+    """build.run.blame's order: the PoC's own check, then the harmless input, then
+    whether any effect appeared, then whether the library made it; V_dyn's checks are
+    V's checks without V_spec and V_stat (their own fields)."""
+    assert rejection.SYNTH_CHECKS == ("v_spec", "fixed_no_effect", "poc_client", "benign_handled",
+                                      "fs_region", "library_reach", "v_stat")
+    assert rejection.V_DYN_CHECKS == tuple(c for c in rejection.SYNTH_CHECKS
+                                           if c not in ("v_spec", "v_stat"))
+
+
+@pytest.mark.parametrize("failed, effect", [
+    ({"library_reach"}, True),
+    ({"fs_region", "library_reach"}, False),
+    ({"fs_region"}, False),
+    ({"poc_client"}, True),
+    ({"poc_client", "benign_handled"}, True),
+    ({"benign_handled"}, True),
+    ({"fs_region", "library_reach", "poc_client"}, False),
+])
+def test_the_blame_of_a_cause_is_synths(failed, effect):
+    """A cause blames the target SYNTH regenerates (build.run.blame) for the same readings."""
+    from types import SimpleNamespace as NS
+    names = ["fs_region", "library_reach", "poc_client", "benign_handled"]
+    readings = {n: NS(measured=True, triggered=n not in failed) for n in names}
+    v = NS(v_spec=NS(ok=True), v_stat=NS(ok=True), v_stat_required=True,
+           v_dyn=NS(runnable=True, side_effect_observed=effect, probe=readings.get))
+    detail = ", ".join(f"{n}={n not in failed}(decides_affected)" for n in names)
+    cause = rejection.synth_cause(_summary(detail=detail))
+    assert rejection.BLAMED_BY_CAUSE[cause] == rejection.blamed(run.blame(v))
 
 
 def test_failed_roles_name_an_advisory_v_stat_only_when_it_gates():

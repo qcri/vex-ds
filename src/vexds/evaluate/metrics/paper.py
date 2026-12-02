@@ -73,16 +73,18 @@ LABELS = ["affected"] + [k for _, k in FORMS]
 MARK = {"yes": r"\checkmark", "rejected": r"$\times$", "refused": "--", "skip": r"$\circ$"}
 
 # Why a SYNTH attempt was rejected (its rej_cause): the first deciding check of V, in
-# this order (rejection.SYNTH_CHECKS), then the checks outside V.
+# this order (rejection.SYNTH_CHECKS, SYNTH's own blame order), then the checks outside V.
+# A failed library_reach is named only once the effect appeared (fs_region first): the
+# consumer made it without the library's code. With no effect, the PoC is at fault.
 # (cause, blamed on, text for the table)
 CAUSES = [
     ("v_spec", "consumer", r"$V_{\text{spec}}$ refused the consumer"),
     ("fixed_no_effect", "seed", "effect also on the fixed release"),
-    ("benign_handled", "consumer", "consumer fails on a harmless input"),
     ("poc_client", "PoC", "PoC causes the effect itself, not through the consumer"),
-    ("library_reach", "PoC", "PoC does not reach the library"),
+    ("benign_handled", "consumer", "consumer fails on a harmless input"),
     ("fs_region", "PoC", "no effect observed"),
-    ("v_stat", "app", r"$V_{\text{stat}}$ finds no path to the sink"),
+    ("library_reach", "consumer", r"effect appears without the code of $L$"),
+    ("v_stat", "consumer", r"$V_{\text{stat}}$ finds no path to the sink"),
     (rej.UNVERIFIED, "PoC", r"PoC does not take \texttt{--benign} (not verified)"),
     (rej.FIXED_RUN, "-", "rejected by the fixed-release run"),
     (rej.COMMENT_STRIP, "-", "comment strip changes the app"),
