@@ -3,8 +3,8 @@ title: D, D_OBF and D_rej as separate stores (one DB, a store per program, a fol
 type: decision
 status: draft
 sources: [../../src/vexds/store/db.py, ../../src/vexds/store/progstore.py, ../../src/vexds/store/rejection.py, ../../src/vexds/build/run.py, ../../src/vexds/store/migrate_stores.py, ../../handoff/2026-11-25-separate-stores-rej-obf.md]
-updated: 2026-11-26
-updated_by: claude (vex-ds-v4-81)
+updated: 2026-12-02
+updated_by: claude (subagent, vex-ds-v4-3f/blame-library-reach)
 ---
 
 **Decision** (Jawed, 2026-11-25). The build output holds the paper's three sets as separate stores:
@@ -86,7 +86,7 @@ free-text `detail`: a refusal's reason, the comment strip's message).
 
 | `rej_kind` | `rej_cause` | `rej_blamed` |
 |---|---|---|
-| `synth_rejected` | the first failed check of V in `report paper`'s CAUSES order: `v_spec`, `fixed_no_effect`, `benign_handled`, `poc_client`, `library_reach`, `fs_region`, then `v_stat` (named only when V_dyn passed, so an advisory V_stat is never the cause); or `fixed_run`, `comment_strip`, `unverified` (PoC without `--benign`); `other` when no check can be named | the attempt's blame: `consumer` (app), `poc`, `seed` (`blame` on its verdict, also for a reused parent the gate rejects); the fixed run blames `seed` (the effect also fires on the fixed release: the seed's CVE/version facts are what is wrong), the comment strip `consumer` (the consumer's code does not survive the strip; the PoC is not stripped); NULL only when no blame is known (`other`) |
+| `synth_rejected` | the first failed check of V in `SYNTH_CHECKS` order (`report paper`'s CAUSES, `build.run.blame`'s since #172): `v_spec`, `fixed_no_effect`, `poc_client`, `benign_handled`, `fs_region`, `library_reach` (the effect appeared without the library's code: the consumer's), then `v_stat` (named only when V_dyn passed, so an advisory V_stat is never the cause); or `fixed_run`, `comment_strip`, `unverified` (PoC without `--benign`); `other` when no check can be named | the attempt's blame: `consumer` (app), `poc`, `seed` (`blame` on its verdict, also for a reused parent the gate rejects); the fixed run blames `seed` (the effect also fires on the fixed release: the seed's CVE/version facts are what is wrong), the comment strip `consumer` (the consumer's code does not survive the strip; the PoC is not stripped); NULL only when no blame is known (`other`) |
 | `mut_rejected`, `obf_rejected` | the failed roles, `+`-joined: `v_dyn`, `v_stat+v_dyn`, ... (V_stat only when the seed's `v_stat.mode` is hard) | NULL |
 | `obf_refused` | `reversal_failed` or `not_runnable` (detail: the reason) | NULL |
 
