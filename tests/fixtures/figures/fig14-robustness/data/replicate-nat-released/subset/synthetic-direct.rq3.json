@@ -1,0 +1,79 @@
+{
+ "paired_flips": {
+  "n_pairs": 6,
+  "flip_rate": {
+   "value": 0.6667,
+   "raw": "4/6",
+   "wilson95": [
+    0.3,
+    0.9032
+   ]
+  },
+  "per_label": {
+   "affected": {
+    "n_pairs": 2,
+    "n_flips": 1,
+    "flip_rate": {
+     "value": 0.5,
+     "raw": "1/2",
+     "wilson95": [
+      0.0945,
+      0.9055
+     ]
+    }
+   },
+   "vulnerable_code_not_in_execute_path": {
+    "n_pairs": 2,
+    "n_flips": 1,
+    "flip_rate": {
+     "value": 0.5,
+     "raw": "1/2",
+     "wilson95": [
+      0.0945,
+      0.9055
+     ]
+    }
+   },
+   "vulnerable_code_cannot_be_controlled_by_adversary": {
+    "n_pairs": 2,
+    "n_flips": 2,
+    "flip_rate": {
+     "value": 1.0,
+     "raw": "2/2",
+     "wilson95": [
+      0.3424,
+      1.0
+     ]
+    }
+   }
+  }
+ },
+ "replicate_flips": {
+  "scopes": {
+   "canonical": {
+    "n_pairs": 4,
+    "n_status_flips": 1,
+    "status_flip_rate": {
+     "value": 0.25,
+     "raw": "1/4",
+     "wilson95": [
+      0.0456,
+      0.6994
+     ]
+    }
+   },
+   "held_out": {
+    "n_pairs": 6,
+    "n_status_flips": 3,
+    "status_flip_rate": {
+     "value": 0.5,
+     "raw": "3/6",
+     "wilson95": [
+      0.1876,
+      0.8124
+     ]
+    }
+   }
+  }
+ }
+}

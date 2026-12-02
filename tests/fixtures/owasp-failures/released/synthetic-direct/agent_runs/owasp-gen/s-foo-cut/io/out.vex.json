@@ -1,0 +1,19 @@
+{
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.6",
+ "version": 1,
+ "vulnerabilities": [
+  {
+   "id": "GHSA-zz00-0000-0000",
+   "affects": [
+    {
+     "ref": "pkg:pypi/zzother@2.0"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "x"
+   }
+  }
+ ]
+}

@@ -1,0 +1,79 @@
+{
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.6",
+ "version": 1,
+ "vulnerabilities": [
+  {
+   "id": "GHSA-cop1-0000-0000",
+   "affects": [
+    {
+     "ref": "pkg:pypi/copier@9.0.0"
+    }
+   ],
+   "analysis": {
+    "state": "affected",
+    "detail": "fallback"
+   }
+  },
+  {
+   "id": "GHSA-cop2-0000-0000",
+   "affects": [
+    {
+     "ref": "pkg:pypi/copier@9.0.0"
+    }
+   ],
+   "analysis": {
+    "state": "affected",
+    "detail": "fallback"
+   }
+  },
+  {
+   "id": "GHSA-cop3-0000-0000",
+   "affects": [
+    {
+     "ref": "pkg:pypi/copier@9.0.0"
+    }
+   ],
+   "analysis": {
+    "state": "affected",
+    "detail": "fallback"
+   }
+  },
+  {
+   "id": "GHSA-cop4-0000-0000",
+   "affects": [
+    {
+     "ref": "pkg:pypi/copier@9.0.0"
+    }
+   ],
+   "analysis": {
+    "state": "affected",
+    "detail": "fallback"
+   }
+  },
+  {
+   "id": "GHSA-cop5-0000-0000",
+   "affects": [
+    {
+     "ref": "pkg:pypi/copier@9.0.0"
+    }
+   ],
+   "analysis": {
+    "state": "affected",
+    "detail": "fallback"
+   }
+  },
+  {
+   "id": "CVE-2025-0002",
+   "affects": [
+    {
+     "ref": "pkg:pypi/copier@9.0.0"
+    }
+   ],
+   "analysis": {
+    "state": "affected",
+    "detail": "fallback"
+   }
+  }
+ ]
+}

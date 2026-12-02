@@ -1,0 +1,10 @@
+{
+  "format": "vexds-figure-inputs/1",
+  "description": "Unit-test inputs of fig11-causes with the OWASP panel: as inputs.json plus hand-made owasp-failures synthetic.json per version (12 runs).",
+  "paths": {
+    "nat-released": "data/released",
+    "nat-fixes": "data/fixes",
+    "owasp-failures-released": "data/owasp/released/synthetic.json",
+    "owasp-failures-fixes": "data/owasp/fixes/synthetic.json"
+  }
+}

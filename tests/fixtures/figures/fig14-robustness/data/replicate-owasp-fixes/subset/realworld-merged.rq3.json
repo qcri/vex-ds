@@ -1,0 +1,41 @@
+{
+ "paired_flips": {
+  "n_pairs": 3,
+  "flip_rate": {
+   "value": 0.0,
+   "raw": "0/3",
+   "wilson95": [
+    0.0,
+    0.5615
+   ]
+  }
+ },
+ "replicate_flips": {
+  "scopes": {
+   "canonical": {
+    "n_pairs": 2,
+    "n_status_flips": 0,
+    "status_flip_rate": {
+     "value": 0.0,
+     "raw": "0/2",
+     "wilson95": [
+      0.0,
+      0.6576
+     ]
+    }
+   },
+   "held_out": {
+    "n_pairs": 3,
+    "n_status_flips": 0,
+    "status_flip_rate": {
+     "value": 0.0,
+     "raw": "0/3",
+     "wilson95": [
+      0.0,
+      0.5615
+     ]
+    }
+   }
+  }
+ }
+}

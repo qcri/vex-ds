@@ -1,0 +1,19 @@
+{
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.6",
+ "version": 1,
+ "vulnerabilities": [
+  {
+   "id": "GHSA-oth0-0000-0000",
+   "affects": [
+    {
+     "ref": "pkg:pypi/foolib@1.0.0"
+    }
+   ],
+   "analysis": {
+    "state": "affected",
+    "detail": "x"
+   }
+  }
+ ]
+}

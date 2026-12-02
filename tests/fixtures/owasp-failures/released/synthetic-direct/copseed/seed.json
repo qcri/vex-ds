@@ -1,0 +1,11 @@
+{
+ "library": {
+  "purl": "pkg:pypi/copier@9.0.0"
+ },
+ "cve": {
+  "id": "CVE-2025-0002",
+  "location": {
+   "module": "copier"
+  }
+ }
+}

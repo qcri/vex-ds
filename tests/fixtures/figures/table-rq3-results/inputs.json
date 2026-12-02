@@ -1,0 +1,18 @@
+{
+  "format": "vexds-figure-inputs/1",
+  "description": "Hand-made fixture of table-rq3-results: three parts (direct 7, transitive 5, real-world 3 samples, no VCCA in the real-world part), run 1 per tool and version, run 2 under run2-alone/run2 (nat-released also with its synthetic-pooled.rq3.json). Only the scopes.canonical fields the table reads.",
+  "paths": {
+    "nat-subset-released": "data/nat-subset-released",
+    "nat-subset-fixes": "data/nat-subset-fixes",
+    "owasp-released": "data/owasp-released",
+    "owasp-fixes": "data/owasp-fixes",
+    "replicate-run2-alone": "data/run2-alone"
+  },
+  "about": {
+    "nat-subset-released": "blueprint released, run 1",
+    "nat-subset-fixes": "blueprint fixes, run 1",
+    "owasp-released": "OWASP shipped, run 1",
+    "owasp-fixes": "OWASP patched, run 1",
+    "replicate-run2-alone": "run 2 (run2/<dir>/subset); no run1/ and no COMPARE files (the tests add them)"
+  }
+}

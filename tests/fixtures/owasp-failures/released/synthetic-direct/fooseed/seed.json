@@ -1,0 +1,11 @@
+{
+ "library": {
+  "purl": "pkg:pypi/foolib@1.0.0"
+ },
+ "cve": {
+  "id": "CVE-2024-0003",
+  "location": {
+   "module": "foolib.parse"
+  }
+ }
+}

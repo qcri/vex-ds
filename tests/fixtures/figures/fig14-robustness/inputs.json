@@ -1,0 +1,16 @@
+{
+  "format": "vexds-figure-inputs/1",
+  "description": "Unit-test inputs of fig14-robustness: the hand-made data/ fixture (paths relative to this file).",
+  "paths": {
+    "nat-subset-released": "data/nat-subset-released",
+    "nat-subset-fixes": "data/nat-subset-fixes",
+    "owasp-released": "data/owasp-released",
+    "owasp-fixes": "data/owasp-fixes",
+    "owasp-compare": "data/owasp-compare.md",
+    "replicate-nat-released": "data/replicate-nat-released",
+    "replicate-nat-fixes": "data/replicate-nat-fixes",
+    "replicate-owasp-released": "data/replicate-owasp-released",
+    "replicate-owasp-fixes": "data/replicate-owasp-fixes",
+    "replicate-compare": "data/replicate-compare.md"
+  }
+}

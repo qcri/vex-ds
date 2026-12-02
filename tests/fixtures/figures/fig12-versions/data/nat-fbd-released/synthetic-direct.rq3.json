@@ -1,0 +1,40 @@
+{
+ "scopes": {
+  "canonical": {
+   "n": 10,
+   "n_off_out_of_vocab": 1,
+   "status_accuracy": {
+    "value": 0.6,
+    "raw": "6/10",
+    "wilson95": [
+     0.3127,
+     0.8318
+    ]
+   },
+   "fnr": {
+    "value": 0.25,
+    "raw": "1/4",
+    "wilson95": [
+     0.0456,
+     0.6994
+    ]
+   },
+   "fpr": {
+    "value": 0.3333,
+    "raw": "2/6",
+    "wilson95": [
+     0.0968,
+     0.7
+    ]
+   },
+   "rawr": {
+    "value": 0.3333,
+    "raw": "1/3",
+    "wilson95": [
+     0.0615,
+     0.7923
+    ]
+   }
+  }
+ }
+}
