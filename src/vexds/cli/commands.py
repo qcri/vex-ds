@@ -82,7 +82,7 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("rejections", "vexds.evaluate.metrics.rejections:main",
          "Why SYNTH attempts were rejected (per attempt, patterns) and why mutation forms were refused or skipped."),
         ("seed-set", "vexds.evaluate.metrics.seed_set:main",
-         "Paper seed-set table (.tex): per CVE, library, CWE, api_c and V_stat mode per build."),
+         "Paper seed tables (.tex): the seed set by class and kind, and the list of its CVEs with api_c."),
     ],
     "nat": [
         ("plan", "vexds.evaluate.generators.nat.runner:main plan",
