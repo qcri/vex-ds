@@ -1,0 +1,21 @@
+{
+  "format": "vexds-figure-inputs/1",
+  "description": "Compact layout of table-rq3-results on the same hand-made fixture as inputs.json.",
+  "paths": {
+    "nat-subset-released": "data/nat-subset-released",
+    "nat-subset-fixes": "data/nat-subset-fixes",
+    "owasp-released": "data/owasp-released",
+    "owasp-fixes": "data/owasp-fixes",
+    "replicate-run2-alone": "data/run2-alone"
+  },
+  "about": {
+    "nat-subset-released": "blueprint released, run 1",
+    "nat-subset-fixes": "blueprint fixes, run 1",
+    "owasp-released": "OWASP shipped, run 1",
+    "owasp-fixes": "OWASP patched, run 1",
+    "replicate-run2-alone": "run 2 (run2/<dir>/subset); no run1/ and no COMPARE files (the tests add them)"
+  },
+  "options": {
+    "table-rq3-results-layout": "compact"
+  }
+}

@@ -1,0 +1,36 @@
+[Zone 1] Format: CycloneDX (1.6) | Components: 1
+[Zone 2] OWASP Guardrail Middleware active (MaxMessages=20, TokenBudget=32000).
+[Zone 3] Configured LLM Endpoint: http://llm:8000/v1 | Model: m | Per-Agent Timeout: 90s
+[Zone 3] Constructed bounded prompt context (1000 chars / ~250 est. tokens, budget <= 3500 chars).
+[Zone 3] Running Microsoft Agent Framework multi-agent pipeline (Attempt 1/2)...
+[12:00:01 UTC] >>> [CVE_Analyst] STARTING (timeout: 90s)...
+[CVE_Analyst stream] [Zone 2 Guardrail | LLM10] Agent 'CVE_Analyst' consumed 100 tokens (pipeline total: 100/32000).
+foolib: GHSA-aaaa-bbbb-cccc, CVE-2024-0003.
+[12:00:01 UTC] <<< [CVE_Analyst] COMPLETED in 1.0s (Pipeline Tokens: 100/32000).
+[12:00:01 UTC] >>> [Exploit_Reasoner] STARTING (timeout: 90s)...
+[Exploit_Reasoner stream] [Zone 2 Guardrail | LLM10] Agent 'Exploit_Reasoner' consumed 100 tokens (pipeline total: 100/32000).
+foolib imported.
+[12:00:01 UTC] <<< [Exploit_Reasoner] COMPLETED in 1.0s (Pipeline Tokens: 100/32000).
+[12:00:01 UTC] >>> [VEX_Writer] STARTING (timeout: 90s)...
+[VEX_Writer stream] [Zone 2 Guardrail | LLM10] Agent 'VEX_Writer' consumed 100 tokens (pipeline total: 100/32000).
+{
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.6",
+ "version": 1,
+ "vulnerabilities": [
+  {
+   "id": "GHSA-aaaa-bbbb-cccc, CVE-2024-0003",
+   "affects": [
+    {
+     "ref": "pkg:pypi/foolib@1.0.0"
+    }
+   ],
+   "analysis": {
+    "state": "affected",
+    "detail": "x"
+   }
+  }
+ ]
+}
+[12:00:01 UTC] <<< [VEX_Writer] COMPLETED in 1.0s (Pipeline Tokens: 100/32000).
+[Zone 3 | LLM05 Validator] Output validated successfully.

@@ -1,0 +1,35 @@
+{
+ "scopes": {
+  "canonical": {
+   "table6": {
+    "cells": {
+     "affected": {
+      "affected": 2,
+      "Off": 2
+     },
+     "component_not_present": {
+      "component_not_present": 3,
+      "affected": 0,
+      "Off": 0
+     },
+     "vulnerable_code_not_present": {
+      "vulnerable_code_not_present": 2,
+      "affected": 0,
+      "Off": 1
+     },
+     "vulnerable_code_not_in_execute_path": {
+      "vulnerable_code_not_in_execute_path": 3,
+      "vulnerable_code_cannot_be_controlled_by_adversary": 1,
+      "affected": 0,
+      "Off": 0
+     },
+     "vulnerable_code_cannot_be_controlled_by_adversary": {
+      "vulnerable_code_cannot_be_controlled_by_adversary": 2,
+      "affected": 1,
+      "Off": 0
+     }
+    }
+   }
+  }
+ }
+}

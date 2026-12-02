@@ -1,0 +1,13 @@
+{
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.6",
+ "components": [
+  {
+   "type": "library",
+   "name": "copier",
+   "version": "9.0.0",
+   "purl": "pkg:pypi/copier@9.0.0",
+   "bom-ref": "pkg:pypi/copier@9.0.0"
+  }
+ ]
+}

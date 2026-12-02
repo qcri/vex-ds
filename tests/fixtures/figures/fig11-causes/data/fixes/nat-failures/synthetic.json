@@ -1,0 +1,28 @@
+{
+ "n_runs": 28,
+ "groups": {
+  "pooled": {
+   "1_no_cve_info": "15/28",
+   "3_vcnp": {
+    "n": 6,
+    "a_stub_opened": "6/6"
+   },
+   "4_cnp_misses": {
+    "n": 2,
+    "cites_declaration": "1/2"
+   },
+   "5_vcca_affected": {
+    "n": 3,
+    "c_constant_acknowledged": "2/3"
+   },
+   "6_hyphen": {
+    "hyphen_found_false": "2/9",
+    "false_cnp_hyphen": "0/7"
+   },
+   "7_transitive_m": {
+    "n": 5,
+    "m_opened": "5/5"
+   }
+  }
+ }
+}

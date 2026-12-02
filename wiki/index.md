@@ -45,6 +45,7 @@ Catalog of every wiki page. Read this first. Rules: [SCHEMA.md](SCHEMA.md). Hist
 - [vdyn-flow](concepts/vdyn-flow.md) - how V_dyn and the PoC work today: where the PoC comes from, the Docker hop, v_dyn() step by step, the verdict, the probe registry (§6), every config that shapes it
 - [obfuscation](concepts/obfuscation.md) - the held-out twins: alias_imports / rename_locals rename by binding (libcst scopes), a rename-back check refuses any other rewrite, and a refused or not-runnable twin is not emitted, only recorded in metrics.json (P11, 2026-11-17)
 - [nat-failure-modes-report](concepts/nat-failure-modes-report.md) - `vexds report nat-failures`: NAT's failure modes (no CVE info, Off, VCNP stub, CNP declarations, VCCA constant, hyphen pre-triage, transitive M, pair CVE-report drift, verdict contradictions) counted from the run logs over admitted samples; supersedes the 2026-11-23 hand analysis for paper numbers (draft)
+- [report-figures](concepts/report-figures.md) - `vexds report figure <name>` (Figs. 10-14, RQ3 results table) reads only report JSON named by a dated inputs file (local absolute paths), golden tests per figure; `vexds report owasp-failures` counts OWASP's failure causes from its run logs for Fig. 11 (2026-12-01)
 
 ## Entities
 _none yet_

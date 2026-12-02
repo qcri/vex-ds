@@ -1,0 +1,20 @@
+{
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.6",
+ "version": 1,
+ "vulnerabilities": [
+  {
+   "id": "GHSA-yaml-0001-0001",
+   "affects": [
+    {
+     "ref": "pkg:pypi/pyyaml@5.3.1"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "justification": "code_not_reachable",
+    "detail": "no refs"
+   }
+  }
+ ]
+}

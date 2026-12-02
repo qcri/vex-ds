@@ -1,0 +1,8 @@
+{
+  "format": "vexds-figure-inputs/1",
+  "description": "Unit-test inputs of fig11-causes: hand-made rq3 JSON and nat-failures synthetic.json per version (paths relative to this file).",
+  "paths": {
+    "nat-released": "data/released",
+    "nat-fixes": "data/fixes"
+  }
+}

@@ -450,6 +450,19 @@ def _seed_info(dataset: Path, seed_id: str | None, cache: dict) -> dict:
     return info
 
 
+def seed_build(seed: dict, dataset_name: str) -> tuple[str, bool]:
+    """(build, real-world) of a seed: build from its seed.json's cve.location.transitive, real-world from
+    app.consumer == 'provided'; the dataset folder name as a fallback (a merged folder, e.g. `all`, says neither)."""
+    loc = (seed.get("cve") or {}).get("location") or {}
+    if "transitive" in loc:
+        build = "transitive" if loc.get("transitive") else "direct"
+    else:
+        build = "transitive" if "transitive" in dataset_name else "direct"
+    real = ((seed.get("app") or {}).get("consumer") == "provided"
+            or re.search(r"real-?world", dataset_name, re.I) is not None)
+    return build, real
+
+
 def _short(just: str | None) -> str:
     return SHORT.get(just or "", just or "Off")
 
@@ -562,13 +575,7 @@ def load_runs(datasets: list[Path], spec, run_tags: list[str], *,
             stats[f"selection_{how}"] += 1
             seed = _seed_info(ds, r["seed_id"], seeds)
             loc = (seed.get("cve") or {}).get("location") or {}
-            app = seed.get("app") or {}
-            if "transitive" in loc:
-                build = "transitive" if loc.get("transitive") else "direct"
-            else:
-                build = "transitive" if "transitive" in ds.name else "direct"
-            real = (app.get("consumer") == "provided"
-                    or re.search(r"real-?world", ds.name, re.I) is not None)
+            build, real = seed_build(seed, ds.name)
             sample_json = ds / (r["repo_path"] or "") / "sample.json"
             sample = {}
             if r["repo_path"] and sample_json.is_file():

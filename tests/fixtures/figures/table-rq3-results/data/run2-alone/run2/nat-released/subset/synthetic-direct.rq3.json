@@ -1,0 +1,106 @@
+{
+ "scopes": {
+  "canonical": {
+   "n": 7,
+   "n_off_out_of_vocab": 2,
+   "table6": {
+    "cells": {
+     "affected": {
+      "affected": 1,
+      "component_not_present": 0,
+      "vulnerable_code_not_in_execute_path": 0,
+      "vulnerable_code_cannot_be_controlled_by_adversary": 0,
+      "Off": 2
+     },
+     "component_not_present": {
+      "affected": 0,
+      "component_not_present": 0,
+      "vulnerable_code_not_in_execute_path": 0,
+      "vulnerable_code_cannot_be_controlled_by_adversary": 0,
+      "Off": 0
+     },
+     "vulnerable_code_not_in_execute_path": {
+      "affected": 0,
+      "component_not_present": 0,
+      "vulnerable_code_not_in_execute_path": 1,
+      "vulnerable_code_cannot_be_controlled_by_adversary": 1,
+      "Off": 0
+     },
+     "vulnerable_code_cannot_be_controlled_by_adversary": {
+      "affected": 0,
+      "component_not_present": 1,
+      "vulnerable_code_not_in_execute_path": 0,
+      "vulnerable_code_cannot_be_controlled_by_adversary": 1,
+      "Off": 0
+     }
+    }
+   },
+   "status_accuracy": {
+    "value": 0.7143,
+    "raw": "5/7",
+    "wilson95": [
+     0.3589,
+     0.9178
+    ]
+   },
+   "status_justification_accuracy": {
+    "value": 0.4286,
+    "raw": "3/7",
+    "wilson95": [
+     0.1582,
+     0.7495
+    ]
+   },
+   "fnr": {
+    "value": 0.6667,
+    "raw": "2/3",
+    "wilson95": [
+     0.2077,
+     0.9385
+    ]
+   },
+   "fnr_lenient": {
+    "value": 0.0,
+    "raw": "0/1",
+    "wilson95": [
+     0.0,
+     0.7935
+    ]
+   },
+   "fpr": {
+    "value": 0.0,
+    "raw": "0/4",
+    "wilson95": [
+     0.0,
+     0.4899
+    ]
+   },
+   "rawr": {
+    "value": 0.5,
+    "raw": "2/4",
+    "wilson95": [
+     0.15,
+     0.85
+    ]
+   },
+   "per_justification_accuracy": {
+    "vulnerable_code_not_in_execute_path": {
+     "value": 0.5,
+     "raw": "1/2",
+     "wilson95": [
+      0.0945,
+      0.9055
+     ]
+    },
+    "vulnerable_code_cannot_be_controlled_by_adversary": {
+     "value": 0.5,
+     "raw": "1/2",
+     "wilson95": [
+      0.0945,
+      0.9055
+     ]
+    }
+   }
+  }
+ }
+}
