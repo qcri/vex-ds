@@ -63,12 +63,9 @@ def test_app_name_from_a_real_app_seed_id(seed_id, name):
 
 
 @pytest.fixture
-def committed():
-    parts = [("synthetic-direct", REPO_ROOT / "datasets" / "paper10-direct"),
-             ("synthetic-transitive", REPO_ROOT / "datasets" / "paper10")]
-    if not all(d.is_dir() for _, d in parts):
-        pytest.skip("committed datasets not in this checkout")
-    return parts
+def committed(migrated_dataset):
+    return [("synthetic-direct", migrated_dataset("paper10-direct")),
+            ("synthetic-transitive", migrated_dataset("paper10"))]
 
 
 def test_totals_match_rq1_on_the_committed_datasets(committed, tmp_path):
@@ -234,12 +231,12 @@ def _row(seed_id="s", **kw):
 def _freeze_seed(ds, seed_id="s", wall_s=600, cost=0.12):
     """A seed dir of the earlier build: two apps, three PoCs, one rejected attempt on record."""
     d = ds / seed_id
-    (d / "rejected" / "attempt-0").mkdir(parents=True)
+    (d / "D_rej" / "synth.attempt-0").mkdir(parents=True)
     (d / "metrics.json").write_text(json.dumps({
         "seed_id": seed_id, "wall_s": wall_s,
         "synth": {"admitted": True, "cost_usd": cost, "attempts": [
             {"app_try": 0, "admitted": False}, {"app_try": 1, "admitted": False}, {"app_try": 1, "admitted": True}]}}))
-    (d / "rejected" / "attempt-0" / "verdict.json").write_text(json.dumps(_verdict(spec=False)))
+    (d / "D_rej" / "synth.attempt-0" / "verdict.json").write_text(json.dumps(_verdict(spec=False)))
     return d
 
 
@@ -390,6 +387,72 @@ def test_the_legacy_app_block_carries_the_marker_and_refuses_a_bad_one():
     for bad in ({"disclosure": "yes", "alias": "App B"}, {"disclosure": "pending"}, {"alias": "App B"}):
         with pytest.raises(ValidationError):
             AppSpec(source="a/", lockfile="a/r.lock", **bad)
+
+
+# ---- D_rej typed by kind and cause (Jawed, 2026-11-26) --------------------------------
+
+def test_the_causes_follow_v_then_the_checks_outside_it():
+    from vexds.store import rejection
+    names = [c for c, _, _ in paper.CAUSES]
+    assert names[:len(rejection.SYNTH_CHECKS)] == list(rejection.SYNTH_CHECKS)
+    assert {"v_stat", "comment_strip", "fixed_run", "unverified"} <= set(names)
+    assert "reuse_gate" not in names and names[-1] == "other"
+
+
+def _typed_part(tmp_path):
+    """A part whose DB types its D_rej, and whose metrics.json also lists a refused rewrite."""
+    from vexds.store import db as dbmod
+    ds = tmp_path / "part"
+    seed_dir = ds / "s"
+    seed_dir.mkdir(parents=True)
+    (seed_dir / "metrics.json").write_text(json.dumps({
+        "seed_id": "s", "synth": {"attempts": [{"app_try": 0, "admitted": False},
+                                               {"app_try": 0, "admitted": False}]},
+        "obfuscations": [{"parent": "x", "obfuscator": "alias_imports", "refused": "not runnable"}],
+        "counts": {"held_out_refused": 1}}))
+    conn = dbmod.connect(ds / "vexds.db")
+    for pid, rel, kind, cause in [("a", "s/D_rej/synth.attempt-1", "synth_rejected", "v_stat"),
+                                  ("b", "s/D_rej/synth.attempt-0", "synth_rejected", "comment_strip"),
+                                  ("c", "s/D_rej/mut-x.obf-alias_imports", "obf_refused", "not_runnable"),
+                                  ("d", "s/D_rej/mut-x", "mut_rejected", "v_dyn")]:
+        conn.execute("INSERT INTO programs (program_id, repo_path, store, rej_kind, rej_cause) "
+                     "VALUES (?,?,?,?,?)", (pid, rel, "D_rej", kind, cause))
+    conn.commit()
+    conn.close()
+    return seed_dir
+
+
+def test_causes_and_refused_rewrites_are_read_from_the_db(tmp_path):
+    """The causes are the attempts' rej_cause, in attempt order; the refused rewrites are
+    counted once, from D_rej, not again from metrics.json (counts.held_out_refused)."""
+    seed_dir = _typed_part(tmp_path)
+    assert paper.seed_rejections(seed_dir) == (["comment_strip", "v_stat"], 1)
+    assert paper.synth_facts(seed_dir)["rejection_causes"] == ["comment_strip", "v_stat"]
+    (seed_dir / "metrics.json").write_text(json.dumps({"seed_id": "s", "counts": {"held_out_refused": 7}}))
+    assert paper.seed_rejections(seed_dir)[1] == 1
+
+
+def test_without_a_db_the_rejection_json_is_read_before_the_verdict(tmp_path):
+    from vexds.store import rejection
+    d = tmp_path / "s" / "D_rej" / "synth.attempt-0"
+    d.mkdir(parents=True)
+    (d / "verdict.json").write_text(json.dumps(_verdict(spec=False)))
+    assert paper.seed_rejections(tmp_path / "s") == (["v_spec"], 0)
+    rejection.write(d, rejection.record("synth_rejected", "comment_strip"), "a comment")
+    r = tmp_path / "s" / "D_rej" / "synth.obf-rename_locals"
+    rejection.write(r, rejection.refused("rename-back: x"))
+    assert paper.seed_rejections(tmp_path / "s") == (["comment_strip"], 1)
+    # A cause the table has no row for (`reuse_gate`, dropped 2026-11-26) counts as other.
+    rejection.write(d, rejection.record("synth_rejected", "reuse_gate"))
+    assert paper.seed_rejections(tmp_path / "s") == (["other"], 1)
+
+
+def test_an_infra_error_or_a_failed_model_call_is_not_a_failed_attempt():
+    """Rule 3: the consistency check compares with D_rej, which holds neither."""
+    attempts = [{"admitted": False}, {"admitted": False, "error": "poc: does not handle --benign"},
+                {"admitted": False, "error": "verify: infrastructure: timeout"},
+                {"admitted": False, "error": "app: ValueError: unusable"}, {"admitted": True}]
+    assert [paper._in_d_rej(a) for a in attempts] == [True, True, False, False, False]
 
 
 # ---- a part holding seeds of several kinds (`vexds dataset merge` output) ------------------

@@ -57,7 +57,7 @@ def test_schema_and_recording(tmp_path):
     seed_dir = tmp_path / seed.seed_id
     synth_pid = rec.record_program(
         run_id, "synth", seed=seed, source=APP, poc_py=POC, expect_affected=True,
-        program_dir=seed_dir / progstore.lineage_name("synth"),
+        program_dir=progstore.store_path(seed_dir, progstore.STORE_D, progstore.lineage_name("synth")),
     )
     vid = rec.record_verdict(synth_pid, expect_affected=True, breakdown=_breakdown(True))
     rec.record_sample(
@@ -71,7 +71,8 @@ def test_schema_and_recording(tmp_path):
         poc_py=POC, expect_affected=False,
         justification=VexJustification.vulnerable_code_not_present,
         parent_program_id=synth_pid, transform="remove_call",
-        program_dir=seed_dir / progstore.lineage_name("mutate", "remove_call"),
+        program_dir=progstore.store_path(seed_dir, progstore.STORE_D,
+                                         progstore.lineage_name("mutate", "remove_call")),
     )
     rec.record_verdict(mut_pid, expect_affected=False, breakdown=_breakdown(True))
     rec.finish_run(run_id, "ok")
@@ -80,6 +81,7 @@ def test_schema_and_recording(tmp_path):
     assert st["seeds"] == 1 and st["runs"] == 1
     assert st["programs"] == 2
     assert st["programs_by_step"] == {"synth": 1, "mutate": 1}
+    assert st["programs_by_store"] == {"D": 2}
     assert st["verdicts"] == 2 and st["verdicts_admitted"] == 2
     assert st["samples"] == 1
 
@@ -88,9 +90,10 @@ def test_schema_and_recording(tmp_path):
     assert child["parent_program_id"] == synth_pid
     assert child["transform"] == "remove_call"
     assert child["step"] == "mutate"
-    # The folders are named by lineage, relative to the dataset.
-    assert dbmod.get_program(conn, synth_pid)["repo_path"] == f"{seed.seed_id}/synth"
-    assert child["repo_path"] == f"{seed.seed_id}/mut-remove_call"
+    # The folders are named by lineage, inside their store, relative to the dataset.
+    assert dbmod.get_program(conn, synth_pid)["repo_path"] == f"{seed.seed_id}/D/synth"
+    assert child["repo_path"] == f"{seed.seed_id}/D/mut-remove_call"
+    assert child["store"] == "D"
 
 
 def test_lineage_names():
@@ -108,7 +111,7 @@ def _record_synth(tmp_path, seed, poc_py):
     progstore.write_shared(seed_dir, seed, poc_py=poc_py)
     pid = rec.record_program(
         run_id, "synth", seed=seed, source=APP, poc_py=poc_py, expect_affected=True,
-        program_dir=seed_dir / "synth",
+        program_dir=progstore.store_path(seed_dir, progstore.STORE_D, "synth"),
     )
     return dbmod.get_program(conn, pid)
 
@@ -120,9 +123,11 @@ def test_program_folder_holds_only_the_program(tmp_path):
     # code/ is the program alone: no harness, PoC or Docker scaffolding.
     assert sorted(p.name for p in (pdir / "code").iterdir()) == ["app.py"]
     assert (pdir / "code" / "app.py").read_text() == APP
-    # What the seed's programs share is stored once, beside them.
-    assert (pdir.parent / "shared" / "poc.py").read_text() == POC
-    assert json.loads((pdir.parent / "seed.json").read_text())["cve"]["id"] == seed.cve.id
+    # What the seed's programs share is stored once, in the seed folder.
+    seed_dir = progstore.seed_dir_of(pdir)
+    assert seed_dir == tmp_path / seed.seed_id
+    assert (seed_dir / "shared" / "poc.py").read_text() == POC
+    assert json.loads((seed_dir / "seed.json").read_text())["cve"]["id"] == seed.cve.id
     assert row["poc_path"] == f"{seed.seed_id}/shared/poc.py"
     assert row["source_sha"] == progstore.content_sha(APP)
 
@@ -245,10 +250,18 @@ def test_cli_mutate_records_specific_transform_id(tmp_path, monkeypatch):
     assert expected == {spec.id for spec in seed.mutations}
     assert mutate_transforms == expected, mutate_transforms
     assert "T_Delta" not in mutate_transforms
-    # Every program sits in its lineage folder, with its sample.json beside the code.
+    # Every program sits in its lineage folder inside its store (<seed>/<store>/<lineage>,
+    # 2026-11-25-separate-stores), its code in code/; a sample.json beside it, except a
+    # refused rewrite (D_rej, obf_refused since 2026-11-26), which is not a sample
+    # (vex-ds-v4-65 found this in make test-slow). Every D_rej program, and only one, has
+    # a rejection record, in its row and in rejection.json.
+    from vexds.store import rejection
     for r in rows:
         pdir = tmp_path / r["repo_path"]
-        assert pdir.parent.name == seed.seed_id
+        assert pdir.parent.name == r["store"] and pdir.parent.parent.name == seed.seed_id
         assert (pdir / "code" / "app.py").is_file()
-        assert (pdir / "sample.json").is_file()
+        assert (pdir / "sample.json").is_file() == (r["rej_kind"] != rejection.OBF_REFUSED)
+        assert (r["rej_kind"] is not None) == (r["store"] == "D_rej")
+        assert rejection.read(pdir) == ({k: r[k] for k in dbmod.REJ_COLUMNS}
+                                        if r["rej_kind"] else None)
     assert {f"mut-{t}" for t in expected} <= {Path(r["repo_path"]).name for r in rows}

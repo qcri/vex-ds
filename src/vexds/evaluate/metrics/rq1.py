@@ -25,6 +25,9 @@ import os
 from collections import defaultdict
 from pathlib import Path
 
+from vexds.store import db as dbmod
+from vexds.store import rejection as rej
+
 # CISA five, in paper order.
 JUSTIFS = [
     "component_not_present",
@@ -38,10 +41,10 @@ CATEGORIES = ["deserialization", "taint_style"]
 
 def load_samples(dataset: Path) -> list[dict]:
     """Every sample record in a built dataset, in either layout:
-    `<seed>/<lineage>/sample.json` (lineage layout, wiki/decisions/
-    2026-09-28-dataset-layout.md) or `<seed>/vexds-*.json` (vexds 0.2)."""
+    `<seed>/<store>/<lineage>/sample.json` (store layout, wiki/decisions/
+    2026-11-25-separate-stores.md) or `<seed>/vexds-*.json` (vexds 0.2)."""
     out = []
-    files = (glob.glob(str(dataset / "*" / "*" / "sample.json"))
+    files = (glob.glob(str(dataset / "*" / "*" / "*" / "sample.json"))
              + glob.glob(str(dataset / "*" / "*.json")))
     for f in sorted(files):
         if os.path.basename(f) in ("metrics.json", "FROZEN.json"):
@@ -57,6 +60,63 @@ def load_samples(dataset: Path) -> list[dict]:
         if isinstance(d, dict) and "sample_id" in d:
             out.append(d)
     return out
+
+
+def _rate(num: int, den: int) -> float:
+    return round(num / den, 4) if den else 0.0
+
+
+def store_counts(dataset: Path) -> dict | None:
+    """The paper's sets from `<dataset>/vexds.db` (`programs.store`, `programs.rej_kind`):
+    |D| (P_s and P_m), |D_OBF|, |D_rej| per kind, the rejection rate of each stage and
+    the pooled one (Jawed, 2026-11-26):
+        r_SYNTH = |synth_rejected| / (|synth_rejected| + |P_s|)
+        r_MUT   = |mut_rejected| / (|mut_rejected| + |P_m|)
+        r_OBF   = (|obf_rejected| + |obf_refused|) / (|D_OBF| + both), also split
+        r_rej   = |D_rej| / (|D| + |D_OBF| + |D_rej|)
+    None without a DB. A DB written before the stores, or before the rejection kinds
+    (a D_rej row without one, the old `refused` store), stops here: run `vexds migrate-stores`."""
+    db = dataset / "vexds.db"
+    if not db.is_file():
+        return None
+    conn = dbmod.open_readonly(db)
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(programs)")}
+        unset = (conn.execute("SELECT COUNT(*) FROM programs WHERE store IS NULL").fetchone()[0]
+                 if "store" in cols else None)
+        if unset is None or unset:
+            raise SystemExit(f"{db}: built before the stores (programs.store missing or empty); "
+                             f"convert it with `vexds migrate-stores`")
+        untyped = (conn.execute("SELECT COUNT(*) FROM programs WHERE store NOT IN ('D', 'D_obf', 'D_rej') "
+                                "OR (store = 'D_rej' AND rej_kind IS NULL)").fetchone()[0]
+                   if "rej_kind" in cols else None)
+        if untyped is None or untyped:
+            raise SystemExit(f"{db}: D_rej without rejection kinds (programs.rej_kind missing or empty, "
+                             f"or a `refused` store); convert it with `vexds migrate-stores`")
+        rows = conn.execute("SELECT store, step, rej_kind, COUNT(*) FROM programs "
+                            "GROUP BY store, step, rej_kind").fetchall()
+    finally:
+        conn.close()
+    n = defaultdict(int)
+    kind = defaultdict(int)
+    parents = defaultdict(int)
+    for store, step, rej_kind, c in rows:
+        n[store] += c
+        if store == "D_rej":
+            kind[rej_kind] += c
+        elif store == "D":
+            parents[step] += c
+    p_s, p_m = parents["synth"], parents["mutate"]
+    obf_rej = kind[rej.OBF_REJECTED] + kind[rej.OBF_REFUSED]
+    obf_den = n["D_obf"] + obf_rej
+    return {"D": n["D"], "P_s": p_s, "P_m": p_m, "D_obf": n["D_obf"], "D_rej": n["D_rej"],
+            "D_rej_by_kind": {k: kind[k] for k in rej.KINDS},
+            "r_SYNTH": _rate(kind[rej.SYNTH_REJECTED], kind[rej.SYNTH_REJECTED] + p_s),
+            "r_MUT": _rate(kind[rej.MUT_REJECTED], kind[rej.MUT_REJECTED] + p_m),
+            "r_OBF": _rate(obf_rej, obf_den),
+            "r_OBF_rejected": _rate(kind[rej.OBF_REJECTED], obf_den),
+            "r_OBF_refused": _rate(kind[rej.OBF_REFUSED], obf_den),
+            "r_rej": _rate(n["D_rej"], n["D"] + n["D_obf"] + n["D_rej"])}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -107,6 +167,7 @@ def main(argv: list[str] | None = None) -> None:
             justifs_seen.add(just)
 
     n_total = len(samples)
+    sets = store_counts(args.dataset)   # first: an unmigrated DB stops here, naming migrate-stores
     # ---- kappa from the tool-disjoint re-labeler(s) (if run) -----------------
     # Kept as a SEPARATE, optional read step so table5's core output never
     # depends on the re-labeler having run. Records EVERY tool present in
@@ -156,7 +217,14 @@ def main(argv: list[str] | None = None) -> None:
     print("-" * len(header))
     print(f"{'D_disagree (under_investigation)':{colw}} {'':>7} {'':>7} {disagreements:>7}")
     print(f"\nabstract:  N={n_total}  j={len(justifs_seen)}  "
-          f"d={round(disagreements/n_total*100,2)}%  kappa={kappa_str}")
+          f"d={round(disagreements/n_total*100,2) if n_total else 0}%  kappa={kappa_str}")
+    if sets is not None:
+        by_kind = ", ".join(f"{k} {v}" for k, v in sets["D_rej_by_kind"].items())
+        print(f"sets:      |D|={sets['D']} (P_s {sets['P_s']}, P_m {sets['P_m']})  "
+              f"|D_OBF|={sets['D_obf']}  |D_rej|={sets['D_rej']} ({by_kind})")
+        print(f"rates:     r_SYNTH={sets['r_SYNTH']}  r_MUT={sets['r_MUT']}  r_OBF={sets['r_OBF']} "
+              f"(rejected {sets['r_OBF_rejected']}, refused {sets['r_OBF_refused']})  "
+              f"r_rej={sets['r_rej']} (pooled)")
 
     # ---- freeze marker ----
     frozen = {
@@ -171,6 +239,7 @@ def main(argv: list[str] | None = None) -> None:
         "table5_cells": {c: dict(cell[c]) for c in CATEGORIES},
         "sample_id_sha256": id_digest.hexdigest(),
         "kappa": kappa_obj,
+        "sets": sets,
         "frozen": True,
         "note": "Frozen D for RQ2/RQ3/RQ4 scoring. Synth is stochastic; do not "
                 "regenerate. " + (

@@ -378,10 +378,12 @@ def _verdict(*, runnable: bool, ok: bool, infra_error: str | None = None):
                          detail="dyn" if runnable else "program did not run", probes=[]))
 
 
-def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdicts=None):
+def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdicts=None,
+          no_code=False):
     """Run _emit_obfs on an affected parent with one fake obfuscator; returns
     (metrics entries, archived program kwargs, sample.json files, verify calls).
-    `verdicts`, when given, are what successive verify() calls return."""
+    `verdicts`, when given, are what successive verify() calls return. `no_code`: the
+    refused rewrite carries no source."""
     import json
     from types import SimpleNamespace
     from vexds.build import run
@@ -391,7 +393,9 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdic
 
     def fake_obf(src, oid, **kw):
         if refuse:
-            raise ObfuscationRefused("rename-back: line 2 differs once renamed back: x")
+            exc = ObfuscationRefused("rename-back: line 2 differs once renamed back: x")
+            exc.new_source = None if no_code else src + "# bad\n"
+            raise exc
         return SimpleNamespace(new_source=src + "# obf\n", obfuscator_id=oid, description="d")
     monkeypatch.setattr(run, "supported_obfuscators", lambda: ["alias_imports"])
     monkeypatch.setattr(run, "apply_obfuscator", fake_obf)
@@ -410,21 +414,40 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdic
     return metrics, archived, samples, verified
 
 
-def test_a_refused_obfuscation_writes_nothing_and_is_recorded(tmp_path, monkeypatch):
+def _refused(cause):
+    return {"rej_kind": "obf_refused", "rej_cause": cause, "rej_blamed": None, "rej_reused": False}
+
+
+def test_a_refused_obfuscation_goes_to_d_rej_as_refused(tmp_path, monkeypatch):
+    """P11 + the stores: a rewrite the rename-back check refuses is not a sample; its
+    code goes to D_rej as `obf_refused` / `reversal_failed`, the reason as detail
+    (Jawed, 2026-11-26; `_archive_program`, stubbed here, writes rejection.json)."""
     metrics, archived, samples, verified = _emit(tmp_path, monkeypatch, refuse=True)
-    assert metrics == [{"parent": "parent-id", "obfuscator": "alias_imports",
-                        "refused": "rename-back: line 2 differs once renamed back: x"}]
-    assert archived == [] and samples == [] and verified == []
+    reason = "rename-back: line 2 differs once renamed back: x"
+    assert metrics == [{"parent": "parent-id", "obfuscator": "alias_imports", "refused": reason}]
+    assert samples == [] and verified == []
+    (kw,) = archived
+    assert (kw["store"], kw["source"], kw["transform"]) == ("D_rej", "import yaml\n# bad\n",
+                                                            "alias_imports")
+    assert (kw["rejection"], kw["detail"]) == (_refused("reversal_failed"), reason)
+    assert not any(tmp_path.iterdir())                        # nothing beside the program
+
+
+def test_a_refused_rewrite_with_no_code_stays_out_of_d_rej(tmp_path, monkeypatch):
+    """Rule 3 (2026-11-26): only a candidate that produced a program is in D_rej."""
+    metrics, archived, samples, _ = _emit(tmp_path, monkeypatch, refuse=True, no_code=True)
+    assert metrics[0]["refused"].startswith("rename-back") and archived == [] and samples == []
     assert not any(tmp_path.iterdir())
 
 
-def test_a_twin_whose_app_did_not_run_writes_nothing_and_is_recorded(tmp_path, monkeypatch):
+def test_a_twin_whose_app_did_not_run_goes_to_d_rej_as_refused(tmp_path, monkeypatch):
     metrics, archived, samples, _ = _emit(tmp_path, monkeypatch, runnable=False, ok=False)
     (entry,) = metrics
     assert entry["refused"] == "not runnable" and entry["detail"] == "program did not run"
     assert "label_preserved" not in entry
-    assert archived == [] and samples == []
-    assert not any(tmp_path.iterdir())
+    assert samples == [] and [kw["store"] for kw in archived] == ["D_rej"]
+    assert (archived[0]["rejection"], archived[0]["detail"]) == \
+        (_refused("not_runnable"), "not runnable: program did not run")
 
 
 _DOCKER_FAIL = "docker verify failed: timeout (exit=None); stderr: ''"
@@ -502,7 +525,9 @@ def test_a_runnable_twin_that_flips_the_label_is_still_under_investigation(tmp_p
     (sample,) = samples
     assert sample["vex"]["statements"][0]["status"] == "under_investigation"
     assert sample["provenance"]["obfuscation"]["label_preserved"] is False
-    assert len(archived) == 1
+    (kw,) = archived
+    assert (kw["store"], kw["rejection"]) == \
+        ("D_rej", {"rej_kind": "obf_rejected", "rej_cause": "v_dyn", "rej_blamed": None, "rej_reused": False})
 
 
 def test_refused_obfuscations_are_not_counted(tmp_path):

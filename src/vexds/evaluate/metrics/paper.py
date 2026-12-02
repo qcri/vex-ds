@@ -3,8 +3,9 @@ r"""Paper tables and figures from built datasets: per-CVE results, dataset flow
 (Sankey), app complexity and SYNTH failure causes.
 
 Reads only what a build stored -- each seed's metrics.json, seed.json,
-sample.json files and rejected/attempt-*/verdict.json -- and calls no LLM,
-analyzer or Docker. Every number written to a .tex file is also in
+sample.json files and the D_rej rows of the part's vexds.db (rej_kind, rej_cause;
+store/rejection.py), else each D_rej/synth.attempt-*'s rejection.json or verdict.json
+-- and calls no LLM, analyzer or Docker. Every number written to a .tex file is also in
 numbers.json, so a value in the paper can be traced to its sample.
 
 Parts are named by kind; a kind may take several dataset dirs. Rows from a
@@ -36,7 +37,8 @@ Known pitfalls of the older report code, handled here:
   - a seed admitted by SYNTH and then rejected by its fixed-version run has no
     sample and counts as a failure (`synth.rejected_by`);
   - obfuscated variants are reported as kept / tried / planned, since an
-    obfuscator that finds nothing to rewrite leaves no record;
+    obfuscator that finds nothing to rewrite leaves no record; the refused ones are
+    counted from D_rej (`obf_refused`), not from metrics.json, which lists them too;
   - `under_investigation` samples are counted apart and never as a label;
   - forms skipped by the seed are shown, apart from forms the mutation refused.
 """
@@ -57,7 +59,9 @@ from vexds.evaluate.metrics import realism
 from vexds.paths import REPO_ROOT
 from vexds.spec.models import is_provided_app, is_transitive, load_seed, load_stored_seed
 from vexds.spec.v2 import SeedBundle
+from vexds.store import db as dbmod
 from vexds.store import progstore
+from vexds.store import rejection as rej
 
 KINDS = ["synthetic-direct", "synthetic-transitive", "realworld-direct", "realworld-transitive"]
 PROFILES = ["sanitizable_input", "unsafe_parser"]
@@ -68,7 +72,8 @@ FORMS = [("component_not_present", "CNP"), ("vulnerable_code_not_present", "VCNP
 LABELS = ["affected"] + [k for _, k in FORMS]
 MARK = {"yes": r"\checkmark", "rejected": r"$\times$", "refused": "--", "skip": r"$\circ$"}
 
-# Why a SYNTH attempt was rejected: its first deciding check, in this order.
+# Why a SYNTH attempt was rejected (its rej_cause): the first deciding check of V, in
+# this order (rejection.SYNTH_CHECKS), then the checks outside V.
 # (cause, blamed on, text for the table)
 CAUSES = [
     ("v_spec", "consumer", r"$V_{\text{spec}}$ refused the consumer"),
@@ -77,9 +82,12 @@ CAUSES = [
     ("poc_client", "PoC", "PoC causes the effect itself, not through the consumer"),
     ("library_reach", "PoC", "PoC does not reach the library"),
     ("fs_region", "PoC", "no effect observed"),
-    ("other", "-", "other"),
+    ("v_stat", "app", r"$V_{\text{stat}}$ finds no path to the sink"),
+    (rej.UNVERIFIED, "PoC", r"PoC does not take \texttt{--benign} (not verified)"),
+    (rej.FIXED_RUN, "-", "rejected by the fixed-release run"),
+    (rej.COMMENT_STRIP, "-", "comment strip changes the app"),
+    (rej.OTHER, "-", "other"),
 ]
-_PROBE = re.compile(r"(\w+)=(False|\?)\((decides_\w+)\)")
 
 
 # ---- loading -----------------------------------------------------------------
@@ -99,19 +107,72 @@ def form_outcome(mutants: list[dict], justification: str) -> str:
 
 
 def rejection_cause(verdict: dict) -> str:
-    """The first deciding check that failed in a rejected attempt's verdict."""
-    vd = verdict.get("verdict") or {}
-    if vd.get("v_spec_ok") is False:
-        return "v_spec"
-    ev = vd.get("evidence") or {}
-    if isinstance(ev, str):
-        ev = json.loads(ev)
-    failed = {m.group(1) for m in _PROBE.finditer((ev.get("v_dyn") or {}).get("detail", ""))
-              if m.group(2) == "False"}
-    for cause, _, _ in CAUSES[1:-1]:
-        if cause in failed:
-            return cause
-    return "other"
+    """The first deciding check that failed in a rejected attempt's verdict.json
+    (`rejection.synth_cause`): what an attempt with no rejection record is counted as."""
+    return rej.synth_cause(verdict.get("verdict"), verdict.get("error"))
+
+
+_REJ_ROWS: dict[tuple, dict[str, list[tuple[str, str, str]]] | None] = {}
+
+
+def rejections_in_db(ds: Path) -> dict[str, list[tuple[str, str, str]]] | None:
+    """seed_id -> its D_rej programs (folder name, rej_kind, rej_cause) from `<ds>/vexds.db`,
+    opened read-only. None when the part has no DB with rejection kinds (then the
+    folders are read). Read once per part and DB version."""
+    db = Path(ds) / "vexds.db"
+    st = db.stat() if db.is_file() else None
+    key = (str(db.resolve()), st and st.st_mtime_ns, st and st.st_size)
+    if key not in _REJ_ROWS:
+        out = None
+        if st is not None:
+            conn = dbmod.open_readonly(db)
+            try:
+                if "rej_kind" in {r[1] for r in conn.execute("PRAGMA table_info(programs)")}:
+                    out = defaultdict(list)
+                    for r in conn.execute("SELECT repo_path, rej_kind, rej_cause FROM programs "
+                                          "WHERE store = ? AND rej_kind IS NOT NULL",
+                                          (progstore.STORE_REJ,)):
+                        rel = Path(r["repo_path"])
+                        out[rel.parts[0]].append((rel.name, r["rej_kind"], r["rej_cause"]))
+            finally:
+                conn.close()
+        _REJ_ROWS[key] = out
+    return _REJ_ROWS[key]
+
+
+def _known(cause: str | None) -> str:
+    """A cause the table has a row for, else `other` (e.g. a part typed before a cause was
+    dropped), so every attempt is counted in a row."""
+    return cause if cause in {c for c, _, _ in CAUSES} else rej.OTHER
+
+
+def seed_rejections(seed_dir: Path) -> tuple[list[str], int]:
+    """(the rej_cause of each rejected SYNTH attempt, by attempt number; the refused
+    rewrites) of a seed, from its part's DB, else from its D_rej folders (rejection.json,
+    or an attempt's verdict.json)."""
+    rows = rejections_in_db(seed_dir.parent)
+    if rows is not None:
+        mine = rows.get(seed_dir.name, [])
+        attempts = sorted((r for r in mine if r[1] == rej.SYNTH_REJECTED and ".attempt-" in r[0]),
+                          key=lambda r: int(r[0].rsplit("-", 1)[1]))
+        return [_known(r[2]) for r in attempts], sum(1 for r in mine if r[1] == rej.OBF_REFUSED)
+    causes = []
+    for vj in sorted((seed_dir / progstore.STORE_REJ).glob("synth.attempt-*/verdict.json"),
+                     key=lambda p: int(p.parent.name.rsplit("-", 1)[1])):
+        try:
+            found = rej.read(vj.parent)
+            causes.append(_known(found["rej_cause"]) if found
+                          else rejection_cause(json.loads(vj.read_text())))
+        except (OSError, json.JSONDecodeError, KeyError, ValueError):
+            causes.append(rej.OTHER)
+    refused = 0
+    for d in (seed_dir / progstore.STORE_REJ).glob("*.obf-*"):
+        try:
+            found = rej.read(d)
+        except (OSError, json.JSONDecodeError, KeyError, ValueError):
+            continue
+        refused += bool(found and found["rej_kind"] == rej.OBF_REFUSED)
+    return causes, refused
 
 
 def app_name(seed_id: str) -> str:
@@ -121,8 +182,11 @@ def app_name(seed_id: str) -> str:
 
 
 def _samples(seed_dir: Path) -> list[dict]:
+    """Every sample record of a seed: D, D_obf and the rejected mutants and variants
+    in D_rej (under_investigation). Refused rewrites (D_rej too) have none."""
     out = []
-    for sj in sorted(seed_dir.glob("*/sample.json")):
+    for sj in sorted(p for store in (progstore.STORE_D, progstore.STORE_OBF, progstore.STORE_REJ)
+                     for p in (seed_dir / store).glob("*/sample.json")):
         try:
             out.append(json.loads(sj.read_text()))
         except (OSError, json.JSONDecodeError):
@@ -186,19 +250,22 @@ def synth_facts(seed_dir: Path) -> dict:
     m = json.loads(mj.read_text()) if mj.is_file() else {}
     synth = m.get("synth") or {}
     attempts = synth.get("attempts") or []
-    causes = []
-    for vj in sorted((seed_dir / "rejected").glob("attempt-*/verdict.json")):
-        try:
-            causes.append(rejection_cause(json.loads(vj.read_text())))
-        except (OSError, json.JSONDecodeError):
-            causes.append("other")
+    causes, _ = seed_rejections(seed_dir)
     return dict(
         synth_crashed=not mj.is_file(),
         apps=max((a.get("app_try", 0) for a in attempts), default=-1) + 1, pocs=len(attempts),
         wall_min=round((m.get("wall_s") or 0) / 60, 1), cost_usd=round(synth.get("cost_usd") or 0.0, 4),
         rejection_causes=causes,
-        failed_attempts=sum(1 for a in attempts if not a.get("admitted")) + (1 if synth.get("rejected_by") else 0),
+        failed_attempts=sum(1 for a in attempts if _in_d_rej(a)) + (1 if synth.get("rejected_by") else 0),
     )
+
+
+def _in_d_rej(attempt: dict) -> bool:
+    """A rejected attempt that made a program: verified and rejected, or a PoC without
+    --benign. A model call or a staging that failed made none, and an attempt whose verify
+    errored is not a rejection (rule 3 of 2026-11-26): metrics.json alone records them."""
+    return not attempt.get("admitted") and (not attempt.get("error")
+                                            or rej.is_unverified(attempt["error"]))
 
 
 def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Path] | None = None) -> dict:
@@ -240,7 +307,7 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
         canonical_labelled=len(labelled),
         obf_kept=sum(obf_kept.values()), obf_tried=sum(obf_kept.values()) + sum(obf_broken.values()),
         obf_planned=len(supported_obfuscators()) * len(labelled),
-        obf_refused=(m.get("counts") or {}).get("held_out_refused", 0),
+        obf_refused=seed_rejections(seed_dir)[1],
         obf_kept_by_label=dict(obf_kept), obf_broken_by_label=dict(obf_broken),
         pysa=py, codeql=cq, wall_min=f["wall_min"], cost_usd=f["cost_usd"],
         n=(m.get("counts") or {}).get("n_samples", len(samples)),
@@ -378,7 +445,7 @@ def _flag_caption(rows: list[dict]) -> str:
 def _key(refused_col: bool) -> str:
     obf = (r"\textsc{obf}: obfuscated variants that keep the label / variants built / refused / planned "
            r"(two obfuscators per admitted sample; an obfuscator with nothing to rewrite builds none; a refused "
-           r"variant failed the rename-back check or did not run, and is not stored). "
+           r"variant failed the rename-back check or did not run, and is kept in $D_{\text{rej}}$, not as a sample). "
            if refused_col else
            r"\textsc{obf}: obfuscated variants that keep the label / variants built / planned (two obfuscators "
            r"per admitted sample; an obfuscator with nothing to rewrite builds none). ")
@@ -639,7 +706,7 @@ def failures_table(rows: list[dict]) -> tuple[str, dict]:
         tally[r["kind"]].update(r["rejection_causes"])
     title = {"synthetic-direct": "Syn.\\ direct", "synthetic-transitive": "Syn.\\ trans.",
              "realworld-direct": "Real direct", "realworld-transitive": "Real trans."}
-    L = [r"% Generated by `vexds report paper` from each seed's rejected/attempt-*/verdict.json.",
+    L = [r"% Generated by `vexds report paper` from the D_rej attempts' rej_cause.",
          r"\begin{table}[tbp]", r"  \centering", r"  \small", r"  \setlength{\tabcolsep}{4pt}",
          r"  \caption{Why \textsc{synth} attempts were rejected: the first deciding check that failed, per "
          r"attempt (one consumer and one PoC). The checks are taken in the order listed. On a real-world consumer "
@@ -681,7 +748,7 @@ def consistency(rows: list[dict]) -> list[str]:
             continue
         if len(r["rejection_causes"]) != r["failed_attempts"]:
             out.append(f"{r['seed_id']}: {r['failed_attempts']} failed attempts in metrics.json, "
-                       f"{len(r['rejection_causes'])} rejected/attempt-* records")
+                       f"{len(r['rejection_causes'])} D_rej/synth.attempt-* records")
         # A variant that does not keep its label is a disagreement too: count it once.
         labelled = sum(r["labels"].values())
         canonical_dis = r["disagreements"] - (r["obf_tried"] - r["obf_kept"])

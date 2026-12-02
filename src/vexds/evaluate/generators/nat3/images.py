@@ -91,7 +91,7 @@ def build_context(program_dir: Path, justification: str | None, dest: Path) -> P
     program_dir = Path(program_dir)
     progstore.refuse_pre_rework_program(program_dir)
     seed = load_stored_seed(progstore.seed_file_for(program_dir).read_text())
-    shared = program_dir.parent / progstore.SHARED_DIR
+    shared = progstore.seed_dir_of(program_dir) / progstore.SHARED_DIR
     dest = Path(dest)
     if dest.exists():
         shutil.rmtree(dest)
