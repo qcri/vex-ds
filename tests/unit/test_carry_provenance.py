@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from vexds.build.synth import carry_record
+from vexds.build.synth import NULL_RECORD, generation_record
 from vexds.spec.models import load_seed
 from vexds.store import carry_provenance as cp
 from vexds.store import db as dbmod
@@ -108,20 +108,23 @@ def _run_model(out: Path) -> str | None:
 
 # ---- the matcher ----------------------------------------------------------------
 
-def test_a_matched_build_gives_every_sample_its_record_tagged_reused_from(tmp_path):
+def test_a_matched_build_gives_every_sample_its_record_unchanged(tmp_path):
+    """The record is the generating build's, in a fresh build's shape: no marker, no
+    build history in the sample. Where it came from is in the manifest only."""
     ds = _dataset(tmp_path)
     src = _source(tmp_path, "freeze")
     rec = cp.carry(ds, tmp_path / "out", [src])
     out = tmp_path / "out"
     for lineage in ("D/synth", "D/mut-x", "D_obf/synth.obf-y"):
         synth = _synth(out, lineage)["synth"]
-        for t in ("app", "poc"):
-            assert {k: v for k, v in synth[t].items() if k != "reused_from"} == RECORD[t]
-        assert synth["app"]["reused_from"] == {
-            "dataset": "builds/freeze", "record": f"{SID}/synth/sample.json",
-            "file": f"{SID}/synth/code/app.py", "sha256": cp._sha(src / SID / "synth/code/app.py"),
-            "match": "exact"}
-        assert synth["poc"]["reused_from"]["file"] == f"{SID}/shared/poc.py"
+        assert synth == RECORD
+        assert [list(e) for e in synth.values()] == [["prompt_id", "model", "version", "prompt_sha",
+                                                      "temperature"]] * 2
+    assert rec["seeds"][SID]["targets"]["app"]["source"] == {
+        "dataset": "builds/freeze", "record": f"{SID}/synth/sample.json",
+        "file": f"{SID}/synth/code/app.py", "sha256": cp._sha(src / SID / "synth/code/app.py"),
+        "match": "exact"}
+    assert rec["seeds"][SID]["targets"]["poc"]["source"]["file"] == f"{SID}/shared/poc.py"
     assert _synth(out)["origin"] == "llm"                  # generated code stays llm
     assert _run_model(out) == "claude-opus-4-6"
     assert rec["seeds"][SID]["status"] == "complete" and rec["unmatched"] == []
@@ -129,6 +132,8 @@ def test_a_matched_build_gives_every_sample_its_record_tagged_reused_from(tmp_pa
 
 
 def test_a_poc_hash_mismatch_is_refused_and_the_seed_left_unmatched(tmp_path):
+    """The other build's record is not used; the reused marker becomes a record of
+    unknowns (null fields), never a marker."""
     ds = _dataset(tmp_path)
     src = _source(tmp_path, "freeze", poc="print('another exploit')\n")
     rec = cp.carry(ds, tmp_path / "out", [src])
@@ -136,8 +141,7 @@ def test_a_poc_hash_mismatch_is_refused_and_the_seed_left_unmatched(tmp_path):
     assert rec["seeds"][SID]["candidates"] == [
         {"dataset": "builds/freeze", "refused": "shared/poc.py sha256 differs"}]
     for lineage in ("D/synth", "D/mut-x"):
-        assert (tmp_path / "out" / SID / lineage / "sample.json").read_bytes() == \
-            (ds / SID / lineage / "sample.json").read_bytes()
+        assert _synth(tmp_path / "out", lineage)["synth"] == {"app": NULL_RECORD, "poc": NULL_RECORD}
     assert _run_model(tmp_path / "out") is None
 
 
@@ -153,9 +157,10 @@ def test_a_consumer_whose_comments_were_stripped_matches_and_says_so(tmp_path):
     ds = _dataset(tmp_path)
     _source(tmp_path, "freeze", app=APP_COMMENTED)
     cp.carry(ds, tmp_path / "out", [tmp_path / "builds" / "freeze"])
-    synth = _synth(tmp_path / "out")["synth"]
-    assert synth["app"]["reused_from"]["match"] == "comments_stripped"   # the record is of the text before
-    assert synth["poc"]["reused_from"]["match"] == "exact"
+    assert _synth(tmp_path / "out")["synth"] == RECORD
+    rec = json.loads((tmp_path / "out" / cp.RECORD_FILE).read_text())["seeds"][SID]["targets"]
+    assert rec["app"]["source"]["match"] == "comments_stripped"   # the record is of the text before
+    assert rec["poc"]["source"]["match"] == "exact"
 
 
 def test_two_matching_builds_are_ambiguous_and_nothing_is_written(tmp_path):
@@ -168,37 +173,36 @@ def test_two_matching_builds_are_ambiguous_and_nothing_is_written(tmp_path):
     assert not [p for p in tmp_path.iterdir() if p.name.startswith(".out-carry-")]
 
 
-def test_a_build_that_kept_no_record_gives_an_incomplete_entry(tmp_path):
+def test_a_build_that_kept_no_record_gives_null_fields(tmp_path):
     """The code matches (the build that generated it), but it crashed before writing a
-    sample: the entry says what is missing and where the code was checked."""
+    sample: every field is null in the sample; the manifest says why and what is known."""
     ds = _dataset(tmp_path)
     src = _source(tmp_path, "run1", record=None,
                   metrics={"synth": {"by_target": {"poc": {"calls": 2, "prompt_tokens": 10,
                                                            "completion_tokens": 5, "cost_usd": 0.1}}}})
     rec = cp.carry(ds, tmp_path / "out", [src])
-    poc = _synth(tmp_path / "out")["synth"]["poc"]
-    assert poc["prompt_id"] == "reused" and poc["model"] is None and poc["from"] == "part"
-    assert poc["reused_from"]["record"] is None and poc["reused_from"]["match"] == "exact"
-    assert poc["incomplete"]["missing"] == cp.RECORD_FIELDS
-    assert poc["incomplete"]["known"] == {"calls": 2, "prompt_tokens": 10, "completion_tokens": 5,
-                                          "cost_usd": 0.1}
+    assert _synth(tmp_path / "out")["synth"] == {"app": NULL_RECORD, "poc": NULL_RECORD}
+    poc = rec["seeds"][SID]["targets"]["poc"]
+    assert poc["status"] == "incomplete"
+    assert poc["source"]["record"] is None and poc["source"]["match"] == "exact"
+    assert poc["known"] == {"calls": 2, "prompt_tokens": 10, "completion_tokens": 5, "cost_usd": 0.1}
     assert rec["seeds"][SID]["status"] == "incomplete"
     assert _run_model(tmp_path / "out") is None            # no model is recorded, none is filled
 
 
-def test_known_from_marks_an_unverifiable_seed_incomplete_with_its_token_counts(tmp_path):
+def test_known_from_puts_an_unverifiable_seeds_token_counts_in_the_manifest(tmp_path):
     ds = _dataset(tmp_path)
     known = tmp_path / "builds" / "p150-old" / SID
     known.mkdir(parents=True)
     (known / "metrics.json").write_text(json.dumps({"synth": {"by_target": {
         "app": {"calls": 0, "prompt_tokens": 0}, "poc": {"calls": 3, "prompt_tokens": 47}}}}))
     rec = cp.carry(ds, tmp_path / "out", [], known=[known.parent])
-    poc = _synth(tmp_path / "out")["synth"]["poc"]
-    assert "reused_from" not in poc                         # nothing was checked against code
-    assert poc["incomplete"]["known"] == {"dataset": "builds/p150-old", "file": f"{SID}/metrics.json",
-                                          "calls": 3, "prompt_tokens": 47}
-    assert "seed id only" in poc["incomplete"]["reason"]
-    assert rec["unmatched"] == [] and rec["seeds"][SID]["status"] == "incomplete"
+    assert _synth(tmp_path / "out")["synth"]["poc"] == NULL_RECORD
+    poc = rec["seeds"][SID]["targets"]["poc"]
+    assert "source" not in poc                              # nothing was checked against code
+    assert poc["known"] == {"dataset": "builds/p150-old", "file": f"{SID}/metrics.json",
+                            "checked": "seed id only", "calls": 3, "prompt_tokens": 47}
+    assert rec["unmatched"] == [SID] and rec["seeds"][SID]["status"] == "unmatched"
 
 
 def test_a_provided_app_is_staged_and_a_fixture(tmp_path):
@@ -212,7 +216,7 @@ def test_a_provided_app_is_staged_and_a_fixture(tmp_path):
     prov = _synth(tmp_path / "out")
     assert prov["origin"] == "fixture"
     assert prov["synth"]["app"] == {"prompt_id": "staged", "model": None}
-    assert prov["synth"]["poc"]["version"] == 7
+    assert prov["synth"]["poc"] == RECORD["poc"]
     assert _synth(tmp_path / "out", "D/mut-x")["origin"] == "mutation"
     assert _run_model(tmp_path / "out") == "claude-opus-4-6"     # the PoC's: the app has none
     assert {"path": f"{SID}/D/synth/sample.json",
@@ -295,13 +299,11 @@ def test_the_command_prints_counts_and_unmatched(tmp_path, capsys):
     assert cp.main(["--dataset", str(ds2), "--out", str(tmp_path / "out2")]) == 2
 
 
-# ---- carry_record ---------------------------------------------------------------
+# ---- generation_record ----------------------------------------------------------
 
-def test_carry_record_keeps_a_record_carries_a_carried_one_on_and_drops_markers():
-    src = {"dataset": "d", "record": "s/synth/sample.json"}
-    assert carry_record(RECORD["app"], src) == {**RECORD["app"], "reused_from": src}
-    carried = {**RECORD["app"], "reused_from": {"dataset": "the-build-that-made-it"}}
-    assert carry_record(carried, src) == carried           # names the generating build, not the hop
-    assert carry_record(MARKER, src) is None
-    assert carry_record({"prompt_id": "staged", "model": None}, src) is None
-    assert carry_record(None, src) is None
+def test_generation_record_is_the_fresh_build_shape_and_none_for_markers():
+    assert generation_record(RECORD["app"]) == RECORD["app"]
+    assert generation_record({**RECORD["app"], "extra": 1}) == RECORD["app"]
+    assert generation_record(MARKER) is None
+    assert generation_record({"prompt_id": "staged", "model": None}) is None
+    assert generation_record(None) is None

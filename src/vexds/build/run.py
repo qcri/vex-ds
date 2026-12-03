@@ -220,7 +220,7 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
 
     With --reuse-app (`reuse_root`), the PoC is the one a previous build admitted
     (<reuse_root>/<seed_id>/shared/poc.py), recorded with that build's record of it
-    (`_reused`) and its sha256, and no model is called, even when the gate rejects it;
+    (`_reused`; its path and sha256 go to the attempt record), and no model is called, even when the gate rejects it;
     the app is still staged from the seed, as it was in that build."""
     app_py = (sandbox.workdir / "app.py").read_text()
     script = sandbox.workdir / "poc.py"
@@ -235,7 +235,7 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
         reused_text = src_poc_py.read_text()
         script.write_text(reused_text)
         reused_sha = hashlib.sha256(reused_text.encode()).hexdigest()
-        poc_prov = _reused(Path(reuse_root), seed.seed_id, TARGET_POC, src_poc_py)
+        poc_prov = _reused(Path(reuse_root), seed.seed_id, TARGET_POC)
         reused_from = _recorded_path(src_poc_py, reuse_root)
     poc_py = script.read_text() if script.is_file() else None
     if poc_py is None and retry_poc > 0:
@@ -1113,25 +1113,18 @@ def _recorded_path(path: Path, anchor: Path | None = None) -> str:
     return str(Path(rel.name))
 
 
-def _reused(reuse_root: Path, seed_id: str, target: str, file: Path) -> TargetProvenance:
-    """--reuse-app: the provenance of `target`, copied from <reuse_root>/<seed_id>. It
-    carries the entry that build's synth sample.json recorded for the target, with
-    `reused_from` naming the dataset, that sample, the copied `file` and its sha256
-    (wiki/decisions/2026-12-03-carry-provenance.md). A build that kept no sample, or
-    recorded only a marker, gives the plain `reused` marker (decision 6 of
-    2026-09-30-synth-targets)."""
-    origin = _recorded_path(reuse_root)
+def _reused(reuse_root: Path, seed_id: str, target: str) -> TargetProvenance:
+    """--reuse-app: the provenance of `target`, copied from <reuse_root>/<seed_id>: the
+    record that build's synth sample.json holds for it, unchanged, so the reused
+    program's record is the generating build's (null fields when that build kept none;
+    wiki/decisions/2026-12-03-carry-provenance.md). Where the code came from stays in
+    the attempt's `reused_from` in metrics.json."""
     sample = progstore.find_program_dir(reuse_root / seed_id, "synth") / progstore.SAMPLE_FILE
     entry = None
     if sample.is_file():
         prov = json.loads(sample.read_text()).get("provenance") or {}
         entry = (prov.get("synth") or {}).get(target)
-    source = {"dataset": origin,
-              "record": sample.relative_to(reuse_root).as_posix(),
-              "file": file.relative_to(reuse_root).as_posix(),
-              "sha256": hashlib.sha256(file.read_bytes()).hexdigest(),
-              "match": "exact"}
-    return TargetProvenance.reused(origin, entry, source)
+    return TargetProvenance.reused(entry)
 
 
 #: The pyproject.toml the builder gives SYNTH's wrapper M: M declares L, so the
@@ -1356,8 +1349,8 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     retargeted at the copy, exactly like _generate_transitive_closure.
 
     Nothing was generated in this run: each target keeps the record of the build
-    that generated it, tagged `reused_from` (`_reused`), never as a model call of this
-    run; a provided app is `staged`. Token counts are zero (no new LLM call).
+    that generated it, unchanged (`_reused`); a provided app is `staged`, as a fresh
+    build writes it. Token counts are zero (no new LLM call).
 
     Admission is NOT inherited: the copy is re-verified expect_affected under
     the CURRENT gate. On failure `synth` is None, the copy is removed and `seed`
@@ -1379,11 +1372,11 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     app_py = (gen_code / "app.py").read_text()
     # A real project is staged from its seed, whatever the reused build recorded.
     app_prov = (TargetProvenance.staged() if is_provided_app(seed)
-                else _reused(reuse_root, seed.seed_id, TARGET_APP, src_code / "app.py"))
+                else _reused(reuse_root, seed.seed_id, TARGET_APP))
     synth = SynthResult(
         app_files={"app.py": app_py}, poc_py=poc_py,
         per_target={TARGET_APP: app_prov,
-                    TARGET_POC: _reused(reuse_root, seed.seed_id, TARGET_POC, src_poc_py)})
+                    TARGET_POC: _reused(reuse_root, seed.seed_id, TARGET_POC)})
 
     rec = {"attempt": 0, "ok_synth": True, "admitted": False, "synth_s": 0.0,
            "verify_s": None, "prompt_tokens": 0, "completion_tokens": 0,
@@ -1443,9 +1436,8 @@ def reuse_affected(seed, sandbox, reuse_root: Path, seed_dir: Path | None = None
         dst.write_text(text)
     synth = SynthResult(
         app_files=app_files, poc_py=src_poc_py.read_text(),
-        per_target={TARGET_APP: _reused(Path(reuse_root), seed.seed_id, TARGET_APP,
-                                        src_code / "app.py"),
-                    TARGET_POC: _reused(Path(reuse_root), seed.seed_id, TARGET_POC, src_poc_py)})
+        per_target={TARGET_APP: _reused(Path(reuse_root), seed.seed_id, TARGET_APP),
+                    TARGET_POC: _reused(Path(reuse_root), seed.seed_id, TARGET_POC)})
     _stage_poc(sandbox, synth)
     t = time.monotonic()
     v = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)

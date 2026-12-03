@@ -10,17 +10,20 @@ real-world app that a transitive build reused as `reused`, with `origin: llm`. T
 copies --dataset to --out and rewrites, in the copy only:
 
   * `provenance.synth` of every sample.json (D, D_obf, D_rej) of a seed with a
-    reused target, from the record of the --from build that generated it. A --from
-    build matches a seed when it holds a folder of the same seed id whose
+    reused target: the record of the --from build that generated it, unchanged and
+    in the shape a fresh build writes (`vexds.build.synth.generation_record`). A
+    --from build matches a seed when it holds a folder of the same seed id whose
     shared/poc.py has the same sha256; for the app target its consumer files
     (code/, and the .py files of shared/deps/) must be equal too: byte for byte or,
-    for a .py file, with equal ASTs once docstrings are dropped. The latter is
-    recorded as `match: comments_stripped`: the record describes the text before
-    comments were stripped. The entry is the build's record plus `reused_from`
-    (`vexds.build.synth.carry_record`). A matched build that kept no record gives an
-    `incomplete` entry. With no match, a --known-from build with a folder of the
-    same seed id gives an `incomplete` entry with the token counts its metrics.json
-    kept, checked on the seed id only. Two matching --from builds are an error.
+    for a .py file, with equal ASTs once docstrings are dropped (`comments_stripped`:
+    the record describes the text before comments were stripped). Two matching
+    --from builds are an error. A target no build gives a record for is written with
+    every field null (unknown), never as a marker.
+  * The build history goes to <out>/CARRY-PROVENANCE.json only: per target, the
+    matched build, its sample, the generated file, its sha256 and how it matched,
+    the --from folders refused and why, and for a target with no record what the
+    matched build's metrics.json kept or, with no match, what a --known-from build
+    with a folder of the same seed id kept (checked on the seed id only).
   * `provenance.synth.app` of a provided app (`app.consumer: provided`) is
     `staged`, and its `provenance.origin` `llm` becomes `fixture`;
   * `runs.synth_model` in vexds.db, where NULL, from the carried records (the app's
@@ -28,9 +31,8 @@ copies --dataset to --out and rewrites, in the copy only:
   * `copied_from` in D_rej/*/origin.json: an absolute path becomes relative to the
     attempt's own folder.
 
-Everything else is copied byte for byte. <out>/CARRY-PROVENANCE.json lists every
-changed file and field, each seed's outcome per target, and the --from folders
-refused for it. No Docker, no model call; --dataset and the --from folders are only
+Everything else is copied byte for byte. CARRY-PROVENANCE.json also lists every
+changed file and field and each seed's old and new entry per target. No Docker, no model call; --dataset and the --from folders are only
 read. <out> must not exist or be empty; the copy is built next to it and moved in
 at the end, so a failed run leaves nothing behind.
 """
@@ -51,7 +53,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from vexds.build.synth import carry_record
+from vexds.build.synth import NULL_RECORD, generation_record
 from vexds.spec.models import is_provided_app, load_stored_seed
 from vexds.store import db as dbmod
 from vexds.store import progstore
@@ -59,8 +61,6 @@ from vexds.store import progstore
 RECORD_FILE = "CARRY-PROVENANCE.json"
 DB_FILE = "vexds.db"
 ORIGIN_FILE = "origin.json"
-#: The fields of a generation record an `incomplete` entry lacks.
-RECORD_FIELDS = ["prompt_id", "version", "model", "prompt_sha", "temperature"]
 
 
 class CarryError(Exception):
@@ -131,18 +131,6 @@ def compare_consumer(mine: Path, theirs: Path) -> tuple[str | None, str]:
     return ("comments_stripped" if stripped else "exact"), ""
 
 
-def _is_marker(entry) -> bool:
-    """A bare `reused` marker: no record, nothing said about where it came from."""
-    return (isinstance(entry, dict) and entry.get("prompt_id") == "reused"
-            and "reused_from" not in entry and "incomplete" not in entry)
-
-
-def _is_record(entry) -> bool:
-    return isinstance(entry, dict) and (
-        "reused_from" in entry
-        or (entry.get("version") is not None and entry.get("prompt_id") not in ("reused", "staged")))
-
-
 def _known(seed_dir: Path, target: str) -> dict:
     """What the build's metrics.json kept about `target`'s model calls (no prompt id,
     version, model or digest: it never held them)."""
@@ -173,9 +161,10 @@ def _read_exact(path: Path) -> dict:
 
 
 def plan_seed(seed_dir: Path, sources: list[Source], known: list[Source]) -> dict | None:
-    """The outcome for one seed folder of --dataset: its old and new `synth` map, the
-    status of each target and the --from folders looked at. None for a folder with no
-    sample. A seed two --from builds match raises CarryError."""
+    """The outcome for one seed folder of --dataset: its old and new `synth` map, and per
+    target its status (complete / staged / incomplete: matched but no record /
+    unmatched) and where its record came from. None for a folder with no sample. A seed
+    two --from builds match raises CarryError."""
     files = sample_files(seed_dir)
     if not files:
         return None
@@ -186,16 +175,16 @@ def plan_seed(seed_dir: Path, sources: list[Source], known: list[Source]) -> dic
     seed = load_stored_seed((seed_dir / progstore.SEED_FILE).read_text())
     provided = is_provided_app(seed)
     new = {t: dict(e) for t, e in old.items()}
-    status = {}
+    targets: dict[str, dict] = {}
     for t, e in old.items():
-        if t == "app" and provided:
+        if t == "app" and provided:              # what a fresh build writes for a real project
             new[t] = {"prompt_id": "staged", "model": None}
-            status[t] = "staged"
-        elif e.get("prompt_id") == "staged" or _is_record(e):
-            status[t] = "complete"
-        elif not _is_marker(e):
-            status[t] = "incomplete" if "incomplete" in e else "unmatched"
-    need = [t for t in old if t not in status]
+            targets[t] = {"status": "staged"}
+        elif e.get("prompt_id") == "staged" and "from" not in e:
+            targets[t] = {"status": "staged"}
+        elif generation_record(e) == e:
+            targets[t] = {"status": "complete"}
+    need = [t for t in old if t not in targets]
 
     poc = seed_dir / progstore.SHARED_DIR / "poc.py"
     poc_sha = _sha(poc) if poc.is_file() else None
@@ -240,40 +229,33 @@ def plan_seed(seed_dir: Path, sources: list[Source], known: list[Source]) -> dic
                       "sha256": _sha(gen) if gen.is_file() else None,
                       "match": c["app_match"] if t == "app" else "exact"}
             if isinstance(entry, dict) and entry.get("prompt_id") == "staged":
-                new[t], status[t] = {"prompt_id": "staged", "model": None}, "staged"
-            elif (rec := carry_record(entry, source)) is not None:
-                new[t], status[t] = rec, ("incomplete" if "incomplete" in rec else "complete")
+                new[t], targets[t] = {"prompt_id": "staged", "model": None}, {"status": "staged"}
+            elif (rec := generation_record(entry)) is not None:
+                new[t], targets[t] = rec, {"status": "complete"}
             else:
-                new[t] = {**old[t], "reused_from": source, "incomplete": {
-                    "missing": RECORD_FIELDS,
-                    "reason": ("the build that generated it is matched (reused_from) but kept no "
-                               "generation record for this target"),
-                    "known": _known(theirs, t)}}
-                status[t] = "incomplete"
+                new[t] = dict(NULL_RECORD)
+                targets[t] = {"status": "incomplete",
+                              "why": "the build that generated it kept no record for this target",
+                              "known": _known(theirs, t)}
+            targets[t]["source"] = source
             continue
+        new[t] = dict(NULL_RECORD)
         hint = next(((s, s.path / seed_dir.name) for s in known
                      if (s.path / seed_dir.name / "metrics.json").is_file()), None)
+        targets[t] = {"status": "unmatched", "why": "no --from build matches"}
         if hint is not None:
             s, theirs = hint
-            new[t] = {**old[t], "incomplete": {
-                "missing": RECORD_FIELDS,
-                "reason": ("no build that generated it is available to check the code against; "
-                           "`known` is that seed's metrics.json in a build matched on the seed "
-                           "id only"),
-                "known": {"dataset": s.label,
-                          "file": f"{seed_dir.name}/metrics.json", **_known(theirs, t)}}}
-            status[t] = "incomplete"
-        else:
-            status[t] = "unmatched"
+            targets[t]["known"] = {"dataset": s.label, "file": f"{seed_dir.name}/metrics.json",
+                                   "checked": "seed id only", **_known(theirs, t)}
 
     order = ("unmatched", "incomplete", "complete", "staged")
-    overall = next((o for o in order if o in status.values()), "complete")
-    model = next((new[t].get("model") for t in ("app", "poc")
-                  if t in new and new[t].get("model") and _is_record(new[t])), None)
+    overall = next(o for o in order if o in {v["status"] for v in targets.values()} | {"complete"})
+    model = next((new[t]["model"] for t in ("app", "poc") if t in new and new[t].get("model")), None)
+    for t in old:
+        targets[t] = {**targets[t], "old": old[t], "new": new[t]}
     return {"seed_id": seed_dir.name, "provided_app": provided, "status": overall,
             "changed": new != old or (provided and _has_llm_origin(files)),
-            "targets": {t: {"status": status[t], "old": old[t], "new": new[t]} for t in old},
-            "candidates": candidates, "synth_model": model, "files": files}
+            "targets": targets, "candidates": candidates, "synth_model": model, "files": files}
 
 
 def _has_llm_origin(files: list[Path]) -> bool:
