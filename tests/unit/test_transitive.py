@@ -477,7 +477,8 @@ def test_transitive_vcnp_vspec_counts_the_call_in_the_wrapper(tmp_path, monkeypa
         (site / rel).parent.mkdir(parents=True, exist_ok=True)
         (site / rel).write_text(text)
     assert not check_installed(mut.vcnp, APP_P, site)[0]           # app.py has no call
-    assert check_installed(mut.vcnp, WRAPPER_M, site)[0]           # M does
+    assert check_installed(mut.vcnp, WRAPPER_M, site,              # M does
+                           manifest="pyyaml==5.3.1\n", library="pyyaml")[0]
     work = tmp_path / "work"
     (work / "config_ingest").mkdir(parents=True)
     (work / "config_ingest" / "__init__.py").write_text(WRAPPER_M)
@@ -489,3 +490,10 @@ def test_transitive_vcnp_vspec_counts_the_call_in_the_wrapper(tmp_path, monkeypa
                      vcnp=mut.vcnp)
     assert bd.v_spec.ok, bd.v_spec.detail
     assert "1 call(s) to `yaml.load`" in bd.v_spec.detail
+    # The gate passes the program's manifest (the closure lock here): one without L fails (#180).
+    (work / "requirements.lock").write_text("config-ingest==0.1.0\n")
+    bd = gate.verify(SimpleNamespace(workdir=work, backend="host"), seed, APP_P,
+                     expect_affected=False, justification=VexJustification.vulnerable_code_not_present,
+                     vcnp=mut.vcnp)
+    assert not bd.v_spec.ok and "manifest: no longer declares `pyyaml`" in bd.v_spec.detail, \
+        bd.v_spec.detail

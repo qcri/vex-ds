@@ -57,14 +57,17 @@ def is_dummy(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 
 
 def check_installed(vcnp: dict, app_source: str | dict[str, str], site_packages: Path,
-                    reach_via: tuple[str, ...] | list[str] = ()) -> tuple[bool, str]:
+                    reach_via: tuple[str, ...] | list[str] = (), *,
+                    manifest: str | None = None, library: str | None = None) -> tuple[bool, str]:
     """V_spec for a VCNP mutant with record `vcnp` (`VCNP_KEYS`), on the library
     installed under `site_packages`: every dummy's function is defined and is a
-    dummy; and the app (the parent's) still calls `fq_call`, the call by which
-    the dummies are reached. With `reach_via` (a transitive app whose M is a
-    dependency, not in the workdir) a call to the wrapper counts: it reaches
-    `fq_call` inside M. `app_source` may be a staged app's files (path -> source,
-    #109): the calls are counted over all of them. Returns (ok, detail)."""
+    dummy; the app (the parent's) still calls `fq_call`, the call by which
+    the dummies are reached; and `manifest` still declares `library` (L), as for
+    component_not_present (`spec.manifest_mentions`, #180). With `reach_via` (a
+    transitive app whose M is a dependency, not in the workdir) a call to the
+    wrapper counts: it reaches `fq_call` inside M. `app_source` may be a staged
+    app's files (path -> source, #109): the calls are counted over all of them.
+    Returns (ok, detail)."""
     missing = [k for k in VCNP_KEYS if not vcnp.get(k)]
     if missing:
         return False, f"library: the VCNP record lacks {', '.join(missing)}"
@@ -83,7 +86,7 @@ def check_installed(vcnp: dict, app_source: str | dict[str, str], site_packages:
         if not is_dummy(fn):
             return False, f"library: `{function}` in {file} is not a dummy"
         done.append(f"`{function}`")
-    from vexds.verify.spec import _all_location_calls, app_sink_sites
+    from vexds.verify.spec import _all_location_calls, app_sink_sites, manifest_mentions
     import libcst as cst
     if isinstance(app_source, dict):
         calls = sum(app_sink_sites(app_source, vcnp["fq_call"], reach_via).values())
@@ -96,5 +99,12 @@ def check_installed(vcnp: dict, app_source: str | dict[str, str], site_packages:
     via = f" or {', '.join(f'`{w}`' for w in reach_via)}" if reach_via else ""
     if not calls:
         return False, f"app: no call to `{vcnp['fq_call']}`{via}"
+    # The dummies are in the installed L, so the manifest must still declare L: a
+    # program whose manifest dropped it would be a CNP sample, not a VCNP one.
+    if manifest is None:
+        return False, "manifest: no manifest supplied to check"
+    if library and not manifest_mentions(manifest, library):
+        return False, f"manifest: no longer declares `{library}`"
     return True, (f"library: {', '.join(done)} {'is a dummy' if len(done) == 1 else 'are dummies'}; "
-                  f"app: {calls} call(s) to `{vcnp['fq_call']}`{via}")
+                  f"app: {calls} call(s) to `{vcnp['fq_call']}`{via}"
+                  + (f"; manifest: declares `{library}`" if library else ""))
