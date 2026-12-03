@@ -36,11 +36,16 @@ release from the original builds, with no rebuild. Real-world seeds are written 
    **Why:** the record says which template and model produced the file, which is what the paper
    promises and what a reader needs to check it. That the file was copied between builds is build
    history; it is kept where the build history already lives (decision 5), not in the sample.
-2. **A field no build recorded is null.** A reused target whose generating build kept no record (it
-   crashed before writing a sample, or the record is on another host) gets the same five keys, all
-   null. No extra marker field. Values that can only be inferred (a sibling seed's model, the prompt
-   version of the run's commit) are not written; they are in this page and in M7. `temperature: null`
-   is also what a fresh build writes for "not sent"; the two cases differ only in the other fields.
+2. **A field no build recorded is null, unless one build run fixes it.** A reused target whose
+   generating build kept no record gets the same five keys, all null. No extra marker field.
+   Exception (Jawed, 2026-12-03, option (a)): when the code is matched to a build run that kept no
+   record for this seed but did for its other seeds, and those records all agree on prompt id,
+   version, model and temperature, those four are written (`--infer-from`); `prompt_sha` stays null,
+   since it digests the prompt of this seed's own call. One build run has one code version (prompt
+   ids and versions are constants of the commit) and one model setting, so the other seeds fix them.
+   The manifest, never the sample, marks the target `inferred` with its evidence. `temperature: null`
+   is also what a fresh build writes for "not sent"; an unknown temperature and an unsent one look the
+   same in the sample.
 3. **A provided app is `staged`, its origin `fixture`**, as a fresh build writes it
    (`stage_affected`: `{"prompt_id": "staged", "model": null}`; so does every synth sample of a provided app in the freeze).
    `writer.make_sample` derives `fixture` from `is_provided_app(seed)` as well as from a `staged` app
@@ -78,8 +83,9 @@ outside `--dataset`) and rewrites in the copy only:
   as ASTs with docstrings dropped (`comments_stripped`: the record describes the text before comments
   were stripped). Two matching `--from` builds stop the run before anything is written (ambiguous). The
   matched build's record is written unchanged (decision 1); a matched build with no record gives the
-  all-null record (**incomplete**); no matching build also gives the all-null record (**unmatched**,
-  listed on stdout).
+  all-null record (**incomplete**), or with `--infer-from <that build>` the four fields its other
+  seeds' records all agree on (**inferred**, decision 2); no matching build gives the all-null record
+  (**unmatched**, listed on stdout).
 - **`provenance.synth.app`** of a provided app becomes `staged`, and `provenance.origin` `llm`
   becomes `fixture`.
 - **`runs.synth_model`** where NULL, from the carried records.
@@ -89,23 +95,26 @@ Each rewritten JSON file must already be in `json.dumps(indent=2)` form, so no o
 `<out>/CARRY-PROVENANCE.json` holds the history: per seed and target the status, the old and new entry,
 the source (dataset, sample, generated file, sha256, match), the `--from` folders refused and why, and
 `known`: what the matched build's `metrics.json` kept, or, for an unmatched seed, what a `--known-from`
-build's `metrics.json` of the same seed id kept (checked on the seed id only). It also lists every
-changed file and field and the run rows changed. FROZEN.json is not touched:
+build's `metrics.json` of the same seed id kept (checked on the seed id only). An inferred target has
+`inferred`: the fields filled, `prompt_sha` not, and the evidence: the sibling seeds, their run rows'
+commit, model and backend (from that build's `vexds.db`), and `--infer-note`, free text for what the
+command cannot read (the run's commit file, its log). It also lists every changed file and field and
+the run rows changed (an inferred model is marked so). FROZEN.json is not touched:
 `vexds report rq1 --dataset <out>` rewrites it. No Docker, no model call.
 
 ## The patched release (2026-12-03)
 
 `rebuild-2026-11-25/all-repack-35c01bab-prov` (outside git; commands and checks in
 `rebuild-2026-11-25/RUN-prov.txt`), from the freeze builds `freeze-2026-11/{synthetic-direct,
-synthetic-transitive, realworld-direct, realworld-transitive}` and `v4-transitive10/run1`, with
-`rq2-v2-inputs-copy-2026-11-30/p150-old` as `--known-from`:
+synthetic-transitive, realworld-direct, realworld-transitive}` and `v4-transitive10/run1` (also
+`--infer-from`), with `rq2-v2-inputs-copy-2026-11-30/p150-old` as `--known-from`:
 
 | part | outcome | D | D_obf | D_rej | samples | seeds |
 |---|---|---|---|---|---|---|
 | synthetic-direct | complete | 68 | 109 | 1 | 178 | 15 |
 | synthetic-transitive | complete | 28 | 52 | 1 | 81 | 6 |
 | transitive10 | complete | 29 | 52 | 1 | 82 | 6 |
-| transitive10 | incomplete | 10 | 18 | 0 | 28 | 2 |
+| transitive10 | inferred | 10 | 18 | 0 | 28 | 2 |
 | realworld-direct (RW1-RW3) | complete | 8 | 12 | 1 | 21 | 3 |
 | realworld-transitive (RW4-RW6) | complete | 5 | 4 | 1 | 10 | 3 |
 | realworld-p150 (RW7-RW9) | unmatched | 9 | 9 | 0 | 18 | 3 |
@@ -113,20 +122,26 @@ synthetic-transitive, realworld-direct, realworld-transitive}` and `v4-transitiv
 | **total** | | **158** | **257** | **5** | **420** | **39** |
 
 473 files change: 418 sample.json (6 of them also `origin` llm -> fixture, RW4-RW9's canonical
-samples), 54 origin.json, and vexds.db (`synth_model` on 33 runs). Over the 420 samples, the app entry
-is `rho_app_v1` v3 / `claude-opus-4-6` with its `prompt_sha` in 341, `staged` in 51 (the provided apps),
-all null in 28; the PoC entry is `rho_poc_v1` v7 / `claude-opus-4-6` in 374, all null in 46. Every
-complete record has `temperature: null` (not sent). 16 consumers matched as `comments_stripped`:
+samples), 54 origin.json, and vexds.db (`synth_model` on 35 runs, 2 of them inferred). Over the 420
+samples, the app entry is `rho_app_v1` v3 / `claude-opus-4-6` with its `prompt_sha` in 341 and with
+`prompt_sha` null in 28 (inferred), `staged` in 51 (the provided apps); the PoC entry is `rho_poc_v1` v7
+/ `claude-opus-4-6` with its `prompt_sha` in 374, with it null in 28 (inferred), all null in 18. Every
+record has `temperature: null` (not sent). 16 consumers matched as `comments_stripped`:
 7 synthetic-direct `app.py` (as M7 found) and the wrapper M of 9 transitive seeds, whose docstrings the
 build stripped (M7 compared `app.py` only).
 
 Not complete:
 
-- **linuxfabrik-lib-T, redshift-connector-T (28 samples, incomplete).** Code matched in
+- **linuxfabrik-lib-T, redshift-connector-T (28 samples, inferred).** Code matched in
   `v4-transitive10/run1` (PoC exact, consumer equal modulo stripped docstrings), but that build crashed
-  after admission and kept neither sample.json nor metrics.json. M7: the generating commit ad160338
-  has prompt versions 3/7 and the same run's other 6 seeds used `claude-opus-4-6`; not written
-  (decision 2).
+  after admission (`uv lock failed` in `_write_closure_manifests`) and kept neither sample.json nor
+  metrics.json. Filled from the run's 6 other seeds, whose records all read `rho_app_v1` v3 /
+  `rho_poc_v1` v7, `claude-opus-4-6`, temperature null, and whose run rows all read commit ad160338,
+  `claude-opus-4-6`, `anthropic_foundry`. Also checked by hand (`--infer-note`): `v4-transitive10/RUN.txt`
+  (run_commit ad160338, dirty_files 0), `run.sh` (one `vexds build --synthesize`, no `--model`, no
+  temperature override), `build/synth.py` at ad160338 (`PROMPT_IDS`, `PROMPT_VERSIONS` 3/7, Foundry sends
+  no temperature), and `run1.log`, where both seeds call the Foundry endpoint and log
+  `attempt 0.0: admitted=True` before the crash. `prompt_sha` is null.
 - **RW7-RW9 (18 samples, unmatched).** Their PoCs were generated on a remote host; no local build holds
   the code. The freeze's realworld-transitive folder for RW7 has no `shared/poc.py`, so it is refused.
   The manifest's `known` holds p150-old's PoC calls, tokens and cost (RW7 3 calls / $0.62,
@@ -144,8 +159,6 @@ gives the same JSON apart from the dataset path, and so does `vexds report rejec
 
 - RW7-RW9's original records are on the contributor's remote build. With that build (code and samples)
   as a `--from`, the command fills them.
-- Whether to write the inferable fields of the 2 crashed transitive10 seeds (prompt ids and versions
-  from the commit, model from the run) is Jawed's call; today they are null.
 - The patched copy's FROZEN.json and MERGE.json still hold absolute host paths (as the release's do), and
   `generator_verdicts.raw_output.run_dir` / `samples.json_path` point into the original folders.
 - Copies of the release's sample.json already handed to NAT, OWASP, replicate and tavily runs keep the old
