@@ -1,0 +1,1 @@
+NO: pair B. app.py:287-296 read_feather/read_parquet(uploaded file) by a client type code, but requirements.txt (Flask 1.1.2, pandas 1.2.3) has no pyarrow; repo created 2023-12-11 (after the fix) anyway. 0 stars.

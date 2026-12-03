@@ -1,0 +1,1 @@
+NO: pair A. GET /salary?file_path=... -> pd.read_excel(request.args file_path) (app/app.py:37-46) is the right shape, but requirements.txt (Flask, Jinja2, pandas, openpyxl, weasyprint, ...; unpinned, 2024-08) has no fsspec and nothing in it pulls fsspec. Needs app/employees.db (SQLite, in repo). 0 stars.

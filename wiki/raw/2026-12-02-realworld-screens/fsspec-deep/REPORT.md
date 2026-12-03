@@ -1,0 +1,67 @@
+# fsspec GHSA-27vj-qcqg-25rc deep screen (3+ hops), 2026-12-02
+
+Read-only screen of 51 leads (3 past, 48 current). One verdict file per repo in this folder. Clones/worktrees under ~/vexds-work/realapps/.
+
+Counts: NO 51. No STRONG-3, STRONG-2, STRONG-1 or MAYBE.
+
+Hops column: '-' = no fsspec reference path found; 'N (operator)' = the N-hop sink shape exists but only the operator/CLI user supplies the path; '3 (blocked)' = reachable code shape, blocked by a check.
+
+| repo | past/current | commit | VERDICT | hops | route / reason (<=25 words) |
+|---|---|---|---|---|---|
+| developmentseed/titiler | past | cb94114 | NO | - | Default Reader opens via obstore; fsspec FsReader (in-repo titiler.xarray -> zarr -> fsspec, 2 hops) never wired in. |
+| developmentseed/titiler-multidim | past | b784516 | NO | 3 (blocked) | guess_opener -> titiler.xarray -> zarr -> fsspec exists, but identify_storage_backend allows only file/s3; old reference route gone. |
+| EOPF-Explorer/titiler-eopf | past | 31624f1 | NO | - | Reader migrated to obstore + zarr ObjectStore; no fsspec call; openEO load_zarr also obstore. |
+| Alessimc/SAR-Sea-Ice-Prediction | current | eb83085 | NO | - | thesis research scripts; no server or outside input. |
+| Arbol-Project/gridded-etl-tools | current | 88617f3 | NO | - | ETL library; the lead file is an example manager; sources are the operator's ETL config. |
+| BioMedAI-UCSC/terraforming | current | f38d6bc | NO | - | FastAPI server accepts an uploaded NetCDF (POST /api/runs/import/netcdf), but writes it to a local temp file and opens that path; no fsspec chain, kerchunk not ... |
+| CU-ESIIL/cubedynamics | current | 703a188 | NO | - | research analysis repo (scripts, notebooks); no server. |
+| CU-ESIIL/fire_vase | current | 2e20e15 | NO | - | research analysis repo; no server. |
+| EcodylicScience/mosaic | current | aa61cc63 | NO | - | has an MCP server (agent/mcp) but it opens mosaic dataset manifests from the local backend; the lead vame_runner opens local netCDF; no fsspec/reference sink. |
+| FinleyGibson/eoflow | current | 4369081 | NO | - | the FastAPI api.py serves water-quality queries via EA/CS clients; the lead xarray open (samples.py:1954) is on a local eo_bands file path. |
+| LDZhou/texas-datacenter-electricity-costs | current | 82f3fd4 | NO | - | Snakemake research workflow; inputs are workflow files. |
+| MeteoSwiss/evalml | current | 241f9c7 | NO | 3 (operator) | operator-run ML evaluation CLI/workflow (evalml = evalml:cli); paths from config. |
+| MichaelFischerWx/TC-ATLAS | current | d373492 | NO | - | real FastAPI APIs (tc_radar_api.py, microwave_api.py, ...), but every fsspec/xarray open uses server-chosen GCS/S3/AOML paths; no user URL or protocol. |
+| NCAR/gdex-arco-kerchunk | current | ab56551 | NO | - | operator CLI that GENERATES kerchunk refs from NCAR's own data files. |
+| OceanStreamIO/oceanstream-cli | current | 6837e9a | NO | - | operator CLI (typer `oceanstream`); inputs are local campaign files and config; lead emodnet.py absent at head. |
+| OuyangWenyu/hydrodataset | current | 352a863 | NO | - | dataset library + CLI; lead file is a benchmark script. |
+| UKAEA-IBM-STFC-Fusion-FMs/tokamark | current | 146b0a0 | NO | - | ML dataset/benchmark library; store protocols come from its own config. |
+| WoolawayWx/showmefire-api | current | 21455d3 | NO | - | a large FastAPI app, but its xarray opens are on local netCDF grids the server writes (history.GRID_DIR etc.); no fsspec/zarr/reference sink. |
+| ZhaorongDai/quantlab | current | ef418f5d | NO | - | quant research library; zarr paths are the caller's. |
+| beatfactor/oceanstream-cli-tmp | current | 2a67125 | NO | - | temp fork of oceanstream-cli; operator CLI. pyproject lists oceanstream-mcp but oceanstream/mcp_server does not exist at head. |
+| ccew-unibw/ccvi-data | current | a4f5298 | NO | - | research data pipeline; local files. |
+| cedadev/cci-tools | current | 1188684 | NO | 3 (operator) | CEDA operator tooling (STAC/OpenSearch record builders); the kerchunk endpoints are CEDA's own refs. Has the 3-hop shape. |
+| climate-federation/legoESM | current | eaa8084f9a | NO | - | Earth-system model framework + operator CLI; forcing paths from config. |
+| dClimate/dclimate-client-py | current | f60106e | NO | - | client library; lead file is a test. |
+| dagudelo30/nbs-ruralscan | current | b1cc1dc | NO | - | research pipeline (Earth Engine via xee). |
+| david-levin11/alaska_verification | current | 97599e4 | NO | - | operator verification scripts; fixed S3 buckets. |
+| earth-mover/xpublish-tiles | current | 2124bc5 | NO | 3 (operator) | an xpublish tiles plugin library; its CLI server opens the dataset the operator names at start (--dataset), and HTTP requests only pick tiles from it. |
+| earthaccess-dev/earthaccess | current | 1bf8751 | NO | middle layer | NASA data-access library. Note: a middle layer (open_virtual_* -> xarray engine='kerchunk' -> fsspec reference), but the refs are generated by earthaccess itself. |
+| eawag-surface-waters-research/alplakes-simulations | current | 8d16cd5 | NO | - | operator simulation runner scripts; local netCDF outputs. |
+| fadeoutsoftware/WASDI | current | 88f9c6987 | NO | - | the meteocean data-provider Flask server takes a file name from the request, but always opens it with fsspec.filesystem('s3') under a fixed bucket prefix; protocol is ... |
+| jabravoaranda/lidarpy | current | bbe2f34 | NO | - | lidar processing library. |
+| jaybrandon/solar-flux-ml-pipeline | current | 92ff4d1 | NO | - | FastAPI inference API (src/inference/api.py) serves predictions; the lead src/feature/backfill.py is a batch job opening a temp file it downloaded. |
+| jejjohnson/geocatalog | current | 13c60b0 | NO | - | catalog library + operator CLI; files/engine chosen by the local user. |
+| johannesschuhmacher/open-energy-data-server-KIT | current | 809ea74 | NO | - | FastAPI crawler admin UI, but the lead crawler (crawler/ecmwf.py) only opens local GRIB downloads with cfgrib; no fsspec/reference sink. |
+| kbaseincubator/env-data-mcp | current | 437f02f | NO | 2 (fixed URL) | an MCP server whose only fsspec sink (NASA POWER) opens hard-coded https zarr URLs; tool arguments choose dataset enums, not URLs. |
+| maurinl26/karpos-super-resolution | current | bef7c1a | NO | - | research downscaling CLIs; local/config paths. |
+| mbari-org/auv-python | current | 0f6f00f | NO | - | operator data-processing scripts; ds_url from sys.argv. |
+| not-just-tom/pypsa-earth-jasmin | current | bd076ceb | NO | - | Snakemake energy-model workflow. |
+| noussairlazrak/GEOS-CF-Bias-Correction | current | e406255 | NO | - | batch forecast/ML jobs; fixed S3 templates. |
+| ocean-ai-data-challenges/dc-tools | current | 83bb014 | NO | - | data-challenge library; builds ARGO kerchunk refs itself from GDAC files. |
+| openghg/openghg | current | 528b5395e | NO | - | GHG data library + operator CLI; ICOS responses opened from bytes. |
+| pangeo-fish/pangeo-fish | current | 8785281 | NO | 3 (operator) | research library (pyproject names pangeo_fish.cli:main but pangeo_fish/cli.py does not exist at head); the kerchunk path is the caller's (3-hop shape, operator input). |
+| podaac/virtualzarr-gen | current | 979da47 | NO | - | PO.DAAC operator pipeline that GENERATES virtual zarr refs for a collection; opens its own refs. |
+| rodekruis/ETH-flash-flood-pipeline | current | 4345371 | NO | - | scheduled flood pipeline; local model outputs. |
+| rodekruis/IBF_TYPHOON_DATA_PIPELINE | current | 3b7ae87 | NO | - | scheduled typhoon pipeline (cron); local GRIB/netCDF. |
+| rubisco-sfa/ILAMB-Data | current | 2ea1717 | NO | - | dataset conversion scripts. |
+| simonbesnard1/eoforeststac | current | 5f0718d | NO | - | a real titiler.xarray server (deploy/titiler/app.py), but every `url` is allowlisted to https://s3.gfz.de/<prefix> and the deployed image pins fsspec 2026.9.0 (fixed). |
+| symfluence-org/SYMFLUENCE | current | df9b64470 | NO | - | hydrological modelling framework + operator CLI; URLs from its own handlers/config. |
+| torchgeo/terrakit | current | e035437 | NO | - | geospatial data library + operator CLI. |
+| tsc-tools/aitana | current | 0f5c07f | NO | - | FastAPI storage/access APIs open only local feature files under the configured rootdir (os.path.exists checks); no URL/protocol from the request. |
+| yashsmehta/ScholarBoard-ai | current | ad39564 | NO | - | FastAPI server (server/app.py) does NL search over a JSONL; the lead xarray open is a pipeline script on a fixed EMBEDDINGS_PATH. |
+
+## Notes
+- Past leads: all three titiler-family apps moved their default readers from fsspec to obstore before the past_pin commits, so the titiler-eopf 208a4ce route (titiler.xarray -> zarr FsspecStore -> fsspec) no longer exists in them.
+- titiler.xarray still ships fs_open_dataset / FsReader (io.py:310-382), the M1 layer of a 3-hop route (app -> titiler.xarray -> zarr -> fsspec). Any OTHER app that passes a request URL to titiler.xarray.io.xarray_open_dataset or uses FsReader without a scheme allowlist would be a 3-hop candidate; titiler-multidim does call it but gates schemes first.
+- 3-hop sink shapes found only with operator-supplied paths: cedadev/cci-tools and pangeo-fish (xarray engine='kerchunk' -> kerchunk -> fsspec reference), xpublish-tiles CLI and MeteoSwiss/evalml (xarray open_zarr -> zarr -> fsspec).
+- earthaccess: open_virtual_* -> xarray engine='kerchunk' on refs it writes itself; a middle layer, not an attacker-controlled ref doc.

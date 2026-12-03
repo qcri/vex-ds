@@ -1,0 +1,1 @@
+NO: pair B. backend/app.py reads parquet blobs it stored itself in MongoDB (BytesIO(db_entry[...]), :153-164) after parsing uploads; needs MongoDB. Same family: BarquistLab/Micromix and reganhayward/micromix (also NO).

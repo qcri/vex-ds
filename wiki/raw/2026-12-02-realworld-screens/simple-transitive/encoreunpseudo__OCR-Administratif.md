@@ -1,0 +1,1 @@
+NO: pair A. GET /result?output=<x>.csv -> pd.read_csv(request.args output) (app.py:94-107; also open() of .json paths) is the right shape, but requirements.txt (flask 2.3.3, pytesseract, pillow, pandas 2.0.3, opencv-python, numpy, regex, werkzeug) has no fsspec. 2025-05, 0 stars.

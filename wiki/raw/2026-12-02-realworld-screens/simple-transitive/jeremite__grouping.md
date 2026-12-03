@@ -1,0 +1,1 @@
+NO: pair B. grouping/views.py pd_read -> pd.read_parquet(path, engine='pyarrow') (:244-259) on files listed from S3 or OutputFolder; the upload route is commented out (:312-326) and the app lists an S3 bucket at import (boto3, config.json), so it does not start offline. 2020-2021, 1 star.

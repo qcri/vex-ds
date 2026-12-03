@@ -1,0 +1,4 @@
+NO | easy-physics-snu/physics-tutor @ 3d2160f (2026-10-18) | PDFPlumberLoader upload page lives in factory/01_PDF.py, which app.py does not route (st.navigation registers only pages_group/*, app.py:11-63); routed pages_group/99_*_new.py:69 e
+
+# easy-physics-snu/physics-tutor
+PDFPlumberLoader upload page lives in factory/01_PDF.py, which app.py does not route (st.navigation registers only pages_group/*, app.py:11-63); routed pages_group/99_*_new.py:69 embeds a fixed textbook (TEXTBOOK_FILE_PATH). Pins pdfminer 20231228 / pdfplumber 0.11.4 / langchain-community 0.3.7 (requirements.txt:65,97-98). Would be 3 hops (factory/01_PDF.py:84-93 saves ./.cache/files/<name> then PDFPlumberLoader) but st.file_uploader(type=['pdf']) and the page is unreachable. Clone: ~/vexds-work/screen-pdfminer-2026-11-05/clones/.

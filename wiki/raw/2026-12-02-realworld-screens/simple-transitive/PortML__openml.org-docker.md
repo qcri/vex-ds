@@ -1,0 +1,1 @@
+NO: pair B. Copy of openml.org's server (server/data/views.py:219-222 read_parquet/read_feather on an uploaded dataset path), i.e. the same code as the already admitted openml/openml.org 0961cb8; not a new app. 0 stars, last push 2022-12-05; requirements.txt has no pyarrow pin.

@@ -43,7 +43,7 @@ Two read-only screens of fsspec leads found no other case: the 2026-11-05 screen
 2026-12-02 screen for three or more hops (51 leads: the 3 unscreened past commits of the titiler crawl and 48 current
 heads, all NO). The closest one, titiler-multidim at b784516, has the 3-hop code path (`guess_opener` ->
 titiler.xarray -> zarr -> fsspec), but `identify_storage_backend` accepts only `file` and `s3` URLs. Reports:
-`~/vexds-work/screen-fsspec-2026-11-05/`, `~/vexds-work/screen-fsspec-deep-2026-12-02/REPORT.md` (local, not in git).
+`~/vexds-work/screen-fsspec-2026-11-05/`, `wiki/raw/2026-12-02-realworld-screens/fsspec-deep/`.
 App C (in `realworld-transitive/`) also fires through a three-hop path at upload (langchain PDFPlumberLoader ->
 pdfplumber -> pdfminer), but its admitted sample was isolated to the two-hop path; no three-hop sample was built.
 
@@ -62,8 +62,21 @@ pdfplumber -> pdfminer), but its admitted sample was isolated to the two-hop pat
   other real-world seeds (`wiki/decisions/2026-11-09-v2-provided-apps.md`); it loads to the same pipeline `Seed` as the
   legacy file apart from the paths, `consumer: provided`, the category derived from the profile, and the mutation skips.
 
+## Rebuilds on main's code (2026-12-02)
+
+Archived next to the full archive on the shared disk (not in git; `.gitignore` keeps real-world build runs out):
+
+| Archive | Code | Result | sha256 |
+|---|---|---|---|
+| `eopf-deep-2026-12-02.tar.gz` (script `eopf-deep-27.sh`) | 3e7928c7 | admitted (D 1, D_obf 1); no mutants (old #109 skips) | `2c4406490f865e24359fd7934dd24cef503cbd89c856b274588fc2cb6ccaca2e` |
+| `eopf-deep-2026-12-02-r2.tar.gz` (script `eopf-deep-r2-27.sh`) | 1d1a9d76 | admitted (SYNTH attempt 3, fixed run clean, alias variant kept); all mutations refused | `509b9d4369f1edf52b813830be33f1b34f4865dee08ad656528cdbd2eb9e1c51` |
+
+r2 command: `vexds build --seeds-dir datasets/realworld-deep/spec/seeds --seeds titiler-eopf-ghsa-27vj-qcqg-25rc-transitive --retry-poc 8`.
+Mutations refused by the build: VCNP (seed has no `vulnerable_functions`), VCNIEP (`fsspec.url_to_fs` is called at
+module level in `titiler/eopf/main.py`, at startup), VCCA (no argument to change), CNP (`pip check`: s3fs 2025.7.0
+requires fsspec).
+
 ## Caveats
 
-- Built before the V_dyn rework and the store layout, on a local combination of branches. To use it as data, rebuild
-  on main: `vexds build --seeds datasets/realworld-deep/spec/seeds/<seed_id>` (Docker; not run yet).
-- No NAT or OWASP run was made on it.
+- No NAT or OWASP run was made on it, and it has no mutants (above).
+- Screen reports of 2026-12-02 (fsspec deep, pdfminer deep, simple transitive): `wiki/raw/2026-12-02-realworld-screens/`.

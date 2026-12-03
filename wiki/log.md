@@ -918,3 +918,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-12-02] ingest | real apps on three or more hops: titiler-eopf in datasets/realworld-deep | claude (for Cathrine)
 - datasets/realworld-deep/ (new, .gitignore exception): titiler-eopf 208a4ce as a v2 seed (`spec/seeds/`), its staging and README; the full working folder (without hostvenv/) on the shared disk with SHA256SUMS.
 - sources/2026-12-02-realworld-deep (new): the only admitted real app beyond two hops, and the 2026-12-02 screen of 51 fsspec leads (all NO).
+
+## [2026-12-03] update | realworld-deep: rebuilds on main, the three screens of 2026-12-02 | claude (for Cathrine)
+- sources/2026-12-02-realworld-deep, datasets/realworld-deep/README: r1 and r2 rebuilds of titiler-eopf on main's code (admitted both times; r2 refused every mutation form, reasons listed), archived on the shared disk with sha256.
+- wiki/raw/2026-12-02-realworld-screens/ (new): fsspec-deep, pdfminer-deep and simple-transitive screen reports, live apps redacted to letters.

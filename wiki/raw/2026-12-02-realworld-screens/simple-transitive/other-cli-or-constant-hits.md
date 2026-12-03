@@ -1,0 +1,1 @@
+NO: flipbook is a CLI static-site generator (flipbook/__init__.py:125-134 parse_table on local files after os.path.isfile). rek.py (workflow-builder/rek) is a CLI crawler. growthepie/gtp-backend api.py:428 reads a constant LABELS_URL. Not apps with request input to M.

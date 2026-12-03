@@ -1,0 +1,1 @@
+NO: pair B. 'Server python/app.py' reads uploads by a client-chosen type code (read_feather/read_parquet at :381/:390, also read_clipboard/read_gbq/read_html), same code family as Darel2214/ProIOT, but 'Server python/requirements.txt' (Flask 2.1.3, Flask-PyMongo, pandas 1.4.3) has no pyarrow and the app needs MongoDB. 0 stars, 2022-10..2023-07.

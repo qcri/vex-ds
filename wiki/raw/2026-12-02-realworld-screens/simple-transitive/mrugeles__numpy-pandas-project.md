@@ -1,0 +1,1 @@
+NO: pair A. app.py:120 POST -> pd.read_csv(request.form.get('dataset_path')) (right shape, 2020, commit 5651bd63, 1 star), but no dependency file; pandas in 2020-07 resolves 1.0.5/1.1.0 and nothing installs fsspec. Course project.

@@ -1,0 +1,1 @@
+NO: pair A. app.py:37 pd.read_csv(request.form['Year'] + request.form['Semester'] + request.form['Branch'] + '.csv') (attacker controls the prefix, so 'reference://::http://h/r' + '' + '' + '.csv' would work), but requirements.txt (pandas==1.3.3, Flask 2.0.2, Jinja2 3.0.2, Flask-PyMongo) has no fsspec, and the app needs MongoDB. HEAD a9c5f3f8, 0 stars.

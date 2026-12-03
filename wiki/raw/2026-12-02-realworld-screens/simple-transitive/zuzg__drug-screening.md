@@ -1,0 +1,1 @@
+NO: pair B. Dash app; uploads are BMG/echo text files parsed by the app, which writes its own parquet (bmg_df.to_parquet(), screening/callbacks.py:86) and reads it back with pd.read_parquet(pa.BufferReader(...)) (:203). The reader never sees attacker Arrow bytes.

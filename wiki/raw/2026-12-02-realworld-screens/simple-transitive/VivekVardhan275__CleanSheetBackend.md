@@ -1,0 +1,4 @@
+NO: pair A. Right shape, but fsspec is not in the dependency closure.
+- commit 10d1560b (2025-06-26), 0 stars. Flask app.py:13-21 POST /api/default-clean?data_url=... -> pd.read_csv(request.args['data_url']); app.py:61-75 POST /api/manual-clean?url=... -> pd.read_csv(request.args.get('url')). No auth, CORS *. 2 hops.
+- requirements.txt: flask, flask_cors, pandas, numpy, ydata_profiling (unpinned; Python 3.11 per the Azure workflow, which deployed to an Azure Web App 'cleansheet': live status unknown, not contacted).
+- ydata-profiling 4.16.1 deps (pyproject): scipy, pandas, matplotlib, pydantic, PyYAML, jinja2, visions[type_image_path], numpy, htmlmin, phik, requests, tqdm, seaborn, multimethod, statsmodels, typeguard, imagehash, wordcloud, dacite, numba: no fsspec. So pandas' import_optional_dependency('fsspec') raises ImportError; not reachable without adding fsspec.

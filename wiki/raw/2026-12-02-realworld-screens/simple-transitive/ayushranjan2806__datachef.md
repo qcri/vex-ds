@@ -1,0 +1,1 @@
+NO: pair B. Django app (requirements.txt full freeze, pandas==1.4.3, no pyarrow or fastparquet, so read_parquet has no engine; no fsspec). sih/views.py:87-105 get_dataframe_type reads uploads by extension and also pd.read_pickle(.pkl uploads): code exec by design. Created 2023-08-31, 0 stars.

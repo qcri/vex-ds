@@ -1,0 +1,1 @@
+NO: pair A. POST /url (app.py:229-249): url = request.json['url'] is first fetched with requests.get(url) inside the handler's try; a 'reference://' URL makes requests raise InvalidSchema, the except returns an error, and pd.read_csv(url) (:247) is never reached. (sentence_transformers would bring fsspec.)
