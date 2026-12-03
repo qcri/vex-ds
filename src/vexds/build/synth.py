@@ -234,10 +234,13 @@ class TargetProvenance:
     `prompt_id`, `version`, `prompt_sha`, `model` and `temperature` are what
     `sample.json` records (decision 6; P11 and P13 of the alignment review: one
     record shape, shared with the harvester). A target that no model wrote in
-    this run is a plain marker, never a fake model call:
-    `staged` (a committed fixture) or `reused` (copied from an older dataset,
-    named in `origin`). `backend` and the token counts are for the build's own
-    metrics and the DB run row; they are not written to the sample.
+    this run is never a fake model call of this run: `staged` (a committed
+    fixture), or reused from an older dataset. A reused target keeps the record
+    of the build that generated it, tagged `reused_from` (`record`,
+    wiki/decisions/2026-12-03-carry-provenance.md); with no such record it is the
+    plain `reused` marker naming that dataset in `origin`. `backend` and the
+    token counts are for the build's own metrics and the DB run row; they are not
+    written to the sample.
     """
 
     prompt_id: str
@@ -250,16 +253,32 @@ class TargetProvenance:
     prompt_sha: str | None = None
     #: Sent temperature; None = not sent (the backend's default), recorded as such.
     temperature: float | None = None
+    #: A reused target's entry as the build that generated it recorded it, with
+    #: `reused_from` (`carry_record`); written to the sample as is.
+    record: dict | None = None
 
     @classmethod
     def staged(cls) -> "TargetProvenance":
         return cls(prompt_id="staged", model=None, backend="staged")
 
     @classmethod
-    def reused(cls, origin: str) -> "TargetProvenance":
+    def reused(cls, origin: str, entry: dict | None = None,
+               source: dict | None = None) -> "TargetProvenance":
+        """A target copied from the dataset `origin`. `entry` is what that dataset's
+        sample recorded for it and `source` where it was found (`carry_record`): a
+        generation record is carried, a staged fixture stays staged, and anything
+        else (no sample, or a bare marker) is the plain `reused` marker."""
+        if isinstance(entry, dict) and entry.get("prompt_id") == "staged":
+            return cls.staged()
+        record = carry_record(entry, source or {"dataset": origin})
+        if record is not None:
+            return cls(prompt_id=record.get("prompt_id"), model=record.get("model"),
+                       backend="reused", record=record)
         return cls(prompt_id="reused", model=None, backend="reused", origin=origin)
 
     def to_sample(self) -> dict:
+        if self.record is not None:
+            return dict(self.record)
         d: dict = {"prompt_id": self.prompt_id, "model": self.model}
         if self.version is not None:          # a model call; markers carry none of these
             d["version"] = self.version
@@ -270,6 +289,23 @@ class TargetProvenance:
         if self.origin:
             d["from"] = self.origin
         return d
+
+
+def carry_record(entry: dict | None, source: dict) -> dict | None:
+    """The `sample.json` entry of a reused target, from the entry the dataset it was
+    copied from recorded (wiki/decisions/2026-12-03-carry-provenance.md). A generation
+    record (it has `version`) is kept with `reused_from` = `source`: the dataset, the
+    sample that holds the record, the generated file and its sha256. An entry that
+    already says where it came from (`reused_from`, or `incomplete`) is carried on as
+    is, so the record names the build that generated the file, not the last hop.
+    None for anything else (a marker): the caller keeps its own marker."""
+    if not isinstance(entry, dict):
+        return None
+    if "reused_from" in entry or "incomplete" in entry:
+        return dict(entry)
+    if entry.get("version") is not None and entry.get("prompt_id") not in ("reused", "staged"):
+        return {**entry, "reused_from": dict(source)}
+    return None
 
 
 @dataclass

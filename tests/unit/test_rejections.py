@@ -454,3 +454,17 @@ def test_an_attempt_only_v_stat_rejected_is_no_path_where_v_stat_gates(mode, pat
     v = _verdict()                                   # every V_dyn probe triggered
     v["verdict"]["v_stat_ok"] = False
     assert rj.classify(v, mode)[0] == pattern
+
+
+def test_an_attempt_copied_from_names_its_build_by_an_absolute_or_a_relative_path(tmp_path):
+    """origin.json holds an absolute path (before 2026-12-03) or one relative to the
+    attempt's own folder (`vexds dataset carry-provenance`, migrate-stores since): both
+    name the same source seed."""
+    src_seed = tmp_path / "freeze" / "seed-a"
+    (src_seed / "rejected" / "attempt-0").mkdir(parents=True)
+    att = tmp_path / "release" / "seed-a" / "D_rej" / "synth.attempt-0"
+    att.mkdir(parents=True)
+    for copied in (str(src_seed / "rejected" / "attempt-0"),
+                   "../../../../freeze/seed-a/rejected/attempt-0"):
+        (att / "origin.json").write_text(json.dumps({"copied_from": copied}))
+        assert rj._copied_from([att]) == src_seed

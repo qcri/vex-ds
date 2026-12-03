@@ -6,9 +6,10 @@ the default `make test`. They cover:
 
   * the frozen closure is copied into the new run's out_dir and the seed is
     retargeted at the COPY (never at the frozen dataset);
-  * both targets are recorded as `reused`, naming the dataset they came from,
-    never as the frozen run's model (decision 6 of wiki/decisions/2026-09-30-
-    synth-targets.md), with zero token counts (no new LLM call);
+  * a target whose source kept no generation record is the `reused` marker naming
+    the dataset it came from (decision 6 of wiki/decisions/2026-09-30-synth-targets.md);
+    one whose source kept it carries that record, tagged `reused_from`
+    (wiki/decisions/2026-12-03-carry-provenance.md); zero token counts either way;
   * the PoC is the frozen shared/poc.py (a dataset without one cannot be reused);
   * admission is NOT inherited -- a closure that fails the current gate yields
     synth=None and leaves the seed unchanged;
@@ -404,3 +405,95 @@ def test_a_rejected_reused_parent_is_blamed_and_reused_in_row_and_file(tmp_path,
     rec.record_attempts(rec.start_run(seed, synth_model=None, synth_backend=None), seed, seed_dir)
     (row,) = rec.conn.execute("SELECT rej_kind, rej_cause, rej_blamed, rej_reused FROM programs").fetchall()
     assert tuple(row) == (found["rej_kind"], found["rej_cause"], want, 1)
+
+
+# ---- the record of the build that generated a reused target (2026-12-03, M7) ----
+
+GEN = {"app": {"prompt_id": "rho_app_v1", "model": "claude-opus-4-6", "version": 3,
+               "prompt_sha": "aaaa", "temperature": None},
+       "poc": {"prompt_id": "rho_poc_v1", "model": "claude-opus-4-6", "version": 7,
+               "prompt_sha": "bbbb", "temperature": None}}
+
+
+def _with_record(seed_dir: Path, synth: dict) -> None:
+    (seed_dir / "synth" / "sample.json").write_text(json.dumps({"provenance": {"synth": synth}}))
+
+
+def _source(seed_id: str, rel: str, root: Path) -> dict:
+    return {"dataset": "frozen", "record": f"{seed_id}/synth/sample.json", "file": f"{seed_id}/{rel}",
+            "sha256": hashlib.sha256((root / seed_id / rel).read_bytes()).hexdigest(),
+            "match": "exact"}
+
+
+def test_a_reused_closure_carries_the_record_of_the_build_that_generated_it(tmp_path, monkeypatch,
+                                                                           seed):
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    frozen = tmp_path / "frozen"
+    _with_record(_make_frozen(frozen), GEN)
+    out_dir = tmp_path / "v3" / SEED_ID
+    out_dir.mkdir(parents=True)
+    _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=True)
+
+    sr = run_rq1._stage_frozen_closure(seed, out_dir, frozen)
+
+    assert sr["synth"].provenance() == {
+        "app": {**GEN["app"], "reused_from": _source(SEED_ID, "synth/code/app.py", frozen)},
+        "poc": {**GEN["poc"], "reused_from": _source(SEED_ID, "shared/poc.py", frozen)}}
+    # the DB run row gets the generating model; the backend still says reused
+    assert (sr["synth"].model, sr["synth"].backend) == ("claude-opus-4-6", "reused")
+    assert sr["synth"].tokens("app") == (0, 0)
+
+
+def test_a_record_carried_once_is_carried_on_unchanged(tmp_path, monkeypatch, seed):
+    """Reusing a dataset that itself reused: the record still names the build that
+    generated the code, not the last hop."""
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    carried = {t: {**e, "reused_from": {"dataset": "freeze", "record": "x"}} for t, e in GEN.items()}
+    _with_record(_make_frozen(tmp_path / "frozen"), carried)
+    out_dir = tmp_path / "v3" / SEED_ID
+    out_dir.mkdir(parents=True)
+    _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=True)
+    sr = run_rq1._stage_frozen_closure(seed, out_dir, tmp_path / "frozen")
+    assert sr["synth"].provenance() == carried
+
+
+def test_a_reused_provided_app_is_staged(tmp_path, monkeypatch, seed):
+    """A real-world transitive seed (`app.consumer: provided`) took this path and was
+    recorded `reused` (M7): its app is staged; its PoC keeps its record."""
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    _with_record(_make_frozen(tmp_path / "frozen"),
+                 {"app": {"prompt_id": "reused", "model": None, "from": "older"}, "poc": GEN["poc"]})
+    out_dir = tmp_path / "v3" / SEED_ID
+    out_dir.mkdir(parents=True)
+    _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=True)
+    provided = seed.model_copy(deep=True)
+    provided.app.consumer = "provided"
+    prov = run_rq1._stage_frozen_closure(provided, out_dir, tmp_path / "frozen")["synth"].provenance()
+    assert prov["app"] == {"prompt_id": "staged", "model": None}
+    assert prov["poc"]["version"] == 7 and prov["poc"]["reused_from"]["dataset"] == "frozen"
+
+
+def test_a_reused_direct_parent_carries_its_record(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(run_rq1, "baseline_state", lambda v: "ok")
+    _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=True)
+    _with_record(_make_direct(tmp_path / "frozen"), GEN)
+    seed = run_rq1.load_seed(run_rq1._seed_path(DIRECT_ID))
+    with run_rq1.open_sandbox(seed.library.purl, seed.library.version) as sb:
+        sr = run_rq1.reuse_affected(seed, sb, tmp_path / "frozen")
+    assert sr["synth"].provenance() == {
+        "app": {**GEN["app"], "reused_from": _source(DIRECT_ID, "synth/code/app.py", tmp_path / "frozen")},
+        "poc": {**GEN["poc"], "reused_from": _source(DIRECT_ID, "shared/poc.py", tmp_path / "frozen")}}
+
+
+def test_a_staged_apps_reused_poc_carries_its_record(tmp_path, monkeypatch, seed):
+    monkeypatch.setattr(run_rq1, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(run_rq1, "baseline_state", lambda v: "clean")
+    _stub_sandbox_and_verify(monkeypatch, tmp_path, admitted=True)
+    _with_record(_make_frozen(tmp_path / "frozen"),
+                 {"app": {"prompt_id": "staged", "model": None}, "poc": GEN["poc"]})
+    sr = run_rq1.stage_affected(seed, _staged_workdir(tmp_path), reuse_root=tmp_path / "frozen")
+    assert sr["synth"].provenance() == {
+        "app": {"prompt_id": "staged", "model": None},
+        "poc": {**GEN["poc"], "reused_from": _source(SEED_ID, "shared/poc.py", tmp_path / "frozen")}}
+    assert sr["synth"].model == "claude-opus-4-6"

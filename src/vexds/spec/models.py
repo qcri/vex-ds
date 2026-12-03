@@ -658,12 +658,15 @@ class Provenance(BaseModel):
     # targets.md, decision 4). One entry per target, `app` and `poc`:
     #   {"app": {"prompt_id": "rho_app_v1", "model": "claude-opus-4-6"},
     #    "poc": {"prompt_id": "rho_poc_v1", "model": "claude-opus-4-6"}}
-    # A target no model wrote in this run is a marker, never a fake model call:
-    # {"prompt_id": "staged", "model": None} for a committed fixture, and
-    # {"prompt_id": "reused", "model": None, "from": <dataset>} for one copied
-    # from an older dataset. Replaces the flat synth_prompt_id / synth_model that
-    # the 586 samples of datasets/paper10* still carry; readers accept both
-    # (evaluate/metrics/rq1.py).
+    # A target no model wrote in this run is never a fake model call of this run:
+    # {"prompt_id": "staged", "model": None} for a committed fixture (or a provided
+    # app), and for one copied from an older dataset the record of the build that
+    # generated it plus "reused_from": {dataset, record, file, sha256, match}
+    # (wiki/decisions/2026-12-03-carry-provenance.md). With no such record it is
+    # {"prompt_id": "reused", "model": None, "from": <dataset>}, plus "incomplete"
+    # when `vexds dataset carry-provenance` found only part of it. Replaces the
+    # flat synth_prompt_id / synth_model that the 586 samples of datasets/paper10*
+    # still carry; readers accept both (evaluate/metrics/rq1.py).
     synth: dict[str, dict]
     synth_seed: int | None = None
     mutation: dict | None = None

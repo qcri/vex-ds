@@ -300,6 +300,8 @@ def _copied_from(dirs: list[Path]) -> Path | None:
         if not o.is_file():
             return None
         src = Path(json.loads(o.read_text())["copied_from"])
+        if not src.is_absolute():   # relative to the attempt's own folder (since 2026-12-03)
+            src = Path(os.path.normpath(d.absolute() / src))
         seeds.add(src.parent.parent if src.parent.name in (*progstore.STORES, progstore.REJECTED_DIR)
                   else src.parent)
     (seed,) = seeds if len(seeds) == 1 else (None,)
