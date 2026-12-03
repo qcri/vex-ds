@@ -383,7 +383,8 @@ def test_vcnp_counts_the_calls_over_all_files(tmp_path):
     rec = {"fq_call": "fsspec.filesystem",
            "dummies": [{"file": "fsspec/implementations/reference.py",
                         "function": "ReferenceFileSystem._process_gen"}]}
-    ok, detail = check_installed(rec, TITILER, tmp_path)
+    ok, detail = check_installed(rec, TITILER, tmp_path, manifest="fsspec==2024.6.1\n",
+                                 library="fsspec")
     assert ok and "2 call(s)" in detail, detail
     assert not check_installed(rec, TITILER_APP, tmp_path)[0]       # app.py alone has none
 

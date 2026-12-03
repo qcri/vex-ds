@@ -358,9 +358,12 @@ def verify(
         # seed, the wrapper M for a transitive one whose M is in the workdir (app.py
         # calls M, not fq_call), or app.py's call to the wrapper when M is a
         # dependency (`spec_reach_via`); for a real app, in any of its files (#109).
+        # The manifest must still declare L, as for CNP (#180).
         from vexds.verify.vcnp import check_installed
         site = _sandbox_site_packages(sandbox)
-        lib_ok, lib_detail = (check_installed(vcnp, mutant_files or spec_source, site, spec_reach_via)
+        lib_ok, lib_detail = (check_installed(vcnp, mutant_files or spec_source, site, spec_reach_via,
+                                              manifest=spec_kwargs["manifest"],
+                                              library=spec_kwargs["library"])
                               if site is not None
                               else (False, "library: no site-packages in this sandbox"))
         spec_res = VSpecResult(ok=lib_ok, location_calls_found=spec_res.location_calls_found,
