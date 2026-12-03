@@ -307,3 +307,58 @@ def test_generation_record_is_the_fresh_build_shape_and_none_for_markers():
     assert generation_record(MARKER) is None
     assert generation_record({"prompt_id": "staged", "model": None}) is None
     assert generation_record(None) is None
+
+
+# ---- --infer-from: a crashed seed's record from its build's other seeds (Jawed, 2026-12-03) ----
+
+def _sibling(build: Path, seed_id: str, record: dict, run_id: str) -> None:
+    sd = build / seed_id
+    (sd / "synth").mkdir(parents=True)
+    (sd / "synth" / "sample.json").write_text(json.dumps({"provenance": {"synth": record}}))
+    conn = dbmod.connect(build / "vexds.db")
+    conn.execute("INSERT INTO seeds (seed_id) VALUES (?)", (seed_id,))
+    conn.execute("INSERT INTO runs (run_id, seed_id, synth_model, synth_backend, pipeline_git_rev) "
+                 "VALUES (?, ?, 'claude-opus-4-6', 'anthropic_foundry', 'ad160338')", (run_id, seed_id))
+    conn.commit()
+    conn.close()
+
+
+def test_infer_from_fills_all_but_the_digest_from_agreeing_siblings(tmp_path):
+    ds = _dataset(tmp_path)
+    src = _source(tmp_path, "run1", record=None)            # matched, but it kept no record
+    _sibling(src, "sib-a", {**RECORD, "app": {**RECORD["app"], "prompt_sha": "x1"}}, "r-a")
+    _sibling(src, "sib-b", {**RECORD, "app": {**RECORD["app"], "prompt_sha": "x2"}}, "r-b")
+    rec = cp.carry(ds, tmp_path / "out", [src], infer=[src], infer_note="commit ad160338, run1.log")
+    synth = _synth(tmp_path / "out")["synth"]
+    for t in ("app", "poc"):
+        assert synth[t] == {**RECORD[t], "prompt_sha": None}    # fresh-build shape, digest unknown
+        assert list(synth[t]) == ["prompt_id", "model", "version", "prompt_sha", "temperature"]
+    app = rec["seeds"][SID]["targets"]["app"]
+    assert app["status"] == "inferred" and rec["seeds"][SID]["status"] == "inferred"
+    assert app["inferred"]["fields"] == ["prompt_id", "model", "version", "temperature"]
+    assert app["inferred"]["not_inferred"] == ["prompt_sha"]
+    ev = app["inferred"]["evidence"]
+    assert ev["siblings"] == ["sib-a", "sib-b"] and ev["note"] == "commit ad160338, run1.log"
+    assert ev["sibling_runs"] == [{"pipeline_git_rev": "ad160338", "synth_model": "claude-opus-4-6",
+                                   "synth_backend": "anthropic_foundry"}]
+    assert _run_model(tmp_path / "out") == "claude-opus-4-6"
+    assert rec["db"]["runs"][0]["inferred"] is True
+    assert rec["samples"] == {"inferred": {"D": 2, "D_obf": 1}}
+
+
+def test_infer_from_leaves_nulls_when_the_siblings_disagree(tmp_path):
+    ds = _dataset(tmp_path)
+    src = _source(tmp_path, "run1", record=None)
+    _sibling(src, "sib-a", RECORD, "r-a")
+    _sibling(src, "sib-b", {**RECORD, "poc": {**RECORD["poc"], "version": 6}}, "r-b")
+    rec = cp.carry(ds, tmp_path / "out", [src], infer=[src])
+    synth = _synth(tmp_path / "out")["synth"]
+    assert synth["poc"] == NULL_RECORD                     # versions 6 and 7: no inference
+    assert synth["app"] == {**RECORD["app"], "prompt_sha": None}
+    assert rec["seeds"][SID]["targets"]["poc"]["status"] == "incomplete"
+
+
+def test_infer_from_must_name_a_from_build(tmp_path):
+    ds = _dataset(tmp_path)
+    with pytest.raises(cp.CarryError, match="--infer-from must also be a --from build"):
+        cp.carry(ds, tmp_path / "out", [], infer=[_source(tmp_path, "run1", record=None)])

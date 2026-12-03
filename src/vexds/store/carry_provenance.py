@@ -19,6 +19,12 @@ copies --dataset to --out and rewrites, in the copy only:
     the record describes the text before comments were stripped). Two matching
     --from builds are an error. A target no build gives a record for is written with
     every field null (unknown), never as a marker.
+  * With --infer-from BUILD, a target matched in BUILD whose record BUILD lost is
+    given the prompt_id, version, model and temperature that every other seed's
+    record in BUILD has (one build run: one code version and one model), only when
+    they all agree; prompt_sha stays null. It is marked `inferred` in the manifest,
+    with that evidence (the sibling seeds, their run rows' commit, model and
+    backend from BUILD's vexds.db) and --infer-note.
   * The build history goes to <out>/CARRY-PROVENANCE.json only: per target, the
     matched build, its sample, the generated file, its sha256 and how it matched,
     the --from folders refused and why, and for a target with no record what the
@@ -160,7 +166,40 @@ def _read_exact(path: Path) -> dict:
     return data
 
 
-def plan_seed(seed_dir: Path, sources: list[Source], known: list[Source]) -> dict | None:
+#: The fields --infer-from fills from a build's other records; prompt_sha is per call.
+INFERRED_KEYS = ("prompt_id", "model", "version", "temperature")
+
+
+def sibling_evidence(build: Path, seed_id: str, target: str) -> dict:
+    """What every other seed of `build` recorded for `target` and its run rows: the
+    evidence --infer-from rests on. `values` is the agreed (prompt_id, model, version,
+    temperature), or None when the records disagree or there are none."""
+    records = {}
+    for d in sorted(build.iterdir()):
+        sample = progstore.find_program_dir(d, "synth") / progstore.SAMPLE_FILE
+        if d.name == seed_id or not sample.is_file():
+            continue
+        rec = generation_record(((json.loads(sample.read_text()).get("provenance") or {})
+                                 .get("synth") or {}).get(target))
+        if rec is not None:
+            records[d.name] = {k: rec[k] for k in INFERRED_KEYS}
+    agreed = {json.dumps(r, sort_keys=True) for r in records.values()}
+    runs = []
+    if (build / DB_FILE).is_file() and records:
+        conn = sqlite3.connect((build / DB_FILE).absolute().as_uri() + "?mode=ro&immutable=1", uri=True)
+        try:
+            q = ("SELECT DISTINCT pipeline_git_rev, synth_model, synth_backend FROM runs "
+                 f"WHERE seed_id IN ({', '.join('?' * len(records))})")
+            runs = [dict(zip(("pipeline_git_rev", "synth_model", "synth_backend"), r))
+                    for r in conn.execute(q, list(records))]
+        finally:
+            conn.close()
+    return {"values": json.loads(agreed.pop()) if len(agreed) == 1 else None,
+            "siblings": sorted(records), "sibling_runs": runs}
+
+
+def plan_seed(seed_dir: Path, sources: list[Source], known: list[Source],
+              infer: tuple[Path, ...] = (), infer_note: str | None = None) -> dict | None:
     """The outcome for one seed folder of --dataset: its old and new `synth` map, and per
     target its status (complete / staged / incomplete: matched but no record /
     unmatched) and where its record came from. None for a folder with no sample. A seed
@@ -237,6 +276,16 @@ def plan_seed(seed_dir: Path, sources: list[Source], known: list[Source]) -> dic
                 targets[t] = {"status": "incomplete",
                               "why": "the build that generated it kept no record for this target",
                               "known": _known(theirs, t)}
+                if src.path in infer:
+                    ev = sibling_evidence(src.path, seed_dir.name, t)
+                    if ev["values"] is not None:
+                        new[t] = {**NULL_RECORD, **ev["values"]}
+                        targets[t]["status"] = "inferred"
+                    targets[t]["inferred"] = {
+                        "fields": list(INFERRED_KEYS) if ev["values"] is not None else [],
+                        "not_inferred": ["prompt_sha"] if ev["values"] is not None
+                        else ["the other seeds' records disagree or are missing"],
+                        "evidence": {**ev, "note": infer_note}}
             targets[t]["source"] = source
             continue
         new[t] = dict(NULL_RECORD)
@@ -248,7 +297,7 @@ def plan_seed(seed_dir: Path, sources: list[Source], known: list[Source]) -> dic
             targets[t]["known"] = {"dataset": s.label, "file": f"{seed_dir.name}/metrics.json",
                                    "checked": "seed id only", **_known(theirs, t)}
 
-    order = ("unmatched", "incomplete", "complete", "staged")
+    order = ("unmatched", "incomplete", "inferred", "complete", "staged")
     overall = next(o for o in order if o in {v["status"] for v in targets.values()} | {"complete"})
     model = next((new[t]["model"] for t in ("app", "poc") if t in new and new[t].get("model")), None)
     for t in old:
@@ -274,7 +323,8 @@ def _relative_origin(path: Path, final_dir: Path) -> str | None:
 
 
 def carry(dataset: Path, out: Path, sources: list[Path], known: list[Path] = (),
-          argv: list[str] | None = None) -> dict:
+          argv: list[str] | None = None, infer: list[Path] = (),
+          infer_note: str | None = None) -> dict:
     """Write the patched copy of `dataset` to `out`; returns what CARRY-PROVENANCE.json
     records."""
     dataset, out = Path(dataset).resolve(), Path(out).resolve()
@@ -298,7 +348,12 @@ def carry(dataset: Path, out: Path, sources: list[Path], known: list[Path] = (),
 
     seed_dirs = sorted(d for d in dataset.iterdir()
                        if d.is_dir() and (d / progstore.SEED_FILE).is_file())
-    plans = [p for d in seed_dirs if (p := plan_seed(d, srcs, kn)) is not None]
+    inf = tuple(Path(p).resolve() for p in infer)
+    unknown = [str(p) for p in inf if p not in {s.path for s in srcs}]
+    if unknown:
+        raise CarryError(f"--infer-from must also be a --from build: {', '.join(unknown)}")
+    plans = [p for d in seed_dirs
+             if (p := plan_seed(d, srcs, kn, inf, infer_note)) is not None]
 
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=f".{out.name}-carry-", dir=out.parent))
@@ -342,7 +397,9 @@ def carry(dataset: Path, out: Path, sources: list[Path], known: list[Path] = (),
                 conn.execute("UPDATE runs SET synth_model = ? WHERE run_id = ?",
                              (p["synth_model"], run_id))
                 runs.append({"run_id": run_id, "seed_id": p["seed_id"], "column": "synth_model",
-                             "old": None, "new": p["synth_model"]})
+                             "old": None, "new": p["synth_model"],
+                             "inferred": any(v["status"] == "inferred"
+                                             for v in p["targets"].values())})
         conn.commit()
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")   # no-op unless the DB is in WAL mode
         conn.close()
@@ -366,6 +423,7 @@ def carry(dataset: Path, out: Path, sources: list[Path], known: list[Path] = (),
             "vexds_git_rev": dbmod.current_git_rev(),
             "dataset": _label(dataset),
             "from": [s.label for s in srcs], "known_from": [s.label for s in kn],
+            "infer_from": [_label(p) for p in inf], "infer_note": infer_note,
             "samples": {k: dict(v) for k, v in sorted(counts.items())},
             "unmatched": sorted(p["seed_id"] for p in plans if p["status"] == "unmatched"),
             "seeds": {p["seed_id"]: {k: p[k] for k in ("status", "changed", "provided_app", "targets",
@@ -394,6 +452,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--from", dest="sources", type=Path, action="append", default=[],
                     help="a build that generated reused code (seed folders with synth/ and "
                          "shared/poc.py); repeat")
+    ap.add_argument("--infer-from", type=Path, action="append", default=[],
+                    help="a --from build whose other seeds' records fill prompt_id, version, "
+                         "model and temperature of a matched seed it kept no record for, when "
+                         "they all agree (prompt_sha stays null; marked inferred); repeat")
+    ap.add_argument("--infer-note", default=None,
+                    help="evidence for --infer-from that the command cannot read itself (the "
+                         "run's commit, its log); copied into the manifest")
     ap.add_argument("--known-from", type=Path, action="append", default=[],
                     help="a build whose metrics.json token counts are kept for a seed no "
                          "--from build matches (seed id only); repeat")
@@ -402,7 +467,8 @@ def main(argv: list[str] | None = None) -> int:
     raw = sys.argv[1:] if argv is None else argv
     args = ap.parse_args(raw)
     try:
-        rec = carry(args.dataset, args.out, args.sources, args.known_from, argv=raw)
+        rec = carry(args.dataset, args.out, args.sources, args.known_from, argv=raw,
+                    infer=args.infer_from, infer_note=args.infer_note)
     except CarryError as e:
         print(f"vexds dataset carry-provenance: {e}", file=sys.stderr)
         return 2
