@@ -14,6 +14,9 @@ One list of what Cathrine leaves open, so Jawed (or anyone) can pick up or park 
 
 **Real-world sets outside the paper**: see `handoff/2026-12-03-realworld-deep.md`.
 
+**All her local PoCs** (1216 files, 574 distinct, live-app ones included, team only):
+`/export/cyb-ai-research-data/cshalby/vexds-pocs-2026-12-03/` (tarball with original paths, `MANIFEST.sha256`, `README.md`).
+
 **Paper (Overleaf)**
 - Restructure for a ~20-page main text (text not rewritten, cut parts moved to the appendix): zip
   `vex-paper-restructured.zip` with a move map `RESTRUCTURE.md`, made from her 2026-12-03 13:41 export. Not compiled,
