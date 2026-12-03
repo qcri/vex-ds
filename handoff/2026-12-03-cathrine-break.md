@@ -43,6 +43,6 @@ One list of what Cathrine leaves open, so Jawed (or anyone) can pick up or park 
 - Issue not opened yet: `vexds realism` PermissionError on read-only datasets (flagged on #161 and #174).
 
 ## Gotchas / do not repeat
-- Live apps A-D: names and commits stay out of everything committed until disclosure is finished (
-  disclosure: one owner accepted the report, two have not answered, one repository is gone).
+- Live apps A-D: names and commits stay out of everything committed until disclosure is finished
+  (one owner accepted the report, two have not answered, one repository is gone).
 - Paper numbers come from `vexds` commands only.
