@@ -21,7 +21,7 @@ from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.store import db as dbmod
 from vexds.store import progstore
 from vexds.store import rejection
-from vexds.store.migrate_stores import _seed_dirs, migrate
+from vexds.store.migrate_stores import _seed_dirs, copied_from, migrate
 from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
 
 DIRECT_SEED = Path(__file__).resolve().parents[1] / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
@@ -527,8 +527,10 @@ def test_attempts_from_a_freeze_fill_a_rebuild_that_reused_its_apps(tmp_path):
     # 2 rejected programs + 1 refused + 1 copied attempt + the attempt of the seed only FREEZE has
     assert counts["D_rej"] == 5
     copied = tmp_path / "new2" / sd.name / "D_rej" / "synth.attempt-3"
-    assert json.loads((copied / "origin.json").read_text()) == {
-        "copied_from": str((freeze / sd.name / "rejected" / "attempt-3").resolve())}
+    # relative to the attempt's folder: no host path in the dataset (2026-12-03, M7)
+    rel = json.loads((copied / "origin.json").read_text())["copied_from"]
+    assert not Path(rel).is_absolute()
+    assert copied_from(copied).resolve() == (freeze / sd.name / "rejected" / "attempt-3").resolve()
     failed = tmp_path / "new2" / "failed-seed"
     assert sorted(p.name for p in failed.iterdir()) == ["D_rej"]      # no metrics.json
     assert (failed / "D_rej" / "synth.attempt-0" / "origin.json").is_file()

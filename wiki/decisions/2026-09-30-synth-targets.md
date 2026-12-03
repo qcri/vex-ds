@@ -118,6 +118,9 @@ change to `registry._select`: the filesystem witness maps to the region probe (r
   model call: a staged fixture is `{"prompt_id": "staged", "model": null}`, and a `--reuse-app`
   closure is a reused marker naming its origin. This replaces today's `--reuse-app` behaviour of
   carrying the frozen dataset's original model/prompt id forward as if it were this run's.
+  **Replaced for reused targets 2026-12-03** ([[2026-12-03-carry-provenance]], #180): a reused target
+  holds the record of the build that generated it, unchanged, with null fields where that build kept
+  none; no marker. A staged fixture or provided app is still `staged`.
 - **`build/writer.py` is free to edit.** [[vdyn-probes]] is closed (2026-09-30), so decision 4's
   change to `make_sample` and the provenance dict has no owner conflict.
 

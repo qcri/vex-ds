@@ -160,10 +160,17 @@ def test_with_poc_joins_app_and_poc():
     assert both.model == "m1" and both.backend == "openai"   # the DB run row: app first
 
 
-def test_staged_and_reused_are_plain_markers():
+def test_staged_is_a_marker_and_reused_carries_the_record():
+    """2026-12-03 (carry-provenance): a reused target is the record its source build
+    wrote, unchanged, or null fields when that build kept none; never a marker."""
     assert TargetProvenance.staged().to_sample() == {"prompt_id": "staged", "model": None}
-    assert TargetProvenance.reused("ds/x").to_sample() == {
-        "prompt_id": "reused", "model": None, "from": "ds/x"}
+    rec = {"prompt_id": "rho_poc_v1", "model": "m", "version": 7, "prompt_sha": "ab",
+           "temperature": None}
+    assert TargetProvenance.reused(rec).to_sample() == rec
+    assert TargetProvenance.reused(None).to_sample() == {
+        "prompt_id": None, "model": None, "version": None, "prompt_sha": None, "temperature": None}
+    assert TargetProvenance.reused({"prompt_id": "staged", "model": None}).to_sample() == \
+        {"prompt_id": "staged", "model": None}
 
 
 def test_read_app_dir_skips_exploit_scripts_and_build_inputs(tmp_path):

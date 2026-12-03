@@ -21,6 +21,7 @@ from vexds.spec.models import (
     VexJustification,
     VexStatus,
     Witness,
+    is_provided_app,
     poc_role,
 )
 from vexds.spec.cwe import labels as cwe_labels
@@ -266,14 +267,18 @@ def make_sample(
 
     `origin` is how this program's code was produced (see Provenance.origin);
     left None it is derived: "mutation"/"obfuscation" from those arguments,
-    else "fixture" for a staged app and "llm" otherwise."""
+    else "fixture" for a staged app or a provided one (a real project, whatever its
+    `synth` entry says: a --reuse-app build once recorded it as `reused`, M7 of the
+    2026-12-03 paper review) and "llm" otherwise."""
     if origin is None:
         if obfuscation:
             origin = "obfuscation"
         elif mutation:
             origin = "mutation"
+        elif is_provided_app(seed) or synth.get("app", {}).get("prompt_id") == "staged":
+            origin = "fixture"
         else:
-            origin = "fixture" if synth.get("app", {}).get("prompt_id") == "staged" else "llm"
+            origin = "llm"
     vstat_engine = seed.verification.v_stat.engine
     program = {
         "entry_point": "app.py",

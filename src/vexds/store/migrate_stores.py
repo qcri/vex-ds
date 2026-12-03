@@ -185,13 +185,20 @@ def _retyped(pdir: Path) -> tuple[dict, str | None] | None:
     return rej.record(stored["rej_kind"], cause, stored.get("rej_blamed"), reused), detail
 
 
+def copied_from(attempt_dir: Path) -> Path:
+    """The folder an attempt was copied from, as its origin.json names it: an absolute
+    path (written before 2026-12-03) or one relative to the attempt's own folder."""
+    src = Path(json.loads((attempt_dir / "origin.json").read_text())["copied_from"])
+    return src if src.is_absolute() else Path(os.path.normpath(attempt_dir.absolute() / src))
+
+
 def _source_seed(attempt_dir: Path) -> Path | None:
     """The seed folder of the build that made an attempt in D_rej: the one its origin.json
     names (an attempt `--attempts-from` copied; None when that build is gone), else its own."""
     origin = attempt_dir / "origin.json"
     if not origin.is_file():
         return ps.seed_dir_of(attempt_dir)
-    src = Path(json.loads(origin.read_text())["copied_from"])
+    src = copied_from(attempt_dir)
     seed = src.parent.parent if src.parent.name in (*ps.STORES, ps.REJECTED_DIR) else src.parent
     return seed if seed.is_dir() else None
 
@@ -286,7 +293,10 @@ def _copy_attempts(src_seed: Path, seed_dir: Path) -> int:
         n = dbmod._attempt_no(d.name)
         dst = rej_dir / ps.lineage_name("synth", f"attempt-{n}")
         shutil.copytree(d, dst, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
-        (dst / "origin.json").write_text(json.dumps({"copied_from": str(d.resolve())}, indent=2))
+        # Relative to the attempt's own folder: no host path (or user name) in the
+        # dataset (wiki/decisions/2026-12-03-carry-provenance.md); `_source_seed` reads both.
+        (dst / "origin.json").write_text(json.dumps(
+            {"copied_from": os.path.relpath(d.resolve(), dst.resolve())}, indent=2))
         _type_attempt(dst, src_seed)
     return dropped
 
