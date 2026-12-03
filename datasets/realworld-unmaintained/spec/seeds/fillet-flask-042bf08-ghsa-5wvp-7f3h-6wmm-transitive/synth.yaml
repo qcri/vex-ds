@@ -1,0 +1,31 @@
+# Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+#                                                                    (vexds.spec.v2.SynthFile)
+# A provided app: https://github.com/sutd-rms/fillet-flask at 042bf08; `app/` holds its three Python files
+# unchanged under fillet_flask/, the deployment glue app.py and the lock.
+
+schema_version: 2
+seed_id: fillet-flask-042bf08-ghsa-5wvp-7f3h-6wmm-transitive
+transitive: true
+consumer: provided
+reach_via:
+- pandas.read_parquet
+app:
+  launch:
+    entrypoint: python app.py
+    transport: http
+    http:
+      port: 5000
+      method: POST
+      path: /train/
+      content_type: multipart/form-data
+  source: app/
+  commit: 042bf0856cb186865368c61baf4920facf522526
+  lockfile: app/requirements.lock
+  library_pin: pyarrow==0.17.1
+provenance:
+  app.launch:
+    by: human
+    source: app.py:46 (POST /train/, form fields cv_acc, project_id, modeltype, file data); README "flask run"
+  app.commit:
+    by: human
+    source: https://github.com/sutd-rms/fillet-flask

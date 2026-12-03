@@ -1,0 +1,31 @@
+# Seed schema v2 -- verification.yaml: settings for the three verifiers.
+#                                                             (vexds.spec.v2.VerificationFile)
+
+schema_version: 2
+seed_id: fillet-flask-042bf08-ghsa-5wvp-7f3h-6wmm-transitive
+v_dyn:
+  witness: filesystem
+  # pandas 1.0.4 reads with ParquetDataset(path).read_pandas() (pandas/io/parquet.py:130-134), not read_table, and the
+  # payload fires while the dataset opens the file, before read_pandas: ParquetDataset.__init__ -> validate_schemas ->
+  # get_metadata -> _open_dataset_file -> ParquetFile -> ParquetReader.open (compiled) -> PyExtensionType
+  # .__arrow_ext_deserialize__ (traced locally 2026-12-03; run 2 fired the effect but failed library_reach on read_table).
+  library_reach_function: _open_dataset_file
+  library_reach_file: pyarrow
+  entry_function: train
+  entry_file: fillet_flask/app.py
+  timeout_seconds: 60
+  # The app imports cvxpy, scipy and scikit-learn at start (a few seconds locally, 2026-12-03).
+  start_timeout_seconds: 60
+v_stat:
+  engine: semgrep
+  mode: advisory
+v_spec:
+  must_call: pandas.read_parquet
+provenance:
+  v_dyn.library_reach_function:
+    by: human
+    source: 'traceback of pd.read_parquet on an extension-type parquet, pandas 1.0.4 + pyarrow 0.17.1 (2026-12-03): the
+      last pyarrow/parquet.py frame before the unpickle. The harvester proposes read_table from the advisory alone; it
+      cannot see that pandas 1.0.4 calls another pyarrow API.'
+    verified: true
+unverified: []

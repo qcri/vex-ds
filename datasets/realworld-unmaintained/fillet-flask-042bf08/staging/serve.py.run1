@@ -1,0 +1,18 @@
+"""Deployment glue for sutd-rms/fillet-flask at 042bf08 (2020-08-14); the app's code is unchanged.
+
+What a deployment provides, as app.py reads it at import: HOME_SITE (the folder the app keeps its
+projects in; here this folder) and FUNCTIONS_KEY (the key of the fillet-functions service it calls
+after training starts; any value, the service is not reached). Then the app's own Flask server
+(`flask run` in the README) on 127.0.0.1:5000, without the debug reloader.
+"""
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+os.environ.setdefault("HOME_SITE", HERE)
+os.environ.setdefault("FUNCTIONS_KEY", "local")
+os.chdir(HERE)
+
+from app import app  # noqa: E402
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=5000, debug=False, use_reloader=False)

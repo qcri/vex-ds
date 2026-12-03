@@ -1,0 +1,75 @@
+# Seed schema v2 -- seed.yaml: the vulnerability itself.            (vexds.spec.v2.SeedFile)
+# Written 2026-12-03 from the admitted dtale-650a746 seed (same CVE, same sink); only the app's facts differ.
+#
+# Real app at a past commit, TRANSITIVE (P -> M -> L). Local only, nothing sent to any deployment or the owners.
+# sutd-rms/fillet-flask at 042bf08 (2020-08-14, HEAD; last push 2022-12-08, so it does not meet the S5 "maintained"
+# rule). requirements.txt pins pandas==1.0.4 (M) and pyarrow==0.17.1 (L, affected 0.14.0-14.0.0).
+# POST /train/ (app.py:46 train, no auth) saves the multipart file `data` to temp/staging/<project_id>/
+# data_staging.parquet (app.py:69-80) and reads it with pandas.read_parquet (app.py:83, M), which reads it with
+# pyarrow.parquet.read_table (L); pyarrow < 14.0.1 deserializes data named by the file's schema metadata
+# (CVE-2023-47248). Checked locally 2026-12-03: an extension-type parquet unpickles during pd.read_parquet with
+# pandas 1.0.4 + pyarrow 0.17.1, not with 14.0.1.
+# Environment (app/requirements.lock, Python 3.8): the app's pins, except packages whose pinned releases cannot be
+# installed today: cvxpy 1.1.3 -> 1.1.13, ecos 2.0.7.post1 -> 2.0.8, scs 2.1.2 -> 3.0.0, numpy 1.18.5 -> 1.20.3
+# (the newer cvxpy/ecos wheels need it), fastparquet 0.4.0 left out (source-only, built against today's numpy it
+# does not import; the app never imports it, pandas only falls back to it without pyarrow). pandas and pyarrow are
+# as pinned. /train/ does not use cvxpy. Details: datasets/realworld-unmaintained/fillet-flask-042bf08/staging/NOTES.md.
+# app/app.py is deployment glue (the app's files unchanged under app/fillet_flask/) (env HOME_SITE, FUNCTIONS_KEY; `flask run` without the reloader). Found
+# 2026-12-02 (screen-simple-transitive, pair B).
+
+schema_version: 2
+seed_id: fillet-flask-042bf08-ghsa-5wvp-7f3h-6wmm-transitive
+language: python
+library:
+  purl: pkg:pypi/pyarrow
+  affected_version: 0.17.1
+  fixed_version: 14.0.1
+  python_version: '3.8'
+advisory:
+  id: CVE-2023-47248
+  aliases:
+  - GHSA-5wvp-7f3h-6wmm
+  uri: https://github.com/advisories/GHSA-5wvp-7f3h-6wmm
+  cwe:
+  - CWE-502
+  disclosed: '2023-11-09'
+  disclosed_by: ghsa:GHSA-5wvp-7f3h-6wmm
+  dates:
+    ghsa:GHSA-5wvp-7f3h-6wmm: '2023-11-09'
+    nvd:CVE-2023-47248: '2023-11-09'
+  description: 'Deserialization of untrusted data in IPC and Parquet readers in PyArrow versions 0.14.0 to 14.0.0
+    allows arbitrary code execution. An application is vulnerable if it reads Arrow IPC, Feather or Parquet data
+    from untrusted sources (for example user-supplied input files).
+
+
+    This vulnerability only affects PyArrow, not other Apache Arrow implementations or bindings.
+
+
+    It is recommended that users of PyArrow upgrade to 14.0.1. Similarly, it is recommended that downstream libraries
+    upgrade their dependency requirements to PyArrow 14.0.1 or later. PyPI packages are already available, and we
+    hope that conda-forge packages will be available soon.
+
+
+    If it is not possible to upgrade, we provide a separate package `pyarrow-hotfix` that disables the vulnerability
+    on older PyArrow versions. See  https://pypi.org/project/pyarrow-hotfix/  for instructions.
+
+    '
+mutation_profile: unsafe_parser
+sink:
+  module: pyarrow.parquet
+  fq_call: parquet.read_table
+  safe_alternatives: []
+provenance:
+  advisory.dates:
+    by: auto
+    source: 'GitHub advisory GHSA-5wvp-7f3h-6wmm: published_at and nvd_published_at'
+  advisory.disclosed:
+    by: derived
+    source: earliest of advisory.dates
+  sink.module: &id001
+    by: human
+    source: copied 2026-12-03 from the admitted dtale-650a746 seed (same CVE and sink; Cathrine's staged seed)
+    verified: true
+  sink.fq_call: *id001
+  sink.safe_alternatives: *id001
+unverified: []

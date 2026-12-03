@@ -14,6 +14,8 @@ live apps below.
 | Manemax937/LegalAssistant | f410a2d (2026-07-24, HEAD) | app (`api_server.py:499` extract_pdf_text) -> pdfplumber -> pdfminer | pdfminer.six 20231228, CVE-2025-64512 | build-1 | 2 | **live**: disclosure NOT sent yet (drafts in `realapps/DISCLOSURE-DRAFTS-2026-11-06.md`) |
 | Nikhilp29/ATS-Resume-Analyzer | d9700a1 (2026-06-25, HEAD) | app (`app.py:171` -> `:164`) -> pdfplumber -> pdfminer | pdfminer.six 20250506 | **build-2** (benign_handled measured) | 2 | **live**: disclosure NOT sent yet |
 
+Two-hop apps whose repository is no longer maintained (outside the paper's set) are in `../realworld-unmaintained/`.
+
 Two hops were checked for each case. For LegalAssistant, the PoC also fires through a 3-hop path at upload
 (index_pdf -> langchain PDFPlumberLoader -> pdfplumber -> pdfminer). With that loader made to raise, the 2-hop path alone
 is still admitted (check of 2026-11-06, `/local/cshalby-vexds/check-1106/`). Not counted: titiler-eopf 208a4ce, which is

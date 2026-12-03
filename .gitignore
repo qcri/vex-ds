@@ -77,6 +77,7 @@ datasets/*
 # Real apps, kept in the private repo on request (Cathrine, 2026-11-08); not for publication yet.
 # Only the READMEs, the v2 seeds and each app's staging/; a build run inside these folders stays ignored, and the
 # full archives live on the shared disk (see the READMEs; #107 review).
+!datasets/realworld-unmaintained/
 !datasets/realworld-direct/
 !datasets/realworld-transitive/
 datasets/realworld-*/*
