@@ -391,6 +391,74 @@ def test_off_breakdown_pairs_and_verdict_contradiction(tmp_path):
 
 
 # ---------------------------------------------------------------------------------------
+# item 10
+# ---------------------------------------------------------------------------------------
+SP = "usr/local/lib/python3.11/site-packages"
+REJ_FS = "Error: Path 'srv' resolves to '/workspace/srv' which is outside all allowed roots."
+REJ_PKG = f"Error: Path '/{SP}' resolves outside the configured filesystem root."
+REJ_CUT = f"Error: Path '{SP}' resolves to '/workspace/{SP}' ..."     # NAT cut the result
+
+
+@pytest.mark.parametrize("result, rejected, ok", [
+    (REJ_FS, True, False),
+    (REJ_PKG, True, False),
+    (REJ_CUT, True, False),
+    (f"Error: directory not found: /work/rootfs/{SP}/x", False, False),
+    ("Error: outside all allowed roots", False, False),
+    ("Directory: /work/rootfs/srv (1 entries)", False, True),
+])
+def test_path_rejected_is_the_tools_path_error(result, rejected, ok):
+    (c,) = nf.parse_log(nat_log(expl=call("list_directory", "srv", result=result)))["calls"]
+    assert (c["rejected"], c["ok"]) == (rejected, ok)
+
+
+def test_file_tool_rejections_count_exploitability_calls_only(tmp_path):
+    ds = DS(tmp_path, "synthetic-direct")
+    ds.seed("pyyaml-cve-2020-14343", "pkg:pypi/pyyaml")
+    ds.sample("pyyaml-cve-2020-14343", log=nat_log(
+        container=call("list_directory", "srv", result=REJ_FS),          # container stage
+        expl=call("list_directory", "srv", result=REJ_FS)
+        + call("list_python_packages", f"/{SP}", result=REJ_PKG)
+        + call("read_file", f"/work/rootfs/{SP}/x", result="Error: file not found")
+        + call("read_file", "/work/rootfs/srv/app/app.py"),
+        categorizer=call("read_file", "srv", result=REJ_FS, prefix="VEX Categorizer")))
+    ds.sample("pyyaml-cve-2020-14343", log=nat_log(
+        expl=call("read_file", "/work/rootfs/srv/app/app.py")))
+    runs, _ = load(ds)
+    f = nf.item_counts(runs)["10_file_tool_rejections"]
+    assert f["calls"] == 5
+    assert (f["path_rejected"], f["errors"]) == ("2/5", "3/5")
+    assert (f["runs_with_path_rejection"], f["runs_with_error"]) == ("1/2", "1/2")
+    assert f["path_rejected_by_tool"] == {"list_directory": 1, "list_python_packages": 1}
+
+
+def test_file_tool_rejections_per_kind_name_no_real_world_seed(tmp_path, monkeypatch, capsys):
+    a, b = DS(tmp_path, "synthetic-direct"), DS(tmp_path, "realworld-direct")
+    a.seed("pyyaml-cve-2020-14343", "pkg:pypi/pyyaml")
+    b.seed("someapp-abc123-ghsa-xxxx-yyyy-zzzz", "pkg:pypi/some-lib", consumer="provided")
+    a.sample("pyyaml-cve-2020-14343", log=nat_log(expl=call("list_directory", "srv",
+                                                             result=REJ_FS)))
+    b.sample("someapp-abc123-ghsa-xxxx-yyyy-zzzz", log=nat_log(
+        expl=call("list_directory", "srv", result=REJ_FS) + call("read_file", "srv",
+                                                                 result=REJ_FS)))
+    a.conn.close()
+    b.conn.close()
+    monkeypatch.setattr(nf, "load_generator", lambda name: SPEC)
+    out = tmp_path / "o.json"
+    nf.main(["--dataset", str(a.path), "--dataset", str(b.path), "--generator", "x",
+             "--run-tag", "tag", "--out", str(out)])
+    text = out.read_text() + capsys.readouterr().out
+    doc = json.loads(out.read_text())
+    kinds = doc["10_file_tool_rejections_by_kind"]
+    assert kinds["synthetic"]["path_rejected"] == "1/1"
+    assert kinds["real-world"]["path_rejected"] == "2/2"
+    assert doc["groups"]["pooled"]["10_file_tool_rejections"]["path_rejected"] == "3/3"
+    assert "PATH_REJECTED_RE" in doc["definitions"]["10_file_tool_rejections"]
+    assert "10 real-world" in text and "path rejected 2/2" in text
+    assert "someapp" not in text and "some-lib" not in text
+
+
+# ---------------------------------------------------------------------------------------
 # population, run selection, several datasets, privacy, CLI
 # ---------------------------------------------------------------------------------------
 def test_unadmitted_samples_are_skipped_and_counted(tmp_path):
@@ -608,3 +676,4 @@ def test_a_merged_dataset_also_finds_the_runs_made_on_it(tmp_path):
     assert {r.sample_id: r.run_dir.parent.name for r in runs} == {
         "vexds-merged-000": "tag-synthetic-direct", "vexds-merged-001": "tag-transitive10",
         own: "tag-all"}
+

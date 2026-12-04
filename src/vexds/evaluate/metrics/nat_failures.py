@@ -75,10 +75,11 @@ The NAT log is split into stages by its "Starting container analysis",
 a line "<Phase 2|VEX Categorizer> tool: <name>({...})" from vuln_analysis.utils.agentic_loop;
 its paths are the values of its 'path' argument; it FAILED when its result line
 "tool <name> completed (..." begins with "Error" (e.g. a path outside /work/rootfs), and
-a failed call never counts. A categorizer reason is a "VEX Categorizer tool:
-reason({'analysis': ...})" line; its question comes from the following
-"reason: step=[<n>.] <question>, conclusion=" line (some runs omit the number). NAT
-truncates logged arguments, so only the start of an analysis text is available.
+a failed call never counts in items 3a, 5b and 7 (item 10 counts them). A categorizer
+reason is a "VEX Categorizer tool: reason({'analysis': ...})" line; its question comes
+from the following "reason: step=[<n>.] <question>, conclusion=" line (some runs omit
+the number). NAT truncates logged arguments, so only the start of an analysis text is
+available.
 Pre-triage = the first "Pre-triage: found=True|False" line.
 
 Items and their rules (the same text is written into the JSON under "definitions")
@@ -130,6 +131,13 @@ tool-call rules, not from reading each run, so a borderline run can go either wa
     scored): item 1 differs between the two runs. Pooled and per build only.
  9  predicted affected runs whose VEX JSON exploitability_verdict is NOT REACHABLE or
     NOT APPLICABLE.
+ 10 exploitability-stage tool calls (any tool) whose result is a path rejection,
+    PATH_REJECTED_RE  ^Error: Path '.*' resolves\b: the file tools' "resolves to '<p>'
+    which is outside all allowed roots" and the package tools' "resolves outside the
+    configured filesystem root" (the blueprint resolved rootfs-relative and container
+    paths against its cwd or the host; fixed in the fixes version). Also all failed
+    calls (result begins with "Error") and the runs with at least one of each. Given
+    per group and per kind (synthetic / real-world).
 
 Usage:
     vexds report nat-failures --generator nat3-cisa-gemma4-26b-a4b \
@@ -181,6 +189,11 @@ REASON_STEP_RE = re.compile(r" - reason: step=(?:(\d+)\.\s*)?(.*?), conclusion="
 #: The categorizer's flowchart step 2.
 STEP2_QUESTION_RE = re.compile(r"Is the vulnerable code in the component\?", re.I)
 PRETRIAGE_RE = re.compile(r"Pre-triage: found=(True|False)\b")
+#: Item 10: a tool result that rejects the path it was given, from the file tools
+#: ("Error: Path 'srv' resolves to '/workspace/srv' which is outside all allowed roots.")
+#: or the package tools ("Error: Path '/usr/...' resolves outside the configured
+#: filesystem root."). NAT may cut the result short after "resolves".
+PATH_REJECTED_RE = re.compile(r"^Error: Path '.*' resolves\b")
 
 # ---- report fields ------------------------------------------------------------------
 #: CVE report Overview row "| **Vulnerable Versions** | <value> |".
@@ -251,7 +264,7 @@ DEFINITIONS = {
                  "are its 'path' arguments; its stage is the last 'Starting container analysis' "
                  "/ 'Starting exploitability analysis' / 'Starting VEX Categorizer' line before "
                  "it. A call whose result line ('tool <name> completed (...') begins with "
-                 "'Error' failed and never counts (items 3a, 5b, 7).",
+                 "'Error' failed and never counts (items 3a, 5b, 7; item 10 counts them).",
     "3a_stub_opened": "a successful read_file call, any stage, whose path ends with "
                       "'site-packages/<f>' for a file <f> in the mutant's library.json 'files' "
                       "(fallback: vcnp.dummies[].file).",
@@ -292,6 +305,14 @@ DEFINITIONS = {
                          "status_flips = the status (affected / not_affected / Off) differs.",
     "9_verdict_contradiction": "predicted affected runs whose VEX JSON exploitability_verdict "
                                f"is one of {list(CONTRADICTING_VERDICTS)}.",
+    "10_file_tool_rejections": "exploitability-stage tool calls (any tool; denominator "
+                               "'calls'). path_rejected: the call's result matches "
+                               f"PATH_REJECTED_RE {PATH_REJECTED_RE.pattern!r} (a path the "
+                               "file or package tools refused as outside the filesystem "
+                               "root); errors: the result begins with 'Error' (any cause). "
+                               "runs_with_*: runs with at least one such call (denominator: "
+                               "runs). Also per kind (synthetic / real-world) in "
+                               "'10_file_tool_rejections_by_kind'.",
 }
 
 
@@ -366,9 +387,10 @@ class Run:
 
 
 def parse_log(text: str) -> dict:
-    """Tool calls ({stage, tool, paths, ok}), categorizer reasons ({step, question,
-    analysis}) and the pre-triage results of one nat-run.log. `ok` is False when the
-    call's result line begins with "Error" (e.g. a path outside the allowed root)."""
+    """Tool calls ({stage, tool, paths, ok, rejected}), categorizer reasons ({step,
+    question, analysis}) and the pre-triage results of one nat-run.log. `ok` is False when
+    the call's result line begins with "Error"; `rejected` when that error is a path
+    rejection (PATH_REJECTED_RE, e.g. a path outside the allowed root)."""
     stage = "pre"
     calls: list[dict] = []
     open_calls: dict[str, dict] = {}
@@ -383,7 +405,8 @@ def parse_log(text: str) -> dict:
         if m:
             tool, args = m.group(1), m.group(2)
             paths = [pm.group(2) for pm in PATH_ARG_RE.finditer(args)]
-            call = {"stage": stage, "tool": tool, "paths": paths, "ok": True}
+            call = {"stage": stage, "tool": tool, "paths": paths, "ok": True,
+                    "rejected": False}
             calls.append(call)
             open_calls[tool] = call
             if tool == "reason":
@@ -397,6 +420,7 @@ def parse_log(text: str) -> dict:
             call = open_calls.pop(dm.group(1), None)
             if call is not None and dm.group(2).lstrip().startswith("Error"):
                 call["ok"] = False
+                call["rejected"] = PATH_REJECTED_RE.match(dm.group(2).lstrip()) is not None
             continue
         sm = REASON_STEP_RE.search(line)
         if sm and pending_reason is not None:
@@ -678,6 +702,10 @@ def m_opened(run: Run) -> bool:
                for c in run.log["calls"])
 
 
+def expl_calls(run: Run) -> list[dict]:
+    return [c for c in run.log["calls"] if c["stage"] == "exploitability"]
+
+
 def hyphen_seed(run: Run) -> bool:
     return bool(run.pypi_name and "-" in run.pypi_name)
 
@@ -716,6 +744,23 @@ def frac(num: int, den: int) -> str:
 def _ids(runs: list[Run]) -> list[str]:
     """Sample ids, synthetic runs only (real-world ids are never listed)."""
     return sorted(r.sample_id for r in runs if r.synthetic)
+
+
+def file_tool_counts(runs: list[Run]) -> dict:
+    """Item 10 over one group of runs."""
+    calls = {id(r): expl_calls(r) for r in runs}
+    every = [c for cs in calls.values() for c in cs]
+    rejected = [c for c in every if c["rejected"]]
+    return {
+        "calls": len(every),
+        "path_rejected": frac(len(rejected), len(every)),
+        "errors": frac(sum(not c["ok"] for c in every), len(every)),
+        "runs_with_path_rejection": frac(
+            sum(any(c["rejected"] for c in calls[id(r)]) for r in runs), len(runs)),
+        "runs_with_error": frac(
+            sum(any(not c["ok"] for c in calls[id(r)]) for r in runs), len(runs)),
+        "path_rejected_by_tool": dict(Counter(c["tool"] for c in rejected).most_common()),
+    }
 
 
 def item_counts(runs: list[Run]) -> dict:
@@ -840,6 +885,9 @@ def item_counts(runs: list[Run]) -> dict:
         "contradicting": frac(len(contra), len(aff)),
         "by_verdict": dict(Counter(r.vex_json.get("exploitability_verdict") for r in contra)),
     }
+
+    # 10
+    out["10_file_tool_rejections"] = file_tool_counts(runs)
     return out
 
 
@@ -897,7 +945,8 @@ def build_report(runs: list[Run]) -> tuple[dict, dict]:
 # ---------------------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------------------
-def _summary(rep: dict, pair_rep: dict, stats: dict, include_unadmitted: bool) -> None:
+def _summary(rep: dict, pair_rep: dict, by_kind: dict, stats: dict,
+             include_unadmitted: bool) -> None:
     p = rep["pooled"]
     print(f"NAT failure modes: {p['n_runs']} runs "
           f"({'INCLUDING' if include_unadmitted else 'excluding'} "
@@ -938,6 +987,10 @@ def _summary(rep: dict, pair_rep: dict, stats: dict, include_unadmitted: bool) -
     print(f"  8  pairs whose CVE report differs {pair_rep['pooled']['cve_report_differs']}")
     print(f"  9  affected with a contradicting exploitability verdict "
           f"{p['9_verdict_contradiction']['contradicting']}")
+    for name, f in [("all", p["10_file_tool_rejections"])] + list(by_kind.items()):
+        print(f"  10 {name:<10} exploitability tool calls {f['calls']}: path rejected "
+              f"{f['path_rejected']} (runs {f['runs_with_path_rejection']}), any error "
+              f"{f['errors']} (runs {f['runs_with_error']})")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -963,6 +1016,8 @@ def main(argv: list[str] | None = None) -> int:
               "check --run-tag and the dataset folder name", file=sys.stderr)
     rep, pair_rep = build_report(runs)
     synth = [r for r in runs if r.synthetic]
+    by_kind = {k: file_tool_counts([r for r in runs if r.kind == k])
+               for k in ("synthetic", "real-world")}
     doc = {
         "generator": spec.name,
         "generator_version": spec.generator_version,
@@ -980,11 +1035,12 @@ def main(argv: list[str] | None = None) -> int:
         "definitions": DEFINITIONS,
         "groups": rep,
         "8_pair_cve_report": pair_rep,
+        "10_file_tool_rejections_by_kind": by_kind,
         "synthetic_sample_ids": sample_lists(synth),
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(doc, indent=1))
-    _summary(rep, pair_rep, stats, args.include_unadmitted)
+    _summary(rep, pair_rep, by_kind, stats, args.include_unadmitted)
     print(f"wrote {args.out}")
     return 0
 
