@@ -1,5 +1,6 @@
 """`vexds report nat-failures`: the per-item text rules, the admitted-only filter, run
-selection, several datasets, and that real-world runs name no seed.
+selection (run tags or --run-dir-from-verdict), several datasets, and that real-world runs
+name no seed.
 
 Each test builds a small dataset tree: vexds.db (the store schema), seed.json, the
 mutant's library.json, and nat3_runs/<tag>-<dataset>/{manifest.json, <opaque>/...} with a
@@ -9,6 +10,7 @@ nat-run.log made of the line shapes NAT 3 writes and the four reports.
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
@@ -677,3 +679,58 @@ def test_a_merged_dataset_also_finds_the_runs_made_on_it(tmp_path):
         "vexds-merged-000": "tag-synthetic-direct", "vexds-merged-001": "tag-transitive10",
         own: "tag-all"}
 
+
+# ---------------------------------------------------------------------------------------
+# --run-dir-from-verdict: a merged dataset whose run folders were not copied
+# ---------------------------------------------------------------------------------------
+def _elsewhere(tmp_path) -> tuple[DS, dict[str, Path]]:
+    """A dataset whose verdicts name run folders under another root (raw_output.run_dir),
+    with nothing under its own nat3_runs/."""
+    ds = DS(tmp_path, "all")
+    ds.seed("pyyaml-cve-2020-14343", "pkg:pypi/pyyaml")
+    old = DS(tmp_path, "synthetic-direct")                 # where the runs were made
+    dirs = {}
+    for i, raw in enumerate(({"run_id": "tag-synthetic-direct"},          # good
+                             {"run_id": "tag-synthetic-direct"},          # folder gone
+                             {"run_id": "other-synthetic-direct"},        # name mismatch
+                             None)):                                       # no run_dir
+        sid = f"vexds-moved-{i:03d}"
+        opaque = "t" + sid.replace("-", "")[-12:]
+        work = old.run_folder(sid, opaque, "tag", log=nat_log(expl=call(
+            "list_directory", "srv", result=REJ_FS)), cve="", expl="", vex={})
+        if raw is not None:
+            raw = dict(raw, opaque=opaque, run_dir=str(work))
+        ds.sample("pyyaml-cve-2020-14343", sample_id=sid, raw_output=raw or {})
+        dirs[sid] = work
+    shutil.rmtree(dirs["vexds-moved-001"])
+    shutil.rmtree(ds.path / "nat3_runs")                  # DS.sample also wrote its own
+    old.conn.close()
+    return ds, dirs
+
+
+def test_run_dir_from_verdict_uses_the_folder_raw_output_names(tmp_path):
+    ds, dirs = _elsewhere(tmp_path)
+    ds.conn.close()
+    runs, stats = nf.load_runs([ds.path], SPEC, [], run_dir_from_verdict=True)
+    assert [(r.sample_id, r.run_dir, r.selection) for r in runs] == [
+        ("vexds-moved-000", dirs["vexds-moved-000"], "raw_output_run_dir")]
+    assert stats["n_no_run_folder"] == 3 and stats["n_named_run_missing"] == 2
+    assert nf.item_counts(runs)["10_file_tool_rejections"]["path_rejected"] == "1/1"
+    # without the flag the run tags find nothing
+    runs, stats = nf.load_runs([ds.path], SPEC, ["tag"])
+    assert runs == [] and stats["n_no_run_folder"] == 4
+
+
+def test_cli_takes_run_tags_or_run_dir_from_verdict(tmp_path, monkeypatch, capsys):
+    ds, _ = _elsewhere(tmp_path)
+    ds.conn.close()
+    monkeypatch.setattr(nf, "load_generator", lambda name: SPEC)
+    out = tmp_path / "o.json"
+    base = ["--dataset", str(ds.path), "--generator", "x", "--out", str(out)]
+    for bad in ([], ["--run-tag", "tag", "--run-dir-from-verdict"]):
+        with pytest.raises(SystemExit):
+            nf.main(base + bad)
+    assert nf.main(base + ["--run-dir-from-verdict"]) == 0
+    doc = json.loads(out.read_text())
+    assert doc["run_dir_from_verdict"] is True and doc["run_tags"] == []
+    assert doc["n_runs"] == 1 and doc["run_selection"] == {"raw_output_run_dir": 1}

@@ -16,6 +16,11 @@ Inputs
                    for a `vexds dataset merge` output, also <T>-<name> for every
                    source name in <D>/MERGE.json. Verdicts with no run folder at all
                    give a WARNING on stderr.
+  --run-dir-from-verdict
+                   instead of --run-tag: take each verdict's run folder from its
+                   raw_output.run_dir, for a merged dataset whose run folders were not
+                   copied (e.g. rebuild-2026-11-25/all-repack-35c01bab, whose verdicts
+                   name the 11-22 run folders).
   --out X.json     (required) the JSON written.
 
 Which samples are scored
@@ -45,7 +50,9 @@ candidate folder used; with several candidates, the one whose VEX JSON
 status/justification equals the stored nat_status_raw/nat_justification_raw (the
 newest such folder by mtime if several). The method used is counted per run
 (`run_selection`). A verdict with no run folder under the given run tags is skipped
-and counted (`n_no_run_folder`).
+and counted (`n_no_run_folder`). With --run-dir-from-verdict, the folder is
+raw_output.run_dir when it exists and is named <run_id>/<opaque> of the same raw_output
+(`raw_output_run_dir`); otherwise the verdict is skipped and counted the same way.
 
 Scopes and builds
 -----------------
@@ -143,6 +150,8 @@ Usage:
     vexds report nat-failures --generator nat3-cisa-gemma4-26b-a4b \
         --dataset R/synthetic-direct --dataset R/synthetic-transitive --dataset R/transitive10 \
         --run-tag cisa-rebuild1 --run-tag cisa-rebuild1-obf --out nat-failures.json
+    vexds report nat-failures --generator nat3-cisa-gemma4-26b-a4b \
+        --dataset rebuild-2026-11-25/all-repack-35c01bab --run-dir-from-verdict --out nf.json
 """
 
 from __future__ import annotations
@@ -557,8 +566,25 @@ def _select_run(row, cands: list[Path]) -> tuple[Path | None, str]:
     return None, "ambiguous"
 
 
+def _verdict_run_dir(row) -> tuple[Path | None, str]:
+    """The folder the verdict's raw_output.run_dir names, if it exists and is
+    <run_id>/<opaque> of the same raw_output (--run-dir-from-verdict)."""
+    try:
+        raw = json.loads(row["raw_output"] or "{}")
+    except ValueError:
+        raw = {}
+    rid, opq, rd = raw.get("run_id"), raw.get("opaque"), raw.get("run_dir")
+    if not (rid and opq and rd):
+        return None, "none"
+    p = Path(rd)
+    if p.name == opq and p.parent.name == rid and p.is_dir():
+        return p, "raw_output_run_dir"
+    return None, "named_run_missing"
+
+
 def load_runs(datasets: list[Path], spec, run_tags: list[str], *,
-              include_unadmitted: bool = False) -> tuple[list[Run], dict]:
+              include_unadmitted: bool = False,
+              run_dir_from_verdict: bool = False) -> tuple[list[Run], dict]:
     runs: list[Run] = []
     stats = Counter()
     for ds in datasets:
@@ -582,7 +608,7 @@ def load_runs(datasets: list[Path], spec, run_tags: list[str], *,
         latest = {}
         for r in rows:                      # one verdict per sample: the latest stored
             latest[r["sample_id"]] = r
-        cands = _candidates(ds, run_tags)
+        cands = {} if run_dir_from_verdict else _candidates(ds, run_tags)
         seeds: dict = {}
         for sid, r in latest.items():
             admitted = r["truth_status"] in SCORED_TRUTH
@@ -590,7 +616,8 @@ def load_runs(datasets: list[Path], spec, run_tags: list[str], *,
                 stats["n_unadmitted"] += 1
                 if not include_unadmitted:
                     continue
-            run_dir, how = _select_run(r, cands.get(sid, []))
+            run_dir, how = (_verdict_run_dir(r) if run_dir_from_verdict
+                            else _select_run(r, cands.get(sid, [])))
             if run_dir is None:
                 stats["n_no_run_folder"] += 1
                 if how == "named_run_missing":
@@ -999,21 +1026,30 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dataset", type=Path, action="append", required=True,
                     help="a dataset folder (repeatable)")
     ap.add_argument("--generator", required=True, help="registry key, e.g. nat3-cisa-gemma4-26b-a4b")
-    ap.add_argument("--run-tag", action="append", required=True,
+    ap.add_argument("--run-tag", action="append", default=[],
                     help="a `vexds nat3 run --run-tag` (repeatable), e.g. cisa-rebuild1")
+    ap.add_argument("--run-dir-from-verdict", action="store_true",
+                    help="instead of --run-tag: each verdict's run folder is its "
+                         "raw_output.run_dir (a merged dataset whose run folders were not "
+                         "copied)")
     ap.add_argument("--out", type=Path, required=True, help="the JSON to write")
     ap.add_argument("--include-unadmitted", action="store_true",
                     help="debug: also count under_investigation-truth samples (truth label = "
                          "the program's target justification). Reproduces the hand analysis; "
                          "not for paper numbers.")
     args = ap.parse_args(argv)
+    if bool(args.run_tag) == args.run_dir_from_verdict:
+        ap.error("give --run-tag (one or more) or --run-dir-from-verdict, not both")
     spec = load_generator(args.generator)
     runs, stats = load_runs(args.dataset, spec, args.run_tag,
-                            include_unadmitted=args.include_unadmitted)
+                            include_unadmitted=args.include_unadmitted,
+                            run_dir_from_verdict=args.run_dir_from_verdict)
     if not runs and stats.get("n_no_run_folder"):
-        print(f"WARNING: {stats['n_no_run_folder']} verdicts but no run folder found under "
-              f"<dataset>/nat3_runs/<run-tag>-<dataset name>/ for run tags {', '.join(args.run_tag)}: "
-              "check --run-tag and the dataset folder name", file=sys.stderr)
+        where = ("at their raw_output.run_dir" if args.run_dir_from_verdict else
+                 f"under <dataset>/nat3_runs/<run-tag>-<dataset name>/ for run tags "
+                 f"{', '.join(args.run_tag)}: check --run-tag and the dataset folder name")
+        print(f"WARNING: {stats['n_no_run_folder']} verdicts but no run folder found {where}",
+              file=sys.stderr)
     rep, pair_rep = build_report(runs)
     synth = [r for r in runs if r.synthetic]
     by_kind = {k: file_tool_counts([r for r in runs if r.kind == k])
@@ -1023,6 +1059,7 @@ def main(argv: list[str] | None = None) -> int:
         "generator_version": spec.generator_version,
         "datasets": [str(d) for d in args.dataset],
         "run_tags": args.run_tag,
+        "run_dir_from_verdict": args.run_dir_from_verdict,
         "include_unadmitted": args.include_unadmitted,
         "n_runs": len(runs),
         "n_unadmitted": stats.get("n_unadmitted", 0),
