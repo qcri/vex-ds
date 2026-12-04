@@ -3,8 +3,8 @@ title: NAT failure modes, counted by `vexds report nat-failures`
 type: concept
 status: draft
 sources: [../../src/vexds/evaluate/metrics/nat_failures.py, ../raw/nat3-failure-modes-2026-11-23/README.md, ../../tests/unit/test_nat_failures.py]
-updated: 2026-11-26
-updated_by: claude (vex-ds-v4-e9)
+updated: 2026-12-04
+updated_by: claude (vex-ds-v4-0b)
 ---
 
 `vexds report nat-failures` counts why a nat3 generator gets samples wrong. It reads the stored
@@ -37,6 +37,13 @@ vexds report nat-failures --generator nat3-cisa-gemma4-26b-a4b \
   `<tag>-<name>` for every `sources[].name` in `<dataset>/MERGE.json` (2026-11-25), and also
   `<tag>-<folder name>`, for runs made on the merged folder itself (2026-11-26). When verdicts exist
   but no run folder is found at all, it prints a WARNING on stderr instead of a silent "0 runs".
+- **Run folder from the verdict** (`--run-dir-from-verdict`, instead of `--run-tag`, 2026-12-04):
+  each verdict's folder is its `raw_output.run_dir`, used only when it exists and is
+  `<run_id>/<opaque>` of the same `raw_output`; otherwise skipped and counted as above. For a merged
+  dataset whose sources had no `nat3_runs/`: on the data of record
+  `rebuild-2026-11-25/all-repack-35c01bab`, `--run-tag` finds 4 of 840 NAT folders, the flag all of
+  them (the 11-22 run folders). Its synthetic runs give the same counts as
+  `tables/nat-3f/{released,fixes}/nat-failures/synthetic.json`, which used a scratch mirror.
 - **Groups:** scope (canonical = `held_out` 0, twins = 1) × build (seed.json
   `cve.location.transitive`, else the dataset name), plus per scope, per build and pooled. Every count
   is written as `n/d`.
@@ -99,6 +106,29 @@ mutants, so leaving them out changes only items 1, 2 (CVE year), 5, 6 and 9.
   of the 23 that the command counts as M-opened and affected, and no principled rule picks it out.
   The two weakest are `-ca36ab` (one grep in `site-packages/yaml_ingest`) and `-0f8525` (grep and
   list of `prompt_service`, no read).
+
+## Item 10: file-tool path rejections (2026-12-04)
+
+The paper's "file tools reject the paths the prompt gives them" had a hand count, 1,141 of 3,971
+exploitability tool calls in 212 runs, from the 413-run evaluation of rebuild-2026-11-22 (handoff
+2026-11-23, fix 3). That count is every exploitability-stage call whose result begins with
+`Error`, of any cause. Item 10 gives it (`errors`) and the narrower `path_rejected`: results
+matching `^Error: Path '.*' resolves\b`, the file tools' "resolves to '<p>' which is outside all
+allowed roots" and the package tools' "resolves outside the configured filesystem root". The
+denominator is the exploitability-stage calls, any tool. Counts are given per group, per kind in
+`10_file_tool_rejections_by_kind`, and per tool. Run on the old 413 runs (`--include-unadmitted`)
+the command gives back 1141/3971 errors in 212 runs; 1071 of those are path rejections, in 201
+runs.
+
+Data of record (all-repack-35c01bab, admitted, `--run-dir-from-verdict`,
+`rebuild-2026-11-25/RUN-file-tool-rejections.txt`):
+
+| version | path rejected | runs | any error | runs |
+|---|---|---|---|---|
+| released, all 415 runs | 1089/4045 | 203/415 | 1159/4045 | 214/415 |
+| released, synthetic | 1022/3492 | 190/366 | 1087/3492 | 199/366 |
+| released, real-world | 67/553 | 13/49 | 72/553 | 15/49 |
+| fixes, all 415 runs | 0/3365 | 0/415 | 55/3365 | 40/415 |
 
 ## See also
 - [[2026-11-19-nat3-cisa-pr218-and-run-command]] - the generator entry and `vexds nat3 run`
