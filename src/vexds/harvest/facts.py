@@ -122,12 +122,6 @@ class Harvest:
         # service, everything else as a new file in the watched directory.
         return "ssrf_canary" if "CWE-918" in self.cwe else "filesystem"
 
-    @property
-    def vstat_mode(self) -> str:
-        # Deserialization sinks are usually file-mediated, where static taint is
-        # blind (see VStatSpec.mode): V_stat is recorded but not required.
-        return "advisory" if self.kind == "deserialization_rce" else "hard"
-
 
 def _module_of(fq: str, import_name: str | None) -> str | None:
     """`pkg.mod.func` -> `pkg.mod`; a `Class.method` or bare name -> the package."""

@@ -215,7 +215,9 @@ def _stub_build(monkeypatch, tmp_path, app=APP, parent_verdict=None, fixed=True)
              "completion_tokens": 0}]}
 
     def fake_verify(sandbox, seed, source, **kw):
-        if kw.get("expect_affected") and kw.get("baseline"):
+        # An affected obfuscation also gets the baseline (2026-11-25), with the
+        # parent's benign answer; the parent's own re-verification has none.
+        if kw.get("expect_affected") and kw.get("baseline") and "parent_output" not in kw:
             verified.parent.append(source)
             return parent_verdict(source) if parent_verdict is not None else _admitted()
         verified.append(source)

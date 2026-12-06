@@ -29,9 +29,9 @@ class VerdictBreakdown:
     v_stat: VStatResult
     v_dyn: VDynResult
     # Whether V_stat is REQUIRED for admission (default True -> the hard gate).
-    # Set False by `verify()` when the seed's `v_stat.mode == "advisory"` -- i.e.
-    # a file-mediated sink where static in-process taint is provably blind, so
-    # admission rests on V_spec ∧ V_dyn and V_stat is recorded but not gating.
+    # Set False by `verify()` when the seed's `v_stat.mode == "advisory"`, i.e. a
+    # provided program (2026-11-25): admission rests on V_spec ∧ V_dyn and V_stat
+    # is recorded but not gating.
     v_stat_required: bool = True
     # Set when the verdict is NOT a judgement of the program but a failure of the
     # machinery that should have judged it (the container timed out, printed no
@@ -51,11 +51,10 @@ class VerdictBreakdown:
         # matching the boundary result (hard-gate overlap = every admitted seed
         # passed BOTH V_dyn and V_stat).
         #
-        # EXCEPTION (v_stat_required=False, seed sets v_stat.mode="advisory"): a
-        # FILE-MEDIATED sink where the exploit crosses `bytes -> file -> read`, a
-        # boundary no static in-process dataflow can follow, so V_stat is provably
-        # blind (0 paths) and admission rests on V_spec ∧ V_dyn. V_stat is still
-        # run and recorded, just not gating. Same honest treatment as RQ4/docling.
+        # EXCEPTION (v_stat_required=False, v_stat.mode="advisory"): a provided
+        # program, a real project whose code we did not write; admission rests on
+        # V_spec ∧ V_dyn, and V_stat is still run and recorded, just not gating.
+        # A synthesized program is always hard (2026-11-25-full-runs-and-vstat-rule).
         v_stat_ok = self.v_stat.ok or not self.v_stat_required
         return self.v_spec.ok and v_stat_ok and self.v_dyn.ok
 

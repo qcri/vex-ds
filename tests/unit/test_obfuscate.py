@@ -379,11 +379,14 @@ def _verdict(*, runnable: bool, ok: bool, infra_error: str | None = None):
 
 
 def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdicts=None,
-          no_code=False):
+          no_code=False, fixed=None, justification=None, calls=None):
     """Run _emit_obfs on an affected parent with one fake obfuscator; returns
     (metrics entries, archived program kwargs, sample.json files, verify calls).
     `verdicts`, when given, are what successive verify() calls return. `no_code`: the
-    refused rewrite carries no source."""
+    refused rewrite carries no source. `fixed`: the fixed run's reading (ProbeResult),
+    else the real one (unavailable: no Docker). `justification`: the source is a
+    not_affected mutant of it instead. `calls` collects each verify() call's keyword
+    arguments and each fixed run."""
     import json
     from types import SimpleNamespace
     from vexds.build import run
@@ -401,15 +404,19 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdic
     monkeypatch.setattr(run, "apply_obfuscator", fake_obf)
     verified = []
     queue = list(verdicts or [])
-    monkeypatch.setattr(run, "verify", lambda *a, **kw: verified.append(1) or (
+    calls = calls if calls is not None else []
+    monkeypatch.setattr(run, "verify", lambda *a, **kw: verified.append(1) or calls.append(kw) or (
         queue.pop(0) if queue else _verdict(runnable=runnable, ok=ok)))
+    if fixed is not None:
+        monkeypatch.setattr(run, "fixed_run", lambda sb, sd: calls.append("fixed") or fixed)
     archived = []
     monkeypatch.setattr(run, "_archive_program", lambda *a, **kw: archived.append(kw))
     synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}},
                             poc_py=None)
     metrics: list = []
-    run._emit_obfs(seed, None, "parent-id", "import yaml\n", None, VexStatus.affected, None,
-                   tmp_path, synth, metrics)
+    status = VexStatus.affected if justification is None else VexStatus.not_affected
+    run._emit_obfs(seed, None, "parent-id", "import yaml\n", None, status, justification,
+                   tmp_path, synth, metrics, parent_benign="parent answer")
     samples = [json.loads(p.read_text()) for p in tmp_path.rglob("sample.json")]
     return metrics, archived, samples, verified
 
@@ -483,6 +490,46 @@ def test_a_twin_that_did_not_run_without_infra_error_is_verified_once(tmp_path, 
     assert metrics[0]["refused"] == "not runnable" and samples == []
 
 
+def _fixed(triggered: bool):
+    from vexds.verify.probes.base import ProbeResult
+    return ProbeResult(name="fixed_no_effect", family="rerun", triggered=triggered,
+                       role="decides_affected", evidence={"fixed_version": "5.4"})
+
+
+@pytest.mark.parametrize("triggered,state,status", [
+    (True, "clean", "affected"),                  # no effect on the fixed version: kept
+    (False, "fires", "under_investigation"),      # the effect also fires: rejected
+])
+def test_an_affected_twin_gets_the_harmless_and_the_fixed_run(tmp_path, monkeypatch,
+                                                              triggered, state, status):
+    """2026-11-25-full-runs-and-vstat-rule: an affected twin gets the runs of its parent."""
+    calls: list = []
+    metrics, _, samples, _ = _emit(tmp_path, monkeypatch, fixed=_fixed(triggered), calls=calls)
+    kw, fixed = calls
+    assert kw["baseline"] is True and kw["parent_output"] == "parent answer"
+    assert kw["expect_affected"] is True and kw["justification"] is None
+    assert fixed == "fixed"
+    (entry,) = metrics
+    assert entry["fixed_run"] == state and entry["label_preserved"] is (state == "clean")
+    (sample,) = samples
+    assert sample["vex"]["statements"][0]["status"] == status
+
+
+def test_a_not_affected_twin_gets_the_harmless_run_in_its_justifications_roles(tmp_path, monkeypatch):
+    """The mutant's justification decides the twin's harmless run (here CNP: the component
+    is measured absent by the twin itself, no reading inherited); no effect, so no fixed run."""
+    from vexds.spec.models import VexJustification
+    calls: list = []
+    cnp = VexJustification.component_not_present
+    metrics, _, _, _ = _emit(tmp_path, monkeypatch, fixed=_fixed(False), justification=cnp,
+                             calls=calls)
+    (kw,) = calls                                   # no "fixed" entry: the fixed run never ran
+    assert kw["baseline"] is True and kw["parent_output"] == "parent answer"
+    assert kw["expect_affected"] is False and kw["justification"] == cnp
+    (entry,) = metrics
+    assert entry["fixed_run"] == "n/a"
+
+
 @pytest.mark.parametrize("verdicts,n_verify,written", [
     ("infra,ok", 2, True),          # a Docker hiccup, then a real verdict: kept
     ("infra,infra", 2, False),      # verify errored twice: skipped
@@ -548,3 +595,42 @@ def test_refused_obfuscations_are_not_counted(tmp_path):
     assert y["yields"]["obf_attempted"] == 2 and y["yields"]["obf_refused"] == 3
     assert y["yields"]["Y_obf"] == 0.5
     assert y["N_total_samples"] == 1 + 2
+
+
+@pytest.mark.parametrize("layout", ["old", "stores"])
+def test_a_reused_build_gives_its_parent_id_as_the_obfuscation_salt(tmp_path, layout):
+    """2026-11-25: with --reuse-app, a twin is salted with its parent's id in the reused
+    build, read in either layout, so it is byte-identical to that build's twin."""
+    import json
+    from vexds.build import run
+    seed_dir = tmp_path / "seed-x"
+    lineage = seed_dir / ("D" if layout == "stores" else "") / "mut-vcniep_dead_guard"
+    lineage.mkdir(parents=True)
+    (lineage / "sample.json").write_text(json.dumps({"sample_id": "vexds-20261122-541595"}))
+    assert run._reused_sample_id(tmp_path, "seed-x", "mut-vcniep_dead_guard") == "vexds-20261122-541595"
+    assert run._reused_sample_id(tmp_path, "seed-x", "synth") is None      # nothing there
+    assert run._reused_sample_id(None, "seed-x", "mut-vcniep_dead_guard") is None
+
+
+def test_the_salt_reproduces_the_reused_builds_twin(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from vexds.build import run
+    from vexds.paths import REPO_ROOT
+    from vexds.spec.models import VexStatus, load_seed
+    seed = load_seed(REPO_ROOT / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+    src = "import yaml\n\ndef handle(body):\n    data = yaml.load(body, Loader=yaml.Loader)\n    return str(data)\n"
+    old = apply_obfuscator(src, "rename_locals", salt="vexds-20261122-old").new_source
+    monkeypatch.setattr(run, "supported_obfuscators", lambda: ["rename_locals"])
+    monkeypatch.setattr(run, "verify", lambda sb, sd, source, **kw: calls.append(source) or
+                        _verdict(runnable=True, ok=True))
+    monkeypatch.setattr(run, "_archive_program", lambda *a, **kw: None)
+    synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}},
+                            poc_py=None)
+    calls: list = []
+    run._emit_obfs(seed, None, "vexds-20261125-new", src, None, VexStatus.affected, None,
+                   tmp_path, synth, [], salt="vexds-20261122-old")
+    assert calls == [old]
+    (sample,) = [json.loads(p.read_text()) for p in tmp_path.rglob("sample.json")]
+    assert sample["provenance"]["obfuscation"]["salt"] == "vexds-20261122-old"
+    assert sample["provenance"]["obfuscation"]["parent_sample_id"] == "vexds-20261125-new"

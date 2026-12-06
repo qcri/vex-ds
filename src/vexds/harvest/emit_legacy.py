@@ -170,7 +170,7 @@ def build(h: Harvest) -> dict:
                                                  h.library_reach_function) if top
                                            else NeedsHuman("the real in-library vulnerable function", None)),
             },
-            "v_stat": {"engine": h.vstat_engine, "bandit_rule": "B000", "mode": h.vstat_mode},
+            "v_stat": {"engine": h.vstat_engine, "bandit_rule": "B000", "mode": "hard"},
             "v_spec": {"affected_must_contain_call_to": fq},
         },
         "mutations": _mutations(call, h.safe_alternatives),

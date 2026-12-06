@@ -441,17 +441,16 @@ class VStatSpec(BaseModel):
     # Requires the `codeql` CLI (and pyre for Pysa) on PATH; if absent, v_stat
     # returns ok=False with a clear detail rather than crashing.
     engine: Literal["bandit", "semgrep", "codeql"] = "bandit"
-    # Admission role of V_stat for THIS seed.
-    #   "hard" (default): V_stat must pass for admission (V_spec ∧ V_stat ∧ V_dyn).
-    #   "advisory": V_stat is still RUN and recorded, but not REQUIRED for
-    #     admission (admission = V_spec ∧ V_dyn). Use ONLY where static in-process
-    #     taint is provably blind to the exploit -- i.e. FILE-MEDIATED sinks: the
-    #     payload crosses `bytes -> file on disk -> read`, a boundary no static
-    #     dataflow can follow (the read yields a fresh value unlinked from the
-    #     write), so V_stat legitimately reports 0. The dynamic witness (V_dyn:
-    #     side-effect + library_function_reached) is authoritative there. This is
-    #     the same honest treatment RQ4/docling uses. See
-    #     wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md and the file-mediated note.
+    # Admission role of V_stat, set by who wrote the program
+    # (wiki/decisions/2026-11-25-full-runs-and-vstat-rule.md; checked when a v2
+    # seed loads, `spec.v2.vstat_mode_for`):
+    #   "hard" (default), every synthesized program: V_stat must pass for
+    #     admission (V_spec ∧ V_stat ∧ V_dyn).
+    #   "advisory", every provided program (a real project, whose code we do not
+    #     choose): V_stat is still RUN and recorded, but not REQUIRED for admission
+    #     (admission = V_spec ∧ V_dyn).
+    # Stored seed.json files of earlier builds may carry "advisory" on a
+    # synthesized seed (a per-seed choice until 2026-11-25); they still load.
     mode: Literal["hard", "advisory"] = "hard"
 
     @model_validator(mode="after")

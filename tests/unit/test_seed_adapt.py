@@ -112,6 +112,12 @@ def _provided(s, transitive=False):
                     library_pin="ply==3.11", system_deps=["libexpat1"])
 
 
+def _make_provided(edit, transitive=False):
+    """The seed as a provided app: V_stat is recorded only (2026-11-25-full-runs-and-vstat-rule)."""
+    edit("synth", lambda s: _provided(s, transitive))
+    edit("verification", lambda v: v["v_stat"].update(mode="advisory"))
+
+
 def _cli(s):
     s["app"]["launch"] = {"entrypoint": "python app.py", "transport": "stdin"}
 
@@ -146,7 +152,7 @@ def test_a_provided_app_builds_with_its_paths_from_the_seed_folder(seed_dir, tra
     """A real app (direct or transitive) adapts: its `app:` block becomes the legacy
     AppSpec, `source` and `lockfile` resolved against the seed's folder."""
     d, edit = seed_dir
-    edit("synth", lambda s: _provided(s, transitive))
+    _make_provided(edit, transitive)
     s = load_seed(d)
     assert s.app.source == f"{d.resolve()}/app/"           # the folder is outside the checkout
     assert s.app.lockfile == str(d.resolve() / "app/requirements.lock")
@@ -158,7 +164,7 @@ def test_a_provided_app_builds_with_its_paths_from_the_seed_folder(seed_dir, tra
 def test_a_seed_folder_in_the_checkout_gives_repo_relative_paths(seed_dir):
     from vexds.spec.adapt import _seed_path
     d, edit = seed_dir
-    edit("synth", _provided)
+    _make_provided(edit)
     b = SeedBundle.load(d)
     b._dir = REPO_ROOT / "datasets/realworld-direct/spec/seeds/x"
     assert _seed_path(b, "app/") == "datasets/realworld-direct/spec/seeds/x/app/"
@@ -171,7 +177,7 @@ def test_a_copied_bundle_keeps_its_seed_folder(seed_dir, deep):
     or a provided app's paths can no longer be resolved."""
     from vexds.spec.adapt import _seed_path
     d, edit = seed_dir
-    edit("synth", _provided)
+    _make_provided(edit)
     b = SeedBundle.load(d).model_copy(deep=deep)
     assert b.seed_dir == d
     assert _seed_path(b, "app/") == f"{d.resolve()}/app/"
