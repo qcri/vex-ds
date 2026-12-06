@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 r"""OSV-Scanner runner — a package-presence VEX baseline.
 
-For each sample it scans the staged `requirements.txt` with Google's OSV-Scanner
-and asks a single question: is the sample's TARGET CVE known for this
-(package, version)?  -> 'affected'; otherwise -> 'not_affected'. It never inspects
-the consumer code, so a seed's affected and not_affected variants get the SAME
-verdict (same requirements.txt), and it produces NO CISA justification. That is
+For each sample it scans the staged manifest (`requirements.lock` when staging wrote
+one, else `requirements.txt`: see `_manifest`) with Google's OSV-Scanner and asks a
+single question: is the sample's TARGET CVE known for this (package, version)?
+-> 'affected'; otherwise -> 'not_affected'. It never inspects the consumer code, so a
+seed's affected and not_affected variants get the SAME verdict (same manifest), and it
+produces NO CISA justification. That is
 the point: it shows what a database/SBOM scanner — the dominant VEX tool class —
 can and cannot do, as a floor under the code-aware generators.
 
@@ -71,7 +72,9 @@ class OsvScannerRunner:
     # ── scan ──────────────────────────────────────────────────────────────────
 
     def _scan(self, req_path: Path) -> tuple[int, dict | None, str]:
-        """Run OSV-Scanner on one requirements.txt; return (rc, parsed_json, log).
+        """Run OSV-Scanner on one manifest (requirements.txt or requirements.lock, both read
+        with the requirements.txt parser: `-L requirements.txt:<path>`); return
+        (rc, parsed_json, log).
 
         OSV-Scanner exits 1 when vulns ARE found (normal), 0 when none, >1 on a
         real error — so we parse JSON on 0/1 and only treat >1 (or unparseable) as
@@ -111,13 +114,31 @@ class OsvScannerRunner:
 
     # ── scoring ───────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _manifest(stage_dir: Path) -> Path | None:
+        """The file to scan: `requirements.lock`, else `requirements.txt`.
+
+        Staging (`inputs.stage_program`) copies the program's code dir as it is, then writes
+        the manifest `progstore.program_requirements` chose: the closure lock for a seed with
+        an `app:` block (transitive, real-world), else `requirements.txt`. So a lock in the
+        stage is always the real manifest, while a `requirements.txt` beside it can be the
+        app's own declared deps without the vulnerable library (#159 review); the lock wins.
+        The lock is `uv pip compile` output (`# via`, `--hash`, `@ file://` lines); OSV-Scanner
+        2.4.0 reads it with the requirements.txt parser (checked on the 11 real-world locks
+        and the 34 synthetic transitive stages, 2026-11-25)."""
+        for name in ("requirements.lock", "requirements.txt"):
+            if (stage_dir / name).is_file():
+                return stage_dir / name
+        return None
+
     def score(self, sample: dict, prepared) -> ScoreResult:
-        req = prepared.stage_dir / "requirements.txt"
+        req = self._manifest(prepared.stage_dir)
         t0 = time.monotonic()
-        if not req.exists():
+        if req is None:
             return ScoreResult(None, None, None, None, rc=1,
                                elapsed=time.monotonic() - t0,
-                               raw_blob={"error": f"no requirements.txt in {prepared.stage_dir}"})
+                               raw_blob={"error": "no requirements.txt or requirements.lock "
+                                                  f"in {prepared.stage_dir}"})
         rc, scan, err = self._scan(req)
         elapsed = time.monotonic() - t0
         if scan is None:
@@ -146,6 +167,7 @@ class OsvScannerRunner:
                 "hit": hit,
                 "elapsed_s": round(elapsed, 1),
                 "osv_ids_found": sorted(found)[:60],
+                "manifest": req.name,
                 "backend": "docker" if self.use_docker else "binary",
             },
         )
