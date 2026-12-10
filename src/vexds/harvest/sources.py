@@ -581,6 +581,67 @@ def _resolve_pin(m: MultiAdvisory):
         m.version_source = "pypi: latest release (provisional, no fix boundary)"
 
 
+# Why a harvested seed has no `library.fixed_version` (the fixed run is then unavailable).
+# The first words of its provenance source, `UNSET (<case>): <detail>`.
+FIXED_NO_FIX = "no fix"
+FIXED_COMMIT_ONLY = "fix only as a commit"
+FIXED_NOT_ON_PYPI = "fixed release not on PyPI"
+
+
+def _same_release(a: str, b: str) -> bool:
+    """`5.0` and `5.0.0` are one release (PEP 440); unparseable versions compare as text."""
+    from packaging.version import InvalidVersion, Version
+    try:
+        return Version(a) == Version(b)
+    except InvalidVersion:
+        return a == b
+
+
+def _fix_commits(m: MultiAdvisory) -> list[str]:
+    """The commits the advisories name as the fix: commit links in their references, and the
+    `fixed` event of a repository range."""
+    out = list(m.fix_commits)
+    for spec in m.git_repos:
+        repo, _, fixed = spec.rsplit("|", 2)
+        if fixed and fixed != "None":
+            url = f"{repo.rstrip('/')}/commit/{fixed}"
+            if not any(fixed in c for c in out):
+                out.append(url)
+    return out
+
+
+def fixed_release(m: MultiAdvisory) -> tuple[str | None, str]:
+    """The release the fixed image installs (`library.fixed_version`) and where it came
+    from, for its provenance.
+
+    The advisories' first fixed release (OSV, else gemnasium), when PyPI has it: the fixed
+    image installs `lib==fixed_version`, so a release PyPI lacks cannot be built. Only an
+    advisory-named release counts (decision 23, #42 review): no later release stands in.
+    With none, the version is None and the text says why (`UNSET (<case>): ...`, a case
+    from FIXED_NO_FIX, FIXED_COMMIT_ONLY, FIXED_NOT_ON_PYPI), so an empty fixed_version is
+    never silent. A fix that is only a commit is not installed from the repository.
+    """
+    named = m.fixed or (m.fixed_versions[0] if m.fixed_versions else None)
+    commits = _fix_commits(m)
+    commit_note = f"; the fix is in {', '.join(commits[:3])}" if commits else ""
+    if named:
+        info = _pypi_json(m.pypi_name) if m.pypi_name else None
+        releases = list((info or {}).get("releases") or {})
+        if info is None:
+            return named, ("advisory fix boundary; NOT checked on PyPI (its release list "
+                           "could not be read)")
+        match = next((r for r in releases if _same_release(r, named)), None)
+        if match:
+            return match, "advisory fix boundary, a release on PyPI"
+        shown = ", ".join(sorted(releases, key=_vkey)[-8:]) or "none"
+        return None, (f"UNSET ({FIXED_NOT_ON_PYPI}): the advisories' fixed release {named} is "
+                      f"not on PyPI (latest releases there: {shown}){commit_note}")
+    if commits:
+        return None, (f"UNSET ({FIXED_COMMIT_ONLY}): no advisory names a fixed release"
+                      f"{commit_note}")
+    return None, f"UNSET ({FIXED_NO_FIX}): no advisory names a fixed release or a fix commit"
+
+
 # ------------------------------------------------------------------ entry
 
 def _cache_file(vuln_id: str) -> Path:

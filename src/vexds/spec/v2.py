@@ -138,7 +138,9 @@ class Library(_Strict):
     purl: str = Field(pattern=r"^pkg:pypi/[A-Za-z0-9._-]+$")
     import_name: str | None = None      # only when it differs from the dist name
     affected_version: str
-    fixed_version: str | None = None    # enables the patched-version check
+    # Enables the patched-version check. Unset: the fixed run is unavailable, and a harvested
+    # seed's provenance["library.fixed_version"] says why ("UNSET (<case>): ...").
+    fixed_version: str | None = None
     # [human] where sink.vulnerable_functions were read from: the release ("9.9.1") or
     # commit ("commit bcd90f0daf") that fixes the CVE, whose diff names them; or "none",
     # no upstream fix (the list then names the def that holds the dangerous line, from

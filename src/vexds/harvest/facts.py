@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from .capi import Cand, ground, import_names, is_raw_sink, propose, reanchor
 from .classify import infer, profile_for
 from .fixcommit import extract, gather_patches
-from .sources import aggregate
+from .sources import aggregate, fixed_release
 
 DEFAULT_PYTHON = "3.11"
 DEFAULT_CANARY = "/tmp/vexds_pwned"   # current format only; schema v2 has no canary
@@ -96,6 +96,8 @@ class Harvest:
     gaps: list[str]
     sources: list[str]
     fix_commits: list[str] = field(default_factory=list)
+    # Where fixed_version came from, or why it is None (sources.fixed_release)
+    fixed_version_from: str | None = None
     pypi_name_from: str | None = None   # set when the name came from NVD's CPE product
     # --resolve: the pick checked against the installed library
     resolved: dict | None = None       # {found, module, qualname, file} for capi[0]
@@ -278,6 +280,9 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
     # unparseable reply leaves the heuristic order and must not upgrade it.
     judged = bool(verdict and verdict.ranking and top and verdict.ranking[0] == top.name)
     fixed = m.fixed or (m.fixed_versions[0] if m.fixed_versions else None)
+    # The advisory's fix (above) is what the fix diffs and the safe-alt prompt read; the
+    # seed's fixed_version is that release only when PyPI has it, else why there is none.
+    fixed_version, fixed_version_from = fixed_release(m)
     fixes = None
     if safe_alt:
         # Fetched before the disposition, so a timeout here is a gap too.
@@ -332,7 +337,8 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         import_name=import_name,
         affected_version=m.last_affected,
         version_source=m.version_source,
-        fixed_version=m.fixed or (m.fixed_versions[0] if m.fixed_versions else None),
+        fixed_version=fixed_version,
+        fixed_version_from=fixed_version_from,
         introduced=m.introduced,
         advisory_uri=m.advisory_uri,
         aliases=list(m.aliases),
