@@ -940,3 +940,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-11-25] decision | full runs for OBF variants; V_stat gates every synthesized program | claude (vex-ds-v4-65)
 - decisions/2026-11-25-full-runs-and-vstat-rule (Jawed, 2026-11-25): every OBF variant gets the harmless run with the roles of its source; the fixed run only where the attack shows the effect (affected parent, its OBF variants); mutants and their variants record `fixed_run: n/a`. `v_stat.mode` stays, checked against `consumer` (synthesized `hard`, provided `advisory`); the 7 synthesized advisory seeds become hard; snorkel-T expected to drop at the rebuild.
+
+## [2026-12-10] ingest | why 4 paper seeds have no fixed_version (the 7 programs with no fixed run) | claude (vex-ds-v4-ea)
+- sources/2026-12-10-unset-fixed-version (new): from the seed files' history, every empty `fixed_version` of the 4 seeds was set by hand: linuxfabrik-lib (harvested 5.0.0, removed in #120 review: TypeError on the app's string) and templated_dictionary (harvested 1.4.1, not on PyPI, removed in #120 review); terminal-controller and snorkel are hand-written seeds with no advisory-named fix (decision 23). The advisory step today gives 5.0.0, 1.4.1 (not on PyPI), none, none.
