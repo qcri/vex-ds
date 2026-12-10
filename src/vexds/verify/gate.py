@@ -401,7 +401,8 @@ def verify(
 
 #: In-container driver for the fixed run: V_dyn only (V_spec and V_stat read the
 #: code, which does not change with the library version), with the fixed run's
-#: probe as a follow-up, printed as one JSON line.
+#: probe as a follow-up, then the harmless input (`poc.py --benign`, V_dyn's own
+#: benign run) for its `benign_handled` reading; printed as one JSON line.
 FIXED_DRIVER_FILE = "run_fixed.py"
 FIXED_DRIVER = '''\
 """Auto-generated in-container driver for the fixed run. Do not edit by hand."""
@@ -410,14 +411,17 @@ from pathlib import Path
 
 from vexds.sandbox import Sandbox
 from vexds.spec.models import Seed
-from vexds.verify.dyn import v_dyn
-from vexds.verify.probes import FIXED_PROBE, fixed_probes_for
+from vexds.verify.dyn import _benign_run, v_dyn
+from vexds.verify.probes import FIXED_PROBE, HANDLED_PROBE, fixed_probes_for
 
 seed = Seed.model_validate_json(Path("seed.json").read_text())
 sandbox = Sandbox(library_purl=seed.library.purl, library_version=seed.library.version,
                   venv_dir=Path("/usr/local"), workdir=Path("/app"))
 run = v_dyn(sandbox, seed, expect_reached=True, followup=fixed_probes_for())
-print(json.dumps({"fixed": run.probe(FIXED_PROBE).to_dict(), "detail": run.detail[:400]}))
+readings, _ = _benign_run(sandbox, seed, expect_affected=True, parent_output=None)
+handled = next((r for r in readings if r.name == HANDLED_PROBE), None)
+print(json.dumps({"fixed": run.probe(FIXED_PROBE).to_dict(), "detail": run.detail[:400],
+                  "harmless": handled.to_dict() if handled is not None else None}))
 '''
 
 
@@ -440,8 +444,10 @@ NO_FIXED_VERSION = "no fixed version"
 FIXED_NOT_DOCKER = "the fixed run needs the docker backend"
 FIXED_IMAGE_FAILED = "the fixed image did not build"
 FIXED_NO_READING = "the fixed run gave no reading"
+FIXED_APP_FAILS = "the app fails on the fixed version (harmless input)"
 UNAVAILABLE_KINDS = (
     (NO_FIXED_VERSION, "no fixed version"),
+    (FIXED_APP_FAILS, "app fails on the fixed version"),
     (FIXED_IMAGE_FAILED, "image did not build"),
     (FIXED_NO_READING, "no reading"),
     ("the app did not run", "no reading"),        # NoEffectProbe, unmeasured in the fixed container
@@ -450,12 +456,45 @@ UNAVAILABLE_KINDS = (
 
 
 def unavailable_kind(reason: str | None) -> str:
-    """The kind of an unavailable fixed run's reason: "no fixed version", "image did not
-    build", "no reading", "not docker", else "unknown" (no reason recorded)."""
+    """The kind of an unavailable fixed run's reason: "no fixed version", "app fails on
+    the fixed version", "image did not build", "no reading", "not docker", else
+    "unknown" (no reason recorded)."""
     for prefix, kind in UNAVAILABLE_KINDS:
         if (reason or "").startswith(prefix):
             return kind
     return "unknown"
+
+
+def with_harmless(reading: ProbeResult, harmless: ProbeResult | dict | None) -> ProbeResult:
+    """The fixed run's reading, judged with the harmless input's `benign_handled` on the
+    fixed version (Jawed, 2026-12-10). The PoC run's own `app_ran` only says the process
+    started: with linuxfabrik-lib at 5.0.0 the handler raised TypeError, the PoC saw a
+    dropped connection, and "no effect" read as a pass.
+
+    - harmless input handled: the reading as it is (an effect rejects, no effect passes,
+      even if the PoC's own request raised: a fix may block the attack by raising);
+    - harmless input measured and NOT handled: unavailable, FIXED_APP_FAILS, never a
+      pass and never a rejection;
+    - no harmless reading (unmeasured, a PoC without --benign, an older container):
+      the reading as it is, with the harmless check recorded as not measured.
+
+    The harmless reading goes into `evidence["harmless"]` either way.
+    """
+    if isinstance(harmless, dict):
+        harmless = ProbeResult.from_dict(harmless)
+    if harmless is None:
+        rec = {"measured": False, "reason": "no harmless reading"}
+    else:
+        ev = harmless.evidence or {}
+        rec = {"measured": harmless.measured, "triggered": harmless.triggered,
+               **{k: ev[k] for k in ("errors", "statuses", "exit_code", "reason") if k in ev}}
+    reading.evidence["harmless"] = rec
+    if harmless is not None and harmless.measured and not harmless.triggered:
+        return ProbeResult(reading.name, reading.family, False, reading.role, measured=False,
+                           evidence={**reading.evidence, "reason": FIXED_APP_FAILS,
+                                     "poc_reading": {"measured": reading.measured,
+                                                     "triggered": reading.triggered}})
+    return reading
 
 
 def fixed_run_summary(parents: list[tuple[str, str | None, str | None]]) -> dict:
@@ -479,8 +518,9 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
     `git+<repo>@<hash>`.
 
     Unmeasured (recorded as unavailable, never a rejection) when there is no fixed
-    version, the sandbox is not Docker, the fixed image does not build, or the
-    container gives no reading. The run uses a copy of the workdir, so the parent's
+    version, the sandbox is not Docker, the fixed image does not build, the
+    container gives no reading, or the app fails the harmless input on the fixed
+    version (`with_harmless`; the container runs `poc.py --benign` after the PoC). The run uses a copy of the workdir, so the parent's
     own captures are untouched.
     """
     import shutil
@@ -520,7 +560,8 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
         (wd / FIXED_DRIVER_FILE).write_text(FIXED_DRIVER)
         out = dockersandbox.run_verify_container(
             image, wd, driver=FIXED_DRIVER_FILE,
-            run_timeout_s=seed.verification.v_dyn.timeout_seconds + 60 + start_wait_extra_s(seed))
+            # two runs: the PoC's and the harmless input's
+            run_timeout_s=2 * (seed.verification.v_dyn.timeout_seconds + start_wait_extra_s(seed)) + 60)
     finally:
         shutil.rmtree(wd, ignore_errors=True)
     if "fixed" not in out:
@@ -529,7 +570,7 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
                            stderr=str(out.get("stderr") or "")[-300:])
     reading = ProbeResult.from_dict(out["fixed"])
     reading.evidence["fixed_version"] = fixed
-    return reading
+    return with_harmless(reading, out.get("harmless"))
 
 
 def apply_fixed_reading(verdict: VerdictBreakdown, reading: ProbeResult) -> bool:

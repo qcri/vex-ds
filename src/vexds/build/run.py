@@ -690,6 +690,23 @@ def fixed_state(reading) -> str:
     return "clean" if reading.triggered else "fires"
 
 
+def fixed_run_record(reading) -> dict:
+    """What metrics.json keeps of a fixed run, for a parent and for an obfuscated variant:
+    `fixed_run` (fixed_state); when unavailable, `fixed_run_reason` (admitted all the
+    same, so the summary can count it); `fixed_run_installed`, the release or
+    `git+<repo>@<hash>` the image installed; `fixed_run_harmless`, the harmless input's
+    `benign_handled` on the fixed version (gate.with_harmless)."""
+    ev = getattr(reading, "evidence", None) or {}
+    rec = {"fixed_run": fixed_state(reading)}
+    if rec["fixed_run"] == "unavailable":
+        rec["fixed_run_reason"] = ev.get("reason")
+    if ev.get("fixed_version"):
+        rec["fixed_run_installed"] = ev["fixed_version"]
+    if ev.get("harmless"):
+        rec["fixed_run_harmless"] = ev["harmless"]
+    return rec
+
+
 def baseline_state(v) -> str | None:
     """The benign-baseline reading of a verdict, for the attempt record and the
     metrics: "clean" (no effect in the benign run), "effect" (the effect appeared),
@@ -1060,9 +1077,11 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             continue
         # The app.py verify() staged is the twin's, so the fixed run fires at it.
         fixed = FIXED_NA
+        fixed_rec: dict = {}
         if expect_affected and v.admitted:
             reading = fixed_run(sandbox, seed)
-            fixed = fixed_state(reading)
+            fixed_rec = fixed_run_record(reading)
+            fixed = fixed_rec.pop("fixed_run")
             if not apply_fixed_reading(v, reading):
                 log.warning("  obf %s: the effect also fires on %s", obf_id, seed.library.fixed_install)
         vs = round(time.monotonic() - tv, 3)
@@ -1100,7 +1119,7 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
         preserved.append(v.admitted)
         metrics_obfs.append({"parent": parent_id, "obfuscator": obf.obfuscator_id,
                              "label_preserved": v.admitted, "verify_s": vs,
-                             "baseline": baseline_state(v), "fixed_run": fixed})
+                             "baseline": baseline_state(v), "fixed_run": fixed, **fixed_rec})
     return preserved
 
 
@@ -1635,13 +1654,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             # always read "clean" (#42 review).
             _stage_poc(sandbox, synth)
             reading = fixed_run(sandbox, seed)
-            m["fixed_run"] = fixed_state(reading)
-            if m["fixed_run"] == "unavailable":
-                # Admitted all the same; the reason is kept so the summary can count it.
-                m["fixed_run_reason"] = reading.evidence.get("reason")
-            # What the fixed image installed: the release, or `git+<repo>@<hash>`.
-            if (installed := (getattr(reading, "evidence", None) or {}).get("fixed_version")):
-                m["fixed_run_installed"] = installed
+            m.update(fixed_run_record(reading))
             log.info("  fixed run: %s%s%s", m["fixed_run"],
                      f" on {m['fixed_run_installed']}" if m.get("fixed_run_installed") else "",
                      f" ({m['fixed_run_reason']})" if m.get("fixed_run_reason") else "")
