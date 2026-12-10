@@ -293,7 +293,7 @@ def fixed_run_facts(m: dict, parent: dict | None) -> tuple[str | None, str | Non
     ev = (probe or {}).get("evidence") or {}
     state = m.get("fixed_run")
     reason = m.get("fixed_run_reason") or (ev.get("reason") if state == "unavailable" else None)
-    return state, reason, ev.get("fixed_version")
+    return state, reason, m.get("fixed_run_installed") or ev.get("fixed_version")
 
 
 def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Path] | None = None) -> dict:
@@ -781,14 +781,20 @@ def fixed_runs(rows: list[dict]) -> dict:
     out = summary(rows)
     out["by_kind"] = {k: summary([r for r in rows if r["kind"] == k])
                       for k in KINDS if any(r["kind"] == k and r["admitted"] for r in rows)}
+    # What each fixed image installed: the release, or `git+<repo>@<hash>` for a fix commit.
+    out["installed"] = {r["seed_id"]: r["fixed_run_installed"] for r in sorted(rows, key=lambda r: r["seed_id"])
+                        if r.get("fixed_run_installed")}
+    out["from_commit"] = sorted(s for s, v in out["installed"].items() if v.startswith("git+"))
     return out
 
 
 def fixed_run_line(fr: dict) -> str:
     """One line for stdout: `7 of 39 admitted parents had no fixed-version run (no fixed version: 7)`."""
     why = ", ".join(f"{k}: {n}" for k, n in fr["by_reason"].items())
+    commits = len(fr.get("from_commit") or [])
     return (f"{fr['no_fixed_run']} of {fr['admitted']} admitted parents had no fixed-version run"
-            + (f" ({why})" if why else ""))
+            + (f" ({why})" if why else "")
+            + (f"; {commits} fixed run(s) installed a fix commit" if commits else ""))
 
 
 # ---- checks ---------------------------------------------------------------------------

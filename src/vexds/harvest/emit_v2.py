@@ -117,6 +117,8 @@ def build(h: Harvest) -> dict[str, dict]:
     library["affected_version"] = h.affected_version
     if h.fixed_version:
         library["fixed_version"] = h.fixed_version
+    elif getattr(h, "fixed_commit", None):
+        library["fixed_commit"] = dict(h.fixed_commit)      # the fix has no PyPI release
     library["python_version"] = DEFAULT_PYTHON
 
     advisory = {"id": h.vuln_id, "uri": h.advisory_uri, "cwe": list(h.cwe)}
@@ -159,6 +161,8 @@ def build(h: Harvest) -> dict[str, dict]:
     if h.fixed_version or h.fixed_version_from:
         seed_prov["library.fixed_version"] = {"by": "auto",
                                               "source": h.fixed_version_from or "advisory fix boundary"}
+    if "fixed_commit" in library:
+        seed_prov["library.fixed_commit"] = {"by": "auto", "source": h.fixed_commit_from}
     if h.excluded_reason:
         seed_prov["advisory.disputed"] = {"by": "auto", "source": h.excluded_reason}
     if "description" in advisory:

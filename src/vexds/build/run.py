@@ -1064,7 +1064,7 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             reading = fixed_run(sandbox, seed)
             fixed = fixed_state(reading)
             if not apply_fixed_reading(v, reading):
-                log.warning("  obf %s: the effect also fires on %s", obf_id, seed.library.fixed_version)
+                log.warning("  obf %s: the effect also fires on %s", obf_id, seed.library.fixed_install)
         vs = round(time.monotonic() - tv, 3)
         sid = fresh_sample_id()
         obf_status = status if v.admitted else VexStatus.under_investigation
@@ -1639,7 +1639,11 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             if m["fixed_run"] == "unavailable":
                 # Admitted all the same; the reason is kept so the summary can count it.
                 m["fixed_run_reason"] = reading.evidence.get("reason")
-            log.info("  fixed run: %s%s", m["fixed_run"],
+            # What the fixed image installed: the release, or `git+<repo>@<hash>`.
+            if (installed := (getattr(reading, "evidence", None) or {}).get("fixed_version")):
+                m["fixed_run_installed"] = installed
+            log.info("  fixed run: %s%s%s", m["fixed_run"],
+                     f" on {m['fixed_run_installed']}" if m.get("fixed_run_installed") else "",
                      f" ({m['fixed_run_reason']})" if m.get("fixed_run_reason") else "")
             if not apply_fixed_reading(aff, reading):
                 reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
@@ -1647,7 +1651,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                                     blamed=rejmod.BLAMED_BY_CAUSE[rejmod.FIXED_RUN],
                                     reused=reused_parent)
                 log.error("  REJECTED by the fixed run: the effect also fires on %s; "
-                          "no samples", seed.library.fixed_version)
+                          "no samples", seed.library.fixed_install)
                 mark_rejected_by_fixed_run(m)
                 synth = None
 

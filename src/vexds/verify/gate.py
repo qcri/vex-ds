@@ -422,12 +422,14 @@ print(json.dumps({"fixed": run.probe(FIXED_PROBE).to_dict(), "detail": run.detai
 
 
 def _fixed_seed(seed: Seed, fixed: str) -> Seed:
-    """The seed as the fixed image installs it: the library at `fixed`, and for a
-    staged app closure, the library pin flipped to it (installed after the lock)."""
+    """The seed as the fixed image installs it: the library at `fixed` (a release, or a
+    commit ref `git+<repo>@<hash>`), and for a staged app closure, the library pin
+    flipped to it (installed after the lock). The app and the PoC are the parent's."""
+    from vexds.sandbox import library_requirement
     library = seed.library.model_copy(update={"version": fixed})
     update: dict = {"library": library}
     if seed.app is not None:
-        pin = f"{_purl_project(seed.library.purl)}=={fixed}"
+        pin = library_requirement(_purl_project(seed.library.purl), fixed)
         update["app"] = seed.app.model_copy(update={"library_pin": pin})
     return seed.model_copy(update=update)
 
@@ -471,7 +473,10 @@ def fixed_run_summary(parents: list[tuple[str, str | None, str | None]]) -> dict
 
 def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
     """Fire the parent's PoC at the same app with the library at
-    `seed.library.fixed_version`, in a second container, and read `fixed_no_effect`.
+    `seed.library.fixed_version` (or, when the fix never reached PyPI, at
+    `library.fixed_commit`), in a second container, and read `fixed_no_effect`.
+    The evidence's `fixed_version` is what was installed: the release, or
+    `git+<repo>@<hash>`.
 
     Unmeasured (recorded as unavailable, never a rejection) when there is no fixed
     version, the sandbox is not Docker, the fixed image does not build, or the
@@ -490,7 +495,7 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
     def unavailable(reason: str, **evidence) -> ProbeResult:
         return probe.result(False, measured=False, reason=reason, **evidence)
 
-    fixed = seed.library.fixed_version
+    fixed = seed.library.fixed_install
     if not fixed:
         return unavailable(NO_FIXED_VERSION)
     if getattr(sandbox, "backend", "host") != "docker":

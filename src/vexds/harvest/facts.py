@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from .capi import Cand, ground, import_names, is_raw_sink, propose, reanchor
 from .classify import infer, profile_for
 from .fixcommit import extract, gather_patches
-from .sources import aggregate, fixed_release
+from .sources import aggregate, fixed_commit, fixed_release
 
 DEFAULT_PYTHON = "3.11"
 DEFAULT_CANARY = "/tmp/vexds_pwned"   # current format only; schema v2 has no canary
@@ -98,6 +98,9 @@ class Harvest:
     fix_commits: list[str] = field(default_factory=list)
     # Where fixed_version came from, or why it is None (sources.fixed_release)
     fixed_version_from: str | None = None
+    # The fix as a commit ({repo, commit}) when no fixed release is on PyPI, and where it came from
+    fixed_commit: dict | None = None
+    fixed_commit_from: str | None = None
     pypi_name_from: str | None = None   # set when the name came from NVD's CPE product
     # --resolve: the pick checked against the installed library
     resolved: dict | None = None       # {found, module, qualname, file} for capi[0]
@@ -283,6 +286,8 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
     # The advisory's fix (above) is what the fix diffs and the safe-alt prompt read; the
     # seed's fixed_version is that release only when PyPI has it, else why there is none.
     fixed_version, fixed_version_from = fixed_release(m)
+    # No release to install: the fix commit, when the advisories name one (Jawed, 2026-12-10).
+    commit, commit_from = fixed_commit(m) if not fixed_version else (None, None)
     fixes = None
     if safe_alt:
         # Fetched before the disposition, so a timeout here is a gap too.
@@ -339,6 +344,8 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         version_source=m.version_source,
         fixed_version=fixed_version,
         fixed_version_from=fixed_version_from,
+        fixed_commit=commit,
+        fixed_commit_from=commit_from,
         introduced=m.introduced,
         advisory_uri=m.advisory_uri,
         aliases=list(m.aliases),

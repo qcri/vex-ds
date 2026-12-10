@@ -45,20 +45,48 @@ def resolve_repo_path(rel: str) -> Path:
     return p if p.is_absolute() else (REPO_ROOT / p)
 
 
-def parse_library_pin(pin: str) -> tuple[str, str]:
-    """Split "name==version" (an AppSpec.library_pin) into (name, version).
+#: A library "version" that is a commit (`FixedCommit.ref`): `git+<https repo>@<full hash>`.
+COMMIT_REF = re.compile(r"git\+(https://[^\s@#?]+)@([0-9a-f]{40})")
 
-    Only the fully-pinned `==` form is accepted: the pin's whole purpose is to
-    force L to one exact version, and resolved.json asserts that exact version
+
+def commit_of(version: str) -> str | None:
+    """The commit hash of a commit ref (`git+<repo>@<hash>`), None for a release."""
+    m = COMMIT_REF.fullmatch(version or "")
+    return m.group(2) if m else None
+
+
+def library_requirement(dist: str, version: str) -> str:
+    """The pip requirement that installs the library at `version`: `dist==version` for a
+    release, `dist @ git+<repo>@<hash>` for a commit ref (the fixed run of a fix that
+    never reached PyPI). pip refuses a commit whose package has another name."""
+    return f"{dist} @ {version}" if commit_of(version) else f"{dist}=={version}"
+
+
+def version_tag(version: str) -> str:
+    """`version` as an image tag part: `5_3_1`, or `git_<full hash>` for a commit ref, so
+    a commit's image never shares a tag with a release (templated_dictionary's fix
+    commit still says version 1.2, the affected release)."""
+    sha = commit_of(version)
+    return f"git_{sha}" if sha else version.replace(".", "_").replace("+", "_")
+
+
+def parse_library_pin(pin: str) -> tuple[str, str]:
+    """Split "name==version" (an AppSpec.library_pin) into (name, version), or
+    "name @ git+<repo>@<hash>" into (name, "git+<repo>@<hash>").
+
+    Only those fully-pinned forms are accepted: the pin's whole purpose is to
+    force L to one exact version (or commit), and resolved.json asserts that it
     actually won, so an unpinned/ranged spec would have nothing to assert.
     """
     m = re.fullmatch(r"\s*([A-Za-z0-9._-]+)\s*==\s*([^\s;]+)\s*", pin)
-    if not m:
+    c = re.fullmatch(r"\s*([A-Za-z0-9._-]+)\s*@\s*(" + COMMIT_REF.pattern + r")\s*", pin)
+    if not (m or c):
         raise ValueError(
-            f"library_pin must be 'name==version' (got {pin!r}); the pin forces "
-            f"L to one exact version and is asserted in resolved.json"
+            f"library_pin must be 'name==version' or 'name @ git+<repo>@<full hash>' "
+            f"(got {pin!r}); the pin forces L to one exact version and is asserted in "
+            f"resolved.json"
         )
-    return m.group(1), m.group(2)
+    return (m.group(1), m.group(2)) if m else (c.group(1), c.group(2))
 
 
 def lockfile_hash(lockfile: Path) -> str:
@@ -78,6 +106,10 @@ def app_closure_key(app_spec: "AppSpec", pyver: str) -> str:
     lh = lockfile_hash(resolve_repo_path(app_spec.lockfile))
     pin = app_spec.library_pin or "nopin"
     pin_safe = re.sub(r"[^A-Za-z0-9]+", "_", pin)
+    if app_spec.library_pin and "git+" in pin:
+        # A commit pin: the name and the full hash, not the repo URL (a tag is <= 128 chars)
+        name, ref = parse_library_pin(pin)
+        pin_safe = re.sub(r"[^A-Za-z0-9]+", "_", name) + "_" + version_tag(ref)
     deps = f"_m{deps_hash(resolve_repo_path(app_spec.deps))}" if app_spec.deps else ""
     return f"app_{src_name}_{lh}_{pin_safe}{deps}+py{pyver}"
 

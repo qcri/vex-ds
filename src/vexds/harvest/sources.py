@@ -642,6 +642,40 @@ def fixed_release(m: MultiAdvisory) -> tuple[str | None, str]:
     return None, f"UNSET ({FIXED_NO_FIX}): no advisory names a fixed release or a fix commit"
 
 
+_COMMIT_URL = re.compile(r"(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/commit/([0-9a-f]{40})\b", re.I)
+
+
+def fixed_commit(m: MultiAdvisory) -> tuple[dict | None, str | None]:
+    """The fix as a commit (`library.fixed_commit`: {repo, commit}) and its provenance,
+    for a seed whose fixed release PyPI lacks or that has only a fix commit (Jawed,
+    2026-12-10). The fixed image then installs `<dist> @ git+<repo>@<commit>`.
+
+    First the `fixed` event of an OSV repository range (the advisory's own boundary),
+    then a commit link in the references; only full hashes; when PyPI names the
+    project's GitHub repository, only commits in it (a reference can be another
+    project's: linuxfabrik's monitoring-plugins). (None, None) when there is none.
+    """
+    cands: list[tuple[str, str, str]] = []
+    for spec in m.git_repos:
+        repo, _, fixed = spec.rsplit("|", 2)
+        if re.fullmatch(r"[0-9a-f]{40}", fixed or "") and repo.startswith("https://"):
+            cands.append((repo.rstrip("/").removesuffix(".git"), fixed, "the fixed event of the OSV repository range"))
+    for url in m.fix_commits:
+        if (c := _COMMIT_URL.match(url or "")):
+            cands.append((c.group(1), c.group(2).lower(), "a fix commit linked from the advisories"))
+    info = (_pypi_json(m.pypi_name) or {}).get("info") or {} if m.pypi_name else {}
+    own = _github_repos([info.get("home_page"), *((info.get("project_urls") or {}).values())])
+    if own:
+        cands = [c for c in cands if (r := _github_repos([c[0]])) and r <= own]
+    if not cands:
+        return None, None
+    repo, sha, how = cands[0]
+    note = (f"{how}; the fix has no PyPI release, so the fixed image installs this commit "
+            f"(git+{repo}@{sha})" + ("; the repository is the one PyPI names" if own else
+                                     "; NOT checked against the PyPI project's repository"))
+    return {"repo": repo, "commit": sha}, note
+
+
 # ------------------------------------------------------------------ entry
 
 def _cache_file(vuln_id: str) -> Path:
