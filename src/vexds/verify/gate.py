@@ -432,6 +432,43 @@ def _fixed_seed(seed: Seed, fixed: str) -> Seed:
     return seed.model_copy(update=update)
 
 
+#: Why a fixed run gave no reading: the start of its probe's evidence.reason, and the
+#: kind the build summary and `vexds report paper` count it under.
+NO_FIXED_VERSION = "no fixed version"
+FIXED_NOT_DOCKER = "the fixed run needs the docker backend"
+FIXED_IMAGE_FAILED = "the fixed image did not build"
+FIXED_NO_READING = "the fixed run gave no reading"
+UNAVAILABLE_KINDS = (
+    (NO_FIXED_VERSION, "no fixed version"),
+    (FIXED_IMAGE_FAILED, "image did not build"),
+    (FIXED_NO_READING, "no reading"),
+    ("the app did not run", "no reading"),        # NoEffectProbe, unmeasured in the fixed container
+    (FIXED_NOT_DOCKER, "not docker"),
+)
+
+
+def unavailable_kind(reason: str | None) -> str:
+    """The kind of an unavailable fixed run's reason: "no fixed version", "image did not
+    build", "no reading", "not docker", else "unknown" (no reason recorded)."""
+    for prefix, kind in UNAVAILABLE_KINDS:
+        if (reason or "").startswith(prefix):
+            return kind
+    return "unknown"
+
+
+def fixed_run_summary(parents: list[tuple[str, str | None, str | None]]) -> dict:
+    """The admitted parents with no fixed-version run, from (seed_id, fixed_run state,
+    reason) of every admitted parent: a missing fixed version never rejects, so this
+    count is how it is seen. `no_fixed_run` of `admitted` parents, by kind and by seed."""
+    missing = {sid: reason for sid, state, reason in parents if state == "unavailable"}
+    by_kind: dict[str, int] = {}
+    for reason in missing.values():
+        by_kind[unavailable_kind(reason)] = by_kind.get(unavailable_kind(reason), 0) + 1
+    return {"admitted": len(parents), "no_fixed_run": len(missing),
+            "by_reason": dict(sorted(by_kind.items())),
+            "seeds": {sid: missing[sid] for sid in sorted(missing)}}
+
+
 def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
     """Fire the parent's PoC at the same app with the library at
     `seed.library.fixed_version`, in a second container, and read `fixed_no_effect`.
@@ -455,9 +492,9 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
 
     fixed = seed.library.fixed_version
     if not fixed:
-        return unavailable("no fixed version")
+        return unavailable(NO_FIXED_VERSION)
     if getattr(sandbox, "backend", "host") != "docker":
-        return unavailable("the fixed run needs the docker backend")
+        return unavailable(FIXED_NOT_DOCKER)
     fseed = _fixed_seed(seed, fixed)
     try:
         if fseed.app is not None:
@@ -468,7 +505,7 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
                 seed.library.purl, fixed, extra_reqs=seed.library.extra_reqs,
                 python_version=seed.library.python_version)
     except Exception as exc:  # noqa: BLE001 - a failed build is "unavailable", not a crash
-        return unavailable(f"the fixed image did not build: {type(exc).__name__}",
+        return unavailable(f"{FIXED_IMAGE_FAILED}: {type(exc).__name__}",
                            fixed_version=fixed)
 
     wd = Path(tempfile.mkdtemp(prefix="vexds-fixed-"))
@@ -482,7 +519,7 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
     finally:
         shutil.rmtree(wd, ignore_errors=True)
     if "fixed" not in out:
-        return unavailable("the fixed run gave no reading", fixed_version=fixed,
+        return unavailable(FIXED_NO_READING, fixed_version=fixed,
                            error=str(out.get("docker_error") or "")[:200],
                            stderr=str(out.get("stderr") or "")[-300:])
     reading = ProbeResult.from_dict(out["fixed"])

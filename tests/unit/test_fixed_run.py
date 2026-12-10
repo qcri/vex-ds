@@ -223,6 +223,52 @@ def test_a_parent_rejected_by_the_fixed_run_is_not_counted_as_admitted():
     assert aggregate([seed_metrics(True)], None, None)["n_seeds_synth_admitted"] == 1
 
 
+# --------------------------------------------------------------------------
+# An unavailable fixed run admits, and is counted with its reason (2026-12-10)
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("reason, kind", [
+    ("no fixed version", "no fixed version"),
+    ("the fixed image did not build: CalledProcessError", "image did not build"),
+    ("the fixed run gave no reading", "no reading"),
+    ("the app did not run", "no reading"),
+    ("the fixed run needs the docker backend", "not docker"),
+    (None, "unknown"),
+])
+def test_unavailable_kind(reason, kind):
+    assert gate.unavailable_kind(reason) == kind
+
+
+def test_the_summary_counts_admitted_parents_with_no_fixed_run():
+    out = gate.fixed_run_summary([("a", "clean", None), ("b", "unavailable", "no fixed version"),
+                                  ("c", "unavailable", "the fixed image did not build: X"),
+                                  ("d", "unavailable", "no fixed version")])
+    assert out == {"admitted": 4, "no_fixed_run": 3,
+                   "by_reason": {"image did not build": 1, "no fixed version": 2},
+                   "seeds": {"b": "no fixed version", "c": "the fixed image did not build: X",
+                             "d": "no fixed version"}}
+
+
+def test_the_build_summary_counts_the_parents_with_no_fixed_run():
+    from vexds.build.run import aggregate
+
+    def seed_metrics(sid, state, reason=None, admitted=True):
+        m = {"seed_id": sid, "wall_s": 1.0, "mutants": [], "obfuscations": [],
+             "counts": {"disagreements": 0}, "fixed_run": state,
+             "synth": {"n_attempts": 1, "admitted": admitted, "cost_usd": None,
+                       "retries_to_first_affected": 0, "prompt_tokens": 0, "completion_tokens": 0}}
+        return {**m, "fixed_run_reason": reason} if reason else m
+
+    out = aggregate([seed_metrics("a", "clean"), seed_metrics("b", "unavailable", "no fixed version"),
+                     seed_metrics("c", "unavailable", "no fixed version", admitted=False),
+                     seed_metrics("old", "unavailable")], None, None)
+    # c is not admitted; "old" is a metrics.json written before the reason was kept
+    assert out["fixed_run"] == {"admitted": 3, "no_fixed_run": 2,
+                                "by_reason": {"no fixed version": 1, "unknown": 1},
+                                "seeds": {"b": "no fixed version", "old": None}}
+
+
 def test_a_rejected_transitive_parent_leaves_no_promoted_closure(tmp_path):
     """#42 review point 7: the closure is promoted when the parent is admitted."""
     from vexds.build.run import drop_promoted_closure

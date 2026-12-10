@@ -36,6 +36,10 @@ Known pitfalls of the older report code, handled here:
     from the CWE (rq1.py's `_category_from_sample`);
   - a seed admitted by SYNTH and then rejected by its fixed-version run has no
     sample and counts as a failure (`synth.rejected_by`);
+  - an admitted parent whose fixed-version run gave no reading (no fixed version, the
+    image did not build, no reading) is admitted all the same: numbers.json `fixed_run`
+    counts them with each one's reason, and stdout prints "N of M admitted parents had
+    no fixed-version run";
   - obfuscated variants are reported as kept / tried / planned, since an
     obfuscator that finds nothing to rewrite leaves no record; the refused ones are
     counted from D_rej (`obf_refused`), not from metrics.json, which lists them too;
@@ -62,6 +66,8 @@ from vexds.spec.v2 import SeedBundle
 from vexds.store import db as dbmod
 from vexds.store import progstore
 from vexds.store import rejection as rej
+from vexds.verify.gate import fixed_run_summary
+from vexds.verify.probes import FIXED_PROBE
 
 KINDS = ["synthetic-direct", "synthetic-transitive", "realworld-direct", "realworld-transitive"]
 PROFILES = ["sanitizable_input", "unsafe_parser"]
@@ -270,6 +276,26 @@ def _in_d_rej(attempt: dict) -> bool:
                                             or rej.is_unverified(attempt["error"]))
 
 
+def _fixed_probe(sample: dict) -> dict | None:
+    """The fixed run's probe stored in a sample's verdict evidence, else None."""
+    for run in ((sample.get("evidence") or {}).get("v_dyn_runs") or []):
+        for p in run.get("probes") or []:
+            if p.get("name") == FIXED_PROBE:
+                return p
+    return None
+
+
+def fixed_run_facts(m: dict, parent: dict | None) -> tuple[str | None, str | None, str | None]:
+    """(state, reason when unavailable, what the fixed image installed) of a seed's fixed run.
+    The state and reason from metrics.json; a build made before the reason was kept there
+    (2026-12-10) has it only in the affected parent's stored probe."""
+    probe = _fixed_probe(parent) if parent else None
+    ev = (probe or {}).get("evidence") or {}
+    state = m.get("fixed_run")
+    reason = m.get("fixed_run_reason") or (ev.get("reason") if state == "unavailable" else None)
+    return state, reason, ev.get("fixed_version")
+
+
 def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Path] | None = None) -> dict:
     seed = _seed(seed_dir, specs or {})
     mj = seed_dir / "metrics.json"
@@ -284,9 +310,12 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
     canonical = [s for s in samples if (s.get("provenance") or {}).get("origin") != "obfuscation"]
     labelled = [s for s in canonical if _label(s) != "under_investigation"]
     py = cq = "-"
+    parent = None
     for s in labelled:
         if _label(s) == "affected":
             py, cq = _vstat(s)
+            parent = s
+    fixed_state, fixed_reason, fixed_installed = fixed_run_facts(m, parent)
     # Obfuscated variants by their parent's label: kept (label preserved) or broken.
     obf_kept, obf_broken = Counter(), Counter()
     for s in samples:
@@ -317,6 +346,7 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
         labels=dict(Counter(_label(s) for s in labelled)),
         rejection_causes=f["rejection_causes"], failed_attempts=f["failed_attempts"],
         alias=undisclosed_alias(seed_dir, seed, specs or {}),
+        fixed_run=fixed_state, fixed_run_reason=fixed_reason, fixed_run_installed=fixed_installed,
     )
 
 
@@ -739,6 +769,28 @@ def failures_table(rows: list[dict]) -> tuple[str, dict]:
     return "\n".join(L), {k: dict(v) for k, v in tally.items()}
 
 
+# ---- fixed run ------------------------------------------------------------------------
+
+def fixed_runs(rows: list[dict]) -> dict:
+    """The admitted parents with no fixed-version run (a missing fixed version never
+    rejects), overall and per kind: "N of M admitted programs had no fixed-version run",
+    with each one's reason (`gate.fixed_run_summary`)."""
+    def summary(sel):
+        return fixed_run_summary([(r["seed_id"], r.get("fixed_run"), r.get("fixed_run_reason"))
+                                  for r in sel if r["admitted"]])
+    out = summary(rows)
+    out["by_kind"] = {k: summary([r for r in rows if r["kind"] == k])
+                      for k in KINDS if any(r["kind"] == k and r["admitted"] for r in rows)}
+    return out
+
+
+def fixed_run_line(fr: dict) -> str:
+    """One line for stdout: `7 of 39 admitted parents had no fixed-version run (no fixed version: 7)`."""
+    why = ", ".join(f"{k}: {n}" for k, n in fr["by_reason"].items())
+    return (f"{fr['no_fixed_run']} of {fr['admitted']} admitted parents had no fixed-version run"
+            + (f" ({why})" if why else ""))
+
+
 # ---- checks ---------------------------------------------------------------------------
 
 def consistency(rows: list[dict]) -> list[str]:
@@ -820,6 +872,7 @@ def main(argv: list[str] | None = None) -> None:
     finally:
         shutil.rmtree(out, ignore_errors=True)
     print(f"wrote {', '.join(written)} to {args.out}")
+    print(f"fixed run: {fixed_run_line(fixed_runs(rows))} (numbers.json `fixed_run`)")
     for line in checks:
         print(f"CHECK: {line}")
 
@@ -870,6 +923,8 @@ def _write(out: Path, rows: list[dict], parts, anonymize: dict[str, str], no_com
         if cx:                                       # no program with a sample: no table
             (out / "complexity.tex").write_text(realism.table(cx, "vexds report paper"))
         numbers["complexity"] = cx
+
+    numbers["fixed_run"] = fixed_runs(rows)
 
     numbers["consistency"] = checks + consistency(rows)
     (out / "numbers.json").write_text(json.dumps(numbers, indent=1, default=str))

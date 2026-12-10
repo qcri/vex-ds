@@ -64,7 +64,7 @@ from vexds.build.synth import (SynthResult, TargetProvenance, choose_wrapper_nam
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
 from vexds.verify.spec import app_sink_sites, staged_app_files  # noqa: E402
 from vexds.verify.dyn import knows_benign_source  # noqa: E402
-from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
+from vexds.verify.gate import apply_fixed_reading, fixed_run, fixed_run_summary  # noqa: E402
 from vexds.verify.probes import (  # noqa: E402
     ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
     SINK_ARGS_PROBE, library_reach_missing)
@@ -1636,7 +1636,11 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             _stage_poc(sandbox, synth)
             reading = fixed_run(sandbox, seed)
             m["fixed_run"] = fixed_state(reading)
-            log.info("  fixed run: %s", m["fixed_run"])
+            if m["fixed_run"] == "unavailable":
+                # Admitted all the same; the reason is kept so the summary can count it.
+                m["fixed_run_reason"] = reading.evidence.get("reason")
+            log.info("  fixed run: %s%s", m["fixed_run"],
+                     f" ({m['fixed_run_reason']})" if m.get("fixed_run_reason") else "")
             if not apply_fixed_reading(aff, reading):
                 reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
                                     synth, dbmod.verdict_summary(aff), cause=rejmod.FIXED_RUN,
@@ -1990,6 +1994,9 @@ def aggregate(per_seed: list[dict], cost_in, cost_out) -> dict:
             "synth_attempts": synth_attempts, "mut_applied": mut_applied,
             "obf_attempted": obf_attempted, "obf_refused": obf_refused,
         },
+        # Admitted parents with no fixed-version run, and why (it never rejects).
+        "fixed_run": fixed_run_summary([(m["seed_id"], m.get("fixed_run"), m.get("fixed_run_reason"))
+                                        for m in ok if not m["synth"].get("rejected_by")]),
         "synth_retries_to_first_affected": {
             "per_seed": {m["seed_id"]: m["synth"]["retries_to_first_affected"] for m in per_seed},
             "max": max(retries) if retries else None,

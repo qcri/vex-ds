@@ -943,3 +943,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-10] ingest | why 4 paper seeds have no fixed_version (the 7 programs with no fixed run) | claude (vex-ds-v4-ea)
 - sources/2026-12-10-unset-fixed-version (new): from the seed files' history, every empty `fixed_version` of the 4 seeds was set by hand: linuxfabrik-lib (harvested 5.0.0, removed in #120 review: TypeError on the app's string) and templated_dictionary (harvested 1.4.1, not on PyPI, removed in #120 review); terminal-controller and snorkel are hand-written seeds with no advisory-named fix (decision 23). The advisory step today gives 5.0.0, 1.4.1 (not on PyPI), none, none.
+
+## [2026-12-10] update | the admitted parents with no fixed-version run are counted, with the reason | claude (vex-ds-v4-ea)
+- A missing fixed version still never rejects. `gate.fixed_run_summary` counts the admitted parents whose fixed run was unavailable, by kind of reason (`gate.unavailable_kind`: no fixed version, image did not build, no reading, not docker). The build keeps the reason in metrics.json (`fixed_run_reason`) and rq1_metrics.json gets a `fixed_run` block; `vexds report paper` writes numbers.json `fixed_run` (overall and per kind, reading the affected sample's stored probe for builds made before) and prints "N of M admitted parents had no fixed-version run".
+- On rebuild-2026-11-25/all-repack-35c01bab: 7 of 39 admitted parents, all "no fixed version" (4 synthetic-direct of 15, 3 synthetic-transitive of 14, none of the 10 real-world).
