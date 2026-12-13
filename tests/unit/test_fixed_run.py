@@ -57,19 +57,28 @@ PAPER = {
     "terminal-controller-cve-2025-61492": None, "utcp-cli-cve-2026-45369": "1.1.2",
     # The 10 other direct seeds of the 24 (committed 2026-11-10 for the rebuild).
     "copier-cve-2025-55214": "9.9.1", "dulwich-cve-2026-42563": "1.2.5",
-    "flask-reuploaded-cve-2026-27641": "1.5.0", "linuxfabrik-lib-cve-2026-55426": None,
+    "flask-reuploaded-cve-2026-27641": "1.5.0", "linuxfabrik-lib-cve-2026-55426": "5.0.0",
     "numexpr-cve-2023-39631": "2.8.5", "owlmixin-cve-2017-16618": "2.0.0",
     "pyyaml-cve-2017-18342": "5.1", "redshift-connector-cve-2026-8838": "2.1.14",
-    "templated_dictionary-cve-2023-6395": None, "transmute-core-cve-2023-47204": "1.13.5",
+    # the fix commit (`library.fixed_commit`): 1.4.1 never reached PyPI (2026-12-13)
+    "templated_dictionary-cve-2023-6395": "git+https://github.com/xsuchy/templated-dictionary"
+                                          "@bcd90f0dafa365575c4b101e6f5d98c4ef4e4b69",
+    "transmute-core-cve-2023-47204": "1.13.5",
 }
 
 
 def test_the_paper10_direct_seeds_carry_their_fixed_version():
-    got = {}
+    """What each seed's fixed run installs (`fixed_install`); the transitive twins the same.
+    terminal-controller and snorkel have no fix: the gate rejects them (2026-12-13)."""
+    got, twins = {}, {}
     for p in seed_paths(REPO / "datasets/paper10-direct/spec/seeds"):
         s = load_seed(p)
-        got[s.seed_id] = s.library.fixed_version
+        got[s.seed_id] = s.library.fixed_install
     assert got == PAPER
+    for p in seed_paths(REPO / "datasets/paper10/spec/seeds"):
+        s = load_seed(p)
+        twins[s.seed_id.removesuffix("-transitive")] = s.library.fixed_install
+    assert {k: v for k, v in PAPER.items() if k in twins} == twins
 
 
 # --------------------------------------------------------------------------

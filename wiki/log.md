@@ -963,3 +963,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-13] update | the harvester writes no seed for a CVE with no fix to install (part I) | claude (vex-ds-v4-ea)
 - `vexds seed harvest`: neither a fixed release on PyPI nor a fix commit means no seed; harvest.json's row gets `skipped: {reason: no fix, case, detail}` and stderr counts them. On today's advisories terminal-controller and snorkel are skipped. decisions/2026-12-13-no-fixed-reading-rejects section I.
+
+## [2026-12-13] update | paper seeds: linuxfabrik 5.0.0 restored, templated_dictionary's fix commit (part J) | claude (vex-ds-v4-ea)
+- datasets/paper10-direct and paper10 (transitive twins): linuxfabrik-lib CVE-2026-55426 `fixed_version: 5.0.0` again (the #120 comment updated: the fixed run now records "the app fails on the fixed version" and the gate rejects it); templated_dictionary CVE-2023-6395 `fixed_commit` https://github.com/xsuchy/templated-dictionary @ bcd90f0dafa365575c4b101e6f5d98c4ef4e4b69 (the upstream_fix). Both with `by: human` provenance. terminal-controller and snorkel unchanged (rejected by the gate). `vexds seed validate --buildable`: 32 seeds, 0 failing; golden prompts unchanged.
