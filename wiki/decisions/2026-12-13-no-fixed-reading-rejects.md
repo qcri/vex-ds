@@ -1,5 +1,5 @@
 ---
-title: No fixed-version reading rejects the sample
+title: No fixed-version reading rejects the sample; an effect on the fixed version always rejects
 type: decision
 status: draft
 sources: [../../src/vexds/verify/gate.py, ../../src/vexds/store/rejection.py, ../../src/vexds/build/run.py, ../../src/vexds/evaluate/metrics/paper.py, ../../src/vexds/evaluate/metrics/rejections.py]
@@ -51,6 +51,16 @@ the app did not run, or the host backend.
 
 On the 2026-11-25 paper build, the 7 parents with no reading would be rejected under G. A
 rebuild is needed for the paper's counts.
+
+## H. An effect on the fixed version rejects, even when the harmless input fails
+
+In `gate.with_harmless`:
+- If the PoC's effect fired on the fixed version, the sample is rejected for the effect
+  (`fixed_run`), even when the harmless input also fails there. The effect on the fixed release
+  means the sample does not test its CVE. This replaces the case that
+  [[2026-12-10-fixed-run-harmless-input]] left as unavailable.
+- If the harmless input fails and there is no effect, the reading is unavailable, and G rejects
+  it with the reason "the app fails on the fixed version (harmless input)".
 
 ## See also
 - [[2026-12-10-fixed-run-harmless-input]] - the harmless input on the fixed version (part F)

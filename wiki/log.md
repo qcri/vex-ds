@@ -957,3 +957,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-13] decision | no fixed-version reading rejects (part G) | claude (vex-ds-v4-ea)
 - decisions/2026-12-13-no-fixed-reading-rejects (new, draft; Jawed's decision relayed after a `vexds build --reuse-app` on main admitted linuxfabrik at 5.0.0 with "fixed run: clean"): any unavailable fixed reading rejects, cause `fixed_run_unavailable` (store/rejection.py), blamed on the seed, the reason in rejection.json `detail`; obfuscated variants as before (`obf_rejected`, `v_dyn`). `report paper` and the build summary count checked / clean / fires / no reading (rejected or admitted); `report rejections` has the pattern `fixed_unavailable`. decisions/2026-12-10-fixed-run-harmless-input notes the change.
+
+## [2026-12-13] decision | an effect on the fixed version rejects even when the harmless input fails (part H) | claude (vex-ds-v4-ea)
+- decisions/2026-12-13-no-fixed-reading-rejects: section H. `gate.with_harmless` keeps the PoC's measured effect as a `fixed_run` rejection whatever the harmless input did; a failed harmless input with no effect stays unavailable, which G rejects ("app fails on the fixed version"). decisions/2026-12-10-fixed-run-harmless-input's table notes it.
