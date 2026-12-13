@@ -36,10 +36,11 @@ Known pitfalls of the older report code, handled here:
     from the CWE (rq1.py's `_category_from_sample`);
   - a seed admitted by SYNTH and then rejected by its fixed-version run has no
     sample and counts as a failure (`synth.rejected_by`);
-  - an admitted parent whose fixed-version run gave no reading (no fixed version, the
-    image did not build, no reading) is admitted all the same: numbers.json `fixed_run`
-    counts them with each one's reason, and stdout prints "N of M admitted parents had
-    no fixed-version run";
+  - a parent whose fixed-version run gave no reading (no fixed version, the app fails the
+    harmless input on it, the image did not build, no reading) is rejected since
+    2026-12-13 (`synth.rejected_by: fixed_run_unavailable`), and was admitted before:
+    numbers.json `fixed_run` counts both, with each one's reason, and stdout prints
+    "N of M parents that reached the fixed run had no fixed-version reading";
   - obfuscated variants are reported as kept / tried / planned, since an
     obfuscator that finds nothing to rewrite leaves no record; the refused ones are
     counted from D_rej (`obf_refused`), not from metrics.json, which lists them too;
@@ -93,6 +94,7 @@ CAUSES = [
     ("v_stat", "consumer", r"$V_{\text{stat}}$ finds no path to the sink"),
     (rej.UNVERIFIED, "PoC", r"PoC does not take \texttt{--benign} (not verified)"),
     (rej.FIXED_RUN, "-", "rejected by the fixed-release run"),
+    (rej.FIXED_RUN_UNAVAILABLE, "-", "no fixed-release reading"),
     (rej.COMMENT_STRIP, "-", "comment strip changes the app"),
     (rej.OTHER, "-", "other"),
 ]
@@ -446,7 +448,8 @@ def _cells(r: dict, app_col: bool, refused_col: bool = False) -> list[str]:
     if r["crashed"]:
         return tries + [r"\multicolumn{7}{c}{\emph{build crashed after admission}}"] + spent + [str(r["n"])]
     if not r["admitted"]:
-        why = "rejected by the fixed release" if r["rejected_by"] == "fixed_run" else "no affected sample"
+        why = {rej.FIXED_RUN: "rejected by the fixed release",
+               rej.FIXED_RUN_UNAVAILABLE: "no fixed-release reading"}.get(r["rejected_by"], "no affected sample")
         body = [r"\multicolumn{7}{c}{\emph{" + why + "}}"]
     else:
         body = [_flagged(MARK[r["forms"][k]], r.get("flags", {}).get(k)) for _, k in FORMS] + \
@@ -772,15 +775,20 @@ def failures_table(rows: list[dict]) -> tuple[str, dict]:
 # ---- fixed run ------------------------------------------------------------------------
 
 def fixed_runs(rows: list[dict]) -> dict:
-    """The admitted parents with no fixed-version run (a missing fixed version never
-    rejects), overall and per kind: "N of M admitted programs had no fixed-version run",
-    with each one's reason (`gate.fixed_run_summary`)."""
+    """The parents that reached the fixed run (SYNTH admitted them), overall and per kind
+    (`gate.fixed_run_summary`): how many passed, fired, or had no fixed-version reading,
+    each one's reason, and of the latter how many were rejected for it
+    (`fixed_run_unavailable`, since 2026-12-13) or admitted (a build made before)."""
     def summary(sel):
-        return fixed_run_summary([(r["seed_id"], r.get("fixed_run"), r.get("fixed_run_reason"))
-                                  for r in sel if r["admitted"]])
+        out = fixed_run_summary([(r["seed_id"], r.get("fixed_run"), r.get("fixed_run_reason"))
+                                 for r in sel])
+        none = [r for r in sel if r.get("fixed_run") == "unavailable"]
+        out["rejected_unavailable"] = sum(1 for r in none if r.get("rejected_by") == rej.FIXED_RUN_UNAVAILABLE)
+        out["admitted_unavailable"] = sum(1 for r in none if r["admitted"])
+        return out
     out = summary(rows)
     out["by_kind"] = {k: summary([r for r in rows if r["kind"] == k])
-                      for k in KINDS if any(r["kind"] == k and r["admitted"] for r in rows)}
+                      for k in KINDS if any(r["kind"] == k and r.get("fixed_run") for r in rows)}
     # What each fixed image installed: the release, or `git+<repo>@<hash>` for a fix commit.
     out["installed"] = {r["seed_id"]: r["fixed_run_installed"] for r in sorted(rows, key=lambda r: r["seed_id"])
                         if r.get("fixed_run_installed")}
@@ -789,11 +797,14 @@ def fixed_runs(rows: list[dict]) -> dict:
 
 
 def fixed_run_line(fr: dict) -> str:
-    """One line for stdout: `7 of 39 admitted parents had no fixed-version run (no fixed version: 7)`."""
+    """One line for stdout, e.g. `7 of 39 parents that reached the fixed run had no
+    fixed-version reading (no fixed version: 7): 0 rejected for it, 7 admitted`."""
     why = ", ".join(f"{k}: {n}" for k, n in fr["by_reason"].items())
     commits = len(fr.get("from_commit") or [])
-    return (f"{fr['no_fixed_run']} of {fr['admitted']} admitted parents had no fixed-version run"
-            + (f" ({why})" if why else "")
+    return (f"{fr['no_fixed_run']} of {fr['checked']} parents that reached the fixed run had no "
+            f"fixed-version reading" + (f" ({why})" if why else "")
+            + f": {fr['rejected_unavailable']} rejected for it, {fr['admitted_unavailable']} admitted"
+            + f"; {fr['fires']} rejected for the effect"
             + (f"; {commits} fixed run(s) installed a fix commit" if commits else ""))
 
 

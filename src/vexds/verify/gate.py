@@ -474,7 +474,7 @@ def with_harmless(reading: ProbeResult, harmless: ProbeResult | dict | None) -> 
     - harmless input handled: the reading as it is (an effect rejects, no effect passes,
       even if the PoC's own request raised: a fix may block the attack by raising);
     - harmless input measured and NOT handled: unavailable, FIXED_APP_FAILS, never a
-      pass and never a rejection;
+      pass (the gate then rejects it as `fixed_run_unavailable`, 2026-12-13);
     - no harmless reading (unmeasured, a PoC without --benign, an older container):
       the reading as it is, with the harmless check recorded as not measured.
 
@@ -498,14 +498,19 @@ def with_harmless(reading: ProbeResult, harmless: ProbeResult | dict | None) -> 
 
 
 def fixed_run_summary(parents: list[tuple[str, str | None, str | None]]) -> dict:
-    """The admitted parents with no fixed-version run, from (seed_id, fixed_run state,
-    reason) of every admitted parent: a missing fixed version never rejects, so this
-    count is how it is seen. `no_fixed_run` of `admitted` parents, by kind and by seed."""
-    missing = {sid: reason for sid, state, reason in parents if state == "unavailable"}
+    """The fixed run's outcomes over the parents that reached it (SYNTH admitted them),
+    from (seed_id, fixed_run state, reason): `checked` parents, of which `clean` passed,
+    `fires` were rejected for the effect, and `no_fixed_run` had no reading, by kind of
+    reason and by seed. Since 2026-12-13 those are rejected too (`fixed_run_unavailable`);
+    in a build made before, they were admitted."""
+    ran = [(sid, state, reason) for sid, state, reason in parents
+           if state in ("clean", "fires", "unavailable")]
+    missing = {sid: reason for sid, state, reason in ran if state == "unavailable"}
     by_kind: dict[str, int] = {}
     for reason in missing.values():
         by_kind[unavailable_kind(reason)] = by_kind.get(unavailable_kind(reason), 0) + 1
-    return {"admitted": len(parents), "no_fixed_run": len(missing),
+    return {"checked": len(ran), "clean": sum(1 for _, st, _ in ran if st == "clean"),
+            "fires": sum(1 for _, st, _ in ran if st == "fires"), "no_fixed_run": len(missing),
             "by_reason": dict(sorted(by_kind.items())),
             "seeds": {sid: missing[sid] for sid in sorted(missing)}}
 
@@ -517,11 +522,12 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
     The evidence's `fixed_version` is what was installed: the release, or
     `git+<repo>@<hash>`.
 
-    Unmeasured (recorded as unavailable, never a rejection) when there is no fixed
-    version, the sandbox is not Docker, the fixed image does not build, the
-    container gives no reading, or the app fails the harmless input on the fixed
-    version (`with_harmless`; the container runs `poc.py --benign` after the PoC). The run uses a copy of the workdir, so the parent's
-    own captures are untouched.
+    Unmeasured (state `unavailable`; `apply_fixed_reading` rejects it, 2026-12-13) when
+    there is no fixed version, the sandbox is not Docker (the host backend, tests only),
+    the fixed image does not build, the container gives no reading, or the app fails
+    the harmless input on the fixed version (`with_harmless`; the container runs
+    `poc.py --benign` after the PoC). The run uses a copy of the workdir, so the
+    parent's own captures are untouched.
     """
     import shutil
     import tempfile
@@ -574,9 +580,14 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
 
 
 def apply_fixed_reading(verdict: VerdictBreakdown, reading: ProbeResult) -> bool:
-    """Append the fixed run's reading to an admitted parent's verdict. A measured
-    failure (the effect fired on the fixed version) rejects it; returns whether
-    the parent is still admitted."""
+    """Append the fixed run's reading to an admitted parent's (or its obfuscated
+    variant's) verdict, and reject it when the reading is not a pass: a measured
+    failure (the effect fired on the fixed version: rej_cause `fixed_run`), and,
+    since 2026-12-13 (Jawed), no reading at all, whatever the reason (no fixed
+    version, the app fails the harmless input on it, the image did not build, no
+    reading, the host backend: rej_cause `fixed_run_unavailable`). A sample whose
+    CVE is not shown to go away on the fixed version is not admitted. Returns
+    whether it is still admitted."""
     verdict.v_dyn.probes.append(reading)
     state = "?" if not reading.measured else reading.triggered
     verdict.v_dyn.detail += f"; fixed run: {reading.name}={state}({reading.role})"
@@ -585,4 +596,9 @@ def apply_fixed_reading(verdict: VerdictBreakdown, reading: ProbeResult) -> bool
         verdict.v_dyn.detail += (
             f"; REJECTED: the effect also fires with the library at "
             f"{reading.evidence.get('fixed_version')}, so the sample does not test its CVE")
+    elif not reading.measured:
+        verdict.v_dyn.ok = False
+        verdict.v_dyn.detail += (
+            f"; REJECTED: no fixed-version reading ({reading.evidence.get('reason') or 'no reason'}), "
+            f"so the sample is not shown to test its CVE")
     return verdict.admitted

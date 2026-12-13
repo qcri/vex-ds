@@ -1,0 +1,58 @@
+---
+title: No fixed-version reading rejects the sample
+type: decision
+status: draft
+sources: [../../src/vexds/verify/gate.py, ../../src/vexds/store/rejection.py, ../../src/vexds/build/run.py, ../../src/vexds/evaluate/metrics/paper.py, ../../src/vexds/evaluate/metrics/rejections.py]
+updated: 2026-12-13
+updated_by: claude (vex-ds-v4-ea)
+---
+
+Jawed, 2026-12-13 (relayed). The background: a `vexds build --reuse-app` on main with
+linuxfabrik-lib `fixed_version: 5.0.0` admitted the parent and its obfuscated variant with
+"fixed run: clean". This confirms the false pass that [[2026-12-10-fixed-run-harmless-input]]
+describes. This replaces "unavailable never rejects" (#42 review, 2026-10-14):
+
+## G. No fixed run means reject
+
+Any unavailable fixed reading rejects the sample, whatever the reason: no fixed version,
+the app fails the harmless input on the fixed version, the image did not build, no reading,
+the app did not run, or the host backend.
+
+- `gate.apply_fixed_reading` rejects an unmeasured reading. V_dyn's detail says
+  "REJECTED: no fixed-version reading (<reason>)".
+- A new rejection cause, `fixed_run_unavailable`, sits beside `fixed_run`
+  (`store/rejection.py`). For a parent it is `rej_cause`, with the reason in rejection.json's
+  `detail`; `synth.rejected_by` takes the same value, and metrics.json keeps
+  `fixed_run_reason`. `vexds run` records the same cause.
+- **Blame: the seed, for every reason.**
+  - No fixed version, or one the parent's consumer cannot run on (linuxfabrik 5.0.0's argv-only
+    `shell_exec`): both are facts of the seed. The consumer was written against the affected API.
+  - The image did not build: the seed's fixed release or commit does not install.
+  - No reading or the host backend: infrastructure. But a fixed-run rejection makes no new SYNTH
+    attempt, so the blame steers nothing, and the seed is where it would be fixed.
+- An obfuscated variant rejected by the fixed run goes to D_rej as `obf_rejected` with cause
+  `v_dyn`, as a variant whose effect fires on the fixed version already did. Its metrics entry
+  keeps `fixed_run_reason` and `fixed_run_harmless`.
+- Reports:
+  - `vexds report paper`: numbers.json `fixed_run` counts the parents that reached the fixed run
+    (`checked`, `clean`, `fires`, `no_fixed_run` by reason), and of those with no reading how
+    many were rejected for it (`rejected_unavailable`) or admitted (`admitted_unavailable`, a
+    build made before this change). The per-CVE table reads "no fixed-release reading", and the
+    SYNTH causes table has a row for it.
+  - `vexds report rejections`: pattern `fixed_unavailable` ("no fixed-release reading"). It is the
+    one case where an unmeasured probe decides: the fixed probe is unmeasured, V_dyn failed, and
+    no other deciding probe failed.
+  - The build summary (rq1_metrics.json `fixed_run`): the same counts over every parent that
+    reached the fixed run.
+- The host backend ("not docker") gives no reading, so it now rejects. The host backend is used
+  only by unit tests with the container stubbed. The one slow test that runs `_run_pipeline` on
+  a seed without a fixed version (`tests/integration/test_program_db.py`, about mutant transform
+  ids) now stubs a clean fixed run.
+
+On the 2026-11-25 paper build, the 7 parents with no reading would be rejected under G. A
+rebuild is needed for the paper's counts.
+
+## See also
+- [[2026-12-10-fixed-run-harmless-input]] - the harmless input on the fixed version (part F)
+- [[2026-12-10-unset-fixed-version]] - the 7 parents with no fixed version in the paper build
+- [[2026-11-25-separate-stores]] - rej_cause and rej_blamed

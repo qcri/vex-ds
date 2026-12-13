@@ -30,7 +30,7 @@ raising, and that would turn a working fix into "the app failed".
 | measured, not handled | unavailable: "the app fails on the fixed version (harmless input)" | unavailable (same) |
 | no reading (unmeasured, PoC without `--benign`, an older container) | pass, as before | reject, as before |
 
-- Unavailable never rejects; the build summary and `vexds report paper` count it under the
+- Unavailable never rejected when this was decided; since 2026-12-13 it rejects ([[2026-12-13-no-fixed-reading-rejects]]). The build summary and `vexds report paper` count it under the
   kind "app fails on the fixed version" (`gate.unavailable_kind`).
 - The harmless reading (measured, triggered, errors, statuses or exit code, reason) is kept in
   the fixed probe's `evidence["harmless"]`; when it makes the run unavailable, the PoC's own

@@ -192,16 +192,19 @@ class _Breakdown:
 @pytest.mark.parametrize("fires,measured,admitted,state", [
     (True, True, False, "fires"),
     (False, True, True, "clean"),
-    (False, False, True, "unavailable"),
+    (False, False, False, "unavailable"),     # no reading rejects too (2026-12-13)
 ])
 def test_apply_and_state(fires, measured, admitted, state):
     reading = ProbeResult(FIXED_PROBE, "control", not fires, ROLE_DECIDES_AFFECTED,
-                          measured=measured, evidence={"fixed_version": "6.0.1"})
+                          measured=measured, evidence={"fixed_version": "6.0.1",
+                                                       **({} if measured else {"reason": "no fixed version"})})
     v = _Breakdown()
     assert gate.apply_fixed_reading(v, reading) is admitted
     assert v.v_dyn.probe(FIXED_PROBE) is reading
     assert run.fixed_state(reading) == state
-    assert ("does not test its CVE" in v.v_dyn.detail) is (not admitted)
+    assert ("does not test its CVE" in v.v_dyn.detail) is (state == "fires")
+    assert ("no fixed-version reading (no fixed version)" in v.v_dyn.detail) is (state == "unavailable")
+    assert run.fixed_cause(reading) == ("fixed_run_unavailable" if state == "unavailable" else "fixed_run")
 
 
 def test_a_parent_rejected_by_the_fixed_run_is_not_counted_as_admitted():
@@ -240,11 +243,11 @@ def test_unavailable_kind(reason, kind):
     assert gate.unavailable_kind(reason) == kind
 
 
-def test_the_summary_counts_admitted_parents_with_no_fixed_run():
+def test_the_summary_counts_parents_with_no_fixed_run():
     out = gate.fixed_run_summary([("a", "clean", None), ("b", "unavailable", "no fixed version"),
                                   ("c", "unavailable", "the fixed image did not build: X"),
-                                  ("d", "unavailable", "no fixed version")])
-    assert out == {"admitted": 4, "no_fixed_run": 3,
+                                  ("d", "unavailable", "no fixed version"), ("e", None, None)])
+    assert out == {"checked": 4, "clean": 1, "fires": 0, "no_fixed_run": 3,
                    "by_reason": {"image did not build": 1, "no fixed version": 2},
                    "seeds": {"b": "no fixed version", "c": "the fixed image did not build: X",
                              "d": "no fixed version"}}
@@ -262,11 +265,13 @@ def test_the_build_summary_counts_the_parents_with_no_fixed_run():
 
     out = aggregate([seed_metrics("a", "clean"), seed_metrics("b", "unavailable", "no fixed version"),
                      seed_metrics("c", "unavailable", "no fixed version", admitted=False),
-                     seed_metrics("old", "unavailable")], None, None)
-    # c is not admitted; "old" is a metrics.json written before the reason was kept
-    assert out["fixed_run"] == {"admitted": 3, "no_fixed_run": 2,
-                                "by_reason": {"no fixed version": 1, "unknown": 1},
-                                "seeds": {"b": "no fixed version", "old": None}}
+                     seed_metrics("f", "fires", admitted=False), seed_metrics("old", "unavailable"),
+                     seed_metrics("none", None, admitted=False)], None, None)
+    # every parent that reached the fixed run counts, admitted or rejected by it; "old" is a
+    # metrics.json written before the reason was kept; "none" never reached it
+    assert out["fixed_run"] == {"checked": 5, "clean": 1, "fires": 1, "no_fixed_run": 3,
+                                "by_reason": {"no fixed version": 2, "unknown": 1},
+                                "seeds": {"b": "no fixed version", "c": "no fixed version", "old": None}}
 
 
 def test_a_rejected_transitive_parent_leaves_no_promoted_closure(tmp_path):

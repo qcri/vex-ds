@@ -8,11 +8,12 @@ run`) or, for a dataset built before them, by `vexds migrate-stores`.
 
     rej_kind   synth_rejected | mut_rejected | obf_rejected | obf_refused
     rej_cause  synth: the first failed check of V (`SYNTH_CHECKS` order), or fixed_run,
-                      comment_strip, unverified, other
+                      fixed_run_unavailable, comment_strip, unverified, other
                mut, obf_rejected: the failed roles, e.g. `v_dyn` or `v_stat+v_dyn`
                obf_refused: reversal_failed | not_runnable
     rej_blamed synth only: consumer | poc | seed (the attempt's blame), NULL when unknown;
-               the fixed run blames the seed, the comment strip the consumer (`BLAMED_BY_CAUSE`)
+               the fixed run (both causes) blames the seed, the comment strip the consumer
+               (`BLAMED_BY_CAUSE`)
     rej_reused 1 for a candidate taken from an earlier build (`vexds build --reuse-app`)
                and rejected by the current gate, else 0 (true/false in rejection.json).
                Its cause is the check that failed, as in a fresh run (Jawed, 2026-11-26).
@@ -45,9 +46,12 @@ SYNTH_CHECKS = ("v_spec", "fixed_no_effect", "poc_client", "benign_handled", "fs
                 "library_reach", "v_stat")
 #: The checks read from V_dyn's probes (V_spec and V_stat are their own fields).
 V_DYN_CHECKS = ("fixed_no_effect", "poc_client", "benign_handled", "fs_region", "library_reach")
-#: SYNTH causes outside V's checks: the fixed run (#34), the comment strip (P12), a PoC
-#: without --benign (never verified).
+#: SYNTH causes outside V's checks: the fixed run (#34: the effect also fires on the fixed
+#: version), the fixed run with no reading (Jawed, 2026-12-13: no fixed version, the app
+#: fails the harmless input on it, the image did not build, no reading; the reason goes to
+#: rejection.json's detail), the comment strip (P12), a PoC without --benign (never verified).
 FIXED_RUN = "fixed_run"
+FIXED_RUN_UNAVAILABLE = "fixed_run_unavailable"
 COMMENT_STRIP = "comment_strip"
 UNVERIFIED = "unverified"
 OTHER = "other"
@@ -61,14 +65,17 @@ NOT_RUNNABLE_TEXT = "not runnable"
 #: A SYNTH attempt's blame (build/run.py `blame`: the target to regenerate) as rej_blamed.
 BLAMED = {"app": "consumer", "poc": "poc", "seed": "seed"}
 #: Who a cause blames when the attempt has no blame of its own: the fixed run (the effect
-#: also fires on the fixed release, so the seed's CVE/version facts are wrong), the comment
+#: also fires on the fixed release, so the seed's CVE/version facts are wrong), the fixed
+#: run with no reading (the seed: it names no fixed version, or one the parent's consumer
+#: cannot run on or that does not install; regenerating the consumer or the PoC is not the
+#: answer, and no new SYNTH attempt is made after a fixed-run rejection), the comment
 #: strip (the consumer's code does not survive it; the PoC is not stripped), and, for a
 #: --reuse-app parent recorded before its blame was kept, its failed check as `blame`
 #: decides it (`report paper`'s CAUSES table). `other` names no one.
 BLAMED_BY_CAUSE = {"v_spec": "consumer", "fixed_no_effect": "seed", "poc_client": "poc",
                    "benign_handled": "consumer", "fs_region": "poc", "library_reach": "consumer",
                    "v_stat": "consumer", UNVERIFIED: "poc", FIXED_RUN: "seed",
-                   COMMENT_STRIP: "consumer"}
+                   FIXED_RUN_UNAVAILABLE: "seed", COMMENT_STRIP: "consumer"}
 
 FILE = "rejection.json"
 #: A probe in V_dyn's detail line: `name=False(role)`. A pre-#77 role (`required`,
