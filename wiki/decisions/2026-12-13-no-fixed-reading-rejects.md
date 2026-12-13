@@ -75,6 +75,27 @@ On 2026-12-13, terminal-controller CVE-2025-61492 and snorkel CVE-2026-31223 are
 ("no fix"), while linuxfabrik-lib (5.0.0) and templated_dictionary (a fix commit) are written.
 Hand-written seeds do not go through the harvester; the gate (G) is their backstop.
 
+## K. `vexds recheck fixed`: the fixed check again on a built dataset
+
+`vexds recheck fixed --dataset <built> --out <json> [--spec-seeds DIR ...] [--seeds a,b] [--jobs N]`
+(`src/vexds/verify/recheck.py`).
+- It reruns only `gate.fixed_run`, with the PoC and the harmless input, on every admitted
+  affected parent (`<seed>/D/synth`, or `<seed>/synth` in a dataset made before the stores). It
+  stages the program in a temporary folder and writes only `--out`, never into the dataset.
+- **The seed.** By default, the seed the build stored. With `--spec-seeds` (repeatable; the first
+  folder that has the seed wins), `fixed_version` and `fixed_commit` come from the spec. Use
+  paper10-direct and paper10 together for the twins. A transitive or real-world consumer's closure
+  is the dataset's own code, lock and M; the stored app paths point at the build the app was made in.
+- **Rows** give the seed id, the sample id and what the fixed image installs. They also give the
+  PoC reading (measured, effect_seen, app_ran) and the harmless reading (measured, handled, errors,
+  statuses or exit code). Then the verdict under the current rules: `pass`, `reject: effect`, or
+  `reject: unavailable` with the reason and its kind.
+- A summary counts verdicts, unavailable reasons and fixed runs from a commit.
+- Obfuscated variants are not rechecked yet.
+- A dry run without Docker on rebuild-2026-11-25/all-repack-35c01bab found 39 parents. With both
+  spec folders, linuxfabrik (direct and transitive) gets 5.0.0 and templated_dictionary gets the fix
+  commit; snorkel and terminal-controller have none.
+
 ## See also
 - [[2026-12-10-fixed-run-harmless-input]] - the harmless input on the fixed version (part F)
 - [[2026-12-10-unset-fixed-version]] - the 7 parents with no fixed version in the paper build
