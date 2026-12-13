@@ -62,6 +62,19 @@ In `gate.with_harmless`:
 - If the harmless input fails and there is no effect, the reading is unavailable, and G rejects
   it with the reason "the app fails on the fixed version (harmless input)".
 
+## I. The harvester writes no seed for a CVE with no fix to install
+
+`vexds seed harvest` skips a CVE that has neither a fixed release on PyPI nor a fix commit
+(`sources.no_fix_skip`): it writes no seed, legacy or v2, because the gate would reject every
+sample of it. The skip goes into the existing `harvest.json` row as `skipped: {reason: "no fix",
+case, detail}`. The case is the `UNSET (...)` case of `library.fixed_version`'s provenance: no
+fix, fix only as a commit (when the commit cannot be installed), or fixed release not on PyPI.
+Stderr counts the skips.
+
+On 2026-12-13, terminal-controller CVE-2025-61492 and snorkel CVE-2026-31223 are skipped
+("no fix"), while linuxfabrik-lib (5.0.0) and templated_dictionary (a fix commit) are written.
+Hand-written seeds do not go through the harvester; the gate (G) is their backstop.
+
 ## See also
 - [[2026-12-10-fixed-run-harmless-input]] - the harmless input on the fixed version (part F)
 - [[2026-12-10-unset-fixed-version]] - the 7 parents with no fixed version in the paper build

@@ -960,3 +960,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-13] decision | an effect on the fixed version rejects even when the harmless input fails (part H) | claude (vex-ds-v4-ea)
 - decisions/2026-12-13-no-fixed-reading-rejects: section H. `gate.with_harmless` keeps the PoC's measured effect as a `fixed_run` rejection whatever the harmless input did; a failed harmless input with no effect stays unavailable, which G rejects ("app fails on the fixed version"). decisions/2026-12-10-fixed-run-harmless-input's table notes it.
+
+## [2026-12-13] update | the harvester writes no seed for a CVE with no fix to install (part I) | claude (vex-ds-v4-ea)
+- `vexds seed harvest`: neither a fixed release on PyPI nor a fix commit means no seed; harvest.json's row gets `skipped: {reason: no fix, case, detail}` and stderr counts them. On today's advisories terminal-controller and snorkel are skipped. decisions/2026-12-13-no-fixed-reading-rejects section I.
