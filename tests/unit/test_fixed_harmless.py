@@ -4,13 +4,14 @@ linuxfabrik-lib at 5.0.0, same app and PoC: the fixed run read measured, no effe
 app_ran -- a pass -- while the handler had raised TypeError (5.0.0's shell_exec takes
 only argv lists) and the PoC saw a dropped connection. The harmless input
 (`poc.py --benign`) in the same fixed container gives `benign_handled` failed with
-errors ["TypeError"]. The rule:
+errors ["TypeError"]. The reading (recorded only since #186; `vexds recheck fixed`
+is the audit that judges a PoC on the fixed version):
 
 | harmless input on the fixed version | PoC: no effect | PoC: effect |
 |---|---|---|
-| handled                             | pass           | reject      |
+| handled                             | no effect      | effect      |
 | measured, not handled               | unavailable "the app fails on the fixed version" | same |
-| no reading                          | pass (as before, recorded) | reject |
+| no reading                          | no effect (as before, recorded) | effect |
 
 No Docker: the container is stubbed.
 """
@@ -56,7 +57,7 @@ def _harmless(handled: bool | None, errors=()) -> ProbeResult:
 
 
 class _V:
-    """The parts of a VerdictBreakdown apply_fixed_reading touches."""
+    """The parts of a VerdictBreakdown record_fixed_reading touches."""
     def __init__(self):
         self.v_dyn = SimpleNamespace(probes=[], detail="", ok=True)
 
@@ -67,19 +68,18 @@ class _V:
 
 def _outcome(reading: ProbeResult) -> str:
     v = _V()
-    admitted = gate.apply_fixed_reading(v, reading)
-    state = run.fixed_state(reading)
-    assert (state == "fires") is (not admitted)
-    return {"clean": "pass", "fires": "reject", "unavailable": "unavailable"}[state]
+    gate.record_fixed_reading(v, reading)
+    assert v.admitted and v.v_dyn.probes == [reading]      # recorded, never a rejection (#186)
+    return {"clean": "no effect", "fires": "effect", "unavailable": "unavailable"}[run.fixed_state(reading)]
 
 
 @pytest.mark.parametrize("handled, effect, outcome", [
-    (True, False, "pass"),
-    (True, True, "reject"),
-    (False, False, "unavailable"),          # linuxfabrik 5.0.0: the false pass
-    (False, True, "unavailable"),           # never a rejection while the app fails
-    (None, False, "pass"),                  # no harmless reading: as before
-    (None, True, "reject"),
+    (True, False, "no effect"),
+    (True, True, "effect"),
+    (False, False, "unavailable"),          # linuxfabrik 5.0.0: the false "no effect"
+    (False, True, "unavailable"),
+    (None, False, "no effect"),             # no harmless reading: as before
+    (None, True, "effect"),
 ])
 def test_the_table(handled, effect, outcome):
     reading = gate.with_harmless(_poc(effect), _harmless(handled, errors=() if handled else ["TypeError"]))
@@ -93,11 +93,11 @@ def test_the_table(handled, effect, outcome):
         assert reading.evidence["fixed_version"] == "6.0.1"
 
 
-def test_a_poc_request_that_raised_still_passes_when_the_harmless_input_is_handled():
+def test_a_poc_request_that_raised_still_reads_no_effect_when_the_harmless_input_is_handled():
     """A fix may block the attack by raising: the PoC run's own errors decide nothing."""
     poc = _poc(effect=False)
     poc.evidence["unhandled_errors"] = ["ValueError"]
-    assert _outcome(gate.with_harmless(poc, _harmless(True))) == "pass"
+    assert _outcome(gate.with_harmless(poc, _harmless(True))) == "no effect"
 
 
 def test_no_harmless_reading_at_all_is_recorded_as_not_measured():
@@ -162,7 +162,7 @@ def test_an_obfuscated_variant_whose_app_fails_on_the_fixed_version_is_kept_and_
     entry keeps the reason and the harmless reading beside fixed_run."""
     from tests.unit.test_obfuscate import _emit
     fails = gate.with_harmless(_poc(effect=True), _harmless(False, errors=["TypeError"]))
-    metrics, _, samples, _ = _emit(tmp_path, monkeypatch, fixed=fails, calls=[])
+    metrics, _, samples, _ = _emit(tmp_path, monkeypatch, fixed=fails, calls=[])    # --fixed-run
     (entry,) = metrics
     assert entry["fixed_run"] == "unavailable" and entry["label_preserved"] is True
     assert entry["fixed_run_reason"] == gate.FIXED_APP_FAILS

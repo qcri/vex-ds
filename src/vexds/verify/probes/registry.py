@@ -158,11 +158,13 @@ JUSTIFICATION_BENIGN_ROLES: dict[str, dict[str, str]] = {
     VCNP: {FEATURE_OFF_HANDLED_PROBE: ROLE_DECIDES_NOT_AFFECTED, HANDLED_PROBE: ROLE_RECORDED},
 }
 
-#: The fixed run's probe (#34): the effect must not appear with the library at its
-#: fixed version. Decisive for the parent (Jawed, 2026-10-07 Q2: a parent that
-#: still fires is rejected with its whole lineage); unmeasured = recorded only.
+#: The fixed run's probe (#34): whether the effect appears with the library at its
+#: fixed version. Recorded only since #186 (Jawed, 2026-12-17): the fixed-release run
+#: no longer decides admission; it is an audit of the admitted PoCs (`vexds recheck
+#: fixed`). It decided the parent from 2026-10-07 (Q2) until then; a stored verdict of
+#: that time carries it as `decides_affected`.
 FIXED_PROBE = "fixed_no_effect"
-FIXED_ROLES: dict[str, str] = {FIXED_PROBE: ROLE_DECIDES_AFFECTED}
+FIXED_ROLES: dict[str, str] = {FIXED_PROBE: ROLE_RECORDED}
 
 #: The probe that the catalogue's `exceptions:` can turn from deciding to recorded per seed.
 LIBRARY_REACH_PROBE = "library_reach"
@@ -411,6 +413,14 @@ def fixed_probes_for() -> list[Probe]:
     if unknown:
         raise ProbeCatalogueError(f"fixed_run lists probes with no role: {unknown}")
     built = [_build(n, FIXED_ROLES[n]) for n in names]
+    return [p for p in built if p is not None]
+
+
+def audit_attack_probes() -> list[Probe]:
+    """The probes of the audit's attack run on the fixed image (#186, `vexds recheck
+    fixed`): `fixed_no_effect` (the effect, or not) and `poc_sink_args` (the calls of
+    api_c while the program handled the attack), both recorded."""
+    built = [_build(n, ROLE_RECORDED) for n in (FIXED_PROBE, POC_SINK_ARGS_PROBE)]
     return [p for p in built if p is not None]
 
 
