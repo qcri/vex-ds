@@ -1,0 +1,66 @@
+"""`vexds report fixed-audit`: the RQ's table and counts from `vexds recheck fixed` outputs (#186)."""
+
+from __future__ import annotations
+
+import csv
+import json
+
+from vexds.cli.commands import COMMANDS
+from vexds.evaluate.metrics import fixed_audit
+from vexds.verify import recheck
+
+
+def _row(seed, outcome=None, cause=None, flags=(), **ev):
+    return {"seed_id": seed, "sample_id": f"s-{seed}", "affected_version": "1.0",
+            "fixed_install": None if cause == "no_fixed_release" else "2.0",
+            "outcome": outcome, "cause": cause, "stopped_at": "step 2", "flags": list(flags),
+            "evidence": ev}
+
+
+def _write(tmp_path, name, rows):
+    p = tmp_path / f"{name}.json"
+    p.write_text(json.dumps({"rows": rows}))
+    return p
+
+
+def test_the_command_is_registered():
+    assert ("fixed-audit", "vexds.evaluate.metrics.fixed_audit:main") in [c[:2] for c in COMMANDS["report"]]
+
+
+def test_rows_counts_per_kind_and_the_csv(tmp_path, capsys):
+    syn = _write(tmp_path, "syn", [
+        _row("pyyaml", "effect_persists", attack={"ran": True, "effect_seen": True, "api_c_calls": 2,
+                                                   "sink_calls_measured": True}),
+        _row("banks", "valid", flags=["answer_differs"], same_answer=False,
+             affected_harmless={"measured": True, "handled": True, "answer": "id=1"},
+             fixed_harmless={"measured": True, "handled": True, "answer": "id=2"},
+             attack={"ran": True, "effect_seen": False, "api_c_calls": 1, "sink_calls_measured": True}),
+        _row("linuxfabrik", cause="program_changed",
+             fixed_harmless={"measured": True, "handled": False, "errors": ["TypeError"], "statuses": [500]}),
+        _row("snorkel", cause="no_fixed_release")])
+    real = _write(tmp_path, "real", [
+        _row("dtale", cause="attack_not_delivered"),
+        {"seed_id": "broken", "outcome": None, "cause": None, "error": "RuntimeError: docker went away"}])
+    out = tmp_path / "out"
+    assert fixed_audit.main(["--part", f"synthetic-direct={syn}", "--part", f"realworld-direct={real}",
+                             "--out", str(out)]) == 0
+    rep = json.loads((out / "fixed-audit.json").read_text())
+    c = rep["counts"]
+    assert (c["seeds"], c["with_verdict"], c["errors"]) == (6, 2, 1)
+    assert c["outcomes"] == {"valid": 1, "effect_persists": 1}
+    assert set(c["no_verdict"]) == set(recheck.CAUSES)               # every cause, zero included
+    assert {k: v for k, v in c["no_verdict"].items() if v} == {
+        "program_changed": 1, "no_fixed_release": 1, "attack_not_delivered": 1}
+    assert c["flags"] == {"answer_differs": 1}
+    assert rep["by_kind"]["synthetic-direct"]["seeds"] == 4 and rep["by_kind"]["realworld-direct"]["errors"] == 1
+    rows = {r["seed_id"]: r for r in csv.DictReader((out / "fixed-audit.csv").open())}
+    assert rows["linuxfabrik"]["fixed_harmless"] == "failed" and rows["linuxfabrik"]["fixed_errors"] == "TypeError"
+    assert rows["linuxfabrik"]["fixed_statuses"] == "500" and rows["linuxfabrik"]["cause"] == "program_changed"
+    assert (rows["banks"]["outcome"], rows["banks"]["same_answer"], rows["banks"]["flags"]) == \
+        ("valid", "False", "answer_differs")
+    assert (rows["banks"]["affected_answer"], rows["banks"]["fixed_answer"]) == ("id=1", "id=2")
+    assert rows["pyyaml"]["effect_seen"] == "True" and rows["pyyaml"]["api_c_calls"] == "2"
+    assert rows["snorkel"]["fixed_install"] == "" and rows["broken"]["cause"] == "error"
+    printed = capsys.readouterr().out
+    assert printed.startswith("all: 6 seeds, 2 with a verdict (valid 1, effect_persists 1); no verdict: ")
+    assert "realworld-direct: 2 seeds" in printed

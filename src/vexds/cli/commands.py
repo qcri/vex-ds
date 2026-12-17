@@ -87,6 +87,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Paper tables and figures: per-CVE results, Sankeys, complexity, SYNTH failure causes."),
         ("rejections", "vexds.evaluate.metrics.rejections:main",
          "Why SYNTH attempts were rejected (per attempt, patterns) and why mutation forms were refused or skipped."),
+        ("fixed-audit", "vexds.evaluate.metrics.fixed_audit:main",
+         "The fixed-release audit's RQ: per seed, the fixed release, outcome and evidence, plus counts."),
         ("seed-set", "vexds.evaluate.metrics.seed_set:main",
          "Paper seed tables (.tex): the seed set by class and kind, and the list of its CVEs with api_c."),
         ("figure", "vexds.evaluate.figures.cli:main", "One Evaluation figure/table (TikZ) from report JSON named by an inputs file."),
