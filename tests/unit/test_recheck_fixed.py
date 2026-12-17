@@ -156,6 +156,27 @@ def test_a_closure_is_the_datasets_own(tmp_path, docker):
     assert spec.library_pin == "linuxfabrik-lib==5.0.0"
 
 
+def test_a_relative_dataset_gives_absolute_closure_paths(tmp_path, docker, monkeypatch):
+    """PR #183 review: the image builder resolves a relative app path against the repo, so
+    a relative --dataset must still give the closure as absolute paths into that dataset."""
+    ds = tmp_path / "built"
+    app = AppSpec(source="/elsewhere/code/", lockfile="/elsewhere/shared/requirements.lock",
+                  library_pin="linuxfabrik-lib==4.4.0", deps="/elsewhere/shared/deps/")
+    d = _seed_dir(ds, LF, fixed="5.0.0", app=app)
+    (d / "shared" / "requirements.lock").write_text("linuxfabrik-lib==4.4.0\n")
+    (d / "shared" / "deps").mkdir()
+    monkeypatch.chdir(tmp_path)
+    assert recheck.main(["--dataset", "built", "--out", "r.json"]) == 0
+    (spec,) = [s for s in docker["images"] if isinstance(s, AppSpec)]
+    d = d.resolve()
+    assert spec.source == str(d / "D" / "synth" / "code") + "/"
+    assert spec.lockfile == str(d / "shared" / "requirements.lock")
+    assert spec.deps == str(d / "shared" / "deps") + "/"
+    # and through seed_for alone, with a relative program folder
+    seed = recheck.seed_for(Path("built") / LF / "D" / "synth")
+    assert Path(seed.app.source).is_absolute() and Path(seed.app.lockfile).is_absolute()
+
+
 def test_out_inside_the_dataset_is_refused(dataset):
     with pytest.raises(SystemExit):
         recheck.main(["--dataset", str(dataset), "--out", str(dataset / "x.json")])

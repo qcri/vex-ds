@@ -74,7 +74,10 @@ def spec_dir(seed_id: str, spec_seeds: list[Path] | None) -> Path | None:
 
 def seed_for(pdir: Path, spec_seeds: list[Path] | None = None) -> Seed:
     """The seed to recheck with: the stored one, with its app closure pointed at the
-    dataset's own files, and with the spec's fixed version or commit when one is found."""
+    dataset's own files, and with the spec's fixed version or commit when one is found.
+    The closure paths are absolute: the image builder resolves a relative one against the
+    repository, not the working directory (PR #183 review)."""
+    pdir = Path(pdir).resolve()
     seed_dir = progstore.seed_dir_of(pdir)
     seed = load_stored_seed((seed_dir / progstore.SEED_FILE).read_text())
     if (found := spec_dir(seed_dir.name, spec_seeds)) is not None:
@@ -161,7 +164,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seeds", default=None, help="comma-separated seed ids to recheck (default: all)")
     ap.add_argument("--jobs", type=int, default=1, help="parents checked at once (default 1)")
     a = ap.parse_args(argv)
-    if a.out.resolve().is_relative_to(a.dataset.resolve()):
+    a.dataset = a.dataset.resolve()                 # absolute closure paths (seed_for)
+    if a.out.resolve().is_relative_to(a.dataset):
         ap.error("--out must be outside --dataset: the dataset is only read")
     only = {s.strip() for s in a.seeds.split(",") if s.strip()} if a.seeds else None
     todo = parents(a.dataset, only)
