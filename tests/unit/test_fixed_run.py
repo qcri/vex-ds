@@ -69,7 +69,7 @@ PAPER = {
 
 def test_the_paper10_direct_seeds_carry_their_fixed_version():
     """What each seed's fixed run installs (`fixed_install`); the transitive twins the same.
-    terminal-controller and snorkel have no fix: the gate rejects them (2026-12-13)."""
+    terminal-controller and snorkel have no fix: no fixed-version reading, recorded (#186)."""
     got, twins = {}, {}
     for p in seed_paths(REPO / "datasets/paper10-direct/spec/seeds"):
         s = load_seed(p)

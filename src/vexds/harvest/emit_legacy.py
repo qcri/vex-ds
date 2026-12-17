@@ -52,9 +52,8 @@ def _auto(reason: str, value) -> NeedsHuman:
 
 def _fixed_fields(h: Harvest) -> dict:
     """The fix the fixed run installs, as emit_v2 picks it: the fixed release on PyPI, else
-    the fix commit ({repo, commit}), else nothing (the harvester then writes no seed). The
-    gate rejects a sample with no fixed-version reading (2026-12-13), so a legacy draft
-    without it would never be admitted."""
+    the fix commit ({repo, commit}), else nothing (the seed is written with no fix, #186).
+    A legacy draft without it would have no fixed-release run."""
     if h.fixed_version:
         return {"fixed_version": _auto(f"fixed release: {h.fixed_version_from or 'advisory fix boundary'}",
                                        h.fixed_version)}
