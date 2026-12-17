@@ -770,6 +770,11 @@ def test_vexds_run_archives_its_parent_with_the_record_of_its_store(tmp_path, mo
     assert (row["store"], tuple(row)[2:]) == (store, record)
     found = rejection.read(pdir)
     assert (tuple(found.values()) if found else (None, None, None, None)) == record
+    # rejection.json says why there is no fixed-version reading (PR #183 review)
+    if case == "fixed_run_unavailable":
+        assert json.loads((pdir / "rejection.json").read_text())["detail"] == "no fixed version"
+    elif store == "D_rej":
+        assert "detail" not in json.loads((pdir / "rejection.json").read_text())
 
 
 def test_a_reused_parent_has_the_cause_of_its_failed_check_and_rej_reused(tmp_path):
