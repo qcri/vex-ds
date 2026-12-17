@@ -8,6 +8,7 @@ without network.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from datetime import date
 
 import pytest
@@ -1332,6 +1333,40 @@ def test_a_cve_with_no_fix_to_install_gets_no_seed_and_a_skip_record(offline, mo
         assert row["skipped"]["case"] == sources.FIXED_NOT_ON_PYPI
         assert row["skipped"]["detail"].startswith("UNSET (")
         assert "v2" not in row and "legacy" not in row and not (out / "v2").exists()
+
+
+def test_legacy_draft_carries_the_fix_the_fixed_run_installs(offline):
+    """PR #183 review: the legacy draft has the same fix as the v2 one, so `--format legacy`
+    or `both` does not write seeds the gate always rejects for no fixed-version reading.
+    The release on PyPI first; else the fix commit, which the legacy Seed model holds too."""
+    import dataclasses
+    from vexds.spec.models import load_seed
+    h = harvest(CVE, use_cache=False)
+    path, ok, detail, _ = emit_legacy.write(h, offline / "legacy")
+    assert ok, detail
+    text = path.read_text()
+    assert yaml.safe_load(text)["library"]["fixed_version"] == "1.2.0"
+    assert "fixed_version: 1.2.0  # NEEDS_HUMAN: AUTO-FILLED(harvest): fixed release: " in text
+    assert load_seed(path).library.fixed_install == "1.2.0"
+    commit = {"repo": "https://github.com/demo/demolib", "commit": "b" * 40}
+    hc = dataclasses.replace(h, fixed_version=None, fixed_version_from="UNSET (x): y",
+                             fixed_commit=commit, fixed_commit_from="a fix commit linked from the advisories")
+    path, ok, detail, _ = emit_legacy.write(hc, offline / "legacy-commit")
+    assert ok, detail
+    lib = yaml.safe_load(path.read_text())["library"]
+    assert lib["fixed_commit"] == commit and "fixed_version" not in lib
+    assert load_seed(path).library.fixed_install == f"git+https://github.com/demo/demolib@{'b' * 40}"
+    hn = dataclasses.replace(h, fixed_version=None, fixed_commit=None)
+    assert not {"fixed_version", "fixed_commit"} & set(emit_legacy.resolved(emit_legacy.build(hn))["library"])
+
+
+def test_harvest_format_legacy_writes_the_fixed_version(offline):
+    from vexds.harvest import cli
+    out = offline / "out"
+    assert cli.harvest_main([CVE, "--out", str(out), "--format", "legacy"]) == 0
+    (row,) = json.loads((out / "harvest.json").read_text())
+    assert row["legacy"]["valid"]
+    assert yaml.safe_load(Path(row["legacy"]["path"]).read_text())["library"]["fixed_version"] == "1.2.0"
 
 
 def test_no_skip_without_a_harvesters_word_on_the_fix():
