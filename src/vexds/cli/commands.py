@@ -69,7 +69,7 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
     ],
     "recheck": [
         ("fixed", "vexds.verify.recheck:main",
-         "Rerun only the fixed-version check (PoC + harmless input) on a built dataset's admitted parents."),
+         "Fixed-release audit (#186): each seed's admitted PoC on Lib@fix, harmless input then attack."),
     ],
     "report": [
         ("rq1", "vexds.evaluate.metrics.rq1:main", "RQ1 table + FROZEN.json from a built dataset."),
@@ -117,7 +117,8 @@ GROUP_HELP = {
     "relabel": "Independent, tool-disjoint re-labelers (label validity).",
     "crawl": "The transitive crawl: real apps that reach a vulnerable library through another package.",
     "dataset": "Operations on built dataset folders.",
-    "recheck": "Run one check of the gate again on a built dataset, writing only a report (Docker).",
+    "recheck": "Run a check again on a built dataset, writing only a report (Docker); "
+               "`fixed` is the fixed-release audit.",
     "report": "Metrics and tables computed from a dataset (no LLM or analyzer calls).",
     "nat": "NVIDIA NAT generator: Docker stack and input building.",
     "nat3": "NVIDIA vulnerability-analysis (3.0.0, or a pinned commit): one clean image per "

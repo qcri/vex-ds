@@ -1,27 +1,50 @@
-"""`vexds recheck fixed`: run only the fixed-version check again on a built dataset.
+"""`vexds recheck fixed`: the fixed-release audit of a built dataset's admitted PoCs (#186).
 
-For every admitted affected parent (`<seed>/D/synth`, or `<seed>/synth` in a dataset made
-before the stores), the stored consumer and PoC are fired again at the library's fixed
-version, PoC first and then the harmless input, in a fresh container (`gate.fixed_run`,
-the same code `vexds build` runs). The verdict is the build's rule:
+The fixed-release run decides no admission (Jawed, 2026-12-17, #186). It audits the PoC
+of each seed's admitted affected parent P_s (`<seed>/D/synth`, or `<seed>/synth` in a
+dataset made before the stores), synthetic and real-world alike: one outcome per seed.
+The not_affected samples and the variants of a seed reuse that PoC and add none. Both
+steps run on the seed's consumer deployed with Lib@fix (the fixed image), in this order:
 
-    pass                  no effect on the fixed version, the harmless input handled (or no
-                          harmless reading)
-    reject: effect        the PoC's effect also fires on the fixed version
-    no reading            no fixed-version reading: no fixed version, the app fails the
-                          harmless input on it, the image did not build, no reading;
-                          recorded, never a rejection (#186)
+  1. Harmless input. `poc.py --benign` on the fixed image (V_dyn's own benign run). In the
+     same validation it runs on the affected image too, and the two answers are compared
+     by the rule MUT applies to a mutant and its parent (`rerun.answer_of`); a stored
+     answer is never the reference (an error text or a repr may differ across releases).
+     Step 1 stops, with no verdict and cause `program_changed`, only on a crash or a server
+     error on the fixed image (`benign_handled` failed: an unhandled error, a 5xx, a CLI's
+     non-zero exit), or when the app never took the input there while it did on the
+     affected image. A different answer is kept as flagged evidence (`answer_differs`) and
+     the attack still runs.
+  2. Attack. The PoC on the fixed image, with the sink's calls captured
+     (`poc_sink_args`):
+       effect_persists        the effect appears
+       valid                  no effect, and the attack reached a call of api_c (the seed's
+                              `fq_call`) while the program handled it; an error the attack
+                              causes does not prevent it (a fix often rejects the input so)
+       no verdict, attack_not_delivered   no effect, api_c never reached
+       no verdict, delivery_not_recorded  no effect, and the runner captured no sink calls
+                                          or dropped some made during the attack
 
-The dataset is only read: the program is staged in a temporary folder, and nothing is
+Other causes with no verdict, before or between the steps: `no_fixed_release` (no fixed
+release and no fix commit; nothing runs), `fixed_image_not_built`, `harmless_not_measured`
+(neither image gave a harmless reading: no --benign in the PoC, ...), `no_reading` (a
+container gave no output).
+
+Flags (evidence, never an outcome): `answer_differs`, `answer_not_compared` (an answer
+missing on either image), `affected_harmless_failed` (the affected image's harmless run,
+the reference, did not handle the input in this validation).
+
+The dataset is only read: each program is staged in a temporary folder, and nothing is
 written but `--out`. The seed is the one the build stored (`seed.json`), unless
 `--spec-seeds DIR` (repeatable) names spec seeds folders: then `library.fixed_version` and
 `library.fixed_commit` come from the first `DIR/<seed_id>` there is (for example
 linuxfabrik's restored 5.0.0), everything else from the stored seed; a seed in none of
-them keeps the stored one (the row's `spec` is then null). A transitive or real-world consumer's
-closure is the dataset's own (`D/synth/code`, `shared/requirements.lock`, `shared/deps`).
-Obfuscated variants are not rechecked (a later option). Needs Docker.
+them keeps the stored one (the row's `spec` is then null). A transitive or real-world
+consumer's closure is the dataset's own (`D/synth/code`, `shared/requirements.lock`,
+`shared/deps`). Needs Docker. `vexds report fixed-audit` turns one or more outputs into
+the RQ's table and counts.
 
-    vexds recheck fixed --dataset <built dataset> --out recheck.json \\
+    vexds recheck fixed --dataset <built dataset> --out audit.json \\
         [--spec-seeds datasets/paper10-direct/spec/seeds --spec-seeds datasets/paper10/spec/seeds]
         [--seeds a,b] [--jobs N]
 """
@@ -36,14 +59,67 @@ import tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from types import SimpleNamespace
 
 from vexds.spec.models import Seed, load_seed, load_stored_seed
 from vexds.store import progstore
-from vexds.verify import gate
 
-PASS, REJECT_EFFECT, NO_READING = "pass", "reject: effect", "no reading"
+#: The outcomes, and the causes of no verdict (#186, with Catherine's three points).
+VALID = "valid"
+EFFECT_PERSISTS = "effect_persists"
+OUTCOMES = (VALID, EFFECT_PERSISTS)
+NO_FIXED_RELEASE = "no_fixed_release"
+FIXED_IMAGE_NOT_BUILT = "fixed_image_not_built"
+PROGRAM_CHANGED = "program_changed"
+ATTACK_NOT_DELIVERED = "attack_not_delivered"
+DELIVERY_NOT_RECORDED = "delivery_not_recorded"
+HARMLESS_NOT_MEASURED = "harmless_not_measured"
+NO_READING = "no_reading"
+CAUSES = (NO_FIXED_RELEASE, FIXED_IMAGE_NOT_BUILT, NO_READING, HARMLESS_NOT_MEASURED,
+          PROGRAM_CHANGED, ATTACK_NOT_DELIVERED, DELIVERY_NOT_RECORDED)
+#: Flags: evidence that never decides.
+ANSWER_DIFFERS = "answer_differs"
+ANSWER_NOT_COMPARED = "answer_not_compared"
+AFFECTED_HARMLESS_FAILED = "affected_harmless_failed"
 
+#: The in-container drivers. Both run the harmless input (V_dyn's benign run) and print
+#: its `benign_handled` and `benign_answer`; the fixed image's then runs the attack, only
+#: when the app handled the harmless input there (step 1 passed), with the sink's calls
+#: captured. One JSON line.
+AFFECTED_DRIVER_FILE = "run_audit_affected.py"
+FIXED_DRIVER_FILE = "run_audit_fixed.py"
+_DRIVER_HEAD = '''\
+"""Auto-generated in-container driver for the fixed-release audit. Do not edit by hand."""
+import json
+from pathlib import Path
+
+from vexds.sandbox import Sandbox
+from vexds.spec.models import Seed
+from vexds.verify.dyn import _benign_run, v_dyn
+from vexds.verify.probes import (ANSWER_PROBE, FIXED_PROBE, HANDLED_PROBE, POC_SINK_ARGS_PROBE,
+                                 audit_attack_probes)
+
+seed = Seed.model_validate_json(Path("seed.json").read_text())
+sandbox = Sandbox(library_purl=seed.library.purl, library_version=seed.library.version,
+                  venv_dir=Path("/usr/local"), workdir=Path("/app"))
+readings, _ = _benign_run(sandbox, seed, expect_affected=True, parent_output=None)
+by = {r.name: r.to_dict() for r in readings}
+out = {"harmless": by.get(HANDLED_PROBE), "answer": by.get(ANSWER_PROBE)}
+'''
+AFFECTED_DRIVER = _DRIVER_HEAD + "print(json.dumps(out))\n"
+FIXED_DRIVER = _DRIVER_HEAD + '''\
+h = out["harmless"] or {}
+if h.get("measured") and h.get("triggered"):
+    run = v_dyn(sandbox, seed, expect_reached=True, followup=audit_attack_probes(),
+                capture_sink_args=True)
+    effect, sink = run.probe(FIXED_PROBE), run.probe(POC_SINK_ARGS_PROBE)
+    out["attack"] = {"effect": effect.to_dict() if effect is not None else None,
+                     "sink": sink.to_dict() if sink is not None else None,
+                     "detail": run.detail[:400]}
+print(json.dumps(out))
+'''
+
+
+# ---- which programs, with which seed ------------------------------------------------
 
 def parents(dataset: Path, only: set[str] | None = None) -> list[Path]:
     """The admitted affected parent program folders of a built dataset, by seed id."""
@@ -74,7 +150,7 @@ def spec_dir(seed_id: str, spec_seeds: list[Path] | None) -> Path | None:
 
 
 def seed_for(pdir: Path, spec_seeds: list[Path] | None = None) -> Seed:
-    """The seed to recheck with: the stored one, with its app closure pointed at the
+    """The seed to audit with: the stored one, with its app closure pointed at the
     dataset's own files, and with the spec's fixed version or commit when one is found.
     The closure paths are absolute: the image builder resolves a relative one against the
     repository, not the working directory (PR #183 review)."""
@@ -104,54 +180,172 @@ def stage(pdir: Path, workdir: Path) -> None:
         shutil.copy2(poc, workdir / "poc.py")
 
 
-def verdict_of(reading) -> tuple[str, str | None]:
-    """(pass | reject: effect | no reading, the reason when there is no reading)."""
-    if not reading.measured:
-        return NO_READING, reading.evidence.get("reason")
-    return (PASS, None) if reading.triggered else (REJECT_EFFECT, None)
+# ---- the runs -----------------------------------------------------------------------
+
+def image_for(seed: Seed) -> str:
+    """The seed's image as the build makes it: its app closure, or the per-CVE image of
+    the library at `seed.library.version`."""
+    from vexds.sandbox import docker as dockersandbox
+    if seed.app is not None:
+        return dockersandbox.ensure_app_image(seed.app, python_version=seed.library.python_version)
+    return dockersandbox.ensure_cve_image(seed.library.purl, seed.library.version,
+                                          extra_reqs=seed.library.extra_reqs,
+                                          python_version=seed.library.python_version)
 
 
-def row_of(seed: Seed, sample_id: str | None, reading) -> dict:
-    ev = reading.evidence or {}
-    poc = ev.get("poc_reading") or {"measured": reading.measured, "triggered": reading.triggered}
-    harmless = ev.get("harmless") or {"measured": False}
-    verdict, reason = verdict_of(reading)
-    return {
-        "seed_id": seed.seed_id, "sample_id": sample_id,
-        "fixed_install": ev.get("fixed_version") or seed.library.fixed_install,
-        "poc": {"measured": poc.get("measured"),
-                "effect_seen": ev.get("effect_seen", (not poc.get("triggered")) if poc.get("measured") else None),
-                "app_ran": ev.get("app_ran")},
-        "harmless": {"measured": harmless.get("measured"),
-                     "handled": harmless.get("triggered") if harmless.get("measured") else None,
-                     **{k: harmless[k] for k in ("errors", "statuses", "exit_code", "reason") if k in harmless}},
-        "verdict": verdict,
-        **({"reason": reason, "reason_kind": gate.unavailable_kind(reason)} if verdict == NO_READING else {}),
-    }
+def run_driver(pdir: Path, seed: Seed, image: str, driver_file: str, driver: str,
+               runs: int) -> dict:
+    """One container over a fresh copy of the program: its JSON line, or {"error": ...}."""
+    from vexds.sandbox import docker as dockersandbox
+    from vexds.verify.gate import start_wait_extra_s
+    with tempfile.TemporaryDirectory(prefix="vexds-audit-") as tmp:
+        wd = Path(tmp)
+        stage(pdir, wd)
+        (wd / "seed.json").write_text(seed.model_dump_json())
+        (wd / driver_file).write_text(driver)
+        out = dockersandbox.run_verify_container(
+            image, wd, driver=driver_file,
+            run_timeout_s=runs * (seed.verification.v_dyn.timeout_seconds + start_wait_extra_s(seed)) + 60)
+    if "harmless" not in out:
+        return {"error": (str(out.get("docker_error") or "no output")[:200]),
+                "stderr": str(out.get("stderr") or "")[-300:]}
+    return out
 
 
-def recheck_one(pdir: Path, spec_seeds: list[Path] | None = None) -> dict:
-    """One parent's fixed check, in a temporary copy of its program."""
+def sink_qualnames(seed: Seed) -> list[str]:
+    """The names a call of api_c (the seed's `fq_call`) is recorded under by the runner
+    (`dyn.sink_capture_env`); a wrapper M's own calls are recorded too and do not count."""
+    from vexds.verify.dyn import sink_capture_env
+    return sink_capture_env(seed)["VEXDS_SINK_QUALNAMES"].split(",")
+
+
+# ---- the outcome ----------------------------------------------------------------------
+
+def _harmless_view(run: dict | None) -> dict:
+    """What a harmless run showed: measured, handled, errors, statuses or exit code,
+    reason, and the answer (`answer_of` of its output)."""
+    if run is None:
+        return {"measured": False, "reason": "not run"}
+    if run.get("error"):
+        return {"measured": False, "reason": f"no reading: {run['error']}"}
+    h = run.get("harmless") or {}
+    ev = h.get("evidence") or {}
+    a = run.get("answer") or {}
+    out = {"measured": bool(h.get("measured")), "handled": bool(h.get("triggered")) if h.get("measured") else None,
+           **{k: ev[k] for k in ("errors", "statuses", "exit_code", "reason") if k in ev}}
+    out["answer"] = (a.get("evidence") or {}).get("answer") if a.get("measured") else None
+    return out
+
+
+def classify(fixed_install: str | None, fixed_image_error: str | None,
+             affected: dict | None, fixed: dict | None, quals: list[str]) -> dict:
+    """The audit of one seed from what its runs printed (`run_driver`): {outcome, cause,
+    stopped_at, flags, evidence}. `affected`, `fixed`: the containers' JSON (or {"error"}),
+    None when not run. `quals`: api_c's recorded names (`sink_qualnames`)."""
+    ev: dict = {"affected_harmless": _harmless_view(affected),
+                "fixed_harmless": _harmless_view(fixed)}
+
+    def done(outcome, cause, stopped_at, flags=()):
+        return {"outcome": outcome, "cause": cause, "stopped_at": stopped_at,
+                "flags": sorted(set(flags)), "evidence": ev}
+
+    if not fixed_install:
+        return done(None, NO_FIXED_RELEASE, "before step 1")
+    if fixed_image_error:
+        ev["fixed_image_error"] = fixed_image_error
+        return done(None, FIXED_IMAGE_NOT_BUILT, "before step 1")
+    if fixed is None or fixed.get("error"):
+        ev["fixed_container_error"] = (fixed or {}).get("error")
+        return done(None, NO_READING, "step 1")
+    aff, fx = ev["affected_harmless"], ev["fixed_harmless"]
+    flags = []
+    if aff.get("measured") and aff.get("handled") is False:
+        flags.append(AFFECTED_HARMLESS_FAILED)
+    if aff.get("answer") and fx.get("answer"):
+        ev["same_answer"] = aff["answer"] == fx["answer"]
+        if not ev["same_answer"]:
+            flags.append(ANSWER_DIFFERS)
+    else:
+        ev["same_answer"] = None
+        flags.append(ANSWER_NOT_COMPARED)
+    # Step 1: only a crash or a server error stops (Catherine's point 2).
+    if fx.get("measured") and fx.get("handled") is False:
+        return done(None, PROGRAM_CHANGED, "step 1", flags)
+    if not fx.get("measured"):
+        if aff.get("measured") and aff.get("handled"):
+            # The app took the input on Lib@vuln, never on Lib@fix: it did not come up.
+            return done(None, PROGRAM_CHANGED, "step 1", flags)
+        return done(None, HARMLESS_NOT_MEASURED, "step 1", flags)
+    # Step 2: the attack.
+    attack = fixed.get("attack")
+    if not attack or not attack.get("effect"):
+        ev["attack"] = {"ran": False}
+        return done(None, NO_READING, "step 2", flags)
+    eff = attack["effect"]
+    eff_ev = eff.get("evidence") or {}
+    sink = attack.get("sink") or {"measured": False, "evidence": {"reason": "no poc_sink_args reading"}}
+    sink_ev = sink.get("evidence") or {}
+    calls = list(sink_ev.get("calls") or [])
+    api_c = [c for c in calls if c.get("qualname") in quals]
+    effect_seen = bool(eff_ev.get("effect_seen", eff.get("measured") and not eff.get("triggered")))
+    ev["attack"] = {"ran": True, "effect_seen": effect_seen, "app_ran": eff_ev.get("app_ran"),
+                    "sink_calls_measured": bool(sink.get("measured")),
+                    "sink_calls": len(calls), "api_c_calls": len(api_c),
+                    "api_c_names": quals,
+                    "first_api_c_call": ({"qualname": api_c[0].get("qualname"),
+                                          "args": [{k: a.get(k) for k in ("name", "repr")}
+                                                   for a in api_c[0].get("args") or []][:4]}
+                                         if api_c else None),
+                    **({"dropped": sink_ev["dropped"]} if sink_ev.get("dropped") else {}),
+                    **({"reason": sink_ev["reason"]} if sink_ev.get("reason") else {}),
+                    "detail": attack.get("detail")}
+    if effect_seen:
+        return done(EFFECT_PERSISTS, None, "step 2", flags)
+    if not sink.get("measured"):
+        return done(None, DELIVERY_NOT_RECORDED, "step 2", flags)
+    if api_c:
+        return done(VALID, None, "step 2", flags)
+    return done(None, ATTACK_NOT_DELIVERED, "step 2", flags)
+
+
+def audit_one(pdir: Path, spec_seeds: list[Path] | None = None) -> dict:
+    """One seed's audit, in the order of #186: no fixed release -> nothing runs; the fixed
+    image; the harmless input on the affected image (the reference); then the fixed image's
+    container (the harmless input, and the attack when step 1 passes)."""
+    from vexds.verify.gate import _fixed_seed
     seed = seed_for(pdir, spec_seeds)
     try:
         sample_id = json.loads((pdir / "sample.json").read_text()).get("sample_id")
     except (OSError, ValueError):
         sample_id = None
-    with tempfile.TemporaryDirectory(prefix="vexds-recheck-") as wd:
-        stage(pdir, Path(wd))
-        reading = gate.fixed_run(SimpleNamespace(workdir=Path(wd), backend="docker"), seed)
-    row = row_of(seed, sample_id, reading)
+    fixed_install = seed.library.fixed_install
+    image_error = affected = fixed = None
+    if fixed_install:
+        fseed = _fixed_seed(seed, fixed_install)
+        try:
+            fimage = image_for(fseed)
+        except Exception as exc:  # noqa: BLE001 - recorded as the cause, not a crash
+            image_error = f"{type(exc).__name__}: {exc}"[:300]
+        if image_error is None:
+            try:
+                affected = run_driver(pdir, seed, image_for(seed), AFFECTED_DRIVER_FILE,
+                                      AFFECTED_DRIVER, runs=1)
+            except Exception as exc:  # noqa: BLE001 - the reference is evidence only
+                affected = {"error": f"affected image: {type(exc).__name__}: {exc}"[:300]}
+            fixed = run_driver(pdir, fseed, fimage, FIXED_DRIVER_FILE, FIXED_DRIVER, runs=2)
     found = spec_dir(seed.seed_id, spec_seeds)
-    row["spec"] = str(found) if found is not None else None
-    return row
+    return {"seed_id": seed.seed_id, "sample_id": sample_id,
+            "affected_version": seed.library.version, "fixed_install": fixed_install,
+            "spec": str(found) if found is not None else None,
+            **classify(fixed_install, image_error, affected, fixed, sink_qualnames(seed))}
 
 
 def summary(rows: list[dict]) -> dict:
-    return {"programs": len(rows),
-            "verdicts": dict(sorted(Counter(r["verdict"] for r in rows).items())),
-            "unavailable_by_reason": dict(sorted(Counter(r["reason_kind"] for r in rows
-                                                         if r["verdict"] == NO_READING).items())),
-            "from_commit": sorted(r["seed_id"] for r in rows if str(r["fixed_install"] or "").startswith("git+"))}
+    return {"seeds": len(rows),
+            "outcomes": dict(sorted(Counter(r["outcome"] for r in rows if r.get("outcome")).items())),
+            "no_verdict": dict(sorted(Counter(r["cause"] for r in rows if r.get("cause")).items())),
+            "flags": dict(sorted(Counter(f for r in rows for f in r.get("flags") or []).items())),
+            "from_commit": sorted(r["seed_id"] for r in rows if str(r.get("fixed_install") or "").startswith("git+"))}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -162,8 +356,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="take library.fixed_version / fixed_commit from DIR/<seed_id> (a spec seeds "
                          "folder; repeatable, the first that has the seed wins) instead of the "
                          "seed.json the build stored")
-    ap.add_argument("--seeds", default=None, help="comma-separated seed ids to recheck (default: all)")
-    ap.add_argument("--jobs", type=int, default=1, help="parents checked at once (default 1)")
+    ap.add_argument("--seeds", default=None, help="comma-separated seed ids to audit (default: all)")
+    ap.add_argument("--jobs", type=int, default=1, help="seeds audited at once (default 1)")
     a = ap.parse_args(argv)
     a.dataset = a.dataset.resolve()                 # absolute closure paths (seed_for)
     if a.out.resolve().is_relative_to(a.dataset):
@@ -171,27 +365,29 @@ def main(argv: list[str] | None = None) -> int:
     only = {s.strip() for s in a.seeds.split(",") if s.strip()} if a.seeds else None
     todo = parents(a.dataset, only)
     if only is not None and (missing := only - {progstore.seed_dir_of(p).name for p in todo}):
-        print(f"[recheck] no admitted parent for: {', '.join(sorted(missing))}", file=sys.stderr)
+        print(f"[audit] no admitted parent for: {', '.join(sorted(missing))}", file=sys.stderr)
 
     def one(pdir: Path) -> dict:
         try:
-            row = recheck_one(pdir, a.spec_seeds)
+            row = audit_one(pdir, a.spec_seeds)
         except Exception as exc:  # noqa: BLE001 - one seed must not stop the others
-            row = {"seed_id": progstore.seed_dir_of(pdir).name, "error": f"{type(exc).__name__}: {exc}"[:300],
-                   "verdict": "error"}
-        print(f"[recheck] {row['seed_id']}: {row['verdict']}"
-              + (f" ({row['reason']})" if row.get("reason") else "") + (f" {row['error']}" if row.get("error") else ""),
-              file=sys.stderr)
+            row = {"seed_id": progstore.seed_dir_of(pdir).name, "outcome": None, "cause": None,
+                   "error": f"{type(exc).__name__}: {exc}"[:300]}
+        print(f"[audit] {row['seed_id']}: {row.get('outcome') or 'no verdict'}"
+              + (f" ({row['cause']})" if row.get("cause") else "")
+              + (f" [{', '.join(row['flags'])}]" if row.get("flags") else "")
+              + (f" ERROR {row['error']}" if row.get("error") else ""), file=sys.stderr)
         return row
 
     with ThreadPoolExecutor(max_workers=max(1, a.jobs)) as pool:
         rows = list(pool.map(one, todo))
     out = {"dataset": str(a.dataset), "spec_seeds": [str(d) for d in a.spec_seeds],
-           "summary": summary([r for r in rows if r["verdict"] != "error"]),
-           "errors": sum(1 for r in rows if r["verdict"] == "error"), "rows": rows}
+           "summary": summary([r for r in rows if not r.get("error")]),
+           "errors": sum(1 for r in rows if r.get("error")), "rows": rows}
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(out, indent=1, default=str))
-    print(f"[recheck] {len(rows)} parent(s): {out['summary']['verdicts']} -> {a.out}", file=sys.stderr)
+    print(f"[audit] {len(rows)} seed(s): {out['summary']['outcomes']}, no verdict "
+          f"{out['summary']['no_verdict']} -> {a.out}", file=sys.stderr)
     return 0
 
 
