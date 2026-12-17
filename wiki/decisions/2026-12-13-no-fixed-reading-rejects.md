@@ -1,11 +1,20 @@
 ---
 title: No fixed-version reading rejects the sample; an effect on the fixed version always rejects
 type: decision
-status: draft
+status: superseded
 sources: [../../src/vexds/verify/gate.py, ../../src/vexds/store/rejection.py, ../../src/vexds/build/run.py, ../../src/vexds/evaluate/metrics/paper.py, ../../src/vexds/evaluate/metrics/rejections.py]
-updated: 2026-12-13
+updated: 2026-12-17
 updated_by: claude (vex-ds-v4-ea)
+superseded_by: 2026-12-17-fixed-run-audit
 ---
+
+> **Superseded (2026-12-17).** Jawed decided on [#186](https://github.com/qcri/vex-ds/issues/186)
+> that the fixed-release run no longer decides admission: it becomes an audit of the admitted
+> PoCs for a new RQ ([[2026-12-17-fixed-run-audit]]). Sections G, H and I below were reverted on
+> the #183 branch (a missing reading rejects nothing; an effect over a failed harmless input is
+> no rejection rule; the harvester writes a seed with no fix, `fixed_version` null). Section K
+> (`vexds recheck fixed`) stays and is the base of the audit; its "reject: unavailable" label
+> is now "no reading". The text below is kept as the record of the 2026-12-13 decision.
 
 Jawed, 2026-12-13 (relayed). The background: a `vexds build --reuse-app` on main with
 linuxfabrik-lib `fixed_version: 5.0.0` admitted the parent and its obfuscated variant with

@@ -969,3 +969,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-13] update | `vexds recheck fixed` (part K) | claude (vex-ds-v4-ea)
 - New subcommand group `recheck`, command `fixed` (src/vexds/verify/recheck.py): reruns only the fixed check (PoC + harmless input, gate.fixed_run) on a built dataset's admitted parents, read only, one JSON row per parent with the verdict under the 2026-12-13 rules and a summary; `--spec-seeds` (repeatable) for the spec's fixed version or commit, `--seeds`, `--jobs`. Unit-tested with Docker stubbed; dry run of its seed loading on the paper build: 39 parents. decisions/2026-12-13-no-fixed-reading-rejects section K.
+
+## [2026-12-17] decision | #183 re-scoped: the fixed run no longer rejects for a missing reading (#186) | claude (vex-ds-v4-ea)
+- Jawed (2026-12-17, #186): the fixed-release run becomes an audit of the admitted PoCs. On the #183 branch, parts G (no reading rejects, `fixed_run_unavailable`), H (an effect over a failed harmless input rejects) and I (the harvester skips a CVE with no fix) are reverted; B, C (counts as reporting only), E, F (recorded, not rejecting), J and K stay. decisions/2026-12-13-no-fixed-reading-rejects marked superseded; 2026-12-10-fixed-run-harmless-input says unavailable never rejects. Main's rule that a reading which fires rejects stays until the #186 branch.
