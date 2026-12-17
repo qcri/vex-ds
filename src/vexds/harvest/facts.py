@@ -202,10 +202,19 @@ def _check_kinds(pypi_name, version, ranked: list[Cand]):
     if not (pypi_name and version):
         return ranked, None, "not run: no package or affected version", []
     from . import kind as K
-    from .vulnfuncs import is_test_path, release_files
+    from .vulnfuncs import is_test_path, release_files, wheel_programs
     files = release_files(pypi_name, version)
     ix = K.build_index(files, skip=is_test_path) if files else None
     if ix is None or not (ix.funcs or ix.classes):
+        programs = wheel_programs(pypi_name, version) if not files else []
+        if programs:
+            # A compiled program packaged for pip: nothing to import, so no candidate is an
+            # entry point (the names came from the advisory, e.g. subprocess.run).
+            why = (f"no Python API: the {pypi_name}=={version} wheel installs only the program(s) "
+                   f"{', '.join(programs)}")
+            for c in ranked:
+                c.kind = "no_python_api"
+            return [], None, why, [{"name": c.name, "kind": "no_python_api", "reason": why} for c in ranked]
         return ranked, None, f"not run: no Python code in the wheel of {pypi_name}=={version}", []
     kept, dropped = [], []
     for c in ranked:
@@ -346,7 +355,8 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         k = _kind.symbol_kind(fq_call, kind_index)
         fq_call_kind = {"kind": k.kind, "reason": k.reason, "keep": k.keep}
     kind_problem = (f"sink.fq_call {fq_call} cannot be an entry point: {fq_call_kind['reason']}"
-                    if fq_call_kind and not fq_call_kind["keep"] else None)
+                    if fq_call_kind and not fq_call_kind["keep"]
+                    else kind_check if kind_check and kind_check.startswith("no Python API") else None)
     head_from = None
     if fq_call:
         head_from = ("the class" if fq_call.split(".")[0][:1].isupper()

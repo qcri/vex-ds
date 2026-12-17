@@ -95,10 +95,22 @@ def test_an_exception_pick_is_dropped_and_the_cve_is_not_eligible(offline, monke
 
 def test_no_code_in_the_wheel_drops_nothing(offline, monkeypatch):
     monkeypatch.setattr(vulnfuncs, "release_files", lambda name, version: {})
+    monkeypatch.setattr(vulnfuncs, "wheel_programs", lambda name, version: [])   # a meta package
     plain = facts.harvest(CVE, use_cache=False)
     h = facts.harvest(CVE, use_cache=False, check_kind=True)
     assert [c.name for c in h.capi] == [c.name for c in plain.capi] and not h.kind_rejected
     assert h.kind_check.startswith("not run") and h.disposition == plain.disposition
+
+
+def test_a_wheel_that_only_installs_a_program_has_no_entry_point(offline, monkeypatch):
+    # shamefile 0.1.6: one compiled binary in .data/scripts, no .py; the advisory's
+    # subprocess.run must not become the c.api
+    monkeypatch.setattr(vulnfuncs, "release_files", lambda name, version: {})
+    monkeypatch.setattr(vulnfuncs, "wheel_programs", lambda name, version: ["shame"])
+    h = facts.harvest(CVE, use_cache=False, check_kind=True)
+    assert h.capi == [] and h.kind_rejected and {d["kind"] for d in h.kind_rejected} == {"no_python_api"}
+    assert h.kind_check.startswith("no Python API") and "shame" in h.kind_check
+    assert h.disposition != "eligible" and any(g.startswith("no Python API") for g in h.gaps)
 
 
 def test_a_written_fq_call_that_cannot_be_called_keeps_the_cve_from_the_build(offline, monkeypatch):

@@ -120,6 +120,27 @@ def release_files(name: str, version: str) -> dict[str, str]:
     return _cached(f"wheel2|{name}|{version}", fetch)
 
 
+def wheel_programs(name: str, version: str) -> list[str]:
+    """The programs a release's wheel installs (`<pkg>.data/scripts/`). Read only when the
+    wheel holds no .py: a compiled tool packaged for pip (shamefile ships one Rust binary)
+    has no Python API for a consumer to call. [] when there is no wheel or no program."""
+    def fetch() -> list[str]:
+        info = _get_json(f"https://pypi.org/pypi/{name}/{version}/json") or {}
+        for u in [u for u in info.get("urls", []) if u.get("filename", "").endswith(".whl")]:
+            status, data = _get(u["url"])
+            if status != 200 or not data:
+                continue
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as z:
+                    parts = [n.split("/", 2) for n in z.namelist()]
+            except (zipfile.BadZipFile, OSError):
+                continue
+            return sorted(p[2] for p in parts
+                          if len(p) == 3 and p[0].endswith(".data") and p[1] == "scripts" and p[2])
+        return []
+    return _cached(f"wheelprog|{name}|{version}", fetch)
+
+
 def _commit_meta(owner: str, repo: str, sha: str) -> dict:
     """A GitHub commit's full sha, first parent and changed files (path, status,
     previous path). {} when GitHub cannot be read."""
