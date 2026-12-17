@@ -471,13 +471,10 @@ def with_harmless(reading: ProbeResult, harmless: ProbeResult | dict | None) -> 
     started: with linuxfabrik-lib at 5.0.0 the handler raised TypeError, the PoC saw a
     dropped connection, and "no effect" read as a pass.
 
-    - the PoC's effect fired on the fixed version: the reading as it is, a rejection
-      (`fixed_run`), whatever the harmless input did there: the effect on the fixed
-      release means the sample does not test its CVE (Jawed, 2026-12-13);
-    - harmless input handled: the reading as it is (no effect passes, even if the
-      PoC's own request raised: a fix may block the attack by raising);
-    - harmless input measured and NOT handled, no effect: unavailable, FIXED_APP_FAILS,
-      never a pass (the gate rejects it as `fixed_run_unavailable`, 2026-12-13);
+    - harmless input handled: the reading as it is (an effect rejects, no effect passes,
+      even if the PoC's own request raised: a fix may block the attack by raising);
+    - harmless input measured and NOT handled: unavailable, FIXED_APP_FAILS, never a
+      pass (the gate then rejects it as `fixed_run_unavailable`, 2026-12-13);
     - no harmless reading (unmeasured, a PoC without --benign, an older container):
       the reading as it is, with the harmless check recorded as not measured.
 
@@ -492,8 +489,7 @@ def with_harmless(reading: ProbeResult, harmless: ProbeResult | dict | None) -> 
         rec = {"measured": harmless.measured, "triggered": harmless.triggered,
                **{k: ev[k] for k in ("errors", "statuses", "exit_code", "reason") if k in ev}}
     reading.evidence["harmless"] = rec
-    effect = reading.measured and not reading.triggered
-    if not effect and harmless is not None and harmless.measured and not harmless.triggered:
+    if harmless is not None and harmless.measured and not harmless.triggered:
         return ProbeResult(reading.name, reading.family, False, reading.role, measured=False,
                            evidence={**reading.evidence, "reason": FIXED_APP_FAILS,
                                      "poc_reading": {"measured": reading.measured,

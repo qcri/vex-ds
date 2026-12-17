@@ -9,11 +9,10 @@ errors ["TypeError"]. The rule:
 | harmless input on the fixed version | PoC: no effect | PoC: effect |
 |---|---|---|
 | handled                             | pass           | reject: effect |
-| measured, not handled               | unavailable "the app fails on the fixed version" | reject: effect |
+| measured, not handled               | unavailable "the app fails on the fixed version" | same |
 | no reading                          | pass (as before, recorded) | reject: effect |
 
-Since 2026-12-13 (part G) an unavailable reading is rejected too (`fixed_run_unavailable`),
-and an effect on the fixed version rejects even when the harmless input fails (part H).
+Since 2026-12-13 (part G) an unavailable reading is rejected too (`fixed_run_unavailable`).
 No Docker: the container is stubbed.
 """
 
@@ -79,7 +78,7 @@ def _outcome(reading: ProbeResult) -> str:
     (True, False, "pass"),
     (True, True, "reject"),
     (False, False, "unavailable"),          # linuxfabrik 5.0.0: the false pass
-    (False, True, "reject"),                # the effect decides (part H)
+    (False, True, "unavailable"),           # rejected as unavailable (part G)
     (None, False, "pass"),                  # no harmless reading: as before
     (None, True, "reject"),
 ])
@@ -91,7 +90,7 @@ def test_the_table(handled, effect, outcome):
     if outcome == "unavailable":
         assert reading.evidence["reason"] == gate.FIXED_APP_FAILS
         assert gate.unavailable_kind(reading.evidence["reason"]) == "app fails on the fixed version"
-        assert h["errors"] == ["TypeError"] and reading.evidence["poc_reading"]["triggered"] is True
+        assert h["errors"] == ["TypeError"] and reading.evidence["poc_reading"]["triggered"] is (not effect)
         assert reading.evidence["fixed_version"] == "6.0.1"
 
 

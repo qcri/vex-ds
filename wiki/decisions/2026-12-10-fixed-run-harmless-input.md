@@ -27,7 +27,7 @@ raising, and that would turn a working fix into "the app failed".
 | harmless input on the fixed version (`benign_handled`) | PoC: no effect | PoC: effect |
 |---|---|---|
 | handled | pass | reject |
-| measured, not handled | unavailable: "the app fails on the fixed version (harmless input)" | unavailable (same); reject since 2026-12-13 (H) |
+| measured, not handled | unavailable: "the app fails on the fixed version (harmless input)" | unavailable (same) |
 | no reading (unmeasured, PoC without `--benign`, an older container) | pass, as before | reject, as before |
 
 - Unavailable never rejected when this was decided; since 2026-12-13 it rejects ([[2026-12-13-no-fixed-reading-rejects]]). The build summary and `vexds report paper` count it under the
