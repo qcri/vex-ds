@@ -70,6 +70,12 @@ def _capi_provenance(h: Harvest) -> dict:
     p = {"confidence": top.confidence, "candidates": [c.name for c in h.capi]}
     form = f"; written as Head.name, head = {h.fq_call_head_from}" if h.fq_call else ""
     j = h.judge
+    if j and j.get("abstained"):
+        # The name is the heuristic pick: the judge said no candidate is the entry point.
+        alt = f" (it named {j['suggested']} instead)" if j.get("suggested") else ""
+        return {"by": "auto", "source": (f"harvest c.api ranker [{top.why}]{form}; the LLM judge "
+                                         f"({j['model']}) found NO candidate to be the public entry "
+                                         f"point{alt}: {j.get('why') or 'no reason given'}"), **p}
     if j:
         note = f"LLM judge re-rank of the harvest candidates: {j.get('why') or 'no reason given'}"
         if j.get("same_model_as_synth"):

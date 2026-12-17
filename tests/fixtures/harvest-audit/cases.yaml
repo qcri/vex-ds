@@ -7,7 +7,7 @@
 # Jawed's seeds/audit notes or from the fix commit. Do not guess a field to make a case pass.
 #
 # Fields
-#   id, package, cwe       the CVE as harvested (the CVE ids are the advisory's)
+#   id, package, cwe       the CVE as harvested (the controls' ids from the run's harvest.json)
 #   outcome                admitted | wrong_sink | wrong_witness | cant_host | environment
 #   why                    the review's one-line root cause
 #   audit                  who established it: gA/gB (seed audit vs fix commit), g1-g5 (PoC
@@ -28,14 +28,14 @@
 
 cases:
 # ---- admitted at steps 20 and 100: controls (a fix must not break these) -----------------
-- {id: null, package: gitpython, cwe: CWE-22, outcome: admitted, step: 20, seed_sink: Reference.create,
+- {id: CVE-2026-44243, package: gitpython, cwe: CWE-22, outcome: admitted, step: 20, seed_sink: Reference.create,
    effect: write, witness: filesystem,
    why: "both copies admitted; the seed's fq_call is on the real path"}
-- {id: null, package: fpdf2, cwe: CWE-918, outcome: admitted, step: 20, effect: ssrf, witness: ssrf_canary,
+- {id: CVE-2026-114609, package: fpdf2, cwe: CWE-918, outcome: admitted, step: 20, effect: ssrf, witness: ssrf_canary,
    why: "both copies admitted"}
-- {id: null, package: pypickle, cwe: CWE-502, outcome: admitted, step: 100, effect: exec,
+- {id: CVE-2025-5174, package: pypickle, cwe: CWE-502, outcome: admitted, step: 100, effect: exec,
    why: "direct copy admitted"}
-- {id: null, package: sqlparse, cwe: CWE-94, outcome: admitted, step: 100, effect: exec,
+- {id: CVE-2026-59894, package: sqlparse, cwe: CWE-94, outcome: admitted, step: 100, effect: exec,
    why: "direct copy admitted"}
 
 # ---- wrong sink: the named symbol is not vulnerable code (seed audit, 7 of 16) ------------

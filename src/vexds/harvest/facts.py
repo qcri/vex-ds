@@ -131,7 +131,9 @@ def _module_of(fq: str, import_name: str | None) -> str | None:
 
 
 def _disposition(m, category, top, excluded, judged: bool = False,
-                 own: list[str] | None = None) -> tuple[str, list[str]]:
+                 own: list[str] | None = None, abstained: str | None = None) -> tuple[str, list[str]]:
+    """`abstained`: the judge's reason when it found no candidate to be the entry
+    point; such a CVE is never eligible (it goes to a person, not to a build)."""
     if excluded:
         return "excluded_status", [excluded]
     if m.fetch_failures:
@@ -147,13 +149,15 @@ def _disposition(m, category, top, excluded, judged: bool = False,
     # A raw sink (pickle.loads, eval) is not the library's code: it fires on every
     # version, so it is never a confident c.api (see capi.reanchor).
     raw = bool(top and not top.reanchored_from and is_raw_sink(top.name, own))
-    c2 = c2 and not raw
+    c2 = c2 and not raw and abstained is None
     if c1 and c2:
         return "eligible", []
     gaps = []
     if not c1:
         gaps.append(f"needs a mutation class for CWE {m.cwe_ids or 'none reported'}")
-    if raw:
+    if abstained is not None:
+        gaps.append(f"the LLM judge found no candidate to be the public entry point: {abstained}")
+    elif raw:
         gaps.append(f"c.api {top.name} is a raw sink, not the library's own function")
     elif not c2:
         gaps.append("needs a confident c.api (manual/recon or a linked fix commit)")
@@ -186,10 +190,16 @@ def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | Non
             if sig:
                 rec["signature"] = sig
         records.append(rec)
-    if len(records) <= 1:
+    # Asked even about one candidate: it may be no entry point at all (nbconvert's only
+    # candidate was os.path.join), and the judge can now say so.
+    if not records:
         return ranked, None
     v = judge.rank(m.vuln_id, category, judge.dedup_advisory(m.descriptions), records,
                    use_cache=use_cache)
+    if v.abstained:
+        # No candidate is the entry point: keep the heuristic order, which never counts
+        # as judged; the disposition sends the CVE to a person.
+        return ranked, v
     by_name = {c.name: c for c in ranked}
     order = [by_name[n] for n in v.ranking if n in by_name]
     order += [c for c in ranked if c.name not in set(v.ranking)]
@@ -276,7 +286,9 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
     excluded = m.excluded_reason
     # Judged only when the judge returned a ranking with the pick first; an
     # unparseable reply leaves the heuristic order and must not upgrade it.
-    judged = bool(verdict and verdict.ranking and top and verdict.ranking[0] == top.name)
+    judged = bool(verdict and not verdict.abstained and verdict.ranking and top
+                  and verdict.ranking[0] == top.name)
+    abstained = (verdict.why or "no reason given") if verdict and verdict.abstained else None
     fixed = m.fixed or (m.fixed_versions[0] if m.fixed_versions else None)
     fixes = None
     if safe_alt:
@@ -285,7 +297,8 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         with tracking_failures() as failures:
             fixes = gather_fix(m, m.last_affected, fixed)
         m.fetch_failures = sorted(set(m.fetch_failures) | {f"fix for --safe-alt, {x}" for x in failures})
-    disposition, gaps = _disposition(m, category, top, excluded, judged=judged, own=own)
+    disposition, gaps = _disposition(m, category, top, excluded, judged=judged, own=own,
+                                     abstained=abstained)
     gaps += [f"not checked in the installed library (the resolver probe failed): {f}"
              for f in resolve_failed]
     disclosed, disclosed_by = m.disclosed()
@@ -369,5 +382,9 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
             "model": verdict.model, "prompt_sha": verdict.prompt_sha,
             "same_model_as_synth": verdict.same_model_as_synth, "why": verdict.why,
             "ranking": verdict.ranking, "tokens_in": verdict.tokens_in,
-            "tokens_out": verdict.tokens_out, "cached": verdict.cached},
+            "tokens_out": verdict.tokens_out, "cached": verdict.cached,
+            # No candidate is the entry point (the CVE goes to review); what the judge
+            # saw: the entry's kind, the root-cause candidate, a name it gave instead.
+            "abstained": verdict.abstained, "entry_kind": verdict.entry_kind,
+            "root_cause": verdict.root_cause, "suggested": verdict.suggested},
     )
