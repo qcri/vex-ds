@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .capi import Cand, ground, import_names, is_raw_sink, propose, reanchor
-from .classify import infer, profile_for
+from .classify import file_effect, infer, profile_for
 from .fixcommit import extract, gather_patches
 from .sources import aggregate
 
@@ -106,6 +106,9 @@ class Harvest:
     kind_check: str | None = None      # what was read, or why the check did not run
     kind_rejected: list[dict] = field(default_factory=list)   # {name, kind, reason}, dropped
     fq_call_kind: dict | None = None   # {kind, reason, keep} of the written fq_call
+    # A path CWE's effect from the advisory prose (classify.file_effect): read | write | None
+    file_effect: str | None = None
+    file_effect_from: str | None = None
     library_reach_function: str | None = None
     # --judge: the LLM re-rank
     judge: dict | None = None          # {model, prompt_sha, same_model_as_synth, why, ...}
@@ -122,9 +125,26 @@ class Harvest:
 
     @property
     def witness(self) -> str:
-        # From the CWEs, not the class default: SSRF is observed on the canary
-        # service, everything else as a new file in the watched directory.
-        return "ssrf_canary" if "CWE-918" in self.cwe else "filesystem"
+        # SSRF is observed on the canary service; a path traversal that READS on the
+        # planted file (`file_read`, #98: a read writes nothing, so fs_region never sees
+        # it; harvest scale review 2026-12-16); everything else as a new file in the
+        # watched directory (an exec's command writes one).
+        if "CWE-918" in self.cwe:
+            return "ssrf_canary"
+        return "file_read" if self.file_effect == "read" else "filesystem"
+
+    @property
+    def witness_from(self) -> str:
+        """The witness's provenance source."""
+        if "CWE-918" in self.cwe:
+            return "CWE-918 -> ssrf_canary"
+        if self.file_effect == "read":
+            return f"a path CWE that reads -> file_read: {self.file_effect_from}"
+        if self.file_effect == "write":
+            return f"a path CWE that writes -> filesystem: {self.file_effect_from}"
+        if self.file_effect_from and self.file_effect_from != "not a path CWE":
+            return f"filesystem, GUESSED (check it: a read needs file_read): {self.file_effect_from}"
+        return "not SSRF nor a path CWE -> filesystem"
 
 
 def _module_of(fq: str, import_name: str | None) -> str | None:
@@ -333,6 +353,7 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
                      else "the public import path, resolved in the installed library" if found
                      else "the module, guessed from the package (not resolved)")
     prof = profile_for(category, cls["inferred_cwe"], m.cwe_ids)
+    rw, rw_from = file_effect(m.merged_text, m.cwe_ids)
     excluded = m.excluded_reason
     # Judged only when the judge returned a ranking with the pick first; an
     # unparseable reply leaves the heuristic order and must not upgrade it.
@@ -408,7 +429,10 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         module=module,
         safe_alternatives=safe,
         kind=prof["kind"],
-        effect=prof["effect"],
+        effect=({"read": "arbitrary_file_read", "write": "arbitrary_file_write"}.get(rw)
+                if rw else prof["effect"]),
+        file_effect=rw,
+        file_effect_from=rw_from,
         vstat_engine=prof["vstat"],
         dates=dict(sorted(m.dates.items())),
         disclosed=disclosed,

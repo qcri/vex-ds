@@ -109,3 +109,54 @@ def profile_for(category: str | None, inferred_cwe: str | None, reported_cwes: l
         if in_class(prof):
             return dict(prof)
     return dict(_UNKNOWN)
+
+
+# ------------------------------------------------------------------ read or write (path CWEs)
+
+#: The path CWEs whose effect can be a read or a write: the CWE alone does not say
+#: which, and the witness must (a read writes nothing, so `fs_region` never sees it).
+PATH_CWES = frozenset({f"CWE-{n}" for n in (*range(22, 37), 59, 61, 73)})
+
+#: Phrases that say what the traversal does to the file: (pattern, weight). The strong
+#: ones name the effect ("read arbitrary files", "arbitrary file write"), the weak ones an
+#: operation that usually implies it (include/render/serve vs extract/upload/download).
+_READ = [
+    (r"\bread(?:s|ing)? (?:the )?(?:content of |contents of )?(?:arbitrary |any |sensitive |local |"
+     r"other |system )*(?:files?|contents?)\b", 3),
+    (r"arbitrary (?:local )?file (?:read|disclosure|access)|\bfile reads?\b", 3),
+    (r"local file inclusion|\blfi\b|/etc/passwd", 3),
+    (r"(?:file|information|data|content) disclosure|disclos(?:e|es|ing) (?:the )?(?:content|files?)", 3),
+    (r"access (?:to )?(?:arbitrary |sensitive |any )?(?:system )?files", 2),
+    (r"load and render|\bexfiltrat|\bleak", 2),
+    (r"\binclude\b|\brender|\bserv(?:e|es|ing)\b|loader\b", 1),
+]
+_WRITE = [
+    (r"arbitrary file (?:write|creation|overwrite|deletion)|\bfile writes?\b", 3),
+    (r"\bwrit(?:e|es|ing) (?:arbitrary |any |malicious )?(?:files?|to (?:an? )?(?:arbitrary|other|any))", 3),
+    (r"overwrit|(?:zip|tar) ?slip|create (?:a |an )?[\w.]* ?files? in", 3),
+    (r"\bextract(?:s|ion|ed|ing)?\b|\bunpack|\bupload|\bdownload", 1),
+    (r"\bsav(?:e|es|ing)\b", 1),
+]
+
+
+def file_effect(text: str, cwes: list[str]) -> tuple[str | None, str]:
+    """For a path CWE: "read", "write" or None (both or neither said), and why.
+
+    Decided from the advisory prose by weighted phrases (`_READ`, `_WRITE`); a side
+    needs a higher total than the other to win. None for other CWEs: their witness
+    does not depend on it."""
+    if not PATH_CWES & set(cwes):
+        return None, "not a path CWE"
+    low = " ".join(text.lower().split())
+    def score(rules):
+        hits = [(m.group(0), w) for pat, w in rules for m in [re.search(pat, low)] if m]
+        return sum(w for _, w in hits), [h for h, _ in hits]
+    r, rh = score(_READ)
+    w, wh = score(_WRITE)
+    said = f"read {r} {rh}, write {w} {wh}"
+    if r > w:
+        return "read", f"the advisory says read ({said})"
+    if w > r:
+        return "write", f"the advisory says write ({said})"
+    return None, f"the advisory does not say read or write ({said})" if not (r or w) else \
+        f"the advisory says read and write alike ({said})"

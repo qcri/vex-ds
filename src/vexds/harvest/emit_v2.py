@@ -199,11 +199,13 @@ def build(h: Harvest) -> dict[str, dict]:
         **hdr,
         "v_dyn": {"witness": h.witness, "library_reach_function": h.library_reach_function},
         "v_stat": v_stat,
-        "provenance": {"v_dyn.witness": {"by": "derived", "source": "CWE-918 -> ssrf_canary, else filesystem"},
+        "provenance": {"v_dyn.witness": {"by": "derived", "source": h.witness_from},
                        "v_dyn.library_reach_function": {"by": "auto", "source": (
             f"qualname of '{call}' in the installed library" if (h.resolved or {}).get("found")
             else f"last segment of the c.api pick '{call}'")}},
-        "unverified": ["v_dyn.library_reach_function"],
+        # A path CWE whose advisory says neither read nor write: the witness is a guess.
+        "unverified": ["v_dyn.library_reach_function"]
+                      + (["v_dyn.witness"] if "GUESSED" in h.witness_from else []),
     }
     mutation = {**hdr}
     skip = _skips(h)

@@ -108,3 +108,46 @@ def test_a_written_fq_call_that_cannot_be_called_keeps_the_cve_from_the_build(of
     h = facts.harvest(CVE, use_cache=False, check_kind=True)
     assert h.fq_call_kind == {"kind": "outside_package", "keep": False, "reason": h.fq_call_kind["reason"]}
     assert h.disposition != "eligible" and any("cannot be an entry point" in g for g in h.gaps)
+
+
+# ------------------------------------------------------------------ read or write: the witness
+
+import dataclasses  # noqa: E402
+
+from vexds.harvest import emit_v2  # noqa: E402
+from vexds.harvest.classify import file_effect  # noqa: E402
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("allows an attacker to read arbitrary files from the server's filesystem", "read"),
+    ("Local File Inclusion in get_notebook_data allows attackers to read files", "read"),
+    ("permits attackers to access sensitive system files, such as /etc/passwd", "read"),
+    ("allows malicious template authors to load and render arbitrary files via include", "read"),
+    ("allows an attacker to perform arbitrary file writes via path traversal", "write"),
+    ("receiving a file could result in overwriting critical local files", "write"),
+    ("an attacker could cause the tool to create a .sql file in an arbitrary location", "write"),
+    ("a restored archive member can write files to other locations", "write"),
+    ("a request path can escape the configured filesystem share root", None),    # says neither
+    ("results in arbitrary file read or arbitrary file write", None),            # says both alike
+])
+def test_file_effect_reads_the_advisory(text, expected):
+    assert file_effect(text, ["CWE-22"])[0] == expected
+
+
+def test_file_effect_is_only_for_path_cwes():
+    assert file_effect("read arbitrary files", ["CWE-918"]) == (None, "not a path CWE")
+
+
+def test_a_read_gets_the_file_read_witness_and_a_guess_is_marked(offline):
+    h = facts.harvest(CVE, use_cache=False)
+    read = dataclasses.replace(h, cwe=["CWE-22"], file_effect="read", file_effect_from="the advisory says read")
+    write = dataclasses.replace(read, file_effect="write")
+    guess = dataclasses.replace(read, file_effect=None, file_effect_from="the advisory does not say")
+    ssrf = dataclasses.replace(read, cwe=["CWE-918"])
+    assert (read.witness, write.witness, guess.witness, ssrf.witness) == \
+        ("file_read", "filesystem", "filesystem", "ssrf_canary")
+    v = emit_v2.build(read)["verification"]
+    assert v["v_dyn"]["witness"] == "file_read" and "v_dyn.witness" not in v["unverified"]
+    assert "reads -> file_read" in v["provenance"]["v_dyn.witness"]["source"]
+    g = emit_v2.build(guess)["verification"]
+    assert g["v_dyn"]["witness"] == "filesystem" and "v_dyn.witness" in g["unverified"]
