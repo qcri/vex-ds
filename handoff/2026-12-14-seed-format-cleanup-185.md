@@ -46,6 +46,7 @@ make `--format v2` the harvester default.
 
 ## Added 2026-12-17 (Jawed): rename the chain fields, drop unused seed fields
 
+Mainly Jawed's part. Catherine may clean what she comes across, but it is not required from her.
 Do this together with #185 point 4 (`witness` -> `effect`), so the seed schema changes once. Background:
 `handoff/2026-12-17-harvester-chain-redesign.md` and `wiki/suggestions/harvester-chain-redesign.md`.
 

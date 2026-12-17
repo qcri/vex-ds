@@ -45,8 +45,9 @@ take") or on a page of your own. Only the three points under "Decided by Jawed" 
 ## Next steps
 
 1. Read the proposal page and the reports above; form your own view.
-2. The field rename and the clean-up of unused seed fields come first and are in
-   `handoff/2026-12-14-seed-format-cleanup-185.md` (one person changes the schema once).
+2. The field rename and the clean-up of unused seed fields are Jawed's part
+   (`handoff/2026-12-14-seed-format-cleanup-185.md`). Not required from you: if you come across something
+   to clean while you work, clean it.
 3. Suggested experiments, cheapest first (yours to change):
    - Run `vexds seed vulnerable-functions --json` on the 16 audited seeds and compare with gA/gB (needs
      `packaging` installed, see Gotchas). Try the PrismVul-style labelling of the candidates.
