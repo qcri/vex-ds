@@ -1241,3 +1241,78 @@ def test_v2_provenance_says_refused_and_cleans_names(offline, monkeypatch):
     src = SeedBundle.load(seed_dir).seed.provenance["sink.safe_alternatives"].source
     assert "refused: ['torch.load (a known dangerous call)']" in src
     assert "not checked (no --resolve)" in src and "\x1b" not in src
+
+
+# ------------------------------------------------------------------ judge: abstain (harvest scale 2026-12-16)
+
+def test_the_judge_reply_names_the_entry_point_first():
+    from vexds.harvest import judge
+    p = judge._parse('{"entry_point": "b", "entry_kind": "call", "root_cause": "_c", '
+                     '"ranking": ["a", "b"], "why": "w"}', ["a", "b", "_c"])
+    assert p["ranking"] == ["b", "a"] and not p["abstained"]
+    assert p["entry_kind"] == "call" and p["root_cause"] == "_c"
+
+
+def test_a_null_entry_point_is_an_abstention():
+    from vexds.harvest import judge
+    p = judge._parse('{"entry_point": null, "entry_kind": "http_route", "root_cause": "_c", '
+                     '"ranking": ["a"], "why": "reached through the REST API"}', ["a", "_c"])
+    assert p["abstained"] and p["suggested"] is None and p["entry_kind"] == "http_route"
+
+
+def test_a_made_up_entry_point_is_an_abstention_kept_as_a_suggestion():
+    from vexds.harvest import judge
+    p = judge._parse('{"entry_point": "extract_archive", "ranking": ["Path.open"], "why": "w"}',
+                     ["Path.open"])
+    assert p["abstained"] and p["suggested"] == "extract_archive"
+    assert p["ranking"] == ["Path.open"]
+
+
+def test_a_reply_in_the_earlier_format_only_ranks():
+    from vexds.harvest import judge
+    p = judge._parse('{"ranking": ["b", "zz", "a"], "why": "w"}', ["a", "b"])
+    assert p["ranking"] == ["b", "a"] and not p["abstained"]
+    assert p["entry_kind"] is None and p["root_cause"] is None
+
+
+def test_the_judge_caches_an_abstention(monkeypatch, tmp_path):
+    from vexds.harvest import judge
+    monkeypatch.setattr(judge, "CACHE_DIR", tmp_path)
+    calls = []
+    reply = '{"entry_point": null, "ranking": [], "why": "none is called by consumers"}'
+
+    class C:
+        class messages:
+            @staticmethod
+            def create(**kw):
+                calls.append(kw)
+                return type("R", (), {"content": [type("B", (), {"type": "text", "text": reply})()],
+                                      "usage": None})()
+    monkeypatch.setattr(judge, "_client", lambda: (C, "m"))
+    monkeypatch.setattr(judge, "_load_env", lambda: None)
+    v1 = judge.rank("CVE-1", None, "x", [{"name": "a"}])
+    v2 = judge.rank("CVE-1", None, "x", [{"name": "a"}])
+    assert len(calls) == 1 and v1.abstained and v2.abstained and v2.cached
+
+
+def test_an_abstaining_judge_sends_the_cve_to_review(offline, monkeypatch):
+    from vexds.harvest import emit_v2, judge, resolve
+    monkeypatch.setattr(resolve, "public_api", lambda purl, version: [])
+    monkeypatch.setattr(resolve, "signature", lambda purl, version, name: None)
+    monkeypatch.setattr(resolve, "resolve", lambda purl, version, name: {"found": False})
+    seen = []
+
+    def rank(vuln_id, category, advisory, records, use_cache=True):
+        seen.append([r["name"] for r in records])
+        return judge.Verdict([], "it is reached through a CLI command", "m", "sha", False,
+                             abstained=True, entry_kind="cli", suggested="main")
+    monkeypatch.setattr(judge, "rank", rank)
+    plain = harvest(CVE, use_cache=False)
+    h = harvest(CVE, use_cache=False, judge=True)
+    assert seen and h.judge["abstained"] and h.judge["applied"] is False
+    assert h.judge["entry_kind"] == "cli" and h.judge["suggested"] == "main"
+    assert [c.name for c in h.capi] == [c.name for c in plain.capi]     # heuristic order kept
+    assert h.disposition != "eligible"
+    assert any("no candidate to be the public entry point" in g for g in h.gaps)
+    prov = emit_v2._capi_provenance(h)
+    assert prov["by"] == "auto" and "NO candidate" in prov["source"] and "main" in prov["source"]

@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .capi import Cand, ground, import_names, is_raw_sink, propose, reanchor
-from .classify import infer, profile_for
+from .classify import file_effect, infer, profile_for
 from .fixcommit import extract, gather_patches
 from .sources import aggregate
 
@@ -102,6 +102,13 @@ class Harvest:
     resolve_failed: list[str] = field(default_factory=list)   # probes that could not run
     fq_call: str | None = None         # capi[0] as `Head.name` (see fq_call_form)
     fq_call_head_from: str | None = None   # where the head came from
+    # --check-kind (implied by --judge): what the candidates are in the affected wheel
+    kind_check: str | None = None      # what was read, or why the check did not run
+    kind_rejected: list[dict] = field(default_factory=list)   # {name, kind, reason}, dropped
+    fq_call_kind: dict | None = None   # {kind, reason, keep} of the written fq_call
+    # A path CWE's effect from the advisory prose (classify.file_effect): read | write | None
+    file_effect: str | None = None
+    file_effect_from: str | None = None
     library_reach_function: str | None = None
     # --judge: the LLM re-rank
     judge: dict | None = None          # {model, prompt_sha, same_model_as_synth, why, ...}
@@ -118,9 +125,26 @@ class Harvest:
 
     @property
     def witness(self) -> str:
-        # From the CWEs, not the class default: SSRF is observed on the canary
-        # service, everything else as a new file in the watched directory.
-        return "ssrf_canary" if "CWE-918" in self.cwe else "filesystem"
+        # SSRF is observed on the canary service; a path traversal that READS on the
+        # planted file (`file_read`, #98: a read writes nothing, so fs_region never sees
+        # it; harvest scale review 2026-12-16); everything else as a new file in the
+        # watched directory (an exec's command writes one).
+        if "CWE-918" in self.cwe:
+            return "ssrf_canary"
+        return "file_read" if self.file_effect == "read" else "filesystem"
+
+    @property
+    def witness_from(self) -> str:
+        """The witness's provenance source."""
+        if "CWE-918" in self.cwe:
+            return "CWE-918 -> ssrf_canary"
+        if self.file_effect == "read":
+            return f"a path CWE that reads -> file_read: {self.file_effect_from}"
+        if self.file_effect == "write":
+            return f"a path CWE that writes -> filesystem: {self.file_effect_from}"
+        if self.file_effect_from and self.file_effect_from != "not a path CWE":
+            return f"filesystem, GUESSED (check it: a read needs file_read): {self.file_effect_from}"
+        return "not SSRF nor a path CWE -> filesystem"
 
 
 def _module_of(fq: str, import_name: str | None) -> str | None:
@@ -131,7 +155,11 @@ def _module_of(fq: str, import_name: str | None) -> str | None:
 
 
 def _disposition(m, category, top, excluded, judged: bool = False,
-                 own: list[str] | None = None) -> tuple[str, list[str]]:
+                 own: list[str] | None = None, abstained: str | None = None,
+                 kind_problem: str | None = None) -> tuple[str, list[str]]:
+    """`abstained`: the judge's reason when it found no candidate to be the entry
+    point; `kind_problem`: why the written sink.fq_call cannot be one (harvest/kind.py).
+    Either keeps the CVE from being eligible (it goes to a person, not to a build)."""
     if excluded:
         return "excluded_status", [excluded]
     if m.fetch_failures:
@@ -147,19 +175,56 @@ def _disposition(m, category, top, excluded, judged: bool = False,
     # A raw sink (pickle.loads, eval) is not the library's code: it fires on every
     # version, so it is never a confident c.api (see capi.reanchor).
     raw = bool(top and not top.reanchored_from and is_raw_sink(top.name, own))
-    c2 = c2 and not raw
+    c2 = c2 and not raw and abstained is None and kind_problem is None
     if c1 and c2:
         return "eligible", []
     gaps = []
     if not c1:
         gaps.append(f"needs a mutation class for CWE {m.cwe_ids or 'none reported'}")
-    if raw:
+    if abstained is not None:
+        gaps.append(f"the LLM judge found no candidate to be the public entry point: {abstained}")
+    if kind_problem is not None:
+        gaps.append(kind_problem)
+    elif raw:
         gaps.append(f"c.api {top.name} is a raw sink, not the library's own function")
     elif not c2:
         gaps.append("needs a confident c.api (manual/recon or a linked fix commit)")
     if m.cwe_ids or top:
         return "rejected_buildable", gaps
     return "not_buildable", ["PyPI package but no CWE and no c.api candidate"]
+
+
+def _check_kinds(pypi_name, version, ranked: list[Cand]):
+    """Drop the candidates that cannot be an entry point, by what they are in the affected
+    release's wheel (harvest/kind.py). Returns (kept, the index or None, a note when the
+    check could not run, the dropped ones as {name, kind, reason}). No wheel or no code in
+    it (a meta package such as apache-airflow): nothing is dropped, and the note says so."""
+    if not (pypi_name and version):
+        return ranked, None, "not run: no package or affected version", []
+    from . import kind as K
+    from .vulnfuncs import is_test_path, release_files, wheel_programs
+    files = release_files(pypi_name, version)
+    ix = K.build_index(files, skip=is_test_path) if files else None
+    if ix is None or not (ix.funcs or ix.classes):
+        programs = wheel_programs(pypi_name, version) if not files else []
+        if programs:
+            # A compiled program packaged for pip: nothing to import, so no candidate is an
+            # entry point (the names came from the advisory, e.g. subprocess.run).
+            why = (f"no Python API: the {pypi_name}=={version} wheel installs only the program(s) "
+                   f"{', '.join(programs)}")
+            for c in ranked:
+                c.kind = "no_python_api"
+            return [], None, why, [{"name": c.name, "kind": "no_python_api", "reason": why} for c in ranked]
+        return ranked, None, f"not run: no Python code in the wheel of {pypi_name}=={version}", []
+    kept, dropped = [], []
+    for c in ranked:
+        k = K.symbol_kind(c.name, ix)
+        c.kind = k.kind
+        if k.keep:
+            kept.append(c)
+        else:
+            dropped.append({"name": c.name, "kind": k.kind, "reason": k.reason})
+    return kept, ix, f"{pypi_name}=={version} wheel", dropped
 
 
 def _visibility(c: Cand) -> str:
@@ -180,16 +245,23 @@ def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | Non
     records = []
     for c in ranked[:judge.TOPK]:
         rec = {"name": c.name, "visibility": _visibility(c), "changed_by_fix": c.in_fix,
+               **({"kind": c.kind} if c.kind else {}),
                "named_in_advisory": c.name in tokens or c.name.split(".")[-1] in tokens}
         if purl and version and rec["visibility"] != "not-in-package":
             sig = resolve.signature(purl, version, c.name)
             if sig:
                 rec["signature"] = sig
         records.append(rec)
-    if len(records) <= 1:
+    # Asked even about one candidate: it may be no entry point at all (nbconvert's only
+    # candidate was os.path.join), and the judge can now say so.
+    if not records:
         return ranked, None
     v = judge.rank(m.vuln_id, category, judge.dedup_advisory(m.descriptions), records,
                    use_cache=use_cache)
+    if v.abstained:
+        # No candidate is the entry point: keep the heuristic order, which never counts
+        # as judged; the disposition sends the CVE to a person.
+        return ranked, v
     by_name = {c.name: c for c in ranked}
     order = [by_name[n] for n in v.ranking if n in by_name]
     order += [c for c in ranked if c.name not in set(v.ranking)]
@@ -203,26 +275,31 @@ def _advisory_text(m) -> str:
 
 
 def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
-            judge: bool = False, safe_alt: bool = False, recipe: bool = False) -> Harvest:
+            judge: bool = False, safe_alt: bool = False, recipe: bool = False,
+            check_kind: bool = False) -> Harvest:
     """`resolve` reads the pinned library in the Docker sandbox to ground the c.api
     candidates in its real public API; `judge` (implies resolve) asks the LLM
     judge to re-rank them; `safe_alt` asks the same model what to call instead,
     from the seed's own fix diff (issue #18); `recipe` (implies resolve) has it
     write the sink's call form and keeps it only once running it in the sandbox
-    reached the sink (#54). All are off by default: they are slow, and the LLM
-    steps need credentials."""
+    reached the sink (#54). `check_kind` (implied by `judge`) reads the affected
+    release's wheel and drops candidates that cannot be an entry point (harvest/kind.py:
+    exceptions, re-exports, Protocol stubs, no-op bodies, inert classes, names the
+    release lacks). All are off by default: they are slow, and the LLM steps need
+    credentials."""
     resolve = resolve or judge or recipe
+    check_kind = check_kind or judge
     from . import fixcommit
     from . import resolve as _resolve
     fixcommit.BYPASS_CACHE = _resolve.BYPASS_CACHE = not use_cache
     try:
-        return _harvest(vuln_id, use_cache, resolve, judge, safe_alt, recipe)
+        return _harvest(vuln_id, use_cache, resolve, judge, safe_alt, recipe, check_kind)
     finally:
         fixcommit.BYPASS_CACHE = _resolve.BYPASS_CACHE = False
 
 
 def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
-             safe_alt: bool, recipe: bool = False) -> Harvest:
+             safe_alt: bool, recipe: bool = False, check_kind: bool = False) -> Harvest:
     from .sources import tracking_failures
     m = aggregate(vuln_id, use_cache=use_cache)
     with tracking_failures() as failures:
@@ -244,6 +321,9 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
             resolve_failed.append(f"public API of {m.pypi_name}=={version}")
         ranked = ground(ranked, api or [], m.merged_text + "\n" + "\n".join(patches), own)
     ranked = reanchor(ranked, fix, own)
+    kind_index, kind_check, kind_rejected = None, None, []
+    if check_kind:
+        ranked, kind_index, kind_check, kind_rejected = _check_kinds(m.pypi_name, version, ranked)
     if judge:
         ranked, verdict = _judge(m, category, ranked, purl, version, use_cache)
     top = ranked[0] if ranked else None
@@ -267,16 +347,29 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
     found = bool(resolved and resolved.get("found") and not resolved.get("outside_package"))
     fq_call = (fq_call_form(top.name, module, resolved.get("qualname") if found else None,
                             resolved.get("via_class") if found else None) if top else None)
+    # The written form, too: its head can be a class or module the resolver chose
+    # (transformers' PeftConfigLike, a Protocol), or a module path that does not exist.
+    fq_call_kind = None
+    if kind_index is not None and fq_call:
+        from . import kind as _kind
+        k = _kind.symbol_kind(fq_call, kind_index)
+        fq_call_kind = {"kind": k.kind, "reason": k.reason, "keep": k.keep}
+    kind_problem = (f"sink.fq_call {fq_call} cannot be an entry point: {fq_call_kind['reason']}"
+                    if fq_call_kind and not fq_call_kind["keep"]
+                    else kind_check if kind_check and kind_check.startswith("no Python API") else None)
     head_from = None
     if fq_call:
         head_from = ("the class" if fq_call.split(".")[0][:1].isupper()
                      else "the public import path, resolved in the installed library" if found
                      else "the module, guessed from the package (not resolved)")
     prof = profile_for(category, cls["inferred_cwe"], m.cwe_ids)
+    rw, rw_from = file_effect(m.merged_text, m.cwe_ids)
     excluded = m.excluded_reason
     # Judged only when the judge returned a ranking with the pick first; an
     # unparseable reply leaves the heuristic order and must not upgrade it.
-    judged = bool(verdict and verdict.ranking and top and verdict.ranking[0] == top.name)
+    judged = bool(verdict and not verdict.abstained and verdict.ranking and top
+                  and verdict.ranking[0] == top.name)
+    abstained = (verdict.why or "no reason given") if verdict and verdict.abstained else None
     fixed = m.fixed or (m.fixed_versions[0] if m.fixed_versions else None)
     fixes = None
     if safe_alt:
@@ -285,7 +378,8 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         with tracking_failures() as failures:
             fixes = gather_fix(m, m.last_affected, fixed)
         m.fetch_failures = sorted(set(m.fetch_failures) | {f"fix for --safe-alt, {x}" for x in failures})
-    disposition, gaps = _disposition(m, category, top, excluded, judged=judged, own=own)
+    disposition, gaps = _disposition(m, category, top, excluded, judged=judged, own=own,
+                                     abstained=abstained, kind_problem=kind_problem)
     gaps += [f"not checked in the installed library (the resolver probe failed): {f}"
              for f in resolve_failed]
     disclosed, disclosed_by = m.disclosed()
@@ -345,7 +439,10 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         module=module,
         safe_alternatives=safe,
         kind=prof["kind"],
-        effect=prof["effect"],
+        effect=({"read": "arbitrary_file_read", "write": "arbitrary_file_write"}.get(rw)
+                if rw else prof["effect"]),
+        file_effect=rw,
+        file_effect_from=rw_from,
         vstat_engine=prof["vstat"],
         dates=dict(sorted(m.dates.items())),
         disclosed=disclosed,
@@ -360,6 +457,9 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         resolve_failed=resolve_failed,
         fq_call=fq_call,
         fq_call_head_from=head_from,
+        kind_check=kind_check,
+        kind_rejected=kind_rejected,
+        fq_call_kind=fq_call_kind,
         safe_alt=sa,
         safe_alternatives_from=safe_from,
         library_reach_function=reach_fn,
@@ -369,5 +469,9 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
             "model": verdict.model, "prompt_sha": verdict.prompt_sha,
             "same_model_as_synth": verdict.same_model_as_synth, "why": verdict.why,
             "ranking": verdict.ranking, "tokens_in": verdict.tokens_in,
-            "tokens_out": verdict.tokens_out, "cached": verdict.cached},
+            "tokens_out": verdict.tokens_out, "cached": verdict.cached,
+            # No candidate is the entry point (the CVE goes to review); what the judge
+            # saw: the entry's kind, the root-cause candidate, a name it gave instead.
+            "abstained": verdict.abstained, "entry_kind": verdict.entry_kind,
+            "root_cause": verdict.root_cause, "suggested": verdict.suggested},
     )
