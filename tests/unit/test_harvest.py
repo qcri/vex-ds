@@ -7,6 +7,8 @@ without network.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from datetime import date
 
 import pytest
@@ -1241,3 +1243,139 @@ def test_v2_provenance_says_refused_and_cleans_names(offline, monkeypatch):
     src = SeedBundle.load(seed_dir).seed.provenance["sink.safe_alternatives"].source
     assert "refused: ['torch.load (a known dangerous call)']" in src
     assert "not checked (no --resolve)" in src and "\x1b" not in src
+
+
+# ------------------------------------------------------------------ fixed_version (2026-12-10)
+
+def _fixed(monkeypatch, releases, **kw):
+    monkeypatch.setattr(sources, "_pypi_json",
+                        lambda name: None if releases is None else {"releases": {v: [] for v in releases}})
+    return sources.fixed_release(sources.MultiAdvisory(vuln_id=CVE, pypi_name="demolib", **kw))
+
+
+def test_fixed_version_is_the_advisory_fix_when_pypi_has_it(monkeypatch):
+    assert _fixed(monkeypatch, ["4.4.0", "5.0.0"], fixed="5.0.0") == \
+        ("5.0.0", "advisory fix boundary, a release on PyPI")
+    # gemnasium's first fixed version when OSV has none; PyPI's spelling of the same release
+    assert _fixed(monkeypatch, ["1.0", "2.0.0"], fixed_versions=["2.0", "3.0"])[0] == "2.0.0"
+
+
+def test_a_fixed_release_pypi_lacks_is_unset_and_says_why(monkeypatch):
+    """templated_dictionary CVE-2023-6395: OSV and gemnasium say 1.4.1; PyPI has 1.0-1.2."""
+    commit = "https://github.com/demo/demolib/commit/bcd90f0dafa365575c4b101e6f5d98c4ef4e4b69"
+    v, why = _fixed(monkeypatch, ["1.0", "1.1", "1.2"], fixed="1.4.1", fix_commits=[commit])
+    assert v is None
+    assert why.startswith(f"UNSET ({sources.FIXED_NOT_ON_PYPI}): ") and "1.4.1" in why and "1.2" in why
+    assert commit in why                       # named, not installed
+
+
+def test_a_fix_only_as_a_commit_or_no_fix_is_unset_and_says_why(monkeypatch):
+    v, why = _fixed(monkeypatch, ["0.1.7", "0.1.9"],
+                    git_repos=["https://github.com/demo/demolib|0|0740bd0ca8d4"])
+    assert v is None and why.startswith(f"UNSET ({sources.FIXED_COMMIT_ONLY}): ")
+    assert "https://github.com/demo/demolib/commit/0740bd0ca8d4" in why
+    # terminal-controller, snorkel: a range with no fix and no fix commit; a later release
+    # (0.1.9 here) does not stand in
+    v, why = _fixed(monkeypatch, ["0.1.7", "0.1.9"], last_affected="0.1.7",
+                    git_repos=["https://github.com/demo/demolib|0|None"])
+    assert (v, why) == (None, f"UNSET ({sources.FIXED_NO_FIX}): no advisory names a fixed release "
+                              f"or a fix commit")
+
+
+def test_a_fixed_release_not_checked_on_pypi_is_kept_and_says_so(monkeypatch):
+    v, why = _fixed(monkeypatch, None, fixed="1.2.0")
+    assert v == "1.2.0" and "NOT checked on PyPI" in why
+
+
+@pytest.mark.parametrize("fixed_on_pypi", [True, False])
+def test_v2_seed_records_where_fixed_version_came_from(offline, monkeypatch, fixed_on_pypi):
+    """The harvested seed has fixed_version with its provenance, or no fixed_version and a
+    provenance that says why: never an empty fixed_version with nothing said."""
+    if not fixed_on_pypi:
+        responses = dict(RESPONSES)
+        responses[sources.PYPI.format(name="demolib")] = {
+            "info": {"name": "demolib"}, "releases": {"1.0.0": [], "1.1.0": []}}
+        monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: responses.get(url))
+    h = harvest(CVE, use_cache=False)
+    seed_dir, res = emit_v2.write(h, offline / "v2")
+    assert res["valid"], res["errors"]
+    seed = SeedBundle.load(seed_dir).seed
+    prov = seed.provenance["library.fixed_version"]
+    assert prov.by == "auto"
+    if fixed_on_pypi:
+        assert seed.library.fixed_version == "1.2.0"
+        assert prov.source == "advisory fix boundary, a release on PyPI"
+    else:
+        assert seed.library.fixed_version is None
+        assert prov.source.startswith(f"UNSET ({sources.FIXED_NOT_ON_PYPI}): ")
+
+
+# ------------------------------------------------------------------ no fix, no seed (2026-12-13)
+
+@pytest.mark.parametrize("fixed_on_pypi", [True, False])
+def test_a_cve_with_no_fix_to_install_gets_no_seed_and_a_skip_record(offline, monkeypatch, fixed_on_pypi):
+    """Neither a fixed release on PyPI nor a fix commit (the fixture's commit link has a
+    short hash, which is never installed): the seed is not written, harvest.json says why."""
+    from vexds.harvest import cli
+    if not fixed_on_pypi:
+        responses = dict(RESPONSES)
+        responses[sources.PYPI.format(name="demolib")] = {
+            "info": {"name": "demolib"}, "releases": {"1.0.0": [], "1.1.0": []}}
+        monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: responses.get(url))
+    out = offline / "out"
+    assert cli.harvest_main([CVE, "--out", str(out), "--format", "both"]) == 0
+    (row,) = json.loads((out / "harvest.json").read_text())
+    if fixed_on_pypi:
+        assert "skipped" not in row and (out / "v2" / row["seed_id"] / "seed.yaml").is_file()
+        assert "legacy" in row
+    else:
+        assert row["skipped"]["reason"] == sources.SKIP_NO_FIX
+        assert row["skipped"]["case"] == sources.FIXED_NOT_ON_PYPI
+        assert row["skipped"]["detail"].startswith("UNSET (")
+        assert "v2" not in row and "legacy" not in row and not (out / "v2").exists()
+
+
+def test_legacy_draft_carries_the_fix_the_fixed_run_installs(offline):
+    """PR #183 review: the legacy draft has the same fix as the v2 one, so `--format legacy`
+    or `both` does not write seeds the gate always rejects for no fixed-version reading.
+    The release on PyPI first; else the fix commit, which the legacy Seed model holds too."""
+    import dataclasses
+    from vexds.spec.models import load_seed
+    h = harvest(CVE, use_cache=False)
+    path, ok, detail, _ = emit_legacy.write(h, offline / "legacy")
+    assert ok, detail
+    text = path.read_text()
+    assert yaml.safe_load(text)["library"]["fixed_version"] == "1.2.0"
+    assert "fixed_version: 1.2.0  # NEEDS_HUMAN: AUTO-FILLED(harvest): fixed release: " in text
+    assert load_seed(path).library.fixed_install == "1.2.0"
+    commit = {"repo": "https://github.com/demo/demolib", "commit": "b" * 40}
+    hc = dataclasses.replace(h, fixed_version=None, fixed_version_from="UNSET (x): y",
+                             fixed_commit=commit, fixed_commit_from="a fix commit linked from the advisories")
+    path, ok, detail, _ = emit_legacy.write(hc, offline / "legacy-commit")
+    assert ok, detail
+    lib = yaml.safe_load(path.read_text())["library"]
+    assert lib["fixed_commit"] == commit and "fixed_version" not in lib
+    assert load_seed(path).library.fixed_install == f"git+https://github.com/demo/demolib@{'b' * 40}"
+    hn = dataclasses.replace(h, fixed_version=None, fixed_commit=None)
+    assert not {"fixed_version", "fixed_commit"} & set(emit_legacy.resolved(emit_legacy.build(hn))["library"])
+
+
+def test_harvest_format_legacy_writes_the_fixed_version(offline):
+    from vexds.harvest import cli
+    out = offline / "out"
+    assert cli.harvest_main([CVE, "--out", str(out), "--format", "legacy"]) == 0
+    (row,) = json.loads((out / "harvest.json").read_text())
+    assert row["legacy"]["valid"]
+    assert yaml.safe_load(Path(row["legacy"]["path"]).read_text())["library"]["fixed_version"] == "1.2.0"
+
+
+def test_no_skip_without_a_harvesters_word_on_the_fix():
+    from types import SimpleNamespace
+    assert sources.no_fix_skip(SimpleNamespace()) is None                        # a fake, says nothing
+    assert sources.no_fix_skip(SimpleNamespace(fixed_version="1.2.0", fixed_version_from="x")) is None
+    assert sources.no_fix_skip(SimpleNamespace(
+        fixed_version=None, fixed_commit={"repo": "https://github.com/d/d", "commit": "a" * 40},
+        fixed_version_from="UNSET (fix only as a commit): ...")) is None
+    assert sources.no_fix_skip(SimpleNamespace(
+        fixed_version=None, fixed_commit=None,
+        fixed_version_from=f"UNSET ({sources.FIXED_NO_FIX}): none"))["case"] == sources.FIXED_NO_FIX

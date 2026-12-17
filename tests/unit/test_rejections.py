@@ -121,6 +121,18 @@ def test_the_fixed_release_effect_of_a_parsed_verdict_comes_from_its_reading():
     assert rj.evidence_summary(v)["fixed_version"] == "? (effect seen)"
 
 
+def test_a_parent_rejected_for_no_fixed_reading_has_its_own_pattern():
+    """2026-12-13: an unmeasured fixed run rejects; the gate rejected on it alone."""
+    none = _probe("fixed_no_effect", False, measured=False, fixed_version="5.0.0",
+                  reason="the app fails on the fixed version (harmless input)")
+    v = _verdict(_with(none))
+    assert rj.classify(v)[0] == "fixed_unavailable"
+    assert rj.evidence_summary(v)["fixed_version"] == \
+        "5.0.0 (no reading: the app fails on the fixed version (harmless input))"
+    # another check failed too: that one decides, as before
+    assert rj.classify(_verdict(_with(none, _probe("benign_handled", False))))[0] == "benign_crash"
+
+
 def test_a_record_without_a_verdict_keeps_its_error():
     v = {"verdict": None, "error": "poc: does not handle --benign"}
     assert rj.classify(v, "hard") == ("other", [])
@@ -214,7 +226,7 @@ def test_report_on_tiny_dataset(dataset):
     rj.main(args + ["--out", str(out)])
     numbers = json.loads((out / "rejections.json").read_text())
     assert numbers["synth_patterns"]["totals"] == {
-        "v_spec": 0, "fixed_release": 1, "benign_crash": 1, "poc_attacks": 1, "poc_not_delivered": 0,
+        "v_spec": 0, "fixed_release": 1, "fixed_unavailable": 0, "benign_crash": 1, "poc_attacks": 1, "poc_not_delivered": 0,
         "poc_client_other": 0, "not_reached": 0, "no_effect": 1, "no_path": 0, "other": 0}
     assert numbers["synth_blame"]["synthetic-direct"] == {"poc": 1, "app": 1, "fixed_run": 1}
     assert numbers["consistency"] == []

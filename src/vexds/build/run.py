@@ -64,7 +64,7 @@ from vexds.build.synth import (SynthResult, TargetProvenance, choose_wrapper_nam
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
 from vexds.verify.spec import app_sink_sites, staged_app_files  # noqa: E402
 from vexds.verify.dyn import knows_benign_source  # noqa: E402
-from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
+from vexds.verify.gate import apply_fixed_reading, fixed_run, fixed_run_summary  # noqa: E402
 from vexds.verify.probes import (  # noqa: E402
     ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
     SINK_ARGS_PROBE, library_reach_missing)
@@ -532,12 +532,20 @@ def _drop_manifests(out_dir: Path) -> None:
         (out_dir / progstore.SHARED_DIR / name).unlink(missing_ok=True)
 
 
-def mark_rejected_by_fixed_run(m: dict) -> None:
+def mark_rejected_by_fixed_run(m: dict, cause: str = rejmod.FIXED_RUN) -> None:
     """A parent the fixed run rejects is not admitted: the seed's synth block is
     written before the fixed run, so without this `aggregate()` counted it in
-    n_seeds_synth_admitted, Y_synth and N_total_samples (#42 review)."""
+    n_seeds_synth_admitted, Y_synth and N_total_samples (#42 review). `cause`:
+    `fixed_run` (the effect fires on the fixed version) or `fixed_run_unavailable`
+    (no fixed-version reading, 2026-12-13)."""
     m["synth"]["admitted"] = False
-    m["synth"]["rejected_by"] = "fixed_run"
+    m["synth"]["rejected_by"] = cause
+
+
+def fixed_cause(reading) -> str:
+    """The rej_cause of a fixed-run rejection: `fixed_run` for a measured effect,
+    `fixed_run_unavailable` for no reading (`fixed_state` unavailable)."""
+    return rejmod.FIXED_RUN_UNAVAILABLE if fixed_state(reading) == "unavailable" else rejmod.FIXED_RUN
 
 
 #: How `strip_synthetic_parent` keys a file of the packaged M in what it returns.
@@ -670,7 +678,8 @@ def reverify_stripped_parent(sandbox, seed, strip: ParentStrip, m: dict):
         failed = [name for name in ("v_spec_ok", "v_stat_ok", "v_dyn_ok") if not rec[name]]
         raise CommentStripRefused(
             "without its docstrings the parent is no longer admitted (re-verify, P12): "
-            + (", ".join(failed) + " failed" if failed else "the fixed run fires"))
+            + (", ".join(failed) + " failed" if failed else
+               f"the fixed run {'gave no reading' if rec.get('fixed_run') == 'unavailable' else 'fires'}"))
     log.info("  parent re-verified without its docstrings (P12): admitted")
     return v
 
@@ -688,6 +697,23 @@ def fixed_state(reading) -> str:
     if not reading.measured:
         return "unavailable"
     return "clean" if reading.triggered else "fires"
+
+
+def fixed_run_record(reading) -> dict:
+    """What metrics.json keeps of a fixed run, for a parent and for an obfuscated variant:
+    `fixed_run` (fixed_state); when unavailable, `fixed_run_reason` (admitted all the
+    same, so the summary can count it); `fixed_run_installed`, the release or
+    `git+<repo>@<hash>` the image installed; `fixed_run_harmless`, the harmless input's
+    `benign_handled` on the fixed version (gate.with_harmless)."""
+    ev = getattr(reading, "evidence", None) or {}
+    rec = {"fixed_run": fixed_state(reading)}
+    if rec["fixed_run"] == "unavailable":
+        rec["fixed_run_reason"] = ev.get("reason")
+    if ev.get("fixed_version"):
+        rec["fixed_run_installed"] = ev["fixed_version"]
+    if ev.get("harmless"):
+        rec["fixed_run_harmless"] = ev["harmless"]
+    return rec
 
 
 def baseline_state(v) -> str | None:
@@ -1060,11 +1086,15 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             continue
         # The app.py verify() staged is the twin's, so the fixed run fires at it.
         fixed = FIXED_NA
+        fixed_rec: dict = {}
         if expect_affected and v.admitted:
             reading = fixed_run(sandbox, seed)
-            fixed = fixed_state(reading)
+            fixed_rec = fixed_run_record(reading)
+            fixed = fixed_rec.pop("fixed_run")
             if not apply_fixed_reading(v, reading):
-                log.warning("  obf %s: the effect also fires on %s", obf_id, seed.library.fixed_version)
+                log.warning("  obf %s rejected by the fixed run on %s: %s", obf_id,
+                            seed.library.fixed_install,
+                            fixed_rec.get("fixed_run_reason") or "the effect also fires")
         vs = round(time.monotonic() - tv, 3)
         sid = fresh_sample_id()
         obf_status = status if v.admitted else VexStatus.under_investigation
@@ -1100,7 +1130,7 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
         preserved.append(v.admitted)
         metrics_obfs.append({"parent": parent_id, "obfuscator": obf.obfuscator_id,
                              "label_preserved": v.admitted, "verify_s": vs,
-                             "baseline": baseline_state(v), "fixed_run": fixed})
+                             "baseline": baseline_state(v), "fixed_run": fixed, **fixed_rec})
     return preserved
 
 
@@ -1635,16 +1665,22 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             # always read "clean" (#42 review).
             _stage_poc(sandbox, synth)
             reading = fixed_run(sandbox, seed)
-            m["fixed_run"] = fixed_state(reading)
-            log.info("  fixed run: %s", m["fixed_run"])
+            m.update(fixed_run_record(reading))
+            log.info("  fixed run: %s%s%s", m["fixed_run"],
+                     f" on {m['fixed_run_installed']}" if m.get("fixed_run_installed") else "",
+                     f" ({m['fixed_run_reason']})" if m.get("fixed_run_reason") else "")
             if not apply_fixed_reading(aff, reading):
+                # The effect fires on the fixed version, or there is no fixed-version
+                # reading (2026-12-13): either way the parent and its lineage go.
+                cause = fixed_cause(reading)
                 reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
-                                    synth, dbmod.verdict_summary(aff), cause=rejmod.FIXED_RUN,
-                                    blamed=rejmod.BLAMED_BY_CAUSE[rejmod.FIXED_RUN],
-                                    reused=reused_parent)
-                log.error("  REJECTED by the fixed run: the effect also fires on %s; "
-                          "no samples", seed.library.fixed_version)
-                mark_rejected_by_fixed_run(m)
+                                    synth, dbmod.verdict_summary(aff), cause=cause,
+                                    blamed=rejmod.BLAMED_BY_CAUSE[cause],
+                                    detail=m.get("fixed_run_reason"), reused=reused_parent)
+                log.error("  REJECTED by the fixed run on %s: %s; no samples",
+                          seed.library.fixed_install,
+                          m.get("fixed_run_reason") or "the effect also fires")
+                mark_rejected_by_fixed_run(m, cause)
                 synth = None
 
         # P12: a synthetic parent loses SYNTH's comments once admitted, before it is
@@ -1990,6 +2026,10 @@ def aggregate(per_seed: list[dict], cost_in, cost_out) -> dict:
             "synth_attempts": synth_attempts, "mut_applied": mut_applied,
             "obf_attempted": obf_attempted, "obf_refused": obf_refused,
         },
+        # The parents that reached the fixed run: passed, effect, or no reading (and why);
+        # both of the latter are rejected (`synth.rejected_by`).
+        "fixed_run": fixed_run_summary([(m["seed_id"], m.get("fixed_run"), m.get("fixed_run_reason"))
+                                        for m in per_seed]),
         "synth_retries_to_first_affected": {
             "per_seed": {m["seed_id"]: m["synth"]["retries_to_first_affected"] for m in per_seed},
             "max": max(retries) if retries else None,

@@ -50,6 +50,20 @@ def _auto(reason: str, value) -> NeedsHuman:
     return NeedsHuman(f"AUTO-FILLED(harvest): {reason}; VERIFY", value)
 
 
+def _fixed_fields(h: Harvest) -> dict:
+    """The fix the fixed run installs, as emit_v2 picks it: the fixed release on PyPI, else
+    the fix commit ({repo, commit}), else nothing (the harvester then writes no seed). The
+    gate rejects a sample with no fixed-version reading (2026-12-13), so a legacy draft
+    without it would never be admitted."""
+    if h.fixed_version:
+        return {"fixed_version": _auto(f"fixed release: {h.fixed_version_from or 'advisory fix boundary'}",
+                                       h.fixed_version)}
+    if getattr(h, "fixed_commit", None):
+        return {"fixed_commit": _auto(f"fix commit: {h.fixed_commit_from or 'from the advisories'}",
+                                      dict(h.fixed_commit))}
+    return {}
+
+
 def _mutations(call: str, safe: list[str]) -> list[dict]:
     tail = re.sub(r"\W+", "_", call.split(".")[-1]).strip("_") or "sink"
     alt = safe[0] if safe else "the safe alternative"
@@ -127,6 +141,7 @@ def build(h: Harvest) -> dict:
                      else NeedsHuman("no PyPI package resolved from the advisories", "pkg:pypi/REPLACE_ME")),
             "version": version,
             "python_version": DEFAULT_PYTHON,
+            **_fixed_fields(h),
         },
         "cve": {
             "id": h.vuln_id,

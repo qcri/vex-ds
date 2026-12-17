@@ -38,9 +38,9 @@ from vexds.store import rejection as rejmod
 from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
-from vexds.build.run import (_archive_program, _refuse_variant, blame, parent_output,
-                             parent_sink_calls, patched_sandbox, uninstalled_sandbox,
-                             vcnp_installed, verify_twin)
+from vexds.build.run import (_archive_program, _refuse_variant, blame, fixed_run_record,
+                             parent_output, parent_sink_calls, patched_sandbox,
+                             uninstalled_sandbox, vcnp_installed, verify_twin)
 from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
 from vexds.build.prompt import TARGET_APP, TARGET_POC
@@ -130,14 +130,19 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
 
     log.info("verifying as `affected`")
     aff_verdict = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
-    rejected = None
+    rejected = rejected_detail = None
     if aff_verdict.admitted:
         # The fixed run (#34), as in `vexds build`: a parent that still fires with
         # the library at its fixed version is rejected (#42 review).
-        if not apply_fixed_reading(aff_verdict, fixed_run(sandbox, seed)):
-            # Blamed on the seed: the effect also fires on the fixed release.
-            rejected = rejmod.record(rejmod.SYNTH_REJECTED, rejmod.FIXED_RUN,
-                                     rejmod.BLAMED_BY_CAUSE[rejmod.FIXED_RUN])
+        reading = fixed_run(sandbox, seed)
+        if not apply_fixed_reading(aff_verdict, reading):
+            # Blamed on the seed: the effect also fires on the fixed release, or there is
+            # no fixed-version reading (2026-12-13).
+            cause = rejmod.FIXED_RUN if reading.measured else rejmod.FIXED_RUN_UNAVAILABLE
+            rejected = rejmod.record(rejmod.SYNTH_REJECTED, cause, rejmod.BLAMED_BY_CAUSE[cause])
+            # Why there is no reading goes to rejection.json's detail, as in `vexds build`
+            # (no fix, an install that failed, the app failing the harmless input).
+            rejected_detail = fixed_run_record(reading).get("fixed_run_reason")
     else:
         # Rejected by V: its first failed check, blamed as `vexds build` blames an attempt.
         rejected = rejmod.record(rejmod.SYNTH_REJECTED,
@@ -148,7 +153,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
     synth_pid = _archive(
         recorder, run_id, "synth", synth_dir, seed=seed, source=synth.app_py,
         poc_py=synth.poc_py, expect_affected=True, store=synth_store,
-        rejection=rejected,
+        rejection=rejected, detail=rejected_detail,
     )
     if recorder is not None:
         log.info("recorded run %s, synth program %s", run_id, synth_pid)

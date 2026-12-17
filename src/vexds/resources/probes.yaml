@@ -357,7 +357,10 @@ probes:
       of the code pass). Run by verify/gate.py::fixed_run in a second container
       whose image pins `library.fixed_version`, on the admitted parent only.
       measured=false when there is no fixed version (ply, snorkel), the image
-      does not build, or the app does not run.
+      does not build, or the app does not run. The same container then runs the
+      harmless input (`poc.py --benign`, benign_handled): when the app fails it
+      on the fixed version, the reading is measured=false too ("the app fails on
+      the fixed version", gate.with_harmless), never a pass (2026-12-10).
 
 # How a seed's probes are selected in this phase. The seed schema is frozen
 # while the seed YAML is split into app/poc/verifier files, so there is nowhere

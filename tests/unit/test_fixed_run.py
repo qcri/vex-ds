@@ -57,19 +57,28 @@ PAPER = {
     "terminal-controller-cve-2025-61492": None, "utcp-cli-cve-2026-45369": "1.1.2",
     # The 10 other direct seeds of the 24 (committed 2026-11-10 for the rebuild).
     "copier-cve-2025-55214": "9.9.1", "dulwich-cve-2026-42563": "1.2.5",
-    "flask-reuploaded-cve-2026-27641": "1.5.0", "linuxfabrik-lib-cve-2026-55426": None,
+    "flask-reuploaded-cve-2026-27641": "1.5.0", "linuxfabrik-lib-cve-2026-55426": "5.0.0",
     "numexpr-cve-2023-39631": "2.8.5", "owlmixin-cve-2017-16618": "2.0.0",
     "pyyaml-cve-2017-18342": "5.1", "redshift-connector-cve-2026-8838": "2.1.14",
-    "templated_dictionary-cve-2023-6395": None, "transmute-core-cve-2023-47204": "1.13.5",
+    # the fix commit (`library.fixed_commit`): 1.4.1 never reached PyPI (2026-12-13)
+    "templated_dictionary-cve-2023-6395": "git+https://github.com/xsuchy/templated-dictionary"
+                                          "@bcd90f0dafa365575c4b101e6f5d98c4ef4e4b69",
+    "transmute-core-cve-2023-47204": "1.13.5",
 }
 
 
 def test_the_paper10_direct_seeds_carry_their_fixed_version():
-    got = {}
+    """What each seed's fixed run installs (`fixed_install`); the transitive twins the same.
+    terminal-controller and snorkel have no fix: the gate rejects them (2026-12-13)."""
+    got, twins = {}, {}
     for p in seed_paths(REPO / "datasets/paper10-direct/spec/seeds"):
         s = load_seed(p)
-        got[s.seed_id] = s.library.fixed_version
+        got[s.seed_id] = s.library.fixed_install
     assert got == PAPER
+    for p in seed_paths(REPO / "datasets/paper10/spec/seeds"):
+        s = load_seed(p)
+        twins[s.seed_id.removesuffix("-transitive")] = s.library.fixed_install
+    assert {k: v for k, v in PAPER.items() if k in twins} == twins
 
 
 # --------------------------------------------------------------------------
@@ -192,16 +201,19 @@ class _Breakdown:
 @pytest.mark.parametrize("fires,measured,admitted,state", [
     (True, True, False, "fires"),
     (False, True, True, "clean"),
-    (False, False, True, "unavailable"),
+    (False, False, False, "unavailable"),     # no reading rejects too (2026-12-13)
 ])
 def test_apply_and_state(fires, measured, admitted, state):
     reading = ProbeResult(FIXED_PROBE, "control", not fires, ROLE_DECIDES_AFFECTED,
-                          measured=measured, evidence={"fixed_version": "6.0.1"})
+                          measured=measured, evidence={"fixed_version": "6.0.1",
+                                                       **({} if measured else {"reason": "no fixed version"})})
     v = _Breakdown()
     assert gate.apply_fixed_reading(v, reading) is admitted
     assert v.v_dyn.probe(FIXED_PROBE) is reading
     assert run.fixed_state(reading) == state
-    assert ("does not test its CVE" in v.v_dyn.detail) is (not admitted)
+    assert ("does not test its CVE" in v.v_dyn.detail) is (state == "fires")
+    assert ("no fixed-version reading (no fixed version)" in v.v_dyn.detail) is (state == "unavailable")
+    assert run.fixed_cause(reading) == ("fixed_run_unavailable" if state == "unavailable" else "fixed_run")
 
 
 def test_a_parent_rejected_by_the_fixed_run_is_not_counted_as_admitted():
@@ -221,6 +233,65 @@ def test_a_parent_rejected_by_the_fixed_run_is_not_counted_as_admitted():
     out = aggregate([rejected], None, None)
     assert out["n_seeds_synth_admitted"] == 0 and out["N_total_samples"] == 0
     assert aggregate([seed_metrics(True)], None, None)["n_seeds_synth_admitted"] == 1
+
+
+# --------------------------------------------------------------------------
+# An unavailable fixed run admits, and is counted with its reason (2026-12-10)
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("reason, kind", [
+    ("no fixed version", "no fixed version"),
+    ("the fixed image did not build: CalledProcessError", "image did not build"),
+    ("the fixed run gave no reading", "no reading"),
+    ("the app did not run", "no reading"),
+    ("the fixed run needs the docker backend", "not docker"),
+    (None, "unknown"),
+])
+def test_unavailable_kind(reason, kind):
+    assert gate.unavailable_kind(reason) == kind
+
+
+def test_the_summary_counts_parents_with_no_fixed_run():
+    out = gate.fixed_run_summary([("a", "clean", None), ("b", "unavailable", "no fixed version"),
+                                  ("c", "unavailable", "the fixed image did not build: X"),
+                                  ("d", "unavailable", "no fixed version"), ("e", None, None)])
+    assert out == {"checked": 4, "clean": 1, "fires": 0, "no_fixed_run": 3,
+                   "by_reason": {"image did not build": 1, "no fixed version": 2},
+                   "seeds": {"b": "no fixed version", "c": "the fixed image did not build: X",
+                             "d": "no fixed version"}}
+
+
+def test_the_summary_counts_rows_not_seed_ids():
+    """PR #183 review: `report paper` takes one seed in several --part inputs, so two
+    unavailable parents of one seed count twice, with both reasons."""
+    out = gate.fixed_run_summary([("a", "unavailable", "no fixed version"),
+                                  ("a", "unavailable", "the fixed image did not build: X"),
+                                  ("a", "unavailable", "no fixed version"), ("b", "clean", None)])
+    assert (out["checked"], out["clean"], out["no_fixed_run"]) == (4, 1, 3)
+    assert out["by_reason"] == {"image did not build": 1, "no fixed version": 2}
+    assert out["seeds"] == {"a": "no fixed version; the fixed image did not build: X"}
+
+
+def test_the_build_summary_counts_the_parents_with_no_fixed_run():
+    from vexds.build.run import aggregate
+
+    def seed_metrics(sid, state, reason=None, admitted=True):
+        m = {"seed_id": sid, "wall_s": 1.0, "mutants": [], "obfuscations": [],
+             "counts": {"disagreements": 0}, "fixed_run": state,
+             "synth": {"n_attempts": 1, "admitted": admitted, "cost_usd": None,
+                       "retries_to_first_affected": 0, "prompt_tokens": 0, "completion_tokens": 0}}
+        return {**m, "fixed_run_reason": reason} if reason else m
+
+    out = aggregate([seed_metrics("a", "clean"), seed_metrics("b", "unavailable", "no fixed version"),
+                     seed_metrics("c", "unavailable", "no fixed version", admitted=False),
+                     seed_metrics("f", "fires", admitted=False), seed_metrics("old", "unavailable"),
+                     seed_metrics("none", None, admitted=False)], None, None)
+    # every parent that reached the fixed run counts, admitted or rejected by it; "old" is a
+    # metrics.json written before the reason was kept; "none" never reached it
+    assert out["fixed_run"] == {"checked": 5, "clean": 1, "fires": 1, "no_fixed_run": 3,
+                                "by_reason": {"no fixed version": 2, "unknown": 1},
+                                "seeds": {"b": "no fixed version", "c": "no fixed version", "old": None}}
 
 
 def test_a_rejected_transitive_parent_leaves_no_promoted_closure(tmp_path):

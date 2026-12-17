@@ -13,6 +13,7 @@ import yaml
 
 from . import emit_legacy, emit_v2
 from .facts import harvest
+from .sources import no_fix_skip
 
 
 def harvest_main(argv: list[str] | None = None) -> int:
@@ -79,6 +80,12 @@ def harvest_main(argv: list[str] | None = None) -> int:
                "c_api_confidence": h.top.confidence if h.top else None,
                "disclosed": h.disclosed, "disclosed_by": h.disclosed_by, "facts": asdict(h)}
         write = not a.eligible_only or h.disposition == "eligible"
+        # No fixed release on PyPI and no fix commit: no seed (the gate would reject every
+        # sample for its missing fixed-version reading); the skip is kept in harvest.json.
+        skip = no_fix_skip(h)
+        if skip:
+            row["skipped"] = skip
+            write = False
         if write and a.format in ("legacy", "both"):
             path, ok, detail, flags = emit_legacy.write(h, a.out / "legacy")
             row["legacy"] = {"path": str(path), "valid": ok, "needs_human": flags,
@@ -97,11 +104,16 @@ def harvest_main(argv: list[str] | None = None) -> int:
               f"c.api={row['c_api']} [{row['c_api_confidence']}] disclosed={h.disclosed} "
               f"({h.disclosed_by})"
               + (f" legacy={'ok' if row['legacy']['valid'] else 'INVALID'}" if "legacy" in row else "")
-              + (f" v2={'ok' if row['v2']['valid'] else 'INVALID'}" if "v2" in row else ""),
+              + (f" v2={'ok' if row['v2']['valid'] else 'INVALID'}" if "v2" in row else "")
+              + (f" SKIPPED ({skip['reason']}: {skip['case']}), no seed written" if skip else ""),
               file=sys.stderr)
 
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "harvest.json").write_text(json.dumps(rows, indent=1, default=str))
+    skipped = [r for r in rows if r.get("skipped")]
+    if skipped:
+        print(f"[harvest] {len(skipped)} of {len(rows)} id(s) skipped for no fix (harvest.json `skipped`)",
+              file=sys.stderr)
     return 0
 
 
