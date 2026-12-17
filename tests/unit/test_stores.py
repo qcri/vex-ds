@@ -724,8 +724,6 @@ def test_vexds_run_types_its_rejected_and_refused_twins(tmp_path, monkeypatch):
     ("v_spec", "D_rej", ("synth_rejected", "v_spec", "consumer", 0)),
     # V admits it, the fixed run rejects it: blamed on the seed (the effect fires on the fix)
     ("fixed_run", "D_rej", ("synth_rejected", "fixed_run", "seed", 0)),
-    # V admits it, the fixed run gives no reading (2026-12-13): rejected, blamed on the seed
-    ("fixed_run_unavailable", "D_rej", ("synth_rejected", "fixed_run_unavailable", "seed", 0)),
     ("admitted", "D", (None, None, None, None)),
 ])
 def test_vexds_run_archives_its_parent_with_the_record_of_its_store(tmp_path, monkeypatch,
@@ -745,11 +743,13 @@ def test_vexds_run_archives_its_parent_with_the_record_of_its_store(tmp_path, mo
                     per_target={"app": TargetProvenance("p", "m", "b", 1, 1)}) if target == "app"
         else SynthResult(poc_py="print('poc')\n", per_target={"poc": TargetProvenance("p", "m", "b", 1, 1)})))
     monkeypatch.setattr(cli, "verify", lambda *a, **kw: verdict)
-    from vexds.verify.probes import FIXED_PROBE, ROLE_DECIDES_AFFECTED, ProbeResult
-    reading = ProbeResult(FIXED_PROBE, "control", case != "fixed_run", ROLE_DECIDES_AFFECTED,
-                          measured=case != "fixed_run_unavailable",
-                          evidence={"reason": "no fixed version"} if case == "fixed_run_unavailable" else {})
-    monkeypatch.setattr(cli, "fixed_run", lambda *a, **kw: reading)
+    monkeypatch.setattr(cli, "fixed_run", lambda *a, **kw: None)
+
+    def fixed_reading(v, reading):
+        if case == "fixed_run":
+            v.v_dyn.ok = False
+        return v.admitted
+    monkeypatch.setattr(cli, "apply_fixed_reading", fixed_reading)
     monkeypatch.setattr(cli, "_emit_obfuscations", lambda **kw: None)
     monkeypatch.setattr(cli, "vcnp_installed", lambda *a: {"site": ""})
 
@@ -770,11 +770,6 @@ def test_vexds_run_archives_its_parent_with_the_record_of_its_store(tmp_path, mo
     assert (row["store"], tuple(row)[2:]) == (store, record)
     found = rejection.read(pdir)
     assert (tuple(found.values()) if found else (None, None, None, None)) == record
-    # rejection.json says why there is no fixed-version reading (PR #183 review)
-    if case == "fixed_run_unavailable":
-        assert json.loads((pdir / "rejection.json").read_text())["detail"] == "no fixed version"
-    elif store == "D_rej":
-        assert "detail" not in json.loads((pdir / "rejection.json").read_text())
 
 
 def test_a_reused_parent_has_the_cause_of_its_failed_check_and_rej_reused(tmp_path):

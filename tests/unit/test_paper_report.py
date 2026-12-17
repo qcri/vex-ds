@@ -587,25 +587,16 @@ def test_fixed_run_facts_read_metrics_then_the_parents_stored_probe():
 
 def test_fixed_runs_count_parents_with_none_per_kind():
     rows = [_row("a", fixed_run="clean"),
-            # a build made before 2026-12-13: admitted with no reading
+            # no reading: admitted all the same (#186)
             _row("b", fixed_run="unavailable", fixed_run_reason="no fixed version"),
-            # since then: rejected for it
-            _row("c", kind="synthetic-transitive", admitted=False, rejected_by="fixed_run_unavailable",
-                 fixed_run="unavailable", fixed_run_reason="the fixed image did not build: CalledProcessError"),
+            _row("c", kind="synthetic-transitive", fixed_run="unavailable",
+                 fixed_run_reason="the fixed image did not build: CalledProcessError"),
             _row("d", admitted=False, rejected_by="fixed_run", fixed_run="fires"),
             _row("e", admitted=False)]                       # never reached the fixed run
     fr = paper.fixed_runs(rows)
     assert (fr["checked"], fr["clean"], fr["fires"], fr["no_fixed_run"]) == (4, 1, 1, 2)
-    assert (fr["rejected_unavailable"], fr["admitted_unavailable"]) == (1, 1)
     assert fr["by_reason"] == {"image did not build": 1, "no fixed version": 1}
     assert fr["by_kind"]["synthetic-direct"]["seeds"] == {"b": "no fixed version"}
-    assert fr["by_kind"]["synthetic-transitive"]["rejected_unavailable"] == 1
     assert paper.fixed_run_line(fr) == ("2 of 4 parents that reached the fixed run had no fixed-version "
-                                        "reading (image did not build: 1, no fixed version: 1): 1 rejected "
-                                        "for it, 1 admitted; 1 rejected for the effect")
-
-
-def test_a_parent_rejected_for_no_fixed_reading_says_so_in_the_table():
-    r = _row("c", admitted=False, rejected_by="fixed_run_unavailable")
-    assert "no fixed-release reading" in " ".join(paper._cells(r, app_col=True))
-    assert paper._known("fixed_run_unavailable") == "fixed_run_unavailable"
+                                        "reading (image did not build: 1, no fixed version: 1), admitted "
+                                        "all the same; 1 rejected for the effect")

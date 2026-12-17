@@ -384,7 +384,7 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdic
     (metrics entries, archived program kwargs, sample.json files, verify calls).
     `verdicts`, when given, are what successive verify() calls return. `no_code`: the
     refused rewrite carries no source. `fixed`: the fixed run's reading (ProbeResult),
-    else the real one (unavailable: no Docker, which rejects an affected twin since 2026-12-13). `justification`: the source is a
+    else the real one (unavailable: no Docker). `justification`: the source is a
     not_affected mutant of it instead. `calls` collects each verify() call's keyword
     arguments and each fixed run."""
     import json
@@ -464,7 +464,7 @@ def test_a_twin_whose_verify_errored_once_is_verified_again_and_kept(tmp_path, m
     """A Docker hiccup is not a broken rewrite: the same twin runs once more."""
     metrics, archived, samples, verified = _emit(tmp_path, monkeypatch, verdicts=[
         _verdict(runnable=False, ok=False, infra_error=_DOCKER_FAIL),
-        _verdict(runnable=True, ok=True)], fixed=_fixed(True))
+        _verdict(runnable=True, ok=True)])
     assert len(verified) == 2
     (entry,) = metrics
     assert entry["label_preserved"] is True and "refused" not in entry

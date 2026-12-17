@@ -74,7 +74,6 @@ FORM_KEY = dict(FORMS + [IMAE])
 PATTERNS = [
     ("v_spec", "V_spec refused the app", r"$V_{\text{spec}}$ refused the app"),
     ("fixed_release", "effect also on the fixed release", "effect also on the fixed release"),
-    ("fixed_unavailable", "no fixed-release reading", "no fixed-release reading"),
     ("benign_crash", "app crashes on the harmless input", "app crashes on the harmless input"),
     ("poc_attacks", "PoC carried out the attack itself", "PoC carried out the attack itself"),
     ("poc_not_delivered", "PoC never delivered its input to the app",
@@ -162,15 +161,6 @@ def _failed(p: dict | None) -> bool:
     return bool(p) and p.get("measured", True) is not False and not p.get("triggered")
 
 
-def _no_fixed_reading(vd: dict, ps: dict) -> bool:
-    """The gate rejected on the fixed run's missing reading (2026-12-13): the fixed probe
-    is unmeasured, V_dyn failed, and no other deciding probe failed. The one case an
-    unmeasured probe decides a pattern."""
-    fixed = ps.get("fixed_no_effect")
-    return (bool(fixed) and fixed.get("measured", True) is False and vd.get("v_dyn_ok") is False
-            and not any(_failed(p) for n, p in ps.items() if n != "fixed_no_effect"))
-
-
 def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[str]]:
     """(pattern, every failed check that gates SYNTH) of one rejected attempt.
 
@@ -190,8 +180,6 @@ def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[s
         pattern = "v_spec"
     elif _failed(ps.get("fixed_no_effect")):
         pattern = "fixed_release"
-    elif _no_fixed_reading(vd, ps):
-        pattern = "fixed_unavailable"
     elif _failed(ps.get("benign_handled")):
         pattern = "benign_crash"
     elif _failed(client):
@@ -244,9 +232,6 @@ def evidence_summary(verdict: dict) -> dict:
         # the effect was not seen (verify/probes/rerun.py).
         seen = f["effect_seen"] if "effect_seen" in f else not fixed.get("triggered")
         out["fixed_version"] = f'{f.get("fixed_version", "?")} (effect {"seen" if seen else "not seen"})'
-    elif fixed:
-        f = pe("fixed_no_effect")
-        out["fixed_version"] = f'{f.get("fixed_version") or "none"} (no reading: {f.get("reason") or "?"})'
     if vd.get("v_spec_ok") is False:
         detail = (ev.get("v_spec") or {}).get("detail") or ""
     # A record written without a verify run ({"verdict": null, "error": ...}) has only its error.

@@ -201,19 +201,16 @@ class _Breakdown:
 @pytest.mark.parametrize("fires,measured,admitted,state", [
     (True, True, False, "fires"),
     (False, True, True, "clean"),
-    (False, False, False, "unavailable"),     # no reading rejects too (2026-12-13)
+    (False, False, True, "unavailable"),
 ])
 def test_apply_and_state(fires, measured, admitted, state):
     reading = ProbeResult(FIXED_PROBE, "control", not fires, ROLE_DECIDES_AFFECTED,
-                          measured=measured, evidence={"fixed_version": "6.0.1",
-                                                       **({} if measured else {"reason": "no fixed version"})})
+                          measured=measured, evidence={"fixed_version": "6.0.1"})
     v = _Breakdown()
     assert gate.apply_fixed_reading(v, reading) is admitted
     assert v.v_dyn.probe(FIXED_PROBE) is reading
     assert run.fixed_state(reading) == state
-    assert ("does not test its CVE" in v.v_dyn.detail) is (state == "fires")
-    assert ("no fixed-version reading (no fixed version)" in v.v_dyn.detail) is (state == "unavailable")
-    assert run.fixed_cause(reading) == ("fixed_run_unavailable" if state == "unavailable" else "fixed_run")
+    assert ("does not test its CVE" in v.v_dyn.detail) is (not admitted)
 
 
 def test_a_parent_rejected_by_the_fixed_run_is_not_counted_as_admitted():
@@ -287,8 +284,9 @@ def test_the_build_summary_counts_the_parents_with_no_fixed_run():
                      seed_metrics("c", "unavailable", "no fixed version", admitted=False),
                      seed_metrics("f", "fires", admitted=False), seed_metrics("old", "unavailable"),
                      seed_metrics("none", None, admitted=False)], None, None)
-    # every parent that reached the fixed run counts, admitted or rejected by it; "old" is a
-    # metrics.json written before the reason was kept; "none" never reached it
+    # every parent that reached the fixed run counts (a missing reading never rejects, #186;
+    # c was rejected by a later step); "old" is a metrics.json written before the reason was
+    # kept; "none" never reached it
     assert out["fixed_run"] == {"checked": 5, "clean": 1, "fires": 1, "no_fixed_run": 3,
                                 "by_reason": {"no fixed version": 2, "unknown": 1},
                                 "seeds": {"b": "no fixed version", "c": "no fixed version", "old": None}}

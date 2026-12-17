@@ -8,11 +8,10 @@ errors ["TypeError"]. The rule:
 
 | harmless input on the fixed version | PoC: no effect | PoC: effect |
 |---|---|---|
-| handled                             | pass           | reject: effect |
+| handled                             | pass           | reject      |
 | measured, not handled               | unavailable "the app fails on the fixed version" | same |
-| no reading                          | pass (as before, recorded) | reject: effect |
+| no reading                          | pass (as before, recorded) | reject |
 
-Since 2026-12-13 (part G) an unavailable reading is rejected too (`fixed_run_unavailable`).
 No Docker: the container is stubbed.
 """
 
@@ -70,7 +69,7 @@ def _outcome(reading: ProbeResult) -> str:
     v = _V()
     admitted = gate.apply_fixed_reading(v, reading)
     state = run.fixed_state(reading)
-    assert (state == "clean") is admitted          # anything but a pass rejects (part G)
+    assert (state == "fires") is (not admitted)
     return {"clean": "pass", "fires": "reject", "unavailable": "unavailable"}[state]
 
 
@@ -78,7 +77,7 @@ def _outcome(reading: ProbeResult) -> str:
     (True, False, "pass"),
     (True, True, "reject"),
     (False, False, "unavailable"),          # linuxfabrik 5.0.0: the false pass
-    (False, True, "unavailable"),           # rejected as unavailable (part G)
+    (False, True, "unavailable"),           # never a rejection while the app fails
     (None, False, "pass"),                  # no harmless reading: as before
     (None, True, "reject"),
 ])
@@ -157,17 +156,17 @@ def test_the_summary_counts_an_app_that_fails_on_the_fixed_version():
     assert out["by_reason"] == {"app fails on the fixed version": 1} and out["no_fixed_run"] == 1
 
 
-def test_an_obfuscated_variant_whose_app_fails_on_the_fixed_version_is_rejected_and_says_why(tmp_path, monkeypatch):
+def test_an_obfuscated_variant_whose_app_fails_on_the_fixed_version_is_kept_and_says_why(tmp_path, monkeypatch):
     """The obfuscated variants of an affected parent get the fixed run too (run.py): an app
-    that fails the harmless input there gives no reading, which rejects the variant (part G),
-    and its metrics entry keeps the reason and the harmless reading beside fixed_run."""
+    that fails the harmless input there keeps the variant (unavailable), and its metrics
+    entry keeps the reason and the harmless reading beside fixed_run."""
     from tests.unit.test_obfuscate import _emit
-    fails = gate.with_harmless(_poc(effect=False), _harmless(False, errors=["TypeError"]))
+    fails = gate.with_harmless(_poc(effect=True), _harmless(False, errors=["TypeError"]))
     metrics, _, samples, _ = _emit(tmp_path, monkeypatch, fixed=fails, calls=[])
     (entry,) = metrics
-    assert entry["fixed_run"] == "unavailable" and entry["label_preserved"] is False
+    assert entry["fixed_run"] == "unavailable" and entry["label_preserved"] is True
     assert entry["fixed_run_reason"] == gate.FIXED_APP_FAILS
     assert entry["fixed_run_harmless"]["errors"] == ["TypeError"]
     json.dumps(entry)
     (sample,) = samples
-    assert sample["vex"]["statements"][0]["status"] == "under_investigation"
+    assert sample["vex"]["statements"][0]["status"] == "affected"

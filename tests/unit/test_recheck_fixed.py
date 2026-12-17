@@ -105,12 +105,12 @@ def test_every_admitted_parent_gets_a_row_under_the_new_rules(dataset, docker, t
     assert lf["poc"] == {"measured": True, "effect_seen": False, "app_ran": True}
     assert lf["harmless"]["handled"] is False and lf["harmless"]["errors"] == ["TypeError"]
     assert (lf["verdict"], lf["reason"], lf["reason_kind"]) == (
-        recheck.REJECT_UNAVAILABLE, gate.FIXED_APP_FAILS, "app fails on the fixed version")
+        recheck.NO_READING, gate.FIXED_APP_FAILS, "app fails on the fixed version")
     # the spec's fix commit for templated_dictionary
     assert rows[TD]["fixed_install"].startswith("git+https://") and rows[TD]["verdict"] == recheck.PASS
     # terminal-controller has no fix in the spec: unavailable, not the stored 0.1.9
-    assert (rows[TC]["verdict"], rows[TC]["reason"]) == (recheck.REJECT_UNAVAILABLE, "no fixed version")
-    assert res["summary"] == {"programs": 3, "verdicts": {"pass": 1, "reject: unavailable": 2},
+    assert (rows[TC]["verdict"], rows[TC]["reason"]) == (recheck.NO_READING, "no fixed version")
+    assert res["summary"] == {"programs": 3, "verdicts": {"pass": 1, "no reading": 2},
                               "unavailable_by_reason": {"app fails on the fixed version": 1,
                                                         "no fixed version": 1},
                               "from_commit": [TD]}

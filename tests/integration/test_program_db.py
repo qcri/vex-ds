@@ -221,12 +221,6 @@ def test_cli_mutate_records_specific_transform_id(tmp_path, monkeypatch):
             per_target={"poc": TargetProvenance("rho_poc_v1", "hand-crafted")})
 
     monkeypatch.setattr(climod, "synthesize", fake_synthesize)
-    # The seed has no fixed_version, and since 2026-12-13 a parent with no fixed-version
-    # reading is rejected (no mutants). This test is about the mutants' transform ids, so
-    # the fixed run reads clean here; tests/integration/test_fixed_run_docker.py runs it.
-    from vexds.verify.probes import FIXED_PROBE, ROLE_DECIDES_AFFECTED, ProbeResult
-    monkeypatch.setattr(climod, "fixed_run", lambda *a, **k: ProbeResult(
-        FIXED_PROBE, "control", True, ROLE_DECIDES_AFFECTED, evidence={"fixed_version": "stub"}))
 
     conn = dbmod.connect(tmp_path / "vexds.db")
     recorder = dbmod.Recorder(conn, tmp_path)

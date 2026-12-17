@@ -217,8 +217,7 @@ def _completed(record: dict, a: dict) -> dict:
     cause = record["rej_cause"]
     reused = record["rej_reused"] or bool(a.get("reused_from"))
     blamed = record["rej_blamed"] or rej.blamed(a.get("blame"))
-    if blamed is None and (cause in (rej.FIXED_RUN, rej.FIXED_RUN_UNAVAILABLE, rej.COMMENT_STRIP)
-                           or reused):
+    if blamed is None and (cause in (rej.FIXED_RUN, rej.COMMENT_STRIP) or reused):
         blamed = rej.BLAMED_BY_CAUSE.get(cause)
     return rej.record(record["rej_kind"], cause, blamed, reused)
 
@@ -237,8 +236,7 @@ def _type_attempt(dst: Path, src_seed: Path | None) -> None:
         rej.write(dst, _completed(record, a), detail)
         return
     stored = json.loads((dst / "verdict.json").read_text())
-    if a.get("admitted") and synth.get("rejected_by") in (rej.FIXED_RUN, rej.FIXED_RUN_UNAVAILABLE,
-                                                            rej.COMMENT_STRIP):
+    if a.get("admitted") and synth.get("rejected_by") in (rej.FIXED_RUN, rej.COMMENT_STRIP):
         cause = synth["rejected_by"]
     else:
         cause = rej.synth_cause(stored.get("verdict"), stored.get("error"))

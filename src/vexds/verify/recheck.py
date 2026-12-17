@@ -3,13 +3,14 @@
 For every admitted affected parent (`<seed>/D/synth`, or `<seed>/synth` in a dataset made
 before the stores), the stored consumer and PoC are fired again at the library's fixed
 version, PoC first and then the harmless input, in a fresh container (`gate.fixed_run`,
-the same code `vexds build` runs). The verdict is the current rule (Jawed, 2026-12-13):
+the same code `vexds build` runs). The verdict is the build's rule:
 
     pass                  no effect on the fixed version, the harmless input handled (or no
                           harmless reading)
     reject: effect        the PoC's effect also fires on the fixed version
-    reject: unavailable   no fixed-version reading: no fixed version, the app fails the
-                          harmless input on it, the image did not build, no reading
+    no reading            no fixed-version reading: no fixed version, the app fails the
+                          harmless input on it, the image did not build, no reading;
+                          recorded, never a rejection (#186)
 
 The dataset is only read: the program is staged in a temporary folder, and nothing is
 written but `--out`. The seed is the one the build stored (`seed.json`), unless
@@ -41,7 +42,7 @@ from vexds.spec.models import Seed, load_seed, load_stored_seed
 from vexds.store import progstore
 from vexds.verify import gate
 
-PASS, REJECT_EFFECT, REJECT_UNAVAILABLE = "pass", "reject: effect", "reject: unavailable"
+PASS, REJECT_EFFECT, NO_READING = "pass", "reject: effect", "no reading"
 
 
 def parents(dataset: Path, only: set[str] | None = None) -> list[Path]:
@@ -104,9 +105,9 @@ def stage(pdir: Path, workdir: Path) -> None:
 
 
 def verdict_of(reading) -> tuple[str, str | None]:
-    """(pass | reject: effect | reject: unavailable, the reason when unavailable)."""
+    """(pass | reject: effect | no reading, the reason when there is no reading)."""
     if not reading.measured:
-        return REJECT_UNAVAILABLE, reading.evidence.get("reason")
+        return NO_READING, reading.evidence.get("reason")
     return (PASS, None) if reading.triggered else (REJECT_EFFECT, None)
 
 
@@ -125,7 +126,7 @@ def row_of(seed: Seed, sample_id: str | None, reading) -> dict:
                      "handled": harmless.get("triggered") if harmless.get("measured") else None,
                      **{k: harmless[k] for k in ("errors", "statuses", "exit_code", "reason") if k in harmless}},
         "verdict": verdict,
-        **({"reason": reason, "reason_kind": gate.unavailable_kind(reason)} if verdict == REJECT_UNAVAILABLE else {}),
+        **({"reason": reason, "reason_kind": gate.unavailable_kind(reason)} if verdict == NO_READING else {}),
     }
 
 
@@ -149,7 +150,7 @@ def summary(rows: list[dict]) -> dict:
     return {"programs": len(rows),
             "verdicts": dict(sorted(Counter(r["verdict"] for r in rows).items())),
             "unavailable_by_reason": dict(sorted(Counter(r["reason_kind"] for r in rows
-                                                         if r["verdict"] == REJECT_UNAVAILABLE).items())),
+                                                         if r["verdict"] == NO_READING).items())),
             "from_commit": sorted(r["seed_id"] for r in rows if str(r["fixed_install"] or "").startswith("git+"))}
 
 
