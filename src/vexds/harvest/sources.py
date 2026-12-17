@@ -642,22 +642,6 @@ def fixed_release(m: MultiAdvisory) -> tuple[str | None, str]:
     return None, f"UNSET ({FIXED_NO_FIX}): no advisory names a fixed release or a fix commit"
 
 
-#: Why the harvester writes no seed for a CVE (`vexds seed harvest`'s harvest.json, `skipped`).
-SKIP_NO_FIX = "no fix"
-
-
-def no_fix_skip(h) -> dict | None:
-    """The skip record of a harvest with neither a fixed release on PyPI nor a fix commit
-    to install (Jawed, 2026-12-13): the seed is not written, since the gate rejects a
-    sample with no fixed-version reading. {"reason": "no fix", "case": <the UNSET case>,
-    "detail": <the provenance text>}; None when there is a fix to install, or when the
-    harvest says nothing about it."""
-    why = getattr(h, "fixed_version_from", None) or ""
-    if getattr(h, "fixed_version", None) or getattr(h, "fixed_commit", None) or not why.startswith("UNSET ("):
-        return None
-    return {"reason": SKIP_NO_FIX, "case": why[len("UNSET ("):why.index(")")], "detail": why}
-
-
 _COMMIT_URL = re.compile(r"(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/commit/([0-9a-f]{40})\b", re.I)
 
 

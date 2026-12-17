@@ -1310,35 +1310,29 @@ def test_v2_seed_records_where_fixed_version_came_from(offline, monkeypatch, fix
         assert prov.source.startswith(f"UNSET ({sources.FIXED_NOT_ON_PYPI}): ")
 
 
-# ------------------------------------------------------------------ no fix, no seed (2026-12-13)
+# ------------------------------------------------------------------ no fix: a seed all the same (#186)
 
-@pytest.mark.parametrize("fixed_on_pypi", [True, False])
-def test_a_cve_with_no_fix_to_install_gets_no_seed_and_a_skip_record(offline, monkeypatch, fixed_on_pypi):
-    """Neither a fixed release on PyPI nor a fix commit (the fixture's commit link has a
-    short hash, which is never installed): the seed is not written, harvest.json says why."""
+def test_a_cve_with_no_fix_to_install_still_gets_a_seed(offline, monkeypatch):
+    """No fixed release on PyPI and no fix commit (the fixture's commit link has a short
+    hash, which is never installed): the seed is written with no fixed version (#186: the
+    fixed-release run does not decide admission), and harvest.json records no skip."""
     from vexds.harvest import cli
-    if not fixed_on_pypi:
-        responses = dict(RESPONSES)
-        responses[sources.PYPI.format(name="demolib")] = {
-            "info": {"name": "demolib"}, "releases": {"1.0.0": [], "1.1.0": []}}
-        monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: responses.get(url))
+    responses = dict(RESPONSES)
+    responses[sources.PYPI.format(name="demolib")] = {
+        "info": {"name": "demolib"}, "releases": {"1.0.0": [], "1.1.0": []}}
+    monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: responses.get(url))
     out = offline / "out"
     assert cli.harvest_main([CVE, "--out", str(out), "--format", "both"]) == 0
     (row,) = json.loads((out / "harvest.json").read_text())
-    if fixed_on_pypi:
-        assert "skipped" not in row and (out / "v2" / row["seed_id"] / "seed.yaml").is_file()
-        assert "legacy" in row
-    else:
-        assert row["skipped"]["reason"] == sources.SKIP_NO_FIX
-        assert row["skipped"]["case"] == sources.FIXED_NOT_ON_PYPI
-        assert row["skipped"]["detail"].startswith("UNSET (")
-        assert "v2" not in row and "legacy" not in row and not (out / "v2").exists()
+    assert "skipped" not in row and "legacy" in row
+    seed = SeedBundle.load(out / "v2" / row["seed_id"]).seed
+    assert seed.library.fixed_version is None and seed.library.fixed_commit is None
 
 
 def test_legacy_draft_carries_the_fix_the_fixed_run_installs(offline):
     """PR #183 review: the legacy draft has the same fix as the v2 one, so `--format legacy`
-    or `both` does not write seeds the gate always rejects for no fixed-version reading.
-    The release on PyPI first; else the fix commit, which the legacy Seed model holds too."""
+    or `both` does not write seeds that lose their fixed-release run. The release on PyPI
+    first; else the fix commit, which the legacy Seed model holds too."""
     import dataclasses
     from vexds.spec.models import load_seed
     h = harvest(CVE, use_cache=False)
@@ -1367,15 +1361,3 @@ def test_harvest_format_legacy_writes_the_fixed_version(offline):
     (row,) = json.loads((out / "harvest.json").read_text())
     assert row["legacy"]["valid"]
     assert yaml.safe_load(Path(row["legacy"]["path"]).read_text())["library"]["fixed_version"] == "1.2.0"
-
-
-def test_no_skip_without_a_harvesters_word_on_the_fix():
-    from types import SimpleNamespace
-    assert sources.no_fix_skip(SimpleNamespace()) is None                        # a fake, says nothing
-    assert sources.no_fix_skip(SimpleNamespace(fixed_version="1.2.0", fixed_version_from="x")) is None
-    assert sources.no_fix_skip(SimpleNamespace(
-        fixed_version=None, fixed_commit={"repo": "https://github.com/d/d", "commit": "a" * 40},
-        fixed_version_from="UNSET (fix only as a commit): ...")) is None
-    assert sources.no_fix_skip(SimpleNamespace(
-        fixed_version=None, fixed_commit=None,
-        fixed_version_from=f"UNSET ({sources.FIXED_NO_FIX}): none"))["case"] == sources.FIXED_NO_FIX
