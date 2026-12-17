@@ -1,0 +1,153 @@
+# Harvest-scale audit cases: what a harvested seed SHOULD have said, per CVE.
+#
+# Source: Jawed's harvest-scale review (meeting 2026-12-16; runs harvest-scale-2026-12-13,
+# steps 20 and 50), its seed audit against the fix commits (seed-sink-investigation-2026-12-16,
+# auditors gA and gB) and its PoC investigation (poc-investigation-2026-12-15, groups g1-g5).
+# Only facts those tables state are filled in; everything else is null until it is read from
+# Jawed's seeds/audit notes or from the fix commit. Do not guess a field to make a case pass.
+#
+# Fields
+#   id, package, cwe       the CVE as harvested (the CVE ids are the advisory's)
+#   outcome                admitted | wrong_sink | wrong_witness | cant_host | environment
+#   why                    the review's one-line root cause
+#   audit                  who established it: gA/gB (seed audit vs fix commit), g1-g5 (PoC
+#                          investigation), seed (read off the seed only)
+#   seed_sink              the name the harvested seed gave as sink.fq_call, where the review
+#                          names it (it is the WRONG name for outcome wrong_sink)
+#   bad_kind               why seed_sink cannot be the vulnerable API, where stated:
+#                          exception | stdlib_reexport | typing_reexport | protocol_stub |
+#                          base_noop | ui_constructor | class | wrong_function | private_helper |
+#                          returns_not_effect | not_executable
+#   fix_function           a function the fix commit changes, where the review names it
+#   effect                 read | write | exec | ssrf | other, where stated
+#   witness                the V_dyn witness that can see `effect`: file_read | filesystem |
+#                          ssrf_canary | none (no witness today), where it follows from `effect`
+#   version_bug            the pinned affected version does not hold the bug (true where stated)
+#   fired                  never | via_app_or_poc | via_library (what the 15+15 tries saw)
+#   rejected_tries         SYNTH attempts rejected for this CVE (both copies)
+
+cases:
+# ---- admitted at steps 20 and 100: controls (a fix must not break these) -----------------
+- {id: null, package: gitpython, cwe: CWE-22, outcome: admitted, step: 20, seed_sink: Reference.create,
+   effect: write, witness: filesystem,
+   why: "both copies admitted; the seed's fq_call is on the real path"}
+- {id: null, package: fpdf2, cwe: CWE-918, outcome: admitted, step: 20, effect: ssrf, witness: ssrf_canary,
+   why: "both copies admitted"}
+- {id: null, package: pypickle, cwe: CWE-502, outcome: admitted, step: 100, effect: exec,
+   why: "direct copy admitted"}
+- {id: null, package: sqlparse, cwe: CWE-94, outcome: admitted, step: 100, effect: exec,
+   why: "direct copy admitted"}
+
+# ---- wrong sink: the named symbol is not vulnerable code (seed audit, 7 of 16) ------------
+- {id: CVE-2026-2614, package: mlflow, cwe: CWE-22, outcome: wrong_sink, audit: gA,
+   seed_sink: MlflowException, bad_kind: exception, fix_function: _create_model_version,
+   fired: via_app_or_poc, rejected_tries: 22,
+   why: "exception class MlflowException; the judge's own note named _create_model_version as the internal sink changed by the fix"}
+- {id: CVE-2026-54656, package: datamodel-code-generator, cwe: CWE-94, outcome: wrong_sink, audit: gA,
+   seed_sink: pathlib.Path, bad_kind: stdlib_reexport, effect: exec, fired: via_app_or_poc, rejected_tries: 28,
+   why: "pathlib.Path re-export"}
+- {id: CVE-2026-141553, package: termux-sync, cwe: CWE-22, outcome: wrong_sink, audit: gA,
+   seed_sink: pathlib.Path.open, bad_kind: stdlib_reexport, fix_function: _check_member_root,
+   effect: write, witness: filesystem, fired: never, rejected_tries: 20,
+   why: "pathlib.Path.open re-export; the real chain is extract_archive -> _check_member_root (names only in 1.3.7) -> tf.extract, a symlink member writes outside dest"}
+- {id: CVE-2026-59820, package: litellm, cwe: CWE-22, outcome: wrong_sink, audit: gA,
+   seed_sink: typing.IO.write, bad_kind: typing_reexport, fired: via_app_or_poc, rejected_tries: 10,
+   why: "typing.IO.write re-export"}
+- {id: CVE-2026-9856, package: transformers, cwe: CWE-22, outcome: wrong_sink, audit: gB,
+   seed_sink: PeftConfigLike, bad_kind: protocol_stub, fired: via_app_or_poc, rejected_tries: 16,
+   why: "Protocol stub PeftConfigLike"}
+- {id: CVE-2026-114140, package: nbconvert, cwe: CWE-22, outcome: wrong_sink, audit: gA,
+   seed_sink: Preprocessor.preprocess_cell, bad_kind: base_noop, fired: never, rejected_tries: 30,
+   why: "base-class Preprocessor.preprocess_cell, whose body only raises NotImplementedError"}
+- {id: CVE-2026-49119, package: gradio, cwe: CWE-22, outcome: wrong_sink, audit: gA,
+   bad_kind: ui_constructor, fired: never, rejected_tries: 30,
+   why: "UI component constructor"}
+
+# ---- wrong sink: real code in the wrong place (seed audit, 5 of 16) -----------------------
+- {id: CVE-2025-51481, package: dagster, cwe: CWE-22, outcome: wrong_sink, audit: gA,
+   bad_kind: wrong_function, fix_function: get_notebook_data, fired: never, rejected_tries: 30,
+   why: "wrong function; the fix is in get_notebook_data"}
+- {id: CVE-2026-5366, package: prefect, cwe: CWE-94, outcome: wrong_sink, audit: gB,
+   bad_kind: wrong_function, fix_function: GitRepository, effect: exec, fired: via_app_or_poc, rejected_tries: 30,
+   why: "wrong class; the fix is in GitRepository"}
+- {id: CVE-2025-58180, package: octoprint, cwe: CWE-78, outcome: wrong_sink, audit: gB,
+   bad_kind: wrong_function, effect: exec, fired: never, rejected_tries: 30,
+   why: "REST client helper, not server code"}
+- {id: CVE-2026-48099, package: wsgidav, cwe: CWE-22, outcome: wrong_sink, audit: gB,
+   bad_kind: private_helper, fix_function: _loc_to_file_path, effect: write, witness: filesystem,
+   fired: never, rejected_tries: 30,
+   why: "private path helper _loc_to_file_path: it returns a path string; the PUT handler that uses it does the write (the root-cause trap)"}
+- {id: CVE-2026-49297, package: apache-airflow-providers-google, cwe: CWE-22, outcome: wrong_sink, audit: gB,
+   bad_kind: private_helper, version_bug: true, fired: never, rejected_tries: 12,
+   why: "private helper; the pinned affected 22.2.0 already contains the fix, 22.1.0 is the vulnerable release"}
+
+# ---- wrong sink, from the PoC investigation (not in the seed audit) -----------------------
+- {id: CVE-2026-46497, package: crawlee, cwe: CWE-918, outcome: wrong_sink, audit: g5,
+   seed_sink: Request.construct, bad_kind: class, effect: ssrf, witness: ssrf_canary,
+   fired: via_app_or_poc, rejected_tries: 30,
+   why: "pydantic Request.construct"}
+- {id: CVE-2026-12252, package: nltk, cwe: CWE-94, outcome: wrong_sink, audit: g3,
+   seed_sink: Text.index, bad_kind: not_executable, effect: exec, fired: never, rejected_tries: 29,
+   why: "Text.index cannot execute code"}
+- {id: CVE-2026-23535, package: wlc, cwe: CWE-22, outcome: wrong_sink, audit: g2,
+   bad_kind: returns_not_effect, effect: write, witness: filesystem, fired: never, rejected_tries: 28,
+   why: "the named function returns the body; the write is in the CLI"}
+- {id: CVE-2026-32116, package: magic-wormhole, cwe: CWE-22, outcome: wrong_sink, audit: g1,
+   fired: never, rejected_tries: 24,
+   why: "cli.go; also needs a relay"}
+- {id: CVE-2026-3029, package: pymupdf, cwe: CWE-22, outcome: wrong_sink, audit: g2,
+   bad_kind: returns_not_effect, effect: write, witness: filesystem, fired: never, rejected_tries: 20,
+   why: "the named function returns bytes; the write is in the CLI"}
+- {id: CVE-2026-58501, package: zeep, cwe: CWE-918, outcome: wrong_sink, audit: g5,
+   seed_sink: Settings, bad_kind: class, effect: ssrf, witness: ssrf_canary,
+   fired: via_app_or_poc, rejected_tries: 12,
+   why: "Settings class"}
+- {id: CVE-2026-96747, package: pymongo, cwe: CWE-918, outcome: wrong_sink, audit: g5,
+   seed_sink: typing.IO, bad_kind: typing_reexport, effect: other, witness: none,
+   fired: never, rejected_tries: 10,
+   why: "typing.IO; the real effect is an AF_UNIX connect, which no witness sees"}
+- {id: CVE-2026-25592, package: semantic-kernel, cwe: CWE-22, outcome: wrong_sink, audit: seed,
+   seed_sink: Kernel, bad_kind: class, fired: via_app_or_poc, rejected_tries: 10,
+   why: "Kernel class (not audited in depth)"}
+
+# ---- wrong witness ------------------------------------------------------------------------
+- {id: CVE-2026-45017, package: python-liquid, cwe: CWE-22, outcome: wrong_witness, audit: gA,
+   effect: read, witness: file_read, fired: never, rejected_tries: 30,
+   why: "read bug judged by the file-write witness"}
+- {id: CVE-2026-45309, package: asyncssh, cwe: CWE-22, outcome: wrong_witness, audit: g1,
+   effect: read, witness: file_read, fired: never, rejected_tries: 26,
+   why: "read bug judged by the file-write witness"}
+- {id: CVE-2026-53502, package: thumbor, cwe: CWE-22, outcome: wrong_witness, audit: gB,
+   effect: read, witness: file_read, fired: never, rejected_tries: 10,
+   why: "read bug judged by the file-write witness"}
+- {id: CVE-2025-11059, package: xml2rfc, cwe: CWE-22, outcome: wrong_witness, audit: g2,
+   effect: read, witness: file_read, fired: never, rejected_tries: 10,
+   why: "read bug judged by the file-write witness"}
+- {id: CVE-2025-6210, package: llama-index-readers-obsidian, cwe: CWE-22, outcome: wrong_witness, audit: g5,
+   effect: read, witness: file_read, fired: never, rejected_tries: 10,
+   why: "read bug judged by the file-write witness"}
+- {id: CVE-2026-115586, package: virtualenv, cwe: CWE-78, outcome: wrong_witness, audit: g3,
+   effect: exec, fired: via_app_or_poc, rejected_tries: 30,
+   why: "the effect happens only at a later shell activation"}
+- {id: CVE-2026-45360, package: apache-airflow, cwe: CWE-502, outcome: wrong_witness, audit: gB,
+   effect: exec, fired: never, rejected_tries: 10,
+   why: "import/exec effect; sink head unresolved"}
+
+# ---- the app cannot host the CVE ----------------------------------------------------------
+- {id: CVE-2026-68549, package: clickmigrate, cwe: CWE-22, outcome: cant_host, audit: "g1,g4",
+   fired: via_library, rejected_tries: 25,
+   why: "needs a 001_x directory the app never creates; fired through the library once, blocked by the PoC staging rule"}
+- {id: CVE-2025-67720, package: pyrofork, cwe: CWE-22, outcome: cant_host, audit: g2,
+   fired: never, rejected_tries: 18,
+   why: "input on the wrong parameter; mocked client"}
+- {id: CVE-2025-54802, package: pyload-ng, cwe: CWE-22, outcome: cant_host, audit: g2,
+   fired: never, rejected_tries: 18,
+   why: "the app cannot call the sink (TypeError)"}
+- {id: CVE-2025-1753, package: llama-index-cli, cwe: CWE-78, outcome: cant_host, audit: gB,
+   effect: exec, fired: never, rejected_tries: 10,
+   why: "needs create_llama plus a prior ingest"}
+
+# ---- environment --------------------------------------------------------------------------
+- {id: CVE-2025-58438, package: internetarchive, cwe: CWE-22, outcome: environment, audit: g1,
+   fired: never, rejected_tries: 30,
+   why: "needs archive.org; the sandbox has no network"}
