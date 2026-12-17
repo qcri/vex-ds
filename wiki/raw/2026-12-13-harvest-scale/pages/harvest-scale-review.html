@@ -1,0 +1,258 @@
+<title>Harvest Scale Review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column (~74ch) for prose, figures and tables run wider; sections are numbered because the meeting walks them in order. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --ink: #16191f; --ink-2: #545b66; --line: #dfe3e8;
+  --accent: #1f6fd1; --accent-soft: #e6effb;
+  --sink: #257de0; --wit: #6a4ce2; --app: #b97c00; --env: #7a7f87; --good: #0a8a1e; --warn: #b4232a;
+  --sink-bg: #e3eefc; --wit-bg: #ece8fc; --app-bg: #fbf0d6; --env-bg: #eceef0; --warn-bg: #fbe7e7; --good-bg: #e2f4e5;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111418; --surface: #191d23; --ink: #e7eaee; --ink-2: #a0a8b3; --line: #2c323b;
+  --accent: #6aa6f0; --accent-soft: #1b2a3d;
+  --sink: #6aa6f0; --wit: #a593f5; --app: #e2b040; --env: #a3a9b1; --good: #4cc463; --warn: #f07a7f;
+  --sink-bg: #1a2a3f; --wit-bg: #261f42; --app-bg: #362a10; --env-bg: #262a30; --warn-bg: #3a1c1e; --good-bg: #173322;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #111418; --surface: #191d23; --ink: #e7eaee; --ink-2: #a0a8b3; --line: #2c323b;
+  --accent: #6aa6f0; --accent-soft: #1b2a3d;
+  --sink: #6aa6f0; --wit: #a593f5; --app: #e2b040; --env: #a3a9b1; --good: #4cc463; --warn: #f07a7f;
+  --sink-bg: #1a2a3f; --wit-bg: #261f42; --app-bg: #362a10; --env-bg: #262a30; --warn-bg: #3a1c1e; --good-bg: #173322;
+  color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 64px }
+.wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 56px }
+.prose { max-width: 74ch }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.1; font-weight: 700 }
+h2 { font-size: 24px; line-height: 1.25; font-weight: 600; display: flex; gap: 12px; align-items: baseline }
+h2 .n { font-family: var(--f-mono); font-size: 13px; color: var(--accent); font-weight: 500 }
+h3 { font-size: 16px; font-weight: 600 }
+p { margin: 0 }
+section { display: flex; flex-direction: column; gap: 18px; min-width: 0 }
+code, .mono { font-family: var(--f-mono); font-size: 0.88em }
+code { background: var(--accent-soft); padding: 1px 5px; border-radius: 4px }
+header.top { padding-top: 48px; display: flex; flex-direction: column; gap: 14px; border-bottom: 1px solid var(--line); padding-bottom: 28px }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2) }
+.lede { font-size: 18px; color: var(--ink-2); max-width: 70ch }
+.bottom { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px;
+  padding: 20px 22px; display: flex; flex-direction: column; gap: 10px }
+.bottom ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px }
+.step { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px }
+.step h3 { font-size: 14px; color: var(--ink-2); font-weight: 500; font-family: var(--f-mono); letter-spacing: 0.04em }
+.step .big { font-family: var(--f-display); font-size: 30px; font-weight: 600; line-height: 1 }
+.step .big small { font-size: 14px; color: var(--ink-2); font-weight: 500; font-family: var(--f-body) }
+.step dl { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; margin: 0; font-size: 13.5px }
+.step dt { color: var(--ink-2) } .step dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums }
+.step .adm { font-size: 13px; color: var(--good) }
+figure { margin: 0; background: #ffffff; border: 1px solid var(--line); border-radius: 6px; padding: 14px; overflow-x: auto }
+figure img { display: block; max-width: 100%; height: auto; margin: 0 auto }
+figcaption { color: #545b66; font-size: 13px; margin-top: 10px; max-width: 80ch }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0 }
+.card .k { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase }
+.card.sink .k { color: var(--sink) } .card.wit .k { color: var(--wit) } .card.app .k { color: var(--app) } .card.env .k { color: var(--env) }
+.card .v { font-family: var(--f-display); font-size: 26px; font-weight: 600; line-height: 1.1 }
+.card p { font-size: 14px; color: var(--ink-2) }
+.tablebox { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface) }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; min-width: 760px }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top }
+th { font-weight: 600; color: var(--ink-2); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; background: var(--bg) }
+tr:last-child td { border-bottom: 0 }
+td.num { text-align: right; font-variant-numeric: tabular-nums }
+td.src { font-family: var(--f-mono); font-size: 12px; color: var(--ink-2) }
+.pkg { display: block; font-weight: 500 } .cid { display: block; font-family: var(--f-mono); font-size: 11.5px; color: var(--ink-2) }
+.tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; white-space: nowrap; font-weight: 500 }
+.tag.sink { background: var(--sink-bg); color: var(--sink) } .tag.wit { background: var(--wit-bg); color: var(--wit) }
+.tag.app { background: var(--app-bg); color: var(--app) } .tag.env { background: var(--env-bg); color: var(--env) }
+.tag.warn { background: var(--warn-bg); color: var(--warn) } .tag.good { background: var(--good-bg); color: var(--good) }
+ol.checks { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px }
+ol.checks li::marker { font-family: var(--f-mono); color: var(--accent) }
+.decisions { display: flex; flex-direction: column; gap: 10px }
+.decision { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; display: grid;
+  grid-template-columns: 110px 1fr; gap: 4px 16px; align-items: baseline }
+.decision .who { font-family: var(--f-mono); font-size: 12px; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.05em }
+.corr { border-left: 4px solid var(--warn); background: var(--surface); border-radius: 6px; border-top: 1px solid var(--line);
+  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 16px 20px }
+.corr ul { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px }
+footer { color: var(--ink-2); font-size: 13px; border-top: 1px solid var(--line); padding-top: 20px; display: flex; flex-direction: column; gap: 6px }
+@media (max-width: 560px) { .decision { grid-template-columns: 1fr } h2 { font-size: 21px } }
+</style>
+
+<div class="wrap">
+<header class="top">
+  <span class="eyebrow">VEX-DS · harvest-scale test · meeting 16 Dec 2026</span>
+  <h1>Harvest Scale Review</h1>
+  <p class="lede">We harvested CVE seeds at 20, 50 and 100, built them unreviewed (option A), and ran SYNTH on each. This page covers what came out, why most seeds produced no sample, and what to fix.</p>
+</header>
+
+<section>
+  <div class="bottom">
+    <h3>The short version</h3>
+    <ul>
+      <li><b>103 CVEs accepted, 4 admitted, 51 samples.</b> The admitted CVEs are fpdf2 and gitpython at step 20, and pypickle and sqlparse at step 100. Step 50 admitted none. SYNTH cost $89.48 across the three steps.</li>
+      <li><b>The low yield is a seed problem.</b> Of the 32 checkable CVEs never admitted at steps 20 + 50, 27 have a wrong sink or a wrong witness in the seed. 77% of the 747 rejected PoCs were spent on those seeds.</li>
+      <li><b>V's checks held.</b> Nothing was admitted wrongly. Where an effect fired through the app or the PoC instead of the library, V rejected it, correctly. The V false negatives we found touched 4 CVEs and 19 attempts.</li>
+      <li><b>The fix is a validation pass in the harvester</b>: check that the sink is real vulnerable code, that it matches the fix commit, that the witness matches the effect, and that the affected version has the bug.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">01</span>Results per step</h2>
+  <div class="steps">
+    <div class="step"><h3>STEP 20</h3><div class="big">38 <small>samples</small></div>
+      <dl><dt>CVEs added</dt><dd>22</dd><dt>Seed copies run</dt><dd>32</dd><dt>SYNTH attempts</dt><dd>272</dd><dt>SYNTH cost</dt><dd>$14.83</dd><dt>Build time</dt><dd>7 h 53 m</dd></dl>
+      <span class="adm">Admitted: fpdf2 (SSRF), gitpython (path traversal)</span></div>
+    <div class="step"><h3>STEP 50</h3><div class="big">0 <small>samples</small></div>
+      <dl><dt>CVEs added</dt><dd>33</dd><dt>Seed copies run</dt><dd>48</dd><dt>SYNTH attempts</dt><dd>487</dd><dt>SYNTH cost</dt><dd>$28.31</dd><dt>Build time</dt><dd>13 h 38 m</dd></dl>
+      <span class="adm" style="color:var(--ink-2)">Admitted: none</span></div>
+    <div class="step"><h3>STEP 100</h3><div class="big">13 <small>samples</small></div>
+      <dl><dt>CVEs added</dt><dd>48</dd><dt>Seed copies run</dt><dd>78</dd><dt>SYNTH attempts</dt><dd>819</dd><dt>SYNTH cost</dt><dd>$46.34</dd><dt>Build time</dt><dd>22 h 23 m</dd></dl>
+      <span class="adm">Admitted: pypickle (CWE-502), sqlparse (CWE-94)</span></div>
+  </div>
+  <p class="prose" style="color:var(--ink-2);font-size:14px">Each seed runs as two copies (direct and transitive), with up to 15 SYNTH tries per copy. At step 20 both copies of fpdf2 and gitpython were admitted; at step 100 only the direct copies of pypickle and sqlparse were. The root-cause analysis below covers steps 20 and 50; step 100 finished this morning and has not been investigated yet.</p>
+</section>
+
+<section>
+  <h2><span class="n">02</span>From accepted CVE to sample</h2>
+  <figure><img src="fig/m2-sankey.png" alt="Sankey: 55 accepted CVEs at steps 20 and 50; 39 built and checkable, 13 without a V_dyn witness, 3 failed to build. Of the 39, 2 admitted, 5 fired on the fixed release, 32 never admitted. The 32 split into wrong sink 20, wrong witness 7, app can't host the CVE 4, environment 1.">
+    <figcaption>Steps 20 + 50. "No V_dyn witness" means CWEs such as XSS and SQLi, which V cannot observe yet. The harmless baseline input crashed in none of the 5 fixed-release cases.</figcaption></figure>
+  <figure><img src="fig/m1-outcome.png" alt="Bar chart of the 39 checkable CVEs: 32 never admitted (22 never fired the effect, 10 fired it only via the app or the PoC), 5 also fired on the fixed release, 2 admitted.">
+    <figcaption>The fixed-release group: datasets, setuptools, python-socketio, utcp-http, hydra-core. In each, the app or the seed makes the effect whatever the library version.</figcaption></figure>
+</section>
+
+<section>
+  <h2><span class="n">03</span>Why 32 CVEs were never admitted</h2>
+  <p class="prose">Each CVE gets one root cause, taken from the reports of the agents who read its attempts. For 16 of them the cause comes from the first PoC investigation; the other 16 seeds were audited a second time against their fix commits.</p>
+  <div class="cards">
+    <div class="card sink"><span class="k">Wrong sink</span><span class="v">20</span><p>The seed names a function that cannot produce the effect, or that is not where the CVE is.</p></div>
+    <div class="card wit"><span class="k">Wrong witness</span><span class="v">7</span><p>Mostly read bugs judged by a file-write witness, which can never fire for a read.</p></div>
+    <div class="card app"><span class="k">App can't host it</span><span class="v">4</span><p>The CVE needs a setup step, input channel or precondition the generated app never provides.</p></div>
+    <div class="card env"><span class="k">Environment</span><span class="v">1</span><p>internetarchive needs archive.org; the sandbox has no network.</p></div>
+  </div>
+  <figure><img src="fig/m3-root-cause.png" alt="Stacked bars per root cause: wrong sink 20 CVEs (12 never fired, 8 fired via app or PoC), wrong witness 7 (6 never fired, 1 via app or PoC), app can't host 4 (3 never fired, 1 via the library but blocked by the staging rule), environment 1.">
+    <figcaption>10 of the 32 fired the effect at least once. In 9 of them the app or the PoC made the effect itself, so V was right to reject. clickmigrate is the exception: the effect fired through the library, and the attempt failed only because the PoC created a directory that the app should have made.</figcaption></figure>
+  <figure><img src="fig/m4-poc-cost.png" alt="Rejected SYNTH attempts by group: wrong sink 451, wrong witness 126, app can't host 71, environment 30, fixed-release group 46, no-witness run 18, before admission 5. Total 747.">
+    <figcaption>Wrong-sink and wrong-witness seeds took 577 of the 747 rejected attempts. No retry recovered one of them: none of their 54 copies was admitted.</figcaption></figure>
+</section>
+
+<section>
+  <h2><span class="n">04</span>What exactly is wrong with the seeds</h2>
+  <p class="prose">Two agents took 16 of these seeds, resolved each named function (<code>fq_call</code>) in the pinned release, and compared it with the function the fix commit changed. All 16 were checked; every finding quotes the definition line and the diff.</p>
+  <figure><img src="fig/m5-seed-audit.png" alt="16 audited seeds by fault: wrong sink because the named symbol is not vulnerable code, 7 (stdlib or typing re-export 3, Protocol or base-class stub 2, exception class 1, UI constructor 1); wrong sink because it is real code in the wrong place, 5 (wrong function 3, private helper 2); wrong witness 3 (read bug 2, exec effect 1); app can't host 1.">
+    <figcaption>Examples: mlflow names <code>MlflowException</code>, an exception class; datamodel-code-generator and termux-sync name <code>pathlib.Path</code>; litellm names <code>typing.IO.write</code>; nbconvert names the base <code>Preprocessor.preprocess_cell</code>, whose body only raises <code>NotImplementedError</code>.</figcaption></figure>
+  <div class="prose" style="display:flex;flex-direction:column;gap:12px">
+    <h3>Where this happens in the harvester</h3>
+    <p>The sink ranker (<code>harvest/capi.py</code>) scores candidates by whether they are public symbols named in the advisory or the fix. Nothing asks whether calling the symbol performs the effect. A class or exception named in the advisory gets the top score. In 3 of the 16 cases the harvester's own candidate list held the right function, and the ranking or the LLM re-rank chose a stub over it.</p>
+    <p>The witness is picked from the CWE number alone (<code>harvest/facts.py:125</code>): SSRF gets the canary, everything else a file write. The classifier already labels CWE-22 as <code>arbitrary_file_read</code>, and a <code>file_read</code> witness exists in the probe catalogue, but nothing selects it. Five of the 16 are read bugs that a file-write witness can never see.</p>
+    <p>Two more seed faults turned up. In 4 of the 16 the named sink does not even import in the pinned release. airflow-providers-google pins 22.2.0 as the affected version, but 22.2.0 already contains the fix; 22.1.0 is the vulnerable release.</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">05</span>Proposed fix: a seed validation pass</h2>
+  <ol class="checks prose">
+    <li><b>Resolve the sink</b> in the pinned release and reject non-executable kinds: classes, exceptions, re-exports from the stdlib or <code>typing</code>, Protocol stubs, abstract no-ops. Covers 7 of the 16 audited seeds.</li>
+    <li><b>Match the sink to the fix commit</b>: the function the patch changed, or a public entry that reaches it. Covers the 5 wrong-function and private-helper cases.</li>
+    <li><b>Pick the witness from the effect</b>, not the CWE: <code>file_read</code> for read bugs. Covers 5 of 16, and the classifier already has the information.</li>
+    <li><b>Check the affected version</b> contains the vulnerable code (diff the two wheels). Catches the airflow-providers-google case.</li>
+  </ol>
+  <p class="prose" style="color:var(--ink-2);font-size:14px">Not tested: whether a corrected seed would actually be admitted. That needs a rebuild of the corrected seeds, which is a cheap next experiment.</p>
+</section>
+
+<section>
+  <h2><span class="n">06</span>V false negatives: what is real and what it cost</h2>
+  <p class="prose">For every rejected attempt we checked whether the witness fired (<code>side_effect_observed</code> in the verdict). A V check can only cost a sample where the effect fired through the library and a check still said no.</p>
+  <div class="tablebox"><table>
+    <thead><tr><th>Issue</th><th>Where</th><th>CVEs where it blocked an observed effect</th><th>Attempts</th><th>Samples lost</th></tr></thead>
+    <tbody>
+      <tr><td>V_spec misses receivers built by a factory or subclass (<code>Dataset.from_dict()</code>, <code>socketio.Client()</code>)</td><td class="src">verify/spec.py:120-135</td><td>datasets, python-socketio (both also fired on the fixed release once)</td><td class="num">9</td><td>0 to 2, unclear</td></tr>
+      <tr><td>poc_client rejects a PoC that only staged input the app needs</td><td class="src">probes.yaml:188-199</td><td>hydra-core, clickmigrate</td><td class="num">10</td><td>0 to 2; policy call</td></tr>
+      <tr><td>poc_client flags Python's own <code>tempfile</code> writability probe</td><td class="src">verify/dyn.py:~1459</td><td>none: 37 attempts flagged, none had the effect otherwise</td><td class="num">0</td><td>0</td></tr>
+      <tr><td>SSRF misses filed as <code>library_reach</code> (<code>ssrf_canary_hit</code> missing from <code>V_DYN_CHECKS</code>)</td><td class="src">store/rejection.py:48</td><td>reporting only; crawlee, zeep, pymongo are seed faults</td><td class="num">n/a</td><td>0</td></tr>
+    </tbody>
+  </table></div>
+  <p class="prose" style="color:var(--ink-2);font-size:14px">The V_spec and tempfile fixes are worth doing because they correct wrong feedback to the model, but they will not raise yield much. The staging rule is a judgement call: relaxing it weakens "the PoC is a pure client".</p>
+</section>
+
+<section>
+  <div class="corr">
+    <h3>Corrections to the figures shared earlier</h3>
+    <ul>
+      <li>"Effect never seen in 15 tries" was wrong for 10 of the 32 CVEs; they fired via the app or the PoC. The limit is also 15 tries per copy, two copies per CVE.</li>
+      <li>The earlier root-cause chart put 11 CVEs on V bugs. The investigators' reports place those CVEs on the seed, the app or the environment; the table in section 06 is the measured V cost.</li>
+      <li>"10 of 16 audited seeds need a non-write witness" overstated it. 5 are read bugs; the 5 exec bugs can still be seen if the injected command writes a file.</li>
+      <li>The earlier meeting page said gdown was admitted at step 100. It was not; pypickle and sqlparse were.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">07</span>Decisions for today</h2>
+  <div class="decisions">
+    <div class="decision"><span class="who">Harvester</span><span>Build the 4-check seed validation pass, then rebuild the 27 seed-fault CVEs with corrected seeds to measure the gain.</span></div>
+    <div class="decision"><span class="who">Witness</span><span>Wire <code>file_read</code> into the harvester for read bugs (classifier output → <code>facts.py:125</code>).</span></div>
+    <div class="decision"><span class="who">V policy</span><span>Decide whether a PoC may stage input the app needs (hydra-core, clickmigrate), or whether the SYNTH prompt should tell the app to create it.</span></div>
+    <div class="decision"><span class="who">V fixes</span><span>V_spec receiver resolution, the tempfile exemption, and the <code>ssrf_canary_hit</code> label: small correctness fixes, low yield.</span></div>
+    <div class="decision"><span class="who">Step 100</span><span>Run the same investigation on its 819 attempts, or wait for the seed fixes first.</span></div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">A</span>All 32 never-admitted CVEs</h2>
+  <p class="prose" style="color:var(--ink-2);font-size:14px">Steps 20 + 50. "Fired" says whether the witness fired in any attempt, and how. "Source" is the report the root cause comes from: g1 to g5 are the PoC investigation groups, gA and gB the seed audit.</p>
+  <div class="tablebox"><table>
+    <thead><tr><th>CVE</th><th>CWE</th><th>Root cause</th><th>What exactly</th><th>Fired</th><th>Rejected tries</th><th>Source</th></tr></thead>
+    <tbody>
+<tr><td><span class="pkg">gradio</span><span class="cid">CVE-2026-49119</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>UI component constructor</td><td>never</td><td class="num">30</td><td class="src">gA</td></tr>
+<tr><td><span class="pkg">nbconvert</span><span class="cid">CVE-2026-114140</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>base-class no-op</td><td>never</td><td class="num">30</td><td class="src">gA</td></tr>
+<tr><td><span class="pkg">dagster</span><span class="cid">CVE-2025-51481</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>wrong function (fix in get_notebook_data)</td><td>never</td><td class="num">30</td><td class="src">gA</td></tr>
+<tr><td><span class="pkg">prefect</span><span class="cid">CVE-2026-5366</span></td><td>CWE-94</td><td><span class="tag sink">Wrong sink</span></td><td>wrong class (fix in GitRepository)</td><td>via app/PoC</td><td class="num">30</td><td class="src">gB</td></tr>
+<tr><td><span class="pkg">octoprint</span><span class="cid">CVE-2025-58180</span></td><td>CWE-78</td><td><span class="tag sink">Wrong sink</span></td><td>REST client helper, not server code</td><td>never</td><td class="num">30</td><td class="src">gB</td></tr>
+<tr><td><span class="pkg">wsgidav</span><span class="cid">CVE-2026-48099</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>private path helper</td><td>never</td><td class="num">30</td><td class="src">gB</td></tr>
+<tr><td><span class="pkg">crawlee</span><span class="cid">CVE-2026-46497</span></td><td>CWE-918</td><td><span class="tag sink">Wrong sink</span></td><td>pydantic Request.construct</td><td>via app/PoC</td><td class="num">30</td><td class="src">g5</td></tr>
+<tr><td><span class="pkg">nltk</span><span class="cid">CVE-2026-12252</span></td><td>CWE-94</td><td><span class="tag sink">Wrong sink</span></td><td>Text.index cannot execute code</td><td>never</td><td class="num">29</td><td class="src">g3</td></tr>
+<tr><td><span class="pkg">datamodel-code-generator</span><span class="cid">CVE-2026-54656</span></td><td>CWE-94</td><td><span class="tag sink">Wrong sink</span></td><td>pathlib.Path re-export</td><td>via app/PoC</td><td class="num">28</td><td class="src">gA</td></tr>
+<tr><td><span class="pkg">wlc</span><span class="cid">CVE-2026-23535</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>returns the body; the write is in the CLI</td><td>never</td><td class="num">28</td><td class="src">g2</td></tr>
+<tr><td><span class="pkg">magic-wormhole</span><span class="cid">CVE-2026-32116</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>cli.go; also needs a relay</td><td>never</td><td class="num">24</td><td class="src">g1</td></tr>
+<tr><td><span class="pkg">mlflow</span><span class="cid">CVE-2026-2614</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>exception class MlflowException</td><td>via app/PoC</td><td class="num">22</td><td class="src">gA</td></tr>
+<tr><td><span class="pkg">termux-sync</span><span class="cid">CVE-2026-141553</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>pathlib.Path.open re-export</td><td>never</td><td class="num">20</td><td class="src">gA</td></tr>
+<tr><td><span class="pkg">pymupdf</span><span class="cid">CVE-2026-3029</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>returns bytes; the write is in the CLI</td><td>never</td><td class="num">20</td><td class="src">g2</td></tr>
+<tr><td><span class="pkg">transformers</span><span class="cid">CVE-2026-9856</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>Protocol stub PeftConfigLike</td><td>via app/PoC</td><td class="num">16</td><td class="src">gB</td></tr>
+<tr><td><span class="pkg">apache-airflow-providers-google</span><span class="cid">CVE-2026-49297</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>private helper; pinned version already patched</td><td>never</td><td class="num">12</td><td class="src">gB</td></tr>
+<tr><td><span class="pkg">zeep</span><span class="cid">CVE-2026-58501</span></td><td>CWE-918</td><td><span class="tag sink">Wrong sink</span></td><td>Settings class</td><td>via app/PoC</td><td class="num">12</td><td class="src">g5</td></tr>
+<tr><td><span class="pkg">litellm</span><span class="cid">CVE-2026-59820</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>typing.IO.write re-export</td><td>via app/PoC</td><td class="num">10</td><td class="src">gA</td></tr>
+<tr><td><span class="pkg">pymongo</span><span class="cid">CVE-2026-96747</span></td><td>CWE-918</td><td><span class="tag sink">Wrong sink</span></td><td>typing.IO; real effect is an AF_UNIX connect</td><td>never</td><td class="num">10</td><td class="src">g5</td></tr>
+<tr><td><span class="pkg">semantic-kernel</span><span class="cid">CVE-2026-25592</span></td><td>CWE-22</td><td><span class="tag sink">Wrong sink</span></td><td>Kernel class (not audited in depth)</td><td>via app/PoC</td><td class="num">10</td><td class="src">seed + g4</td></tr>
+<tr><td><span class="pkg">python-liquid</span><span class="cid">CVE-2026-45017</span></td><td>CWE-22</td><td><span class="tag wit">Wrong witness</span></td><td>read bug, file-write witness</td><td>never</td><td class="num">30</td><td class="src">gA</td></tr>
+<tr><td><span class="pkg">virtualenv</span><span class="cid">CVE-2026-115586</span></td><td>CWE-78</td><td><span class="tag wit">Wrong witness</span></td><td>effect only at a later shell activation</td><td>via app/PoC</td><td class="num">30</td><td class="src">g3</td></tr>
+<tr><td><span class="pkg">asyncssh</span><span class="cid">CVE-2026-45309</span></td><td>CWE-22</td><td><span class="tag wit">Wrong witness</span></td><td>read bug, file-write witness</td><td>never</td><td class="num">26</td><td class="src">g1</td></tr>
+<tr><td><span class="pkg">thumbor</span><span class="cid">CVE-2026-53502</span></td><td>CWE-22</td><td><span class="tag wit">Wrong witness</span></td><td>read bug, file-write witness</td><td>never</td><td class="num">10</td><td class="src">gB</td></tr>
+<tr><td><span class="pkg">xml2rfc</span><span class="cid">CVE-2025-11059</span></td><td>CWE-22</td><td><span class="tag wit">Wrong witness</span></td><td>read bug, file-write witness</td><td>never</td><td class="num">10</td><td class="src">g2</td></tr>
+<tr><td><span class="pkg">llama-index-readers-obsidian</span><span class="cid">CVE-2025-6210</span></td><td>CWE-22</td><td><span class="tag wit">Wrong witness</span></td><td>read bug, file-write witness</td><td>never</td><td class="num">10</td><td class="src">g5</td></tr>
+<tr><td><span class="pkg">apache-airflow</span><span class="cid">CVE-2026-45360</span></td><td>CWE-502</td><td><span class="tag wit">Wrong witness</span></td><td>import/exec effect; sink head unresolved</td><td>never</td><td class="num">10</td><td class="src">gB</td></tr>
+<tr><td><span class="pkg">clickmigrate</span><span class="cid">CVE-2026-68549</span></td><td>CWE-22</td><td><span class="tag app">App can&#x27;t host the CVE</span></td><td>needs a 001_x dir the app never creates</td><td>via library, staging rule</td><td class="num">25</td><td class="src">g1, g4</td></tr>
+<tr><td><span class="pkg">pyrofork</span><span class="cid">CVE-2025-67720</span></td><td>CWE-22</td><td><span class="tag app">App can&#x27;t host the CVE</span></td><td>input on the wrong parameter; mocked client</td><td>never</td><td class="num">18</td><td class="src">g2</td></tr>
+<tr><td><span class="pkg">pyload-ng</span><span class="cid">CVE-2025-54802</span></td><td>CWE-22</td><td><span class="tag app">App can&#x27;t host the CVE</span></td><td>app cannot call the sink (TypeError)</td><td>never</td><td class="num">18</td><td class="src">g2</td></tr>
+<tr><td><span class="pkg">llama-index-cli</span><span class="cid">CVE-2025-1753</span></td><td>CWE-78</td><td><span class="tag app">App can&#x27;t host the CVE</span></td><td>needs create_llama + a prior ingest</td><td>never</td><td class="num">10</td><td class="src">gB</td></tr>
+<tr><td><span class="pkg">internetarchive</span><span class="cid">CVE-2025-58438</span></td><td>CWE-22</td><td><span class="tag env">Environment</span></td><td>needs archive.org (no network)</td><td>never</td><td class="num">30</td><td class="src">g1</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<footer>
+  <span>Data: run folder <span class="mono">harvest-scale-2026-12-13/</span> (build20, build50only, build100only). Figures: <span class="mono">results-2026-12-15/make_meeting_figs.py</span> and <span class="mono">make_seed_detail.py</span>, regenerated from the run data.</span>
+  <span>Reports: <span class="mono">poc-investigation-2026-12-15/</span> (5 agents, 747 rejected attempts) and <span class="mono">seed-sink-investigation-2026-12-16/</span> (2 agents, 16 seeds against fix commits). Nothing was re-run; findings rest on saved attempts, seeds, library source and fix diffs.</span>
+  <span>Model for SYNTH: claude-opus-4-6. Costs are SYNTH API cost only.</span>
+</footer>
+</div>
