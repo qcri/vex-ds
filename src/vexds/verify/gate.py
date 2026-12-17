@@ -506,17 +506,24 @@ def fixed_run_summary(parents: list[tuple[str, str | None, str | None]]) -> dict
     from (seed_id, fixed_run state, reason): `checked` parents, of which `clean` passed,
     `fires` were rejected for the effect, and `no_fixed_run` had no reading, by kind of
     reason and by seed. Since 2026-12-13 those are rejected too (`fixed_run_unavailable`);
-    in a build made before, they were admitted."""
+    in a build made before, they were admitted. Counts are per row, not per seed id: one
+    seed can have a parent in several `report paper --part` inputs (PR #183 review);
+    `seeds` gives each seed's distinct reasons, joined with "; "."""
     ran = [(sid, state, reason) for sid, state, reason in parents
            if state in ("clean", "fires", "unavailable")]
-    missing = {sid: reason for sid, state, reason in ran if state == "unavailable"}
+    missing = [(sid, reason) for sid, state, reason in ran if state == "unavailable"]
     by_kind: dict[str, int] = {}
-    for reason in missing.values():
+    seeds: dict[str, list[str]] = {}
+    for sid, reason in missing:
         by_kind[unavailable_kind(reason)] = by_kind.get(unavailable_kind(reason), 0) + 1
+        why = seeds.setdefault(sid, [])
+        if reason not in why:
+            why.append(reason)
     return {"checked": len(ran), "clean": sum(1 for _, st, _ in ran if st == "clean"),
             "fires": sum(1 for _, st, _ in ran if st == "fires"), "no_fixed_run": len(missing),
             "by_reason": dict(sorted(by_kind.items())),
-            "seeds": {sid: missing[sid] for sid in sorted(missing)}}
+            "seeds": {sid: why[0] if len(why := seeds[sid]) == 1 else "; ".join(map(str, why))
+                      for sid in sorted(seeds)}}
 
 
 def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:

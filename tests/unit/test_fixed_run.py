@@ -262,6 +262,17 @@ def test_the_summary_counts_parents_with_no_fixed_run():
                              "d": "no fixed version"}}
 
 
+def test_the_summary_counts_rows_not_seed_ids():
+    """PR #183 review: `report paper` takes one seed in several --part inputs, so two
+    unavailable parents of one seed count twice, with both reasons."""
+    out = gate.fixed_run_summary([("a", "unavailable", "no fixed version"),
+                                  ("a", "unavailable", "the fixed image did not build: X"),
+                                  ("a", "unavailable", "no fixed version"), ("b", "clean", None)])
+    assert (out["checked"], out["clean"], out["no_fixed_run"]) == (4, 1, 3)
+    assert out["by_reason"] == {"image did not build": 1, "no fixed version": 2}
+    assert out["seeds"] == {"a": "no fixed version; the fixed image did not build: X"}
+
+
 def test_the_build_summary_counts_the_parents_with_no_fixed_run():
     from vexds.build.run import aggregate
 
