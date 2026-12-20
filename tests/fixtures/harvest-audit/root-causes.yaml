@@ -1,0 +1,87 @@
+# Root-cause answer key: which functions the CVE's flaw lives in, per seed of the harvest-scale run.
+#
+# Source: wiki/raw/2026-12-13-harvest-scale/harvester-rethink-2026-12-16/out/vulnfuncs.md, section 2
+# (the 16 audited seeds: the auditors' fix function from gA.md / gB.md; the 4 admitted seeds: the
+# report's own reading of the advisory and the release diff, `audit: reading`). Nothing here is guessed;
+# a function the report does not name is not listed.
+#
+# Fields
+#   required     every function the flaw lives in (matched by qualname, the path is not compared)
+#   acceptable   functions that may also be picked without counting as wrong: the def that runs the
+#                harm right after the root cause, or a second fix the report names
+#   expect       root_cause (default) | abstain: the fix is not in the seed's release diff, so no
+#                candidate is the root cause | no_candidates: the tool cannot read any code
+#   audit        gA | gB (seed audit against the fix commit) | reading (the report's reading)
+
+seeds:
+  mlflow-cve-2026-2614:
+    required: [_create_model_version]
+    acceptable: [get_model_version_artifact_handler]    # holds the file read
+    audit: gA
+  gradio-cve-2026-49119:
+    required: [FileExplorer.preprocess]
+    audit: gA
+  datamodel-code-generator-cve-2026-54656:
+    required: [BaseModel._process_validators]
+    audit: gA
+  litellm-cve-2026-59820:
+    required: [SkillPromptInjectionHandler.extract_all_files, SkillsSandboxExecutor.execute]
+    audit: gA
+  termux-sync-cve-2026-141553:
+    required: [_check_member_root]
+    acceptable: [extract_archive]                         # holds the write
+    audit: gA
+  dagster-cve-2025-51481:
+    required: [get_notebook_data]
+    audit: gA
+  python-liquid-cve-2026-45017:
+    required: [FileSystemLoader.resolve_path]
+    audit: gA
+  nbconvert-cve-2026-114140:
+    required: [ExtractOutputPreprocessor.preprocess_cell]
+    audit: gA
+  transformers-cve-2026-9856:
+    required: [ProcessorMixin.save_pretrained, PreTrainedTokenizerBase.save_chat_templates]
+    audit: gB
+  wsgidav-cve-2026-48099:
+    required: [FilesystemProvider._loc_to_file_path]
+    audit: gB
+  apache-airflow-cve-2026-45360:
+    required: [SerializedCustomReference.deserialize_reference]
+    expect: no_candidates      # apache-airflow is a meta wheel; the code is in apache-airflow-core
+    audit: gB
+  apache-airflow-providers-google-cve-2026-49297:
+    required: [GCSToSFTPOperator._resolve_destination_path]
+    expect: abstain            # the seed's 22.2.0 is already patched, so the fix is not in 22.2.0->22.2.1
+    audit: gB
+  prefect-cve-2026-5366:
+    required: [GitRepository.__init__, GitRepository.pull_code, GitRepository._clone_repo]
+    audit: gB
+  octoprint-cve-2025-58180:
+    required: [CommandTrigger._executeSystemCommand]
+    acceptable: [sanitize_filename]                       # the second fix commit
+    audit: gB
+  llama-index-cli-cve-2025-1753:
+    required: [RagCLI.handle_cli]
+    audit: gB
+  thumbor-cve-2026-53502:
+    required: [load]
+    audit: gB
+  fpdf2-cve-2026-114609:
+    required: [load_image]
+    acceptable: [FPDF.image, FPDF.preload_image, preload_image]   # the callers that pass URLs
+    audit: reading
+  gitpython-cve-2026-44243:
+    required: [SymbolicReference.set_reference, SymbolicReference.delete, SymbolicReference._create,
+               SymbolicReference.rename]
+    # The same validation fix in 3.1.47->3.1.48 (raw os.path.join of ref.path replaced by a validated
+    # path). The report read only git/refs/symbolic.py; added 2026-12-20 from the diff, after the
+    # root-cause judge labelled them root_cause.
+    acceptable: [RefLog.path, RemoteReference.delete]
+    audit: reading
+  pypickle-cve-2025-5174:
+    required: [load]
+    audit: reading
+  sqlparse-cve-2026-59894:
+    required: [OutputPythonFilter._process, OutputPHPFilter._process]
+    audit: reading
