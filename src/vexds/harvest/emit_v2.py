@@ -199,7 +199,8 @@ def build(h: Harvest) -> dict[str, dict]:
         **hdr,
         "v_dyn": {"witness": h.witness, "library_reach_function": h.library_reach_function},
         "v_stat": v_stat,
-        "provenance": {"v_dyn.witness": {"by": "derived", "source": h.witness_from},
+        "provenance": {"v_dyn.witness": {"by": "auto" if "GUESSED" in h.witness_from else "derived",
+                                          "source": h.witness_from},
                        "v_dyn.library_reach_function": {"by": "auto", "source": (
             f"qualname of '{call}' in the installed library" if (h.resolved or {}).get("found")
             else f"last segment of the c.api pick '{call}'")}},
