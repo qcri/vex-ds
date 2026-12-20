@@ -30,6 +30,40 @@ from pathlib import Path
 VENVS = Path(os.environ.get("VEXDS_SINKRUN_VENVS", "/local/cshalby-vexds/sinkrun/venvs"))
 TIMEOUT_S = 120
 MARKER = "VEXMARK"
+SYSTEM_RO = ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc")
+
+# The sandbox: a new user, mount, network and pid namespace (no root needed), a tmpfs as
+# the new root with only the system folders, the Python install and the venv bound
+# read-only and the run's own folder writable, then chroot. The driver sees no other disk
+# and has no network. $1 = writable dir, $2.. = read-only dirs, after "--" the command.
+SANDBOX = r"""
+set -e
+RW="$1"; shift
+RO=""; while [ "$1" != "--" ]; do RO="$RO $1"; shift; done; shift
+R="$RW/.root"; mkdir -p "$R"; mount -t tmpfs -o size=256m tmpfs "$R"
+for d in $RO; do
+  [ -e "$d" ] || continue
+  mkdir -p "$R$d"; mount --rbind "$d" "$R$d"; mount -o remount,bind,ro "$R$d" 2>/dev/null || true
+done
+mkdir -p "$R/proc" "$R/dev" "$R/tmp"; mount -t proc proc "$R/proc"; mount --rbind /dev "$R/dev"
+mount -t tmpfs -o size=64m tmpfs "$R/tmp"          # before the work folder, which may be under /tmp
+mkdir -p "$R$RW"; mount --bind "$RW" "$R$RW"
+mount --rbind "$R" "$R" && mount -o remount,bind,ro "$R"
+exec /usr/sbin/chroot "$R" "$@"
+"""
+
+
+def sandboxed(cmd: list[str], rw: Path, ro: list[str]) -> list[str]:
+    """`cmd` run in the sandbox above; `rw` is writable, `ro` and the system folders read-only."""
+    return ["unshare", "--user", "--map-root-user", "--mount", "--net", "--pid", "--fork",
+            "sh", "-c", SANDBOX, "sandbox", str(rw), *SYSTEM_RO, *ro, "--", *cmd]
+
+
+def _python_home(venv: Path) -> str:
+    for line in (venv / "pyvenv.cfg").read_text().splitlines():
+        if line.startswith("home"):
+            return str(Path(line.split("=", 1)[1].strip()).parent)
+    return sys.base_prefix
 
 # The tracer runs inside the release's venv: `python _tracer.py <out.json> <pkg tops> <driver> <workdir>`.
 TRACER = r'''
@@ -178,16 +212,20 @@ def _venv(dist: str, version: str, python: str, extra: list[str]) -> Path:
     return d
 
 
-def run_one(venv: Path, tops: list[str], driver: Path, version: str) -> Run:
+def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bool = True) -> Run:
     with tempfile.TemporaryDirectory(prefix="sinkrun-", dir=os.environ.get("VEXDS_SINKRUN_TMP")) as tmp:
         work = Path(tmp) / "work"
         work.mkdir()
         tracer = Path(tmp) / "_tracer.py"
         tracer.write_text(TRACER)
         out = Path(tmp) / "out.json"
+        drv = Path(tmp) / "driver.py"
+        shutil.copyfile(driver, drv)                       # the driver's own folder is not mounted
+        cmd = [str(venv / "bin" / "python"), "-I", str(tracer), str(out), ",".join(tops), str(drv), str(work)]
+        if sandbox:
+            cmd = sandboxed(cmd, Path(tmp), [str(venv), _python_home(venv)])
         try:
-            proc = subprocess.run([str(venv / "bin" / "python"), "-I", str(tracer), str(out), ",".join(tops),
-                            str(driver.resolve()), str(work)],
+            proc = subprocess.run(cmd,
                            cwd=work, capture_output=True, text=True, timeout=TIMEOUT_S,
                            env={"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)})
         except subprocess.TimeoutExpired:
@@ -224,13 +262,13 @@ def compare(package: str, affected: Run, fixed: Run) -> Result:
 
 
 def sinkrun(dist: str, tops: list[str], affected: str, fixed: str, driver: Path,
-            python: str = sys.executable, extra: list[str] | None = None) -> Result:
+            python: str = sys.executable, extra: list[str] | None = None, sandbox: bool = True) -> Result:
     try:
         va = _venv(dist, affected, python, extra or [])
         vf = _venv(dist, fixed, python, extra or [])
     except (RuntimeError, subprocess.SubprocessError) as e:
         return Result(dist, None, None, error=str(e))
-    return compare(dist, run_one(va, tops, driver, affected), run_one(vf, tops, driver, fixed))
+    return compare(dist, run_one(va, tops, driver, affected, sandbox), run_one(vf, tops, driver, fixed, sandbox))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -246,9 +284,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--with", dest="extra", action="append", default=[], help="extra requirement for both venvs")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--no-sandbox", action="store_true",
+                    help="run the driver without the namespace sandbox (only for drivers you wrote)")
     a = ap.parse_args(argv)
     tops = a.import_name or [a.dist.replace("-", "_").lower()]
-    r = sinkrun(a.dist, tops, a.affected, a.fixed, a.driver, a.python, a.extra)
+    r = sinkrun(a.dist, tops, a.affected, a.fixed, a.driver, a.python, a.extra, not a.no_sandbox)
     if a.json:
         json.dump(r.to_dict(), sys.stdout, indent=1)
         print()

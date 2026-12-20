@@ -74,3 +74,40 @@ def test_witness_by_effect_kind():
     assert SR.witness_of("subprocess.Popen", [], "") == "exec"
     assert SR.witness_of("socket.connect", [], "") == "ssrf_canary"
     assert SR.witness_of("pickle.find_class", [], "") == "deserialization"
+
+
+def _userns_ok():
+    try:
+        return subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--net", "true"],
+                              capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.skipif(not _userns_ok(), reason="no unprivileged user namespaces here")
+def test_the_sandbox_has_no_network_and_writes_only_its_folder(tmp_path):
+    import os
+    probe = tmp_path / "probe.py"
+    outside = tmp_path.parent / f"outside-{os.getpid()}"
+    probe.write_text(f'''
+import socket, sys
+try:
+    open({str(outside)!r}, "w").write("x"); print("outside written")
+except OSError:
+    print("outside blocked")
+try:
+    socket.create_connection(("1.1.1.1", 443), timeout=2); print("net open")
+except OSError:
+    print("net blocked")
+open(sys.argv[1] + "/in", "w").write("x"); print("inside written")
+''')
+    work = tmp_path / "w"
+    work.mkdir()
+    home = os.path.realpath(sys.base_prefix)
+    cmd = SR.sandboxed([sys.executable, "-I", str(probe), str(work)], tmp_path, [home, os.path.realpath(sys.prefix)])
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=60).stdout.split()
+    assert out[3] == "blocked" and (work / "in").exists()        # no network; the work folder is writable
+    assert not outside.exists()             # a write elsewhere fails or lands in the sandbox's own tmpfs
