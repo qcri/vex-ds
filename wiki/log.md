@@ -978,3 +978,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-20] decision | #186 review: `vexds audit fixed`, effect_not_reproduced | claude (vex-ds-v4-hs)
 - decisions/2026-12-17-fixed-run-audit updated (Jawed's review, Mohannad's #186 comment): `vexds recheck fixed` renamed `vexds audit fixed` (module vexds.verify.audit); step 2 also runs the attack on the affected image in the same audit run, no effect there gives `effect_not_reproduced`; an unmeasured fixed effect gives `no_reading`; a captured api_c call is `valid` even with dropped calls. `report fixed-audit` counts the new cause.
+
+## [2026-12-20] decision | #186 revised text: blocked, program_broken, affected_run_failed, answer_unstable | claude (vex-ds-v4-hs)
+- decisions/2026-12-17-fixed-run-audit follows Mohannad's revised #186 text: `valid` -> `blocked`, `program_changed` -> `program_broken`; a harmless input failing on the affected image stops (`affected_run_failed`, checked first); the affected answer is the reference only when it reproduces P_s's admission `benign_answer`, else the flag `answer_unstable`. Dropped-calls rule, `harmless_not_measured` and `no_reading` unchanged.
