@@ -9,8 +9,9 @@ consumer deployed with Lib@vuln (the affected image) as the reference in the sam
 in this order (the issue text as revised on 2026-12-20):
 
   1. Harmless input. `poc.py --benign` (V_dyn's own benign run) on both images.
-       no verdict, affected_run_failed  the input fails on the affected image (or that image
-                                        gave no reading): the deployment no longer
+       no verdict, affected_run_failed  the input fails on the affected image (a crash, a
+                                        server error, or it never took the input while the
+                                        fixed image did): the deployment no longer
                                         reproduces the admitted program. Checked first.
        no verdict, program_broken       it fails on the fixed image: a crash, a server error
                                         (`benign_handled` failed: an unhandled error, a 5xx,
@@ -29,22 +30,23 @@ in this order (the issue text as revised on 2026-12-20):
        no verdict, effect_not_reproduced  the effect does not appear on the affected image
      Then the fixed image:
        effect_persists        the effect appears
-       blocked                no effect, and the attack reached a call of api_c (the seed's
-                              `fq_call`) while the program handled it; an error the attack
-                              causes does not prevent it (a fix often rejects the input so).
-                              A call of api_c captured proves delivery even when later calls
-                              were dropped (the runner's 50-per-name cap)
+       blocked                no effect, and the attack reached a call of api_c itself (the
+                              seed's `fq_call`; its class's constructor only when api_c is
+                              the class) while the program handled it; an error the attack
+                              causes does not prevent it (a fix often rejects the input so)
        no verdict, no_reading             the effect reading was not measured (the app did
                                           not run for the attack)
        no verdict, attack_not_delivered   no effect, api_c never reached
-       no verdict, delivery_not_recorded  no effect, no call of api_c captured, and the
-                                          runner captured no sink calls or dropped some
-                                          made during the attack
+       no verdict, delivery_not_recorded  no effect, and the runner captured no sink calls
+                                          or dropped some made during the attack (the
+                                          50-per-name cap), even with a call of api_c
+                                          captured: it may be the app's startup
 
 Other causes with no verdict, before or between the steps: `no_fixed_release` (no fixed
 release and no fix commit; nothing runs), `fixed_image_not_built`, `harmless_not_measured`
-(neither image gave a harmless reading: no --benign in the PoC, ...), `no_reading` (the
-fixed container gave no output, or no measured effect reading).
+(neither image gave a harmless reading: no --benign in the PoC, ...), `no_reading` (a
+container gave no output, the row's `no_reading_image` says which, or the fixed attack
+gave no measured effect reading).
 
 Flags (evidence, never an outcome): `answer_differs`, `answer_unstable` (the affected
 image's answer is not the one recorded at admission), `answer_not_compared` (an answer
@@ -237,10 +239,14 @@ def run_driver(pdir: Path, seed: Seed, image: str, driver_file: str, driver: str
 
 
 def sink_qualnames(seed: Seed) -> list[str]:
-    """The names a call of api_c (the seed's `fq_call`) is recorded under by the runner
-    (`dyn.sink_capture_env`); a wrapper M's own calls are recorded too and do not count."""
-    from vexds.verify.dyn import sink_capture_env
-    return sink_capture_env(seed)["VEXDS_SINK_QUALNAMES"].split(",")
+    """The names a call of api_c itself (the seed's `fq_call`, `Head.name`) is recorded
+    under by the runner: `name` (a function), `Head.name` (a method), and `name.__init__`,
+    which only a class api_c has (its constructor). The runner also records `Head`'s
+    constructor (`dyn.sink_capture_env`, for VCCA's fluent `Prompt(body).text()`) and a
+    wrapper M's calls; neither is a call of api_c (Jawed, 2026-12-20): an attack that only
+    built a `Prompt` never reached `Prompt.text`."""
+    head, _, name = seed.cve.location.fq_call.rpartition(".")
+    return [name, f"{head}.{name}", f"{name}.__init__"] if head else [name, f"{name}.__init__"]
 
 
 # ---- the outcome ----------------------------------------------------------------------
@@ -274,9 +280,11 @@ def classify(fixed_install: str | None, fixed_image_error: str | None,
         # The affected image's attack, kept wherever the audit stops (step 2's reference).
         ev["affected_attack"] = _attack_view(affected.get("attack"), quals, affected)
 
-    def done(outcome, cause, stopped_at, flags=()):
+    def done(outcome, cause, stopped_at, flags=(), image=None):
         return {"outcome": outcome, "cause": cause, "stopped_at": stopped_at,
-                "flags": sorted(set(flags)), "evidence": ev}
+                "flags": sorted(set(flags)), "evidence": ev,
+                # `no_reading`: which image's container gave nothing (affected | fixed)
+                "no_reading_image": image}
 
     if not fixed_install:
         return done(None, NO_FIXED_RELEASE, "before step 1")
@@ -284,15 +292,18 @@ def classify(fixed_install: str | None, fixed_image_error: str | None,
         ev["fixed_image_error"] = fixed_image_error
         return done(None, FIXED_IMAGE_NOT_BUILT, "before step 1")
     aff, fx = ev["affected_harmless"], ev["fixed_harmless"]
-    # Step 1, the affected image first: it must still reproduce the admitted program.
-    if affected is None or affected.get("error") or (aff.get("measured") and not aff.get("handled")) \
-            or (not aff.get("measured") and fx.get("measured")):
-        if affected is not None and affected.get("error"):
-            ev["affected_container_error"] = affected["error"]
-        return done(None, AFFECTED_RUN_FAILED, "step 1")
+    # A container that gave no reading at all (a crash, a timeout, no output): no_reading,
+    # the affected image's first (Jawed, 2026-12-20).
+    if affected is None or affected.get("error"):
+        ev["affected_container_error"] = (affected or {}).get("error") or "not run"
+        return done(None, NO_READING, "step 1", image="affected")
     if fixed is None or fixed.get("error"):
         ev["fixed_container_error"] = (fixed or {}).get("error")
-        return done(None, NO_READING, "step 1")
+        return done(None, NO_READING, "step 1", image="fixed")
+    # Step 1, the affected image first: the app must still handle the harmless input there
+    # (no crash, no server error, and it took the input if the fixed one did).
+    if (aff.get("measured") and not aff.get("handled")) or (not aff.get("measured") and fx.get("measured")):
+        return done(None, AFFECTED_RUN_FAILED, "step 1")
     flags = []
     ev["admission_answer"] = admission_answer
     if admission_answer is not None and aff.get("answer") != admission_answer:
@@ -321,17 +332,19 @@ def classify(fixed_install: str | None, fixed_image_error: str | None,
     ev["attack"] = _attack_view(fixed.get("attack"), quals, fixed)
     att = ev["attack"]
     if not att["ran"]:
-        return done(None, NO_READING, "step 2", flags)
+        return done(None, NO_READING, "step 2", flags, image="fixed")
     if att["effect_seen"]:
         return done(EFFECT_PERSISTS, None, "step 2", flags)
     if not att["effect_measured"]:
         # The app did not run for the attack: "no effect" proves nothing.
-        return done(None, NO_READING, "step 2", flags)
-    if att["api_c_calls"]:
-        # A call of api_c captured proves delivery, even if later calls were dropped.
-        return done(BLOCKED, None, "step 2", flags)
+        return done(None, NO_READING, "step 2", flags, image="fixed")
     if not att["sink_calls_measured"]:
+        # Nothing captured, or calls dropped past the runner's 50-per-name cap: a captured
+        # api_c call may be the app's startup while the attack's own was dropped (Jawed,
+        # 2026-12-20, following the issue text).
         return done(None, DELIVERY_NOT_RECORDED, "step 2", flags)
+    if att["api_c_calls"]:
+        return done(BLOCKED, None, "step 2", flags)
     return done(None, ATTACK_NOT_DELIVERED, "step 2", flags)
 
 

@@ -40,6 +40,7 @@ def test_rows_counts_per_kind_and_the_csv(tmp_path, capsys):
         _row("snorkel", cause="no_fixed_release")])
     real = _write(tmp_path, "real", [
         _row("dtale", cause="attack_not_delivered"),
+        {**_row("timeout", cause="no_reading"), "no_reading_image": "affected"},
         _row("rebuilt", cause="affected_run_failed",
              affected_harmless={"measured": True, "handled": False, "errors": ["ImportError"]}),
         _row("ssrf-seed", cause="effect_not_reproduced",
@@ -50,12 +51,12 @@ def test_rows_counts_per_kind_and_the_csv(tmp_path, capsys):
                              "--out", str(out)]) == 0
     rep = json.loads((out / "fixed-audit.json").read_text())
     c = rep["counts"]
-    assert (c["seeds"], c["with_verdict"], c["errors"]) == (8, 2, 1)
+    assert (c["seeds"], c["with_verdict"], c["errors"]) == (9, 2, 1)
     assert c["outcomes"] == {"blocked": 1, "effect_persists": 1}
     assert set(c["no_verdict"]) == set(audit.CAUSES)               # every cause, zero included
     assert {k: v for k, v in c["no_verdict"].items() if v} == {
         "program_broken": 1, "no_fixed_release": 1, "attack_not_delivered": 1,
-        "effect_not_reproduced": 1, "affected_run_failed": 1}
+        "effect_not_reproduced": 1, "affected_run_failed": 1, "no_reading": 1}
     assert c["flags"] == {"answer_differs": 1}
     assert rep["by_kind"]["synthetic-direct"]["seeds"] == 4 and rep["by_kind"]["realworld-direct"]["errors"] == 1
     rows = {r["seed_id"]: r for r in csv.DictReader((out / "fixed-audit.csv").open())}
@@ -71,5 +72,6 @@ def test_rows_counts_per_kind_and_the_csv(tmp_path, capsys):
         ("effect_not_reproduced", "False")
     printed = capsys.readouterr().out
     assert rows["rebuilt"]["affected_harmless"] == "failed"
-    assert printed.startswith("all: 8 seeds, 2 with a verdict (blocked 1, effect_persists 1); no verdict: ")
-    assert "effect_not_reproduced 1" in printed and "realworld-direct: 4 seeds" in printed
+    assert (rows["timeout"]["cause"], rows["timeout"]["no_reading_image"]) == ("no_reading", "affected")
+    assert printed.startswith("all: 9 seeds, 2 with a verdict (blocked 1, effect_persists 1); no verdict: ")
+    assert "effect_not_reproduced 1" in printed and "realworld-direct: 5 seeds" in printed

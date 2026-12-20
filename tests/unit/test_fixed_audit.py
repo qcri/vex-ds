@@ -289,22 +289,30 @@ def test_harmless_not_measured_on_either_image(tmp_path, docker):
 def test_no_reading_from_the_fixed_container(tmp_path, docker):
     row = _one(tmp_path, docker, PY, harmless_run(), {"docker_error": "timeout"})
     assert (row["outcome"], row["cause"], row["stopped_at"]) == (None, "no_reading", "step 1")
-    assert row["evidence"]["fixed_container_error"] == "timeout"
+    assert row["evidence"]["fixed_container_error"] == "timeout" and row["no_reading_image"] == "fixed"
 
 
-@pytest.mark.parametrize("aff", ["fails", "not taken", "no container"])
+@pytest.mark.parametrize("aff", ["fails", "not taken"])
 def test_affected_run_failed_stops_before_the_fixed_image_is_judged(tmp_path, docker, aff):
-    """The harmless input fails on the affected image (or the affected image gives no
-    reading): the deployment no longer reproduces the admitted program. Checked before
-    the fixed image's harmless run, which here would be program_broken."""
+    """The app fails the harmless input on the affected image (a crash, a server error, or
+    it never took the input while the fixed image did): the deployment no longer
+    reproduces the admitted program. Checked before the fixed image's harmless run, which
+    here would be program_broken."""
     affected = {"fails": harmless_run(ok=False, text="", errors=["OSError"]),
-                "not taken": {"harmless": handled(None), "answer": answer(None)},
-                "no container": {"docker_error": "timeout"}}[aff]
+                "not taken": {"harmless": handled(None), "answer": answer(None)}}[aff]
     broken = harmless_run(ok=False, text="", errors=["TypeError"])
     row = _one(tmp_path, docker, PY, affected, broken)
     assert (row["outcome"], row["cause"], row["stopped_at"]) == (None, "affected_run_failed", "step 1")
-    assert row["flags"] == [] and "attack" not in row["evidence"]
-    assert ("affected_container_error" in row["evidence"]) is (aff == "no container")
+    assert row["flags"] == [] and "attack" not in row["evidence"] and row["no_reading_image"] is None
+
+
+def test_an_affected_container_with_no_reading_is_no_reading(tmp_path, docker):
+    """Jawed (2026-12-20): a container that gave nothing (crash, timeout, no output) is
+    `no_reading` whichever image it was; the row says which."""
+    row = _one(tmp_path, docker, PY, {"docker_error": "timeout"}, harmless_run(ok=False, text=""))
+    assert (row["outcome"], row["cause"], row["stopped_at"], row["no_reading_image"]) == \
+        (None, "no_reading", "step 1", "affected")
+    assert row["evidence"]["affected_container_error"] == "timeout"
 
 
 def test_answer_unstable_when_the_affected_answer_is_not_the_admission_one(tmp_path, docker):
@@ -328,12 +336,13 @@ def test_the_affected_answer_is_the_reference_when_it_reproduces_admission(tmp_p
     assert row["evidence"]["same_answer"] is (not flags)
 
 
-def test_api_c_reached_then_calls_dropped_is_blocked(tmp_path, docker):
-    """A call of api_c captured proves delivery; the runner's 50-per-name cap dropping
-    later calls does not make it `delivery_not_recorded`."""
+def test_api_c_captured_but_calls_dropped_is_delivery_not_recorded(tmp_path, docker):
+    """Jawed (2026-12-20), following the issue text: with calls dropped past the runner's
+    50-per-name cap, a captured api_c call may be the app's startup while the attack's own
+    was dropped, so it does not prove delivery."""
     row = _one(tmp_path, docker, PY, harmless_run(),
                {**harmless_run(), "attack": attack(False, dropped={"yaml.load": 12})})
-    assert (row["outcome"], row["cause"]) == ("blocked", None)
+    assert (row["outcome"], row["cause"]) == (None, "delivery_not_recorded")
     a = row["evidence"]["attack"]
     assert a["api_c_calls"] == 1 and a["sink_calls_measured"] is False and a["dropped"] == {"yaml.load": 12}
 
@@ -345,7 +354,7 @@ def test_an_unmeasured_effect_on_the_fixed_image_is_no_reading(tmp_path, docker)
         row = _one(tmp_path, docker, PY, harmless_run(),
                    {**harmless_run(), "attack": attack(False, calls=calls, effect_measured=False)})
         assert (row["outcome"], row["cause"], row["stopped_at"]) == (None, "no_reading", "step 2")
-        assert row["evidence"]["attack"]["effect_measured"] is False
+        assert row["evidence"]["attack"]["effect_measured"] is False and row["no_reading_image"] == "fixed"
         import shutil
         shutil.rmtree(tmp_path / "built")
 
@@ -363,15 +372,46 @@ def test_effect_not_reproduced_on_the_affected_image(tmp_path, docker, fixed_eff
     assert "attack" not in row["evidence"]                   # the fixed attack is not judged
 
 
-def test_an_affected_image_that_does_not_build_is_affected_run_failed(tmp_path, docker):
+def test_an_affected_image_that_does_not_build_is_no_reading(tmp_path, docker):
     ds = tmp_path / "built"
     _seed_dir(ds, PY, fixed="9.9")
     seed = json.loads((ds / PY / "seed.json").read_text())
     docker.broken = {seed["library"]["version"]}
     docker.plan[PY] = (None, {**harmless_run(), "attack": attack(False)})
     row = _audit(ds, tmp_path)["by_seed"][PY]
-    assert (row["outcome"], row["cause"]) == (None, "affected_run_failed")
+    assert (row["outcome"], row["cause"], row["no_reading_image"]) == (None, "no_reading", "affected")
     assert row["evidence"]["affected_container_error"].startswith("affected image")
+
+
+# ---- what counts as reaching api_c (Jawed, 2026-12-20) ----------------------------------
+
+BANKS = "banks-cve-2026-44209"          # api_c: Prompt.text
+
+
+def test_api_c_names_are_its_own_and_a_class_api_cs_constructor():
+    from vexds.verify.dyn import sink_capture_env
+    banks = load_seed(SPEC / BANKS)
+    assert audit.sink_qualnames(banks) == ["text", "Prompt.text", "text.__init__"]
+    assert "Prompt.__init__" in sink_capture_env(banks)["VEXDS_SINK_QUALNAMES"]   # recorded, not api_c
+    td = load_seed(SPEC / TD)                 # api_c is the class TemplatedDictionary
+    assert "TemplatedDictionary.__init__" in audit.sink_qualnames(td)
+
+
+@pytest.mark.parametrize("calls, outcome, cause", [
+    (("Prompt.__init__",), None, "attack_not_delivered"),        # built a Prompt, never .text()
+    (("Prompt.__init__", "Prompt.text"), "blocked", None),
+])
+def test_the_head_classs_constructor_is_not_a_call_of_api_c(tmp_path, docker, calls, outcome, cause):
+    row = _one(tmp_path, docker, BANKS, harmless_run(),
+               {**harmless_run(), "attack": attack(False, calls=calls)})
+    assert (row["outcome"], row["cause"]) == (outcome, cause)
+    assert row["evidence"]["attack"]["api_c_names"] == ["text", "Prompt.text", "text.__init__"]
+
+
+def test_a_class_api_cs_constructor_is_reached(tmp_path, docker):
+    row = _one(tmp_path, docker, TD, harmless_run(),
+               {**harmless_run(), "attack": attack(False, calls=("TemplatedDictionary.__init__",))})
+    assert row["outcome"] == "blocked"
 
 
 # ---- the dataset, the seed, the output --------------------------------------------------

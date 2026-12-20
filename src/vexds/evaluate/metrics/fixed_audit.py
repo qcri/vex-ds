@@ -4,7 +4,8 @@ evidence, and the counts.
 
 Reads the JSON that `vexds audit fixed` wrote for each part of a build (one outcome per
 seed: `blocked`, `effect_persists`, or no verdict with its cause, among them
-`affected_run_failed` (the harmless input fails on the affected image), `program_broken`
+`affected_run_failed` (the app fails the harmless input on the affected image), `no_reading`
+(a container gave nothing; `no_reading_image` says which), `program_broken`
 (it fails on the fixed image) and `effect_not_reproduced` (the attack showed no effect on
 the affected image in the same audit run)) and calls no LLM, analyzer
 or Docker. Replaces the fixed-run half of `paper-figs-tmp/count_vstat_fixed.py`, which
@@ -37,7 +38,7 @@ from pathlib import Path
 from vexds.verify.audit import CAUSES, OUTCOMES
 
 COLUMNS = ["kind", "seed_id", "sample_id", "affected_version", "fixed_install", "outcome", "cause",
-           "stopped_at", "flags", "affected_harmless", "fixed_harmless", "fixed_errors",
+           "no_reading_image", "stopped_at", "flags", "affected_harmless", "fixed_harmless", "fixed_errors",
            "fixed_statuses", "same_answer", "admission_answer", "affected_answer", "fixed_answer",
            "affected_effect_seen", "effect_seen", "api_c_calls", "sink_calls_measured", "detail"]
 
@@ -56,6 +57,7 @@ def csv_row(kind: str, r: dict) -> dict:
         "kind": kind, "seed_id": r["seed_id"], "sample_id": r.get("sample_id"),
         "affected_version": r.get("affected_version"), "fixed_install": r.get("fixed_install") or "",
         "outcome": r.get("outcome") or "", "cause": r.get("cause") or ("error" if r.get("error") else ""),
+        "no_reading_image": r.get("no_reading_image") or "",
         "stopped_at": r.get("stopped_at") or "", "flags": " ".join(r.get("flags") or []),
         "affected_harmless": _harmless(aff), "fixed_harmless": _harmless(fx),
         "fixed_errors": " ".join(fx.get("errors") or []),
