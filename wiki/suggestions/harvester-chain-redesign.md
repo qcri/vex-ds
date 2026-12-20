@@ -119,7 +119,22 @@ can run on harvested seeds. When the sink is in a caller, the schema must let th
 
 ## Disputed / another take
 
-(Add here.)
+**Cathrine, 2026-12-20.** Keep the chain and steps 1, 2 and 4. Change step 3 and the order:
+
+- **Root cause first, with an LLM as judge** (step 2 as proposed): the fix diff from `vulnfuncs`, then an LLM labels
+  each changed function root cause / supporting fix / incidental (PrismVul-style). Built first and scored on its own
+  against the gA/gB audit before anything is built on it.
+- **Then up to the entry point**: a reverse call graph from the root cause, and fuzzing where the static graph has no
+  path (framework callbacks, dynamic dispatch). Not only static.
+- **Then the sink from side effects, dynamically, not static first.** Run the entry point with an input (written by an
+  LLM or found by fuzzing) on the affected and the fixed release with the audit hook, and keep the effect that fires
+  on the affected release only. That effect is the sink, and its kind is the witness. This needs an input that
+  reaches the root cause, so the entry point comes before the sink, not after it. A run that shows the effect is also
+  a first PoC for SYNTH.
+- It catches what the 12-20 #187 rebuild showed: feast's `Aggregation.from_proto` fired on the fixed 0.67.0 too, so it
+  was not the CVE's sink; a fixed-release side-effect run would have said so at harvest time.
+- Each stage is scored on its own (the 36 cases in `tests/fixtures/harvest-audit/cases.yaml`, 16 with an audited root
+  cause) before the next is built.
 
 ## See also
 - [[2026-12-13-harvest-scale-run]]
