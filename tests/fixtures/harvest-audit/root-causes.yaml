@@ -58,9 +58,13 @@ seeds:
     required: [GitRepository.__init__, GitRepository.pull_code, GitRepository._clone_repo]
     audit: gB
   octoprint-cve-2025-58180:
-    required: [CommandTrigger._executeSystemCommand]
-    acceptable: [sanitize_filename]                       # the second fix commit
-    audit: gB
+    # Root cause: _processCommand substitutes the file name unescaped into the command (the fix adds
+    # _escape_params); _executeSystemCommand only runs it with shell=True, so it holds the sink. The
+    # auditors (gB) named _executeSystemCommand; Cathrine decided 2026-12-20 that the root cause is
+    # _processCommand, as the chain definitions (wiki/suggestions/harvester-chain-redesign.md) say.
+    required: [CommandTrigger._processCommand]
+    acceptable: [CommandTrigger._executeSystemCommand, sanitize_filename]   # the sink's def; the second fix
+    audit: gB, root cause decided by Cathrine
   llama-index-cli-cve-2025-1753:
     required: [RagCLI.handle_cli]
     audit: gB
