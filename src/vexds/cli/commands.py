@@ -44,6 +44,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Propose a seed's vulnerable_functions and upstream_fix from the fix diff (#146)."),
         ("pool", "vexds.harvest.pool:main",
          "The CVEs to harvest: OSV PyPI CVEs with one package, a fix and a class V can observe."),
+        ("sink-effects", "vexds.harvest.sinkrun:main",
+         "Run a driver on the affected and the fixed release; the effects only the affected one has."),
         ("entry-points", "vexds.harvest.entry:main",
          "Walk up from a seed's root cause to the public entry points of the release (chain step 4)."),
         ("import-cwe", "vexds.spec.cwe:import_main",
