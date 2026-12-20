@@ -42,6 +42,18 @@ take") or on a page of your own. Only the three points under "Decided by Jawed" 
 - **Decided by Jawed:** a `chain` block with `entry_point`, `root_cause`, `sink`; affected version = newest
   release with the bug; an entry kind (call, HTTP route, gRPC, CLI, callback).
 
+### 2026-12-20 (Cathrine with Claude): step 2, root-cause judge
+
+- `vexds seed vulnerable-functions --judge` (`harvest/rootcause.py`, branch `claude/root-cause-judge`, aa65848a, not
+  pushed): the model labels each changed function root_cause / supporting_fix / incidental from its own diff; a removed
+  function is diffed against its most similar added successor. `packaging` declared in `pyproject.toml`.
+- Answer key `tests/fixtures/harvest-audit/root-causes.yaml` (the 20 seeds of `vulnfuncs.md` §2). Judge 17 exact + 2
+  correct empties + 1 miss (octoprint), rules 13 exact. Prompt tuned on these, so optimistic. Held out on the 16
+  hand-listed dataset seeds: 10 of 14 same as the hand list (rules 9).
+- Finding: the judge names the def with the added check (copier `_render_template`, pyjwt `PyJWKClient.__init__`); the
+  hand lists (VCNP targets) name what that check guards. So `chain.root_cause` (judge) and the VCNP list (root cause
+  plus its guarded defs, rule 4) are different fields. Run notes: `~/vexds-work/root-cause-2026-12-20/NOTES.md`.
+
 ## Next steps
 
 1. Read the proposal page and the reports above; form your own view.
