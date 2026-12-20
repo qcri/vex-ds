@@ -2,14 +2,16 @@
 title: The fixed-release run decides nothing; it audits the admitted PoCs in two steps (RQ)
 type: decision
 status: draft
-sources: [../../src/vexds/verify/recheck.py, ../../src/vexds/evaluate/metrics/fixed_audit.py, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/cli/__init__.py, ../../src/vexds/store/rejection.py, ../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/registry.py, ../../tests/unit/test_fixed_audit.py]
-updated: 2026-12-17
+sources: [../../src/vexds/verify/audit.py, ../../src/vexds/evaluate/metrics/fixed_audit.py, ../../src/vexds/verify/gate.py, ../../src/vexds/build/run.py, ../../src/vexds/cli/__init__.py, ../../src/vexds/store/rejection.py, ../../src/vexds/verify/dyn.py, ../../src/vexds/verify/probes/registry.py, ../../tests/unit/test_fixed_audit.py]
+updated: 2026-12-20
 updated_by: claude (vex-ds-v4-hs)
 ---
 
 Jawed, 2026-12-17, on [#186](https://github.com/qcri/vex-ds/issues/186), accepting Catherine's
 three points there. Supersedes [[2026-12-13-no-fixed-reading-rejects]] (its G, H and I were
-reverted on the #183 branch; its K, `vexds recheck fixed`, is the base of the audit).
+reverted on the #183 branch; its K, `vexds recheck fixed`, is the base of the audit, renamed
+`vexds audit fixed`). Jawed's review of 2026-12-20 added Mohannad's step-2 reference run (his
+#186 comment of 2026-12-17), two fixes to how step 2 reads, and the rename.
 
 ## Admission
 
@@ -26,11 +28,12 @@ patched release, labels the patch, and keeps the entry either way.
   paper` keeps its causes row and `report rejections` its pattern, both labelled "build before
   #186" and shown only when non-zero.
 
-## The audit: `vexds recheck fixed` on a stored build
+## The audit: `vexds audit fixed` on a stored build
 
 One outcome per seed, for the PoC of its admitted affected parent P_s (`<seed>/D/synth`),
 synthetic and real-world. The not_affected samples and the variants reuse that PoC and add
-none. Both steps run on the seed's consumer deployed with Lib@fix (the fixed image), in order.
+none. Both steps run on the seed's consumer deployed with Lib@fix (the fixed image), in order,
+each with a reference run on Lib@vuln (the affected image) in the same audit run.
 
 1. **Harmless input.** `poc.py --benign` on the fixed image, and in the same validation on the
    affected image (Catherine's point 1: the reference is a fresh answer, never a stored one, since
@@ -42,40 +45,53 @@ none. Both steps run on the seed's consumer deployed with Lib@fix (the fixed ima
      (`benign_handled` failed: an unhandled error, a 5xx, a CLI's non-zero exit), or an app that
      took the input on the affected image and never on the fixed one (it did not come up).
    - A different answer is a flag (`answer_differs`), and the attack still runs (point 2).
-2. **Attack.** The PoC on the fixed image with the sink's calls captured (`poc_sink_args`;
+2. **Attack.** The PoC with the sink's calls captured (`poc_sink_args`;
    `v_dyn(capture_sink_args=True)`, since the runner captured them only in a benign run or a
-   VCCA mutant's PoC run).
-   - `effect_persists` (point 2's name for `invalid`): the effect appears.
-   - `valid`: no effect, and a call of api_c (the seed's `fq_call`, under the names
-     `dyn.sink_capture_env` gives it; a wrapper M's own calls do not count) during the request.
-     An error the attack causes does not prevent it.
-   - No verdict, `attack_not_delivered`: no effect, api_c never called.
-   - No verdict, `delivery_not_recorded`: no effect, and no sink calls were captured or some were
-     dropped (past the runner's per-name cap).
+   VCCA mutant's PoC run), on both images with the same probes.
+   - **First on the affected image** (Mohannad, #186): every effect is seen only through what the
+     run sets up (the watched directory for `fs_region`, the planted file for `file_read_canary`,
+     the canary service for `ssrf_canary_hit`). Admission ran `verify` and the fixed run in one
+     sandbox, so the affected run's effect proved that setup; the audit runs later, as its own
+     command on a stored build, maybe on rebuilt images. No effect there: no verdict,
+     `effect_not_reproduced`, checked before the fixed attack is judged (also when the affected
+     container gave nothing). CyberGym likewise runs a PoC on the pre- and the post-patch version.
+     The affected attack's evidence is kept in the row wherever the audit stops.
+   - Then on the fixed image:
+     - `effect_persists` (point 2's name for `invalid`): the effect appears.
+     - No verdict, `no_reading`: the effect reading is not measured (the app did not run for the
+       attack); never `valid` or `attack_not_delivered` from it.
+     - `valid`: no effect, and a call of api_c (the seed's `fq_call`, under the names
+       `dyn.sink_capture_env` gives it; a wrapper M's own calls do not count) during the request.
+       An error the attack causes does not prevent it. A captured call of api_c proves delivery
+       even when later calls were dropped (the runner's 50-per-name cap).
+     - No verdict, `attack_not_delivered`: no effect, api_c never called.
+     - No verdict, `delivery_not_recorded`: no effect, no call of api_c captured, and no sink calls
+       were captured at all or some were dropped.
 
 No verdict without the steps: `no_fixed_release` (no release and no fix commit; nothing runs),
 `fixed_image_not_built`. Added here, to be confirmed: `harmless_not_measured` (neither image gave
-a harmless reading, e.g. a PoC without `--benign`) and `no_reading` (a container printed nothing).
+a harmless reading, e.g. a PoC without `--benign`) and `no_reading` (the fixed container printed
+nothing, or its attack gave no measured effect reading).
 
 Flags, never an outcome: `answer_differs`, `answer_not_compared` (an answer missing on either
 image), `affected_harmless_failed` (the reference run failed in this validation).
 
 **Evidence per seed** (one row of `--out`): what the fixed image installed, both harmless readings
 (measured, handled, errors, statuses or exit code, reason, answer), whether the answers match,
-and for the attack the effect, whether the app ran, the sink calls captured, the calls of api_c
+and for each image's attack (`affected_attack`, `attack`) the effect (seen, measured), whether the
+app ran, the sink calls captured, the calls of api_c
 (the first one's arguments), dropped calls, V_dyn's detail; image and container errors. `stopped_at`
 says where the audit stopped.
 
-**Why extend `recheck fixed` and not add `vexds audit fixed`.** The command already finds the
-admitted parents, takes the fix from `--spec-seeds`, points a closure at the dataset's own code,
-lock and M, stages read-only and runs `--jobs` at once. Its old verdict (the gate's rule) has no
-use once the run decides nothing. Renaming it to `vexds audit fixed` is a one-line change in
-`cli/commands.py` if wanted.
+**Built on #183's `recheck fixed`, renamed `vexds audit fixed`** (Jawed, 2026-12-20; module
+`vexds.verify.audit`). The command already found the admitted parents, took the fix from
+`--spec-seeds`, pointed a closure at the dataset's own code, lock and M, staged read-only and ran
+`--jobs` at once. Its old verdict (the gate's rule) had no use once the run decides nothing.
 
 ## The RQ's report
 
 `vexds report fixed-audit --part KIND=<audit json> ... --out DIR`: fixed-audit.csv (per seed:
-kind, fixed release, outcome or cause, flags, evidence) and fixed-audit.json (rows; counts overall
+kind, fixed release, outcome or cause, flags, evidence, the effect on each image) and fixed-audit.json (rows; counts overall
 and per kind). It replaces the fixed-run half of `paper-figs-tmp/count_vstat_fixed.py`, a script
 outside the repository.
 
@@ -92,8 +108,8 @@ outside the repository.
 - "Never took the input on Lib@fix while it did on Lib@vuln" counts as a crash (`program_changed`).
 - A fix that renames or moves api_c makes the capture miss it: `attack_not_delivered` would then
   be wrong. The row keeps the names it looked for (`api_c_names`) and every captured call count.
-- Dropped calls give `delivery_not_recorded` even when api_c calls were recorded (as `poc_sink_args`
-  reads them; a drop happens only after 50 calls of one name).
+- `effect_not_reproduced` is also given when the affected container printed nothing (no reference
+  for step 2); the row's `affected_attack.reason` tells the two apart.
 
 ## See also
 - [[2026-12-13-no-fixed-reading-rejects]] - superseded; K kept

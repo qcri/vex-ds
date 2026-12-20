@@ -975,3 +975,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-17] decision | #186: the fixed-release run is an audit, not a gate | claude (vex-ds-v4-hs)
 - decisions/2026-12-17-fixed-run-audit (draft). Builds: `--fixed-run` off by default, recorded only at every call site (parent, P12, variants, `vexds run`); `fixed_no_effect` leaves the SYNTH causes; old builds' `fixed_run` cause still read. `vexds recheck fixed` becomes the two-step audit (harmless input on Lib@fix against a fresh run on Lib@vuln, then the attack with `poc_sink_args` captured); `vexds report fixed-audit` gives the RQ's per-seed table and counts and replaces the fixed-run half of paper-figs-tmp/count_vstat_fixed.py. Not done: the PyYAML CVE-2017-18342 rebuild, the audit run and the paper tables.
+
+## [2026-12-20] decision | #186 review: `vexds audit fixed`, effect_not_reproduced | claude (vex-ds-v4-hs)
+- decisions/2026-12-17-fixed-run-audit updated (Jawed's review, Mohannad's #186 comment): `vexds recheck fixed` renamed `vexds audit fixed` (module vexds.verify.audit); step 2 also runs the attack on the affected image in the same audit run, no effect there gives `effect_not_reproduced`; an unmeasured fixed effect gives `no_reading`; a captured api_c call is `valid` even with dropped calls. `report fixed-audit` counts the new cause.
