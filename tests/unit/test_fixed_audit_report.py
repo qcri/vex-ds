@@ -1,4 +1,4 @@
-"""`vexds report fixed-audit`: the RQ's table and counts from `vexds recheck fixed` outputs (#186)."""
+"""`vexds report fixed-audit`: the RQ's table and counts from `vexds audit fixed` outputs (#186)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import json
 
 from vexds.cli.commands import COMMANDS
 from vexds.evaluate.metrics import fixed_audit
-from vexds.verify import recheck
+from vexds.verify import audit
 
 
 def _row(seed, outcome=None, cause=None, flags=(), **ev):
@@ -40,17 +40,20 @@ def test_rows_counts_per_kind_and_the_csv(tmp_path, capsys):
         _row("snorkel", cause="no_fixed_release")])
     real = _write(tmp_path, "real", [
         _row("dtale", cause="attack_not_delivered"),
+        _row("ssrf-seed", cause="effect_not_reproduced",
+             affected_attack={"ran": True, "effect_seen": False, "api_c_calls": 1}),
         {"seed_id": "broken", "outcome": None, "cause": None, "error": "RuntimeError: docker went away"}])
     out = tmp_path / "out"
     assert fixed_audit.main(["--part", f"synthetic-direct={syn}", "--part", f"realworld-direct={real}",
                              "--out", str(out)]) == 0
     rep = json.loads((out / "fixed-audit.json").read_text())
     c = rep["counts"]
-    assert (c["seeds"], c["with_verdict"], c["errors"]) == (6, 2, 1)
+    assert (c["seeds"], c["with_verdict"], c["errors"]) == (7, 2, 1)
     assert c["outcomes"] == {"valid": 1, "effect_persists": 1}
-    assert set(c["no_verdict"]) == set(recheck.CAUSES)               # every cause, zero included
+    assert set(c["no_verdict"]) == set(audit.CAUSES)               # every cause, zero included
     assert {k: v for k, v in c["no_verdict"].items() if v} == {
-        "program_changed": 1, "no_fixed_release": 1, "attack_not_delivered": 1}
+        "program_changed": 1, "no_fixed_release": 1, "attack_not_delivered": 1,
+        "effect_not_reproduced": 1}
     assert c["flags"] == {"answer_differs": 1}
     assert rep["by_kind"]["synthetic-direct"]["seeds"] == 4 and rep["by_kind"]["realworld-direct"]["errors"] == 1
     rows = {r["seed_id"]: r for r in csv.DictReader((out / "fixed-audit.csv").open())}
@@ -61,6 +64,8 @@ def test_rows_counts_per_kind_and_the_csv(tmp_path, capsys):
     assert (rows["banks"]["affected_answer"], rows["banks"]["fixed_answer"]) == ("id=1", "id=2")
     assert rows["pyyaml"]["effect_seen"] == "True" and rows["pyyaml"]["api_c_calls"] == "2"
     assert rows["snorkel"]["fixed_install"] == "" and rows["broken"]["cause"] == "error"
+    assert (rows["ssrf-seed"]["cause"], rows["ssrf-seed"]["affected_effect_seen"]) == \
+        ("effect_not_reproduced", "False")
     printed = capsys.readouterr().out
-    assert printed.startswith("all: 6 seeds, 2 with a verdict (valid 1, effect_persists 1); no verdict: ")
-    assert "realworld-direct: 2 seeds" in printed
+    assert printed.startswith("all: 7 seeds, 2 with a verdict (valid 1, effect_persists 1); no verdict: ")
+    assert "effect_not_reproduced 1" in printed and "realworld-direct: 3 seeds" in printed

@@ -40,7 +40,7 @@ Known pitfalls of the older report code, handled here:
   - the fixed-version run's readings, where a build took them (`vexds build --fixed-run`,
     off by default; recorded only since #186): numbers.json `fixed_run` counts no effect,
     effect and no reading with each one's reason, and stdout prints "N of M parents that
-    reached the fixed run had no fixed-version reading". The RQ's audit is `vexds recheck
+    reached the fixed run had no fixed-version reading". The RQ's audit is `vexds audit
     fixed` and `vexds report fixed-audit`;
   - obfuscated variants are reported as kept / tried / planned, since an
     obfuscator that finds nothing to rewrite leaves no record; the refused ones are

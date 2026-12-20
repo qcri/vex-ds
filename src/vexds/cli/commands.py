@@ -67,8 +67,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("merge", "vexds.store.merge:main",
          "Merge several built datasets into one folder (copies; ids kept, collisions refused)."),
     ],
-    "recheck": [
-        ("fixed", "vexds.verify.recheck:main",
+    "audit": [
+        ("fixed", "vexds.verify.audit:main",
          "Fixed-release audit (#186): each seed's admitted PoC on Lib@fix, harmless input then attack."),
     ],
     "report": [
@@ -119,8 +119,8 @@ GROUP_HELP = {
     "relabel": "Independent, tool-disjoint re-labelers (label validity).",
     "crawl": "The transitive crawl: real apps that reach a vulnerable library through another package.",
     "dataset": "Operations on built dataset folders.",
-    "recheck": "Run a check again on a built dataset, writing only a report (Docker); "
-               "`fixed` is the fixed-release audit.",
+    "audit": "Audit a built dataset's admitted samples, writing only a report (Docker); "
+             "`fixed` is the fixed-release audit (#186).",
     "report": "Metrics and tables computed from a dataset (no LLM or analyzer calls).",
     "nat": "NVIDIA NAT generator: Docker stack and input building.",
     "nat3": "NVIDIA vulnerability-analysis (3.0.0, or a pinned commit): one clean image per "

@@ -588,7 +588,7 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
 def record_fixed_reading(verdict: VerdictBreakdown, reading: ProbeResult) -> None:
     """Append the fixed run's reading to a verdict (an admitted parent's, or its
     obfuscated variant's), recorded only: it never changes the verdict (#186, Jawed
-    2026-12-17; the fixed-release run is an audit of the admitted PoCs, `vexds recheck
+    2026-12-17; the fixed-release run is an audit of the admitted PoCs, `vexds audit
     fixed`). An effect on the fixed version is noted in V_dyn's detail."""
     verdict.v_dyn.probes.append(reading)
     state = "?" if not reading.measured else reading.triggered

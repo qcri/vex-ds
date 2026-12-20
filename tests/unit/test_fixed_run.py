@@ -4,7 +4,7 @@ After the SYNTH loop admits a parent, its PoC is fired once more at the same app
 with the library at `library.fixed_version`, in a second container. It rejected a
 parent whose effect still fired (Jawed, 2026-10-07 Q2) until #186 (2026-12-17): now
 the run is off by default in builds (`--fixed-run`) and recorded only, and `vexds
-recheck fixed` audits the admitted PoCs (tests/unit/test_fixed_audit.py).
+audit fixed` audits the admitted PoCs (tests/unit/test_fixed_audit.py).
 Docker is stubbed here; tests/integration/test_fixed_run_docker.py runs it for real.
 """
 

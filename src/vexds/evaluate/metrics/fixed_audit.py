@@ -2,8 +2,10 @@
 """The fixed-release audit's RQ (#186): per seed, the fixed release, the outcome and its
 evidence, and the counts.
 
-Reads the JSON that `vexds recheck fixed` wrote for each part of a build (one outcome per
-seed: `valid`, `effect_persists`, or no verdict with its cause) and calls no LLM, analyzer
+Reads the JSON that `vexds audit fixed` wrote for each part of a build (one outcome per
+seed: `valid`, `effect_persists`, or no verdict with its cause, among them
+`effect_not_reproduced`: the attack showed no effect on the affected image in the same
+audit run) and calls no LLM, analyzer
 or Docker. Replaces the fixed-run half of `paper-figs-tmp/count_vstat_fixed.py`, which
 counted the build's own fixed-run state (`metrics.json` `fixed_run`) outside `vexds`.
 
@@ -16,7 +18,8 @@ counted the build's own fixed-run state (`metrics.json` `fixed_run`) outside `ve
 Writes, into --out:
   fixed-audit.csv    one row per seed: kind, seed, fixed release, outcome or cause, where
                      the audit stopped, flags, and the evidence (both harmless readings,
-                     the answers compared, the effect, the calls of api_c)
+                     the answers compared, the attack's effect on the affected and on
+                     the fixed image, the calls of api_c)
   fixed-audit.json   the rows and every count: overall and per kind, outcomes, causes of
                      no verdict, flags
 and prints the counts. A seed in two parts counts in each (the kinds differ).
@@ -30,12 +33,12 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from vexds.verify.recheck import CAUSES, OUTCOMES
+from vexds.verify.audit import CAUSES, OUTCOMES
 
 COLUMNS = ["kind", "seed_id", "sample_id", "affected_version", "fixed_install", "outcome", "cause",
            "stopped_at", "flags", "affected_harmless", "fixed_harmless", "fixed_errors",
-           "fixed_statuses", "same_answer", "affected_answer", "fixed_answer", "effect_seen",
-           "api_c_calls", "sink_calls_measured", "detail"]
+           "fixed_statuses", "same_answer", "affected_answer", "fixed_answer",
+           "affected_effect_seen", "effect_seen", "api_c_calls", "sink_calls_measured", "detail"]
 
 
 def _harmless(h: dict) -> str:
@@ -47,6 +50,7 @@ def _harmless(h: dict) -> str:
 def csv_row(kind: str, r: dict) -> dict:
     ev = r.get("evidence") or {}
     aff, fx, att = ev.get("affected_harmless") or {}, ev.get("fixed_harmless") or {}, ev.get("attack") or {}
+    aatt = ev.get("affected_attack") or {}
     return {
         "kind": kind, "seed_id": r["seed_id"], "sample_id": r.get("sample_id"),
         "affected_version": r.get("affected_version"), "fixed_install": r.get("fixed_install") or "",
@@ -57,11 +61,13 @@ def csv_row(kind: str, r: dict) -> dict:
         "fixed_statuses": " ".join(str(s) for s in fx.get("statuses") or []),
         "same_answer": "" if ev.get("same_answer") is None else ev["same_answer"],
         "affected_answer": (aff.get("answer") or "")[:200], "fixed_answer": (fx.get("answer") or "")[:200],
+        "affected_effect_seen": "" if not aatt.get("ran") else aatt.get("effect_seen"),
         "effect_seen": "" if not att.get("ran") else att.get("effect_seen"),
         "api_c_calls": "" if not att.get("ran") else att.get("api_c_calls"),
         "sink_calls_measured": "" if not att.get("ran") else att.get("sink_calls_measured"),
         "detail": (r.get("error") or ev.get("fixed_image_error") or ev.get("fixed_container_error")
-                   or att.get("reason") or ""),
+                   or att.get("reason")
+                   or (aatt.get("reason") if r.get("cause") == "effect_not_reproduced" else None) or ""),
     }
 
 
@@ -107,7 +113,7 @@ def _part(text: str) -> tuple[str, Path]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--part", type=_part, action="append", required=True, metavar="KIND=AUDIT_JSON",
-                    help="a `vexds recheck fixed` output and the kind of its build part (repeatable)")
+                    help="a `vexds audit fixed` output and the kind of its build part (repeatable)")
     ap.add_argument("--out", type=Path, required=True, help="the folder to write into")
     a = ap.parse_args(argv)
     rep = report(a.part)

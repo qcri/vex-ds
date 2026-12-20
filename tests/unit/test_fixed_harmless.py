@@ -4,7 +4,7 @@ linuxfabrik-lib at 5.0.0, same app and PoC: the fixed run read measured, no effe
 app_ran -- a pass -- while the handler had raised TypeError (5.0.0's shell_exec takes
 only argv lists) and the PoC saw a dropped connection. The harmless input
 (`poc.py --benign`) in the same fixed container gives `benign_handled` failed with
-errors ["TypeError"]. The reading (recorded only since #186; `vexds recheck fixed`
+errors ["TypeError"]. The reading (recorded only since #186; `vexds audit fixed`
 is the audit that judges a PoC on the fixed version):
 
 | harmless input on the fixed version | PoC: no effect | PoC: effect |

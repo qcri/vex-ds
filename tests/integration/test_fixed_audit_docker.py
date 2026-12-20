@@ -1,11 +1,12 @@
-"""The fixed-release audit (#186, `vexds recheck fixed`) for real, in Docker.
+"""The fixed-release audit (#186, `vexds audit fixed`) for real, in Docker.
 
 The PyYAML fixture seed (CVE-2020-14343, affected 5.3.1, api_c `yaml.load`), fixed release
 6.0.1, two consumers built as a dataset folder:
 
 - `yaml.load(body, Loader=yaml.Loader)`, the documented unsafe loader in every PyYAML
-  version: step 1 passes with the same answer on both images, and the exploit still works
-  on 6.0.1, so the outcome is `effect_persists` (the PoC's input reached api_c).
+  version: step 1 passes with the same answer on both images, the attack reproduces its
+  effect on 5.3.1 in the same audit run, and still works on 6.0.1, so the outcome is
+  `effect_persists` (the PoC's input reached api_c).
 - `yaml.load(body)`, #186's example: PyYAML 6.0 made `Loader` a required argument, so the
   consumer answers every request with a 500 on 6.0.1. Step 1 stops: `program_changed`,
   with no attack run, where the old fixed run read "clean".
@@ -19,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from vexds.spec.models import load_seed
-from vexds.verify import recheck
+from vexds.verify import audit
 
 SEED = Path(__file__).resolve().parents[1] / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
 
@@ -49,11 +50,12 @@ def _dataset(tmp_path: Path, app: str) -> Path:
 def test_the_unsafe_loader_keeps_its_effect_on_the_fixed_release(tmp_path):
     from tests.integration.test_cli_transport import HTTP_VULN_APP
     _need_docker()
-    row = recheck.audit_one(_dataset(tmp_path, HTTP_VULN_APP))
+    row = audit.audit_one(_dataset(tmp_path, HTTP_VULN_APP))
     ev = row["evidence"]
     assert ev["affected_harmless"]["handled"] is True and ev["fixed_harmless"]["handled"] is True, row
     assert ev["same_answer"] is True, row
     assert (row["outcome"], row["cause"]) == ("effect_persists", None), row
+    assert ev["affected_attack"]["effect_seen"] is True and ev["affected_attack"]["api_c_calls"] >= 1, row
     assert ev["attack"]["effect_seen"] is True and ev["attack"]["api_c_calls"] >= 1, row
 
 
@@ -63,7 +65,7 @@ def test_pyyaml_601_without_a_loader_is_program_changed(tmp_path):
     _need_docker()
     app = HTTP_VULN_APP.replace("yaml.load(body, Loader=yaml.Loader)", "yaml.load(body)")
     assert app != HTTP_VULN_APP
-    row = recheck.audit_one(_dataset(tmp_path, app))
+    row = audit.audit_one(_dataset(tmp_path, app))
     ev = row["evidence"]
     assert (row["outcome"], row["cause"], row["stopped_at"]) == (None, "program_changed", "step 1"), row
     assert ev["affected_harmless"]["handled"] is True, row

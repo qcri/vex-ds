@@ -1,4 +1,4 @@
-"""`vexds recheck fixed`: the fixed-release audit of a built dataset's admitted PoCs (#186).
+"""`vexds audit fixed`: the fixed-release audit of a built dataset's admitted PoCs (#186).
 
 The fixed-release run decides no admission (Jawed, 2026-12-17, #186). It audits the PoC
 of each seed's admitted affected parent P_s (`<seed>/D/synth`, or `<seed>/synth` in a
@@ -15,20 +15,30 @@ steps run on the seed's consumer deployed with Lib@fix (the fixed image), in thi
      non-zero exit), or when the app never took the input there while it did on the
      affected image. A different answer is kept as flagged evidence (`answer_differs`) and
      the attack still runs.
-  2. Attack. The PoC on the fixed image, with the sink's calls captured
-     (`poc_sink_args`):
+  2. Attack. The PoC on the affected image and on the fixed image, in the same audit run,
+     with the sink's calls captured (`poc_sink_args`). First the affected image (Mohannad,
+     #186, 2026-12-17): the audit runs later than admission, as a separate command, so a
+     watcher it sets up wrongly (the SSRF canary's port, the watched directory, the planted
+     file) or an image rebuilt since would make every fixed image read as blocked:
+       no verdict, effect_not_reproduced  the effect does not appear on the affected image
+     Then the fixed image:
        effect_persists        the effect appears
        valid                  no effect, and the attack reached a call of api_c (the seed's
                               `fq_call`) while the program handled it; an error the attack
-                              causes does not prevent it (a fix often rejects the input so)
+                              causes does not prevent it (a fix often rejects the input so).
+                              A call of api_c captured proves delivery even when later calls
+                              were dropped (the runner's 50-per-name cap)
+       no verdict, no_reading             the effect reading was not measured (the app did
+                                          not run for the attack)
        no verdict, attack_not_delivered   no effect, api_c never reached
-       no verdict, delivery_not_recorded  no effect, and the runner captured no sink calls
-                                          or dropped some made during the attack
+       no verdict, delivery_not_recorded  no effect, no call of api_c captured, and the
+                                          runner captured no sink calls or dropped some
+                                          made during the attack
 
 Other causes with no verdict, before or between the steps: `no_fixed_release` (no fixed
 release and no fix commit; nothing runs), `fixed_image_not_built`, `harmless_not_measured`
-(neither image gave a harmless reading: no --benign in the PoC, ...), `no_reading` (a
-container gave no output).
+(neither image gave a harmless reading: no --benign in the PoC, ...), `no_reading` (the
+fixed container gave no output, or no measured effect reading).
 
 Flags (evidence, never an outcome): `answer_differs`, `answer_not_compared` (an answer
 missing on either image), `affected_harmless_failed` (the affected image's harmless run,
@@ -44,7 +54,7 @@ consumer's closure is the dataset's own (`D/synth/code`, `shared/requirements.lo
 `shared/deps`). Needs Docker. `vexds report fixed-audit` turns one or more outputs into
 the RQ's table and counts.
 
-    vexds recheck fixed --dataset <built dataset> --out audit.json \\
+    vexds audit fixed --dataset <built dataset> --out audit.json \\
         [--spec-seeds datasets/paper10-direct/spec/seeds --spec-seeds datasets/paper10/spec/seeds]
         [--seeds a,b] [--jobs N]
 """
@@ -74,17 +84,19 @@ ATTACK_NOT_DELIVERED = "attack_not_delivered"
 DELIVERY_NOT_RECORDED = "delivery_not_recorded"
 HARMLESS_NOT_MEASURED = "harmless_not_measured"
 NO_READING = "no_reading"
+EFFECT_NOT_REPRODUCED = "effect_not_reproduced"
 CAUSES = (NO_FIXED_RELEASE, FIXED_IMAGE_NOT_BUILT, NO_READING, HARMLESS_NOT_MEASURED,
-          PROGRAM_CHANGED, ATTACK_NOT_DELIVERED, DELIVERY_NOT_RECORDED)
+          PROGRAM_CHANGED, EFFECT_NOT_REPRODUCED, ATTACK_NOT_DELIVERED, DELIVERY_NOT_RECORDED)
 #: Flags: evidence that never decides.
 ANSWER_DIFFERS = "answer_differs"
 ANSWER_NOT_COMPARED = "answer_not_compared"
 AFFECTED_HARMLESS_FAILED = "affected_harmless_failed"
 
 #: The in-container drivers. Both run the harmless input (V_dyn's benign run) and print
-#: its `benign_handled` and `benign_answer`; the fixed image's then runs the attack, only
-#: when the app handled the harmless input there (step 1 passed), with the sink's calls
-#: captured. One JSON line.
+#: its `benign_handled` and `benign_answer`, then the attack with the same probes and the
+#: sink's calls captured: always on the affected image (the reference, step 2's
+#: `effect_not_reproduced`), on the fixed image only when the app handled the harmless
+#: input there (step 1 passed). One JSON line.
 AFFECTED_DRIVER_FILE = "run_audit_affected.py"
 FIXED_DRIVER_FILE = "run_audit_fixed.py"
 _DRIVER_HEAD = '''\
@@ -104,17 +116,21 @@ sandbox = Sandbox(library_purl=seed.library.purl, library_version=seed.library.v
 readings, _ = _benign_run(sandbox, seed, expect_affected=True, parent_output=None)
 by = {r.name: r.to_dict() for r in readings}
 out = {"harmless": by.get(HANDLED_PROBE), "answer": by.get(ANSWER_PROBE)}
-'''
-AFFECTED_DRIVER = _DRIVER_HEAD + "print(json.dumps(out))\n"
-FIXED_DRIVER = _DRIVER_HEAD + '''\
-h = out["harmless"] or {}
-if h.get("measured") and h.get("triggered"):
+
+
+def attack():
     run = v_dyn(sandbox, seed, expect_reached=True, followup=audit_attack_probes(),
                 capture_sink_args=True)
     effect, sink = run.probe(FIXED_PROBE), run.probe(POC_SINK_ARGS_PROBE)
     out["attack"] = {"effect": effect.to_dict() if effect is not None else None,
                      "sink": sink.to_dict() if sink is not None else None,
                      "detail": run.detail[:400]}
+'''
+AFFECTED_DRIVER = _DRIVER_HEAD + "attack()\nprint(json.dumps(out))\n"
+FIXED_DRIVER = _DRIVER_HEAD + '''\
+h = out["harmless"] or {}
+if h.get("measured") and h.get("triggered"):
+    attack()
 print(json.dumps(out))
 '''
 
@@ -244,6 +260,9 @@ def classify(fixed_install: str | None, fixed_image_error: str | None,
     None when not run. `quals`: api_c's recorded names (`sink_qualnames`)."""
     ev: dict = {"affected_harmless": _harmless_view(affected),
                 "fixed_harmless": _harmless_view(fixed)}
+    if affected is not None:
+        # The affected image's attack, kept wherever the audit stops (step 2's reference).
+        ev["affected_attack"] = _attack_view(affected.get("attack"), quals, affected)
 
     def done(outcome, cause, stopped_at, flags=()):
         return {"outcome": outcome, "cause": cause, "stopped_at": stopped_at,
@@ -276,42 +295,61 @@ def classify(fixed_install: str | None, fixed_image_error: str | None,
             # The app took the input on Lib@vuln, never on Lib@fix: it did not come up.
             return done(None, PROGRAM_CHANGED, "step 1", flags)
         return done(None, HARMLESS_NOT_MEASURED, "step 1", flags)
-    # Step 2: the attack.
-    attack = fixed.get("attack")
-    if not attack or not attack.get("effect"):
-        ev["attack"] = {"ran": False}
+    # Step 2: the attack. First the affected image's, in this same audit run: an effect
+    # that does not appear there cannot show that the fix blocked it (Mohannad, #186).
+    ev.setdefault("affected_attack", _attack_view(None, quals, None))
+    if not ev["affected_attack"].get("effect_seen"):
+        return done(None, EFFECT_NOT_REPRODUCED, "step 2", flags)
+    ev["attack"] = _attack_view(fixed.get("attack"), quals, fixed)
+    att = ev["attack"]
+    if not att["ran"]:
         return done(None, NO_READING, "step 2", flags)
+    if att["effect_seen"]:
+        return done(EFFECT_PERSISTS, None, "step 2", flags)
+    if not att["effect_measured"]:
+        # The app did not run for the attack: "no effect" proves nothing.
+        return done(None, NO_READING, "step 2", flags)
+    if att["api_c_calls"]:
+        # A call of api_c captured proves delivery, even if later calls were dropped.
+        return done(VALID, None, "step 2", flags)
+    if not att["sink_calls_measured"]:
+        return done(None, DELIVERY_NOT_RECORDED, "step 2", flags)
+    return done(None, ATTACK_NOT_DELIVERED, "step 2", flags)
+
+
+def _attack_view(attack: dict | None, quals: list[str], run: dict | None) -> dict:
+    """What an attack run showed: whether it ran, the effect (seen, measured), whether the
+    app ran, the sink calls captured and those of api_c (the first one's arguments), the
+    dropped calls, V_dyn's detail; why it did not run."""
+    if not attack or not attack.get("effect"):
+        why = (run or {}).get("error") or ("no container" if run is None else
+                                            "no attack run" if not attack else "no effect reading")
+        return {"ran": False, "effect_seen": False, "reason": why}
     eff = attack["effect"]
     eff_ev = eff.get("evidence") or {}
     sink = attack.get("sink") or {"measured": False, "evidence": {"reason": "no poc_sink_args reading"}}
     sink_ev = sink.get("evidence") or {}
     calls = list(sink_ev.get("calls") or [])
     api_c = [c for c in calls if c.get("qualname") in quals]
-    effect_seen = bool(eff_ev.get("effect_seen", eff.get("measured") and not eff.get("triggered")))
-    ev["attack"] = {"ran": True, "effect_seen": effect_seen, "app_ran": eff_ev.get("app_ran"),
-                    "sink_calls_measured": bool(sink.get("measured")),
-                    "sink_calls": len(calls), "api_c_calls": len(api_c),
-                    "api_c_names": quals,
-                    "first_api_c_call": ({"qualname": api_c[0].get("qualname"),
-                                          "args": [{k: a.get(k) for k in ("name", "repr")}
-                                                   for a in api_c[0].get("args") or []][:4]}
-                                         if api_c else None),
-                    **({"dropped": sink_ev["dropped"]} if sink_ev.get("dropped") else {}),
-                    **({"reason": sink_ev["reason"]} if sink_ev.get("reason") else {}),
-                    "detail": attack.get("detail")}
-    if effect_seen:
-        return done(EFFECT_PERSISTS, None, "step 2", flags)
-    if not sink.get("measured"):
-        return done(None, DELIVERY_NOT_RECORDED, "step 2", flags)
-    if api_c:
-        return done(VALID, None, "step 2", flags)
-    return done(None, ATTACK_NOT_DELIVERED, "step 2", flags)
+    return {"ran": True,
+            "effect_seen": bool(eff_ev.get("effect_seen", eff.get("measured") and not eff.get("triggered"))),
+            "effect_measured": bool(eff.get("measured")), "app_ran": eff_ev.get("app_ran"),
+            "sink_calls_measured": bool(sink.get("measured")),
+            "sink_calls": len(calls), "api_c_calls": len(api_c), "api_c_names": quals,
+            "first_api_c_call": ({"qualname": api_c[0].get("qualname"),
+                                  "args": [{k: a.get(k) for k in ("name", "repr")}
+                                           for a in api_c[0].get("args") or []][:4]}
+                                 if api_c else None),
+            **({"dropped": sink_ev["dropped"]} if sink_ev.get("dropped") else {}),
+            **({"reason": sink_ev["reason"]} if sink_ev.get("reason") else {}),
+            "detail": attack.get("detail")}
 
 
 def audit_one(pdir: Path, spec_seeds: list[Path] | None = None) -> dict:
     """One seed's audit, in the order of #186: no fixed release -> nothing runs; the fixed
-    image; the harmless input on the affected image (the reference); then the fixed image's
-    container (the harmless input, and the attack when step 1 passes)."""
+    image; the affected image's container (the harmless input and the attack: the
+    references of both steps); then the fixed image's container (the harmless input, and
+    the attack when step 1 passes)."""
     from vexds.verify.gate import _fixed_seed
     seed = seed_for(pdir, spec_seeds)
     try:
@@ -329,8 +367,8 @@ def audit_one(pdir: Path, spec_seeds: list[Path] | None = None) -> dict:
         if image_error is None:
             try:
                 affected = run_driver(pdir, seed, image_for(seed), AFFECTED_DRIVER_FILE,
-                                      AFFECTED_DRIVER, runs=1)
-            except Exception as exc:  # noqa: BLE001 - the reference is evidence only
+                                      AFFECTED_DRIVER, runs=2)
+            except Exception as exc:  # noqa: BLE001 - recorded; step 2 then has no reference
                 affected = {"error": f"affected image: {type(exc).__name__}: {exc}"[:300]}
             fixed = run_driver(pdir, fseed, fimage, FIXED_DRIVER_FILE, FIXED_DRIVER, runs=2)
     found = spec_dir(seed.seed_id, spec_seeds)

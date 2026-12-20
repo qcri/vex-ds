@@ -1644,7 +1644,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         if synth is not None:
             _stage_poc(sandbox, synth)
         # The fixed run (#34), off by default and recorded only (#186, Jawed 2026-12-17):
-        # the fixed-release run no longer decides admission; `vexds recheck fixed` audits
+        # the fixed-release run no longer decides admission; `vexds audit fixed` audits
         # the admitted PoCs on a stored build. With --fixed-run, the final parent's reading
         # goes into metrics.json and its verdict, and nothing is rejected for it.
         if synth is not None and fixed_run_on:
@@ -2060,7 +2060,7 @@ def main(argv: list[str] | None = None) -> None:
                     help="Also fire each admitted affected parent's PoC (and its affected "
                          "variants') with the library at its fixed version, and record the "
                          "reading in metrics.json (default off). It never rejects: the "
-                         "fixed-release run is an audit, `vexds recheck fixed` (#186).")
+                         "fixed-release run is an audit, `vexds audit fixed` (#186).")
     ap.add_argument("--temperature", type=float, default=None,
                     help="SYNTH sampling temperature for both backends (default: each "
                          "backend's own; recorded per target in sample.json)")
