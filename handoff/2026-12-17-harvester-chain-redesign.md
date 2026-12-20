@@ -1,9 +1,9 @@
 ---
 topic: rethink how the harvester finds the chain entry point -> root cause -> sink -> effect
-status: open
-owner:
+status: in-progress
+owner: Cathrine (with Claude)
 created: 2026-12-17
-branch: vex-ds-v4-hs/catherine-handoffs (docs only)
+branch: claude/root-cause-judge (code; based on #187), vex-ds-v4-hs/catherine-handoffs (docs)
 ---
 
 For Catherine, from Jawed (written with Claude, session 9522fd35).
