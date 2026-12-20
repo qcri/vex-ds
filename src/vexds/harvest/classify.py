@@ -55,6 +55,11 @@ CWE_PROFILE: dict[str, dict] = {
     "CWE-918": dict(kind="server_side_request_forgery", effect="internal_service_access",
                     safe=["urllib.parse.urlparse"], vstat="codeql"),
 }
+# CWEs that are a variant of a class above, with the profiles resources/mutation_profiles.yaml
+# already gives them (#16): they take that class's defaults.
+for _variant, _base in (("CWE-23", "CWE-22"), ("CWE-35", "CWE-22"), ("CWE-77", "CWE-78"),
+                        ("CWE-1336", "CWE-94")):
+    CWE_PROFILE[_variant] = dict(CWE_PROFILE[_base])
 _UNKNOWN = dict(kind="unknown", effect="unknown", safe=[], vstat="codeql")
 
 

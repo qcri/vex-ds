@@ -18,6 +18,10 @@ taint_style:
   - CWE-918   # Server-side request forgery (SSRF)
   - CWE-90    # LDAP injection
   - CWE-91    # XML injection
+  - CWE-23    # Relative path traversal (as CWE-22)
+  - CWE-35    # Path traversal '.../...//' (as CWE-22)
+  - CWE-77    # Command injection (as CWE-78 when the sink is a shell)
+  - CWE-1336  # Template injection (code injection; its mutation profile is unsafe_parser)
 
 deserialization:
   - CWE-502   # Deserialization of untrusted data

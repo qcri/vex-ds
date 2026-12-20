@@ -42,6 +42,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Print an existing seed's advisory text, shown to the PoC prompt."),
         ("vulnerable-functions", "vexds.harvest.vulnfuncs:main",
          "Propose a seed's vulnerable_functions and upstream_fix from the fix diff (#146)."),
+        ("pool", "vexds.harvest.pool:main",
+         "The CVEs to harvest: OSV PyPI CVEs with one package, a fix and a class V can observe."),
         ("import-cwe", "vexds.spec.cwe:import_main",
          "Rebuild resources/cwe_catalog.json from MITRE's CWE and CAPEC catalogues."),
     ],
