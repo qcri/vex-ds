@@ -300,9 +300,11 @@ def harvest(vuln_id: str, use_cache: bool = True, resolve: bool = False,
 
 def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
              safe_alt: bool, recipe: bool = False, check_kind: bool = False) -> Harvest:
+    from . import fixsearch
     from .sources import tracking_failures
     m = aggregate(vuln_id, use_cache=use_cache)
     with tracking_failures() as failures:
+        fixsearch.augment(m, m.last_affected, use_cache=use_cache)   # only when none is linked
         patches = gather_patches(m)
     m.fetch_failures = sorted(set(m.fetch_failures) | {f"fix patch, {x}" for x in failures})
     fix = extract(patches)

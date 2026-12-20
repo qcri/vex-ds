@@ -44,6 +44,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Propose a seed's vulnerable_functions and upstream_fix from the fix diff (#146)."),
         ("pool", "vexds.harvest.pool:main",
          "The CVEs to harvest: OSV PyPI CVEs with one package, a fix and a class V can observe."),
+        ("fix-commits", "vexds.harvest.fixsearch:main",
+         "Search the repository for a CVE's fix commits when the advisories link none."),
         ("import-cwe", "vexds.spec.cwe:import_main",
          "Rebuild resources/cwe_catalog.json from MITRE's CWE and CAPEC catalogues."),
     ],

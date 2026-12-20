@@ -624,6 +624,11 @@ def _unresolved(entries: list[dict[str, str]], files: dict[str, str]) -> list[st
     return out
 
 
+def _commit_from(searched, sha: str) -> str:
+    f = next((f for f in (searched.found if searched else []) if f.used and f.url.endswith(sha)), None)
+    return f"fix commit found in the repository ({f.how}: {f.evidence})" if f else "fix commit linked from the advisory"
+
+
 def propose(seed: dict, advisory=None, judge: bool = False) -> Proposal:
     """The proposal for one seed (schema v2 dict). `advisory` is the harvester's
     MultiAdvisory for the seed's CVE (aggregate() is called when it is None). With
@@ -636,6 +641,10 @@ def propose(seed: dict, advisory=None, judge: bool = False) -> Proposal:
     if advisory is None:
         from .sources import aggregate
         advisory = aggregate(adv["id"], use_cache=True)
+    searched = None
+    if advisory is not None:
+        from . import fixsearch
+        searched = fixsearch.augment(advisory, affected)         # only when the advisories link none
     text = "\n".join([adv.get("description") or "", advisory.merged_text if advisory else ""])
     commits = [m.groups() for u in (advisory.fix_commits if advisory else []) if (m := _COMMIT_URL.match(u))]
 
@@ -646,7 +655,7 @@ def propose(seed: dict, advisory=None, judge: bool = False) -> Proposal:
         if fixed:
             up, up_from = fixed, "first fixed release (the advisories, else the seed's fixed_version)"
         elif commits:
-            up, up_from = f"commit {commits[0][2][:10]}", "fix commit linked from the advisory"
+            up, up_from = f"commit {commits[0][2][:10]}", _commit_from(searched, commits[0][2])
         else:
             up, up_from = "none", "no fixed release and no fix commit in the advisories"
     if up == "none":
