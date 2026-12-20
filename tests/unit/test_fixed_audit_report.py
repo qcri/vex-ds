@@ -31,15 +31,17 @@ def test_rows_counts_per_kind_and_the_csv(tmp_path, capsys):
     syn = _write(tmp_path, "syn", [
         _row("pyyaml", "effect_persists", attack={"ran": True, "effect_seen": True, "api_c_calls": 2,
                                                    "sink_calls_measured": True}),
-        _row("banks", "valid", flags=["answer_differs"], same_answer=False,
+        _row("banks", "blocked", flags=["answer_differs"], same_answer=False, admission_answer="id=1",
              affected_harmless={"measured": True, "handled": True, "answer": "id=1"},
              fixed_harmless={"measured": True, "handled": True, "answer": "id=2"},
              attack={"ran": True, "effect_seen": False, "api_c_calls": 1, "sink_calls_measured": True}),
-        _row("linuxfabrik", cause="program_changed",
+        _row("linuxfabrik", cause="program_broken",
              fixed_harmless={"measured": True, "handled": False, "errors": ["TypeError"], "statuses": [500]}),
         _row("snorkel", cause="no_fixed_release")])
     real = _write(tmp_path, "real", [
         _row("dtale", cause="attack_not_delivered"),
+        _row("rebuilt", cause="affected_run_failed",
+             affected_harmless={"measured": True, "handled": False, "errors": ["ImportError"]}),
         _row("ssrf-seed", cause="effect_not_reproduced",
              affected_attack={"ran": True, "effect_seen": False, "api_c_calls": 1}),
         {"seed_id": "broken", "outcome": None, "cause": None, "error": "RuntimeError: docker went away"}])
@@ -48,24 +50,26 @@ def test_rows_counts_per_kind_and_the_csv(tmp_path, capsys):
                              "--out", str(out)]) == 0
     rep = json.loads((out / "fixed-audit.json").read_text())
     c = rep["counts"]
-    assert (c["seeds"], c["with_verdict"], c["errors"]) == (7, 2, 1)
-    assert c["outcomes"] == {"valid": 1, "effect_persists": 1}
+    assert (c["seeds"], c["with_verdict"], c["errors"]) == (8, 2, 1)
+    assert c["outcomes"] == {"blocked": 1, "effect_persists": 1}
     assert set(c["no_verdict"]) == set(audit.CAUSES)               # every cause, zero included
     assert {k: v for k, v in c["no_verdict"].items() if v} == {
-        "program_changed": 1, "no_fixed_release": 1, "attack_not_delivered": 1,
-        "effect_not_reproduced": 1}
+        "program_broken": 1, "no_fixed_release": 1, "attack_not_delivered": 1,
+        "effect_not_reproduced": 1, "affected_run_failed": 1}
     assert c["flags"] == {"answer_differs": 1}
     assert rep["by_kind"]["synthetic-direct"]["seeds"] == 4 and rep["by_kind"]["realworld-direct"]["errors"] == 1
     rows = {r["seed_id"]: r for r in csv.DictReader((out / "fixed-audit.csv").open())}
     assert rows["linuxfabrik"]["fixed_harmless"] == "failed" and rows["linuxfabrik"]["fixed_errors"] == "TypeError"
-    assert rows["linuxfabrik"]["fixed_statuses"] == "500" and rows["linuxfabrik"]["cause"] == "program_changed"
+    assert rows["linuxfabrik"]["fixed_statuses"] == "500" and rows["linuxfabrik"]["cause"] == "program_broken"
     assert (rows["banks"]["outcome"], rows["banks"]["same_answer"], rows["banks"]["flags"]) == \
-        ("valid", "False", "answer_differs")
-    assert (rows["banks"]["affected_answer"], rows["banks"]["fixed_answer"]) == ("id=1", "id=2")
+        ("blocked", "False", "answer_differs")
+    assert (rows["banks"]["admission_answer"], rows["banks"]["affected_answer"], rows["banks"]["fixed_answer"]) == \
+        ("id=1", "id=1", "id=2")
     assert rows["pyyaml"]["effect_seen"] == "True" and rows["pyyaml"]["api_c_calls"] == "2"
     assert rows["snorkel"]["fixed_install"] == "" and rows["broken"]["cause"] == "error"
     assert (rows["ssrf-seed"]["cause"], rows["ssrf-seed"]["affected_effect_seen"]) == \
         ("effect_not_reproduced", "False")
     printed = capsys.readouterr().out
-    assert printed.startswith("all: 7 seeds, 2 with a verdict (valid 1, effect_persists 1); no verdict: ")
-    assert "effect_not_reproduced 1" in printed and "realworld-direct: 3 seeds" in printed
+    assert rows["rebuilt"]["affected_harmless"] == "failed"
+    assert printed.startswith("all: 8 seeds, 2 with a verdict (blocked 1, effect_persists 1); no verdict: ")
+    assert "effect_not_reproduced 1" in printed and "realworld-direct: 4 seeds" in printed

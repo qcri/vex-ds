@@ -4,26 +4,32 @@ The fixed-release run decides no admission (Jawed, 2026-12-17, #186). It audits 
 of each seed's admitted affected parent P_s (`<seed>/D/synth`, or `<seed>/synth` in a
 dataset made before the stores), synthetic and real-world alike: one outcome per seed.
 The not_affected samples and the variants of a seed reuse that PoC and add none. Both
-steps run on the seed's consumer deployed with Lib@fix (the fixed image), in this order:
+steps run on the seed's consumer deployed with Lib@fix (the fixed image), with the same
+consumer deployed with Lib@vuln (the affected image) as the reference in the same audit run,
+in this order (the issue text as revised on 2026-12-20):
 
-  1. Harmless input. `poc.py --benign` on the fixed image (V_dyn's own benign run). In the
-     same validation it runs on the affected image too, and the two answers are compared
-     by the rule MUT applies to a mutant and its parent (`rerun.answer_of`); a stored
-     answer is never the reference (an error text or a repr may differ across releases).
-     Step 1 stops, with no verdict and cause `program_changed`, only on a crash or a server
-     error on the fixed image (`benign_handled` failed: an unhandled error, a 5xx, a CLI's
-     non-zero exit), or when the app never took the input there while it did on the
-     affected image. A different answer is kept as flagged evidence (`answer_differs`) and
-     the attack still runs.
-  2. Attack. The PoC on the affected image and on the fixed image, in the same audit run,
-     with the sink's calls captured (`poc_sink_args`). First the affected image (Mohannad,
-     #186, 2026-12-17): the audit runs later than admission, as a separate command, so a
-     watcher it sets up wrongly (the SSRF canary's port, the watched directory, the planted
-     file) or an image rebuilt since would make every fixed image read as blocked:
+  1. Harmless input. `poc.py --benign` (V_dyn's own benign run) on both images.
+       no verdict, affected_run_failed  the input fails on the affected image (or that image
+                                        gave no reading): the deployment no longer
+                                        reproduces the admitted program. Checked first.
+       no verdict, program_broken       it fails on the fixed image: a crash, a server error
+                                        (`benign_handled` failed: an unhandled error, a 5xx,
+                                        a CLI's non-zero exit), or an app that no longer
+                                        starts or takes the input. No attack is run.
+     The answers are compared by the rule MUT applies to a mutant and its parent (an exact
+     match of `rerun.answer_of`), and only when the affected image's answer reproduces the
+     answer recorded at admission (`benign_answer` of P_s in its sample.json), if one was
+     recorded; otherwise the flag `answer_unstable` and no comparison. A different answer
+     does not stop: the flag `answer_differs`, both answers kept.
+  2. Attack, with the sink's calls captured (`poc_sink_args`), on both images. First the
+     affected image (Mohannad, #186): the audit runs later than admission, as a separate
+     command, so a watcher it sets up wrongly (the SSRF canary's port, the watched
+     directory, the planted file) or an image rebuilt since would make every fixed image
+     read as blocked:
        no verdict, effect_not_reproduced  the effect does not appear on the affected image
      Then the fixed image:
        effect_persists        the effect appears
-       valid                  no effect, and the attack reached a call of api_c (the seed's
+       blocked                no effect, and the attack reached a call of api_c (the seed's
                               `fq_call`) while the program handled it; an error the attack
                               causes does not prevent it (a fix often rejects the input so).
                               A call of api_c captured proves delivery even when later calls
@@ -40,9 +46,9 @@ release and no fix commit; nothing runs), `fixed_image_not_built`, `harmless_not
 (neither image gave a harmless reading: no --benign in the PoC, ...), `no_reading` (the
 fixed container gave no output, or no measured effect reading).
 
-Flags (evidence, never an outcome): `answer_differs`, `answer_not_compared` (an answer
-missing on either image), `affected_harmless_failed` (the affected image's harmless run,
-the reference, did not handle the input in this validation).
+Flags (evidence, never an outcome): `answer_differs`, `answer_unstable` (the affected
+image's answer is not the one recorded at admission), `answer_not_compared` (an answer
+missing on either image).
 
 The dataset is only read: each program is staged in a temporary folder, and nothing is
 written but `--out`. The seed is the one the build stored (`seed.json`), unless
@@ -74,23 +80,25 @@ from vexds.spec.models import Seed, load_seed, load_stored_seed
 from vexds.store import progstore
 
 #: The outcomes, and the causes of no verdict (#186, with Catherine's three points).
-VALID = "valid"
+BLOCKED = "blocked"
 EFFECT_PERSISTS = "effect_persists"
-OUTCOMES = (VALID, EFFECT_PERSISTS)
+OUTCOMES = (BLOCKED, EFFECT_PERSISTS)
 NO_FIXED_RELEASE = "no_fixed_release"
 FIXED_IMAGE_NOT_BUILT = "fixed_image_not_built"
-PROGRAM_CHANGED = "program_changed"
+AFFECTED_RUN_FAILED = "affected_run_failed"
+PROGRAM_BROKEN = "program_broken"
 ATTACK_NOT_DELIVERED = "attack_not_delivered"
 DELIVERY_NOT_RECORDED = "delivery_not_recorded"
 HARMLESS_NOT_MEASURED = "harmless_not_measured"
 NO_READING = "no_reading"
 EFFECT_NOT_REPRODUCED = "effect_not_reproduced"
-CAUSES = (NO_FIXED_RELEASE, FIXED_IMAGE_NOT_BUILT, NO_READING, HARMLESS_NOT_MEASURED,
-          PROGRAM_CHANGED, EFFECT_NOT_REPRODUCED, ATTACK_NOT_DELIVERED, DELIVERY_NOT_RECORDED)
+CAUSES = (NO_FIXED_RELEASE, FIXED_IMAGE_NOT_BUILT, AFFECTED_RUN_FAILED, NO_READING,
+          HARMLESS_NOT_MEASURED, PROGRAM_BROKEN, EFFECT_NOT_REPRODUCED, ATTACK_NOT_DELIVERED,
+          DELIVERY_NOT_RECORDED)
 #: Flags: evidence that never decides.
 ANSWER_DIFFERS = "answer_differs"
 ANSWER_NOT_COMPARED = "answer_not_compared"
-AFFECTED_HARMLESS_FAILED = "affected_harmless_failed"
+ANSWER_UNSTABLE = "answer_unstable"
 
 #: The in-container drivers. Both run the harmless input (V_dyn's benign run) and print
 #: its `benign_handled` and `benign_answer`, then the attack with the same probes and the
@@ -254,10 +262,12 @@ def _harmless_view(run: dict | None) -> dict:
 
 
 def classify(fixed_install: str | None, fixed_image_error: str | None,
-             affected: dict | None, fixed: dict | None, quals: list[str]) -> dict:
+             affected: dict | None, fixed: dict | None, quals: list[str],
+             admission_answer: str | None = None) -> dict:
     """The audit of one seed from what its runs printed (`run_driver`): {outcome, cause,
     stopped_at, flags, evidence}. `affected`, `fixed`: the containers' JSON (or {"error"}),
-    None when not run. `quals`: api_c's recorded names (`sink_qualnames`)."""
+    None when not run. `quals`: api_c's recorded names (`sink_qualnames`).
+    `admission_answer`: P_s's `benign_answer` recorded at admission, None if none was."""
     ev: dict = {"affected_harmless": _harmless_view(affected),
                 "fixed_harmless": _harmless_view(fixed)}
     if affected is not None:
@@ -273,28 +283,36 @@ def classify(fixed_install: str | None, fixed_image_error: str | None,
     if fixed_image_error:
         ev["fixed_image_error"] = fixed_image_error
         return done(None, FIXED_IMAGE_NOT_BUILT, "before step 1")
+    aff, fx = ev["affected_harmless"], ev["fixed_harmless"]
+    # Step 1, the affected image first: it must still reproduce the admitted program.
+    if affected is None or affected.get("error") or (aff.get("measured") and not aff.get("handled")) \
+            or (not aff.get("measured") and fx.get("measured")):
+        if affected is not None and affected.get("error"):
+            ev["affected_container_error"] = affected["error"]
+        return done(None, AFFECTED_RUN_FAILED, "step 1")
     if fixed is None or fixed.get("error"):
         ev["fixed_container_error"] = (fixed or {}).get("error")
         return done(None, NO_READING, "step 1")
-    aff, fx = ev["affected_harmless"], ev["fixed_harmless"]
     flags = []
-    if aff.get("measured") and aff.get("handled") is False:
-        flags.append(AFFECTED_HARMLESS_FAILED)
-    if aff.get("answer") and fx.get("answer"):
+    ev["admission_answer"] = admission_answer
+    if admission_answer is not None and aff.get("answer") != admission_answer:
+        # The program's answer is not stable: the affected answer is no reference.
+        ev["same_answer"] = None
+        flags.append(ANSWER_UNSTABLE)
+    elif aff.get("answer") and fx.get("answer"):
         ev["same_answer"] = aff["answer"] == fx["answer"]
         if not ev["same_answer"]:
             flags.append(ANSWER_DIFFERS)
     else:
         ev["same_answer"] = None
         flags.append(ANSWER_NOT_COMPARED)
-    # Step 1: only a crash or a server error stops (Catherine's point 2).
-    if fx.get("measured") and fx.get("handled") is False:
-        return done(None, PROGRAM_CHANGED, "step 1", flags)
-    if not fx.get("measured"):
-        if aff.get("measured") and aff.get("handled"):
-            # The app took the input on Lib@vuln, never on Lib@fix: it did not come up.
-            return done(None, PROGRAM_CHANGED, "step 1", flags)
+    if not aff.get("measured"):
+        # Neither image took the harmless input (a PoC without --benign, ...).
         return done(None, HARMLESS_NOT_MEASURED, "step 1", flags)
+    # The fixed image: a crash, a server error, or an app that no longer starts or takes
+    # the input means the fix broke the program; the attack could not isolate the fix.
+    if not fx.get("measured") or fx.get("handled") is False:
+        return done(None, PROGRAM_BROKEN, "step 1", flags)
     # Step 2: the attack. First the affected image's, in this same audit run: an effect
     # that does not appear there cannot show that the fix blocked it (Mohannad, #186).
     ev.setdefault("affected_attack", _attack_view(None, quals, None))
@@ -311,7 +329,7 @@ def classify(fixed_install: str | None, fixed_image_error: str | None,
         return done(None, NO_READING, "step 2", flags)
     if att["api_c_calls"]:
         # A call of api_c captured proves delivery, even if later calls were dropped.
-        return done(VALID, None, "step 2", flags)
+        return done(BLOCKED, None, "step 2", flags)
     if not att["sink_calls_measured"]:
         return done(None, DELIVERY_NOT_RECORDED, "step 2", flags)
     return done(None, ATTACK_NOT_DELIVERED, "step 2", flags)
@@ -345,6 +363,18 @@ def _attack_view(attack: dict | None, quals: list[str], run: dict | None) -> dic
             "detail": attack.get("detail")}
 
 
+def admission_answer(sample: dict | None) -> str | None:
+    """P_s's answer to the harmless input recorded at admission: the `benign_answer`
+    reading in its sample.json (`evidence.v_dyn_runs[].probes[]`, the last measured one;
+    `answer_of` already applied). None when none was recorded."""
+    found = None
+    for run in ((sample or {}).get("evidence") or {}).get("v_dyn_runs") or []:
+        for p in (run or {}).get("probes") or []:
+            if p.get("name") == "benign_answer" and p.get("measured"):
+                found = (p.get("evidence") or {}).get("answer") or found
+    return found
+
+
 def audit_one(pdir: Path, spec_seeds: list[Path] | None = None) -> dict:
     """One seed's audit, in the order of #186: no fixed release -> nothing runs; the fixed
     image; the affected image's container (the harmless input and the attack: the
@@ -353,9 +383,10 @@ def audit_one(pdir: Path, spec_seeds: list[Path] | None = None) -> dict:
     from vexds.verify.gate import _fixed_seed
     seed = seed_for(pdir, spec_seeds)
     try:
-        sample_id = json.loads((pdir / "sample.json").read_text()).get("sample_id")
+        sample = json.loads((pdir / "sample.json").read_text())
     except (OSError, ValueError):
-        sample_id = None
+        sample = None
+    sample_id = (sample or {}).get("sample_id")
     fixed_install = seed.library.fixed_install
     image_error = affected = fixed = None
     if fixed_install:
@@ -375,7 +406,8 @@ def audit_one(pdir: Path, spec_seeds: list[Path] | None = None) -> dict:
     return {"seed_id": seed.seed_id, "sample_id": sample_id,
             "affected_version": seed.library.version, "fixed_install": fixed_install,
             "spec": str(found) if found is not None else None,
-            **classify(fixed_install, image_error, affected, fixed, sink_qualnames(seed))}
+            **classify(fixed_install, image_error, affected, fixed, sink_qualnames(seed),
+                       admission_answer(sample))}
 
 
 def summary(rows: list[dict]) -> dict:

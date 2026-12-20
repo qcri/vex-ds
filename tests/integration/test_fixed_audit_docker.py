@@ -8,7 +8,7 @@ The PyYAML fixture seed (CVE-2020-14343, affected 5.3.1, api_c `yaml.load`), fix
   effect on 5.3.1 in the same audit run, and still works on 6.0.1, so the outcome is
   `effect_persists` (the PoC's input reached api_c).
 - `yaml.load(body)`, #186's example: PyYAML 6.0 made `Loader` a required argument, so the
-  consumer answers every request with a 500 on 6.0.1. Step 1 stops: `program_changed`,
+  consumer answers every request with a 500 on 6.0.1. Step 1 stops: `program_broken`,
   with no attack run, where the old fixed run read "clean".
 """
 
@@ -60,14 +60,14 @@ def test_the_unsafe_loader_keeps_its_effect_on_the_fixed_release(tmp_path):
 
 
 @pytest.mark.slow
-def test_pyyaml_601_without_a_loader_is_program_changed(tmp_path):
+def test_pyyaml_601_without_a_loader_is_program_broken(tmp_path):
     from tests.integration.test_cli_transport import HTTP_VULN_APP
     _need_docker()
     app = HTTP_VULN_APP.replace("yaml.load(body, Loader=yaml.Loader)", "yaml.load(body)")
     assert app != HTTP_VULN_APP
     row = audit.audit_one(_dataset(tmp_path, app))
     ev = row["evidence"]
-    assert (row["outcome"], row["cause"], row["stopped_at"]) == (None, "program_changed", "step 1"), row
+    assert (row["outcome"], row["cause"], row["stopped_at"]) == (None, "program_broken", "step 1"), row
     assert ev["affected_harmless"]["handled"] is True, row
     assert ev["fixed_harmless"]["handled"] is False and 500 in ev["fixed_harmless"]["statuses"], row
     assert "attack" not in ev and "answer_differs" in row["flags"], row

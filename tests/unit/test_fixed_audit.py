@@ -1,9 +1,10 @@
 """`vexds audit fixed`: the fixed-release audit of a built dataset's admitted PoCs (#186).
 
 Two steps on Lib@fix, in order: the harmless input (rerun on Lib@vuln in the same
-validation as the reference; only a crash or a server error stops), then the attack (on
-Lib@vuln first: `effect_not_reproduced` when it shows no effect there; then on Lib@fix:
-`effect_persists`, `valid`, or no verdict). Docker is stubbed: the image builders and the
+validation as the reference: `affected_run_failed` when it fails there, `program_broken`
+when it fails on Lib@fix, the answers compared only when the affected one reproduces the
+admission answer), then the attack (on Lib@vuln first: `effect_not_reproduced` when it
+shows no effect there; then on Lib@fix: `effect_persists`, `blocked`, or no verdict). Docker is stubbed: the image builders and the
 containers; each container answers by seed and by image (`img:<version>`).
 tests/integration/test_fixed_audit_docker.py runs the drivers for real.
 """
@@ -31,9 +32,11 @@ TC = "terminal-controller-cve-2025-61492"
 PY = "pyyaml-cve-2017-18342"          # api_c: yaml.load
 
 
-def _seed_dir(ds: Path, seed_id: str, *, fixed=None, status="affected", app=None) -> Path:
+def _seed_dir(ds: Path, seed_id: str, *, fixed=None, status="affected", app=None,
+              admission=None) -> Path:
     """A built seed as the store layout keeps it, from the repo's spec, with the fixed
-    version the paper build had (none) unless `fixed` is given."""
+    version the paper build had (none) unless `fixed` is given; `admission`: P_s's
+    `benign_answer` recorded at admission in its sample.json (none by default)."""
     seed = load_seed(SPEC / seed_id)
     lib = seed.library.model_copy(update={"fixed_version": fixed, "fixed_commit": None})
     seed = seed.model_copy(update={"library": lib, "app": app})
@@ -43,8 +46,10 @@ def _seed_dir(ds: Path, seed_id: str, *, fixed=None, status="affected", app=None
     (d / "seed.json").write_text(seed.model_dump_json(indent=2))
     (d / "D" / "synth" / "code" / "app.py").write_text("print('app')\n")
     (d / "shared" / "poc.py").write_text("import sys\nBENIGN = '--benign' in sys.argv\n")
+    probes = [] if admission is None else [answer(admission)]
     (d / "D" / "synth" / "sample.json").write_text(json.dumps({
-        "sample_id": f"s-{seed_id}", "vex": {"statements": [{"status": status}]}}))
+        "sample_id": f"s-{seed_id}", "vex": {"statements": [{"status": status}]},
+        "evidence": {"v_dyn_runs": [{"probes": probes}]}}))
     return d
 
 
@@ -136,9 +141,9 @@ def _audit(ds: Path, tmp_path: Path, *args) -> dict:
     return res
 
 
-def _one(tmp_path, docker, seed_id, aff, fixed, *, fixed_version="9.9") -> dict:
+def _one(tmp_path, docker, seed_id, aff, fixed, *, fixed_version="9.9", admission=None) -> dict:
     ds = tmp_path / "built"
-    _seed_dir(ds, seed_id, fixed=fixed_version)
+    _seed_dir(ds, seed_id, fixed=fixed_version, admission=admission)
     docker.plan[seed_id] = (aff, fixed)
     return _audit(ds, tmp_path)["by_seed"][seed_id]
 
@@ -175,21 +180,21 @@ def test_the_attack_run_captures_the_sinks_calls():
 
 # ---- every outcome and cause ---------------------------------------------------------------
 
-def test_valid_no_effect_and_the_attack_reached_api_c(tmp_path, docker):
+def test_blocked_no_effect_and_the_attack_reached_api_c(tmp_path, docker):
     row = _one(tmp_path, docker, PY, harmless_run(text="{'a': 1}"),
                {**harmless_run(text="{'a': 1}"), "attack": attack(False)})
-    assert (row["outcome"], row["cause"], row["stopped_at"], row["flags"]) == ("valid", None, "step 2", [])
+    assert (row["outcome"], row["cause"], row["stopped_at"], row["flags"]) == ("blocked", None, "step 2", [])
     a = row["evidence"]["attack"]
     assert a["effect_seen"] is False and a["api_c_calls"] == 1
     assert a["first_api_c_call"]["qualname"] == "yaml.load"
     assert row["evidence"]["same_answer"] is True
 
 
-def test_valid_even_when_the_attack_raised(tmp_path, docker):
+def test_blocked_even_when_the_attack_raised(tmp_path, docker):
     """A fix often rejects the malicious input with an error: no effect, api_c reached."""
     fixed = {**harmless_run(), "attack": attack(False)}
     fixed["attack"]["effect"]["evidence"]["unhandled_errors"] = ["ConstructorError"]
-    assert _one(tmp_path, docker, PY, harmless_run(), fixed)["outcome"] == "valid"
+    assert _one(tmp_path, docker, PY, harmless_run(), fixed)["outcome"] == "blocked"
 
 
 def test_effect_persists(tmp_path, docker):
@@ -233,14 +238,14 @@ def test_fixed_image_not_built(tmp_path, docker):
     assert "pip could not install 9.9" in row["evidence"]["fixed_image_error"] and docker.runs == []
 
 
-def test_pyyaml_601_a_consumer_calling_yaml_load_without_a_loader_is_program_changed(tmp_path, docker):
+def test_pyyaml_601_a_consumer_calling_yaml_load_without_a_loader_is_program_broken(tmp_path, docker):
     """#186's example: PyYAML 6.0 made Loader a required argument of yaml.load. A consumer
     that calls yaml.load(data) raises TypeError on every request with 6.0.1 (the server
-    answers 500), shows no effect, and read clean before. Step 1 stops: program_changed,
+    answers 500), shows no effect, and read clean before. Step 1 stops: program_broken,
     no attack, the error and both answers kept as evidence."""
     fixed = harmless_run(ok=False, text="500 Internal Server Error", errors=["TypeError"], statuses=[500])
     row = _one(tmp_path, docker, PY, harmless_run(text="{'a': 1}"), fixed, fixed_version="6.0.1")
-    assert (row["outcome"], row["cause"], row["stopped_at"]) == (None, "program_changed", "step 1")
+    assert (row["outcome"], row["cause"], row["stopped_at"]) == (None, "program_broken", "step 1")
     fx, aff = row["evidence"]["fixed_harmless"], row["evidence"]["affected_harmless"]
     assert fx["handled"] is False and fx["errors"] == ["TypeError"] and fx["statuses"] == [500]
     assert aff["handled"] is True and (aff["answer"], fx["answer"]) == ("{'a': 1}", "500 Internal Server Error")
@@ -259,18 +264,18 @@ def test_a_different_answer_is_flagged_and_the_attack_still_runs(tmp_path, docke
     evidence only."""
     row = _one(tmp_path, docker, PY, harmless_run(text="Loaded: <obj at 0x7f01>"),
                {**harmless_run(text="Loaded: <obj at 0x7f99>"), "attack": attack(False)})
-    assert (row["outcome"], row["flags"]) == ("valid", ["answer_differs"])
+    assert (row["outcome"], row["flags"]) == ("blocked", ["answer_differs"])
     ev = row["evidence"]
     assert ev["same_answer"] is False and ev["attack"]["ran"] is True
     assert (ev["affected_harmless"]["answer"], ev["fixed_harmless"]["answer"]) == \
         ("Loaded: <obj at 0x7f01>", "Loaded: <obj at 0x7f99>")
 
 
-def test_the_app_never_taking_the_input_on_lib_fix_is_program_changed(tmp_path, docker):
+def test_the_app_never_taking_the_input_on_lib_fix_is_program_broken(tmp_path, docker):
     """The harmless input reached the app on Lib@vuln and never on Lib@fix (it did not
     come up, e.g. an import the fix removed)."""
     row = _one(tmp_path, docker, PY, harmless_run(), {"harmless": handled(None), "answer": answer(None)})
-    assert (row["outcome"], row["cause"]) == (None, "program_changed")
+    assert (row["outcome"], row["cause"]) == (None, "program_broken")
     assert row["evidence"]["fixed_harmless"]["reason"] == "the input never reached the app"
 
 
@@ -287,28 +292,55 @@ def test_no_reading_from_the_fixed_container(tmp_path, docker):
     assert row["evidence"]["fixed_container_error"] == "timeout"
 
 
-def test_a_failing_reference_is_flagged_only(tmp_path, docker):
-    """The affected image's harmless run failing in this validation (a flaky reference)
-    decides nothing: step 1 reads the fixed image."""
-    row = _one(tmp_path, docker, PY, harmless_run(ok=False, text="", errors=["OSError"]),
-               {**harmless_run(), "attack": attack(True)})
-    assert row["outcome"] == "effect_persists"
-    assert set(row["flags"]) == {"affected_harmless_failed", "answer_not_compared"}
+@pytest.mark.parametrize("aff", ["fails", "not taken", "no container"])
+def test_affected_run_failed_stops_before_the_fixed_image_is_judged(tmp_path, docker, aff):
+    """The harmless input fails on the affected image (or the affected image gives no
+    reading): the deployment no longer reproduces the admitted program. Checked before
+    the fixed image's harmless run, which here would be program_broken."""
+    affected = {"fails": harmless_run(ok=False, text="", errors=["OSError"]),
+                "not taken": {"harmless": handled(None), "answer": answer(None)},
+                "no container": {"docker_error": "timeout"}}[aff]
+    broken = harmless_run(ok=False, text="", errors=["TypeError"])
+    row = _one(tmp_path, docker, PY, affected, broken)
+    assert (row["outcome"], row["cause"], row["stopped_at"]) == (None, "affected_run_failed", "step 1")
+    assert row["flags"] == [] and "attack" not in row["evidence"]
+    assert ("affected_container_error" in row["evidence"]) is (aff == "no container")
 
 
-def test_api_c_reached_then_calls_dropped_is_valid(tmp_path, docker):
+def test_answer_unstable_when_the_affected_answer_is_not_the_admission_one(tmp_path, docker):
+    """banks answers with a nonce: the affected image's answer is not the one recorded at
+    admission, so it is no reference; the answers are not compared (no answer_differs
+    although they differ) and the attack still runs."""
+    row = _one(tmp_path, docker, PY, harmless_run(text="Hello, BANKS[9f1c]!"),
+               {**harmless_run(text="Hello, BANKS[77ab]!"), "attack": attack(False)},
+               admission="Hello, BANKS[3c4e]!")
+    assert (row["outcome"], row["flags"]) == ("blocked", ["answer_unstable"])
+    ev = row["evidence"]
+    assert ev["admission_answer"] == "Hello, BANKS[3c4e]!" and ev["same_answer"] is None
+
+
+@pytest.mark.parametrize("fixed_text, flags", [("{'a': 1}", []), ("{'a': 2}", ["answer_differs"])])
+def test_the_affected_answer_is_the_reference_when_it_reproduces_admission(tmp_path, docker,
+                                                                           fixed_text, flags):
+    row = _one(tmp_path, docker, PY, harmless_run(text="{'a': 1}"),
+               {**harmless_run(text=fixed_text), "attack": attack(False)}, admission="{'a': 1}")
+    assert (row["outcome"], row["flags"]) == ("blocked", flags)
+    assert row["evidence"]["same_answer"] is (not flags)
+
+
+def test_api_c_reached_then_calls_dropped_is_blocked(tmp_path, docker):
     """A call of api_c captured proves delivery; the runner's 50-per-name cap dropping
     later calls does not make it `delivery_not_recorded`."""
     row = _one(tmp_path, docker, PY, harmless_run(),
                {**harmless_run(), "attack": attack(False, dropped={"yaml.load": 12})})
-    assert (row["outcome"], row["cause"]) == ("valid", None)
+    assert (row["outcome"], row["cause"]) == ("blocked", None)
     a = row["evidence"]["attack"]
     assert a["api_c_calls"] == 1 and a["sink_calls_measured"] is False and a["dropped"] == {"yaml.load": 12}
 
 
 def test_an_unmeasured_effect_on_the_fixed_image_is_no_reading(tmp_path, docker):
     """The app did not come up for the attack: its "no effect" proves nothing, so neither
-    `valid` (api_c was even reached) nor `attack_not_delivered`."""
+    `blocked` (api_c was even reached) nor `attack_not_delivered`."""
     for calls in (("yaml.load",), ()):
         row = _one(tmp_path, docker, PY, harmless_run(),
                    {**harmless_run(), "attack": attack(False, calls=calls, effect_measured=False)})
@@ -331,19 +363,15 @@ def test_effect_not_reproduced_on_the_affected_image(tmp_path, docker, fixed_eff
     assert "attack" not in row["evidence"]                   # the fixed attack is not judged
 
 
-def test_an_affected_image_that_does_not_build_answers_step_1_but_not_step_2(tmp_path, docker):
-    """No affected container: step 1 still reads the fixed image (answers not compared);
-    step 2 has no reference, so `effect_not_reproduced`."""
+def test_an_affected_image_that_does_not_build_is_affected_run_failed(tmp_path, docker):
     ds = tmp_path / "built"
     _seed_dir(ds, PY, fixed="9.9")
     seed = json.loads((ds / PY / "seed.json").read_text())
     docker.broken = {seed["library"]["version"]}
     docker.plan[PY] = (None, {**harmless_run(), "attack": attack(False)})
     row = _audit(ds, tmp_path)["by_seed"][PY]
-    assert (row["outcome"], row["cause"]) == (None, "effect_not_reproduced")
-    assert "answer_not_compared" in row["flags"]
-    assert row["evidence"]["affected_harmless"]["reason"].startswith("no reading: affected image")
-    assert row["evidence"]["affected_attack"]["reason"].startswith("affected image")
+    assert (row["outcome"], row["cause"]) == (None, "affected_run_failed")
+    assert row["evidence"]["affected_container_error"].startswith("affected image")
 
 
 # ---- the dataset, the seed, the output --------------------------------------------------
@@ -377,14 +405,14 @@ def test_one_row_per_admitted_parent_and_a_summary(dataset, docker, tmp_path):
     rows = res["by_seed"]
     assert set(rows) == {LF, TD, TC}                           # no parent, no row
     # the spec's 5.0.0 (restored), not the build's empty fixed_version
-    assert (rows[LF]["fixed_install"], rows[LF]["cause"]) == ("5.0.0", "program_changed")
+    assert (rows[LF]["fixed_install"], rows[LF]["cause"]) == ("5.0.0", "program_broken")
     assert rows[LF]["sample_id"] == f"s-{LF}"
     # the spec's fix commit for templated_dictionary; api_c is its constructor
-    assert rows[TD]["fixed_install"].startswith("git+https://") and rows[TD]["outcome"] == "valid"
+    assert rows[TD]["fixed_install"].startswith("git+https://") and rows[TD]["outcome"] == "blocked"
     # terminal-controller has no fix in the spec: not the stored 0.1.9
     assert rows[TC]["cause"] == "no_fixed_release"
-    assert res["summary"] == {"seeds": 3, "outcomes": {"valid": 1},
-                              "no_verdict": {"no_fixed_release": 1, "program_changed": 1},
+    assert res["summary"] == {"seeds": 3, "outcomes": {"blocked": 1},
+                              "no_verdict": {"no_fixed_release": 1, "program_broken": 1},
                               "flags": {"answer_not_compared": 1}, "from_commit": [TD]}
     fixed_runs = [r for r in docker.runs if r[1] == audit.FIXED_DRIVER_FILE]
     assert all({"app.py", "poc.py", audit.FIXED_DRIVER_FILE, "seed.json"} <= set(r[3]) for r in fixed_runs)
@@ -397,7 +425,7 @@ def test_the_stored_seed_by_default_and_a_seed_filter(dataset, docker, tmp_path)
     rows = _audit(dataset, tmp_path, "--seeds", f"{TC},{TD}", "--jobs", "2")["by_seed"]
     assert set(rows) == {TC, TD}
     assert (rows[TC]["fixed_install"], rows[TC]["outcome"]) == ("0.1.9", "effect_persists")
-    assert (rows[TD]["fixed_install"], rows[TD]["outcome"]) == ("1.2.1", "valid")
+    assert (rows[TD]["fixed_install"], rows[TD]["outcome"]) == ("1.2.1", "blocked")
     assert rows[TD]["spec"] is None
 
 

@@ -3,9 +3,10 @@
 evidence, and the counts.
 
 Reads the JSON that `vexds audit fixed` wrote for each part of a build (one outcome per
-seed: `valid`, `effect_persists`, or no verdict with its cause, among them
-`effect_not_reproduced`: the attack showed no effect on the affected image in the same
-audit run) and calls no LLM, analyzer
+seed: `blocked`, `effect_persists`, or no verdict with its cause, among them
+`affected_run_failed` (the harmless input fails on the affected image), `program_broken`
+(it fails on the fixed image) and `effect_not_reproduced` (the attack showed no effect on
+the affected image in the same audit run)) and calls no LLM, analyzer
 or Docker. Replaces the fixed-run half of `paper-figs-tmp/count_vstat_fixed.py`, which
 counted the build's own fixed-run state (`metrics.json` `fixed_run`) outside `vexds`.
 
@@ -37,7 +38,7 @@ from vexds.verify.audit import CAUSES, OUTCOMES
 
 COLUMNS = ["kind", "seed_id", "sample_id", "affected_version", "fixed_install", "outcome", "cause",
            "stopped_at", "flags", "affected_harmless", "fixed_harmless", "fixed_errors",
-           "fixed_statuses", "same_answer", "affected_answer", "fixed_answer",
+           "fixed_statuses", "same_answer", "admission_answer", "affected_answer", "fixed_answer",
            "affected_effect_seen", "effect_seen", "api_c_calls", "sink_calls_measured", "detail"]
 
 
@@ -60,12 +61,14 @@ def csv_row(kind: str, r: dict) -> dict:
         "fixed_errors": " ".join(fx.get("errors") or []),
         "fixed_statuses": " ".join(str(s) for s in fx.get("statuses") or []),
         "same_answer": "" if ev.get("same_answer") is None else ev["same_answer"],
+        "admission_answer": (ev.get("admission_answer") or "")[:200],
         "affected_answer": (aff.get("answer") or "")[:200], "fixed_answer": (fx.get("answer") or "")[:200],
         "affected_effect_seen": "" if not aatt.get("ran") else aatt.get("effect_seen"),
         "effect_seen": "" if not att.get("ran") else att.get("effect_seen"),
         "api_c_calls": "" if not att.get("ran") else att.get("api_c_calls"),
         "sink_calls_measured": "" if not att.get("ran") else att.get("sink_calls_measured"),
-        "detail": (r.get("error") or ev.get("fixed_image_error") or ev.get("fixed_container_error")
+        "detail": (r.get("error") or ev.get("fixed_image_error") or ev.get("affected_container_error")
+                   or ev.get("fixed_container_error")
                    or att.get("reason")
                    or (aatt.get("reason") if r.get("cause") == "effect_not_reproduced" else None) or ""),
     }
