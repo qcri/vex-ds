@@ -14,7 +14,9 @@ reverted on the #183 branch; its K, `vexds recheck fixed`, is the base of the au
 #186 comment of 2026-12-17), two fixes to how step 2 reads, and the rename. The same day the
 code was brought in line with Mohannad's revised issue text (2026-12-20): `blocked` and
 `program_broken` replace `valid` and `program_changed`, and `affected_run_failed` and
-`answer_unstable` were added.
+`answer_unstable` were added. Jawed then decided the open questions (2026-12-20): dropped
+calls, what counts as reaching api_c, `no_reading` for either image's container, and keeping
+`harmless_not_measured`, `no_reading` and the old-build report rows (see "Decided").
 
 ## Admission
 
@@ -40,10 +42,13 @@ each with a reference run on Lib@vuln (the affected image) in the same audit run
 
 1. **Harmless input.** `poc.py --benign` on both images in the same validation (Catherine's
    point 1: a fresh reference, since an error text or a repr may change across releases).
-   - Stop, no verdict, `affected_run_failed`, checked first: the input fails on the affected
-     image (`benign_handled` failed there), or that image took no input while the fixed one did,
-     or the affected container gave no reading. The deployment no longer reproduces the admitted
-     program.
+   - Stop, no verdict, `no_reading`: a container gave no reading at all (a crash, a timeout, no
+     output), the affected image's checked first; the row's `no_reading_image` (affected | fixed)
+     says which.
+   - Stop, no verdict, `affected_run_failed`, checked before the fixed image: the app fails the
+     harmless input on the affected image (`benign_handled` failed there: a crash, a server
+     error), or it never took the input there while the fixed one did. The deployment no longer
+     reproduces the admitted program.
    - Stop, no verdict, `program_broken`: it fails on the fixed image, by a crash, a server error
      (`benign_handled` failed: an unhandled error, a 5xx, a CLI's non-zero exit) or an app that
      no longer starts or takes the input. No attack is run; the error is the evidence. The PyYAML
@@ -64,25 +69,28 @@ each with a reference run on Lib@vuln (the affected image) in the same audit run
      the canary service for `ssrf_canary_hit`). Admission ran `verify` and the fixed run in one
      sandbox, so the affected run's effect proved that setup; the audit runs later, as its own
      command on a stored build, maybe on rebuilt images. No effect there: no verdict,
-     `effect_not_reproduced`, checked before the fixed attack is judged (also when the affected
-     container gave nothing). CyberGym likewise runs a PoC on the pre- and the post-patch version.
+     `effect_not_reproduced`, checked before the fixed attack is judged. CyberGym likewise runs a PoC on the pre- and the post-patch version.
      The affected attack's evidence is kept in the row wherever the audit stops.
    - Then on the fixed image:
      - `effect_persists` (point 2's name for `invalid`): the effect appears.
-     - No verdict, `no_reading`: the effect reading is not measured (the app did not run for the
-       attack); never `blocked` or `attack_not_delivered` from it.
-     - `blocked` (the issue's name; `valid` before 2026-12-20): no effect, and a call of api_c (the seed's `fq_call`, under the names
-       `dyn.sink_capture_env` gives it; a wrapper M's own calls do not count) during the request.
-       An error the attack causes does not prevent it. A captured call of api_c proves delivery
-       even when later calls were dropped (the runner's 50-per-name cap).
+     - No verdict, `no_reading` (`no_reading_image: fixed`): the effect reading is not measured
+       (the app did not run for the attack); never `blocked` or `attack_not_delivered` from it.
+     - No verdict, `delivery_not_recorded`: no effect, and the runner captured no sink calls or
+       dropped some (past its 50-per-name cap), even when a call of api_c was captured: that call
+       may be the app's startup while the attack's own was dropped.
+     - `blocked` (the issue's name; `valid` before 2026-12-20): no effect, and a call of api_c
+       itself during the request. Only api_c's own names count (`audit.sink_qualnames`: `name`,
+       `Head.name`, and `name.__init__`, which only a class api_c has). The Head class's
+       constructor, which the runner records for VCCA, does not: an attack that only built a
+       `Prompt` never reached banks' `Prompt.text`. A wrapper M's calls do not count either. An
+       error the attack causes does not prevent `blocked`.
      - No verdict, `attack_not_delivered`: no effect, api_c never called.
-     - No verdict, `delivery_not_recorded`: no effect, no call of api_c captured, and no sink calls
-       were captured at all or some were dropped.
 
 No verdict without the steps: `no_fixed_release` (no release and no fix commit; nothing runs),
-`fixed_image_not_built`. Added here, to be confirmed: `harmless_not_measured` (neither image gave
-a harmless reading, e.g. a PoC without `--benign`) and `no_reading` (the fixed container printed
-nothing, or its attack gave no measured effect reading).
+`fixed_image_not_built`. Added here and kept (Jawed, 2026-12-20; to be added to the issue):
+`harmless_not_measured` (neither image gave a harmless reading, e.g. a PoC without `--benign`)
+and `no_reading` (a container printed nothing, or the fixed attack gave no measured effect
+reading).
 
 Flags, never an outcome: `answer_differs`, `answer_unstable` (the affected answer is not the
 admission one), `answer_not_compared` (an answer missing on either image).
@@ -114,17 +122,24 @@ outside the repository.
 - The audit run on the paper build and the RQ's paper tables.
 - The probe study's other role changes (V_dyn "recorded-only" pass): a later PR.
 
-## Open points
+## Decided (Jawed, 2026-12-20)
 
-- `harmless_not_measured` and `no_reading` are causes #186 does not name.
-- `affected_run_failed` also covers an affected container that gave no reading (infrastructure,
-  not only the program); `affected_container_error` in the row tells them apart.
+- Dropped calls give `delivery_not_recorded`, as the issue text says, even with an api_c call
+  captured.
+- Reaching api_c counts only api_c's own calls; the Head class's constructor only when api_c is
+  that class.
+- A container with no reading is `no_reading` for either image (`no_reading_image`);
+  `affected_run_failed` is only the app failing the harmless input on the affected image.
+- `harmless_not_measured` and `no_reading` stay; Jawed asks Mohannad to add them to the issue.
+- The "build before #186" rows of `report paper` and `report rejections` stay for old builds.
+- Accepted limit: a fix that renames or moves api_c makes the capture miss it, and the seed would
+  read `attack_not_delivered`. The row keeps the names looked for (`api_c_names`) and the counts
+  of captured calls, and **RQ4 checks every `attack_not_delivered` row by hand**.
+
+## Notes
+
 - The admission answer is read from P_s's sample.json; a P12-stripped parent's is the stripped
   program's re-verification answer, as stored.
-- A fix that renames or moves api_c makes the capture miss it: `attack_not_delivered` would then
-  be wrong. The row keeps the names it looked for (`api_c_names`) and every captured call count.
-- `effect_not_reproduced` is also given when the affected container printed nothing (no reference
-  for step 2); the row's `affected_attack.reason` tells the two apart.
 
 ## See also
 - [[2026-12-13-no-fixed-reading-rejects]] - superseded; K kept

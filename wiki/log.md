@@ -981,3 +981,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-20] decision | #186 revised text: blocked, program_broken, affected_run_failed, answer_unstable | claude (vex-ds-v4-hs)
 - decisions/2026-12-17-fixed-run-audit follows Mohannad's revised #186 text: `valid` -> `blocked`, `program_changed` -> `program_broken`; a harmless input failing on the affected image stops (`affected_run_failed`, checked first); the affected answer is the reference only when it reproduces P_s's admission `benign_answer`, else the flag `answer_unstable`. Dropped-calls rule, `harmless_not_measured` and `no_reading` unchanged.
+
+## [2026-12-20] decision | #186 open questions decided | claude (vex-ds-v4-hs)
+- decisions/2026-12-17-fixed-run-audit, section "Decided" (Jawed): dropped calls give `delivery_not_recorded` even with an api_c call; only api_c's own calls count (the Head class's constructor only when api_c is the class); a container with no reading is `no_reading` with `no_reading_image`; `harmless_not_measured`, `no_reading` and the old-build report rows stay; RQ4 checks every `attack_not_delivered` row by hand.
