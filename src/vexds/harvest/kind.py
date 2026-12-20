@@ -63,6 +63,14 @@ class Index:
     imports: dict[str, list[str]] = field(default_factory=dict)       # bound name -> source modules
     module_parts: set[str] = field(default_factory=set)              # package/module path components
     roots: set[str] = field(default_factory=set)                     # top-level import names
+    #: bound name -> (source module, name there) for `from X import a as b`; relative
+    #: imports are kept with a leading "." and are this package's by construction
+    aliases: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+
+
+def _module_of(path: str) -> tuple[str, ...]:
+    parts = path[:-3].split("/")
+    return tuple(parts[:-1] if parts[-1] == "__init__" else parts)
 
 
 def _last(expr: ast.AST) -> str:
@@ -101,9 +109,13 @@ def build_index(files: dict[str, str], skip=lambda path: False) -> Index:
                         c.methods[item.name] = item
                 ix.classes.setdefault(node.name, []).append(c)
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            if isinstance(node, ast.ImportFrom) and node.names[0].name != "*":
+                src = "." * node.level + (node.module or "")
                 for a in node.names:
-                    ix.imports.setdefault(a.asname or a.name, []).append(node.module)
+                    if node.level == 0 and node.module:
+                        ix.imports.setdefault(a.asname or a.name, []).append(node.module)
+                    if (a.asname or a.name) != a.name:
+                        ix.aliases.setdefault(a.asname, []).append((src, a.name))
             elif isinstance(node, ast.Import):
                 for a in node.names:
                     ix.imports.setdefault(a.asname or a.name.split(".")[0], []).append(a.name)
@@ -152,11 +164,10 @@ def _function_kind(fn: ast.AST, path: str, owner: _Class | None, ix: Index, name
     return Kind("method" if owner is not None else "function", f"{name} is defined in {path}", path)
 
 
-def _is_protocol(c: _Class, ix: Index, seen: frozenset = frozenset()) -> bool:
-    if "Protocol" in c.bases:
-        return True
-    return any(_is_protocol(b, ix, seen | {c.node.name})
-               for base in c.bases if base not in seen for b in ix.classes.get(base, []))
+def _is_protocol(c: _Class, ix: Index) -> bool:
+    """A Protocol lists `Protocol` among its own bases (PEP 544: a subclass of a protocol
+    that does not is a concrete class implementing it)."""
+    return "Protocol" in c.bases
 
 
 def _is_exception(c: _Class, ix: Index, seen: frozenset = frozenset()) -> bool:
@@ -185,15 +196,40 @@ def _find_method(c: _Class, meth: str, ix: Index, seen: frozenset = frozenset())
     return None, foreign
 
 
+def _calls_super(fn: ast.AST, init: str) -> bool:
+    return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == init
+               and isinstance(n.func.value, ast.Call) and _last(n.func.value.func) == "super"
+               for n in ast.walk(fn))
+
+
+def _working_init(c: _Class, init: str, ix: Index, seen: frozenset = frozenset()) -> _Class | None:
+    """The in-package class whose `init` does work when `c` is constructed, following
+    `super().<init>(...)` into the bases (a child that only delegates is not inert)."""
+    hit, _ = _find_method(c, init, ix)
+    if not hit:
+        return None
+    fn, owner = hit
+    if not all(_stores_only(s) for s in fn.body):
+        return owner
+    if not _calls_super(fn, init):
+        return None
+    for base in owner.bases:
+        if base in seen or base == owner.node.name:
+            continue
+        for b in ix.classes.get(base, []):
+            if (w := _working_init(b, init, ix, seen | {owner.node.name})):
+                return w
+    return None
+
+
 def _class_kind(c: _Class, ix: Index, name: str) -> Kind:
     if _is_exception(c, ix):
         return Kind("exception", f"{name} is an exception class", c.path)
     if _is_protocol(c, ix):
         return Kind("protocol", f"{name} is a Protocol: a type, not code that runs", c.path)
     for init in _INIT_NAMES:
-        hit, _ = _find_method(c, init, ix)
-        if hit and not all(_stores_only(s) for s in hit[0].body):
-            return Kind("constructor", f"{name}() runs {hit[1].node.name}.{init}", c.path)
+        if (w := _working_init(c, init, ix)):
+            return Kind("constructor", f"{name}() runs {w.node.name}.{init}", c.path)
     return Kind("inert_class", f"constructing {name} only stores its arguments (no {'/'.join(_INIT_NAMES)} "
                                f"that does work in the package)", c.path)
 
@@ -210,6 +246,35 @@ def _reexport(name: str, ix: Index) -> Kind | None:
     return Kind("reexport", f"{name} is imported from {src} ({what}), not defined in this package")
 
 
+def _unalias(sym: str, ix: Index, seen: frozenset = frozenset()) -> str:
+    """`load` bound by `from .core import _load as load` (or from this package by its
+    absolute name) is `_load`, when the package defines no `load` of its own."""
+    if sym in ix.funcs or sym in ix.classes or sym in seen:
+        return sym
+    for src, orig in ix.aliases.get(sym, []):
+        if src.startswith(".") or src.split(".")[0] in ix.roots:
+            target = _unalias(orig, ix, seen | {sym})
+            if target in ix.funcs or target in ix.classes:      # not a module bound by alias
+                return target
+    return sym
+
+
+def _matches(path: str, mod: tuple[str, ...]) -> bool:
+    """`path` is module `mod`, given in full or without its leading package (`cli.go`)."""
+    m = _module_of(path)
+    return m[len(m) - len(mod):] == mod if len(mod) <= len(m) else False
+
+
+def _in_module(items: list, path_of, mod: tuple[str, ...]) -> list:
+    """The definitions in the named module, when it has any; else all of them. A module
+    path without the name is not rejected: the harvester itself writes `<package>.<name>`
+    when it cannot resolve the module (facts.fq_call_head_from "guessed from the package"),
+    and a name re-exported or written with a partial path is common."""
+    if not mod:
+        return items
+    return [it for it in items if _matches(path_of(it), mod)] or items
+
+
 def symbol_kind(name: str, ix: Index) -> Kind:
     """The kind of candidate `name` (`func`, `Class`, `Class.method`, `pkg.mod.func`)."""
     parts = [p for p in name.split(".") if p]
@@ -220,6 +285,8 @@ def symbol_kind(name: str, ix: Index) -> Kind:
     while i < len(parts) - 1 and parts[i] in ix.module_parts and parts[i] not in ix.classes:
         i += 1
     rest = parts[i:]
+    mod = tuple(parts[:i])
+    rest = [_unalias(rest[0], ix), *rest[1:]]
     if len(rest) == 1 and rest[0] in ix.module_parts and rest[0] not in ix.funcs \
             and rest[0] not in ix.classes and len(parts) > 1:
         return Kind("module", f"{name} is a module, not something a consumer calls")
@@ -230,10 +297,11 @@ def symbol_kind(name: str, ix: Index) -> Kind:
     if len(rest) == 1:
         sym = rest[0]
         if sym in ix.funcs:
-            fn, path = ix.funcs[sym][0]
-            return _function_kind(fn, path, None, ix, sym)
+            defs = _in_module(ix.funcs[sym], lambda d: d[1], mod)
+            kinds = [_function_kind(fn, path, None, ix, sym) for fn, path in defs]
+            return next((k for k in kinds if k.keep), kinds[0])
         if sym in ix.classes:
-            kinds = [_class_kind(c, ix, sym) for c in ix.classes[sym]]
+            kinds = [_class_kind(c, ix, sym) for c in _in_module(ix.classes[sym], lambda c: c.path, mod)]
             return next((k for k in kinds if k.keep), kinds[0])
         if (k := _reexport(sym, ix)):
             return k
@@ -249,7 +317,7 @@ def symbol_kind(name: str, ix: Index) -> Kind:
             return Kind("reexport", f"{name}: {k.reason}")
         return Kind("not_found", f"no class {cls} in the pinned release")
     best = None
-    for c in ix.classes[cls]:
+    for c in _in_module(ix.classes[cls], lambda c: c.path, mod):
         hit, foreign = _find_method(c, meth, ix)
         if hit:
             k = _function_kind(hit[0], hit[1].path, hit[1], ix, f"{cls}.{meth}")

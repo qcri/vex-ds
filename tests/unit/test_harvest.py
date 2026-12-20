@@ -13,7 +13,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from vexds.harvest import capi, emit_legacy, emit_v2, fixcommit, sources
+from vexds.harvest import capi, emit_legacy, emit_v2, fixcommit, sources, vulnfuncs
 from vexds.harvest.cli import validate_main
 from vexds.harvest.facts import harvest
 from vexds.spec.v2 import Advisory, SeedBundle
@@ -58,6 +58,12 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(sources, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: RESPONSES.get(url))
     monkeypatch.setattr(sources, "_get", lambda url, headers=None: (404, None))
+    # vulnfuncs (the wheel reader behind the kind check) imported these by value, and its
+    # cache path was fixed at import: patch them there too, or a judge=True harvest reads
+    # real PyPI and the shared wheel cache.
+    monkeypatch.setattr(vulnfuncs, "_get_json", lambda url, headers=None: RESPONSES.get(url))
+    monkeypatch.setattr(vulnfuncs, "_get", lambda url, headers=None: (404, None))
+    monkeypatch.setattr(vulnfuncs, "_SRC_CACHE", tmp_path / "cache" / "fix-sources")
     monkeypatch.setattr(fixcommit, "_fetch_text",
                         lambda url: PATCH if url.endswith(("abcdef1234567.patch", "abcdef1234567.diff"))
                         else None)

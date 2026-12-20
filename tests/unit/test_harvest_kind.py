@@ -64,6 +64,47 @@ def test_symbol_kind(ix, name, expected):
     assert k.keep == (expected in kind.KEEP)
 
 
+# ---- review of #187 (Copilot, 2026-12-17): valid entry points the check must keep
+
+def test_an_internal_alias_is_its_definition():
+    ix = build_index({"demo/__init__.py": "from .core import _load as load\n",
+                      "demo/core.py": "def _load(p):\n    return open(p).read()\n",
+                      "demo/abs.py": "from demo.core import _load as read_it\n"})
+    for name in ("load", "demo.load", "read_it", "demo.abs.read_it"):
+        assert symbol_kind(name, ix).kind == "function", name
+
+
+def test_a_constructor_that_only_calls_super_runs_the_base_constructor():
+    ix = build_index({"demo/m.py": "class Base:\n    def __init__(self, p):\n        self.d = open(p).read()\n"
+                                   "class Child(Base):\n    def __init__(self, p):\n        super().__init__(p)\n"
+                                   "class Plain:\n    def __init__(self, p):\n        self.p = p\n"
+                                   "class Kid(Plain):\n    def __init__(self, p):\n        super().__init__(p)\n"})
+    k = symbol_kind("Child", ix)
+    assert k.kind == "constructor" and "Base.__init__" in k.reason
+    assert symbol_kind("Kid", ix).kind == "inert_class"            # the base only stores too
+
+
+def test_a_class_implementing_a_protocol_is_concrete():
+    ix = build_index({"demo/m.py": "from typing import Protocol\n"
+                                   "class Loader(Protocol):\n    def load(self, p): ...\n"
+                                   "class SubProto(Loader, Protocol):\n    def save(self, p): ...\n"
+                                   "class FileLoader(Loader):\n    def load(self, p):\n        return open(p).read()\n"})
+    assert symbol_kind("FileLoader.load", ix).kind == "method"
+    assert symbol_kind("Loader.load", ix).kind == "protocol"
+    assert symbol_kind("SubProto", ix).kind == "protocol"          # PEP 544: lists Protocol itself
+
+
+def test_a_module_path_picks_that_modules_definition():
+    ix = build_index({"demo/__init__.py": "", "demo/a.py": "def run():\n    pass\nx = 1\n",
+                      "demo/b.py": "def run(p):\n    return open(p).read()\ndef load(p):\n    return p\n"})
+    assert symbol_kind("demo.b.run", ix).kind == "function"         # not demo.a's stub
+    assert symbol_kind("demo.a.run", ix).kind == "stub"
+    assert symbol_kind("run", ix).kind == "function"                # a bare name: any keepable definition
+    # A written module without the name is kept: the harvester writes `<package>.<name>`
+    # when it cannot resolve the module, and re-exports and partial paths are common.
+    assert symbol_kind("demo.a.load", ix).kind == "function"
+
+
 def test_test_files_are_not_read(ix):
     assert symbol_kind("load", ix).where == "demo/core.py"
 
@@ -141,6 +182,9 @@ from vexds.harvest.classify import file_effect  # noqa: E402
     ("a restored archive member can write files to other locations", "write"),
     ("a request path can escape the configured filesystem share root", None),    # says neither
     ("results in arbitrary file read or arbitrary file write", None),            # says both alike
+    ("Directory traversal allows attackers to download arbitrary files from the server", "read"),
+    ("the client downloads the archive to an arbitrary location chosen by the server", "write"),
+    ("a path traversal in the download endpoint", None),                         # no direction
 ])
 def test_file_effect_reads_the_advisory(text, expected):
     assert file_effect(text, ["CWE-22"])[0] == expected

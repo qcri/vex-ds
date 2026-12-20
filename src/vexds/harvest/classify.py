@@ -119,7 +119,9 @@ PATH_CWES = frozenset({f"CWE-{n}" for n in (*range(22, 37), 59, 61, 73)})
 
 #: Phrases that say what the traversal does to the file: (pattern, weight). The strong
 #: ones name the effect ("read arbitrary files", "arbitrary file write"), the weak ones an
-#: operation that usually implies it (include/render/serve vs extract/upload/download).
+#: operation that usually implies it (include/render/serve vs extract/upload). "Download" has
+#: no direction of its own: downloading files FROM the server is a read, downloading TO an
+#: attacker-chosen path a write.
 _READ = [
     (r"\bread(?:s|ing)? (?:the )?(?:content of |contents of )?(?:arbitrary |any |sensitive |local |"
      r"other |system )*(?:files?|contents?)\b", 3),
@@ -128,13 +130,16 @@ _READ = [
     (r"(?:file|information|data|content) disclosure|disclos(?:e|es|ing) (?:the )?(?:content|files?)", 3),
     (r"access (?:to )?(?:arbitrary |sensitive |any )?(?:system )?files", 2),
     (r"load and render|\bexfiltrat|\bleak", 2),
+    (r"\bdownload(?:s|ing)? (?:the )?(?:arbitrary |any |sensitive |local |other |system )*(?:files?|contents?)"
+     r"(?! to)\b", 2),
     (r"\binclude\b|\brender|\bserv(?:e|es|ing)\b|loader\b", 1),
 ]
 _WRITE = [
     (r"arbitrary file (?:write|creation|overwrite|deletion)|\bfile writes?\b", 3),
     (r"\bwrit(?:e|es|ing) (?:arbitrary |any |malicious )?(?:files?|to (?:an? )?(?:arbitrary|other|any))", 3),
     (r"overwrit|(?:zip|tar) ?slip|create (?:a |an )?[\w.]* ?files? in", 3),
-    (r"\bextract(?:s|ion|ed|ing)?\b|\bunpack|\bupload|\bdownload", 1),
+    (r"\bextract(?:s|ion|ed|ing)?\b|\bunpack|\bupload", 1),
+    (r"\bdownload(?:s|ed|ing)?\b[^.]{0,40}? to (?:an? )?(?:arbitrary|attacker|other|any)", 2),
     (r"\bsav(?:e|es|ing)\b", 1),
 ]
 
