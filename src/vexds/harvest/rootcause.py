@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 from .sources import CACHE_DIR
 
@@ -231,3 +232,65 @@ def judge(vuln_id: str, cwes: list[str], advisory: str, cands: list, old: dict[s
     except OSError:
         pass
     return result(p, tokens=tokens)
+
+
+# ------------------------------------------------------------------ into a harvested seed
+
+def vcnp_list(prop) -> list[dict[str, str]]:
+    """What VCNP stubs: the judge's root cause, plus what a check-only root cause guards
+    (vulnfuncs rule 4). The check itself is the root cause (copier `_render_template`,
+    pyjwt `PyJWKClient.__init__`); the functions it guards run the harm, and stubbing only
+    the check would leave them running."""
+    rc = prop.root_cause or {}
+    roots = {(p, q) for e in rc.get("functions", []) for p, q in e.items()}
+    out: list[tuple[str, str]] = []
+    for c in prop.candidates:
+        if (c.path, c.qualname) in roots:
+            out.append((c.path, c.qualname))
+            out.extend((c.path, x) for x in c.protects if c.check_only)
+    for r in roots:                                  # a root cause not among the candidates (should not happen)
+        if r not in out:
+            out.append(r)
+    return [{p: q} for p, q in dict.fromkeys(out)]
+
+
+def apply_to_seed(seed_dir: Path) -> dict:
+    """Run the judge on a harvested v2 seed and, when it names a root cause, write
+    sink.vulnerable_functions (`vcnp_list`) and library.upstream_fix into seed.yaml, both
+    marked by: llm / auto and left in `unverified`. Returns what was done."""
+    import yaml
+    from .vulnfuncs import propose
+    path = Path(seed_dir) / "seed.yaml"
+    text = path.read_text()
+    head = "".join(ln for ln in text.splitlines(keepends=True)[:40] if ln.startswith("#"))
+    seed = yaml.safe_load(text)
+    if (seed.get("sink") or {}).get("vulnerable_functions"):
+        return {"applied": False, "why": "the seed already lists vulnerable_functions"}
+    prop = propose(seed, judge=True)
+    rc = prop.root_cause
+    if rc is None or rc.get("error") or rc.get("abstained"):
+        why = ("no diff to judge: " + (prop.needs_human or prop.why)) if rc is None else \
+            (f"judge not run: {rc['error']}" if rc.get("error") else f"judge abstained: {rc.get('why')}")
+        return {"applied": False, "why": why, "root_cause": rc}
+    funcs = vcnp_list(prop)
+    seed.setdefault("sink", {})["vulnerable_functions"] = funcs
+    seed.setdefault("library", {})["upstream_fix"] = prop.upstream_fix
+    prov = seed.setdefault("provenance", {})
+    guarded = len(funcs) - len(rc["functions"])
+    prov["sink.vulnerable_functions"] = {
+        "by": "llm", "model": rc["model"], "prompt_sha": rc["prompt_sha"],
+        "source": (f"root-cause judge (harvest/rootcause.py v{PROMPT_VERSION}) over the functions the fix "
+                   f"changed ({rc['shown']} of {rc['live']} shown: {rc['pool_from']}): {rc['why']}"
+                   + (f"; plus {guarded} function(s) the check-only root cause guards (vulnfuncs rule 4)"
+                      if guarded else "")
+                   + ("; SAME model as SYNTH: schema v2 model separation not met"
+                      if rc.get("same_model_as_synth") else ""))}
+    prov["library.upstream_fix"] = {"by": "auto", "source": f"vulnfuncs: {prop.upstream_fix_from}"}
+    unv = list(seed.get("unverified") or [])
+    for f in ("sink.vulnerable_functions", "library.upstream_fix"):
+        if f not in unv:
+            unv.append(f)
+    seed["unverified"] = unv
+    path.write_text(head + yaml.safe_dump(seed, sort_keys=False, allow_unicode=True, width=100))
+    return {"applied": True, "vulnerable_functions": funcs, "upstream_fix": prop.upstream_fix,
+            "root_cause": rc}

@@ -155,3 +155,88 @@ def test_a_removed_def_with_no_like_successor_shows_its_removal():
     cs = diff_functions(old, new)
     rec = RC.records(cs, old, new, cs)[0]
     assert "note" not in rec and "-    return a.strip()" in rec["diff"]
+
+
+# ---- into a harvested seed, and the schema's draftable fields
+
+import shutil  # noqa: E402
+
+import yaml  # noqa: E402
+
+from vexds.harvest import emit_v2  # noqa: E402
+from vexds.harvest.vulnfuncs import Proposal  # noqa: E402
+from vexds.paths import REPO_ROOT  # noqa: E402
+
+PLY = REPO_ROOT / "tests" / "fixtures" / "seeds_v2" / "ply-cve-2025-56005"
+
+
+def _seed(tmp_path, edit):
+    d = tmp_path / "s"
+    shutil.copytree(PLY, d)
+    s = yaml.safe_load((d / "seed.yaml").read_text())
+    edit(s)
+    (d / "seed.yaml").write_text(yaml.safe_dump(s, sort_keys=False))
+    return emit_v2.check(d)
+
+
+def _strip(s):
+    s["sink"].pop("vulnerable_functions", None)
+    s["library"].pop("upstream_fix", None)
+    for f in ("sink.vulnerable_functions", "library.upstream_fix"):
+        s.get("provenance", {}).pop(f, None)
+
+
+def test_a_drafted_root_cause_must_be_listed_as_unverified(tmp_path):
+    def drafted(s, listed):
+        _strip(s)
+        s["sink"]["vulnerable_functions"] = [{"ply/yacc.py": "yacc"}]
+        s["library"]["upstream_fix"] = "none"
+        s["provenance"]["sink.vulnerable_functions"] = {"by": "llm", "model": "m", "source": "judge"}
+        s["provenance"]["library.upstream_fix"] = {"by": "auto", "source": "vulnfuncs"}
+        if listed:
+            s["unverified"] = list(s.get("unverified") or []) + ["sink.vulnerable_functions", "library.upstream_fix"]
+    bad = _seed(tmp_path / "a", lambda s: drafted(s, False))
+    assert not bad["valid"] and "drafted (by: llm)" in " ".join(bad["errors"])
+    ok = _seed(tmp_path / "b", lambda s: drafted(s, True))
+    assert ok["valid"] and not ok["buildable"] and "seed.sink.vulnerable_functions" in ok["unverified"]
+
+
+def test_a_person_set_root_cause_needs_no_listing_and_cannot_be_listed(tmp_path):
+    def human(s, listed):
+        _strip(s)
+        s["sink"]["vulnerable_functions"] = [{"ply/yacc.py": "yacc"}]
+        s["library"]["upstream_fix"] = "none"
+        s["provenance"]["sink.vulnerable_functions"] = {"by": "human", "source": "read the fix"}
+        if listed:
+            s["unverified"] = list(s.get("unverified") or []) + ["sink.vulnerable_functions"]
+    assert _seed(tmp_path / "a", lambda s: human(s, False))["valid"]
+    bad = _seed(tmp_path / "b", lambda s: human(s, True))
+    assert not bad["valid"] and "not a draft" in " ".join(bad["errors"])
+
+
+def test_the_vcnp_list_adds_what_a_check_only_root_cause_guards():
+    cands = [Change("m.py", "Client.__init__", "changed", check_only=True, protects=["Client.fetch"]),
+             Change("m.py", "other", "changed")]
+    prop = Proposal("s", "1.1", "x", [], cands, "w",
+                    root_cause={"functions": [{"m.py": "Client.__init__"}]})
+    assert RC.vcnp_list(prop) == [{"m.py": "Client.__init__"}, {"m.py": "Client.fetch"}]
+
+
+def test_apply_writes_a_marked_draft_and_keeps_a_listed_seed(tmp_path, monkeypatch):
+    d = tmp_path / "s"
+    shutil.copytree(PLY, d)
+    s = yaml.safe_load((d / "seed.yaml").read_text())
+    _strip(s)
+    (d / "seed.yaml").write_text("# header kept\n" + yaml.safe_dump(s, sort_keys=False))
+    rc = {"functions": [{"ply/yacc.py": "yacc"}], "abstained": False, "error": None, "why": "w",
+          "model": "m", "prompt_sha": "p", "shown": 1, "live": 1, "pool_from": "x", "same_model_as_synth": False}
+    from vexds.harvest import vulnfuncs
+    monkeypatch.setattr(vulnfuncs, "propose", lambda seed, judge=False: Proposal(
+        "s", "3.12", "first fixed release", [], [Change("ply/yacc.py", "yacc", "changed")], "w", root_cause=rc))
+    r = RC.apply_to_seed(d)
+    assert r["applied"] and r["vulnerable_functions"] == [{"ply/yacc.py": "yacc"}]
+    text = (d / "seed.yaml").read_text()
+    assert text.startswith("# header kept\n")
+    c = emit_v2.check(d)
+    assert c["valid"] and not c["buildable"] and "seed.library.upstream_fix" in c["unverified"]
+    assert RC.apply_to_seed(d)["applied"] is False                  # a listed seed is left alone

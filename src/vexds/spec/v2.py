@@ -95,9 +95,10 @@ class _File(_Strict):
     # one only needs accounting for when it is set.
     LLM_FIELDS: ClassVar[tuple[str, ...]] = ()
     OPTIONAL_LLM_FIELDS: ClassVar[tuple[str, ...]] = ("sink.safe_alternatives_note",)
-    # [human] or [derived] fields a tool may draft: set by a person or a sure rule they need
-    # nothing; drafted (provenance by llm/auto, not verified) they must be listed in
-    # `unverified`, so the build refuses the seed until someone reviews them.
+    # [human] or [derived] fields a tool may draft (the root-cause judge, harvest/rootcause.py;
+    # a guessed witness): set by a person or a sure rule they need nothing; drafted (provenance
+    # by llm/auto, not verified) they must be listed in `unverified`, so the build refuses the
+    # seed until someone reviews them.
     DRAFTABLE_FIELDS: ClassVar[tuple[str, ...]] = ()
 
     def field_value(self, dotted: str):
@@ -256,6 +257,7 @@ class Sink(_Strict):
 class SeedFile(_File):
     LLM_FIELDS: ClassVar[tuple[str, ...]] = ("sink.module", "sink.fq_call", "sink.safe_alternatives",
                                              "sink.safe_alternatives_note")
+    DRAFTABLE_FIELDS: ClassVar[tuple[str, ...]] = ("sink.vulnerable_functions", "library.upstream_fix")
 
     language: Literal["python"] = "python"
     library: Library
