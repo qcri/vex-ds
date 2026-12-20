@@ -556,6 +556,7 @@ class Entry:
     path: list[str]            # entry ... root cause, def ids
     edges: list[str]           # edge kind per hop
     front_door: bool           # importable from the package's top module
+    reported: list[str] = field(default_factory=list)   # names the CVE's report calls (reports.py)
 
     def to_dict(self):
         return asdict(self)
@@ -588,7 +589,11 @@ def walk_up(g: Graph, roots: list[str], max_cost: float = MAX_COST) -> dict[str,
     return best
 
 
-def entry_points(files: dict[str, str], root_cause: list[dict[str, str]], top: str | None = None) -> dict:
+def entry_points(files: dict[str, str], root_cause: list[dict[str, str]], top: str | None = None,
+                 report=None) -> dict:
+    """Entries ranked by: called in the CVE's report (when one is given), then path cost.
+    The report only reorders entries the walk found: a name it calls that does not reach
+    the root cause is not added."""
     g = build(files)
     _class_edges(g)
     roots, missing = [], []
@@ -608,7 +613,11 @@ def entry_points(files: dict[str, str], root_cause: list[dict[str, str]], top: s
         want = 3 if g.defs[did].kind == "method" else 2
         front = any(n.split(".")[0] in tops and n.count(".") + 1 == want for n in names)
         out.append(Entry(did, names, kind, cost, len(path) - 1, path, edges, front))
-    out.sort(key=lambda e: (e.cost, not e.front_door, e.id))
+    if report is not None:
+        from .reports import mentions
+        for e in out:
+            e.reported = mentions(report, e.names)
+    out.sort(key=lambda e: (not e.reported, e.cost, not e.front_door, e.id))
     return {"roots": roots, "missing": missing, "defs": len(g.defs),
             "edges": sum(len(v) for v in g.callers.values()),
             "entries": [e.to_dict() for e in out]}
@@ -635,6 +644,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("seeds", nargs="+", type=Path, help="v2 seed folders")
     ap.add_argument("--top", type=int, default=10, help="entries to print per seed (default 10)")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--report", action="store_true",
+                    help="rank first the entries the CVE's report calls (advisory PoC sections, linked "
+                         "GitHub issues before the fix; needs network)")
     a = ap.parse_args(argv)
     import yaml
 
@@ -646,7 +658,12 @@ def main(argv: list[str] | None = None) -> int:
         name = lib["purl"].split("/")[-1]
         rc = sink.get("vulnerable_functions") or []
         files = release_files(name, lib["affected_version"]) if rc else {}
-        res = entry_points(files, rc, lib.get("import_name")) if files else \
+        rep_ = None
+        if a.report and rc:
+            from .reports import gather
+            from .sources import aggregate
+            rep_ = gather(aggregate(s["advisory"]["id"], use_cache=True))
+        res = entry_points(files, rc, lib.get("import_name"), rep_) if files else \
             {"roots": [], "missing": [], "entries": [], "why": "no root cause" if not rc else "no wheel source"}
         fq = sink.get("fq_call")
         rank = next((i + 1 for i, e in enumerate(res["entries"]) if fq and matches(e, fq)), None)
@@ -661,7 +678,8 @@ def main(argv: list[str] | None = None) -> int:
               + (f"  [{r['why']}]" if r.get("why") else ""))
         for e in r["entries"][:a.top]:
             via = " <- ".join(p.split(":", 1)[1] for p in e["path"])
-            print(f"   {e['cost']:4.1f} {e['kind']:8} {'*' if e['front_door'] else ' '} {e['names'][0]}   [{via}]")
+            print(f"   {e['cost']:4.1f} {e['kind']:8} {'*' if e['front_door'] else ' '}"
+                  f"{'R' if e.get('reported') else ' '} {e['names'][0]}   [{via}]")
     return 0
 
 
