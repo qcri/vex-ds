@@ -38,7 +38,8 @@ from vexds.verify.chain.effects import (channel_for, delete_canary_paths, poc_fo
                                        read_canary_paths)
 from vexds.verify.chain.record import (CHAIN_FILE, RUN_ATTACK, RUN_HARMLESS, DriverRecord, RunRecord,
                                        load_chain_events, skipped_run)
-from vexds.verify.chain.seedchain import CHAIN_INCOMPLETE, Chain, chain_problem, seed_chain, tracer_config
+from vexds.verify.chain.seedchain import (CHAIN_INCOMPLETE, Chain, chain_problem, lib_dist, seed_chain,
+                                          tracer_config)
 
 _SIGTERM_TRACE_GRACE_S = 15
 
@@ -535,12 +536,6 @@ def _audit_env(
     }
 
 
-def _native_dist(seed: Seed) -> str:
-    """The distribution whose native loads the PoC may make (the seed's library)."""
-    purl = getattr(getattr(seed, "library", None), "purl", "") or ""
-    return purl[len("pkg:pypi/"):] if purl.startswith("pkg:pypi/") else ""
-
-
 def has_poc_script(sandbox: Sandbox) -> bool:
     return _poc_script(sandbox) is not None
 
@@ -581,7 +576,7 @@ def _run_poc_payload(
                 env={
                     **_audit_env(sandbox, script, benign=benign, deny_ports=poc_forbidden_ports(seed),
                                  deny_paths=read_canary_paths(seed),
-                                 native_dist=_native_dist(seed)),
+                                 native_dist=lib_dist(seed)),
                     "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
                     "VEXDS_POC_PORT_UP": "0",
                 },
@@ -686,7 +681,7 @@ def _run_poc_client(
         env = {
             **_audit_env(sandbox, script, benign=benign, deny_ports=poc_forbidden_ports(seed),
                          deny_paths=read_canary_paths(seed),
-                         native_dist=_native_dist(seed)),
+                         native_dist=lib_dist(seed)),
             "VEXDS_POC_SPEC": json.dumps(_delivery_declaration(seed)),
             "VEXDS_POC_PORT_UP": "1" if port_up else "0",
         }

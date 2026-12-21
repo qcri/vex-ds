@@ -53,6 +53,7 @@ class Chain:
     witness: str                                # eps_c: filesystem | ssrf_canary | file_read | file_delete
     fq_call: str = ""                           # the seed's `Head.name` (`parquet.read_table`)
     sink_functions: tuple[ChainFunction, ...] | None = None   # where H_c's calls are
+    lib_dist: str = ""                          # Lib's distribution (`pyyaml`), its RECORD names Lib's files
 
     @property
     def sink_is_entry(self) -> bool:
@@ -94,6 +95,12 @@ def entry_path(module: str | None, fq_call: str) -> str:
     return f"{module}.{fq_call}"
 
 
+def lib_dist(seed) -> str:
+    """The seed library's distribution name (`pkg:pypi/<name>`), "" for another purl."""
+    purl = getattr(getattr(seed, "library", None), "purl", "") or ""
+    return purl[len("pkg:pypi/"):] if purl.startswith("pkg:pypi/") else ""
+
+
 def seed_chain(seed: Seed) -> Chain:
     """The one accessor of a seed's chain. Raises `ChainIncomplete` when `chain_problem`."""
     problem = chain_problem(seed)
@@ -105,7 +112,7 @@ def seed_chain(seed: Seed) -> Chain:
                  lib_top=loc.module.split(".")[0],
                  root_cause=tuple(ChainFunction(f.file, f.function) for f in loc.vulnerable_functions),
                  sink=SINK_ENTRY if hc == SINK_ENTRY else tuple(hc),
-                 witness=seed.verification.v_dyn.witness)
+                 witness=seed.verification.v_dyn.witness, lib_dist=lib_dist(seed))
 
 
 def tracer_config(chain: Chain, *, calls_per_function: int = CALLS_PER_FUNCTION,
@@ -120,7 +127,7 @@ def tracer_config(chain: Chain, *, calls_per_function: int = CALLS_PER_FUNCTION,
     def funcs(fs):
         return [{"file": f.file, "function": f.function} for f in fs]
     sink_in = chain.root_cause if chain.sink_functions is None else chain.sink_functions
-    return {"lib_top": chain.lib_top,
+    return {"lib_top": chain.lib_top, "lib_dist": chain.lib_dist,
             "entry": {"fq_call": chain.entry, "class_ctor": True},
             "root_cause": funcs(chain.root_cause),
             "sink": SINK_ENTRY if chain.sink_is_entry else {"functions": funcs(sink_in),

@@ -57,7 +57,8 @@ How it traces
   fq_call (or `__init__`/`__new__`) is checked, when first called, against the object at
   fq_call in sys.modules (looked up through `__dict__` only, no getattr hooks run).
 
-The config (JSON): `out`, `lib_top`, `entry` {fq_call, class_ctor}, `root_cause` [{file,
+The config (JSON): `out`, `lib_top`, `lib_dist` (Lib's distribution: its RECORD says which
+frames are Lib's for `via_lib`), `entry` {fq_call, class_ctor}, `root_cause` [{file,
 function}], `sink`, `site_files`, `read_canary`, `delete_canary`, `caps`. `sink` is "entry" (entering a root
 cause is the sink) or {"functions": [{file, function}], "calls": [callee text, ...]}: the sink
 lines are the calls in those functions whose callee text is listed, whether or not the
@@ -534,6 +535,7 @@ _NEXT_ID = itertools.count()
 _REPR = None
 _FULL_REPR = None
 _LIB_DIRS = ()           # realpath prefixes ("/x/site-packages/yaml/") or files
+_LIB_FILES = frozenset() # realpaths of Lib's distribution's own files (its RECORD), when known
 _LIB_FILE = {}           # co_filename -> on Lib's side (cache)
 _INSTALLED = [False]
 _BACKEND = [None]
@@ -1205,7 +1207,10 @@ def _lib_code(filename):
     v = _LIB_FILE.get(filename)
     if v is None:
         real = _realpath(filename)
-        v = any(real == d or real.startswith(d + os.sep) for d in _LIB_DIRS)
+        if _LIB_FILES:
+            v = real in _LIB_FILES
+        else:
+            v = any(real == d or real.startswith(d + os.sep) for d in _LIB_DIRS)
         _LIB_FILE[filename] = v
     return v
 
@@ -1489,6 +1494,29 @@ def _resolve_entry(res, fq, class_ctor):
         _emit("resolve", rec)
 
 
+def _dist_files(dist):
+    """The realpaths of the distribution's own files from its RECORD (importlib.metadata,
+    nothing imported), or None when it has none. A namespace folder (google/, azure/) is
+    shared with other distributions, whose frames must not count as Lib's (#105 review)."""
+    if not dist:
+        return None
+    try:
+        from importlib import metadata
+        d = metadata.distribution(dist)
+        files = d.files
+    except Exception:
+        return None
+    if not files:
+        return None
+    out = set()
+    for f in files:
+        s = str(f)
+        if s.startswith("..") or s.split("/")[0].endswith((".dist-info", ".data")):
+            continue
+        out.add(_realpath(str(d.locate_file(f))))
+    return frozenset(out) or None
+
+
 def _lib_dirs(lib_top):
     """Whether Lib is installed (find_spec, nothing imported) and its source locations."""
     import importlib.util
@@ -1527,7 +1555,8 @@ def _at_exit():
 def install(config_path=None):
     """Start the tracer in this interpreter (see the module docstring). False when it could not
     start; never raises."""
-    global _FD, _PID, _LOCK, _REPR, _FULL_REPR, _LIB_DIRS, _TLS, _RET_OPS, _YIELD_OPS, _YIELD_FROM
+    global _FD, _PID, _LOCK, _REPR, _FULL_REPR, _LIB_DIRS, _LIB_FILES, _TLS, _RET_OPS, _YIELD_OPS
+    global _YIELD_FROM
     if _INSTALLED[0]:
         return True
     try:
@@ -1557,9 +1586,19 @@ def install(config_path=None):
         _TLS = threading.local()
         lib_top = cfg.get("lib_top") or ""
         lib_found, _LIB_DIRS = _lib_dirs(lib_top) if lib_top else (False, ())
+        dist_files = _dist_files(cfg.get("lib_dist")) if lib_found else None
+        _LIB_FILES = dist_files or frozenset()
         backend = "monitoring" if sys.version_info >= (3, 12) else "settrace"
         _emit("start", {"py": "%d.%d.%d" % sys.version_info[:3], "lib_found": lib_found,
                         "backend": backend, "lib_dirs": list(_LIB_DIRS)})
+        if lib_found:
+            # Whose frames are Lib's (via_lib): its distribution's RECORD, else its top
+            # package's folders (a namespace package then counts its siblings too).
+            _emit("resolve", {"role": "lib", "fn": cfg.get("lib_dist") or lib_top,
+                              "found": bool(dist_files),
+                              **({"files": len(dist_files)} if dist_files else
+                                 {"reason": "no RECORD for distribution %r: Lib's files are its top "
+                                            "package's folders" % cfg.get("lib_dist")})})
         for p in cfg.get("delete_canary") or []:
             _DELETE.add(_realpath(p))
         for p in cfg.get("read_canary") or []:

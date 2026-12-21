@@ -337,7 +337,7 @@ def test_the_seed_librarys_own_symbol_lookup_is_allowed(tmp_path):
 
 def test_the_runner_is_told_the_seeds_library():
     seed = SimpleNamespace(library=SimpleNamespace(purl="pkg:pypi/pyarrow"))
-    assert dyn._native_dist(seed) == "pyarrow"
+    assert dyn.lib_dist(seed) == "pyarrow"
 
 
 def test_helper_processes_the_app_starts_itself_do_not_admit(tmp_path):
