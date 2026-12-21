@@ -483,7 +483,7 @@ def test_transitive_vcnp_vspec_counts_the_call_in_the_wrapper(tmp_path, monkeypa
     (work / "config_ingest" / "__init__.py").write_text(WRAPPER_M)
     monkeypatch.setattr(gate, "_sandbox_site_packages", lambda sb: site)
     monkeypatch.setattr(gate, "_v_stat_on", lambda *a, **k: SimpleNamespace(ok=True, detail="stub"))
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True, detail="stub"))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True, detail="stub"))
     bd = gate.verify(SimpleNamespace(workdir=work, backend="host"), seed, APP_P,
                      expect_affected=False, justification=VexJustification.vulnerable_code_not_present,
                      vcnp=mut.vcnp)

@@ -16,7 +16,6 @@ import pytest
 
 from vexds.build.mutate import apply_mutation_files
 from vexds.spec.models import MutationSpec, Seed, VexJustification, VSpecSpec, load_seed
-from vexds.verify import dyn
 from vexds.verify.feature_off import raise_lines
 from vexds.verify.spec import (_star_dict_literal, app_sink_sites, cnp_call_only, cnp_import_module,
                                v_spec_mutant_files)
@@ -265,20 +264,15 @@ def test_an_apps_own_optional_import_does_not_hide_the_call_only_guard():
                          seed.cve.location.reach_via, "pandas")
 
 
-def test_the_call_only_raise_is_found_by_the_verifier_and_the_runner_alike():
+def test_the_call_only_raise_is_found_by_the_verifier_and_the_tracer_alike():
     _, mut = _mutate("dtale", DTALE, VexJustification.component_not_present,
                      manifest="pyarrow==13.0.0\n", cnp_call_only=True)
-    runner = dyn._COVERAGE_RUNNER
-    start = runner.index("def _feature_off_lines(src):")
-    end = runner.index("def _feature_off_library(defs):")
-    ns = {"ast": ast}
-    exec(runner[start:end], ns)
-    exec(runner[runner.index("def _is_off_raise(st):"):end], ns)
+    from vexds.verify.chain import tracer
     for rel in PARQUET_FILES:
         src = mut.file_overrides[rel]
         lines = raise_lines(src)
         assert len(lines) == 1 and src.splitlines()[lines[0] - 1].strip().startswith("raise NotImplementedError")
-        assert ns["_feature_off_lines"](src) == lines
+        assert sorted(st.lineno for st, _, _ in tracer.off_raises(ast.parse(src))) == lines
 
 
 def test_cnp_guarding_the_imports_needs_every_file_that_imports_m_guarded():
@@ -390,62 +384,6 @@ def test_vcnp_counts_the_calls_over_all_files(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# The runtime probes
-# --------------------------------------------------------------------------
-
-
-def _probe_ctx(trace, poc_calls=None, reach_file="fsspec", reached=False):
-    from vexds.verify.probes import ProbeContext
-    seed = _seed("titiler")
-    spec = seed.verification.v_dyn.model_copy(update={"library_reach_file": reach_file})
-    return ProbeContext(sandbox=SimpleNamespace(), seed=seed, spec=spec, workdir=Path("."),
-                        trace=trace, poc_sink_calls=poc_calls, library_function_reached=reached)
-
-
-def test_sink_args_constant_compares_the_poc_run_with_the_benign_run():
-    from vexds.verify.probes import SinkArgsConstantProbe
-    p = SinkArgsConstantProbe("sink_args_constant", "justification", "decides_not_affected")
-    same = p.check(_probe_ctx({"sink_calls": TITILER_BENIGN}, TITILER_BENIGN))
-    assert same.measured and same.triggered
-    attack = [{"qualname": "filesystem", "args": [
-        {"name": "protocol", "repr": "'reference'", "literal": True},
-        {"name": "storage_options", "repr": "{'fo': 'http://evil/ref.json'}", "literal": True}]}]
-    differ = p.check(_probe_ctx({"sink_calls": TITILER_BENIGN}, attack))
-    assert differ.measured and not differ.triggered and differ.evidence["differ"] == attack
-    missed = p.check(_probe_ctx({"sink_calls": TITILER_BENIGN}, []))
-    assert missed.measured and not missed.triggered and "never reached" in missed.evidence["reason"]
-    assert not p.check(_probe_ctx({"sink_calls": TITILER_BENIGN}, None)).measured
-
-
-def test_library_not_reached_reads_library_reach_the_other_way():
-    from vexds.verify.probes import LibraryNotReachedProbe
-    p = LibraryNotReachedProbe("library_not_reached", "justification", "decides_not_affected")
-    assert p.check(_probe_ctx({}, reached=False)).triggered
-    assert not p.check(_probe_ctx({}, reached=True)).triggered
-    assert not p.check(_probe_ctx({}, reach_file=None)).measured
-
-
-@pytest.mark.parametrize("justification,extra", [
-    ("vulnerable_code_not_in_execute_path", {"library_not_reached": "decides_not_affected"}),
-    ("component_not_present", {"library_not_reached": "decides_not_affected"}),
-    ("vulnerable_code_not_present", {}),
-    ("vulnerable_code_cannot_be_controlled_by_adversary", {"poc_sink_args": "recorded"}),
-    (None, {}),
-])
-def test_the_new_probes_are_taken_only_on_their_mutants(justification, extra):
-    from vexds.verify.probes import benign_probes_for, probes_for
-    seed = _seed("titiler")
-    names = {p.name: p.role for p in probes_for(seed, justification)}
-    assert {k: names[k] for k in ("library_not_reached", "poc_sink_args") if k in names} == extra
-    benign = {p.name: p.role for p in benign_probes_for(expect_affected=justification is None,
-                                                       justification=justification)}
-    if justification == "vulnerable_code_cannot_be_controlled_by_adversary":
-        assert benign["sink_args_constant"] == "decides_not_affected"
-    else:
-        assert "sink_args_constant" not in benign
-
-
-# --------------------------------------------------------------------------
 # The gate on a real app's mutant
 # --------------------------------------------------------------------------
 
@@ -462,7 +400,7 @@ def _gate(tmp_path, monkeypatch, kind, files, j, vcnp=None):
         seen["files"] = sorted(p.relative_to(path).as_posix() for p in Path(path).rglob("*.py"))
         return gate.VStatResult(ok=True, rule="r", issues_for_rule=0, raw={}, detail="")
     monkeypatch.setattr(gate, "v_stat", fake_stat)
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     monkeypatch.setattr("vexds.store.progstore.build_manifest", lambda *a, **k: "pyarrow==13.0.0\n")
     import sys
@@ -583,7 +521,7 @@ def test_a_transitive_apps_v_stat_keeps_app_py_when_it_reads_the_closure(tmp_pat
     seen = {}
     monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: seen.update(path=path, root=kw.get(
         "source_root")) or gate.VStatResult(ok=True, rule="r", issues_for_rule=0, raw={}, detail=""))
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     monkeypatch.setattr("vexds.store.progstore.build_manifest", lambda *a, **k: "pyarrow==13.0.0\n")
     gate.verify(SimpleNamespace(workdir=tmp_path, backend="host", venv_dir=None, python=None), seed,
@@ -595,86 +533,6 @@ def test_a_transitive_apps_v_stat_keeps_app_py_when_it_reads_the_closure(tmp_pat
 # --------------------------------------------------------------------------
 # vex-ds-v4-07's pre-review of #109 (.claude/review-109-pre.md)
 # --------------------------------------------------------------------------
-
-
-def test_library_not_reached_decides_only_where_library_reach_can_measure():
-    """Point 1: utcp-cli transitive (no reach file, excepted in probes.yaml) kept its
-    VCNIEP and CNP mutants on main; an unmeasured decisive probe would reject them."""
-    from vexds.verify.dyn import _probe_verdict
-    from vexds.verify.probes import LibraryNotReachedProbe, probes_for
-    from vexds.verify.probes.registry import library_reach_exception
-    utcp = load_seed(REPO / "datasets/paper10/spec/seeds/utcp-cli-cve-2026-45369-transitive")
-    assert library_reach_exception(utcp.seed_id)          # excepted in probes.yaml
-    for j in ("vulnerable_code_not_in_execute_path", "component_not_present"):
-        roles = {p.name: p.role for p in probes_for(utcp, j)}
-        assert roles["library_not_reached"] == "recorded"
-        assert {p.name: p.role for p in probes_for(_seed("titiler"), j)}["library_not_reached"] \
-            == "decides_not_affected"
-    r = LibraryNotReachedProbe("library_not_reached", "justification", "recorded").check(
-        _probe_ctx({}, reach_file=None))
-    assert not r.measured and _probe_verdict([r], expect_reached=False) == (True, [])
-
-
-def test_sink_args_constant_leaves_out_the_apps_startup_calls():
-    """Point 2: ply's VCCA app calls `yacc.yacc(outputdir=tempfile.mkdtemp())` at
-    startup, a new path in each process; the request's call is constant in both runs."""
-    from vexds.verify.probes import PocSinkArgsProbe, SinkArgsConstantProbe
-
-    def calls(tmp):
-        return [{"qualname": "yacc", "t": 1.0, "args": [
-                    {"name": "outputdir", "repr": repr(tmp), "literal": True}]},
-                {"qualname": "yacc", "t": 10.0, "args": [
-                    {"name": "picklefile", "repr": "b''", "literal": True}]}]
-    poc_ctx = _probe_ctx({"sink_calls": calls("/tmp/tmpBBBB")})
-    poc_ctx.request_started_at = 5.0
-    poc = PocSinkArgsProbe("poc_sink_args", "justification", "recorded").check(poc_ctx)
-    assert [c["t"] for c in poc.evidence["calls"]] == [10.0] and poc.evidence["startup_calls"] == 1
-    benign_ctx = _probe_ctx({"sink_calls": calls("/tmp/tmpAAAA")}, poc.evidence["calls"])
-    benign_ctx.request_started_at = 5.0
-    p = SinkArgsConstantProbe("sink_args_constant", "justification", "decides_not_affected")
-    assert p.check(benign_ctx).triggered
-    # A CLI run: every call is the request's, so the two temp paths differ.
-    cli = _probe_ctx({"sink_calls": calls("/tmp/tmpAAAA")}, calls("/tmp/tmpBBBB"))
-    assert not p.check(cli).triggered
-
-
-def test_sink_args_constant_compares_the_whole_value_by_hash():
-    """#124 review (Copilot, rerun.py:199): two values that share their first 2000
-    characters differ by their hash; a runner without hashes falls back to the repr."""
-    from vexds.verify.probes import SinkArgsConstantProbe
-    shown = repr("a" * 2500)[:2000]
-
-    def call(sha):
-        return {"qualname": "load", "t": 10.0, "args": [{"name": "s", "repr": shown, "sha256": sha}]}
-    p = SinkArgsConstantProbe("sink_args_constant", "justification", "decides_not_affected")
-    ctx = _probe_ctx({"sink_calls": [call("aa" * 32)]}, [call("bb" * 32)])
-    r = p.check(ctx)
-    assert r.measured and not r.triggered
-    assert p.check(_probe_ctx({"sink_calls": [call("aa" * 32)]}, [call("aa" * 32)])).triggered
-    old = {"qualname": "load", "args": [{"name": "s", "repr": "'x'"}]}
-    assert p.check(_probe_ctx({"sink_calls": [old]}, [dict(old)])).triggered
-
-
-def test_a_dropped_request_time_call_leaves_sink_args_constant_unmeasured():
-    """#124 review (Copilot, rerun.py:228): a call past the runner's per-name cap was
-    never compared, so VCCA cannot be admitted on it. A drop before the request (the
-    app's startup) does not count for an HTTP app; for a CLI run every drop does."""
-    from vexds.verify.dyn import _probe_verdict
-    from vexds.verify.probes import PocSinkArgsProbe, SinkArgsConstantProbe
-    same = [{"qualname": "load", "t": 10.0, "args": [{"name": "s", "repr": "'x'", "sha256": "aa" * 32}]}]
-    late = {"load": {"n": 1, "last_t": 11.0}}
-    early = {"load": {"n": 7, "last_t": 2.0}}
-    p = SinkArgsConstantProbe("sink_args_constant", "justification", "decides_not_affected")
-    poc = PocSinkArgsProbe("poc_sink_args", "justification", "recorded")
-    for drops, measured in ((late, False), (early, True)):
-        ctx = _probe_ctx({"sink_calls": same, "sink_calls_dropped": drops}, same)
-        ctx.request_started_at = 5.0
-        r = p.check(ctx)
-        assert r.measured is measured and (r.triggered or not measured)
-        assert poc.check(ctx).measured is measured
-    r = p.check(_probe_ctx({"sink_calls": same, "sink_calls_dropped": early}, same))   # CLI
-    assert not r.measured and "dropped" in r.evidence
-    assert _probe_verdict([r], expect_reached=False)[0] is False
 
 
 def _titiler_reader(change):

@@ -679,7 +679,7 @@ def test_verify_forwards_the_flag_and_the_answer_to_vdyn(monkeypatch, tmp_path):
     monkeypatch.setattr(gate, "v_spec", lambda *a, **k: VSpecResult(ok=True, location_calls_found=1, detail="s"))
     monkeypatch.setattr(gate, "v_stat", lambda *a, **k: VStatResult(
         ok=True, rule="B506", issues_for_rule=1, raw={}, detail="t"))
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda sb, seed, **k: seen.update(k) or _main())
+    monkeypatch.setattr(gate, "v_dyn", lambda sb, seed, **k: seen.update(k) or _main())
     sb = SimpleNamespace(workdir=tmp_path, backend="host")
     gate.verify(sb, HTTP_SEED, "x = 1\n", expect_affected=False, baseline=True,
                 parent_output="200 ok")

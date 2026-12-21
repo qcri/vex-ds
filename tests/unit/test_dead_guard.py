@@ -107,19 +107,18 @@ def test_an_app_that_catches_it_answers_its_own_error():
 
 
 # --------------------------------------------------------------------------
-# The runner's copy of the rule
+# The chain tracer's copy of the rule (it runs in the app's Python, with no vexds)
 # --------------------------------------------------------------------------
 
-def _runner_fn():
-    """`_feature_off_lines` from the coverage runner, run here: the runner runs in
-    the app's Python (no vexds), so it carries its own copy of `raise_lines`."""
-    from vexds.verify.dyn import _COVERAGE_RUNNER
-    tree = ast.parse(_COVERAGE_RUNNER)
-    fns = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
-           and n.name in ("_feature_off_lines", "_is_off_raise")]
-    ns = {"ast": ast}
-    exec(compile(ast.Module(body=fns, type_ignores=[]), "runner", "exec"), ns)
-    return ns["_feature_off_lines"]
+def _tracer_sites(src: str) -> list[int]:
+    """The site lines the chain tracer finds in a source (`tracer.off_raises`): every exact
+    feature-off raise, wherever it is (a guard's else, an `except ImportError:`, a VCNP stub)."""
+    from vexds.verify.chain import tracer
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return []
+    return sorted(st.lineno for st, _scope, _qual in tracer.off_raises(tree))
 
 
 @pytest.mark.parametrize("src", [
@@ -127,15 +126,23 @@ def _runner_fn():
     "import yaml\ntry:\n    import yaml\nexcept ImportError:\n    yaml = None\n"
     "def f(b):\n    if yaml is not None:\n        r = yaml.load(b)\n    else:\n"
     "        raise NotImplementedError('feature disabled')\n",
-    # not ours: another message, a cause, a second statement, another test
+    # not ours: another message, a cause
     "def f():\n    if False:\n        pass\n    else:\n        raise NotImplementedError('todo')\n",
     "def f():\n    if False:\n        pass\n    else:\n        raise NotImplementedError('feature disabled') from None\n",
-    "def f():\n    if False:\n        pass\n    else:\n        x = 1\n        raise NotImplementedError('feature disabled')\n",
-    "def f(a):\n    if a:\n        pass\n    else:\n        raise NotImplementedError('feature disabled')\n",
     "def (",
 ])
-def test_the_runner_finds_the_same_raise_lines(src):
-    assert _runner_fn()(src) == raise_lines(src)
+def test_the_tracer_finds_the_same_raise_lines(src):
+    assert _tracer_sites(src) == raise_lines(src)
+
+
+@pytest.mark.parametrize("src", [
+    # the exact raise outside a guard's structure is a site for the tracer (any exact raise is),
+    # never one for the mutation's own check
+    "def f():\n    if False:\n        pass\n    else:\n        x = 1\n        raise NotImplementedError('feature disabled')\n",
+    "def f(a):\n    if a:\n        pass\n    else:\n        raise NotImplementedError('feature disabled')\n",
+])
+def test_the_tracers_sites_are_every_exact_raise(src):
+    assert raise_lines(src) == [] and len(_tracer_sites(src)) == 1
 
 
 def test_only_the_exact_raise_counts():
