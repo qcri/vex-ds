@@ -54,6 +54,9 @@ def main(scenario, path):
     elif scenario == "cap":
         for i in range(60):
             chainlib.starred(i)
+    elif scenario == "repeat":
+        for _ in range(8):
+            chainlib.entry(path)
     elif scenario == "raise":
         try:
             chainlib.core.boom(1)

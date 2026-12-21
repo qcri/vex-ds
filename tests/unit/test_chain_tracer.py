@@ -64,6 +64,13 @@ class Run:
         return [e for e in self.events if e["ev"] == ev
                 and all(e.get(k) == v for k, v in match.items())]
 
+    def first(self, ev, **match):
+        """The earliest of the matching events (a watched line is written at every hit: a
+        `with` line is hit again when the block exits, from 3.10)."""
+        found = self.of(ev, **match)
+        assert found, (ev, match, self.proc.stderr)
+        return min(found, key=lambda e: (e["t"], e["seq"]))
+
     def one(self, ev, **match):
         found = self.of(ev, **match)
         assert len(found) == 1, (ev, match, found, self.proc.stderr)
@@ -122,7 +129,7 @@ def test_function_entry_decorated_root_cause_and_sink(py, tmp_path):
     assert r.one("resolve", role="sink")["line"] == 19
     entry = r.one("call", role="entry")
     rc = r.one("call", role="root_cause")
-    sink = r.one("line", role="sink")
+    sink = r.first("line", role="sink")
     assert entry["args"] == {"path": "'data.txt'", "mode": "'r'"}
     assert rc["args"] == {"path": "'data.txt'"}
     assert (sink["file"], sink["line"], sink["callee"], sink["fn"]) == (CORE, 19, "open", "_read")
@@ -154,7 +161,7 @@ def test_inherited_constructor_through_a_reexport(py, tmp_path):
     assert "note" not in res
     call = r.one("call", role="entry")
     assert call["args"] == {"source": "'tpl'"}
-    assert r.one("line", role="sink")["callee"] == "_shell.run"
+    assert r.first("line", role="sink")["callee"] == "_shell.run"
     assert r.one("call", role="root_cause")["seq"] > call["seq"]
 
 
@@ -201,7 +208,7 @@ def test_generator_is_one_call(py, tmp_path):
     assert ret["id"] == calls[0]["id"] and ret["result"] == "'done'"
     rai = r.one("raise", role="root_cause")
     assert rai["id"] == calls[1]["id"] and rai["exc"] == "GeneratorExit"
-    assert r.one("line", role="sink")["line"] == 44
+    assert r.first("line", role="sink")["line"] == 44
 
 
 def test_coroutine_is_one_call(py, tmp_path):
@@ -211,14 +218,14 @@ def test_coroutine_is_one_call(py, tmp_path):
     call = r.one("call", role="root_cause")
     ret = r.one("return", role="root_cause")
     assert ret["id"] == call["id"] and ret["result"] == "'hello\\nworld\\n'"
-    assert r.one("line", role="sink")["line"] == 61
+    assert r.first("line", role="sink")["line"] == 61
 
 
 def test_thread(py, tmp_path):
     r = run_app(py, tmp_path, "app_chain.py", "thread", "data.txt")
     assert r.proc.returncode == 0, r.proc.stderr
     assert r.one("call", role="entry")
-    assert r.one("line", role="sink")
+    assert r.first("line", role="sink")
 
 
 @pytest.mark.parametrize("when", ["nocall", "call"])
@@ -240,7 +247,7 @@ def test_mlflow_like_root_cause_runs_before_the_sink_in_another_call(py, tmp_pat
     reg = r.one("call", role="root_cause", fn="register")
     reg_ret = r.one("return", role="root_cause", fn="register")
     fetch = r.one("call", role="root_cause", fn="fetch")
-    sink = r.one("line", role="sink")
+    sink = r.first("line", role="sink")
     assert reg["t"] < reg_ret["t"] < fetch["t"] < sink["t"]
     assert sink["fn"] == "fetch"
 
@@ -250,7 +257,7 @@ def test_entry_sink(py, tmp_path):
     res = r.one("resolve", role="sink")
     assert (res["found"], res["callee"], res["line"]) == (True, "entry", 18)
     rc = r.one("call", role="root_cause")
-    sink = r.one("line", role="sink")
+    sink = r.first("line", role="sink")
     assert (sink["callee"], sink["line"], sink["fn"]) == ("entry", 18, "_read")
     assert sink["seq"] > rc["seq"]
 
@@ -273,6 +280,20 @@ def test_calls_per_function_cap(py, tmp_path):
     assert len(r.of("return", role="entry")) == 5
     assert r.one("cap")["limit"] == 5
     assert r.one("end")["dropped"] == {"entry chainlib.starred": 55}
+
+
+def test_every_sink_hit_up_to_the_cap(py, tmp_path):
+    """Every hit of a sink line is written up to the cap (a hit during the request must not be
+    hidden by one at startup), then one `cap` event for that line."""
+    r = run_app(py, tmp_path, "app_chain.py", "repeat", "data.txt",
+                caps={"calls_per_function": 5, "repr_chars": 50})
+    assert r.proc.returncode == 0, r.proc.stderr
+    hits = r.of("line", role="sink")
+    assert len(hits) == 5 and {(h["file"], h["line"]) for h in hits} == {(CORE, 19)}
+    assert [h["t"] for h in hits] == sorted(h["t"] for h in hits)
+    cap = r.one("cap", role="sink")
+    assert (cap["file"], cap["line"], cap["limit"]) == (CORE, 19, 5)
+    assert r.one("end")["dropped"]["sink %s:19" % CORE] >= 1      # a lower bound on 3.12+
 
 
 # ---- exceptions and errors ---------------------------------------------------------------------
@@ -399,7 +420,7 @@ def test_forked_child_writes_with_its_own_pid(py, tmp_path):
 def test_os_exit_keeps_what_was_written(py, tmp_path):
     r = run_app(py, tmp_path, "app_chain.py", "osexit", "data.txt")
     assert r.proc.returncode == 3
-    assert r.one("line", role="sink") and r.one("return", role="entry")
+    assert r.first("line", role="sink") and r.one("return", role="entry")
     assert not r.of("end")
 
 
@@ -420,7 +441,7 @@ def test_dash_m_launch(py, tmp_path):
     r = run_app(py, tmp_path, "app_chain.py", cmd=["tracer.py", "-m", "app_chain", "entry",
                                                      "data.txt"])
     assert r.proc.returncode == 0, r.proc.stderr
-    assert r.one("call", role="entry") and r.one("line", role="sink")
+    assert r.one("call", role="entry") and r.first("line", role="sink")
 
 
 def test_install_from_a_bootstrap(py, tmp_path):
@@ -433,7 +454,7 @@ def test_install_from_a_bootstrap(py, tmp_path):
     r = run_app(py, tmp_path, "app_chain.py",
                 cmd=["boot.py", "app_chain.py", "entry", "data.txt"])
     assert r.proc.returncode == 0, r.proc.stderr
-    assert r.one("call", role="entry") and r.one("line", role="sink")
+    assert r.one("call", role="entry") and r.first("line", role="sink")
 
 
 def test_install_without_config_does_nothing(py, tmp_path):

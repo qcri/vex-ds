@@ -45,7 +45,7 @@ How it traces
   A generator's activation is one call (first start to end): resumes and yields are no events.
 - Python 3.12+: `sys.monitoring` with its own tool id: PY_START (DISABLE returned for every code
   object that is not a chain function), PY_UNWIND (global by nature), and, set locally on the
-  code objects that need them, PY_RETURN and LINE (DISABLE once a watched line was hit). If no
+  code objects that need them, PY_RETURN and LINE (DISABLE once a watched line is past its cap). If no
   tool id is free, the settrace path is used.
 - Functions are matched by file (realpath) and first line (the first decorator's line, which
   is co_firstlineno for a decorated def, or the def line) and co_name, resolved from the
@@ -65,13 +65,13 @@ child keeps tracing: it writes a `fork` event (seq restarts at 0) and its own pi
   call     role, fn, id, args {name: repr}                  (role entry / root_cause)
   return   role, fn, id, result (repr)
   raise    role, fn, id, exc, msg                           (the call was left by an exception)
-  cap      role, fn, limit                                  (calls past calls_per_function)
-  line     role, fn, file, line (+ callee for a sink)       (first execution only)
+  cap      role, fn, limit (+ file, line for a line)        (calls or hits past calls_per_function)
+  line     role, fn, file, line (+ callee for a sink)       (every hit up to calls_per_function)
   error    exc, msg, file, line, via                        (excepthook / thread / handler)
   audit    event, args, via_lib (+ canary)                  (open of a read canary, processes,
                                                              sockets, unpickling; capped)
   fork     ppid
-  end      dropped {"role fn": n}                           (atexit, informational)
+  end      dropped {"role fn": n, "role file:line": n}      (atexit, informational)
 """
 
 import ast
@@ -514,7 +514,7 @@ _TABLES = {}             # realpath -> {(firstlineno, co_name): _Code}
 _FILES = {}              # co_filename -> table or None (cache)
 _ACTIVE = {}             # id(frame) -> _Act
 _COUNTS = {}             # (role, fn) -> calls seen
-_SEEN_LINES = set()      # (role, file, line) already written
+_LINE_COUNTS = {}        # (role, file, line) -> hits seen
 _PENDING = []            # entry points left to resolve at run time: [(fq, names, reason)]
 _PENDING_NAMES = frozenset()
 _NEXT_ID = itertools.count()
@@ -682,24 +682,33 @@ def _enter(frame, code, c):
 
 
 def _hit(marks):
+    """A watched line ran: one `line` event per mark, for every hit up to calls_per_function
+    (a sink hit during the request must be seen after startup's), then one `cap` event per
+    point. True when every mark of the line is past its cap (monitoring: DISABLE it there, so
+    the `end` event's count of dropped hits is a lower bound on 3.12+)."""
+    cap = _CAPS["calls_per_function"]
+    done = True
     for role, fn, file, line, callee in marks:
         key = (role, file, line)
-        if key in _SEEN_LINES:
-            continue
         lock = _LOCK
         if lock is not None:
             lock.acquire()
         try:
-            if key in _SEEN_LINES:
-                continue
-            _SEEN_LINES.add(key)
-            rec = {"role": role, "fn": fn, "file": file, "line": line}
-            if callee is not None:
-                rec["callee"] = callee
-            _emit("line", rec)
+            n = _LINE_COUNTS.get(key, 0) + 1
+            _LINE_COUNTS[key] = n
+            if n <= cap:
+                rec = {"role": role, "fn": fn, "file": file, "line": line}
+                if callee is not None:
+                    rec["callee"] = callee
+                _emit("line", rec)
+                done = False
+            elif n == cap + 1:
+                _emit("cap", {"role": role, "fn": fn, "file": file, "line": line,
+                              "limit": cap})
         finally:
             if lock is not None:
                 lock.release()
+    return done
 
 
 def _returned(act, value):
@@ -1025,8 +1034,8 @@ def _mon_line(code, line):
         c = _LINE_CODES.get(id(code))
         if c is not None:
             m = c.lines.get(line)
-            if m is not None:
-                _hit(m)
+            if m is not None and not _hit(m):
+                return None
     except Exception:
         pass
     return sys.monitoring.DISABLE
@@ -1383,8 +1392,9 @@ def _after_fork():
 
 
 def _at_exit():
-    dropped = {"%s %s" % k: n - _CAPS["calls_per_function"]
-               for k, n in _COUNTS.items() if n > _CAPS["calls_per_function"]}
+    cap = _CAPS["calls_per_function"]
+    dropped = {"%s %s" % k: n - cap for k, n in _COUNTS.items() if n > cap}
+    dropped.update(("%s %s:%s" % k, n - cap) for k, n in _LINE_COUNTS.items() if n > cap)
     for fq, _names, why in list(_PENDING):
         _emit("resolve", {"role": "entry", "fn": fq, "found": False,
                           "reason": why + "; not seen at run time"})
