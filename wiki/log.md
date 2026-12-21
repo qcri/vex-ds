@@ -987,3 +987,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-21] decision | V_dyn chain trace and the paper's observations | claude (vex-ds-v4-hs)
 - Added decisions/2026-12-21-vdyn-chain-observations (Jawed's 12-20/12-21 decisions from the "V_dyn Chain Redesign" whiteboard): one function per observation of Def. run, Blocked_t kept, Exploit new, Table 2 rows in full, the #188 audit re-expressed, the stdlib tracer, the list of what is removed, the paper changes for Mohannad.
+
+## [2026-12-21] code | V_dyn chain integration (WP3) | claude (vex-ds-v4-hs)
+- V_dyn reads the paper's observations from one chain trace per run and admits by the rows of Table 2 (decisions/2026-12-21-vdyn-chain-observations); the 20 probes, probes.yaml and coverage.py are gone; the sink may lie outside F_c and a `file_delete` witness exists; handoff/2026-12-21-vdyn-chain updated.

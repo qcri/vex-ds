@@ -14,10 +14,18 @@ file). One PR on `vex-ds-v4-hs/vdyn-chain`, stacked on #188. Replaces `handoff/2
 ## Current state
 
 - 2026-12-21: design decided with Jawed on the whiteboard https://claude.ai/artifact/YZYHtjTjTizxfCYmWi7XWb
-  (old board https://claude.ai/artifact/5TGNF2Yiyypsrb5SEbQaht links to it). Decision page written. No code yet.
+  (old board https://claude.ai/artifact/5TGNF2Yiyypsrb5SEbQaht links to it). Decision page written.
 - Tracer tools compared on five draft chain seeds: https://claude.ai/artifact/6G6z4auX3YodrH54mZBDmW, local copy
   `/home/user/Documents/Vex-DS/callgraph-tools-2026-12-21/` (has a 60-line stdlib tracer, `std_tracer.py`).
-- Jawed is preparing correct chain seeds to test with.
+- WP1 (tracer) and WP2 (observations, rows) merged. WP3 (integration) done on `vex-ds-v4-hs/vdyn-chain`
+  (2026-12-21): V_dyn runs P through `chain/bootstrap.py` + the tracer, one `RunRecord` per run (x_a, x_h),
+  admission is `rows.check`; refusal before any run (`chain_incomplete`, `no_row`); the #188 audit and the fixed
+  run read the observations; sample.json / verdict / DB store `VDynResult.to_dict()` (causes + every run's
+  observations); readers refuse a pre-chain build ("built before the chain trace; rebuild"); `verify/probes/`,
+  `probes.yaml`, coverage.py, the nonce, parent_output and VCCA's D6/P8 file shipping removed. Also: the sink
+  names its own functions apart from F_c, and the `file_delete` witness (Jawed 12-21, later). `make test` green;
+  slow suite run under the Docker lock (see the WP3 report).
+- Next: WP4 review. Jawed is preparing correct chain seeds (6 repo seeds are `chain_incomplete` today).
 
 ## Work packages (each on its own branch off vex-ds-v4-hs/vdyn-chain, merged back by the reviewer)
 
@@ -38,16 +46,20 @@ file). One PR on `vex-ds-v4-hs/vdyn-chain`, stacked on #188. Replaces `handoff/2
  "lib_top": "yaml",
  "entry": {"fq_call": "yaml.load", "class_ctor": false},
  "root_cause": [{"file": "yaml/constructor.py", "function": "FullConstructor.construct_python_object_new"}],
- "sink": "entry",                         
+ "sink": "entry",
  "site_files": ["/app/app.py"],
  "caps": {"calls_per_function": 50, "repr_chars": 300}}
 ```
 
-`sink` is `"entry"` (entering a root-cause function is the sink) or a list of callee texts from
-`harmful_calls` (`["jinja2.Template", "urlopen"]`): the sink lines are the call lines inside the root-cause
-functions whose callee text matches, found with `ast` in the installed file. Sites: the lines
-`raise NotImplementedError("feature disabled")` in `site_files` (app files, M's files, and the stubbed
-root-cause files for VCNP).
+`sink` is `"entry"` (entering a root-cause function is the sink) or `{"functions": [{file, function}],
+"calls": [callee text, ...]}`: the sink lines are the call lines inside the sink's functions whose callee text
+is listed, found with `ast` in the installed file; the sink's functions need not be root causes (Jawed 12-21,
+later: mlflow's `_send_artifact` is not in `_create_model_version`). `seedchain.tracer_config` maps today's
+`harmful_calls` to `functions` = the root-cause functions. A sink function that is a feature-off stub resolves
+`stub: true`; one found with no such call `holds_none: true`. Optional `delete_canary` (paths): removals of the
+`file_delete` marker are `audit` events with `delete: true`. Sites: the lines
+`raise NotImplementedError("feature disabled")` in `site_files` (WP3: P's own .py files that hold it, a wrapper M
+staged in the workdir among them, and the stubbed root-cause files for VCNP, `dyn.site_files`).
 
 **Tracer output** `_vexds_chain.jsonl`, one object per line, every one with `seq` (int, from 0) and `t`
 (`time.time_ns()`):
@@ -58,7 +70,7 @@ root-cause files for VCNP).
 | `call` | `role` (`entry` / `root_cause`), `fn` (qualname as configured), `id` (int), `args` ({name: repr}) |
 | `return` | `id`, `role`, `fn`, `result` (repr) |
 | `raise` | `id`, `role`, `fn`, `exc` (type name), `msg` (capped) : the call left by an exception |
-| `line` | `role` (`sink` / `site`), `file`, `line`, `fn` : first execution of that line only |
+| `line` | `role` (`sink` / `site`), `file`, `line`, `fn` : every hit up to `calls_per_function` (WP3; then one `cap` event with `file`, `line`) |
 | `error` | `exc`, `msg`, `file`, `line` (the raising frame of an error that escapes P), `via` (`excepthook` / `thread` / `handler`) |
 | `audit` | `event`, `args` (repr), `via_lib` (bool: Lib's code on the stack) |
 | `resolve` | `role`, `fn`, `found` (bool), `reason` : a configured function or sink line could not be located |
@@ -108,7 +120,10 @@ the additions and precisions, each with its reason. The module docstring is the 
   error handler).
 - `audit`: `args` is a short target string (the path, the argv repr, `module.name` for pickle, the address).
   Events: opens of `read_canary` files, Lib's own opens (not imports), process spawns, `socket.connect`,
-  `pickle.find_class`; caps 100 (app), 50 more for via_lib, 10 for the canary.
+  `pickle.find_class`, and (WP3) the removal of a `delete_canary` (`os.remove`, `os.rmdir`, `shutil.rmtree`,
+  `delete: true`); caps 100 (app), 50 more for via_lib, 10 each for P's own and Lib's canary opens, 10 for removals.
+- (WP3) `status` (`code`) and `run` (`app`, `transport`) events, from the bootstrap (`record_status`,
+  `record_run`): the http statuses P sent, and the moment P's code starts (Recv's `started` for a CLI).
 - `end` (`dropped`: {"role fn": n}) at atexit only: absent after os._exit or a kill, which lose nothing else
   (each event is written when it happens).
 
