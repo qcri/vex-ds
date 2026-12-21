@@ -240,6 +240,28 @@ def test_sink_in_a_lambda_counts_when_the_lambda_runs(py, tmp_path, when):
     assert len(r.of("line", role="sink")) == (1 if when == "call" else 0)
 
 
+@pytest.mark.parametrize("items", ["none", "two"])
+def test_a_sink_in_a_comprehension_counts_only_when_it_iterates(py, tmp_path, items):
+    """titiler: `_process_gen` entered with `gens=[]` builds its comprehension and never
+    runs the call in it. Up to 3.11 the call is registered on the comprehension's own code,
+    whose entry line event is not a hit; from 3.12 (inlined comprehensions) a one-line
+    comprehension is reported when it starts (a limit of line events)."""
+    r = run_app(py, tmp_path, "app_chain.py", "comp", items, fq="chainlib.core.run_all",
+                root=(("chainlib/core.py", "run_all"),), sink=("_shell.run",))
+    assert r.proc.returncode == 0, r.proc.stderr
+    hits = r.of("line", role="sink")
+    if py_version(py) >= (3, 12):
+        assert len(hits) == 1          # the limit: the line is hit once it starts, items or not
+    else:
+        assert len(hits) == {"none": 0, "two": 2}[items]
+
+
+def py_version(py: str) -> tuple:
+    out = subprocess.run([py, "-c", "import sys; print(sys.version_info[0], sys.version_info[1])"],
+                         capture_output=True, text=True).stdout.split()
+    return tuple(int(x) for x in out)
+
+
 def test_mlflow_like_root_cause_runs_before_the_sink_in_another_call(py, tmp_path):
     r = run_app(py, tmp_path, "app_chain.py", "mlflow", "data.txt", fq="chainlib.register",
                 root=(("chainlib/store.py", "register"), ("chainlib/store.py", "fetch")))

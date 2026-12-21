@@ -487,13 +487,14 @@ class Resolver(object):
 
 class _Code(object):
     """What the tracer does with one code object: its chain roles and its watched lines."""
-    __slots__ = ("roles", "lines", "exact", "tracer")
+    __slots__ = ("roles", "lines", "exact", "tracer", "comp")
 
     def __init__(self):
         self.roles = []          # [_Role]
         self.lines = {}          # line -> [mark], mark = (role, fn, file, report_line, callee)
         self.exact = None        # the code object itself, for one resolved at run time
         self.tracer = None       # settrace: the line-only local tracer
+        self.comp = False        # a list/set/dict comprehension's own code (up to 3.11)
 
 
 class _Role(object):
@@ -956,7 +957,7 @@ def _frame_tracer(frame, code, c):
         if not c.lines:
             return None
         if c.tracer is None:
-            c.tracer = _line_tracer(c.lines)
+            c.tracer = _comp_tracer(c.lines) if c.comp else _line_tracer(c.lines)
         frame.f_trace_lines = True
         return c.tracer
     act.local = _act_tracer(act, c.lines)
@@ -974,6 +975,30 @@ def _line_tracer(lines):
                     _hit(m)
             except Exception:
                 pass
+        return local
+    return local
+
+
+def _comp_tracer(lines):
+    """A comprehension's code (up to 3.11): its first line event is the code's entry, which
+    fires over an empty iterable too; the hits are the line events after it (one at the
+    loop's head before each item)."""
+    entered = set()
+
+    def local(frame, event, arg):
+        try:
+            if event == "line":
+                fid = id(frame)
+                if fid not in entered:
+                    entered.add(fid)
+                    return local
+                m = lines.get(frame.f_lineno)
+                if m is not None:
+                    _hit(m)
+            elif event == "return":
+                entered.discard(id(frame))
+        except Exception:
+            pass
         return local
     return local
 
@@ -1401,10 +1426,18 @@ def _resolve_config(cfg, lib_found):
                 text = callee_text(call.func)
                 mark = ("sink", qual, real, call.lineno, text)
                 end = getattr(call, "end_lineno", None) or call.lineno
-                for holder in [scope if scope is not None else node] + list(comps):
-                    c = _code_for(real, code_keys(holder))
-                    for ln in range(call.lineno, end + 1):
-                        c.lines.setdefault(ln, []).append(mark)
+                # A call inside a list/set/dict comprehension runs in the comprehension's
+                # own code up to 3.11, and only there: the enclosing code's line event fires
+                # when the comprehension is built, over an empty iterable too (titiler's
+                # `gens=[]`). From 3.12 comprehensions are inlined (PEP 709): the enclosing
+                # code holds the call, and a comprehension on one line is reported when it
+                # starts, whether or not it iterates (a limit of line events).
+                inner = comps and sys.version_info < (3, 12)
+                c = _code_for(real, code_keys(comps[-1] if inner else
+                                              (scope if scope is not None else node)))
+                c.comp = c.comp or bool(inner)
+                for ln in range(call.lineno, end + 1):
+                    c.lines.setdefault(ln, []).append(mark)
                 _emit("resolve", {"role": "sink", "fn": qual, "found": True, "callee": text,
                                   "file": real, "line": call.lineno})
 
