@@ -1,0 +1,288 @@
+"""The observations of the paper's Def. run, one function each, every one a pure function
+of a `RunRecord` (wiki/decisions/2026-12-21-vdyn-chain-observations.md, "Observations").
+
+    recv     Recv(P,x)      P started and received x                              ④
+    ok       Ok(P,x)        P answered x, no error escaping, no failure signalled ① ④
+                            (returned with the answer, a record beside Ok)
+    eff      Eff(P,x)       the witness's events, each with its time              ②
+    exec_    Exec(P,x)      the chain points that executed, each with its first time ①
+    err      Err(P,x)       the errors escaping P, with their raising frame       ①
+    args     Args(P,x,f)    per chain function f: its calls' arguments and result ①
+    client   Client(PoC)    the PoC acted only by delivering its input            ③
+    env      Lib in E(P)    Lib's top module can be found when P starts           ①
+
+Not measured. When the collector an observation reads gave nothing (its field of the
+record is None, or the tracer never wrote its `start` event), the function raises
+`NotMeasured(observation, reason)`. It never returns a default: "nothing recorded" is not
+"nothing happened". `rows.check` turns it into a failed predicate that names itself, so
+the sample is rejected (no predicate is ever skipped).
+
+Time is `time.time_ns()` everywhere (tracer, effect channels and driver share the
+kernel clock). "First" is the smallest `t`, not call nesting.
+"""
+
+from __future__ import annotations
+
+import ast
+import posixpath
+from dataclasses import dataclass
+
+from vexds.verify.chain.record import EffectEvent, RunRecord
+from vexds.verify.chain.seedchain import CALLS_PER_FUNCTION, Chain
+
+
+class NotMeasured(Exception):
+    """The collector behind `observation` gave nothing: the observation cannot be evaluated."""
+
+    def __init__(self, observation: str, reason: str):
+        super().__init__(f"{observation} not measured: {reason}")
+        self.observation = observation
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class Exec:
+    """Exec(P,x): the chain points that executed, each with the time it first executed.
+
+    entry       api_c's first call, None when never called
+    root_cause  each root-cause function (`fn` as the tracer names it) -> first call
+    sink        each sink point -> first execution: `file:line` of a sink line, or, when
+                the seed's sink is `entry`, each root-cause function entered
+    sites       each site of t (`file:line`) -> first execution
+    unresolved  the chain points the tracer could not locate (`resolve` events), as
+                `role fn: reason`; such a point cannot execute (a CNP image has no Lib, a
+                VCNP image no F_c body), and is named when an "in Exec" predicate fails
+    """
+    entry: int | None
+    root_cause: dict[str, int]
+    sink: dict[str, int]
+    sites: dict[str, int]
+    unresolved: tuple[str, ...] = ()
+
+    @property
+    def first_root_cause_t(self) -> int | None:
+        return min(self.root_cause.values()) if self.root_cause else None
+
+    @property
+    def first_sink_t(self) -> int | None:
+        return min(self.sink.values()) if self.sink else None
+
+
+@dataclass(frozen=True)
+class ErrorPoint:
+    """An error that escaped P (`error` event): where it was raised, and how it was seen."""
+    file: str
+    line: int
+    exc: str
+    msg: str
+    via: str
+    t: int
+
+    @property
+    def point(self) -> str:
+        return point(self.file, self.line)
+
+
+def point(file: str, line: int) -> str:
+    """A program point as `file:line`, the file normalised (sites, sink lines, errors)."""
+    return f"{posixpath.normpath(str(file))}:{int(line)}"
+
+
+# ---- collectors ------------------------------------------------------------------------
+
+def _driver(r: RunRecord, observation: str):
+    if r.driver is None:
+        raise NotMeasured(observation, "the driver left no record")
+    return r.driver
+
+
+def _chain(r: RunRecord, observation: str) -> list[dict]:
+    if r.chain is None:
+        raise NotMeasured(observation, "no chain trace (_vexds_chain.jsonl missing or unreadable)")
+    if not any(e.get("ev") == "start" for e in r.chain):
+        raise NotMeasured(observation, "the chain tracer never started (no start event)")
+    return r.chain
+
+
+def _t(e: dict) -> int:
+    return int(e.get("t", 0))
+
+
+# ---- the eight observations ------------------------------------------------------------
+
+def recv(r: RunRecord) -> bool:
+    """Recv(P,x): P started and received x (http: the accepted-connection count rose while
+    the PoC ran; cli: P started with the PoC's payload), both read by the driver."""
+    d = _driver(r, "Recv")
+    if d.delivered is None:
+        raise NotMeasured("Recv", "the driver could not tell whether the input was delivered")
+    return bool(d.started and d.delivered)
+
+
+def _server_errors(statuses) -> list[int]:
+    """The 5xx answers, without 501: http.server sends 501 by itself for a method the
+    handler has none for (a PoC's GET health check against a POST-only app)."""
+    return [s for s in statuses if 500 <= s <= 599 and s != 501]
+
+
+def _ok_failure(r: RunRecord) -> str | None:
+    """Why Ok(P,x) does not hold, None when it does. Raises NotMeasured."""
+    d = _driver(r, "Ok")
+    errors = err(r)
+    try:
+        received = recv(r)
+    except NotMeasured as nm:
+        raise NotMeasured("Ok", nm.reason) from None
+    if not received:
+        return "P did not receive x"
+    if errors:
+        e = errors[0]
+        return f"an error escaped P: {e.exc} at {e.point}" + (f" (+{len(errors) - 1} more)" if len(errors) > 1 else "")
+    if d.transport == "http":
+        failed = _server_errors(d.statuses)
+        return f"P answered with a server error ({failed[0]})" if failed else None
+    if d.exit_code != 0:
+        return "P hung (no exit code)" if d.exit_code is None else f"P exited with {d.exit_code}"
+    return None
+
+
+def ok(r: RunRecord) -> tuple[bool, str | None]:
+    """Ok(P,x), and P's answer to x beside it (a record, not part of Ok, #188's
+    `answer_differs`). Ok: P received x, no error escaped P (①), and no failure in its
+    answer: no 5xx but 501 (http), exit code 0 (cli)."""
+    return _ok_failure(r) is None, _driver(r, "Ok").answer
+
+
+def eff(r: RunRecord) -> list[EffectEvent]:
+    """Eff(P,x): the witness's events during the run, in time order. Eff holds iff the list
+    is not empty; any event at all makes not-Eff false (it stays strict)."""
+    if r.effects is None:
+        raise NotMeasured("Eff", "the effect channel gave no reading")
+    return sorted(r.effects, key=lambda e: e.t)
+
+
+def exec_(r: RunRecord, chain: Chain) -> Exec:
+    """Exec(P,x): api_c, each root-cause function, each sink point and each site of t that
+    executed, with its first time. The whole run counts (P's startup included). With the
+    seed's sink `entry`, the sink points are the root-cause functions entered."""
+    events = _chain(r, "Exec")
+    entry: int | None = None
+    root: dict[str, int] = {}
+    sink: dict[str, int] = {}
+    sites: dict[str, int] = {}
+    unresolved = []
+
+    def first(d: dict, key: str, t: int) -> None:
+        if key not in d or t < d[key]:
+            d[key] = t
+
+    for e in events:
+        kind, role, t = e.get("ev"), e.get("role"), _t(e)
+        if kind == "call" and role == "entry":
+            entry = t if entry is None else min(entry, t)
+        elif kind == "call" and role == "root_cause":
+            first(root, str(e.get("fn")), t)
+            if chain.sink_is_entry:
+                first(sink, str(e.get("fn")), t)
+        elif kind == "line" and role == "sink" and not chain.sink_is_entry:
+            first(sink, point(e.get("file", ""), e.get("line", 0)), t)
+        elif kind == "line" and role == "site":
+            first(sites, point(e.get("file", ""), e.get("line", 0)), t)
+        elif kind == "resolve" and not e.get("found", True):
+            unresolved.append(f"{role} {e.get('fn')}: {e.get('reason', 'not found')}")
+    return Exec(entry=entry, root_cause=root, sink=sink, sites=sites, unresolved=tuple(unresolved))
+
+
+def err(r: RunRecord) -> list[ErrorPoint]:
+    """Err(P,x): the errors that escaped P (excepthook, thread hook, the framework's error
+    handler), each with its raising frame, in time order."""
+    events = _chain(r, "Err")
+    return [ErrorPoint(file=str(e.get("file", "")), line=int(e.get("line", 0)),
+                       exc=str(e.get("exc", "")), msg=str(e.get("msg", "")),
+                       via=str(e.get("via", "")), t=_t(e))
+            for e in sorted((e for e in events if e.get("ev") == "error"), key=_t)]
+
+
+def args(r: RunRecord, *, cap: int = CALLS_PER_FUNCTION) -> dict[str, dict]:
+    """Args(P,x,f) for every chain function f the run called: `{fn: {"role", "capped",
+    "calls"}}`, each call `{"t", "args", "result"}` or `{"t", "args", "exc", "msg"}` (the
+    reprs the tracer kept). Only the calls made while P handled x count: from the driver's
+    `request_t` on (http), the whole run for cli; a call before it is P's startup (a fresh
+    temp path in every process, #109 review). `capped`: the tracer recorded `cap` calls of
+    f in the run, so later calls may be missing. Table 2 uses f = api_c (role `entry`)."""
+    events = _chain(r, "Args")
+    since = r.driver.request_t if r.driver is not None else None
+    ends = {e.get("id"): e for e in events if e.get("ev") in ("return", "raise")}
+    out: dict[str, dict] = {}
+    for e in sorted((e for e in events if e.get("ev") == "call"), key=_t):
+        fn = str(e.get("fn"))
+        slot = out.setdefault(fn, {"role": e.get("role"), "capped": False, "calls": [], "n": 0})
+        slot["n"] += 1
+        if since is not None and _t(e) < since:
+            continue
+        call = {"t": _t(e), "args": dict(e.get("args") or {})}
+        end = ends.get(e.get("id"))
+        if end is not None and end.get("ev") == "return":
+            call["result"] = end.get("result")
+        elif end is not None:
+            call.update(exc=end.get("exc"), msg=end.get("msg"))
+        slot["calls"].append(call)
+    for slot in out.values():
+        slot["capped"] = slot.pop("n") >= cap
+    return out
+
+
+#: App-side audit events that show code ran in P (decision 2026-11-05-poc-native-lib).
+_APP_EXEC_EVENTS = frozenset({"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn",
+                              "os.spawn", "os.fork", "os.forkpty", "pickle.find_class"})
+_EXEC_BUILTINS = frozenset({"exec", "eval", "compile", "__import__", "breakpoint"})
+_OS_MODULES = frozenset({"os", "posix", "nt"})
+_OS_EXEC_NAMES = frozenset({"system", "popen", "startfile", "fork", "forkpty"})
+_OS_EXEC_PREFIXES = ("exec", "spawn", "posix_spawn")
+_EXEC_MODULES = frozenset({"subprocess", "pty", "runpy", "importlib", "ctypes", "code", "codeop",
+                           "commands", "popen2"})
+
+
+def _runs_code(event: str, arg_repr) -> bool:
+    """An app audit event that ran code; a `pickle.find_class` only when the global it
+    resolves runs code or starts a process (the 2026-11-05 decision's narrowed list)."""
+    if event != "pickle.find_class":
+        return True
+    try:
+        module, name = ast.literal_eval(str(arg_repr))[:2]
+    except (ValueError, SyntaxError, TypeError):
+        module, _, name = str(arg_repr).rpartition(".")
+    module, name = str(module), str(name)
+    if module in ("builtins", "__builtin__"):
+        return name in _EXEC_BUILTINS
+    if module in _OS_MODULES:
+        return name in _OS_EXEC_NAMES or name.startswith(_OS_EXEC_PREFIXES)
+    return module.split(".")[0] in _EXEC_MODULES
+
+
+def client(r: RunRecord) -> bool:
+    """Client(PoC): the PoC wrote no file, started no process, touched no canary itself
+    (③: no `{"event", ...}` action recorded). One exception, unchanged from `poc_client`
+    (decision 2026-11-05-poc-native-lib): a native load the seed library made in the PoC
+    (`allowed_native`) is allowed only when P's own trace shows code execution raised from
+    inside Lib (an `audit` event with `via_lib`), so this case also reads ①."""
+    if r.poc_actions is None:
+        raise NotMeasured("Client", "the PoC tracer left no record")
+    if any("event" in a for a in r.poc_actions):
+        return False
+    if not any("allowed_native" in a for a in r.poc_actions):
+        return True
+    events = _chain(r, "Client")
+    return any(e.get("ev") == "audit" and e.get("via_lib") and e.get("event") in _APP_EXEC_EVENTS
+               and _runs_code(str(e.get("event")), e.get("args"))
+               for e in events)
+
+
+def env(r: RunRecord) -> bool:
+    """Lib in E(P): Lib's top module could be found when P started (the tracer's `start`
+    event, `importlib.util.find_spec`, nothing imported). Lib not in E(P) is its negation."""
+    events = _chain(r, "Env")
+    start = next(e for e in events if e.get("ev") == "start")
+    if "lib_found" not in start:
+        raise NotMeasured("Env", "the tracer's start event has no lib_found")
+    return bool(start["lib_found"])
