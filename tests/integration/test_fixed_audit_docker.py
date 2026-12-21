@@ -52,11 +52,14 @@ def test_the_unsafe_loader_keeps_its_effect_on_the_fixed_release(tmp_path):
     _need_docker()
     row = audit.audit_one(_dataset(tmp_path, HTTP_VULN_APP))
     ev = row["evidence"]
-    assert ev["affected_harmless"]["handled"] is True and ev["fixed_harmless"]["handled"] is True, row
+    assert ev["affected_harmless"]["ok"] is True and ev["fixed_harmless"]["ok"] is True, row
     assert ev["same_answer"] is True, row
     assert (row["outcome"], row["cause"]) == ("effect_persists", None), row
-    assert ev["affected_attack"]["effect_seen"] is True and ev["affected_attack"]["api_c_calls"] >= 1, row
-    assert ev["attack"]["effect_seen"] is True and ev["attack"]["api_c_calls"] >= 1, row
+    assert ev["affected_attack"]["exploit"] is True and ev["affected_attack"]["api_c_executed"], row
+    assert ev["attack"]["eff"] is True and ev["attack"]["api_c_executed"] is True, row
+    # Args at every chain level recorded for every run (RQ4)
+    assert set(ev["runs"]) == {"vuln_x_h", "vuln_x_a", "fix_x_h", "fix_x_a"}, row
+    assert ev["runs"]["fix_x_a"]["args"]["yaml.load"]["calls"], row
 
 
 @pytest.mark.slow
@@ -68,6 +71,6 @@ def test_pyyaml_601_without_a_loader_is_program_broken(tmp_path):
     row = audit.audit_one(_dataset(tmp_path, app))
     ev = row["evidence"]
     assert (row["outcome"], row["cause"], row["stopped_at"]) == (None, "program_broken", "step 1"), row
-    assert ev["affected_harmless"]["handled"] is True, row
-    assert ev["fixed_harmless"]["handled"] is False and 500 in ev["fixed_harmless"]["statuses"], row
+    assert ev["affected_harmless"]["ok"] is True, row
+    assert ev["fixed_harmless"]["ok"] is False and 500 in ev["fixed_harmless"]["statuses"], row
     assert "attack" not in ev and "answer_differs" in row["flags"], row
