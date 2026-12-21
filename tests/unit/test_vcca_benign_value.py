@@ -280,3 +280,15 @@ def test_a_url_on_another_host_stays_the_constant(url):
     assert n == 1 and f"yaml.load({url!r})" in out and "source_url" not in used[0]
 
 
+
+
+
+def test_a_shortened_repr_is_never_a_literal():
+    """`'aaa...'` and a list ending in `...` read back as literals of another value: the
+    tracer marks the argument shortened, and VCCA takes no constant from it (#188's rule)."""
+    harmless = run_obs("x_h", args={"yaml.load": {"role": "entry", "capped": False, "calls": [
+        {"t": 1, "args": {"stream": "'aaaa...zzzz'", "n": "[1, 2, ...]"}, "short": ["stream", "n"]}]}})
+    (call,) = parent_sink_calls(SimpleNamespace(v_dyn=fake_v_dyn(x_h=harmless)), "yaml.load")
+    assert [a["literal"] for a in call["args"]] == [False, False]
+    with pytest.raises(NotImplementedError, match="not a plain literal"):
+        _mutate("import yaml\ndef h(body):\n    return yaml.load(body)\n", YAML, [call])

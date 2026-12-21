@@ -71,7 +71,8 @@ child keeps tracing: it writes a `fork` event (seq restarts at 0) and its own pi
 
   start    py, lib_found, backend, lib_dirs                (or error, when install failed)
   resolve  role, fn, found, + file, line, ... or reason     (one per configured item; see below)
-  call     role, fn, id, args {name: repr}                  (role entry / root_cause)
+  call     role, fn, id, args {name: capped repr},          (role entry / root_cause)
+           arg_sha {name: sha256 of the whole repr | null}, args_short [names shortened]
   return   role, fn, id, result (repr)
   raise    role, fn, id, exc, msg                           (the call was left by an exception)
   cap      role, fn, limit (+ file, line for a line)        (calls or hits past calls_per_function)
@@ -531,6 +532,7 @@ _PENDING = []            # entry points left to resolve at run time: [(fq, names
 _PENDING_NAMES = frozenset()
 _NEXT_ID = itertools.count()
 _REPR = None
+_FULL_REPR = None
 _LIB_DIRS = ()           # realpath prefixes ("/x/site-packages/yaml/") or files
 _LIB_FILE = {}           # co_filename -> on Lib's side (cache)
 _INSTALLED = [False]
@@ -596,10 +598,14 @@ def _new_repr(chars):
                     pass
             return self.repr_instance(x, level)
 
+        strict = False          # the whole repr: a failing repr fails it (no placeholder)
+
         def repr_instance(self, x, level):
             try:
                 s = repr(x)
             except Exception as e:
+                if self.strict:
+                    raise
                 return "<%s; repr raised %s>" % (type(x).__name__, type(e).__name__)
             if not isinstance(s, str):
                 return "<%s>" % type(x).__name__
@@ -610,6 +616,15 @@ def _new_repr(chars):
             return s
 
     r = SafeRepr()
+    if chars is None:
+        # Unlimited: the whole value, for its hash. reprlib orders a set's items, so the
+        # repr does not change with the process's hash seed.
+        r.maxstring = r.maxother = r.maxlong = sys.maxsize
+        r.maxlevel = 64
+        r.maxtuple = r.maxlist = r.maxarray = r.maxdict = r.maxset = r.maxfrozenset = \
+            r.maxdeque = sys.maxsize
+        r.strict = True
+        return r
     r.maxstring = r.maxother = r.maxlong = max(16, chars)
     r.maxlevel = 3
     r.maxtuple = r.maxlist = r.maxarray = r.maxdict = r.maxset = r.maxfrozenset = r.maxdeque = 10
@@ -635,20 +650,41 @@ def _exc_msg(exc):
 
 # ---- chain events ----------------------------------------------------------------------------
 
+def _full_repr(value):
+    """The whole value's repr (reprlib with no limits), or None when it cannot be made."""
+    try:
+        s = _FULL_REPR.repr(value)
+    except BaseException:
+        return None
+    return s if isinstance(s, str) else None
+
+
 def _args(frame, code):
+    """The call's arguments: {name: capped repr}, {name: sha256 of the whole repr, None when
+    that repr failed} and the names whose capped repr is shortened (reprlib elided or the
+    character cap cut it): Args compares the hashes, and a shortened repr is no literal."""
+    import hashlib
     n = code.co_argcount + code.co_kwonlyargcount
     n += bool(code.co_flags & 0x04) + bool(code.co_flags & 0x08)     # *args, **kwargs
     loc = frame.f_locals
-    out = {}
+    out, sha, short = {}, {}, []
     for name in code.co_varnames[:n]:
         if name in ("self", "cls"):
             continue
         try:
-            if name in loc:
-                out[name] = safe_repr(loc[name])
+            if name not in loc:
+                continue
+            value = loc[name]
+            out[name] = safe_repr(value)
+            full = _full_repr(value)
+            sha[name] = None if full is None else hashlib.sha256(
+                full.encode("utf-8", "backslashreplace")).hexdigest()
+            if full is None or full != out[name]:
+                short.append(name)
         except Exception:
-            out[name] = "<unreadable>"
-    return out
+            out[name], sha[name] = "<unreadable>", None
+            short.append(name)
+    return out, sha, short
 
 
 def _owner_ok(frame, code, owner):
@@ -684,8 +720,9 @@ def _enter(frame, code, c):
         _COUNTS[k] = n
         if n <= cap:
             if args is None:
-                args = _args(frame, code)
-            _emit("call", {"role": r.role, "fn": r.fn, "id": aid, "args": args})
+                args, sha, short = _args(frame, code)
+            _emit("call", {"role": r.role, "fn": r.fn, "id": aid, "args": args, "arg_sha": sha,
+                           "args_short": short})
             recorded.append(r)
         elif n == cap + 1:
             _emit("cap", {"role": r.role, "fn": r.fn, "limit": cap})
@@ -1483,7 +1520,7 @@ def _at_exit():
 def install(config_path=None):
     """Start the tracer in this interpreter (see the module docstring). False when it could not
     start; never raises."""
-    global _FD, _PID, _LOCK, _REPR, _LIB_DIRS, _TLS, _RET_OPS, _YIELD_OPS, _YIELD_FROM
+    global _FD, _PID, _LOCK, _REPR, _FULL_REPR, _LIB_DIRS, _TLS, _RET_OPS, _YIELD_OPS, _YIELD_FROM
     if _INSTALLED[0]:
         return True
     try:
@@ -1508,6 +1545,7 @@ def install(config_path=None):
             if isinstance(caps.get(k), int) and caps[k] > 0:
                 _CAPS[k] = caps[k]
         _REPR = _new_repr(_CAPS["repr_chars"])
+        _FULL_REPR = _new_repr(None)
         import threading
         _TLS = threading.local()
         lib_top = cfg.get("lib_top") or ""

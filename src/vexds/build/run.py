@@ -377,9 +377,9 @@ def _copy_missing(src: Path, dst: Path) -> None:
 def parent_sink_calls(v, fq_call: str) -> list[dict]:
     """The calls of api_c the admitted parent's harmless run made while P handled it
     (Args(P, x_h, api_c), the chain trace's record): the values VCCA's constants come from,
-    each `{"qualname": fq_call (the seed's), "args": [{"name", "repr", "literal"}]}`; `literal` when the
-    recorded repr reads back as a Python literal. [] when it recorded none, so VCCA refuses
-    rather than guesses."""
+    each `{"qualname": fq_call (the seed's), "args": [{"name", "repr", "literal"}]}`; `literal`
+    when the recorded repr is whole (the tracer did not shorten it) and reads back as a
+    Python literal. [] when it recorded none, so VCCA refuses rather than guesses."""
     import ast
     harmless = v.v_dyn.run(RUN_HARMLESS) or {}
     out = []
@@ -388,10 +388,13 @@ def parent_sink_calls(v, fq_call: str) -> list[dict]:
             continue
         for call in slot.get("calls") or []:
             args = []
+            short = set(call.get("short") or ())
             for name, text in (call.get("args") or {}).items():
+                # A shortened repr (`'aaa...'`, a list ending in `...`) may still read back
+                # as a literal, of another value: it is never one (#188's rule).
                 try:
                     ast.literal_eval(text)
-                    literal = True
+                    literal = name not in short
                 except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
                     literal = False
                 args.append({"name": name, "repr": text, "literal": literal})

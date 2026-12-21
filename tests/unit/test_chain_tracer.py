@@ -275,6 +275,22 @@ def test_repr_never_raises_and_is_capped(py, tmp_path):
     assert all(len(e["result"]) <= 300 for e in r.of("return"))
 
 
+def test_each_argument_carries_the_hash_of_its_whole_repr(py, tmp_path):
+    """The capped repr cannot tell two long values apart: the tracer writes the sha256 of
+    each argument's whole repr (None when that repr raises) and names the arguments it
+    shortened, which are never literals."""
+    import hashlib
+    r = run_app(py, tmp_path, "app_chain.py", "repr", fq="chainlib.render_source", root=())
+    first, second = r.of("call", role="entry")
+    assert first["arg_sha"] == {"src": None} and first["args_short"] == ["src"]
+    whole = repr("x" * 5000)
+    assert second["arg_sha"] == {"src": hashlib.sha256(whole.encode()).hexdigest()}
+    assert second["args_short"] == ["src"] and len(second["args"]["src"]) <= 300
+    e = run_app(py, tmp_path / "b", "app_chain.py", "entry", "data.txt")
+    call = e.one("call", role="entry")
+    assert call["args_short"] == [] and call["arg_sha"]["path"] == hashlib.sha256(b"'data.txt'").hexdigest()
+
+
 def test_calls_per_function_cap(py, tmp_path):
     r = run_app(py, tmp_path, "app_chain.py", "cap", fq="chainlib.starred", root=(),
                 caps={"calls_per_function": 5, "repr_chars": 50})

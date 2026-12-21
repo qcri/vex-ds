@@ -234,12 +234,23 @@ def _lib_absent(r, _o, _c, _k):
 
 
 def _api_c_args(r: RunRecord) -> tuple[set, bool]:
-    """The argument vectors api_c was called with while P handled x, and whether capped."""
+    """The argument vectors api_c was called with while P handled x, each as the sorted
+    (name, sha256 of the whole repr) pairs, and whether capped. The capped reprs cannot
+    tell apart two values that differ past the cap (a long string's middle, item 11 of a
+    list), so the hashes decide. A repr that could not be made, or a call recorded with no
+    hashes, is not measured."""
     vectors, capped = set(), False
     for slot in O.args(r).values():
-        if slot["role"] == "entry":
-            capped = capped or slot["capped"]
-            vectors |= {tuple(sorted(call["args"].items())) for call in slot["calls"]}
+        if slot["role"] != "entry":
+            continue
+        capped = capped or slot["capped"]
+        for call in slot["calls"]:
+            sha = call.get("sha")
+            if sha is None or set(sha) != set(call["args"]) or None in sha.values():
+                missing = sorted(n for n in call["args"] if not (sha or {}).get(n))
+                raise O.NotMeasured("Args", f"the whole repr of api_c's argument(s) {missing} on "
+                                            f"{r.run} was not recorded")
+            vectors.add(tuple(sorted(sha.items())))
     return vectors, capped
 
 
@@ -253,8 +264,9 @@ def _args_eq(r, o, _c, _k):
     if not theirs:
         return f"api_c was not called while P handled {o.run}"
     if mine != theirs:
-        only = sorted(map(dict, theirs - mine), key=repr)[:1] or sorted(map(dict, mine - theirs), key=repr)[:1]
-        return f"api_c's arguments differ from {o.run}'s (e.g. {only[0]})"
+        diff = sorted(map(dict, theirs - mine), key=repr)[:1] or sorted(map(dict, mine - theirs), key=repr)[:1]
+        names = sorted(n for n, h in diff[0].items())
+        return f"api_c's arguments differ from {o.run}'s (whole-repr hashes of {names})"
     return None
 
 

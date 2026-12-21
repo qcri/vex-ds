@@ -4,6 +4,7 @@ No Docker: the run records are written by hand in the tracer's event format."""
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import replace
 from pathlib import Path
 
@@ -57,9 +58,13 @@ class Trace:
         self.events.append({"seq": len(self.events), "t": self.t, "ev": ev, **fields})
         return self
 
-    def call(self, role: str, fn: str, args: dict | None = None, result: str = "None") -> "Trace":
+    def call(self, role: str, fn: str, args: dict | None = None, result: str = "None",
+             whole: dict | None = None) -> "Trace":
+        """A call of a chain function; `whole`: each argument's whole repr when it differs
+        from the capped one in `args` (its hash is what Args compares)."""
         self._id += 1
-        self._add("call", role=role, fn=fn, id=self._id, args=args or {})
+        args = args or {}
+        self._add("call", role=role, fn=fn, id=self._id, args=args, **_hashed(args, whole))
         return self._add("return", role=role, fn=fn, id=self._id, result=result)
 
     def line(self, role: str, where: tuple[str, int], fn: str = "C.construct") -> "Trace":
@@ -68,6 +73,17 @@ class Trace:
     def error(self, where: tuple[str, int], exc: str = "NotImplementedError") -> "Trace":
         return self._add("error", exc=exc, msg="feature disabled", file=where[0], line=where[1],
                          via="handler")
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _hashed(args: dict, whole: dict | None = None) -> dict:
+    """The `arg_sha` and `args_short` fields the tracer writes beside `args`."""
+    whole = whole or {}
+    return {"arg_sha": {k: _sha(whole.get(k, v)) for k, v in args.items()},
+            "args_short": sorted(k for k in whole if whole[k] != args.get(k))}
 
 
 def run(name: str, trace: Trace | None, *, effects=(), poc=(), delivered=True, statuses=(200,),
@@ -197,7 +213,8 @@ def _no_site(r):
 
 
 def _other_args(r):
-    return replace(r, chain=[{**e, "args": {"stream": "'b: 2'"}} if e.get("role") == "entry" and e["ev"] == "call"
+    other = {"stream": "'b: 2'"}
+    return replace(r, chain=[{**e, "args": other, **_hashed(other)} if e.get("role") == "entry" and e["ev"] == "call"
                              else e for e in r.chain])
 
 
@@ -455,14 +472,14 @@ def test_vcca_args_compare_only_the_request_and_refuse_a_capped_trace():
     xa, xh = vcca_pair()
     # A startup call with another value (a fresh temp path) before the harmless request.
     startup = {"seq": -1, "t": 1, "ev": "call", "role": "entry", "fn": "yaml.load", "id": 77,
-               "args": {"stream": "'/tmp/xyz'"}}
+               "args": {"stream": "'/tmp/xyz'"}, **_hashed({"stream": "'/tmp/xyz'"})}
     xh2 = replace(xh, chain=[xh.chain[0], startup] + xh.chain[1:],
                   driver=replace(xh.driver, request_t=5))
     assert R.check("VCCA", xa, xh2, CHAIN).holds
     assert R.check("VCCA", xa, replace(xh2, driver=replace(xh.driver, request_t=None)),
                    CHAIN).causes == ["x_h:Args_eq_x_a"]
     many = [{"seq": 100 + i, "t": 900 + i, "ev": "call", "role": "entry", "fn": "yaml.load", "id": 500 + i,
-             "args": {"stream": "'a: 1'"}} for i in range(50)]
+             "args": {"stream": "'a: 1'"}, **_hashed({"stream": "'a: 1'"})} for i in range(50)]
     v = R.check("VCCA", replace(xa, chain=xa.chain + many), xh, CHAIN)
     assert v.causes == ["x_h:Args_eq_x_a"] and "not measured: Args" in v.detail
 
@@ -592,3 +609,29 @@ def test_a_class_with_no_row_is_no_row():
     xa, xh = vcca_pair()
     with pytest.raises(R.NoRow):
         R.check("IMAE", xa, xh, CHAIN)
+
+
+
+# ---- Args compares whole values, not the capped reprs (review, 12-21) ------------------
+
+def test_args_differing_past_the_cap_differ():
+    """Two values that share their capped repr (`'aaa...zzz'`) but differ in the middle
+    are different arguments: the hashes of the whole reprs decide."""
+    capped = {"stream": "'aaaa...zzzz'"}
+    xa = Trace().call("entry", "yaml.load", capped, whole={"stream": "'aaaa" + "X" * 400 + "zzzz'"})
+    xa.call("root_cause", "C.construct")
+    xh = Trace().call("entry", "yaml.load", capped, whole={"stream": "'aaaa" + "Y" * 400 + "zzzz'"})
+    xh.call("root_cause", "C.construct").line("sink", SINK)
+    v = R.check("VCCA", run("x_a", xa), run("x_h", xh), CHAIN)
+    assert v.causes == ["x_h:Args_eq_x_a"] and "whole-repr hashes" in v.detail
+    same = Trace().call("entry", "yaml.load", capped, whole={"stream": "'aaaa" + "X" * 400 + "zzzz'"})
+    same.call("root_cause", "C.construct").line("sink", SINK)
+    assert R.check("VCCA", run("x_a", xa), run("x_h", same), CHAIN).holds
+
+
+def test_args_with_no_whole_repr_are_not_measured():
+    xa, xh = vcca_pair()
+    xh = replace(xh, chain=[{**e, "arg_sha": {"stream": None}} if e.get("role") == "entry" and e["ev"] == "call"
+                            else e for e in xh.chain])
+    v = R.check("VCCA", xa, xh, CHAIN)
+    assert v.causes == ["x_h:Args_eq_x_a"] and "not measured: Args" in v.detail

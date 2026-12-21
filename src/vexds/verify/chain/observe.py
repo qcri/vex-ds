@@ -295,8 +295,10 @@ def err(r: RunRecord) -> list[ErrorPoint]:
 
 def args(r: RunRecord, *, cap: int = CALLS_PER_FUNCTION) -> dict[str, dict]:
     """Args(P,x,f) for every chain function f the run called: `{fn: {"role", "capped",
-    "calls"}}`, each call `{"t", "args", "result"}` or `{"t", "args", "exc", "msg"}` (the
-    reprs the tracer kept). Only the calls made while P handled x count: from the driver's
+    "calls"}}`, each call `{"t", "args", "sha", "short", "result"}` or `{..., "exc", "msg"}`:
+    the capped reprs the tracer kept, the sha256 of each argument's whole repr (None: that
+    repr failed; the key missing: the tracer wrote none), and the arguments whose repr was
+    shortened. Only the calls made while P handled x count: from the driver's
     `request_t` on (http), the whole run for cli; a call before it is P's startup (a fresh
     temp path in every process, #109 review). `capped`: the tracer recorded `cap` calls of
     f in the run, so later calls may be missing. Table 2 uses f = api_c (role `entry`)."""
@@ -310,7 +312,8 @@ def args(r: RunRecord, *, cap: int = CALLS_PER_FUNCTION) -> dict[str, dict]:
         slot["n"] += 1
         if since is not None and _t(e) < since:
             continue
-        call = {"t": _t(e), "args": dict(e.get("args") or {})}
+        call = {"t": _t(e), "args": dict(e.get("args") or {}), "sha": e.get("arg_sha"),
+                "short": list(e.get("args_short") or ())}
         end = ends.get(e.get("id"))
         if end is not None and end.get("ev") == "return":
             call["result"] = end.get("result")

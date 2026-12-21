@@ -152,9 +152,10 @@ def test_args_per_chain_function_with_result_or_exception_and_request_window():
     req = O.args(rec(events, driver=DriverRecord("http", True, True, request_t=200)))
     tmpl = req["jinja2.Template"]
     assert tmpl["role"] == "entry" and tmpl["capped"] is False
-    assert tmpl["calls"] == [{"t": 300, "args": {"s": "'{{x}}'"}, "result": "<T2>"}]
+    assert tmpl["calls"] == [{"t": 300, "args": {"s": "'{{x}}'"}, "sha": None, "short": [], "result": "<T2>"}]
     assert req["Environment.from_string"]["calls"] == [
-        {"t": 310, "args": {"src": "'{{x}}'"}, "exc": "TemplateSyntaxError", "msg": "m"}]
+        {"t": 310, "args": {"src": "'{{x}}'"}, "sha": None, "short": [], "exc": "TemplateSyntaxError",
+         "msg": "m"}]
     assert O.args(rec(events), cap=2)["jinja2.Template"]["capped"] is True
 
 
