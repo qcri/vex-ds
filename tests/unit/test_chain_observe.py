@@ -253,3 +253,24 @@ def test_recv_not_measured_when_the_driver_cannot_tell_p_started():
         O.recv(rec(driver=DriverRecord("cli", None, None, exit_code=1)))
     r = rec(driver=DriverRecord("cli", None, None, exit_code=1))
     assert RunRecord.from_dict(r.to_dict()).driver.started is None
+
+
+def test_a_forked_child_neither_hides_ps_resolves_nor_mixes_its_calls(tmp_path):
+    """Prefork servers: a child writes into the same file with its own pid and seq. Its
+    resolve does not override P's for the same point, and calls end by (pid, id)."""
+    events = [{**START, "pid": 1},
+              ev(1, 110, "resolve", role="entry", fn="jinja2.Template", found=True, pid=1),
+              ev(0, 120, "fork", ppid=1, pid=2),
+              ev(1, 130, "call", role="entry", fn="jinja2.Template", id=5, args={"s": "'a'"}, pid=2),
+              ev(2, 131, "call", role="entry", fn="jinja2.Template", id=5, args={"s": "'b'"}, pid=1),
+              ev(2, 140, "return", role="entry", fn="jinja2.Template", id=5, result="<child>", pid=2),
+              ev(3, 141, "return", role="entry", fn="jinja2.Template", id=5, result="<parent>", pid=1),
+              ev(3, 150, "resolve", role="entry", fn="jinja2.Template", found=False,
+                 reason="not seen at run time", pid=2)]
+    r = RunRecord("x_a", "vuln", DriverRecord("cli", True, True, exit_code=0), events, [], [])
+    assert O.exec_(r, CHAIN).unresolved == ()
+    calls = O.args(r)["jinja2.Template"]["calls"]
+    assert [(c["args"]["s"], c["result"]) for c in calls] == [("'a'", "<child>"), ("'b'", "<parent>")]
+    f = tmp_path / "c.jsonl"
+    f.write_text("\n".join(json.dumps(e) for e in reversed(events)))
+    assert [e["t"] for e in load_chain_events(f)] == sorted(e["t"] for e in events)

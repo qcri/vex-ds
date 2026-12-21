@@ -110,9 +110,10 @@ def skipped_run(run: str, image: str, why: str) -> RunRecord:
 
 
 def load_chain_events(path: str | Path) -> list[dict] | None:
-    """The tracer's events from its `_vexds_chain.jsonl`, in `seq` order; None when the
-    file is missing or unreadable (the chain was not measured). A line that is not a JSON
-    object (the last one cut short when P was killed) is skipped."""
+    """The tracer's events from its `_vexds_chain.jsonl`, in time order (`t`, then `pid`,
+    then `seq`: a forked child writes its own `seq` from 0 into the same file); None when
+    the file is missing or unreadable (the chain was not measured). A line that is not a
+    JSON object (the last one cut short when P was killed) is skipped."""
     try:
         text = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -125,5 +126,7 @@ def load_chain_events(path: str | Path) -> list[dict] | None:
             continue
         if isinstance(ev, dict):
             events.append(ev)
-    events.sort(key=lambda e: e.get("seq", 0) if isinstance(e.get("seq"), int) else 0)
+    def key(e):
+        return tuple(e.get(k) if isinstance(e.get(k), int) else 0 for k in ("t", "pid", "seq"))
+    events.sort(key=key)
     return events

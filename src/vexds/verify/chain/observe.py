@@ -215,7 +215,7 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
     sink: dict[str, int] = {}
     sites: dict[str, int] = {}
     capped_before: set[tuple[str, str]] = set()
-    last_resolve: dict[tuple, dict] = {}
+    per_pid: dict[object, dict[tuple, dict]] = {}
     sink_found = False
     start = next(e for e in events if e.get("ev") == "start")
 
@@ -238,7 +238,7 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
     for e in events:
         kind, t = e.get("ev"), _t(e)
         if kind == "resolve":
-            last_resolve[(e.get("role"), str(e.get("fn")))] = e
+            per_pid.setdefault(e.get("pid"), {})[(e.get("role"), str(e.get("fn")))] = e
             sink_found = sink_found or (e.get("role") == "sink" and bool(e.get("found")))
             continue
         hit = key_of(e)
@@ -260,6 +260,14 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
         elif what == "site":
             first(sites, key, t)
 
+    # The last resolve per (role, fn) decides, in each process; P's own (the process that
+    # wrote `start`) takes precedence over a forked child's, which only adds what P has none
+    # for (a child's exit may write "not seen at run time" for an entry P resolved).
+    last_resolve: dict[tuple, dict] = {}
+    for pid, found in per_pid.items():
+        if pid != start.get("pid"):
+            last_resolve.update(found)
+    last_resolve.update(per_pid.get(start.get("pid"), {}))
     if chain.sink_is_entry:
         # Entering a root cause is the sink, except a VCNP stub's (a site, not a sink).
         stubs = {fn for (role, fn), e in last_resolve.items() if role == "sink" and e.get("stub")}
@@ -306,7 +314,9 @@ def args(r: RunRecord, *, cap: int = CALLS_PER_FUNCTION) -> dict[str, dict]:
     f in the run, so later calls may be missing. Table 2 uses f = api_c (role `entry`)."""
     events = _chain(r, "Args")
     since = r.driver.request_t if r.driver is not None else None
-    ends = {e.get("id"): e for e in events if e.get("ev") in ("return", "raise")}
+    # Activation ids count per process: a forked child continues its parent's counter, so
+    # a call is matched with its end by (pid, id).
+    ends = {(e.get("pid"), e.get("id")): e for e in events if e.get("ev") in ("return", "raise")}
     out: dict[str, dict] = {}
     for e in sorted((e for e in events if e.get("ev") == "call"), key=_t):
         fn = str(e.get("fn"))
@@ -316,7 +326,7 @@ def args(r: RunRecord, *, cap: int = CALLS_PER_FUNCTION) -> dict[str, dict]:
             continue
         call = {"t": _t(e), "args": dict(e.get("args") or {}), "sha": e.get("arg_sha"),
                 "short": list(e.get("args_short") or ())}
-        end = ends.get(e.get("id"))
+        end = ends.get((e.get("pid"), e.get("id")))
         if end is not None and end.get("ev") == "return":
             call["result"] = end.get("result")
         elif end is not None:
