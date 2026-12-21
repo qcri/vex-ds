@@ -2,8 +2,9 @@
 existing seed fields through one accessor (wiki/decisions/2026-12-21-vdyn-chain-observations.md,
 "The chain of a seed"; no seed format change).
 
-    entry point  api_c  `cve.location.fq_call` (only its own qualname counts; the
-                        constructor only when api_c is a class)
+    entry point  api_c  `cve.location.fq_call` (`Head.name`), traced as the module-qualified
+                        path `entry_path` builds with `cve.location.module` (only its
+                        own qualname counts; the constructor only when api_c is a class)
     root cause   F_c    `cve.location.vulnerable_functions` ({file, function} in site-packages)
     sink         H_c    `cve.location.harmful_calls`: the callee texts of the call lines
                         inside F_c, or `entry` (entering F_c is the sink)
@@ -38,12 +39,15 @@ class ChainFunction:
 
 @dataclass(frozen=True)
 class Chain:
-    """A seed's chain. `sink` is `SINK_ENTRY` or the callee texts of `harmful_calls`."""
-    entry: str                                  # api_c, the seed's fq_call (`Head.name`)
+    """A seed's chain. `sink` is `SINK_ENTRY` or the callee texts of `harmful_calls`.
+    `entry` is api_c as the tracer resolves it, module-qualified (`entry_path`);
+    `fq_call` is the seed's own `Head.name`."""
+    entry: str                                  # api_c, module-qualified (`pyarrow.parquet.read_table`)
     lib_top: str                                # Lib's top module (`yaml`)
     root_cause: tuple[ChainFunction, ...]       # F_c
     sink: str | tuple[str, ...]                 # H_c
     witness: str                                # eps_c: filesystem | ssrf_canary | file_read
+    fq_call: str = ""                           # the seed's `Head.name` (`parquet.read_table`)
 
     @property
     def sink_is_entry(self) -> bool:
@@ -68,6 +72,23 @@ def chain_problem(seed: Seed) -> str | None:
     return None
 
 
+def entry_path(module: str | None, fq_call: str) -> str:
+    """api_c as a module-qualified dotted path the tracer can resolve from Lib's source:
+    the seed's `fq_call` is `Head.name`, Head a class (`FPDF.image`, `Prompt.text`) or the
+    module a consumer imports it from (`yaml.load`, `parquet.read_table`), and
+    `cve.location.module` the module that defines or exports it (`fpdf`, `pyarrow.parquet`).
+    When Head is that module's last component, it is replaced by the module
+    (`pyarrow.parquet` + `parquet.read_table` -> `pyarrow.parquet.read_table`, `yaml` +
+    `yaml.load` -> `yaml.load`); otherwise the module is put in front (`fpdf` +
+    `FPDF.image` -> `fpdf.FPDF.image`)."""
+    if not module:
+        return fq_call
+    head, _, rest = fq_call.partition(".")
+    if module == head or module.endswith("." + head):
+        return f"{module}.{rest}" if rest else module
+    return f"{module}.{fq_call}"
+
+
 def seed_chain(seed: Seed) -> Chain:
     """The one accessor of a seed's chain. Raises `ChainIncomplete` when `chain_problem`."""
     problem = chain_problem(seed)
@@ -75,7 +96,7 @@ def seed_chain(seed: Seed) -> Chain:
         raise ChainIncomplete(problem)
     loc = seed.cve.location
     hc = loc.harmful_calls
-    return Chain(entry=loc.fq_call,
+    return Chain(entry=entry_path(loc.module, loc.fq_call), fq_call=loc.fq_call,
                  lib_top=loc.module.split(".")[0],
                  root_cause=tuple(ChainFunction(f.file, f.function) for f in loc.vulnerable_functions),
                  sink=SINK_ENTRY if hc == SINK_ENTRY else tuple(hc),
