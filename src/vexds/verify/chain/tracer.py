@@ -270,7 +270,8 @@ def _bindings(stmts, name):
                 if any(isinstance(t, ast.Name) and t.id == name for t in st.targets):
                     out.append(("expr", st.value))
             elif isinstance(st, ast.AnnAssign):
-                if isinstance(st.target, ast.Name) and st.target.id == name and st.value is not None:
+                if (isinstance(st.target, ast.Name) and st.target.id == name
+                        and st.value is not None):
                     out.append(("expr", st.value))
             elif isinstance(st, ast.If):
                 scan(st.body)
@@ -383,8 +384,9 @@ class Resolver(object):
         if not attrs:
             return ("module", modname, path, None, "", None), None
         if path is None:
-            if self.module_file(modname + "." + attrs[0]) or self._is_namespace(modname + "." + attrs[0]):
-                return self.attr(modname + "." + attrs[0], attrs[1:], depth + 1)
+            sub = modname + "." + attrs[0]
+            if self.module_file(sub) or self._is_namespace(sub):
+                return self.attr(sub, attrs[1:], depth + 1)
             return None, "module %s not found under site-packages" % modname
         tree = self.tree(path)
         if tree is None:
@@ -551,7 +553,8 @@ def _emit(ev, fields):
         rec["seq"] = _SEQ[0]
         _SEQ[0] += 1
         rec["t"] = time.time_ns()
-        data = (json.dumps(rec, separators=(",", ":"), default=str) + "\n").encode("utf-8", "replace")
+        data = json.dumps(rec, separators=(",", ":"), default=str) + "\n"
+        data = data.encode("utf-8", "replace")
         while data:
             n = os.write(_FD, data)
             data = data[n:]
@@ -852,15 +855,23 @@ def _opcodes():
     m = opcode.opmap
     ret = frozenset(m[n] for n in ("RETURN_VALUE", "RETURN_CONST") if n in m)
     yld = frozenset(m[n] for n in ("YIELD_VALUE", "YIELD_FROM") if n in m)
-    return ret, yld
+    return ret, yld, m.get("YIELD_FROM", -1)
 
 
-_RET_OPS, _YIELD_OPS = frozenset(), frozenset()
+_RET_OPS, _YIELD_OPS, _YIELD_FROM = frozenset(), frozenset(), -1
 
 
-def _gtrace(frame, event, arg):
+def _gtrace(frame, event, arg, _files_get=_FILES.get):
+    # The hot path: every Python call of the process comes here. Code that is not traced (its
+    # file has nothing to trace, or not this code object) and no entry point left to resolve
+    # at run time: done, without a further call.
+    code = frame.f_code
+    table = _files_get(code.co_filename, _UNSEEN)
+    if table is None or (table is not _UNSEEN and code.co_name != "<module>"
+                         and (code.co_firstlineno, code.co_name) not in table):
+        if not _PENDING_NAMES:
+            return None
     try:
-        code = frame.f_code
         c = _lookup(code)
         if c is None:
             return None
@@ -932,17 +943,20 @@ def _leave(frame, act, value):
     (with, finally) ran, so the exception left the frame when it was seen at that very
     instruction. (Limit: an exception thrown in, caught, and followed by a yield at the same
     instruction reads as leaving the frame.)"""
-    code = act.code
+    co = act.code.co_code
     i = frame.f_lasti
-    op = code.co_code[i] if 0 <= i < len(code.co_code) else None
+    op = co[i] if 0 <= i < len(co) else None
     if op in _RET_OPS:
         _ACTIVE.pop(id(frame), None)
         _returned(act, value)
-    elif act.gen and op in _YIELD_OPS and not (act.exc is not None and act.exc_at == i):
+        return
+    # Up to 3.10 a frame suspended in `yield from` / `await` stops just before its YIELD_FROM
+    # (it runs it again when resumed).
+    if act.gen and (op in _YIELD_OPS or (i + 2 < len(co) and co[i + 2] == _YIELD_FROM)) \
+            and not (act.exc is not None and act.exc_at == i):
         return                                       # suspended
-    else:
-        _ACTIVE.pop(id(frame), None)
-        _raised(act, act.exc if act.exc is not None else value)
+    _ACTIVE.pop(id(frame), None)
+    _raised(act, act.exc if act.exc is not None else value)
 
 
 # ---- Python 3.12+: sys.monitoring ------------------------------------------------------------
@@ -1314,7 +1328,8 @@ def _resolve_entry(res, fq, class_ctor):
                 if m is not None and m[0] == "def":
                     targets.append((m[2], m[3], "%s.%s" % (m[1], m[4]), m[5]))
             if not targets:
-                why = "class %s.%s defines no Python __init__ or __new__ (statically)" % (modname, qual)
+                why = "class %s.%s defines no Python __init__ or __new__ (statically)" % (
+                    modname, qual)
         elif k == "def":
             kind = "method" if "." in qual else "function"
             targets.append((path, node, "%s.%s" % (modname, qual), owner))
@@ -1375,7 +1390,7 @@ def _at_exit():
 def install(config_path=None):
     """Start the tracer in this interpreter (see the module docstring). False when it could not
     start; never raises."""
-    global _FD, _PID, _LOCK, _REPR, _LIB_DIRS, _TLS, _RET_OPS, _YIELD_OPS
+    global _FD, _PID, _LOCK, _REPR, _LIB_DIRS, _TLS, _RET_OPS, _YIELD_OPS, _YIELD_FROM
     if _INSTALLED[0]:
         return True
     try:
@@ -1425,7 +1440,7 @@ def install(config_path=None):
                             "backend": backend, "lib_dirs": list(_LIB_DIRS),
                             "note": "no sys.monitoring tool id free"})
         if backend == "settrace":
-            _RET_OPS, _YIELD_OPS = _opcodes()
+            _RET_OPS, _YIELD_OPS, _YIELD_FROM = _opcodes()
             sys.settrace(_gtrace)
             threading.settrace(_gtrace)
         _BACKEND[0] = backend

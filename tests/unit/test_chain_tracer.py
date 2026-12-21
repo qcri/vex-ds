@@ -204,6 +204,16 @@ def test_generator_is_one_call(py, tmp_path):
     assert r.one("line", role="sink")["line"] == 44
 
 
+def test_coroutine_is_one_call(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "async", "data.txt",
+                root=(("chainlib/core.py", "aread"),))
+    assert r.proc.returncode == 0, r.proc.stderr
+    call = r.one("call", role="root_cause")
+    ret = r.one("return", role="root_cause")
+    assert ret["id"] == call["id"] and ret["result"] == "'hello\\nworld\\n'"
+    assert r.one("line", role="sink")["line"] == 61
+
+
 def test_thread(py, tmp_path):
     r = run_app(py, tmp_path, "app_chain.py", "thread", "data.txt")
     assert r.proc.returncode == 0, r.proc.stderr

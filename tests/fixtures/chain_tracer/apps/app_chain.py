@@ -41,6 +41,9 @@ def main(scenario, path):
         chainlib.register(path)
         print("registered")
         print(chainlib.fetch())
+    elif scenario == "async":
+        import asyncio
+        print(asyncio.run(chainlib.core.aread(path)))
     elif scenario == "lazy":
         print(chainlib.lazy_entry(1))
     elif scenario == "star":
