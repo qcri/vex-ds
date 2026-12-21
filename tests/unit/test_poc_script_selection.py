@@ -43,8 +43,8 @@ def test_the_script_is_never_overwritten(tmp_path):
 
 def test_a_missing_script_runs_nothing_and_leaves_no_trace(tmp_path):
     """The client run with no script returns without launching anything. No trace
-    is written, so the poc_client probe reads UNMEASURED and cannot admit."""
+    is written, so Client(PoC) is not measured and cannot admit."""
     seed = SimpleNamespace()
-    dyn._run_poc_client(_sb(tmp_path), seed, port_up=True, nonce="n")
+    dyn._run_poc_client(_sb(tmp_path), seed, port_up=True)
     assert not (tmp_path / dyn.POC_TRACE_FILE).exists()
     assert not (tmp_path / dyn.POC_STDOUT).exists()

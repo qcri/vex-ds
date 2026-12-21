@@ -467,14 +467,11 @@ def test_cnp_of_a_transitive_app_whose_m_imports_l_only_when_called():
     with pytest.raises(NotImplementedError, match=MESSAGE):
         ns["ingest"]("a: 1")
     import ast
-    from vexds.verify.dyn import _COVERAGE_RUNNER
+    from vexds.verify.chain import tracer
     from vexds.verify.feature_off import raise_lines
     assert len(raise_lines(src)) == 2                            # the else, and the except at the call
-    fns = [f for f in ast.walk(ast.parse(_COVERAGE_RUNNER))      # the runner's own copy agrees
-           if isinstance(f, ast.FunctionDef) and f.name in ("_feature_off_lines", "_is_off_raise")]
-    runner: dict = {"ast": ast}
-    exec(compile(ast.Module(body=fns, type_ignores=[]), "runner", "exec"), runner)
-    assert runner["_feature_off_lines"](src) == raise_lines(src)
+    # the chain tracer's own copy of the rule finds the same sites of t
+    assert sorted(st.lineno for st, _, _ in tracer.off_raises(ast.parse(src))) == raise_lines(src)
     direct, _ = _apply_uninstall_from_image(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
     assert direct.count("except ImportError:") == 1              # a direct seed: the import guard only
 

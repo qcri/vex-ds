@@ -79,7 +79,7 @@ def test_replay_installs_the_lock_without_resolving(tmp_path, seed, monkeypatch)
     lines = dockerfile.splitlines()
     pip = [ln for ln in lines if "pip install" in ln]
     assert pip == [f"RUN {dockersandbox.pip_cache(LOCK)} pip install --disable-pip-version-check "
-                   "--no-deps -r /tmp/requirements.lock 'coverage>=7.4' && rm /tmp/requirements.lock"]
+                   "--no-deps -r /tmp/requirements.lock && rm /tmp/requirements.lock"]
     assert "requirements.txt" not in dockerfile
     # The lock leaves /app before the app's user gets it.
     assert lines.index("COPY . .") < lines.index(
@@ -140,7 +140,7 @@ def _stub_build(monkeypatch, tmp_path, freeze):
     monkeypatch.setattr(run_rq1, "open_sandbox", fake_open_sandbox)
     monkeypatch.setattr(run_rq1, "synth_with_retry", lambda *a, **kw: {
         "synth": synth, "aff_verdict": SimpleNamespace(), "attempts": []})
-    monkeypatch.setattr(run_rq1, "fixed_run", lambda sb, seed: order.append("fixed_run"))
+    monkeypatch.setattr(run_rq1, "fixed_run", lambda sb, seed: order.append("fixed_run") or {"state": "clean"})
     monkeypatch.setattr(run_rq1, "fixed_state", lambda reading: "clean")
     monkeypatch.setattr(run_rq1, "record_fixed_reading", lambda aff, reading: None)
 

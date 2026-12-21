@@ -232,7 +232,7 @@ def test_installed_reads_the_images_interpreter(monkeypatch):
     import json
     import subprocess
     from vexds.build import manifests
-    out = {"dists": {"PyYAML": "5.3.1", "coverage": "7.0"}, "top": {"yaml": ["PyYAML"]}, "python": "3.11.15"}
+    out = {"dists": {"PyYAML": "5.3.1"}, "top": {"yaml": ["PyYAML"]}, "python": "3.11.15"}
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(out) + "\n", ""))
     assert manifests.installed("img") == ({"PyYAML": "5.3.1"}, {"yaml": ["PyYAML"]}, "3.11.15")
 

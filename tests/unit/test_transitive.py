@@ -17,6 +17,8 @@ invoke the `codeql` CLI).
 
 from __future__ import annotations
 
+from vdyn_fakes import v_dyn as fake_v_dyn
+
 from pathlib import Path
 
 from vexds.spec.models import VSpecSpec, VulnLocation, VexJustification, load_seed
@@ -24,7 +26,6 @@ from vexds.verify import (
     VerdictBreakdown,
     VSpecResult,
     VStatResult,
-    VDynResult,
     resolve_wrapper_file,
     v_spec,
 )
@@ -225,11 +226,8 @@ def _bd(vspec_ok, vstat_ok, side_effect, lib_reach, v_stat_required=True):
     return VerdictBreakdown(
         v_spec=VSpecResult(ok=vspec_ok, location_calls_found=1, detail=""),
         v_stat=VStatResult(ok=vstat_ok, rule="codeql", issues_for_rule=0, raw={}, detail=""),
-        v_dyn=VDynResult(
-            ok=side_effect, location_reached=True, side_effect_observed=side_effect,
-            runnable=True, server_exit_code=0, duration_s=0.0, detail="",
-            library_function_reached=lib_reach,
-        ),
+        v_dyn=fake_v_dyn(ok=side_effect and lib_reach,
+                         failed=() if side_effect and lib_reach else [("x_a", "Exploit")]),
         v_stat_required=v_stat_required,
     )
 
