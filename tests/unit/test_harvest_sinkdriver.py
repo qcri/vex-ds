@@ -26,3 +26,61 @@ def test_feedback_without_effects_shows_both_runs():
     fix = SR.Run("1.1", "ok", [], "")
     text = D.feedback(SR.compare("p", aff, fix))
     assert "missing 2 required" in text and "FIXED release too" not in text
+
+
+class _Resp:
+    def __init__(self, text, stop):
+        self.content = [type("B", (), {"type": "text", "text": text})()] if text else []
+        self.stop_reason = stop
+
+
+class _Stream:
+    def __init__(self, resp):
+        self.resp = resp
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def get_final_message(self):
+        return self.resp
+
+
+class _Client:
+    """Replies in turn; records the last user message of every request."""
+    def __init__(self, replies):
+        self.replies, self.asked = list(replies), []
+        self.messages = self
+
+    def stream(self, *, messages, **kw):
+        self.asked.append(messages[-1]["content"])
+        return _Stream(self.replies.pop(0))
+
+
+def test_a_reply_that_ran_out_of_room_is_asked_again_shorter(tmp_path, monkeypatch):
+    from vexds.harvest import judge as J
+    client = _Client([_Resp("", "max_tokens"), _Resp("```python\nprint(1)\n```", "end_turn")])
+    monkeypatch.setattr(J, "_client", lambda: (client, "m"))
+    monkeypatch.setattr(D, "context", lambda d, r: {"root_cause": [{"function": "p.py: f"}], "fixed": "1.1",
+                                                    "dist": "p", "import_name": "p", "affected": "1.0",
+                                                    "python": "3.11", "entries": [], "cwe": "", "advisory": "",
+                                                    "report": ""})
+    monkeypatch.setattr(D, "user_prompt", lambda ctx: "go")
+    aff = SR.Run("1.0", "ok", [_ev("$W/VEXMARK")], "")
+    monkeypatch.setattr(SR, "sinkrun", lambda *a, **k: SR.compare("p", aff, SR.Run("1.1", "ok", [], "")))
+    res = D.find(tmp_path / "seed", tmp_path / "out", rounds=1)
+    assert res.found and res.error is None
+    assert client.asked == ["go", f"go\n\n{D.SHORTER}"]
+    assert (tmp_path / "out" / "reply-1-retry.txt").exists()
+
+
+def test_a_second_reply_without_a_script_still_ends_the_round(tmp_path, monkeypatch):
+    from vexds.harvest import judge as J
+    client = _Client([_Resp("", "max_tokens"), _Resp("", "max_tokens")])
+    monkeypatch.setattr(J, "_client", lambda: (client, "m"))
+    monkeypatch.setattr(D, "context", lambda d, r: {"root_cause": [{"function": "p.py: f"}], "fixed": "1.1"})
+    monkeypatch.setattr(D, "user_prompt", lambda ctx: "go")
+    res = D.find(tmp_path / "seed", tmp_path / "out", rounds=3)
+    assert not res.found and "max_tokens" in res.error and len(client.asked) == 2

@@ -31,6 +31,7 @@ VENVS = Path(os.environ.get("VEXDS_SINKRUN_VENVS", "/local/cshalby-vexds/sinkrun
 TIMEOUT_S = 120
 MARKER = "VEXMARK"
 SYSTEM_RO = ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc")
+NET_RO = "/run/systemd/resolve"             # bound only when the sandbox keeps the network
 
 # The sandbox: a new user, mount, network and pid namespace (no root needed), a tmpfs as
 # the new root with only the system folders, the Python install and the venv bound
@@ -53,10 +54,13 @@ exec /usr/sbin/chroot "$R" "$@"
 """
 
 
-def sandboxed(cmd: list[str], rw: Path, ro: list[str]) -> list[str]:
-    """`cmd` run in the sandbox above; `rw` is writable, `ro` and the system folders read-only."""
-    return ["unshare", "--user", "--map-root-user", "--mount", "--net", "--pid", "--fork",
-            "sh", "-c", SANDBOX, "sandbox", str(rw), *SYSTEM_RO, *ro, "--", *cmd]
+def sandboxed(cmd: list[str], rw: Path, ro: list[str], net: bool = False) -> list[str]:
+    """`cmd` run in the sandbox above; `rw` is writable, `ro` and the system folders read-only.
+    `net=True` keeps the host network (for a pip install that must download); the disk is
+    sandboxed the same way."""
+    dns = [NET_RO] if net else []               # /etc/resolv.conf links into /run on systemd hosts
+    return ["unshare", "--user", "--map-root-user", "--mount", *([] if net else ["--net"]), "--pid", "--fork",
+            "sh", "-c", SANDBOX, "sandbox", str(rw), *SYSTEM_RO, *dns, *ro, "--", *cmd]
 
 
 def _python_home(venv: Path) -> str:
@@ -203,12 +207,25 @@ def _venv(dist: str, version: str, python: str, extra: list[str]) -> Path:
     if d.exists():
         shutil.move(str(d), str(d) + f".broken-{os.getpid()}")       # kept, not deleted
     subprocess.run([python, "-m", "venv", str(d)], check=True, capture_output=True)
-    pip = [str(d / "bin" / "python"), "-m", "pip", "install", "-q", "--disable-pip-version-check",
-           "--only-binary=:all:", f"{dist}=={version}", *extra]
-    r = subprocess.run(pip, capture_output=True, text=True, timeout=900)
+    pip = [str(d / "bin" / "python"), "-m", "pip", "install", "-q", "--disable-pip-version-check"]
+    reqs = [f"{dist}=={version}", *extra]
+    # Wheels only on the host: installing a wheel runs none of the package's code.
+    r = subprocess.run([*pip, "--only-binary=:all:", *reqs], capture_output=True, text=True, timeout=900)
+    mode = "wheels"
     if r.returncode != 0:
-        raise RuntimeError(f"pip install {dist}=={version} failed: {r.stderr.strip()[-600:]}")
-    ok.write_text("")
+        # Some release or dependency ships only a source package (netifaces, derpconf), and building
+        # one runs its setup.py. So that build runs in the sandbox: network on (pip downloads), only
+        # the venv writable, home and the shared disks not visible.
+        tmp = d / ".build-tmp"
+        tmp.mkdir(exist_ok=True)
+        r = subprocess.run(sandboxed([*pip, "--prefer-binary", "--no-cache-dir", *reqs], d,
+                                     [_python_home(d)], net=True),
+                           capture_output=True, text=True, timeout=1800,
+                           env={"PATH": "/usr/bin:/bin", "HOME": str(d), "TMPDIR": str(tmp)})
+        mode = "source builds in the sandbox"
+    if r.returncode != 0:
+        raise RuntimeError(f"pip install {dist}=={version} failed ({mode}): {r.stderr.strip()[-600:]}")
+    ok.write_text(mode + "\n")
     return d
 
 

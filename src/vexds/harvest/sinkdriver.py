@@ -24,10 +24,12 @@ from pathlib import Path
 
 from . import sinkrun as SR
 
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 ROUNDS = 3
 EFFORT = "medium"         # low wrote scripts that missed the flaw (termux-sync, 3 rounds)
-MAX_TOKENS = 32000        # medium thought past 16k tokens on termux-sync before writing the script
+MAX_TOKENS = 64000        # medium thought past 16k, then 32k tokens (3 of 18 audit seeds) before writing the script
+SHORTER = ("Your last answer ran out of room while still thinking and held no script. Keep the reasoning "
+           "short this time: pick one entry point and one attack input, and write the script right away.")
 MAX_CODE = 6000
 
 SYSTEM = """You write a short Python script that triggers a known, already fixed vulnerability in a \
@@ -179,13 +181,21 @@ def find(seed_dir: Path, out_dir: Path, rounds: int = ROUNDS, report: bool = Tru
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "context.json").write_text(json.dumps(ctx, indent=1))
     msgs = [{"role": "user", "content": user_prompt(ctx)}]
-    for n in range(1, rounds + 1):
-        with client.messages.stream(model=model, max_tokens=MAX_TOKENS, system=SYSTEM, messages=msgs,
+    def ask(m):
+        with client.messages.stream(model=model, max_tokens=MAX_TOKENS, system=SYSTEM, messages=m,
                                     thinking={"type": "adaptive"}, output_config={"effort": EFFORT}) as st:
             resp = st.get_final_message()
-        text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+        return resp, "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+
+    for n in range(1, rounds + 1):
+        resp, text = ask(msgs)
         (out_dir / f"reply-{n}.txt").write_text(f"stop_reason: {resp.stop_reason}\n\n{text}")
         code = _code(text)
+        if not code and resp.stop_reason == "max_tokens":      # thought until the limit: ask once more, shorter
+            last = msgs[-1]
+            resp, text = ask([*msgs[:-1], {"role": "user", "content": f"{last['content']}\n\n{SHORTER}"}])
+            (out_dir / f"reply-{n}-retry.txt").write_text(f"stop_reason: {resp.stop_reason}\n\n{text}")
+            code = _code(text)
         if not code:
             res.error = f"round {n}: no python block in the reply (stop_reason {resp.stop_reason})"
             break

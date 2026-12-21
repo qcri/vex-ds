@@ -2,6 +2,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 from vexds.harvest import sinkrun as SR
 
@@ -111,3 +112,33 @@ open(sys.argv[1] + "/in", "w").write("x"); print("inside written")
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=60).stdout.split()
     assert out[3] == "blocked" and (work / "in").exists()        # no network; the work folder is writable
     assert not outside.exists()             # a write elsewhere fails or lands in the sandbox's own tmpfs
+
+
+def test_the_install_sandbox_keeps_the_network_and_dns_only_when_asked(tmp_path):
+    off = SR.sandboxed(["true"], tmp_path, [])
+    on = SR.sandboxed(["true"], tmp_path, [], net=True)
+    assert "--net" in off and SR.NET_RO not in off
+    assert "--net" not in on and SR.NET_RO in on
+    assert on[on.index("--") + 1:] == ["true"]
+
+
+def test_a_source_only_release_is_built_in_the_sandbox_not_on_the_host(tmp_path, monkeypatch):
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        if cmd[1:3] == ["-m", "venv"]:
+            (Path(cmd[3]) / "bin").mkdir(parents=True)
+            (Path(cmd[3]) / "pyvenv.cfg").write_text("home = /usr/bin\n")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if "--only-binary=:all:" in cmd:
+            return subprocess.CompletedProcess(cmd, 1, "", "ERROR: No matching distribution found for netifaces")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(SR, "VENVS", tmp_path)
+    monkeypatch.setattr(SR.subprocess, "run", run)
+    d = SR._venv("octoprint", "1.11.2", "python3", [])
+    host, box = calls[1], calls[2]
+    assert host[0].endswith("bin/python") and "--only-binary=:all:" in host
+    assert box[0] == "unshare" and "--net" not in box and "--prefer-binary" in box
+    assert (d / ".ok").read_text().strip() == "source builds in the sandbox"
