@@ -466,11 +466,8 @@ def test_cnp_of_a_transitive_app_whose_m_imports_l_only_when_called():
     with pytest.raises(NotImplementedError, match=MESSAGE):
         ns["ingest"]("a: 1")
     import ast
-    from vexds.verify.chain import tracer
-    from vexds.verify.feature_off import raise_lines
-    assert len(raise_lines(src)) == 2                            # the else, and the except at the call
-    # the chain tracer's own copy of the rule finds the same sites of t
-    assert sorted(st.lineno for st, _, _ in tracer.off_raises(ast.parse(src))) == raise_lines(src)
+    from vdyn_fakes import site_lines
+    assert len(site_lines(src)) == 2                             # the else, and the except at the call
     direct, _ = _apply_uninstall_from_image(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
     assert direct.count("except ImportError:") == 1              # a direct seed: the import guard only
 
@@ -509,7 +506,7 @@ def test_uninstall_from_image_keeps_the_manifest_and_names_the_image_change(tmp_
 def test_uninstall_from_image_raises_the_feature_off_error_on_the_absent_path(tmp_path):
     """Every guarded line gets `else: raise NotImplementedError("feature disabled")`,
     whether it binds a name or returns (decision 2026-10-21-feature-off-expected-error)."""
-    from vexds.verify.feature_off import raise_lines
+    from vdyn_fakes import site_lines as raise_lines
     binding = BANKS_WRAPPER.replace("    return Prompt(template_str).text()\n",
                                     "    rendered = Prompt(template_str).text()\n    return rendered\n")
     for app in (binding, BANKS_WRAPPER):

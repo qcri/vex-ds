@@ -537,13 +537,16 @@ def test_sink_calls_scopes():
 
 def test_off_raise_rule():
     tree = ast.parse(
-        "raise NotImplementedError('feature disabled')\n"
+        "raise NotImplementedError('feature disabled')\n"            # not where a mutation puts it
         "raise NotImplementedError('feature disabled') from None\n"
         "raise NotImplementedError('other')\n"
         "class C:\n"
         "    def m(self):\n"
-        "        raise NotImplementedError(\"feature disabled\")\n")
-    assert [(st.lineno, q) for st, _, q in T.off_raises(tree)] == [(1, "<module>"), (6, "C.m")]
+        "        raise NotImplementedError(\"feature disabled\")\n"      # a VCNP stub
+        "if False:\n    pass\nelse:\n    raise NotImplementedError('feature disabled')\n"
+        "try:\n    import x\nexcept ImportError:\n    raise NotImplementedError('feature disabled')\n")
+    assert [(st.lineno, q) for st, _, q in T.off_raises(tree)] == [(6, "C.m"), (10, "<module>"),
+                                                                    (14, "<module>")]
 
 
 def test_code_keys_of_a_decorated_def():

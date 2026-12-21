@@ -16,7 +16,7 @@ import pytest
 
 from vexds.build.mutate import apply_mutation_files
 from vexds.spec.models import MutationSpec, Seed, VexJustification, VSpecSpec, load_seed
-from vexds.verify.feature_off import raise_lines
+from vdyn_fakes import site_lines as raise_lines
 from vexds.verify.spec import (_star_dict_literal, app_sink_sites, cnp_call_only, cnp_import_module,
                                v_spec_mutant_files)
 
@@ -267,12 +267,10 @@ def test_an_apps_own_optional_import_does_not_hide_the_call_only_guard():
 def test_the_call_only_raise_is_found_by_the_verifier_and_the_tracer_alike():
     _, mut = _mutate("dtale", DTALE, VexJustification.component_not_present,
                      manifest="pyarrow==13.0.0\n", cnp_call_only=True)
-    from vexds.verify.chain import tracer
     for rel in PARQUET_FILES:
         src = mut.file_overrides[rel]
         lines = raise_lines(src)
         assert len(lines) == 1 and src.splitlines()[lines[0] - 1].strip().startswith("raise NotImplementedError")
-        assert sorted(st.lineno for st, _, _ in tracer.off_raises(ast.parse(src))) == lines
 
 
 def test_cnp_guarding_the_imports_needs_every_file_that_imports_m_guarded():

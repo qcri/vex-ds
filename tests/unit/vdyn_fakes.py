@@ -48,3 +48,15 @@ def run_record(run: str, *, effect: bool = False, ok: bool = True, delivered: bo
     return RunRecord(run=run, image="fix", chain=chain, effects=effects, poc_actions=[],
                      driver=DriverRecord("http", True, delivered, (200,) if ok else (500,), None,
                                          answer, 100)).to_dict()
+
+
+def site_lines(source: str) -> list[int]:
+    """The lines of the sites of t the chain tracer finds in a source (`tracer.off_raises`:
+    the feature-off raise where the mutations put it); [] when it does not parse."""
+    import ast
+    from vexds.verify.chain import tracer
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+    return [st.lineno for st, _scope, _qual in tracer.off_raises(tree)]

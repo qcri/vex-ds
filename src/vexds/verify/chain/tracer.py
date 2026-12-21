@@ -233,17 +233,37 @@ def sink_calls(root, names):
     return sorted(out, key=lambda x: (x[0].lineno, x[0].col_offset))
 
 
+def _guard_test(test):
+    """A feature-off guard's test: `False` (the dead guard) or `<name> is not None` (CNP)."""
+    if isinstance(test, ast.Constant) and test.value is False:
+        return True
+    return (isinstance(test, ast.Compare) and isinstance(test.left, ast.Name)
+            and len(test.ops) == 1 and isinstance(test.ops[0], ast.IsNot)
+            and isinstance(test.comparators[0], ast.Constant) and test.comparators[0].value is None)
+
+
 def off_raises(tree):
-    """Every feature-off raise statement in a module, as (stmt, scope, qualname): `scope` is the
+    """The sites of t in a module, as (stmt, scope, qualname): the feature-off raise where the
+    mutations put it (wiki/decisions/2026-10-21-feature-off-expected-error.md), by structure:
+    the single statement of the `else:` of a guard `if False:` / `if <name> is not None:`,
+    the single statement of an `except ImportError:`, or the whole body of a def (a VCNP
+    stub). An exact raise anywhere else is the app's own code, not a site. `scope` is the
     innermost def or class holding it (the module when none)."""
     out = []
 
     def visit(n, scope, qual):
+        if isinstance(n, ast.If) and _guard_test(n.test) and len(n.orelse) == 1 \
+                and is_off_raise(n.orelse[0]):
+            out.append((n.orelse[0], scope, qual))
+        elif isinstance(n, ast.ExceptHandler) and isinstance(n.type, ast.Name) \
+                and n.type.id == "ImportError" and len(n.body) == 1 and is_off_raise(n.body[0]):
+            out.append((n.body[0], scope, qual))
         for c in ast.iter_child_nodes(n):
-            if isinstance(c, ast.Raise) and is_off_raise(c):
-                out.append((c, scope, qual))
             if isinstance(c, _FUNCS + (ast.ClassDef,)):
-                visit(c, c, c.name if scope is tree else qual + "." + c.name)
+                inner = c.name if scope is tree else qual + "." + c.name
+                if isinstance(c, _FUNCS) and is_stub(c):
+                    out.append((c.body[0], c, inner))
+                visit(c, c, inner)
             else:
                 visit(c, scope, qual)
 
