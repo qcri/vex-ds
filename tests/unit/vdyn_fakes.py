@@ -32,3 +32,19 @@ def v_dyn(*, ok: bool = True, failed=(), cls: str = "affected", x_a: dict | None
                       refused=refused,
                       runs=[] if refused else [x_a or run_obs("x_a"), x_h or run_obs("x_h")],
                       app_output=dict(app_output or {}))
+
+
+def run_record(run: str, *, effect: bool = False, ok: bool = True, delivered: bool = True,
+               effects_measured: bool = True, answer: str = "ok") -> dict:
+    """A run record as an in-container driver prints it (`RunRecord.to_dict`): P started,
+    the input `delivered`, answered 200 (or 500 when not `ok`), api_c called, and the
+    effect after the sink when `effect`."""
+    from vexds.verify.chain.record import DriverRecord, EffectEvent, RunRecord
+    chain = [{"ev": "start", "t": 0, "seq": 0, "lib_found": True},
+             {"ev": "call", "t": 200, "seq": 1, "role": "entry", "fn": "api_c", "id": 1, "args": {}},
+             {"ev": "call", "t": 201, "seq": 2, "role": "root_cause", "fn": "f", "id": 2, "args": {}},
+             {"ev": "line", "t": 202, "seq": 3, "role": "sink", "fn": "f", "file": "/l.py", "line": 3}]
+    effects = None if not effects_measured else ([EffectEvent("fs_region", 300)] if effect else [])
+    return RunRecord(run=run, image="fix", chain=chain, effects=effects, poc_actions=[],
+                     driver=DriverRecord("http", True, delivered, (200,) if ok else (500,), None,
+                                         answer, 100)).to_dict()
