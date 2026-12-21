@@ -112,8 +112,10 @@ Own module, Python standard library only, so nothing is added to E(P) (seeds run
 (https://claude.ai/artifact/6G6z4auX3YodrH54mZBDmW): setprofile, settrace and sys.monitoring give the same call
 tree; 1.1 to 2.6 times the run time when tracing every call, and this tracer follows only a few functions.
 
-- Python 3.8 to 3.11: `sys.setprofile` for calls and returns of the chain functions; `sys.settrace` returning a
-  local tracer only for the code objects that hold a sink line or a site (line events there, nowhere else).
+- Python 3.8 to 3.11: `sys.settrace` alone; its global function returns a local tracer only for the chain
+  functions and the code objects that hold a sink line or a site (line events there, nowhere else). Not
+  setprofile as first planned: it cannot tell which exception a call left with, and both hooks together cost
+  more (4.1x against 2.4x for a no-op settrace on a call-heavy benchmark, Python 3.8; WP1, 12-21).
 - Python 3.12+: `sys.monitoring` (`PY_START`, `PY_RETURN`, `PY_UNWIND`; `LINE` set locally on the code objects that
   hold a sink line or a site; `DISABLE` returned for every other code object).
 - Functions are matched by file and def line, resolved from the library's source with `ast` at start, without
@@ -136,7 +138,27 @@ The 20 probe classes and `resources/probes.yaml`; coverage.py in the runner and 
 runner's own copy of the raise-line scan (the tracer finds the sites with one stdlib scan); the per-seed probe exceptions; `BENIGN_ROLES`,
 `JUSTIFICATION_BENIGN_ROLES`, `FIXED_ROLES` and `must_measure`; the nonce check (the variable stays unread until a
 later PR removes it with the PoC prompt text that mentions it, if any). Stored builds made before this PR are
-not read by the new code: they are rebuilt (the PyYAML rebuild was planned anyway).
+not read by the new code, and no name map is kept: they are rebuilt with the corrected chain seeds (Jawed,
+12-21). Until then, old stores are reported from a checkout of #188's head.
+
+## Settled during the code review (12-21)
+
+- **What ran during the request.** On a run, the predicates "… ∈ Exec", Exploit and "F_c before the sink" count
+  only what ran after the input arrived (http: from the PoC's first request; CLI: the whole run), as #188 already
+  does for Args; the tracer records every hit of a sink line up to the cap, not only the first. Exploit holds when
+  a sink hit during the request comes before the first effect event. The "… ∉ Exec" and "H_c ∩ Exec = ∅"
+  predicates count the whole run, startup included (stricter).
+- **A chain point the tracer cannot locate** counts as not executed only where the mutation removes it (CNP: Lib
+  is absent; VCNP: the stubbed root cause and its sink lines). Anywhere else it is not measured, and the row
+  rejects naming the predicate: a wrong `fq_call` can no longer make VCNIEP's "api_c ∉ Exec" hold.
+- **Args = Args(P,x_a)**: the sets of argument vectors of api_c's calls are equal; a run that reached the call cap
+  is not measured.
+- **Order.** "F_c first entered before the first sink" allows equal times (sink `entry`); Exploit's "after" is
+  strict.
+- **Ok**: no 5xx except 501, which http.server sends by itself for a method the handler lacks (today's rule).
+- **Client** keeps the 2026-11-05 native-load rule (an allowed native load needs an app audit event via Lib).
+- **A class with no row** in Table 2 (IMAE, which `check_before_call` / `insert_sanitizer` can build but no paper
+  seed declares) is refused before any run, cause `no_row`.
 
 ## For the paper (to send Mohannad)
 
