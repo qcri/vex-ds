@@ -533,7 +533,7 @@ _LINE_CODES = {}         # id(code) -> _Code (monitoring LINE)
 _ROLE_CODES = {}         # id(code) -> code (monitoring PY_RETURN / PY_UNWIND)
 _TLS = None
 _CANARY = {"paths": {}, "ids": set()}
-_AUDIT_LEFT = {"app": 100, "lib": 50, "canary": 10}
+_AUDIT_LEFT = {"app": 100, "lib": 50, "canary_app": 10, "canary_lib": 10}
 
 
 def _realpath(p):
@@ -1209,9 +1209,13 @@ def _audit_target(event, args):
 
 
 def _audit_write(event, target, via, canary):
-    # Own budgets for the canary and for Lib's events, so a chatty app cannot push the
-    # exploit's own event out of the record; Lib's events may also use the app's budget.
-    budgets = ("canary",) if canary else (("lib", "app") if via else ("app",))
+    # Own budgets for the canary (P's own opens of it and Lib's apart) and for Lib's events,
+    # so a chatty app cannot push the exploit's own event out of the record (#119 review);
+    # Lib's other events may also use the app's budget.
+    if canary:
+        budgets = ("canary_lib",) if via else ("canary_app",)
+    else:
+        budgets = ("lib", "app") if via else ("app",)
     for b in budgets:
         if _AUDIT_LEFT[b] > 0:
             _AUDIT_LEFT[b] -= 1
