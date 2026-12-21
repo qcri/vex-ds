@@ -22,7 +22,9 @@ from vexds.store import db as dbmod
 from vexds.store import progstore
 from vexds.store import rejection
 from vexds.store.migrate_stores import _seed_dirs, migrate
-from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
+from vexds.verify.dyn import OldVerdict
+from vexds.verify.gate import VerdictBreakdown, VSpecResult, VStatResult
+from vdyn_fakes import run_obs, v_dyn as fake_v_dyn
 
 DIRECT_SEED = Path(__file__).resolve().parents[1] / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
 
@@ -31,8 +33,7 @@ def _verdict(admitted: bool) -> VerdictBreakdown:
     return VerdictBreakdown(
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=VDynResult(ok=admitted, location_reached=True, side_effect_observed=admitted,
-                         runnable=True, server_exit_code=0, duration_s=0.1, detail="dyn", probes=[]))
+        v_dyn=fake_v_dyn(ok=admitted, failed=() if admitted else [("x_a", "Exploit")], detail="dyn"))
 
 
 def _attempt(d: Path, verdict: dict | None, error: str | None = None) -> None:
@@ -99,29 +100,24 @@ def test_a_d_rej_row_needs_a_rejection_record_and_only_it_has_one(tmp_path):
 
 # ---- the rejection record ---------------------------------------------------------
 
-def _summary(*, spec=True, stat=True, dyn=False, detail=""):
+def _summary(*, spec=True, stat=True, dyn=False, causes=(), refused=None):
     return {"v_spec_ok": spec, "v_stat_ok": stat, "v_dyn_ok": dyn,
-            "evidence": {"v_dyn": {"detail": detail}}}
+            "evidence": {"v_dyn": {"detail": "", "runs": [], "causes": list(causes),
+                                   "refused": refused}}}
 
 
 @pytest.mark.parametrize("verdict, error, cause", [
     (_summary(spec=False, stat=False), None, "v_spec"),
-    # no effect at all: the PoC's (build.run.blame), whether the library ran or not
-    (_summary(detail="fs_region=False(decides_both), library_reach=False(decides_affected)"), None,
-     "fs_region"),
-    # the effect appeared without the library's code: the consumer made it
-    (_summary(detail="fs_region=True(decides_both), library_reach=False(decides_affected)"), None,
-     "library_reach"),
-    # the PoC's own check comes before the harmless input's, as in build.run.blame
-    (_summary(detail="fs_region=True(decides_both), poc_client=False(decides_affected); "
-                     "benign run: benign_handled=False(decides_affected)"), None, "poc_client"),
+    (_summary(causes=["x_a:Exploit"]), None, "x_a:Exploit"),
+    # the first in the row's order, x_a before x_h
+    (_summary(causes=["x_h:Ok", "x_a:F_c_before_sink"]), None, "x_a:F_c_before_sink"),
+    (_summary(causes=["x_h:notEff", "x_h:Ok"]), None, "x_h:Ok"),
+    # refused before any run: V_spec did not run either, the refusal is the cause
+    (_summary(spec=False, stat=False, causes=["chain_incomplete"], refused="chain_incomplete"), None,
+     "chain_incomplete"),
     # V_stat decided only when V_dyn passed (snorkel-T: 0 paths, the attack worked)
     (_summary(stat=False, dyn=True), None, "v_stat"),
     (_summary(stat=False, dyn=False), None, "other"),        # an advisory V_stat is not named
-    # a verdict from before #77 names its roles the old way (#169 review point 3)
-    (_summary(detail="fs_region=False(required), benign_handled=False(attribution)"), None,
-     "benign_handled"),
-    (_summary(detail="benign_handled=False(supporting), fs_region=False(required)"), None, "fs_region"),
     (None, "poc: does not handle --benign", "unverified"),
     (None, "verify: RuntimeError: docker", "other"),
 ])
@@ -129,47 +125,52 @@ def test_a_synth_cause_is_the_first_failed_check(verdict, error, cause):
     assert rejection.synth_cause(verdict, error) == cause
 
 
-def test_an_effect_without_the_library_is_blamed_on_the_consumer():
-    """Only library_reach failed: the effect appeared, the library's code did not run.
-    SYNTH (build.run.blame) regenerates the consumer for that."""
-    cause = rejection.synth_cause(_summary(detail="fs_region=True(decides_both), "
-                                                  "library_reach=False(decides_affected), "
-                                                  "poc_client=True(decides_affected)"))
-    assert cause == "library_reach"
-    assert rejection.BLAMED_BY_CAUSE[cause] == "consumer"
+def test_a_verdict_stored_before_the_chain_trace_is_not_read():
+    old = {"v_spec_ok": True, "v_stat_ok": True, "v_dyn_ok": False,
+           "evidence": {"v_dyn": {"detail": "fs_region=False(decides_both)", "probes": [],
+                                  "location_reached": False}}}
+    with pytest.raises(OldVerdict, match="built before the chain trace; rebuild"):
+        rejection.synth_cause(old)
 
 
-def test_the_synth_checks_follow_synths_blame_order():
-    """build.run.blame's order: the PoC's own check, then the harmless input, then
-    whether any effect appeared, then whether the library made it; V_dyn's checks are
-    V's checks without V_spec and V_stat (their own fields)."""
-    assert rejection.SYNTH_CHECKS == ("v_spec", "poc_client", "benign_handled",
-                                      "fs_region", "library_reach", "v_stat")
+def test_the_synth_checks_are_the_affected_row_of_table_2():
+    """V_spec, then V_dyn's refusal and the affected row's predicates in its order (x_a,
+    then x_h), then V_stat. The store keeps its own copy (it cannot import vexds.verify):
+    it must equal Table 2."""
+    from vexds.verify.chain import rows
+    row = rows.TABLE2[rows.AFFECTED]
+    assert rejection.V_DYN_CHECKS == ((rejection.CHAIN_INCOMPLETE,)
+                                      + tuple(f"x_a:{p}" for p in row.x_a)
+                                      + tuple(f"x_h:{p}" for p in row.x_h))
+    assert rejection.SYNTH_CHECKS == ("v_spec",) + rejection.V_DYN_CHECKS + ("v_stat",)
+    assert (rejection.CHAIN_INCOMPLETE, rejection.NO_ROW) == ("chain_incomplete", rows.NO_ROW)
+    assert all(c in rejection.BLAMED_BY_CAUSE for c in rejection.SYNTH_CHECKS)
     # #186: the fixed-release run is no check of V (recorded only)
     assert "fixed_no_effect" not in rejection.BLAMED_BY_CAUSE
-    assert rejection.V_DYN_CHECKS == tuple(c for c in rejection.SYNTH_CHECKS
-                                           if c not in ("v_spec", "v_stat"))
 
 
-@pytest.mark.parametrize("failed, effect", [
-    ({"library_reach"}, True),
-    ({"fs_region", "library_reach"}, False),
-    ({"fs_region"}, False),
-    ({"poc_client"}, True),
-    ({"poc_client", "benign_handled"}, True),
-    ({"benign_handled"}, True),
-    ({"fs_region", "library_reach", "poc_client"}, False),
+@pytest.mark.parametrize("failed, x_a", [
+    ([("x_a", "Recv"), ("x_a", "Exploit")], {}),
+    ([("x_a", "Exploit")], {}),                                   # no effect at all
+    ([("x_a", "api_c_in_Exec")], {"eff": ["fs_region"]}),   # Exploit held: the effect came
+    ([("x_a", "F_c_before_sink")], {"eff": ["fs_region"]}),
+    ([("x_h", "Ok")], {}),
+    ([("x_h", "notEff")], {}),
 ])
-def test_the_blame_of_a_cause_is_synths(failed, effect):
-    """A cause blames the target SYNTH regenerates (build.run.blame) for the same readings."""
+def test_the_blame_of_a_cause_is_synths(failed, x_a):
+    """A cause blames the target SYNTH regenerates (build.run.blame) for the same verdict."""
     from types import SimpleNamespace as NS
-    names = ["fs_region", "library_reach", "poc_client", "benign_handled"]
-    readings = {n: NS(measured=True, triggered=n not in failed) for n in names}
     v = NS(v_spec=NS(ok=True), v_stat=NS(ok=True), v_stat_required=True,
-           v_dyn=NS(runnable=True, side_effect_observed=effect, probe=readings.get))
-    detail = ", ".join(f"{n}={n not in failed}(decides_affected)" for n in names)
-    cause = rejection.synth_cause(_summary(detail=detail))
+           v_dyn=fake_v_dyn(ok=False, failed=failed, x_a=run_obs("x_a", **x_a)))
+    cause = rejection.synth_cause(_summary(causes=v.v_dyn.causes))
+    assert cause == v.v_dyn.cause
     assert rejection.BLAMED_BY_CAUSE[cause] == rejection.blamed(run.blame(v))
+
+
+def test_a_refused_sample_is_named_by_its_refusal():
+    bd = _verdict(False)
+    bd.v_dyn = fake_v_dyn(refused="no_row")
+    assert rejection.roles_of(bd) == "no_row"
 
 
 def test_failed_roles_name_an_advisory_v_stat_only_when_it_gates():
@@ -232,7 +233,7 @@ def test_synth_archives_a_rejected_pair_with_its_blame_and_drops_an_infra_error(
     assert [a["error"] is None for a in out["attempts"]] == [True, False]
     assert sorted(p.name for p in (tmp_path / "D_rej").iterdir()) == ["synth.attempt-0"]
     assert json.loads((tmp_path / "D_rej" / "synth.attempt-0" / "rejection.json").read_text()) == \
-        {"rej_kind": "synth_rejected", "rej_cause": "other", "rej_blamed": "poc", "rej_reused": False}
+        {"rej_kind": "synth_rejected", "rej_cause": "x_a:Exploit", "rej_blamed": "poc", "rej_reused": False}
 
 
 def test_rejected_attempts_get_a_program_and_a_verdict_row_once(tmp_path):
@@ -261,7 +262,7 @@ def test_rejected_attempts_get_a_program_and_a_verdict_row_once(tmp_path):
     assert dbmod.stats(rec.conn)["programs_by_store"] == {"D_rej": 2}
     kinds = rec.conn.execute("SELECT rej_kind, rej_cause, rej_blamed FROM programs "
                              "ORDER BY transform").fetchall()
-    assert [tuple(r) for r in kinds] == [("synth_rejected", "other", None),
+    assert [tuple(r) for r in kinds] == [("synth_rejected", "x_a:Exploit", None),
                                          ("synth_rejected", "unverified", None)]
 
 
@@ -406,7 +407,7 @@ def test_migrate_moves_every_candidate_to_its_store(tmp_path):
             ("mut-vcca", "mut-cnp.obf-alias_imports", "synth.attempt-0")} == {
         "mut-vcca": ("mut_rejected", "v_dyn", None, 0),
         "mut-cnp.obf-alias_imports": ("obf_rejected", "v_dyn", None, 0),
-        "synth.attempt-0": ("synth_rejected", "other", "consumer", 0)}   # metrics.json's blame
+        "synth.attempt-0": ("synth_rejected", "x_a:Exploit", "consumer", 0)}   # metrics.json's blame
     assert all(rows[p]["rej_kind"] is None for p in rows if "/D_rej/" not in p)
     refused = rows[f"{sd.name}/D_rej/mut-cnp.obf-rename_locals"]
     assert refused["parent_program_id"] == rows[f"{sd.name}/D/mut-cnp"]["program_id"]
@@ -589,7 +590,7 @@ def test_migrate_types_attempts_from_the_build_that_made_them(tmp_path):
     assert sorted(p.name for p in (new / sd.name / "D_rej").glob("synth.*")) == \
         ["synth.attempt-0", "synth.attempt-2"]
     assert rejection.read(new / sd.name / "D_rej" / "synth.attempt-0") == \
-        {"rej_kind": "synth_rejected", "rej_cause": "other", "rej_blamed": "poc", "rej_reused": False}
+        {"rej_kind": "synth_rejected", "rej_cause": "x_a:Exploit", "rej_blamed": "poc", "rej_reused": False}
     # The fixed run blames the seed (#169 review: it was left NULL).
     assert rejection.read(new / sd.name / "D_rej" / "synth.attempt-2") == \
         {"rej_kind": "synth_rejected", "rej_cause": "fixed_run", "rej_blamed": "seed", "rej_reused": False}
@@ -603,7 +604,7 @@ def test_migrate_types_attempts_from_the_build_that_made_them(tmp_path):
     for path, cause, blamed, reused_ in rows:       # every row as its rejection.json
         assert rejection.read(new / path) == {"rej_kind": "synth_rejected", "rej_cause": cause,
                                               "rej_blamed": blamed, "rej_reused": bool(reused_)}
-    assert {r[1:] for r in rows} == {("other", "poc", 0), ("fixed_run", "seed", 0),
+    assert {r[1:] for r in rows} == {("x_a:Exploit", "poc", 0), ("fixed_run", "seed", 0),
                                      ("v_stat", "consumer", 1), ("fixed_run", "seed", 1)}
 
 
@@ -700,7 +701,7 @@ def test_vexds_run_types_its_rejected_and_refused_twins(tmp_path, monkeypatch):
     from vexds import cli
     seed = load_seed(DIRECT_SEED)
     dead = _verdict(False)
-    dead.v_dyn.runnable = False
+    dead.v_dyn = fake_v_dyn(ok=False, failed=[("x_a", "Recv")], x_a=run_obs("x_a", started=False))
     queue = [_verdict(False), dead]
     monkeypatch.setattr(cli, "supported_obfuscators", lambda: ["alias_imports", "rename_locals"])
     monkeypatch.setattr(cli, "apply_obfuscator", lambda src, oid, **kw: SimpleNamespace(
@@ -746,8 +747,7 @@ def test_vexds_run_archives_its_parent_with_the_record_of_its_store(tmp_path, mo
         else SynthResult(poc_py="print('poc')\n", per_target={"poc": TargetProvenance("p", "m", "b", 1, 1)})))
     monkeypatch.setattr(cli, "verify", lambda *a, **kw: verdict)
     from vexds.verify import gate
-    from vexds.verify.probes import FIXED_PROBE, ROLE_RECORDED, ProbeResult
-    fires = ProbeResult(FIXED_PROBE, "control", False, ROLE_RECORDED, evidence={"fixed_version": "6.0.1"})
+    fires = {"state": "fires", "reason": None, "fixed_version": "6.0.1", "eff": True, "harmless_ok": True}
     monkeypatch.setattr(cli, "fixed_run", lambda *a, **kw: fires)
     recorded = []
     monkeypatch.setattr(cli, "record_fixed_reading",
@@ -805,7 +805,7 @@ def test_migrate_retypes_a_dataset_typed_with_reuse_gate(tmp_path):
     typed = tmp_path / "typed"
     rej_dir = typed / sd.name / "D_rej"
     # attempt-0's verdict names no check: the detail gives it
-    for n, verdict, detail in ((5, _summary(stat=False, dyn=True), "v_stat"), (6, _verdict_dict(), "fs_region")):
+    for n, verdict, detail in ((5, _summary(stat=False, dyn=True), "v_stat"), (6, _verdict_dict(), "x_a:Exploit")):
         d = rej_dir / f"synth.attempt-{n}"
         _attempt(d, verdict)
         (d / "rejection.json").write_text(json.dumps({
@@ -827,7 +827,7 @@ def test_migrate_retypes_a_dataset_typed_with_reuse_gate(tmp_path):
         "SELECT repo_path, rej_cause, rej_reused, rej_blamed FROM programs WHERE store = 'D_rej'")}
     # A reused parent with no blame of its own takes its cause's (#169 review fix).
     assert rows["synth.attempt-5"] == ("v_stat", 1, "consumer")
-    assert rows["synth.attempt-6"] == ("fs_region", 1, "poc")
+    assert rows["synth.attempt-6"] == ("x_a:Exploit", 1, "poc")
     assert all(r[1] == 0 for k, r in rows.items() if k not in ("synth.attempt-5", "synth.attempt-6"))
     again = tmp_path / "again" / sd.name / "D_rej"
     assert json.loads((again / "synth.attempt-5" / "rejection.json").read_text()) == {
@@ -838,7 +838,7 @@ def test_migrate_retypes_a_dataset_typed_with_reuse_gate(tmp_path):
 
 
 def _verdict_dict():
-    """A stored verdict whose failed check cannot be named (V_dyn failed, no probe)."""
+    """A stored verdict whose failed check cannot be named (V_dyn failed, no cause stored)."""
     return _summary(dyn=False)
 
 
