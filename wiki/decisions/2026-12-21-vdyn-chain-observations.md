@@ -31,6 +31,10 @@ on branch `vex-ds-v4-hs/vdyn-chain`, stacked on PR #188 (issue #186). Replaces t
 | 12-21 | No dead code: every probe, hook and table that the observations replace is removed in the same PR. |
 | 12-21 | The nonce check is dropped (it proves nothing the trace does not). `VEXDS_NONCE` was added on 2026-09-30 (`73865cb3`) and was never read back. |
 | 12-21 | Transform dispatch is out of scope. The #188 harmless audit stays as it is; the chain input/output is a record for RQ4. |
+| 12-21 (later) | The sink H_c need not lie inside the root cause F_c: the assumption is dropped (mlflow: `_send_artifact` is not in `_create_model_version`). The sink names its own function(s) and the calls in them. Said in the PR text and sent to Mohannad (Def. 3.1). |
+| 12-21 (later) | Each chain part is given at function level: the entry point as `module:qualname` (public import path), the root cause as `file: qualname`, the sink as its function plus the callee names. Line numbers and code snippets are trace evidence, not input: lines differ between Lib@vuln and Lib@fix, and `ast` finds the call lines on each release. |
+| 12-21 (later) | A new effect, `file_delete`: a marker file in the watched directory must disappear (gitpython CVE-2026-44243 deletes a file; no witness saw a deletion). |
+| 12-21 (later) | The seed format is Catherine's and is not final: this PR reads today's fields through the one accessor `verify/chain/seedchain.py`; a clean chain-first seed format is proposed to her separately (`wiki/suggestions/`), and the root-cause list stays as drafted until that is agreed. |
 | 12-21 | The audit's attack on Lib@vuln (the reference run) decides Exploit, so the reference checks the chain too. |
 
 ## The chain of a seed
@@ -42,13 +46,13 @@ Read from the existing seed fields through one accessor (no seed format change i
 |---|---|---|
 | entry point | api_c | `sink.fq_call` (only its own qualname counts; the constructor only when api_c is a class, as #188 settled) |
 | root cause | F_c | `sink.vulnerable_functions` (`{file, function}` in site-packages) |
-| sink | H_c | `sink.harmful_calls`: the call lines inside F_c whose callee text is listed; `entry` = entering F_c is the sink |
+| sink | H_c | today `sink.harmful_calls`: the calls whose callee text is listed, inside the sink's function(s), which today's format can only place in F_c; `entry` = entering F_c is the sink. The tracer takes the sink's functions separately from F_c, so a sink outside F_c works once the seed can say where it is |
 | effect | ε_c | the seed's witness (`fs_region`, `ssrf_canary`, `file_read_canary`) |
 
 A seed with no `vulnerable_functions` or no `harmful_calls` has an incomplete chain and is refused before any
 run (cause `chain_incomplete`). Today this includes PyYAML CVE-2017-18342 (only `fq_call: yaml.load`); its
-chain is entry = root cause (`yaml.load`), and the seed has to say so. A sink in a caller of F_c (Def. 3.1
-puts H_c inside F_c) stays an open question.
+chain is entry = root cause (`yaml.load`), and the seed has to say so. The sink may lie outside F_c (decided 12-21): today's format cannot write that, so such a seed waits for the new
+format.
 
 ## Observations: paper definition, how V_dyn computes it, what changes
 
@@ -165,7 +169,9 @@ not read by the new code, and no name map is kept: they are rebuilt with the cor
 1. Def. run: Exec and Eff carry the time of first occurrence; Args is defined per chain function.
 2. A derived predicate Exploit next to Blocked_t.
 3. Table `tab:roles`: the bold cells above.
-4. Def. 3.1 defines H_c as calls within F_c; a sink in a caller is still open.
+4. Def. 3.1 defines H_c as calls within F_c: drop that, H_c is a set of calls in the code of P and E(P), and F_c
+   need not contain them (mlflow).
+5. A fourth effect kind, a deleted file (`file_delete`).
 
 ## See also
 - [[2026-12-17-fixed-run-audit]] - the audit this PR keeps and re-expresses
