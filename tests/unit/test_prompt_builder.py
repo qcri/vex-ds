@@ -68,11 +68,10 @@ def test_app_prompt_carries_no_prose_fields(name, seed):
 
 
 def _checked_files() -> list[str]:
-    """What the effect probes actually read: the SSRF canary's marker, and the
-    old per-seed marker name (retired by P5, kept here so it cannot come back)."""
-    from vexds.verify.probes import load_catalogue
-    params = load_catalogue()["probes"]["ssrf_canary_hit"]["params"]
-    return [params["marker_path"], "vexds_ssrf_canary", "/tmp/vexds_pwned"]
+    """What the effect channels read that the prompt must never name: the old SSRF
+    canary marker and per-seed marker names (retired, kept here so they cannot come
+    back), and the file-read canary is named only in its own witness's effect line."""
+    return ["/tmp/vexds_ssrf_canary.hit", "vexds_ssrf_canary", "/tmp/vexds_pwned"]
 
 
 @pytest.mark.parametrize("name,seed", ALL, ids=[n for n, _ in ALL])
