@@ -1,31 +1,21 @@
-"""The `poc_delivered` probe (PR #33 review).
+"""Recv's delivery half (PR #33 review): the input reached P.
 
-A not_affected verdict means "no effect", which says nothing if the PoC never
-attacked the program. Before this probe a PoC that crashed on line 1, posted to a
-dead port or did not exist confirmed every not_affected mutant. The probe is a
-LIVENESS probe, like `runnable`: not_affected needs it, affected never reads it.
+A not_affected verdict means "no effect", which says nothing if the PoC never attacked
+the program: a PoC that crashed on line 1, posted to a dead port or did not exist used to
+confirm every not_affected mutant. Every row of Table 2 now has Recv on both runs
+(tests/unit/test_chain_rows.py); here, how the driver reads delivery: http, the kernel's
+accepted-connection counter moved while the PoC ran; CLI, the builder printed a payload.
 """
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-import yaml
 
-from vexds.spec.models import Seed, load_seed, seed_paths
 from vexds.verify import dyn
-from vexds.verify.probes import (
-    ROLE_DECIDES_AFFECTED, ROLE_DECIDES_NOT_AFFECTED, ROLE_DECIDES_BOTH, PocDeliveredProbe, ProbeResult,
-    probes_for, tcp_passive_opens)
-
-REPO = Path(__file__).resolve().parents[2]
-SEED_DIRS = [REPO / "datasets" / "paper10-direct" / "spec" / "seeds",
-             REPO / "datasets" / "paper10" / "spec" / "seeds",
-             REPO / "tests" / "fixtures" / "seeds"]
-SEEDS = [(p.name, load_seed(p)) for d in SEED_DIRS for p in seed_paths(d)]
+from vexds.verify.dyn import tcp_passive_opens
+from vdyn_fakes import run_obs, v_dyn as fake_v_dyn
 
 SNMP_HEAD = ("Tcp: RtoAlgorithm RtoMin RtoMax MaxConn ActiveOpens PassiveOpens AttemptFails "
              "EstabResets CurrEstab InSegs OutSegs RetransSegs InErrs OutRsts InCsumErrors\n")
@@ -97,127 +87,20 @@ def test_the_counter_moves_when_a_listener_accepts_a_connection():
         srv.shutdown()
 
 
-# ---- the probe ---------------------------------------------------------------
-
-
-def _probe() -> PocDeliveredProbe:
-    return PocDeliveredProbe("poc_delivered", "liveness", role=ROLE_DECIDES_NOT_AFFECTED)
-
-
-def _ctx(tmp_path: Path, *, http: bool, connections: int | None = None,
-         benign: bool = False) -> SimpleNamespace:
-    def text(name):
-        try:
-            return (tmp_path / name).read_text()
-        except OSError:
-            return ""
-    return SimpleNamespace(is_http=http, poc_connections=connections, benign=benign,
-                           workdir_text=text)
-
-
-def test_a_client_that_connected_delivered(tmp_path):
-    r = _probe().check(_ctx(tmp_path, http=True, connections=1))
-    assert r.triggered and r.measured and r.evidence["accepted_connections"] == 1
-
-
-def test_a_client_that_never_connected_did_not(tmp_path):
-    """The dead-port case, and the no-poc.py case: nothing completed."""
-    r = _probe().check(_ctx(tmp_path, http=True, connections=0))
-    assert r.measured and not r.triggered
-
-
-def test_an_unobserved_client_run_is_unmeasured(tmp_path):
-    r = _probe().check(_ctx(tmp_path, http=True, connections=None))
-    assert not r.measured and not r.triggered
-
-
-@pytest.mark.parametrize("status,size,delivered", [
-    ("ok", 120, True),
-    ("ok", 0, False),
-    ("empty", 0, False),
-    ("timeout", 0, False),
-    ("exit 1", 0, False),
-    ("no-script", 0, False),
-])
-def test_a_builder_delivered_when_it_printed_a_payload(tmp_path, status, size, delivered):
-    (tmp_path / dyn.POC_BUILD_STATUS).write_text(json.dumps({"status": status, "bytes": size}))
-    r = _probe().check(_ctx(tmp_path, http=False))
-    assert r.measured and r.triggered is delivered
-
-
-def test_the_benign_run_reads_its_own_builder_status(tmp_path):
-    """PR #33 review: the baseline run's builder writes `poc.benign.build.json`; reading
-    the exploit run's file would report the wrong run."""
-    (tmp_path / "poc.build.json").write_text(json.dumps({"status": "ok", "bytes": 9}))
-    (tmp_path / "poc.benign.build.json").write_text(json.dumps({"status": "empty", "bytes": 0}))
-    assert _probe().check(_ctx(tmp_path, http=False, benign=True)).triggered is False
-    assert _probe().check(_ctx(tmp_path, http=False, benign=False)).triggered is True
-
-
-def test_a_builder_with_no_status_file_is_unmeasured(tmp_path):
-    r = _probe().check(_ctx(tmp_path, http=False))
-    assert not r.measured and not r.triggered
-
-
-def test_the_status_file_name_is_the_one_v_dyn_writes():
-    from vexds.verify.probes import generic
-    assert generic._BUILD_STATUS_FILE == dyn.POC_BUILD_STATUS
-
-
-# ---- the verdict -------------------------------------------------------------
-
-
-def _verdict(results, *, reached):
-    return dyn._probe_verdict(results, expect_reached=reached)
-
-
-def _res(name, role, ok):
-    return ProbeResult(name, "x", ok, role, measured=True)
-
-
-def test_not_affected_needs_the_attack_to_have_been_delivered():
-    effect_absent = _res("fs_region", ROLE_DECIDES_BOTH, False)
-    alive = _res("runnable", ROLE_DECIDES_NOT_AFFECTED, True)
-    assert _verdict([effect_absent, alive, _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, True)], reached=False)[0]
-    ok, blocking = _verdict([effect_absent, alive, _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, False)], reached=False)
-    assert not ok and blocking == ["poc_delivered"]
+# ---- what V_dyn's verdict says about it ---------------------------------------
 
 
 def test_runnable_is_the_apps_liveness_not_delivery():
-    """`VDynResult.runnable` is recorded in sample.json and the database and has always
-    meant "the app ran". `poc_delivered` is a liveness probe for the VERDICT but not part
-    of that field (PR #33 review: blame() threw a running app away, and the benign
-    baseline, whose payload is legitimately empty, read "the app did not run")."""
-    started = _res("runnable", ROLE_DECIDES_NOT_AFFECTED, True)
-    nothing_sent = _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, False)
-    assert dyn._app_ran([started, nothing_sent]) is True
-    assert dyn._app_ran([_res("runnable", ROLE_DECIDES_NOT_AFFECTED, False), _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, True)]) is False
-    # ...while the not_affected verdict still needs the delivery
-    effect_absent = _res("fs_region", ROLE_DECIDES_BOTH, False)
-    ok, blocking = _verdict([effect_absent, started, nothing_sent], reached=False)
-    assert not ok and blocking == ["poc_delivered"]
+    """`VDynResult.runnable` has always meant "the app ran" (blame keeps a running app when
+    only the PoC failed to deliver, PR #33 review): P started on the attack run."""
+    started = fake_v_dyn(ok=False, failed=[("x_a", "Recv")], x_a=run_obs("x_a", delivered=False))
+    assert started.runnable is True
+    dead = fake_v_dyn(ok=False, failed=[("x_a", "Recv")], x_a=run_obs("x_a", started=False))
+    assert dead.runnable is False
 
 
-def test_an_unreadable_required_probe_does_not_pass_a_not_affected_mutant():
-    """PR #33 review: with the canary unbound or the check raising, the required
-    probe is unmeasured (never triggered). "No effect" was then read off a probe
-    that could not look."""
-    alive = [_res("runnable", ROLE_DECIDES_NOT_AFFECTED, True), _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, True)]
-    blind = ProbeResult("fs_region", "witness", False, ROLE_DECIDES_BOTH, measured=False)
-    ok, blocking = _verdict([blind] + alive, reached=False)
-    assert not ok and blocking == ["fs_region"]
-    seen_nothing = ProbeResult("fs_region", "witness", False, ROLE_DECIDES_BOTH, measured=True)
-    assert _verdict([seen_nothing] + alive, reached=False)[0]       # a real "no effect" still passes
-
-
-def test_affected_does_not_read_delivery():
-    """The effect proves delivery; liveness is never checked on the affected side."""
-    parts = [_res("fs_region", ROLE_DECIDES_BOTH, True), _res("poc_client", ROLE_DECIDES_AFFECTED, True),
-             _res("poc_delivered", ROLE_DECIDES_NOT_AFFECTED, False)]
-    assert _verdict(parts, reached=True)[0]
-
-
-@pytest.mark.parametrize("name,seed", SEEDS, ids=[n for n, _ in SEEDS])
-def test_every_seed_gets_the_probe_as_liveness(name, seed):
-    roles = {p.name: p.role for p in probes_for(seed)}
-    assert roles.get("poc_delivered") == ROLE_DECIDES_NOT_AFFECTED
+def test_each_run_keeps_its_own_builder_status_file():
+    """The harmless run's builder writes `poc.benign.build.json`, so reading the attack
+    run's file would report the wrong run (PR #33 review)."""
+    assert dyn._capture_name(dyn.POC_BUILD_STATUS, False) == "poc.build.json"
+    assert dyn._capture_name(dyn.POC_BUILD_STATUS, True) == "poc.benign.build.json"

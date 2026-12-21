@@ -1,5 +1,5 @@
-"""The PoC audit runner and the `poc_client` probe (decision 16 of
-wiki/decisions/2026-09-30-synth-targets.md).
+"""The PoC tracer (collector ③, `dyn._POC_AUDIT_RUNNER`) and Client(PoC) read from it
+(`observe.client`; decision 16 of wiki/decisions/2026-09-30-synth-targets.md).
 
 These run real subprocesses with the test interpreter -- no Docker -- because the
 point is to prove what Python's audit hook does and does not see.
@@ -7,6 +7,7 @@ point is to prove what Python's audit hook does and does not see.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,7 +16,8 @@ import pytest
 
 from vexds.sandbox import Sandbox
 from vexds.verify import dyn
-from vexds.verify.probes import ROLE_DECIDES_AFFECTED, ProbeContext, PocClientProbe
+from vexds.verify.chain import observe
+from vexds.verify.chain.record import RunRecord
 
 
 def _sandbox(tmp_path: Path) -> Sandbox:
@@ -29,11 +31,35 @@ def _run(tmp_path: Path, source: str, *, args=None, deny_ports=()):
     script = tmp_path / "poc.py"
     script.write_text(source)
     proc = sb.popen_python(dyn._stage_audit_runner(sb), args=args, cwd=tmp_path,
-                           env=dyn._audit_env(sb, script, deny_ports=deny_ports))
+                           env=dyn._audit_env(sb, benign=False, script=script, deny_ports=deny_ports))
     out, err = proc.communicate(timeout=30)
-    probe = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED)
-    ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: _read(tmp_path / n))
-    return probe.check(ctx), out, err
+    return _client(tmp_path), out, err
+
+
+def _client(work: Path, app_audit: str = ""):
+    """Client(PoC) from the PoC tracer's record in `work` (`dyn._poc_actions`), with P's
+    audit events (`app_audit`: one `{"event", "target", "via_lib"}` per line, the chain
+    tracer's `audit` events) for an allowed native load: `measured`, `triggered` (Client
+    holds) and the facts behind it."""
+    trace = work / dyn.POC_TRACE_FILE
+    actions = dyn._poc_actions(trace)
+    if actions is None:
+        return SimpleNamespace(measured=False, triggered=False, evidence={"finished": False})
+    audit = [{"ev": "audit", "t": 1, "seq": i + 1, "event": r["event"], "args": r.get("target", ""),
+              "via_lib": bool(r.get("via_lib"))}
+             for i, r in enumerate(json.loads(ln) for ln in app_audit.splitlines() if ln.strip())
+             if "event" in r]
+    chain = [{"ev": "start", "t": 0, "seq": 0, "lib_found": True}] + audit
+    holds = observe.client(RunRecord("x_a", "vuln", None, chain, [], actions))
+    violations = [a for a in actions if "event" in a]
+    return SimpleNamespace(measured=True, triggered=holds, evidence={
+        "finished": '"finished": true' in _read(trace), "n_violations": len(violations),
+        "violations": violations,
+        "allowed_native": [{"native": a["allowed_native"], "library": a["library"]}
+                           for a in actions if "allowed_native" in a],
+        "app_exec_events": [{"event": e["event"], "target": e["args"]} for e in audit
+                            if e["via_lib"] and e["event"] in observe._APP_EXEC_EVENTS
+                            and observe._runs_code(e["event"], e["args"])]})
 
 
 def _read(p: Path) -> str:
@@ -97,24 +123,24 @@ def test_a_script_that_is_killed_still_leaves_its_record(tmp_path):
     script = tmp_path / "poc.py"
     script.write_text(f"open({str(tmp_path / 'x')!r}, 'w')\nimport time; time.sleep(60)\n")
     proc = sb.popen_python(dyn._stage_audit_runner(sb), cwd=tmp_path,
-                           env=dyn._audit_env(sb, script))
+                           env=dyn._audit_env(sb, benign=False, script=script))
     import time; time.sleep(1.0)
     proc.kill(); proc.communicate()
-    ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: _read(tmp_path / n))
-    r = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED).check(ctx)
+    r = _client(tmp_path)
     assert r.measured and not r.triggered and r.evidence["finished"] is False
 
 
 def test_no_trace_is_unmeasured_and_cannot_admit(tmp_path):
-    ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: _read(tmp_path / n))
-    r = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED).check(ctx)
+    r = _client(tmp_path)
     assert not r.measured and not r.triggered
+    with pytest.raises(observe.NotMeasured, match="Client"):
+        observe.client(RunRecord("x_a", "vuln", None, None, [], dyn._poc_actions(tmp_path / dyn.POC_TRACE_FILE)))
 
 
 def test_a_stale_trace_from_the_previous_program_is_cleared(tmp_path):
     sb = _sandbox(tmp_path)
     (tmp_path / dyn.POC_TRACE_FILE).write_text('{"started": true}\n')
-    dyn._audit_env(sb, tmp_path / "poc.py")
+    dyn._audit_env(sb, benign=False, script=tmp_path / "poc.py")
     assert not (tmp_path / dyn.POC_TRACE_FILE).exists()
 
 
@@ -215,18 +241,19 @@ def test_without_a_canary_no_connection_is_flagged(tmp_path):
 
 def test_the_canary_port_is_forbidden_only_for_ssrf_seeds():
     from vexds.spec.models import load_seed
-    from vexds.verify.probes import poc_forbidden_ports
+    from vexds.verify.chain.effects import poc_forbidden_ports
     seeds = Path(__file__).resolve().parents[2] / "datasets" / "paper10-direct" / "spec" / "seeds"
     pyjwt = load_seed(seeds / "pyjwt-cve-2026-48522")
     assert poc_forbidden_ports(pyjwt) == []              # file_read since #98
     pyjwt.verification.v_dyn.witness = "ssrf_canary"     # no committed seed is SSRF any more
-    assert poc_forbidden_ports(pyjwt) == [9301]          # the catalogue's, not the seed's (P5)
+    assert poc_forbidden_ports(pyjwt) == [9301]          # the effect channel's, not the seed's (P5)
     assert poc_forbidden_ports(load_seed(seeds / "pyyaml-cve-2020-14343")) == []
 
 
 def test_an_app_on_the_canary_port_is_refused():
     from vexds.spec.models import load_seed
-    from vexds.verify.probes import ProbeCatalogueError, poc_forbidden_ports
+    from vexds.verify.chain.effects import EffectChannelError as ProbeCatalogueError
+    from vexds.verify.chain.effects import poc_forbidden_ports
     seed = load_seed(Path(__file__).resolve().parents[2] / "datasets" / "paper10-direct" / "spec"
                      / "seeds" / "pyjwt-cve-2026-48522")
     seed.verification.v_dyn.witness = "ssrf_canary"     # file_read since #98
@@ -256,14 +283,11 @@ def _run_native(tmp_path: Path, source: str, *, dist: str, app_audit: str = "", 
     sb = _sandbox(work)
     script = work / "poc.py"
     script.write_text(source)
-    env = dyn._audit_env(sb, script, native_dist=dist)
+    env = dyn._audit_env(sb, benign=False, script=script, native_dist=dist)
     env["PYTHONPATH"] = str(site)
     proc = sb.popen_python(dyn._stage_audit_runner(sb), cwd=work, env=env)
     proc.communicate(timeout=30)
-    (work / "_vexds_app_audit.jsonl").write_text(app_audit)
-    probe = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED)
-    ctx = SimpleNamespace(workdir=work, workdir_text=lambda n: _read(work / n))
-    return probe.check(ctx)
+    return _client(work, app_audit)
 
 
 APP_EXEC = '{"started": true}\n{"event": "pickle.find_class", "target": "posix.system", "via_lib": true}\n'
@@ -380,7 +404,7 @@ def test_an_unpickled_exec_in_the_app_admits_an_allowed_native_load(tmp_path):
     ("subprocess.Popen", "['sh']", True),
 ])
 def test_which_app_events_count_as_code_execution(event, target, runs):
-    from vexds.verify.probes.generic import _runs_code
+    from vexds.verify.chain.observe import _runs_code
     assert _runs_code(event, target) is runs
 
 
@@ -405,13 +429,11 @@ def _run_namespace(tmp_path: Path, source: str):
     sb = _sandbox(work)
     script = work / "poc.py"
     script.write_text(source)
-    env = dyn._audit_env(sb, script, native_dist="nsseed")
+    env = dyn._audit_env(sb, benign=False, script=script, native_dist="nsseed")
     env["PYTHONPATH"] = str(site)
     proc = sb.popen_python(dyn._stage_audit_runner(sb), cwd=work, env=env)
     proc.communicate(timeout=30)
-    (work / "_vexds_app_audit.jsonl").write_text(APP_EXEC)
-    probe = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED)
-    return probe.check(SimpleNamespace(workdir=work, workdir_text=lambda n: _read(work / n)))
+    return _client(work, APP_EXEC)
 
 
 def test_the_seed_librarys_own_file_in_a_shared_namespace_is_allowed(tmp_path):
@@ -428,7 +450,7 @@ def test_a_bound_method_unpickle_does_not_count_as_code_execution():
     # Jawed's second #105 review: a plain bound method pickles as getattr(obj, name), so
     # unpickling one resolves builtins.getattr; that lookup must not satisfy the gate.
     import collections, pickle, pickletools
-    from vexds.verify.probes.generic import _runs_code
+    from vexds.verify.chain.observe import _runs_code
     data = pickle.dumps(collections.OrderedDict().keys, protocol=4)
     looked_up = []
 
