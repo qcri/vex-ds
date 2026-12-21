@@ -108,7 +108,9 @@ def context(seed_dir: Path, report: bool = True, n_entries: int = 6) -> dict:
         except Exception as e:                     # the report is optional context
             poc = f"(report not read: {type(e).__name__})"
     ents = E.entry_points(old, rc, lib.get("import_name"), rep)["entries"][:n_entries] if old and rc else []
-    return {"dist": dist, "import_name": lib.get("import_name") or dist.replace("-", "_").lower(),
+    names = [lib["import_name"]] if lib.get("import_name") else SR.import_names(old)
+    return {"dist": dist, "import_name": ", ".join(names) or dist.replace("-", "_").lower(),
+            "watch": [lib["import_name"]] if lib.get("import_name") else [],
             "affected": aff, "fixed": fix, "python": lib.get("python_version") or "3.11",
             "cwe": adv.get("cwe") or s.get("cwe"), "advisory": (adv.get("description") or "")[:3000],
             "root_cause": roots, "report": poc,
@@ -201,7 +203,7 @@ def find(seed_dir: Path, out_dir: Path, rounds: int = ROUNDS, report: bool = Tru
             break
         drv = out_dir / f"driver-{n}.py"
         drv.write_text(code)
-        r = SR.sinkrun(ctx["dist"], [ctx["import_name"]], ctx["affected"], ctx["fixed"], drv,
+        r = SR.sinkrun(ctx["dist"], ctx.get("watch", []), ctx["affected"], ctx["fixed"], drv,
                        _python(ctx["python"]))
         if r.error:
             res.error = f"round {n}: {r.error}"

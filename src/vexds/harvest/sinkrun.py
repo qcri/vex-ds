@@ -69,13 +69,56 @@ def _python_home(venv: Path) -> str:
             return str(Path(line.split("=", 1)[1].strip()).parent)
     return sys.base_prefix
 
-# The tracer runs inside the release's venv: `python _tracer.py <out.json> <pkg tops> <driver> <workdir>`.
+def package_dirs(paths) -> list[str]:
+    """The smallest folders (or single modules) that hold a release's .py files, from the paths it
+    installs (wheel RECORD, relative to site-packages): `llama_index/cli` for llama-index-cli, whose
+    import name is not its distribution name; `yaml` for PyYAML; `six.py` for six."""
+    found = set()
+    for p in paths:
+        p = str(p).replace("\\", "/")
+        if not p.endswith(".py") or ".dist-info/" in p or p.startswith(("..", "/")):
+            continue
+        found.add(p.rsplit("/", 1)[0] if "/" in p else p)
+    out = []
+    for d in sorted(found, key=len):                       # keep only the outermost of nested folders
+        if not any(d == o or d.startswith(o + "/") for o in out):
+            out.append(d)
+    return out
+
+
+def import_names(paths) -> list[str]:
+    """Dotted import names of `package_dirs(paths)`: what a driver imports."""
+    return [d[:-3] if d.endswith(".py") else d.replace("/", ".") for d in package_dirs(paths)]
+
+
+# The tracer runs inside the release's venv:
+#   `python _tracer.py <out.json> <pkg tops, may be empty> <driver> <workdir> <dist>`.
+# The package's frames are those under the folders the distribution installed (its RECORD), plus any
+# top names given; a guess from the distribution name misses packages like llama_index/cli.
 TRACER = r'''
 import json, linecache, os, sys, runpy, traceback
-out_path, tops, driver, work = sys.argv[1], sys.argv[2].split(","), sys.argv[3], sys.argv[4]
+out_path, tops, driver, work, dist = sys.argv[1], [t for t in sys.argv[2].split(",") if t], sys.argv[3], sys.argv[4], sys.argv[5]
 import sysconfig
 PURE = os.path.realpath(os.environ.get("VEXDS_TRACER_SITE") or sysconfig.get_paths()["purelib"])
-PKG_DIRS = [os.path.join(PURE, t) for t in tops] + [os.path.join(PURE, t + ".py") for t in tops]
+def _record_dirs():
+    try:
+        from importlib import metadata
+        files = metadata.files(dist) or []
+    except Exception:
+        return []
+    found = set()
+    for p in files:
+        p = str(p).replace("\\", "/")
+        if not p.endswith(".py") or ".dist-info/" in p or p.startswith(("..", "/")):
+            continue
+        found.add(p.rsplit("/", 1)[0] if "/" in p else p)
+    out = []
+    for d in sorted(found, key=len):
+        if not any(d == o or d.startswith(o + "/") for o in out):
+            out.append(d)
+    return out
+PKG_DIRS = sorted({os.path.join(PURE, d) for d in _record_dirs()}
+                  | {os.path.join(PURE, *t.split(".")) for t in tops} | {os.path.join(PURE, t + ".py") for t in tops})
 SKIP_READ = [os.path.realpath(sys.prefix), os.path.realpath(sys.base_prefix), PURE]
 WATCH = {"open", "os.rename", "os.remove", "os.rmdir", "os.mkdir", "os.symlink", "os.link", "os.chmod",
          "os.truncate", "shutil.copyfile", "shutil.copytree", "shutil.move", "shutil.rmtree",
@@ -229,7 +272,7 @@ def _venv(dist: str, version: str, python: str, extra: list[str]) -> Path:
     return d
 
 
-def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bool = True) -> Run:
+def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bool = True, dist: str = "") -> Run:
     with tempfile.TemporaryDirectory(prefix="sinkrun-", dir=os.environ.get("VEXDS_SINKRUN_TMP")) as tmp:
         work = Path(tmp) / "work"
         work.mkdir()
@@ -238,7 +281,7 @@ def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bo
         out = Path(tmp) / "out.json"
         drv = Path(tmp) / "driver.py"
         shutil.copyfile(driver, drv)                       # the driver's own folder is not mounted
-        cmd = [str(venv / "bin" / "python"), "-I", str(tracer), str(out), ",".join(tops), str(drv), str(work)]
+        cmd = [str(venv / "bin" / "python"), "-I", str(tracer), str(out), ",".join(tops), str(drv), str(work), dist]
         if sandbox:
             cmd = sandboxed(cmd, Path(tmp), [str(venv), _python_home(venv)])
         try:
@@ -285,7 +328,8 @@ def sinkrun(dist: str, tops: list[str], affected: str, fixed: str, driver: Path,
         vf = _venv(dist, fixed, python, extra or [])
     except (RuntimeError, subprocess.SubprocessError) as e:
         return Result(dist, None, None, error=str(e))
-    return compare(dist, run_one(va, tops, driver, affected, sandbox), run_one(vf, tops, driver, fixed, sandbox))
+    return compare(dist, run_one(va, tops, driver, affected, sandbox, dist),
+                   run_one(vf, tops, driver, fixed, sandbox, dist))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -297,14 +341,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("affected")
     ap.add_argument("fixed")
     ap.add_argument("driver", type=Path, help="python script; argv[1] is its work folder")
-    ap.add_argument("--import-name", action="append", help="the package's top import name(s) (default: dist)")
+    ap.add_argument("--import-name", action="append",
+                    help="extra top import name(s) to watch (default: the folders the distribution installs)")
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--with", dest="extra", action="append", default=[], help="extra requirement for both venvs")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--no-sandbox", action="store_true",
                     help="run the driver without the namespace sandbox (only for drivers you wrote)")
     a = ap.parse_args(argv)
-    tops = a.import_name or [a.dist.replace("-", "_").lower()]
+    tops = a.import_name or []
     r = sinkrun(a.dist, tops, a.affected, a.fixed, a.driver, a.python, a.extra, not a.no_sandbox)
     if a.json:
         json.dump(r.to_dict(), sys.stdout, indent=1)

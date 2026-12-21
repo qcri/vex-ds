@@ -36,16 +36,21 @@ except ValueError as e:
 '''
 
 
-def _trace(tmp_path, lib, tag):
+def _trace(tmp_path, lib, tag, tops="demo", dist="", pkg=("demo",), driver=DRIVER):
     site = tmp_path / f"site-{tag}"
-    (site / "demo").mkdir(parents=True)
-    (site / "demo" / "__init__.py").write_text(lib)
+    (site.joinpath(*pkg)).mkdir(parents=True)
+    (site.joinpath(*pkg) / "__init__.py").write_text(lib)
+    if dist:                                     # an installed distribution: its RECORD names the files
+        info = site / f"{dist.replace('-', '_')}-1.0.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {dist}\nVersion: 1.0\n")
+        (info / "RECORD").write_text(f"{'/'.join(pkg)}/__init__.py,,\n{info.name}/METADATA,,\n{info.name}/RECORD,,\n")
     work = tmp_path / f"work-{tag}"
     work.mkdir()
     (tmp_path / "t.py").write_text(SR.TRACER)
-    (tmp_path / "d.py").write_text(DRIVER)
+    (tmp_path / "d.py").write_text(driver)
     out = tmp_path / f"out-{tag}.json"
-    subprocess.run([sys.executable, str(tmp_path / "t.py"), str(out), "demo", str(tmp_path / "d.py"), str(work)],
+    subprocess.run([sys.executable, str(tmp_path / "t.py"), str(out), tops, str(tmp_path / "d.py"), str(work), dist],
                    check=True, cwd=work, env={"PYTHONPATH": str(site), "VEXDS_TRACER_SITE": str(site),
                                               "PATH": "/usr/bin:/bin"})
     d = json.loads(out.read_text())
@@ -142,3 +147,17 @@ def test_a_source_only_release_is_built_in_the_sandbox_not_on_the_host(tmp_path,
     assert host[0].endswith("bin/python") and "--only-binary=:all:" in host
     assert box[0] == "unshare" and "--net" not in box and "--prefer-binary" in box
     assert (d / ".ok").read_text().strip() == "source builds in the sandbox"
+
+
+def test_package_folders_come_from_what_the_release_installs():
+    assert SR.package_dirs(["llama_index/cli/__init__.py", "llama_index/cli/rag/base.py",
+                            "llama_index_cli-0.4.dist-info/RECORD"]) == ["llama_index/cli"]
+    assert SR.package_dirs(["six.py", "six-1.16.dist-info/METADATA"]) == ["six.py"]
+    assert SR.import_names(["yaml/__init__.py", "yaml/cyaml.py", "_yaml/__init__.py"]) == ["yaml", "_yaml"]
+
+
+def test_a_namespace_package_is_traced_without_an_import_name(tmp_path):
+    drv = DRIVER.replace("import demo", "from ns import cli as demo")
+    r = _trace(tmp_path, LIB_V1, "ns", tops="", dist="ns-cli", pkg=("ns", "cli"), driver=drv)
+    e = next(e for e in r.events if e["args"][0] == "$W/VEXMARK")
+    assert e["sink"][0] == "ns/cli/__init__.py" and e["sink"][1] == "save"
