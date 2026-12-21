@@ -57,6 +57,13 @@ How it traces
   fq_call (or `__init__`/`__new__`) is checked, when first called, against the object at
   fq_call in sys.modules (looked up through `__dict__` only, no getattr hooks run).
 
+The config (JSON): `out`, `lib_top`, `entry` {fq_call, class_ctor}, `root_cause` [{file,
+function}], `sink`, `site_files`, `read_canary`, `caps`. `sink` is "entry" (entering a root
+cause is the sink) or {"functions": [{file, function}], "calls": [callee text, ...]}: the sink
+lines are the calls in those functions whose callee text is listed, whether or not the
+functions are root causes (the sink need not lie inside F_c; Jawed, 2026-12-21). A sink
+function that is a feature-off stub resolves `stub`; one found with no such call `holds_none`.
+
 Events (one JSON object per line, appended with one os.write each: nothing is buffered, so a
 killed process or os._exit loses nothing written before):
 every event has `ev`, `seq` (from 0, per process), `t` (time.time_ns()) and `pid`. A forked
@@ -1272,43 +1279,47 @@ def _resolve_config(cfg, lib_found):
     global _PENDING_NAMES
     res = Resolver(installed_dirs())
 
-    # Root causes and their sinks.
+    # Root causes (and, with the sink `entry`, entering one is the sink).
     sink = cfg.get("sink")
-    names = set(sink) if isinstance(sink, list) else None
+    lib_top = cfg.get("lib_top")
     for rc in cfg.get("root_cause") or []:
-        rel, qual = rc.get("file", ""), rc.get("function", "")
-        path = res.find_file(rel) if rel else None
-        node = None
-        if not lib_found:
-            why = "Lib (%s) is not installed" % cfg.get("lib_top")
-        elif path is None:
-            why = "%s not found under site-packages" % rel
-        elif res.tree(path) is None:
-            why = "cannot parse %s" % path
-        else:
-            node = def_node(res.tree(path), qual)
-            why = "no def %s in %s" % (qual, rel)
+        qual = rc.get("function", "")
+        real, node, why = _find_def(res, rc.get("file", ""), qual, lib_found, lib_top)
         if node is None:
             _emit("resolve", {"role": "root_cause", "fn": qual, "found": False, "reason": why})
-            _emit("resolve", {"role": "sink", "fn": qual, "found": False,
-                              "reason": "root cause not found"})
+            if sink == "entry":
+                _emit("resolve", {"role": "sink", "fn": qual, "found": False,
+                                  "reason": "root cause not found"})
             continue
-        real = _realpath(path)
         _emit("resolve", {"role": "root_cause", "fn": qual, "found": True, "file": real,
                           "line": node.lineno})
-        stub = is_stub(node)
         entry_sink = None
-        if stub:
-            _emit("resolve", {"role": "sink", "fn": qual, "found": False, "stub": True,
-                              "reason": "the root cause is a feature-off stub"})
-        elif sink == "entry":
-            entry_sink = (real, node.lineno)
-            _emit("resolve", {"role": "sink", "fn": qual, "found": True, "callee": "entry",
-                              "file": real, "line": node.lineno})
-        elif names is not None:
+        if sink == "entry":
+            if is_stub(node):
+                _emit("resolve", {"role": "sink", "fn": qual, "found": False, "stub": True,
+                                  "reason": "the root cause is a feature-off stub"})
+            else:
+                entry_sink = (real, node.lineno)
+                _emit("resolve", {"role": "sink", "fn": qual, "found": True, "callee": "entry",
+                                  "file": real, "line": node.lineno})
+        _code_for(real, code_keys(node)).roles.append(_Role("root_cause", qual, None, entry_sink))
+
+    # The sink's own functions and the calls in them (they need not be root causes).
+    if isinstance(sink, dict):
+        names = set(sink.get("calls") or ())
+        for sf in sink.get("functions") or []:
+            qual = sf.get("function", "")
+            real, node, why = _find_def(res, sf.get("file", ""), qual, lib_found, lib_top)
+            if node is None:
+                _emit("resolve", {"role": "sink", "fn": qual, "found": False, "reason": why})
+                continue
+            if is_stub(node):
+                _emit("resolve", {"role": "sink", "fn": qual, "found": False, "stub": True,
+                                  "reason": "the sink's function is a feature-off stub"})
+                continue
             calls = sink_calls(node, names)
             if not calls:
-                _emit("resolve", {"role": "sink", "fn": qual, "found": False,
+                _emit("resolve", {"role": "sink", "fn": qual, "found": False, "holds_none": True,
                                   "reason": "no call to %s in %s" % (sorted(names), qual)})
             for call, scope, comps in calls:
                 text = callee_text(call.func)
@@ -1320,10 +1331,6 @@ def _resolve_config(cfg, lib_found):
                         c.lines.setdefault(ln, []).append(mark)
                 _emit("resolve", {"role": "sink", "fn": qual, "found": True, "callee": text,
                                   "file": real, "line": call.lineno})
-        else:
-            _emit("resolve", {"role": "sink", "fn": qual, "found": False,
-                              "reason": "no sink configured"})
-        _code_for(real, code_keys(node)).roles.append(_Role("root_cause", qual, None, entry_sink))
 
     # The entry point.
     entry = cfg.get("entry") or {}
@@ -1355,6 +1362,22 @@ def _resolve_config(cfg, lib_found):
             _emit("resolve", {"role": "site", "fn": qual, "found": True, "file": real,
                               "line": st.lineno})
     _PENDING_NAMES = frozenset(n for q in _PENDING for n in q[1])
+
+
+def _find_def(res, rel, qual, lib_found, lib_top):
+    """(realpath, def node, None) of the def `qual` in Lib's file `rel` (inside
+    site-packages), or (None, None, why not)."""
+    if not lib_found:
+        return None, None, "Lib (%s) is not installed" % lib_top
+    path = res.find_file(rel) if rel else None
+    if path is None:
+        return None, None, "%s not found under site-packages" % rel
+    if res.tree(path) is None:
+        return None, None, "cannot parse %s" % path
+    node = def_node(res.tree(path), qual)
+    if node is None:
+        return None, None, "no def %s in %s" % (qual, rel)
+    return _realpath(path), node, None
 
 
 def _resolve_entry(res, fq, class_ctor):

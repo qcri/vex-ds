@@ -363,7 +363,7 @@ def test_no_sink_line_found_anywhere_is_not_measured():
     # The root cause was found but holds no call of harmful_calls, and no other root cause
     # does: H_c was never located.
     xa, xh = vcnp_pair()
-    xh = _resolve_instead(xh, "sink", found=False, reason="no call to ['eval'] in C.construct")
+    xh = _resolve_instead(xh, "sink", found=False, holds_none=True, reason="no call to ['eval'] in C.construct")
     v = R.check("VCNP", xa, xh, CHAIN)
     assert v.causes == ["x_h:H_c_notin_Exec"] and "no sink line" in v.detail
 

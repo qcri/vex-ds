@@ -48,7 +48,9 @@ def test_tracer_config_is_the_handoff_interface_minus_paths():
     cfg = tracer_config(CHAIN)
     assert cfg == {"lib_top": "jinja2", "entry": {"fq_call": "jinja2.Template", "class_ctor": True},
                    "root_cause": [{"file": "jinja2/env.py", "function": "Environment.from_string"}],
-                   "sink": ["compile"], "caps": {"calls_per_function": 50, "repr_chars": 300}}
+                   "sink": {"functions": [{"file": "jinja2/env.py", "function": "Environment.from_string"}],
+                            "calls": ["compile"]},
+                   "caps": {"calls_per_function": 50, "repr_chars": 300}}
     assert tracer_config(replace(CHAIN, sink="entry"))["sink"] == "entry"
     assert "out" not in cfg and "site_files" not in cfg
 

@@ -79,7 +79,7 @@ class Run:
 
 def run_app(py, tmp_path, app, *args, fq="chainlib.entry", class_ctor=False,
             root=(("chainlib/core.py", "_read"),), sink=("open",), sites=None,
-            caps=None, lib_top="chainlib", extra=None, cmd=None) -> Run:
+            caps=None, lib_top="chainlib", extra=None, cmd=None, sink_in=None) -> Run:
     work = tmp_path / "work"
     work.mkdir(parents=True, exist_ok=True)
     shutil.copy(TRACER, work / "tracer.py")
@@ -89,7 +89,9 @@ def run_app(py, tmp_path, app, *args, fq="chainlib.entry", class_ctor=False,
     cfg = {"out": str(out), "lib_top": lib_top,
            "entry": {"fq_call": fq, "class_ctor": class_ctor},
            "root_cause": [{"file": f, "function": q} for f, q in root],
-           "sink": sink if sink == "entry" else list(sink),
+           "sink": sink if sink == "entry" else {
+               "functions": [{"file": f, "function": q} for f, q in (sink_in if sink_in is not None else root)],
+               "calls": list(sink)},
            "site_files": [str(work / app)] if sites is None else list(sites),
            "caps": caps or {"calls_per_function": 50, "repr_chars": 300}}
     cfg.update(extra or {})

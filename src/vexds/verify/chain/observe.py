@@ -44,8 +44,8 @@ class NotMeasured(Exception):
 class Unlocated:
     """A chain point the tracer could not locate: the last `resolve` event of its (role, fn)
     has `found: false`. `stub`: a sink the VCNP mutation removed (its root cause is a
-    feature-off stub); `holds_none`: a sink of a root cause that was found but holds no
-    call of `harmful_calls` (mlflow's storing function; H_c is located elsewhere)."""
+    feature-off stub); `holds_none`: a sink function that was found but holds no call of
+    `harmful_calls` (mlflow's storing function; H_c is located elsewhere)."""
     role: str
     fn: str
     reason: str
@@ -265,7 +265,6 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
             "sink": set(sink), "site": set(sites)}
     blind = tuple(sorted(f"{what} {key}".strip() for what, key in capped_before
                          if key not in seen[what]))
-    found_roots = {fn for (role, fn), e in last_resolve.items() if role == "root_cause" and e.get("found")}
     unresolved = []
     sites_unmeasured = []
     for (role, fn), e in last_resolve.items():
@@ -276,8 +275,7 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
             continue
         unresolved.append(Unlocated(role=str(role), fn=fn, reason=str(e.get("reason", "not found")),
                                     stub=bool(e.get("stub")),
-                                    holds_none=(role == "sink" and fn in found_roots
-                                                and not e.get("stub"))))
+                                    holds_none=role == "sink" and bool(e.get("holds_none"))))
     return Exec(entry=entry, root_cause=root, sink=sink, sites=sites, since=since,
                 unresolved=tuple(unresolved), sites_unmeasured=tuple(sites_unmeasured),
                 blind=blind, lib_found=bool(start.get("lib_found", True)),
