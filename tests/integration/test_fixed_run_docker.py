@@ -13,7 +13,6 @@ import pytest
 from vexds.spec.models import load_seed
 from vexds.verify import verify
 from vexds.verify.gate import fixed_run, record_fixed_reading
-from vexds.verify.probes import FIXED_PROBE
 
 from pathlib import Path
 
@@ -32,7 +31,7 @@ def test_a_yaml_loader_parent_still_fires_on_the_fixed_version_and_is_recorded()
         res = verify(sb, seed, HTTP_VULN_APP, expect_affected=True)
         assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
         reading = fixed_run(sb, seed)
-    assert reading.name == FIXED_PROBE and reading.measured, reading
-    assert reading.triggered is False and reading.evidence["effect_seen"] is True, reading
+    assert reading["state"] == "fires" and reading["eff"] is True, reading
+    assert reading["harmless_ok"] is True and reading["fixed_version"] == "6.0.1", reading
     record_fixed_reading(res, reading)
     assert res.admitted and "also appears with the library at 6.0.1" in res.v_dyn.detail
